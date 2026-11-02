@@ -1,6 +1,6 @@
 # Field Explorer foundation
 
-Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 7 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview with scalar measurements. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
+Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 8 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview with scalar measurements and independent color bounds. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
 
 ## Ownership
 
@@ -64,6 +64,8 @@ The GPU preview shares the existing versioned recipe through a UTF-8/base64url f
 Scalar measurements use bounded generation-tagged lattice queries and explicitly named bilinear reconstruction. Each point/profile request asks for at most64 world positions and256 deduplicated lattice addresses; this small observation reconstruction is not a CPU field evaluator. Profiles are captured on request. Optional point recording observes each new committed field, retains at most512 samples and replaces the latest value on a same-time edit. View-only redraws do not record. Pending responses must match scene, geometry revision and committed generation. Workspace recipes optionally retain normalized point/line geometry and recording preference; histories/readings are transient. Legacy recipes without probes remain valid.
 
 Workspace restoration respects later user intent per setting. Obsolete scene loads cannot restore their workspace; a current import applies only settings the user has not edited since it began, including edits changed back to their original value. File selection captures that baseline before reading. Explicit activation of staged custom code begins a fresh import intent. Threshold level/bounds/Auto are one setting; averaging and individual probe descriptors remain independent.
+
+Fixed scalar color bounds are a separate workspace setting. Their accepted pair drives view-only redraws; incomplete drafts and local errors remain editor state and are never serialized. An import restores bounds and their drafts only while that setting is untouched. Color edits do not advance the field, change threshold policy or append probe observations. Legacy recipes without saved bounds retain 0…1 in the current sequential-palette preview.
 
 Preact owns controls and panels; Signals hold small document/workspace/status state. Semantic commands belong to the controller. GPU grids and particles are not reactive UI state. Canvas identity remains stable across component updates. Finish scene curation after mechanics and the cross-feature GUI refinement last; intermediate controls must still be usable.
 

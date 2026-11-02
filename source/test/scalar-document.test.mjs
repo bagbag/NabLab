@@ -23,6 +23,23 @@ test('recipe envelopes preserve appearance, manual threshold precision and trans
   }
 });
 
+test('fixed palette bounds preserve full precision and older workspaces default to 0…1', () => {
+  const document = createGaussianDocument(), bounds = { min: -.12345678901234567, max: 2.1234567890123457 };
+  const workspace = { ...defaultScalarWorkspace(), fixedColorBounds: bounds };
+  const decoded = decodeScalarRecipe(encodeScalarRecipe(document, workspace));
+  assert.deepEqual(decoded.workspace.fixedColorBounds, bounds);
+  const legacy = JSON.parse(encodeScalarRecipe(document, defaultScalarWorkspace()));
+  delete legacy.workspace.fixedColorBounds;
+  assert.deepEqual(decodeScalarRecipe(JSON.stringify(legacy)).workspace.fixedColorBounds, { min: 0, max: 1 });
+});
+
+test('fixed palette bounds reject an invalid pair', () => {
+  const document = createGaussianDocument(), workspace = defaultScalarWorkspace();
+  for (const fixedColorBounds of [{ min: 1, max: 1 }, { min: 2, max: 1 }, { min: NaN, max: 1 }, { min: 0, max: Infinity }]) {
+    assert.throws(() => encodeScalarRecipe(document, { ...workspace, fixedColorBounds }));
+  }
+});
+
 test('opening imported custom recipes inventories code without compiling an expression', () => {
   const document = createGaussianDocument();
   document.root.children[0].children[0].producer = { kind: 'influence', formula: 'custom', code: '(()=>{throw Error("must not execute")})()', softness: .12 };

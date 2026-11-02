@@ -204,6 +204,86 @@ test('file recipe reads preserve workspace edits made after choosing the file', 
   expect(Number(element('point-measurement').getAttribute('data-value'))).toBeCloseTo(.26, 7);
 }, 30000);
 
+test('delayed file imports preserve fixed-bound intent even when each edit is reverted', async () => {
+  const { createPaintedSaddleDocument, defaultScalarWorkspace, encodeScalarRecipe } = await import('../../model/scalar-document');
+  const { element, change, pause } = await openPreview(); await pause();
+  const win = element('field').ownerDocument.defaultView! as Window & typeof globalThis;
+  let finish!: (text: string) => void;
+  const pending = new Promise<string>(resolve => { finish = resolve; });
+  const read = vi.spyOn(win.File.prototype, 'text').mockReturnValue(pending);
+  const transfer = new DataTransfer(); transfer.items.add(new win.File(['delayed'], 'workspace.json', { type: 'application/json' }));
+  element<HTMLInputElement>('open').files = transfer.files; element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => read.mock.calls.length).toBe(1);
+  change('color-min', '-2', 'input'); change('color-min', '0', 'input');
+  change('color-max', '2', 'input'); change('color-max', '1', 'input');
+  finish(encodeScalarRecipe(createPaintedSaddleDocument(), { ...defaultScalarWorkspace(), playing: false,
+    fixedColorBounds: { min: -4, max: 4 } }));
+  await expect.poll(() => element<HTMLSelectElement>('scene').value).toBe('saddle');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLInputElement>('color-min').value).toBe('0');
+  expect(element<HTMLInputElement>('color-max').value).toBe('1');
+}, 30000);
+
+test('fixed palette bounds redraw actual pixels without changing field, time or probe history', async () => {
+  const { element, change, tick, pause } = await openPreview(); await pause(); change('scene', 'saddle');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('canvas-tool', 'point'); await expect.poll(() => element('point-measurement').getAttribute('data-value')).toBe('0.5');
+  element<HTMLInputElement>('record-point').click();
+  await expect.poll(() => element('point-history').getAttribute('data-count')).toBe('1');
+  element<HTMLInputElement>('record-point').click();
+  element<HTMLInputElement>('contour').click();
+  const win = element('field').ownerDocument.defaultView! as Window & typeof globalThis;
+  const sends = vi.spyOn(win.Worker.prototype, 'postMessage');
+  const pixel = () => {
+    const field = element<HTMLCanvasElement>('field'), copy = document.createElement('canvas');
+    copy.width = copy.height = 1;
+    const context = copy.getContext('2d')!;
+    context.drawImage(field, Math.floor(field.width / 2), Math.floor(field.height / 2), 1, 1, 0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+  };
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const before = pixel(), beforeTick = tick(), beforeTime = element('time').textContent;
+  const beforeHistory = element('point-history').getAttribute('data-count');
+  sends.mockClear();
+  change('color-min', '-1', 'input'); change('color-max', '1', 'input');
+  await expect.poll(() => pixel().join(',')).not.toBe(before.join(','));
+  const validPixel = pixel();
+  expect(tick()).toBe(beforeTick); expect(element('time').textContent).toBe(beforeTime);
+  expect(element('point-history').getAttribute('data-count')).toBe(beforeHistory);
+  const commands = sends.mock.calls.map(call => (call[0] as { command?: { kind: string } }).command?.kind).filter(Boolean);
+  expect(commands.length).toBeGreaterThan(0); expect(commands.every(kind => kind === 'view')).toBe(true);
+  change('color-min', '2', 'input');
+  await expect.poll(() => element('color-bounds-error').textContent).toContain('min < max');
+  expect(element<HTMLInputElement>('color-min').value).toBe('2');
+  expect(pixel()).toEqual(validPixel);
+  element('palette-defaults').click();
+  await expect.poll(() => element<HTMLInputElement>('color-min').value).toBe('0');
+  expect(element<HTMLInputElement>('color-max').value).toBe('1');
+}, 30000);
+
+test('pending recipe workspaces retain an incomplete color bound draft and its local error', async () => {
+  const { createPaintedSaddleDocument, defaultScalarWorkspace, encodeScalarRecipe } = await import('../../model/scalar-document');
+  const { element, change, pause } = await openPreview(); await pause();
+  const win = element('field').ownerDocument.defaultView! as Window & typeof globalThis;
+  let finish!: (text: string) => void;
+  const pending = new Promise<string>(resolve => { finish = resolve; });
+  const read = vi.spyOn(win.File.prototype, 'text').mockReturnValue(pending);
+  const transfer = new DataTransfer(); transfer.items.add(new win.File(['delayed'], 'workspace.json', { type: 'application/json' }));
+  element<HTMLInputElement>('open').files = transfer.files; element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => read.mock.calls.length).toBe(1);
+  change('color-min', '', 'input');
+  await expect.poll(() => element('color-bounds-error').textContent).toContain('min < max');
+  finish(encodeScalarRecipe(createPaintedSaddleDocument(), { ...defaultScalarWorkspace(), playing: false,
+    fixedColorBounds: { min: -4, max: 4 } }));
+  await expect.poll(() => element<HTMLSelectElement>('scene').value).toBe('saddle');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLInputElement>('color-min').value).toBe('');
+  expect(element<HTMLInputElement>('color-max').value).toBe('1');
+  expect(element('color-bounds-error').textContent).toContain('min < max');
+  change('color-min', '-1', 'input');
+  await expect.poll(() => !!element('field').ownerDocument.getElementById('color-bounds-error')).toBe(false);
+}, 30000);
+
 test('share links restore the authored recipe and exact paused workspace on initial navigation', async () => {
   const { createRecipeLink, decodeRecipeFragment } = await import('../../model/recipe-link');
   const { createGaussianDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');

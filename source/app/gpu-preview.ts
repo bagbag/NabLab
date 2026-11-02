@@ -9,7 +9,8 @@ import type { ScalarGpuView } from '../runtime/scalar-gpu';
 import { scalarWorldFrames } from '../runtime/scalar-state';
 import { analyzeThresholdHistogram } from '../ranges';
 import { updateAutoThresholdObservation, type AutoThresholdState } from '../auto-threshold';
-import { fieldPalettes, paletteNotices } from '../palettes';
+import { fieldPalettes, paletteNotices, paletteValidateRange } from '../palettes';
+import { paletteDefaultBounds } from '../looks';
 import { contourCell } from '../visuals';
 import './gpu-preview.css';
 
@@ -26,6 +27,8 @@ const threshold = signal(.5);
 const bounds = signal({ min: 0, max: 1 });
 const averaging = signal(1);
 const palette = signal('viridis');
+const fixedColorBounds = signal({ min: 0, max: 1 });
+const colorMinDraft = signal('0'), colorMaxDraft = signal('1'), colorBoundsError = signal('');
 const shading = signal<ScalarWorkspace['shading']>('heatmap');
 const contour = signal(true);
 const ambiguity = signal<'center' | 'high' | 'low'>('center');
@@ -42,7 +45,7 @@ const recording = signal(false);
 const pointReading = signal<ScalarObservation | null>(null);
 const lineReading = signal<{ time: number; values: number[]; generation: ScalarSessionCommit['generation'] } | null>(null);
 const pointHistory = signal<readonly ScalarObservation[]>([]);
-const workspaceEdits = { palette: 0, shading: 0, threshold: 0, averaging: 0, contour: 0, ambiguity: 0, speed: 0, playing: 0, point: 0, line: 0, recording: 0 };
+const workspaceEdits = { palette: 0, shading: 0, fixedColorBounds: 0, threshold: 0, averaging: 0, contour: 0, ambiguity: 0, speed: 0, playing: 0, point: 0, line: 0, recording: 0 };
 type WorkspaceImport = Readonly<{ settings: ScalarWorkspace; edits: Readonly<typeof workspaceEdits> }>;
 const historyVersion = signal(0);
 const droppedSeconds = signal(0);
@@ -94,30 +97,28 @@ function workspace(): ScalarWorkspace {
   return { palette: palette.value, shading: shading.value,
     threshold: { level: threshold.value, min: bounds.value.min, max: bounds.value.max, automatic: auto.value, averagingSeconds: averaging.value },
     contour: contour.value, ambiguity: ambiguity.value, speed: speed.value, playing: playing.value,
+    fixedColorBounds: { ...fixedColorBounds.value },
     ...(probePoint.value || probeLine.value || recording.value ? { probes: { point: probePoint.value, line: probeLine.value, recording: recording.value } } : {}) };
-}
-function restoreWorkspace(saved: ScalarWorkspace) {
-  palette.value = saved.palette; shading.value = saved.shading;
-  threshold.value = saved.threshold.level; bounds.value = { min: saved.threshold.min, max: saved.threshold.max };
-  auto.value = saved.threshold.automatic; averaging.value = saved.threshold.averagingSeconds;
-  contour.value = saved.contour; ambiguity.value = saved.ambiguity; speed.value = saved.speed; playing.value = saved.playing;
-  probePoint.value = saved.probes?.point ?? null; probeLine.value = saved.probes?.line ?? null; recording.value = saved.probes?.recording ?? false;
-  resetMeasurements();
-  debt = 0; lastWall = 0;
 }
 function restoreImportedWorkspace(snapshot: WorkspaceImport) {
   const saved = snapshot.settings, current = workspace();
   // Explicit edits, including a change back to the original value, win over the queued import.
   const take = <T>(key: keyof typeof workspaceEdits, imported: T, live: T): T => snapshot.edits[key] === workspaceEdits[key] ? imported : live;
   const range = take('threshold', saved.threshold, current.threshold);
-  restoreWorkspace({
-    palette: take('palette', saved.palette, current.palette), shading: take('shading', saved.shading, current.shading),
-    threshold: { ...range, averagingSeconds: take('averaging', saved.threshold.averagingSeconds, current.threshold.averagingSeconds) },
-    contour: take('contour', saved.contour, current.contour), ambiguity: take('ambiguity', saved.ambiguity, current.ambiguity),
-    speed: take('speed', saved.speed, current.speed), playing: take('playing', saved.playing, current.playing),
-    probes: { point: take('point', saved.probes?.point ?? null, current.probes?.point ?? null), line: take('line', saved.probes?.line ?? null, current.probes?.line ?? null),
-      recording: take('recording', saved.probes?.recording ?? false, current.probes?.recording ?? false) },
-  });
+  palette.value = take('palette', saved.palette, current.palette); shading.value = take('shading', saved.shading, current.shading);
+  threshold.value = range.level; bounds.value = { min: range.min, max: range.max }; auto.value = range.automatic;
+  averaging.value = take('averaging', saved.threshold.averagingSeconds, current.threshold.averagingSeconds);
+  contour.value = take('contour', saved.contour, current.contour); ambiguity.value = take('ambiguity', saved.ambiguity, current.ambiguity);
+  speed.value = take('speed', saved.speed, current.speed); playing.value = take('playing', saved.playing, current.playing);
+  if (snapshot.edits.fixedColorBounds === workspaceEdits.fixedColorBounds) {
+    fixedColorBounds.value = { ...(saved.fixedColorBounds ?? paletteDefaultBounds(saved.palette)) };
+    colorMinDraft.value = String(fixedColorBounds.value.min); colorMaxDraft.value = String(fixedColorBounds.value.max); colorBoundsError.value = '';
+  }
+  probePoint.value = take('point', saved.probes?.point ?? null, current.probes?.point ?? null);
+  probeLine.value = take('line', saved.probes?.line ?? null, current.probes?.line ?? null);
+  recording.value = take('recording', saved.probes?.recording ?? false, current.probes?.recording ?? false);
+  resetMeasurements();
+  debt = 0; lastWall = 0;
 }
 function load(document: ScalarDocument, savedWorkspace?: ScalarWorkspace, edits: WorkspaceImport['edits'] = { ...workspaceEdits }) {
   sceneRevision++;
@@ -141,11 +142,30 @@ function history(kind: 'undo' | 'redo') {
 function view(): ScalarGpuView {
   const selected = fieldPalettes.find(item => item.id === palette.value)!;
   return { width, height, palette: new Uint8Array(selected.rgba), threshold: threshold.value,
-    colorMin: 0, colorMax: 1, heatmap: shading.value === 'heatmap', fill: shading.value === 'fill',
+    colorMin: fixedColorBounds.value.min, colorMax: fixedColorBounds.value.max, heatmap: shading.value === 'heatmap', fill: shading.value === 'fill',
     contour: contour.value, contourWidth: 1.5 * width / cssWidth.value, ambiguity: ambiguity.value,
     background: [.035, .045, .065, 1], contourColor: [.96, .97, 1, 1] };
 }
 function redraw() { viewDirty = true; void pump(); }
+function editColorBound(which: 'min' | 'max', text: string) {
+  workspaceEdits.fixedColorBounds++;
+  if (which === 'min') colorMinDraft.value = text; else colorMaxDraft.value = text;
+  try {
+    if (!colorMinDraft.value.trim() || !colorMaxDraft.value.trim()) throw new Error('Palette range requires finite min < max');
+    const min = Number(colorMinDraft.value), max = Number(colorMaxDraft.value);
+    paletteValidateRange(min, max);
+    fixedColorBounds.value = { min, max };
+    colorBoundsError.value = '';
+    redraw();
+  } catch (cause) { colorBoundsError.value = cause instanceof Error ? cause.message : String(cause); }
+}
+function resetColorBounds() {
+  workspaceEdits.fixedColorBounds++;
+  const defaults = paletteDefaultBounds(palette.value);
+  fixedColorBounds.value = defaults;
+  colorMinDraft.value = String(defaults.min); colorMaxDraft.value = String(defaults.max); colorBoundsError.value = '';
+  redraw();
+}
 function reportError(cause: unknown) {
   error.value = cause instanceof Error ? cause.message : String(cause);
   playing.value = false; debt = steps = 0;
@@ -477,7 +497,13 @@ function App() {
       h('label', {}, `Threshold ${threshold.value.toFixed(2)}`, h('input', { id: 'threshold', type: 'range', min: bounds.value.min, max: bounds.value.max, step: 'any', value: threshold.value, onInput: (event: Event) => { workspaceEdits.threshold++; auto.value = false; threshold.value = Number(val(event)); redraw(); } })),
       h('output', { id: 'threshold-bounds' }, `${bounds.value.min.toFixed(2)} … ${bounds.value.max.toFixed(2)}`),
       select('averaging', 'Auto averaging', String(averaging.value), averagingOptions, value => { workspaceEdits.averaging++; averaging.value = Number(value); }),
-      select('palette', 'Palette · fixed color range 0.00…1.00', palette.value, fieldPalettes.filter(item => item.kind === 'sequential').map(item => [item.id, item.name]), value => { workspaceEdits.palette++; palette.value = value; redraw(); }),
+      select('palette', 'Palette', palette.value, fieldPalettes.filter(item => item.kind === 'sequential').map(item => [item.id, item.name]), value => { workspaceEdits.palette++; palette.value = value; redraw(); }),
+      h('div', { class: 'color-bounds' }, h('label', {}, 'Color minimum', h('input', { id: 'color-min', type: 'number', step: 'any', value: colorMinDraft.value, 'aria-invalid': !!colorBoundsError.value,
+        onInput: (event: Event) => editColorBound('min', (event.currentTarget as HTMLInputElement).value) })),
+      h('label', {}, 'Color maximum', h('input', { id: 'color-max', type: 'number', step: 'any', value: colorMaxDraft.value, 'aria-invalid': !!colorBoundsError.value,
+        onInput: (event: Event) => editColorBound('max', (event.currentTarget as HTMLInputElement).value) }))),
+      button('palette-defaults', 'Palette defaults', resetColorBounds),
+      colorBoundsError.value && h('output', { id: 'color-bounds-error', role: 'alert' }, colorBoundsError.value),
       select('shading', 'Shading', shading.value, [['heatmap', 'Heatmap'], ['fill', 'Threshold fill'], ['none', 'None']], value => { workspaceEdits.shading++; shading.value = value as ScalarWorkspace['shading']; redraw(); }),
       h('label', { class: 'check' }, h('input', { id: 'contour', type: 'checkbox', checked: contour.value, onChange: (event: Event) => { workspaceEdits.contour++; contour.value = (event.currentTarget as HTMLInputElement).checked; redraw(); } }), 'Classic contour segments'),
       select('ambiguity', 'Ambiguity', ambiguity.value, [['center', 'Cell center'], ['high', 'Connect high'], ['low', 'Connect low']], value => { workspaceEdits.ambiguity++; ambiguity.value = value as typeof ambiguity.value; redraw(); })),
