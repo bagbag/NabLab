@@ -1,15 +1,5 @@
-/** Execution-worker lowering, not an authored document or a CPU field API. */
-import type { CombineMethod } from '../field';
-export type ScalarGpuMethod = CombineMethod;
-/** Every enabled instruction contributes gain*(raw+offset); its result must be finite and |value|<=1e6. */
-type Modifier = { readonly id:string; readonly gain:number; readonly offset:number };
-export type ScalarGpuInstruction = Modifier & (
-  // [a,b,tx,c,d,ty]: local=(a*x+b*y+tx,c*x+d*y+ty). Raw Gaussian exp(-dot(local,local)).
-  | {readonly kind:'gaussian'; readonly inverse:readonly [number,number,number,number,number,number]}
-  | {readonly kind:'input'; readonly input:number}
-  | {readonly kind:'constant'; readonly value:number}
-  | {readonly kind:'reduce'; readonly method:ScalarGpuMethod; readonly operands:readonly number[]});
-export type ScalarGpuPlan = {readonly instructions:readonly ScalarGpuInstruction[]; readonly result:number};
+import { validateScalarGpuPlan, type ScalarGpuPlan } from './scalar-plan';
+export type { ScalarGpuMethod, ScalarGpuInstruction, ScalarGpuPlan } from './scalar-plan';
 export type ScalarGpuColor = readonly [number,number,number,number];
 export type ScalarGpuView = {width:number; height:number; palette:Uint8Array; threshold:number; colorMin:number; colorMax:number; heatmap?:boolean; fill?:boolean; contour?:boolean; ambiguity?:'center'|'high'|'low'; contourWidth?:number; background?:ScalarGpuColor; contourColor?:ScalarGpuColor};
 export type ScalarGpuCellInspection = {code:number; center:number; connectHigh:boolean};
@@ -31,7 +21,6 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-
 const header = `#version 300 es
 precision highp float;precision highp int;
 `;
-const methods:readonly string[]=['sum','subtract','mean','max','min','product','rss'];
 const reduction = header+`uniform sampler2D sourceTex;out vec4 color;
 void main(){ivec2 base=ivec2(gl_FragCoord.xy)*2,sz=textureSize(sourceTex,0);vec4 r=vec4(1e30,-1e30,0,0);for(int y=0;y<2;y++)for(int x=0;x<2;x++){ivec2 p=base+ivec2(x,y);if(all(lessThan(p,sz))){vec4 v=texelFetch(sourceTex,p,0);r.x=min(r.x,v.x);r.y=max(r.y,v.y);r.z=max(r.z,v.z);}}color=r;}`;
 const sampleFragment = header+`uniform sampler2D sourceTex;uniform int grid;uniform int side;out vec4 color;
@@ -324,50 +313,6 @@ export function createScalarGpu(canvas:OffscreenCanvas):ScalarGpu {
     cleanup();
     throw e;
   }
-  function validate(plan:ScalarGpuPlan, n:number, inputs:readonly Float32Array[]) {
-    if (!Number.isInteger(n) || n < 2 || n > capabilities.maxGrid) throw Error(`Grid must be 2–${capabilities.maxGrid}`);
-    if (!plan || !Array.isArray(plan.instructions) || !plan.instructions.length || plan.instructions.length > capabilities.maxInstructions) {
-      throw Error(`Plan requires 1–${capabilities.maxInstructions} instructions`);
-    }
-    const ids = new Set<string>();
-    let edges = 0;
-    const finite = (v:unknown) => typeof v === 'number' && Number.isFinite(v) && Number.isFinite(Math.fround(v));
-    Array.from(plan.instructions).forEach((v,i) => {
-      if (!v || typeof v.id !== 'string' || !v.id || ids.has(v.id)) throw Error('Plan ids must be unique nonempty strings');
-      ids.add(v.id);
-      if (!finite(v.gain) || !finite(v.offset)) throw Error('Modifier parameters must be finite Float32');
-      switch (v.kind) {
-        case 'gaussian':
-          if (!Array.isArray(v.inverse) || v.inverse.length !== 6 || !Array.from(v.inverse).every(finite)) {
-            throw Error('Gaussian inverse must contain six finite Float32 parameters');
-          }
-          break;
-        case 'constant':
-          if (!finite(v.value)) throw Error('Constant must be finite Float32');
-          break;
-        case 'input':
-          if (!Number.isInteger(v.input) || v.input < 0 || v.input >= capabilities.maxInputs
-              || !inputs[v.input] || !(inputs[v.input] instanceof Float32Array) || inputs[v.input].length !== n*n) {
-            throw Error('Input binding requires an n*n Float32Array within the device input cap');
-          }
-          break;
-        case 'reduce':
-          if (!methods.includes(v.method) || !Array.isArray(v.operands)
-              || !Array.from(v.operands).every(j => typeof j === 'number' && Number.isInteger(j) && j >= 0 && j < i)
-              || (edges += v.operands.length) > 1024) {
-            throw Error('Reduction requires known method, ordered earlier references, and at most 1024 total operands');
-          }
-          break;
-        default: throw Error('Unknown GPU instruction');
-      }
-    });
-    if (!Number.isInteger(plan.result) || plan.result < 0 || plan.result >= plan.instructions.length) throw Error('Invalid result reference');
-    const bindings = [...new Set(plan.instructions.flatMap(v => v.kind === 'input' ? [v.input] : []))];
-    for (const i of bindings) {
-      for (const value of inputs[i]) if (!Number.isFinite(value)) throw Error('Raw input must contain finite Float32 samples');
-    }
-    return bindings;
-  }
   function shader(plan:ScalarGpuPlan, bindings:number[]) {
     const lines:string[] = [];
     plan.instructions.forEach((instruction, i) => {
@@ -431,7 +376,7 @@ void main() {
     get stats(){return {...counters};},get capabilities(){return {...capabilities};},
     compute(plan,n,inputs) {
       alive();
-      const bindings = validate(plan,n,inputs);
+      const bindings = validateScalarGpuPlan(plan,n,inputs,capabilities);
       const nextKey = JSON.stringify([
         plan.result,
         plan.instructions.map(v => [v.id, v.kind, v.kind === 'input' ? v.input : v.kind === 'reduce' ? [v.method,v.operands] : null]),

@@ -1,21 +1,12 @@
-import { sourceFormulas, motionSettingBounds, type CombineMethod, type MotionMode, type OrbitPath, type WanderRegion } from '../field';
-import { validateCompositionFrame, type CompositionFrame, type CompositionMotion } from '../composition';
+import { sourceFormulas, motionSettingBounds, type CombineMethod, type MotionMode } from '../field';
+import { validateCompositionFrame, type CompositionMotion } from '../composition';
 import { fieldPalettes, paletteValidateRange } from '../palettes';
 import { paletteDefaultBounds } from '../looks';
 import { validateScalarProbeWorkspace, type ScalarProbeWorkspace } from './scalar-probes';
+import type { SpatialObjectBase } from './spatial-document';
 
 export type ScalarFieldRef = Readonly<{ object: string; output: 'value'; kind: 'scalar' }>;
-export type ScalarObjectBase = Readonly<{
-  id: string;
-  name: string;
-  enabled: boolean;
-  frame: CompositionFrame;
-  initialVelocity: Readonly<{ x: number; y: number }>;
-  motion: CompositionMotion;
-  domain?: CompositionFrame;
-  orbit?: OrbitPath;
-  wander?: WanderRegion;
-}>;
+export type ScalarObjectBase = SpatialObjectBase;
 export type ScalarProducer =
   | Readonly<{ kind: 'influence'; formula: string; code: string; softness: number }>
   | Readonly<{ kind: 'painted'; samples: number; values: readonly number[] }>;
