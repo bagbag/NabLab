@@ -1,6 +1,6 @@
 # Field Explorer foundation
 
-Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 5 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
+Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 6 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
 
 ## Ownership
 
@@ -58,6 +58,8 @@ Compare views reuse one committed field and execution state. Resize/DPR changes 
 One authored-document history records user transactions. Coalesce a gesture/stroke; exclude ticks and per-frame observations. Moving-owner Undo and live-forcing behavior require the explicit choices tracked in TODO before those consumers ship. Do not implement inverse pose deltas that can invalidate a moving object, or imply exact simulation rewind.
 
 Save versioned recipes containing definitions/settings/seeds, painted authored samples and relevant workspace. Reopen initializes the recipe, not an arbitrary evolved state. Validate imported structure, finite values, sizes, ids, bindings, cycles and versions before commit. Imported custom code requires explicit activation before compilation/evaluation. Offline files and bounded static URL fragments need no service. Remix is one validated, seeded, bounded edit transaction. Point/line/time probes have typed outputs, generations, validity and bounded histories.
+
+The GPU preview shares the existing versioned recipe through a UTF-8/base64url fragment, capped at64KiB; larger recipes use JSON files. Initial navigation and later fragment changes reuse the file-import validator and code-activation gate. A newer import/scene choice supersedes a pending file read. Copying a link leaves the current page address unchanged and keeps a selectable link when clipboard access is unavailable. These links restore authored setup/workspace, not moving poses or evolved state.
 
 Preact owns controls and panels; Signals hold small document/workspace/status state. Semantic commands belong to the controller. GPU grids and particles are not reactive UI state. Canvas identity remains stable across component updates. Finish scene curation after mechanics and the cross-feature GUI refinement last; intermediate controls must still be usable.
 

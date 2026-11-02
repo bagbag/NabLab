@@ -10,7 +10,7 @@ The user now requires a statically served site; a single self-contained HTML fil
 
 The approved simplifications are one standard build, one eventual UI/runtime, plain typed modules instead of a generic field/plugin framework, and acceptance focused on realistic use. Retain custom-code isolation and transactional state preservation because they address ordinary failure cases. Retire legacy CPU sampling/controller/test adapters when their last production consumer migrates; do not remove useful features to shorten that migration.
 
-V4 preview 5 is frozen under `versions/v4-preview5/`: complete explorer with refined edit tools plus the temporary initial GPU preview. All 691 parallel tests, four static-subpath checks, four desktop/narrow interaction walks and strict typechecks pass. Full GPU parity and broader field integration remain active. Matched direct-WGSL experiments selected vgpu for the next WebGPU integration slice; adoption waits for worker-safe declarations under the existing typecheck contract. Experimental dependencies remain isolated from the application.
+V4 preview 6 is frozen under `versions/v4-preview6/`: complete explorer with refined edit tools plus the temporary GPU preview with recipe share links. All 703 parallel tests, four static-subpath checks (including generated-link reloads), strict typechecks and independent slice reviews pass. Preview 5's desktop/narrow edit-tool evidence remains separately recorded. Full GPU parity and broader field integration remain active. Matched direct-WGSL experiments selected vgpu for the next WebGPU integration slice; adoption waits for worker-safe declarations under the existing typecheck contract. Experimental dependencies remain isolated from the application.
 
 ## First milestone
 

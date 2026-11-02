@@ -2,11 +2,11 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 let frame: HTMLIFrameElement | undefined;
 afterEach(() => { frame?.remove(); frame = undefined; vi.restoreAllMocks(); });
-async function openPreview() {
+async function openPreview(hash = '') {
   frame = document.createElement('iframe');
   frame.style.cssText = 'width:1100px;height:900px;border:0';
   const loaded = new Promise<void>(resolve => frame!.addEventListener('load', () => resolve(), { once: true }));
-  frame.src = '/gpu-preview.html'; document.body.append(frame); await loaded;
+  frame.src = '/gpu-preview.html' + hash; document.body.append(frame); await loaded;
   const app = frame.contentDocument!;
   const element = <T extends HTMLElement = HTMLElement>(id: string) => {
     const result = app.getElementById(id); if (!result) throw Error(`Missing ${id}`); return result as T;
@@ -20,6 +20,98 @@ async function openPreview() {
   const pause = async () => { if (element('play').textContent === 'Pause') element('play').click(); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false); };
   return { app, element, tick, change, pause };
 }
+
+test('share links restore the authored recipe and exact paused workspace on initial navigation', async () => {
+  const { createRecipeLink, decodeRecipeFragment } = await import('../../model/recipe-link');
+  const { createGaussianDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const document = createGaussianDocument(), originalGroup = document.root.children[0];
+  if (originalGroup.kind !== 'group' || originalGroup.children[0].kind !== 'field') throw Error('Bad fixture');
+  Object.assign(originalGroup.children[0], { gain: 1.1234567890123457 });
+  const initialHash = new URL(createRecipeLink(location.href, document, { ...defaultScalarWorkspace(), playing: false })).hash;
+  const initial = await openPreview(initialHash); await initial.pause();
+  initial.change('threshold', '.4000000001', 'input'); initial.change('palette', 'magma');
+  await expect.poll(() => initial.element<HTMLButtonElement>('step').disabled).toBe(false);
+  const win = initial.app.defaultView!, address = win.location.href;
+  Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } });
+  initial.element('share').click();
+  await expect.poll(() => initial.element<HTMLInputElement>('share-link').value).toContain('#field=');
+  const link = initial.element<HTMLInputElement>('share-link').value;
+  expect(win.location.href).toBe(address);
+  expect(initial.element('share-status').textContent).toContain('Select and copy');
+  const decoded = decodeRecipeFragment(new URL(link).hash)!;
+  expect(decoded.workspace.palette).toBe('magma'); expect(decoded.workspace.playing).toBe(false);
+  expect(decoded.workspace.threshold.level).toBe(.4000000001);
+  const group = decoded.document.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Bad fixture');
+  expect(group.children[0].gain).toBe(1.1234567890123457);
+  frame!.remove();
+  const restored = await openPreview(new URL(link).hash);
+  expect(restored.element<HTMLSelectElement>('palette').value).toBe('magma');
+  expect(restored.element<HTMLInputElement>('threshold').valueAsNumber).toBe(.4000000001);
+  expect(restored.element('play').textContent).toBe('Play'); expect(restored.tick()).toBe(0);
+  let copied = '';
+  Object.defineProperty(restored.app.defaultView!.navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+  restored.element('share').click();
+  await expect.poll(() => restored.element('share-status').textContent).toBe('Link copied.');
+  expect(copied).toBe(link);
+}, 30000);
+
+test('shared JavaScript stays staged on initial navigation and hash changes until activation', async () => {
+  const { createGaussianDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const { createRecipeLink } = await import('../../model/recipe-link');
+  const document = createGaussianDocument(), group = document.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Bad fixture');
+  const field = group.children[0];
+  const workspace = { ...defaultScalarWorkspace(), playing: false, palette: 'magma' };
+  Object.assign(field, { producer: { kind: 'influence', formula: 'custom', code: '(()=>{throw Error("unapproved code ran")})()', softness: .12 } });
+  const fragment = () => new URL(createRecipeLink(location.href, document, workspace)).hash;
+  const { app, element, pause } = await openPreview(fragment()); await pause();
+  expect(element('import-review').textContent).toContain('unapproved code ran');
+  expect(element<HTMLSelectElement>('formula').value).toBe('blob'); expect(app.getElementById('error')).toBeNull();
+  element('cancel-import').click(); await expect.poll(() => app.getElementById('import-review')).toBeNull();
+  Object.assign(field, { producer: { kind: 'influence', formula: 'custom', code: '()=>0.625', softness: .12 } });
+  app.defaultView!.location.hash = fragment();
+  await expect.poll(() => element('import-review').textContent).toContain('()=>0.625');
+  expect(element<HTMLSelectElement>('formula').value).toBe('blob'); expect(element<HTMLSelectElement>('palette').value).toBe('viridis');
+  element('activate').click();
+  await expect.poll(() => element('diagnostics').textContent).toContain('field 0.63…0.63');
+  expect(element<HTMLSelectElement>('palette').value).toBe('magma'); expect(element('play').textContent).toBe('Play');
+}, 30000);
+
+test('malformed shared recipes preserve the committed field and valid links recover without reload', async () => {
+  const { createPaintedSaddleDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const { createRecipeLink } = await import('../../model/recipe-link');
+  const { app, element, tick, pause } = await openPreview(); await pause();
+  const before = element('diagnostics').textContent, paused = tick();
+  app.defaultView!.location.hash = '#field=invalid!';
+  await expect.poll(() => element('error').textContent).toContain('Invalid recipe link');
+  expect(element('diagnostics').textContent).toBe(before); expect(tick()).toBe(paused);
+  app.defaultView!.location.hash = new URL(createRecipeLink(location.href, createPaintedSaddleDocument(), { ...defaultScalarWorkspace(), playing: false })).hash;
+  await expect.poll(() => element<HTMLSelectElement>('scene').value).toBe('saddle');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(app.getElementById('error')).toBeNull(); expect(tick()).toBe(0);
+}, 30000);
+
+test('a newer shared scene wins over an older file whose read finishes later', async () => {
+  const { createGaussianDocument, createPaintedSaddleDocument, defaultScalarWorkspace, encodeScalarRecipe } = await import('../../model/scalar-document');
+  const { createRecipeLink } = await import('../../model/recipe-link');
+  const { app, element, pause } = await openPreview(); await pause();
+  const win = app.defaultView! as Window & typeof globalThis;
+  let finishRead!: (text: string) => void;
+  const pending = new Promise<string>(resolve => { finishRead = resolve; });
+  const read = vi.spyOn(win.File.prototype, 'text').mockReturnValue(pending);
+  const transfer = new DataTransfer(); transfer.items.add(new win.File(['delayed'], 'older.json', { type: 'application/json' }));
+  element<HTMLInputElement>('open').files = transfer.files;
+  element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => read.mock.calls.length).toBe(1);
+  expect(element<HTMLInputElement>('open').files?.length).toBe(0);
+  win.location.hash = new URL(createRecipeLink(location.href, createPaintedSaddleDocument(), { ...defaultScalarWorkspace(), playing: false })).hash;
+  await expect.poll(() => element<HTMLSelectElement>('scene').value).toBe('saddle');
+  finishRead(encodeScalarRecipe(createGaussianDocument(), { ...defaultScalarWorkspace(), playing: false }));
+  await pending;
+  await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
+  expect(element<HTMLSelectElement>('scene').value).toBe('saddle');
+}, 30000);
 
 test('actual GPU preview moves, pauses, steps exactly once and redraws without ticking', async () => {
   const { element, tick, change, pause } = await openPreview();

@@ -45,6 +45,18 @@ test('static GPU preview runs native/custom workers, inspection and license asse
   await page.locator('#inspect-first').click();
   await expect(page.locator('#inspection')).toContainText('case 5');
   await expect(page.locator('#error')).toHaveCount(0);
+  await page.locator('#share').click();
+  await expect(page.locator('#share-link')).toHaveValue(/#field=/);
+  const shared = await page.locator('#share-link').inputValue();
+  expect(new URL(shared).pathname).toBe('/field-explorer/gpu-preview.html');
+  await page.goto(shared);
+  await page.reload();
+  await expect(page.locator('#diagnostics')).toContainText('GPU ready');
+  await expect(page.locator('#scene')).toHaveValue('saddle');
+  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#time')).toHaveAttribute('data-tick', '0');
+  await page.locator('#inspect-first').click();
+  await expect(page.locator('#inspection')).toContainText('case 5');
   const license = await page.request.get('RUNTIME-LICENSES.txt');
   expect(license.ok()).toBe(true);
   expect(await license.text()).toContain('Jason Miller');

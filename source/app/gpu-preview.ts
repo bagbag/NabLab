@@ -1,6 +1,7 @@
 import { h, render } from 'preact';
 import { signal } from '@preact/signals';
 import { createGaussianDocument, createPaintedSaddleDocument, decodeScalarRecipe, encodeScalarRecipe, type ScalarDocument, type ScalarObjectDefinition, type ScalarFieldDefinition, type ScalarWorkspace } from '../model/scalar-document';
+import { createRecipeLink, decodeRecipeFragment } from '../model/recipe-link';
 import { ScalarSession, ScalarSessionError, type ScalarSessionCommit, type ScalarSessionCellInspection } from '../runtime/scalar-session';
 import type { ScalarGpuView } from '../runtime/scalar-gpu';
 import { scalarWorldFrames } from '../runtime/scalar-state';
@@ -29,6 +30,8 @@ const ambiguity = signal<'center' | 'high' | 'low'>('center');
 const code = signal('(x, y, t) => Math.exp(-(x*x + y*y))');
 const inspection = signal<{ gpu: ScalarSessionCellInspection; contour: ReturnType<typeof contourCell> } | null>(null);
 const imported = signal<ReturnType<typeof decodeScalarRecipe> | null>(null);
+const sharedLink = signal('');
+const shareStatus = signal('');
 const historyVersion = signal(0);
 const droppedSeconds = signal(0);
 let accepted = recipe.value;
@@ -45,6 +48,7 @@ let raf = 0;
 let steps = 0;
 let disposed = false;
 let sceneRevision = 0;
+let importRevision = 0;
 let width = 640, height = 640;
 let cssWidth = 640;
 let customTimer: ReturnType<typeof setTimeout> | undefined;
@@ -239,11 +243,39 @@ function inspect(event: MouseEvent) {
 async function openFile(event: Event) {
   const input = event.currentTarget as HTMLInputElement, file = input.files?.[0];
   if (!file) return;
-  try {
-    const decoded = decodeScalarRecipe(await file.text());
-    if (decoded.customCode.length) imported.value = decoded; else { imported.value = null; load(decoded.document, decoded.workspace); }
-  } catch (cause) { error.value = String(cause); }
   input.value = '';
+  const request = ++importRevision, scene = sceneRevision;
+  const current = () => !disposed && request === importRevision && scene === sceneRevision;
+  try {
+    const text = await file.text();
+    if (!current()) return;
+    stageImport(decodeScalarRecipe(text));
+  } catch (cause) { if (current()) error.value = String(cause); }
+}
+function stageImport(decoded: ReturnType<typeof decodeScalarRecipe>) {
+  importRevision++;
+  error.value = '';
+  if (decoded.customCode.length) imported.value = decoded;
+  else { imported.value = null; load(decoded.document, decoded.workspace); }
+}
+function openFragment() {
+  try {
+    const decoded = decodeRecipeFragment(window.location.hash);
+    if (decoded) stageImport(decoded);
+  } catch (cause) { importRevision++; error.value = String(cause); }
+}
+async function share() {
+  try {
+    const link = createRecipeLink(window.location.href, recipe.value, workspace());
+    sharedLink.value = link;
+    shareStatus.value = 'Select and copy the link.';
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(link);
+        shareStatus.value = 'Link copied.';
+      }
+    } catch { /* The visible link remains available when clipboard access is denied. */ }
+  } catch (cause) { sharedLink.value = ''; shareStatus.value = cause instanceof Error ? cause.message : String(cause); }
 }
 function save() {
   try {
@@ -325,10 +357,16 @@ function App() {
       select('shading', 'Shading', shading.value, [['heatmap', 'Heatmap'], ['fill', 'Threshold fill'], ['none', 'None']], value => { shading.value = value as ScalarWorkspace['shading']; redraw(); }),
       h('label', { class: 'check' }, h('input', { id: 'contour', type: 'checkbox', checked: contour.value, onChange: (event: Event) => { contour.value = (event.currentTarget as HTMLInputElement).checked; redraw(); } }), 'Classic contour segments'),
       select('ambiguity', 'Ambiguity', ambiguity.value, [['center', 'Cell center'], ['high', 'Connect high'], ['low', 'Connect low']], value => { ambiguity.value = value as typeof ambiguity.value; redraw(); })),
-    h('section', { class: 'panel' }, h('h2', {}, 'Recipe'), button('save', 'Save JSON', save), h('label', {}, 'Open versioned JSON', h('input', { id: 'open', type: 'file', accept: '.json,application/json', onChange: openFile })),
+    h('section', { class: 'panel' }, h('h2', {}, 'Recipe'),
+      h('div', { class: 'toolbar' }, button('save', 'Save JSON', save), button('share', 'Copy share link', share)),
+      sharedLink.value && h('label', {}, 'Recipe link', h('input', { id: 'share-link', readOnly: true, value: sharedLink.value, onFocus: (event: FocusEvent) => (event.currentTarget as HTMLInputElement).select() })),
+      h('output', { id: 'share-status', role: 'status' }, shareStatus.value),
+      h('label', {}, 'Open versioned JSON', h('input', { id: 'open', type: 'file', accept: '.json,application/json', onChange: openFile })),
       h('details', {}, h('summary', {}, 'What recipes restore'), h('p', { class: 'note' }, 'Recipes restore scene definitions and workspace settings. Opening resets motion to time 0; it does not replay saved poses. Auto fits the new initial field.')),
       imported.value && h('div', { id: 'import-review' }, h('p', {}, 'Imported JavaScript has not run. Review every function before activation.'), imported.value.customCode.map(item => h('div', {}, h('strong', {}, item.id), h('pre', {}, item.code))),
         button('activate', 'Activate imported code', () => { const staged = imported.value!; imported.value = null; load(staged.document, staged.workspace); }), button('cancel-import', 'Cancel', () => { imported.value = null; }))),
     h('details', { class: 'panel' }, h('summary', {}, 'Notices'), h('a', { href: './RUNTIME-LICENSES.txt' }, 'Runtime licenses'), h('pre', {}, paletteNotices)))));
 }
+window.addEventListener('hashchange', openFragment);
+openFragment();
 render(h(App, {}), document.getElementById('gpu-preview')!);

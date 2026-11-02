@@ -2,7 +2,7 @@
 
 Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or another static host. `index.html` contains the complete explorer; `gpu-preview.html` is the temporary GPU migration preview. The complete explorer retains scenes, nested groups, edit handles and linked comparison while GPU parity is built. Frozen standalone v2, v3 and V4 preview 3 remain under `versions/`.
 
-The latest frozen intermediate is [V4 preview 5](versions/v4-preview5/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview5/gpu-preview.html). It adds compact edit grips, visible group bounds/member highlights, centered group transforms and fine adjustment. All 691 normal parallel tests, four static-subpath checks, four desktop/narrow interaction walks and strict typechecks pass. The broader field kernels and library experiments are not yet exposed in this intermediate. Preview 4 remains frozen alongside earlier releases.
+The latest frozen intermediate is [V4 preview 6](versions/v4-preview6/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview6/gpu-preview.html). It adds static recipe share links to the GPU preview and retains preview 5's compact edit tools. All 703 normal parallel tests, four static-subpath checks (including share-link reloads), strict typechecks and independent slice reviews pass. The broader field kernels and library experiments are not yet exposed in this intermediate. Earlier releases remain frozen.
 
 ## Build and test
 
@@ -30,7 +30,9 @@ Vitest runs model, simulated UI/canvas and real Node-worker tests. Its Playwrigh
 
 Chromium tests select Playwright's `chromium` channel (full Chromium in new headless mode). The default headless shell used SwiftShader on this host and stalled unrelated checks behind dense contour draws; the full browser uses Metal here. This setting does not guarantee hardware acceleration on every machine. Firefox keeps its normal launcher; concurrency, deadlines and assertions are unchanged.
 
-The temporary GPU preview supports moving Gaussian/group fields, custom JavaScript, a painted saddle, up to 1024 display samples, heatmap/fill/classic contours, actual GPU cell inspection, per-frame Auto, property undo/redo and versioned recipe save/open. Native fields and rendering stay in an OffscreenCanvas worker; custom code runs in a separate terminable worker. It does not yet include the complete explorer's scene/Look catalog, canvas gestures or comparison. Those migrate before this preview replaces the complete entry.
+The temporary GPU preview supports moving Gaussian/group fields, custom JavaScript, a painted saddle, up to 1024 display samples, heatmap/fill/classic contours, actual GPU cell inspection, per-frame Auto, property undo/redo and versioned recipe save/open/share. Native fields and rendering stay in an OffscreenCanvas worker; custom code runs in a separate terminable worker. It does not yet include the complete explorer's scene/Look catalog, canvas gestures or comparison. Those migrate before this preview replaces the complete entry.
+
+In the working GPU preview, **Copy share link** creates a static URL preserving authored objects and workspace settings. Opening restarts at time0; imported JavaScript waits for explicit activation. Clipboard denial leaves the link available to select/copy. Large recipes use Save JSON instead of a URL; share fragments are limited to64KiB. No sharing service is required.
 
 That working preview uses WebGL2. Matched WebGPU experiments selected vgpu with direct WGSL for the next integration slice; application adoption is pending worker-safe declarations. The comparison packages and further WGSL field candidates remain isolated experiments, not shipped features.
 
