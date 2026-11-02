@@ -2,7 +2,9 @@
 
 Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or another static host. `index.html` contains the complete explorer; `gpu-preview.html` is the temporary GPU migration preview. The complete explorer retains scenes, nested groups, edit handles and linked comparison while GPU parity is built. Frozen standalone v2, v3 and V4 preview 3 remain under `versions/`.
 
-The latest frozen intermediate is [V4 preview 11](versions/v4-preview11/index.html), with the complete explorer and separate [GPU migration preview](versions/v4-preview11/gpu-preview.html). It adds actual-lattice sample values with clipped labels, bounded observations and recipe visibility, retaining Remix, Grid, scalar probes and independent heatmap bounds. All 783 normal parallel tests, strict typechecks, four static-subpath checks and independent source/desktop/narrow/DPR2 verification pass. All ten files match the tested build and live HTTP assets. Enabled labels currently have substantial readback cost; packed gathers are next. Earlier releases remain frozen.
+The latest frozen intermediate is [V4 preview 12](versions/v4-preview12/index.html), with the complete explorer and separate [GPU migration preview](versions/v4-preview12/gpu-preview.html). It batches sparse GPU reads and improves gain sliders, retaining actual-lattice values, Remix, Grid, scalar probes and independent heatmap bounds. All792 normal tests, strict typechecks,22 static/control E2E cases and independent GPU/desktop/narrow/DPR2 checks pass. All ten files match the tested build and checked live HTTP assets; earlier releases remain frozen.
+
+In the matched native-Gaussian label workflow, median Step-to-ready time fell from37.7 to6.1ms in Chromium and56 to11ms in Firefox at64 samples; at1024 it fell from49.9 to10.2ms and72.5 to10ms. These small sequential observations include scheduling, commit, drawing and labels, not just GPU execution; they do not certify60FPS.
 
 ## Build and test
 
@@ -42,7 +44,9 @@ The working GPU preview exposes **Color minimum/maximum** independently of the t
 
 **Analysis grid** marks the committed sample lattice independently of shading and contours. It starts off and saves with the workspace. The grid reuses its drawing across simulation ticks; toggling it requires no field computation or sample readback.
 
-In the working GPU preview, **Sample values** labels the actual committed lattice nodes. It keeps the complete explorer's readable spacing and clips labels at their absolute edge positions. Readable nodes are gathered in batches of at most256; a complete frame appears together. The layer starts off, saves with the workspace and adds observation/text work only when enabled.
+In the working GPU preview, **Sample values** labels the actual committed lattice nodes. It keeps the complete explorer's readable spacing and clips labels at their absolute edge positions. Readable nodes are gathered in batches of at most256, with one packed GPU readback per nonempty batch; a complete frame appears together. The layer starts off, saves with the workspace and adds observation/text work only when enabled.
+
+Gain sliders fit imported/remixed values without clamping their thumbs. Their bounds stay stable while focused or dragged, then refit when editing ends or the scene changes. Only labels round; saved values and existing gesture Undo remain unchanged.
 
 The working GPU preview's **Remix** varies enabled native gains and supported edge softness by up to20% in either direction per click. It shows the used seed, preserves object motion/time and records one property edit for Undo/Redo. Custom and painted fields stay untouched; staged imports disable the action. GPU rejection retains the previous field. Saved recipes contain the exact resulting parameters.
 

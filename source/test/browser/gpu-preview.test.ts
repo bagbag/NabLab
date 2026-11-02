@@ -182,6 +182,7 @@ test('sample values discard held batches after lattice and geometry edits withou
     expect(texts).not.toHaveBeenCalled(); expect(element<HTMLButtonElement>('undo').disabled).toBe(true);
     change('samples', '2'); frame!.style.width = '390px';
     await expect.poll(() => canvas.getBoundingClientRect().width).toBeLessThan(400);
+    await expect.poll(() => canvas.width).toBe(Math.round(canvas.getBoundingClientRect().width * Math.min(win.devicePixelRatio, 2)));
     const forward = release; release = undefined; forward!();
     await expect.poll(() => texts.mock.calls.length).toBe(4);
     expect(element<HTMLSelectElement>('samples').value).toBe('2');

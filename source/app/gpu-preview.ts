@@ -1,5 +1,6 @@
 import { h, render } from 'preact';
 import { signal } from '@preact/signals';
+import { GainProperty } from './gain-property';
 import { createGaussianDocument, createPaintedSaddleDocument, decodeScalarRecipe, encodeScalarRecipe, type ScalarDocument, type ScalarObjectDefinition, type ScalarFieldDefinition, type ScalarWorkspace } from '../model/scalar-document';
 import { createRecipeLink, decodeRecipeFragment } from '../model/recipe-link';
 import { hasRemixableScalarFields, remixScalarDocument } from '../model/scalar-remix';
@@ -517,11 +518,9 @@ function select(id: string, label: string, value: string, options: readonly (rea
   return h('label', {}, label, h('select', { id, value, onChange: (event: Event) => change(val(event)) }, options.map(([value, text]) => h('option', { value }, text))));
 }
 function property(id: string, label: string, value: number, change: (value: number) => void, min?: number, max?: number) {
-  return h('label', {}, label, max !== undefined && h('output', { id: `${id}-value`, for: id }, value.toFixed(2)),
-    h('input', { id, type: max === undefined ? 'number' : 'range', step: 'any', min, max, value, onFocus: beginGesture,
-    onPointerDown: max === undefined ? undefined : beginGesture,
-    onPointerUp: max === undefined ? undefined : endGesture,
-    onPointerCancel: max === undefined ? undefined : endGesture,
+  if (max !== undefined) return h(GainProperty, { key: `${sceneRevision}:${id}`, id, label, value, change,
+    begin: beginGesture, end: endGesture, typicalMin: min!, typicalMax: max });
+  return h('label', {}, label, h('input', { id, type: 'number', step: 'any', min, value, onFocus: beginGesture,
     onInput: (event: Event) => { const value = Number(val(event)); if (val(event) !== '' && Number.isFinite(value) && (min === undefined || value >= min)) { beginGesture(); change(value); } },
     onChange: endGesture, onBlur: endGesture }));
 }

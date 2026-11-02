@@ -47,7 +47,7 @@ test('painted/raw inputs upload before gain, retain ordering across multiple tex
 });
 
 test('invalid intermediates and ingress reject transactionally without resource growth',()=>{
- const {gpu}=setup();gpu.compute(plan([constant('valid',.75)]),16,[]);const before=gpu.summary(),resources=gpu.stats;
+ const {gpu}=setup();gpu.compute(plan([constant('valid',.75)]),16,[]);const before=gpu.summary();gpu.gather([[0,0]]);const resources=gpu.stats;
  const invalid=plan([constant('invalid',1.1e6),constant('otherwiseValid',1)]);
  for(let i=0;i<3;i++){
   expect(()=>gpu.compute(invalid,17,[])).toThrow(/invalid intermediate/);
@@ -68,6 +68,37 @@ test('GPU extrema include an unsampled spike and histogram is committed for ever
  const {gpu}=setup(),raw=new Float32Array(128*128);raw[65*128+65]=7;raw[12]=-3;
  gpu.compute(plan([{id:'paint',kind:'input',input:0,gain:1,offset:0}]),128,[raw]);const summary=gpu.summary();expect(summary.min).toBe(-3);expect(summary.max).toBe(7);expect(summary.sampleCount).toBe(4096);expect(summary.histogram.reduce((a,b)=>a+b,0)).toBe(4096);
  const readbacks=gpu.stats.readbackValues;summary.histogram[0]=999;gpu.render(view());expect(gpu.stats.readbackValues).toBe(readbacks);expect(gpu.summary().histogram[0]).not.toBe(999);
+});
+
+test('gather batches 256 ordered lattice queries into one readback and leaves committed state unchanged',()=>{
+ const {gpu,canvas}=setup(),gl=canvas.getContext('webgl2')!;
+ const n=17,raw=Float32Array.from({length:n*n},(_,i)=>Math.fround((i-137)*.125));
+ gpu.compute(plan([{id:'field',kind:'input',input:0,gain:1,offset:0}]),n,[raw]);
+ const points=Array.from({length:250},(_,i)=>[i%17,(i*7)%17] as const);
+ points.push([0,0],[16,16],[0,0],[16,16],[16,0],[0,16]);
+ const before=gpu.stats,summary=gpu.summary(),reads=vi.spyOn(gl,'readPixels');
+ try {
+  const values=gpu.gather(points);
+  expect([...values]).toEqual(points.map(([x,y])=>raw[y*n+x]));
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(reads.mock.calls[0].slice(0,6)).toEqual([0,0,16,16,gl.RGBA,gl.FLOAT]);
+  expect((reads.mock.calls[0][6] as Float32Array)).toHaveLength(16*16*4);
+  expect(gpu.stats).toEqual({...before,liveTextures:before.liveTextures+1,liveFramebuffers:before.liveFramebuffers+1,livePrograms:before.livePrograms+1,readbackValues:before.readbackValues+256});
+  expect(gpu.summary()).toEqual(summary);
+  expect(gpu.gather([])).toHaveLength(0);
+  expect(reads).toHaveBeenCalledTimes(1);
+ } finally {reads.mockRestore();}
+ const resources=gpu.stats;
+ const allocations=vi.spyOn(gl,'createTexture'),invalidReads=vi.spyOn(gl,'readPixels');
+ try {
+  expect(()=>gpu.gather([[17,0]])).toThrow(/integer lattice points/);
+  expect(allocations).not.toHaveBeenCalled();expect(invalidReads).not.toHaveBeenCalled();
+ } finally {allocations.mockRestore();invalidReads.mockRestore();}
+ expect(gpu.stats.liveTextures).toBe(resources.liveTextures);
+ expect(gpu.stats.liveFramebuffers).toBe(resources.liveFramebuffers);
+ expect(gpu.stats.livePrograms).toBe(resources.livePrograms);
+ gpu.dispose();
+ expect(gpu.stats.liveTextures).toBe(0);expect(gpu.stats.liveFramebuffers).toBe(0);expect(gpu.stats.livePrograms).toBe(0);
 });
 
 test('classic coarse saddle contours match straight reference segments for all ambiguity modes, equality high and raster sizes',()=>{
@@ -103,7 +134,7 @@ test('heatmap and bilinear threshold fill are separate from classic contour and 
 test('actual shader rejection and allocation failure preserve the committed field and recover cleanly',()=>{
  const {gpu,canvas}=setup();const gl=canvas.getContext('webgl2')!;
  gpu.compute(plan([constant('retained',.75)]),16,[]);
- const original=gpu.summary(),resources=gpu.stats;
+ const original=gpu.summary();expect(gpu.gather([[2,2]])[0]).toBe(.75);const resources=gpu.stats;
  const source=gl.shaderSource.bind(gl);
  const broken=vi.spyOn(gl,'shaderSource').mockImplementation((shader,text)=>source(shader,text.includes('precision highp float')?'deliberately invalid GLSL':text));
  try{expect(()=>gpu.compute(plan([constant('newTopology',.5)]),17,[])).toThrow(/GPU shader/);}finally{broken.mockRestore();}
