@@ -1,6 +1,6 @@
 # Field Explorer foundation
 
-Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 4 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
+Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 5 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
 
 ## Ownership
 
@@ -30,6 +30,8 @@ Coherent composition sums complex amplitudes before deriving density. Density-on
 ## Execution and failure boundaries
 
 GPU Float32 computation and rendering are the production target. CPU work remains for custom JavaScript, object controls, planning, UI, serialization and small returned observations. Mathematical CPU references remain tests, not another production backend. Report missing required GPU capabilities explicitly.
+
+The next integration target is WebGPU with direct WGSL and vgpu, selected after matched working vgpu/TypeGPU experiments and independent review. WGSL owns shader resource layouts; helper reflection/bindings and resource/pass APIs support the existing execution owner. Application adoption waits for worker-safe declarations under the current worker-only typecheck contract; no dependency patch or compiler-policy relaxation has been applied. Existing WebGL2 components remain working migration evidence, not a second permanent backend commitment. [TODO.md](../TODO.md#webgpu-helper-selection-and-parallel-integration) owns the activation gates.
 
 One execution worker owns GPU fields, solver/particle state, composition and OffscreenCanvas rendering. Main receives generation-tagged summaries, poses and requested small sample sets; ordinary frames do not transfer full fields to main.
 

@@ -2,7 +2,7 @@
 
 Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or another static host. `index.html` contains the complete explorer; `gpu-preview.html` is the temporary GPU migration preview. The complete explorer retains scenes, nested groups, edit handles and linked comparison while GPU parity is built. Frozen standalone v2, v3 and V4 preview 3 remain under `versions/`.
 
-The latest frozen intermediate is [V4 preview 4](versions/v4-preview4/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview4/gpu-preview.html). It includes the standard build, Pan/Edit cleanup and the initial Preact/GPU vertical slice. All 686 normal parallel tests, four static-subpath browser checks and strict typechecks pass. The broader field kernels and library experiments are not yet exposed in this intermediate.
+The latest frozen intermediate is [V4 preview 5](versions/v4-preview5/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview5/gpu-preview.html). It adds compact edit grips, visible group bounds/member highlights, centered group transforms and fine adjustment. All 691 normal parallel tests, four static-subpath checks, four desktop/narrow interaction walks and strict typechecks pass. The broader field kernels and library experiments are not yet exposed in this intermediate. Preview 4 remains frozen alongside earlier releases.
 
 ## Build and test
 
@@ -32,6 +32,8 @@ Chromium tests select Playwright's `chromium` channel (full Chromium in new head
 
 The temporary GPU preview supports moving Gaussian/group fields, custom JavaScript, a painted saddle, up to 1024 display samples, heatmap/fill/classic contours, actual GPU cell inspection, per-frame Auto, property undo/redo and versioned recipe save/open. Native fields and rendering stay in an OffscreenCanvas worker; custom code runs in a separate terminable worker. It does not yet include the complete explorer's scene/Look catalog, canvas gestures or comparison. Those migrate before this preview replaces the complete entry.
 
+That working preview uses WebGL2. Matched WebGPU experiments selected vgpu with direct WGSL for the next integration slice; application adoption is pending worker-safe declarations. The comparison packages and further WGSL field candidates remain isolated experiments, not shipped features.
+
 ## Workspace and controls
 
 Scene and Look controls stay above the canvas. Pan/Edit/Inspect, playback, speed and Zoom/Fit share one wrapping toolbar in the render panel; samples, combination, preview, motion and threshold sit in Field. Pan is the default; canvas transform handles and painting appear only in Edit. Contour Lab starts in Inspect. The right side shows the contextual editor and expanded Field settings/Layers; narrow screens stack them below the plot. Inspect shows the selected cell, classifications, case number and optional enlarged diagram. Only Inspect highlights that cell.
@@ -39,6 +41,8 @@ Scene and Look controls stay above the canvas. Pan/Edit/Inspect, playback, speed
 Choose 16, 17, 32, 64, 128, 256 or 512 samples per axis. There are one fewer cells per axis: 16 samples put a cell at the center, while 17 put a sample at the center and give 16 cells. Most scene changes preserve your chosen sample count. Contour Lab temporarily uses 17 for cell inspection; leaving it restores your preference. Painted mode starts with 16 samples.
 
 Zoom with the slider or wheel; pan with Pan or Shift-drag; Fit view restores the whole field. The plot normally has an 8 CSS pixel inset. Sample labels stay centered at their true coordinates and are clipped at canvas edges; enabling values never changes the plot transform. Hints overlay the plot and never move it. Arrow keys change focused dropdowns directly, skipping disabled options; Enter, Space and Alt+Down retain normal opening behavior.
+
+Edit shows compact Move, Size, Rotate and Strength grips with numeric values and hover feedback. Start a parameter drag with Alt for fine adjustment. Selected groups show a box around member positions/sizes and highlight their members; resizing and rotation keep the visible group center fixed where the group's own motion bounds permit it, while retaining local member frames. A status message identifies constrained transforms. Multiple selections share a centered Move grip. These guides appear only in Edit.
 
 Diagnostics show FPS, worker computation, delivery/queue/unpacking overhead, drawing time and simulation time. FPS uses a rolling redraw window reset on scene changes and playback changes. Timings are observations of the current browser, not guaranteed frame rates.
 

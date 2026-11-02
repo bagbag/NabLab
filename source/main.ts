@@ -3,7 +3,7 @@ import type { AutoThresholdConfig, AutoThresholdRule, AutoThresholdState } from 
 import { sourceColorHex, sourceColorPalette } from './colors.ts';
 import type { SourceColorMixMode } from './colors.ts';
 import { addCompositionNode, advanceComposition, composeCompositionFrames, compositionActorEvaluate, compositionActorRadius, compositionTransformPoint, compositionTransformVector, compositionWorldEntries, deleteCompositionNodes, findCompositionNode, groupCompositionNodes, groupNode, identityCompositionFrame, inverseCompositionFrame, mapComposition, reparentCompositionNode, resolveCompositionMotion, sourceNode, transformCompositionOrbit, transformCompositionWander, ungroupCompositionNode, updateCompositionNode, worldCompositionSource } from './composition.ts';
-import type { CompositionMotion, CompositionNode, CompositionWorldEntry, GroupNode, ResolvedCompositionMotion, SourceNode } from './composition.ts';
+import type { CompositionFrame, CompositionMotion, CompositionNode, CompositionWorldEntry, GroupNode, ResolvedCompositionMotion, SourceNode } from './composition.ts';
 import { defaultMotionSettings, sourceFormulas } from './field.ts';
 import type { CombineMethod, FieldSource, MotionMode, MotionSettings } from './field.ts';
 import { copyLook, createLook, lookAvailable, lookKeys, lookPresets, paletteDefaultBounds } from './looks.ts';
@@ -54,7 +54,8 @@ let maskThreshold=NaN;
 let pickRevision=0;
 let dragStart:Point|null=null;
 let dragSources:FieldSource[]=[];
-type ObjectTransform={id:string;property:'radius'|'strength'|'rotation';node:CompositionNode;center:Point;start:Point;distance:number;angle:number};
+type ObjectTransform={id:string;property:'radius'|'strength'|'rotation';node:CompositionNode;actor:FieldSource;center:Point;frameCenter:Point;parentFrame:CompositionFrame;start:Point;distance:number;angle:number;fine:boolean};
+let hoveredObjectHandle:ObjectHandle['property']|null=null;
 type DragTarget={point:Point;origin:Point;sources:FieldSource[];transform?:ObjectTransform};
 let transformStart:ObjectTransform|null=null;
 let dragTarget:DragTarget|null=null,dragPump:Promise<void>|null=null;
@@ -490,7 +491,7 @@ function renderNow(forceUI=true,targetCanvas:HTMLCanvasElement=canvas,override?:
   const canvas=targetCanvas,ctx=opaque2D(canvas),primary=canvas===byId('canvas');
   const living=experiment==='living',viewMode=override??(living?committedLiving.view:(fieldViews.find(id=>enabled(id))??'shadingNone')),rect=syncViewport(canvas),width=Math.max(1,rect.width);
   const size=Math.max(1,Math.round(width*(window.devicePixelRatio||1)));
-  const canvasKey=JSON.stringify([fieldVersion,n,size,width,camera.zoom,camera.x,camera.y,mode,selected,!living?hover:null,thresholdLevel(),viewMode,byId<HTMLSelectElement>('cyclicIntensity').value,ambiguity.value,['contour','levels','gradient','grid','points','values','markers','diagram','orbitPaths','coloredLevels','editHandles'].map(enabled),byId<HTMLInputElement>('levelCount').value,byId<HTMLSelectElement>('heatPalette').value,byId<HTMLInputElement>('heatBoost').value,displayedColorBounds(),byId<HTMLInputElement>('arrowDensity').value,[...selectedNodes].sort(),byId<HTMLSelectElement>('motion').value]);
+  const canvasKey=JSON.stringify([fieldVersion,n,size,width,camera.zoom,camera.x,camera.y,mode,selected,!living?hover:null,hoveredObjectHandle,gesture==='transform'?transformStart?.property:gesture==='source'?'move':null,thresholdLevel(),viewMode,byId<HTMLSelectElement>('cyclicIntensity').value,ambiguity.value,['contour','levels','gradient','grid','points','values','markers','diagram','orbitPaths','coloredLevels','editHandles'].map(enabled),byId<HTMLInputElement>('levelCount').value,byId<HTMLSelectElement>('heatPalette').value,byId<HTMLInputElement>('heatBoost').value,displayedColorBounds(),byId<HTMLInputElement>('arrowDensity').value,[...selectedNodes].sort(),byId<HTMLSelectElement>('motion').value]);
   const drewCanvas=canvasKey!==lastCanvasKeys.get(canvas);
   if(drewCanvas){
   if(canvas.width!==size||canvas.height!==size) canvas.width=canvas.height=size;
@@ -718,11 +719,22 @@ function selectionDragActors():FieldSource[]{
   });
 }
 type ObjectHandle={property:'move'|'radius'|'strength'|'rotation';point:Point};
-function objectHandles():{node:CompositionNode;center:Point;handles:ObjectHandle[]}|null{
-  if(selectedNodes.size!==1)return null;const entry=worldEntries(committedLiving.root).find(entry=>selectedNodes.has(entry.node.id));if(!entry?.enabled)return null;
-  const {node,frame,parentFrame}=entry,center={x:frame.x,y:frame.y},pixel=1/(viewport.width*viewport.span*camera.zoom),radius=Math.max(36*pixel,(node.kind==='source'?node.radius:compositionActorRadius(node))*parentFrame.size),angle=frame.rotation;
+function objectHandles():{node:CompositionNode|null;center:Point;corners:Point[];members:FieldSource[];handles:ObjectHandle[];label:string}|null{
+  const entries=worldEntries(committedLiving.root).filter(entry=>selectedNodes.has(entry.node.id)&&entry.enabled);if(!entries.length)return null;
+  const entry=selectedNodes.size===1?entries[0]:null,node=entry?.node??null,angle=entry?.frame.rotation??0;
+  const ids=new Set(entries.flatMap(entry=>compositionIds(entry.node))),members=worldSources(committedLiving.root).filter(source=>ids.has(source.id)&&source.enabled!==false);
+  const origin=entry?{x:entry.frame.x,y:entry.frame.y}:{x:0,y:0},c=Math.cos(angle),s=Math.sin(angle);
+  const extents=members.map(source=>({x:c*(source.x-origin.x)+s*(source.y-origin.y),y:-s*(source.x-origin.x)+c*(source.y-origin.y),radius:source.radius}));
+  if(!extents.length)for(const selected of entries)extents.push({x:c*(selected.frame.x-origin.x)+s*(selected.frame.y-origin.y),y:-s*(selected.frame.x-origin.x)+c*(selected.frame.y-origin.y),radius:0});
+  const left=Math.min(...extents.map(p=>p.x-p.radius)),right=Math.max(...extents.map(p=>p.x+p.radius)),top=Math.min(...extents.map(p=>p.y-p.radius)),bottom=Math.max(...extents.map(p=>p.y+p.radius));
+  const toWorld=(x:number,y:number):Point=>({x:origin.x+c*x-s*y,y:origin.y+s*x+c*y});
+  const center=node?.kind==='source'?origin:toWorld((left+right)/2,(top+bottom)/2),pixel=1/(viewport.width*viewport.span*camera.zoom);
+  // Controls remain screen-sized; object extents are shown separately rather than stretching the arms.
+  const radius=(node?.kind==='source'?Math.max(36,Math.min(64,(members[0]?.radius??0)/pixel)):64)*pixel;
   const at=(r:number,a:number):Point=>({x:center.x+Math.cos(a)*r,y:center.y+Math.sin(a)*r});
-  return {node,center,handles:[...(node.kind==='group'?[{property:'move' as const,point:center}]:[]),{property:'radius',point:at(radius,angle)},{property:'rotation',point:at(radius+24*pixel,angle-Math.PI/2)},{property:'strength',point:at(radius+24*pixel,angle+Math.PI/2)}]};
+  const handles:ObjectHandle[]=[{property:'move',point:center}];
+  if(node)handles.push({property:'radius',point:at(radius,angle)},{property:'rotation',point:at(radius+20*pixel,angle-Math.PI/2)},{property:'strength',point:at(54*pixel,angle+Math.PI/2)});
+  return {node,center,handles,members,corners:node?.kind==='source'?[]:[toWorld(left,top),toWorld(right,top),toWorld(right,bottom),toWorld(left,bottom)],label:node?.name??`${selectedNodes.size} selected`};
 }
 function pickObjectHandle(point:Point,pixels:number):ObjectHandle|null{
   const geometry=objectHandles();if(!geometry)return null;
@@ -731,15 +743,37 @@ function pickObjectHandle(point:Point,pixels:number):ObjectHandle|null{
 }
 function drawObjectHandles(ctx:CanvasRenderingContext2D,width:number,size:number):void{
   const geometry=objectHandles();if(!geometry)return;const center={x:view(geometry.center.x,'x'),y:view(geometry.center.y,'y')};
-  ctx.save();ctx.strokeStyle='#dce9ff88';ctx.lineWidth=1/width;
-  for(const handle of geometry.handles){const x=view(handle.point.x,'x'),y=view(handle.point.y,'y');ctx.beginPath();ctx.moveTo(center.x,center.y);ctx.lineTo(x,y);ctx.stroke();ctx.beginPath();ctx.arc(x,y,(handle.property==='move'?8:5)/width,0,Math.PI*2);ctx.fillStyle=handle.property==='strength'?'#f8bc70':handle.property==='rotation'?'#a697ff':'#70dfc4';ctx.fill();ctx.strokeStyle='#fff';ctx.stroke();
-    withPixelText(ctx,width,size,()=>{ctx.font='10px system-ui';ctx.textAlign='left';ctx.fillStyle='#e9edf7';ctx.fillText(handle.property==='move'?geometry.node.name:handle.property==='radius'?'Size':handle.property==='rotation'?'Rotate':'Strength',x*width+9,y*width+3);});
+  ctx.save();ctx.strokeStyle='#a3e9dbb0';ctx.lineWidth=1/width;ctx.setLineDash([4/width,4/width]);
+  if(geometry.corners.length){ctx.beginPath();geometry.corners.forEach((p,i)=>{const x=view(p.x,'x'),y=view(p.y,'y');if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.closePath();ctx.fillStyle='#70dfc40b';ctx.fill();ctx.stroke();}
+  for(const source of geometry.members){ctx.beginPath();ctx.arc(view(source.x,'x'),view(source.y,'y'),15/width,0,Math.PI*2);ctx.stroke();}
+  if(geometry.node?.kind==='source'&&geometry.members[0]){ctx.beginPath();ctx.arc(center.x,center.y,geometry.members[0].radius*viewport.span*camera.zoom,0,Math.PI*2);ctx.stroke();}
+  ctx.setLineDash([]);
+  const active=gesture==='transform'?transformStart?.property:gesture==='source'?'move':null;
+  for(const handle of geometry.handles){
+    const x=view(handle.point.x,'x'),y=view(handle.point.y,'y'),hot=handle.property===(active??hoveredObjectHandle);
+    ctx.strokeStyle=hot?'#fff':'#dce9ff88';ctx.lineWidth=(hot?2:1)/width;
+    if(handle.property!=='move'){ctx.beginPath();ctx.moveTo(center.x,center.y);ctx.lineTo(x,y);ctx.stroke();}
+    ctx.beginPath();ctx.arc(x,y,(handle.property==='move'?8:hot?7:5)/width,0,Math.PI*2);ctx.fillStyle=handle.property==='strength'?'#f8bc70':handle.property==='rotation'?'#a697ff':handle.property==='move'?'#172539':'#70dfc4';
+    if(handle.property!=='move'||geometry.node?.kind!=='source'||!enabled('markers'))ctx.fill();ctx.stroke();
+    const node=geometry.node,label=handle.property==='move'?geometry.label.length>24?geometry.label.slice(0,23)+'…':geometry.label:handle.property==='radius'?'Size':handle.property==='rotation'?'Rotate':'Strength';
+    const value=!node||handle.property==='move'?'':handle.property==='radius'?(node.kind==='group'?node.size:node.radius).toFixed(2):handle.property==='rotation'?`${((node.rotation??0)*180/Math.PI).toFixed(2)}°`:node.strength.toFixed(2);
+    withPixelText(ctx,width,size,()=>{
+      ctx.font='11px system-ui';ctx.textAlign='left';const labelWidth=ctx.measureText(label).width,total=labelWidth+(value?ctx.measureText(value).width+6:0),margin=12;
+      const dx=x-center.x,dy=y-center.y,labelX=Math.abs(dx)<.01?x*width-total/2:dx<0?x*width-total-11:x*width+11;
+      const left=Math.max(margin,Math.min(width-margin-total,labelX)),top=Math.max(margin+10,Math.min(width-margin,y*width+(handle.property==='move'?-15:Math.abs(dx)<.01?dy<0?-12:20:4)));
+      ctx.fillStyle=hot?'#101725f2':'#101725d9';ctx.fillRect(left-4,top-11,total+8,16);ctx.fillStyle='#e9edf7';ctx.fillText(label,left,top);if(value){ctx.fillStyle='#b7dccc';ctx.fillText(value,left+labelWidth+6,top);}
+    });
   }ctx.restore();
+}
+function updateEditingCursor():void{
+  const property=mode==='draw'&&experiment==='living'&&enabled('editHandles')?hoveredObjectHandle:null;
+  interactionCanvas.style.cursor=mode==='pan'||gesture==='pan'?gesture==='pan'?'grabbing':'grab':gesture==='source'?'grabbing':property==='move'?'grab':property==='radius'?'ew-resize':property==='strength'?'ns-resize':property==='rotation'?'crosshair':'crosshair';
+  interactionCanvas.title=property==='move'?'Drag selection':property?`${property==='radius'?'Size':property==='rotation'?'Rotate':'Strength'}: drag to adjust; Alt-drag for fine adjustment.`:'';
 }
 function finishStroke(cancelDrag=true): void {
   if(cancelDrag)dragTarget=null;
   if(strokeSnapshot){undoHistory.push(strokeSnapshot);if(undoHistory.length>100)undoHistory.shift();}
-  strokeSnapshot=null;activePointer=null;gesture=null;previousPointer=null;transformStart=null;
+  strokeSnapshot=null;activePointer=null;gesture=null;previousPointer=null;transformStart=null;hoveredObjectHandle=null;updateEditingCursor();
 }
 function undo(): void {
   if(experiment!=='painted'||activePointer!==null)return;
@@ -791,10 +825,23 @@ function queueSourceDrag(target:DragTarget):Promise<void>{
     while(dragTarget){
       const current=dragTarget;dragTarget=null;
       if(current.transform){
-        const edit=current.transform,deltaAngle=Math.atan2(current.point.y-edit.center.y,current.point.x-edit.center.x)-edit.angle;
+        const edit=current.transform,turn=Math.atan2(current.point.y-edit.center.y,current.point.x-edit.center.x)-edit.angle,deltaAngle=Math.atan2(Math.sin(turn),Math.cos(turn)),sensitivity=edit.fine?.1:1;
         const size=edit.node.kind==='group'?edit.node.size:edit.node.radius;
-        const value=edit.property==='rotation'?Math.atan2(Math.sin((edit.node.rotation??0)+deltaAngle),Math.cos((edit.node.rotation??0)+deltaAngle)):edit.property==='strength'?Math.max(-5,Math.min(5,edit.node.strength+(edit.start.y-current.point.y)*viewport.width*viewport.span*camera.zoom/60)):Math.max(.02,Math.min(edit.node.kind==='group'?3:.5,size*Math.hypot(current.point.x-edit.center.x,current.point.y-edit.center.y)/edit.distance));
-        const root=updateCompositionNode(desiredLiving.root,edit.id,node=>edit.property==='radius'&&node.kind==='group'?{...node,size:value}:{...node,[edit.property]:value});
+        const value=edit.property==='rotation'?Math.atan2(Math.sin((edit.node.rotation??0)+deltaAngle*sensitivity),Math.cos((edit.node.rotation??0)+deltaAngle*sensitivity)):edit.property==='strength'?Math.max(-5,Math.min(5,edit.node.strength+(edit.start.y-current.point.y)*viewport.width*viewport.span*camera.zoom/60*sensitivity)):Math.max(.02,Math.min(edit.node.kind==='group'?3:.5,size*(1+(Math.hypot(current.point.x-edit.center.x,current.point.y-edit.center.y)/edit.distance-1)*sensitivity)));
+        const root=updateCompositionNode(desiredLiving.root,edit.id,node=>{
+          const changed=edit.property==='radius'&&node.kind==='group'?{...node,size:value}:{...node,[edit.property]:value};
+          if(node.kind!=='group'||edit.property==='strength')return changed;
+          // Keep the visible center fixed where the group's own motion bounds permit it.
+          const ratio=edit.property==='radius'?value/size:1,turn=edit.property==='rotation'?value-edit.node.rotation!:0,c=Math.cos(turn),s=Math.sin(turn);
+          const dx=edit.frameCenter.x-edit.center.x,dy=edit.frameCenter.y-edit.center.y;
+          const requested={x:edit.center.x+ratio*(c*dx-s*dy)-edit.frameCenter.x,y:edit.center.y+ratio*(s*dx+c*dy)-edit.frameCenter.y};
+          const allowed=constrainMotionDrag(desiredLiving.root,[edit.actor],requested.x,requested.y);
+          const position=allowed.x===0&&allowed.y===0?{x:edit.node.x,y:edit.node.y}:compositionTransformPoint(inverseCompositionFrame(edit.parentFrame),edit.frameCenter.x+allowed.x,edit.frameCenter.y+allowed.y);
+          if(Math.hypot(allowed.x-requested.x,allowed.y-requested.y)>1e-12)byId('selectionStatus').textContent='Motion bounds limit this transform.';
+          else if(byId('selectionStatus').textContent==='Motion bounds limit this transform.')byId('selectionStatus').textContent='';
+          const delta={x:position.x-edit.node.x,y:position.y-edit.node.y};
+          return {...changed,x:position.x,y:position.y,...(edit.node.orbit?{orbit:{...edit.node.orbit,cx:edit.node.orbit.cx+delta.x,cy:edit.node.orbit.cy+delta.y}}:{}),...(edit.node.wander?{wander:{...edit.node.wander,cx:edit.node.wander.cx+delta.x,cy:edit.node.wander.cy+delta.y}}:{})};
+        });
         const result=await computeLiving({root});refreshEditor();render();if(result==='failed'){dragTarget=null;break;}continue;
       }
       const xs=current.sources.map(source=>source.x),ys=current.sources.map(source=>source.y);
@@ -817,18 +864,19 @@ function beginSourceDrag(point:Point,pointerId:number):void {
   if(dragPump)sampleRevision++;dragTarget=null;
   dragStart=point;dragSources=selectionDragActors();
   activePointer=pointerId;gesture='source';
+  updateEditingCursor();
 }
 for(const canvas of [byId<HTMLCanvasElement>('canvas'),comparisonCanvas]){
 canvas.addEventListener('pointerdown',event=>{
   if(activePointer!==null||event.button!==0)return;
   interactionCanvas=canvas;const pickToken=++pickRevision;
   event.preventDefault();canvas.setPointerCapture(event.pointerId);
-  if(mode==='pan'||event.shiftKey){activePointer=event.pointerId;gesture='pan';previousPointer={clientX:event.clientX,clientY:event.clientY};return;}
+  if(mode==='pan'||event.shiftKey){activePointer=event.pointerId;gesture='pan';previousPointer={clientX:event.clientX,clientY:event.clientY};updateEditingCursor();return;}
   if(mode==='inspect'){editorRevision++;selected=position(event,false);render();return;}
   if(experiment==='painted'){activePointer=event.pointerId;gesture='paint';previousPointer=null;paint(event);return;}
   const point=world(event),rect=canvas.getBoundingClientRect(),width=rect.width,toggle=event.ctrlKey||event.metaKey;
   const control=enabled('editHandles')?pickObjectHandle(point,event.pointerType==='touch'?18:10):null;
-  if(control){if(control.property==='move'){beginSourceDrag(point,event.pointerId);}else{editorRevision++;const geometry=objectHandles()!;transformStart={id:geometry.node.id,property:control.property,node:geometry.node,center:geometry.center,start:point,distance:Math.hypot(point.x-geometry.center.x,point.y-geometry.center.y),angle:Math.atan2(point.y-geometry.center.y,point.x-geometry.center.x)};activePointer=event.pointerId;gesture='transform';}render();return;}
+  if(control){hoveredObjectHandle=control.property;if(control.property==='move'){beginSourceDrag(point,event.pointerId);}else{editorRevision++;const geometry=objectHandles()!,node=geometry.node!,entry=worldEntries(committedLiving.root).find(entry=>entry.node.id===node.id)!;transformStart={id:node.id,property:control.property,node,actor:selectionDragActors().find(actor=>actor.id===node.id)!,center:geometry.center,frameCenter:{x:entry.frame.x,y:entry.frame.y},parentFrame:entry.parentFrame,start:point,distance:Math.hypot(point.x-geometry.center.x,point.y-geometry.center.y),angle:Math.atan2(point.y-geometry.center.y,point.x-geometry.center.x),fine:event.altKey};activePointer=event.pointerId;gesture='transform';}updateEditingCursor();render();return;}
 
   const handleRadius=event.pointerType==='touch'?22:12;
   const hit=displayedSources().filter(source=>source.enabled!==false).reduce<FieldSource|undefined>((best,source)=>{
@@ -853,15 +901,16 @@ canvas.addEventListener('pointermove',event=>{
   if(activePointer!==null&&interactionCanvas!==canvas)return;interactionCanvas=canvas;
   const target=world(event);pointerTarget=target.x>=0&&target.x<=1&&target.y>=0&&target.y<=1?target:null;
   if(event.pointerId===activePointer)movePointer(event);
-  else if(activePointer===null){hover=position(event,true);if(experiment==='painted')render();}
+  else if(activePointer===null){hover=position(event,true);const next=mode==='draw'&&experiment==='living'&&enabled('editHandles')?pickObjectHandle(target,event.pointerType==='touch'?18:10)?.property??null:null,changed=next!==hoveredObjectHandle;hoveredObjectHandle=next;updateEditingCursor();if(experiment==='painted'||changed)render();}
 });
 canvas.addEventListener('pointerup',event=>{if(event.pointerId!==activePointer)return;void movePointer(event);finishStroke(false);render();});
 for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,event=>{if((event as PointerEvent).pointerId!==activePointer)return;pickRevision++;finishStroke();hover=null;render();});
-canvas.addEventListener('pointerleave',()=>{pointerTarget=null;if(activePointer===null){hover=null;render();}});
+canvas.addEventListener('pointerleave',()=>{pointerTarget=null;if(activePointer===null){hover=null;hoveredObjectHandle=null;updateEditingCursor();render();}});
 canvas.addEventListener('wheel',event=>{interactionCanvas=canvas;event.preventDefault();setZoom(camera.zoom*Math.exp(-event.deltaY*.002),world(event));},{passive:false});
 }
 function setInteractionMode(next:typeof mode):void {
   pickRevision++;editorRevision++;finishStroke();mode=next;
+  for(const surface of [canvas,comparisonCanvas]){surface.style.cursor=mode==='pan'?'grab':'crosshair';surface.title='';}
   for(const button of ['pan','draw','inspect']){byId(button).classList.toggle('active',button===next);setAttr(button,'aria-pressed',String(button===next));}
 }
 for(const id of ['pan','draw','inspect'] as const)byId(id).addEventListener('click',()=>{setInteractionMode(id);render();});

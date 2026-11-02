@@ -792,10 +792,75 @@ test('canvas handles edit size, strength and rotation live without quantizing va
 
 test('selected group center drag carries children without changing local geometry', async () => {
  const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');evaluate('changeSelection([sources[0].id,sources[1].id])');await e.groupSelection.fire('click');
- const before=evaluate('JSON.stringify(editorSelection()[0].children.map(n=>[n.x,n.y,n.radius]))'),world=evaluate('sources[0].x');const start=JSON.parse(evaluate("JSON.stringify({clientX:view(editorSelection()[0].x,'x')*700,clientY:view(editorSelection()[0].y,'y')*700})"));
+ const before=evaluate('JSON.stringify(editorSelection()[0].children.map(n=>[n.x,n.y,n.radius]))'),world=evaluate('sources[0].x');const start=JSON.parse(evaluate("JSON.stringify({clientX:view(objectHandles().center.x,'x')*700,clientY:view(objectHandles().center.y,'y')*700})"));
   e.draw.fire('click');
  e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:start.clientX+20,clientY:start.clientY});e.canvas.fire('pointerup',{clientX:start.clientX+20,clientY:start.clientY});await evaluate('dragPump');
  assert.equal(evaluate('JSON.stringify(editorSelection()[0].children.map(n=>[n.x,n.y,n.radius]))'),before);assert.ok(Math.abs(evaluate('sources[0].x')-world-20/684)<1e-12);
+});
+
+async function asymmetricGroupEditor() {
+ const app=explorer(),e=app.elements; e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
+ await app.evaluate(`computeLiving({root:groupNode('root',[groupNode('outer',[groupNode('g',[
+  sourceNode({...sources[0],id:'a',x:.2,y:.3,radius:.04,vx:0,vy:0}),
+  sourceNode({...sources[1],id:'b',x:.6,y:.7,radius:.08,vx:0,vy:0})
+ ],{x:.35,y:.6,size:.8,rotation:.4})],{x:.55,y:.45,size:.7,rotation:-.2})])})`);
+ app.evaluate("changeSelection(['g'])");e.draw.fire('click');return app;
+}
+
+test('editing group bounds use descendant sizes and compact handles at every zoom without changing its frame', async () => {
+ const {evaluate}=await asymmetricGroupEditor();
+ const before=evaluate('JSON.stringify(committedLiving.root)');
+ const expected=JSON.parse(evaluate("JSON.stringify(compositionTransformPoint(worldEntries(committedLiving.root).find(e=>e.node.id==='g').frame,.42,.52))"));
+ const center=JSON.parse(evaluate('JSON.stringify(objectHandles().center)'));
+ assert.ok(Math.hypot(center.x-expected.x,center.y-expected.y)<1e-12);
+ assert.equal(evaluate('JSON.stringify(committedLiving.root)'),before);
+ for(const zoom of [.5,1,4]) {
+  evaluate(`setZoom(${zoom});syncViewport()`);
+  assert.equal(evaluate('objectHandles().handles.filter(h=>h.property!==\'move\').every(h=>Math.hypot(h.point.x-objectHandles().center.x,h.point.y-objectHandles().center.y)*viewport.width*viewport.span*camera.zoom<=90)'),true);
+  assert.equal(evaluate('objectHandles().handles.every(h=>pickObjectHandle(h.point,10)?.property===h.property)'),true);
+ }
+});
+
+test('group size and rotation gestures keep the visible selection center fixed inside a rotated parent', async () => {
+ const {elements:e,evaluate}=await asymmetricGroupEditor();
+ const center=JSON.parse(evaluate('JSON.stringify(objectHandles().center)'));
+ const locals=evaluate("JSON.stringify(findCompositionNode(committedLiving.root,'g').children.map(n=>[n.x,n.y,n.radius]))");
+ const drag=async(property,scale,angle)=>{
+  const {start,end}=JSON.parse(evaluate(`JSON.stringify((()=>{const h=objectHandles().handles.find(h=>h.property==='${property}').point,c=objectHandles().center,dx=h.x-c.x,dy=h.y-c.y,a=${angle};return {start:{clientX:view(h.x,'x')*700,clientY:view(h.y,'y')*700},end:{clientX:view(c.x+${scale}*(Math.cos(a)*dx-Math.sin(a)*dy),'x')*700,clientY:view(c.y+${scale}*(Math.sin(a)*dx+Math.cos(a)*dy),'y')*700}}})())`));
+  e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',end);e.canvas.fire('pointerup',end);await evaluate('dragPump');
+  const after=JSON.parse(evaluate('JSON.stringify(objectHandles().center)'));
+  assert.ok(Math.hypot(after.x-center.x,after.y-center.y)<1e-12);
+ };
+ await drag('radius',1.2,0);assert.ok(Math.abs(evaluate("findCompositionNode(committedLiving.root,'g').size")-.96)<1e-12);
+ await drag('rotation',1,Math.PI/3);assert.ok(Math.abs(evaluate("findCompositionNode(committedLiving.root,'g').rotation")-(.4+Math.PI/3))<1e-12);
+ assert.equal(evaluate("JSON.stringify(findCompositionNode(committedLiving.root,'g').children.map(n=>[n.x,n.y,n.radius]))"),locals);
+});
+
+test('multiple selected sources have one move grip and editing hover feedback clears outside Edit', async () => {
+ const {elements:e,evaluate}=await asymmetricGroupEditor();evaluate("changeSelection(['a','b'])");
+ assert.equal(evaluate("objectHandles().handles.map(h=>h.property).join(',')"),'move');
+ const point=JSON.parse(evaluate("JSON.stringify((()=>{const p=objectHandles().center;return {clientX:view(p.x,'x')*700,clientY:view(p.y,'y')*700};})())"));
+ e.canvas.fire('pointermove',point);assert.equal(e.canvas.style.cursor,'grab');
+ e.pan.fire('click');assert.equal(evaluate('hoveredObjectHandle'),null);assert.equal(e.canvas.style.cursor,'grab');
+});
+
+test('Alt-drag adjusts a source strength finely without rounding or changing its geometry', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');e.draw.fire('click');
+ const radius=evaluate('sources[0].radius'),start=JSON.parse(evaluate("JSON.stringify((()=>{const p=objectHandles().handles.find(h=>h.property==='strength').point;return {clientX:view(p.x,'x')*700,clientY:view(p.y,'y')*700};})())"));
+ e.canvas.fire('pointerdown',{...start,altKey:true});const end={clientX:start.clientX,clientY:start.clientY-17};e.canvas.fire('pointermove',end);e.canvas.fire('pointerup',end);await evaluate('dragPump');
+ assert.ok(Math.abs(evaluate('sources[0].strength')-(1+17/600))<1e-12);assert.equal(evaluate('sources[0].radius'),radius);
+});
+
+test('centered group transforms respect an orbit touching its motion bounds and playback continues', async () => {
+ const {elements:e,evaluate}=await asymmetricGroupEditor();
+ await evaluate("computeLiving({root:updateCompositionNode(desiredLiving.root,'g',node=>({...node,x:.9,y:.6,motion:{mode:'orbit'},orbit:{cx:.9,cy:.5,rx:.1,ry:.1,angle:0,phase:Math.PI/2,speed:.5}}))})");
+ const orbit=JSON.parse(evaluate("JSON.stringify(findCompositionNode(committedLiving.root,'g').orbit)"));
+ const {start,end}=JSON.parse(evaluate("JSON.stringify((()=>{const c=objectHandles().center,p=objectHandles().handles.find(h=>h.property==='radius').point;return {start:{clientX:view(p.x,'x')*700,clientY:view(p.y,'y')*700},end:{clientX:view(c.x+(p.x-c.x)*1.5,'x')*700,clientY:view(c.y+(p.y-c.y)*1.5,'y')*700}}})())"));
+ e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',end);e.canvas.fire('pointerup',end);await evaluate('dragPump');
+ assert.ok(Math.abs(evaluate("findCompositionNode(committedLiving.root,'g').size")-1.2)<1e-12);
+ const after=JSON.parse(evaluate("JSON.stringify(findCompositionNode(committedLiving.root,'g').orbit)"));
+ assert.equal(await evaluate('advance(1)'),true);assert.equal(e.sceneError.hidden,true);
+ for(const key of ['cx','cy','rx','ry','angle','phase','speed'])assert.ok(Math.abs(after[key]-orbit[key])<1e-12);
 });
 
 test('dragging a member of a scaled group stays inside its moving motion domain', async () => {
