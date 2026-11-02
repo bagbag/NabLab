@@ -5,8 +5,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 
 const model = runInNewContext(`${stripTypeScriptTypes(readFileSync(new URL('../field.ts', import.meta.url), 'utf8'))}
-({ sourceFormulas, compileJavaScript, combineValues, createSources, sampleLivingField, advanceSources, sourcePhaseAt, defaultMotionSettings, orbitalPosition, validateWanderRegion })`, {}, { timeout: 1000 });
-const { sourceFormulas, compileJavaScript, combineValues, createSources, sampleLivingField, advanceSources, sourcePhaseAt, defaultMotionSettings, orbitalPosition, validateWanderRegion } = model;
+({ sourceFormulas, compileJavaScript, combineValues, createSources, sampleLivingField, advanceSources, sourcePhaseAt, defaultMotionSettings, orbitalPosition, validateWanderRegion, scaleSourceValue, isSourceEnabled, prepareLeafKernel, leafLocalCoordinates, advanceSourceTargets })`, {}, { timeout: 1000 });
+const { sourceFormulas, compileJavaScript, combineValues, createSources, sampleLivingField, advanceSources, sourcePhaseAt, defaultMotionSettings, orbitalPosition, validateWanderRegion, scaleSourceValue, isSourceEnabled, prepareLeafKernel, leafLocalCoordinates, advanceSourceTargets } = model;
 const plain = value => JSON.parse(JSON.stringify(value));
 const near = (actual, expected, epsilon = 1e-12) => assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} ≈ ${expected}`);
 function source(overrides = {}) {
@@ -157,9 +157,9 @@ test('temporal sampling: custom function receives simulation time, default zero 
 });
 
 test('combinations: signed values, empty fields, RSS and invalid results', () => {
-  for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss']) assert.equal(combineValues([], method), 0);
+  for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']) assert.equal(combineValues([], method), 0);
   const values = [-3, 4, -2];
-  for (const [method, expected] of [['sum', -1], ['mean', -1/3], ['max', 4], ['min', -3], ['product', 24], ['rss', Math.sqrt(29)]]) {
+  for (const [method, expected] of [['sum', -1], ['mean', -1/3], ['max', 4], ['min', -3], ['product', 24], ['rss', Math.sqrt(29)], ['subtract', -5]]) {
     near(combineValues(values, method), expected);
   }
   assert.equal(combineValues([-2, -1], 'max'), -1);
@@ -197,7 +197,7 @@ test('sampling: world endpoints, local coordinates, strength, no mutation and re
   const fine = sampleLivingField(sources, 5, 'sum');
   for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) assert.equal(coarse[y][x], fine[y*2][x*2]);
   assert.deepEqual(plain(sampleLivingField(sources, 3, 'sum')), plain(coarse));
-  for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss']) {
+  for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']) {
     assert.deepEqual(plain(sampleLivingField([], 2, method)), [[0,0],[0,0]]);
   }
   for (const n of [0, 1, -1, 2.5, NaN, Infinity]) assert.throws(() => sampleLivingField([], n, 'sum'), /grid|n|size/i);
@@ -284,7 +284,7 @@ test('motion: attraction, repulsion, overlap stability, speed cap, bounds and de
 // Reference the public formula/combine contracts independently of sampler internals.
 function referenceSample(sources, n, method, t = 0) {
   return Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) =>
-    combineValues(sources.map(s => s.strength * s.evaluate((x/(n-1)-s.x)/s.radius, (y/(n-1)-s.y)/s.radius, t, s.softness ?? 0.12)), method)));
+    combineValues(sources.map(s => scaleSourceValue(s, s.evaluate((x/(n-1)-s.x)/s.radius, (y/(n-1)-s.y)/s.radius, t, s.softness ?? 0.12))), method)));
 }
 
 test('sampling: all reducers match signed native, mixed presets and custom reference fields', () => {
@@ -292,7 +292,7 @@ test('sampling: all reducers match signed native, mixed presets and custom refer
   const presets = sourceFormulas.map((p, i) => source({ id: p.id, shape: p.id, evaluate: p.evaluate, strength: i % 2 ? -0.1 : 0.1 }));
   const custom = [source({ evaluate: (x,y,t) => Math.sin(x-y+t), strength: -2 }), source()];
   for (const sources of [native, presets, custom, [...native, ...custom]]) {
-    for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss']) {
+    for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']) {
       const actual = sampleLivingField(sources, 17, method, 0.7);
       const expected = referenceSample(sources, 17, method, 0.7);
       for (let y = 0; y < 17; y++) for (let x = 0; x < 17; x++) near(actual[y][x], expected[y][x], 2e-14);
@@ -340,9 +340,10 @@ test('sampling: Gaussian threshold neighborhoods retain reference accuracy and b
     }
     assert.equal(actual[0][0], strength);
   }
-  for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss']) {
+  for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']) {
     const sources = [source({ evaluate: () => 1e6 }), source({ evaluate: () => 1e6 })];
     if (['mean', 'max', 'min'].includes(method)) assert.equal(sampleLivingField(sources, 2, method)[0][0], 1e6);
+    else if (method === 'subtract') assert.equal(sampleLivingField(sources, 2, method)[0][0], 0);
     else assert.throws(() => sampleLivingField(sources, 2, method), /Combined sample \[0, 0\].*test-source.*1e6/);
     sources[0].evaluate = () => 0.25; sources[1].evaluate = () => -0.5;
     near(sampleLivingField(sources, 2, method)[0][0], combineValues([0.25,-0.5], method));
@@ -746,8 +747,8 @@ test('flow: only two native-noise calls per source/substep with advancing simula
 
 
 test('motion settings: full defaults and inclusive limits, invalid configurations reject atomically',()=>{
-  assert.deepEqual(plain(defaultMotionSettings),{cohesion:1,spacing:1,activity:.4,swirl:1,vortexRadius:.26,flowScale:3,flowChange:1});
-  const limits={cohesion:[.1,3],spacing:[.3,2],activity:[0,1],swirl:[0,3],vortexRadius:[.05,.45],flowScale:[.5,8],flowChange:[0,3]};
+  assert.deepEqual(plain(defaultMotionSettings),{cohesion:1,spacing:1,activity:.4,swirl:1,vortexRadius:.26,flowScale:3,flowChange:1,wanderSpeed:1,wanderTurning:1,wanderRadius:1,flowStrength:1,flowInertia:1});
+  const limits={cohesion:[.1,3],spacing:[.3,2],activity:[0,1],swirl:[0,3],vortexRadius:[.05,.45],flowScale:[.5,8],flowChange:[0,3],wanderSpeed:[0,3],wanderTurning:[.25,4],wanderRadius:[.25,1.5],flowStrength:[0,3],flowInertia:[0,3]};
   for(const [key,[low,high]] of Object.entries(limits)) {
     for(const value of [low,high])advanceSources(createSources(),1/60,'attract',undefined,1,{...defaultMotionSettings,[key]:value});
     for(const value of [low-.001,high+.001,NaN,Infinity,'1',undefined]) {
@@ -788,7 +789,7 @@ test('motion knobs: cluster cohesion/spacing, vortex swirl/radius and flow scale
 });
 
 test('motion settings: unrelated modes ignore valid knobs and settings are never mutated',()=>{
-  const extreme=Object.freeze({cohesion:3,spacing:2,activity:1,swirl:3,vortexRadius:.45,flowScale:8,flowChange:3});
+  const extreme=Object.freeze({...defaultMotionSettings,cohesion:3,spacing:2,activity:1,swirl:3,vortexRadius:.45,flowScale:8,flowChange:3,wanderSpeed:3,wanderTurning:4,wanderRadius:1.5,flowStrength:3,flowInertia:3});
   for(const mode of ['drift','repel','collapse','orbit','cursor','still']) {
     const a=createSources(),b=createSources();advanceSources(a,.1,mode,undefined,2);advanceSources(b,.1,mode,undefined,2,extreme);assert.deepEqual(a,b);
   }
@@ -907,7 +908,7 @@ test('noise grid: all reducers match the legacy reference at 512 with signed nat
     {...nativeField.createSources()[2],shape:'custom',evaluate:(x,y,t)=>.1*Math.sin(x+y+t),strength:.7},
   ];
   const values=new Array(3);
-  for(const method of ['sum','mean','min','max','product','rss']) {
+  for(const method of ['sum','mean','min','max','product','rss','subtract']) {
     const actual=nativeField.sampleLivingField(sources,n,method,t);
     for(let y=0;y<n;y++)for(let x=0;x<n;x++) {
       for(let i=0;i<sources.length;i++) {
@@ -1043,4 +1044,211 @@ test('wander: metadata never leaks through tentative copies; zero time and unrel
     const a=source({wander:wanderRegion({outer:NaN})}),b=source();advanceSources([a],.1,mode,undefined,2);advanceSources([b],.1,mode,undefined,2);
     for(const key of ['x','y','vx','vy'])assert.equal(a[key],b[key],mode);
   }
+});
+
+
+test('subtract: first minus the summed remainder, ordered and immutable with existing finite checks',()=>{
+  for(const [values,expected] of [[[],0],[[7],7],[[10,3,2],5],[[3,10,2],-9],[[-3,4,-2],-5],[[2,-3,-4],9],[[1e16,1e16,1],0],[[Number.MAX_VALUE,-Number.MAX_VALUE,Number.MAX_VALUE],Number.MAX_VALUE]]) {
+    const frozen=Object.freeze(values.slice());assert.equal(combineValues(frozen,'subtract'),expected);assert.deepEqual(values,Array.from(frozen));
+  }
+  for(const values of [[NaN],[1,Infinity],[1,NaN]])assert.throws(()=>combineValues(values,'subtract'),/Combined inputs must be finite/);
+  assert.throws(()=>combineValues([0,Number.MAX_VALUE,Number.MAX_VALUE],'subtract'),/Combined result is not finite/);
+  assert.throws(()=>combineValues([Number.MAX_VALUE,-Number.MAX_VALUE],'subtract'),/Combined result is not finite/);
+});
+
+test('subtract: sampling keeps source strengths and calls, native kernels and contextual magnitude errors',()=>{
+  const sources=[source({id:'first',strength:2,evaluate:(x,y,t)=>x+y+t}),source({id:'second',strength:-3,evaluate:()=>.5}),source({id:'third',strength:.4,evaluate:()=>.25})];
+  const before=sources.map(s=>({...s})),grid=sampleLivingField(sources,17,'subtract',2);
+  for(let y=0;y<17;y++)for(let x=0;x<17;x++)near(grid[y][x],2*((x/16-.5)/.5+(y/16-.5)/.5+2)+1.5-.1);
+  assert.deepEqual(sources,before);
+  const million=source({evaluate:()=>1e6});assert.equal(sampleLivingField([million,million,million],2,'subtract')[0][0],-1e6);
+  assert.throws(()=>sampleLivingField([million,million,million,source({evaluate:()=>1})],2,'subtract'),/Combined sample \[0, 0\].*Magnitude exceeds/);
+  let calls=0;const bad=source({id:'bad-rest',strength:0,evaluate:()=>{calls++;throw new Error('rest failure');}});
+  assert.throws(()=>sampleLivingField([source({evaluate:()=>1}),bad],2,'subtract'),/bad-rest.*rest failure/);assert.equal(calls,1);
+  const native=createSources(),actual=sampleLivingField(native,64,'subtract'),expected=referenceSample(native,64,'subtract');
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++)near(actual[y][x],expected[y][x]);
+});
+
+
+test('wander controls: speed, turning and radius affect derived motion without mutating per-source metadata',()=>{
+  const config=overrides=>({...defaultMotionSettings,...overrides});
+  const make=()=>source({id:'controlled',x:.62,y:.5,vx:0,vy:0,wander:Object.freeze(wanderRegion())});
+  const stopped=make(),before={...stopped};advanceSources([stopped],1,'wander',undefined,2,config({wanderSpeed:0}));assert.deepEqual(stopped,before);
+  const slow=make(),fast=make();moveFor([slow],.5,'wander',0,config({wanderSpeed:.3}));moveFor([fast],.5,'wander',0,config({wanderSpeed:2}));assert.ok(separation(fast,make())>separation(slow,make())*2);
+  const gentle=make(),turning=make();moveFor([gentle],3,'wander',2,config({wanderTurning:.25}));moveFor([turning],3,'wander',2,config({wanderTurning:4}));assert.ok(separation(gentle,turning)>.005);
+  const metadata=Object.freeze(wanderRegion({cx:.2,cy:.5,inner:.06,outer:.18,rate:1}));
+  for(const multiplier of [.25,1,1.5]) {
+    const s=source({x:.35,y:.5,wander:metadata});const outer=Math.min(.18*multiplier,.2),inner=.06*(outer/.18);
+    for(let i=0;i<600;i++){advanceSources([s],1/60,'wander',undefined,i/60,config({wanderRadius:multiplier}));const r=Math.hypot(s.x-.2,s.y-.5);assert.ok(r>=inner-1e-12&&r<=outer+1e-12);assert.ok(s.x>=0&&s.x<=1&&s.y>=0&&s.y<=1);}
+    assert.equal(s.wander,metadata);assert.deepEqual(metadata,wanderRegion({cx:.2,cy:.5,inner:.06,outer:.18,rate:1}));
+  }
+});
+
+test('flow controls: strength scales velocity, zero inertia is instant, and positive inertia smooths both modes',()=>{
+  const config=overrides=>({...defaultMotionSettings,flowScale:1,...overrides});
+  const make=()=>source({x:.37,y:.41,vx:0,vy:0});
+  for(const mode of ['flow','turbulent']) {
+    const weak=make(),strong=make();advanceSources([weak],1/60,mode,undefined,2.3,config({flowStrength:.25,flowInertia:0}));advanceSources([strong],1/60,mode,undefined,2.3,config({flowStrength:1,flowInertia:0}));
+    near(strong.vx,weak.vx*4);near(strong.vy,weak.vy*4);
+    const stopped=source({x:.37,y:.41,vx:.1,vy:-.1});advanceSources([stopped],1/60,mode,undefined,2.3,config({flowStrength:0,flowInertia:0}));assert.equal(stopped.vx,0);assert.equal(stopped.vy,0);near(stopped.x,.37);near(stopped.y,.41);
+    const smooth=source({x:.37,y:.41,vx:.1,vy:-.1});advanceSources([smooth],1/60,mode,undefined,2.3,config({flowStrength:0,flowInertia:3}));assert.ok(smooth.vx>0&&smooth.vx<.1&&smooth.vy<0&&smooth.vy>-.1);
+  }
+});
+
+test('turbulent: instantaneous velocity is the oriented curl of the native noise potential',()=>{
+  const p=sourceFormulas.find(p=>p.id==='noise'),config={...defaultMotionSettings,flowScale:1.3,flowChange:.7,flowStrength:.8,flowInertia:0};
+  const x=.37,y=.41,t=2.3,h=.001/config.flowScale,potential=(x,y)=>p.evaluate(x*config.flowScale,y*config.flowScale,t*config.flowChange);
+  const vx=.12*config.flowStrength*(potential(x,y+h)-potential(x,y-h))/(2*h),vy=-.12*config.flowStrength*(potential(x+h,y)-potential(x-h,y))/(2*h);
+  assert.ok(Math.hypot(vx,vy)<.3);
+  const s=source({x,y,vx:0,vy:0});advanceSources([s],1/60,'turbulent',undefined,t,config);near(s.vx,vx,1e-9);near(s.vy,vy,1e-9);
+  const velocity=(x,y)=>{const s=source({x,y,vx:0,vy:0});advanceSources([s],1e-4,'turbulent',undefined,t,{...config,flowScale:2});return s;};
+  const spins=[];
+  for(let y=.15;y<.9;y+=.15)for(let x=.15;x<.9;x+=.15){const d=.001;spins.push((velocity(x+d,y).vy-velocity(x-d,y).vy-velocity(x,y+d).vx+velocity(x,y-d).vx)/(2*d));}
+  assert.ok(Math.min(...spins)<-.01&&Math.max(...spins)>.01,'the field contains circulation of both orientations');
+});
+
+test('turbulent: deterministic evolving trajectories remain bounded and independent of other particles',()=>{
+  const a=createSources(),b=createSources(),solo={...a[0]},initial=a.map(s=>({...s}));let path=0,minRadius=Infinity,maxRadius=0;
+  for(let i=0;i<1200;i++) {
+    const before={...a[0]};advanceSources(a,1/60,'turbulent',undefined,i/60);advanceSources(b,1/60,'turbulent',undefined,i/60);advanceSources([solo],1/60,'turbulent',undefined,i/60);
+    path+=separation(a[0],before);const radius=Math.hypot(a[0].x-.5,a[0].y-.5);minRadius=Math.min(minRadius,radius);maxRadius=Math.max(maxRadius,radius);
+    for(const s of a)assert.ok(s.x>=.02&&s.x<=.98&&s.y>=.02&&s.y<=.98&&Math.hypot(s.vx,s.vy)<=.3+1e-12);
+  }
+  assert.deepEqual(plain(a),plain(b));assert.deepEqual(plain(a[0]),plain(solo));assert.ok(path>.3);assert.ok(maxRadius-minRadius>.03);assert.ok(a.some((s,i)=>separation(s,initial[i])>.05));
+  const early=source({vx:0,vy:0}),late={...early};advanceSources([early],.2,'turbulent',undefined,0);advanceSources([late],.2,'turbulent',undefined,10);assert.ok(Math.hypot(early.vx-late.vx,early.vy-late.vy)>.001);
+});
+
+
+test('new motion settings: extremes stay finite, derived annuli have width, and other modes ignore new knobs',()=>{
+  const extremes=Object.freeze({...defaultMotionSettings,wanderSpeed:3,wanderTurning:4,wanderRadius:1.5,flowStrength:3,flowInertia:0,flowScale:8,flowChange:3});
+  for(const mode of ['wander','flow','turbulent']) {
+    const sources=createSources();for(let i=0;i<600;i++)advanceSources(sources,1/60,mode,undefined,i/60,extremes);
+    for(const s of sources)assert.ok([s.x,s.y,s.vx,s.vy].every(Number.isFinite)&&s.x>=0&&s.x<=1&&s.y>=0&&s.y<=1&&Math.hypot(s.vx,s.vy)<=.3+1e-12);
+    advanceSources(sources,.1,mode,undefined,Number.MAX_VALUE,extremes);assert.ok(sources.every(s=>[s.x,s.y,s.vx,s.vy].every(Number.isFinite)));
+  }
+  const original=Object.freeze(wanderRegion({inner:Number.MIN_VALUE,outer:Number.MIN_VALUE*2})),tiny=source({wander:original});
+  advanceSources([tiny],.1,'wander',undefined,2,{...defaultMotionSettings,wanderRadius:.25});assert.ok([tiny.x,tiny.y,tiny.vx,tiny.vy].every(Number.isFinite));assert.equal(tiny.wander,original);
+  const newOnly={...defaultMotionSettings,wanderSpeed:3,wanderTurning:4,wanderRadius:1.5,flowStrength:3,flowInertia:0};
+  for(const mode of ['drift','attract','repel','collapse','orbit','cursor','still','vortex']) {
+    const a=createSources(),b=createSources();advanceSources(a,.1,mode,undefined,2);advanceSources(b,.1,mode,undefined,2,newOnly);assert.deepEqual(a,b);
+  }
+});
+
+
+test('offset: canonical scaling applies inside strength, validates inputs, and keeps zero strength off',()=>{
+  assert.equal(scaleSourceValue({strength:2},.75),1.5);assert.equal(scaleSourceValue({strength:2,offset:-.5},.75),.5);
+  assert.equal(scaleSourceValue({strength:-2,offset:-.5},.75),-.5);
+  assert.equal(scaleSourceValue({strength:0,offset:1e308},1e308),0);
+  assert.equal(scaleSourceValue(Object.freeze({strength:1,offset:-.5}),.5),0);
+  for(const offset of [NaN,Infinity,-Infinity,null,'0'])assert.throws(()=>scaleSourceValue({strength:1,offset},.5),/offset/);
+  for(const value of [NaN,Infinity,undefined,'1'])assert.throws(()=>scaleSourceValue({strength:0,offset:0},value),/Contribution/);
+  assert.throws(()=>scaleSourceValue({strength:NaN},1),/strength/);assert.throws(()=>scaleSourceValue({strength:1,offset:1e6},1),/Contribution/);
+});
+
+test('offset: native caches and all reducers match scalar shifted contributions without extra evaluations',()=>{
+  for(const id of ['blob','noise','fractal']) {
+    const p=sourceFormulas.find(p=>p.id===id),sources=[source({shape:id,evaluate:p.evaluate,offset:-.5,strength:1.3,radius:.22}),source({shape:id,evaluate:p.evaluate,offset:.25,strength:-.7,x:.3,radius:.31})];
+    for(const method of ['sum','mean','min','max','product','rss','subtract']) {
+      const actual=sampleLivingField(sources,64,method,2.3),expected=referenceSample(sources,64,method,2.3);
+      for(let y=0;y<64;y++)for(let x=0;x<64;x++)near(actual[y][x],expected[y][x],2e-14);
+    }
+  }
+  let calls=0;const s=source({strength:0,offset:100,evaluate(){calls++;return .5;}});assert.ok(sampleLivingField([s],17,'sum').every(row=>row.every(v=>v===0)));assert.equal(calls,17*17);
+  s.evaluate=()=>{throw new Error('offset evaluator error');};assert.throws(()=>sampleLivingField([s],17,'sum'),/test-source.*offset evaluator error/);
+});
+
+test('offset: contextual validation, snapshot semantics, signed limits and phase DC independence',()=>{
+  for(const offset of [NaN,Infinity,null])assert.throws(()=>sampleLivingField([source({offset})],2,'sum'),/test-source.*offset/);
+  const s=source({strength:1,offset:0,evaluate(){this.strength=2;this.offset=.5;return 1;}});
+  assert.deepEqual(plain(sampleLivingField([s],2,'sum')),[[1,3],[3,3]]);
+  const tooLarge=source({strength:2,offset:1e6,evaluate:()=>1});assert.throws(()=>sampleLivingField([tooLarge],2,'sum'),/test-source.*sample \[0, 0\].*Contribution/);
+  const boundary=source({offset:-1e6,evaluate:()=>0});assert.equal(sampleLivingField([boundary],2,'sum')[0][0],-1e6);
+  for(const id of ['wave','reverseWave','verticalWave','radialWave']){const p=sourceFormulas.find(p=>p.id===id),a=source({shape:id,evaluate:p.evaluate}),b={...a,offset:-.5};assert.equal(sourcePhaseAt(a,.2,.3,1),sourcePhaseAt(b,.2,.3,1));}
+});
+
+test('offset: Gaussian rounding at the contribution limit uses the scalar safety decision',()=>{
+  const s={...createSources()[0],x:-1/37,y:-4/41,radius:1,offset:.8};
+  const raw=s.evaluate(-s.x,-s.y,0);
+  s.strength=1e6/(raw+s.offset);
+  assert.ok(s.strength*(Math.exp(-s.x*s.x)*Math.exp(-s.y*s.y)+s.offset)>1e6);
+  assert.equal(sampleLivingField([s],2,'sum')[0][0],1e6);
+});
+
+
+test('catalog families derive from native identity metadata without changing functions or bounds',()=>{
+  for(const p of sourceFormulas){const expected=['noise','fractal'].includes(p.id)?'noise':p.supportsPhase?'waves':'shapes';assert.equal(p.family,expected);assert.deepEqual(plain(p.outputBounds),{min:0,max:1});assert.equal(typeof p.evaluate,'function');}
+  assert.deepEqual(plain(sourceFormulas.filter(p=>p.family==='waves').map(p=>p.id)),['wave','radialWave','reverseWave','verticalWave']);
+  assert.deepEqual(plain(sourceFormulas.filter(p=>p.family==='noise').map(p=>p.id)),['noise','fractal']);
+});
+
+test('enabled: disabled sources skip evaluators, geometry validation and native preparation',()=>{
+  let calls=0;
+  const disabled=source({enabled:false,x:NaN,radius:0,offset:Infinity,evaluate(){calls++;throw new Error('disabled evaluator');}});
+  const unread={enabled:false};for(const key of ['x','y','radius','strength','evaluate'])Object.defineProperty(unread,key,{get(){throw new Error(`disabled ${key} read`);}});
+  for(const method of ['sum','mean','max','min','product','rss','subtract']){
+    assert.deepEqual(plain(sampleLivingField([disabled,unread],3,method)),[[0,0,0],[0,0,0],[0,0,0]]);
+    const active=source({evaluate:()=>2}),expected=method==='subtract'?-2:2;
+    assert.equal(sampleLivingField([disabled,active],2,method)[0][0],expected);
+  }
+  assert.equal(calls,0);
+  for(const shape of ['blob','noise','fractal']){
+    const native=sourceFormulas.find(p=>p.id===shape);
+    assert.equal(sampleLivingField([source({shape,evaluate:native.evaluate,enabled:false,x:NaN})],64,'sum')[0][0],0);
+  }
+  disabled.enabled=true;assert.throws(()=>sampleLivingField([disabled],2,'sum'),/test-source.*finite/);
+});
+
+test('enabled: reducers use only active values and subtract retains the original base identity',()=>{
+  const sources=[source({evaluate:()=>8}),source({enabled:false,evaluate:()=>100}),source({evaluate:()=>2}),source({evaluate:()=>3})];
+  const expected={sum:13,mean:13/3,min:2,max:8,product:48,rss:Math.hypot(8,2,3),subtract:3};
+  for(const [method,value] of Object.entries(expected))near(sampleLivingField(sources,2,method)[0][0],value);
+  sources[0].enabled=false;
+  assert.equal(sampleLivingField(sources,2,'subtract')[0][0],-5);
+  assert.equal(sampleLivingField(sources,2,'mean')[0][0],2.5);
+  sources[2].enabled=false;assert.equal(sampleLivingField(sources,2,'subtract')[0][0],-3);
+  sources[0].enabled=true;assert.equal(sampleLivingField(sources,2,'subtract')[0][0],5);
+  sources[3].enabled=false;assert.equal(sampleLivingField(sources,2,'subtract')[0][0],8);
+});
+
+test('enabled: every motion freezes disabled state and excludes disabled pair forces',()=>{
+  const modes=['drift','attract','repel','orbit','cursor','still','collapse','vortex','flow','wander','turbulent'];
+  for(const mode of modes){
+    const disabled=Object.freeze(source({enabled:false,x:NaN,vx:Infinity,radius:0,orbit:Object.freeze({phase:NaN}),wander:Object.freeze({outer:NaN})}));
+    const active=createSources(),reference=createSources();
+    advanceSources([active[0],disabled,...active.slice(1)],.2,mode,undefined,2);
+    advanceSources(reference,.2,mode,undefined,2);
+    assert.deepEqual(active,reference,mode);assert.ok(Number.isNaN(disabled.x));assert.equal(disabled.vx,Infinity);assert.ok(Number.isNaN(disabled.orbit.phase));
+    assert.doesNotThrow(()=>advanceSources([disabled],.2,mode,undefined,2));
+  }
+});
+
+
+test('enabled: helper defaults true and scaling remains independent of activation',()=>{
+  assert.equal(isSourceEnabled({}),true);assert.equal(isSourceEnabled({enabled:true}),true);assert.equal(isSourceEnabled({enabled:false}),false);
+  assert.equal(scaleSourceValue({enabled:false,strength:2,offset:-.5},1),1);
+  const base=source({enabled:false,evaluate(){throw new Error('base disabled');}}),native={...createSources()[0],x:0,y:0,radius:1,strength:1e6};
+  assert.equal(sampleLivingField([base,native],2,'subtract')[0][0],-1e6);
+});
+
+
+test('leaf kernel: reusable native grids and direct scalar points retain rotation and contextual safety',()=>{
+  for(const id of ['blob','noise','fractal']){
+    const native=sourceFormulas.find(p=>p.id===id),s=source({shape:id,evaluate:native.evaluate,offset:-.3,strength:-1.2}),kernel=prepareLeafKernel(s,17,1.7);
+    for(const [x,y]of [[0,0],[7,12],[16,16]])near(kernel.sample(x,y),kernel.scalar(x,y),2e-14);
+    s.rotation=.7;for(const [x,y]of [[0,0],[7,12],[16,16]])near(kernel.sample(x,y),kernel.scalar(x,y),2e-14);
+  }
+  const s=source({evaluate(){throw new Error('kernel error');}});assert.throws(()=>prepareLeafKernel(s,2).sample(0,0),/test-source.*sample \[0, 0\].*kernel error/);
+});
+
+test('leaf geometry: inverse rotation is canonical and zero rotation retains exact legacy coordinates',()=>{
+  const s=source({x:.2,y:.3,radius:.4});assert.deepEqual(plain(leafLocalCoordinates(s,.7,.1)),{x:(.7-.2)/.4,y:(.1-.3)/.4});
+  s.rotation=Math.PI/2;const local=leafLocalCoordinates(s,.6,.3);near(local.x,0);near(local.y,-1);
+  for(const rotation of [NaN,Infinity,null])assert.throws(()=>sampleLivingField([source({rotation})],2,'sum'),/rotation/);
+  assert.throws(()=>leafLocalCoordinates(s,Infinity,0),/world coordinates/);
+});
+
+test('motion targets: neighbor snapshots stay unadvanced and out-of-domain stationary neighbors remain observable',()=>{
+  const a=source({x:.5,y:.5,vx:0,vy:0}),b=source({id:'neighbor',x:2,y:.5,vx:9,vy:0,orbit:{phase:NaN}}),before=[{...a},{...b}];
+  const proposed=advanceSourceTargets([a,b],[0],1/30,'collapse');assert.ok(proposed[0].x>.5);assert.deepEqual(plain(proposed[1]),plain(b));assert.equal(proposed[1].evaluate,b.evaluate);assert.deepEqual([a,b],before);
+  assert.throws(()=>advanceSourceTargets([a],[1],.1,'drift'),/index/);
 });

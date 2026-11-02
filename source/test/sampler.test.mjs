@@ -20,7 +20,7 @@ function client(Worker, timeout = 1000, code = 'fixture') {
   const urls = new Map();
   const revoked = [];
   let next = 0;
-  const create = runInNewContext(`${strip(read('sampler.ts'))}\ncreateFieldSampler`, {
+  const create = runInNewContext(`${strip(read('colors.ts') + '\n' + read('sampler.ts'))}\ncreateFieldSampler`, {
     Worker, Blob, Array, Uint8ClampedArray, Float32Array, Float64Array, setTimeout, clearTimeout, eval: undefined, Function: undefined,
     URL: {
       createObjectURL(blob) { const url = `blob:test-${++next}`; urls.set(url, blob); return url; },
@@ -43,7 +43,7 @@ function controlled(timeout = 1000) {
   return { ...client(ControlledWorker, timeout), workers };
 }
 
-function threaded(timeout = 1000, code = strip(read('field.ts') + '\n' + read('ranges.ts') + '\n' + read('colors.ts') + '\n' + read('field-worker.ts'))) {
+function threaded(timeout = 1000, code = strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('colors.ts') + '\n' + read('field-worker.ts'))) {
   const workers = [];
   let harness;
   class BrowserWorker {
@@ -693,7 +693,7 @@ test('actual phase skips unsupported/custom code entirely and reports grid/time/
 });
 
 test('actual phase jobs use the watchdog and mixed queues recover after a blocked metadata helper', async t => {
-  const code = strip(read('field.ts') + '\n' + read('ranges.ts') + '\n' + read('colors.ts') + '\n' + read('field-worker.ts') + '\nsourcePhaseAt = () => { while (true) {} };');
+  const code = strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('colors.ts') + '\n' + read('field-worker.ts') + '\nsourcePhaseAt = () => { while (true) {} };');
   const h = threaded(200, code);t.after(() => h.sampler.dispose());
   const wave = source({ shape: 'wave' });
   await assert.rejects(h.sampler.phase([wave], 2), /timed out|timeout/i);assert.equal(h.workers[0].terminated, true);
@@ -910,7 +910,7 @@ test('worker timing includes hydration and computation for every kind and stops 
   environment.Float64Array = class extends Float64Array {
     set(...args) { environment.workerClock += 5;return super.set(...args); }
   };
-  const code = strip(read('field.ts') + '\n' + read('ranges.ts') + '\n' + read('colors.ts') + '\n' + read('field-worker.ts'));
+  const code = strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('colors.ts') + '\n' + read('field-worker.ts'));
   runInNewContext(code + `
     const originalSample=sampleLivingField;sampleLivingField=(...args)=>{workerClock+=11;return originalSample(...args);};
     const originalPhase=sourcePhaseField;sourcePhaseField=(...args)=>{workerClock+=17;return originalPhase(...args);};
@@ -1003,4 +1003,487 @@ test('actual workers transfer and detach field/pixel/phase buffers while preserv
   assert.deepEqual(await inspectTransfers(), [0,0]);
   const pixelsBefore = Array.from(pixels), phaseBefore = Array.from(phase.angles);
   await h.sampler.sample([], 2, 'sum');assert.deepEqual(Array.from(pixels), pixelsBefore);assert.deepEqual(Array.from(phase.angles), phaseBefore);
+});
+
+const forecastDefaults = runInNewContext(strip(read('field.ts')) + '\ndefaultMotionSettings');
+const forecastOptions = (overrides = {}) => ({ mode: 'typical', motion: 'drift', speed: 1,
+  settings: { ...forecastDefaults }, ...overrides });
+
+test('typical requests snapshot motion settings and nested metadata without reading evaluators', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  const options = forecastOptions({ motion: 'orbit', speed: .7 });
+  const orbit = { cx: .5, cy: .5, rx: .2, ry: .1, angle: .2, phase: .3, speed: 1 };
+  const wander = { cx: .5, cy: .5, inner: .1, outer: .3, rate: .5 };
+  const s = source({ orbit, wander });
+  Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
+  const pending = h.sampler.estimate([s], 'sum', 4, 42, options);
+  options.settings.activity = .9; options.speed = 2; orbit.phase = 999; wander.outer = .9;
+  const worker = h.workers[0], message = worker.messages[0];
+  assert.equal(message.kind, 'estimate'); assert.equal(message.seed, 42); assert.equal(message.t, 4);
+  assert.equal(message.options.speed, .7); assert.equal(message.options.settings.activity, .4);
+  assert.equal(message.sources[0].orbit.phase, .3); assert.equal(message.sources[0].wander.outer, .3);
+  assert.equal('evaluate' in message.sources[0], false);
+  worker.reply({ id: message.id, estimate: { min: 0, max: 1, snapshots: 100, samples: 96100 } });
+  assert.equal((await pending).max, 1);
+});
+
+test('legacy/stress and non-estimate requests omit unused motion metadata without touching it', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  const s = source();
+  for (const key of ['orbit', 'wander']) Object.defineProperty(s, key, { get() { throw new Error('Unused motion metadata'); } });
+  for (const start of [() => h.sampler.estimate([s], 'sum'),
+    () => h.sampler.estimate([s], 'sum', 0, 7123, forecastOptions({ mode: 'stress' })),
+    () => h.sampler.sample([s], 2, 'sum')]) {
+    const pending = start(), worker = h.workers[0], message = worker.messages.at(-1);
+    assert.equal('orbit' in message.sources[0], false); assert.equal('wander' in message.sources[0], false);
+    worker.reply({ id: message.id, ...(message.kind === 'estimate'
+      ? { estimate: { min: 0, max: 1, snapshots: 100, samples: 96100 } } : sampleReply(2)) });
+    await pending;
+  }
+});
+
+test('queued typical request retains deep metadata/settings snapshots and stale replies stay ignored', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  const first = h.sampler.estimate([], 'sum');
+  const options = forecastOptions(), s = source({ wander: { cx: .5, cy: .5, inner: 0, outer: .3, rate: 1 } });
+  const latest = h.sampler.estimate([s], 'max', 2, 12, options);
+  options.settings.flowScale = 8; s.wander.outer = .4;
+  assert.equal(await first, null);
+  const worker = h.workers[0], old = worker.messages[0];
+  worker.reply({ id: old.id, estimate: { min: 0, max: 99, snapshots: 100, samples: 96100 } });
+  const message = worker.messages[1];
+  assert.equal(message.options.settings.flowScale, 3); assert.equal(message.sources[0].wander.outer, .3);
+  worker.reply({ id: old.id, error: 'obsolete forecast' });
+  worker.reply({ id: message.id, estimate: { min: 0, max: 2, snapshots: 100, samples: 96100 } });
+  assert.equal((await latest).max, 2);
+});
+
+test('actual typical worker matches real Droplets trajectory, preserves stress default and original state', async t => {
+  const model = runInNewContext(strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('scenes.ts')) + '\n({createScene,estimateTypicalFieldBounds})');
+  const scene = model.createScene('droplets'), options = forecastOptions({ motion: scene.motion, settings: plain(scene.motionSettings), speed: scene.speed });
+  const before = plain(scene.sources);
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  const expected = plain(model.estimateTypicalFieldBounds(scene.sources, scene.method, 2, options));
+  const typical = await h.sampler.estimate(scene.sources, scene.method, 2, 7123, options);
+  assert.deepEqual(typical, expected); assert.ok(typical.max < 2.9 && typical.max > .8);
+  const stress = await h.sampler.estimate(scene.sources, scene.method, 2);
+  assert.equal(stress.max, 3);
+  assert.deepEqual(await h.sampler.estimate(scene.sources, scene.method, 2, 7123, { ...options, mode: 'stress' }), stress);
+  assert.deepEqual(plain(scene.sources), before);
+});
+
+test('actual typical worker retains orbit/wander trajectories, speed and settings', async t => {
+  const model = runInNewContext(strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('scenes.ts')) + '\n({createScene,estimateTypicalFieldBounds})');
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  for (const id of ['solar-system', 'nucleus']) {
+    const scene = model.createScene(id), options = forecastOptions({ motion: scene.motion, settings: plain(scene.motionSettings), speed: scene.speed });
+    const expected = plain(model.estimateTypicalFieldBounds(scene.sources, scene.method, 1, options));
+    assert.deepEqual(await h.sampler.estimate(scene.sources, scene.method, 1, 42, options), expected, id);
+  }
+  const options = forecastOptions({ motion: 'still', speed: 2 });
+  const result = await h.sampler.estimate([source({ shape: 'custom', code: '(x,y,t) => t' })], 'sum', 2, 42, options);
+  assert.ok(Math.abs(result.min - 4) < 1e-12); assert.ok(Math.abs(result.max - 40) < 1e-12);
+});
+
+test('actual typical worker rejects malformed forecast parameters and recovers', async t => {
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  for (const options of [null, forecastOptions({ mode: 'bad' }), forecastOptions({ speed: -1 }), forecastOptions({ speed: Infinity }),
+    forecastOptions({ speed: 1e12 }), forecastOptions({ motion: 'bad' }), forecastOptions({ settings: {} }),
+    forecastOptions({ settings: { ...forecastOptions().settings, activity: 5 } })]) {
+    await assert.rejects(h.sampler.estimate([], 'sum', 0, 1, options), /mode|speed|limit|motion|Motion/);
+  }
+  await assert.rejects(h.sampler.estimate([], 'sum', -1, 1, forecastOptions()), /time/);
+  await assert.rejects(h.sampler.estimate([], 'sum', 0, NaN, forecastOptions()), /seed/);
+  await assert.rejects(h.sampler.estimate([source({ shape: 'custom', code: '() => NaN' })], 'sum', 0, 1, forecastOptions()), /test.*finite/);
+  const corrected = await h.sampler.estimate([], 'sum', 0, 1, forecastOptions());
+  assert.deepEqual(corrected, { min: 0, max: 0, snapshots: 100, samples: 96100 });
+});
+
+test('actual typical watchdog terminates a stale hanging forecast and newest request recovers', async t => {
+  const h = threaded(200); t.after(() => h.sampler.dispose());
+  const hanging = h.sampler.estimate([source({ shape: 'custom', code: '() => { while (true) {} }' })], 'sum', 0, 1, forecastOptions());
+  const obsolete = h.sampler.estimate([], 'sum', 0, 1, forecastOptions());
+  const latest = h.sampler.estimate([source({ shape: 'custom', code: '() => 2' })], 'sum', 0, 1, forecastOptions());
+  assert.equal(await hanging, null); assert.equal(await obsolete, null);
+  assert.equal((await latest).max, 2);
+  assert.equal(h.workers[0].terminated, true); assert.equal(h.workers.length, 2);
+  assert.equal(h.revoked.length, 1);
+});
+
+test('actual worker subtraction composes with samples and both estimate modes', async t => {
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  const sources = [2, -3, 4].map((strength, i) => source({ id: `subtract-${i}`, shape: 'custom', code: '() => 1', strength }));
+  assert.deepEqual(await h.sampler.sample(sources, 2, 'subtract'), [[1, 1], [1, 1]]);
+  const expected = { min: 1, max: 1, snapshots: 100, samples: 96100 };
+  assert.deepEqual(await h.sampler.estimate(sources, 'subtract'), expected);
+  assert.deepEqual(await h.sampler.estimate(sources, 'subtract', 0, 7123, forecastOptions()), expected);
+});
+
+test('all public client requests snapshot optional offset without reading evaluator functions', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  const kinds = ['sample', 'pick', 'mix', 'phase', 'stress', 'typical'];
+  for (const kind of kinds) {
+    const sources = [source(), source({ offset: undefined }), source({ offset: 0 }), source({ offset: -.5 })];
+    for (const s of sources) Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
+    const pending = kind === 'sample' ? h.sampler.sample(sources, 2, 'sum') : kind === 'pick' ? h.sampler.pick(sources, .5, .5)
+      : kind === 'mix' ? h.sampler.mix(sources, 2) : kind === 'phase' ? h.sampler.phase(sources, 2)
+      : h.sampler.estimate(sources, 'sum', 0, 7123, kind === 'typical' ? forecastOptions() : undefined);
+    sources[3].offset = 10;
+    const worker = h.workers[0], message = worker.messages.at(-1);
+    assert.equal('offset' in message.sources[0], false); assert.equal('offset' in message.sources[1], false);
+    assert.equal(message.sources[2].offset, 0); assert.equal(message.sources[3].offset, -.5);
+    assert.ok(message.sources.every(s => !('evaluate' in s)));
+    const payload = kind === 'sample' ? sampleReply(2) : kind === 'pick' ? { sourceId: null } : kind === 'mix' ? { pixels: new Uint8ClampedArray(16) }
+      : kind === 'phase' ? { phase: { angles: new Float32Array(4), weights: new Float32Array(4) } }
+      : { estimate: { min: 0, max: 0, snapshots: 100, samples: 96100 } };
+    worker.reply({ id: message.id, ...payload }); await pending;
+  }
+});
+
+test('queued and in-flight offset changes cannot mutate snapshots or publish obsolete results', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  const s = source({ offset: -.5 });
+  const first = h.sampler.sample([s], 2, 'sum'); s.offset = .25;
+  const latest = h.sampler.sample([s], 2, 'sum'); s.offset = 99;
+  assert.equal(await first, null);
+  const worker = h.workers[0], old = worker.messages[0];
+  assert.equal(old.sources[0].offset, -.5);
+  worker.reply({ id: old.id, ...sampleReply(2, -99), workMs: 99 });
+  const message = worker.messages[1]; assert.equal(message.sources[0].offset, .25);
+  assert.equal(h.sampler.lastWorkerMs, null);
+  worker.reply({ id: old.id, ...sampleReply(2, 999), workMs: 999 });
+  worker.reply({ id: message.id, ...sampleReply(2, .5), workMs: 1 });
+  assert.deepEqual(plain(await latest), [[.5, .5], [.5, .5]]); assert.equal(h.sampler.lastWorkerMs, 1);
+});
+
+test('actual worker samples and mixes offset contributions exactly like the public field/color models', async t => {
+  const model = runInNewContext(strip(read('field.ts') + '\n' + read('colors.ts')) + '\n({sampleLivingField,mixSourceColors})');
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  const sources = [source({ id: 'red', shape: 'custom', code: '() => .25', evaluate: () => .25, strength: 2, offset: -.5, color: '#ff0000' }),
+    source({ id: 'blue', shape: 'custom', code: '() => .25', evaluate: () => .25, strength: -1, offset: -.5, color: '#0000ff' })];
+  for (const method of ['sum', 'subtract', 'mean', 'max', 'min', 'product', 'rss']) {
+    assert.deepEqual(await h.sampler.sample(sources, 3, method), plain(model.sampleLivingField(sources, 3, method)));
+  }
+  for (const mode of ['weighted', 'additive']) {
+    assert.deepEqual(Array.from(await h.sampler.mix(sources, 3, 0, mode)), Array.from(model.mixSourceColors(sources, 3, 0, mode)));
+  }
+  const frozen = source({ shape: 'custom', code: '() => .25', strength: 2, offset: .5 });
+  Object.defineProperty(frozen, 'evaluate', { get() { throw new Error('Client must not evaluate'); } });
+  const pending = h.sampler.sample([frozen], 2, 'sum'); frozen.offset = 99;
+  assert.deepEqual(await pending, [[1.5, 1.5], [1.5, 1.5]]);
+});
+
+test('actual pick uses absolute signed offset contributions, zero cancellation, background and stable ties', async t => {
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  const dc = source({ id: 'dc', shape: 'custom', code: '() => 0', offset: -.6 });
+  const other = source({ id: 'other', shape: 'custom', code: '() => .5' });
+  assert.equal(await h.sampler.pick([dc, other], .5, .5), 'dc');
+  assert.equal(await h.sampler.pick([source({ shape: 'custom', code: '() => 1', offset: -1 })], .5, .5), null);
+  assert.equal(await h.sampler.pick([source({ id: 'background', radius: .001, x: 0, y: 0, offset: .1 })], 1, 1), 'background');
+  assert.equal(await h.sampler.pick([source({ offset: .5, strength: 0 })], .5, .5), null);
+  assert.equal(await h.sampler.pick([dc, { ...dc, id: 'later' }], .5, .5), 'dc');
+  assert.equal(await h.sampler.pick([{ ...dc, strength: -2 }, other], .5, .5), 'dc');
+});
+
+test('actual estimators retain offset while native phase ignores the DC component', async t => {
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  const s = source({ shape: 'custom', code: '() => .25', strength: 2, offset: -.5 });
+  const expected = { min: -.5, max: -.5, snapshots: 100, samples: 96100 };
+  assert.deepEqual(await h.sampler.estimate([s], 'sum'), expected);
+  assert.deepEqual(await h.sampler.estimate([s], 'sum', 0, 1, forecastOptions()), expected);
+  const wave = source({ shape: 'wave', strength: -2 });
+  const reference = await h.sampler.phase([wave], 3, .7);
+  for (const offset of [0, undefined, -.5, 1e6]) {
+    const phase = await h.sampler.phase([{ ...wave, offset }], 3, .7);
+    assert.deepEqual(phase.angles, reference.angles); assert.deepEqual(phase.weights, reference.weights);
+  }
+});
+
+test('actual offset failures retain canonical safety/context, queue recovery and legacy zero behavior', async t => {
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  for (const offset of [NaN, Infinity, -Infinity, 1e6]) {
+    const s = source({ shape: 'custom', code: '() => 1', offset });
+    for (const request of [() => h.sampler.sample([s], 2, 'sum'), () => h.sampler.pick([s], .5, .5), () => h.sampler.mix([s], 2),
+      () => h.sampler.estimate([s], 'sum'), () => h.sampler.estimate([s], 'sum', 0, 1, forecastOptions())]) {
+      await assert.rejects(request(), /test.*offset|test.*Contribution/i);
+    }
+  }
+  const s = source({ shape: 'custom', code: '() => .25', strength: -2 });
+  const field = await h.sampler.sample([s], 2, 'sum'), pixels = await h.sampler.mix([s], 2), pick = await h.sampler.pick([s], .5, .5);
+  for (const offset of [0, undefined]) {
+    assert.deepEqual(await h.sampler.sample([{ ...s, offset }], 2, 'sum'), field);
+    assert.deepEqual(await h.sampler.mix([{ ...s, offset }], 2), pixels);
+    assert.equal(await h.sampler.pick([{ ...s, offset }], .5, .5), pick);
+  }
+});
+
+test('enabled flags are optional immutable snapshots across every public request kind', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  for (const kind of ['sample', 'pick', 'mix', 'phase', 'stress', 'typical']) {
+    const sources = [source(), source({ enabled: undefined }), source({ enabled: true }), source({ enabled: false })];
+    for (const s of sources) Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must never read evaluator'); } });
+    const pending = kind === 'sample' ? h.sampler.sample(sources, 2, 'sum') : kind === 'pick' ? h.sampler.pick(sources, .5, .5)
+      : kind === 'mix' ? h.sampler.mix(sources, 2) : kind === 'phase' ? h.sampler.phase(sources, 2)
+      : h.sampler.estimate(sources, 'sum', 0, 1, kind === 'typical' ? forecastOptions() : undefined);
+    sources[2].enabled = false; sources[3].enabled = true;
+    const worker = h.workers[0], message = worker.messages.at(-1);
+    assert.equal('enabled' in message.sources[0], false); assert.equal('enabled' in message.sources[1], false);
+    assert.equal(message.sources[2].enabled, true); assert.equal(message.sources[3].enabled, false);
+    const payload = kind === 'sample' ? sampleReply(2) : kind === 'pick' ? { sourceId: null } : kind === 'mix' ? { pixels: new Uint8ClampedArray(16) }
+      : kind === 'phase' ? { phase: { angles: new Float32Array(4), weights: new Float32Array(4) } }
+      : { estimate: { min: 0, max: 0, snapshots: 100, samples: 96100 } };
+    worker.reply({ id: message.id, ...payload }); await pending;
+  }
+});
+
+test('pending enabled changes retain original slots and stale replies cannot publish fields or timing', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  const s = source({ enabled: true });
+  const old = h.sampler.sample([s], 2, 'subtract'); s.enabled = false;
+  const latest = h.sampler.sample([s, source({ id: 'rest' })], 2, 'subtract'); s.enabled = true;
+  assert.equal(await old, null);
+  const worker = h.workers[0], oldMessage = worker.messages[0];
+  assert.equal(oldMessage.sources[0].enabled, true);
+  worker.reply({ id: oldMessage.id, ...sampleReply(2, 99), workMs: 99 });
+  const message = worker.messages[1]; assert.equal(message.sources[0].enabled, false); assert.equal(message.sources[1].id, 'rest');
+  worker.reply({ id: oldMessage.id, ...sampleReply(2, 999), workMs: 999 });
+  worker.reply({ id: message.id, ...sampleReply(2, -1), workMs: 1 });
+  assert.deepEqual(plain(await latest), [[-1, -1], [-1, -1]]); assert.equal(h.sampler.lastWorkerMs, 1);
+});
+
+test('actual disabled custom code is never compiled or evaluated by any worker request kind', async t => {
+  const h = threaded(300); t.after(() => h.sampler.dispose());
+  const badCodes = ['invalid syntax', '() => NaN', '(() => { throw new Error("must not compile"); })()',
+    '(() => { while (true) {} })()', '() => { while (true) {} }'];
+  for (const code of badCodes) {
+    const off = source({ enabled: false, shape: 'custom', code, strength: NaN, radius: 0, offset: NaN, color: 'invalid' });
+    const active = source({ id: 'active', shape: 'custom', code: '() => 2' });
+    assert.deepEqual(await h.sampler.sample([off, active], 2, 'subtract'), [[-2,-2],[-2,-2]]);
+    assert.equal(await h.sampler.pick([off, active], .5, .5), 'active');
+    assert.deepEqual(Array.from(await h.sampler.mix([off, active], 2)), Array.from(await h.sampler.mix([active], 2)));
+    assert.deepEqual(Array.from((await h.sampler.phase([off], 2)).weights), [0,0,0,0]);
+    const expected = { min: -2, max: -2, snapshots: 100, samples: 96100 };
+    assert.deepEqual(await h.sampler.estimate([off, active], 'subtract'), expected);
+    assert.deepEqual(await h.sampler.estimate([off, active], 'subtract', 0, 1, forecastOptions()), expected);
+  }
+  assert.equal(h.workers.length, 1);
+});
+
+test('actual all-disabled sources yield zero in every reducer and omit malformed phase/color metadata', async t => {
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  const sources = [source({ enabled: false, shape: 'unknown', strength: NaN, x: NaN }),
+    source({ enabled: false, shape: 'wave', color: 'invalid', radius: 0, offset: NaN })];
+  for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss']) {
+    assert.deepEqual(await h.sampler.sample(sources, 2, method), [[0,0],[0,0]]);
+    assert.deepEqual(await h.sampler.estimate(sources, method), { min: 0, max: 0, snapshots: 100, samples: 96100 });
+  }
+  assert.equal(await h.sampler.pick(sources, .5, .5), null);
+  assert.deepEqual(Array.from(await h.sampler.mix(sources, 2)), Array.from({ length: 4 }, () => [16,23,37,255]).flat());
+  assert.deepEqual(Array.from((await h.sampler.phase(sources, 2)).weights), [0,0,0,0]);
+  const active = source({ shape: 'custom', code: '() => 4' });
+  assert.deepEqual(await h.sampler.sample([sources[0], active], 2, 'mean'), [[4,4],[4,4]]);
+});
+
+test('reenabling invalid custom code restores errors; hanging compilation retains watchdog and supersession', async t => {
+  const h = threaded(200); t.after(() => h.sampler.dispose());
+  for (const code of ['invalid syntax', '() => NaN']) {
+    const s = source({ shape: 'custom', enabled: false, code });
+    assert.deepEqual(await h.sampler.sample([s], 2, 'sum'), [[0,0],[0,0]]);
+    await assert.rejects(h.sampler.sample([{ ...s, enabled: true }], 2, 'sum'), /test/);
+  }
+  const hanging = source({ shape: 'custom', enabled: true, code: '(() => { while (true) {} })()' });
+  await assert.rejects(h.sampler.sample([hanging], 2, 'sum'), /timeout|timed out/i);
+  assert.equal(h.workers[0].terminated, true);
+  assert.deepEqual(await h.sampler.sample([{ ...hanging, enabled: false }], 2, 'sum'), [[0,0],[0,0]]);
+  const old = h.sampler.sample([hanging], 2, 'sum');
+  const latest = h.sampler.sample([{ ...hanging, enabled: false }], 2, 'sum');
+  assert.equal(await old, null); assert.deepEqual(await latest, [[0,0],[0,0]]);
+  assert.equal(h.workers[1].terminated, true); assert.equal(h.workers.length, 3);
+});
+
+test('client accepts all six mix modes and rejects unknown modes before starting or superseding work', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  for (const mode of ['unknown', '', null, 0]) await assert.rejects(h.sampler.mix([], 2, 0, mode), /mix mode/);
+  assert.equal(h.workers.length, 0);
+  for (const mode of ['weighted', 'additive', 'linear', 'oklab', 'screen', 'dominant']) {
+    const s = source({ enabled: false });
+    Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
+    const pending = h.sampler.mix([s], 2, 3, mode);
+    const worker = h.workers[0], message = worker.messages.at(-1);
+    assert.equal(message.mode, mode); assert.equal(message.t, 3); assert.equal(message.sources[0].enabled, false);
+    await assert.rejects(h.sampler.mix([], 2, 0, 'bad'), /mix mode/);
+    worker.reply({ id: message.id, pixels: new Uint8ClampedArray(16), workMs: 1 });
+    assert.equal((await pending).length, 16);
+  }
+});
+
+test('actual worker new mix modes match reference colors while scalar sampling stays independent', async t => {
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  const off = source({ enabled: false, shape: 'custom', code: '(() => { while(true) {} })()', color: 'invalid' });
+  const red = source({ shape: 'custom', code: '() => 1', color: '#ff0000' });
+  const blue = source({ id: 'blue', shape: 'custom', code: '() => 1', strength: -1, color: '#0000ff' });
+  const expected = { weighted: [128,0,128,255], additive: [255,0,255,255], linear: [188,0,188,255],
+    oklab: [140,83,162,255], screen: [255,0,255,255], dominant: [255,0,0,255] };
+  for (const mode of Object.keys(expected)) {
+    const pixels = await h.sampler.mix([off, red, blue], 2, 0, mode);
+    assert.deepEqual(Array.from(pixels), Array.from({ length: 4 }, () => expected[mode]).flat(), mode);
+    assert.deepEqual(await h.sampler.sample([off, red, blue], 2, 'sum'), [[0,0],[0,0]]);
+  }
+  assert.equal(h.workers.length, 1);
+});
+
+test('actual worker new modes retain offset scaling, fallback colors, dark background and first ties', async t => {
+  const h = threaded(); t.after(() => h.sampler.dispose());
+  const half = source({ shape: 'custom', code: '() => 0', strength: -2, offset: .25, color: '#ff0000' });
+  const off = source({ enabled: false, shape: 'custom', code: 'invalid syntax' });
+  for (const mode of ['linear', 'oklab', 'screen', 'dominant']) {
+    const expected = mode === 'screen' ? [72,12,19,255] : [136,12,19,255];
+    assert.deepEqual(Array.from((await h.sampler.mix([off, half], 2, 0, mode)).slice(0,4)), expected);
+    assert.deepEqual(Array.from(await h.sampler.mix([off], 2, 0, mode)), Array.from({ length: 4 }, () => [16,23,37,255]).flat());
+    const fallback = source({ shape: 'custom', code: '() => 1' });
+    assert.deepEqual(await h.sampler.mix([fallback], 2, 0, mode), await h.sampler.mix([fallback], 2, 0, 'weighted'));
+    await assert.rejects(h.sampler.mix([source({ shape: 'custom', code: '() => 1', offset: Infinity })], 2, 0, mode), /test/);
+  }
+  const red = source({ shape: 'custom', code: '() => 1', color: '#ff0000', strength: -.8 });
+  const blue = source({ id: 'blue', shape: 'custom', code: '() => 1', color: '#0000ff', strength: .2 });
+  assert.deepEqual(Array.from((await h.sampler.mix([red, blue], 2, 0, 'dominant')).slice(0,4)), [207,5,7,255]);
+  const strongestBlue = { ...blue, strength: -1 };
+  assert.deepEqual(Array.from((await h.sampler.mix([strongestBlue, { ...red, strength: 1 }], 2, 0, 'dominant')).slice(0,4)), [0,0,255,255]);
+});
+
+test('raw worker rejects unknown mixing modes before attempting enabled custom compilation', () => {
+  const replies = [];
+  const context = { self: { postMessage(message) { replies.push(message); } }, performance };
+  runInNewContext(strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('colors.ts') + '\n' + read('field-worker.ts')), context);
+  const { evaluate, ...s } = source({ shape: 'custom', code: '(() => { while(true) {} })()' });
+  context.self.onmessage({ data: { id: 1, kind: 'mix', sources: [s], n: 2, mode: 'unknown' } });
+  assert.match(replies[0].error, /mix mode/);
+});
+
+const treeModel = runInNewContext(strip(read('field.ts') + '\n' + read('composition.ts')) + '\n({sourceNode,groupNode,createComposition,sampleComposition,sourceFormulas,advanceComposition})');
+const treeLeaf = (id, value = 1, overrides = {}) => treeModel.sourceNode(source({ id, shape: 'custom', code: `() => ${value}`, evaluate: () => value, ...overrides }));
+const treeRoot = (children = [], options = {}) => treeModel.groupNode('root', children, options);
+
+test('tree clients serialize one canonical root with deep immutable metadata and no evaluator access', async t => {
+  const h = controlled(); t.after(() => h.sampler.dispose());
+  for (const kind of ['sample', 'pick', 'mix', 'phase', 'estimate']) {
+    const leaf = treeLeaf('leaf', 1, { rotation: .3, orbit: {cx:.5,cy:.5,rx:.2,ry:.1,angle:.1,phase:.2,speed:1}, wander:{cx:.5,cy:.5,inner:0,outer:.3,rate:1},
+      motion:{mode:'orbit',settings:{...forecastDefaults}}, domain:{x:.3,y:.4,size:.5,rotation:.2} });
+    Object.defineProperty(leaf, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
+    leaf.extraFunction = () => { throw new Error('Must not serialize extra functions'); };
+    const group = treeModel.groupNode('group', [leaf], { memberMotion:{mode:'wander',settings:{...forecastDefaults}} });
+    const root = treeRoot([group]), before = { activity: root.children[0].memberMotion.settings.activity };
+    const pending = kind === 'sample' ? h.sampler.sampleTree(root, 2, 3, 'group') : kind === 'pick' ? h.sampler.pickTree(root,.2,.3,3,'group')
+      : kind === 'mix' ? h.sampler.mixTree(root,2,3,'oklab','group') : kind === 'phase' ? h.sampler.phaseTree(root,2,3,'group')
+      : h.sampler.estimateTree(root,3,42,{mode:'typical',speed:2},'group');
+    group.memberMotion.settings.activity=.9; leaf.orbit.phase=99; leaf.wander.outer=.9; leaf.motion.settings.activity=.9; leaf.domain.x=99; group.children.length=0;
+    const worker=h.workers[0], message=worker.messages.at(-1), saved=message.root.children[0].children[0];
+    assert.equal('sources' in message,false); assert.equal(message.preview,'group'); assert.equal(message.t,3);
+    assert.equal('evaluate' in saved,false); assert.equal('extraFunction' in saved,false); assert.equal(saved.kind,'source');
+    assert.equal(saved.rotation,.3); assert.equal(saved.orbit.phase,.2); assert.equal(saved.wander.outer,.3); assert.equal(saved.domain.x,.3);
+    assert.equal(saved.motion.settings.activity,forecastDefaults.activity); assert.equal(message.root.children[0].memberMotion.settings.activity,before.activity);
+    const payload=kind==='sample'?sampleReply(2):kind==='pick'?{sourceId:null}:kind==='mix'?{pixels:new Uint8ClampedArray(16)}
+      :kind==='phase'?{phase:{angles:new Float32Array(4),weights:new Float32Array(4)}}:{estimate:{min:0,max:0,snapshots:100,samples:96100}};
+    worker.reply({id:message.id,...payload}); await pending;
+  }
+});
+
+test('tree and legacy requests share stale cancellation, serialization errors, malformed replies and disposal', async t => {
+  const h=controlled();t.after(()=>h.sampler.dispose());
+  const root=treeRoot([treeLeaf('leaf')]);
+  const old=h.sampler.sampleTree(root,2), latest=h.sampler.pick([source()],.5,.5);
+  assert.equal(await old,null);const worker=h.workers[0],oldMessage=worker.messages[0];
+  worker.reply({id:oldMessage.id,...sampleReply(2,99),workMs:99});
+  worker.reply({id:worker.messages[1].id,sourceId:'test',workMs:1});assert.equal(await latest,'test');assert.equal(h.sampler.lastWorkerMs,1);
+  const invalid=treeRoot();invalid.children.push(invalid);
+  await assert.rejects(h.sampler.sampleTree(invalid,2),/cycle|tree/);
+  const malformed=h.sampler.sampleTree(root,2), rejected=assert.rejects(malformed,/invalid result/);
+  worker.reply({id:worker.messages.at(-1).id,field:new Float64Array(3)});await rejected;assert.equal(worker.terminated,true);
+  const final=h.sampler.mixTree(root,2);h.sampler.dispose();assert.equal(await final,null);
+  assert.equal(await h.sampler.sampleTree(root,2),null);
+});
+
+test('actual tree worker samples nested reducers and rotated geometry with isolated subtree preview', async t => {
+  const h=threaded();t.after(()=>h.sampler.dispose());
+  const group=treeModel.groupNode('nested',[treeLeaf('three',3),treeLeaf('one',1)],{method:'subtract',strength:2,offset:.5});
+  const root=treeRoot([group,treeLeaf('quarter',.25)],{strength:3,offset:2});
+  assert.deepEqual(await h.sampler.sampleTree(root,3),filledField(3,21.75));
+  assert.deepEqual(await h.sampler.sampleTree(root,3,0,'nested'),filledField(3,5));
+  assert.deepEqual(await h.sampler.sampleTree(root,3,0,'three'),filledField(3,3));
+  const leaf=treeLeaf('rotated',0,{code:'(x,y,t)=>x+2*y+t',evaluate:(x,y,t)=>x+2*y+t,radius:.2});
+  const rotated=treeRoot([treeModel.groupNode('turn',[leaf],{x:.6,y:.3,size:.5,rotation:Math.PI/2})]);
+  const actual=await h.sampler.sampleTree(rotated,3,.7);
+  assert.deepEqual(actual,plain(treeModel.sampleComposition(rotated,3,.7)));
+  assert.ok(actual.every(Array.isArray));
+  assert.equal(await h.sampler.pickTree(rotated,.7,.4,.7),'rotated');
+  await assert.rejects(h.sampler.sampleTree(rotated,3,0,'missing'),/preview/);
+});
+
+test('actual tree preview preserves ancestor disabling and never compiles disabled descendants', async t => {
+  const h=threaded(300);t.after(()=>h.sampler.dispose());
+  const off=treeModel.groupNode('off',[treeLeaf('hang',1,{enabled:true,code:'(() => { while(true) {} })()',radius:0,color:'invalid'})],{enabled:false});
+  const root=treeRoot([off,treeLeaf('active',2)]);
+  assert.deepEqual(await h.sampler.sampleTree(root,2),filledField(2,2));
+  assert.deepEqual(await h.sampler.sampleTree(root,2,0,'hang'),filledField(2,0));
+  assert.equal(await h.sampler.pickTree(root,.5,.5,0,'hang'),null);
+  for(const mode of ['weighted','additive','linear','oklab','screen','dominant'])
+    assert.deepEqual(Array.from(await h.sampler.mixTree(root,2,0,mode,'hang')),Array.from({length:4},()=>[16,23,37,255]).flat());
+  assert.deepEqual(Array.from((await h.sampler.phaseTree(root,2,0,'hang')).weights),[0,0,0,0]);
+  assert.deepEqual(await h.sampler.estimateTree(root,0,1,{mode:'typical',speed:1},'hang'),{min:0,max:0,snapshots:100,samples:96100});
+  assert.equal(h.workers.length,1);
+});
+
+test('actual tree diagnostics keep local caps separate from large ancestor gains and scalar cancellation', async t => {
+  const h=threaded();t.after(()=>h.sampler.dispose());
+  const red=treeLeaf('red',1,{strength:600000,color:'#ff0000'}),blue=treeLeaf('blue',1,{strength:-600000,color:'#0000ff'});
+  const root=treeRoot([red,blue],{strength:2});
+  assert.deepEqual(await h.sampler.sampleTree(root,2),filledField(2,0));
+  const expected={weighted:[128,0,128,255],additive:[255,0,255,255],linear:[188,0,188,255],oklab:[140,83,162,255],screen:[255,0,255,255],dominant:[255,0,0,255]};
+  for(const mode of Object.keys(expected))assert.deepEqual(Array.from((await h.sampler.mixTree(root,2,0,mode)).slice(0,4)),expected[mode],mode);
+  assert.equal(await h.sampler.pickTree(root,.5,.5),'red');
+  const huge=treeRoot([treeModel.groupNode('huge',[red,blue],{strength:1e300})],{strength:1e300});
+  assert.deepEqual(await h.sampler.sampleTree(huge,2),filledField(2,0));
+  assert.deepEqual(Array.from((await h.sampler.mixTree(huge,2,0,'weighted')).slice(0,4)),[128,0,128,255]);
+  assert.equal(await h.sampler.pickTree(huge,.5,.5),'red');
+  const bad=treeRoot([treeLeaf('bad',1,{strength:1e6,offset:1})],{strength:0});
+  await assert.rejects(h.sampler.mixTree(bad,2),/bad.*Contribution/);
+});
+
+test('actual tree phase honors rotated geometry and ancestor sign without compiling unsupported custom leaves', async t => {
+  const h=threaded();t.after(()=>h.sampler.dispose());
+  const wave=treeModel.sourceNode(source({id:'wave',shape:'wave',rotation:.2,offset:-.5}));
+  const root=treeRoot([treeModel.groupNode('turn',[wave],{rotation:Math.PI/2,strength:-2,offset:100}),
+    treeLeaf('unsupported',1,{code:'(() => { while(true) {} })()'})]);
+  const phase=await h.sampler.phaseTree(root,3,.7),preview=await h.sampler.phaseTree(root,3,.7,'wave');
+  assert.deepEqual(Array.from(phase.weights),Array(9).fill(1));
+  for(let i=0;i<9;i++)assert.ok(Math.abs(Math.atan2(Math.sin(phase.angles[i]-preview.angles[i]-Math.PI),Math.cos(phase.angles[i]-preview.angles[i]-Math.PI)))<1e-6);
+  const native=treeModel.sourceNode(source({id:'w',shape:'wave',strength:2,offset:-.5}));
+  const cancel=treeLeaf('cancel',1,{strength:-2,offset:-.5,code:'(x,y,t)=>.5+.5*Math.sin(6*x-t)'});
+  const huge=treeRoot([treeModel.groupNode('huge',[native,cancel],{strength:1e300})],{strength:-1e300});
+  assert.deepEqual(await h.sampler.sampleTree(huge,3,.7),filledField(3,-0));
+  assert.deepEqual(Array.from((await h.sampler.phaseTree(huge,3,.7)).weights),Array(9).fill(1));
+});
+
+test('actual tree full validation remains explicit before isolated preview and enabled failures keep watchdog recovery', async t => {
+  const h=threaded(200);t.after(()=>h.sampler.dispose());
+  const root=treeRoot([treeLeaf('chosen',1),treeLeaf('bad',1,{code:'()=>NaN'})]);
+  assert.deepEqual(await h.sampler.sampleTree(root,2,0,'chosen'),filledField(2,1));
+  await assert.rejects(h.sampler.sampleTree(root,2),/bad/);
+  const hanging=treeRoot([treeLeaf('hang',1,{code:'(() => { while(true) {} })()'})]);
+  const old=h.sampler.sampleTree(hanging,2),latest=h.sampler.sampleTree(treeRoot([treeLeaf('ok',2)]),2);
+  assert.equal(await old,null);assert.deepEqual(await latest,filledField(2,2));assert.equal(h.workers[0].terminated,true);
+});
+
+test('actual tree estimates preserve default stress, typical function clock and packed-buffer detachment', async t => {
+  const h=threaded();t.after(()=>h.sampler.dispose());
+  const root=treeRoot([treeLeaf('clock',0,{code:'(x,y,t)=>t',evaluate:(_x,_y,t)=>t})]);
+  const estimate = await h.sampler.estimateTree(root,2,1,{mode:'typical',speed:2});
+  assert.ok(Math.abs(estimate.min-4)<1e-12); assert.ok(Math.abs(estimate.max-40)<1e-12);
+  assert.equal(estimate.snapshots,100); assert.equal(estimate.samples,96100);
+  assert.deepEqual(await h.sampler.estimateTree(root,2),{min:2,max:2,snapshots:100,samples:96100});
+  const inspect=()=>new Promise(resolve=>{const thread=h.workers[0].thread;const listener=m=>{if(m.transferReport){thread.off('message',listener);resolve(m.transferReport);}};thread.on('message',listener);thread.postMessage({inspectTransfers:true});});
+  await h.sampler.sampleTree(root,3,2);assert.deepEqual(await inspect(),[0]);
+  await h.sampler.mixTree(root,3,0,'linear');assert.deepEqual(await inspect(),[0]);
+  const wave=treeRoot([treeModel.sourceNode(source({id:'wave',shape:'wave'}))]);
+  await h.sampler.phaseTree(wave,3);assert.deepEqual(await inspect(),[0,0]);
 });

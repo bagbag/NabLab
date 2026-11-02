@@ -6,15 +6,16 @@ import { runInNewContext } from 'node:vm';
 
 const model=runInNewContext(stripTypeScriptTypes(
   readFileSync(new URL('../field.ts',import.meta.url),'utf8')+'\n'+
+  readFileSync(new URL('../composition.ts',import.meta.url),'utf8')+'\n'+
   readFileSync(new URL('../visuals.ts',import.meta.url),'utf8')+'\n'+
   readFileSync(new URL('../colors.ts',import.meta.url),'utf8')+'\n'+
   readFileSync(new URL('../palettes.ts',import.meta.url),'utf8')+'\n'+
   readFileSync(new URL('../scenes.ts',import.meta.url),'utf8')+
-  '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,extractLevelContours,contourCell,sourcePhaseField,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition})'
+  '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,extractLevelContours,contourCell,sourcePhaseField,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,sampleComposition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})'
 ),{Function:undefined,eval:undefined});
-const {createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,extractLevelContours,contourCell,sourcePhaseField,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition}=model;
+const {createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,extractLevelContours,contourCell,sourcePhaseField,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,sampleComposition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition}=model;
 const plain=value=>JSON.parse(JSON.stringify(value));
-const ids=['droplets','nucleus','cluster','ring','noise','terrain','waves','holes','random','vortex','flow-garden','dipole','contour-lab','moving-dipole','quadrupole','charge-dance','standing-waves','crossing-waves','ripple-interference','solar-system'];
+const ids=['droplets','nucleus','cluster','ring','noise','signed-noise','terrain','signed-terrain','waves','noisy-waves','holes','random','vortex','flow-garden','dipole','contour-lab','moving-dipole','quadrupole','charge-dance','standing-waves','crossing-waves','ripple-interference','solar-system'];
 const movingCharges=['moving-dipole','quadrupole','charge-dance'];
 const waveScenes=['standing-waves','crossing-waves','ripple-interference'];
 
@@ -34,15 +35,15 @@ function signedRegions(field,high){
   return count;
 }
 
-test('scene catalog covers twenty named presets with explicit baseline settings',()=>{
+test('scene catalog covers twenty-three named presets with explicit baseline settings',()=>{
   assert.deepEqual(plain(scenePresets.map(p=>p.id)),ids);
   for(const preset of scenePresets){
     assert.ok(preset.name&&preset.description);
     const scene=createScene(preset.id);
-    assert.deepEqual(Object.keys(scene).sort(),['sources','n','method','threshold','autoThreshold','autoRule','autoFraction','bounds','motion','motionSettings','speed','shading','palette','colorRange','levelCount','arrowDensity','colorBoost','coloredLevels','mixMode','running','inspect','ambiguity','overlays','levels','gradient','description'].sort());
+    assert.deepEqual(Object.keys(scene).sort(),['root','sources','n','method','threshold','autoThreshold','autoRule','autoFraction','bounds','motion','motionSettings','speed','shading','palette','colorRange','levelCount','arrowDensity','colorBoost','coloredLevels','mixMode','running','inspect','ambiguity','overlays','levels','gradient','description'].sort());
     assert.equal(scene.description,preset.description);
     assert.ok([17,64,128].includes(scene.n));
-    assert.ok(['sum','mean','max','min','product','rss'].includes(scene.method));
+    assert.ok(['sum','mean','max','min','product','rss','subtract'].includes(scene.method));
     assert.ok(['drift','attract','repel','orbit','cursor','still','vortex','flow','wander'].includes(scene.motion));
     assert.deepEqual(Object.keys(scene.motionSettings).sort(),Object.keys(defaultMotionSettings).sort());
     assert.ok(Object.values(scene.motionSettings).every(Number.isFinite));
@@ -54,14 +55,14 @@ test('scene catalog covers twenty named presets with explicit baseline settings'
     assert.ok(Number.isFinite(scene.autoFraction)&&scene.autoFraction>=0&&scene.autoFraction<=1);
     assert.equal(typeof scene.levels,'boolean');assert.equal(typeof scene.gradient,'boolean');
     assert.equal(fieldPalette(scene.palette).id,scene.palette);
-    assert.ok(['field','source'].includes(scene.colorRange));
+    assert.ok(['field','threshold','fixed'].includes(scene.colorRange));
     assert.ok(Number.isInteger(scene.arrowDensity)&&scene.arrowDensity>=1&&scene.arrowDensity<=5);assert.ok(scene.colorBoost>=0&&scene.colorBoost<=1);assert.equal(typeof scene.coloredLevels,'boolean');
     assert.ok(Number.isInteger(scene.levelCount)&&scene.levelCount>=2&&scene.levelCount<=16);
     assert.ok(['weighted','additive'].includes(scene.mixMode));assert.equal(typeof scene.running,'boolean');
     assert.equal(typeof scene.inspect,'boolean');assert.equal(scene.ambiguity,'center');
     assert.deepEqual(Object.keys(scene.overlays).sort(),['contour','grid','points','values','markers','orbitPaths'].sort());
     assert.ok(Object.values(scene.overlays).every(value=>typeof value==='boolean'));
-    assert.ok(scene.sources.length>0&&scene.sources.length<=12);
+    assert.ok(scene.sources.length>0&&scene.sources.length<=32);
     for(const [i,source] of scene.sources.entries()){
       assert.equal(source.id,`source-${i+1}`);
       assert.ok(source.name&&/^#[0-9a-f]{6}$/i.test(source.color));
@@ -77,16 +78,19 @@ test('scene catalog covers twenty named presets with explicit baseline settings'
 });
 
 test('every preset supplies its complete curated reset profile',()=>{
-  const common={n:64,method:'sum',threshold:.5,autoThreshold:true,autoRule:'otsu',autoFraction:.5,bounds:{min:0,max:3},motion:'drift',motionSettings:plain(defaultMotionSettings),speed:1,shading:'solid',palette:'viridis',colorRange:'source',levelCount:8,arrowDensity:3,colorBoost:0,coloredLevels:true,mixMode:'weighted',running:true,inspect:false,ambiguity:'center',levels:false,gradient:false};
+  const common={n:64,method:'sum',threshold:.5,autoThreshold:true,autoRule:'otsu',autoFraction:.5,bounds:{min:0,max:3},motion:'drift',motionSettings:plain(defaultMotionSettings),speed:1,shading:'solid',palette:'viridis',colorRange:'threshold',levelCount:8,arrowDensity:3,colorBoost:0,coloredLevels:true,mixMode:'weighted',running:true,inspect:false,ambiguity:'center',levels:false,gradient:false};
   const defaults={contour:true,grid:false,points:false,values:false,markers:true,orbitPaths:false};
   const profiles={
     droplets:{},
-    nucleus:{n:128,method:'max',threshold:.25,autoRule:'relative',autoFraction:.25,bounds:{min:0,max:1},motion:'wander',shading:'heatmap',palette:'inferno',colorRange:'field'},
+    nucleus:{n:64,method:'max',threshold:.25,autoRule:'relative',autoFraction:.25,bounds:{min:0,max:1},motion:'wander',shading:'heatmap',palette:'inferno',colorRange:'field'},
     cluster:{threshold:1.2,bounds:{min:0,max:4},motion:'attract',motionSettings:{...plain(defaultMotionSettings),spacing:1.5,activity:.45},speed:.5,shading:'heatmap',colorRange:'field',levels:true,gradient:true},
     ring:{bounds:{min:0,max:1.5},autoRule:'relative',motion:'still',shading:'heatmap',colorRange:'field',levels:true,gradient:true,running:false},
     noise:{bounds:{min:0,max:1},motion:'still',shading:'heatmap',colorRange:'field'},
     terrain:{n:128,bounds:{min:0,max:1},motion:'still',shading:'heatmap',colorRange:'field',levels:true,palette:'batlow'},
+    'signed-noise':{threshold:0,autoRule:'zero',bounds:{min:-.5,max:.5},motion:'still',shading:'heatmap',palette:'berlin',colorRange:'field'},
+    'signed-terrain':{n:128,threshold:0,autoRule:'zero',bounds:{min:-.5,max:.5},motion:'still',shading:'heatmap',palette:'berlin',colorRange:'field',levels:true},
     waves:{n:128,threshold:1,autoRule:'relative',bounds:{min:0,max:2},motion:'still',shading:'phase',gradient:true},
+    'noisy-waves':{n:128,threshold:0,autoRule:'zero',bounds:{min:-1.5,max:1.5},motion:'still',shading:'heatmap',palette:'berlin',colorRange:'field',levels:true},
     holes:{bounds:{min:-1,max:2},motion:'still',shading:'heatmap',palette:'berlin',colorRange:'field',running:false},
     random:{bounds:{min:0,max:6},shading:'mix'},
     vortex:{bounds:{min:0,max:2},motion:'vortex',speed:.8,shading:'mix'},
@@ -102,8 +106,8 @@ test('every preset supplies its complete curated reset profile',()=>{
     'solar-system':{n:128,method:'max',threshold:.24,autoRule:'relative',autoFraction:.2,bounds:{min:0,max:1.2},motion:'orbit',speed:.7,shading:'heatmap',palette:'inferno',colorRange:'field'},
   };
   for(const id of ids){
-    const {sources,description,...actual}=createScene(id);
-    const overlays={...defaults,markers:!['noise','terrain','nucleus','contour-lab','solar-system',...movingCharges,...waveScenes].includes(id),orbitPaths:id==='solar-system'};
+    const {sources,root,description,...actual}=createScene(id);
+    const overlays={...defaults,markers:!['noise','terrain','nucleus','contour-lab','solar-system',...movingCharges,...waveScenes,'signed-noise','signed-terrain','noisy-waves'].includes(id),orbitPaths:id==='solar-system'};
     if(id==='contour-lab')overlays.grid=overlays.points=overlays.values=true;
     assert.deepEqual(plain(actual),{...common,...profiles[id],overlays},id);
   }
@@ -114,7 +118,7 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
     const scene=createScene(id);
     const relative=['nucleus','ring','waves','solar-system',...waveScenes].includes(id);
     assert.equal(scene.autoThreshold,id!=='contour-lab',id);
-    assert.equal(scene.autoRule,relative?'relative':id==='dipole'||movingCharges.includes(id)?'zero':'otsu',id);
+    assert.equal(scene.autoRule,relative?'relative':id==='dipole'||movingCharges.includes(id)||['signed-noise','signed-terrain','noisy-waves'].includes(id)?'zero':'otsu',id);
     assert.equal(scene.autoFraction,id==='nucleus'?.25:id==='solar-system'?.2:.5,id);
   }
   for(const [id,threshold] of [['nucleus',.25],['solar-system',.24],['ring',.5],['waves',1],['dipole',0],['contour-lab',.5]])assert.equal(createScene(id).threshold,threshold,id);
@@ -122,7 +126,7 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
 
 test('motion knobs reset completely and never alias another scene or the field defaults',()=>{
   const baseline=plain(defaultMotionSettings),settings=ids.map(id=>createScene(id).motionSettings);
-  assert.deepEqual(Object.keys(baseline).sort(),['cohesion','spacing','activity','swirl','vortexRadius','flowScale','flowChange'].sort());
+  assert.deepEqual(Object.keys(baseline).sort(),['cohesion','spacing','activity','swirl','vortexRadius','flowScale','flowChange','wanderSpeed','wanderTurning','wanderRadius','flowStrength','flowInertia'].sort());
   assert.equal(new Set(settings).size,ids.length);
   for(const [i,id] of ids.entries()){
     assert.notEqual(settings[i],defaultMotionSettings);
@@ -140,7 +144,7 @@ test('static examples are paused while noise, terrain and waves evolve without m
     const first=sampleLivingField(scene.sources,scene.n,scene.method,0);
     assert.deepEqual(plain(sampleLivingField(scene.sources,scene.n,scene.method,1)),plain(first));
   }
-  for(const id of ['noise','terrain','waves',...waveScenes]){
+  for(const id of ['noise','terrain','waves','noisy-waves',...waveScenes]){
     const scene=createScene(id);assert.equal(scene.running,true);assert.equal(scene.motion,'still');
     const positions=plain(scene.sources.map(({x,y})=>({x,y})));
     advanceSources(scene.sources,1,scene.motion,undefined,0,scene.motionSettings);
@@ -150,7 +154,7 @@ test('static examples are paused while noise, terrain and waves evolve without m
 
 test('droplets preserve the default three-source model and scene semantics are explicit',()=>{
   const droplets=createScene('droplets');
-  assert.deepEqual(plain(droplets.sources.map(({color,...source})=>source)),plain(createSources().map(({color,...source})=>source)));
+  assert.deepEqual(plain(droplets.sources.map(({color,kind,...source})=>source)),plain(createSources().map(({color,...source})=>source)));
   assert.equal(createScene('nucleus').motion,'wander');
   assert.equal(createScene('nucleus').shading,'heatmap');
   assert.match(createScene('nucleus').description,/illustrat|not.*physics/i);
@@ -166,28 +170,34 @@ test('droplets preserve the default three-source model and scene semantics are e
   assert.ok(createScene('holes').sources.some(s=>s.strength<0));
 });
 
-test('Nucleus is a scalar Li-7 illustration with three protons, four neutrons and three wandering electrons',()=>{
-  const scene=createScene('nucleus'),core=scene.sources.slice(0,7),electrons=scene.sources.slice(7);
-  assert.deepEqual(plain(scene.sources.map(s=>s.name)),['Proton 1','Neutron 1','Proton 2','Neutron 2','Proton 3','Neutron 3','Neutron 4','Electron 1','Electron 2','Electron 3']);
-  assert.equal(scene.sources.length,10);assert.equal(scene.method,'max');assert.equal(scene.palette,'inferno');assert.equal(scene.colorRange,'field');
+test('Nucleus is an 18-source Carbon-12 illustration with two core rings and six broad-annulus electrons',()=>{
+  const scene=createScene('nucleus'),core=scene.sources.slice(0,12),electrons=scene.sources.slice(12);
+  assert.equal(scene.n,64);assert.equal(scene.sources.length,18);assert.equal(scene.method,'max');assert.equal(scene.palette,'inferno');assert.equal(scene.colorRange,'field');assert.equal(scene.shading,'heatmap');
+  assert.match(scene.description,/carbon.?12/i);assert.match(scene.description,/not.*physical|illustrat/i);
+  assert.equal(core.filter(s=>s.name.startsWith('Proton')).length,6);assert.equal(core.filter(s=>s.name.startsWith('Neutron')).length,6);assert.deepEqual(plain(electrons.map(s=>s.name)),Array.from({length:6},(_,i)=>`Electron ${i+1}`));
   assert.equal(scene.overlays.orbitPaths,false);assert.equal(scene.overlays.markers,false);assert.equal(scene.overlays.contour,true);assert.equal(scene.levels,false);assert.equal(scene.gradient,false);
-  const initial=plain(scene.sources.map(s=>({x:s.x,y:s.y})));
-  for(const source of scene.sources){assert.equal(source.radius,.025);assert.equal(source.orbit,undefined);assert.ok(source.wander);}
-  for(const [i,source] of core.entries()){
-    assert.equal(source.strength,source.name.startsWith('Proton')?1:.7);
-    assert.deepEqual(plain(source.wander),{cx:source.x,cy:source.y,inner:0,outer:.02,rate:.4});
-    for(const other of core.slice(i+1))assert.ok(Math.hypot(other.x-source.x,other.y-source.y)>.059);
+  for(const s of scene.sources){assert.equal(s.radius,.035);assert.equal(s.shape,'blob');assert.equal(s.orbit,undefined);assert.ok(s.wander);}
+  const rings=core.map(s=>Math.hypot(s.x-.5,s.y-.5));assert.ok(rings.every(r=>r<=.11));assert.equal(rings.filter(r=>r<.075).length,4);assert.equal(rings.filter(r=>r>.075).length,8);
+  for(const s of core){assert.equal(s.strength,s.name.startsWith('Proton')?1:.7);assert.deepEqual(plain(s.wander),{cx:s.x,cy:s.y,inner:0,outer:.035,rate:2});}
+  for(const s of electrons){assert.equal(s.strength,.45);assert.deepEqual(plain({cx:s.wander.cx,cy:s.wander.cy,inner:s.wander.inner,outer:s.wander.outer}),{cx:.5,cy:.5,inner:.23,outer:.44});assert.ok(s.wander.rate>=.8&&s.wander.rate<=1.2);}
+  assert.ok(new Set(electrons.map(s=>s.wander.rate)).size>1);
+});
+
+test('Carbon-12 cores visibly move at 0, 1, 5 and 10 seconds without changing the curated profile',()=>{
+  const scene=createScene('nucleus'),initial=plain(scene.sources.map(({x,y})=>({x,y}))),metadata=plain(scene.sources.map(s=>s.wander));
+  const snapshots=new Map([[0,initial]]),paths=Array(12).fill(0),intervals=[];
+  for(let tick=0;tick<600;tick++) {
+    const before=scene.sources.map(s=>({x:s.x,y:s.y}));advanceSources(scene.sources,1/60,scene.motion,undefined,tick/60,scene.motionSettings);
+    for(let i=0;i<scene.sources.length;i++){const s=scene.sources[i],w=s.wander,r=Math.hypot(s.x-w.cx,s.y-w.cy);assert.ok(r>=w.inner-1e-10&&r<=w.outer+1e-10);assert.equal(s.orbit,undefined);if(i<12)paths[i]+=Math.hypot(s.x-before[i].x,s.y-before[i].y);}
+    if([60,300,600].includes(tick+1)){snapshots.set((tick+1)/60,plain(scene.sources.map(({x,y})=>({x,y}))));intervals.push(paths.slice());paths.fill(0);}
   }
-  for(const source of electrons){assert.equal(source.strength,.45);assert.deepEqual(plain(source.wander),{cx:.5,cy:.5,inner:.18,outer:.4,rate:1});}
-  for(let tick=0;tick<120;tick++){
-    advanceSources(scene.sources,1/60,scene.motion,undefined,tick/60,scene.motionSettings);
-    for(const source of scene.sources){const w=source.wander,d=Math.hypot(source.x-w.cx,source.y-w.cy);assert.ok(d>=w.inner-1e-10&&d<=w.outer+1e-10);}
-  }
-  assert.ok(core.every((s,i)=>Math.hypot(s.x-initial[i].x,s.y-initial[i].y)>1e-5),'core particles wander instead of remaining fixed');
-  assert.ok(electrons.every((s,i)=>Math.hypot(s.x-initial[i+7].x,s.y-initial[i+7].y)>.01));
-  const fresh=createScene('nucleus');
-  for(let tick=0;tick<120;tick++)advanceSources(fresh.sources,1/60,fresh.motion,undefined,tick/60,fresh.motionSettings);
-  for(let i=0;i<scene.sources.length;i++)assert.ok(Math.hypot(scene.sources[i].x-fresh.sources[i].x,scene.sources[i].y-fresh.sources[i].y)<1e-10,'the same scene and tick sequence reproduce the bounded wandering');
+  for(const time of [1,5,10]){const positions=snapshots.get(time),distances=positions.slice(0,12).map((s,i)=>Math.hypot(s.x-initial[i].x,s.y-initial[i].y));assert.ok(distances.reduce((a,b)=>a+b,0)/12>.003,`${time}s mean core displacement`);}
+  assert.ok(intervals[0].every(path=>path>.001),'every core moves during the first second');
+  assert.ok(intervals[1].every(path=>path>.005)&&intervals[2].every(path=>path>.005),'motion continues in each later interval');
+  assert.deepEqual(plain(scene.sources.map(s=>s.wander)),metadata);
+  const fresh=createScene('nucleus');for(let tick=0;tick<600;tick++)advanceSources(fresh.sources,1/60,fresh.motion,undefined,tick/60,fresh.motionSettings);
+  for(let i=0;i<scene.sources.length;i++)assert.ok(Math.hypot(scene.sources[i].x-fresh.sources[i].x,scene.sources[i].y-fresh.sources[i].y)<1e-10);
+  assert.equal(scene.n,64);assert.equal(scene.method,'max');assert.equal(scene.palette,'inferno');assert.equal(scene.motion,'wander');
 });
 
 test('Solar system has the Sun and eight named planets on safe compressed canonical orbits',()=>{
@@ -488,7 +498,7 @@ test('mutating a scene or simulating it cannot alter a fresh baseline or catalog
     for(const source of scene.sources)if(source.wander)source.wander.cx+=.01;
     for(const key of Object.keys(scene.overlays))scene.overlays[key]=!scene.overlays[key];
     for(const key of Object.keys(scene.motionSettings))scene.motionSettings[key]+=1;
-    scene.palette='changed';scene.colorRange=scene.colorRange==='field'?'source':'field';scene.inspect=!scene.inspect;scene.ambiguity='low';scene.levelCount=16;scene.mixMode=scene.mixMode==='weighted'?'additive':'weighted';scene.running=!scene.running;
+    scene.palette='changed';scene.colorRange=scene.colorRange==='field'?'threshold':'field';scene.inspect=!scene.inspect;scene.ambiguity='low';scene.levelCount=16;scene.mixMode=scene.mixMode==='weighted'?'additive':'weighted';scene.running=!scene.running;
     scene.autoThreshold=!scene.autoThreshold;scene.autoRule=scene.autoRule==='otsu'?'relative':'otsu';scene.autoFraction=.1;
     assert.deepEqual(plain(fresh),before);assert.deepEqual(plain(createScene(id)),before);
     assert.equal(createScene(id).description,scenePresets.find(p=>p.id===id).description);
@@ -499,4 +509,86 @@ test('invalid identifiers and non-uint32 seeds fail cleanly without coercion',()
   for(const id of ['',null,undefined,'missing','toString','__proto__'])assert.throws(()=>createScene(id));
   for(const seed of [-1,1.5,NaN,Infinity,2**32,'1',null])assert.throws(()=>createScene('droplets',seed));
   assert.doesNotThrow(()=>createScene('droplets',0));assert.doesNotThrow(()=>createScene('droplets',0xffffffff));
+});
+
+
+test('scene catalog owns complete optgroup metadata and factory color ranges have no fixed override',()=>{
+  const groups={
+    'Sources & motion':['droplets','cluster','random','vortex','flow-garden'],
+    'Signed fields':['holes','dipole','moving-dipole','quadrupole','charge-dance'],
+    Waves:['waves','noisy-waves','standing-waves','crossing-waves','ripple-interference'],Landscapes:['noise','signed-noise','terrain','signed-terrain'],
+    Illustrations:['nucleus','solar-system'],'Cell study':['ring','contour-lab'],
+  };
+  for(const [group,members] of Object.entries(groups))assert.deepEqual(plain(scenePresets.filter(p=>p.group===group).map(p=>p.id)),ids.filter(id=>members.includes(id)));
+  for(const preset of scenePresets){assert.ok(Object.hasOwn(groups,preset.group));const scene=createScene(preset.id);assert.ok(['field','threshold'].includes(scene.colorRange));assert.equal(Object.hasOwn(scene,'fixedColorBounds'),false);}
+  assert.equal(createScene('droplets').colorRange,'threshold');
+});
+
+
+test('new wander and turbulent controls retain Charge Dance canonical orbit behavior',()=>{
+  const a=createScene('charge-dance'),b=createScene('charge-dance');
+  assert.equal(a.motion,'orbit');assert.ok(a.sources.every(s=>s.orbit&&s.wander===undefined));
+  const alternate={...b.motionSettings,wanderSpeed:3,wanderTurning:4,wanderRadius:1.5,flowStrength:3,flowInertia:0};
+  for(let i=0;i<60;i++){advanceSources(a.sources,1/60,a.motion,undefined,i/60,a.motionSettings);advanceSources(b.sources,1/60,b.motion,undefined,i/60,alternate);}
+  assert.deepEqual(plain(a.sources),plain(b.sources));assert.equal(a.motion,'orbit');assert.equal(createScene('charge-dance').motion,'orbit');
+});
+
+
+test('signed noise and terrain use offsets with zero-contour Berlin profiles while originals stay unsigned',()=>{
+  for(const [signed,original] of [['signed-noise','noise'],['signed-terrain','terrain']]){
+    const scene=createScene(signed),unsigned=createScene(original);assert.equal(scene.sources.length,1);assert.equal(scene.sources[0].offset,-.5);assert.equal(unsigned.sources[0].offset,undefined);
+    assert.equal(scene.sources[0].shape,unsigned.sources[0].shape);assert.equal(scene.n,unsigned.n);assert.equal(scene.motion,unsigned.motion);assert.equal(scene.levels,unsigned.levels);
+    assert.equal(scene.shading,'heatmap');assert.equal(scene.palette,'berlin');assert.equal(scene.colorRange,'field');assert.equal(scene.threshold,0);assert.equal(scene.autoRule,'zero');assert.equal(scene.autoThreshold,true);assert.deepEqual(plain(scene.bounds),{min:-.5,max:.5});
+    const a=sampleLivingField(scene.sources,64,scene.method,1.7),b=sampleLivingField(unsigned.sources,64,unsigned.method,1.7);let negative=0,positive=0;
+    for(let y=0;y<64;y++)for(let x=0;x<64;x++){assert.ok(Math.abs(a[y][x]-(b[y][x]-.5))<1e-14);negative+=a[y][x]<0;positive+=a[y][x]>0;}
+    assert.ok(negative>0&&positive>0);assert.equal(scenePresets.find(p=>p.id===signed).group,'Landscapes');
+  }
+});
+
+
+test('noisy waves combine a centered radial wave with stronger fine coherent noise around a zero contour',()=>{
+  const scene=createScene('noisy-waves');
+  assert.deepEqual(plain(scene.sources.map(s=>[s.shape,s.x,s.y,s.radius,s.offset,s.strength])),[['radialWave',.5,.5,.22,-.5,1],['noise',.5,.5,.07,-.5,2]]);
+  assert.equal(scene.motion,'still');assert.equal(scene.running,true);assert.equal(scene.method,'sum');assert.equal(scene.threshold,0);assert.equal(scene.autoRule,'zero');
+  assert.equal(scene.shading,'heatmap');assert.equal(scene.palette,'berlin');assert.equal(scene.colorRange,'field');assert.equal(scene.gradient,false);assert.equal(scene.overlays.contour,true);
+  assert.equal(scenePresets.find(p=>p.id==='noisy-waves').group,'Waves');
+  const first=sampleLivingField(scene.sources,64,'sum',0),later=sampleLivingField(scene.sources,64,'sum',1.7);
+  assert.notDeepEqual(plain(first),plain(later));
+  let negative=0,positive=0;
+  const parts=scene.sources.map(s=>sampleLivingField([s],64,'sum',0));
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+    assert.ok(Math.abs(first[y][x]-(parts[0][y][x]+parts[1][y][x]))<1e-14);
+    assert.ok(first[y][x]>=-1.5&&first[y][x]<=1.5);negative+=first[y][x]<0;positive+=first[y][x]>0;
+  }
+  assert.ok(negative>0&&positive>0);
+  for(let i=0;i<2;i++)assert.notDeepEqual(plain(parts[i]),plain(sampleLivingField([scene.sources[i]],64,'sum',1.7)));
+  const contours=extractLevelContours(first,[0],scene.ambiguity);
+  assert.ok(contours[0].segments.length>0);
+  assert.notDeepEqual(plain(contours),plain(extractLevelContours(later,[0],scene.ambiguity)));
+});
+
+
+test('scene root is canonical and legacy accessors derive local sources and field defaults',()=>{
+  for(const id of ids){const scene=createScene(id);validateComposition(scene.root);assert.equal(typeof Object.getOwnPropertyDescriptor(scene,'sources').get,'function');assert.deepEqual(scene.sources,compositionSources(scene.root));assert.equal(scene.method,scene.root.method);assert.equal(scene.motion,scene.root.memberMotion.mode);assert.equal(scene.motionSettings,scene.root.memberMotion.settings);assert.throws(()=>{scene.sources=[];},TypeError);}
+  const scene=createScene('droplets'),old=scene.root;scene.method='subtract';assert.equal(scene.root.method,'subtract');assert.notEqual(scene.root,old);scene.motion='flow';assert.equal(scene.root.memberMotion.mode,'flow');
+});
+
+test('Atom owns independent Core and Electrons member motion while preserving the flat initial scalar',()=>{
+  const scene=createScene('nucleus'),atom=findCompositionNode(scene.root,'atom'),core=findCompositionNode(scene.root,'core'),electrons=findCompositionNode(scene.root,'electrons');
+  assert.deepEqual(plain(scene.root.children.map(n=>n.id)),['atom']);assert.deepEqual(plain(atom.children.map(n=>n.id)),['core','electrons']);assert.equal(core.children.length,12);assert.equal(electrons.children.length,6);
+  for(const group of [atom,core,electrons]){assert.equal(group.motion.mode,'still');assert.equal(group.method,'max');}
+  assert.equal(core.memberMotion.mode,'wander');assert.equal(electrons.memberMotion.mode,'wander');assert.notEqual(core.memberMotion.settings,electrons.memberMotion.settings);
+  assert.deepEqual(plain(sampleComposition(scene.root,64)),plain(sampleLivingField(scene.sources,64,'max')));
+  const initial=compositionLeaves(scene.root).map(e=>e.source),snapshots=[];let root=scene.root;
+  for(let i=0;i<600;i++){root=advanceComposition(root,1/60,undefined,i/60);if([59,299,599].includes(i))snapshots.push(compositionLeaves(root).map(e=>e.source));}
+  for(const positions of snapshots){const mean=positions.slice(0,12).reduce((sum,s,i)=>sum+Math.hypot(s.x-initial[i].x,s.y-initial[i].y)/12,0);assert.ok(mean>.003);for(const s of positions){const r=Math.hypot(s.x-s.wander.cx,s.y-s.wander.cy);assert.ok(r>=s.wander.inner-1e-12&&r<=s.wander.outer+1e-12);assert.equal(s.orbit,undefined);}}
+  assert.equal(scene.root,findCompositionNode(scene.root,'root'));assert.equal(scene.sources[0].x,initial[0].x);
+});
+
+test('Holes holds its explicit Still base while grouped cutouts Collapse; Charge Dance keeps Orbit',()=>{
+  const scene=createScene('holes'),base=scene.root.children[0],cutouts=findCompositionNode(scene.root,'cutouts');assert.equal(base.motion.mode,'still');assert.equal(cutouts.memberMotion.mode,'collapse');assert.equal(cutouts.children.length,3);
+  const treeField=sampleComposition(scene.root,64),flatField=sampleLivingField(scene.sources,64,scene.method);for(let y=0;y<64;y++)for(let x=0;x<64;x++)assert.ok(Math.abs(treeField[y][x]-flatField[y][x])<1e-14);
+  const next=advanceComposition(scene.root,1,undefined,0);assert.equal(next.children[0],base);assert.ok(findCompositionNode(next,'cutouts').children.some((s,i)=>Math.hypot(s.x-cutouts.children[i].x,s.y-cutouts.children[i].y)>1e-3));
+  const charge=createScene('charge-dance');assert.equal(charge.root.memberMotion.mode,'orbit');assert.ok(charge.root.children.every(n=>n.kind==='source'&&n.orbit));
+  const a=advanceComposition(charge.root,.1),b=charge.sources.map(s=>({...s}));advanceSources(b,.1,'orbit');for(const e of compositionLeaves(a)){const s=b.find(s=>s.id===e.source.id);assert.ok(Math.hypot(s.x-e.source.x,s.y-e.source.y)<1e-12);}
 });

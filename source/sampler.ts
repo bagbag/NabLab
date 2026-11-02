@@ -1,3 +1,8 @@
+type SerializedSourceNode = Omit<SourceNode, 'evaluate'>;
+type SerializedGroupNode = Omit<GroupNode, 'children'> & { children: SerializedCompositionNode[] };
+type SerializedCompositionNode = SerializedSourceNode | SerializedGroupNode;
+type CompositionEstimateOptions = { mode: 'typical' | 'stress'; speed: number };
+
 type FieldSamplerEstimate = { min: number; max: number; snapshots: number; samples: number };
 
 function createFieldSampler(code: string, timeoutMs = 2000): {
@@ -6,18 +11,23 @@ function createFieldSampler(code: string, timeoutMs = 2000): {
   pick(sources: FieldSource[], x: number, y: number, t?: number): Promise<string | null>;
   mix(sources: FieldSource[], n: number, t?: number, mode?: SourceColorMixMode): Promise<Uint8ClampedArray | null>;
   phase(sources: FieldSource[], n: number, t?: number): Promise<SourcePhaseField | null>;
-  estimate(sources: FieldSource[], method: CombineMethod, t?: number, seed?: number): Promise<FieldSamplerEstimate | null>;
+  estimate(sources: FieldSource[], method: CombineMethod, t?: number, seed?: number, options?: FieldEstimateOptions): Promise<FieldSamplerEstimate | null>;
+  sampleTree(root: GroupNode, n: number, t?: number, preview?: string): Promise<number[][] | null>;
+  pickTree(root: GroupNode, x: number, y: number, t?: number, preview?: string): Promise<string | null>;
+  mixTree(root: GroupNode, n: number, t?: number, mode?: SourceColorMixMode, preview?: string): Promise<Uint8ClampedArray | null>;
+  phaseTree(root: GroupNode, n: number, t?: number, preview?: string): Promise<SourcePhaseField | null>;
+  estimateTree(root: GroupNode, t?: number, seed?: number, options?: CompositionEstimateOptions, preview?: string): Promise<FieldSamplerEstimate | null>;
   dispose(): void;
 } {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('Sampling timeout must be finite and positive');
-  type RequestParameters = { t: number } & (
-    { kind?: 'sample'; n: number; method: CombineMethod } |
+  type RequestParameters = { t: number; preview?: string } & (
+    { kind?: 'sample'; n: number; method?: CombineMethod } |
     { kind: 'pick'; x: number; y: number } |
     { kind: 'mix'; n: number; mode: SourceColorMixMode } |
     { kind: 'phase'; n: number } |
-    { kind: 'estimate'; method: CombineMethod; seed: number }
+    { kind: 'estimate'; method?: CombineMethod; seed: number; options?: FieldEstimateOptions | CompositionEstimateOptions }
   );
-  type Request = RequestParameters & { id: number; sources: Omit<FieldSource, 'evaluate'>[] };
+  type Request = RequestParameters & { id: number; sources?: Omit<FieldSource, 'evaluate'>[]; root?: SerializedGroupNode };
   type Result = ({ kind: 'sample'; field: number[][] } | { kind: 'pick'; sourceId: string | null } | { kind: 'mix'; pixels: Uint8ClampedArray } | { kind: 'phase'; phase: SourcePhaseField } | { kind: 'estimate'; estimate: FieldSamplerEstimate }) & { workMs?: unknown };
   type Job = {
     request: Request;
@@ -118,7 +128,7 @@ function createFieldSampler(code: string, timeoutMs = 2000): {
     }
   };
 
-  const enqueue = (sources: FieldSource[], parameters: RequestParameters): Promise<Result | null> => {
+  const enqueue = (input: FieldSource[] | GroupNode, parameters: RequestParameters): Promise<Result | null> => {
     if (disposed) return Promise.resolve(null);
     // Settling an obsolete promise does not cancel its worker's watchdog.
     if (running) { running.obsolete = true;running.resolve(null); }
@@ -126,14 +136,48 @@ function createFieldSampler(code: string, timeoutMs = 2000): {
     pending = null;
     return new Promise((resolve, reject) => {
       try {
-        const snapshot = sources.map(source => ({
+        const options = parameters.kind === 'estimate' && parameters.options ? {
+          mode: parameters.options.mode, speed: parameters.options.speed,
+          ...('motion' in parameters.options ? { motion: parameters.options.motion, settings: { ...parameters.options.settings } } : {}),
+        } : undefined;
+        const typical = options?.mode === 'typical';
+        const snapshotSource = (source: FieldSource, metadata = typical): Omit<FieldSource, 'evaluate'> => ({
           id: source.id, name: source.name, x: source.x, y: source.y,
           vx: source.vx, vy: source.vy, radius: source.radius,
           strength: source.strength, shape: source.shape, code: source.code,
           ...(source.softness === undefined ? {} : { softness: source.softness }),
+          ...(source.offset === undefined ? {} : { offset: source.offset }),
+          ...(source.enabled === undefined ? {} : { enabled: source.enabled }),
           ...(source.color === undefined ? {} : { color: source.color }),
-        }));
-        pending = { request: { ...parameters, id: ++nextId, sources: snapshot }, obsolete: false, resolve, reject };
+          ...(source.rotation === undefined ? {} : { rotation: source.rotation }),
+          ...(metadata && source.orbit !== undefined ? { orbit: { ...source.orbit } } : {}),
+          ...(metadata && source.wander !== undefined ? { wander: { ...source.wander } } : {}),
+        });
+        const frame = (value: CompositionFrame): CompositionFrame => ({ x: value.x, y: value.y, size: value.size, rotation: value.rotation });
+        const motion = (value: CompositionMotion): CompositionMotion => ({ mode: value.mode, ...(value.settings === undefined ? {} : { settings: { ...value.settings } }) });
+        const seen = new Set<CompositionNode>();
+        const snapshotTree = (node: CompositionNode): SerializedCompositionNode => {
+          if (!node || seen.has(node)) throw new Error('Composition must be a tree without shared nodes or cycles');
+          seen.add(node);
+          const metadata = {
+            ...(node.domain === undefined ? {} : { domain: frame(node.domain) }),
+            ...(node.motion === undefined ? {} : { motion: motion(node.motion) }),
+          };
+          if (node.kind === 'source') return { ...snapshotSource(node, true), ...metadata, kind: 'source' };
+          if (node.kind !== 'group') throw new Error('Unknown composition node kind');
+          return {
+            kind: 'group', id: node.id, name: node.name, method: node.method,
+            x: node.x, y: node.y, vx: node.vx, vy: node.vy, size: node.size, rotation: node.rotation,
+            strength: node.strength, offset: node.offset,
+            ...(node.enabled === undefined ? {} : { enabled: node.enabled }),
+            ...(node.orbit === undefined ? {} : { orbit: { ...node.orbit } }),
+            ...(node.wander === undefined ? {} : { wander: { ...node.wander } }),
+            ...metadata, motion: motion(node.motion), memberMotion: motion(node.memberMotion),
+            children: node.children.map(snapshotTree),
+          };
+        };
+        const payload = Array.isArray(input) ? { sources: input.map(source => snapshotSource(source)) } : { root: snapshotTree(input) as SerializedGroupNode };
+        pending = { request: { ...parameters, ...(options === undefined ? {} : { options }), id: ++nextId, ...payload }, obsolete: false, resolve, reject };
         start();
       } catch (error) {
         reject(new Error(`Cannot serialize field sources: ${error instanceof Error ? error.message : String(error)}`));
@@ -150,13 +194,30 @@ function createFieldSampler(code: string, timeoutMs = 2000): {
       return enqueue(sources, { kind: 'pick', x, y, t }).then(result => result?.kind === 'pick' ? result.sourceId : null);
     },
     mix(sources, n, t = 0, mode = 'weighted') {
+      if (!isSourceColorMixMode(mode)) return Promise.reject(new Error(`Unknown color mix mode '${mode}'`));
       return enqueue(sources, { kind: 'mix', n, t, mode }).then(result => result?.kind === 'mix' ? result.pixels : null);
     },
     phase(sources, n, t = 0) {
       return enqueue(sources, { kind: 'phase', n, t }).then(result => result?.kind === 'phase' ? result.phase : null);
     },
-    estimate(sources, method, t = 0, seed = 7123) {
-      return enqueue(sources, { kind: 'estimate', method, t, seed }).then(result => result?.kind === 'estimate' ? result.estimate : null);
+    estimate(sources, method, t = 0, seed = 7123, options) {
+      return enqueue(sources, { kind: 'estimate', method, t, seed, ...(options === undefined ? {} : { options }) }).then(result => result?.kind === 'estimate' ? result.estimate : null);
+    },
+    sampleTree(root, n, t = 0, preview) {
+      return enqueue(root, { n, t, ...(preview === undefined ? {} : { preview }) }).then(result => result?.kind === 'sample' ? result.field : null);
+    },
+    pickTree(root, x, y, t = 0, preview) {
+      return enqueue(root, { kind: 'pick', x, y, t, ...(preview === undefined ? {} : { preview }) }).then(result => result?.kind === 'pick' ? result.sourceId : null);
+    },
+    mixTree(root, n, t = 0, mode = 'weighted', preview) {
+      if (!isSourceColorMixMode(mode)) return Promise.reject(new Error(`Unknown color mix mode '${mode}'`));
+      return enqueue(root, { kind: 'mix', n, t, mode, ...(preview === undefined ? {} : { preview }) }).then(result => result?.kind === 'mix' ? result.pixels : null);
+    },
+    phaseTree(root, n, t = 0, preview) {
+      return enqueue(root, { kind: 'phase', n, t, ...(preview === undefined ? {} : { preview }) }).then(result => result?.kind === 'phase' ? result.phase : null);
+    },
+    estimateTree(root, t = 0, seed = 7123, options = { mode: 'stress', speed: 1 }, preview) {
+      return enqueue(root, { kind: 'estimate', t, seed, options, ...(preview === undefined ? {} : { preview }) }).then(result => result?.kind === 'estimate' ? result.estimate : null);
     },
     dispose() {
       disposed = true;

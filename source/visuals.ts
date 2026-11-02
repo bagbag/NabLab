@@ -99,7 +99,6 @@ function fieldDirections(field:number[][],size:number):{angles:Float32Array;weig
 function fittedFieldRange(min:number,max:number,threshold:number):{min:number;max:number} {
   if(![min,max,threshold].every(Number.isFinite)||min>max)throw new Error('Range values must be finite and ordered');
   const low=Math.min(min,threshold),high=Math.max(max,threshold),center=(low+high)/2,span=high-low||Math.max(.1,Math.abs(center)*.1);
-  const step=Math.max(Number.MIN_VALUE,10**Math.floor(Math.log10(span))*.05);
-  const bound=(value:number)=>Math.max(-1e6,Math.min(1e6,Number(value.toPrecision(14))));
-  return {min:bound(Math.floor((center-span*.55)/step)*step),max:bound(Math.ceil((center+span*.55)/step)*step)};
+  const padding=span*.05,bound=(value:number)=>Math.max(-1e6,Math.min(1e6,value));
+  return {min:bound((high===low?center-span/2:low)-padding),max:bound((high===low?center+span/2:high)+padding)};
 }

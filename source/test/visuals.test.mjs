@@ -121,7 +121,7 @@ test('invalid fields, coordinates, levels and ambiguity fail without NaN output'
 
 test('fitted range pads both sides, includes the threshold and handles flat fields', () => {
   const fit=(...args)=>JSON.parse(evaluate(`JSON.stringify(fittedFieldRange(${args.join(',')}))`));
-  const positive=fit(.2,1.2,.5);assert.ok(positive.min<=.15&&positive.max>=1.25);
+  const positive=fit(.2,1.2,.5);assert.ok(positive.min<=.15+1e-15&&positive.max>=1.25-1e-15);
   const signed=fit(-2,3,0);assert.ok(signed.min<=-2.25&&signed.max>=3.25);
   const outside=fit(0,.1,.8);assert.ok(outside.min<0&&outside.max>.8);
   const tiny=fit(0,1e-8,5e-9);assert.ok(tiny.min<0&&tiny.max>1e-8&&tiny.max-tiny.min<2e-8);
@@ -140,4 +140,10 @@ test('gradient arrows suppress tiny marks and fade smoothly toward full strength
   const medium=JSON.parse(evaluate('JSON.stringify(gradientArrowStyle(.5))'));
   const strong=JSON.parse(evaluate('JSON.stringify(gradientArrowStyle(2))'));
   assert.ok(weak.length>4);assert.ok(weak.opacity>0&&weak.opacity<medium.opacity&&medium.opacity<strong.opacity);assert.equal(strong.opacity,1);
+});
+
+test('fitted ranges preserve unrounded padded endpoints', () => {
+ const low=.12345678901234567,high=.8765432109876543,span=high-low;
+ const fitted=JSON.parse(evaluate(`JSON.stringify(fittedFieldRange(${low},${high},.5))`));
+ assert.equal(fitted.min,low-span*.05);assert.equal(fitted.max,high+span*.05);
 });

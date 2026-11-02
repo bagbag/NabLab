@@ -24,18 +24,18 @@ function explorer(dpr = 1, autoDraw = true, initial = {}) {
     elements[id] = {
       ...makeCanvas(id), value: '', checked: true, hidden: false,
       style:{},classList: { toggle() {} }, _attributes:{},getAttribute(name){return this._attributes[name]??null;},setAttribute(name,value){this._attributes[name]=value;}, setPointerCapture() {},
-      querySelectorAll() {return this._children??[];},
-      get innerHTML(){return this._html??'';},set innerHTML(value){this._html=value;this._children=[...value.matchAll(/data-source-id="([^"]+)"/g)].map(match=>({dataset:{sourceId:match[1]},checked:false}));},
+      querySelectorAll(selector='') {return (this._children??[]).filter(child=>!selector.includes('data-source-')||(selector.includes('data-source-enabled')?!!child.dataset.sourceEnabled:!!child.dataset.sourceId));},
+      get innerHTML(){return this._html??'';},set innerHTML(value){this._html=value;this._children=[...value.matchAll(/data-source-(id|enabled)="([^"]+)"/g)].map(match=>({dataset:{[match[1]==='id'?'sourceId':'sourceEnabled']:match[2]},checked:false}));},
       getBoundingClientRect: () => ({width: id === 'cellCanvas' ? 270 : 700, height: id === 'cellCanvas' ? 270 : 700, left: 0, top: 0}),
       addEventListener: (name, fn) => events[name] = fn,
       fire: (name, props = {}) => events[name]?.({pointerId:1, button:0, preventDefault() {}, target:elements[id], ...props}),
     };
   }
-  elements.threshold.value = '0.5';elements.brush.value = '1';elements.preset.value = 'empty';elements.ambiguity.value = 'center';
-  elements.autoThreshold.checked=false;elements.values.checked = false;elements.solid.checked=false;elements.shadingNone.checked=false;elements.experiment.value='painted';elements.resolution.value='15';elements.combine.value='sum';elements.motion.value='drift';elements.speed.value='1';elements.levels.checked=false;elements.gradient.checked=false;elements.sourcePreview.value='combined';elements.mix.checked=false;elements.phase.checked=false;elements.direction.checked=false;elements.orbitPaths.checked=false;elements.mixMode.value='weighted';elements.heatPalette.value='viridis';elements.heatBoost.value='0';elements.arrowDensity.value='3';elements.rangeMode.value='manual';elements.coloredLevels.checked=true;elements.scenePreset.value='droplets';elements.sceneSeed.value='1';elements.levelCount.value='8';
+  elements.motionScope.value='field';elements.compare.checked=false;elements.comparisonView.value='heatmap';elements.threshold.value = '0.5';elements.brush.value = '1';elements.preset.value = 'empty';elements.ambiguity.value = 'center';
+  elements.cyclicIntensity.value='magnitude';elements.colorRangeMode.value='threshold';elements.keepLook.checked=false;elements.autoAverage.value='1';elements.autoThreshold.checked=false;elements.values.checked = false;elements.solid.checked=false;elements.shadingNone.checked=false;elements.experiment.value='painted';elements.resolution.value='15';elements.combine.value='sum';elements.motion.value='drift';elements.speed.value='1';elements.levels.checked=false;elements.gradient.checked=false;elements.sourcePreview.value='combined';elements.mix.checked=false;elements.phase.checked=false;elements.direction.checked=false;elements.orbitPaths.checked=false;elements.mixMode.value='weighted';elements.heatPalette.value='viridis';elements.heatBoost.value='0';elements.arrowDensity.value='3';elements.rangeMode.value='manual';elements.coloredLevels.checked=true;elements.scenePreset.value='droplets';elements.sceneSeed.value='1';elements.levelCount.value='8';
   for(const [id,props] of Object.entries(initial))Object.assign(elements[id],props);
   const sandbox = {document: {addEventListener(){},getElementById: id => elements[id], createElement: () => makeCanvas('texture')}, window: { devicePixelRatio:dpr, addEventListener() {} }, Uint8ClampedArray, Event, performance, setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;}, clearTimeout(id){timers.delete(id);}, requestAnimationFrame(fn) {if(autoDraw&&fn.name==='flushRender')fn(0);else frames.push(fn);}, ResizeObserver: class { observe() {} }};
-  runInNewContext(stripTypeScriptTypes(readFileSync(new URL('../field.ts',import.meta.url), 'utf8')+'\n'+readFileSync(new URL('../palettes.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../visuals.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../ranges.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../auto-threshold.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../colors.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../scenes.ts',import.meta.url),'utf8')+'\nconst fieldWorkerCode=""; function createFieldSampler() { return {estimate:async(sources,method,t,seed)=>estimateFieldBounds(sources.map(source=>({...source,evaluate:source.shape==="custom"?compileJavaScript(source.code):sourceFormulas.find(shape=>shape.id===source.shape).evaluate})),method,t,seed),phase:async(sources,n,t)=>sourcePhaseField(sources,n,t),mix:async(sources,n,t,mode)=>mixSourceColors(sources,n,t,mode),pick: async (sources,x,y,t=0) => {let best=null,largest=1e-6;for(const source of sources){const fn=source.shape==="custom"?compileJavaScript(source.code):sourceFormulas.find(shape=>shape.id===source.shape).evaluate;const value=Math.abs(source.strength*fn((x-source.x)/source.radius,(y-source.y)/source.radius,t,source.softness??.12));if(value>largest){largest=value;best=source.id;}}return best;},sample: async (sources,n,method,t=0) => sampleLivingField(sources.map(source => ({...source,evaluate: source.shape==="custom" ? compileJavaScript(source.code) : sourceFormulas.find(shape=>shape.id===source.shape).evaluate})),n,method,t)}; }\n'+readFileSync(new URL('../main.ts',import.meta.url), 'utf8'), {mode:'strip'}), sandbox);
+  runInNewContext(stripTypeScriptTypes(readFileSync(new URL('../field.ts',import.meta.url), 'utf8')+'\n'+readFileSync(new URL('../composition.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../palettes.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../visuals.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../ranges.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../auto-threshold.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../colors.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../scenes.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../looks.ts',import.meta.url),'utf8')+'\nconst fieldWorkerCode="";\nfunction fixtureHydrate(node,active=true){active=active&&node.enabled!==false;return node.kind===\'group\'?{...node,children:node.children.map(child=>fixtureHydrate(child,active))}:{...node,evaluate:active?(node.shape===\'custom\'?compileJavaScript(node.code):sourceFormulas.find(shape=>shape.id===node.shape).evaluate):()=>0};}\nfunction createFieldSampler(){return {\n sampleTree:async(root,n,t=0,preview)=>sampleComposition(fixtureHydrate(root),n,t,preview),\n mixTree:async(root,n,t=0,mode=\'weighted\',preview)=>mixCompositionColors(fixtureHydrate(root),n,t,mode,preview),\n phaseTree:async(root,n,t=0,preview)=>compositionPhaseField(fixtureHydrate(root),n,t,preview),\n estimateTree:async(root,t=0,seed=7123,options,preview)=>estimateCompositionBounds(fixtureHydrate(root),t,seed,options,preview),\n pickTree:async(root,x,y,t=0,preview)=>{let best=null,largest=Math.log(1e-6);for(const {source,gain} of compositionLeaves(fixtureHydrate(root),preview)){const local=leafLocalCoordinates(source,x,y),value=scaleSourceValue(source,source.evaluate(local.x,local.y,t,source.softness??.12)),weight=value===0?-Infinity:Math.log(Math.abs(value))+compositionDiagnosticGain(gain).log;if(weight>largest){largest=weight;best=source.id;}}return best;}\n};}\n'+readFileSync(new URL('../main.ts',import.meta.url), 'utf8'), {mode:'strip'}), sandbox);
   return { calls, elements, frames, async flushTimers(){for(const [id,fn] of [...timers]){timers.delete(id);await fn();}}, evaluate: source => runInNewContext(source, sandbox) };
 }
 
@@ -117,7 +117,7 @@ test('zoom and pan preserve world hit testing for cell inspection', () => {
 
 test('a delayed living-mode response cannot overwrite a return to paint', async () => {
   const {elements:e,evaluate}=explorer();const previous=evaluate('JSON.stringify(field)');
-  evaluate('sampler.sample = () => new Promise(resolve => { globalThis.resolveSample = resolve; })');
+  evaluate('sampler.sampleTree = () => new Promise(resolve => { globalThis.resolveSample = resolve; })');
   e.experiment.value='living';const pending=e.experiment.fire('change');
   e.experiment.value='painted';await e.experiment.fire('change');
   evaluate('resolveSample(Array.from({length:64},()=>Array(64).fill(.9)))');await pending;
@@ -125,8 +125,8 @@ test('a delayed living-mode response cannot overwrite a return to paint', async 
 });
 
 function deferSamples(evaluate) {
-  evaluate(`globalThis.jobs=[];sampler.sample=(s,n,m,t)=>new Promise((resolve,reject)=>jobs.push({resolve,reject,s,n,m,t}));
-    globalThis.finishJob=(index)=>{const job=jobs[index];job.resolve(sampleLivingField(job.s.map(source=>({...source,evaluate:source.shape==='custom'?compileJavaScript(source.code):sourceFormulas.find(shape=>shape.id===source.shape).evaluate})),job.n,job.m,job.t));};`);
+  evaluate(`globalThis.jobs=[];sampler.sampleTree=(root,n,t,preview)=>new Promise((resolve,reject)=>jobs.push({resolve,reject,root,s:worldSources(root),n,m:root.method,t,preview}));
+    globalThis.finishJob=(index)=>{const job=jobs[index];job.resolve(sampleComposition(fixtureHydrate(job.root),job.n,job.t,job.preview));};`);
 }
 
 test('rapid combination and resolution requests cannot restore stale control values', async () => {
@@ -232,7 +232,7 @@ test('clicking an influence selects its source even with markers hidden', async 
 
 test('late influence picks cannot override a newer selection or editor draft', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');e.markers.checked=false;
-  evaluate('picker.pick=()=>new Promise(resolve=>{globalThis.resolvePick=resolve;})');
+  evaluate('picker.pickTree=()=>new Promise(resolve=>{globalThis.resolvePick=resolve;})');
   const point={clientX:8+684*.76,clientY:8+684*.4};e.canvas.fire('pointerdown',point);e.canvas.fire('pointerup',point);
   const third=evaluate('sources[2].id');e.sourceList.fire('change',{target:{dataset:{sourceId:third},checked:true}});
   evaluate('resolvePick(sources[1].id)');await new Promise(resolve=>setImmediate(resolve));assert.equal(evaluate('selectedSource'),third);
@@ -244,21 +244,21 @@ test('late influence picks cannot override a newer selection or editor draft', a
 test('faint source tails outside the displayed threshold region are not selectable', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');e.markers.checked=false;
   e.sourceList.fire('change',{target:{dataset:{sourceId:evaluate('sources[1].id')},checked:true}});const selected=evaluate('selectedSource');
-  evaluate('globalThis.pickCalls=0;picker.pick=async()=>{pickCalls++;return sources[0].id;}');
+  evaluate('globalThis.pickCalls=0;picker.pickTree=async()=>{pickCalls++;return sources[0].id;}');
   const point={clientX:8,clientY:8};e.canvas.fire('pointerdown',point);e.canvas.fire('pointerup',point);
-  await new Promise(resolve=>setImmediate(resolve));assert.equal(evaluate('selectedSources.size'),0);assert.equal(evaluate('pickCalls'),0);
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(evaluate('selectedNodes.size'),0);assert.equal(evaluate('pickCalls'),0);
 });
 
 test('source checklist supports All, partial selection and per-property live sliders', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
   assert.equal(e.allSources.indeterminate,true);
   e.sourceList.fire('change',{target:{dataset:{sourceId:evaluate('sources[1].id')},checked:true}});
-  assert.equal(evaluate('selectedSources.size'),2);
+  assert.equal(evaluate('selectedNodes.size'),2);
   e.strength.value='2';await e.strength.fire('input');assert.equal(evaluate('sources[0].strength'),2);assert.equal(evaluate('sources[1].strength'),2);assert.equal(evaluate('sources[2].strength'),1);
   e.allSources.checked=true;e.allSources.fire('change');assert.equal(e.allSources.indeterminate,false);assert.equal(e.strengthValue.textContent,'Mixed');
   const before=evaluate('JSON.stringify(sources.map(source=>source.strength))');e.radius.value='.25';await e.radius.fire('input');
   assert.equal(evaluate('sources.every(source=>source.radius===.25)'),true);assert.equal(evaluate('JSON.stringify(sources.map(source=>source.strength))'),before);
-  e.allSources.checked=false;e.allSources.fire('change');assert.equal(evaluate('selectedSources.size'),0);assert.equal(e.sourceEditor.hidden,true);
+  e.allSources.checked=false;e.allSources.fire('change');assert.equal(evaluate('selectedNodes.size'),0);assert.equal(e.sourceEditor.hidden,true);
   assert.equal(e.applySource,undefined);assert.equal(e.editScope,undefined);
 });
 
@@ -266,7 +266,7 @@ test('Ctrl/Cmd canvas selection toggles sources and a drag moves the selected gr
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
   const point=i=>({clientX:8+684*evaluate(`sources[${i}].x`),clientY:8+684*evaluate(`sources[${i}].y`)});
   for(const i of [1,2]){const p=point(i);e.canvas.fire('pointerdown',{...p,ctrlKey:true});e.canvas.fire('pointerup',p);}
-  await new Promise(resolve=>setImmediate(resolve));assert.equal(evaluate('selectedSources.size'),3);
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(evaluate('selectedNodes.size'),3);
   const before=evaluate('JSON.stringify(sources.map(({x,y})=>({x,y})))'),p=point(1);
   e.canvas.fire('pointerdown',p);e.canvas.fire('pointermove',{clientX:p.clientX+20,clientY:p.clientY+10});e.canvas.fire('pointerup',{clientX:p.clientX+20,clientY:p.clientY+10});
   await new Promise(resolve=>setImmediate(resolve));const original=JSON.parse(before),after=JSON.parse(evaluate('JSON.stringify(sources.map(({x,y})=>({x,y})))'));
@@ -277,15 +277,15 @@ test('a zero-strength source remains selectable only near its fixed-size handle'
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
   e.allSources.checked=true;e.allSources.fire('change');e.strength.value='0';await e.strength.fire('input');e.allSources.checked=false;e.allSources.fire('change');e.markers.checked=false;
   const p={clientX:8+684*.3,clientY:8+684*.35};e.canvas.fire('pointerdown',p);e.canvas.fire('pointerup',p);
-  assert.equal(evaluate('selectedSource'),'source-1');assert.equal(evaluate('selectedSources.size'),1);
+  assert.equal(evaluate('selectedSource'),'source-1');assert.equal(evaluate('selectedNodes.size'),1);
   const outside={clientX:p.clientX+20,clientY:p.clientY};e.canvas.fire('pointerdown',outside);e.canvas.fire('pointerup',outside);
-  assert.equal(evaluate('selectedSources.size'),0);
+  assert.equal(evaluate('selectedNodes.size'),0);
 });
 
 test('custom code applies after a typing debounce, errors preserve a running scene, selection cancels drafts', async () => {
   const app=explorer(),e=app.elements;const evaluate=app.evaluate;e.experiment.value='living';await e.experiment.fire('change');
   e.formulaPreset.value='custom';await e.formulaPreset.fire('change');
-  evaluate('globalThis.sampleCalls=0;const oldSample=sampler.sample;sampler.sample=(...args)=>{sampleCalls++;return oldSample(...args);};');
+  evaluate('globalThis.sampleCalls=0;const oldSample=sampler.sampleTree;sampler.sampleTree=(...args)=>{sampleCalls++;return oldSample(...args);};');
   e.formula.value='(x,y,t) => .2';e.formula.fire('input');e.formula.value='(x,y,t) => .3+t';e.formula.fire('input');assert.equal(evaluate('sampleCalls'),0);
   await app.flushTimers();assert.equal(evaluate('sampleCalls'),1);assert.equal(evaluate('sources[0].code'),'(x,y,t) => .3+t');
   const previous=evaluate('JSON.stringify(field)');e.formula.value='() => NaN';e.formula.fire('input');await app.flushTimers();
@@ -331,8 +331,8 @@ test('a failed old-selection draft never reports an error in a different editor'
 test('a failed new-source request leaves only real sources selected', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');deferSamples(evaluate);
   const pending=e.addSource.fire('click');evaluate('jobs[0].reject(new Error("combined field rejected"))');await pending;
-  assert.equal(evaluate('Array.from(selectedSources).every(id=>sources.some(source=>source.id===id))'),true);
-  assert.equal(evaluate('selectedSources.has(selectedSource)'),true);
+  assert.equal(evaluate('Array.from(selectedNodes).every(id=>sources.some(source=>source.id===id))'),true);
+  assert.equal(evaluate('selectedNodes.has(selectedSource)'),true);
 });
 
 test('Edit hides the inspected cell highlight and diagram while retaining the cell selection', () => {
@@ -475,7 +475,7 @@ test('pending preview retains marker and picking ownership of the displayed fiel
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');deferSamples(evaluate);
   e.sourcePreview.value='source-2';const pending=e.sourcePreview.fire('change');
   assert.equal(evaluate('displayedSources().length'),3);
-  evaluate('jobs[0].resolve(sampleLivingField(desiredLiving.sources,n,appliedCombination,simulationTime))');
+  evaluate('jobs[0].resolve(sampleComposition(fixtureHydrate(desiredLiving.root),n,simulationTime))');
   await Promise.resolve();await Promise.resolve();
   if(evaluate('jobs.length')>1)evaluate('jobs[1].resolve(sampleLivingField([sources[1]],n,"sum",simulationTime))');
   await pending;assert.equal(evaluate('displayedSources()[0].id'),'source-2');
@@ -563,14 +563,14 @@ test('automatic and estimated ranges use sum for an isolated negative preview', 
   e.strength.value='-1';await e.strength.fire('input');e.combine.value='rss';await e.combine.fire('change');
   e.sourcePreview.value='source-1';await e.sourcePreview.fire('change');
   e.rangeMode.value='full';e.rangeMode.fire('change');assert.ok(Number(e.threshold.min)<=-1);
-  evaluate('globalThis.estimateMethod="";estimator.estimate=async(sources,method)=>{estimateMethod=method;return {min:-1,max:0,snapshots:100,samples:96100};}');
+  evaluate('globalThis.estimatePreview="";estimator.estimateTree=async(root,t,seed,options,preview)=>{estimatePreview=preview;return {min:-1,max:0,snapshots:100,samples:96100};}');
   e.rangeMode.value='estimated';await e.rangeMode.fire('change');for(let i=0;i<5;i++)await Promise.resolve();
-  assert.equal(evaluate('estimateMethod'),'sum');assert.ok(Number(e.threshold.min)<=-1);
+  assert.equal(evaluate('estimatePreview'),'source-1');assert.ok(Number(e.threshold.min)<=-1);
 });
 
 test('manual range selection clears an in-flight estimate status', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');
-  evaluate('globalThis.estimateJobs=[];estimator.estimate=()=>new Promise(resolve=>estimateJobs.push(resolve))');
+  evaluate('globalThis.estimateJobs=[];estimator.estimateTree=()=>new Promise(resolve=>estimateJobs.push(resolve))');
   e.rangeMode.value='estimated';e.rangeMode.fire('change');assert.equal(evaluate('estimationPending'),true);
   e.rangeMode.value='manual';e.rangeMode.fire('change');
   evaluate('estimateJobs[0]({min:0,max:1,snapshots:100,samples:96100})');for(let i=0;i<5;i++)await Promise.resolve();
@@ -625,10 +625,10 @@ test('presets initialize useful Auto bounds and level, while the threshold slide
  e.scenePreset.value='contour-lab';await e.scenePreset.fire('change');assert.equal(e.autoThreshold.checked,false);assert.equal(Number(e.threshold.value),.5);
 });
 
-test('tiny custom Auto fields retain a meaningful threshold and slider step', async () => {
+test('tiny custom Auto fields retain a meaningful full-precision threshold', async () => {
  const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.allSources.checked=true;e.allSources.fire('change');
  e.formulaPreset.value='custom';e.formula.value='(x,y) => 1e-8*(.5+.5*Math.tanh(x))';await e.formulaPreset.fire('change');
- e.autoThreshold.checked=true;e.autoThreshold.fire('change');assert.ok(Number(e.threshold.step)<1e-9);assert.ok(Number(e.threshold.value)>0&&Number(e.threshold.value)<1e-7);assert.ok(Number(e.threshold.max)<1e-7);
+ e.autoThreshold.checked=true;e.autoThreshold.fire('change');assert.equal(e.threshold.step,'any');assert.ok(Number(e.threshold.value)>0&&Number(e.threshold.value)<1e-7);assert.ok(Number(e.threshold.max)<1e-7);
 });
 
 
@@ -668,7 +668,138 @@ test('setting a threshold never mutates or repeatedly expands its frozen bounds'
 });
 
 
-test('fresh Auto endpoints serialize as exact decimal slider ticks', () => {
- const {evaluate}=explorer();const bounds=JSON.parse(evaluate('JSON.stringify(roundedAutoBounds({min:-7e-10,max:6.5e-9}))'));
- assert.equal(String(bounds.min),'-7e-10');assert.equal(String(bounds.max),'6.5e-9');
+test('threshold and Auto bounds retain full precision without slider quantization', () => {
+ const {elements:e,evaluate}=explorer();const low=-.012345678901234567,high=1.2345678901234567,value=.12345678901234567;
+ evaluate(`thresholdBounds.painted={min:${low},max:${high}};setThreshold(${value})`);
+ assert.equal(e.threshold.step,'any');assert.equal(Number(e.threshold.min),low);assert.equal(Number(e.threshold.max),high);assert.equal(Number(e.threshold.value),value);
+ evaluate("experiment='living';autoLevels.living=true;rangeModes.living='auto';autoState=null;field=[[0,.123456789],[.876543219,1.234567891]];refreshAutoThreshold()");
+ assert.equal(Number(e.threshold.min),evaluate('autoState.bounds.min'));assert.equal(Number(e.threshold.max),evaluate('autoState.bounds.max'));assert.equal(Number(e.threshold.value),evaluate('autoState.level'));
+ assert.equal(evaluate('autoConfig.averagingSeconds'),1);
+});
+
+
+
+test('sample values do not change the plot transform and edge labels may be clipped', () => {
+ const {elements:e,evaluate,calls}=explorer();const x=evaluate("view(0,'x')");e.values.checked=true;const before=calls.length;e.values.fire('input');
+ assert.equal(evaluate("view(0,'x')"),x);const labels=calls.slice(before).filter(c=>c.id==='canvas'&&c.method==='fillText');assert.ok(labels.some(c=>c.args[1]<0));
+});
+
+
+test('positive and negative values use a common grid sampling density', () => {
+ const {elements:e,evaluate,calls}=explorer();e.values.checked=true;e.resolution.value='64';e.resolution.fire('change');e.zoom.value='1.1';e.zoom.fire('input');
+ const counts=[];for(const value of [1,-1]){const before=calls.length;evaluate(`field=Array.from({length:n},()=>Array(n).fill(${value}));updateRange();render()`);counts.push(calls.slice(before).filter(c=>c.id==='canvas'&&c.method==='fillText').length);}
+ assert.equal(counts[0],counts[1]);
+});
+
+
+test('Looks preserve field state and can be retained across scene changes', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.scenePreset.value='dipole';await e.scenePreset.fire('change');
+ const before=evaluate('JSON.stringify([sources,simulationTime,appliedCombination,threshold.value])');e.lookPreset.value='source-colors';await e.lookPreset.fire('change');assert.equal(evaluate('committedLiving.view'),'mix');assert.equal(evaluate('JSON.stringify([sources,simulationTime,appliedCombination,threshold.value])'),before);assert.equal(e.contour.checked,false);
+ e.keepLook.checked=true;e.scenePreset.value='quadrupole';await e.scenePreset.fire('change');assert.equal(evaluate('committedLiving.view'),'mix');assert.equal(e.lookPreset.value,'source-colors');assert.equal(Number(e.threshold.value),0);
+ e.keepLook.checked=false;e.scenePreset.value='quadrupole';await e.scenePreset.fire('change');assert.equal(evaluate('committedLiving.view'),'heatmap');assert.equal(e.lookPreset.value,'recommended');
+});
+
+test('palette defaults and fixed color bounds stay independent of threshold and live edits', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.scenePreset.value='dipole';await e.scenePreset.fire('change');e.paletteDefaults.fire('click');
+ assert.equal(e.colorRangeMode.value,'fixed');assert.equal(e.colorMin.value,'-1');assert.equal(e.colorMax.value,'1');e.strength.value='2';await e.strength.fire('input');e.threshold.value='.2';e.threshold.fire('input');assert.equal(e.colorMin.value,'-1');assert.equal(e.colorMax.value,'1');
+ e.keepLook.checked=true;e.scenePreset.value='ring';await e.scenePreset.fire('change');assert.equal(e.colorRangeMode.value,'fixed');assert.equal(e.colorMin.value,'-1');assert.equal(e.colorMax.value,'1');
+});
+
+test('Look requests and later layer edits commit together during sampling', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');deferSamples(evaluate);e.lookPreset.value='topographic';const look=e.lookPreset.fire('change');e.grid.checked=true;e.grid.fire('input');
+ evaluate('finishJob(0)');await look;evaluate('finishJob(1)');for(let i=0;i<8;i++)await Promise.resolve();assert.equal(e.grid.checked,true);assert.equal(evaluate('committedLiving.view'),'heatmap');assert.equal(e.lookPreset.value,'custom');
+});
+
+test('function families apply variants and retain independent source parameters', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');const radius=evaluate('sources[0].radius');e.functionFamily.value='noise';await e.functionFamily.fire('change');assert.equal(evaluate('sources[0].shape'),'noise');assert.equal(evaluate('sources[0].radius'),radius);assert.equal(e.functionFamily.value,'noise');
+ e.formulaPreset.value='fractal';await e.formulaPreset.fire('change');assert.equal(evaluate('sources[0].shape'),'fractal');
+});
+
+test('rendering keeps the exact threshold when the browser serializes the slider with fewer digits', () => {
+ const {elements:e,evaluate}=explorer();let serialized=e.threshold.value;
+ Object.defineProperty(e.threshold,'value',{get:()=>serialized,set:value=>{serialized=String(Number(Number(value).toPrecision(15)));}});
+ const exact=.12345678901234567;
+ evaluate(`thresholdBounds.painted={min:-1,max:1};setThreshold(${exact})`);
+ assert.notEqual(Number(e.threshold.value),exact);assert.equal(evaluate('thresholdLevel()'),exact);
+ evaluate('getContours()');assert.equal(evaluate('contourThreshold'),exact);
+ e.threshold.value='.25';e.threshold.fire('input');assert.equal(evaluate('thresholdLevel()'),.25);
+});
+
+test('comparison requests both optional buffers and renders the same field in two surfaces', async () => {
+ const {elements:e,evaluate,calls}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.scenePreset.value='waves';await e.scenePreset.fire('change');
+ e.comparisonView.value='mix';e.compare.checked=true;await e.compare.fire('change');
+ assert.equal(evaluate('committedLiving.comparison'),'mix');assert.equal(evaluate('mixedPixels instanceof Uint8ClampedArray'),true);assert.ok(evaluate('phaseSamples!==null'));
+ assert.ok(calls.some(c=>c.id==='comparisonCanvas'&&c.method==='drawImage'));assert.equal(e.comparisonWrap.hidden,false);
+ e.compare.checked=false;await e.compare.fire('change');assert.equal(evaluate('committedLiving.comparison'),null);assert.equal(e.comparisonWrap.hidden,true);assert.equal(evaluate('mixedPixels'),null);
+});
+
+test('comparison is committed atomically and retained through scene and Look changes', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');deferSamples(evaluate);
+ e.compare.checked=true;const enable=e.compare.fire('change');assert.equal(e.comparisonWrap.hidden,true);assert.equal(evaluate('committedLiving.comparison'),null);
+ evaluate('finishJob(0)');await enable;assert.equal(e.comparisonWrap.hidden,false);assert.equal(evaluate('committedLiving.comparison'),'heatmap');
+ evaluate('sampler.sampleTree=async(root,n,t,preview)=>sampleComposition(fixtureHydrate(root),n,t,preview)');e.scenePreset.value='dipole';await e.scenePreset.fire('change');e.lookPreset.value='source-colors';await e.lookPreset.fire('change');assert.equal(evaluate('committedLiving.comparison'),'heatmap');
+});
+
+test('the comparison surface shares editing and wheel camera transforms', () => {
+ const {elements:e,evaluate}=explorer();e.compare.checked=true;e.compare.fire('change');e.comparisonCanvas.getBoundingClientRect=()=>({left:800,top:0,width:700,height:700});
+ e.comparisonCanvas.fire('pointerdown',{clientX:1150,clientY:350});e.comparisonCanvas.fire('pointerup',{clientX:1150,clientY:350});assert.equal(evaluate('field[7][7]'),1);
+ e.comparisonCanvas.fire('wheel',{clientX:1150,clientY:350,deltaY:-100});assert.ok(evaluate('camera.zoom')>1);assert.equal(evaluate('camera.x'),.5);assert.equal(evaluate('camera.y'),.5);
+});
+
+test('groups are persistent tree nodes while source selection remains temporary', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
+ const poses=evaluate('JSON.stringify(sources.map(s=>[s.id,s.x,s.y,s.radius]))');evaluate('changeSelection([sources[0].id,sources[1].id])');await e.groupSelection.fire('click');
+ assert.equal(evaluate('editorSelection()[0].kind'),'group');assert.equal(evaluate('JSON.stringify(sources.map(s=>[s.id,s.x,s.y,s.radius]))'),poses);const id=evaluate('editorSelection()[0].id');
+ e.strength.value='2';await e.strength.fire('input');assert.equal(evaluate(`findCompositionNode(committedLiving.root,'${id}').strength`),2);assert.equal(evaluate('sources[0].strength'),1);
+ e.allSources.checked=true;e.allSources.fire('change');e.formulaPreset.value='heart';await e.formulaPreset.fire('change');assert.equal(evaluate('compositionSources(committedLiving.root).every(s=>s.shape===\'heart\')'),true);assert.equal(evaluate(`findCompositionNode(committedLiving.root,'${id}').strength`),2);
+ evaluate(`changeSelection(['${id}'])`);await e.ungroupSelection.fire('click');assert.equal(evaluate(`findCompositionNode(committedLiving.root,'${id}')`),null);assert.equal(evaluate('sources.length'),3);
+});
+
+test('unchecking a child expands an ancestor selection into the remaining antichain', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.scenePreset.value='nucleus';await e.scenePreset.fire('change');evaluate("changeSelection(['atom'])");
+ assert.equal(evaluate("selectionCovers('source-1')"),true);evaluate("toggleNodeSelection('source-1',false)");assert.equal(evaluate("selectionCovers('source-1')"),false);assert.equal(evaluate("selectionCovers('source-2')"),true);assert.equal(evaluate("selectionCovers('electrons')"),true);
+ assert.equal(evaluate("[...selectedNodes].some(id=>id==='atom'||id==='core')"),false);
+});
+
+test('motion editor separates a group movement from its member defaults and leaf overrides', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.scenePreset.value='nucleus';await e.scenePreset.fire('change');evaluate("changeSelection(['atom'])");
+ e.motionScope.value='own';e.motionScope.fire('change');e.motion.value='vortex';await e.motion.fire('change');
+ assert.equal(evaluate("findCompositionNode(committedLiving.root,'atom').motion.mode"),'vortex');assert.equal(evaluate("committedLiving.root.memberMotion.mode"),'wander');
+ evaluate("changeSelection(['core'])");e.motionScope.value='members';e.motionScope.fire('change');e.motion.value='collapse';await e.motion.fire('change');assert.equal(evaluate("findCompositionNode(committedLiving.root,'core').memberMotion.mode"),'collapse');
+ evaluate("changeSelection(['source-1'])");e.motionScope.value='own';e.motionScope.fire('change');e.motion.value='still';await e.motion.fire('change');assert.equal(evaluate("findCompositionNode(committedLiving.root,'source-1').motion.mode"),'still');
+ e.parentGroup.value='electrons';await e.parentGroup.fire('change');assert.equal(evaluate("findCompositionNode(committedLiving.root,'source-1').motion.mode"),'still');
+});
+
+test('canvas handles edit size, strength and rotation live without quantizing values', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
+ const point=(property)=>JSON.parse(evaluate(`JSON.stringify((()=>{const p=objectHandles().handles.find(h=>h.property==='${property}').point;return {clientX:view(p.x,'x')*700,clientY:view(p.y,'y')*700};})())`));
+ let start=point('radius');e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:start.clientX+23,clientY:start.clientY});await evaluate('dragPump');assert.ok(evaluate('sources[0].radius')>.15);e.canvas.fire('pointerup',{clientX:start.clientX+23,clientY:start.clientY});await evaluate('dragPump');
+ const size=evaluate('sources[0].radius');start=point('strength');e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:start.clientX,clientY:start.clientY-30});e.canvas.fire('pointerup',{clientX:start.clientX,clientY:start.clientY-30});await evaluate('dragPump');assert.ok(Math.abs(evaluate('sources[0].strength')-1.5)<1e-12);assert.equal(evaluate('sources[0].radius'),size);
+ start=point('rotation');const center=JSON.parse(evaluate("JSON.stringify({clientX:view(sources[0].x,'x')*700,clientY:view(sources[0].y,'y')*700})")),distance=center.clientY-start.clientY;
+ e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:center.clientX+distance,clientY:center.clientY});e.canvas.fire('pointerup',{clientX:center.clientX+distance,clientY:center.clientY});await evaluate('dragPump');assert.ok(Math.abs(evaluate('sources[0].rotation')-Math.PI/2)<1e-12);assert.equal(evaluate('sources[0].radius'),size);
+});
+
+test('selected group center drag carries children without changing local geometry', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');evaluate('changeSelection([sources[0].id,sources[1].id])');await e.groupSelection.fire('click');
+ const before=evaluate('JSON.stringify(editorSelection()[0].children.map(n=>[n.x,n.y,n.radius]))'),world=evaluate('sources[0].x');const start=JSON.parse(evaluate("JSON.stringify({clientX:view(editorSelection()[0].x,'x')*700,clientY:view(editorSelection()[0].y,'y')*700})"));
+ e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:start.clientX+20,clientY:start.clientY});e.canvas.fire('pointerup',{clientX:start.clientX+20,clientY:start.clientY});await evaluate('dragPump');
+ assert.equal(evaluate('JSON.stringify(editorSelection()[0].children.map(n=>[n.x,n.y,n.radius]))'),before);assert.ok(Math.abs(evaluate('sources[0].x')-world-20/684)<1e-12);
+});
+
+test('dragging a member of a scaled group stays inside its moving motion domain', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');e.allSources.checked=true;e.allSources.fire('change');await e.groupSelection.fire('click');e.radius.value='.5';await e.radius.fire('input');evaluate('changeSelection([sources[0].id])');
+ const start=JSON.parse(evaluate("JSON.stringify({clientX:view(sources[0].x,'x')*700,clientY:view(sources[0].y,'y')*700})"));e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:40,clientY:start.clientY});e.canvas.fire('pointerup',{clientX:40,clientY:start.clientY});await evaluate('dragPump');
+ assert.equal(await evaluate('advance(1)'),true);assert.equal(e.sceneError.hidden,true);
+});
+
+test('a living scene recommendation cannot activate unsupported phase shading in Painted mode', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.scenePreset.value='waves';await e.scenePreset.fire('change');e.experiment.value='painted';await e.experiment.fire('change');
+ const before=evaluate('JSON.stringify(readLookUI())');await evaluate("applyLook('recommended')");assert.equal(evaluate('JSON.stringify(readLookUI())'),before);assert.equal(e.phase.checked,false);
+});
+
+test('Auto analyzes once per committed field frame and retains wall-clock averaging controls', async () => {
+ const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.autoThreshold.checked=true;await e.autoThreshold.fire('change');
+ evaluate('globalThis.autoAnalyses=0;globalThis.originalAnalysis=analyzeThresholdField;analyzeThresholdField=values=>{autoAnalyses++;return originalAnalysis(values);};');
+ evaluate('for(let i=0;i<5;i++){field=field.map(row=>row.map(v=>v*1.00001));updateRange();refreshAutoThreshold();refreshAutoThreshold();}');assert.equal(evaluate('autoAnalyses'),5);
+ assert.equal(e.autoRate,undefined);e.autoAverage.value='2';e.autoAverage.fire('input');assert.equal(evaluate('autoConfig.averagingSeconds'),2);assert.equal(evaluate('autoConfig.updatesPerSecond'),undefined);
 });

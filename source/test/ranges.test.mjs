@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
-const code = ['field.ts','ranges.ts'].map(file=>readFileSync(new URL('../'+file,import.meta.url),'utf8')).join('\n');
-const model = await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(code)+'\nexport {sourceFormulas,createSources,compileJavaScript,sampleLivingField,deriveFieldBounds,estimateFieldBounds,analyzeThresholdField,thresholdStep};').toString('base64'));
-const {sourceFormulas,createSources,compileJavaScript,sampleLivingField,deriveFieldBounds,estimateFieldBounds,analyzeThresholdField,thresholdStep}=model;
-const methods=['sum','mean','min','max','product','rss'];
+const code = ['field.ts','composition.ts','ranges.ts','scenes.ts'].map(file=>readFileSync(new URL('../'+file,import.meta.url),'utf8')).join('\n');
+const model = await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(code)+'\nexport {sourceFormulas,createSources,compileJavaScript,sampleLivingField,deriveFieldBounds,estimateFieldBounds,analyzeThresholdField,thresholdStep,estimateTypicalFieldBounds,createScene,advanceSources,defaultMotionSettings,sourceNode,groupNode,createComposition,sampleComposition,advanceComposition,deriveCompositionBounds,estimateCompositionBounds};\n//# sourceURL=ranges-model.js').toString('base64'));
+const {sourceFormulas,createSources,compileJavaScript,sampleLivingField,deriveFieldBounds,estimateFieldBounds,analyzeThresholdField,thresholdStep,estimateTypicalFieldBounds,createScene,advanceSources,defaultMotionSettings,sourceNode,groupNode,createComposition,sampleComposition,advanceComposition,deriveCompositionBounds,estimateCompositionBounds}=model;
+const methods=['sum','subtract','mean','min','max','product','rss'];
 const near=(a,b)=>assert.ok(Math.abs(a-b)<=1e-12,`${a} ≈ ${b}`);
 const source=(overrides={})=>({...createSources()[0],...overrides});
 
@@ -21,7 +21,7 @@ test('native normalized bounds are readonly metadata and derive three Gaussians 
 
 test('derived intervals support all methods, signed strengths, zero and empty inputs',()=>{
   const sources=[2,-3,4].map(strength=>({shape:'blob',strength}));
-  for(const [method,expected] of Object.entries({sum:[-3,6],mean:[-1,2],min:[-3,0],max:[0,4],product:[-24,0],rss:[0,Math.sqrt(29)]})){
+  for(const [method,expected] of Object.entries({sum:[-3,6],subtract:[-4,5],mean:[-1,2],min:[-3,0],max:[0,4],product:[-24,0],rss:[0,Math.sqrt(29)]})){
     const bound=deriveFieldBounds(sources,method);near(bound.min,expected[0]);near(bound.max,expected[1]);
   }
   assert.deepEqual(deriveFieldBounds([-2,-3].map(strength=>({shape:'blob',strength})),'product'),{min:0,max:6});
@@ -148,4 +148,244 @@ test('threshold step: finite positive nice steps refine tiny spans down to repre
   for(const [span,expected] of [[.1,.001],[.01,.0001],[.001,.00001],[1e-14,1e-16],[1e-300,1e-302]])assert.equal(thresholdStep(span),expected);
   for(const span of [1e-320,Number.MIN_VALUE,Number.MIN_VALUE*2]){const step=thresholdStep(span);assert.ok(Number.isFinite(step)&&step>0&&step<=span);}
   for(const span of [0,-1,NaN,Infinity,-Infinity,'1',null])assert.throws(()=>thresholdStep(span),/span|finite|positive/i);
+});
+
+test('subtraction derives first-minus-rest conservative intervals, order, empties and saturation', () => {
+  const native = strength => ({ shape: 'blob', strength });
+  assert.deepEqual(deriveFieldBounds([native(2)], 'subtract'), { min: 0, max: 2 });
+  assert.deepEqual(deriveFieldBounds([native(2), native(3), native(4)], 'subtract'), { min: -7, max: 2 });
+  assert.deepEqual(deriveFieldBounds([native(-2), native(3), native(-4)], 'subtract'), { min: -5, max: 4 });
+  assert.deepEqual(deriveFieldBounds([], 'subtract'), { min: 0, max: 0 });
+  assert.deepEqual(deriveFieldBounds([native(1e6), native(-1e6), native(-1e6)], 'subtract'), { min: 0, max: 1e6 });
+  assert.deepEqual(deriveFieldBounds([native(-1e6), native(1e6), native(1e6)], 'subtract'), { min: -1e6, max: 0 });
+});
+
+const typicalOptions = (scene, overrides = {}) => ({ motion: scene.motion, settings: { ...scene.motionSettings }, speed: scene.speed, ...overrides });
+
+test('typical Droplets use their actual trajectory and avoid the stress coincidence peak of three', () => {
+  const scene = createScene('droplets');
+  const options = typicalOptions(scene);
+  const before = structuredClone(scene.sources.map(({ evaluate, ...s }) => s));
+  const estimate = estimateTypicalFieldBounds(scene.sources, scene.method, 0, options);
+  assert.equal(estimate.snapshots, 100); assert.equal(estimate.samples, 96100);
+  assert.ok(estimate.max > .8 && estimate.max < 2.9, `typical peak ${estimate.max}`);
+  assert.equal(estimateFieldBounds(scene.sources, scene.method).max, 3);
+  assert.deepEqual(estimateTypicalFieldBounds(scene.sources, scene.method, 0, options), estimate);
+  assert.deepEqual(scene.sources.map(({ evaluate, ...s }) => s), before);
+  assert.notDeepEqual(estimateTypicalFieldBounds(scene.sources, scene.method, 0, { ...options, speed: .1 }), estimate);
+});
+
+test('typical percentiles use 100 per-snapshot extrema and advance function time with speed', () => {
+  let calls = 0;
+  const s = source({ shape: 'custom', evaluate: (_x, _y, time) => { calls++; return time; } });
+  const options = { motion: 'still', settings: { ...defaultMotionSettings }, speed: 2 };
+  const estimate = estimateTypicalFieldBounds([s], 'sum', 2, options);
+  near(estimate.min, 4); near(estimate.max, 40);
+  assert.equal(calls, 96100);
+  assert.deepEqual(estimateTypicalFieldBounds([s], 'sum', 7, { ...options, speed: 0 }), { min: 7, max: 7, snapshots: 100, samples: 96100 });
+  assert.deepEqual(estimateTypicalFieldBounds([], 'sum', 0, options), { min: 0, max: 0, snapshots: 100, samples: 96100 });
+});
+
+test('typical estimates retain orbit/wander metadata and settings without mutating real scenes', () => {
+  for (const id of ['solar-system', 'nucleus', 'flow-garden']) {
+    const scene = createScene(id), options = typicalOptions(scene);
+    const before = structuredClone(scene.sources.map(({ evaluate, ...s }) => s));
+    for (const s of scene.sources) {
+      if (s.orbit) Object.freeze(s.orbit);
+      if (s.wander) Object.freeze(s.wander);
+      Object.freeze(s);
+    }
+    Object.freeze(options.settings); Object.freeze(options); Object.freeze(scene.sources);
+    const estimate = estimateTypicalFieldBounds(scene.sources, scene.method, 1, options);
+    assert.ok(Number.isFinite(estimate.min) && Number.isFinite(estimate.max) && estimate.min <= estimate.max, id);
+    assert.deepEqual(estimateTypicalFieldBounds(scene.sources, scene.method, 1, options), estimate);
+    assert.deepEqual(scene.sources.map(({ evaluate, ...s }) => s), before);
+  }
+});
+
+test('typical motion follows native small steps, source metadata, settings and current function time', () => {
+  const scene = createScene('nucleus'), options = typicalOptions(scene, { speed: .7 });
+  const layout = scene.sources.map(s => ({ ...s, ...(s.wander ? { wander: { ...s.wander } } : {}) }));
+  const minima = [], maxima = [];
+  let time = 3;
+  for (let snapshot = 0; snapshot < 100; snapshot++) {
+    const end = 3 + 20 * options.speed * snapshot / 99;
+    while (end - time > 1e-12) {
+      const dt = Math.min(1 / 60, end - time);
+      advanceSources(layout, dt, options.motion, undefined, time, options.settings);
+      time += dt;
+    }
+    const values = sampleLivingField(layout, 31, scene.method, end).flat();
+    minima.push(Math.min(...values)); maxima.push(Math.max(...values));
+  }
+  const percentile = (values, f) => {
+    values.sort((a,b) => a-b); const i = 99*f, low = Math.floor(i), part = i-low;
+    return values[low]*(1-part) + values[Math.ceil(i)]*part;
+  };
+  const estimate = estimateTypicalFieldBounds(scene.sources, scene.method, 3, options);
+  // The oracle uses full 1/60 steps plus remainders; the helper may partition into equal smaller steps.
+  assert.ok(Math.abs(estimate.min - percentile(minima, .05)) < .015);
+  assert.ok(Math.abs(estimate.max - percentile(maxima, .95)) < .015);
+});
+
+test('typical validation and source failures preserve caller state and reject unbounded work', () => {
+  let calls = 0;
+  const s = source({ shape: 'custom', evaluate: () => { calls++; return 1; } });
+  const options = { motion: 'drift', settings: { ...defaultMotionSettings }, speed: 1 };
+  for (const speed of [-1, NaN, Infinity, 1e12]) assert.throws(() => estimateTypicalFieldBounds([s], 'sum', 0, { ...options, speed }), /speed|limit/);
+  for (const t of [-1, NaN, Infinity]) assert.throws(() => estimateTypicalFieldBounds([s], 'sum', t, options), /time/);
+  assert.throws(() => estimateTypicalFieldBounds([s], 'sum', 0, { ...options, motion: 'bad' }), /motion/);
+  assert.throws(() => estimateTypicalFieldBounds([s], 'sum', 0, { ...options, settings: undefined }), /settings/);
+  assert.throws(() => estimateTypicalFieldBounds([s], 'sum', 0, { ...options, settings: { ...options.settings, activity: NaN } }), /activity/);
+  assert.equal(calls, 0);
+  const before = { ...s };
+  s.evaluate = () => { throw new Error('typical failure'); };
+  assert.throws(() => estimateTypicalFieldBounds([s], 'sum', 0, options), /source-1.*typical failure/);
+  assert.equal(s.x, before.x); assert.equal(s.vx, before.vx);
+});
+
+test('offset bounds apply DC before signed strength and preserve omitted/zero compatibility', () => {
+  assert.deepEqual(deriveFieldBounds([{ shape: 'blob', strength: 2, offset: -.5 }], 'sum'), { min: -1, max: 1 });
+  assert.deepEqual(deriveFieldBounds([{ shape: 'blob', strength: -2, offset: .25 }], 'sum'), { min: -2.5, max: -.5 });
+  const sources = createSources();
+  for (const method of methods) {
+    const baseline = deriveFieldBounds(sources, method);
+    assert.deepEqual(deriveFieldBounds(sources.map(s => ({ ...s, offset: 0 })), method), baseline);
+    assert.deepEqual(deriveFieldBounds(sources.map(s => ({ ...s, offset: undefined })), method), baseline);
+  }
+  assert.deepEqual(deriveFieldBounds([{ shape: 'blob', strength: 0, offset: Number.MAX_VALUE }], 'sum'), { min: 0, max: 0 });
+});
+
+test('offset intervals contain native sampled fields for every reducer and signed scale', () => {
+  for (const preset of sourceFormulas) for (const method of methods) {
+    const sources = [source({ shape: preset.id, evaluate: preset.evaluate, strength: 2, offset: -.5 }),
+      source({ shape: preset.id, evaluate: preset.evaluate, strength: -1, offset: .3, x: .2 })];
+    const bounds = deriveFieldBounds(sources, method);
+    for (const row of sampleLivingField(sources, 9, method, .7)) for (const value of row) {
+      assert.ok(value >= bounds.min - 1e-12 && value <= bounds.max + 1e-12, `${preset.id}/${method}/${value}`);
+    }
+  }
+});
+
+test('bounds validate finite offsets even when custom bounds are unknown', () => {
+  for (const shape of ['blob', 'custom']) for (const offset of [NaN, Infinity, -Infinity, '1', null]) {
+    assert.throws(() => deriveFieldBounds([{ shape, strength: 1, offset }], 'sum'), /offset.*finite|finite.*offset/i);
+  }
+  assert.throws(() => deriveFieldBounds([{ shape: 'custom', strength: 1 }, { shape: 'blob', strength: 1, offset: NaN }], 'sum'), /offset/i);
+  assert.equal(deriveFieldBounds([{ shape: 'custom', strength: 1, offset: -.5 }], 'sum'), null);
+});
+
+test('both estimator APIs retain offsets through layouts and trajectory snapshots', () => {
+  const sources = [source({ shape: 'custom', code: '() => .25', evaluate: () => .25, strength: 2, offset: -.5 })];
+  const before = { ...sources[0] };
+  const expected = { min: -.5, max: -.5, snapshots: 100, samples: 96100 };
+  assert.deepEqual(estimateFieldBounds(sources, 'sum'), expected);
+  assert.deepEqual(estimateTypicalFieldBounds(sources, 'sum', 0, { motion: 'still', settings: { ...defaultMotionSettings }, speed: 1 }), expected);
+  assert.deepEqual(sources[0], before);
+});
+
+test('disabled bounds ignore invalid sources, preserve subtraction base identity and average active intervals', () => {
+  const off = { shape: 'custom', strength: NaN, offset: Infinity, enabled: false };
+  const a = { shape: 'blob', strength: 2, offset: .5 };
+  const b = { shape: 'blob', strength: -1, offset: 1 };
+  for (const method of methods) assert.deepEqual(deriveFieldBounds([off, { ...off }], method), { min: 0, max: 0 });
+  assert.deepEqual(deriveFieldBounds([off, a, b], 'subtract'), { min: -2, max: 1 });
+  assert.deepEqual(deriveFieldBounds([a, off, b], 'subtract'), { min: 2, max: 5 });
+  assert.deepEqual(deriveFieldBounds([off, a, b], 'mean'), { min: -.5, max: 1 });
+  assert.deepEqual(deriveFieldBounds([a, off], 'product'), { min: 1, max: 3 });
+  assert.equal(deriveFieldBounds([off, { shape: 'custom', strength: 1 }], 'sum'), null);
+  for (const enabled of [true, undefined]) for (const method of methods) {
+    assert.deepEqual(deriveFieldBounds([{ ...a, enabled }], method), deriveFieldBounds([a], method));
+  }
+});
+
+test('disabled scalar sources stay in place for both estimator modes and preserve first-base subtraction', () => {
+  const disabled = source({ enabled: false, shape: 'custom', code: 'invalid syntax', x: .12, y: .34,
+    evaluate() { throw new Error('Disabled evaluator must never run'); } });
+  const active = source({ shape: 'custom', evaluate: () => 2 });
+  const before = { ...disabled };
+  const expected = { min: -2, max: -2, snapshots: 100, samples: 96100 };
+  assert.deepEqual(estimateFieldBounds([disabled, active], 'subtract'), expected);
+  assert.deepEqual(estimateTypicalFieldBounds([disabled, active], 'subtract', 1, { motion: 'drift', settings: { ...defaultMotionSettings }, speed: 1 }), expected);
+  assert.deepEqual(disabled, before);
+  for (const method of methods) {
+    assert.deepEqual(estimateFieldBounds([disabled], method), { min: 0, max: 0, snapshots: 100, samples: 96100 });
+  }
+});
+
+test('composition bounds reduce nested direct children, gains, offsets and disabled subtraction bases', () => {
+  const leaf = (id, strength, offset = 0, enabled) => sourceNode(source({ id, strength, offset, enabled }));
+  const empty = groupNode('empty', [], { offset: 4 });
+  const child = groupNode('child', [leaf('a', 2), leaf('b', -1)], { method: 'subtract', strength: -2, offset: .5 });
+  const root = groupNode('root', [child, empty], { method: 'mean' });
+  assert.deepEqual(deriveCompositionBounds(root), { min: -1.5, max: 1.5 });
+  assert.deepEqual(deriveCompositionBounds(root, 'child'), { min: -7, max: -1 });
+  child.children[0].enabled = false;
+  assert.deepEqual(deriveCompositionBounds(root, 'child'), { min: -3, max: -1 });
+  child.enabled = false; child.children[0].offset = NaN;
+  assert.deepEqual(deriveCompositionBounds(root), { min: 4, max: 4 });
+  assert.deepEqual(deriveCompositionBounds(root, 'b'), { min: 0, max: 0 });
+  assert.throws(() => deriveCompositionBounds(root, 'missing'), /preview/);
+});
+
+test('composition native bounds match flat roots and contain every nested native reducer sample', () => {
+  for (const method of methods) {
+    const flat = createSources();
+    assert.deepEqual(deriveCompositionBounds(createComposition(flat, method)), deriveFieldBounds(flat, method));
+    const root = groupNode('root', [groupNode('inside', flat.map(s => sourceNode(s)), { method, x: .4, y: .6, rotation: .3, size: .7, strength: -.5, offset: .1 })], { strength: 2, offset: .05 });
+    const bounds = deriveCompositionBounds(root);
+    for (const row of sampleComposition(root, 9, .7)) for (const value of row) assert.ok(value >= bounds.min - 1e-12 && value <= bounds.max + 1e-12, method);
+  }
+});
+
+test('composition stress remains seeded/coincident and typical uses the exact playback tree trajectory', () => {
+  const root = createComposition(createSources(), 'sum', 'drift');
+  const stress = estimateCompositionBounds(root);
+  assert.equal(stress.max, 3); assert.deepEqual(stress, estimateFieldBounds(createSources(), 'sum'));
+  const before = root.children.map(s => ({ ...s }));
+  const typical = estimateCompositionBounds(root, 0, 7123, { mode: 'typical', speed: 1 });
+  assert.ok(typical.max < stress.max && typical.max > .8);
+  assert.deepEqual(typical, estimateCompositionBounds(root, 0, 42, { mode: 'typical', speed: 1 }));
+  assert.equal(typical.samples, 96100); assert.deepEqual(root.children, before);
+  const s = sourceNode(source({ id: 'clock', shape: 'custom', evaluate: (_x,_y,t) => t }));
+  const clock = groupNode('root', [s]);
+  const result = estimateCompositionBounds(clock, 2, 1, { mode: 'typical', speed: 2 });
+  near(result.min, 4); near(result.max, 40);
+});
+
+test('composition Product bounds apply reducing group gain before the scalar boundary', () => {
+  const leaves = Array.from({ length: 9 }, (_, i) => sourceNode(source({ id: `product-${i}`, x: .5, y: .5, strength: 5 })));
+  const product = groupNode('product', leaves, { method: 'product', strength: .1 });
+  const root = groupNode('root', [product]);
+  const actual = sampleComposition(root, 3)[1][1];
+  assert.equal(actual, 195312.5);
+  assert.deepEqual(deriveCompositionBounds(root), { min: 0, max: 195312.5 });
+  const bounds = deriveCompositionBounds(root);
+  assert.ok(actual >= bounds.min && actual <= bounds.max);
+  assert.deepEqual(deriveFieldBounds(leaves, 'product'), { min: 0, max: 1e6 });
+  product.strength = -.1;
+  assert.deepEqual(deriveCompositionBounds(root), { min: -195312.5, max: 0 });
+  product.strength = 1; root.strength = .1;
+  assert.deepEqual(deriveCompositionBounds(root), { min: 0, max: 100000 });
+});
+
+test('composition Sum bounds retain compensating offsets before clamping', () => {
+  const leaves = [0,1].map(i => sourceNode(source({ id: `sum-${i}`, x: .5, y: .5, strength: 600000 })));
+  const group = groupNode('sum', leaves, { strength: .5, offset: -1200000 });
+  const root = groupNode('root', [group]);
+  assert.equal(sampleComposition(root, 3)[1][1], 0);
+  assert.deepEqual(deriveCompositionBounds(root), { min: -600000, max: 0 });
+  assert.deepEqual(deriveFieldBounds(leaves, 'sum'), { min: 0, max: 1e6 });
+});
+
+test('extended raw Product endpoints compose with zero gain without NaN and retain leaf boundaries', () => {
+  const leaves = Array.from({ length: 60 }, (_, i) => sourceNode(source({ id: `extended-${i}`, strength: 1e6, radius: .05, x: .5, y: .5 })));
+  const group = groupNode('extended', leaves, { method: 'product', strength: 0, offset: Number.MAX_VALUE });
+  const root = groupNode('root', [group]);
+  assert.deepEqual(deriveCompositionBounds(root), { min: 0, max: 0 });
+  assert.ok(sampleComposition(root, 2).flat().every(value => value === 0));
+  group.strength = .1; group.offset = 0;
+  assert.deepEqual(deriveCompositionBounds(root), { min: 0, max: 1e6 });
+  assert.deepEqual(deriveFieldBounds(leaves, 'product'), { min: 0, max: 1e6 });
+  assert.deepEqual(deriveFieldBounds([{ shape: 'blob', strength: 1, offset: 2e6 }], 'sum'), { min: 1e6, max: 1e6 });
 });

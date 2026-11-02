@@ -5,20 +5,24 @@ type WanderRegion = { cx: number; cy: number; inner: number; outer: number; rate
 type FieldSource = {
   id: string; name: string;
   x: number; y: number; vx: number; vy: number;
-  radius: number; strength: number; softness?: number; color?: string; orbit?: OrbitPath; wander?: WanderRegion; shape: string; code: string; evaluate: Formula;
+  radius: number; strength: number; offset?: number; enabled?: boolean; rotation?: number; softness?: number; color?: string; orbit?: OrbitPath; wander?: WanderRegion; shape: string; code: string; evaluate: Formula;
 };
-type CombineMethod = 'sum' | 'mean' | 'max' | 'min' | 'product' | 'rss';
-type MotionMode = 'drift' | 'attract' | 'repel' | 'orbit' | 'cursor' | 'still' | 'collapse' | 'vortex' | 'flow' | 'wander';
+type CombineMethod = 'sum' | 'mean' | 'max' | 'min' | 'product' | 'rss' | 'subtract';
+type MotionMode = 'drift' | 'attract' | 'repel' | 'orbit' | 'cursor' | 'still' | 'collapse' | 'vortex' | 'flow' | 'wander' | 'turbulent';
 type MotionSettings = {
   cohesion: number; spacing: number; activity: number; swirl: number;
   vortexRadius: number; flowScale: number; flowChange: number;
+  wanderSpeed: number; wanderTurning: number; wanderRadius: number; flowStrength: number; flowInertia: number;
 };
 const defaultMotionSettings: MotionSettings = {
   cohesion: 1, spacing: 1, activity: 0.4, swirl: 1, vortexRadius: 0.26, flowScale: 3, flowChange: 1,
+  wanderSpeed: 1, wanderTurning: 1, wanderRadius: 1, flowStrength: 1, flowInertia: 1,
 };
 const motionSettingBounds = [
   ['cohesion', 0.1, 3], ['spacing', 0.3, 2], ['activity', 0, 1], ['swirl', 0, 3],
   ['vortexRadius', 0.05, 0.45], ['flowScale', 0.5, 8], ['flowChange', 0, 3],
+  ['wanderSpeed', 0, 3], ['wanderTurning', 0.25, 4], ['wanderRadius', 0.25, 1.5],
+  ['flowStrength', 0, 3], ['flowInertia', 0, 3],
 ] as const;
 
 
@@ -113,7 +117,7 @@ function createNoiseEvaluator(octaves: number): PreparedNoiseFormula {
   return evaluate;
 }
 
-const sourceFormulas: { id: string; name: string; expression: string; evaluate: Formula; readonly outputBounds: Readonly<{ min: number; max: number }>; supportsSoftness?: boolean; supportsPhase?: boolean }[] = ([
+const sourceFormulas: { id: string; name: string; expression: string; evaluate: Formula; family: 'shapes' | 'noise' | 'waves'; readonly outputBounds: Readonly<{ min: number; max: number }>; supportsSoftness?: boolean; supportsPhase?: boolean }[] = ([
   {
     id: 'blob', name: 'Gaussian blob',
     evaluate: (x, y) => Math.exp(-(x*x + y*y)),
@@ -277,7 +281,7 @@ const sourceFormulas: { id: string; name: string; expression: string; evaluate: 
       return 0.5 + 0.5*Math.sin(phase(x, y, t));
     },
   },
-] satisfies { id: string; name: string; evaluate: Formula; expression?: string; supportsSoftness?: boolean; supportsPhase?: boolean }[]).map(shape => ({ ...shape, outputBounds: Object.freeze({ min: 0, max: 1 }), expression: ('expression' in shape ? shape.expression : undefined) ?? shape.evaluate.toString() }));
+] satisfies { id: string; name: string; evaluate: Formula; expression?: string; supportsSoftness?: boolean; supportsPhase?: boolean }[]).map(shape => ({ ...shape, family: shape.id === 'noise' || shape.id === 'fractal' ? 'noise' : 'supportsPhase' in shape && shape.supportsPhase ? 'waves' : 'shapes', outputBounds: Object.freeze({ min: 0, max: 1 }), expression: ('expression' in shape ? shape.expression : undefined) ?? shape.evaluate.toString() }));
 
 const phaseEvaluators = new Map<string, PhaseEvaluator>();
 for (const preset of sourceFormulas) if (preset.supportsPhase) phaseEvaluators.set(preset.id, preset.evaluate);
@@ -316,6 +320,22 @@ function createCombiner(method: CombineMethod): (values: number[]) => number {
   let reduce: (result: number, value: number, count: number) => number;
   switch (method) {
     case 'sum': initial = 0; reduce = (a, b) => a + b; break;
+    case 'subtract': return values => {
+      if (values.length === 0) return 0;
+      const first = values[0];
+      if (!Number.isFinite(first)) throw new Error('Combined inputs must be finite');
+      // First minus the accumulated remainder, rather than a left-associative subtraction chain.
+      let rest = 0;
+      for (let i = 1; i < values.length; i++) {
+        if (!Number.isFinite(values[i])) throw new Error('Combined inputs must be finite');
+        rest += values[i];
+        if (!Number.isFinite(rest)) throw new Error('Combined result is not finite');
+      }
+      const result = first - rest;
+      if (!Number.isFinite(result)) throw new Error('Combined result is not finite');
+      return result;
+    };
+
     case 'mean': initial = 0; reduce = (a, b, count) => a + b / count; break;
     case 'max': initial = -Infinity; reduce = (a, b) => Math.max(a, b); break;
     case 'min': initial = Infinity; reduce = (a, b) => Math.min(a, b); break;
@@ -350,90 +370,123 @@ function createSources(): FieldSource[] {
   ].map((source, index) => ({ ...source, color: colors[index], radius: 0.15, strength: 1, softness: 0.12, shape: blob.id, code: blob.expression, evaluate: blob.evaluate }));
 }
 
+function isSourceEnabled(source: Pick<FieldSource, 'enabled'>): boolean {
+  return source.enabled !== false;
+}
+
+// Call after evaluating the function: zero strength never suppresses evaluator errors or side effects.
+function scaleSourceValue(source: Pick<FieldSource, 'strength' | 'offset'>, value: number): number {
+  if (!Number.isFinite(source.strength)) throw new Error('Source strength must be finite');
+  const offset = source.offset === undefined ? 0 : source.offset;
+  if (!Number.isFinite(offset)) throw new Error('Source offset must be finite');
+  if (!Number.isFinite(value)) throw new Error('Contribution must be finite with magnitude at most 1e6');
+  const contribution = source.strength === 0 ? 0 : source.strength*(value + offset);
+  if (!Number.isFinite(contribution) || Math.abs(contribution) > 1e6) throw new Error('Contribution must be finite with magnitude at most 1e6');
+  return contribution;
+}
+
+type PreparedLeafKernel = {
+  sample: (column: number, row: number) => number;
+  scalar: (column: number, row: number) => number;
+  boundary: (column: number, row: number) => number;
+  readonly gaussianAxes?: {x:readonly number[];y:readonly number[]};
+};
+
+function validateLeafSource(source: FieldSource): void {
+  const identity = `Source '${source.id}' (${source.name})`;
+  if (![source.x, source.y, source.radius, source.strength].every(Number.isFinite) || source.radius <= 0 || typeof source.evaluate !== 'function') throw new Error(`${identity} requires finite coordinates, strength, a positive radius and an evaluator`);
+  if (source.rotation !== undefined && !Number.isFinite(source.rotation)) throw new Error(`${identity} requires a finite rotation`);
+  if (source.offset !== undefined && !Number.isFinite(source.offset)) throw new Error(`${identity} requires a finite offset`);
+  if (source.softness !== undefined && (!Number.isFinite(source.softness) || source.softness <= 0)) throw new Error(`${identity} requires finite positive softness`);
+}
+function leafCoordinatesInto(source: FieldSource, x: number, y: number, out: {x:number;y:number}): void {
+  const dx=x-source.x, dy=y-source.y, rotation=source.rotation ?? 0;
+  if (rotation === 0) { out.x=dx/source.radius; out.y=dy/source.radius; return; }
+  const c=Math.cos(rotation), s=Math.sin(rotation);
+  out.x=(dx*c+dy*s)/source.radius; out.y=(-dx*s+dy*c)/source.radius;
+}
+function leafLocalCoordinates(source: FieldSource, x: number, y: number): {x:number;y:number} {
+  validateLeafSource(source);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Leaf world coordinates must be finite');
+  const out={x:0,y:0};leafCoordinatesInto(source,x,y,out);return out;
+}
+
+function prepareLeafKernel(source: FieldSource, n: number, t = 0): PreparedLeafKernel {
+  if (!Number.isSafeInteger(n) || n < 2) throw new Error('Grid size n must be an integer of at least 2');
+  if (!Number.isFinite(t) || t < 0) throw new Error('Simulation time t must be finite and nonnegative');
+  validateLeafSource(source);
+  const blob=sourceFormulas.find(p=>p.id==='blob')!.evaluate;
+  const noise=sourceFormulas.find(p=>p.id==='noise')!.evaluate, fractal=sourceFormulas.find(p=>p.id==='fractal')!.evaluate;
+  const cx=source.x, cy=source.y, radius=source.radius, evaluate=source.evaluate;
+  let axes: {x:number[];y:number[]} | null=null, grid: NoiseGrid | null=null;
+  if ((source.rotation ?? 0) === 0 && Math.abs(source.strength) <= 1e6) {
+    if (evaluate === blob) {
+      const x=new Array<number>(n),y=new Array<number>(n);
+      for(let i=0;i<n;i++) {const lx=(i/(n-1)-cx)/radius,ly=(i/(n-1)-cy)/radius;x[i]=Math.exp(-lx*lx);y[i]=Math.exp(-ly*ly);}
+      axes={x,y};
+    } else if (evaluate === noise || evaluate === fractal) grid=(evaluate as PreparedNoiseFormula).prepareGrid(cx,cy,radius,n,t);
+  }
+  const scaling:Pick<FieldSource,'strength'|'offset'>={strength:0,offset:0},local={x:0,y:0};
+  let last=0, gaussianSample=false;
+  const contextual=(error:unknown,column:number,row:number):never=>{throw new Error(`Source '${source.id}' (${source.name}) at sample [${column}, ${row}]: ${error instanceof Error ? error.message : String(error)}`);};
+  const direct=(column:number,row:number):number=>{leafCoordinatesInto(source,column/(n-1),row/(n-1),local);return source.evaluate(local.x,local.y,t,source.softness ?? .12);};
+  const scalar=(column:number,row:number):number=>{
+    scaling.strength=source.strength;scaling.offset=source.offset;
+    try{return scaleSourceValue(scaling,direct(column,row));}catch(error){return contextual(error,column,row);}
+  };
+  return {
+    gaussianAxes:axes??undefined,
+    scalar,
+    sample(column,row) {
+      scaling.strength=source.strength;scaling.offset=source.offset;
+      if ((axes || grid) && (source.evaluate!==evaluate || source.x!==cx || source.y!==cy || source.radius!==radius || (source.rotation ?? 0)!==0 || Math.abs(source.strength)>1e6)) {axes=null;grid=null;}
+      gaussianSample=axes!==null;
+      try {
+        let raw=axes ? axes.x[column]*axes.y[row] : grid ? grid(column,row) : direct(column,row);
+        if (axes && Math.abs(Math.abs(scaling.strength*(raw+(scaling.offset ?? 0)))-1e6)<1e6*Number.EPSILON*64) raw=direct(column,row);
+        return last=scaleSourceValue(scaling,raw);
+      } catch(error) {return contextual(error,column,row);}
+    },
+    boundary(column,row) {
+      if (!gaussianSample) return last;
+      try{return scaleSourceValue(scaling,blob((column/(n-1)-cx)/radius,(row/(n-1)-cy)/radius,t));}catch(error){return contextual(error,column,row);}
+    },
+  };
+}
+
 // n counts samples per axis (endpoints included), field[y][x]; t is simulation seconds.
 function sampleLivingField(sources: FieldSource[], n: number, method: CombineMethod, t = 0): number[][] {
   if (!Number.isSafeInteger(n) || n < 2) throw new Error('Grid size n must be an integer of at least 2');
   if (!Number.isFinite(t) || t < 0) throw new Error('Simulation time t must be finite and nonnegative');
-  const combine = createCombiner(method);
-  const identify = (source: FieldSource): string => `Source '${source.id}' (${source.name})`;
-  for (const source of sources) {
-    if (![source.x, source.y, source.radius, source.strength].every(Number.isFinite) || source.radius <= 0 || typeof source.evaluate !== 'function') {
-      throw new Error(`${identify(source)} requires finite coordinates, strength, a positive radius and an evaluator`);
-    }
-    if (source.softness !== undefined && (!Number.isFinite(source.softness) || source.softness <= 0)) {
-      throw new Error(`${identify(source)} requires finite positive softness`);
-    }
-  }
-  const blob = sourceFormulas.find(formula => formula.id === 'blob')!.evaluate;
-  // Only the catalog evaluator is separable; a blob label may carry custom JavaScript.
-  // Large strengths can amplify underflow/rounding, so retain direct evaluation there.
-  const axes = sources.map(source => {
-    if (source.evaluate !== blob || Math.abs(source.strength) > 1e6) return null;
-    const x = new Array<number>(n), y = new Array<number>(n);
-    for (let i = 0; i < n; i++) {
-      const localX = (i / (n - 1) - source.x) / source.radius;
-      const localY = (i / (n - 1) - source.y) / source.radius;
-      x[i] = Math.exp(-(localX * localX));
-      y[i] = Math.exp(-(localY * localY));
-    }
-    return { x, y, centerX: source.x, centerY: source.y, radius: source.radius, sampleStrength: source.strength };
-  });
-  const noise = sourceFormulas.find(formula => formula.id === 'noise')!.evaluate;
-  const fractal = sourceFormulas.find(formula => formula.id === 'fractal')!.evaluate;
-  const noiseGrids = sources.map(source => {
-    if ((source.evaluate !== noise && source.evaluate !== fractal) || Math.abs(source.strength) > 1e6) return null;
-    const evaluate = source.evaluate as PreparedNoiseFormula;
-    if (typeof evaluate.prepareGrid !== 'function') return null;
-    const sample = evaluate.prepareGrid(source.x, source.y, source.radius, n, t);
-    return sample ? { sample, evaluate, centerX: source.x, centerY: source.y, radius: source.radius } : null;
-  });
-  const boundaryTolerance = 1e6 * Number.EPSILON * 64;
-  const contributions = new Array<number>(sources.length);
-  const field = new Array<number[]>(n);
-  for (let row = 0; row < n; row++) {
-    const output = field[row] = new Array<number>(n);
-    for (let column = 0; column < n; column++) {
-      for (let i = 0; i < sources.length; i++) {
-        const source = sources[i];
-        let axis = axes[i];
-        // Custom evaluators may edit another source between samples.
-        if (axis && (source.evaluate !== blob || source.x !== axis.centerX || source.y !== axis.centerY || source.radius !== axis.radius || Math.abs(source.strength) > 1e6)) {
-          axis = axes[i] = null;
+  const combine=createCombiner(method);
+  const offset=method==='subtract' && sources.length>0 && !isSourceEnabled(sources[0]) ? 1 : 0;
+  sources=sources.filter(isSourceEnabled);
+  const kernels=sources.map(source=>prepareLeafKernel(source,n,t));
+  // A wholly native, plain-data Gaussian job has no evaluator side effects. Batch its prepared axes
+  // without per-leaf closure dispatch; mixed/custom jobs retain live geometry guards in sample().
+  const gaussian=kernels.every(kernel=>kernel.gaussianAxes!==undefined)&&sources.every(source=>
+    ['x','y','radius','strength','offset','rotation','evaluate'].every(key=>{
+      const descriptor=Object.getOwnPropertyDescriptor(source,key);return descriptor?'value' in descriptor:!(key in source);
+    }))?kernels.map(kernel=>kernel.gaussianAxes!):null;
+  const contributions=new Array<number>(sources.length+offset);if(offset)contributions[0]=0;
+  const field=new Array<number[]>(n);
+  for(let row=0;row<n;row++) {
+    const output=field[row]=new Array<number>(n);
+    for(let column=0;column<n;column++) {
+      if(gaussian){
+        for(let i=0;i<kernels.length;i++){
+          try{
+            const raw=gaussian[i].x[column]*gaussian[i].y[row],source=sources[i];
+            contributions[i+offset]=Math.abs(Math.abs(source.strength*(raw+(source.offset??0)))-1e6)<1e6*Number.EPSILON*64
+              ? kernels[i].scalar(column,row):scaleSourceValue(source,raw);
+          }catch(error){throw new Error(`Source '${sources[i].id}' (${sources[i].name}) at sample [${column}, ${row}]: ${error instanceof Error?error.message:String(error)}`);}
         }
-        if (axis) axis.sampleStrength = source.strength;
-        let grid = noiseGrids[i];
-        if (grid && (source.evaluate !== grid.evaluate || source.x !== grid.centerX || source.y !== grid.centerY || source.radius !== grid.radius || Math.abs(source.strength) > 1e6)) grid = noiseGrids[i] = null;
-        try {
-          let value = source.strength * (axis
-            ? axis.x[column] * axis.y[row]
-            : grid ? grid.sample(column, row)
-            : source.evaluate((column / (n - 1) - source.x) / source.radius, (row / (n - 1) - source.y) / source.radius, t, source.softness ?? 0.12));
-          // Preserve the hard safety boundary despite separable rounding near its limit.
-          if (axis && Math.abs(Math.abs(value) - 1e6) < boundaryTolerance) {
-            value = source.strength * source.evaluate((column / (n - 1) - source.x) / source.radius, (row / (n - 1) - source.y) / source.radius, t, source.softness ?? 0.12);
-          }
-          if (!Number.isFinite(value) || Math.abs(value) > 1e6) throw new Error('Contribution must be finite with magnitude at most 1e6');
-          contributions[i] = value;
-        } catch (error) {
-          throw new Error(`${identify(source)} at sample [${column}, ${row}]: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
+      }else for(let i=0;i<kernels.length;i++)contributions[i+offset]=kernels[i].sample(column,row);
       try {
-        let value = combine(contributions);
-        if (Math.abs(Math.abs(value) - 1e6) < boundaryTolerance) {
-          for (let i = 0; i < sources.length; i++) {
-            const axis = axes[i];
-            if (axis) {
-              contributions[i] = axis.sampleStrength * blob((column / (n - 1) - axis.centerX) / axis.radius, (row / (n - 1) - axis.centerY) / axis.radius, t);
-            }
-          }
-          value = combine(contributions);
-        }
-        if (Math.abs(value) > 1e6) throw new Error('Magnitude exceeds 1e6');
-        output[column] = value;
-      } catch (error) {
-        throw new Error(`Combined sample [${column}, ${row}] from sources [${sources.map(source => source.id).join(', ')}]: ${error instanceof Error ? error.message : String(error)}`);
-      }
+        let value=combine(contributions);
+        if(Math.abs(Math.abs(value)-1e6)<1e6*Number.EPSILON*64){for(let i=0;i<kernels.length;i++)contributions[i+offset]=gaussian?kernels[i].scalar(column,row):kernels[i].boundary(column,row);value=combine(contributions);}
+        if(Math.abs(value)>1e6)throw new Error('Magnitude exceeds 1e6');output[column]=value;
+      }catch(error){throw new Error(`Combined sample [${column}, ${row}] from sources [${sources.map(source=>source.id).join(', ')}]: ${error instanceof Error ? error.message : String(error)}`);}
     }
   }
   return field;
@@ -464,7 +517,13 @@ function validateWanderRegion(region: WanderRegion): void {
   }
 }
 
-function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, target?: { x: number; y: number }, time = 0, settings: MotionSettings = defaultMotionSettings): void {
+// Preserve finite equivalent periodic time if a user-controlled clock multiplier overflows.
+function scaledMotionTime(time: number, scale: number, period: number): number {
+  const result = time*scale;
+  return Number.isFinite(result) ? result : (time % (period/scale))*scale;
+}
+
+function advanceSourceActors(sources: FieldSource[], dt: number, motion: MotionMode, target: { x: number; y: number } | undefined, time: number, settings: MotionSettings, targets?: ReadonlySet<FieldSource>): void {
   if (!Number.isFinite(dt) || dt < 0) throw new Error('Time dt must be finite and nonnegative');
   if (!Number.isFinite(time) || time < 0) throw new Error('Simulation time must be finite and nonnegative');
   if (!settings || typeof settings !== 'object') throw new Error('Motion settings must be a complete configuration');
@@ -473,26 +532,33 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
   }
   if (target !== undefined && (!target || !Number.isFinite(target.x) || !Number.isFinite(target.y) || target.x < 0 || target.x > 1 || target.y < 0 || target.y > 1)) throw new Error('Motion target must have finite coordinates in [0, 1]');
   if (dt === 0) return;
-  if (!['drift', 'attract', 'repel', 'orbit', 'cursor', 'still', 'collapse', 'vortex', 'flow', 'wander'].includes(motion)) throw new Error(`Unknown motion mode '${motion}'`);
+  if (!['drift', 'attract', 'repel', 'orbit', 'cursor', 'still', 'collapse', 'vortex', 'flow', 'wander', 'turbulent'].includes(motion)) throw new Error(`Unknown motion mode '${motion}'`);
   const steps = Math.ceil(dt / (1 / 30));
   // Reject unbounded catch-up work rather than silently dropping elapsed time.
   if (steps > 100000) throw new Error('Time dt exceeds the 100000-substep simulation limit');
   const low = 0.02, high = 0.98, speedLimit = 0.3;
-  const states = sources.map(source => {
-    if (![source.x, source.y, source.vx, source.vy].every(Number.isFinite) || source.x < 0 || source.x > 1 || source.y < 0 || source.y > 1) {
+  sources = sources.filter(isSourceEnabled);
+  const selected = sources.map(source => targets === undefined || targets.has(source));
+  const states = sources.map((source, index) => {
+    if (![source.x, source.y, source.vx, source.vy].every(Number.isFinite) || (selected[index] && (source.x < 0 || source.x > 1 || source.y < 0 || source.y > 1))) {
       throw new Error(`Source '${source.id}' (${source.name}) requires finite motion state and coordinates in [0, 1]`);
     }
     if (motion === 'attract' && (!Number.isFinite(source.radius) || source.radius <= 0)) {
       throw new Error(`Source '${source.id}' (${source.name}) requires a finite positive radius for cluster motion`);
     }
-    return { x: motion === 'orbit' || motion === 'wander' ? source.x : Math.max(low, Math.min(high, source.x)), y: motion === 'orbit' || motion === 'wander' ? source.y : Math.max(low, Math.min(high, source.y)), vx: source.vx, vy: source.vy };
+    return { x: !selected[index] || motion === 'orbit' || motion === 'wander' ? source.x : Math.max(low, Math.min(high, source.x)), y: !selected[index] || motion === 'orbit' || motion === 'wander' ? source.y : Math.max(low, Math.min(high, source.y)), vx: source.vx, vy: source.vy };
   });
   if (motion === 'wander') {
     const fallback: WanderRegion = { cx: 0.5, cy: 0.5, inner: 0, outer: 0.4, rate: 1 };
     const data = sources.map((source, index) => {
-      const region = source.wander === undefined ? fallback : source.wander;
-      try { validateWanderRegion(region); }
+      const original = !selected[index] || source.wander === undefined ? fallback : source.wander;
+      try { validateWanderRegion(original); }
       catch (error) { throw new Error(`Source '${source.id}' (${source.name}): ${error instanceof Error ? error.message : String(error)}`); }
+      const available = Math.min(original.cx, 1-original.cx, original.cy, 1-original.cy);
+      const outer = Math.max(Number.MIN_VALUE, Math.min(original.outer*settings.wanderRadius, available));
+      const innerLimit = Math.max(0, outer-Math.max(Number.MIN_VALUE, outer*Number.EPSILON));
+      const inner = outer === original.outer ? original.inner : Math.min(original.inner*(outer/original.outer), innerLimit);
+      const region = { ...original, inner, outer };
       let hash = 2166136261;
       const key = String(source.id || index);
       for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619) >>> 0;
@@ -502,7 +568,7 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
       hash = (hash ^ (hash >>> 16)) >>> 0;
       return { region: { ...region }, phase: hash/0x100000000*2*Math.PI,
         offsetX: (hash & 0xffff)/65536*13.7 + 0.137, offsetY: (hash >>> 16)/65536*11.9 + 0.731,
-        speed: Math.min(speedLimit, region.outer*region.rate*0.5) };
+        speed: Math.min(speedLimit, region.outer*region.rate*0.5*settings.wanderSpeed) };
     });
     const limit = (state: typeof states[number], speed: number): void => {
       if (speed === 0) { state.vx = 0; state.vy = 0; return; }
@@ -520,16 +586,20 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
       const outward = state.vx*ux + state.vy*uy;
       if ((radius > region.outer && outward > 0) || (radius < region.inner && outward < 0)) { state.vx -= outward*ux; state.vy -= outward*uy; }
     };
-    for (let i = 0; i < states.length; i++) { limit(states[i], data[i].speed); constrain(states[i], data[i]); }
+    for (let i = 0; i < states.length; i++) if (selected[i]) { limit(states[i], data[i].speed); constrain(states[i], data[i]); }
     const noise = sourceFormulas.find(preset => preset.id === 'noise')!.evaluate;
-    const step = dt/steps, steering = 1-Math.exp(-4*step);
+    const step = dt/steps, steering = 1-Math.exp(-4*settings.wanderTurning*step);
     for (let tick = 0; tick < steps; tick++) for (let i = 0; i < states.length; i++) {
+      if (!selected[i]) continue;
       const state = states[i], item = data[i], region = item.region;
-      if (region.rate === 0) continue;
-      const sampleTime = time + tick*step, dx = state.x-region.cx, dy = state.y-region.cy, radius = Math.hypot(dx, dy);
+      if (item.speed === 0) continue;
+      const currentTime = time + tick*step;
+      const sampleTime = scaledMotionTime(currentTime, settings.wanderTurning, 0x100000000/0.2);
+      const dx = state.x-region.cx, dy = state.y-region.cy, radius = Math.hypot(dx, dy);
       const ux = radius > 0 ? dx/radius : Math.cos(item.phase), uy = radius > 0 ? dy/radius : Math.sin(item.phase);
-      const preferred = region.inner + (region.outer-region.inner)*(0.5 + 0.2*Math.sin(sampleTime*0.45 + item.phase));
-      const restoring = 0.9*(preferred-radius)/region.outer, heading = sampleTime*0.7 + item.phase;
+      const preferred = region.inner + (region.outer-region.inner)*(0.5 + 0.2*Math.sin(scaledMotionTime(currentTime, settings.wanderTurning, 2*Math.PI/0.45)*0.45 + item.phase));
+      const restoring = 0.9*(preferred-radius)/region.outer;
+      const heading = scaledMotionTime(currentTime, settings.wanderTurning, 2*Math.PI/0.7)*0.7 + item.phase;
       // Per-ID noise and a moving heading keep cores alive without prescribing an orbit.
       const vx = item.speed*(1.6*(noise(dx/region.outer + item.offsetX, dy/region.outer + item.offsetY, sampleTime)-0.5) + 0.2*Math.cos(heading) + restoring*ux);
       const vy = item.speed*(1.6*(noise(dx/region.outer + item.offsetY + 17.3, dy/region.outer - item.offsetX - 11.7, sampleTime)-0.5) + 0.2*Math.sin(heading) + restoring*uy);
@@ -539,7 +609,7 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
       // Soft restoring acts first; projection only enforces the hard annular constraint.
       constrain(state, item);
     }
-    for (let i = 0; i < sources.length; i++) Object.assign(sources[i], states[i]);
+    for (let i = 0; i < sources.length; i++) if (selected[i]) Object.assign(sources[i], states[i]);
     return;
   }
   if (motion === 'still') return;
@@ -548,6 +618,7 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
     const angle = dt * 0.4, cosine = Math.cos(angle), sine = Math.sin(angle);
     const paths = new Array<OrbitPath | undefined>(sources.length);
     for (let i = 0; i < states.length; i++) {
+      if (!selected[i]) continue;
       const state = states[i], path = sources[i].orbit;
       if (path !== undefined) {
         try {
@@ -579,6 +650,7 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
       state.vx = -0.4 * dy; state.vy = 0.4 * dx;
     }
     for (let i = 0; i < sources.length; i++) {
+      if (!selected[i]) continue;
       Object.assign(sources[i], states[i]);
       if (paths[i]) sources[i].orbit = paths[i];
     }
@@ -593,10 +665,10 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
       state.vy = (state.vy / scale) * (speedLimit / norm);
     }
   };
-  states.forEach(capSpeed);
+  states.forEach((state,i) => { if (selected[i]) capSpeed(state); });
   const step = dt / steps;
   const damping = motion === 'attract' ? Math.exp(-0.8*step) : motion === 'vortex' ? Math.exp(-0.7*step) : 1;
-  const noise = motion === 'flow' || (motion === 'attract' && settings.activity > 0) ? sourceFormulas.find(preset => preset.id === 'noise')!.evaluate : null;
+  const noise = motion === 'flow' || motion === 'turbulent' || (motion === 'attract' && settings.activity > 0) ? sourceFormulas.find(preset => preset.id === 'noise')!.evaluate : null;
   for (let tick = 0; tick < steps; tick++) {
     const forces = states.map(() => ({ x: 0, y: 0 }));
     if (motion === 'attract') {
@@ -625,6 +697,7 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
       }
     } else if (motion === 'vortex') {
       for (let i = 0; i < states.length; i++) {
+        if (!selected[i]) continue;
         const dx = states[i].x - 0.5, dy = states[i].y - 0.5, radius = Math.hypot(dx, dy);
         const angle = (i + 1)*2.399963229728653;
         const ux = radius > 0 ? dx/radius : Math.cos(angle), uy = radius > 0 ? dy/radius : Math.sin(angle);
@@ -634,19 +707,28 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
         forces[i].x = radial*ux - 0.1*settings.swirl*uy;
         forces[i].y = radial*uy + 0.1*settings.swirl*ux;
       }
-    } else if (motion === 'flow') {
+    } else if (motion === 'flow' || motion === 'turbulent') {
+      const steering = settings.flowInertia === 0 ? 1 : 1-Math.exp(-step/(0.25*settings.flowInertia));
       for (let i = 0; i < states.length; i++) {
-        const state = states[i], currentTime = time + tick*step;
-        let sampleTime = currentTime*settings.flowChange;
-        // Wrap the kernel's temporal period before scaling only if the product overflows.
-        if (!Number.isFinite(sampleTime)) sampleTime = (currentTime % (0x100000000 / 0.2 / settings.flowChange))*settings.flowChange;
-        // Two decorrelated channels reuse the native 3D kernel; no grid sampling is involved.
-        const vx = 0.8*(noise!(state.x*settings.flowScale, state.y*settings.flowScale, sampleTime) - 0.5);
-        const vy = 0.8*(noise!(state.x*settings.flowScale + 17.3, state.y*settings.flowScale - 11.7, sampleTime) - 0.5);
-        forces[i].x = 4*(vx - state.vx); forces[i].y = 4*(vy - state.vy);
+        if (!selected[i]) continue;
+        const state = states[i], sampleTime = scaledMotionTime(time + tick*step, settings.flowChange, 0x100000000/0.2);
+        const x = state.x*settings.flowScale, y = state.y*settings.flowScale;
+        let vx: number, vy: number;
+        if (motion === 'turbulent') {
+          // Curl of one evolving potential: opposite central differences give both vortex orientations.
+          const h = 0.001, factor = 0.12*settings.flowStrength*settings.flowScale/(2*h);
+          vx = (noise!(x, y+h, sampleTime)-noise!(x, y-h, sampleTime))*factor;
+          vy = -(noise!(x+h, y, sampleTime)-noise!(x-h, y, sampleTime))*factor;
+        } else {
+          vx = 0.8*settings.flowStrength*(noise!(x, y, sampleTime)-0.5);
+          vy = 0.8*settings.flowStrength*(noise!(x+17.3, y-11.7, sampleTime)-0.5);
+        }
+        if (settings.flowInertia === 0) { state.vx = vx === 0 ? 0 : vx; state.vy = vy === 0 ? 0 : vy; }
+        else { state.vx += (vx-state.vx)*steering; state.vy += (vy-state.vy)*steering; }
       }
     } else if (motion === 'cursor') {
       for (let i = 0; i < states.length; i++) {
+        if (!selected[i]) continue;
         const dx = (target?.x ?? 0.5) - states[i].x, dy = (target?.y ?? 0.5) - states[i].y;
         const softened = dx*dx + dy*dy + 0.05 ** 2;
         const factor = 0.002 / (softened * Math.sqrt(softened));
@@ -663,6 +745,7 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
       }
     }
     for (let i = 0; i < states.length; i++) {
+      if (!selected[i]) continue;
       const state = states[i];
       state.vx = (state.vx + forces[i].x * step)*damping; state.vy = (state.vy + forces[i].y * step)*damping;
       capSpeed(state);
@@ -673,5 +756,17 @@ function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, 
       if (state.y >= high) { state.y = 2 * high - state.y; state.vy = -Math.abs(state.vy); }
     }
   }
-  for (let i = 0; i < sources.length; i++) Object.assign(sources[i], states[i]);
+  for (let i = 0; i < sources.length; i++) if (selected[i]) Object.assign(sources[i], states[i]);
+}
+
+
+function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, target?: { x:number;y:number }, time = 0, settings: MotionSettings = defaultMotionSettings): void {
+  advanceSourceActors(sources,dt,motion,target,time,settings);
+}
+// Propose only selected actors. All forces read the same unadvanced neighbor snapshot.
+function advanceSourceTargets(actors: FieldSource[], indices: readonly number[], dt: number, motion: MotionMode, target?: {x:number;y:number}, time = 0, settings: MotionSettings = defaultMotionSettings): FieldSource[] {
+  if(indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=actors.length))throw new Error('Motion target index is invalid');
+  const snapshots=actors.map(actor=>({...actor}));
+  advanceSourceActors(snapshots,dt,motion,target,time,settings,new Set(indices.map(i=>snapshots[i])));
+  return snapshots;
 }

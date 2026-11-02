@@ -1,5 +1,6 @@
 type SceneDefinition = {
-  sources:FieldSource[];
+  root:GroupNode;
+  readonly sources:SourceNode[];
   n:number;
   method:CombineMethod;
   threshold:number;
@@ -10,14 +11,16 @@ type SceneDefinition = {
   motion:MotionMode;
   motionSettings:MotionSettings;
   speed:number;
-  shading:'solid'|'heatmap'|'mix'|'phase';
+  shading:FieldView;
   palette:string;
-  colorRange:'field'|'source';
+  colorRange:'field'|'threshold'|'fixed';
+  fixedColorBounds?:{min:number;max:number};
+  cyclicIntensity?:'validity'|'magnitude';
   levelCount:number;
   arrowDensity:number;
   colorBoost:number;
   coloredLevels:boolean;
-  mixMode:'weighted'|'additive';
+  mixMode:SourceColorMixMode;
   running:boolean;
   inspect:boolean;
   ambiguity:'center'|'high'|'low';
@@ -27,27 +30,30 @@ type SceneDefinition = {
   description:string;
 };
 
-const scenePresets:readonly {id:string;name:string;description:string}[]=Object.freeze([
-  {id:'droplets',name:'Droplets',description:'Three drifting Gaussian droplets merge and separate at the threshold.'},
-  {id:'nucleus',name:'Nucleus',description:'A lithium-7 illustration: three protons, four neutrons and three electrons wander within separate bounded regions. Not a physical simulation.'},
-  {id:'cluster',name:'Cluster',description:'Seven overlapping droplets form an attracting cluster with a visible field gradient.'},
-  {id:'ring',name:'Ring',description:'A centered annular field exposes inner and outer contours and opposing gradients.'},
-  {id:'noise',name:'Noise',description:'A stationary noise source evolves through its function as simulation time advances.'},
-  {id:'terrain',name:'Terrain',description:'A stationary fractal field forms a colored landscape with topographic contours.'},
-  {id:'waves',name:'Waves',description:'A plane wave and a radial wave interfere; phase shading shows their combined wave angle while gradients show field direction.'},
-  {id:'holes',name:'Holes',description:'Negative Gaussian sources cut three holes into a positive Gaussian field.'},
-  {id:'random',name:'Random',description:'A reproducible seeded arrangement of four to eight native sources.'},
-  {id:'vortex',name:'Vortex',description:'Eight colored droplets circulate around a shared vortex.'},
-  {id:'flow-garden',name:'Flow garden',description:'Seven different soft shapes drift through an evolving noise flow.'},
-  {id:'dipole',name:'Dipole',description:'Equal positive and negative Gaussian fields form a signed dipole with a zero contour and gradient arrows.'},
-  {id:'contour-lab',name:'Contour lab',description:'A 16 by 16 cell field exposes sample values, corner classes and saddle choices in Inspect.'},
-  {id:'moving-dipole',name:'Moving dipole',description:'Unequal positive and negative Gaussian fields follow different ellipses, bending and sweeping the zero contour.'},
-  {id:'quadrupole',name:'Quadrupole',description:'Four alternating charges flow from a square arrangement, reshaping signed lobes and zero-contour saddles.'},
-  {id:'charge-dance',name:'Charge dance',description:'Three positive and three negative charges follow opposing ellipses with different phases and speeds, reconnecting the zero contours.'},
-  {id:'standing-waves',name:'Standing waves',description:'Counter-propagating plane waves form stationary nodes and oscillating bands, with fitted colors and level contours.'},
-  {id:'crossing-waves',name:'Crossing waves',description:'Horizontal and vertical waves cross in a phase-colored interference grid.'},
-  {id:'ripple-interference',name:'Ripple interference',description:'Three stationary radial emitters create overlapping ripple fronts and phase-interference patterns.'},
-  {id:'solar-system',name:'Solar system',description:'The Sun and eight named planets follow compressed illustrative orbits. Sizes, distances and periods are not to scale; this is not a physical simulation.'},
+const scenePresets:readonly {id:string;name:string;description:string;group:string}[]=Object.freeze([
+  {id:'droplets',group:'Sources & motion',name:'Droplets',description:'Three drifting Gaussian droplets merge and separate at the threshold.'},
+  {id:'nucleus',group:'Illustrations',name:'Nucleus',description:'A carbon-12 illustration: six protons, six neutrons and six electrons wander within separate bounded regions. Not a physical simulation.'},
+  {id:'cluster',group:'Sources & motion',name:'Cluster',description:'Seven overlapping droplets form an attracting cluster with a visible field gradient.'},
+  {id:'ring',group:'Cell study',name:'Ring',description:'A centered annular field exposes inner and outer contours and opposing gradients.'},
+  {id:'noise',group:'Landscapes',name:'Noise',description:'A stationary noise source evolves through its function as simulation time advances.'},
+  {id:'signed-noise',group:'Landscapes',name:'Signed noise',description:'Zero-centered coherent noise evolves through positive and negative regions with a zero contour.'},
+  {id:'terrain',group:'Landscapes',name:'Terrain',description:'A stationary fractal field forms a colored landscape with topographic contours.'},
+  {id:'signed-terrain',group:'Landscapes',name:'Signed terrain',description:'Zero-centered fractal terrain exposes signed elevations and a zero contour with topographic levels.'},
+  {id:'waves',group:'Waves',name:'Waves',description:'A plane wave and a radial wave interfere; phase shading shows their combined wave angle while gradients show field direction.'},
+  {id:'noisy-waves',group:'Waves',name:'Noisy waves',description:'A centered radial wave and stronger fine coherent noise reshape a shared zero contour.'},
+  {id:'holes',group:'Signed fields',name:'Holes',description:'Negative Gaussian sources cut three holes into a positive Gaussian field.'},
+  {id:'random',group:'Sources & motion',name:'Random',description:'A reproducible seeded arrangement of four to eight native sources.'},
+  {id:'vortex',group:'Sources & motion',name:'Vortex',description:'Eight colored droplets circulate around a shared vortex.'},
+  {id:'flow-garden',group:'Sources & motion',name:'Flow garden',description:'Seven different soft shapes drift through an evolving noise flow.'},
+  {id:'dipole',group:'Signed fields',name:'Dipole',description:'Equal positive and negative Gaussian fields form a signed dipole with a zero contour and gradient arrows.'},
+  {id:'contour-lab',group:'Cell study',name:'Contour lab',description:'A 16 by 16 cell field exposes sample values, corner classes and saddle choices in Inspect.'},
+  {id:'moving-dipole',group:'Signed fields',name:'Moving dipole',description:'Unequal positive and negative Gaussian fields follow different ellipses, bending and sweeping the zero contour.'},
+  {id:'quadrupole',group:'Signed fields',name:'Quadrupole',description:'Four alternating charges flow from a square arrangement, reshaping signed lobes and zero-contour saddles.'},
+  {id:'charge-dance',group:'Signed fields',name:'Charge dance',description:'Three positive and three negative charges follow opposing ellipses with different phases and speeds, reconnecting the zero contours.'},
+  {id:'standing-waves',group:'Waves',name:'Standing waves',description:'Counter-propagating plane waves form stationary nodes and oscillating bands, with fitted colors and level contours.'},
+  {id:'crossing-waves',group:'Waves',name:'Crossing waves',description:'Horizontal and vertical waves cross in a phase-colored interference grid.'},
+  {id:'ripple-interference',group:'Waves',name:'Ripple interference',description:'Three stationary radial emitters create overlapping ripple fronts and phase-interference patterns.'},
+  {id:'solar-system',group:'Illustrations',name:'Solar system',description:'The Sun and eight named planets follow compressed illustrative orbits. Sizes, distances and periods are not to scale; this is not a physical simulation.'},
 ].map(preset=>Object.freeze(preset)));
 
 function createScene(id:string,seed=1):SceneDefinition {
@@ -56,8 +62,13 @@ function createScene(id:string,seed=1):SceneDefinition {
   if(!preset)throw new Error(`Unknown scene '${String(id)}'`);
   const palette=['#70dfc4','#f8bc70','#a697ff','#ff83a8','#73baff','#d8e879','#ff9770','#83d990','#dca1ef','#83dce8','#e6c6a4','#c5d3f0'];
   const scene:SceneDefinition={
-    sources:[],n:64,method:'sum',threshold:.5,autoThreshold:true,autoRule:'otsu',autoFraction:.5,bounds:{min:0,max:3},motion:'drift',motionSettings:{...defaultMotionSettings},speed:1,
-    shading:'solid',palette:'viridis',colorRange:'source',levelCount:8,arrowDensity:3,colorBoost:0,coloredLevels:true,mixMode:'weighted',running:true,inspect:false,ambiguity:'center',
+    root:createComposition([]),
+    get sources(){return compositionSources(this.root);},
+    get method(){return this.root.method;},set method(value:CombineMethod){this.root={...this.root,method:value};},
+    get motion(){return this.root.memberMotion.mode as MotionMode;},set motion(value:MotionMode){this.root={...this.root,memberMotion:{...this.root.memberMotion,mode:value}};},
+    get motionSettings(){return this.root.memberMotion.settings!;},set motionSettings(value:MotionSettings){this.root={...this.root,memberMotion:{...this.root.memberMotion,settings:value}};},
+    n:64,threshold:.5,autoThreshold:true,autoRule:'otsu',autoFraction:.5,bounds:{min:0,max:3},speed:1,
+    shading:'solid',palette:'viridis',colorRange:'threshold',levelCount:8,arrowDensity:3,colorBoost:0,coloredLevels:true,mixMode:'weighted',running:true,inspect:false,ambiguity:'center',
     overlays:{contour:true,grid:false,points:false,values:false,markers:true,orbitPaths:false},
     levels:false,gradient:false,description:preset.description,
   };
@@ -66,8 +77,9 @@ function createScene(id:string,seed=1):SceneDefinition {
     if(!native)throw new Error(`Scene '${id}' requires native preset '${shape}'`);
     const index=scene.sources.length;
     const source:FieldSource&{color:string}={id:`source-${index+1}`,name,x,y,vx,vy,radius,strength,softness:.12,shape:native.id,code:native.expression,evaluate:native.evaluate,color:palette[index%palette.length]};
-    scene.sources.push(source);
-    return source;
+    const leaf=sourceNode(source) as SourceNode&{color:string};
+    scene.root.children.push(leaf);
+    return leaf;
   };
   if(['moving-dipole','quadrupole','charge-dance'].includes(id)){
     scene.n=128;scene.threshold=0;scene.autoRule='zero';scene.shading='heatmap';scene.palette='berlin';scene.colorRange='field';scene.levels=true;scene.gradient=true;scene.overlays.markers=false;
@@ -77,20 +89,23 @@ function createScene(id:string,seed=1):SceneDefinition {
   }
   switch(id){
     case 'droplets':
-      scene.sources=createSources().map((source,index)=>({...source,color:palette[index%palette.length]}));
+      scene.root.children=createSources().map((source,index)=>sourceNode({...source,color:palette[index%palette.length]}));
       break;
     case 'nucleus':{
-      scene.n=128;scene.method='max';scene.threshold=.25;scene.motion='wander';scene.bounds={min:0,max:1};scene.shading='heatmap';scene.palette='inferno';scene.colorRange='field';scene.overlays.markers=false;
+      scene.n=64;scene.method='max';scene.threshold=.25;scene.motion='wander';scene.bounds={min:0,max:1};scene.shading='heatmap';scene.palette='inferno';scene.colorRange='field';scene.overlays.markers=false;
       scene.autoRule='relative';scene.autoFraction=.25;
       let protons=0,neutrons=0;
-      for(let i=0;i<7;i++){
-        const angle=(i-1)*Math.PI/3,x=.5+(i===0?0:.064*Math.cos(angle)),y=.5+(i===0?0:.064*Math.sin(angle));
-        const proton=i===0||i===2||i===4,source=add(proton?`Proton ${++protons}`:`Neutron ${++neutrons}`,'blob',x,y,.025,proton?1:.7);
-        source.color=proton?'#ef6655':'#9da8bf';source.wander={cx:x,cy:y,inner:0,outer:.02,rate:.4};
+      for(let i=0;i<12;i++){
+        const inner=i<4,angle=inner?i*Math.PI/2+Math.PI/4:(i-4)*Math.PI/4+Math.PI/8;
+        const ring=inner?.05:.105,x=.5+ring*Math.cos(angle),y=.5+ring*Math.sin(angle);
+        const proton=i%2===0,source=add(proton?`Proton ${++protons}`:`Neutron ${++neutrons}`,'blob',x,y,.035,proton?1:.7);
+        source.color=proton?'#ef6655':'#9da8bf';source.wander={cx:x,cy:y,inner:0,outer:.035,rate:2};
       }
-      for(let i=0;i<3;i++){
-        const angle=i*2*Math.PI/3,radius=.27+i*.05,source=add(`Electron ${i+1}`,'blob',.5+radius*Math.cos(angle),.5+radius*Math.sin(angle),.025,.45);
-        source.color='#70bfff';source.wander={cx:.5,cy:.5,inner:.18,outer:.4,rate:1};
+      const radii=[.26,.34,.39,.30,.37,.28],rates=[.84,1.07,.94,1.18,.90,1.04];
+      for(let i=0;i<6;i++){
+        const angle=i*2*Math.PI/6+.13*Math.sin(i*2.1),radius=radii[i];
+        const source=add(`Electron ${i+1}`,'blob',.5+radius*Math.cos(angle),.5+radius*Math.sin(angle),.035,.45);
+        source.color='#70bfff';source.wander={cx:.5,cy:.5,inner:.23,outer:.44,rate:rates[i]};
       }
       break;
     }
@@ -116,12 +131,29 @@ function createScene(id:string,seed=1):SceneDefinition {
       scene.n=128;scene.bounds={min:0,max:1};scene.threshold=.5;scene.motion='still';scene.shading='heatmap';scene.palette='batlow';scene.colorRange='field';scene.levels=true;scene.overlays.markers=false;
       add('Fractal terrain','fractal',.5,.5,.18);
       break;
+    case 'signed-noise':
+    case 'signed-terrain':{
+      const terrain=id==='signed-terrain';
+      scene.n=terrain?128:64;scene.threshold=0;scene.autoRule='zero';scene.bounds={min:-.5,max:.5};
+      scene.motion='still';scene.shading='heatmap';scene.palette='berlin';scene.colorRange='field';
+      scene.levels=terrain;scene.overlays.markers=false;
+      const source=add(terrain?'Signed fractal terrain':'Signed coherent noise',terrain?'fractal':'noise',.5,.5,.18);
+      source.offset=-.5;
+      break;
+    }
     case 'waves':
       scene.n=128;scene.bounds={min:0,max:2};scene.threshold=1;scene.motion='still';scene.shading='phase';scene.gradient=true;
       scene.autoRule='relative';
       add('Plane wave','wave',.38,.45,.2);
       add('Radial wave','radialWave',.65,.55,.16);
       break;
+    case 'noisy-waves':{
+      scene.n=128;scene.threshold=0;scene.autoRule='zero';scene.bounds={min:-1.5,max:1.5};scene.motion='still';
+      scene.shading='heatmap';scene.palette='berlin';scene.colorRange='field';scene.levels=true;scene.overlays.markers=false;
+      add('Centered radial wave','radialWave',.5,.5,.22).offset=-.5;
+      add('Centered coherent noise','noise',.5,.5,.07,2).offset=-.5;
+      break;
+    }
     case 'holes':
       scene.bounds={min:-1,max:2};scene.motion='still';scene.shading='heatmap';scene.palette='berlin';scene.colorRange='field';scene.running=false;
       add('Positive field','blob',.5,.5,.34,1.4);
@@ -243,5 +275,15 @@ function createScene(id:string,seed=1):SceneDefinition {
       break;
     }
   }
+  if(id==='nucleus'){
+    const leaves=scene.root.children;
+    const core=groupNode('core',leaves.slice(0,12),{name:'Core',method:'max',memberMotion:{mode:'wander',settings:{...defaultMotionSettings}}});
+    const electrons=groupNode('electrons',leaves.slice(12),{name:'Electrons',method:'max',memberMotion:{mode:'wander',settings:{...defaultMotionSettings}}});
+    scene.root={...scene.root,children:[groupNode('atom',[core,electrons],{name:'Atom',method:'max'})]};
+  }else if(id==='holes'){
+    const [base,...cutouts]=scene.root.children;base.motion={mode:'still'};
+    scene.root={...scene.root,children:[base,groupNode('cutouts',cutouts,{name:'Cutouts',memberMotion:{mode:'collapse',settings:{...defaultMotionSettings}}})]};
+  }
+  validateComposition(scene.root);
   return scene;
 }
