@@ -13,7 +13,7 @@ import { deriveCompositionBounds } from './ranges.ts';
 import { createFieldSampler } from './sampler.ts';
 import { createScene, scenePresets } from './scenes.ts';
 import type { SceneDefinition } from './scenes.ts';
-import { contourCell, createGradientSampler, extractLevelContours, fieldDirections, fittedFieldRange, gradientArrowStyle, formatSampleValue } from './visuals.ts';
+import { contourCell, createGradientSampler, extractLevelContours, fieldDirections, fittedFieldRange, gradientArrowStyle, formatSampleValue, gridCoordinates } from './visuals.ts';
 import type { ContourCell, ContourPoint } from './visuals.ts';
 import FieldWorker from './field-worker.ts?worker';
 type Point = { x: number; y: number };
@@ -425,8 +425,8 @@ function drawCachedGrid(width:number,size:number,x0:number,x1:number,y0:number,y
   if(key!==gridKey){
     if(gridTexture.width!==size||gridTexture.height!==size)gridTexture.width=gridTexture.height=size;
     const grid=gridTexture.getContext('2d')!;grid.setTransform(size,0,0,size,0,0);grid.clearRect(0,0,1,1);grid.strokeStyle='#344155';grid.lineWidth=1/width;grid.beginPath();
-    for(let x=x0;x<=x1;x++){const at=view(x/(n-1),'x');grid.moveTo(at,viewport.inset);grid.lineTo(at,1-viewport.inset);}
-    for(let y=y0;y<=y1;y++){const at=view(y/(n-1),'y');grid.moveTo(viewport.inset,at);grid.lineTo(1-viewport.inset,at);}grid.stroke();gridKey=key;
+    for(const coordinate of gridCoordinates(n,x0,x1)){const at=view(coordinate,'x');grid.moveTo(at,viewport.inset);grid.lineTo(at,1-viewport.inset);}
+    for(const coordinate of gridCoordinates(n,y0,y1)){const at=view(coordinate,'y');grid.moveTo(viewport.inset,at);grid.lineTo(1-viewport.inset,at);}grid.stroke();gridKey=key;
   }
   ctx.drawImage(gridTexture,0,0,1,1);
 }

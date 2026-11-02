@@ -1,6 +1,6 @@
 # Field Explorer foundation
 
-Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 8 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview with scalar measurements and independent color bounds. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
+Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 9 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview with scalar measurements, independent color bounds and a cached analysis grid. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
 
 ## Ownership
 
@@ -50,6 +50,8 @@ Analyze every new committed field frame for Auto using bounded GPU/worker summar
 GPU renders numeric field reconstruction, shading and heavy overlays. Canvas 2D presents text, handles and cell diagrams from bounded observations using shared coordinate transforms. Classic marching-squares straight geometry and smooth bilinear-field boundaries remain explicitly distinct. Sample/cell queries return the actual committed values; reconstructed point queries identify their meaning. Interpolate scalars, vectors and complex components before deriving colors/angles. Dominant-source identities remain categorical.
 
 Rendering-resolution design target: analytic fields can evaluate the same GPU field functions at rendered pixel positions (Native/display resolution), without an arbitrary display sample count. The analysis grid remains explicit for marching squares, classification, sample labels and cells. Painted fields, custom-input textures and evolving simulations retain their actual data lattice and reconstruct it for display; more display pixels do not create additional simulated information. Render quality, analysis resolution and solver/data resolution have separate owners. This path is not yet implemented; profile normal scenes before selecting defaults.
+
+The preview's analysis grid uses a transparent main-thread Canvas2D layer below probe guides, sharing lattice coordinates with the complete explorer. Its drawing cache depends on committed sample count, visibility and physical/CSS size; value and tick changes reuse it. The grid reads no field data and issues no execution commands. Its optional workspace flag defaults off and follows the existing per-setting import-intent rules. Rejected document edits leave the committed lattice drawing intact.
 
 Compare views reuse one committed field and execution state. Resize/DPR changes rendering resources rather than solver layout. Timings distinguish CPU submission, GPU execution, field commits and actual presentation; acknowledgements alone do not establish 1024/60 FPS.
 

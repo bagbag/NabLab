@@ -11,7 +11,7 @@ import { analyzeThresholdHistogram } from '../ranges';
 import { updateAutoThresholdObservation, type AutoThresholdState } from '../auto-threshold';
 import { fieldPalettes, paletteNotices, paletteValidateRange } from '../palettes';
 import { paletteDefaultBounds } from '../looks';
-import { contourCell, formatSampleValue } from '../visuals';
+import { contourCell, formatSampleValue, gridCoordinates } from '../visuals';
 import './gpu-preview.css';
 
 const recipe = signal(createGaussianDocument());
@@ -31,6 +31,7 @@ const fixedColorBounds = signal({ min: 0, max: 1 });
 const colorMinDraft = signal('0'), colorMaxDraft = signal('1'), colorBoundsError = signal('');
 const shading = signal<ScalarWorkspace['shading']>('heatmap');
 const contour = signal(true);
+const grid = signal(false);
 const ambiguity = signal<'center' | 'high' | 'low'>('center');
 const code = signal('(x, y, t) => Math.exp(-(x*x + y*y))');
 const inspection = signal<{ gpu: ScalarSessionCellInspection; contour: ReturnType<typeof contourCell> } | null>(null);
@@ -45,7 +46,7 @@ const recording = signal(false);
 const pointReading = signal<ScalarObservation | null>(null);
 const lineReading = signal<{ time: number; values: number[]; generation: ScalarSessionCommit['generation'] } | null>(null);
 const pointHistory = signal<readonly ScalarObservation[]>([]);
-const workspaceEdits = { palette: 0, shading: 0, fixedColorBounds: 0, threshold: 0, averaging: 0, contour: 0, ambiguity: 0, speed: 0, playing: 0, point: 0, line: 0, recording: 0 };
+const workspaceEdits = { palette: 0, shading: 0, fixedColorBounds: 0, threshold: 0, averaging: 0, contour: 0, grid: 0, ambiguity: 0, speed: 0, playing: 0, point: 0, line: 0, recording: 0 };
 type WorkspaceImport = Readonly<{ settings: ScalarWorkspace; edits: Readonly<typeof workspaceEdits> }>;
 const historyVersion = signal(0);
 const droppedSeconds = signal(0);
@@ -67,6 +68,7 @@ let importRevision = 0;
 let pointRevision = 0, lineRevision = 0, pointPending = false, linePending = false;
 let width = 640, height = 640;
 const cssWidth = signal(640);
+let gridCanvas: HTMLCanvasElement | null = null, gridKey = '';
 let customTimer: ReturnType<typeof setTimeout> | undefined;
 let gesture: { recorded: boolean } | null = null;
 let pendingGesture: { recorded: boolean } | null = null;
@@ -96,7 +98,7 @@ function clearHistory() { undo.length = redo.length = 0; gesture = pendingGestur
 function workspace(): ScalarWorkspace {
   return { palette: palette.value, shading: shading.value,
     threshold: { level: threshold.value, min: bounds.value.min, max: bounds.value.max, automatic: auto.value, averagingSeconds: averaging.value },
-    contour: contour.value, ambiguity: ambiguity.value, speed: speed.value, playing: playing.value,
+    contour: contour.value, grid: grid.value, ambiguity: ambiguity.value, speed: speed.value, playing: playing.value,
     fixedColorBounds: { ...fixedColorBounds.value },
     ...(probePoint.value || probeLine.value || recording.value ? { probes: { point: probePoint.value, line: probeLine.value, recording: recording.value } } : {}) };
 }
@@ -109,6 +111,7 @@ function restoreImportedWorkspace(snapshot: WorkspaceImport) {
   threshold.value = range.level; bounds.value = { min: range.min, max: range.max }; auto.value = range.automatic;
   averaging.value = take('averaging', saved.threshold.averagingSeconds, current.threshold.averagingSeconds);
   contour.value = take('contour', saved.contour, current.contour); ambiguity.value = take('ambiguity', saved.ambiguity, current.ambiguity);
+  grid.value = take('grid', saved.grid ?? false, current.grid ?? false);
   speed.value = take('speed', saved.speed, current.speed); playing.value = take('playing', saved.playing, current.playing);
   if (snapshot.edits.fixedColorBounds === workspaceEdits.fixedColorBounds) {
     fixedColorBounds.value = { ...(saved.fixedColorBounds ?? paletteDefaultBounds(saved.palette)) };
@@ -130,7 +133,7 @@ function load(document: ScalarDocument, savedWorkspace?: ScalarWorkspace, edits:
   debt = steps = 0; lastWall = 0;
   const field = firstField(document.root);
   if (field?.producer.kind === 'influence' && field.producer.formula === 'custom') code.value = field.producer.code;
-  if (!available.value) { accepted = document; if (pendingWorkspace) restoreImportedWorkspace(pendingWorkspace); }
+  if (!available.value) { accepted = document; if (pendingWorkspace) restoreImportedWorkspace(pendingWorkspace); drawGrid(); }
   void pump();
 }
 function history(kind: 'undo' | 'redo') {
@@ -147,6 +150,26 @@ function view(): ScalarGpuView {
     background: [.035, .045, .065, 1], contourColor: [.96, .97, 1, 1] };
 }
 function redraw() { viewDirty = true; void pump(); }
+function drawGrid() {
+  if (!gridCanvas || disposed) return;
+  const samples = committed.value?.summary.n;
+  const key = `${grid.value}:${samples}:${width}:${height}:${cssWidth.value}`;
+  if (key === gridKey) return;
+  gridKey = key;
+  if (gridCanvas.width !== width) gridCanvas.width = width;
+  if (gridCanvas.height !== height) gridCanvas.height = height;
+  const context = gridCanvas.getContext('2d')!;
+  context.setTransform(width, 0, 0, height, 0, 0);
+  context.clearRect(0, 0, 1, 1);
+  if (!grid.value || !samples) return;
+  context.strokeStyle = '#344155'; context.lineWidth = 1 / cssWidth.value; context.beginPath();
+  for (const at of gridCoordinates(samples)) {
+    context.moveTo(at, 0); context.lineTo(at, 1);
+    context.moveTo(0, at); context.lineTo(1, at);
+  }
+  context.stroke();
+}
+const attachGrid = (canvas: HTMLCanvasElement | null) => { gridCanvas = canvas; gridKey = ''; drawGrid(); };
 function editColorBound(which: 'min' | 'max', text: string) {
   workspaceEdits.fixedColorBounds++;
   if (which === 'min') colorMinDraft.value = text; else colorMaxDraft.value = text;
@@ -180,6 +203,7 @@ function fitThreshold(summary: ScalarSessionCommit['summary']) {
 }
 function observe(commit: ScalarSessionCommit, definition: ScalarDocument) {
   accepted = definition; committedDefinition = definition; committed.value = commit; inspection.value = null;
+  drawGrid();
   if (auto.value) fitThreshold(commit.summary);
   status.value = commit.drawError ? `GPU field committed · drawing failed: ${commit.drawError}` : 'GPU ready';
   viewDirty = true;
@@ -294,10 +318,10 @@ const attachCanvas = (canvas: HTMLCanvasElement | null) => {
     const rect = entries[0]!.contentRect;
     cssWidth.value = Math.max(1, rect.width);
     width = Math.max(1, Math.round(rect.width * Math.min(devicePixelRatio, 2)));
-    height = Math.max(1, Math.round(rect.height * Math.min(devicePixelRatio, 2))); redraw();
+    height = Math.max(1, Math.round(rect.height * Math.min(devicePixelRatio, 2))); drawGrid(); redraw();
   });
   resize.observe(canvas);
-  window.addEventListener('pagehide', () => { disposed = true; clearTimeout(customTimer); cancelAnimationFrame(raf); resize.disconnect(); session?.dispose(); }, { once: true });
+  window.addEventListener('pagehide', () => { disposed = true; gridCanvas = null; clearTimeout(customTimer); cancelAnimationFrame(raf); resize.disconnect(); session?.dispose(); }, { once: true });
 };
 function inspect(event: MouseEvent) {
   if (!committed.value) return;
@@ -463,7 +487,8 @@ function App() {
         button('restart', 'Restart time', () => load(recipe.value)),
         h('output', { id: 'time', 'data-tick': commit?.generation.tick ?? 0 }, `${(commit?.time ?? 0).toFixed(2)} s`),
         select('speed', 'Speed', String(speed.value), speedOptions, value => { workspaceEdits.speed++; speed.value = Number(value); debt = 0; lastWall = 0; })),
-      h('div', { class: 'field-surface' }, h('canvas', { id: 'field', ref: attachCanvas, width: 640, height: 640, onClick: inspect, 'aria-label': 'GPU field. Use the selected cell or measurement tool; coordinates can also be edited below.' }), h(ProbeOverlay, {})),
+      h('div', { class: 'field-surface' }, h('canvas', { id: 'field', ref: attachCanvas, width: 640, height: 640, onClick: inspect, 'aria-label': 'GPU field. Use the selected cell or measurement tool; coordinates can also be edited below.' }),
+        h('canvas', { id: 'grid-overlay', class: 'analysis-grid', ref: attachGrid, width: 640, height: 640, 'aria-hidden': true }), h(ProbeOverlay, {})),
       h('div', { class: 'toolbar' }, button('inspect-first', 'Inspect first cell', () => { query = { x: 0, y: 0 }; void pump(); }, !available.value),
         h('span', {}, world ? `${committedField?.name} world (${world.x.toFixed(2)}, ${world.y.toFixed(2)}) · committed pose` : '')),
       h('section', { class: 'panel', 'aria-label': 'Cell inspector' }, h('h2', {}, 'Cell inspector'),
@@ -506,6 +531,7 @@ function App() {
       colorBoundsError.value && h('output', { id: 'color-bounds-error', role: 'alert' }, colorBoundsError.value),
       select('shading', 'Shading', shading.value, [['heatmap', 'Heatmap'], ['fill', 'Threshold fill'], ['none', 'None']], value => { workspaceEdits.shading++; shading.value = value as ScalarWorkspace['shading']; redraw(); }),
       h('label', { class: 'check' }, h('input', { id: 'contour', type: 'checkbox', checked: contour.value, onChange: (event: Event) => { workspaceEdits.contour++; contour.value = (event.currentTarget as HTMLInputElement).checked; redraw(); } }), 'Classic contour segments'),
+      h('label', { class: 'check' }, h('input', { id: 'grid', type: 'checkbox', checked: grid.value, onChange: (event: Event) => { workspaceEdits.grid++; grid.value = (event.currentTarget as HTMLInputElement).checked; drawGrid(); } }), 'Analysis grid'),
       select('ambiguity', 'Ambiguity', ambiguity.value, [['center', 'Cell center'], ['high', 'Connect high'], ['low', 'Connect low']], value => { workspaceEdits.ambiguity++; ambiguity.value = value as typeof ambiguity.value; redraw(); })),
     h('section', { class: 'panel' }, h('h2', {}, 'Recipe'),
       h('div', { class: 'toolbar' }, button('save', 'Save JSON', save), button('share', 'Copy share link', share)),

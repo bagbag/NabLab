@@ -2,7 +2,7 @@
 
 Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or another static host. `index.html` contains the complete explorer; `gpu-preview.html` is the temporary GPU migration preview. The complete explorer retains scenes, nested groups, edit handles and linked comparison while GPU parity is built. Frozen standalone v2, v3 and V4 preview 3 remain under `versions/`.
 
-The latest frozen intermediate is [V4 preview 8](versions/v4-preview8/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview8/gpu-preview.html). It adds independent heatmap color bounds, retaining scalar probes, recipe sharing and compact edit tools. All 728 normal parallel tests, four static-subpath checks, strict typechecks and independent source/GUI review pass. All ten frozen files match the tested build and live HTTP assets. The broader field kernels and library experiments are not yet exposed in this intermediate. Earlier releases remain frozen.
+The latest frozen intermediate is [V4 preview 9](versions/v4-preview9/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview9/gpu-preview.html). It adds a persistent cached analysis grid and consistent tiny-value readouts, retaining independent heatmap bounds, scalar probes, recipe sharing and compact edit tools. All 741 normal parallel tests, four static-subpath checks, strict typechecks and independent bounded source/GUI verification pass. All ten frozen files match the tested build and live HTTP assets. The broader field kernels and library experiments are not yet exposed in this intermediate. Earlier releases remain frozen.
 
 ## Build and test
 
@@ -39,6 +39,8 @@ In the working GPU preview, **Copy share link** creates a static URL preserving 
 The working GPU preview also has **Point probe** and **Line probe** canvas tools with editable coordinates. Measurements reconstruct the committed sample lattice bilinearly. Capture a line profile on request, or enable **Record point** to plot observations over simulation time; recording is off by default. Captures show their time/tick and identify an earlier field after changes. Recipes preserve probe positions and recording preference; opening starts a fresh history. The complete explorer's existing cell inspector remains separate.
 
 The working GPU preview exposes **Color minimum/maximum** independently of the threshold and Auto controls. **Palette defaults** restores 0…1 for its current sequential palettes. Invalid or incomplete input keeps the last valid colors while retaining the draft and its local error. Recipes preserve full-precision accepted bounds; older recipes retain the original 0…1 appearance.
+
+**Analysis grid** marks the committed sample lattice independently of shading and contours. It starts off and saves with the workspace. The grid reuses its drawing across simulation ticks; toggling it requires no field computation or sample readback.
 
 That working preview uses WebGL2. Matched WebGPU experiments selected vgpu with direct WGSL for the next integration slice; application adoption is pending worker-safe declarations. The comparison packages and further WGSL field candidates remain isolated experiments, not shipped features.
 

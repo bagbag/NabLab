@@ -40,6 +40,17 @@ test('fixed palette bounds reject an invalid pair', () => {
   }
 });
 
+test('grid workspace visibility preserves boolean state and treats old recipes as off', () => {
+  const document = createGaussianDocument();
+  for (const grid of [false, true]) {
+    const decoded = decodeScalarRecipe(encodeScalarRecipe(document, { ...defaultScalarWorkspace(), grid }));
+    assert.equal(decoded.workspace.grid, grid); assert.equal(decoded.document.version, 1);
+  }
+  const legacy = JSON.parse(encodeScalarRecipe(document)); delete legacy.workspace.grid;
+  assert.equal(decodeScalarRecipe(JSON.stringify(legacy)).workspace.grid, false);
+  for (const grid of [null, 0, 1, 'true', [], {}]) assert.throws(() => encodeScalarRecipe(document, { ...defaultScalarWorkspace(), grid }));
+});
+
 test('opening imported custom recipes inventories code without compiling an expression', () => {
   const document = createGaussianDocument();
   document.root.children[0].children[0].producer = { kind: 'influence', formula: 'custom', code: '(()=>{throw Error("must not execute")})()', softness: .12 };

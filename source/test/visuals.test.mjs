@@ -3,7 +3,20 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from 'node:module';
 import { createContext, runInContext } from 'node:vm';
-import { formatSampleValue } from '../visuals.ts';
+import { formatSampleValue, gridCoordinates } from '../visuals.ts';
+
+test('grid coordinates preserve exact lattice positions, visible bounds and empty off-field ranges', () => {
+  assert.deepEqual(gridCoordinates(5), [0, .25, .5, .75, 1]);
+  assert.deepEqual(gridCoordinates(5, 1, 3), [.25, .5, .75]);
+  assert.deepEqual(gridCoordinates(5, -2, 1), [0, .25]);
+  for (const [first, last] of [[4, 2], [5, 8], [-4, -1]]) assert.deepEqual(gridCoordinates(5, first, last), []);
+  for (const n of [2, 17, 64, 1024]) {
+    const positions = gridCoordinates(n);
+    assert.equal(positions.length, n); assert.equal(positions[0], 0); assert.equal(positions.at(-1), 1);
+    assert.ok(positions.every((value, index) => index === 0 || value > positions[index - 1]));
+  }
+  for (const args of [[1], [2.5], [NaN], [5, .5, 4], [5, 0, Infinity]]) assert.throws(() => gridCoordinates(...args));
+});
 
 test('sample readouts use two decimals and normalize signed display zero without changing values', () => {
   for (const [value, text] of [[0, '0.00'], [-0, '0.00'], [-.000001, '0.00'], [.0049, '0.00'], [-.0049, '0.00'], [.005, '0.01'], [-.005, '-0.01'], [1.234, '1.23'], [-1.234, '-1.23']]) {

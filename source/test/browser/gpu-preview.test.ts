@@ -21,6 +21,113 @@ async function openPreview(hash = '') {
   return { app, element, tick, change, pause };
 }
 
+test('analysis grid follows the committed lattice, resizes and toggles without GPU commands', async () => {
+  const { app, element, change, pause } = await openPreview(); await pause(); change('scene', 'saddle');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  element('contour').click(); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const field = element('field'), overlay = element<HTMLCanvasElement>('grid-overlay');
+  const win = app.defaultView! as Window & typeof globalThis, sends = vi.spyOn(win.Worker.prototype, 'postMessage');
+  const runs = (n: number) => {
+    const y = Math.min(overlay.height - 1, Math.max(2, Math.floor(overlay.height / (n - 1) / 2)));
+    const row = overlay.getContext('2d')!.getImageData(0, y, overlay.width, 1).data;
+    let count = 0, previous = false;
+    for (let x = 0; x < overlay.width; x++) { const visible = row[x * 4 + 3] > 0; if (visible && !previous) count++; previous = visible; }
+    return count;
+  };
+  expect(element<HTMLInputElement>('grid').checked).toBe(false); expect(runs(2)).toBe(0);
+  for (const n of [2, 17, 64, 1024]) {
+    change('samples', String(n)); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+    sends.mockClear(); element('grid').click();
+    expect(runs(n)).toBe(n === 1024 ? 1 : n);
+    element('grid').click(); expect(runs(n)).toBe(0);
+    expect(sends.mock.calls).toHaveLength(0); expect(element('field')).toBe(field);
+  }
+  change('samples', '17'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false); element('grid').click();
+  Object.defineProperty(win, 'devicePixelRatio', { configurable: true, value: 2 }); frame!.style.width = '390px';
+  await expect.poll(() => overlay.width).toBe(Math.round(field.getBoundingClientRect().width * 2));
+  expect(runs(17)).toBe(17);
+  const rect = field.getBoundingClientRect(), overlayRect = overlay.getBoundingClientRect();
+  expect(overlayRect.x).toBe(rect.x); expect(overlayRect.y).toBe(rect.y); expect(overlayRect.width).toBe(rect.width);
+  expect(win.getComputedStyle(overlay).pointerEvents).toBe('none');
+  const context = overlay.getContext('2d')!, y = Math.floor(overlay.height / 32), x = Math.round(overlay.width / 2);
+  const strip = context.getImageData(x - 2, y, 5, 1).data;
+  expect(Array.from({ length: 5 }, (_, i) => strip[i * 4 + 3]).reduce((a, b) => a + b, 0) / 255).toBeCloseTo(2, 1);
+}, 30000);
+
+test('analysis grid stays cached during ticks and does not intercept probe clicks', async () => {
+  const { app, element, change, pause, tick } = await openPreview(); await pause();
+  const win = app.defaultView! as Window & typeof globalThis;
+  change('canvas-tool', 'point'); await expect.poll(() => !!app.getElementById('point-measurement')?.getAttribute('data-value')).toBe(true);
+  element('record-point').click(); await expect.poll(() => element('point-history').getAttribute('data-count')).toBe('1');
+  element('grid').click();
+  const overlay = element<HTMLCanvasElement>('grid-overlay'), context = overlay.getContext('2d')!;
+  const pixels = () => [...context.getImageData(0, Math.floor(overlay.height / 3), overlay.width, 1).data];
+  const beforePixels = pixels();
+  const strokes = vi.spyOn(win.CanvasRenderingContext2D.prototype, 'stroke'), before = tick();
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false); element('step').click();
+  await expect.poll(tick).toBe(before + 1); await expect.poll(() => element('point-history').getAttribute('data-count')).toBe('2');
+  expect(strokes).not.toHaveBeenCalled();
+  expect(pixels()).toEqual(beforePixels);
+  const rect = element('field').getBoundingClientRect(), x = rect.left + rect.width * .37, y = rect.top + rect.height * .43;
+  const target = app.elementFromPoint(x, y)!; expect(target.id).toBe('field');
+  const click = new MouseEvent('click', { bubbles: true, clientX: x, clientY: y });
+  target.dispatchEvent(click);
+  await expect.poll(() => element<HTMLInputElement>('probe-x').valueAsNumber).toBeCloseTo((click.clientX - rect.left) / rect.width, 6);
+}, 30000);
+
+test('rejected sample changes retain the committed analysis grid', async () => {
+  const { createGaussianDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const { createRecipeLink } = await import('../../model/recipe-link');
+  const document = createGaussianDocument(), group = document.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Expected Gaussian fixture');
+  const field = group.children[0];
+  const custom = { ...document, samples: 2, root: { ...document.root, children: [{ ...group, motion: { mode: 'still' as const }, children: [
+    { ...field, producer: { kind: 'influence' as const, formula: 'custom', softness: .12, code: '(x,y)=>1/(x*x+y*y)' } },
+  ] }] } };
+  const hash = new URL(createRecipeLink(location.href, custom, { ...defaultScalarWorkspace(), playing: false, grid: true })).hash;
+  const { element, change } = await openPreview();
+  const win = element('field').ownerDocument.defaultView!;
+  win.location.hash = hash;
+  await expect.poll(() => !!element('field').ownerDocument.getElementById('activate')).toBe(true); element('activate').click();
+  await expect.poll(() => element<HTMLSelectElement>('samples').value).toBe('2');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const overlay = element<HTMLCanvasElement>('grid-overlay'), context = overlay.getContext('2d')!;
+  const before = [...context.getImageData(0, Math.floor(overlay.height / 3), overlay.width, 1).data];
+  expect(before.some((value, index) => index % 4 === 3 && value > 0)).toBe(true);
+  change('samples', '17');
+  await expect.poll(() => element('error').textContent).toMatch(/finite|invalid|contribution/i);
+  await expect.poll(() => element<HTMLSelectElement>('samples').value).toBe('2');
+  expect([...context.getImageData(0, Math.floor(overlay.height / 3), overlay.width, 1).data]).toEqual(before);
+}, 30000);
+
+test('analysis grid recipes restore and later checkbox intent survives a delayed file import', async () => {
+  const { createPaintedSaddleDocument, defaultScalarWorkspace, encodeScalarRecipe } = await import('../../model/scalar-document');
+  const { createRecipeLink, decodeRecipeFragment } = await import('../../model/recipe-link');
+  const document = { ...createPaintedSaddleDocument(), samples: 17 };
+  const workspace = { ...defaultScalarWorkspace(), playing: false, grid: true };
+  const hash = new URL(createRecipeLink(location.href, document, workspace)).hash;
+  const { app, element } = await openPreview(hash);
+  await expect.poll(() => element<HTMLInputElement>('grid').checked).toBe(true);
+  Object.defineProperty(app.defaultView!.navigator, 'clipboard', { configurable: true, value: undefined });
+  element('share').click(); await expect.poll(() => element<HTMLInputElement>('share-link').value).toContain('#field=');
+  expect(decodeRecipeFragment(new URL(element<HTMLInputElement>('share-link').value).hash)!.workspace.grid).toBe(true);
+  const win = app.defaultView! as Window & typeof globalThis;
+  let finish!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { finish = resolve; }), read = vi.spyOn(win.File.prototype, 'text').mockReturnValue(pending);
+  const transfer = new DataTransfer(); transfer.items.add(new win.File(['delayed'], 'grid.json', { type: 'application/json' }));
+  element<HTMLInputElement>('open').files = transfer.files; element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => read.mock.calls.length).toBe(1);
+  element('grid').click(); element('grid').click();
+  finish(encodeScalarRecipe(createPaintedSaddleDocument(), { ...workspace, grid: false }));
+  await expect.poll(() => element<HTMLSelectElement>('samples').value).toBe('2');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLInputElement>('grid').checked).toBe(true);
+  const { grid: _omitted, ...legacy } = workspace;
+  const legacyHash = new URL(createRecipeLink(location.href, document, legacy)).hash;
+  win.location.hash = legacyHash;
+  await expect.poll(() => element<HTMLInputElement>('grid').checked).toBe(false);
+}, 30000);
+
 test('point and line probes reconstruct the actual saddle, draw markers and make no idle queries', async () => {
   const { app, element, change, pause } = await openPreview(); await pause(); change('scene', 'saddle');
   await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);

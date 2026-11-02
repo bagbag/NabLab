@@ -5,6 +5,12 @@ export function formatSampleValue(value:number):string {
   return Math.abs(value)<.005?'0.00':value.toFixed(2);
 }
 
+export function gridCoordinates(samples:number,first=0,last=samples-1):number[] {
+  if(!Number.isInteger(samples)||samples<2||!Number.isInteger(first)||!Number.isInteger(last))throw new Error('Grid coordinates require integer sample count and index bounds');
+  const start=Math.max(0,first),end=Math.min(samples-1,last);
+  return Array.from({length:Math.max(0,end-start+1)},(_,index)=>(start+index)/(samples-1));
+}
+
 export function visualsValidateAmbiguity(ambiguity:'center'|'high'|'low'):void {
   if(ambiguity!=='center'&&ambiguity!=='high'&&ambiguity!=='low')throw new Error('Unknown contour ambiguity method');
 }
