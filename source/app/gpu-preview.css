@@ -25,6 +25,16 @@ input[type=checkbox] { width: 16px; min-height: 16px; accent-color: #72c9b1; }
 .check { display: flex; align-items: center; }
 textarea { min-height: 105px; font-family: ui-monospace, monospace; resize: vertical; }
 canvas { display: block; width: 100%; aspect-ratio: 1; background: #080c11; box-shadow: 0 0 0 1px #263246; border-radius: 9px; cursor: crosshair; }
+.field-surface { position: relative; }
+.probe-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.probe-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.probe-coordinates label { margin: 5px 0; }
+.probe-plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.probe-plot { margin: 12px 0 0; min-width: 0; }
+.probe-plot figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: .85rem; }
+.probe-plot figcaption span { color: #9caabd; }
+.probe-plot svg { display: block; width: 100%; height: 112px; }
+.stage > .measurements { margin-top: 12px; }
 .note { font-size: .8rem; margin: 8px 0; }
 output { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #inspection { line-height: 1.7; }

@@ -1,6 +1,7 @@
 import { sourceFormulas, motionSettingBounds, type CombineMethod, type MotionMode, type OrbitPath, type WanderRegion } from '../field';
 import { validateCompositionFrame, type CompositionFrame, type CompositionMotion } from '../composition';
 import { fieldPalettes } from '../palettes';
+import { validateScalarProbeWorkspace, type ScalarProbeWorkspace } from './scalar-probes';
 
 export type ScalarFieldRef = Readonly<{ object: string; output: 'value'; kind: 'scalar' }>;
 export type ScalarObjectBase = Readonly<{
@@ -40,6 +41,7 @@ export type ScalarWorkspace = Readonly<{
   ambiguity: 'center' | 'high' | 'low';
   speed: number;
   playing: boolean;
+  probes?: ScalarProbeWorkspace;
 }>;
 export type ScalarRecipe = Readonly<{
   format: 'field-explorer'; version: 1;
@@ -61,6 +63,7 @@ export function validateScalarWorkspace(workspace: ScalarWorkspace): void {
       || threshold.min >= threshold.max || threshold.level < threshold.min || threshold.level > threshold.max
       || typeof threshold.automatic !== 'boolean' || threshold.averagingSeconds < 0 || threshold.averagingSeconds > 3) throw new Error('Invalid saved threshold settings');
   if (!Number.isFinite(workspace.speed) || workspace.speed < .1 || workspace.speed > 3) throw new Error('Saved speed must be in [0.1, 3]');
+  if (workspace.probes !== undefined) validateScalarProbeWorkspace(workspace.probes);
 }
 
 const methods = new Set<CombineMethod>(['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']);

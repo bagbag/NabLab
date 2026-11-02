@@ -2,6 +2,8 @@ import { h, render } from 'preact';
 import { signal } from '@preact/signals';
 import { createGaussianDocument, createPaintedSaddleDocument, decodeScalarRecipe, encodeScalarRecipe, type ScalarDocument, type ScalarObjectDefinition, type ScalarFieldDefinition, type ScalarWorkspace } from '../model/scalar-document';
 import { createRecipeLink, decodeRecipeFragment } from '../model/recipe-link';
+import { appendScalarObservation, planScalarProbe, resolveScalarProbe, scalarLinePoints, type ProbePoint, type ScalarObservation } from '../model/scalar-probes';
+import { sameFieldGeneration } from '../runtime/scalar-session-protocol';
 import { ScalarSession, ScalarSessionError, type ScalarSessionCommit, type ScalarSessionCellInspection } from '../runtime/scalar-session';
 import type { ScalarGpuView } from '../runtime/scalar-gpu';
 import { scalarWorldFrames } from '../runtime/scalar-state';
@@ -32,13 +34,23 @@ const inspection = signal<{ gpu: ScalarSessionCellInspection; contour: ReturnTyp
 const imported = signal<ReturnType<typeof decodeScalarRecipe> | null>(null);
 const sharedLink = signal('');
 const shareStatus = signal('');
+const canvasTool = signal<'inspect' | 'point' | 'line'>('inspect');
+const probePoint = signal<ProbePoint | null>(null);
+const probeLine = signal<readonly [ProbePoint, ProbePoint] | null>(null);
+const lineStart = signal<ProbePoint | null>(null);
+const recording = signal(false);
+const pointReading = signal<ScalarObservation | null>(null);
+const lineReading = signal<{ time: number; values: number[]; generation: ScalarSessionCommit['generation'] } | null>(null);
+const pointHistory = signal<readonly ScalarObservation[]>([]);
+const workspaceEdits = { palette: 0, shading: 0, threshold: 0, averaging: 0, contour: 0, ambiguity: 0, speed: 0, playing: 0, point: 0, line: 0, recording: 0 };
+type WorkspaceImport = Readonly<{ settings: ScalarWorkspace; edits: Readonly<typeof workspaceEdits> }>;
 const historyVersion = signal(0);
 const droppedSeconds = signal(0);
 let accepted = recipe.value;
 let committedDefinition = accepted;
 let session: ScalarSession | undefined;
 let pendingReplace = true;
-let pendingWorkspace: ScalarWorkspace | null = null;
+let pendingWorkspace: WorkspaceImport | null = null;
 let viewDirty = true;
 let query: { x: number; y: number } | null = null;
 let autoState: AutoThresholdState | null = null;
@@ -49,8 +61,9 @@ let steps = 0;
 let disposed = false;
 let sceneRevision = 0;
 let importRevision = 0;
+let pointRevision = 0, lineRevision = 0, pointPending = false, linePending = false;
 let width = 640, height = 640;
-let cssWidth = 640;
+const cssWidth = signal(640);
 let customTimer: ReturnType<typeof setTimeout> | undefined;
 let gesture: { recorded: boolean } | null = null;
 let pendingGesture: { recorded: boolean } | null = null;
@@ -80,25 +93,43 @@ function clearHistory() { undo.length = redo.length = 0; gesture = pendingGestur
 function workspace(): ScalarWorkspace {
   return { palette: palette.value, shading: shading.value,
     threshold: { level: threshold.value, min: bounds.value.min, max: bounds.value.max, automatic: auto.value, averagingSeconds: averaging.value },
-    contour: contour.value, ambiguity: ambiguity.value, speed: speed.value, playing: playing.value };
+    contour: contour.value, ambiguity: ambiguity.value, speed: speed.value, playing: playing.value,
+    ...(probePoint.value || probeLine.value || recording.value ? { probes: { point: probePoint.value, line: probeLine.value, recording: recording.value } } : {}) };
 }
 function restoreWorkspace(saved: ScalarWorkspace) {
   palette.value = saved.palette; shading.value = saved.shading;
   threshold.value = saved.threshold.level; bounds.value = { min: saved.threshold.min, max: saved.threshold.max };
   auto.value = saved.threshold.automatic; averaging.value = saved.threshold.averagingSeconds;
   contour.value = saved.contour; ambiguity.value = saved.ambiguity; speed.value = saved.speed; playing.value = saved.playing;
+  probePoint.value = saved.probes?.point ?? null; probeLine.value = saved.probes?.line ?? null; recording.value = saved.probes?.recording ?? false;
+  resetMeasurements();
   debt = 0; lastWall = 0;
 }
-function load(document: ScalarDocument, savedWorkspace?: ScalarWorkspace) {
+function restoreImportedWorkspace(snapshot: WorkspaceImport) {
+  const saved = snapshot.settings, current = workspace();
+  // Explicit edits, including a change back to the original value, win over the queued import.
+  const take = <T>(key: keyof typeof workspaceEdits, imported: T, live: T): T => snapshot.edits[key] === workspaceEdits[key] ? imported : live;
+  const range = take('threshold', saved.threshold, current.threshold);
+  restoreWorkspace({
+    palette: take('palette', saved.palette, current.palette), shading: take('shading', saved.shading, current.shading),
+    threshold: { ...range, averagingSeconds: take('averaging', saved.threshold.averagingSeconds, current.threshold.averagingSeconds) },
+    contour: take('contour', saved.contour, current.contour), ambiguity: take('ambiguity', saved.ambiguity, current.ambiguity),
+    speed: take('speed', saved.speed, current.speed), playing: take('playing', saved.playing, current.playing),
+    probes: { point: take('point', saved.probes?.point ?? null, current.probes?.point ?? null), line: take('line', saved.probes?.line ?? null, current.probes?.line ?? null),
+      recording: take('recording', saved.probes?.recording ?? false, current.probes?.recording ?? false) },
+  });
+}
+function load(document: ScalarDocument, savedWorkspace?: ScalarWorkspace, edits: WorkspaceImport['edits'] = { ...workspaceEdits }) {
   sceneRevision++;
   error.value = '';
   clearTimeout(customTimer); clearHistory();
   recipe.value = document; pendingReplace = true; autoState = null; inspection.value = null;
-  pendingWorkspace = savedWorkspace ?? null;
+  resetMeasurements();
+  pendingWorkspace = savedWorkspace ? { settings: savedWorkspace, edits } : null;
   debt = steps = 0; lastWall = 0;
   const field = firstField(document.root);
   if (field?.producer.kind === 'influence' && field.producer.formula === 'custom') code.value = field.producer.code;
-  if (!available.value) { accepted = document; if (savedWorkspace) restoreWorkspace(savedWorkspace); }
+  if (!available.value) { accepted = document; if (pendingWorkspace) restoreImportedWorkspace(pendingWorkspace); }
   void pump();
 }
 function history(kind: 'undo' | 'redo') {
@@ -111,7 +142,7 @@ function view(): ScalarGpuView {
   const selected = fieldPalettes.find(item => item.id === palette.value)!;
   return { width, height, palette: new Uint8Array(selected.rgba), threshold: threshold.value,
     colorMin: 0, colorMax: 1, heatmap: shading.value === 'heatmap', fill: shading.value === 'fill',
-    contour: contour.value, contourWidth: 1.5 * width / cssWidth, ambiguity: ambiguity.value,
+    contour: contour.value, contourWidth: 1.5 * width / cssWidth.value, ambiguity: ambiguity.value,
     background: [.035, .045, .065, 1], contourColor: [.96, .97, 1, 1] };
 }
 function redraw() { viewDirty = true; void pump(); }
@@ -132,6 +163,7 @@ function observe(commit: ScalarSessionCommit, definition: ScalarDocument) {
   if (auto.value) fitThreshold(commit.summary);
   status.value = commit.drawError ? `GPU field committed · drawing failed: ${commit.drawError}` : 'GPU ready';
   viewDirty = true;
+  if (recording.value && probePoint.value) pointPending = true;
 }
 // The session deliberately rejects concurrent commands. Event observers never issue commands.
 async function pump() {
@@ -151,7 +183,7 @@ async function pump() {
         try {
           const result = await (replacing ? session.replace(definition) : session.edit(definition));
           if (replacing && revision === sceneRevision) error.value = '';
-          if (replacing && savedWorkspace) restoreWorkspace(savedWorkspace);
+          if (replacing && savedWorkspace && revision === sceneRevision) restoreImportedWorkspace(savedWorkspace);
           if (replacing) autoState = null;
           observe(result, definition);
           if (!replacing && revision === sceneRevision && !historyMove && propertyGesture && !propertyGesture.recorded && before !== definition) {
@@ -187,6 +219,21 @@ async function pump() {
         const cell = contourCell([[values[0]!, values[1]!], [values[2]!, values[3]!]], 0, 0, result.threshold, result.decision.connectHigh ? 'high' : 'low');
         if (cell.code !== result.decision.code) throw new Error(`GPU inspection case mismatch: GPU ${result.decision.code}, helper ${cell.code}`);
         inspection.value = { gpu: result, contour: cell };
+      } else if ((linePending || pointPending) && committed.value) {
+        const kind = linePending ? 'line' : 'point', geometry = kind === 'line' ? probeLine.value : probePoint.value;
+        if (kind === 'line') linePending = false; else pointPending = false;
+        if (!geometry) continue;
+        const revision = kind === 'line' ? lineRevision : pointRevision, scene = sceneRevision, commit = committed.value;
+        const positions = kind === 'line' ? scalarLinePoints(...geometry as readonly [ProbePoint, ProbePoint]) : [geometry as ProbePoint];
+        const plan = planScalarProbe(positions, commit.summary.n), result = await session.gather(plan.points);
+        if (scene !== sceneRevision || revision !== (kind === 'line' ? lineRevision : pointRevision) || !sameFieldGeneration(committed.value?.generation, result.generation)) continue;
+        const values = resolveScalarProbe(plan, result.values);
+        if (kind === 'line') lineReading.value = { time: commit.time, values, generation: result.generation };
+        else {
+          const observation = { time: commit.time, value: values[0], generation: result.generation };
+          pointReading.value = observation;
+          if (recording.value) pointHistory.value = appendScalarObservation(pointHistory.value, observation);
+        }
       } else if (steps || (playing.value && !document.hidden && debt >= 1)) {
         const ticks = steps ? 1 : Math.min(6, Math.floor(debt));
         if (steps) steps--; else debt -= ticks;
@@ -210,7 +257,7 @@ function frame(now: number) {
     lastWall = now; void pump(); schedule();
   }
 }
-function togglePlay() { playing.value = !playing.value; debt = 0; lastWall = 0; schedule(); }
+function togglePlay() { workspaceEdits.playing++; playing.value = !playing.value; debt = 0; lastWall = 0; schedule(); }
 document.addEventListener('visibilitychange', () => { debt = 0; lastWall = 0; if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else schedule(); });
 const attachCanvas = (canvas: HTMLCanvasElement | null) => {
   if (!canvas || session || disposed) return;
@@ -225,7 +272,7 @@ const attachCanvas = (canvas: HTMLCanvasElement | null) => {
   } catch (cause) { status.value = 'GPU unavailable · recipe editing available'; error.value = String(cause); playing.value = false; }
   const resize = new ResizeObserver(entries => {
     const rect = entries[0]!.contentRect;
-    cssWidth = Math.max(1, rect.width);
+    cssWidth.value = Math.max(1, rect.width);
     width = Math.max(1, Math.round(rect.width * Math.min(devicePixelRatio, 2)));
     height = Math.max(1, Math.round(rect.height * Math.min(devicePixelRatio, 2))); redraw();
   });
@@ -235,28 +282,60 @@ const attachCanvas = (canvas: HTMLCanvasElement | null) => {
 function inspect(event: MouseEvent) {
   if (!committed.value) return;
   const rect = (event.currentTarget as HTMLCanvasElement).getBoundingClientRect();
+  const point: ProbePoint = [Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))];
+  if (canvasTool.value === 'point') { setProbePoint(point); return; }
+  if (canvasTool.value === 'line') {
+    if (!lineStart.value) lineStart.value = point;
+    else { setProbeLine([lineStart.value, point]); lineStart.value = null; }
+    return;
+  }
   const n = committed.value.summary.n;
   query = { x: Math.max(0, Math.min(n - 2, Math.floor((event.clientX - rect.left) / rect.width * (n - 1)))),
     y: Math.max(0, Math.min(n - 2, Math.floor((event.clientY - rect.top) / rect.height * (n - 1)))) };
   void pump();
 }
+function resetMeasurements() {
+  pointRevision++; lineRevision++; lineStart.value = null;
+  pointReading.value = null; lineReading.value = null; pointHistory.value = [];
+  pointPending = !!probePoint.value; linePending = !!probeLine.value;
+}
+function setProbePoint(point: ProbePoint) {
+  workspaceEdits.point++;
+  probePoint.value = point; pointRevision++; pointReading.value = null; pointHistory.value = [];
+  pointPending = true; void pump();
+}
+function setProbeLine(line: readonly [ProbePoint, ProbePoint]) {
+  workspaceEdits.line++;
+  probeLine.value = line; lineStart.value = null; lineRevision++; lineReading.value = null;
+  linePending = true; void pump();
+}
+function selectCanvasTool(tool: typeof canvasTool.value) {
+  canvasTool.value = tool; lineStart.value = null;
+  if (tool === 'point' && !probePoint.value) setProbePoint([.5, .5]);
+  if (tool === 'line' && !probeLine.value) setProbeLine([[0, .5], [1, .5]]);
+}
+function captureMeasurements() { pointPending = !!probePoint.value; linePending = !!probeLine.value; void pump(); }
+function clearMeasurements() {
+  workspaceEdits.point++; workspaceEdits.line++; workspaceEdits.recording++;
+  probePoint.value = probeLine.value = null; recording.value = false; canvasTool.value = 'inspect'; resetMeasurements();
+}
 async function openFile(event: Event) {
   const input = event.currentTarget as HTMLInputElement, file = input.files?.[0];
   if (!file) return;
   input.value = '';
-  const request = ++importRevision, scene = sceneRevision;
+  const request = ++importRevision, scene = sceneRevision, edits = { ...workspaceEdits };
   const current = () => !disposed && request === importRevision && scene === sceneRevision;
   try {
     const text = await file.text();
     if (!current()) return;
-    stageImport(decodeScalarRecipe(text));
+    stageImport(decodeScalarRecipe(text), edits);
   } catch (cause) { if (current()) error.value = String(cause); }
 }
-function stageImport(decoded: ReturnType<typeof decodeScalarRecipe>) {
+function stageImport(decoded: ReturnType<typeof decodeScalarRecipe>, edits?: WorkspaceImport['edits']) {
   importRevision++;
   error.value = '';
   if (decoded.customCode.length) imported.value = decoded;
-  else { imported.value = null; load(decoded.document, decoded.workspace); }
+  else { imported.value = null; load(decoded.document, decoded.workspace, edits); }
 }
 function openFragment() {
   try {
@@ -299,6 +378,50 @@ function property(id: string, label: string, value: number, change: (value: numb
     onInput: (event: Event) => { const value = Number(val(event)); if (val(event) !== '' && Number.isFinite(value) && (min === undefined || value >= min)) { beginGesture(); change(value); } },
     onChange: endGesture, onBlur: endGesture }));
 }
+function probeCoordinate(id: string, label: string, value: number, change: (value: number) => void) {
+  return h('label', {}, label, h('input', { id, type: 'number', min: 0, max: 1, step: 'any', value,
+    onInput: (event: Event) => { const next = (event.currentTarget as HTMLInputElement).valueAsNumber; if (Number.isFinite(next) && next >= 0 && next <= 1) change(next); } }));
+}
+function measurementChart(id: string, title: string, data: readonly { x: number; value: number }[], axis: string) {
+  if (!data.length) return null;
+  const min = Math.min(...data.map(point => point.value)), max = Math.max(...data.map(point => point.value));
+  const left = data[0].x, right = data.at(-1)!.x;
+  const coordinates = data.map(point => ({ x: right === left ? 160 : 8 + (point.x - left) / (right - left) * 304, y: max === min ? 56 : 104 - (point.value - min) / (max - min) * 96 }));
+  return h('figure', { class: 'probe-plot' }, h('figcaption', {}, title, h('span', {}, `${min.toFixed(2)} … ${max.toFixed(2)}`)),
+    h('svg', { id, viewBox: '0 0 320 112', role: 'img', 'aria-label': title, 'data-count': data.length, 'data-min': min, 'data-max': max },
+      h('title', {}, `${title}, scalar values ${min.toFixed(2)} to ${max.toFixed(2)}`),
+      h('line', { x1: 8, y1: 104, x2: 312, y2: 104, stroke: '#35455e' }),
+      h('polyline', { points: coordinates.map(point => `${point.x},${point.y}`).join(' '), fill: 'none', stroke: '#72c9b1', 'stroke-width': 2 }),
+      h('circle', { cx: coordinates.at(-1)!.x, cy: coordinates.at(-1)!.y, r: 3, fill: '#f8bc70' })),
+    h('p', { class: 'note' }, axis));
+}
+function measurementStamp(reading: { time: number; generation: ScalarSessionCommit['generation'] }): string {
+  return `${reading.time.toFixed(2)} s · tick ${reading.generation.tick}${sameFieldGeneration(committed.value?.generation, reading.generation) ? '' : ' · earlier field'}`;
+}
+function Measurements() {
+  const point = probePoint.value, line = probeLine.value, reading = pointReading.value, profile = lineReading.value, history = pointHistory.value;
+  return h('section', { class: 'panel measurements', 'aria-label': 'Bilinear measurements' }, h('h2', {}, 'Bilinear measurements'),
+    h('div', { class: 'toolbar' }, button('capture-probes', 'Capture', captureMeasurements, !available.value || !point && !line),
+      h('label', { class: 'check' }, h('input', { id: 'record-point', type: 'checkbox', checked: recording.value, disabled: !point, onChange: (event: Event) => {
+        workspaceEdits.recording++; recording.value = (event.currentTarget as HTMLInputElement).checked;
+        if (recording.value) { pointPending = true; void pump(); }
+      } }), 'Record point'), button('clear-probes', 'Clear measurements', clearMeasurements, !point && !line)),
+    point && h('div', {}, h('div', { class: 'probe-coordinates' }, probeCoordinate('probe-x', 'Point X', point[0], x => { if (probePoint.value) setProbePoint([x, probePoint.value[1]]); }), probeCoordinate('probe-y', 'Point Y', point[1], y => { if (probePoint.value) setProbePoint([probePoint.value[0], y]); })),
+      h('output', { id: 'point-measurement', 'data-value': reading?.value, 'data-tick': reading?.generation.tick }, reading ? `Value ${reading.value.toFixed(2)} · ${measurementStamp(reading)}` : 'No point capture')),
+    line && h('div', {}, h('div', { class: 'probe-coordinates' }, ...line.flatMap((point, index) => [0, 1].map(axis => probeCoordinate(`probe-line-${index}-${axis}`, `${index === 0 ? 'Start' : 'End'} ${axis === 0 ? 'X' : 'Y'}`, point[axis], value => {
+      const current = probeLine.value; if (!current) return;
+      const changed: [number, number] = [current[index][0], current[index][1]]; changed[axis] = value; setProbeLine(index === 0 ? [changed, current[1]] : [current[0], changed]);
+    })))), h('output', { id: 'line-measurement' }, profile ? measurementStamp(profile) : 'No profile capture')),
+    h('div', { class: 'probe-plots' }, profile && measurementChart('line-profile', 'Line profile', profile.values.map((value, index) => ({ x: index, value })), 'Start → end'),
+      measurementChart('point-history', 'Point recording', history.map(sample => ({ x: sample.time, value: sample.value })), history.length ? `${history[0].time.toFixed(2)} … ${history.at(-1)!.time.toFixed(2)} s` : '')));
+}
+function ProbeOverlay() {
+  const point = probePoint.value, line = probeLine.value, start = lineStart.value;
+  const marker = (point: ProbePoint, color: string) => h('circle', { cx: point[0], cy: point[1], r: 6 / cssWidth.value, fill: '#0c1017', stroke: color, 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' });
+  return h('svg', { class: 'probe-overlay', viewBox: '0 0 1 1', 'aria-hidden': true },
+    line && h('line', { x1: line[0][0], y1: line[0][1], x2: line[1][0], y2: line[1][1], stroke: '#a697ff', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }),
+    line?.map(point => marker(point, '#a697ff')), point && marker(point, '#f8bc70'), start && marker(start, '#fff'));
+}
 function App() {
   const document = recipe.value, field = firstField(document.root), commit = committed.value;
   historyVersion.value;
@@ -314,16 +437,17 @@ function App() {
         h('span', { id: 'dropped-time' }, `${droppedSeconds.value.toFixed(2)} s simulation catch-up dropped`))),
     error.value && h('p', { id: 'error', role: 'alert' }, error.value),
     h('div', { class: 'layout' }, h('section', { class: 'stage', 'aria-label': 'GPU field' },
-      h('div', { class: 'toolbar' }, h('span', {}, 'Inspect · click a cell'), button('play', playing.value ? 'Pause' : 'Play', togglePlay, !available.value),
+      h('div', { class: 'toolbar' }, select('canvas-tool', 'Canvas', canvasTool.value, [['inspect', 'Inspect cell'], ['point', 'Point probe'], ['line', 'Line probe']], value => selectCanvasTool(value as typeof canvasTool.value)),
+        lineStart.value && h('span', { role: 'status' }, 'Choose line end'), button('play', playing.value ? 'Pause' : 'Play', togglePlay, !available.value),
         button('step', 'Step', () => { steps++; void pump(); }, playing.value || !available.value || busy.value),
         button('restart', 'Restart time', () => load(recipe.value)),
         h('output', { id: 'time', 'data-tick': commit?.generation.tick ?? 0 }, `${(commit?.time ?? 0).toFixed(2)} s`),
-        select('speed', 'Speed', String(speed.value), speedOptions, value => { speed.value = Number(value); debt = 0; lastWall = 0; })),
-      h('canvas', { id: 'field', ref: attachCanvas, width: 640, height: 640, onClick: inspect, 'aria-label': 'GPU field. Click to inspect; keyboard users can inspect the first cell below.' }),
+        select('speed', 'Speed', String(speed.value), speedOptions, value => { workspaceEdits.speed++; speed.value = Number(value); debt = 0; lastWall = 0; })),
+      h('div', { class: 'field-surface' }, h('canvas', { id: 'field', ref: attachCanvas, width: 640, height: 640, onClick: inspect, 'aria-label': 'GPU field. Use the selected cell or measurement tool; coordinates can also be edited below.' }), h(ProbeOverlay, {})),
       h('div', { class: 'toolbar' }, button('inspect-first', 'Inspect first cell', () => { query = { x: 0, y: 0 }; void pump(); }, !available.value),
         h('span', {}, world ? `${committedField?.name} world (${world.x.toFixed(2)}, ${world.y.toFixed(2)}) · committed pose` : '')),
       h('section', { class: 'panel', 'aria-label': 'Cell inspector' }, h('h2', {}, 'Cell inspector'),
-        h('output', { id: 'inspection' }, cell && picked ? `Cell (${picked.cell[0]}, ${picked.cell[1]}) · tick ${picked.generation.tick} · case ${picked.decision.code} · ${cell.resolution}${picked.ambiguity === 'center' ? ` (GPU center ${picked.decision.center.toFixed(2)})` : ''} · values TL/TR/BR/BL ${cell.values.map(value => value.toFixed(2)).join(', ')} · equality is high · ${cell.segments.length} segments: ${cell.segments.map(segment => segment.map(point => `(${point.x.toFixed(2)}, ${point.y.toFixed(2)})`).join(' → ')).join('; ')}` : 'Select a cell to gather four actual GPU samples.'))),
+        h('output', { id: 'inspection' }, cell && picked ? `Cell (${picked.cell[0]}, ${picked.cell[1]}) · tick ${picked.generation.tick} · case ${picked.decision.code} · ${cell.resolution}${picked.ambiguity === 'center' ? ` (GPU center ${picked.decision.center.toFixed(2)})` : ''} · values TL/TR/BR/BL ${cell.values.map(value => value.toFixed(2)).join(', ')} · equality is high · ${cell.segments.length} segments: ${cell.segments.map(segment => segment.map(point => `(${point.x.toFixed(2)}, ${point.y.toFixed(2)})`).join(' → ')).join('; ')}` : 'Select a cell to gather four actual GPU samples.')), h(Measurements, {})),
     h('aside', {}, h('section', { class: 'panel' }, h('h2', {}, 'Field'),
       select('scene', 'Scene', field?.producer.kind === 'painted' ? 'saddle' : 'gaussian', [['gaussian', 'Moving Gaussian / group'], ['saddle', 'Painted saddle (2 × 2)']], value => load(value === 'saddle' ? createPaintedSaddleDocument() : createGaussianDocument())),
       select('samples', 'Display samples per axis', String(document.samples), [2, 16, 17, 32, 64, 128, 256, 512, 1024].map(n => [String(n), String(n)] as const), value => { beginGesture(); propose({ ...recipe.value, samples: Number(value) }); endGesture(); }),
@@ -347,16 +471,16 @@ function App() {
       h('details', {}, h('summary', {}, 'Property history scope'), h('p', { class: 'note' }, 'Property history only; scene load and restart clear it. Poses and ticks are not history entries.'))),
     h('section', { class: 'panel' }, h('h2', {}, 'Appearance'),
       h('label', { class: 'check' }, h('input', { id: 'auto', type: 'checkbox', checked: auto.value, onChange: (event: Event) => {
-        auto.value = (event.currentTarget as HTMLInputElement).checked; autoState = null;
+        workspaceEdits.threshold++; auto.value = (event.currentTarget as HTMLInputElement).checked; autoState = null;
         if (auto.value && committed.value) { fitThreshold(committed.value.summary); redraw(); }
       } }), 'Auto threshold · each field commit'),
-      h('label', {}, `Threshold ${threshold.value.toFixed(2)}`, h('input', { id: 'threshold', type: 'range', min: bounds.value.min, max: bounds.value.max, step: 'any', value: threshold.value, onInput: (event: Event) => { auto.value = false; threshold.value = Number(val(event)); redraw(); } })),
+      h('label', {}, `Threshold ${threshold.value.toFixed(2)}`, h('input', { id: 'threshold', type: 'range', min: bounds.value.min, max: bounds.value.max, step: 'any', value: threshold.value, onInput: (event: Event) => { workspaceEdits.threshold++; auto.value = false; threshold.value = Number(val(event)); redraw(); } })),
       h('output', { id: 'threshold-bounds' }, `${bounds.value.min.toFixed(2)} … ${bounds.value.max.toFixed(2)}`),
-      select('averaging', 'Auto averaging', String(averaging.value), averagingOptions, value => { averaging.value = Number(value); }),
-      select('palette', 'Palette · fixed color range 0.00…1.00', palette.value, fieldPalettes.filter(item => item.kind === 'sequential').map(item => [item.id, item.name]), value => { palette.value = value; redraw(); }),
-      select('shading', 'Shading', shading.value, [['heatmap', 'Heatmap'], ['fill', 'Threshold fill'], ['none', 'None']], value => { shading.value = value as ScalarWorkspace['shading']; redraw(); }),
-      h('label', { class: 'check' }, h('input', { id: 'contour', type: 'checkbox', checked: contour.value, onChange: (event: Event) => { contour.value = (event.currentTarget as HTMLInputElement).checked; redraw(); } }), 'Classic contour segments'),
-      select('ambiguity', 'Ambiguity', ambiguity.value, [['center', 'Cell center'], ['high', 'Connect high'], ['low', 'Connect low']], value => { ambiguity.value = value as typeof ambiguity.value; redraw(); })),
+      select('averaging', 'Auto averaging', String(averaging.value), averagingOptions, value => { workspaceEdits.averaging++; averaging.value = Number(value); }),
+      select('palette', 'Palette · fixed color range 0.00…1.00', palette.value, fieldPalettes.filter(item => item.kind === 'sequential').map(item => [item.id, item.name]), value => { workspaceEdits.palette++; palette.value = value; redraw(); }),
+      select('shading', 'Shading', shading.value, [['heatmap', 'Heatmap'], ['fill', 'Threshold fill'], ['none', 'None']], value => { workspaceEdits.shading++; shading.value = value as ScalarWorkspace['shading']; redraw(); }),
+      h('label', { class: 'check' }, h('input', { id: 'contour', type: 'checkbox', checked: contour.value, onChange: (event: Event) => { workspaceEdits.contour++; contour.value = (event.currentTarget as HTMLInputElement).checked; redraw(); } }), 'Classic contour segments'),
+      select('ambiguity', 'Ambiguity', ambiguity.value, [['center', 'Cell center'], ['high', 'Connect high'], ['low', 'Connect low']], value => { workspaceEdits.ambiguity++; ambiguity.value = value as typeof ambiguity.value; redraw(); })),
     h('section', { class: 'panel' }, h('h2', {}, 'Recipe'),
       h('div', { class: 'toolbar' }, button('save', 'Save JSON', save), button('share', 'Copy share link', share)),
       sharedLink.value && h('label', {}, 'Recipe link', h('input', { id: 'share-link', readOnly: true, value: sharedLink.value, onFocus: (event: FocusEvent) => (event.currentTarget as HTMLInputElement).select() })),

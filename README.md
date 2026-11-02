@@ -2,7 +2,7 @@
 
 Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or another static host. `index.html` contains the complete explorer; `gpu-preview.html` is the temporary GPU migration preview. The complete explorer retains scenes, nested groups, edit handles and linked comparison while GPU parity is built. Frozen standalone v2, v3 and V4 preview 3 remain under `versions/`.
 
-The latest frozen intermediate is [V4 preview 6](versions/v4-preview6/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview6/gpu-preview.html). It adds static recipe share links to the GPU preview and retains preview 5's compact edit tools. All 703 normal parallel tests, four static-subpath checks (including share-link reloads), strict typechecks and independent slice reviews pass. The broader field kernels and library experiments are not yet exposed in this intermediate. Earlier releases remain frozen.
+The latest frozen intermediate is [V4 preview 7](versions/v4-preview7/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview7/gpu-preview.html). It adds scalar point, line and time probes, retaining static recipe sharing and compact edit tools. All 720 normal parallel tests, four static-subpath checks, strict typechecks and independent feature review pass. All ten frozen files match the tested build and live HTTP assets. The broader field kernels and library experiments are not yet exposed in this intermediate. Earlier releases remain frozen.
 
 ## Build and test
 
@@ -30,9 +30,13 @@ Vitest runs model, simulated UI/canvas and real Node-worker tests. Its Playwrigh
 
 Chromium tests select Playwright's `chromium` channel (full Chromium in new headless mode). The default headless shell used SwiftShader on this host and stalled unrelated checks behind dense contour draws; the full browser uses Metal here. This setting does not guarantee hardware acceleration on every machine. Firefox keeps its normal launcher; concurrency, deadlines and assertions are unchanged.
 
-The temporary GPU preview supports moving Gaussian/group fields, custom JavaScript, a painted saddle, up to 1024 display samples, heatmap/fill/classic contours, actual GPU cell inspection, per-frame Auto, property undo/redo and versioned recipe save/open/share. Native fields and rendering stay in an OffscreenCanvas worker; custom code runs in a separate terminable worker. It does not yet include the complete explorer's scene/Look catalog, canvas gestures or comparison. Those migrate before this preview replaces the complete entry.
+Two earlier final runs encountered intermittent Firefox initialization/session timeouts. Controlled lifecycle/workload checks and the subsequent normal 720-case run pass; the cause remains unresolved in TODO.md. No cleanup workaround, timeout increase or concurrency reduction was applied.
+
+The temporary GPU preview supports moving Gaussian/group fields, custom JavaScript, a painted saddle, up to 1024 display samples, heatmap/fill/classic contours, actual GPU cell inspection, scalar point/profile/time probes, per-frame Auto, property undo/redo and versioned recipe save/open/share. Native fields and rendering stay in an OffscreenCanvas worker; custom code runs in a separate terminable worker. It does not yet include the complete explorer's scene/Look catalog, canvas gestures or comparison. Those migrate before this preview replaces the complete entry.
 
 In the working GPU preview, **Copy share link** creates a static URL preserving authored objects and workspace settings. Opening restarts at time0; imported JavaScript waits for explicit activation. Clipboard denial leaves the link available to select/copy. Large recipes use Save JSON instead of a URL; share fragments are limited to64KiB. No sharing service is required.
+
+The working GPU preview also has **Point probe** and **Line probe** canvas tools with editable coordinates. Measurements reconstruct the committed sample lattice bilinearly. Capture a line profile on request, or enable **Record point** to plot observations over simulation time; recording is off by default. Captures show their time/tick and identify an earlier field after changes. Recipes preserve probe positions and recording preference; opening starts a fresh history. The complete explorer's existing cell inspector remains separate.
 
 That working preview uses WebGL2. Matched WebGPU experiments selected vgpu with direct WGSL for the next integration slice; application adoption is pending worker-safe declarations. The comparison packages and further WGSL field candidates remain isolated experiments, not shipped features.
 

@@ -21,6 +21,189 @@ async function openPreview(hash = '') {
   return { app, element, tick, change, pause };
 }
 
+test('point and line probes reconstruct the actual saddle, draw markers and make no idle queries', async () => {
+  const { app, element, change, pause } = await openPreview(); await pause(); change('scene', 'saddle');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const win = app.defaultView! as Window & typeof globalThis, sends = vi.spyOn(win.Worker.prototype, 'postMessage');
+  const gathers = () => sends.mock.calls.map(call => (call[0] as { command?: { kind: string; points?: unknown[] } }).command).filter(command => command?.kind === 'gather');
+  change('canvas-tool', 'point');
+  await expect.poll(() => element('point-measurement').getAttribute('data-value')).toBe('0.5');
+  change('probe-x', '.25', 'input'); change('probe-y', '.75', 'input');
+  await expect.poll(() => element('point-measurement').getAttribute('data-value')).toBe('0.375');
+  change('canvas-tool', 'line');
+  const canvas = element<HTMLCanvasElement>('field'), rect = canvas.getBoundingClientRect();
+  for (const fraction of [0, 1]) canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width * fraction, clientY: rect.top + rect.height * fraction }));
+  await expect.poll(() => Number(element('line-profile').getAttribute('data-max'))).toBe(1);
+  expect(Number(element('line-profile').getAttribute('data-min'))).toBeCloseTo(1 - 2 * 31 / 63 + 2 * (31 / 63) ** 2, 7);
+  expect(element('line-profile').getAttribute('data-count')).toBe('64');
+  expect(app.querySelector('.probe-overlay line')?.getAttribute('x2')).toBe('1');
+  expect(win.getComputedStyle(app.querySelector('.probe-overlay')!).pointerEvents).toBe('none');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const count = gathers().length; change('palette', 'magma');
+  await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
+  expect(gathers().length).toBe(count); expect(gathers().every(command => command!.points!.length <= 256)).toBe(true);
+}, 30000);
+
+test('point recording follows committed simulation time, coalesces paused edits and stops when disabled', async () => {
+  const { element, tick, change, pause } = await openPreview(); await pause();
+  change('custom-code', '(x,y,t)=>t', 'input');
+  await expect.poll(() => element<HTMLSelectElement>('formula').value).toBe('custom');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  element('restart').click(); await expect.poll(tick).toBe(0);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('canvas-tool', 'point');
+  await expect.poll(() => element<HTMLInputElement>('record-point').disabled).toBe(false); element<HTMLInputElement>('record-point').click();
+  await expect.poll(() => element('point-history').getAttribute('data-count')).toBe('1');
+  for (let expected = 1; expected <= 2; expected++) {
+    await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false); element('step').click();
+    await expect.poll(tick).toBe(expected);
+    await expect.poll(() => Number(element('point-measurement').getAttribute('data-tick'))).toBe(expected);
+    expect(Number(element('point-measurement').getAttribute('data-value'))).toBeCloseTo(expected / 60, 6);
+  }
+  expect(element('point-history').getAttribute('data-count')).toBe('3');
+  change('offset', '1', 'input'); change('offset', '1');
+  await expect.poll(() => Number(element('point-measurement').getAttribute('data-value'))).toBeCloseTo(1 + 2 / 60, 6);
+  expect(element('point-history').getAttribute('data-count')).toBe('3');
+  element<HTMLInputElement>('record-point').click();
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false); element('step').click();
+  await expect.poll(tick).toBe(3);
+  expect(element('point-history').getAttribute('data-count')).toBe('3');
+  expect(element('point-measurement').textContent).toContain('earlier field');
+  element('capture-probes').click();
+  await expect.poll(() => Number(element('point-measurement').getAttribute('data-value'))).toBeCloseTo(1.05, 6);
+  expect(element('point-history').getAttribute('data-count')).toBe('3');
+}, 30000);
+
+test('shared probe geometry restores with fresh observations and no persisted recording history', async () => {
+  const { createPaintedSaddleDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const { createRecipeLink, decodeRecipeFragment } = await import('../../model/recipe-link');
+  const probes = { point: [.25, .75] as const, line: [[0, 0], [1, 1]] as const, recording: true };
+  const hash = new URL(createRecipeLink(location.href, createPaintedSaddleDocument(), { ...defaultScalarWorkspace(), playing: false, probes })).hash;
+  const initial = await openPreview(hash);
+  await expect.poll(() => initial.element('point-history').getAttribute('data-count')).toBe('1');
+  await expect.poll(() => initial.element<HTMLButtonElement>('step').disabled).toBe(false); initial.element('step').click();
+  await expect.poll(() => initial.element('point-history').getAttribute('data-count')).toBe('2');
+  Object.defineProperty(initial.app.defaultView!.navigator, 'clipboard', { configurable: true, value: undefined });
+  initial.element('share').click();
+  await expect.poll(() => initial.element<HTMLInputElement>('share-link').value).toContain('#field=');
+  const link = initial.element<HTMLInputElement>('share-link').value;
+  expect(decodeRecipeFragment(new URL(link).hash)!.workspace.probes).toEqual(probes);
+  frame!.remove(); const restored = await openPreview(new URL(link).hash);
+  await expect.poll(() => restored.element('point-history').getAttribute('data-count')).toBe('1');
+  expect(restored.tick()).toBe(0); expect(restored.element('point-measurement').getAttribute('data-value')).toBe('0.375');
+  const markerRadius = () => Number(restored.app.querySelector('.probe-overlay circle[stroke="#f8bc70"]')!.getAttribute('r')) * restored.element('field').getBoundingClientRect().width;
+  await expect.poll(markerRadius).toBeCloseTo(6, 6);
+  frame!.style.width = '390px';
+  await expect.poll(() => restored.app.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  const painted = () => new Promise<void>(resolve => restored.app.defaultView!.requestAnimationFrame(() => restored.app.defaultView!.requestAnimationFrame(() => resolve())));
+  await painted(); await expect.poll(() => restored.element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(markerRadius()).toBeCloseTo(6, 6);
+  frame!.style.width = '1100px'; await expect.poll(() => restored.element('field').getBoundingClientRect().width).toBeGreaterThan(500);
+  await painted(); await expect.poll(() => restored.element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(markerRadius()).toBeCloseTo(6, 6); expect(restored.element('point-history').getAttribute('data-count')).toBe('1');
+  restored.element('clear-probes').click();
+  await expect.poll(() => restored.app.getElementById('point-history')).toBeNull();
+  expect(restored.element<HTMLInputElement>('record-point').checked).toBe(false);
+}, 30000);
+
+test('late probe responses cannot publish against newer scene or point geometry', async () => {
+  const { app, element, change, pause } = await openPreview(); await pause();
+  const win = app.defaultView! as Window & typeof globalThis, original = win.Worker.prototype.postMessage;
+  let held = false, release: (() => void) | undefined;
+  vi.spyOn(win.Worker.prototype, 'postMessage').mockImplementation(function(this: Worker, ...args: Parameters<Worker['postMessage']>) {
+    if ((args[0] as { command?: { kind: string } })?.command?.kind === 'gather' && !held) {
+      held = true; release = () => { Reflect.apply(original, this, args); }; return;
+    }
+    Reflect.apply(original, this, args);
+  });
+  const seen: number[] = [];
+  const observer = new MutationObserver(() => {
+    const value = app.getElementById('point-measurement')?.getAttribute('data-value');
+    if (value !== null && value !== undefined) seen.push(Number(value));
+  });
+  observer.observe(app.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-value'] });
+  try {
+    change('canvas-tool', 'point'); await expect.poll(() => typeof release).toBe('function');
+    change('scene', 'saddle'); release!();
+    await expect.poll(() => element('point-measurement').getAttribute('data-value')).toBe('0.5');
+    expect(seen.every(value => value < .75)).toBe(true);
+    seen.length = 0; held = false; release = undefined;
+    change('probe-x', '.2', 'input'); await expect.poll(() => typeof release).toBe('function');
+    change('probe-y', '.25', 'input');
+    await new Promise<void>(resolve => win.requestAnimationFrame(() => resolve()));
+    release!();
+    await expect.poll(() => Number(element('point-measurement').getAttribute('data-value'))).toBeCloseTo(.65, 7);
+    expect(seen.every(value => value > .64)).toBe(true);
+  } finally { observer.disconnect(); }
+}, 30000);
+
+test('pending recipe workspaces preserve newer scene and per-setting user intent', async () => {
+  const { createGaussianDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const { createRecipeLink } = await import('../../model/recipe-link');
+  const { app, element, change, pause } = await openPreview(); await pause();
+  const win = app.defaultView! as Window & typeof globalThis, original = win.Worker.prototype.postMessage;
+  let held = false, release: (() => void) | undefined;
+  vi.spyOn(win.Worker.prototype, 'postMessage').mockImplementation(function(this: Worker, ...args: Parameters<Worker['postMessage']>) {
+    if ((args[0] as { command?: { kind: string } })?.command?.kind === 'replace' && !held) {
+      held = true; release = () => { Reflect.apply(original, this, args); }; return;
+    }
+    Reflect.apply(original, this, args);
+  });
+  let document = createGaussianDocument();
+  const saved = { ...defaultScalarWorkspace(), playing: true, palette: 'magma', shading: 'fill' as const, speed: .5, contour: false,
+    probes: { point: [.25, .75] as const, line: null, recording: true } };
+  const hash = () => new URL(createRecipeLink(location.href, document, saved)).hash;
+  win.location.hash = hash(); await expect.poll(() => typeof release).toBe('function');
+  change('scene', 'saddle'); change('canvas-tool', 'point');
+  await expect.poll(() => !!app.getElementById('probe-x')).toBe(true);
+  change('probe-x', '.9', 'input'); change('probe-y', '.2', 'input'); change('palette', 'plasma');
+  release!();
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLSelectElement>('scene').value).toBe('saddle');
+  expect(element<HTMLInputElement>('probe-x').valueAsNumber).toBe(.9); expect(element<HTMLInputElement>('probe-y').valueAsNumber).toBe(.2);
+  expect(Number(element('point-measurement').getAttribute('data-value'))).toBeCloseTo(.26, 7);
+  expect(element<HTMLSelectElement>('palette').value).toBe('plasma');
+  held = false; release = undefined; document = { ...document, root: { ...document.root, name: 'Second import' } };
+  win.location.hash = hash(); await expect.poll(() => typeof release).toBe('function');
+  change('probe-x', '.8', 'input'); change('probe-x', '.9', 'input');
+  change('palette', 'viridis'); change('palette', 'plasma');
+  change('canvas-tool', 'line'); change('threshold', '.4', 'input'); change('averaging', '3'); change('ambiguity', 'low');
+  element('contour').click(); element('contour').click(); element('record-point').click(); element('record-point').click(); element('play').click(); element('play').click();
+  const frozenBounds = element('threshold-bounds').textContent;
+  release!(); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLSelectElement>('scene').value).toBe('gaussian');
+  expect(element<HTMLInputElement>('probe-x').valueAsNumber).toBe(.9); expect(element<HTMLInputElement>('probe-y').valueAsNumber).toBe(.2);
+  expect(element<HTMLSelectElement>('palette').value).toBe('plasma');
+  expect(element<HTMLSelectElement>('shading').value).toBe('fill'); expect(element<HTMLSelectElement>('speed').value).toBe('0.5');
+  expect(element<HTMLInputElement>('auto').checked).toBe(false); expect(element<HTMLInputElement>('threshold').valueAsNumber).toBe(.4);
+  expect(element('threshold-bounds').textContent).toBe(frozenBounds); expect(element<HTMLSelectElement>('averaging').value).toBe('3');
+  expect(element<HTMLSelectElement>('ambiguity').value).toBe('low'); expect(element<HTMLInputElement>('contour').checked).toBe(true);
+  expect(element<HTMLInputElement>('record-point').checked).toBe(false); expect(element('play').textContent).toBe('Play');
+  expect(element<HTMLInputElement>('probe-line-1-1').valueAsNumber).toBe(.5);
+}, 30000);
+
+test('file recipe reads preserve workspace edits made after choosing the file', async () => {
+  const { createPaintedSaddleDocument, defaultScalarWorkspace, encodeScalarRecipe } = await import('../../model/scalar-document');
+  const { app, element, change, pause } = await openPreview(); await pause();
+  const win = app.defaultView! as Window & typeof globalThis;
+  let finish!: (text: string) => void;
+  const pending = new Promise<string>(resolve => { finish = resolve; });
+  const read = vi.spyOn(win.File.prototype, 'text').mockReturnValue(pending);
+  const transfer = new DataTransfer(); transfer.items.add(new win.File(['delayed'], 'workspace.json', { type: 'application/json' }));
+  element<HTMLInputElement>('open').files = transfer.files; element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => read.mock.calls.length).toBe(1);
+  change('canvas-tool', 'point'); await expect.poll(() => !!app.getElementById('probe-x')).toBe(true);
+  change('probe-x', '.9', 'input'); change('probe-y', '.2', 'input'); change('palette', 'plasma');
+  const saved = { ...defaultScalarWorkspace(), playing: false, palette: 'magma', shading: 'none' as const,
+    probes: { point: [.25, .75] as const, line: null, recording: false } };
+  finish(encodeScalarRecipe(createPaintedSaddleDocument(), saved));
+  await expect.poll(() => element<HTMLSelectElement>('scene').value).toBe('saddle');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLInputElement>('probe-x').valueAsNumber).toBe(.9); expect(element<HTMLInputElement>('probe-y').valueAsNumber).toBe(.2);
+  expect(element<HTMLSelectElement>('palette').value).toBe('plasma'); expect(element<HTMLSelectElement>('shading').value).toBe('none');
+  expect(Number(element('point-measurement').getAttribute('data-value'))).toBeCloseTo(.26, 7);
+}, 30000);
+
 test('share links restore the authored recipe and exact paused workspace on initial navigation', async () => {
   const { createRecipeLink, decodeRecipeFragment } = await import('../../model/recipe-link');
   const { createGaussianDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
