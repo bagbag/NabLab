@@ -1,14 +1,13 @@
-import { test } from 'node:test';
+import { readLegacySource } from './legacy-source.mjs';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 
-const code = ['field.ts', 'composition.ts', 'colors.ts'].map(name => readFileSync(new URL('../'+name, import.meta.url), 'utf8')).join('\n');
-const { mixSourceColors, sourceColorHex, sourceColorPalette, sampleLivingField, sourcePhaseField, sourceFormulas, sourceNode, groupNode, createComposition, sampleComposition, mixCompositionColors, compositionPhaseField } = runInNewContext(
-  stripTypeScriptTypes(code, { mode: 'strip' }) + '\n({mixSourceColors,sourceColorHex,sourceColorPalette,sampleLivingField,sourcePhaseField,sourceFormulas,sourceNode,groupNode,createComposition,sampleComposition,mixCompositionColors,compositionPhaseField})',
-  { Uint8ClampedArray, Float32Array },
-);
+const code = ['field.ts', 'composition.ts', 'colors.ts'].map(name => readLegacySource(new URL('../'+name, import.meta.url), 'utf8')).join('\n');
+import { mixSourceColors, sourceColorHex, sourceColorPalette, sourcePhaseField, mixCompositionColors, compositionPhaseField } from '../colors.ts';
+import { sourceNode, groupNode, createComposition, sampleComposition } from '../composition.ts';
+import { sampleLivingField, sourceFormulas } from '../field.ts';
 const source = (overrides = {}) => ({
   id: 'color-source', name: 'Color source', x: .5, y: .5, vx: 0, vy: 0,
   radius: .5, strength: 1, shape: 'custom', code: '() => 1', evaluate: () => 1,

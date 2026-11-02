@@ -4,6 +4,14 @@
 
 Provide an interactive, locally runnable page for people exploring how marching squares turns a scalar field into contours. Direct manipulation and optional explanations should make the relationship between input values, the threshold, individual cells, and the resulting contour visible.
 
+## Current delivery contract
+
+The user now requires a statically served site; a single self-contained HTML file and direct `file://` loading are no longer requirements. Use standard Vite builds, relative assets and worker files under `dist/`, suitable for GitHub Pages project subpaths. Preserve previously frozen standalone releases as historical artifacts. A temporary GPU preview may coexist with the complete explorer during migration; converge to one interface/runtime once GPU parity passes.
+
+The approved simplifications are one standard build, one eventual UI/runtime, plain typed modules instead of a generic field/plugin framework, and acceptance focused on realistic use. Retain custom-code isolation and transactional state preservation because they address ordinary failure cases. Retire legacy CPU sampling/controller/test adapters when their last production consumer migrates; do not remove useful features to shorten that migration.
+
+V4 preview 4 is frozen under `versions/v4-preview4/`: complete explorer plus the temporary initial GPU preview, with 686 parallel tests, four static-subpath browser checks and strict typechecks passing. Full GPU parity and broader field integration remain active. WebGPU library adoption is being evaluated with matched vgpu/TypeGPU experiments using direct WGSL before choosing the production helper; experimental dependencies stay isolated from the application.
+
 ## First milestone
 
 Deliver a single HTML file with embedded JavaScript and CSS that opens in a browser without a server or external dependencies. It starts with an interesting field and immediately displays its contour.
@@ -102,7 +110,7 @@ V4 groups are now ratified, including nesting and both whole-group movement and 
 
 Group motion domains travel with their group frame. Reparenting preserves world geometry and explicit motion overrides, while inherited motion follows the new group defaults. Controllers read one immutable substep snapshot and commit their own targets together. Disabled subtrees freeze local pose/path state, while global simulation time continues.
 
-The nested-group contract is owned by [groups.md](groups.md); implementation acceptance remains pending.
+The nested-group contract is owned by [groups.md](groups.md); implementation acceptance passed for V4 preview 3.
 
 A parallel [rendering experiment](rendering-experiment.md) is now authorized: isolated WebGL2 heatmap/fill/levels and worker-owned OffscreenCanvas comparison, retaining CPU field authority. Production integration follows comparative evidence; it is not a V4 feature removal or silent backend replacement.
 
@@ -120,4 +128,8 @@ The user approved all four exploration tools: Undo/redo for object/parameter edi
 
 GPU is now the committed production compute/render target. The user explicitly cancelled further optimization of the native CPU sampling path and accepts its measured interim Terrain512 regression (~8.2 to 10.2 ms versus frozen V3) while the next intermediate retains that path. CPU custom-JavaScript inputs, control/UI work and reference tests remain necessary; a duplicate full native CPU production backend is not required. Do not describe the interim regression as repaired.
 
+Scope implementations and acceptance to realistic use throughout the project. Favor useful visuals, ordinary interactive scenes, hours-long sessions and plausible input/lifecycle failures. Do not add numerical machinery, architecture or release gates for fantastical magnitudes such as a 1e20-second clock. Retain meaningful feature coverage and integrity; this is a direction to remove speculative complexity, not useful behavior.
+
 CPU optimization is limited to work that remains on the CPU in the final architecture, including custom-JavaScript input evaluation/packing, object/control work, UI, serialization and required messaging/planning. Keep reference-only and GPU-bound implementations correct without spending performance scope on them. Use pnpm, a pnpm lockfile and a pinned package-manager version; do not introduce an npm lockfile.
+
+The accepted technical integration direction is owned by [architecture.md](architecture.md): one spatial document, typed field outputs, separate evolving state, worker-owned GPU execution/rendering and isolated custom execution. The independent review supports those boundaries; moving-object Undo requires a focused semantic correction before that behavior ships. Outstanding choices and per-family activation gates remain in TODO. Tooling preparation is a separate working slice and does not establish GPU parity or complete the Preact migration.

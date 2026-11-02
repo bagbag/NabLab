@@ -1,13 +1,17 @@
-type SourceColorMixMode = 'weighted' | 'additive' | 'linear' | 'oklab' | 'screen' | 'dominant';
-const sourceColorMixModes: readonly SourceColorMixMode[] = Object.freeze(['weighted', 'additive', 'linear', 'oklab', 'screen', 'dominant']);
+import { compositionLeaves } from './composition.ts';
+import type { GroupNode } from './composition.ts';
+import { isSourceEnabled, leafLocalCoordinates, prepareLeafKernel, sampleLivingField, sourceFormulas, sourcePhaseAt } from './field.ts';
+import type { FieldSource } from './field.ts';
+export type SourceColorMixMode = 'weighted' | 'additive' | 'linear' | 'oklab' | 'screen' | 'dominant';
+export const sourceColorMixModes: readonly SourceColorMixMode[] = Object.freeze(['weighted', 'additive', 'linear', 'oklab', 'screen', 'dominant']);
 
-function isSourceColorMixMode(mode: unknown): mode is SourceColorMixMode {
+export function isSourceColorMixMode(mode: unknown): mode is SourceColorMixMode {
   return typeof mode === 'string' && sourceColorMixModes.includes(mode as SourceColorMixMode);
 }
 
-const sourceColorPalette: string[] = ['#ff8a65', '#64b5f6', '#81c784', '#ffd54f', '#ba68c8', '#4dd0e1'];
+export const sourceColorPalette: string[] = ['#ff8a65', '#64b5f6', '#81c784', '#ffd54f', '#ba68c8', '#4dd0e1'];
 
-function sourceColorHex(source: Pick<FieldSource, 'id' | 'color'>): string {
+export function sourceColorHex(source: Pick<FieldSource, 'id' | 'color'>): string {
   if (source.color !== undefined) {
     if (typeof source.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(source.color)) {
       throw new Error(`Source '${source.id}': Color must be a #rrggbb hex string`);
@@ -21,12 +25,12 @@ function sourceColorHex(source: Pick<FieldSource, 'id' | 'color'>): string {
 }
 
 // sRGB transfer: https://www.w3.org/TR/css-color-4/#color-conversion-code
-function sourceSrgbToLinear(channel: number): number {
+export function sourceSrgbToLinear(channel: number): number {
   const value = channel / 255;
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
-function sourceLinearToSrgb(channel: number): number {
+export function sourceLinearToSrgb(channel: number): number {
   const value = Math.max(0, Math.min(1, channel));
   const encoded = 255 * (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055);
   // Published matrix rounding can shift a byte round trip by <0.001, flipping half-byte background ties.
@@ -35,7 +39,7 @@ function sourceLinearToSrgb(channel: number): number {
 }
 
 // Direct D65 linear-sRGB matrices: https://bottosson.github.io/posts/oklab/
-function sourceLinearToOklab(r: number, g: number, b: number): number[] {
+export function sourceLinearToOklab(r: number, g: number, b: number): number[] {
   const l = Math.cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b);
   const m = Math.cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b);
   const s = Math.cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b);
@@ -44,7 +48,7 @@ function sourceLinearToOklab(r: number, g: number, b: number): number[] {
     0.0259040371*l + 0.7827717662*m - 0.8086757660*s];
 }
 
-function sourceOklabToLinear(L: number, a: number, b: number): number[] {
+export function sourceOklabToLinear(L: number, a: number, b: number): number[] {
   const l = (L + 0.3963377774*a + 0.2158037573*b) ** 3;
   const m = (L - 0.1055613458*a - 0.0638541728*b) ** 3;
   const s = (L - 0.0894841775*a - 1.2914855480*b) ** 3;
@@ -53,7 +57,7 @@ function sourceOklabToLinear(L: number, a: number, b: number): number[] {
     -0.0041960863*l - 0.7034186147*m + 1.7076147010*s];
 }
 
-function prepareSourceMixColor(source: FieldSource, mode: SourceColorMixMode): number[] {
+export function prepareSourceMixColor(source: FieldSource, mode: SourceColorMixMode): number[] {
   const hex = sourceColorHex(source);
   const rgb = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
   if (mode !== 'linear' && mode !== 'oklab') return rgb;
@@ -63,7 +67,7 @@ function prepareSourceMixColor(source: FieldSource, mode: SourceColorMixMode): n
 
 // Opaque row-major RGBA. Means use abs(contribution) weights; screen multiplies channel transmittance.
 // All modes fade over #101725 by min(sum(weights),1), except dominant uses the strongest weight.
-function mixSourceColors(sources: FieldSource[], n: number, t = 0, mode: SourceColorMixMode = 'weighted'): Uint8ClampedArray {
+export function mixSourceColors(sources: FieldSource[], n: number, t = 0, mode: SourceColorMixMode = 'weighted'): Uint8ClampedArray {
   if (!isSourceColorMixMode(mode)) throw new Error(`Unknown color mix mode '${mode}'`);
   sources = sources.filter(isSourceEnabled);
   const colors = sources.map(source => prepareSourceMixColor(source, mode));
@@ -117,13 +121,13 @@ function mixSourceColors(sources: FieldSource[], n: number, t = 0, mode: SourceC
   return pixels;
 }
 
-type SourcePhaseField = { angles: Float32Array; weights: Float32Array };
+export type SourcePhaseField = { angles: Float32Array; weights: Float32Array };
 
 // Row-major radians in [-pi,pi]; weights are supported-source phasor coherence, not scalar amplitude.
 // z = sum(strength * exp(i*phase)), S = sum(abs(strength)); angle = arg(z), weight = abs(z)/S.
 // A source's DC offset does not contribute to its oscillatory phasor.
 // Unsupported sources are excluded. Zero strength and roundoff-sized coherence (<=64 eps) leave angle/weight 0.
-function sourcePhaseField(sources: FieldSource[], n: number, t = 0): SourcePhaseField {
+export function sourcePhaseField(sources: FieldSource[], n: number, t = 0): SourcePhaseField {
   if (!Number.isSafeInteger(n) || n < 2) throw new Error('Grid size n must be an integer of at least 2');
   if (!Number.isFinite(t) || t < 0) throw new Error('Simulation time t must be finite and nonnegative');
   sources = sources.filter(isSourceEnabled);
@@ -166,7 +170,7 @@ function sourcePhaseField(sources: FieldSource[], n: number, t = 0): SourcePhase
 }
 
 // Keep ancestor gains as factors: multiplying them first can overflow even when a subtree cancels to zero.
-function compositionDiagnosticGain(factors: readonly number[]): { log: number; sign: number } {
+export function compositionDiagnosticGain(factors: readonly number[]): { log: number; sign: number } {
   let log = 0, sign = 1;
   for (const factor of factors) {
     if (!Number.isFinite(factor)) throw new Error('Diagnostic gain factors must be finite');
@@ -177,7 +181,7 @@ function compositionDiagnosticGain(factors: readonly number[]): { log: number; s
   return { log, sign };
 }
 
-function mixCompositionColors(root: GroupNode, n: number, t = 0, mode: SourceColorMixMode = 'weighted', preview?: string): Uint8ClampedArray {
+export function mixCompositionColors(root: GroupNode, n: number, t = 0, mode: SourceColorMixMode = 'weighted', preview?: string): Uint8ClampedArray {
   if (!isSourceColorMixMode(mode)) throw new Error(`Unknown color mix mode '${mode}'`);
   if (!Number.isSafeInteger(n) || n < 2) throw new Error('Grid size n must be an integer of at least 2');
   if (!Number.isFinite(t) || t < 0) throw new Error('Simulation time t must be finite and nonnegative');
@@ -236,7 +240,7 @@ function mixCompositionColors(root: GroupNode, n: number, t = 0, mode: SourceCol
   return pixels;
 }
 
-function compositionPhaseField(root: GroupNode, n: number, t = 0, preview?: string): SourcePhaseField {
+export function compositionPhaseField(root: GroupNode, n: number, t = 0, preview?: string): SourcePhaseField {
   if (!Number.isSafeInteger(n) || n < 2) throw new Error('Grid size n must be an integer of at least 2');
   if (!Number.isFinite(t) || t < 0) throw new Error('Simulation time t must be finite and nonnegative');
   const leaves = compositionLeaves(root, preview).filter(({ source }) => {

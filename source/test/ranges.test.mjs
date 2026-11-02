@@ -1,11 +1,11 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 
-const code = ['field.ts','composition.ts','ranges.ts','scenes.ts'].map(file=>readFileSync(new URL('../'+file,import.meta.url),'utf8')).join('\n');
-const model = await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(code)+'\nexport {sourceFormulas,createSources,compileJavaScript,sampleLivingField,deriveFieldBounds,estimateFieldBounds,analyzeThresholdField,thresholdStep,estimateTypicalFieldBounds,createScene,advanceSources,defaultMotionSettings,sourceNode,groupNode,createComposition,sampleComposition,advanceComposition,deriveCompositionBounds,estimateCompositionBounds};\n//# sourceURL=ranges-model.js').toString('base64'));
-const {sourceFormulas,createSources,compileJavaScript,sampleLivingField,deriveFieldBounds,estimateFieldBounds,analyzeThresholdField,thresholdStep,estimateTypicalFieldBounds,createScene,advanceSources,defaultMotionSettings,sourceNode,groupNode,createComposition,sampleComposition,advanceComposition,deriveCompositionBounds,estimateCompositionBounds}=model;
+import { sourceNode, groupNode, createComposition, sampleComposition, advanceComposition } from '../composition.ts';
+import { sourceFormulas, createSources, compileJavaScript, sampleLivingField, advanceSources, defaultMotionSettings } from '../field.ts';
+import { deriveFieldBounds, estimateFieldBounds, analyzeThresholdField, thresholdStep, estimateTypicalFieldBounds, deriveCompositionBounds, estimateCompositionBounds } from '../ranges.ts';
+import { createScene } from '../scenes.ts';
+
 const methods=['sum','subtract','mean','min','max','product','rss'];
 const near=(a,b)=>assert.ok(Math.abs(a-b)<=1e-12,`${a} ≈ ${b}`);
 const source=(overrides={})=>({...createSources()[0],...overrides});

@@ -1,0 +1,375 @@
+import { afterEach, expect, test, vi } from 'vitest';
+
+let frame: HTMLIFrameElement | undefined;
+afterEach(() => { frame?.remove(); frame = undefined; vi.restoreAllMocks(); });
+async function openPreview() {
+  frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1100px;height:900px;border:0';
+  const loaded = new Promise<void>(resolve => frame!.addEventListener('load', () => resolve(), { once: true }));
+  frame.src = '/gpu-preview.html'; document.body.append(frame); await loaded;
+  const app = frame.contentDocument!;
+  const element = <T extends HTMLElement = HTMLElement>(id: string) => {
+    const result = app.getElementById(id); if (!result) throw Error(`Missing ${id}`); return result as T;
+  };
+  await expect.poll(() => element('diagnostics').textContent, { timeout: 20000 }).toContain('GPU ready');
+  const tick = () => Number(element('time').getAttribute('data-tick'));
+  const change = (id: string, value: string, type = 'change') => {
+    element<HTMLInputElement>(id).value = value;
+    element(id).dispatchEvent(new Event(type, { bubbles: true }));
+  };
+  const pause = async () => { if (element('play').textContent === 'Pause') element('play').click(); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false); };
+  return { app, element, tick, change, pause };
+}
+
+test('actual GPU preview moves, pauses, steps exactly once and redraws without ticking', async () => {
+  const { element, tick, change, pause } = await openPreview();
+  await expect.poll(tick).toBeGreaterThan(0);
+  await pause(); const paused = tick();
+  change('palette', 'magma'); change('shading', 'none');
+  await new Promise(resolve => setTimeout(resolve, 100)); expect(tick()).toBe(paused);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  element('step').click(); await expect.poll(tick).toBe(paused + 1);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  element('restart').click(); await expect.poll(tick).toBe(0);
+  expect(element('diagnostics').textContent).toContain('field');
+}, 30000);
+
+test('accepted live gain gesture has one property undo and redo while preserving time', async () => {
+  const { element, tick, change, pause } = await openPreview(); await pause();
+  const before = tick(); const gain = element<HTMLInputElement>('gain'); gain.focus();
+  for (const id of ['gain', 'group-gain']) {
+    const input = element<HTMLInputElement>(id);
+    expect(input.type).toBe('range'); expect(input.min).toBe('-3'); expect(input.max).toBe('3'); expect(input.step).toBe('any');
+    expect(element(`${id}-value`).textContent).toBe('1.00');
+  }
+  change('gain', '0.7', 'input'); change('gain', '0.4', 'input'); change('gain', '0.25', 'input');
+  gain.blur();
+  await expect.poll(() => element<HTMLButtonElement>('undo').disabled).toBe(false);
+  expect(tick()).toBe(before);
+  element('undo').click(); await expect.poll(() => element<HTMLInputElement>('gain').value).toBe('1');
+  await expect.poll(() => element<HTMLButtonElement>('redo').disabled).toBe(false);
+  expect(element<HTMLButtonElement>('undo').disabled).toBe(true);
+  element('redo').click(); await expect.poll(() => element<HTMLInputElement>('gain').value).toBe('0.25');
+  await expect.poll(() => element('gain-value').textContent).toBe('0.25');
+  expect(tick()).toBe(before);
+}, 30000);
+
+test('painted saddle inspection gathers the four actual corners and honors equality and ambiguity', async () => {
+  const { element, change, pause } = await openPreview(); await pause(); change('scene', 'saddle');
+  await expect.poll(() => element<HTMLInputElement>('samples').value).toBe('2');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('threshold', '0.5', 'input');
+  element('inspect-first').click();
+  await expect.poll(() => element('inspection').textContent).toContain('case 5');
+  expect(element('inspection').textContent).toContain('1.00, 0.00, 1.00, 0.00');
+  expect(element('inspection').textContent).toContain('2 segments');
+  change('ambiguity', 'low');
+  await expect.poll(() => element('inspection').textContent).toContain('Low corners connected');
+  change('threshold', '1', 'input');
+  await expect.poll(() => element('inspection').textContent).toContain('case 5');
+}, 30000);
+
+test('invalid custom code preserves field and time, and corrected code recovers through the worker', async () => {
+  const { element, tick, change, pause } = await openPreview(); await pause();
+  element('inspect-first').click(); await expect.poll(() => element('inspection').textContent).toContain('values');
+  const before = tick(); const gathered = element('inspection').textContent;
+  expect(element('field').ownerDocument.getElementById('softness')).toBeNull();
+  change('custom-code', 'not valid JavaScript!', 'input');
+  await expect.poll(() => element('error').textContent, { timeout: 10000 }).toBeTruthy();
+  expect(tick()).toBe(before); expect(element('inspection').textContent).toBe(gathered);
+  expect(element<HTMLTextAreaElement>('custom-code').value).toBe('not valid JavaScript!');
+  change('custom-code', '(x,y,t)=>0.75', 'input');
+  await expect.poll(() => element<HTMLSelectElement>('formula').value, { timeout: 10000 }).toBe('custom');
+  await expect.poll(() => element('diagnostics').textContent).toContain('field 0.75…0.75');
+  expect(element<HTMLInputElement>('softness').type).toBe('number');
+  element('inspect-first').click(); await expect.poll(() => element('inspection').textContent).toContain('0.75, 0.75, 0.75, 0.75');
+  expect(tick()).toBe(before);
+}, 30000);
+
+test('Auto uses commit observations, freezes manual bounds and the layout fits a narrow viewport', async () => {
+  const { app, element, change, tick, pause } = await openPreview(); await pause();
+  const initialBounds = element('threshold-bounds').textContent;
+  change('averaging', '0'); change('offset', '5', 'input'); change('offset', '5');
+  await expect.poll(() => element('threshold-bounds').textContent).not.toBe(initialBounds);
+  const activeBounds = element('threshold-bounds').textContent;
+  await new Promise(resolve => setTimeout(resolve, 100)); expect(element('threshold-bounds').textContent).toBe(activeBounds);
+  change('threshold', '5.2', 'input'); change('offset', '10', 'input'); change('offset', '10');
+  await expect.poll(() => element('diagnostics').textContent).toContain('field 10.00');
+  expect(element('threshold-bounds').textContent).toBe(activeBounds);
+  expect(element<HTMLInputElement>('auto').checked).toBe(false);
+  const pausedTick = tick();
+  const sends = vi.spyOn((app.defaultView! as Window & typeof globalThis).Worker.prototype, 'postMessage');
+  element('auto').click();
+  await expect.poll(() => element('threshold-bounds').textContent).not.toBe(activeBounds);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(tick()).toBe(pausedTick);
+  const policyCommands = sends.mock.calls.map(call => (call[0] as { command?: { kind: string } }).command?.kind).filter(Boolean);
+  expect(policyCommands.length).toBeGreaterThan(0); expect(policyCommands.every(kind => kind === 'view')).toBe(true);
+  const fittedBounds = element('threshold-bounds').textContent;
+  await new Promise(resolve => setTimeout(resolve, 100)); expect(element('threshold-bounds').textContent).toBe(fittedBounds);
+  frame!.style.width = '360px';
+  await expect.poll(() => app.documentElement.scrollWidth).toBeLessThanOrEqual(360);
+  expect(element<HTMLInputElement>('open').accept).toContain('application/json');
+}, 30000);
+
+test('painted edits and sample density changes commit actual GPU values', async () => {
+  const { element, change, pause } = await openPreview(); await pause(); change('scene', 'saddle');
+  await expect.poll(() => element<HTMLInputElement>('painted-0').value).toBe('1');
+  change('painted-0', '0.3', 'input'); change('painted-0', '0.3');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  element('inspect-first').click(); await expect.poll(() => element('inspection').textContent).toContain('0.30, 0.00, 1.00, 0.00');
+  change('samples', '17'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLSelectElement>('samples').value).toBe('17');
+  element('inspect-first').click(); await expect.poll(() => element('inspection').textContent).toContain('Cell (0, 0)');
+  expect(element<HTMLSelectElement>('samples').options.length).toBe(9);
+}, 30000);
+
+test('imported custom recipes remain staged until explicit activation and Cancel keeps the current field', async () => {
+  const { createGaussianDocument, encodeScalarRecipe, decodeScalarRecipe } = await import('../../model/scalar-document');
+  const { element, pause } = await openPreview(); await pause();
+  const base = createGaussianDocument();
+  const custom = structuredClone(base);
+  const group = custom.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Bad fixture');
+  Object.assign(group.children[0], { producer: { kind: 'influence', formula: 'custom', code: '()=>0.625', softness: .12 } });
+  const savedWorkspace = { ...decodeScalarRecipe(encodeScalarRecipe(base)).workspace, palette: 'magma', playing: false };
+  const file = new File([encodeScalarRecipe(custom, savedWorkspace)], 'custom.json', { type: 'application/json' });
+  const importFile = () => {
+    const transfer = new DataTransfer(); transfer.items.add(file);
+    element<HTMLInputElement>('open').files = transfer.files;
+    element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const before = element('diagnostics').textContent;
+  importFile(); await expect.poll(() => element('import-review').textContent).toContain('()=>0.625');
+  expect(element('diagnostics').textContent).toBe(before);
+  expect(element<HTMLSelectElement>('formula').value).toBe('blob');
+  expect(element<HTMLSelectElement>('palette').value).toBe('viridis');
+  element('cancel-import').click(); expect(element('diagnostics').textContent).toBe(before);
+  expect(element<HTMLSelectElement>('palette').value).toBe('viridis');
+  importFile(); await expect.poll(() => element('activate').textContent).toContain('Activate');
+  element('activate').click(); await expect.poll(() => element('diagnostics').textContent).toContain('field 0.63…0.63');
+  expect(element<HTMLSelectElement>('palette').value).toBe('magma');
+  expect(element('play').textContent).toBe('Play');
+  element('inspect-first').click(); await expect.poll(() => element('inspection').textContent).toContain('0.63, 0.63, 0.63, 0.63');
+}, 30000);
+
+test('custom timeout pauses execution, preserves the committed field and accepts recovery', async () => {
+  const { element, tick, change, pause } = await openPreview(); await pause();
+  change('custom-code', '()=>0.4', 'input');
+  await expect.poll(() => element('diagnostics').textContent).toContain('field 0.40…0.40');
+  const before = tick();
+  change('custom-code', '()=>{while(true){}}', 'input');
+  await expect.poll(() => element('error').textContent, { timeout: 10000 }).toContain('timed out');
+  expect(element('play').textContent).toBe('Play'); expect(tick()).toBe(before);
+  expect(element('diagnostics').textContent).toContain('field 0.40…0.40');
+  change('custom-code', '()=>0.6', 'input');
+  await expect.poll(() => element('diagnostics').textContent, { timeout: 10000 }).toContain('field 0.60…0.60');
+  expect(tick()).toBe(before);
+}, 30000);
+
+test('Save emits a versioned JSON recipe with real download metadata', async () => {
+  const { app, element, pause } = await openPreview(); await pause();
+  const win = app.defaultView! as Window & typeof globalThis;
+  let saved: Blob | undefined, filename = '';
+  vi.spyOn(win.URL, 'createObjectURL').mockImplementation(blob => { saved = blob as Blob; return 'blob:preview-test'; });
+  vi.spyOn(win.HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) { filename = this.download; });
+  element('save').click();
+  expect(filename).toBe('gpu-field-recipe-v1.json');
+  expect(saved?.type).toBe('application/json');
+  const document = JSON.parse(await saved!.text());
+  expect(document.format).toBe('field-explorer'); expect(document.version).toBe(1);
+  expect(document.scene.selectedField.object).toBe('root'); expect(document.scene.samples).toBe(64);
+  expect(document.scene.format).toBeUndefined(); expect(document.scene.version).toBeUndefined();
+  expect(document.workspace.palette).toBe('viridis'); expect(document.workspace.playing).toBe(false);
+}, 30000);
+
+test('catch-up cap reports accumulated dropped simulation seconds without replay', async () => {
+  const { app, element, tick, change, pause } = await openPreview(); await pause();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const win = app.defaultView! as Window & typeof globalThis;
+  let next: FrameRequestCallback | undefined;
+  vi.spyOn(win, 'requestAnimationFrame').mockImplementation(callback => { next = callback; return 987654; });
+  change('speed', '2'); const before = tick();
+  const initialDropped = Number(element('dropped-time').textContent!.split(' ')[0]);
+  element('play').click();
+  expect(next).toBeTypeOf('function'); next!(1000); next!(2000);
+  element('play').click();
+  await expect.poll(() => element('dropped-time').textContent).toBe(`${(initialDropped + 1.9).toFixed(2)} s simulation catch-up dropped`);
+  await expect.poll(tick).toBe(before + 6);
+  await new Promise(resolve => setTimeout(resolve, 100)); expect(tick()).toBe(before + 6);
+}, 30000);
+
+test('GPU inspection uses the Float32 threshold representation near equality', async () => {
+  const { element, change, pause } = await openPreview(); await pause();
+  change('averaging', '0'); change('custom-code', '()=>0.5', 'input');
+  await expect.poll(() => element('diagnostics').textContent).toContain('field 0.50…0.50');
+  change('shading', 'fill'); element('contour').click();
+  change('threshold', '0.5000000001', 'input');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(Number(element<HTMLInputElement>('threshold').value)).toBeGreaterThan(.5);
+  const copy = document.createElement('canvas'); copy.width = copy.height = 1;
+  const context = copy.getContext('2d')!;
+  await expect.poll(() => {
+    const field = element<HTMLCanvasElement>('field');
+    context.drawImage(field, field.width / 2, field.height / 2, 1, 1, 0, 0, 1, 1);
+    return context.getImageData(0, 0, 1, 1).data[2];
+  }).toBeGreaterThan(80);
+  element('inspect-first').click();
+  await expect.poll(() => element('inspection').textContent).toContain('case 15');
+  expect(element('inspection').textContent).toContain('0 segments');
+  expect(Number(element<HTMLInputElement>('threshold').value)).toBeGreaterThan(.5);
+  change('threshold', '0.5000001', 'input');
+  await expect.poll(() => element('inspection').textContent).toContain('case 0');
+}, 30000);
+
+test('Retina view keeps contour width in CSS pixels and borderless inspection coordinates', async () => {
+  const { app, element, pause } = await openPreview(); await pause();
+  const win = app.defaultView! as Window & typeof globalThis;
+  const sends = vi.spyOn(win.Worker.prototype, 'postMessage');
+  Object.defineProperty(win, 'devicePixelRatio', { value: 2, configurable: true });
+  frame!.style.width = '840px';
+  const latestView = () => sends.mock.calls.map(call => call[0] as { command?: { kind: string; view?: { width: number; contourWidth: number } } })
+    .filter(request => request.command?.kind === 'view').at(-1)?.command?.view;
+  await expect.poll(() => latestView()?.width).toBe(Math.round(element('field').getBoundingClientRect().width * 2));
+  const field = element<HTMLCanvasElement>('field');
+  const cssWidth = field.getBoundingClientRect().width;
+  expect(latestView()!.contourWidth / (latestView()!.width / cssWidth)).toBeCloseTo(1.5, 8);
+  expect(win.getComputedStyle(field).borderLeftWidth).toBe('0px');
+  expect(win.getComputedStyle(field).borderTopWidth).toBe('0px');
+  expect(win.getComputedStyle(field).boxShadow).not.toBe('none');
+}, 30000);
+
+test('Save/Open restores Magma and exact manual workspace while resetting motion time', async () => {
+  const { app, element, change, tick, pause } = await openPreview(); await pause();
+  const win = app.defaultView! as Window & typeof globalThis;
+  let saved: Blob | undefined;
+  vi.spyOn(win.URL, 'createObjectURL').mockImplementation(blob => { saved = blob as Blob; return 'blob:workspace-test'; });
+  vi.spyOn(win.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  change('palette', 'magma'); change('shading', 'fill'); change('ambiguity', 'low');
+  change('averaging', '3'); change('speed', '0.5'); element('contour').click();
+  change('threshold', '0.5000000001', 'input');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  element('step').click(); await expect.poll(tick).toBeGreaterThan(0);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  element('save').click();
+  const snapshot = JSON.parse(await saved!.text());
+  expect(snapshot.workspace.threshold.level).toBe(.5000000001);
+  expect(snapshot.workspace.threshold.automatic).toBe(false);
+  const manualMin = element<HTMLInputElement>('threshold').min, manualMax = element<HTMLInputElement>('threshold').max;
+  expect(snapshot.workspace.threshold.min).toBe(Number(manualMin)); expect(snapshot.workspace.threshold.max).toBe(Number(manualMax));
+  expect(snapshot.workspace.speed).toBe(.5); expect(snapshot.workspace.threshold.averagingSeconds).toBe(3);
+  snapshot.workspace.speed = .73; snapshot.workspace.threshold.averagingSeconds = .37;
+  const text = JSON.stringify(snapshot);
+  change('palette', 'gray'); change('shading', 'none'); change('ambiguity', 'high');
+  change('averaging', '0'); change('speed', '2'); element('contour').click();
+  change('threshold', '0.2', 'input'); element('play').click();
+  const transfer = new DataTransfer(); transfer.items.add(new File([text], 'workspace.json', { type: 'application/json' }));
+  element<HTMLInputElement>('open').files = transfer.files;
+  element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => element<HTMLSelectElement>('palette').value).toBe('magma');
+  await expect.poll(tick).toBe(0);
+  expect(element('play').textContent).toBe('Play');
+  expect(element<HTMLSelectElement>('speed').value).toBe('0.73');
+  expect(element<HTMLSelectElement>('speed').selectedOptions[0].textContent).toBe('0.73×');
+  expect(element<HTMLSelectElement>('shading').value).toBe('fill');
+  expect(element<HTMLSelectElement>('ambiguity').value).toBe('low');
+  expect(element<HTMLSelectElement>('averaging').value).toBe('0.37');
+  expect(element<HTMLSelectElement>('averaging').selectedOptions[0].textContent).toBe('0.37 seconds');
+  expect(element<HTMLInputElement>('contour').checked).toBe(false);
+  expect(element<HTMLInputElement>('auto').checked).toBe(false);
+  expect(Number(element<HTMLInputElement>('threshold').value)).toBe(.5000000001);
+  expect(element<HTMLInputElement>('threshold').min).toBe(manualMin); expect(element<HTMLInputElement>('threshold').max).toBe(manualMax);
+  element('save').click();
+  expect(JSON.parse(await saved!.text()).workspace).toEqual(snapshot.workspace);
+}, 30000);
+
+test('healthy scene load and restart retire obsolete custom errors while new replacement failures remain visible', async () => {
+  const { app, element, change, pause } = await openPreview(); await pause();
+  change('custom-code', 'not valid JavaScript!', 'input');
+  await expect.poll(() => app.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+  change('scene', 'saddle');
+  await expect.poll(() => element<HTMLInputElement>('painted-0').value).toBe('1');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element('diagnostics').textContent).toContain('GPU ready');
+  expect(app.querySelector('[role="alert"]')).toBeNull();
+  element('restart').click();
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(app.querySelector('[role="alert"]')).toBeNull();
+  const { createGaussianDocument, encodeScalarRecipe, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const invalid = structuredClone(createGaussianDocument());
+  const group = invalid.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Bad fixture');
+  Object.assign(group.children[0], { producer: { kind: 'influence', formula: 'custom', code: '()=>{throw new Error("new replacement failure")}', softness: .12 } });
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([encodeScalarRecipe(invalid, { ...defaultScalarWorkspace(), playing: false })], 'invalid-custom.json', { type: 'application/json' }));
+  element<HTMLInputElement>('open').files = transfer.files;
+  element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => element('activate').textContent).toContain('Activate');
+  element('activate').click();
+  await expect.poll(() => app.querySelector('[role="alert"]')?.textContent).toContain('new replacement failure');
+  expect(element<HTMLInputElement>('painted-0').value).toBe('1');
+}, 30000);
+
+test('center inspection follows the actual shader branch under Float32 cancellation', async () => {
+  const { app, element, change, pause } = await openPreview(); await pause(); change('scene', 'saddle');
+  await expect.poll(() => element<HTMLInputElement>('painted-1').value).toBe('0');
+  change('painted-1', '-0.00000001', 'input'); change('painted-1', '-0.00000001');
+  change('shading', 'none'); change('threshold', '0.5', 'input');
+  const win = app.defaultView! as Window & typeof globalThis;
+  let dimensions: readonly [number, number] | undefined;
+  const pixels = async (expectedHigh: boolean) => {
+    const copy = document.createElement('canvas'), context = copy.getContext('2d')!;
+    let captured: Uint8ClampedArray | undefined;
+    await expect.poll(() => {
+      if (element<HTMLButtonElement>('step').disabled) return false;
+      const field = element<HTMLCanvasElement>('field'), rect = field.getBoundingClientRect();
+      const width = field.width, height = field.height, scale = Math.min(win.devicePixelRatio, 2);
+      if (width !== Math.max(1, Math.round(rect.width * scale))
+          || height !== Math.max(1, Math.round(rect.height * scale))
+          || (dimensions && (width !== dimensions[0] || height !== dimensions[1]))) return false;
+      copy.width = width; copy.height = height;
+      context.drawImage(field, 0, 0);
+      const data = context.getImageData(0, 0, width, height).data;
+      // These independent case-5 segment midpoints distinguish the displayed
+      // pairing; a DOM/worker acknowledgement alone cannot establish presentation.
+      const probe = (u: number, v: number) => {
+        let white = 0, dark = 0;
+        const x = Math.floor(u * width), y = Math.floor(v * height);
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const offset = ((y + dy) * width + x + dx) * 4;
+          if (data[offset + 3] !== 255) continue;
+          if (data[offset] > 200 && data[offset + 1] > 200 && data[offset + 2] > 200) white++;
+          if (data[offset] < 32 && data[offset + 1] < 32 && data[offset + 2] < 32) dark++;
+        }
+        return { white, dark };
+      };
+      const high = [probe(.75, .25), probe(.25, .75)];
+      const low = [probe(.25, .25), probe(.75, .75)];
+      const connected = expectedHigh ? high : low, opposite = expectedHigh ? low : high;
+      if (!connected.every(probe => probe.white > 0)
+          || !opposite.every(probe => probe.white === 0 && probe.dark === 25)) return false;
+      dimensions ??= [width, height];
+      captured = data;
+      return true;
+    }).toBe(true);
+    return captured!;
+  };
+  const centered = await pixels(true);
+  const sends = vi.spyOn(win.Worker.prototype, 'postMessage');
+  element('inspect-first').click();
+  await expect.poll(() => element('inspection').textContent).toContain('case 5');
+  const centerDescription = element('inspection').textContent;
+  expect(centerDescription).toContain('GPU center 0.50');
+  change('ambiguity', 'high');
+  await expect.poll(() => element('inspection').textContent).toContain('High corners connected');
+  const high = await pixels(true);
+  change('ambiguity', 'low');
+  await expect.poll(() => element('inspection').textContent).toContain('Low corners connected');
+  const low = await pixels(false);
+  const differences = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.reduce((count, value, index) => count + Number(value !== b[index]), 0);
+  expect(differences(centered, high)).toBe(0); expect(differences(centered, low)).toBeGreaterThan(0);
+  expect(centerDescription).toContain('High corners connected');
+  const commands = sends.mock.calls.map(call => (call[0] as { command?: { kind: string } }).command?.kind).filter(Boolean);
+  expect(commands.filter(kind => kind === 'inspect-cell')).toHaveLength(3);
+  expect(commands.every(kind => kind === 'inspect-cell' || kind === 'view')).toBe(true);
+}, 30000);

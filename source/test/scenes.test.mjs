@@ -1,16 +1,16 @@
-import { test } from 'node:test';
+import { readLegacySource } from './legacy-source.mjs';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 
 const model=runInNewContext(stripTypeScriptTypes(
-  readFileSync(new URL('../field.ts',import.meta.url),'utf8')+'\n'+
-  readFileSync(new URL('../composition.ts',import.meta.url),'utf8')+'\n'+
-  readFileSync(new URL('../visuals.ts',import.meta.url),'utf8')+'\n'+
-  readFileSync(new URL('../colors.ts',import.meta.url),'utf8')+'\n'+
-  readFileSync(new URL('../palettes.ts',import.meta.url),'utf8')+'\n'+
-  readFileSync(new URL('../scenes.ts',import.meta.url),'utf8')+
+  readLegacySource(new URL('../field.ts',import.meta.url),'utf8')+'\n'+
+  readLegacySource(new URL('../composition.ts',import.meta.url),'utf8')+'\n'+
+  readLegacySource(new URL('../visuals.ts',import.meta.url),'utf8')+'\n'+
+  readLegacySource(new URL('../colors.ts',import.meta.url),'utf8')+'\n'+
+  readLegacySource(new URL('../palettes.ts',import.meta.url),'utf8')+'\n'+
+  readLegacySource(new URL('../scenes.ts',import.meta.url),'utf8')+
   '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,extractLevelContours,contourCell,sourcePhaseField,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,sampleComposition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})'
 ),{Function:undefined,eval:undefined});
 const {createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,extractLevelContours,contourCell,sourcePhaseField,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,sampleComposition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition}=model;

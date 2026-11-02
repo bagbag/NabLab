@@ -1,11 +1,11 @@
-import { test } from 'node:test';
+import { readLegacySource } from './legacy-source.mjs';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { Worker as ThreadWorker } from 'node:worker_threads';
 
-const read = name => readFileSync(new URL('../'+name, import.meta.url), 'utf8');
+const read = name => readLegacySource(new URL('../'+name, import.meta.url), 'utf8');
 const strip = source => stripTypeScriptTypes(source, { mode: 'strip' });
 const plain = value => JSON.parse(JSON.stringify(value));
 const sampleReply = (n, value = 0) => ({ field: new Float64Array(n * n).fill(value) });
@@ -79,7 +79,7 @@ function threaded(timeout = 1000, code = strip(read('field.ts') + '\n' + read('c
 }
 
 test('client snapshots data, omits evaluate, forwards time, and matches only the running id', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   assert.equal(h.workers.length, 0);
   const sources = [source()];
   const request = h.sampler.sample(sources, 3, 'rss', 7.25);
@@ -100,7 +100,7 @@ test('client snapshots data, omits evaluate, forwards time, and matches only the
 });
 
 test('sample and pick snapshots include softness only when defined without reading evaluators', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   for (const kind of ['sample', 'pick']) {
     const sources = [source(), source({ softness: undefined }), source({ softness: .35 })];
     for (const s of sources) {
@@ -128,7 +128,7 @@ test('sample and pick snapshots include softness only when defined without readi
 });
 
 test('only newest pending is sent, older promises resolve null, and no stale field is applied', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const first = h.sampler.sample([source()], 2, 'sum');
   const worker = h.workers[0];
   const second = h.sampler.sample([], 3, 'sum');
@@ -147,7 +147,7 @@ test('only newest pending is sent, older promises resolve null, and no stale fie
 });
 
 test('latest worker errors reject clearly and sampling can continue', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const first = h.sampler.sample([], 2, 'sum');
   const worker = h.workers[0];
   const rejected = assert.rejects(first, /bad custom formula/);
@@ -160,7 +160,7 @@ test('latest worker errors reject clearly and sampling can continue', async t =>
 });
 
 test('an obsolete running error does not reject the newest pending request', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const old = h.sampler.sample([], 2, 'sum');
   const latest = h.sampler.sample([], 3, 'sum');
   const worker = h.workers[0];
@@ -171,7 +171,7 @@ test('an obsolete running error does not reject the newest pending request', asy
 });
 
 test('serialization skips evaluator accessors and rejects bad input without stranding the queue', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const s = source();
   Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
   const first = h.sampler.sample([s], 2, 'sum');
@@ -188,7 +188,7 @@ test('serialization skips evaluator accessors and rejects bad input without stra
 });
 
 test('timeout terminates and revokes; pending request recovers; stale callbacks are ignored', async t => {
-  const h = controlled(30); t.after(() => h.sampler.dispose());
+  const h = controlled(30); t.onTestFinished(() => h.sampler.dispose());
   const first = h.sampler.sample([], 2, 'sum');
   const old = h.workers[0];
   const oldMessage = old.onmessage, oldError = old.onerror, oldMessageError = old.onmessageerror;
@@ -225,7 +225,7 @@ test('worker construction and postMessage exceptions reject and release their Bl
     postMessage() { throw new Error('clone failed'); }
     terminate() { this.terminated = true; }
   }
-  const h = client(BrokenWorker); t.after(() => h.sampler.dispose());
+  const h = client(BrokenWorker); t.onTestFinished(() => h.sampler.dispose());
   await assert.rejects(h.sampler.sample([], 2, 'sum'), /construction denied/);
   assert.equal(h.urls.size, 0); assert.equal(h.revoked.length, 1);
   await assert.rejects(h.sampler.sample([], 2, 'sum'), /clone failed/);
@@ -233,7 +233,7 @@ test('worker construction and postMessage exceptions reject and release their Bl
 });
 
 test('worker crash and message deserialization failures reject latest and replace the worker', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   for (const event of ['onerror', 'onmessageerror']) {
     const result = h.sampler.sample([], 2, 'sum');
     const rejected = assert.rejects(result, /crash|deserializ/i);
@@ -246,7 +246,7 @@ test('worker crash and message deserialization failures reject latest and replac
 });
 
 test('actual worker samples presets and custom JavaScript with simulation time', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const preset = await h.sampler.sample([source({ code: 'invalid code ignored for preset', strength: 2 })], 3, 'sum');
   assert.equal(preset[1][1], 2);
   assert.ok(Math.abs(preset[0][0] - 2*Math.exp(-2)) < 1e-12);
@@ -257,7 +257,7 @@ test('actual worker samples presets and custom JavaScript with simulation time',
 });
 
 test('actual worker samples forward per-source softness and its legacy default', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const code = '(x, y, t, s) => s + t';
   const low = source({ id: 'low', shape: 'custom', code, softness: .25 });
   const high = source({ id: 'high', shape: 'custom', code, softness: .75 });
@@ -271,7 +271,7 @@ test('actual worker samples forward per-source softness and its legacy default',
 });
 
 test('actual worker picks forward per-source softness and its legacy default', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const code = '(x, y, t, s) => s + t';
   const low = source({ id: 'low', shape: 'custom', code, softness: .25 });
   const high = source({ id: 'high', shape: 'custom', code, softness: .75 });
@@ -286,7 +286,7 @@ test('actual worker picks forward per-source softness and its legacy default', a
 });
 
 for (const kind of ['sample', 'pick']) test(`actual ${kind} rejects invalid softness with source IDs and retains contribution guards and recovery`, async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const request = (s, time = 0) => kind === 'sample'
     ? h.sampler.sample([s], 2, 'sum', time)
     : h.sampler.pick([s], .5, .5, time);
@@ -307,7 +307,7 @@ for (const kind of ['sample', 'pick']) test(`actual ${kind} rejects invalid soft
 });
 
 test('actual worker reports compile, runtime, unknown-preset, and sampling errors with recovery', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   for (const [overrides, n, expected] of [
     [{ shape: 'custom', code: 'syntax invalid' }, 2, /test.*compile|compile.*test/i],
     [{ shape: 'custom', code: '() => { throw new Error("formula exploded"); }' }, 2, /test.*formula exploded/i],
@@ -319,7 +319,7 @@ test('actual worker reports compile, runtime, unknown-preset, and sampling error
 });
 
 test('actual worker caches custom compilation with bounded eviction', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const code = '(() => { globalThis.compiles = (globalThis.compiles || 0) + 1; const count = globalThis.compiles; return () => count; })()';
   const custom = source({ shape: 'custom', code });
   for (let i = 0; i < 2; i++) assert.equal((await h.sampler.sample([custom], 2, 'sum'))[0][0], 1);
@@ -328,7 +328,7 @@ test('actual worker caches custom compilation with bounded eviction', async t =>
 });
 
 test('infinite custom compilation and evaluation time out off-thread and subsequent sampling recovers', async t => {
-  const h = threaded(200); t.after(() => h.sampler.dispose());
+  const h = threaded(200); t.onTestFinished(() => h.sampler.dispose());
   for (const code of ['(() => { while (true) {} })()', '() => { while (true) {} }']) {
     await assert.rejects(h.sampler.sample([source({ shape: 'custom', code })], 2, 'sum'), /timed out|timeout/i);
     assert.equal(h.workers.at(-1).terminated, true);
@@ -338,7 +338,7 @@ test('infinite custom compilation and evaluation time out off-thread and subsequ
 });
 
 test('newest pending request recovers automatically after actual infinite JavaScript', async t => {
-  const h = threaded(200); t.after(() => h.sampler.dispose());
+  const h = threaded(200); t.onTestFinished(() => h.sampler.dispose());
   const hanging = h.sampler.sample([source({ shape: 'custom', code: '() => { while (true) {} }' })], 2, 'sum');
   const superseded = h.sampler.sample([], 3, 'sum');
   const latest = h.sampler.sample([source({ shape: 'custom', code: '(_x, _y, t) => t' })], 2, 'sum', 8);
@@ -349,7 +349,7 @@ test('newest pending request recovers automatically after actual infinite JavaSc
 });
 
 test('pick forwards coordinates/time without evaluator access and accepts only its matching sourceId result', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const s = source();
   Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
   const picked = h.sampler.pick([s], .7, .3, 4);
@@ -367,7 +367,7 @@ test('pick forwards coordinates/time without evaluator access and accepts only i
 });
 
 test('samples and picks share one newest-pending queue in both directions', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const sample = h.sampler.sample([], 2, 'sum');
   const obsolete = h.sampler.pick([], .1, .2);
   const pick = h.sampler.pick([], .3, .4);
@@ -384,7 +384,7 @@ test('samples and picks share one newest-pending queue in both directions', asyn
 });
 
 test('pick failures reject, mismatched payloads replace worker, and disposal settles mixed jobs', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const failed = h.sampler.pick([], 0, 0);
   const rejected = assert.rejects(failed, /invalid result/);
   h.workers[0].reply({ id: h.workers[0].messages[0].id, ...sampleReply(2, 0) });
@@ -400,7 +400,7 @@ test('pick failures reject, mismatched payloads replace worker, and disposal set
 });
 
 test('actual worker picks visible preset influence by absolute strength, stable ties, and strict cutoff', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const wide = source({ id: 'wide', x: .2, radius: .5, strength: -2, code: 'invalid ignored preset code' });
   delete wide.evaluate;
   const near = source({ id: 'near', x: .6, radius: .1, strength: .5 });
@@ -420,7 +420,7 @@ test('actual worker picks visible preset influence by absolute strength, stable 
 });
 
 test('actual custom picks use local coordinates, radius, and simulation time; cache is shared with samples', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const temporal = source({ id: 'temporal', shape: 'custom' });
   const constant = source({ id: 'constant', shape: 'custom', code: '() => .75' });
   assert.equal(await h.sampler.pick([temporal, constant], .75, .25), 'constant');
@@ -431,7 +431,7 @@ test('actual custom picks use local coordinates, radius, and simulation time; ca
 });
 
 test('actual picks validate coordinates, time, source state, and contributions with contextual errors and recovery', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   for (const [x, y, time] of [[NaN, 0, 0], [0, Infinity, 0], [0, 0, -1], [0, 0, Infinity]]) {
     await assert.rejects(h.sampler.pick([], x, y, time), /finite|time|coordinate/i);
   }
@@ -448,7 +448,7 @@ test('actual picks validate coordinates, time, source state, and contributions w
 });
 
 test('actual hanging picks terminate and recover for both latest failure and queued sampling', async t => {
-  const h = threaded(200); t.after(() => h.sampler.dispose());
+  const h = threaded(200); t.onTestFinished(() => h.sampler.dispose());
   const hanging = source({ shape: 'custom', code: '() => { while (true) {} }' });
   await assert.rejects(h.sampler.pick([hanging], .5, .5), /timed out|timeout/i);
   assert.equal(h.workers[0].terminated, true);
@@ -461,7 +461,7 @@ test('actual hanging picks terminate and recover for both latest failure and que
 });
 
 test('sample, pick and mix snapshot optional colors without reading evaluators or changing legacy keys', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   for (const kind of ['sample', 'pick', 'mix']) {
     const sources = [source(), source({ color: undefined }), source({ color: '#123456', softness: .25 })];
     for (const s of sources) Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
@@ -487,7 +487,7 @@ test('sample, pick and mix snapshot optional colors without reading evaluators o
 });
 
 test('mix shares newest-pending queue with sample and pick, retaining pending color/time/mode snapshots', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const oldSample = h.sampler.sample([], 2, 'sum'), oldMix = h.sampler.mix([], 2), oldPick = h.sampler.pick([], 0, 0);
   const s = source({ color: '#ff0000' });
   const latestMix = h.sampler.mix([s], 2, 3.5, 'additive');s.color = '#0000ff';
@@ -510,7 +510,7 @@ test('mix shares newest-pending queue with sample and pick, retaining pending co
 });
 
 test('mix rejects malformed result types and dimensions and replaces the worker before recovery', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   for (const payload of [sampleReply(2, 0), { sourceId: null }, { pixels: new Uint8Array(16) },
     { pixels: new Uint8ClampedArray(4) }, { pixels: Array(16).fill(0) }]) {
     const result = h.sampler.mix([], 2), worker = h.workers.at(-1);
@@ -532,7 +532,7 @@ test('disposal settles mixed mix jobs, releases resources, and leaves mix closed
 });
 
 test('actual worker mixes weighted/additive overlaps and negative hues without changing scalar sampling or pick ties', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const red = source({ id: 'red', shape: 'custom', code: '() => 1', color: '#ff0000' });
   const blue = source({ id: 'blue', shape: 'custom', code: '() => 1', color: '#0000ff', strength: -1 });
   const weighted = await h.sampler.mix([red, blue], 2);
@@ -552,7 +552,7 @@ test('actual worker mixes weighted/additive overlaps and negative hues without c
 });
 
 test('actual mixes forward per-source softness/time, legacy functions, and ID-stable fallback colors', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const code = '(x, y, t, s) => s + t';
   const red = source({ id: 'red', shape: 'custom', code, softness: .25, color: '#ff0000' });
   const blue = source({ id: 'blue', shape: 'custom', code, softness: .75, color: '#0000ff' });
@@ -569,14 +569,14 @@ test('actual mixes forward per-source softness/time, legacy functions, and ID-st
 });
 
 test('actual mixing invokes custom code once per point and reuses only the existing compilation cache', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const s = source({ shape: 'custom', color: '#ff0000', code: '(() => { let calls = 0; return () => ++calls / 4; })()' });
   assert.deepEqual(Array.from(await h.sampler.mix([s], 2)), [76,17,28,255, 136,12,19,255, 195,6,9,255, 255,0,0,255]);
   assert.deepEqual(await h.sampler.sample([s], 2, 'sum'), [[1.25,1.5],[1.75,2]]);
 });
 
 test('actual mix validates modes, grids, times, colors and source contributions with contextual recovery', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   await assert.rejects(h.sampler.mix([], 2, 0, 'invalid'), /mode/);
   await assert.rejects(h.sampler.mix([], 1), /grid|size/i);
   await assert.rejects(h.sampler.mix([], 2, -1), /time/i);
@@ -591,7 +591,7 @@ test('actual mix validates modes, grids, times, colors and source contributions 
 });
 
 test('actual infinite mix compilation/evaluation time out and mixed pending jobs recover', async t => {
-  const h = threaded(200); t.after(() => h.sampler.dispose());
+  const h = threaded(200); t.onTestFinished(() => h.sampler.dispose());
   for (const code of ['(() => { while (true) {} })()', '() => { while (true) {} }']) {
     await assert.rejects(h.sampler.mix([source({ shape: 'custom', code })], 2), /timed out|timeout/i);
     assert.equal(h.workers.at(-1).terminated, true);
@@ -608,7 +608,7 @@ test('actual infinite mix compilation/evaluation time out and mixed pending jobs
 });
 
 test('phase snapshots sources/time without evaluator access and accepts only the matching typed result', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const s = source({ shape: 'wave', color: '#123456' });
   Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
   const result = h.sampler.phase([s], 2, 3.25), worker = h.workers[0], message = worker.messages[0];
@@ -625,7 +625,7 @@ test('phase snapshots sources/time without evaluator access and accepts only the
 });
 
 test('phase and sample/pick/mix requests share newest-pending supersession in both directions', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const phasePayload = { angles: new Float32Array(4), weights: new Float32Array(4).fill(1) };
   for (const kind of ['sample','pick','mix']) {
     const first = h.sampler.phase([], 2), worker = h.workers[0], firstMessage = worker.messages.at(-1);
@@ -645,7 +645,7 @@ test('phase and sample/pick/mix requests share newest-pending supersession in bo
 });
 
 test('malformed phase payloads replace the worker and phase disposal settles mixed jobs', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   for (const payload of [sampleReply(2, 0), { pixels: new Uint8ClampedArray(16) }, { phase: null },
     { phase: { angles: new Float32Array(4), weights: new Float64Array(4) } },
     { phase: { angles: new Float32Array(3), weights: new Float32Array(4) } },
@@ -659,7 +659,7 @@ test('malformed phase payloads replace the worker and phase disposal settles mix
 });
 
 test('actual worker phase uses native local/time metadata and signed interference coherence', async t => {
-  const h = threaded();t.after(() => h.sampler.dispose());
+  const h = threaded();t.onTestFinished(() => h.sampler.dispose());
   const wave = source({ shape: 'wave', x: 0, y: 0, radius: 1, code: 'invalid preset code ignored' });
   const phase = await h.sampler.phase([wave], 3, .5);
   assert.ok(phase.angles instanceof Float32Array);assert.ok(phase.weights instanceof Float32Array);
@@ -679,7 +679,7 @@ test('actual worker phase uses native local/time metadata and signed interferenc
 });
 
 test('actual phase skips unsupported/custom code entirely and reports grid/time/native geometry errors with recovery', async t => {
-  const h = threaded();t.after(() => h.sampler.dispose());
+  const h = threaded();t.onTestFinished(() => h.sampler.dispose());
   const unsupported = [source(), source({ shape: 'custom', code: '(() => { while (true) {} })()' }), source({ shape: 'custom', code: 'invalid syntax' })];
   const empty = await h.sampler.phase(unsupported, 2);
   assert.deepEqual(Array.from(empty.angles), [0,0,0,0]);assert.deepEqual(Array.from(empty.weights), [0,0,0,0]);
@@ -694,7 +694,7 @@ test('actual phase skips unsupported/custom code entirely and reports grid/time/
 
 test('actual phase jobs use the watchdog and mixed queues recover after a blocked metadata helper', async t => {
   const code = strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('colors.ts') + '\n' + read('field-worker.ts') + '\nsourcePhaseAt = () => { while (true) {} };');
-  const h = threaded(200, code);t.after(() => h.sampler.dispose());
+  const h = threaded(200, code);t.onTestFinished(() => h.sampler.dispose());
   const wave = source({ shape: 'wave' });
   await assert.rejects(h.sampler.phase([wave], 2), /timed out|timeout/i);assert.equal(h.workers[0].terminated, true);
   assert.deepEqual(await h.sampler.sample([], 2, 'sum'), [[0,0],[0,0]]);
@@ -706,7 +706,7 @@ test('actual phase jobs use the watchdog and mixed queues recover after a blocke
 });
 
 test('estimate snapshots data without evaluator access and forwards method/time/seed with stable defaults', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const s = source({ color: '#123456', softness: .3 });
   Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
   const result = h.sampler.estimate([s], 'rss', 4.5, 0), worker = h.workers[0], message = worker.messages[0];
@@ -722,7 +722,7 @@ test('estimate snapshots data without evaluator access and forwards method/time/
 });
 
 test('estimate newest-pending requests retain immutable snapshots and ignore stale replies', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const first = h.sampler.estimate([source()], 'sum'), obsolete = h.sampler.estimate([], 'mean');
   const s = source({ strength: 3 }), latest = h.sampler.estimate([s], 'max', 7, 42);s.strength = 5;
   assert.equal(await first, null);assert.equal(await obsolete, null);
@@ -735,7 +735,7 @@ test('estimate newest-pending requests retain immutable snapshots and ignore sta
 });
 
 test('estimate rejects nonfinite/unordered bounds and invalid fixed-work statistics, then recovers', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const valid = { min: 0, max: 3, snapshots: 100, samples: 96100 };
   for (const estimate of [null, { ...valid, min: NaN }, { ...valid, max: Infinity }, { ...valid, min: 4 },
     { ...valid, snapshots: 99.5 }, { ...valid, snapshots: 99 }, { ...valid, samples: 96100.5 },
@@ -748,7 +748,7 @@ test('estimate rejects nonfinite/unordered bounds and invalid fixed-work statist
 });
 
 test('estimate shares queue/disposal semantics with all existing request kinds', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   for (const kind of ['sample','pick','mix','phase']) {
     const old = h.sampler.estimate([], 'sum'), worker = h.workers[0], oldMessage = worker.messages.at(-1);
     const latest = kind === 'sample' ? h.sampler.sample([], 2, 'sum') : kind === 'pick' ? h.sampler.pick([], 0, 0)
@@ -763,7 +763,7 @@ test('estimate shares queue/disposal semantics with all existing request kinds',
 });
 
 test('actual estimator samples 100 native Gaussian stress snapshots with deterministic finite bounds', async t => {
-  const h = threaded();t.after(() => h.sampler.dispose());
+  const h = threaded();t.onTestFinished(() => h.sampler.dispose());
   const sources = [0,1,2].map(i => source({ id: `gaussian-${i}`, code: 'invalid code ignored for native preset' }));
   const before = sources.map(s => ({ ...s }));
   const estimate = await h.sampler.estimate(sources, 'sum');
@@ -777,7 +777,7 @@ test('actual estimator samples 100 native Gaussian stress snapshots with determi
 });
 
 test('actual estimator hydrates custom sources off-thread and preserves request snapshots', async t => {
-  const h = threaded();t.after(() => h.sampler.dispose());
+  const h = threaded();t.onTestFinished(() => h.sampler.dispose());
   const s = source({ shape: 'custom', code: '(x, y, t, softness) => -softness', softness: .3, strength: 2 });
   Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must not read evaluator'); } });
   const pending = h.sampler.estimate([s], 'sum', 5, 123);
@@ -789,7 +789,7 @@ test('actual estimator hydrates custom sources off-thread and preserves request 
 });
 
 test('actual estimator reports compile/runtime/source/parameter errors and accepts a corrected request', async t => {
-  const h = threaded();t.after(() => h.sampler.dispose());
+  const h = threaded();t.onTestFinished(() => h.sampler.dispose());
   await assert.rejects(h.sampler.estimate([], 'unknown'), /combine|method/i);
   await assert.rejects(h.sampler.estimate([], 'sum', -1), /time/i);
   await assert.rejects(h.sampler.estimate([], 'sum', 0, NaN), /seed/i);
@@ -803,7 +803,7 @@ test('actual estimator reports compile/runtime/source/parameter errors and accep
 });
 
 test('actual whole-estimate watchdog terminates hanging compilation/evaluation and newest estimates recover', async t => {
-  const h = threaded(200);t.after(() => h.sampler.dispose());
+  const h = threaded(200);t.onTestFinished(() => h.sampler.dispose());
   for (const code of ['(() => { while (true) {} })()', '() => { while (true) {} }']) {
     await assert.rejects(h.sampler.estimate([source({ shape: 'custom', code })], 'sum'), /timed out|timeout/i);
     assert.equal(h.workers.at(-1).terminated, true);
@@ -817,7 +817,7 @@ test('actual whole-estimate watchdog terminates hanging compilation/evaluation a
 
 test('dedicated estimator timeout leaves independent animation sampling and picking usable', async t => {
   const estimator = threaded(200), animation = threaded(), picking = threaded();
-  t.after(() => { estimator.sampler.dispose();animation.sampler.dispose();picking.sampler.dispose(); });
+  t.onTestFinished(() => { estimator.sampler.dispose();animation.sampler.dispose();picking.sampler.dispose(); });
   const failed = assert.rejects(estimator.sampler.estimate([source({ shape: 'custom', code: '() => { while (true) {} }' })], 'sum'), /timed out|timeout/i);
   assert.deepEqual(await animation.sampler.sample([], 2, 'sum'), [[0,0],[0,0]]);
   assert.equal(await picking.sampler.pick([source()], .5, .5), 'test');await failed;
@@ -827,7 +827,7 @@ test('dedicated estimator timeout leaves independent animation sampling and pick
 });
 
 test('lastWorkerMs is read-only and updates from successful matching results without changing payloads', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   assert.equal(h.sampler.lastWorkerMs, null);
   assert.throws(() => { h.sampler.lastWorkerMs = 99; }, /getter|read.only|Cannot set/i);
   const cases = [
@@ -852,7 +852,7 @@ test('lastWorkerMs is read-only and updates from successful matching results wit
 });
 
 test('missing or invalid optional workMs becomes null while valid data still resolves', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   for (const workMs of [undefined, null, NaN, Infinity, -Infinity, -1, '5', {}]) {
     const prime = h.sampler.sample([], 2, 'sum'), worker = h.workers[0];
     worker.reply({ id: worker.messages.at(-1).id, ...sampleReply(2, 1), workMs: 7.5 });await prime;
@@ -864,7 +864,7 @@ test('missing or invalid optional workMs becomes null while valid data still res
 });
 
 test('superseded/stale results, errors and malformed payloads cannot publish worker timing', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const prime = h.sampler.sample([], 2, 'sum'), worker = h.workers[0];
   worker.reply({ id: worker.messages[0].id, ...sampleReply(2, 0), workMs: 3 });await prime;
   const old = h.sampler.sample([], 2, 'sum'), oldId = worker.messages.at(-1).id;
@@ -885,7 +885,7 @@ test('superseded/stale results, errors and malformed payloads cannot publish wor
 });
 
 test('a request superseded by failed serialization cannot later publish its workMs', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const prime = h.sampler.sample([], 2, 'sum'), worker = h.workers[0];
   worker.reply({ id: worker.messages[0].id, ...sampleReply(2, 0), workMs: 2 });await prime;
   const old = h.sampler.sample([], 2, 'sum'), oldId = worker.messages.at(-1).id;
@@ -933,7 +933,7 @@ test('worker timing includes hydration and computation for every kind and stops 
 });
 
 test('actual worker timings are finite, nonnegative and bounded by request wall time for every kind', async t => {
-  const h = threaded();t.after(() => h.sampler.dispose());
+  const h = threaded();t.onTestFinished(() => h.sampler.dispose());
   const requests = [() => h.sampler.sample([source()], 31, 'sum'), () => h.sampler.pick([source()], .5, .5),
     () => h.sampler.mix([source()], 31), () => h.sampler.phase([source({ shape: 'wave' })], 31), () => h.sampler.estimate([source()], 'sum')];
   for (const request of requests) {
@@ -947,7 +947,7 @@ test('actual worker timings are finite, nonnegative and bounded by request wall 
 });
 
 test('actual latest workMs excludes time queued behind superseded expensive compilation', async t => {
-  const h = threaded();t.after(() => h.sampler.dispose());
+  const h = threaded();t.onTestFinished(() => h.sampler.dispose());
   const slow = source({ shape: 'custom', code: '(() => { const until = performance.now()+150; while (performance.now()<until) {} return () => 1; })()' });
   const old = h.sampler.sample([slow], 2, 'sum'), started = performance.now(), latest = h.sampler.sample([], 2, 'sum');
   assert.equal(await old, null);assert.deepEqual(await latest, [[0,0],[0,0]]);
@@ -956,7 +956,7 @@ test('actual latest workMs excludes time queued behind superseded expensive comp
 });
 
 test('packed fields reconstruct independent ordinary rows with exact double values and byte offsets', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const pending = h.sampler.sample([], 2, 'sum'), worker = h.workers[0];
   const values = [Number.MIN_VALUE, -0, 1/3, Math.PI], storage = new Float64Array(6);
   storage.set(values, 1);const packed = storage.subarray(1, 5);
@@ -969,7 +969,7 @@ test('packed fields reconstruct independent ordinary rows with exact double valu
 });
 
 test('packed sample protocol rejects wrong types, lengths and nonfinite values without publishing timing', async t => {
-  const h = controlled();t.after(() => h.sampler.dispose());
+  const h = controlled();t.onTestFinished(() => h.sampler.dispose());
   const prime = h.sampler.sample([], 2, 'sum'), firstWorker = h.workers[0];
   firstWorker.reply({ id: firstWorker.messages[0].id, ...sampleReply(2), workMs: 3 });await prime;
   for (const field of [null, [[1,2],[3,4]], new Float32Array(4), new Float64Array(3), new Float64Array(5),
@@ -984,7 +984,7 @@ test('packed sample protocol rejects wrong types, lengths and nonfinite values w
 });
 
 test('actual workers transfer and detach field/pixel/phase buffers while preserving public values', async t => {
-  const h = threaded();t.after(() => h.sampler.dispose());
+  const h = threaded();t.onTestFinished(() => h.sampler.dispose());
   const inspectTransfers = () => new Promise(resolve => {
     const thread = h.workers[0].thread;
     const listener = message => { if (message.transferReport) { thread.off('message', listener);resolve(message.transferReport); } };
@@ -1010,7 +1010,7 @@ const forecastOptions = (overrides = {}) => ({ mode: 'typical', motion: 'drift',
   settings: { ...forecastDefaults }, ...overrides });
 
 test('typical requests snapshot motion settings and nested metadata without reading evaluators', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const options = forecastOptions({ motion: 'orbit', speed: .7 });
   const orbit = { cx: .5, cy: .5, rx: .2, ry: .1, angle: .2, phase: .3, speed: 1 };
   const wander = { cx: .5, cy: .5, inner: .1, outer: .3, rate: .5 };
@@ -1028,7 +1028,7 @@ test('typical requests snapshot motion settings and nested metadata without read
 });
 
 test('legacy/stress and non-estimate requests omit unused motion metadata without touching it', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const s = source();
   for (const key of ['orbit', 'wander']) Object.defineProperty(s, key, { get() { throw new Error('Unused motion metadata'); } });
   for (const start of [() => h.sampler.estimate([s], 'sum'),
@@ -1043,7 +1043,7 @@ test('legacy/stress and non-estimate requests omit unused motion metadata withou
 });
 
 test('queued typical request retains deep metadata/settings snapshots and stale replies stay ignored', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const first = h.sampler.estimate([], 'sum');
   const options = forecastOptions(), s = source({ wander: { cx: .5, cy: .5, inner: 0, outer: .3, rate: 1 } });
   const latest = h.sampler.estimate([s], 'max', 2, 12, options);
@@ -1062,7 +1062,7 @@ test('actual typical worker matches real Droplets trajectory, preserves stress d
   const model = runInNewContext(strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('scenes.ts')) + '\n({createScene,estimateTypicalFieldBounds})');
   const scene = model.createScene('droplets'), options = forecastOptions({ motion: scene.motion, settings: plain(scene.motionSettings), speed: scene.speed });
   const before = plain(scene.sources);
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const expected = plain(model.estimateTypicalFieldBounds(scene.sources, scene.method, 2, options));
   const typical = await h.sampler.estimate(scene.sources, scene.method, 2, 7123, options);
   assert.deepEqual(typical, expected); assert.ok(typical.max < 2.9 && typical.max > .8);
@@ -1074,7 +1074,7 @@ test('actual typical worker matches real Droplets trajectory, preserves stress d
 
 test('actual typical worker retains orbit/wander trajectories, speed and settings', async t => {
   const model = runInNewContext(strip(read('field.ts') + '\n' + read('composition.ts') + '\n' + read('ranges.ts') + '\n' + read('scenes.ts')) + '\n({createScene,estimateTypicalFieldBounds})');
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   for (const id of ['solar-system', 'nucleus']) {
     const scene = model.createScene(id), options = forecastOptions({ motion: scene.motion, settings: plain(scene.motionSettings), speed: scene.speed });
     const expected = plain(model.estimateTypicalFieldBounds(scene.sources, scene.method, 1, options));
@@ -1086,7 +1086,7 @@ test('actual typical worker retains orbit/wander trajectories, speed and setting
 });
 
 test('actual typical worker rejects malformed forecast parameters and recovers', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   for (const options of [null, forecastOptions({ mode: 'bad' }), forecastOptions({ speed: -1 }), forecastOptions({ speed: Infinity }),
     forecastOptions({ speed: 1e12 }), forecastOptions({ motion: 'bad' }), forecastOptions({ settings: {} }),
     forecastOptions({ settings: { ...forecastOptions().settings, activity: 5 } })]) {
@@ -1100,7 +1100,7 @@ test('actual typical worker rejects malformed forecast parameters and recovers',
 });
 
 test('actual typical watchdog terminates a stale hanging forecast and newest request recovers', async t => {
-  const h = threaded(200); t.after(() => h.sampler.dispose());
+  const h = threaded(200); t.onTestFinished(() => h.sampler.dispose());
   const hanging = h.sampler.estimate([source({ shape: 'custom', code: '() => { while (true) {} }' })], 'sum', 0, 1, forecastOptions());
   const obsolete = h.sampler.estimate([], 'sum', 0, 1, forecastOptions());
   const latest = h.sampler.estimate([source({ shape: 'custom', code: '() => 2' })], 'sum', 0, 1, forecastOptions());
@@ -1111,7 +1111,7 @@ test('actual typical watchdog terminates a stale hanging forecast and newest req
 });
 
 test('actual worker subtraction composes with samples and both estimate modes', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const sources = [2, -3, 4].map((strength, i) => source({ id: `subtract-${i}`, shape: 'custom', code: '() => 1', strength }));
   assert.deepEqual(await h.sampler.sample(sources, 2, 'subtract'), [[1, 1], [1, 1]]);
   const expected = { min: 1, max: 1, snapshots: 100, samples: 96100 };
@@ -1120,7 +1120,7 @@ test('actual worker subtraction composes with samples and both estimate modes', 
 });
 
 test('all public client requests snapshot optional offset without reading evaluator functions', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const kinds = ['sample', 'pick', 'mix', 'phase', 'stress', 'typical'];
   for (const kind of kinds) {
     const sources = [source(), source({ offset: undefined }), source({ offset: 0 }), source({ offset: -.5 })];
@@ -1141,7 +1141,7 @@ test('all public client requests snapshot optional offset without reading evalua
 });
 
 test('queued and in-flight offset changes cannot mutate snapshots or publish obsolete results', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const s = source({ offset: -.5 });
   const first = h.sampler.sample([s], 2, 'sum'); s.offset = .25;
   const latest = h.sampler.sample([s], 2, 'sum'); s.offset = 99;
@@ -1158,7 +1158,7 @@ test('queued and in-flight offset changes cannot mutate snapshots or publish obs
 
 test('actual worker samples and mixes offset contributions exactly like the public field/color models', async t => {
   const model = runInNewContext(strip(read('field.ts') + '\n' + read('colors.ts')) + '\n({sampleLivingField,mixSourceColors})');
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const sources = [source({ id: 'red', shape: 'custom', code: '() => .25', evaluate: () => .25, strength: 2, offset: -.5, color: '#ff0000' }),
     source({ id: 'blue', shape: 'custom', code: '() => .25', evaluate: () => .25, strength: -1, offset: -.5, color: '#0000ff' })];
   for (const method of ['sum', 'subtract', 'mean', 'max', 'min', 'product', 'rss']) {
@@ -1174,7 +1174,7 @@ test('actual worker samples and mixes offset contributions exactly like the publ
 });
 
 test('actual pick uses absolute signed offset contributions, zero cancellation, background and stable ties', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const dc = source({ id: 'dc', shape: 'custom', code: '() => 0', offset: -.6 });
   const other = source({ id: 'other', shape: 'custom', code: '() => .5' });
   assert.equal(await h.sampler.pick([dc, other], .5, .5), 'dc');
@@ -1186,7 +1186,7 @@ test('actual pick uses absolute signed offset contributions, zero cancellation, 
 });
 
 test('actual estimators retain offset while native phase ignores the DC component', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const s = source({ shape: 'custom', code: '() => .25', strength: 2, offset: -.5 });
   const expected = { min: -.5, max: -.5, snapshots: 100, samples: 96100 };
   assert.deepEqual(await h.sampler.estimate([s], 'sum'), expected);
@@ -1200,7 +1200,7 @@ test('actual estimators retain offset while native phase ignores the DC componen
 });
 
 test('actual offset failures retain canonical safety/context, queue recovery and legacy zero behavior', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   for (const offset of [NaN, Infinity, -Infinity, 1e6]) {
     const s = source({ shape: 'custom', code: '() => 1', offset });
     for (const request of [() => h.sampler.sample([s], 2, 'sum'), () => h.sampler.pick([s], .5, .5), () => h.sampler.mix([s], 2),
@@ -1218,7 +1218,7 @@ test('actual offset failures retain canonical safety/context, queue recovery and
 });
 
 test('enabled flags are optional immutable snapshots across every public request kind', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   for (const kind of ['sample', 'pick', 'mix', 'phase', 'stress', 'typical']) {
     const sources = [source(), source({ enabled: undefined }), source({ enabled: true }), source({ enabled: false })];
     for (const s of sources) Object.defineProperty(s, 'evaluate', { get() { throw new Error('Must never read evaluator'); } });
@@ -1237,7 +1237,7 @@ test('enabled flags are optional immutable snapshots across every public request
 });
 
 test('pending enabled changes retain original slots and stale replies cannot publish fields or timing', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   const s = source({ enabled: true });
   const old = h.sampler.sample([s], 2, 'subtract'); s.enabled = false;
   const latest = h.sampler.sample([s, source({ id: 'rest' })], 2, 'subtract'); s.enabled = true;
@@ -1252,7 +1252,7 @@ test('pending enabled changes retain original slots and stale replies cannot pub
 });
 
 test('actual disabled custom code is never compiled or evaluated by any worker request kind', async t => {
-  const h = threaded(300); t.after(() => h.sampler.dispose());
+  const h = threaded(300); t.onTestFinished(() => h.sampler.dispose());
   const badCodes = ['invalid syntax', '() => NaN', '(() => { throw new Error("must not compile"); })()',
     '(() => { while (true) {} })()', '() => { while (true) {} }'];
   for (const code of badCodes) {
@@ -1270,7 +1270,7 @@ test('actual disabled custom code is never compiled or evaluated by any worker r
 });
 
 test('actual all-disabled sources yield zero in every reducer and omit malformed phase/color metadata', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const sources = [source({ enabled: false, shape: 'unknown', strength: NaN, x: NaN }),
     source({ enabled: false, shape: 'wave', color: 'invalid', radius: 0, offset: NaN })];
   for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss']) {
@@ -1285,7 +1285,7 @@ test('actual all-disabled sources yield zero in every reducer and omit malformed
 });
 
 test('reenabling invalid custom code restores errors; hanging compilation retains watchdog and supersession', async t => {
-  const h = threaded(200); t.after(() => h.sampler.dispose());
+  const h = threaded(200); t.onTestFinished(() => h.sampler.dispose());
   for (const code of ['invalid syntax', '() => NaN']) {
     const s = source({ shape: 'custom', enabled: false, code });
     assert.deepEqual(await h.sampler.sample([s], 2, 'sum'), [[0,0],[0,0]]);
@@ -1302,7 +1302,7 @@ test('reenabling invalid custom code restores errors; hanging compilation retain
 });
 
 test('client accepts all six mix modes and rejects unknown modes before starting or superseding work', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   for (const mode of ['unknown', '', null, 0]) await assert.rejects(h.sampler.mix([], 2, 0, mode), /mix mode/);
   assert.equal(h.workers.length, 0);
   for (const mode of ['weighted', 'additive', 'linear', 'oklab', 'screen', 'dominant']) {
@@ -1318,7 +1318,7 @@ test('client accepts all six mix modes and rejects unknown modes before starting
 });
 
 test('actual worker new mix modes match reference colors while scalar sampling stays independent', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const off = source({ enabled: false, shape: 'custom', code: '(() => { while(true) {} })()', color: 'invalid' });
   const red = source({ shape: 'custom', code: '() => 1', color: '#ff0000' });
   const blue = source({ id: 'blue', shape: 'custom', code: '() => 1', strength: -1, color: '#0000ff' });
@@ -1333,7 +1333,7 @@ test('actual worker new mix modes match reference colors while scalar sampling s
 });
 
 test('actual worker new modes retain offset scaling, fallback colors, dark background and first ties', async t => {
-  const h = threaded(); t.after(() => h.sampler.dispose());
+  const h = threaded(); t.onTestFinished(() => h.sampler.dispose());
   const half = source({ shape: 'custom', code: '() => 0', strength: -2, offset: .25, color: '#ff0000' });
   const off = source({ enabled: false, shape: 'custom', code: 'invalid syntax' });
   for (const mode of ['linear', 'oklab', 'screen', 'dominant']) {
@@ -1365,7 +1365,7 @@ const treeLeaf = (id, value = 1, overrides = {}) => treeModel.sourceNode(source(
 const treeRoot = (children = [], options = {}) => treeModel.groupNode('root', children, options);
 
 test('tree clients serialize one canonical root with deep immutable metadata and no evaluator access', async t => {
-  const h = controlled(); t.after(() => h.sampler.dispose());
+  const h = controlled(); t.onTestFinished(() => h.sampler.dispose());
   for (const kind of ['sample', 'pick', 'mix', 'phase', 'estimate']) {
     const leaf = treeLeaf('leaf', 1, { rotation: .3, orbit: {cx:.5,cy:.5,rx:.2,ry:.1,angle:.1,phase:.2,speed:1}, wander:{cx:.5,cy:.5,inner:0,outer:.3,rate:1},
       motion:{mode:'orbit',settings:{...forecastDefaults}}, domain:{x:.3,y:.4,size:.5,rotation:.2} });
@@ -1389,7 +1389,7 @@ test('tree clients serialize one canonical root with deep immutable metadata and
 });
 
 test('tree and legacy requests share stale cancellation, serialization errors, malformed replies and disposal', async t => {
-  const h=controlled();t.after(()=>h.sampler.dispose());
+  const h=controlled();t.onTestFinished(()=>h.sampler.dispose());
   const root=treeRoot([treeLeaf('leaf')]);
   const old=h.sampler.sampleTree(root,2), latest=h.sampler.pick([source()],.5,.5);
   assert.equal(await old,null);const worker=h.workers[0],oldMessage=worker.messages[0];
@@ -1404,7 +1404,7 @@ test('tree and legacy requests share stale cancellation, serialization errors, m
 });
 
 test('actual tree worker samples nested reducers and rotated geometry with isolated subtree preview', async t => {
-  const h=threaded();t.after(()=>h.sampler.dispose());
+  const h=threaded();t.onTestFinished(()=>h.sampler.dispose());
   const group=treeModel.groupNode('nested',[treeLeaf('three',3),treeLeaf('one',1)],{method:'subtract',strength:2,offset:.5});
   const root=treeRoot([group,treeLeaf('quarter',.25)],{strength:3,offset:2});
   assert.deepEqual(await h.sampler.sampleTree(root,3),filledField(3,21.75));
@@ -1420,7 +1420,7 @@ test('actual tree worker samples nested reducers and rotated geometry with isola
 });
 
 test('actual tree preview preserves ancestor disabling and never compiles disabled descendants', async t => {
-  const h=threaded(300);t.after(()=>h.sampler.dispose());
+  const h=threaded(300);t.onTestFinished(()=>h.sampler.dispose());
   const off=treeModel.groupNode('off',[treeLeaf('hang',1,{enabled:true,code:'(() => { while(true) {} })()',radius:0,color:'invalid'})],{enabled:false});
   const root=treeRoot([off,treeLeaf('active',2)]);
   assert.deepEqual(await h.sampler.sampleTree(root,2),filledField(2,2));
@@ -1434,7 +1434,7 @@ test('actual tree preview preserves ancestor disabling and never compiles disabl
 });
 
 test('actual tree diagnostics keep local caps separate from large ancestor gains and scalar cancellation', async t => {
-  const h=threaded();t.after(()=>h.sampler.dispose());
+  const h=threaded();t.onTestFinished(()=>h.sampler.dispose());
   const red=treeLeaf('red',1,{strength:600000,color:'#ff0000'}),blue=treeLeaf('blue',1,{strength:-600000,color:'#0000ff'});
   const root=treeRoot([red,blue],{strength:2});
   assert.deepEqual(await h.sampler.sampleTree(root,2),filledField(2,0));
@@ -1450,7 +1450,7 @@ test('actual tree diagnostics keep local caps separate from large ancestor gains
 });
 
 test('actual tree phase honors rotated geometry and ancestor sign without compiling unsupported custom leaves', async t => {
-  const h=threaded();t.after(()=>h.sampler.dispose());
+  const h=threaded();t.onTestFinished(()=>h.sampler.dispose());
   const wave=treeModel.sourceNode(source({id:'wave',shape:'wave',rotation:.2,offset:-.5}));
   const root=treeRoot([treeModel.groupNode('turn',[wave],{rotation:Math.PI/2,strength:-2,offset:100}),
     treeLeaf('unsupported',1,{code:'(() => { while(true) {} })()'})]);
@@ -1465,7 +1465,7 @@ test('actual tree phase honors rotated geometry and ancestor sign without compil
 });
 
 test('actual tree full validation remains explicit before isolated preview and enabled failures keep watchdog recovery', async t => {
-  const h=threaded(200);t.after(()=>h.sampler.dispose());
+  const h=threaded(200);t.onTestFinished(()=>h.sampler.dispose());
   const root=treeRoot([treeLeaf('chosen',1),treeLeaf('bad',1,{code:'()=>NaN'})]);
   assert.deepEqual(await h.sampler.sampleTree(root,2,0,'chosen'),filledField(2,1));
   await assert.rejects(h.sampler.sampleTree(root,2),/bad/);
@@ -1475,7 +1475,7 @@ test('actual tree full validation remains explicit before isolated preview and e
 });
 
 test('actual tree estimates preserve default stress, typical function clock and packed-buffer detachment', async t => {
-  const h=threaded();t.after(()=>h.sampler.dispose());
+  const h=threaded();t.onTestFinished(()=>h.sampler.dispose());
   const root=treeRoot([treeLeaf('clock',0,{code:'(x,y,t)=>t',evaluate:(_x,_y,t)=>t})]);
   const estimate = await h.sampler.estimateTree(root,2,1,{mode:'typical',speed:2});
   assert.ok(Math.abs(estimate.min-4)<1e-12); assert.ok(Math.abs(estimate.max-40)<1e-12);

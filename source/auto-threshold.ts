@@ -1,7 +1,8 @@
-type AutoThresholdRule = 'otsu' | 'relative' | 'zero';
-type AutoThresholdConfig = { averagingSeconds: number };
-const defaultAutoThresholdConfig: Readonly<AutoThresholdConfig> = Object.freeze({ averagingSeconds: 1 });
-type AutoThresholdState = {
+import { analyzeThresholdField, thresholdStep } from './ranges.ts';
+export type AutoThresholdRule = 'otsu' | 'relative' | 'zero';
+export type AutoThresholdConfig = { averagingSeconds: number };
+export const defaultAutoThresholdConfig: Readonly<AutoThresholdConfig> = Object.freeze({ averagingSeconds: 1 });
+export type AutoThresholdState = {
   level: number;
   bounds: { min: number; max: number };
   step: number;
@@ -13,15 +14,19 @@ type AutoThresholdState = {
   updatedAt: number;
 };
 
-// Concatenate after ranges.ts. Retain the returned state; pass null for immediate scene initialization.
+// Retain the returned state; pass null for immediate scene initialization.
 // nowMs is a monotonic wall clock, independent of simulation time. No inputs are mutated.
-function updateAutoThreshold(previous: AutoThresholdState | null, field: number[][], nowMs: number, rule: AutoThresholdRule = 'otsu', fraction = 0.5, config: AutoThresholdConfig = defaultAutoThresholdConfig): AutoThresholdState {
+export function updateAutoThreshold(previous: AutoThresholdState | null, field: number[][], nowMs: number, rule: AutoThresholdRule = 'otsu', fraction = 0.5, config: AutoThresholdConfig = defaultAutoThresholdConfig): AutoThresholdState {
+  return updateAutoThresholdObservation(previous, analyzeThresholdField(field), nowMs, rule, fraction, config);
+}
+
+export function updateAutoThresholdObservation(previous: AutoThresholdState | null, observed: { min: number; max: number; level: number }, nowMs: number, rule: AutoThresholdRule = 'otsu', fraction = 0.5, config: AutoThresholdConfig = defaultAutoThresholdConfig): AutoThresholdState {
+  if (![observed?.min, observed?.max, observed?.level].every(Number.isFinite) || observed.min > observed.max || observed.level < observed.min || observed.level > observed.max) throw new Error('Invalid Auto field observation');
   if (!Number.isFinite(nowMs) || nowMs < 0 || (previous && nowMs < previous.updatedAt)) throw new Error('Auto threshold time must be finite, nonnegative and monotonic');
   if (rule !== 'otsu' && rule !== 'relative' && rule !== 'zero') throw new Error('Unknown Auto threshold rule');
   if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) throw new Error('Auto threshold fraction must be between zero and one');
   if (!config || !Number.isFinite(config.averagingSeconds) || config.averagingSeconds < 0 || config.averagingSeconds > 3) throw new Error('Auto averaging seconds must be in [0, 3]');
   const state = previous ? { ...previous, bounds: { ...previous.bounds }, targetBounds: { ...previous.targetBounds } } : null;
-  const observed = analyzeThresholdField(field);
   let min = observed.min, max = observed.max;
   if (rule === 'zero') { min = Math.min(0, min); max = Math.max(0, max); }
   const span = max - min;

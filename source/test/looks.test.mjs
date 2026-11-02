@@ -1,9 +1,8 @@
-import {test} from 'node:test';
+import {test} from 'vitest';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {stripTypeScriptTypes} from 'node:module';
-const source=['field.ts','composition.ts','colors.ts','scenes.ts','looks.ts'].map(path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')).join('\n');
-const {createScene,createLook,lookPresets,lookAvailable,paletteDefaultBounds}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(source)+'\nexport {createScene,createLook,lookPresets,lookAvailable,paletteDefaultBounds};').toString('base64'));
+import { createLook, lookPresets, lookAvailable, paletteDefaultBounds } from '../looks.ts';
+import { createScene } from '../scenes.ts';
+
 test('looks configure appearance without changing scene sources or threshold policy',()=>{
  const scene=createScene('dipole'),before=JSON.stringify(scene);
  for(const recipe of lookPresets){const look=createLook(recipe.id,scene);assert.ok(!('sources' in look));assert.ok(!('threshold' in look));assert.ok(!('motion' in look));assert.equal(JSON.stringify(scene),before);look.overlays.grid=true;assert.equal(scene.overlays.grid,false);}

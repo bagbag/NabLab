@@ -1,18 +1,18 @@
-type ContourPoint = {x:number;y:number};
-type ContourCell = {values:number[];high:boolean[];code:number;segments:[ContourPoint,ContourPoint][];resolution:string};
+export type ContourPoint = {x:number;y:number};
+export type ContourCell = {values:number[];high:boolean[];code:number;segments:[ContourPoint,ContourPoint][];resolution:string};
 
-function visualsValidateAmbiguity(ambiguity:'center'|'high'|'low'):void {
+export function visualsValidateAmbiguity(ambiguity:'center'|'high'|'low'):void {
   if(ambiguity!=='center'&&ambiguity!=='high'&&ambiguity!=='low')throw new Error('Unknown contour ambiguity method');
 }
 
-function visualsFieldWidth(field:number[][]):number {
+export function visualsFieldWidth(field:number[][]):number {
   if(!Array.isArray(field)||field.length<2||!Array.isArray(field[0])||field[0].length<2)throw new Error('Field requires at least two rows and columns');
   const width=field[0].length;
   for(const row of field)if(!Array.isArray(row)||row.length!==width)throw new Error('Field must be rectangular');
   return width;
 }
 
-function contourCell(field:number[][],x:number,y:number,t:number,ambiguity:'center'|'high'|'low'):ContourCell {
+export function contourCell(field:number[][],x:number,y:number,t:number,ambiguity:'center'|'high'|'low'):ContourCell {
   visualsValidateAmbiguity(ambiguity);
   if(!Number.isFinite(t))throw new Error('Contour threshold must be finite');
   if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||!Array.isArray(field)||!Array.isArray(field[y])||!Array.isArray(field[y+1])||x+1>=field[y].length||field[y+1].length!==field[y].length)throw new Error('Contour cell must lie within the field');
@@ -44,7 +44,7 @@ function contourCell(field:number[][],x:number,y:number,t:number,ambiguity:'cent
   return {values:v,high,code,segments,resolution};
 }
 
-function extractLevelContours(field:number[][],levels:number[],ambiguity:'center'|'high'|'low'):{level:number;segments:[ContourPoint,ContourPoint][]}[] {
+export function extractLevelContours(field:number[][],levels:number[],ambiguity:'center'|'high'|'low'):{level:number;segments:[ContourPoint,ContourPoint][]}[] {
   visualsValidateAmbiguity(ambiguity);
   const width=visualsFieldWidth(field);
   if(!Array.isArray(levels))throw new Error('Contour levels must be finite');
@@ -66,7 +66,7 @@ function extractLevelContours(field:number[][],levels:number[],ambiguity:'center
 }
 
 // Reuse within one rendering pass whose grid dimensions stay fixed.
-function createGradientSampler(field:number[][]):(x:number,y:number)=>{dx:number;dy:number}{
+export function createGradientSampler(field:number[][]):(x:number,y:number)=>{dx:number;dy:number}{
   const width=visualsFieldWidth(field),height=field.length;
   return(x,y)=>{
     if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=width||y>=height)throw new Error('Gradient coordinates must be grid indices within the field');
@@ -77,13 +77,13 @@ function createGradientSampler(field:number[][]):(x:number,y:number)=>{dx:number
     return {dx,dy};
   };
 }
-function gradientAt(field:number[][],x:number,y:number):{dx:number;dy:number}{return createGradientSampler(field)(x,y);}
-function gradientArrowStyle(magnitude:number):{length:number;opacity:number}|null{
+export function gradientAt(field:number[][],x:number,y:number):{dx:number;dy:number}{return createGradientSampler(field)(x,y);}
+export function gradientArrowStyle(magnitude:number):{length:number;opacity:number}|null{
   const length=16*Math.tanh(magnitude);if(length<=4)return null;
   const t=Math.max(0,Math.min(1,(length-4)/6));return {length,opacity:t*t*(3-2*t)};
 }
 
-function fieldDirections(field:number[][],size:number):{angles:Float32Array;weights:Float32Array} {
+export function fieldDirections(field:number[][],size:number):{angles:Float32Array;weights:Float32Array} {
   const width=visualsFieldWidth(field),height=field.length;
   if(!Number.isInteger(size)||size<2||size>512)throw new Error('Direction image size must be 2–512');
   for(const row of field)for(const value of row)if(!Number.isFinite(value))throw new Error('Direction samples must be finite');
@@ -96,7 +96,7 @@ function fieldDirections(field:number[][],size:number):{angles:Float32Array;weig
   return {angles,weights};
 }
 
-function fittedFieldRange(min:number,max:number,threshold:number):{min:number;max:number} {
+export function fittedFieldRange(min:number,max:number,threshold:number):{min:number;max:number} {
   if(![min,max,threshold].every(Number.isFinite)||min>max)throw new Error('Range values must be finite and ordered');
   const low=Math.min(min,threshold),high=Math.max(max,threshold),center=(low+high)/2,span=high-low||Math.max(.1,Math.abs(center)*.1);
   const padding=span*.05,bound=(value:number)=>Math.max(-1e6,Math.min(1e6,value));

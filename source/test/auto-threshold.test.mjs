@@ -1,10 +1,9 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 
-const code = ['ranges.ts', 'auto-threshold.ts'].map(file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')).join('\n');
-const { updateAutoThreshold, analyzeThresholdField, thresholdStep, defaultAutoThresholdConfig } = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(code) + '\nexport {updateAutoThreshold,analyzeThresholdField,thresholdStep,defaultAutoThresholdConfig};').toString('base64'));
+import { updateAutoThreshold, defaultAutoThresholdConfig } from '../auto-threshold.ts';
+import { analyzeThresholdField, thresholdStep } from '../ranges.ts';
+
 const field = peak => [[0, 0, 0, peak / 4], [0, peak / 2, peak, 0]];
 const near = (actual, expected, tolerance = 1e-12) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} ≈ ${expected}`);
 const config = (averagingSeconds = 1) => ({ averagingSeconds });

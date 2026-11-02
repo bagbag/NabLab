@@ -42,4 +42,4 @@ Tests cover nested scalar reduction, parent transforms, first-child subtraction,
 
 ## Review resolution
 
-Independent design review retained the canonical tree. Its three required changes are incorporated above: explicit motion domains, simultaneous controller proposals from a common snapshot, and separate diagnostic gains. The user ratified travelling bounds and following new inherited defaults on reparenting. This is the design target; executable acceptance remains pending implementation.
+Independent design review retained the canonical tree. Its three required changes are incorporated above: explicit motion domains, simultaneous controller proposals from a common snapshot, and separate diagnostic gains. The user ratified travelling bounds and following new inherited defaults on reparenting. Implementation is published in V4 preview 3: 459 model/worker/UI tests and independent integration review pass, with actual Chromium/Firefox and desktop/emulated-touch acceptance. The measured interim Terrain512 CPU regression is accepted, not repaired. Broader typed-field/GPU integration is governed by [architecture.md](architecture.md).

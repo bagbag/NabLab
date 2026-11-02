@@ -1,4 +1,5 @@
-import { test } from 'node:test';
+import { readLegacySource } from './legacy-source.mjs';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -35,7 +36,7 @@ function explorer(dpr = 1, autoDraw = true, initial = {}) {
   elements.cyclicIntensity.value='magnitude';elements.colorRangeMode.value='threshold';elements.keepLook.checked=false;elements.autoAverage.value='1';elements.autoThreshold.checked=false;elements.values.checked = false;elements.solid.checked=false;elements.shadingNone.checked=false;elements.experiment.value='painted';elements.resolution.value='15';elements.combine.value='sum';elements.motion.value='drift';elements.speed.value='1';elements.levels.checked=false;elements.gradient.checked=false;elements.sourcePreview.value='combined';elements.mix.checked=false;elements.phase.checked=false;elements.direction.checked=false;elements.orbitPaths.checked=false;elements.mixMode.value='weighted';elements.heatPalette.value='viridis';elements.heatBoost.value='0';elements.arrowDensity.value='3';elements.rangeMode.value='manual';elements.coloredLevels.checked=true;elements.scenePreset.value='droplets';elements.sceneSeed.value='1';elements.levelCount.value='8';
   for(const [id,props] of Object.entries(initial))Object.assign(elements[id],props);
   const sandbox = {document: {addEventListener(){},getElementById: id => elements[id], createElement: () => makeCanvas('texture')}, window: { devicePixelRatio:dpr, addEventListener() {} }, Uint8ClampedArray, Event, performance, setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;}, clearTimeout(id){timers.delete(id);}, requestAnimationFrame(fn) {if(autoDraw&&fn.name==='flushRender')fn(0);else frames.push(fn);}, ResizeObserver: class { observe() {} }};
-  runInNewContext(stripTypeScriptTypes(readFileSync(new URL('../field.ts',import.meta.url), 'utf8')+'\n'+readFileSync(new URL('../composition.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../palettes.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../visuals.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../ranges.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../auto-threshold.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../colors.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../scenes.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../looks.ts',import.meta.url),'utf8')+'\nconst fieldWorkerCode="";\nfunction fixtureHydrate(node,active=true){active=active&&node.enabled!==false;return node.kind===\'group\'?{...node,children:node.children.map(child=>fixtureHydrate(child,active))}:{...node,evaluate:active?(node.shape===\'custom\'?compileJavaScript(node.code):sourceFormulas.find(shape=>shape.id===node.shape).evaluate):()=>0};}\nfunction createFieldSampler(){return {\n sampleTree:async(root,n,t=0,preview)=>sampleComposition(fixtureHydrate(root),n,t,preview),\n mixTree:async(root,n,t=0,mode=\'weighted\',preview)=>mixCompositionColors(fixtureHydrate(root),n,t,mode,preview),\n phaseTree:async(root,n,t=0,preview)=>compositionPhaseField(fixtureHydrate(root),n,t,preview),\n estimateTree:async(root,t=0,seed=7123,options,preview)=>estimateCompositionBounds(fixtureHydrate(root),t,seed,options,preview),\n pickTree:async(root,x,y,t=0,preview)=>{let best=null,largest=Math.log(1e-6);for(const {source,gain} of compositionLeaves(fixtureHydrate(root),preview)){const local=leafLocalCoordinates(source,x,y),value=scaleSourceValue(source,source.evaluate(local.x,local.y,t,source.softness??.12)),weight=value===0?-Infinity:Math.log(Math.abs(value))+compositionDiagnosticGain(gain).log;if(weight>largest){largest=weight;best=source.id;}}return best;}\n};}\n'+readFileSync(new URL('../main.ts',import.meta.url), 'utf8'), {mode:'strip'}), sandbox);
+  runInNewContext(stripTypeScriptTypes(readLegacySource(new URL('../field.ts',import.meta.url), 'utf8')+'\n'+readLegacySource(new URL('../composition.ts',import.meta.url),'utf8')+'\n'+readLegacySource(new URL('../palettes.ts',import.meta.url),'utf8')+'\n'+readLegacySource(new URL('../visuals.ts',import.meta.url),'utf8')+'\n'+readLegacySource(new URL('../ranges.ts',import.meta.url),'utf8')+'\n'+readLegacySource(new URL('../auto-threshold.ts',import.meta.url),'utf8')+'\n'+readLegacySource(new URL('../colors.ts',import.meta.url),'utf8')+'\n'+readLegacySource(new URL('../scenes.ts',import.meta.url),'utf8')+'\n'+readLegacySource(new URL('../looks.ts',import.meta.url),'utf8')+'\nconst fieldWorkerCode="";\nfunction fixtureHydrate(node,active=true){active=active&&node.enabled!==false;return node.kind===\'group\'?{...node,children:node.children.map(child=>fixtureHydrate(child,active))}:{...node,evaluate:active?(node.shape===\'custom\'?compileJavaScript(node.code):sourceFormulas.find(shape=>shape.id===node.shape).evaluate):()=>0};}\nfunction createFieldSampler(){return {\n sampleTree:async(root,n,t=0,preview)=>sampleComposition(fixtureHydrate(root),n,t,preview),\n mixTree:async(root,n,t=0,mode=\'weighted\',preview)=>mixCompositionColors(fixtureHydrate(root),n,t,mode,preview),\n phaseTree:async(root,n,t=0,preview)=>compositionPhaseField(fixtureHydrate(root),n,t,preview),\n estimateTree:async(root,t=0,seed=7123,options,preview)=>estimateCompositionBounds(fixtureHydrate(root),t,seed,options,preview),\n pickTree:async(root,x,y,t=0,preview)=>{let best=null,largest=Math.log(1e-6);for(const {source,gain} of compositionLeaves(fixtureHydrate(root),preview)){const local=leafLocalCoordinates(source,x,y),value=scaleSourceValue(source,source.evaluate(local.x,local.y,t,source.softness??.12)),weight=value===0?-Infinity:Math.log(Math.abs(value))+compositionDiagnosticGain(gain).log;if(weight>largest){largest=weight;best=source.id;}}return best;}\n};}\n'+readLegacySource(new URL('../main.ts',import.meta.url), 'utf8'), {mode:'strip'}), sandbox);
   return { calls, elements, frames, async flushTimers(){for(const [id,fn] of [...timers]){timers.delete(id);await fn();}}, evaluate: source => runInNewContext(source, sandbox) };
 }
 
@@ -54,6 +55,7 @@ test('Retina keeps contour, points and labels the same CSS size', () => {
 test('undo restores a whole stroke; no-op strokes create no history; reset clears history', () => {
   const {elements:e, evaluate} = explorer();
   const at = x => ({clientX:8 + x * (684/14),clientY:8});
+  e.draw.fire('click');
   e.canvas.fire('pointerdown', at(0));e.canvas.fire('pointermove',at(4));e.canvas.fire('pointerup',at(4));
   assert.equal(evaluate('field[0].slice(0,5).every(v => v === 1)'),true);
   e.undo.fire('click');assert.equal(evaluate('field[0].every(v => v === 0)'),true);
@@ -75,6 +77,7 @@ test('heatmap toggles independently and inspector follows the selected saddle', 
 
 test('living mode preserves the painted experiment and its undo history', async () => {
   const {elements:e,evaluate} = explorer();
+  e.draw.fire('click');
   e.canvas.fire('pointerdown',{clientX:8,clientY:8});e.canvas.fire('pointerup',{clientX:8,clientY:8});
   e.experiment.value='living';await e.experiment.fire('change');
   assert.equal(evaluate('experiment'),'living');assert.equal(evaluate('n'),64);
@@ -226,6 +229,7 @@ test('clicking an influence selects its source even with markers hidden', async 
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
   e.markers.checked=false;const id=evaluate('sources[1].id'),x=evaluate('sources[1].x'),y=evaluate('sources[1].y');
   const point={clientX:8+684*x,clientY:8+684*y};
+  e.draw.fire('click');
   e.canvas.fire('pointerdown',point);e.canvas.fire('pointerup',point);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(evaluate('selectedSource'),id);assert.equal(e.sourceList.querySelectorAll().find(input=>input.dataset.sourceId===id).checked,true);
 });
@@ -233,6 +237,7 @@ test('clicking an influence selects its source even with markers hidden', async 
 test('late influence picks cannot override a newer selection or editor draft', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');e.markers.checked=false;
   evaluate('picker.pickTree=()=>new Promise(resolve=>{globalThis.resolvePick=resolve;})');
+  e.draw.fire('click');
   const point={clientX:8+684*.76,clientY:8+684*.4};e.canvas.fire('pointerdown',point);e.canvas.fire('pointerup',point);
   const third=evaluate('sources[2].id');e.sourceList.fire('change',{target:{dataset:{sourceId:third},checked:true}});
   evaluate('resolvePick(sources[1].id)');await new Promise(resolve=>setImmediate(resolve));assert.equal(evaluate('selectedSource'),third);
@@ -245,6 +250,7 @@ test('faint source tails outside the displayed threshold region are not selectab
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');e.markers.checked=false;
   e.sourceList.fire('change',{target:{dataset:{sourceId:evaluate('sources[1].id')},checked:true}});const selected=evaluate('selectedSource');
   evaluate('globalThis.pickCalls=0;picker.pickTree=async()=>{pickCalls++;return sources[0].id;}');
+  e.draw.fire('click');
   const point={clientX:8,clientY:8};e.canvas.fire('pointerdown',point);e.canvas.fire('pointerup',point);
   await new Promise(resolve=>setImmediate(resolve));assert.equal(evaluate('selectedNodes.size'),0);assert.equal(evaluate('pickCalls'),0);
 });
@@ -265,6 +271,7 @@ test('source checklist supports All, partial selection and per-property live sli
 test('Ctrl/Cmd canvas selection toggles sources and a drag moves the selected group together', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
   const point=i=>({clientX:8+684*evaluate(`sources[${i}].x`),clientY:8+684*evaluate(`sources[${i}].y`)});
+  e.draw.fire('click');
   for(const i of [1,2]){const p=point(i);e.canvas.fire('pointerdown',{...p,ctrlKey:true});e.canvas.fire('pointerup',p);}
   await new Promise(resolve=>setImmediate(resolve));assert.equal(evaluate('selectedNodes.size'),3);
   const before=evaluate('JSON.stringify(sources.map(({x,y})=>({x,y})))'),p=point(1);
@@ -276,6 +283,7 @@ test('Ctrl/Cmd canvas selection toggles sources and a drag moves the selected gr
 test('a zero-strength source remains selectable only near its fixed-size handle', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
   e.allSources.checked=true;e.allSources.fire('change');e.strength.value='0';await e.strength.fire('input');e.allSources.checked=false;e.allSources.fire('change');e.markers.checked=false;
+  e.draw.fire('click');
   const p={clientX:8+684*.3,clientY:8+684*.35};e.canvas.fire('pointerdown',p);e.canvas.fire('pointerup',p);
   assert.equal(evaluate('selectedSource'),'source-1');assert.equal(evaluate('selectedNodes.size'),1);
   const outside={clientX:p.clientX+20,clientY:p.clientY};e.canvas.fire('pointerdown',outside);e.canvas.fire('pointerup',outside);
@@ -547,6 +555,7 @@ test('a pending color view keeps rendering the committed field', async () => {
 test('continuous source dragging commits intermediate positions without a growing sample queue', async () => {
   const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
   const point=JSON.parse(evaluate('JSON.stringify({clientX:view(sources[0].x,"x")*700,clientY:view(sources[0].y,"y")*700})'));
+  e.draw.fire('click');
   const initial=evaluate('sources[0].x');deferSamples(evaluate);e.canvas.fire('pointerdown',point);
   e.canvas.fire('pointermove',{...point,clientX:point.clientX+20});e.canvas.fire('pointermove',{...point,clientX:point.clientX+40});
   assert.equal(evaluate('jobs.length'),1,'coalesce pointer targets until the current pipeline finishes');
@@ -742,6 +751,7 @@ test('comparison is committed atomically and retained through scene and Look cha
 
 test('the comparison surface shares editing and wheel camera transforms', () => {
  const {elements:e,evaluate}=explorer();e.compare.checked=true;e.compare.fire('change');e.comparisonCanvas.getBoundingClientRect=()=>({left:800,top:0,width:700,height:700});
+  e.draw.fire('click');
  e.comparisonCanvas.fire('pointerdown',{clientX:1150,clientY:350});e.comparisonCanvas.fire('pointerup',{clientX:1150,clientY:350});assert.equal(evaluate('field[7][7]'),1);
  e.comparisonCanvas.fire('wheel',{clientX:1150,clientY:350,deltaY:-100});assert.ok(evaluate('camera.zoom')>1);assert.equal(evaluate('camera.x'),.5);assert.equal(evaluate('camera.y'),.5);
 });
@@ -773,6 +783,7 @@ test('motion editor separates a group movement from its member defaults and leaf
 test('canvas handles edit size, strength and rotation live without quantizing values', async () => {
  const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
  const point=(property)=>JSON.parse(evaluate(`JSON.stringify((()=>{const p=objectHandles().handles.find(h=>h.property==='${property}').point;return {clientX:view(p.x,'x')*700,clientY:view(p.y,'y')*700};})())`));
+  e.draw.fire('click');
  let start=point('radius');e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:start.clientX+23,clientY:start.clientY});await evaluate('dragPump');assert.ok(evaluate('sources[0].radius')>.15);e.canvas.fire('pointerup',{clientX:start.clientX+23,clientY:start.clientY});await evaluate('dragPump');
  const size=evaluate('sources[0].radius');start=point('strength');e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:start.clientX,clientY:start.clientY-30});e.canvas.fire('pointerup',{clientX:start.clientX,clientY:start.clientY-30});await evaluate('dragPump');assert.ok(Math.abs(evaluate('sources[0].strength')-1.5)<1e-12);assert.equal(evaluate('sources[0].radius'),size);
  start=point('rotation');const center=JSON.parse(evaluate("JSON.stringify({clientX:view(sources[0].x,'x')*700,clientY:view(sources[0].y,'y')*700})")),distance=center.clientY-start.clientY;
@@ -782,12 +793,14 @@ test('canvas handles edit size, strength and rotation live without quantizing va
 test('selected group center drag carries children without changing local geometry', async () => {
  const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');evaluate('changeSelection([sources[0].id,sources[1].id])');await e.groupSelection.fire('click');
  const before=evaluate('JSON.stringify(editorSelection()[0].children.map(n=>[n.x,n.y,n.radius]))'),world=evaluate('sources[0].x');const start=JSON.parse(evaluate("JSON.stringify({clientX:view(editorSelection()[0].x,'x')*700,clientY:view(editorSelection()[0].y,'y')*700})"));
+  e.draw.fire('click');
  e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:start.clientX+20,clientY:start.clientY});e.canvas.fire('pointerup',{clientX:start.clientX+20,clientY:start.clientY});await evaluate('dragPump');
  assert.equal(evaluate('JSON.stringify(editorSelection()[0].children.map(n=>[n.x,n.y,n.radius]))'),before);assert.ok(Math.abs(evaluate('sources[0].x')-world-20/684)<1e-12);
 });
 
 test('dragging a member of a scaled group stays inside its moving motion domain', async () => {
  const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');e.allSources.checked=true;e.allSources.fire('change');await e.groupSelection.fire('click');e.radius.value='.5';await e.radius.fire('input');evaluate('changeSelection([sources[0].id])');
+  e.draw.fire('click');
  const start=JSON.parse(evaluate("JSON.stringify({clientX:view(sources[0].x,'x')*700,clientY:view(sources[0].y,'y')*700})"));e.canvas.fire('pointerdown',start);e.canvas.fire('pointermove',{clientX:40,clientY:start.clientY});e.canvas.fire('pointerup',{clientX:40,clientY:start.clientY});await evaluate('dragPump');
  assert.equal(await evaluate('advance(1)'),true);assert.equal(e.sceneError.hidden,true);
 });
@@ -802,4 +815,56 @@ test('Auto analyzes once per committed field frame and retains wall-clock averag
  evaluate('globalThis.autoAnalyses=0;globalThis.originalAnalysis=analyzeThresholdField;analyzeThresholdField=values=>{autoAnalyses++;return originalAnalysis(values);};');
  evaluate('for(let i=0;i<5;i++){field=field.map(row=>row.map(v=>v*1.00001));updateRange();refreshAutoThreshold();refreshAutoThreshold();}');assert.equal(evaluate('autoAnalyses'),5);
  assert.equal(e.autoRate,undefined);e.autoAverage.value='2';e.autoAverage.fire('input');assert.equal(evaluate('autoConfig.averagingSeconds'),2);assert.equal(evaluate('autoConfig.updatesPerSecond'),undefined);
+});
+
+test('Pan is the default exclusive canvas mode and cannot paint or move sources', async () => {
+  const {elements:e,evaluate}=explorer();
+  const active=id=>e[id].getAttribute('aria-pressed');
+  assert.equal(evaluate('mode'),'pan');assert.equal(active('pan'),'true');assert.equal(active('draw'),'false');assert.equal(active('inspect'),'false');
+  const paint=evaluate('JSON.stringify(field)');e.zoom.value='4';e.zoom.fire('input');
+  e.canvas.fire('pointerdown',{clientX:350,clientY:350});e.canvas.fire('pointermove',{clientX:390,clientY:350});e.canvas.fire('pointerup',{clientX:390,clientY:350});
+  assert.equal(evaluate('JSON.stringify(field)'),paint);assert.ok(evaluate('camera.x')<.5);
+  e.pan.fire('click');assert.equal(evaluate('mode'),'pan');
+  e.draw.fire('click');assert.equal(active('pan'),'false');assert.equal(active('draw'),'true');
+  e.inspect.fire('click');assert.equal(active('inspect'),'true');assert.equal(active('draw'),'false');
+  e.pan.fire('click');assert.equal(active('inspect'),'false');assert.equal(active('pan'),'true');
+  e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
+  const root=evaluate('JSON.stringify(committedLiving.root)'),selection=evaluate('JSON.stringify([...selectedNodes])');
+  const point=JSON.parse(evaluate('JSON.stringify({clientX:view(sources[0].x,"x")*700,clientY:view(sources[0].y,"y")*700})'));
+  e.canvas.fire('pointerdown',point);e.canvas.fire('pointermove',{clientX:point.clientX+20,clientY:point.clientY});e.canvas.fire('pointerup',{clientX:point.clientX+20,clientY:point.clientY});
+  assert.equal(evaluate('JSON.stringify(committedLiving.root)'),root);assert.equal(evaluate('JSON.stringify([...selectedNodes])'),selection);
+});
+
+test('exclusive canvas modes show transform handles only in Edit and reset scenes to Pan', async () => {
+  const {elements:e,evaluate,calls}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');
+  const handleLabels=from=>calls.slice(from).filter(call=>call.id==='canvas'&&call.method==='fillText'&&['Size','Rotate','Strength'].includes(call.args[0]));
+  assert.equal(handleLabels(0).length,0);
+  let before=calls.length;e.draw.fire('click');assert.ok(handleLabels(before).length>=3);
+  before=calls.length;e.pan.fire('click');assert.equal(handleLabels(before).length,0);
+  before=calls.length;e.inspect.fire('click');assert.equal(handleLabels(before).length,0);
+  e.scenePreset.value='ring';await e.scenePreset.fire('change');assert.equal(evaluate('mode'),'pan');
+  e.draw.fire('click');await e.restart.fire('click');assert.equal(evaluate('mode'),'pan');
+  e.scenePreset.value='contour-lab';await e.scenePreset.fire('change');assert.equal(evaluate('mode'),'inspect');
+  e.experiment.value='painted';await e.experiment.fire('change');e.draw.fire('click');e.reset.fire('click');assert.equal(evaluate('mode'),'pan');
+});
+
+test('mode choices made while a scene is pending survive its recommendation', async () => {
+  for(const mode of ['pan','draw','inspect']){
+    const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');
+    e.draw.fire('click');deferSamples(evaluate);
+    e.scenePreset.value='contour-lab';const pending=e.scenePreset.fire('change');e[mode].fire('click');
+    evaluate('finishJob(0)');await pending;
+    assert.equal(evaluate('mode'),mode);for(const id of ['pan','draw','inspect'])assert.equal(e[id].getAttribute('aria-pressed'),String(id===mode));
+  }
+});
+
+test('switching Edit to Pan invalidates a pending influence pick without changing sources', async () => {
+  const {elements:e,evaluate}=explorer();e.experiment.value='living';await e.experiment.fire('change');e.play.fire('click');e.draw.fire('click');e.markers.checked=false;
+  evaluate('picker.pickTree=()=>new Promise(resolve=>{globalThis.resolvePick=resolve;})');
+  const before=evaluate('JSON.stringify(committedLiving.root)'),selection=evaluate('JSON.stringify([...selectedNodes])');
+  const point={clientX:8+684*.76,clientY:8+684*.4};e.canvas.fire('pointerdown',point);e.canvas.fire('pointerup',point);
+  e.pan.fire('click');evaluate('resolvePick(sources[1].id)');await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(evaluate('mode'),'pan');assert.equal(evaluate('activePointer'),null);
+  assert.equal(evaluate('JSON.stringify(committedLiving.root)'),before);assert.equal(evaluate('JSON.stringify([...selectedNodes])'),selection);
+  assert.equal(e.pan.getAttribute('aria-pressed'),'true');assert.equal(e.draw.getAttribute('aria-pressed'),'false');assert.equal(e.inspect.getAttribute('aria-pressed'),'false');
 });

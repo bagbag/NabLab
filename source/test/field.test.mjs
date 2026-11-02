@@ -1,12 +1,11 @@
-import { test } from 'node:test';
+import { readLegacySource } from './legacy-source.mjs';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 
-const model = runInNewContext(`${stripTypeScriptTypes(readFileSync(new URL('../field.ts', import.meta.url), 'utf8'))}
-({ sourceFormulas, compileJavaScript, combineValues, createSources, sampleLivingField, advanceSources, sourcePhaseAt, defaultMotionSettings, orbitalPosition, validateWanderRegion, scaleSourceValue, isSourceEnabled, prepareLeafKernel, leafLocalCoordinates, advanceSourceTargets })`, {}, { timeout: 1000 });
-const { sourceFormulas, compileJavaScript, combineValues, createSources, sampleLivingField, advanceSources, sourcePhaseAt, defaultMotionSettings, orbitalPosition, validateWanderRegion, scaleSourceValue, isSourceEnabled, prepareLeafKernel, leafLocalCoordinates, advanceSourceTargets } = model;
+import { sourceFormulas, compileJavaScript, combineValues, createSources, sampleLivingField, advanceSourceActors, advanceSources, sourcePhaseAt, defaultMotionSettings, orbitalPosition, validateWanderRegion, scaleSourceValue, isSourceEnabled, prepareLeafKernel, leafLocalCoordinates, advanceSourceTargets } from '../field.ts';
+
 const plain = value => JSON.parse(JSON.stringify(value));
 const near = (actual, expected, epsilon = 1e-12) => assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} ≈ ${expected}`);
 function source(overrides = {}) {
@@ -355,7 +354,7 @@ test('sampling: native Gaussian axes use linear exponent work, custom functions 
   let exponentCalls = 0, customCalls = 0;
   const instrumentedMath = Object.create(Math);
   instrumentedMath.exp = value => { exponentCalls++; return Math.exp(value); };
-  const instrumented = runInNewContext(`${stripTypeScriptTypes(readFileSync(new URL('../field.ts', import.meta.url), 'utf8'))}
+  const instrumented = runInNewContext(`${stripTypeScriptTypes(readLegacySource(new URL('../field.ts', import.meta.url), 'utf8'))}
     ({ createSources, sampleLivingField })`, { Math: instrumentedMath });
   const sources = instrumented.createSources();
   instrumented.sampleLivingField(sources, 64, 'sum');
@@ -630,7 +629,7 @@ test('phase: plane direction, radial symmetry, initialization, and unsupported e
   near(sourcePhaseAt(b,.3,.4,1),sourcePhaseAt(b,-.4,.3,1));
   near(sourcePhaseAt(a,.3,0,1)-sourcePhaseAt(a,.2,0,1),.6);
   // Helper may be the first consumer after the catalog has been constructed.
-  const fresh=runInNewContext(`${stripTypeScriptTypes(readFileSync(new URL('../field.ts', import.meta.url), 'utf8'))}
+  const fresh=runInNewContext(`${stripTypeScriptTypes(readLegacySource(new URL('../field.ts', import.meta.url), 'utf8'))}
     (()=>{const p=sourceFormulas.find(p=>p.id==='wave');return sourcePhaseAt({...createSources()[0],shape:'wave',evaluate:p.evaluate},.2,.3,1);})()`);
   near(fresh,.2);
   let calls=0;
@@ -877,7 +876,7 @@ function legacyNoise(x,y,t,octaves) {
   }
   return .5+sum/(4*normalization);
 }
-const nativeField = await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(readFileSync(new URL('../field.ts',import.meta.url),'utf8'))+'\nexport {sourceFormulas,createSources,sampleLivingField,combineValues,compileJavaScript};').toString('base64'));
+import * as nativeField from '../field.ts';
 const equivalent=(a,b)=>near(a,b,16*Number.EPSILON*Math.max(1,Math.abs(b)));
 
 test('noise grid: legacy numerical equivalence over times, resolutions, geometry and lattice thresholds',()=>{
@@ -958,7 +957,7 @@ test('noise grid: unsafe coordinates and strengths fall back; limits and recover
 test('noise grid: lattice hashing scales with cells rather than grid point count',()=>{
   let hashes=0;
   const math=Object.create(Math);math.imul=(a,b)=>{hashes++;return Math.imul(a,b);};
-  const model=runInNewContext(stripTypeScriptTypes(readFileSync(new URL('../field.ts',import.meta.url),'utf8'))+'\n({sourceFormulas,createSources,sampleLivingField})',{Math:math});
+  const model=runInNewContext(stripTypeScriptTypes(readLegacySource(new URL('../field.ts',import.meta.url),'utf8'))+'\n({sourceFormulas,createSources,sampleLivingField})',{Math:math});
   const p=model.sourceFormulas.find(p=>p.id==='fractal'),s={...model.createSources()[0],x:.5,y:.5,radius:.18,evaluate:p.evaluate,shape:'fractal'};
   model.sampleLivingField([s],64,'sum',2.3);const small=hashes;hashes=0;
   model.sampleLivingField([s],512,'sum',2.3);assert.equal(hashes,small);assert.ok(hashes<50000,`${hashes} hashes`);
@@ -1251,4 +1250,31 @@ test('motion targets: neighbor snapshots stay unadvanced and out-of-domain stati
   const a=source({x:.5,y:.5,vx:0,vy:0}),b=source({id:'neighbor',x:2,y:.5,vx:9,vy:0,orbit:{phase:NaN}}),before=[{...a},{...b}];
   const proposed=advanceSourceTargets([a,b],[0],1/30,'collapse');assert.ok(proposed[0].x>.5);assert.deepEqual(plain(proposed[1]),plain(b));assert.equal(proposed[1].evaluate,b.evaluate);assert.deepEqual([a,b],before);
   assert.throws(()=>advanceSourceTargets([a],[1],.1,'drift'),/index/);
+});
+
+
+test('motion actors: pure data advances without an evaluator and preserves caller metadata',()=>{
+  const metadata=Object.freeze({kind:'painted-owner',label:'Saddle'});
+  const actor=()=>({id:'data-only',name:'Data only',x:.5,y:.5,vx:.1,vy:-.2,radius:.1,metadata});
+  for(const advance of [
+    actors=>advanceSourceActors(actors,.1,'drift',undefined,0,defaultMotionSettings),
+    actors=>advanceSources(actors,.1,'drift'),
+  ]){
+    const data=actor();advance([data]);
+    near(data.x,.51);near(data.y,.48);assert.equal(data.vx,.1);assert.equal(data.vy,-.2);
+    assert.equal(data.metadata,metadata);assert.equal('evaluate' in data,false);
+  }
+  const original=actor(),neighbor={...actor(),id:'neighbor',x:.8},before=[{...original},{...neighbor}];
+  const proposals=advanceSourceTargets([original,neighbor],[0],.1,'drift');
+  near(proposals[0].x,.51);near(proposals[0].y,.48);
+  assert.deepEqual(proposals[1],neighbor);assert.deepEqual([original,neighbor],before);
+  for(let i=0;i<proposals.length;i++){
+    assert.notEqual(proposals[i],[original,neighbor][i]);
+    assert.equal(proposals[i].metadata,metadata);assert.equal('evaluate' in proposals[i],false);
+  }
+  const path={cx:.5,cy:.5,rx:.2,ry:.1,angle:.3,phase:.4,speed:.7};
+  const orbiting={...actor(),orbit:path};advanceSources([orbiting],.2,'orbit');
+  near(orbiting.orbit.phase,.54);
+  const expected=orbitalPosition({...path,phase:.54});near(orbiting.x,expected.x);near(orbiting.y,expected.y);
+  assert.equal(orbiting.metadata,metadata);assert.equal(path.phase,.4);assert.equal('evaluate' in orbiting,false);
 });

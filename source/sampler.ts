@@ -1,11 +1,13 @@
-type SerializedSourceNode = Omit<SourceNode, 'evaluate'>;
-type SerializedGroupNode = Omit<GroupNode, 'children'> & { children: SerializedCompositionNode[] };
-type SerializedCompositionNode = SerializedSourceNode | SerializedGroupNode;
-type CompositionEstimateOptions = { mode: 'typical' | 'stress'; speed: number };
+import { isSourceColorMixMode } from './colors.ts';
+import type { SourceColorMixMode, SourcePhaseField } from './colors.ts';
+import type { CompositionFrame, CompositionMotion, CompositionNode, GroupNode, SourceNode, SerializedCompositionNode, SerializedGroupNode } from './composition.ts';
+import type { CombineMethod, FieldSource } from './field.ts';
+import type { FieldEstimateOptions } from './ranges.ts';
+export type CompositionEstimateOptions = { mode: 'typical' | 'stress'; speed: number };
 
-type FieldSamplerEstimate = { min: number; max: number; snapshots: number; samples: number };
+export type FieldSamplerEstimate = { min: number; max: number; snapshots: number; samples: number };
 
-function createFieldSampler(code: string, timeoutMs = 2000): {
+export function createFieldSampler(code: string | (() => Worker), timeoutMs = 2000): {
   readonly lastWorkerMs: number | null;
   sample(sources: FieldSource[], n: number, method: CombineMethod, t?: number): Promise<number[][] | null>;
   pick(sources: FieldSource[], x: number, y: number, t?: number): Promise<string | null>;
@@ -78,8 +80,11 @@ function createFieldSampler(code: string, timeoutMs = 2000): {
     const job = running;
     try {
       if (!worker) {
-        url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-        const instance = new Worker(url);
+        let instance: Worker;
+        if (typeof code === 'string') {
+          url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+          instance = new Worker(url);
+        } else instance = code();
         worker = instance;
         instance.onmessage = (event: MessageEvent<{ id: number; field?: Float64Array; sourceId?: string | null; pixels?: Uint8ClampedArray; phase?: SourcePhaseField; estimate?: FieldSamplerEstimate; workMs?: unknown; error?: string }>): void => {
           if (worker !== instance || !running || event.data?.id !== running.request.id) return;

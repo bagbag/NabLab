@@ -1,65 +1,70 @@
-type CompositionFrame = { x: number; y: number; size: number; rotation: number };
-type CompositionMotion = { mode: MotionMode | 'inherit'; settings?: MotionSettings };
-type SourceNode = FieldSource & { kind: 'source'; motion?: CompositionMotion; domain?: CompositionFrame };
-type GroupNode = {
+import { advanceSourceTargets, createCombiner, defaultMotionSettings, isSourceEnabled, motionSettingBounds, prepareLeafKernel, sampleLivingField, scaleSourceValue, validateLeafSource } from './field.ts';
+import type { CombineMethod, FieldSource, Formula, MotionActor, MotionMode, MotionSettings, OrbitPath, PreparedLeafKernel, WanderRegion } from './field.ts';
+export type CompositionFrame = { x: number; y: number; size: number; rotation: number };
+export type CompositionMotion = { mode: MotionMode | 'inherit'; settings?: MotionSettings };
+export type SourceNode = FieldSource & { kind: 'source'; motion?: CompositionMotion; domain?: CompositionFrame };
+export type GroupNode = {
   kind: 'group'; id: string; name: string; children: CompositionNode[]; method: CombineMethod;
   x: number; y: number; vx: number; vy: number; size: number; rotation: number;
   strength: number; offset: number; enabled?: boolean;
   motion: CompositionMotion; memberMotion: CompositionMotion; domain?: CompositionFrame;
   orbit?: OrbitPath; wander?: WanderRegion;
 };
-type CompositionNode = SourceNode | GroupNode;
+export type CompositionNode = SourceNode | GroupNode;
+export type SerializedSourceNode = Omit<SourceNode, 'evaluate'>;
+export type SerializedGroupNode = Omit<GroupNode, 'children'> & { children: SerializedCompositionNode[] };
+export type SerializedCompositionNode = SerializedSourceNode | SerializedGroupNode;
 // Factors are deliberately separate: a valid cancelling scalar tree can have overflowing diagnostic products.
-type CompositionLeaf = { source: FieldSource; gain: readonly number[] };
-const identityCompositionFrame: Readonly<CompositionFrame> = Object.freeze({ x: .5, y: .5, size: 1, rotation: 0 });
+export type CompositionLeaf = { source: FieldSource; gain: readonly number[] };
+export const identityCompositionFrame: Readonly<CompositionFrame> = Object.freeze({ x: .5, y: .5, size: 1, rotation: 0 });
 
-function sourceNode(source: FieldSource, options: Pick<SourceNode, 'motion' | 'domain'> = {}): SourceNode {
+export function sourceNode(source: FieldSource, options: Pick<SourceNode, 'motion' | 'domain'> = {}): SourceNode {
   return { ...source, ...options, kind: 'source' };
 }
-function groupNode(id: string, children: CompositionNode[] = [], options: Partial<Omit<GroupNode, 'kind' | 'id' | 'children'>> = {}): GroupNode {
+export function groupNode(id: string, children: CompositionNode[] = [], options: Partial<Omit<GroupNode, 'kind' | 'id' | 'children'>> = {}): GroupNode {
   return { kind: 'group', id, name: id, children, method: 'sum', x: .5, y: .5, vx: 0, vy: 0,
     size: 1, rotation: 0, strength: 1, offset: 0, motion: { mode: 'still' }, memberMotion: { mode: 'inherit' }, ...options };
 }
-function createComposition(flat: FieldSource[], method: CombineMethod = 'sum', motion: MotionMode = 'drift', settings: MotionSettings = defaultMotionSettings): GroupNode {
+export function createComposition(flat: FieldSource[], method: CombineMethod = 'sum', motion: MotionMode = 'drift', settings: MotionSettings = defaultMotionSettings): GroupNode {
   return groupNode('root', flat.map(source => sourceNode(source)), { name: 'Field', method, memberMotion: { mode: motion, settings: { ...settings } } });
 }
 
-function compositionTransformPoint(frame: CompositionFrame, x: number, y: number): {x:number;y:number} {
+export function compositionTransformPoint(frame: CompositionFrame, x: number, y: number): {x:number;y:number} {
   if(frame.size===1 && frame.rotation===0 && frame.x===.5 && frame.y===.5)return {x,y};
   const c=Math.cos(frame.rotation),s=Math.sin(frame.rotation),dx=x-.5,dy=y-.5;
   return {x:frame.x+frame.size*(c*dx-s*dy),y:frame.y+frame.size*(s*dx+c*dy)};
 }
-function compositionTransformVector(frame: CompositionFrame,x:number,y:number):{x:number;y:number} {
+export function compositionTransformVector(frame: CompositionFrame,x:number,y:number):{x:number;y:number} {
   const c=Math.cos(frame.rotation),s=Math.sin(frame.rotation);return {x:frame.size*(c*x-s*y),y:frame.size*(s*x+c*y)};
 }
-function composeCompositionFrames(parent:CompositionFrame,local:CompositionFrame):CompositionFrame {
+export function composeCompositionFrames(parent:CompositionFrame,local:CompositionFrame):CompositionFrame {
   const point=compositionTransformPoint(parent,local.x,local.y);
   return {...point,size:parent.size*local.size,rotation:parent.rotation+local.rotation};
 }
-function inverseCompositionFrame(frame:CompositionFrame):CompositionFrame {
+export function inverseCompositionFrame(frame:CompositionFrame):CompositionFrame {
   const size=1/frame.size,rotation=-frame.rotation,c=Math.cos(rotation),s=Math.sin(rotation),dx=.5-frame.x,dy=.5-frame.y;
   return {x:.5+size*(c*dx-s*dy),y:.5+size*(s*dx+c*dy),size,rotation};
 }
-function compositionNodeFrame(node:CompositionNode):CompositionFrame {
+export function compositionNodeFrame(node:CompositionNode):CompositionFrame {
   return {x:node.x,y:node.y,size:node.kind==='group'?node.size:node.radius,rotation:node.rotation ?? 0};
 }
-function validateCompositionFrame(frame:CompositionFrame):void {
+export function validateCompositionFrame(frame:CompositionFrame):void {
   if(!frame || ![frame.x,frame.y,frame.size,frame.rotation].every(Number.isFinite) || frame.size<=0)throw new Error('Composition frame requires finite coordinates, rotation and positive size');
 }
-const compositionMotionModes:readonly string[]=['drift','attract','repel','orbit','cursor','still','collapse','vortex','flow','wander','turbulent'];
-function validateCompositionMotion(binding:CompositionMotion | undefined):void {
+export const compositionMotionModes:readonly string[]=['drift','attract','repel','orbit','cursor','still','collapse','vortex','flow','wander','turbulent'];
+export function validateCompositionMotion(binding:CompositionMotion | undefined):void {
   if(binding===undefined)return;
   if(!binding || (binding.mode!=='inherit'&&!compositionMotionModes.includes(binding.mode)))throw new Error('Invalid composition motion');
   if(binding.settings!==undefined)for(const [key,min,max] of motionSettingBounds)if(!Number.isFinite(binding.settings[key])||binding.settings[key]<min||binding.settings[key]>max)throw new Error(`Motion setting '${key}' must be finite in [${min}, ${max}]`);
 }
-function validateComposition(root:GroupNode):void {
+export function validateComposition(root:GroupNode):void {
   if(!root || root.kind!=='group')throw new Error('Composition root must be a group');
   const ids=new Set<string>(),objects=new Set<CompositionNode>();
   const visit=(node:CompositionNode,active:boolean,parent:CompositionFrame):void=>{
     if(!node||typeof node!=='object'||objects.has(node))throw new Error('Composition must be a single-parent tree without cycles or shared nodes');
     objects.add(node);
     if(typeof node.id!=='string'||!node.id||ids.has(node.id))throw new Error(`Duplicate or invalid composition id '${node.id}'`);ids.add(node.id);
-    if(node.kind!=='source'&&node.kind!=='group')throw new Error(`Invalid node kind for '${node.id}'`);
+    if(node.kind!=='source'&&node.kind!=='group')throw new Error(`Invalid node kind for '${(node as {id:string}).id}'`);
     if(node.enabled!==undefined&&typeof node.enabled!=='boolean')throw new Error(`Invalid enabled flag for '${node.id}'`);
     active=active&&isSourceEnabled(node);
     let next=parent;
@@ -84,17 +89,17 @@ function validateComposition(root:GroupNode):void {
   visit(root,true,identityCompositionFrame);
   if(root.x!==.5||root.y!==.5||root.size!==1||root.rotation!==0||root.motion.mode!=='still')throw new Error('Composition root must have the identity frame and Still own motion');
 }
-function findCompositionNode(root:GroupNode,id:string):CompositionNode|null {
+export function findCompositionNode(root:GroupNode,id:string):CompositionNode|null {
   if(root.id===id)return root;
   for(const child of root.children){if(child.id===id)return child;if(child.kind==='group'){const found=findCompositionNode(child,id);if(found)return found;}}
   return null;
 }
-type ResolvedCompositionMotion={mode:MotionMode;settings:MotionSettings};
-function resolveCompositionMotion(binding:CompositionMotion|undefined,inherited:ResolvedCompositionMotion):ResolvedCompositionMotion {
+export type ResolvedCompositionMotion={mode:MotionMode;settings:MotionSettings};
+export function resolveCompositionMotion(binding:CompositionMotion|undefined,inherited:ResolvedCompositionMotion):ResolvedCompositionMotion {
   return {mode:!binding||binding.mode==='inherit'?inherited.mode:binding.mode,settings:binding?.settings??inherited.settings};
 }
-type CompositionWorldEntry={node:CompositionNode;parentId:string|null;frame:CompositionFrame;parentFrame:CompositionFrame;enabled:boolean;motion:ResolvedCompositionMotion;memberMotion:ResolvedCompositionMotion};
-function compositionWorldEntries(root:GroupNode):CompositionWorldEntry[] {
+export type CompositionWorldEntry={node:CompositionNode;parentId:string|null;frame:CompositionFrame;parentFrame:CompositionFrame;enabled:boolean;motion:ResolvedCompositionMotion;memberMotion:ResolvedCompositionMotion};
+export function compositionWorldEntries(root:GroupNode):CompositionWorldEntry[] {
   validateComposition(root);
   const entries:CompositionWorldEntry[]=[];
   const visit=(node:CompositionNode,parentId:string|null,parentFrame:CompositionFrame,active:boolean,inherited:ResolvedCompositionMotion):void=>{
@@ -106,21 +111,21 @@ function compositionWorldEntries(root:GroupNode):CompositionWorldEntry[] {
   };
   visit(root,null,identityCompositionFrame,true,{mode:'still',settings:defaultMotionSettings});return entries;
 }
-function transformCompositionOrbit(path:OrbitPath,frame:CompositionFrame):OrbitPath {
+export function transformCompositionOrbit(path:OrbitPath,frame:CompositionFrame):OrbitPath {
   const center=compositionTransformPoint(frame,path.cx,path.cy);return {...path,cx:center.x,cy:center.y,rx:path.rx*frame.size,ry:path.ry*frame.size,angle:path.angle+frame.rotation};
 }
-function transformCompositionWander(region:WanderRegion,frame:CompositionFrame):WanderRegion {
+export function transformCompositionWander(region:WanderRegion,frame:CompositionFrame):WanderRegion {
   const center=compositionTransformPoint(frame,region.cx,region.cy);return {...region,cx:center.x,cy:center.y,inner:region.inner*frame.size,outer:region.outer*frame.size};
 }
-function worldCompositionSource(node:SourceNode,parent:CompositionFrame):FieldSource {
+export function worldCompositionSource(node:SourceNode,parent:CompositionFrame):FieldSource {
   const position=compositionTransformPoint(parent,node.x,node.y),velocity=compositionTransformVector(parent,node.vx,node.vy);
-  const source:FieldSource={...cloneCompositionNode(node),x:position.x,y:position.y,vx:velocity.x,vy:velocity.y,radius:node.radius*parent.size,rotation:(node.rotation??0)+parent.rotation};
+  const source:FieldSource={...(cloneCompositionNode(node) as SourceNode),x:position.x,y:position.y,vx:velocity.x,vy:velocity.y,radius:node.radius*parent.size,rotation:(node.rotation??0)+parent.rotation};
   if(node.orbit)source.orbit=transformCompositionOrbit(node.orbit,parent);
   if(node.wander)source.wander=transformCompositionWander(node.wander,parent);
   return source;
 }
-type CompositionSelection={node:CompositionNode;parent:CompositionFrame;active:boolean};
-function compositionSelection(root:GroupNode,preview?:string):CompositionSelection {
+export type CompositionSelection={node:CompositionNode;parent:CompositionFrame;active:boolean};
+export function compositionSelection(root:GroupNode,preview?:string):CompositionSelection {
   let found:CompositionSelection|undefined;
   const visit=(node:CompositionNode,parent:CompositionFrame,active:boolean):void=>{
     active=active&&isSourceEnabled(node);
@@ -130,7 +135,7 @@ function compositionSelection(root:GroupNode,preview?:string):CompositionSelecti
   visit(root,identityCompositionFrame,true);
   if(!found)throw new Error(`Unknown preview node '${preview}'`);return found;
 }
-function compositionLeaves(root:GroupNode,preview?:string):CompositionLeaf[] {
+export function compositionLeaves(root:GroupNode,preview?:string):CompositionLeaf[] {
   validateComposition(root);const selected=compositionSelection(root,preview),leaves:CompositionLeaf[]=[];
   const visit=(node:CompositionNode,parent:CompositionFrame,gain:readonly number[]):void=>{
     if(!isSourceEnabled(node))return;
@@ -141,7 +146,7 @@ function compositionLeaves(root:GroupNode,preview?:string):CompositionLeaf[] {
   if(selected.active)visit(selected.node,selected.parent,[]);return leaves;
 }
 
-function sampleComposition(root:GroupNode,n:number,t=0,preview?:string):number[][] {
+export function sampleComposition(root:GroupNode,n:number,t=0,preview?:string):number[][] {
   validateComposition(root);
   if(!Number.isSafeInteger(n)||n<2)throw new Error('Grid size n must be an integer of at least 2');
   if(!Number.isFinite(t)||t<0)throw new Error('Simulation time t must be finite and nonnegative');
@@ -183,7 +188,7 @@ function sampleComposition(root:GroupNode,n:number,t=0,preview?:string):number[]
   return field;
 }
 
-function cloneCompositionNode(node:CompositionNode):CompositionNode {
+export function cloneCompositionNode(node:CompositionNode):CompositionNode {
   const next={...node} as CompositionNode;
   if(node.motion){next.motion={...node.motion};if(node.motion.settings)next.motion.settings={...node.motion.settings};}
   if(node.domain)next.domain={...node.domain};if(node.orbit)next.orbit={...node.orbit};if(node.wander)next.wander={...node.wander};
@@ -193,12 +198,12 @@ function cloneCompositionNode(node:CompositionNode):CompositionNode {
   }
   return next;
 }
-function sameCompositionValue(a:unknown,b:unknown):boolean {
+export function sameCompositionValue(a:unknown,b:unknown):boolean {
   if(Object.is(a,b))return true;if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
   const left=Object.keys(a),right=Object.keys(b);if(left.length!==right.length)return false;
   return left.every(key=>Object.prototype.hasOwnProperty.call(b,key)&&sameCompositionValue((a as Record<string,unknown>)[key],(b as Record<string,unknown>)[key]));
 }
-function reuseCompositionBranches(previous:CompositionNode,next:CompositionNode):CompositionNode {
+export function reuseCompositionBranches(previous:CompositionNode,next:CompositionNode):CompositionNode {
   if(sameCompositionValue(previous,next))return previous;
   if(previous.kind==='group'&&next.kind==='group'){
     const old=new Map(previous.children.map(child=>[child.id,child]));
@@ -206,10 +211,10 @@ function reuseCompositionBranches(previous:CompositionNode,next:CompositionNode)
   }
   return next;
 }
-function compositionSources(root:GroupNode):SourceNode[] {
+export function compositionSources(root:GroupNode):SourceNode[] {
   const sources:SourceNode[]=[];const visit=(node:CompositionNode):void=>{if(node.kind==='source')sources.push(node);else node.children.forEach(visit);};visit(root);return sources;
 }
-function mapComposition(root:GroupNode,mapper:(node:CompositionNode)=>CompositionNode|void):GroupNode {
+export function mapComposition(root:GroupNode,mapper:(node:CompositionNode)=>CompositionNode|void):GroupNode {
   validateComposition(root);
   const visit=(node:CompositionNode):CompositionNode=>{
     if(node.kind==='group')node.children=node.children.map(visit);
@@ -217,24 +222,24 @@ function mapComposition(root:GroupNode,mapper:(node:CompositionNode)=>Compositio
   };
   const result=visit(cloneCompositionNode(root));if(result.kind!=='group')throw new Error('Composition root must remain a group');validateComposition(result);return reuseCompositionBranches(root,result) as GroupNode;
 }
-function updateCompositionNode(root:GroupNode,id:string,update:(node:CompositionNode)=>CompositionNode|void):GroupNode {
+export function updateCompositionNode(root:GroupNode,id:string,update:(node:CompositionNode)=>CompositionNode|void):GroupNode {
   const original=findCompositionNode(root,id);if(!original)throw new Error(`Unknown composition node '${id}'`);
   const draft=cloneCompositionNode(original),next=update(draft)??draft;
   if(next.id!==id||next.kind!==original.kind)throw new Error('Updates must preserve node id and kind');
   return mapComposition(root,node=>node.id===id?next:node);
 }
-function addCompositionNode(root:GroupNode,parentId:string,node:CompositionNode,index?:number):GroupNode {
+export function addCompositionNode(root:GroupNode,parentId:string,node:CompositionNode,index?:number):GroupNode {
   return updateCompositionNode(root,parentId,parent=>{
     if(parent.kind!=='group')throw new Error('New parent must be a group');
     const at=index??parent.children.length;if(!Number.isSafeInteger(at)||at<0||at>parent.children.length)throw new Error('Invalid child index');
     const children=parent.children.slice();children.splice(at,0,node);return {...parent,children};
   });
 }
-function deleteCompositionNodes(root:GroupNode,ids:readonly string[]):GroupNode {
+export function deleteCompositionNodes(root:GroupNode,ids:readonly string[]):GroupNode {
   const remove=new Set(ids);for(const id of remove)if(id===root.id||!findCompositionNode(root,id))throw new Error(`Cannot delete composition node '${id}'`);
   return mapComposition(root,node=>node.kind==='group'&&node.children.some(child=>remove.has(child.id))?{...node,children:node.children.filter(child=>!remove.has(child.id))}:node);
 }
-function reframeCompositionNode(node:CompositionNode,oldParent:CompositionFrame,newParent:CompositionFrame):CompositionNode {
+export function reframeCompositionNode(node:CompositionNode,oldParent:CompositionFrame,newParent:CompositionFrame):CompositionNode {
   const frame=composeCompositionFrames(inverseCompositionFrame(newParent),oldParent),point=compositionTransformPoint(frame,node.x,node.y),velocity=compositionTransformVector(frame,node.vx,node.vy);
   const shared={x:point.x,y:point.y,vx:velocity.x,vy:velocity.y,rotation:(node.rotation??0)+frame.rotation,domain:composeCompositionFrames(frame,node.domain??identityCompositionFrame)};
   const next:CompositionNode=node.kind==='source'?{...node,...shared,radius:node.radius*frame.size}:{...node,...shared,size:node.size*frame.size};
@@ -242,14 +247,14 @@ function reframeCompositionNode(node:CompositionNode,oldParent:CompositionFrame,
   if(node.wander)next.wander=transformCompositionWander(node.wander,frame);
   return next;
 }
-function reparentCompositionNode(root:GroupNode,id:string,parentId:string,index?:number):GroupNode {
+export function reparentCompositionNode(root:GroupNode,id:string,parentId:string,index?:number):GroupNode {
   const entries=compositionWorldEntries(root),entry=entries.find(entry=>entry.node.id===id),parent=entries.find(entry=>entry.node.id===parentId);
   if(!entry||!parent||parent.node.kind!=='group'||entry.node===root)throw new Error('Invalid reparent reference');
   if(entry.node.kind==='group'&&findCompositionNode(entry.node,parentId))throw new Error('Reparenting cannot create a cycle');
   const node=reframeCompositionNode(entry.node,entry.parentFrame,parent.frame),removed=deleteCompositionNodes(root,[id]);
   return addCompositionNode(removed,parentId,node,index);
 }
-function groupCompositionNodes(root:GroupNode,ids:readonly string[],groupId:string,options:Partial<Omit<GroupNode,'kind'|'id'|'children'>>={}):GroupNode {
+export function groupCompositionNodes(root:GroupNode,ids:readonly string[],groupId:string,options:Partial<Omit<GroupNode,'kind'|'id'|'children'>>={}):GroupNode {
   validateComposition(root);if(!ids.length||findCompositionNode(root,groupId))throw new Error('Grouping requires selected nodes and a fresh group id');
   const entries=compositionWorldEntries(root),byId=new Map(entries.map(entry=>[entry.node.id,entry]));
   for(const id of ids)if(id===root.id||!byId.has(id))throw new Error(`Invalid grouping node '${id}'`);
@@ -266,26 +271,26 @@ function groupCompositionNodes(root:GroupNode,ids:readonly string[],groupId:stri
   const at=Math.min(...chosen.map(entry=>container.children.findIndex(child=>child.id===directBranch(entry))));
   const removed=deleteCompositionNodes(root,chosen.map(entry=>entry.node.id));return addCompositionNode(removed,parent.node.id,group,Math.min(at,(findCompositionNode(removed,parent.node.id) as GroupNode).children.length));
 }
-function ungroupCompositionNode(root:GroupNode,id:string):GroupNode {
+export function ungroupCompositionNode(root:GroupNode,id:string):GroupNode {
   const entries=compositionWorldEntries(root),entry=entries.find(entry=>entry.node.id===id);
   if(!entry||entry.node.kind!=='group'||entry.parentId===null)throw new Error('Ungroup requires a non-root group');
   const parent=findCompositionNode(root,entry.parentId) as GroupNode,children=entry.node.children.map(child=>reframeCompositionNode(child,entry.frame,entry.parentFrame)),at=parent.children.findIndex(child=>child.id===id);
   return updateCompositionNode(root,parent.id,node=>{const group=node as GroupNode,next=group.children.slice();next.splice(at,1,...children);return {...group,children:next};});
 }
 
-function compositionActorRadius(node:CompositionNode):number {
+export function compositionActorRadius(node:CompositionNode):number {
   if(node.kind==='source')return node.radius;
   let extent=.05;for(const child of node.children)if(isSourceEnabled(child))extent=Math.max(extent,Math.hypot(child.x-.5,child.y-.5)+compositionActorRadius(child));
   return node.size*extent;
 }
-const compositionActorEvaluate:Formula=()=>0;
-function compositionActor(node:CompositionNode,frame:CompositionFrame):FieldSource {
+export const compositionActorEvaluate:Formula=()=>0;
+export function compositionActor(node:CompositionNode,frame:CompositionFrame):FieldSource {
   const inverse=inverseCompositionFrame(frame),point=compositionTransformPoint(inverse,node.x,node.y),velocity=compositionTransformVector(inverse,node.vx,node.vy);
   const actor:FieldSource={id:node.id,name:node.name,x:point.x,y:point.y,vx:velocity.x,vy:velocity.y,radius:compositionActorRadius(node)/frame.size,strength:1,shape:'custom',code:'',evaluate:compositionActorEvaluate};
   if(node.orbit)actor.orbit=transformCompositionOrbit(node.orbit,inverse);
   if(node.wander)actor.wander=transformCompositionWander(node.wander,inverse);return actor;
 }
-function snapCompositionMotionRoundoff(actor:FieldSource):void {
+export function snapCompositionMotionRoundoff(actor:MotionActor):void {
   const tolerance=64*Number.EPSILON;
   const unit=(value:number):number=>value<0&&value>=-tolerance?0:value>1&&value<=1+tolerance?1:value;
   actor.x=unit(actor.x);actor.y=unit(actor.y);
@@ -305,7 +310,7 @@ function snapCompositionMotionRoundoff(actor:FieldSource):void {
     }
   }
 }
-function normalizeTargetDomain(node:CompositionNode,siblings:readonly CompositionNode[],target?:{x:number;y:number}):{actors:FieldSource[];index:number;domain:CompositionFrame;target?:{x:number;y:number}} {
+export function normalizeTargetDomain(node:CompositionNode,siblings:readonly CompositionNode[],target?:{x:number;y:number}):{actors:FieldSource[];index:number;domain:CompositionFrame;target?:{x:number;y:number}} {
   const domain=node.domain??identityCompositionFrame,actors=siblings.map(sibling=>compositionActor(sibling,domain)),index=siblings.indexOf(node);
   if(index<0)throw new Error('Motion target is not an immediate sibling');
   snapCompositionMotionRoundoff(actors[index]);
@@ -313,7 +318,7 @@ function normalizeTargetDomain(node:CompositionNode,siblings:readonly Compositio
   if(normalized){normalized.x=Math.max(0,Math.min(1,normalized.x));normalized.y=Math.max(0,Math.min(1,normalized.y));}
   return {actors,index,domain,target:normalized};
 }
-function advanceComposition(root:GroupNode,dt:number,target?:{x:number;y:number},time=0):GroupNode {
+export function advanceComposition(root:GroupNode,dt:number,target?:{x:number;y:number},time=0):GroupNode {
   validateComposition(root);
   if(!Number.isFinite(dt)||dt<0||!Number.isFinite(time)||time<0)throw new Error('Composition motion requires finite nonnegative dt and time');
   if(target!==undefined&&(!target||!Number.isFinite(target.x)||!Number.isFinite(target.y)||target.x<0||target.x>1||target.y<0||target.y>1))throw new Error('Motion target must have finite coordinates in [0, 1]');

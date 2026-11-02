@@ -1,15 +1,13 @@
-import { test } from 'node:test';
+import { readLegacySource } from './legacy-source.mjs';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 
-const paletteCode = stripTypeScriptTypes(readFileSync(new URL('../palettes.ts', import.meta.url), 'utf8'), { mode: 'strip' });
-const { fieldPalettes, fieldPalette, paletteIndexer, paletteIndex, paletteColor, paletteGradient, paletteNotices } = runInNewContext(
-  paletteCode + '\n({fieldPalettes,fieldPalette,paletteIndexer,paletteIndex,paletteColor,paletteGradient,paletteNotices})',
-  { Uint8ClampedArray },
-);
+const paletteCode = stripTypeScriptTypes(readLegacySource(new URL('../palettes.ts', import.meta.url), 'utf8'), { mode: 'strip' });
+import { fieldPalettes, fieldPalette, paletteIndexer, paletteIndex, paletteColor, paletteGradient, paletteNotices } from '../palettes.ts';
 const hex = (id, index) => '#' + Buffer.from(fieldPalette(id).rgba.slice(index * 4, index * 4 + 3)).toString('hex');
 
 // Independent fixtures: original rows in Matplotlib v3.10.7 _cm_listed.py and

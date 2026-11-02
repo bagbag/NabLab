@@ -1,23 +1,40 @@
 # Marching Squares Explorer
 
-Open `marching-squares.html` directly in a browser. The page contains its CSS, JavaScript, worker code, palettes and notices; no server or runtime dependencies are required. Build output stays at this stable path so F5 loads the latest build. The root currently serves V4 preview 3 (`versions/marching-squares-v4-preview3.html`), checked on desktop and mobile. Frozen v3 and v2 remain under `versions/`. This intermediate includes nested groups, canvas edit handles and linked comparison; the broader GPU/field integration is the next phase.
+Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or another static host. `index.html` contains the complete explorer; `gpu-preview.html` is the temporary GPU migration preview. The complete explorer retains scenes, nested groups, edit handles and linked comparison while GPU parity is built. Frozen standalone v2, v3 and V4 preview 3 remain under `versions/`.
+
+The latest frozen intermediate is [V4 preview 4](versions/v4-preview4/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview4/gpu-preview.html). It includes the standard build, Pan/Edit cleanup and the initial Preact/GPU vertical slice. All 686 normal parallel tests, four static-subpath browser checks and strict typechecks pass. The broader field kernels and library experiments are not yet exposed in this intermediate.
 
 ## Build and test
 
-Use Node.js 26:
+Use Node.js 26 and pnpm (the exact manager version is pinned in `package.json`):
 
 ```sh
-node build.mjs
-node --test source/test/*.test.mjs
+pnpm install --frozen-lockfile
+pnpm build
+pnpm test
+pnpm exec playwright install chromium firefox
+pnpm test:browser
+pnpm test:e2e
+pnpm typecheck
+pnpm dev
+pnpm preview
 ```
 
-The default build strips TypeScript and writes identical standalone files to `marching-squares.html` and `dist/index.html`. Publish the contents of `dist/` to a static host such as GitHub Pages; no backend, server process or root-relative assets are required. An explicit output argument writes only that candidate path. No package installation is needed. `source/index.html` owns markup and styles; `source/main.ts` owns the controller and Canvas 2D renderer. `field.ts` owns native functions, prepared sampling and motion kernels; `composition.ts` owns the canonical nested tree, transforms, reducers and immutable edits; `sampler.ts` and `field-worker.ts` own worker requests. `ranges.ts` and `auto-threshold.ts` own range analysis; `visuals.ts`, `colors.ts` and `palettes.ts` own visualization calculations. `scenes.ts` owns complete scene profiles. Tests live in `source/test/`.
+Standard `vite build` compiles the TypeScript modules, styles and workers into `dist/`. Worker imports use Vite's supported `?worker` form with external worker assets. There is no custom bundler, single-file packager, worker-source loader or dependency patch. Publish the entire contents of `dist/`; relative assets support project subpaths. `pnpm dev` serves source modules and `pnpm preview` serves the built site. Use HTTP rather than opening the new pages with `file://`. Runtime licenses ship in `RUNTIME-LICENSES.txt`; palette notices remain available in the UI.
 
-Unit tests simulate UI/canvas state; worker tests run real Node workers. Browser acceptance uses Playwright against the generated file, with desktop and emulated touch layouts. Browser launch requires elevated sandbox permissions in this development environment. Temporary screenshots, profiling scripts and logs live in ignored `.scratch/`.
+The approved toolchain is pinned in `pnpm-lock.yaml`; use pnpm rather than npm. Strict application, worker, browser-test and configuration checks pass. Node-only packaging tests use JavaScript, so no additional Node typings dependency is needed. Preact + Signals and GPU execution are being integrated in a bounded preview before the complete current application is replaced.
+
+`source/index.html` owns markup and styles; `source/main.ts` owns the controller and Canvas 2D renderer. `field.ts` owns native functions, prepared sampling and motion kernels; `composition.ts` owns the canonical nested tree, transforms, reducers and immutable edits; `sampler.ts` and `field-worker.ts` own worker requests. `ranges.ts` and `auto-threshold.ts` own range analysis; `visuals.ts`, `colors.ts` and `palettes.ts` own visualization calculations. `scenes.ts` owns complete scene profiles. Tests live in `source/test/`.
+
+Vitest runs model, simulated UI/canvas and real Node-worker tests. Its Playwright browser project imports numerical/runtime modules and loads the built pages for GUI integration in Chromium and Firefox; browser/all scripts build first. `test:e2e` checks both static pages and worker assets under a project subpath, blocking requests outside that subpath. Release acceptance also covers desktop and emulated touch layouts. Installations and browser launch require elevated sandbox permissions in this development environment. Temporary screenshots, profiling scripts and logs live in ignored `.scratch/`.
+
+Chromium tests select Playwright's `chromium` channel (full Chromium in new headless mode). The default headless shell used SwiftShader on this host and stalled unrelated checks behind dense contour draws; the full browser uses Metal here. This setting does not guarantee hardware acceleration on every machine. Firefox keeps its normal launcher; concurrency, deadlines and assertions are unchanged.
+
+The temporary GPU preview supports moving Gaussian/group fields, custom JavaScript, a painted saddle, up to 1024 display samples, heatmap/fill/classic contours, actual GPU cell inspection, per-frame Auto, property undo/redo and versioned recipe save/open. Native fields and rendering stay in an OffscreenCanvas worker; custom code runs in a separate terminable worker. It does not yet include the complete explorer's scene/Look catalog, canvas gestures or comparison. Those migrate before this preview replaces the complete entry.
 
 ## Workspace and controls
 
-Scene and Look controls stay above the canvas. Edit/Inspect/Pan, playback, speed and Zoom/Fit share one wrapping toolbar in the render panel; samples, combination, preview, motion and threshold sit in Field. The right side shows the contextual editor and expanded Field settings/Layers; narrow screens stack them below the plot. Edit shows sources or paint tools. Inspect shows the selected cell, classifications, case number and optional enlarged diagram. Only Inspect highlights that cell.
+Scene and Look controls stay above the canvas. Pan/Edit/Inspect, playback, speed and Zoom/Fit share one wrapping toolbar in the render panel; samples, combination, preview, motion and threshold sit in Field. Pan is the default; canvas transform handles and painting appear only in Edit. Contour Lab starts in Inspect. The right side shows the contextual editor and expanded Field settings/Layers; narrow screens stack them below the plot. Inspect shows the selected cell, classifications, case number and optional enlarged diagram. Only Inspect highlights that cell.
 
 Choose 16, 17, 32, 64, 128, 256 or 512 samples per axis. There are one fewer cells per axis: 16 samples put a cell at the center, while 17 put a sample at the center and give 16 cells. Most scene changes preserve your chosen sample count. Contour Lab temporarily uses 17 for cell inspection; leaving it restores your preference. Painted mode starts with 16 samples.
 
@@ -75,7 +92,7 @@ Overlapping live edits compose in one desired scene. Sampling and scene metadata
 
 ## Performance
 
-The renderer uses Canvas 2D, cached grid/contour geometry, reusable image buffers, batched point/arrow drawing and idle redraw suppression. Paused level contours can reuse one raster across threshold changes; animated fields draw them directly. Native Gaussian and noise grids reuse repeated calculations. Field, color and phase results use transferable buffers; public field rows remain ordinary arrays. SharedArrayBuffer is not used: the standalone file does not provide cross-origin isolation. Transfer avoids cloning the large payload, while packing/unpacking and drawing still cost time.
+The complete explorer currently uses Canvas 2D, cached grid/contour geometry, reusable image buffers, batched point/arrow drawing and idle redraw suppression. Paused level contours can reuse one raster across threshold changes; animated fields draw them directly. Native Gaussian and noise grids reuse repeated calculations. Field, color and phase results use transferable buffers; public field rows remain ordinary arrays. SharedArrayBuffer is not used; the default static deployment does not configure cross-origin isolation. Transfer avoids cloning large payloads, while packing/unpacking and drawing still cost time. The GPU preview keeps native fields and rendering in its execution worker instead.
 
 On this machine, Chromium Terrain at 512 samples reduced worker sampling from about 20.6 to 8.7 ms and round-trip time from 32.9 to 17 ms after native-grid reuse and packed transfers. These measurements exclude drawing; terrain levels still add substantial rendering cost. Firefox Canvas paths remain substantially slower in several dense scenes. Cold Waves startup and high-resolution animation remain performance investigation targets; no fixed FPS promise is made. The production renderer remains Canvas 2D. GPU-native Float32 sampling with worker-owned OffscreenCanvas and CPU custom-JavaScript inputs is being evaluated in a separate [rendering experiment](docs/rendering-experiment.md). Broader [field experiments](docs/field-experiments.md) also run separately; the remaining work and proposals are owned by [TODO.md](TODO.md).
 

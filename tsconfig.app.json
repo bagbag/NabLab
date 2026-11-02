@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2023",
+      "DOM"
+    ],
+    "types": [],
+    "strict": true,
+    "noEmit": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": false,
+    "allowImportingTsExtensions": true
+  },
+  "files": [
+    "source/main.ts",
+    "source/vite-env.d.ts",
+    "source/runtime/custom-supervisor.ts",
+    "source/model/scalar-document.ts",
+    "source/runtime/scalar-session.ts",
+    "source/app/gpu-preview.ts"
+  ]
+}

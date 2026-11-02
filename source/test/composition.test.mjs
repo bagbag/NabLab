@@ -1,11 +1,8 @@
-import {test} from 'node:test';
+import {test} from 'vitest';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {stripTypeScriptTypes} from 'node:module';
-import {runInNewContext} from 'node:vm';
-const names=['sourceNode','groupNode','createComposition','validateComposition','compositionLeaves','compositionWorldEntries','sampleComposition','advanceComposition','findCompositionNode','mapComposition','updateCompositionNode','addCompositionNode','deleteCompositionNodes','groupCompositionNodes','reparentCompositionNode','ungroupCompositionNode','normalizeTargetDomain','createSources','sourceFormulas','sampleLivingField','advanceSources','advanceSourceTargets','prepareLeafKernel','leafLocalCoordinates','defaultMotionSettings','orbitalPosition'];
-const model=runInNewContext(stripTypeScriptTypes(readFileSync(new URL('../field.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../composition.ts',import.meta.url),'utf8'))+'\n({'+names.join(',')+'})');
-const {sourceNode,groupNode,createComposition,validateComposition,compositionLeaves,compositionWorldEntries,sampleComposition,advanceComposition,findCompositionNode,mapComposition,updateCompositionNode,addCompositionNode,deleteCompositionNodes,groupCompositionNodes,reparentCompositionNode,ungroupCompositionNode,normalizeTargetDomain,createSources,sourceFormulas,sampleLivingField,advanceSources,advanceSourceTargets,prepareLeafKernel,leafLocalCoordinates,defaultMotionSettings,orbitalPosition}=model;
+import { sourceNode, groupNode, createComposition, validateComposition, compositionLeaves, compositionWorldEntries, sampleComposition, advanceComposition, findCompositionNode, mapComposition, updateCompositionNode, addCompositionNode, deleteCompositionNodes, groupCompositionNodes, reparentCompositionNode, ungroupCompositionNode, normalizeTargetDomain } from '../composition.ts';
+import { createSources, sourceFormulas, sampleLivingField, advanceSources, advanceSourceTargets, prepareLeafKernel, leafLocalCoordinates, defaultMotionSettings, orbitalPosition } from '../field.ts';
+
 const plain=x=>JSON.parse(JSON.stringify(x));
 const near=(a,b,eps=1e-12)=>assert.ok(Math.abs(a-b)<=eps,`${a} ≈ ${b}`);
 const constant=(id,value,options={})=>sourceNode({...createSources()[0],id,name:id,x:.5,y:.5,vx:0,vy:0,radius:.1,shape:'custom',evaluate:()=>value,...options});

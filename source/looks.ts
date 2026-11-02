@@ -1,7 +1,10 @@
-type FieldView='shadingNone'|'solid'|'heatmap'|'mix'|'phase'|'direction';
-const lookKeys=['shading','cyclicIntensity','palette','colorRange','fixedColorBounds','levelCount','arrowDensity','colorBoost','coloredLevels','mixMode','levels','gradient','overlays'] as const;
-type LookSettings=Pick<SceneDefinition,typeof lookKeys[number]>;
-const lookPresets=[
+import { sourceFormulas } from './field.ts';
+import type { FieldSource } from './field.ts';
+import type { SceneDefinition } from './scenes.ts';
+export type FieldView='shadingNone'|'solid'|'heatmap'|'mix'|'phase'|'direction';
+export const lookKeys=['shading','cyclicIntensity','palette','colorRange','fixedColorBounds','levelCount','arrowDensity','colorBoost','coloredLevels','mixMode','levels','gradient','overlays'] as const;
+export type LookSettings=Pick<SceneDefinition,typeof lookKeys[number]>;
+export const lookPresets=[
   {id:'recommended',name:'Scene recommended',group:'Scene'},
   {id:'outline',name:'Contour outlines',group:'Overview'},
   {id:'filled',name:'Threshold fill',group:'Overview'},
@@ -14,10 +17,10 @@ const lookPresets=[
   {id:'phase-amplitude',name:'Phase × amplitude',group:'Cyclic'},
   {id:'samples',name:'Sample study',group:'Study'},
 ] as const;
-function copyLook(profile:LookSettings):LookSettings{
+export function copyLook(profile:LookSettings):LookSettings{
   return {...Object.fromEntries(lookKeys.map(key=>[key,profile[key]])),cyclicIntensity:profile.cyclicIntensity??'magnitude',overlays:{...profile.overlays},...(profile.fixedColorBounds?{fixedColorBounds:{...profile.fixedColorBounds}}:{})} as LookSettings;
 }
-function createLook(id:string,scene:SceneDefinition):LookSettings{
+export function createLook(id:string,scene:SceneDefinition):LookSettings{
   if(!lookPresets.some(look=>look.id===id))throw new Error(`Unknown look '${id}'`);
   if(id==='recommended')return copyLook(scene);
   const signed=scene.bounds.min<0;
@@ -36,9 +39,9 @@ function createLook(id:string,scene:SceneDefinition):LookSettings{
   }
   return look;
 }
-function lookAvailable(id:string,sources:FieldSource[],living:boolean):boolean{
+export function lookAvailable(id:string,sources:FieldSource[],living:boolean):boolean{
   if(id==='recommended'||id==='source-colors')return living;
   if(id==='wave-phase'||id==='phase-amplitude')return living&&sources.some(source=>source.enabled!==false&&sourceFormulas.some(preset=>preset.id===source.shape&&preset.supportsPhase));
   return true;
 }
-function paletteDefaultBounds(id:string):{min:number;max:number}{return id==='berlin'?{min:-1,max:1}:{min:0,max:1};}
+export function paletteDefaultBounds(id:string):{min:number;max:number}{return id==='berlin'?{min:-1,max:1}:{min:0,max:1};}

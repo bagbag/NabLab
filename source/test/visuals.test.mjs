@@ -1,11 +1,11 @@
-import { test } from 'node:test';
+import { readLegacySource } from './legacy-source.mjs';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { createContext, runInContext } from 'node:vm';
 
 const context = createContext({});
-runInContext(stripTypeScriptTypes(readFileSync(new URL('../visuals.ts', import.meta.url), 'utf8')), context);
+runInContext(stripTypeScriptTypes(readLegacySource(new URL('../visuals.ts', import.meta.url), 'utf8')), context);
 const { contourCell, extractLevelContours, gradientAt } = runInContext('({contourCell,extractLevelContours,gradientAt})', context);
 const evaluate = source => runInContext(source,context);
 const plain = value => JSON.parse(JSON.stringify(value));

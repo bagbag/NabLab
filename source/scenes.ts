@@ -1,4 +1,10 @@
-type SceneDefinition = {
+import type { SourceColorMixMode } from './colors.ts';
+import { compositionSources, createComposition, groupNode, sourceNode, validateComposition } from './composition.ts';
+import type { GroupNode, SourceNode } from './composition.ts';
+import { createSources, defaultMotionSettings, orbitalPosition, sourceFormulas } from './field.ts';
+import type { CombineMethod, FieldSource, MotionMode, MotionSettings, OrbitPath } from './field.ts';
+import type { FieldView } from './looks.ts';
+export type SceneDefinition = {
   root:GroupNode;
   readonly sources:SourceNode[];
   n:number;
@@ -30,7 +36,7 @@ type SceneDefinition = {
   description:string;
 };
 
-const scenePresets:readonly {id:string;name:string;description:string;group:string}[]=Object.freeze([
+export const scenePresets:readonly {id:string;name:string;description:string;group:string}[]=Object.freeze([
   {id:'droplets',group:'Sources & motion',name:'Droplets',description:'Three drifting Gaussian droplets merge and separate at the threshold.'},
   {id:'nucleus',group:'Illustrations',name:'Nucleus',description:'A carbon-12 illustration: six protons, six neutrons and six electrons wander within separate bounded regions. Not a physical simulation.'},
   {id:'cluster',group:'Sources & motion',name:'Cluster',description:'Seven overlapping droplets form an attracting cluster with a visible field gradient.'},
@@ -56,7 +62,7 @@ const scenePresets:readonly {id:string;name:string;description:string;group:stri
   {id:'solar-system',group:'Illustrations',name:'Solar system',description:'The Sun and eight named planets follow compressed illustrative orbits. Sizes, distances and periods are not to scale; this is not a physical simulation.'},
 ].map(preset=>Object.freeze(preset)));
 
-function createScene(id:string,seed=1):SceneDefinition {
+export function createScene(id:string,seed=1):SceneDefinition {
   if(!Number.isInteger(seed)||seed<0||seed>0xffffffff)throw new Error('Scene seed must be an unsigned 32-bit integer');
   const preset=scenePresets.find(scene=>scene.id===id);
   if(!preset)throw new Error(`Unknown scene '${String(id)}'`);

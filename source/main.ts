@@ -1,3 +1,21 @@
+import { defaultAutoThresholdConfig, updateAutoThreshold } from './auto-threshold.ts';
+import type { AutoThresholdConfig, AutoThresholdRule, AutoThresholdState } from './auto-threshold.ts';
+import { sourceColorHex, sourceColorPalette } from './colors.ts';
+import type { SourceColorMixMode } from './colors.ts';
+import { addCompositionNode, advanceComposition, composeCompositionFrames, compositionActorEvaluate, compositionActorRadius, compositionTransformPoint, compositionTransformVector, compositionWorldEntries, deleteCompositionNodes, findCompositionNode, groupCompositionNodes, groupNode, identityCompositionFrame, inverseCompositionFrame, mapComposition, reparentCompositionNode, resolveCompositionMotion, sourceNode, transformCompositionOrbit, transformCompositionWander, ungroupCompositionNode, updateCompositionNode, worldCompositionSource } from './composition.ts';
+import type { CompositionMotion, CompositionNode, CompositionWorldEntry, GroupNode, ResolvedCompositionMotion, SourceNode } from './composition.ts';
+import { defaultMotionSettings, sourceFormulas } from './field.ts';
+import type { CombineMethod, FieldSource, MotionMode, MotionSettings } from './field.ts';
+import { copyLook, createLook, lookAvailable, lookKeys, lookPresets, paletteDefaultBounds } from './looks.ts';
+import type { FieldView, LookSettings } from './looks.ts';
+import { fieldPalette, fieldPalettes, paletteColor, paletteGradient, paletteIndexer } from './palettes.ts';
+import { deriveCompositionBounds } from './ranges.ts';
+import { createFieldSampler } from './sampler.ts';
+import { createScene, scenePresets } from './scenes.ts';
+import type { SceneDefinition } from './scenes.ts';
+import { contourCell, createGradientSampler, extractLevelContours, fieldDirections, fittedFieldRange, gradientArrowStyle } from './visuals.ts';
+import type { ContourCell, ContourPoint } from './visuals.ts';
+import FieldWorker from './field-worker.ts?worker';
 type Point = { x: number; y: number };
 type Cell=ContourCell;
 const elementCache=new Map<string,HTMLElement>();
@@ -55,8 +73,7 @@ let preferredResolution=64;
 let field: number[][] = [];
 let selected: Point | null = null;
 let hover: Point | null = null;
-let mode: 'draw' | 'inspect' = 'draw';
-let panEnabled = false;
+let mode: 'pan' | 'draw' | 'inspect' = 'pan';
 let activePointer: number | null = null;
 let gesture: 'paint' | 'source' | 'pan' | 'pick' | 'transform' | null = null;
 let previousPointer: {clientX:number;clientY:number} | null = null;
@@ -160,9 +177,9 @@ async function applyLook(id:string):Promise<void>{
 let editorRevision=0;
 let refreshEditorVersion:number|null=null;
 let samplesPending = 0;
-const sampler = createFieldSampler(fieldWorkerCode);
-const picker = createFieldSampler(fieldWorkerCode);
-const estimator=createFieldSampler(fieldWorkerCode);
+const sampler = createFieldSampler(() => new FieldWorker());
+const picker = createFieldSampler(() => new FieldWorker());
+const estimator=createFieldSampler(() => new FieldWorker());
 const enabled = (id: string) => byId<HTMLInputElement>(id).checked;
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const sampleValue=(value:number)=>Math.abs(value)<.005?'0.00':value.toFixed(2);
@@ -248,7 +265,8 @@ async function computeLiving(patch: Partial<LivingScene> = {}, kind: 'edit'|'tic
 }
 function reset(): void {
   if (experiment !== 'painted') return;
-  finishStroke(); undoHistory.length = 0;
+  setInteractionMode('pan');
+  undoHistory.length = 0;
   field = Array.from({length:n},(_,y)=>Array.from({length:n},(_,x)=>{
     const gx=x/(n-1)*14, gy=y/(n-1)*14;
     if (preset.value==='empty') return 0;
@@ -472,7 +490,7 @@ function renderNow(forceUI=true,targetCanvas:HTMLCanvasElement=canvas,override?:
   const canvas=targetCanvas,ctx=opaque2D(canvas),primary=canvas===byId('canvas');
   const living=experiment==='living',viewMode=override??(living?committedLiving.view:(fieldViews.find(id=>enabled(id))??'shadingNone')),rect=syncViewport(canvas),width=Math.max(1,rect.width);
   const size=Math.max(1,Math.round(width*(window.devicePixelRatio||1)));
-  const canvasKey=JSON.stringify([fieldVersion,n,size,width,camera.zoom,camera.x,camera.y,mode,panEnabled,selected,!living?hover:null,thresholdLevel(),viewMode,byId<HTMLSelectElement>('cyclicIntensity').value,ambiguity.value,['contour','levels','gradient','grid','points','values','markers','diagram','orbitPaths','coloredLevels','editHandles'].map(enabled),byId<HTMLInputElement>('levelCount').value,byId<HTMLSelectElement>('heatPalette').value,byId<HTMLInputElement>('heatBoost').value,displayedColorBounds(),byId<HTMLInputElement>('arrowDensity').value,[...selectedNodes].sort(),byId<HTMLSelectElement>('motion').value]);
+  const canvasKey=JSON.stringify([fieldVersion,n,size,width,camera.zoom,camera.x,camera.y,mode,selected,!living?hover:null,thresholdLevel(),viewMode,byId<HTMLSelectElement>('cyclicIntensity').value,ambiguity.value,['contour','levels','gradient','grid','points','values','markers','diagram','orbitPaths','coloredLevels','editHandles'].map(enabled),byId<HTMLInputElement>('levelCount').value,byId<HTMLSelectElement>('heatPalette').value,byId<HTMLInputElement>('heatBoost').value,displayedColorBounds(),byId<HTMLInputElement>('arrowDensity').value,[...selectedNodes].sort(),byId<HTMLSelectElement>('motion').value]);
   const drewCanvas=canvasKey!==lastCanvasKeys.get(canvas);
   if(drewCanvas){
   if(canvas.width!==size||canvas.height!==size) canvas.width=canvas.height=size;
@@ -556,13 +574,13 @@ function renderNow(forceUI=true,targetCanvas:HTMLCanvasElement=canvas,override?:
   if(valuesThinned)hints.push('Values are spaced for readability; zoom in for more.');
   if(primary){setText('densityHint',hints.join(' '));setProp(byId('densityHint'),'hidden',hints.length===0);}
 
-  if(hover&&mode==='draw'&&!living&&!panEnabled) {ctx.beginPath();ctx.arc(px(hover.x),py(hover.y),7/width,0,Math.PI*2);ctx.strokeStyle='#fff';ctx.lineWidth=1.5/width;ctx.stroke();}
+  if(hover&&mode==='draw'&&!living) {ctx.beginPath();ctx.arc(px(hover.x),py(hover.y),7/width,0,Math.PI*2);ctx.strokeStyle='#fff';ctx.lineWidth=1.5/width;ctx.stroke();}
   if(living&&enabled('markers')) displayedSources().filter(source=>source.enabled!==false).forEach((source)=>{
     const x=view(source.x,'x'),y=view(source.y,'y');ctx.beginPath();ctx.arc(x,y,11/width,0,Math.PI*2);
     const color=sourceColorHex(source);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=selectionCovers(source.id)?'#fff':color;ctx.lineWidth=(selectionCovers(source.id)?2.5:1)/width;ctx.stroke();
     withPixelText(ctx,width,size,()=>{const rgb=parseInt(sourceColorHex(source).slice(1),16);ctx.fillStyle=((rgb>>16)*.299+((rgb>>8)&255)*.587+(rgb&255)*.114)>145?'#101725':'#fff';ctx.textAlign='center';ctx.font='11px system-ui';ctx.fillText(String(sources.findIndex(item=>item.id===source.id)+1),x*width,y*width+4);});
   });
-  if(living&&mode==='draw'&&!panEnabled&&enabled('editHandles'))drawObjectHandles(ctx,width,size);
+  if(living&&mode==='draw'&&enabled('editHandles'))drawObjectHandles(ctx,width,size);
   ctx.restore();lastCanvasKeys.set(canvas,canvasKey);
   }
   if(!primary)return drewCanvas;
@@ -805,7 +823,7 @@ canvas.addEventListener('pointerdown',event=>{
   if(activePointer!==null||event.button!==0)return;
   interactionCanvas=canvas;const pickToken=++pickRevision;
   event.preventDefault();canvas.setPointerCapture(event.pointerId);
-  if(panEnabled||event.shiftKey){activePointer=event.pointerId;gesture='pan';previousPointer={clientX:event.clientX,clientY:event.clientY};return;}
+  if(mode==='pan'||event.shiftKey){activePointer=event.pointerId;gesture='pan';previousPointer={clientX:event.clientX,clientY:event.clientY};return;}
   if(mode==='inspect'){editorRevision++;selected=position(event,false);render();return;}
   if(experiment==='painted'){activePointer=event.pointerId;gesture='paint';previousPointer=null;paint(event);return;}
   const point=world(event),rect=canvas.getBoundingClientRect(),width=rect.width,toggle=event.ctrlKey||event.metaKey;
@@ -824,7 +842,7 @@ canvas.addEventListener('pointerdown',event=>{
   }
   activePointer=event.pointerId;gesture='pick';
   void picker.pickTree(committedLiving.root,point.x,point.y,simulationTime,previewSource==='combined'?undefined:previewSource).then(id=>{
-    if(pickToken!==pickRevision||experiment!=='living'||mode!=='draw'||panEnabled)return;
+    if(pickToken!==pickRevision||experiment!=='living'||mode!=='draw')return;
     const source=sources.find(source=>source.id===id),held=activePointer===event.pointerId;
     if(source){const retained=chooseSource(source.id,toggle);if(held&&retained)beginSourceDrag(point,event.pointerId);}
     else if(!toggle)changeSelection([]);
@@ -842,11 +860,11 @@ for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener
 canvas.addEventListener('pointerleave',()=>{pointerTarget=null;if(activePointer===null){hover=null;render();}});
 canvas.addEventListener('wheel',event=>{interactionCanvas=canvas;event.preventDefault();setZoom(camera.zoom*Math.exp(-event.deltaY*.002),world(event));},{passive:false});
 }
-for(const id of ['draw','inspect'] as const)byId(id).addEventListener('click',()=>{
-  pickRevision++;editorRevision++;finishStroke();mode=id;panEnabled=false;byId('pan').setAttribute('aria-pressed','false');
-  for(const button of ['draw','inspect']){byId(button).classList.toggle('active',button===id);byId(button).setAttribute('aria-pressed',String(button===id));}render();
-});
-byId('pan').addEventListener('click',()=>{pickRevision++;finishStroke();panEnabled=!panEnabled;byId('pan').setAttribute('aria-pressed',String(panEnabled));render();});
+function setInteractionMode(next:typeof mode):void {
+  pickRevision++;editorRevision++;finishStroke();mode=next;
+  for(const button of ['pan','draw','inspect']){byId(button).classList.toggle('active',button===next);setAttr(button,'aria-pressed',String(button===next));}
+}
+for(const id of ['pan','draw','inspect'] as const)byId(id).addEventListener('click',()=>{setInteractionMode(id);render();});
 byId('fit').addEventListener('click',()=>{camera.x=camera.y=.5;setZoom(1);});
 byId('zoom').addEventListener('input',()=>setZoom(Number(byId<HTMLInputElement>('zoom').value)));
 byId('undo').addEventListener('click',undo);
@@ -1123,9 +1141,9 @@ function commitSceneSetup(setup:SceneSetup):void{
   running=scene.running;lastTime=null;elapsedSimulation=0;pointerTarget=null;
   if(cameraRevision===setup.cameraRevision){camera.x=camera.y=.5;setZoom(1);}
   if(editorRevision===setup.editorRevision){
-    selected=null;changeSelection(sources[0]?[sources[0].id]:[]);mode=scene.inspect?'inspect':'draw';panEnabled=false;
+    selected=null;changeSelection(sources[0]?[sources[0].id]:[]);setInteractionMode(scene.inspect?'inspect':'pan');
     if(scene.inspect){let score=-Infinity;const center=(n-2)/2;for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){const cell=cellAt(x,y);if(cell.code===0||cell.code===15)continue;const candidate=([5,10].includes(cell.code)?1000:0)-Math.hypot(x-center,y-center);if(candidate>score){score=candidate;selected={x,y};}}}
-    setProp(byId<HTMLInputElement>('diagram'),'checked',true);for(const id of ['draw','inspect']){setAttr(id,'aria-pressed',String(id===mode));byId(id).classList.toggle('active',id===mode);}setAttr('pan','aria-pressed','false');
+    setProp(byId<HTMLInputElement>('diagram'),'checked',true);
   }
   setText('sceneDescription',scene.description);render();scheduleAnimation();
 }

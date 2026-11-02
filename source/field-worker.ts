@@ -1,7 +1,28 @@
-type FieldWorkerRequest = {
-  id: number; sources?: Omit<FieldSource, 'evaluate'>[]; root?: SerializedGroupNode; preview?: string;
-  t?: number;
-} & ({ kind?: 'sample'; n: number; method?: CombineMethod } | { kind: 'pick'; x: number; y: number } | { kind: 'mix'; n: number; mode: SourceColorMixMode } | { kind: 'phase'; n: number } | { kind: 'estimate'; method?: CombineMethod; seed: number; options?: FieldEstimateOptions | CompositionEstimateOptions });
+import { compositionDiagnosticGain, compositionPhaseField, isSourceColorMixMode, mixCompositionColors, mixSourceColors, sourcePhaseField } from './colors.ts';
+import type { SourceColorMixMode } from './colors.ts';
+import { compositionLeaves, sampleComposition, validateComposition } from './composition.ts';
+import type { CompositionNode, GroupNode, SerializedCompositionNode, SerializedGroupNode } from './composition.ts';
+import { compileJavaScript, isSourceEnabled, leafLocalCoordinates, sampleLivingField, scaleSourceValue, sourceFormulas } from './field.ts';
+import type { CombineMethod, FieldSource, Formula } from './field.ts';
+import { estimateCompositionBounds, estimateFieldBounds, estimateTypicalFieldBounds } from './ranges.ts';
+import type { FieldEstimateOptions } from './ranges.ts';
+import type { CompositionEstimateOptions } from './sampler.ts';
+type FieldWorkerPointOperation =
+  { kind: 'pick'; x: number; y: number } |
+  { kind: 'mix'; n: number; mode: SourceColorMixMode } |
+  { kind: 'phase'; n: number };
+type FieldWorkerRequest = { id: number; preview?: string; t?: number } & (
+  ({ root: SerializedGroupNode; sources?: never } & (
+    FieldWorkerPointOperation |
+    { kind?: 'sample'; n: number; method?: CombineMethod } |
+    { kind: 'estimate'; method?: CombineMethod; seed: number; options?: CompositionEstimateOptions }
+  )) |
+  ({ root?: undefined; sources?: Omit<FieldSource, 'evaluate'>[] } & (
+    FieldWorkerPointOperation |
+    { kind?: 'sample'; n: number; method: CombineMethod } |
+    { kind: 'estimate'; method: CombineMethod; seed: number; options?: FieldEstimateOptions }
+  ))
+);
 
 const fieldWorkerFormulas = new Map<string, Formula>();
 const disabledFieldWorkerFormula: Formula = () => { throw new Error('Disabled source must not be evaluated'); };

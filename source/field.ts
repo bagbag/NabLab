@@ -1,24 +1,25 @@
-type Formula = (x: number, y: number, t: number, softness?: number) => number;
-type PhaseEvaluator = Formula & { phase?: (x: number, y: number, t: number) => number };
-type OrbitPath = { cx: number; cy: number; rx: number; ry: number; angle: number; phase: number; speed: number };
-type WanderRegion = { cx: number; cy: number; inner: number; outer: number; rate: number };
-type FieldSource = {
+export type Formula = (x: number, y: number, t: number, softness?: number) => number;
+export type PhaseEvaluator = Formula & { phase?: (x: number, y: number, t: number) => number };
+export type OrbitPath = { cx: number; cy: number; rx: number; ry: number; angle: number; phase: number; speed: number };
+export type WanderRegion = { cx: number; cy: number; inner: number; outer: number; rate: number };
+export type FieldSource = {
   id: string; name: string;
   x: number; y: number; vx: number; vy: number;
   radius: number; strength: number; offset?: number; enabled?: boolean; rotation?: number; softness?: number; color?: string; orbit?: OrbitPath; wander?: WanderRegion; shape: string; code: string; evaluate: Formula;
 };
-type CombineMethod = 'sum' | 'mean' | 'max' | 'min' | 'product' | 'rss' | 'subtract';
-type MotionMode = 'drift' | 'attract' | 'repel' | 'orbit' | 'cursor' | 'still' | 'collapse' | 'vortex' | 'flow' | 'wander' | 'turbulent';
-type MotionSettings = {
+export type MotionActor = Pick<FieldSource, 'id' | 'name' | 'x' | 'y' | 'vx' | 'vy' | 'radius' | 'enabled' | 'orbit' | 'wander'>;
+export type CombineMethod = 'sum' | 'mean' | 'max' | 'min' | 'product' | 'rss' | 'subtract';
+export type MotionMode = 'drift' | 'attract' | 'repel' | 'orbit' | 'cursor' | 'still' | 'collapse' | 'vortex' | 'flow' | 'wander' | 'turbulent';
+export type MotionSettings = {
   cohesion: number; spacing: number; activity: number; swirl: number;
   vortexRadius: number; flowScale: number; flowChange: number;
   wanderSpeed: number; wanderTurning: number; wanderRadius: number; flowStrength: number; flowInertia: number;
 };
-const defaultMotionSettings: MotionSettings = {
+export const defaultMotionSettings: MotionSettings = {
   cohesion: 1, spacing: 1, activity: 0.4, swirl: 1, vortexRadius: 0.26, flowScale: 3, flowChange: 1,
   wanderSpeed: 1, wanderTurning: 1, wanderRadius: 1, flowStrength: 1, flowInertia: 1,
 };
-const motionSettingBounds = [
+export const motionSettingBounds = [
   ['cohesion', 0.1, 3], ['spacing', 0.3, 2], ['activity', 0, 1], ['swirl', 0, 3],
   ['vortexRadius', 0.05, 0.45], ['flowScale', 0.5, 8], ['flowChange', 0, 3],
   ['wanderSpeed', 0, 3], ['wanderTurning', 0.25, 4], ['wanderRadius', 0.25, 1.5],
@@ -26,11 +27,11 @@ const motionSettingBounds = [
 ] as const;
 
 
-type NoiseGrid = (column: number, row: number) => number;
-type PreparedNoiseFormula = Formula & { prepareGrid: (cx: number, cy: number, radius: number, n: number, t: number) => NoiseGrid | null };
+export type NoiseGrid = (column: number, row: number) => number;
+export type PreparedNoiseFormula = Formula & { prepareGrid: (cx: number, cy: number, radius: number, n: number, t: number) => NoiseGrid | null };
 
 // One kernel owns scalar evaluation and regular-grid preparation; the factory itself is copyable.
-function createNoiseEvaluator(octaves: number): PreparedNoiseFormula {
+export function createNoiseEvaluator(octaves: number): PreparedNoiseFormula {
   const period = 4294967296;
   const fade = (v: number): number => v*v*v*(10 + v*(6*v - 15));
   const gradient = (ix: number, iy: number, iz: number): number => {
@@ -117,7 +118,7 @@ function createNoiseEvaluator(octaves: number): PreparedNoiseFormula {
   return evaluate;
 }
 
-const sourceFormulas: { id: string; name: string; expression: string; evaluate: Formula; family: 'shapes' | 'noise' | 'waves'; readonly outputBounds: Readonly<{ min: number; max: number }>; supportsSoftness?: boolean; supportsPhase?: boolean }[] = ([
+export const sourceFormulas: { id: string; name: string; expression: string; evaluate: Formula; family: 'shapes' | 'noise' | 'waves'; readonly outputBounds: Readonly<{ min: number; max: number }>; supportsSoftness?: boolean; supportsPhase?: boolean }[] = ([
   {
     id: 'blob', name: 'Gaussian blob',
     evaluate: (x, y) => Math.exp(-(x*x + y*y)),
@@ -283,11 +284,11 @@ const sourceFormulas: { id: string; name: string; expression: string; evaluate: 
   },
 ] satisfies { id: string; name: string; evaluate: Formula; expression?: string; supportsSoftness?: boolean; supportsPhase?: boolean }[]).map(shape => ({ ...shape, family: shape.id === 'noise' || shape.id === 'fractal' ? 'noise' : 'supportsPhase' in shape && shape.supportsPhase ? 'waves' : 'shapes', outputBounds: Object.freeze({ min: 0, max: 1 }), expression: ('expression' in shape ? shape.expression : undefined) ?? shape.evaluate.toString() }));
 
-const phaseEvaluators = new Map<string, PhaseEvaluator>();
+export const phaseEvaluators = new Map<string, PhaseEvaluator>();
 for (const preset of sourceFormulas) if (preset.supportsPhase) phaseEvaluators.set(preset.id, preset.evaluate);
 
 // Coordinates are already local; strength and display metadata do not alter wave phase.
-function sourcePhaseAt(source: FieldSource, localX: number, localY: number, t: number): number | null {
+export function sourcePhaseAt(source: FieldSource, localX: number, localY: number, t: number): number | null {
   const evaluate = phaseEvaluators.get(source.shape);
   if (!evaluate || source.evaluate !== evaluate) return null;
   if (!evaluate.phase) evaluate(0, 0, 0);
@@ -295,7 +296,7 @@ function sourcePhaseAt(source: FieldSource, localX: number, localY: number, t: n
 }
 
 // Trusted JavaScript only. The caller must compile AND invoke inside its timed worker.
-function compileJavaScript(code: string): Formula {
+export function compileJavaScript(code: string): Formula {
   if (typeof code !== 'string' || code.trim() === '') throw new Error('Custom JavaScript must be a function expression');
   let evaluate: unknown;
   try {
@@ -315,7 +316,7 @@ function compileJavaScript(code: string): Formula {
   };
 }
 
-function createCombiner(method: CombineMethod): (values: number[]) => number {
+export function createCombiner(method: CombineMethod): (values: number[]) => number {
   let initial: number;
   let reduce: (result: number, value: number, count: number) => number;
   switch (method) {
@@ -356,11 +357,11 @@ function createCombiner(method: CombineMethod): (values: number[]) => number {
   };
 }
 
-function combineValues(values: number[], method: CombineMethod): number {
+export function combineValues(values: number[], method: CombineMethod): number {
   return createCombiner(method)(values);
 }
 
-function createSources(): FieldSource[] {
+export function createSources(): FieldSource[] {
   const blob = sourceFormulas.find(formula => formula.id === 'blob')!;
   const colors = ['#ef6a8a', '#5ab7f4', '#f7c65c'];
   return [
@@ -370,12 +371,12 @@ function createSources(): FieldSource[] {
   ].map((source, index) => ({ ...source, color: colors[index], radius: 0.15, strength: 1, softness: 0.12, shape: blob.id, code: blob.expression, evaluate: blob.evaluate }));
 }
 
-function isSourceEnabled(source: Pick<FieldSource, 'enabled'>): boolean {
+export function isSourceEnabled(source: Pick<FieldSource, 'enabled'>): boolean {
   return source.enabled !== false;
 }
 
 // Call after evaluating the function: zero strength never suppresses evaluator errors or side effects.
-function scaleSourceValue(source: Pick<FieldSource, 'strength' | 'offset'>, value: number): number {
+export function scaleSourceValue(source: Pick<FieldSource, 'strength' | 'offset'>, value: number): number {
   if (!Number.isFinite(source.strength)) throw new Error('Source strength must be finite');
   const offset = source.offset === undefined ? 0 : source.offset;
   if (!Number.isFinite(offset)) throw new Error('Source offset must be finite');
@@ -385,33 +386,33 @@ function scaleSourceValue(source: Pick<FieldSource, 'strength' | 'offset'>, valu
   return contribution;
 }
 
-type PreparedLeafKernel = {
+export type PreparedLeafKernel = {
   sample: (column: number, row: number) => number;
   scalar: (column: number, row: number) => number;
   boundary: (column: number, row: number) => number;
   readonly gaussianAxes?: {x:readonly number[];y:readonly number[]};
 };
 
-function validateLeafSource(source: FieldSource): void {
+export function validateLeafSource(source: FieldSource): void {
   const identity = `Source '${source.id}' (${source.name})`;
   if (![source.x, source.y, source.radius, source.strength].every(Number.isFinite) || source.radius <= 0 || typeof source.evaluate !== 'function') throw new Error(`${identity} requires finite coordinates, strength, a positive radius and an evaluator`);
   if (source.rotation !== undefined && !Number.isFinite(source.rotation)) throw new Error(`${identity} requires a finite rotation`);
   if (source.offset !== undefined && !Number.isFinite(source.offset)) throw new Error(`${identity} requires a finite offset`);
   if (source.softness !== undefined && (!Number.isFinite(source.softness) || source.softness <= 0)) throw new Error(`${identity} requires finite positive softness`);
 }
-function leafCoordinatesInto(source: FieldSource, x: number, y: number, out: {x:number;y:number}): void {
+export function leafCoordinatesInto(source: FieldSource, x: number, y: number, out: {x:number;y:number}): void {
   const dx=x-source.x, dy=y-source.y, rotation=source.rotation ?? 0;
   if (rotation === 0) { out.x=dx/source.radius; out.y=dy/source.radius; return; }
   const c=Math.cos(rotation), s=Math.sin(rotation);
   out.x=(dx*c+dy*s)/source.radius; out.y=(-dx*s+dy*c)/source.radius;
 }
-function leafLocalCoordinates(source: FieldSource, x: number, y: number): {x:number;y:number} {
+export function leafLocalCoordinates(source: FieldSource, x: number, y: number): {x:number;y:number} {
   validateLeafSource(source);
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Leaf world coordinates must be finite');
   const out={x:0,y:0};leafCoordinatesInto(source,x,y,out);return out;
 }
 
-function prepareLeafKernel(source: FieldSource, n: number, t = 0): PreparedLeafKernel {
+export function prepareLeafKernel(source: FieldSource, n: number, t = 0): PreparedLeafKernel {
   if (!Number.isSafeInteger(n) || n < 2) throw new Error('Grid size n must be an integer of at least 2');
   if (!Number.isFinite(t) || t < 0) throw new Error('Simulation time t must be finite and nonnegative');
   validateLeafSource(source);
@@ -455,7 +456,7 @@ function prepareLeafKernel(source: FieldSource, n: number, t = 0): PreparedLeafK
 }
 
 // n counts samples per axis (endpoints included), field[y][x]; t is simulation seconds.
-function sampleLivingField(sources: FieldSource[], n: number, method: CombineMethod, t = 0): number[][] {
+export function sampleLivingField(sources: FieldSource[], n: number, method: CombineMethod, t = 0): number[][] {
   if (!Number.isSafeInteger(n) || n < 2) throw new Error('Grid size n must be an integer of at least 2');
   if (!Number.isFinite(t) || t < 0) throw new Error('Simulation time t must be finite and nonnegative');
   const combine=createCombiner(method);
@@ -492,7 +493,7 @@ function sampleLivingField(sources: FieldSource[], n: number, method: CombineMet
   return field;
 }
 
-function orbitalPosition(path: OrbitPath): { x: number; y: number } {
+export function orbitalPosition(path: OrbitPath): { x: number; y: number } {
   if (!path || ![path.cx, path.cy, path.rx, path.ry, path.angle, path.phase, path.speed].every(Number.isFinite) || path.rx < 0 || path.ry < 0) {
     throw new Error('Orbit path requires finite center, radii, angle, phase and speed, with nonnegative radii');
   }
@@ -508,7 +509,7 @@ function orbitalPosition(path: OrbitPath): { x: number; y: number } {
   return { x: Math.max(0, Math.min(1, path.cx + x*cosine - y*sine)), y: Math.max(0, Math.min(1, path.cy + x*sine + y*cosine)) };
 }
 
-function validateWanderRegion(region: WanderRegion): void {
+export function validateWanderRegion(region: WanderRegion): void {
   if (!region || ![region.cx, region.cy, region.inner, region.outer, region.rate].every(Number.isFinite) || region.inner < 0 || region.outer <= region.inner || region.rate < 0) {
     throw new Error('Wander region requires finite values, 0 <= inner < outer, and a nonnegative rate');
   }
@@ -518,12 +519,12 @@ function validateWanderRegion(region: WanderRegion): void {
 }
 
 // Preserve finite equivalent periodic time if a user-controlled clock multiplier overflows.
-function scaledMotionTime(time: number, scale: number, period: number): number {
+export function scaledMotionTime(time: number, scale: number, period: number): number {
   const result = time*scale;
   return Number.isFinite(result) ? result : (time % (period/scale))*scale;
 }
 
-function advanceSourceActors(sources: FieldSource[], dt: number, motion: MotionMode, target: { x: number; y: number } | undefined, time: number, settings: MotionSettings, targets?: ReadonlySet<FieldSource>): void {
+export function advanceSourceActors<T extends MotionActor>(sources: T[], dt: number, motion: MotionMode, target: { x: number; y: number } | undefined, time: number, settings: MotionSettings, targets?: ReadonlySet<T>): void {
   if (!Number.isFinite(dt) || dt < 0) throw new Error('Time dt must be finite and nonnegative');
   if (!Number.isFinite(time) || time < 0) throw new Error('Simulation time must be finite and nonnegative');
   if (!settings || typeof settings !== 'object') throw new Error('Motion settings must be a complete configuration');
@@ -760,11 +761,11 @@ function advanceSourceActors(sources: FieldSource[], dt: number, motion: MotionM
 }
 
 
-function advanceSources(sources: FieldSource[], dt: number, motion: MotionMode, target?: { x:number;y:number }, time = 0, settings: MotionSettings = defaultMotionSettings): void {
+export function advanceSources<T extends MotionActor>(sources: T[], dt: number, motion: MotionMode, target?: { x:number;y:number }, time = 0, settings: MotionSettings = defaultMotionSettings): void {
   advanceSourceActors(sources,dt,motion,target,time,settings);
 }
 // Propose only selected actors. All forces read the same unadvanced neighbor snapshot.
-function advanceSourceTargets(actors: FieldSource[], indices: readonly number[], dt: number, motion: MotionMode, target?: {x:number;y:number}, time = 0, settings: MotionSettings = defaultMotionSettings): FieldSource[] {
+export function advanceSourceTargets<T extends MotionActor>(actors: T[], indices: readonly number[], dt: number, motion: MotionMode, target?: {x:number;y:number}, time = 0, settings: MotionSettings = defaultMotionSettings): T[] {
   if(indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=actors.length))throw new Error('Motion target index is invalid');
   const snapshots=actors.map(actor=>({...actor}));
   advanceSourceActors(snapshots,dt,motion,target,time,settings,new Set(indices.map(i=>snapshots[i])));
