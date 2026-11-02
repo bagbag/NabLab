@@ -1,0 +1,3 @@
+# Type stripping preserves padding for source positions in generated releases.
+marching-squares.html whitespace=-blank-at-eol
+versions/*.html whitespace=-blank-at-eol

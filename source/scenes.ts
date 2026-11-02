@@ -1,0 +1,247 @@
+type SceneDefinition = {
+  sources:FieldSource[];
+  n:number;
+  method:CombineMethod;
+  threshold:number;
+  autoThreshold:boolean;
+  autoRule:'otsu'|'relative'|'zero';
+  autoFraction:number;
+  bounds:{min:number;max:number};
+  motion:MotionMode;
+  motionSettings:MotionSettings;
+  speed:number;
+  shading:'solid'|'heatmap'|'mix'|'phase';
+  palette:string;
+  colorRange:'field'|'source';
+  levelCount:number;
+  arrowDensity:number;
+  colorBoost:number;
+  coloredLevels:boolean;
+  mixMode:'weighted'|'additive';
+  running:boolean;
+  inspect:boolean;
+  ambiguity:'center'|'high'|'low';
+  overlays:{contour:boolean;grid:boolean;points:boolean;values:boolean;markers:boolean;orbitPaths:boolean};
+  levels:boolean;
+  gradient:boolean;
+  description:string;
+};
+
+const scenePresets:readonly {id:string;name:string;description:string}[]=Object.freeze([
+  {id:'droplets',name:'Droplets',description:'Three drifting Gaussian droplets merge and separate at the threshold.'},
+  {id:'nucleus',name:'Nucleus',description:'A lithium-7 illustration: three protons, four neutrons and three electrons wander within separate bounded regions. Not a physical simulation.'},
+  {id:'cluster',name:'Cluster',description:'Seven overlapping droplets form an attracting cluster with a visible field gradient.'},
+  {id:'ring',name:'Ring',description:'A centered annular field exposes inner and outer contours and opposing gradients.'},
+  {id:'noise',name:'Noise',description:'A stationary noise source evolves through its function as simulation time advances.'},
+  {id:'terrain',name:'Terrain',description:'A stationary fractal field forms a colored landscape with topographic contours.'},
+  {id:'waves',name:'Waves',description:'A plane wave and a radial wave interfere; phase shading shows their combined wave angle while gradients show field direction.'},
+  {id:'holes',name:'Holes',description:'Negative Gaussian sources cut three holes into a positive Gaussian field.'},
+  {id:'random',name:'Random',description:'A reproducible seeded arrangement of four to eight native sources.'},
+  {id:'vortex',name:'Vortex',description:'Eight colored droplets circulate around a shared vortex.'},
+  {id:'flow-garden',name:'Flow garden',description:'Seven different soft shapes drift through an evolving noise flow.'},
+  {id:'dipole',name:'Dipole',description:'Equal positive and negative Gaussian fields form a signed dipole with a zero contour and gradient arrows.'},
+  {id:'contour-lab',name:'Contour lab',description:'A 16 by 16 cell field exposes sample values, corner classes and saddle choices in Inspect.'},
+  {id:'moving-dipole',name:'Moving dipole',description:'Unequal positive and negative Gaussian fields follow different ellipses, bending and sweeping the zero contour.'},
+  {id:'quadrupole',name:'Quadrupole',description:'Four alternating charges flow from a square arrangement, reshaping signed lobes and zero-contour saddles.'},
+  {id:'charge-dance',name:'Charge dance',description:'Three positive and three negative charges follow opposing ellipses with different phases and speeds, reconnecting the zero contours.'},
+  {id:'standing-waves',name:'Standing waves',description:'Counter-propagating plane waves form stationary nodes and oscillating bands, with fitted colors and level contours.'},
+  {id:'crossing-waves',name:'Crossing waves',description:'Horizontal and vertical waves cross in a phase-colored interference grid.'},
+  {id:'ripple-interference',name:'Ripple interference',description:'Three stationary radial emitters create overlapping ripple fronts and phase-interference patterns.'},
+  {id:'solar-system',name:'Solar system',description:'The Sun and eight named planets follow compressed illustrative orbits. Sizes, distances and periods are not to scale; this is not a physical simulation.'},
+].map(preset=>Object.freeze(preset)));
+
+function createScene(id:string,seed=1):SceneDefinition {
+  if(!Number.isInteger(seed)||seed<0||seed>0xffffffff)throw new Error('Scene seed must be an unsigned 32-bit integer');
+  const preset=scenePresets.find(scene=>scene.id===id);
+  if(!preset)throw new Error(`Unknown scene '${String(id)}'`);
+  const palette=['#70dfc4','#f8bc70','#a697ff','#ff83a8','#73baff','#d8e879','#ff9770','#83d990','#dca1ef','#83dce8','#e6c6a4','#c5d3f0'];
+  const scene:SceneDefinition={
+    sources:[],n:64,method:'sum',threshold:.5,autoThreshold:true,autoRule:'otsu',autoFraction:.5,bounds:{min:0,max:3},motion:'drift',motionSettings:{...defaultMotionSettings},speed:1,
+    shading:'solid',palette:'viridis',colorRange:'source',levelCount:8,arrowDensity:3,colorBoost:0,coloredLevels:true,mixMode:'weighted',running:true,inspect:false,ambiguity:'center',
+    overlays:{contour:true,grid:false,points:false,values:false,markers:true,orbitPaths:false},
+    levels:false,gradient:false,description:preset.description,
+  };
+  const add=(name:string,shape:string,x:number,y:number,radius:number,strength=1,vx=0,vy=0):FieldSource&{color:string}=>{
+    const native=sourceFormulas.find(formula=>formula.id===shape);
+    if(!native)throw new Error(`Scene '${id}' requires native preset '${shape}'`);
+    const index=scene.sources.length;
+    const source:FieldSource&{color:string}={id:`source-${index+1}`,name,x,y,vx,vy,radius,strength,softness:.12,shape:native.id,code:native.expression,evaluate:native.evaluate,color:palette[index%palette.length]};
+    scene.sources.push(source);
+    return source;
+  };
+  if(['moving-dipole','quadrupole','charge-dance'].includes(id)){
+    scene.n=128;scene.threshold=0;scene.autoRule='zero';scene.shading='heatmap';scene.palette='berlin';scene.colorRange='field';scene.levels=true;scene.gradient=true;scene.overlays.markers=false;
+  }
+  if(['standing-waves','crossing-waves','ripple-interference'].includes(id)){
+    scene.n=128;scene.threshold=1;scene.bounds={min:0,max:2};scene.autoRule='relative';scene.motion='still';scene.shading='phase';scene.colorRange='field';scene.overlays.markers=false;
+  }
+  switch(id){
+    case 'droplets':
+      scene.sources=createSources().map((source,index)=>({...source,color:palette[index%palette.length]}));
+      break;
+    case 'nucleus':{
+      scene.n=128;scene.method='max';scene.threshold=.25;scene.motion='wander';scene.bounds={min:0,max:1};scene.shading='heatmap';scene.palette='inferno';scene.colorRange='field';scene.overlays.markers=false;
+      scene.autoRule='relative';scene.autoFraction=.25;
+      let protons=0,neutrons=0;
+      for(let i=0;i<7;i++){
+        const angle=(i-1)*Math.PI/3,x=.5+(i===0?0:.064*Math.cos(angle)),y=.5+(i===0?0:.064*Math.sin(angle));
+        const proton=i===0||i===2||i===4,source=add(proton?`Proton ${++protons}`:`Neutron ${++neutrons}`,'blob',x,y,.025,proton?1:.7);
+        source.color=proton?'#ef6655':'#9da8bf';source.wander={cx:x,cy:y,inner:0,outer:.02,rate:.4};
+      }
+      for(let i=0;i<3;i++){
+        const angle=i*2*Math.PI/3,radius=.27+i*.05,source=add(`Electron ${i+1}`,'blob',.5+radius*Math.cos(angle),.5+radius*Math.sin(angle),.025,.45);
+        source.color='#70bfff';source.wander={cx:.5,cy:.5,inner:.18,outer:.4,rate:1};
+      }
+      break;
+    }
+    case 'cluster':
+      scene.threshold=1.2;scene.bounds={min:0,max:4};scene.motion='attract';scene.speed=.5;scene.shading='heatmap';scene.colorRange='field';scene.levels=true;scene.mixMode='weighted';scene.gradient=true;
+      scene.motionSettings.activity=.45;scene.motionSettings.spacing=1.5;
+      add('Cluster center','blob',.5,.5,.13,.85);
+      for(let i=0;i<6;i++){
+        const angle=i*Math.PI/3;
+        add(`Cluster ${i+1}`,'blob',.5+.18*Math.cos(angle),.5+.18*Math.sin(angle),.13,.85);
+      }
+      break;
+    case 'ring':
+      scene.bounds={min:0,max:1.5};scene.motion='still';scene.shading='heatmap';scene.colorRange='field';scene.levels=true;scene.gradient=true;scene.running=false;
+      scene.autoRule='relative';
+      add('Ring','ring',.5,.5,.28);
+      break;
+    case 'noise':
+      scene.bounds={min:0,max:1};scene.threshold=.5;scene.motion='still';scene.shading='heatmap';scene.colorRange='field';scene.overlays.markers=false;
+      add('Evolving noise','noise',.5,.5,.18);
+      break;
+    case 'terrain':
+      scene.n=128;scene.bounds={min:0,max:1};scene.threshold=.5;scene.motion='still';scene.shading='heatmap';scene.palette='batlow';scene.colorRange='field';scene.levels=true;scene.overlays.markers=false;
+      add('Fractal terrain','fractal',.5,.5,.18);
+      break;
+    case 'waves':
+      scene.n=128;scene.bounds={min:0,max:2};scene.threshold=1;scene.motion='still';scene.shading='phase';scene.gradient=true;
+      scene.autoRule='relative';
+      add('Plane wave','wave',.38,.45,.2);
+      add('Radial wave','radialWave',.65,.55,.16);
+      break;
+    case 'holes':
+      scene.bounds={min:-1,max:2};scene.motion='still';scene.shading='heatmap';scene.palette='berlin';scene.colorRange='field';scene.running=false;
+      add('Positive field','blob',.5,.5,.34,1.4);
+      for(let i=0;i<3;i++){
+        const angle=-Math.PI/2+i*2*Math.PI/3;
+        add(`Cutout ${i+1}`,'blob',.5+.13*Math.cos(angle),.5+.13*Math.sin(angle),.075,-1.5);
+      }
+      break;
+    case 'random':{
+      let state=seed;
+      const random=():number=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/0x100000000;};
+      const count=4+Math.floor(random()*5),shapes=['blob','ellipse','ring','cone','flower'];
+      scene.bounds={min:0,max:6};scene.shading='mix';
+      for(let i=0;i<count;i++){
+        const shape=shapes[Math.floor(random()*shapes.length)],radius=.08+random()*.1,margin=radius*1.4;
+        const x=margin+random()*(1-2*margin),y=margin+random()*(1-2*margin);
+        add(`Random ${i+1}`,shape,x,y,radius,.8+random()*.8,(random()-.5)*.16,(random()-.5)*.16);
+      }
+      break;
+    }
+    case 'vortex':
+      scene.bounds={min:0,max:2};scene.motion='vortex';scene.speed=.8;scene.shading='mix';
+      for(let i=0;i<8;i++){
+        const angle=i*Math.PI/4;
+        add(`Vortex droplet ${i+1}`,'blob',.5+.26*Math.cos(angle),.5+.26*Math.sin(angle),.085,1,-.12*Math.sin(angle),.12*Math.cos(angle));
+      }
+      break;
+    case 'flow-garden':{
+      scene.n=128;scene.bounds={min:0,max:3};scene.motion='flow';scene.speed=.7;scene.shading='mix';
+      const shapes=['flower','heart','star','square','ellipse','diamond','cone'];
+      for(let i=0;i<shapes.length;i++){
+        const x=i<4?.18+i*.21:.26+(i-4)*.24,y=i<4?.28:.72;
+        add(`Flow shape ${i+1}`,shapes[i],x,y,shapes[i]==='cone'?.15:.085);
+      }
+      break;
+    }
+    case 'dipole':
+      scene.threshold=0;scene.bounds={min:-1,max:1};scene.motion='still';scene.shading='heatmap';scene.palette='berlin';scene.colorRange='field';scene.running=false;scene.levels=true;scene.gradient=true;
+      scene.autoRule='zero';
+      add('Positive pole','blob',.35,.5,.22).color='#ef6655';
+      add('Negative pole','blob',.65,.5,.22,-1).color='#63b8ef';
+      break;
+    case 'contour-lab':
+      scene.n=17;scene.bounds={min:0,max:2.6};scene.motion='still';scene.shading='heatmap';scene.colorRange='field';scene.running=false;scene.inspect=true;
+      scene.autoThreshold=false;
+      scene.overlays={...scene.overlays,grid:true,points:true,values:true,markers:false};
+      add('Upper blob','blob',.37,.37,.12);
+      add('Lower blob','blob',.63,.63,.12);
+      add('Saddle ring','ring',.5,.5,.27,.6);
+      break;
+    case 'moving-dipole':{
+      scene.bounds={min:-1,max:1.2};scene.motion='orbit';scene.levelCount=6;
+      const paths:OrbitPath[]=[
+        {cx:.47,cy:.48,rx:.24,ry:.15,angle:.3,phase:Math.PI,speed:.65},
+        {cx:.53,cy:.53,rx:.22,ry:.12,angle:-.6,phase:.15,speed:-.9},
+      ];
+      for(const [i,orbit] of paths.entries()){
+        const position=orbitalPosition(orbit),source=add(i===0?'Positive charge':'Negative charge','blob',position.x,position.y,i===0?.18:.23,i===0?1.2:-1);
+        source.color=i===0?'#ef6655':'#63b8ef';source.orbit=orbit;
+      }
+      break;
+    }
+    case 'quadrupole':{
+      scene.bounds={min:-2,max:2};scene.motion='flow';scene.speed=.8;
+      const centers=[[.32,.32],[.68,.32],[.68,.68],[.32,.68]];
+      for(const [i,[x,y]] of centers.entries()){
+        const positive=i%2===0,source=add(`${positive?'Positive':'Negative'} charge ${Math.floor(i/2)+1}`,'blob',x,y,.17,positive?1:-1);
+        source.color=positive?'#ef6655':'#63b8ef';
+      }
+      break;
+    }
+    case 'charge-dance':{
+      scene.bounds={min:-3,max:3};scene.motion='orbit';scene.speed=.85;scene.levelCount=10;
+      const phases=[.2,1,2.2],radii=[.14,.16,.15];
+      for(let pair=0;pair<3;pair++)for(let sign=0;sign<2;sign++){
+        const positive=sign===0,orbit:OrbitPath={cx:.5,cy:.5,rx:.3-pair*.03,ry:.14+pair*.035,angle:pair*Math.PI/3,phase:phases[pair]+(positive?0:Math.PI+.35),speed:positive?.55+pair*.17:-.65-pair*.18};
+        const position=orbitalPosition(orbit),source=add(`${positive?'Positive':'Negative'} charge ${pair+1}`,'blob',position.x,position.y,radii[pair]+(positive?0:.015),positive?1:-1);
+        source.color=positive?'#ef6655':'#63b8ef';source.orbit=orbit;
+      }
+      break;
+    }
+    case 'standing-waves':{
+      scene.shading='heatmap';scene.levels=true;
+      const radius=.2;
+      add('Forward wave','wave',.5,.5,radius);
+      // A quarter-cycle phase offset avoids a flat initial sum of opposite waves.
+      add('Reverse wave','reverseWave',.5+Math.PI*radius/12,.5,radius);
+      break;
+    }
+    case 'crossing-waves':
+      scene.gradient=true;
+      add('Horizontal wave','wave',.5,.5,.2);
+      add('Vertical wave','verticalWave',.5,.5,.2);
+      break;
+    case 'ripple-interference':{
+      scene.threshold=1.5;scene.bounds={min:0,max:3};
+      const emitters=[[.28,.33,.16],[.72,.33,.19],[.5,.72,.22]];
+      for(const [i,[x,y,radius]] of emitters.entries())add(`Ripple emitter ${i+1}`,'radialWave',x,y,radius);
+      break;
+    }
+    case 'solar-system':{
+      scene.n=128;scene.method='max';scene.threshold=.24;scene.bounds={min:0,max:1.2};scene.motion='orbit';scene.speed=.7;scene.shading='heatmap';scene.palette='inferno';scene.colorRange='field';scene.autoRule='relative';scene.autoFraction=.2;scene.overlays.markers=false;scene.overlays.orbitPaths=true;
+      const sun=add('Sun','blob',.5,.5,.045,1.2);sun.color='#ffd54f';sun.orbit={cx:.5,cy:.5,rx:0,ry:0,angle:0,phase:0,speed:0};
+      const planets=[
+        {name:'Mercury',rx:.08,ratio:.82,radius:.014,strength:.6,angle:0,phase:.2,speed:1.25,color:'#b8afa5'},
+        {name:'Venus',rx:.125,ratio:.9,radius:.019,strength:.75,angle:.2,phase:2.1,speed:1,color:'#e6c080'},
+        {name:'Earth',rx:.17,ratio:.86,radius:.02,strength:.8,angle:-.1,phase:4.2,speed:.8,color:'#64b5f6'},
+        {name:'Mars',rx:.215,ratio:.92,radius:.017,strength:.65,angle:.4,phase:1.2,speed:.65,color:'#ef7960'},
+        {name:'Jupiter',rx:.265,ratio:.88,radius:.03,strength:1,angle:.15,phase:3.3,speed:.5,color:'#e4ad7c'},
+        {name:'Saturn',rx:.315,ratio:.86,radius:.027,strength:.9,angle:-.25,phase:5.4,speed:.4,color:'#d9c68a'},
+        {name:'Uranus',rx:.365,ratio:.9,radius:.023,strength:.85,angle:.35,phase:2.6,speed:.32,color:'#80deea'},
+        {name:'Neptune',rx:.415,ratio:.84,radius:.022,strength:.85,angle:-.2,phase:.7,speed:.25,color:'#798fe8'},
+      ];
+      for(const planet of planets){
+        const orbit:OrbitPath={cx:.5,cy:.5,rx:planet.rx,ry:planet.rx*planet.ratio,angle:planet.angle,phase:planet.phase,speed:planet.speed};
+        const position=orbitalPosition(orbit),source=add(planet.name,'blob',position.x,position.y,planet.radius,planet.strength);
+        source.color=planet.color;source.orbit=orbit;
+      }
+      break;
+    }
+  }
+  return scene;
+}

@@ -1,0 +1,177 @@
+THIRD-PARTY PALETTE NOTICES
+
+Matplotlib palette data
+-----------------------
+viridis, magma, inferno, plasma, cividis, and twilight were obtained from
+Matplotlib v3.10.7, lib/matplotlib/_cm_listed.py:
+https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.7/lib/matplotlib/_cm_listed.py
+Source SHA-256: ddad3698f5129ceb1792a445371286c08bc9080298e657b3054aea19c9659ef9
+Copyright (c) 2012- Matplotlib Development Team; All Rights Reserved.
+Copyright (c) 2002-2011 John D. Hunter; All Rights Reserved.
+
+Changes: all 256 original rows of each sequential table were converted from
+floating-point sRGB to byte RGB using floor(255 * channel + 0.5), with opaque
+alpha 255 added. Twilight's 510-row periodic table was resampled at phase
+(i / 255) modulo 1 for i=0..255, treating its original rows as samples at
+j / 510. This selects source rows 0,2,...,508,0: 255 periodic intervals and
+an identical first/last RGB for a closed 256-entry LUT. No color stops were
+substituted. Lookup, normalization, and CSS preview helpers were added.
+
+The Matplotlib license follows, reproduced from:
+https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.7/LICENSE/LICENSE
+
+License agreement for matplotlib versions 1.3.0 and later
+=========================================================
+
+1. This LICENSE AGREEMENT is between the Matplotlib Development Team
+("MDT"), and the Individual or Organization ("Licensee") accessing and
+otherwise using matplotlib software in source or binary form and its
+associated documentation.
+
+2. Subject to the terms and conditions of this License Agreement, MDT
+hereby grants Licensee a nonexclusive, royalty-free, world-wide license
+to reproduce, analyze, test, perform and/or display publicly, prepare
+derivative works, distribute, and otherwise use matplotlib
+alone or in any derivative version, provided, however, that MDT's
+License Agreement and MDT's notice of copyright, i.e., "Copyright (c)
+2012- Matplotlib Development Team; All Rights Reserved" are retained in
+matplotlib  alone or in any derivative version prepared by
+Licensee.
+
+3. In the event Licensee prepares a derivative work that is based on or
+incorporates matplotlib or any part thereof, and wants to
+make the derivative work available to others as provided herein, then
+Licensee hereby agrees to include in any such work a brief summary of
+the changes made to matplotlib .
+
+4. MDT is making matplotlib available to Licensee on an "AS
+IS" basis.  MDT MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, MDT MAKES NO AND
+DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
+FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF MATPLOTLIB
+WILL NOT INFRINGE ANY THIRD PARTY RIGHTS.
+
+5. MDT SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF MATPLOTLIB
+ FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR
+LOSS AS A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING
+MATPLOTLIB , OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF
+THE POSSIBILITY THEREOF.
+
+6. This License Agreement will automatically terminate upon a material
+breach of its terms and conditions.
+
+7. Nothing in this License Agreement shall be deemed to create any
+relationship of agency, partnership, or joint venture between MDT and
+Licensee.  This License Agreement does not grant permission to use MDT
+trademarks or trade name in a trademark sense to endorse or promote
+products or services of Licensee, or any third party.
+
+8. By copying, installing or otherwise using matplotlib ,
+Licensee agrees to be bound by the terms and conditions of this License
+Agreement.
+
+License agreement for matplotlib versions prior to 1.3.0
+========================================================
+
+1. This LICENSE AGREEMENT is between John D. Hunter ("JDH"), and the
+Individual or Organization ("Licensee") accessing and otherwise using
+matplotlib software in source or binary form and its associated
+documentation.
+
+2. Subject to the terms and conditions of this License Agreement, JDH
+hereby grants Licensee a nonexclusive, royalty-free, world-wide license
+to reproduce, analyze, test, perform and/or display publicly, prepare
+derivative works, distribute, and otherwise use matplotlib
+alone or in any derivative version, provided, however, that JDH's
+License Agreement and JDH's notice of copyright, i.e., "Copyright (c)
+2002-2011 John D. Hunter; All Rights Reserved" are retained in
+matplotlib  alone or in any derivative version prepared by
+Licensee.
+
+3. In the event Licensee prepares a derivative work that is based on or
+incorporates matplotlib  or any part thereof, and wants to
+make the derivative work available to others as provided herein, then
+Licensee hereby agrees to include in any such work a brief summary of
+the changes made to matplotlib.
+
+4. JDH is making matplotlib  available to Licensee on an "AS
+IS" basis.  JDH MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, JDH MAKES NO AND
+DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
+FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF MATPLOTLIB
+WILL NOT INFRINGE ANY THIRD PARTY RIGHTS.
+
+5. JDH SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF MATPLOTLIB
+ FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR
+LOSS AS A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING
+MATPLOTLIB , OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF
+THE POSSIBILITY THEREOF.
+
+6. This License Agreement will automatically terminate upon a material
+breach of its terms and conditions.
+
+7. Nothing in this License Agreement shall be deemed to create any
+relationship of agency, partnership, or joint venture between JDH and
+Licensee.  This License Agreement does not grant permission to use JDH
+trademarks or trade name in a trademark sense to endorse or promote
+products or services of Licensee, or any third party.
+
+8. By copying, installing or otherwise using matplotlib,
+Licensee agrees to be bound by the terms and conditions of this License
+Agreement.
+
+Scientific colour maps: batlow and berlin
+----------------------------------------
+Copyright (c) 2023, Fabio Crameri
+Crameri, F. (2023). Scientific colour maps (8.0.1). Zenodo.
+https://doi.org/10.5281/zenodo.8409685
+https://www.fabiocrameri.ch/colourmaps/
+Official archive: https://zenodo.org/api/records/8409685/files/ScientificColourMaps8.zip/content
+Archive MD5: e63c1d2dbed7eb9c8a177ab8da37365b
+Source files: batlow/batlow.txt and berlin/berlin.txt (all 256 rows each).
+batlow.txt SHA-256: 918dd393177e126685437f234f4c1f7c8a446437c1c68820f3bc1a8423e91bd1
+berlin.txt SHA-256: d66b056833f3f2ffed2889dc1d1143d23fc404e6c3b53299d3f939c61f557410
+
+Changes: original floating-point sRGB samples converted to byte RGB using
+floor(255 * channel + 0.5); opaque alpha 255 added. No resampling, reversal,
+or substituted color stops. Berlin scalar normalization always pivots at
+zero: signed ranges use two slopes; one-sided ranges use only the relevant
+half, anchored at zero and the outer bound. Zero stays outside a strictly
+one-sided legend. Values clamp to the normalization domain extended to zero.
+These normalization rules do not modify the source color table.
+
+MIT License (transcribed from the archive's +LICENCE.pdf; typographic quotes,
+line wrapping, and discretionary word hyphens normalized to plain text)
+
+Copyright (c) 2023, Fabio Crameri
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+Original ramps
+--------------
+Gray is the linear byte ramp RGB(i,i,i), i=0..255.
+Classic blue amber is an original artistic sequential byte-space ramp from
+RGB(20,30,60) to RGB(245,180,85), linearly interpolated and rounded at i/255.
+No perceptual-uniformity or scientific-palette claim is made for Classic.
+Neither original ramp uses third-party palette data.
+
+Standalone distribution
+-----------------------
+The paletteNotices string in palettes.ts contains this complete notice text
+for embedding in the final standalone HTML. Preserve it when distributing.
