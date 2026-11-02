@@ -13,7 +13,7 @@ import { deriveCompositionBounds } from './ranges.ts';
 import { createFieldSampler } from './sampler.ts';
 import { createScene, scenePresets } from './scenes.ts';
 import type { SceneDefinition } from './scenes.ts';
-import { contourCell, createGradientSampler, extractLevelContours, fieldDirections, fittedFieldRange, gradientArrowStyle } from './visuals.ts';
+import { contourCell, createGradientSampler, extractLevelContours, fieldDirections, fittedFieldRange, gradientArrowStyle, formatSampleValue } from './visuals.ts';
 import type { ContourCell, ContourPoint } from './visuals.ts';
 import FieldWorker from './field-worker.ts?worker';
 type Point = { x: number; y: number };
@@ -183,7 +183,6 @@ const picker = createFieldSampler(() => new FieldWorker());
 const estimator=createFieldSampler(() => new FieldWorker());
 const enabled = (id: string) => byId<HTMLInputElement>(id).checked;
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
-const sampleValue=(value:number)=>Math.abs(value)<.005?'0.00':value.toFixed(2);
 const format = (v: number) => v !== 0 && Math.abs(v) < 0.001 ? v.toExponential(2) : v.toFixed(2);
 function updateRange(): void {
   fieldVersion++;
@@ -372,7 +371,7 @@ function renderCell(cell: Cell, origin: Point): void {
   });
   withPixelText(context,width,size,()=>{
     context.fillStyle='#e2e9f5';context.textAlign='center';context.font='12px system-ui';
-    corners.forEach((p,i)=>context.fillText(`${sampleValue(cell.values[i])} ${cell.high[i]?'high':'low'}`,p.x*width,p.y*width+(i<2?-17:25)));
+    corners.forEach((p,i)=>context.fillText(`${formatSampleValue(cell.values[i])} ${cell.high[i]?'high':'low'}`,p.x*width,p.y*width+(i<2?-17:25)));
   });
 }
 
@@ -537,7 +536,7 @@ function renderNow(forceUI=true,targetCanvas:HTMLCanvasElement=canvas,override?:
   const showPoints=enabled('points')&&step*width>=8,showValues=enabled('values');
   const valueFontSize=Math.max(10,Math.min(12,width/52));
   let valueSpacing=40;
-  if(showValues){ctx.save();ctx.font=`${valueFontSize}px system-ui`;const characters=Math.max(5,sampleValue(rangeMin).length,sampleValue(rangeMax).length);valueSpacing=Math.max(valueSpacing,ctx.measureText('8'.repeat(characters)).width+4);ctx.restore();}
+  if(showValues){ctx.save();ctx.font=`${valueFontSize}px system-ui`;const characters=Math.max(5,formatSampleValue(rangeMin).length,formatSampleValue(rangeMax).length);valueSpacing=Math.max(valueSpacing,ctx.measureText('8'.repeat(characters)).width+4);ctx.restore();}
   const valueStride=Math.max(1,Math.ceil(valueSpacing/(step*width)));
   const hints:string[]=[];
   if(enabled('points')&&!showPoints)hints.push('Zoom in for point classes.');
@@ -563,7 +562,7 @@ function renderNow(forceUI=true,targetCanvas:HTMLCanvasElement=canvas,override?:
       for(const x of columns){
         const sx=px(x)*width,sy=py(y)*width;
         if(sx<left-2||sx>right+2||sy<viewport.inset*width||sy>(1-viewport.inset)*width)continue;
-        const text=sampleValue(field[y][x]);let textWidth=widths.get(text);
+        const text=formatSampleValue(field[y][x]);let textWidth=widths.get(text);
         if(textWidth===undefined){textWidth=ctx.measureText(text).width;widths.set(text,textWidth);}
         const drawX=sx-textWidth/2;
         ctx.textAlign='left';ctx.fillText(text,drawX,sy);
@@ -608,7 +607,7 @@ function renderNow(forceUI=true,targetCanvas:HTMLCanvasElement=canvas,override?:
   for(const [id,value] of [['autoAverage',autoConfig.averagingSeconds]] as const)if(document.activeElement!==byId(id))setProp(byId<HTMLInputElement>(id),'value',String(value));
   const now=performance.now();
   if(forceUI||now-lastRangeInfo>=250||lastRangeThreshold!==t||lastRangeMode!==experiment){
-    setText('rangeInfo',`Sampled range ${sampleValue(rangeMin)} … ${sampleValue(rangeMax)}${t<rangeMin||t>rangeMax?' · threshold is outside this field range':''}`);
+    setText('rangeInfo',`Sampled range ${formatSampleValue(rangeMin)} … ${formatSampleValue(rangeMax)}${t<rangeMin||t>rangeMax?' · threshold is outside this field range':''}`);
     lastRangeInfo=now;lastRangeThreshold=t;lastRangeMode=experiment;
   }
   setProp(byId('heatmapLegend'),'hidden',!usesView('heatmap')&&!enabled('levels'));
@@ -628,7 +627,7 @@ function renderNow(forceUI=true,targetCanvas:HTMLCanvasElement=canvas,override?:
   const cell=cellAt(selected.x,selected.y);
   if(!cellCanvas.hidden&&drewCanvas)renderCell(cell,selected);
   const names=['Top-left','Top-right','Bottom-right','Bottom-left'];
-  const inspectorHTML=`<strong>Cell (${selected.x}, ${selected.y}) · case ${cell.code}</strong><br>${names.map((name,i)=>`${name}: <code>${sampleValue(cell.values[i])}</code> ${cell.high[i]?'high':'low'}`).join('<br>')}<br><strong>${cell.segments.length} segment${cell.segments.length===1?'':'s'}</strong><br>${cell.resolution}`;
+  const inspectorHTML=`<strong>Cell (${selected.x}, ${selected.y}) · case ${cell.code}</strong><br>${names.map((name,i)=>`${name}: <code>${formatSampleValue(cell.values[i])}</code> ${cell.high[i]?'high':'low'}`).join('<br>')}<br><strong>${cell.segments.length} segment${cell.segments.length===1?'':'s'}</strong><br>${cell.resolution}`;
   setProp(info,'innerHTML',inspectorHTML);return drewCanvas;
 }
 let sourceListKey='';

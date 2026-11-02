@@ -1,6 +1,10 @@
 export type ContourPoint = {x:number;y:number};
 export type ContourCell = {values:number[];high:boolean[];code:number;segments:[ContourPoint,ContourPoint][];resolution:string};
 
+export function formatSampleValue(value:number):string {
+  return Math.abs(value)<.005?'0.00':value.toFixed(2);
+}
+
 export function visualsValidateAmbiguity(ambiguity:'center'|'high'|'low'):void {
   if(ambiguity!=='center'&&ambiguity!=='high'&&ambiguity!=='low')throw new Error('Unknown contour ambiguity method');
 }

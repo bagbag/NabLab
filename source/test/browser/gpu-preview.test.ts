@@ -74,6 +74,23 @@ test('point recording follows committed simulation time, coalesces paused edits 
   expect(element('point-history').getAttribute('data-count')).toBe('3');
 }, 30000);
 
+test('scalar readouts show tiny signed samples as 0.00 without rounding the sampled value', async () => {
+  const { element, change, pause } = await openPreview(); await pause();
+  change('custom-code', '()=>-0.000001', 'input');
+  await expect.poll(() => element<HTMLSelectElement>('formula').value).toBe('custom');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('canvas-tool', 'point');
+  await expect.poll(() => Number(element('point-measurement').getAttribute('data-value'))).toBeCloseTo(-.000001, 8);
+  expect(Number(element('point-measurement').getAttribute('data-value'))).toBeLessThan(0);
+  expect(element('point-measurement').textContent).toContain('Value 0.00');
+  expect(element('diagnostics').textContent).toContain('field 0.00…0.00');
+  element('inspect-first').click();
+  await expect.poll(() => element('inspection').textContent).toContain('values TL/TR/BR/BL 0.00, 0.00, 0.00, 0.00');
+  change('canvas-tool', 'line');
+  await expect.poll(() => !!element('field').ownerDocument.getElementById('line-profile')).toBe(true);
+  expect(element('line-profile').parentElement!.textContent).toContain('0.00 … 0.00');
+}, 30000);
+
 test('shared probe geometry restores with fresh observations and no persisted recording history', async () => {
   const { createPaintedSaddleDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
   const { createRecipeLink, decodeRecipeFragment } = await import('../../model/recipe-link');

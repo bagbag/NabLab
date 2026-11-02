@@ -11,7 +11,7 @@ import { analyzeThresholdHistogram } from '../ranges';
 import { updateAutoThresholdObservation, type AutoThresholdState } from '../auto-threshold';
 import { fieldPalettes, paletteNotices, paletteValidateRange } from '../palettes';
 import { paletteDefaultBounds } from '../looks';
-import { contourCell } from '../visuals';
+import { contourCell, formatSampleValue } from '../visuals';
 import './gpu-preview.css';
 
 const recipe = signal(createGaussianDocument());
@@ -407,9 +407,9 @@ function measurementChart(id: string, title: string, data: readonly { x: number;
   const min = Math.min(...data.map(point => point.value)), max = Math.max(...data.map(point => point.value));
   const left = data[0].x, right = data.at(-1)!.x;
   const coordinates = data.map(point => ({ x: right === left ? 160 : 8 + (point.x - left) / (right - left) * 304, y: max === min ? 56 : 104 - (point.value - min) / (max - min) * 96 }));
-  return h('figure', { class: 'probe-plot' }, h('figcaption', {}, title, h('span', {}, `${min.toFixed(2)} … ${max.toFixed(2)}`)),
+  return h('figure', { class: 'probe-plot' }, h('figcaption', {}, title, h('span', {}, `${formatSampleValue(min)} … ${formatSampleValue(max)}`)),
     h('svg', { id, viewBox: '0 0 320 112', role: 'img', 'aria-label': title, 'data-count': data.length, 'data-min': min, 'data-max': max },
-      h('title', {}, `${title}, scalar values ${min.toFixed(2)} to ${max.toFixed(2)}`),
+      h('title', {}, `${title}, scalar values ${formatSampleValue(min)} to ${formatSampleValue(max)}`),
       h('line', { x1: 8, y1: 104, x2: 312, y2: 104, stroke: '#35455e' }),
       h('polyline', { points: coordinates.map(point => `${point.x},${point.y}`).join(' '), fill: 'none', stroke: '#72c9b1', 'stroke-width': 2 }),
       h('circle', { cx: coordinates.at(-1)!.x, cy: coordinates.at(-1)!.y, r: 3, fill: '#f8bc70' })),
@@ -427,7 +427,7 @@ function Measurements() {
         if (recording.value) { pointPending = true; void pump(); }
       } }), 'Record point'), button('clear-probes', 'Clear measurements', clearMeasurements, !point && !line)),
     point && h('div', {}, h('div', { class: 'probe-coordinates' }, probeCoordinate('probe-x', 'Point X', point[0], x => { if (probePoint.value) setProbePoint([x, probePoint.value[1]]); }), probeCoordinate('probe-y', 'Point Y', point[1], y => { if (probePoint.value) setProbePoint([probePoint.value[0], y]); })),
-      h('output', { id: 'point-measurement', 'data-value': reading?.value, 'data-tick': reading?.generation.tick }, reading ? `Value ${reading.value.toFixed(2)} · ${measurementStamp(reading)}` : 'No point capture')),
+      h('output', { id: 'point-measurement', 'data-value': reading?.value, 'data-tick': reading?.generation.tick }, reading ? `Value ${formatSampleValue(reading.value)} · ${measurementStamp(reading)}` : 'No point capture')),
     line && h('div', {}, h('div', { class: 'probe-coordinates' }, ...line.flatMap((point, index) => [0, 1].map(axis => probeCoordinate(`probe-line-${index}-${axis}`, `${index === 0 ? 'Start' : 'End'} ${axis === 0 ? 'X' : 'Y'}`, point[axis], value => {
       const current = probeLine.value; if (!current) return;
       const changed: [number, number] = [current[index][0], current[index][1]]; changed[axis] = value; setProbeLine(index === 0 ? [changed, current[1]] : [current[0], changed]);
@@ -453,7 +453,7 @@ function App() {
   const averagingOptions = [...new Set([0, 1, 3, averaging.value])].sort((a, b) => a - b).map(value => [String(value), `${value.toFixed(2)} seconds`] as const);
   return h('main', {},
     h('header', {}, h('div', {}, h('h1', {}, 'GPU foundation preview'), h('p', {}, 'Moving scalar fields · experimental vertical slice')),
-      h('output', { id: 'diagnostics', role: 'status' }, `${status.value}${commit ? ` · tick ${commit.generation.tick} · ${commit.elapsedMs.toFixed(2)} ms worker · field ${commit.summary.min.toFixed(2)}…${commit.summary.max.toFixed(2)}` : ''} · `,
+      h('output', { id: 'diagnostics', role: 'status' }, `${status.value}${commit ? ` · tick ${commit.generation.tick} · ${commit.elapsedMs.toFixed(2)} ms worker · field ${formatSampleValue(commit.summary.min)}…${formatSampleValue(commit.summary.max)}` : ''} · `,
         h('span', { id: 'dropped-time' }, `${droppedSeconds.value.toFixed(2)} s simulation catch-up dropped`))),
     error.value && h('p', { id: 'error', role: 'alert' }, error.value),
     h('div', { class: 'layout' }, h('section', { class: 'stage', 'aria-label': 'GPU field' },
@@ -467,7 +467,7 @@ function App() {
       h('div', { class: 'toolbar' }, button('inspect-first', 'Inspect first cell', () => { query = { x: 0, y: 0 }; void pump(); }, !available.value),
         h('span', {}, world ? `${committedField?.name} world (${world.x.toFixed(2)}, ${world.y.toFixed(2)}) · committed pose` : '')),
       h('section', { class: 'panel', 'aria-label': 'Cell inspector' }, h('h2', {}, 'Cell inspector'),
-        h('output', { id: 'inspection' }, cell && picked ? `Cell (${picked.cell[0]}, ${picked.cell[1]}) · tick ${picked.generation.tick} · case ${picked.decision.code} · ${cell.resolution}${picked.ambiguity === 'center' ? ` (GPU center ${picked.decision.center.toFixed(2)})` : ''} · values TL/TR/BR/BL ${cell.values.map(value => value.toFixed(2)).join(', ')} · equality is high · ${cell.segments.length} segments: ${cell.segments.map(segment => segment.map(point => `(${point.x.toFixed(2)}, ${point.y.toFixed(2)})`).join(' → ')).join('; ')}` : 'Select a cell to gather four actual GPU samples.')), h(Measurements, {})),
+        h('output', { id: 'inspection' }, cell && picked ? `Cell (${picked.cell[0]}, ${picked.cell[1]}) · tick ${picked.generation.tick} · case ${picked.decision.code} · ${cell.resolution}${picked.ambiguity === 'center' ? ` (GPU center ${formatSampleValue(picked.decision.center)})` : ''} · values TL/TR/BR/BL ${cell.values.map(formatSampleValue).join(', ')} · equality is high · ${cell.segments.length} segments: ${cell.segments.map(segment => segment.map(point => `(${point.x.toFixed(2)}, ${point.y.toFixed(2)})`).join(' → ')).join('; ')}` : 'Select a cell to gather four actual GPU samples.')), h(Measurements, {})),
     h('aside', {}, h('section', { class: 'panel' }, h('h2', {}, 'Field'),
       select('scene', 'Scene', field?.producer.kind === 'painted' ? 'saddle' : 'gaussian', [['gaussian', 'Moving Gaussian / group'], ['saddle', 'Painted saddle (2 × 2)']], value => load(value === 'saddle' ? createPaintedSaddleDocument() : createGaussianDocument())),
       select('samples', 'Display samples per axis', String(document.samples), [2, 16, 17, 32, 64, 128, 256, 512, 1024].map(n => [String(n), String(n)] as const), value => { beginGesture(); propose({ ...recipe.value, samples: Number(value) }); endGesture(); }),
@@ -494,8 +494,8 @@ function App() {
         workspaceEdits.threshold++; auto.value = (event.currentTarget as HTMLInputElement).checked; autoState = null;
         if (auto.value && committed.value) { fitThreshold(committed.value.summary); redraw(); }
       } }), 'Auto threshold · each field commit'),
-      h('label', {}, `Threshold ${threshold.value.toFixed(2)}`, h('input', { id: 'threshold', type: 'range', min: bounds.value.min, max: bounds.value.max, step: 'any', value: threshold.value, onInput: (event: Event) => { workspaceEdits.threshold++; auto.value = false; threshold.value = Number(val(event)); redraw(); } })),
-      h('output', { id: 'threshold-bounds' }, `${bounds.value.min.toFixed(2)} … ${bounds.value.max.toFixed(2)}`),
+      h('label', {}, `Threshold ${formatSampleValue(threshold.value)}`, h('input', { id: 'threshold', type: 'range', min: bounds.value.min, max: bounds.value.max, step: 'any', value: threshold.value, onInput: (event: Event) => { workspaceEdits.threshold++; auto.value = false; threshold.value = Number(val(event)); redraw(); } })),
+      h('output', { id: 'threshold-bounds' }, `${formatSampleValue(bounds.value.min)} … ${formatSampleValue(bounds.value.max)}`),
       select('averaging', 'Auto averaging', String(averaging.value), averagingOptions, value => { workspaceEdits.averaging++; averaging.value = Number(value); }),
       select('palette', 'Palette', palette.value, fieldPalettes.filter(item => item.kind === 'sequential').map(item => [item.id, item.name]), value => { workspaceEdits.palette++; palette.value = value; redraw(); }),
       h('div', { class: 'color-bounds' }, h('label', {}, 'Color minimum', h('input', { id: 'color-min', type: 'number', step: 'any', value: colorMinDraft.value, 'aria-invalid': !!colorBoundsError.value,

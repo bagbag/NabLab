@@ -3,6 +3,13 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from 'node:module';
 import { createContext, runInContext } from 'node:vm';
+import { formatSampleValue } from '../visuals.ts';
+
+test('sample readouts use two decimals and normalize signed display zero without changing values', () => {
+  for (const [value, text] of [[0, '0.00'], [-0, '0.00'], [-.000001, '0.00'], [.0049, '0.00'], [-.0049, '0.00'], [.005, '0.01'], [-.005, '-0.01'], [1.234, '1.23'], [-1.234, '-1.23']]) {
+    assert.equal(formatSampleValue(value), text);
+  }
+});
 
 const context = createContext({});
 runInContext(stripTypeScriptTypes(readLegacySource(new URL('../visuals.ts', import.meta.url), 'utf8')), context);
