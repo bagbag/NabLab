@@ -2,6 +2,7 @@ import { h, render } from 'preact';
 import { signal } from '@preact/signals';
 import { createGaussianDocument, createPaintedSaddleDocument, decodeScalarRecipe, encodeScalarRecipe, type ScalarDocument, type ScalarObjectDefinition, type ScalarFieldDefinition, type ScalarWorkspace } from '../model/scalar-document';
 import { createRecipeLink, decodeRecipeFragment } from '../model/recipe-link';
+import { hasRemixableScalarFields, remixScalarDocument } from '../model/scalar-remix';
 import { appendScalarObservation, planScalarProbe, resolveScalarProbe, scalarLinePoints, type ProbePoint, type ScalarObservation } from '../model/scalar-probes';
 import { sameFieldGeneration } from '../runtime/scalar-session-protocol';
 import { ScalarSession, ScalarSessionError, type ScalarSessionCommit, type ScalarSessionCellInspection } from '../runtime/scalar-session';
@@ -38,6 +39,7 @@ const inspection = signal<{ gpu: ScalarSessionCellInspection; contour: ReturnTyp
 const imported = signal<ReturnType<typeof decodeScalarRecipe> | null>(null);
 const sharedLink = signal('');
 const shareStatus = signal('');
+const remixStatus = signal('');
 const canvasTool = signal<'inspect' | 'point' | 'line'>('inspect');
 const probePoint = signal<ProbePoint | null>(null);
 const probeLine = signal<readonly [ProbePoint, ProbePoint] | null>(null);
@@ -74,6 +76,7 @@ let gesture: { recorded: boolean } | null = null;
 let pendingGesture: { recorded: boolean } | null = null;
 const undo: ScalarDocument[] = [], redo: ScalarDocument[] = [];
 let historyMove: { kind: 'undo' | 'redo'; target: ScalarDocument; from: ScalarDocument } | null = null;
+let pendingRemix: { definition: ScalarDocument; seed: number } | null = null;
 
 function firstField(node: ScalarObjectDefinition): ScalarFieldDefinition | undefined {
   if (node.kind === 'field') return node;
@@ -95,6 +98,22 @@ function propose(document: ScalarDocument) {
   void pump();
 }
 function clearHistory() { undo.length = redo.length = 0; gesture = pendingGesture = null; historyMove = null; historyVersion.value++; }
+function canRemix() {
+  return available.value && !busy.value && !disposed && !pendingReplace && !gesture && !historyMove
+    && recipe.value === accepted && !imported.value && hasRemixableScalarFields(accepted);
+}
+function remix() {
+  if (!canRemix()) return;
+  try {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
+    const definition = remixScalarDocument(accepted, seed);
+    if (definition === accepted) return;
+    importRevision++;
+    pendingRemix = { definition, seed }; remixStatus.value = `Applying Remix · Seed ${seed}`;
+    beginGesture();
+    try { propose(definition); } finally { endGesture(); }
+  } catch (cause) { error.value = cause instanceof Error ? cause.message : String(cause); }
+}
 function workspace(): ScalarWorkspace {
   return { palette: palette.value, shading: shading.value,
     threshold: { level: threshold.value, min: bounds.value.min, max: bounds.value.max, automatic: auto.value, averagingSeconds: averaging.value },
@@ -125,6 +144,7 @@ function restoreImportedWorkspace(snapshot: WorkspaceImport) {
 }
 function load(document: ScalarDocument, savedWorkspace?: ScalarWorkspace, edits: WorkspaceImport['edits'] = { ...workspaceEdits }) {
   sceneRevision++;
+  pendingRemix = null; remixStatus.value = '';
   error.value = '';
   clearTimeout(customTimer); clearHistory();
   recipe.value = document; pendingReplace = true; autoState = null; inspection.value = null;
@@ -140,6 +160,7 @@ function history(kind: 'undo' | 'redo') {
   if (busy.value || recipe.value !== accepted || gesture || pendingReplace) return;
   const target = (kind === 'undo' ? undo : redo).at(-1);
   if (!target) return;
+  remixStatus.value = '';
   historyMove = { kind, target, from: accepted }; recipe.value = target; void pump();
 }
 function view(): ScalarGpuView {
@@ -239,9 +260,17 @@ async function pump() {
             (move.kind === 'undo' ? redo : undo).push(move.from);
             historyMove = null; historyVersion.value++;
           }
+          if (pendingRemix?.definition === definition) {
+            remixStatus.value = `Applied Remix · Seed ${pendingRemix.seed}`;
+            pendingRemix = null;
+          }
         } catch (cause) {
           reportError(cause);
           if (available.value && recipe.value === definition) recipe.value = accepted;
+          if (pendingRemix?.definition === definition) {
+            remixStatus.value = `Remix rejected · Seed ${pendingRemix.seed}`;
+            pendingRemix = null;
+          }
           historyMove = null;
         }
       } else if (viewDirty && committed.value) {
@@ -512,7 +541,8 @@ function App() {
         h('p', { class: 'note' }, 'Painted lattice; stroke editing is not part of this preview.'),
         field.producer.samples === 2 && field.producer.values.map((value, index) => property(`painted-${index}`, ['Top left', 'Top right', 'Bottom left', 'Bottom right'][index]!, value,
           value => modifyField(field => field.producer.kind === 'painted' ? { ...field, producer: { ...field.producer, values: field.producer.values.map((previous, i) => i === index ? value : previous) } } : field)))),
-      h('div', { class: 'toolbar' }, button('undo', 'Undo property', () => history('undo'), !undo.length || busy.value || !!gesture), button('redo', 'Redo property', () => history('redo'), !redo.length || busy.value || !!gesture)),
+      h('div', { class: 'toolbar' }, button('remix', 'Remix', remix, !canRemix()), button('undo', 'Undo property', () => history('undo'), !undo.length || busy.value || !!gesture), button('redo', 'Redo property', () => history('redo'), !redo.length || busy.value || !!gesture)),
+      h('output', { id: 'remix-status', role: 'status' }, remixStatus.value),
       h('details', {}, h('summary', {}, 'Property history scope'), h('p', { class: 'note' }, 'Property history only; scene load and restart clear it. Poses and ticks are not history entries.'))),
     h('section', { class: 'panel' }, h('h2', {}, 'Appearance'),
       h('label', { class: 'check' }, h('input', { id: 'auto', type: 'checkbox', checked: auto.value, onChange: (event: Event) => {

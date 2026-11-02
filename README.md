@@ -2,7 +2,7 @@
 
 Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or another static host. `index.html` contains the complete explorer; `gpu-preview.html` is the temporary GPU migration preview. The complete explorer retains scenes, nested groups, edit handles and linked comparison while GPU parity is built. Frozen standalone v2, v3 and V4 preview 3 remain under `versions/`.
 
-The latest frozen intermediate is [V4 preview 9](versions/v4-preview9/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview9/gpu-preview.html). It adds a persistent cached analysis grid and consistent tiny-value readouts, retaining independent heatmap bounds, scalar probes, recipe sharing and compact edit tools. All 741 normal parallel tests, four static-subpath checks, strict typechecks and independent bounded source/GUI verification pass. All ten frozen files match the tested build and live HTTP assets. The broader field kernels and library experiments are not yet exposed in this intermediate. Earlier releases remain frozen.
+The latest frozen intermediate is [V4 preview 10](versions/v4-preview10/index.html), a static folder with the complete explorer and the separate [GPU migration preview](versions/v4-preview10/gpu-preview.html). It adds seeded native Remix with property Undo/Redo, retaining cached Grid, scalar probes, independent heatmap bounds and recipe sharing. All 763 normal parallel tests, four static-subpath checks, strict typechecks and independent bounded source/GUI verification pass. All ten frozen files match the tested build, reviewed snapshot and live HTTP assets. Broader field kernels and library experiments are not yet exposed. Earlier releases remain frozen.
 
 ## Build and test
 
@@ -41,6 +41,8 @@ The working GPU preview also has **Point probe** and **Line probe** canvas tools
 The working GPU preview exposes **Color minimum/maximum** independently of the threshold and Auto controls. **Palette defaults** restores 0…1 for its current sequential palettes. Invalid or incomplete input keeps the last valid colors while retaining the draft and its local error. Recipes preserve full-precision accepted bounds; older recipes retain the original 0…1 appearance.
 
 **Analysis grid** marks the committed sample lattice independently of shading and contours. It starts off and saves with the workspace. The grid reuses its drawing across simulation ticks; toggling it requires no field computation or sample readback.
+
+The working GPU preview's **Remix** varies enabled native gains and supported edge softness by up to20% in either direction per click. It shows the used seed, preserves object motion/time and records one property edit for Undo/Redo. Custom and painted fields stay untouched; staged imports disable the action. GPU rejection retains the previous field. Saved recipes contain the exact resulting parameters.
 
 That working preview uses WebGL2. Matched WebGPU experiments selected vgpu with direct WGSL for the next integration slice; application adoption is pending worker-safe declarations. The comparison packages and further WGSL field candidates remain isolated experiments, not shipped features.
 

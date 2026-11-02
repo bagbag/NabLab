@@ -1,6 +1,6 @@
 # Field Explorer foundation
 
-Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 9 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview with scalar measurements, independent color bounds and a cached analysis grid. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
+Accepted technical direction for integration; implementation and acceptance proceed in working slices. V4 preview 10 is the current frozen static checkpoint, retaining the complete explorer alongside a temporary GPU migration preview with scalar measurements, independent color bounds, a cached analysis grid and seeded native Remix. [TODO.md](../TODO.md) owns progress, outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope; [groups.md](groups.md) owns existing spatial/motion behavior.
 
 ## Ownership
 
@@ -58,6 +58,8 @@ Compare views reuse one committed field and execution state. Resize/DPR changes 
 ## Editing, recipes and UI
 
 One authored-document history records user transactions. Coalesce a gesture/stroke; exclude ticks and per-frame observations. Moving-owner Undo and live-forcing behavior require the explicit choices tracked in TODO before those consumers ship. Do not implement inverse pose deltas that can invalidate a moving object, or imply exact simulation rewind.
+
+The scalar preview's Remix prepares an immutable seeded native gain/softness edit in `model/scalar-remix.ts` and submits it through that same parameter-edit transaction. Disabled branches, custom/painted producers, transforms and motion initialization retain their owners and values. Bounds are relative per invocation, not lifetime caps. Existing GPU validation remains authoritative, including intermediate contributions and signed cancellation; rejection creates no history entry. Each click uses a fresh seed shown in status, while recipes store the resulting authored values. A newer Remix invalidates older pending file reads through the existing import revision; staged code must be resolved first.
 
 Save versioned recipes containing definitions/settings/seeds, painted authored samples and relevant workspace. Reopen initializes the recipe, not an arbitrary evolved state. Validate imported structure, finite values, sizes, ids, bindings, cycles and versions before commit. Imported custom code requires explicit activation before compilation/evaluation. Offline files and bounded static URL fragments need no service. Remix is one validated, seeded, bounded edit transaction. Point/line/time probes have typed outputs, generations, validity and bounded histories.
 

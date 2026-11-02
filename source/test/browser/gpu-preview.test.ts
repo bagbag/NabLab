@@ -21,6 +21,102 @@ async function openPreview(hash = '') {
   return { app, element, tick, change, pause };
 }
 
+test('seeded Remix preserves time and motion, shares full precision and makes one undoable edit', async () => {
+  const { decodeRecipeFragment } = await import('../../model/recipe-link');
+  const { app, element, pause, tick } = await openPreview(); await pause();
+  element('step').click(); await expect.poll(tick).toBeGreaterThan(0);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const beforeTick = tick(), beforePose = app.querySelector('.stage > .toolbar:nth-of-type(3)')?.textContent;
+  expect(beforePose).toContain('committed pose');
+  const win = app.defaultView! as Window & typeof globalThis;
+  vi.spyOn(win.crypto, 'getRandomValues').mockImplementation(array => {
+    if (array) new Uint32Array(array.buffer, array.byteOffset, 1)[0] = 1000;
+    return array;
+  });
+  const factor = .8 + .4 * ((Math.imul(1000, 1664525) + 1013904223) >>> 0) / 0x100000000;
+  element('remix').click();
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  await expect.poll(() => element('remix-status').textContent).toBe('Applied Remix · Seed 1000');
+  expect(element<HTMLInputElement>('gain').valueAsNumber).toBeCloseTo(factor, 14); expect(tick()).toBe(beforeTick);
+  expect(app.querySelector('.stage > .toolbar:nth-of-type(3)')?.textContent).toBe(beforePose);
+  element('share').click();
+  await expect.poll(() => element<HTMLInputElement>('share-link').value).toContain('#field=');
+  const decoded = decodeRecipeFragment(new URL(element<HTMLInputElement>('share-link').value).hash)!;
+  const group = decoded.document.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Bad fixture');
+  expect(group.children[0].gain).toBe(factor); expect(group.motion.mode).toBe('drift');
+  expect(group.children[0].frame).toEqual({ x: .5, y: .5, size: .18, rotation: 0 });
+  element('undo').click(); await expect.poll(() => element<HTMLInputElement>('gain').valueAsNumber).toBe(1);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLButtonElement>('undo').disabled).toBe(true); expect(tick()).toBe(beforeTick);
+  element('redo').click(); await expect.poll(() => element<HTMLInputElement>('gain').valueAsNumber).toBeCloseTo(factor, 14);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(tick()).toBe(beforeTick);
+}, 30000);
+
+test('Remix is unavailable for painted or custom-only fields and staged custom imports', async () => {
+  const { createGaussianDocument, encodeScalarRecipe, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const { app, element, change, pause } = await openPreview(); await pause();
+  change('scene', 'saddle'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLButtonElement>('remix').disabled).toBe(true);
+  change('scene', 'gaussian'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('formula', 'custom'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLButtonElement>('remix').disabled).toBe(true);
+  change('scene', 'gaussian'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element<HTMLButtonElement>('remix').disabled).toBe(false);
+  const document = createGaussianDocument(), group = document.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Bad fixture');
+  const custom = { ...document, root: { ...document.root, children: [{ ...group, children: [{ ...group.children[0],
+    producer: { kind: 'influence' as const, formula: 'custom', code: '(()=>{ throw Error("staged code executed"); })()', softness: .12 } }] }] } };
+  const file = new File([encodeScalarRecipe(custom, { ...defaultScalarWorkspace(), playing: false })], 'staged.json');
+  const transfer = new DataTransfer(); transfer.items.add(file); element<HTMLInputElement>('open').files = transfer.files;
+  element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => !!app.getElementById('import-review')).toBe(true);
+  expect(element<HTMLButtonElement>('remix').disabled).toBe(true); expect(app.getElementById('error')).toBeNull();
+  element('cancel-import').click(); await expect.poll(() => element<HTMLButtonElement>('remix').disabled).toBe(false);
+}, 30000);
+
+test('newer Remix supersedes a delayed file read', async () => {
+  const { createPaintedSaddleDocument, encodeScalarRecipe } = await import('../../model/scalar-document');
+  const { element, pause } = await openPreview(); await pause();
+  let finish!: (text: string) => void;
+  const file = new File(['pending'], 'pending.json');
+  Object.defineProperty(file, 'text', { value: () => new Promise<string>(resolve => { finish = resolve; }) });
+  const transfer = new DataTransfer(); transfer.items.add(file); element<HTMLInputElement>('open').files = transfer.files;
+  element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  element('remix').click(); await expect.poll(() => element('remix-status').textContent).toContain('Applied Remix · Seed');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const gain = element<HTMLInputElement>('gain').valueAsNumber;
+  finish(encodeScalarRecipe(createPaintedSaddleDocument()));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect(element<HTMLSelectElement>('formula').value).toBe('blob'); expect(element<HTMLInputElement>('gain').valueAsNumber).toBe(gain);
+}, 30000);
+
+test('rejected Remix preserves the committed field, authored gains and edit history', async () => {
+  const { createGaussianDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const { createRecipeLink, decodeRecipeFragment } = await import('../../model/recipe-link');
+  const document = createGaussianDocument(), group = document.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Bad fixture');
+  const leaf = group.children[0];
+  const signed = { ...document, samples: 17, root: { ...document.root, aggregate: { ...document.root.aggregate!, gain: 100 },
+    children: Array.from({ length: 32 }, (_, index) => ({ ...leaf, id: `leaf-${index}`, gain: index < 16 ? 1e5 : -1e5 })) } };
+  const hash = new URL(createRecipeLink(location.href, signed, { ...defaultScalarWorkspace(), playing: false })).hash;
+  const { app, element, tick } = await openPreview(hash);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const before = element('diagnostics').textContent, beforeTick = tick(), win = app.defaultView! as Window & typeof globalThis;
+  vi.spyOn(win.crypto, 'getRandomValues').mockImplementation(array => {
+    if (array) new Uint32Array(array.buffer, array.byteOffset, 1)[0] = 1;
+    return array;
+  });
+  element('remix').click(); await expect.poll(() => app.getElementById('error')?.textContent).toBeTruthy();
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(element('gain-value').textContent).toBe('100000.00'); expect(tick()).toBe(beforeTick);
+  expect(element('diagnostics').textContent).toBe(before); expect(element<HTMLButtonElement>('undo').disabled).toBe(true);
+  expect(element('remix-status').textContent).not.toContain('Applied');
+  element('share').click(); await expect.poll(() => element<HTMLInputElement>('share-link').value).toContain('#field=');
+  expect(decodeRecipeFragment(new URL(element<HTMLInputElement>('share-link').value).hash)!.document).toEqual(signed);
+}, 30000);
+
 test('analysis grid follows the committed lattice, resizes and toggles without GPU commands', async () => {
   const { app, element, change, pause } = await openPreview(); await pause(); change('scene', 'saddle');
   await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
