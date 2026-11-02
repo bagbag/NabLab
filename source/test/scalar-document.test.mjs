@@ -51,6 +51,17 @@ test('grid workspace visibility preserves boolean state and treats old recipes a
   for (const grid of [null, 0, 1, 'true', [], {}]) assert.throws(() => encodeScalarRecipe(document, { ...defaultScalarWorkspace(), grid }));
 });
 
+test('sample-value visibility preserves boolean state, rejects invalid types and treats old recipes as off', () => {
+  const document = createGaussianDocument();
+  for (const values of [false, true]) {
+    const decoded = decodeScalarRecipe(encodeScalarRecipe(document, { ...defaultScalarWorkspace(), values }));
+    assert.equal(decoded.workspace.values, values); assert.equal(decoded.document.version, 1);
+  }
+  const legacy = JSON.parse(encodeScalarRecipe(document)); delete legacy.workspace.values;
+  assert.equal(decodeScalarRecipe(JSON.stringify(legacy)).workspace.values, false);
+  for (const values of [null, 0, 1, 'true', [], {}]) assert.throws(() => encodeScalarRecipe(document, { ...defaultScalarWorkspace(), values }));
+});
+
 test('opening imported custom recipes inventories code without compiling an expression', () => {
   const document = createGaussianDocument();
   document.root.children[0].children[0].producer = { kind: 'influence', formula: 'custom', code: '(()=>{throw Error("must not execute")})()', softness: .12 };

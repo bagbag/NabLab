@@ -13,7 +13,7 @@ import { deriveCompositionBounds } from './ranges.ts';
 import { createFieldSampler } from './sampler.ts';
 import { createScene, scenePresets } from './scenes.ts';
 import type { SceneDefinition } from './scenes.ts';
-import { contourCell, createGradientSampler, extractLevelContours, fieldDirections, fittedFieldRange, gradientArrowStyle, formatSampleValue, gridCoordinates } from './visuals.ts';
+import { contourCell, createGradientSampler, extractLevelContours, fieldDirections, fittedFieldRange, gradientArrowStyle, formatSampleValue, gridCoordinates, scalarValueIndices } from './visuals.ts';
 import type { ContourCell, ContourPoint } from './visuals.ts';
 import FieldWorker from './field-worker.ts?worker';
 type Point = { x: number; y: number };
@@ -555,9 +555,8 @@ function renderNow(forceUI=true,targetCanvas:HTMLCanvasElement=canvas,override?:
     ctx.fillStyle='#e2e9f5';ctx.font=`${valueFontSize}px system-ui`;
     const left=2,right=width-2;
     ctx.textBaseline='middle';const widths=new Map<string,number>();
-    const indices=(first:number,last:number)=>{if(first>last)return [];const intervals=Math.floor((last-first)/valueStride);return intervals===0?[Math.round((first+last)/2)]:Array.from({length:intervals+1},(_,i)=>Math.round(first+i*(last-first)/intervals));};
-    const columns=indices(Math.max(0,Math.ceil((camera.x-half)*(n-1))),Math.min(n-1,Math.floor((camera.x+half)*(n-1))));
-    const rows=indices(Math.max(0,Math.ceil((camera.y-half)*(n-1))),Math.min(n-1,Math.floor((camera.y+half)*(n-1))));
+    const columns=scalarValueIndices(Math.max(0,Math.ceil((camera.x-half)*(n-1))),Math.min(n-1,Math.floor((camera.x+half)*(n-1))),valueStride);
+    const rows=scalarValueIndices(Math.max(0,Math.ceil((camera.y-half)*(n-1))),Math.min(n-1,Math.floor((camera.y+half)*(n-1))),valueStride);
     for(const y of rows){
       for(const x of columns){
         const sx=px(x)*width,sy=py(y)*width;

@@ -12,7 +12,8 @@ import { analyzeThresholdHistogram } from '../ranges';
 import { updateAutoThresholdObservation, type AutoThresholdState } from '../auto-threshold';
 import { fieldPalettes, paletteNotices, paletteValidateRange } from '../palettes';
 import { paletteDefaultBounds } from '../looks';
-import { contourCell, formatSampleValue, gridCoordinates } from '../visuals';
+import { contourCell, formatSampleValue, gridCoordinates, scalarValueIndices } from '../visuals';
+import { createScalarValueRefresh, planScalarValuePoints, scalarValueBatch, acceptScalarValueBatch, scalarValueRefreshComplete, type ScalarValueRefresh, type ScalarValueRefreshIdentity } from '../model/scalar-values';
 import './gpu-preview.css';
 
 const recipe = signal(createGaussianDocument());
@@ -33,6 +34,8 @@ const colorMinDraft = signal('0'), colorMaxDraft = signal('1'), colorBoundsError
 const shading = signal<ScalarWorkspace['shading']>('heatmap');
 const contour = signal(true);
 const grid = signal(false);
+const sampleValues = signal(false);
+const sampledValues = signal<{ readonly n: number; readonly points: readonly (readonly [number, number])[]; readonly values: Float32Array } | null>(null);
 const ambiguity = signal<'center' | 'high' | 'low'>('center');
 const code = signal('(x, y, t) => Math.exp(-(x*x + y*y))');
 const inspection = signal<{ gpu: ScalarSessionCellInspection; contour: ReturnType<typeof contourCell> } | null>(null);
@@ -48,7 +51,7 @@ const recording = signal(false);
 const pointReading = signal<ScalarObservation | null>(null);
 const lineReading = signal<{ time: number; values: number[]; generation: ScalarSessionCommit['generation'] } | null>(null);
 const pointHistory = signal<readonly ScalarObservation[]>([]);
-const workspaceEdits = { palette: 0, shading: 0, fixedColorBounds: 0, threshold: 0, averaging: 0, contour: 0, grid: 0, ambiguity: 0, speed: 0, playing: 0, point: 0, line: 0, recording: 0 };
+const workspaceEdits = { palette: 0, shading: 0, fixedColorBounds: 0, threshold: 0, averaging: 0, contour: 0, grid: 0, values: 0, ambiguity: 0, speed: 0, playing: 0, point: 0, line: 0, recording: 0 };
 type WorkspaceImport = Readonly<{ settings: ScalarWorkspace; edits: Readonly<typeof workspaceEdits> }>;
 const historyVersion = signal(0);
 const droppedSeconds = signal(0);
@@ -71,6 +74,8 @@ let pointRevision = 0, lineRevision = 0, pointPending = false, linePending = fal
 let width = 640, height = 640;
 const cssWidth = signal(640);
 let gridCanvas: HTMLCanvasElement | null = null, gridKey = '';
+let valueCanvas: HTMLCanvasElement | null = null, valueGeometryRevision = 0;
+let valueRefresh: ScalarValueRefresh | null = null, valueRefreshPending = false;
 let customTimer: ReturnType<typeof setTimeout> | undefined;
 let gesture: { recorded: boolean } | null = null;
 let pendingGesture: { recorded: boolean } | null = null;
@@ -91,6 +96,7 @@ function modifyField(edit: (field: ScalarFieldDefinition) => ScalarFieldDefiniti
 function beginGesture() { gesture ??= { recorded: false }; }
 function endGesture() { gesture = null; historyVersion.value++; }
 function propose(document: ScalarDocument) {
+  valueRefresh = null; valueRefreshPending = false;
   pendingGesture = gesture;
   recipe.value = document;
   error.value = '';
@@ -117,7 +123,7 @@ function remix() {
 function workspace(): ScalarWorkspace {
   return { palette: palette.value, shading: shading.value,
     threshold: { level: threshold.value, min: bounds.value.min, max: bounds.value.max, automatic: auto.value, averagingSeconds: averaging.value },
-    contour: contour.value, grid: grid.value, ambiguity: ambiguity.value, speed: speed.value, playing: playing.value,
+    contour: contour.value, grid: grid.value, values: sampleValues.value, ambiguity: ambiguity.value, speed: speed.value, playing: playing.value,
     fixedColorBounds: { ...fixedColorBounds.value },
     ...(probePoint.value || probeLine.value || recording.value ? { probes: { point: probePoint.value, line: probeLine.value, recording: recording.value } } : {}) };
 }
@@ -131,6 +137,8 @@ function restoreImportedWorkspace(snapshot: WorkspaceImport) {
   averaging.value = take('averaging', saved.threshold.averagingSeconds, current.threshold.averagingSeconds);
   contour.value = take('contour', saved.contour, current.contour); ambiguity.value = take('ambiguity', saved.ambiguity, current.ambiguity);
   grid.value = take('grid', saved.grid ?? false, current.grid ?? false);
+  const restoredValues = take('values', saved.values ?? false, current.values ?? false);
+  if (sampleValues.value !== restoredValues) setSampleValues(restoredValues, false);
   speed.value = take('speed', saved.speed, current.speed); playing.value = take('playing', saved.playing, current.playing);
   if (snapshot.edits.fixedColorBounds === workspaceEdits.fixedColorBounds) {
     fixedColorBounds.value = { ...(saved.fixedColorBounds ?? paletteDefaultBounds(saved.palette)) };
@@ -143,6 +151,7 @@ function restoreImportedWorkspace(snapshot: WorkspaceImport) {
   debt = 0; lastWall = 0;
 }
 function load(document: ScalarDocument, savedWorkspace?: ScalarWorkspace, edits: WorkspaceImport['edits'] = { ...workspaceEdits }) {
+  valueRefresh = null; valueRefreshPending = false;
   sceneRevision++;
   pendingRemix = null; remixStatus.value = '';
   error.value = '';
@@ -190,6 +199,41 @@ function drawGrid() {
   }
   context.stroke();
 }
+function drawValueLabels() {
+  if (!valueCanvas || disposed) return;
+  const canvas = valueCanvas, context = canvas.getContext('2d')!;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  context.setTransform(width / cssWidth.value, 0, 0, height / cssWidth.value, 0, 0);
+  context.clearRect(0, 0, cssWidth.value, cssWidth.value);
+  const result = sampledValues.value;
+  if (!sampleValues.value || !result) return;
+  const fontSize = Math.max(10, Math.min(12, cssWidth.value / 52));
+  context.save(); context.beginPath(); context.rect(0, 0, cssWidth.value, cssWidth.value); context.clip();
+  context.fillStyle = '#e2e9f5'; context.font = `${fontSize}px system-ui`; context.textBaseline = 'middle'; context.textAlign = 'left';
+  const widths = new Map<string, number>();
+  for (let i = 0; i < result.points.length; i++) {
+    const [x, y] = result.points[i]!;
+    const text = formatSampleValue(result.values[i]!);
+    let textWidth = widths.get(text);
+    if (textWidth === undefined) { textWidth = context.measureText(text).width; widths.set(text, textWidth); }
+    const sx = x / (result.n - 1) * cssWidth.value, sy = y / (result.n - 1) * cssWidth.value;
+    // Keep the legacy absolute lattice anchor; clipping at the field edges is intentional.
+    context.fillText(text, sx - textWidth / 2, sy);
+  }
+  context.restore();
+}
+const attachValueCanvas = (canvas: HTMLCanvasElement | null) => { valueCanvas = canvas; drawValueLabels(); };
+function invalidateValueGeometry() {
+  valueGeometryRevision++; valueRefresh = null; sampledValues.value = null;
+  if (sampleValues.value && committed.value) valueRefreshPending = true;
+  drawValueLabels();
+}
+function setSampleValues(enabled: boolean, userEdit = true) {
+  if (userEdit) workspaceEdits.values++;
+  sampleValues.value = enabled; valueRefresh = null; valueRefreshPending = enabled && !!committed.value;
+  sampledValues.value = null; drawValueLabels(); void pump();
+}
 const attachGrid = (canvas: HTMLCanvasElement | null) => { gridCanvas = canvas; gridKey = ''; drawGrid(); };
 function editColorBound(which: 'min' | 'max', text: string) {
   workspaceEdits.fixedColorBounds++;
@@ -224,6 +268,8 @@ function fitThreshold(summary: ScalarSessionCommit['summary']) {
 }
 function observe(commit: ScalarSessionCommit, definition: ScalarDocument) {
   accepted = definition; committedDefinition = definition; committed.value = commit; inspection.value = null;
+  valueRefresh = null; valueRefreshPending = sampleValues.value;
+  sampledValues.value = null; drawValueLabels();
   drawGrid();
   if (auto.value) fitThreshold(commit.summary);
   status.value = commit.drawError ? `GPU field committed · drawing failed: ${commit.drawError}` : 'GPU ready';
@@ -267,6 +313,7 @@ async function pump() {
         } catch (cause) {
           reportError(cause);
           if (available.value && recipe.value === definition) recipe.value = accepted;
+          if (sampleValues.value && !sampledValues.value) valueRefreshPending = true;
           if (pendingRemix?.definition === definition) {
             remixStatus.value = `Remix rejected · Seed ${pendingRemix.seed}`;
             pendingRemix = null;
@@ -306,6 +353,33 @@ async function pump() {
           const observation = { time: commit.time, value: values[0], generation: result.generation };
           pointReading.value = observation;
           if (recording.value) pointHistory.value = appendScalarObservation(pointHistory.value, observation);
+        }
+      } else if (valueRefreshPending && committed.value && sampleValues.value) {
+        valueRefreshPending = false;
+        const commit = committed.value, n = commit.summary.n;
+        const measure = valueCanvas?.getContext('2d');
+        if (!measure) continue;
+        const fontSize = Math.max(10, Math.min(12, cssWidth.value / 52));
+        measure.font = `${fontSize}px system-ui`;
+        const characters = Math.max(5, formatSampleValue(commit.summary.min).length, formatSampleValue(commit.summary.max).length);
+        const valueSpacing = Math.max(40, measure.measureText('8'.repeat(characters)).width + 4);
+        const stride = Math.max(1, Math.ceil(valueSpacing / (cssWidth.value / (n - 1))));
+        const indices = scalarValueIndices(0, n - 1, stride);
+        const points = planScalarValuePoints(n, indices, indices);
+        const identity: ScalarValueRefreshIdentity = { sceneRevision, samples: n, geometryRevision: valueGeometryRevision, visible: sampleValues.value, generation: commit.generation };
+        valueRefresh = createScalarValueRefresh(identity, points);
+      } else if (valueRefresh && committed.value) {
+        const refresh = valueRefresh, batch = scalarValueBatch(refresh);
+        const result = await session.gather(batch.points);
+        const identity: ScalarValueRefreshIdentity = { sceneRevision, samples: committed.value.summary.n, geometryRevision: valueGeometryRevision,
+          visible: sampleValues.value, generation: committed.value.generation };
+        if (valueRefresh !== refresh || !acceptScalarValueBatch(refresh, { offset: batch.offset, values: result.values, generation: result.generation }, identity)) {
+          if (valueRefresh === refresh) valueRefresh = null;
+          continue;
+        }
+        if (scalarValueRefreshComplete(refresh)) {
+          sampledValues.value = { n: refresh.samples, points: refresh.points, values: refresh.values };
+          valueRefresh = null; drawValueLabels();
         }
       } else if (steps || (playing.value && !document.hidden && debt >= 1)) {
         const ticks = steps ? 1 : Math.min(6, Math.floor(debt));
@@ -347,10 +421,10 @@ const attachCanvas = (canvas: HTMLCanvasElement | null) => {
     const rect = entries[0]!.contentRect;
     cssWidth.value = Math.max(1, rect.width);
     width = Math.max(1, Math.round(rect.width * Math.min(devicePixelRatio, 2)));
-    height = Math.max(1, Math.round(rect.height * Math.min(devicePixelRatio, 2))); drawGrid(); redraw();
+    height = Math.max(1, Math.round(rect.height * Math.min(devicePixelRatio, 2))); drawGrid(); invalidateValueGeometry(); redraw();
   });
   resize.observe(canvas);
-  window.addEventListener('pagehide', () => { disposed = true; gridCanvas = null; clearTimeout(customTimer); cancelAnimationFrame(raf); resize.disconnect(); session?.dispose(); }, { once: true });
+  window.addEventListener('pagehide', () => { disposed = true; gridCanvas = valueCanvas = null; clearTimeout(customTimer); cancelAnimationFrame(raf); resize.disconnect(); session?.dispose(); }, { once: true });
 };
 function inspect(event: MouseEvent) {
   if (!committed.value) return;
@@ -517,7 +591,8 @@ function App() {
         h('output', { id: 'time', 'data-tick': commit?.generation.tick ?? 0 }, `${(commit?.time ?? 0).toFixed(2)} s`),
         select('speed', 'Speed', String(speed.value), speedOptions, value => { workspaceEdits.speed++; speed.value = Number(value); debt = 0; lastWall = 0; })),
       h('div', { class: 'field-surface' }, h('canvas', { id: 'field', ref: attachCanvas, width: 640, height: 640, onClick: inspect, 'aria-label': 'GPU field. Use the selected cell or measurement tool; coordinates can also be edited below.' }),
-        h('canvas', { id: 'grid-overlay', class: 'analysis-grid', ref: attachGrid, width: 640, height: 640, 'aria-hidden': true }), h(ProbeOverlay, {})),
+        h('canvas', { id: 'grid-overlay', class: 'analysis-grid', ref: attachGrid, width: 640, height: 640, 'aria-hidden': true }),
+        h('canvas', { id: 'values-overlay', class: 'values-overlay', ref: attachValueCanvas, width: 640, height: 640, 'aria-hidden': true }), h(ProbeOverlay, {})),
       h('div', { class: 'toolbar' }, button('inspect-first', 'Inspect first cell', () => { query = { x: 0, y: 0 }; void pump(); }, !available.value),
         h('span', {}, world ? `${committedField?.name} world (${world.x.toFixed(2)}, ${world.y.toFixed(2)}) · committed pose` : '')),
       h('section', { class: 'panel', 'aria-label': 'Cell inspector' }, h('h2', {}, 'Cell inspector'),
@@ -562,6 +637,7 @@ function App() {
       select('shading', 'Shading', shading.value, [['heatmap', 'Heatmap'], ['fill', 'Threshold fill'], ['none', 'None']], value => { workspaceEdits.shading++; shading.value = value as ScalarWorkspace['shading']; redraw(); }),
       h('label', { class: 'check' }, h('input', { id: 'contour', type: 'checkbox', checked: contour.value, onChange: (event: Event) => { workspaceEdits.contour++; contour.value = (event.currentTarget as HTMLInputElement).checked; redraw(); } }), 'Classic contour segments'),
       h('label', { class: 'check' }, h('input', { id: 'grid', type: 'checkbox', checked: grid.value, onChange: (event: Event) => { workspaceEdits.grid++; grid.value = (event.currentTarget as HTMLInputElement).checked; drawGrid(); } }), 'Analysis grid'),
+      h('label', { class: 'check' }, h('input', { id: 'sample-values', type: 'checkbox', checked: sampleValues.value, onChange: (event: Event) => setSampleValues((event.currentTarget as HTMLInputElement).checked) }), 'Sample values'),
       select('ambiguity', 'Ambiguity', ambiguity.value, [['center', 'Cell center'], ['high', 'Connect high'], ['low', 'Connect low']], value => { workspaceEdits.ambiguity++; ambiguity.value = value as typeof ambiguity.value; redraw(); })),
     h('section', { class: 'panel' }, h('h2', {}, 'Recipe'),
       h('div', { class: 'toolbar' }, button('save', 'Save JSON', save), button('share', 'Copy share link', share)),

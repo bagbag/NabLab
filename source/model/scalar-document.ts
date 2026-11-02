@@ -43,6 +43,7 @@ export type ScalarWorkspace = Readonly<{
   speed: number;
   playing: boolean;
   grid?: boolean;
+  values?: boolean;
   fixedColorBounds?: Readonly<{ min: number; max: number }>;
   probes?: ScalarProbeWorkspace;
 }>;
@@ -54,7 +55,7 @@ export type ScalarRecipe = Readonly<{
 
 export function defaultScalarWorkspace(): ScalarWorkspace {
   return { palette: 'viridis', shading: 'heatmap', threshold: { level: .5, min: 0, max: 1, automatic: true, averagingSeconds: 1 },
-    contour: true, ambiguity: 'center', speed: 1, playing: true, grid: false, fixedColorBounds: paletteDefaultBounds('viridis') };
+    contour: true, ambiguity: 'center', speed: 1, playing: true, grid: false, values: false, fixedColorBounds: paletteDefaultBounds('viridis') };
 }
 
 export function validateScalarWorkspace(workspace: ScalarWorkspace): void {
@@ -67,6 +68,7 @@ export function validateScalarWorkspace(workspace: ScalarWorkspace): void {
       || typeof threshold.automatic !== 'boolean' || threshold.averagingSeconds < 0 || threshold.averagingSeconds > 3) throw new Error('Invalid saved threshold settings');
   if (!Number.isFinite(workspace.speed) || workspace.speed < .1 || workspace.speed > 3) throw new Error('Saved speed must be in [0.1, 3]');
   if (workspace.grid !== undefined && typeof workspace.grid !== 'boolean') throw new Error('Saved grid visibility must be boolean');
+  if (workspace.values !== undefined && typeof workspace.values !== 'boolean') throw new Error('Saved sample-value visibility must be boolean');
   if (workspace.fixedColorBounds !== undefined) {
     if (!workspace.fixedColorBounds) throw new Error('Invalid fixed color bounds');
     paletteValidateRange(workspace.fixedColorBounds.min, workspace.fixedColorBounds.max);
@@ -183,7 +185,7 @@ export function decodeScalarRecipe(text: string): Readonly<{ document: ScalarDoc
   const document: ScalarDocument = { ...recipe.scene, format: recipe.format, version: recipe.version };
   validateScalarDocument(document);
   validateScalarWorkspace(recipe.workspace);
-  const workspace: ScalarWorkspace = { ...recipe.workspace, grid: recipe.workspace.grid ?? false,
+  const workspace: ScalarWorkspace = { ...recipe.workspace, grid: recipe.workspace.grid ?? false, values: recipe.workspace.values ?? false,
     fixedColorBounds: recipe.workspace.fixedColorBounds ?? paletteDefaultBounds(recipe.workspace.palette) };
   const customCode: { id: string; code: string }[] = [];
   const visit = (node: ScalarObjectDefinition): void => {

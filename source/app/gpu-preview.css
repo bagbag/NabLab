@@ -27,6 +27,7 @@ textarea { min-height: 105px; font-family: ui-monospace, monospace; resize: vert
 canvas { display: block; width: 100%; aspect-ratio: 1; background: #080c11; box-shadow: 0 0 0 1px #263246; border-radius: 9px; cursor: crosshair; }
 .field-surface { position: relative; }
 .analysis-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; background: transparent; box-shadow: none; opacity: .35; }
+.values-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; background: transparent; box-shadow: none; }
 .probe-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .probe-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .probe-coordinates label { margin: 5px 0; }

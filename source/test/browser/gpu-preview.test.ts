@@ -117,6 +117,166 @@ test('rejected Remix preserves the committed field, authored gains and edit hist
   expect(decodeRecipeFragment(new URL(element<HTMLInputElement>('share-link').value).hash)!.document).toEqual(signed);
 }, 30000);
 
+test('sample values read all 289 readable nodes in bounded batches with absolute clipped anchors', async () => {
+  const { app, element, change, pause } = await openPreview(); await pause();
+  frame!.style.width = '1280px'; change('scene', 'saddle');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('samples', '17'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const canvas = element<HTMLCanvasElement>('values-overlay'), context = canvas.getContext('2d')!;
+  await expect.poll(() => canvas.width).toBeGreaterThan(800);
+  const baselines: string[] = [], textWidths: number[] = [], fill = context.fillText;
+  const texts = vi.spyOn(context, 'fillText').mockImplementation((...args) => {
+    baselines.push(context.textBaseline); textWidths.push(context.measureText(args[0]).width); Reflect.apply(fill, context, args);
+  }), win = app.defaultView! as Window & typeof globalThis;
+  const sends = vi.spyOn(win.Worker.prototype, 'postMessage');
+  const gathers = () => sends.mock.calls.map(([message]) => message).filter(message => message.kind === 'command' && message.command.kind === 'gather');
+  element('sample-values').click(); await expect.poll(() => texts.mock.calls.length).toBe(289);
+  expect(gathers().map(message => message.command.points.length)).toEqual([256, 33]);
+  const top = texts.mock.calls.filter(([, , y]) => y === 0), width = canvas.getBoundingClientRect().width;
+  expect(top).toHaveLength(17); expect(top[0][0]).toBe('1.00'); expect(top[8][0]).toBe('0.50'); expect(top.at(-1)![0]).toBe('0.00');
+  expect(top[0][1]).toBeLessThan(0);
+  expect(top.at(-1)![1] + textWidths[16]).toBeGreaterThan(width);
+  expect(baselines.every(value => value === 'middle')).toBe(true); expect(win.getComputedStyle(canvas).pointerEvents).toBe('none');
+  const field = element('field'), rect = field.getBoundingClientRect();
+  expect(canvas.getBoundingClientRect().x).toBe(rect.x); expect(canvas.getBoundingClientRect().width).toBe(rect.width);
+  element('sample-values').click(); sends.mockClear(); texts.mockClear();
+  element('step').click(); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  expect(gathers()).toHaveLength(0); expect(texts).not.toHaveBeenCalled(); expect(element('field')).toBe(field);
+}, 30000);
+
+test('sample values keep the same readable density for signs and show tiny values as zero', async () => {
+  const { app, element, change, pause } = await openPreview(); await pause(); frame!.style.width = '1280px';
+  change('samples', '17'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('formula', 'custom'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('custom-code', '()=>-0.123456', 'input');
+  await expect.poll(() => element('diagnostics').textContent).toContain('field -0.12…-0.12');
+  const context = element<HTMLCanvasElement>('values-overlay').getContext('2d')!, texts = vi.spyOn(context, 'fillText');
+  element('sample-values').click(); await expect.poll(() => texts.mock.calls.length).toBe(289);
+  expect(texts.mock.calls.every(([text]) => text === '-0.12')).toBe(true);
+  texts.mockClear(); change('custom-code', '()=>0.123456', 'input');
+  await expect.poll(() => texts.mock.calls.length).toBe(289);
+  expect(texts.mock.calls.every(([text]) => text === '0.12')).toBe(true);
+  texts.mockClear(); change('custom-code', '()=>-0.000001', 'input');
+  await expect.poll(() => texts.mock.calls.length).toBe(289);
+  expect(texts.mock.calls.every(([text]) => text === '0.00')).toBe(true);
+  change('canvas-tool', 'point');
+  await expect.poll(() => Number(app.getElementById('point-measurement')?.getAttribute('data-value'))).toBeLessThan(0);
+}, 30000);
+
+test('sample values discard held batches after lattice and geometry edits without publishing partial labels', async () => {
+  const { app, element, change, pause } = await openPreview(); await pause(); frame!.style.width = '1280px';
+  change('samples', '17'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const canvas = element<HTMLCanvasElement>('values-overlay'), context = canvas.getContext('2d')!;
+  await expect.poll(() => canvas.width).toBeGreaterThan(800);
+  const texts = vi.spyOn(context, 'fillText'), win = app.defaultView! as Window & typeof globalThis;
+  const send = win.Worker.prototype.postMessage;
+  let held = false, release: (() => void) | undefined;
+  vi.spyOn(win.Worker.prototype, 'postMessage').mockImplementation(function(this: Worker, message: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+    const request = message as { kind?: string; command?: { kind?: string } };
+    const forward = () => Reflect.apply(send, this, options === undefined ? [message] : [message, options]);
+    if (!held && request.kind === 'command' && request.command?.kind === 'gather') { held = true; release = forward; return; }
+    forward();
+  });
+  try {
+    element('sample-values').click(); await expect.poll(() => !!release).toBe(true);
+    expect(texts).not.toHaveBeenCalled(); expect(element<HTMLButtonElement>('undo').disabled).toBe(true);
+    change('samples', '2'); frame!.style.width = '390px';
+    await expect.poll(() => canvas.getBoundingClientRect().width).toBeLessThan(400);
+    const forward = release; release = undefined; forward!();
+    await expect.poll(() => texts.mock.calls.length).toBe(4);
+    expect(element<HTMLSelectElement>('samples').value).toBe('2');
+  } finally { release?.(); }
+}, 30000);
+
+test('sample values recover after a paused edit rejects before the first labels complete', async () => {
+  const { createGaussianDocument, defaultScalarWorkspace } = await import('../../model/scalar-document');
+  const { createRecipeLink } = await import('../../model/recipe-link');
+  const document = createGaussianDocument(), group = document.root.children[0];
+  if (group.kind !== 'group' || group.children[0].kind !== 'field') throw Error('Bad fixture');
+  const custom = { ...document, samples: 2, root: { ...document.root, children: [{ ...group, motion: { mode: 'still' as const }, children: [{ ...group.children[0],
+    producer: { kind: 'influence' as const, formula: 'custom', code: '(x,y)=>1/(x*x+y*y)', softness: .12 } }] }] } };
+  const hash = new URL(createRecipeLink(location.href, custom, { ...defaultScalarWorkspace(), playing: false })).hash;
+  const { app, element, change } = await openPreview(hash);
+  element('activate').click(); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const texts = vi.spyOn(element<HTMLCanvasElement>('values-overlay').getContext('2d')!, 'fillText');
+  const win = app.defaultView! as Window & typeof globalThis, send = win.Worker.prototype.postMessage;
+  let queries = 0, release: (() => void) | undefined;
+  vi.spyOn(win.Worker.prototype, 'postMessage').mockImplementation(function(this: Worker, message: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+    const request = message as { kind?: string; command?: { kind?: string } };
+    const forward = () => Reflect.apply(send, this, options === undefined ? [message] : [message, options]);
+    if (request.kind === 'command' && request.command?.kind === 'gather' && ++queries === 1) { release = forward; return; }
+    forward();
+  });
+  try {
+    element('sample-values').click(); await expect.poll(() => !!release).toBe(true);
+    change('samples', '17'); const forward = release; release = undefined; forward!();
+    await expect.poll(() => app.getElementById('error')?.textContent).toBeTruthy();
+    await expect.poll(() => texts.mock.calls.length).toBe(4);
+    expect(element<HTMLSelectElement>('samples').value).toBe('2'); expect(queries).toBe(2);
+  } finally { release?.(); }
+}, 30000);
+
+test('sample values finish each frame while point recording keeps its priority', async () => {
+  const { app, element, change, pause, tick } = await openPreview(); await pause(); frame!.style.width = '1280px';
+  change('samples', '17'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  change('canvas-tool', 'point'); await expect.poll(() => !!app.getElementById('point-measurement')).toBe(true);
+  element('record-point').click(); await expect.poll(() => element('point-history').getAttribute('data-count')).toBe('1');
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const texts = vi.spyOn(element<HTMLCanvasElement>('values-overlay').getContext('2d')!, 'fillText');
+  const win = app.defaultView! as Window & typeof globalThis, sends = vi.spyOn(win.Worker.prototype, 'postMessage');
+  element('sample-values').click(); await expect.poll(() => texts.mock.calls.length).toBe(289);
+  const before = tick();
+  for (let i = 1; i <= 2; i++) {
+    await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false); element('step').click();
+    await expect.poll(tick).toBe(before + i);
+    await expect.poll(() => element('point-history').getAttribute('data-count')).toBe(String(i + 1));
+    await expect.poll(() => texts.mock.calls.length).toBe((i + 1) * 289);
+  }
+  const lengths = sends.mock.calls.map(([message]) => message).filter(message => message.kind === 'command' && message.command.kind === 'gather').map(message => message.command.points.length);
+  expect(lengths).toHaveLength(8); expect(lengths.filter(length => length > 4)).toEqual([256, 33, 256, 33, 256, 33]);
+  expect(lengths[2]).toBeLessThanOrEqual(4); expect(lengths[5]).toBeLessThanOrEqual(4);
+}, 30000);
+
+test('sample values stop after a failed gather and recover on an explicit toggle', async () => {
+  const { app, element, change, pause, tick } = await openPreview(); await pause(); frame!.style.width = '1280px';
+  change('samples', '17'); await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  const texts = vi.spyOn(element<HTMLCanvasElement>('values-overlay').getContext('2d')!, 'fillText');
+  const win = app.defaultView! as Window & typeof globalThis, send = win.Worker.prototype.postMessage, before = tick();
+  let gathers = 0;
+  vi.spyOn(win.Worker.prototype, 'postMessage').mockImplementation(function(this: Worker, message: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+    const request = message as { kind?: string; command?: { kind?: string } };
+    if (request.kind === 'command' && request.command?.kind === 'gather' && ++gathers === 1) {
+      message = { ...request, command: { ...request.command, points: [[-1, 0]] } };
+    }
+    Reflect.apply(send, this, options === undefined ? [message] : [message, options]);
+  });
+  element('sample-values').click(); await expect.poll(() => app.getElementById('error')?.textContent).toBeTruthy();
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect(gathers).toBe(1); expect(texts).not.toHaveBeenCalled(); expect(tick()).toBe(before);
+  element('sample-values').click(); element('sample-values').click();
+  await expect.poll(() => texts.mock.calls.length).toBe(289); expect(gathers).toBe(3); expect(tick()).toBe(before);
+}, 30000);
+
+test('sample values restore through links while newer checkbox edits survive delayed imports', async () => {
+  const { createGaussianDocument, defaultScalarWorkspace, encodeScalarRecipe } = await import('../../model/scalar-document');
+  const { createRecipeLink } = await import('../../model/recipe-link');
+  const { app, element, pause } = await openPreview(); await pause();
+  let finish!: (text: string) => void;
+  const file = new File(['pending'], 'values.json');
+  Object.defineProperty(file, 'text', { value: () => new Promise<string>(resolve => { finish = resolve; }) });
+  const transfer = new DataTransfer(); transfer.items.add(file); element<HTMLInputElement>('open').files = transfer.files;
+  element('open').dispatchEvent(new Event('change', { bubbles: true }));
+  element('sample-values').click(); element('sample-values').click();
+  const saved = { ...defaultScalarWorkspace(), values: true, palette: 'magma', playing: false };
+  finish(encodeScalarRecipe(createGaussianDocument(), saved));
+  await expect.poll(() => element<HTMLSelectElement>('palette').value).toBe('magma');
+  expect(element<HTMLInputElement>('sample-values').checked).toBe(false);
+  app.defaultView!.location.hash = new URL(createRecipeLink(location.href, createGaussianDocument(), saved)).hash;
+  await expect.poll(() => element<HTMLInputElement>('sample-values').checked).toBe(true);
+  await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
+}, 30000);
+
 test('analysis grid follows the committed lattice, resizes and toggles without GPU commands', async () => {
   const { app, element, change, pause } = await openPreview(); await pause(); change('scene', 'saddle');
   await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);

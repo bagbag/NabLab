@@ -6,7 +6,7 @@ import { createRecipeLink, decodeRecipeFragment, maxRecipeFragmentLength } from 
 test('static recipe links preserve subpaths, Unicode and full-precision definitions/settings', () => {
   for (const document of [createGaussianDocument(), createPaintedSaddleDocument()]) {
     document.root.name = '波 · 🌊';
-    const workspace = { ...defaultScalarWorkspace(), playing: false, grid: true, palette: 'magma',
+    const workspace = { ...defaultScalarWorkspace(), playing: false, grid: true, values: true, palette: 'magma',
       threshold: { min: -.12345678901234567, max: 2.1234567890123457, level: .5000000001, automatic: false, averagingSeconds: .37 } };
     const link = new URL(createRecipeLink('https://example.test/project/gpu-preview.html?view=1#old', document, workspace));
     assert.equal(link.origin + link.pathname + link.search, 'https://example.test/project/gpu-preview.html?view=1');
