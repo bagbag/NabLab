@@ -1520,7 +1520,7 @@ function MainExplorer({
   ) : (
     <main class='main-explorer'>
       <header>
-        <h1>Marching Squares</h1>
+        <h1>Field Explorer</h1>
       </header>
       <TopLevelToolbar
         workspace={workspace}

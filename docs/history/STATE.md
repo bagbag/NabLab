@@ -1,68 +1,44 @@
+Retired 2026-11-03. The project board and `.scratch/ui-v2/phase-1/checkpoint.md` own current state; this is
+the pre-board session handoff.
+
 # Session handoff
 
-Updated 2026-11-03, 19:58 UTC. All six existing worker assignments have finished; no replacements were
-started. This is a resume snapshot; [TODO.md](TODO.md) owns outstanding work, [docs/goals.md](docs/goals.md)
-owns commitments, and [docs/architecture.md](docs/architecture.md) owns the foundation. Historical completed
-work is in [docs/history/explorer-worklog.md](docs/history/explorer-worklog.md).
+Updated 2026-11-03. This is a resume snapshot; [TODO.md](TODO.md) owns outstanding work and the v2 plan,
+[docs/goals.md](../goals.md) owns commitments and [docs/architecture.md](../architecture.md) owns the
+foundation. Sections from "Verified slices" down are the earlier handoff, kept as evidence; their worker and
+permission notes are superseded by this section.
 
 ## Latest direction and authority
 
-- Latest user instruction: **sync Markdown files, then pause**. This sync is complete; resume only when the
-  user requests it. The goal is not complete. No active worker assignment remains.
+- The user resumed work and ratified the Field Explorer v2 direction (see goals.md). Working plan and
+  evidence: `.scratch/ui-v2/plan/`.
+- Backup commit `19ad84d` holds all earlier work. Later commits still need an explicit ask; nothing is pushed
+  and the repo has no remote.
+- Workers are allowed, with GPU runs one at a time. The art pipeline stays with the lead until phase 1 is
+  proven.
+- Preferences: pnpm, Node 26, Vite+, Preact/Signals, vgpu; WebGPU required with no legacy fallback; static
+  subpath hosting. New dependencies need approval.
 
-- The latest user instruction is **let the current workers finish; do not start new ones**. Do not refill
-  completed slots or give them new assignments. Earlier permission to use six parallel fronts is superseded
-  for now. Temporary 429s may be retried for an existing unfinished assignment.
-- The user then requested synchronizing TODO and this handoff. Finish that documentation task; do not infer a
-  new implementation phase from this file. The long-running project goal is being paused at the user’s
-  request, not completed.
-- Current priority remains fixes, cleanup/restructuring, then integration/builds. Broader fields, experiments,
-  dynamic scenes and final GUI refinement remain committed; they must not displace these repairs.
-- Treat the product as greenfield/evergreen. The new `app/main-*` / `runtime/field-*` path is the target.
-  Retired legacy main/scalar/WebGL2/preview paths receive no maintenance or compatibility work. Extract still
-  consumed shared foundations before retiring their old hosts. Preserve useful capabilities.
-- No new dependencies, dependency patches, staging, commits or other Git mutations were authorized in this
-  continuation. The working tree/index contains extensive shared staged and unstaged work; preserve it.
-- Use pnpm, Node 26, Vite+, Preact/Signals and the selected vgpu helper. Production requires WebGPU, with a
-  truthful unsupported screen and no legacy fallback. Static project-subpath hosting remains required.
-- Internal values stay unrounded. Native stateless invalid samples are unavailable/reported without stopping
-  animation; authored/custom/evolving transactions retain recovery. Do not add sleeps, browser preferences,
-  extra completion fences or cosmetic contour patches to hide the current artifact.
+## Where work stands
 
-## Working build: ready for F5
-
-**URL:** <http://127.0.0.1:4186/field-explorer/>
-
-**Static output:** `.scratch/explorer/main-integration/candidate-dist/`
-
-Latest build: 84 modules, 77 ms. Worker `field-execution-worker-BZPJAUEV.js`, main `index-C94ZJkOL.js`, CSS
-`index-CSAGmjXc.css`. The actual static-site gate passed **4/4 in 5.6 s**, Chromium and headed Firefox:
-startup/Step/Edit at desktop and narrow widths, uninterrupted sample labels, and frozen-control JSON export.
-Evidence: `main-cleanup-refresh-build.log` and `main-cleanup-refresh-static.log` in the same scratch
-directory. An initial title filter collected no tests; it was corrected before this four-test run.
-
-This build includes responsive layout, explicit measured/submitted viewport receipts, the authored-policy edit
-fix, ordered recording/Clear repair, worker-wall/readback diagnostics and optional GPU pass diagnostics. It is
-an intermediate, not full release acceptance. The Firefox glitch below is **not declared fixed**.
-
-The preview was left running (exec session 35864). If a fresh session finds it stopped:
-
-```sh
-pnpm exec vp preview --config .scratch/explorer/main-integration/candidate.vite.config.mjs --host 127.0.0.1 --port 4186 --strictPort --base /field-explorer/
-```
-
-To rebuild this same candidate, use its Vite config. The normal `pnpm build` still targets the earlier
-`source/index.html` / `source/main.ts` entry and GPU preview in `dist/`; standard-entry activation is pending.
-Do not accidentally present that as the newly integrated main or spend effort repairing the old runtime.
-
-```sh
-pnpm exec vp build --config .scratch/explorer/main-integration/candidate.vite.config.mjs
-pnpm exec playwright test --config .scratch/explorer/main-integration/candidate.playwright.config.mjs --grep 'built (new main|labels)'
-```
-
-Local servers and headed Playwright require elevated sandbox execution on this host. Use the runtime approval
-path; normal functional browser checks need no exclusive GPU window. No performance window is currently held.
-The user prefers Playwright/Firefox, not computer-use browser automation.
+- **Phase 0 entry switch done, uncommitted:** `pnpm build` publishes only the new app as `dist/index.html`.
+  Typecheck and format pass; packaging E2E 4/4 across Chromium and headed Firefox; startup, responsive and
+  WebGPU-required browser tests 14/14.
+- **Test repair done, uncommitted (user chose: shared typed mock, fix now):** full unit suite 1031/1031
+  passed, 82 files, no failures; typecheck and format pass (`.scratch/ui-v2/phase0/unit-7.plain.log`). The
+  baseline on `19ad84d` was 45 failed, 986 passed. `source/test/fixtures/webgpu-context-mock.ts` replaced the
+  context mocks in six worker test files, and both controller test session fakes gained `resetRecording`.
+- **Stale fixtures rewritten:** two `main-controller.test.ts` probe tests expected `pointHistory` to fill from
+  manual gathers; `planFieldProbes` is called with `recording: false`, so history comes only from the worker
+  stream, and they now assert that (hold 8 below). `native-probe-controller.test.ts` delivered a new stream
+  before its queued reset finished; it now waits, which is the worker's real order.
+- **Running: independent renderer design review,** writing `.scratch/ui-v2/plan/renderer-design-review.md`.
+  Bring findings that change the design to the user before phase 1 code starts.
+- **Autopilot (user ratified):** branch `autopilot/ui-v2/phase-1`; return at the phase 1 proof; local
+  checkpoint commits, never pushing. `/board-migrate` is in progress; the plan is under
+  `.scratch/ui-v2/board-migrate/`.
+- The port 4186 preview still serves the retired candidate build. It predates this session, so it was left
+  running.
 
 ## Verified slices and their limits
 
@@ -158,10 +134,9 @@ waive it. Prepare a changed approach, independent challenge and renewed user app
 7. **Source marker selection:** causal review confirms a no-hit spatial-handle branch consumes the click
    before marker selection. `main-marker-cause.md` has the source diagnosis/proposal. Fix and retry remain
    held.
-8. **Two older controller recording fixtures:** the 83-case controller gate has stale manual-query/history
-   assumptions. They remain stopped and were not rerun during the accepted Clear repair. The old worker
-   fixture's unexpected second ring before Clear is a separate descriptor/context/setup question. Do not call
-   these fixed merely because the new focused Clear tests pass.
+8. **Two older controller recording fixtures: resolved 2026-11-03** under the user's "fix now" ruling; see
+   "Where work stands". The old worker fixture's unexpected second ring before Clear did not recur: all worker
+   suites pass with the shared mock.
 
 All above named reports without a directory prefix are under `.scratch/explorer/main-integration/`.
 

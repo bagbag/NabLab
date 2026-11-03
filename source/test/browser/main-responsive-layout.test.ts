@@ -31,7 +31,7 @@ function mountLayout() {
     h(
       'main',
       { class: 'main-explorer' },
-      h('header', {}, h('h1', {}, 'Marching Squares')),
+      h('header', {}, h('h1', {}, 'Field Explorer')),
       h(TopLevelToolbar, {
         workspace,
         onIntent() {},

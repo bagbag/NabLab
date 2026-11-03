@@ -1,6 +1,39 @@
-# Marching squares explorer
+# Field Explorer
 
-## Outcome
+## Current direction: Field Explorer v2 (ratified 2026-11-03)
+
+This section supersedes conflicting text below. `Field Explorer v2.dc.html` (run with `support.js` over HTTP)
+is the reference prototype for UI and render ideas; its CPU renderer is not to be ported.
+
+- **Aim:** mainly a playground with nerdy behind-the-scenes visualisations, at the maximum quality each
+  browser and display allows. All four nerdy groups are in scope: marching-squares X-ray, field analytics,
+  probes and plots, engine internals. They appear through an X-ray toggle over the art, with panels in a
+  drawer tab.
+- **Features:** nothing is cut artificially; remove something only where removal brings a real benefit.
+  Prototype additions are welcome.
+- **Canvas:** the field fills the window. Grid-based layers stay fixed in the world and stable under pan and
+  zoom.
+- **Paint:** a data layer on any scene, replacing the Painted/Living switch. Patterns and empty-scene starts
+  remain.
+- **Momentary effects:** click ripples and cursor-as-source are runtime-only: no undo, not saved, and not
+  counted against the source limit.
+- **Browsers:** Chromium and Firefox are automated. Safari is best effort: nothing is built to exclude it, and
+  it is checked only when convenient, with no milestone checks.
+- **Name:** Field Explorer.
+- **Tests:** engine, model and GPU tests keep running. UI tests are rewritten as each shell area replaces the
+  old one. Held tests are fixed if their code stays and retired with it if it goes.
+- **Execution:** workers are allowed; GPU runs and performance benchmarks run one at a time.
+- **First release adds:** relief, bloom, contour styles, ink wash, grain, vignette, line art; gradient
+  particles and trails, streamlines, swirl, speed color, bounce; cursor source, click ripples; live
+  thumbnails, Mutate with 4 previews, Export PNG, Zen, scene morphing; sink, vortex, wall and noise-blob
+  sources; real 3D tilt; capability-based HDR.
+- **After first release, still committed:** shape fields, stateful grids, orbital editing, symmetry, gravity
+  with merging, sound, scrub, loop, Breathe, Domain color redesign.
+
+Phases and status are on the project board (`$HOME/.agents/bin/board position`); rendering direction is in
+[architecture.md](architecture.md#rendering-direction-field-explorer-v2).
+
+## Original outcome
 
 Provide an interactive, locally runnable page for people exploring how marching squares turns a scalar field
 into contours. Direct manipulation and optional explanations should make the relationship between input
@@ -15,11 +48,12 @@ accepting numerical correctness alone.
 The user now requires a statically served site; a single self-contained HTML file and direct `file://` loading
 are no longer requirements. Use standard Vite builds, relative assets and worker files under `dist/`, suitable
 for GitHub Pages project subpaths. Earlier standalone archive files are retired; the checkpoint evidence below
-is historical only. The greenfield `app/main-*` / `runtime/field-*` application is the production target. The
-standard `index.html` still serves the earlier entry until the new main passes product acceptance, but that
-implementation receives no further maintenance or compatibility work. Acceptance follows committed useful
-capabilities and realistic use, not runtime/source parity. Production requires WebGPU; when unavailable,
-explain that requirement without a legacy backend or legacy link.
+is historical only. The greenfield `app/main-*` / `runtime/field-*` application is the production target and
+now serves the standard `index.html`, ahead of full product acceptance by user decision; product acceptance
+returns as a release check before publishing. The earlier implementation is neither built nor linked and
+receives no further maintenance or compatibility work. Acceptance follows committed useful capabilities and
+realistic use, not runtime/source parity. Production requires WebGPU; when unavailable, explain that
+requirement without a legacy backend or legacy link.
 
 Treat the project as greenfield and evergreen: the new `app/main-*` / `runtime/field-*` application is the
 product target. Do no maintenance, compatibility or review work on retired legacy main, scalar/WebGL2 or
@@ -284,10 +318,10 @@ measurements with honest remaining limitations. Completed on 2026-11-02: 307 tes
 integration findings are closed; all 20 scenes have desktop/touch browser and initial/later screenshot
 evidence; Firefox reload and paused-contour timing checks pass. At the V3 checkpoint, the output was identical
 to the root release artifact; its archived copy is retired. The root now serves working V4 intermediates.
-Remaining performance investigations are recorded in TODO.md. Visual review covers every preset, especially
-Nucleus and Cluster. Synchronize README and outstanding investigations before freezing the version. The user
-has explicitly authorized Git initialization, `.gitignore`, and an initial verified commit; no push is
-requested.
+Remaining performance investigations are recorded on the project board. Visual review covers every preset,
+especially Nucleus and Cluster. Synchronize README and outstanding investigations before freezing the version.
+The user has explicitly authorized Git initialization, `.gitignore`, and an initial verified commit; no push
+is requested.
 
 After this release, make a separate GUI refinement pass. The user ratified composable Scenes and Looks: Scenes
 own sources, functions, strengths, motion and threshold policy; Looks own shading, palette, color mixing,
@@ -315,8 +349,8 @@ noise/Signed terrain/Noisy waves; explicit source enabling; configurable Wander 
 while retaining Charge dance orbits; linear-light/Oklab/Screen/dominant color mixing; explicit phase/amplitude
 and direction/slope encodings; linked side-by-side comparison. Sample labels stay at absolute coordinates,
 clip at canvas edges, and share a sign-aware density. V4 preview 3 published comparison, nested groups and the
-revised Auto behavior in that intermediate. Current implementation/acceptance status is tracked in TODO.md;
-the retired runtime and archived builds are not parity targets.
+revised Auto behavior in that intermediate. Current implementation/acceptance status is tracked on the project
+board; the retired runtime and archived builds are not parity targets.
 
 V4 groups are now ratified, including nesting and both whole-group movement and member motion defaults with
 individual source/subgroup overrides. Required examples are a stationary Holes base with collapsing cutouts,
@@ -335,10 +369,10 @@ simulation time continues.
 The nested-group contract is owned by [groups.md](groups.md); implementation acceptance passed for V4
 preview 3.
 
-A parallel [rendering experiment](rendering-experiment.md) was authorized at that stage: isolated WebGL2
-heatmap/fill/levels and worker-owned OffscreenCanvas comparison, retaining CPU field authority. The later
-ratified production direction is the greenfield WebGPU main described above; the experiment record remains
-historical evidence, not the current production plan.
+A parallel [rendering experiment](history/rendering-experiment.md) was authorized at that stage: isolated
+WebGL2 heatmap/fill/levels and worker-owned OffscreenCanvas comparison, retaining CPU field authority. The
+later ratified production direction is the greenfield WebGPU main described above; the experiment record
+remains historical evidence, not the current production plan.
 
 Precision clarification: internal calculations must not be deliberately rounded to display decimals. Ordinary
 floating-point storage/arithmetic, including Float32 for GPU field computation, is acceptable; the priority is
@@ -353,9 +387,9 @@ integration follows demonstrated value and review.
 The user inspected the parallel experiments, especially Flow, and requested integrating all viable
 capabilities into the explorer. The model, interfaces, ownership, execution and rendering foundation were
 reassessed for a coherent 2D Field Explorer; the current target and acceptance are in the greenfield sections
-above and TODO.md. Preserve useful behavior and return consequential architecture/semantic choices for
-ratification. Classes versus plain data/functions remains an architectural choice, not a requirement to create
-a hierarchy.
+above and on the project board. Preserve useful behavior and return consequential architecture/semantic
+choices for ratification. Classes versus plain data/functions remains an architectural choice, not a
+requirement to create a hierarchy.
 
 The user delegates implementation of architecture choices that have a clear evidence-backed answer, while
 genuine consequential trade-offs still return to the user. Finish with GUI refinement across the integrated
@@ -417,8 +451,8 @@ The accepted technical integration direction is owned by [architecture.md](archi
 document, typed field outputs, separate evolving state, worker-owned GPU execution/rendering and isolated
 custom execution. The independent review supports those boundaries; moving-object Undo follows the ratified
 authored-setup/restart rule above, with implementation still due. Remaining choices and per-family activation
-gates are tracked in TODO. Tooling preparation is separate from product acceptance; it does not establish
-whole-main release readiness.
+gates are tracked on the project board. Tooling preparation is separate from product acceptance; it does not
+establish whole-main release readiness.
 
 The user approved dprint and its web-language plugins, then requested a stronger maintenance/adoption bar and
 reconsidered formatter selection. Oxlint is approved for safety/correctness checks, without style rules.

@@ -14,25 +14,9 @@ function recordView(request: { look: { palette: string }; flow?: { particles?: u
   view.presented.push({ palette: request.look.palette, particles: request.flow?.particles });
 }
 
-vi.mock('../runtime/webgpu-context', () => ({
-  createWebGpuContext: async () => ({
-    device: { gpu: { lost: new Promise(() => {}) } },
-    status: 'alive',
-    assertAlive() {},
-    assertIdle() {},
-    onDispose() {
-      return () => {};
-    },
-    dispose() {},
-    deferCleanup(cleanup: () => void) {
-      cleanup();
-    },
-    capabilities: {
-      canvasFormat: 'rgba8unorm',
-      limits: { maxBufferSize: 1e8, maxStorageBufferBindingSize: 1e8, maxTextureDimension2D: 8192 },
-    },
-  }),
-}));
+vi.mock('../runtime/webgpu-context', async () =>
+  (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
+);
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => ({
     stats: { parameterUploadBytes: 0, liveBuffers: 0 },

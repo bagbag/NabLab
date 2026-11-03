@@ -12,10 +12,18 @@ export default defineConfig({
   build: {
     outDir: '../dist',
     emptyOutDir: true,
-    rolldownOptions: { input: ['source/index.html', 'source/gpu-preview.html'] },
+    rolldownOptions: { input: ['source/index.html'] },
   },
   fmt: {
-    ignorePatterns: ['dist/**', 'versions/**', '.scratch/**', 'node_modules/**', 'pnpm-lock.yaml'],
+    ignorePatterns: [
+      'dist/**',
+      'versions/**',
+      '.scratch/**',
+      'node_modules/**',
+      'pnpm-lock.yaml',
+      'support.js',
+      'Field Explorer v2.dc.html',
+    ],
     printWidth: 110,
     tabWidth: 2,
     useTabs: false,
@@ -58,6 +66,8 @@ export default defineConfig({
         test: {
           name: 'browser',
           include: ['test/browser/*.test.ts'],
+          // These load the retired pages, which are no longer built; removed along with them.
+          exclude: ['test/browser/explorer.test.ts', 'test/browser/gpu-preview.test.ts'],
           browser: {
             enabled: true,
             headless: true,

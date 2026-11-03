@@ -73,7 +73,7 @@ test('mounted explorer keeps a generic capability failure on the normal error pa
   await expect
     .poll(() => host!.querySelector('.explorer-error')?.textContent)
     .toContain('Session initialization failed');
-  expect(host!.querySelector('h1')?.textContent).toBe('Marching Squares');
+  expect(host!.querySelector('h1')?.textContent).toBe('Field Explorer');
   expect(host!.querySelector('.webgpu-required')).toBeNull();
   expect(host!.querySelector('a')).toBeNull();
 });

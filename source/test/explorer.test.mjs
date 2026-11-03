@@ -33,7 +33,7 @@ function explorer(dpr = 1, autoDraw = true, initial = {}) {
     return { getContext: () => context };
   };
   for (const id of [
-    ...readFileSync(new URL('../index.html', import.meta.url), 'utf8').matchAll(/id="([^"]+)"/g),
+    ...readFileSync(new URL('../legacy-explorer.html', import.meta.url), 'utf8').matchAll(/id="([^"]+)"/g),
   ].map((match) => match[1])) {
     const events = {};
     elements[id] = {

@@ -1,5 +1,5 @@
 {
-  "name": "marching-squares-explorer",
+  "name": "field-explorer",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.16.1",

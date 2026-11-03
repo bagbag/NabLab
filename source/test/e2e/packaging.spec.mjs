@@ -1,4 +1,8 @@
+import { readdirSync } from 'node:fs';
+
 import { test, expect } from '@playwright/test';
+
+const siteRoot = 'http://127.0.0.1:4173/field-explorer/';
 
 function observeAssets(page) {
   const errors = [],
@@ -16,7 +20,7 @@ function observeAssets(page) {
     scripts,
     async route() {
       await page.route(/^https?:/, (route) => {
-        if (route.request().url().startsWith('http://127.0.0.1:4173/field-explorer/')) {
+        if (route.request().url().startsWith(siteRoot)) {
           return route.continue();
         }
         unexpectedRequests.push(route.request().url());
@@ -26,59 +30,52 @@ function observeAssets(page) {
   };
 }
 
-test('static project-subpath runs field workers, Pan/Edit and cell inspection', async ({ page }) => {
+test('static project-subpath serves Field Explorer with a real GPU worker at desktop and narrow widths', async ({
+  page,
+}) => {
   const observed = observeAssets(page);
   await observed.route();
   await page.goto('./');
-  await expect(page.locator('#performance')).toContainText('compute');
-  await expect(page.locator('#pan')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#draw')).toHaveAttribute('aria-pressed', 'false');
-  await page.locator('#play').click();
-  await expect(page.locator('#play')).toHaveText('Play');
-  await expect(page.locator('#sceneError')).toBeHidden();
-  await page.locator('#experiment').selectOption('painted');
-  await page.locator('#preset').selectOption('saddle');
-  await page.locator('#inspect').click();
-  await expect(page.locator('#inspection')).toContainText('case 5');
-  await expect(page.locator('#cellCanvas')).toBeVisible();
-  expect(observed.scripts.length).toBeGreaterThan(0);
+  await expect(page).toHaveTitle('Field Explorer');
+  await expect(page.getByRole('heading', { name: 'Field Explorer', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Diagnostics')).toContainText('Ready');
+  const field = page.getByLabel('Rendered field', { exact: true });
+  const colors = await field.evaluate(async (canvas) => {
+    const image = new Image();
+    image.src = canvas.toDataURL();
+    await image.decode();
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 64;
+    const context = probe.getContext('2d');
+    context.drawImage(image, 0, 0, 64, 64);
+    const { data } = context.getImageData(0, 0, 64, 64);
+    const seen = new Set();
+    for (let offset = 0; offset < data.length; offset += 4) {
+      if (data[offset + 3] === 255) {
+        seen.add(`${data[offset]},${data[offset + 1]},${data[offset + 2]}`);
+      }
+    }
+    return seen.size;
+  });
+  expect(colors).toBeGreaterThan(4);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sources', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(field).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  expect(observed.scripts.some((url) => url.includes('field-execution-worker'))).toBe(true);
   expect(observed.errors).toEqual([]);
   expect(observed.unexpectedRequests).toEqual([]);
 });
 
-test('static GPU preview runs native/custom workers, inspection and license assets', async ({ page }) => {
-  const observed = observeAssets(page);
-  await observed.route();
-  await page.goto('gpu-preview.html');
-  await expect(page.locator('#diagnostics')).toContainText('GPU ready');
-  await page.locator('#play').click();
-  await expect(page.locator('#play')).toHaveText('Play');
-  await page.locator('#custom-code').fill('(x, y, t) => 0.25 + t * 0');
-  await expect(page.locator('#formula')).toHaveValue('custom');
-  await expect(page.locator('#diagnostics')).toContainText('field 0.25…0.25');
-  await page.locator('#scene').selectOption('saddle');
-  await page.locator('#inspect-first').click();
-  await expect(page.locator('#inspection')).toContainText('case 5');
-  await expect(page.locator('#error')).toHaveCount(0);
-  await page.locator('#canvas-tool').selectOption('point');
-  await expect(page.locator('#point-measurement')).toHaveAttribute('data-value', '0.5');
-  await page.locator('#share').click();
-  await expect(page.locator('#share-link')).toHaveValue(/#field=/);
-  const shared = await page.locator('#share-link').inputValue();
-  expect(new URL(shared).pathname).toBe('/field-explorer/gpu-preview.html');
-  await page.goto(shared);
-  await page.reload();
-  await expect(page.locator('#diagnostics')).toContainText('GPU ready');
-  await expect(page.locator('#scene')).toHaveValue('saddle');
-  await expect(page.locator('#play')).toHaveText('Play');
-  await expect(page.locator('#time')).toHaveAttribute('data-tick', '0');
-  await expect(page.locator('#point-measurement')).toHaveAttribute('data-value', '0.5');
-  await page.locator('#inspect-first').click();
-  await expect(page.locator('#inspection')).toContainText('case 5');
+test('runtime licenses ship and retired pages are not published', async ({ page }) => {
   const license = await page.request.get('RUNTIME-LICENSES.txt');
   expect(license.ok()).toBe(true);
   expect(await license.text()).toContain('Jason Miller');
-  expect(observed.scripts.length).toBeGreaterThan(0);
-  expect(observed.errors).toEqual([]);
-  expect(observed.unexpectedRequests).toEqual([]);
+  // The preview server may answer unknown paths with index.html, so check the published files.
+  const published = readdirSync(new URL('../../../dist/', import.meta.url));
+  expect(published).toContain('index.html');
+  expect(published.filter((file) => file.endsWith('.html'))).toEqual(['index.html']);
 });

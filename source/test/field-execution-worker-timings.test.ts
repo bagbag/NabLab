@@ -4,21 +4,9 @@ import { initialMainRecipe } from '../app/main-controller';
 import type { FieldSessionReply, FieldSessionRequest } from '../runtime/field-session-protocol';
 
 const events = vi.hoisted(() => [] as string[]);
-vi.mock('../runtime/webgpu-context', () => ({
-  createWebGpuContext: async () => ({
-    device: { gpu: { lost: new Promise(() => {}) } },
-    status: 'alive',
-    assertAlive() {},
-    assertIdle() {},
-    onDispose: () => () => {},
-    dispose() {},
-    deferCleanup: (cleanup: () => void) => cleanup(),
-    capabilities: {
-      canvasFormat: 'rgba8unorm',
-      limits: { maxBufferSize: 1e8, maxStorageBufferBindingSize: 1e8, maxTextureDimension2D: 8192 },
-    },
-  }),
-}));
+vi.mock('../runtime/webgpu-context', async () =>
+  (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
+);
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {
     let committed: { parameters: unknown; spans: Map<number, unknown> } | undefined;

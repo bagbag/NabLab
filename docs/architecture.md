@@ -4,7 +4,7 @@ Accepted technical direction for integration; implementation and acceptance proc
 preview12 was the last archived static checkpoint, retaining the complete explorer alongside a temporary GPU
 migration preview with packed sparse GPU observations, adaptive gain controls, actual-lattice sample values,
 scalar measurements, independent color bounds, cached Grid and seeded native Remix. Its archive files were
-retired on 2026-11-03; this paragraph records historical scope only. [TODO.md](../TODO.md) owns progress,
+retired on 2026-11-03; this paragraph records historical scope only. The project board owns progress,
 outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope;
 [groups.md](groups.md) owns existing spatial/motion behavior.
 
@@ -12,6 +12,54 @@ The user now directs greenfield, evergreen development on `app/main-*` and `runt
 scalar/WebGL2 and preview runtimes are outside maintenance/review scope. Extract still-consumed shared
 math/data before retiring their obsolete hosts; preserve useful behavior through the new application rather
 than extending old implementations. Archived build files are retired, while their historical evidence remains.
+
+## Rendering direction (Field Explorer v2)
+
+User rulings of 2026-11-03 unless marked, ahead of proof in phase 1 of the project board. Rulings as given:
+[history/field-explorer-v2-rulings.md](history/field-explorer-v2-rulings.md). Design evidence and open review
+are in `.scratch/ui-v2/plan/`; promote the settled design here after that review and the proof.
+
+- **Separate art from analysis.** Art has its own field, so camera, DPR and Detail never change values or
+  simulation. The analysis grid owns marching squares, inspection and probes.
+- **Analysis grid.** Defined by a density, not a fixed N by N. Cells sit at fixed world positions, so a cell's
+  value never depends on the camera. By default its range follows the view, recomputing on pan and zoom; a
+  toggle in the X-ray Engine section sizes it to the window as a fixed rectangle instead. Past a cell budget,
+  cell size doubles in whole steps (lead working choice). The range is runtime state derived in the worker,
+  never saved; only density and mode persist. Edit validation binds to the fixed statistics grid, so
+  acceptance never depends on the camera. Design validation-pending:
+  `.scratch/ui-v2/plan/renderer-design-review.md`, addendum.
+- **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
+  contours stay put under pan, zoom and resize.
+- **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
+  (lead working choice, told to the user). The drawer floats, so it does not rescale the world.
+- **Detail** selects the art field: direct fragment evaluation, a scaled texture (Auto, 100, 75, 50) or a
+  grid, which reads the analysis grid rather than a second evaluator (lead default awaiting ratification).
+  Auto starts at 100% and lowers only art sharpness to hold 60 fps, with a lock at 100%; stills and exports
+  use full quality. The modes are compared by experiment, and those with no real benefit are retired by the
+  user on the evidence. Source colors and Wave phase are Direct only for now. Detail and contour modes live in
+  the Engine section of X-ray.
+- **Art contours** are user-selectable: Field contours (derived per pixel) or antialiased Marching squares.
+  X-ray always shows real marching squares.
+- **Particles.** Gradient particles evaluate the field directly with a light integrator, independent of grid,
+  Detail and camera. Existing tracers keep RK4 and the rule that analysis changes never alter tracer
+  integration.
+- **Comparison.** A split view with per-side Detail and contour mode, plus a hotkey A/B flip. Sources and
+  simulation time stay linked; per-view sample settings affect analysis and rendering only, not separate
+  simulations.
+- **Color.** Field values stay Float32; composition is float16 with continuous palettes. Dithering is Off,
+  Auto or On at the output stage only, leaving scalar data, classification and contour geometry unchanged. HDR
+  brightness and exposure stay distinct from palette interpolation and thresholds, and SDR stays coherent
+  (exposure rule from backlog text, awaiting ratification).
+- **Output** is capability-based: maximum quality the browser and display allow. Firefox currently rejects a
+  float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display.
+- **Retained mechanisms** (from backlog text, awaiting ratification): bounded tick batching, GPU histogram
+  reduction, resident parameters and Paint, and sparse gathers of at most 256 addresses. Add regression
+  budgets only when measured, not arbitrary round-trip or allocation limits or new benchmark infrastructure.
+- **Wasm and higher-bit storage** have no active task; reconsider only for a demonstrated visual, memory or
+  performance problem.
+- **Superseded:** the square 0-1 view, the N by N analysis lattice and zoom-at-least-1 assumptions, and the
+  Painted/Living branch contract below once paint becomes a layer. All still describe the code until those
+  phases land.
 
 ## Ownership
 
@@ -121,8 +169,7 @@ WGSL owns shader layouts; the execution worker owns resources and rendering. The
 Chromium and headed Firefox, including scalar/vector/complex fields, Flow particles, source colors and wave
 phase. Headless Firefox is blocklisted on this host; its adapter absence does not describe the verified headed
 path. Concrete layouts/packing stay with their existing owners. Existing WebGL2 components remain migration
-evidence, not a second permanent backend commitment.
-[TODO.md](../TODO.md#webgpu-helper-selection-and-parallel-integration) owns activation and outstanding
+evidence, not a second permanent backend commitment. The project board owns activation and outstanding
 evidence.
 
 `runtime/field-plan.ts` owns the new main's mixed scalar/vector/complex instructions, document lowering and
@@ -145,7 +192,7 @@ admitted native animation renders directly. Resident scalar statistics and Auto 
 numeric-status/summary maps in the native acknowledgement path. Independent captured staging supplies
 controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump. Strict
 authored/custom/stateful admission still validates its candidate. Sustained presentation and enabled-layer
-costs remain tracked in TODO.
+costs remain tracked on the project board.
 
 `runtime/scalar-plan.ts` still serves the older GL preview during migration. The unused scalar-only WebGPU
 adapter/compiler is retired; the active mixed-field parity tests retain all17 native formulas and realistic
@@ -295,7 +342,7 @@ absolute authored property endpoints; canvas pointer deltas are transient input.
 use that same operation rather than separate durable transform commands. Restoring a deleted object recreates
 its authored setup and restarts it, without a runtime snapshot. These rules still need implementation/tests.
 Moving-parent structural edits and transient forcing versus simulation-state Undo remain gated by the choices
-tracked in TODO.
+tracked on the project board.
 
 The main integration extends that one journal with experiment/epoch scopes: Undo/Redo targets the active
 experiment's eligible entries. Living load/reset invalidates only Living history; Painted reset/grid resize
@@ -399,7 +446,8 @@ The first concrete `FieldSession`/execution worker now executes the shared mixed
 painted/custom inputs, queries, spatial state and staged Flow state. The main TSX mount uses a signal-based
 intent controller on this same worker; initial Step, live scalar-property edits, zoom and cell inspection
 execute together. This is an implementation checkpoint, not the default-entry or full-parity milestone. The
-remaining integration and implementation of the settled WebGPU-required client policy are tracked in TODO.
+remaining integration and implementation of the settled WebGPU-required client policy are tracked on the
+project board.
 
 Canvas presentation textures are acquired immediately before synchronous submission, after asynchronous
 private-frame preparation. Holding a canvas texture across that preparation can expire it. Numeric editors

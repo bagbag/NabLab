@@ -1,26 +1,19 @@
-# Marching Squares Explorer
+# Field Explorer
 
-For session recovery, start with [STATE.md](STATE.md); [TODO.md](TODO.md) owns the current backlog.
+An interactive WebGPU explorer for 2D fields: a visual playground with nerdy views of what happens underneath,
+including how marching squares turns a scalar field into contours. WebGPU is required.
+
+Outstanding work and the v2 plan live on a local Beads board in `.beads/`, which is not committed: run
+`$HOME/.agents/bin/board position`, and enter agent sessions with `/role`. Earlier trackers are in
+[docs/history/](docs/history/).
 
 Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or
-another static host. The standard `index.html` still mounts the earlier Canvas 2D explorer; the integrated
-greenfield WebGPU main is the product target but has not yet replaced that entry. `gpu-preview.html` is an
-unmaintained earlier experiment, not the production migration path. The legacy implementation receives no
-maintenance or compatibility work; useful capability commitments and acceptance remain tracked in
-[TODO.md](TODO.md). Earlier standalone archive builds have been retired; their release records remain
-historical evidence only.
+another static host. `Field Explorer v2.dc.html` is the reference prototype for the coming UI and render work;
+serve the repository over HTTP to view it. It loads React from a CDN and is not part of the build.
 
-The V4 preview 12 checkpoint is retained here as historical evidence; its archived files were retired on
-2026-11-03 and are no longer available. At publication it batched sparse GPU reads and improved gain sliders,
-retaining actual-lattice values, Remix, Grid, scalar probes and independent heatmap bounds. All792 normal
-tests, strict typechecks,22 static/control E2E cases and independent GPU/desktop/narrow/DPR2 checks passed. At
-publication all ten files matched the tested build and checked live HTTP assets; earlier archive builds are
-retired as well.
-
-At that V4 checkpoint, the matched native-Gaussian label workflow's median Step-to-ready time fell from37.7
-to6.1ms in Chromium and56 to11ms in Firefox at64 samples; at1024 it fell from49.9 to10.2ms and72.5 to10ms.
-These small sequential observations include scheduling, commit, drawing and labels, not just GPU execution;
-they do not certify60FPS.
+The old Canvas 2D page (`source/legacy-explorer.html`) and GPU preview (`source/gpu-preview.html`) are not
+built or published. They stay reachable through `pnpm dev` as references until their useful capabilities move
+over, then get deleted. Only `source/index.html` is published.
 
 ## Build and test
 
@@ -49,36 +42,18 @@ notices remain available in the UI.
 
 The approved toolchain is pinned in `pnpm-lock.yaml`; use pnpm rather than npm. Vite+, Vitest browser
 projects, Oxfmt and Oxlint share `vite.config.ts`. Formatting sorts imports and keeps arrow-parameter
-parentheses; linting requires braces and checks correctness. The existing lint backlog remains tracked in
-TODO.md. Application, worker and tooling have separate strict TypeScript checks. Node-only packaging tests use
+parentheses; linting requires braces and checks correctness. The existing lint backlog remains tracked on the
+board. Application, worker and tooling have separate strict TypeScript checks. Node-only packaging tests use
 JavaScript, so no additional Node typings dependency is needed.
 
-`source/index.html` still loads the earlier `source/main.ts` Canvas 2D application. Its modules remain in the
-repository for the current standard entry but are not a maintenance or compatibility target. The greenfield
-main lives in `source/app/main-explorer.tsx` and `source/runtime/field-*`: Preact + Signals UI,
-authored-intent and history controller, typed session, mixed-field WebGPU worker, and worker-owned GPU
-rendering. Mounted browser tests cover real interactions including custom-code editing, painting/Undo,
-recording and recipe actions.
+`source/index.html` mounts the new app through `source/app/main-entry.ts`. The earlier `source/main.ts`
+modules remain as references but are not a maintenance or compatibility target. The app lives in
+`source/app/main-explorer.tsx` and `source/runtime/field-*`: Preact + Signals UI, authored-intent and history
+controller, typed session, mixed-field WebGPU worker, and worker-owned GPU rendering. Mounted browser tests
+cover real interactions including custom-code editing, painting/Undo, recording and recipe actions.
 
-The greenfield main is served locally at `http://127.0.0.1:4186/field-explorer/`;
-[TODO.md](TODO.md#current-working-intermediate--static-site) records the candidate, evidence and remaining
-acceptance. The current static artifact is the 84-module, 77ms candidate: worker
-`field-execution-worker-BZPJAUEV.js`, main `index-C94ZJkOL.js`, CSS `index-CSAGmjXc.css`. Its bounded static
-gate passed4/4 in5.6s across Chromium and headed Firefox, covering real GPU-worker startup at desktop/narrow
-widths, continuous labels, and frozen-control Save JSON. It includes submitted viewport, Clear, CPU/GPU
-diagnostics and policy-guard changes. Current source implements native stateless submission, GPU-resident
-Auto/statistics, asynchronous captured observations, direct native rendering, ordered recording and async
-recipe snapshots that wait for matching accepted effective controls (unavailable frozen controls fail closed
-rather than serializing stale values). Focused correctness gates include current-source component GPU6 and
-controller2 cases. The mounted-main GPU gate is still under investigation: Chromium1/1 passed, while headed
-Firefox1/1 failed because render capture was missing; timing span drops were reported explicitly. That Firefox
-gate is at its two-attempt limit after independent challenge, pending renewed user permission. Focused Clear
-repair is independently accepted in source (4/4 units, 2/2 actual-GPU browser tests, and all three
-typechecks); two older controller fixtures remain held, so this is not release certification. The static gate
-does not close that held diagnostic case or the Charge dance glitch. The earlier198–218ms Firefox profile
-measured an older blocking revision; neither it nor the served artifact measures the current native loop's
-sustained playback or presentation FPS. GPU timing transport is implemented; the held capture-verification
-gates remain open. No legacy-runtime parity gate is part of acceptance.
+The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
+sustained-FPS or release acceptance claim is made.
 
 Vitest runs model, simulated UI/canvas and real Node-worker tests. Its Playwright browser project imports
 numerical/runtime modules and loads the built pages for GUI integration in Chromium and Firefox; browser/all
@@ -94,8 +69,8 @@ its normal desktop launcher because the host's headless profile exposes no WebGP
 deadlines and assertions are unchanged.
 
 Two earlier final runs encountered intermittent Firefox initialization/session timeouts. Controlled
-lifecycle/workload checks and the subsequent normal 720-case run pass; the cause remains unresolved in
-TODO.md. No cleanup workaround, timeout increase or concurrency reduction was applied.
+lifecycle/workload checks and the subsequent normal 720-case run pass; the cause remains unresolved on the
+board. No cleanup workaround, timeout increase or concurrency reduction was applied.
 
 ## Historical GPU preview snapshot
 
@@ -337,8 +312,9 @@ OffscreenCanvas and isolated CPU custom-JavaScript inputs, now integrated in the
 Canvas 2D implementation remains only in the current standard entry pending product acceptance and activation.
 Its measured Terrain regression remains an accepted intermediate, not a repaired result. Further CPU
 optimization targets only work retained on the CPU. The parallel
-[rendering experiment](docs/rendering-experiment.md). Broader [field experiments](docs/field-experiments.md)
-also run separately; the remaining work and proposals are owned by [TODO.md](TODO.md).
+[rendering experiment](docs/history/rendering-experiment.md). Broader
+[field experiments](docs/field-experiments.md) also run separately; the remaining work and proposals are owned
+by the board.
 
 The earlier Canvas 2D entry measured native Terrain512 sampling at about 10.2 ms versus 8.2 ms at the V3
 checkpoint. This regression remains accepted in that entry; it is not reported as fixed. The production GPU

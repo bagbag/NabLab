@@ -17,30 +17,16 @@ const observed = vi.hoisted(() => ({
   failIdle: false,
 }));
 
-vi.mock('../runtime/webgpu-context', () => ({
-  createWebGpuContext: async () => ({
-    device: { gpu: { lost: new Promise(() => {}) } },
-    status: 'alive',
-    assertAlive() {},
+vi.mock('../runtime/webgpu-context', async () =>
+  (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule({
     assertIdle() {
       if (observed.failIdle) {
         observed.failIdle = false;
         throw Error('Injected pre-accept idle failure');
       }
     },
-    onDispose() {
-      return () => {};
-    },
-    dispose() {},
-    deferCleanup(cleanup: () => void) {
-      cleanup();
-    },
-    capabilities: {
-      canvasFormat: 'rgba8unorm',
-      limits: { maxBufferSize: 1e8, maxStorageBufferBindingSize: 1e8, maxTextureDimension2D: 8192 },
-    },
   }),
-}));
+);
 
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {

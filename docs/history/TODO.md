@@ -1,3 +1,6 @@
+Retired 2026-11-03. Outstanding work now lives on the project board (`$HOME/.agents/bin/board position`); this
+file is the pre-board backlog.
+
 # Outstanding work
 
 This is the complete current backlog. **Committed** means authorized work; **investigation** means a problem
@@ -5,10 +8,39 @@ to resolve with evidence; **proposal** needs a later decision. The viable experi
 are authorized; passing prototype checks do not establish integrated product acceptance or production
 performance.
 
-**User requested pause after this Markdown sync. Resume work only on request.**
+Resume snapshot: [STATE.md](STATE.md). The earlier pause and no-new-workers instruction are lifted: workers
+are allowed, with GPU runs one at a time.
 
-Resume snapshot and worker handles: [STATE.md](STATE.md). Latest user direction: let existing assignments
-finish; do not start new workers or refill completed slots.
+## Field Explorer v2 plan
+
+Rulings: [goals.md](../goals.md). Rendering:
+[architecture.md](../architecture.md#rendering-direction-field-explorer-v2). Working detail:
+`.scratch/ui-v2/plan/` (`plan.md`, `rulings.md`, `renderer-review.md`, `feature-inventory.md`). This order
+supersedes the fixes-first ordering below; open repairs stay tracked and get fixed when they affect this path.
+
+- [x] **Phase 0, entry:** `index.html` and `pnpm build` serve the new app under the Field Explorer name. The
+      old page is `source/legacy-explorer.html` and `source/gpu-preview.html` stays too, reachable only
+      through `pnpm dev`. Their tests are excluded from the run and go when those pages are deleted. E2E
+      rewritten for the new app.
+- [x] **Phase 0, test baseline:** unit suite passes 1031/1031 (was 45 failed on the backup commit), through
+      the shared typed WebGPU context mock and updated recording fixtures; typecheck and format pass.
+- [ ] **Phase 1, first proof:** Charge dance beats the prototype: window-filling view, art field with all
+      Detail modes, float16 composition, capability-based output, both contour modes with glow, relief, bloom,
+      gradient particles and trails, split and A/B comparison, minimal floating shell. Measure headed in each
+      browser. The user judges side by side and rules on each mode.
+- [ ] **Phase 2, shell and existing features:** tools, hotkeys, drawer, transport, X-ray and nerdy panels,
+      inspector, probes, recording, custom JS, recipes, comparison, scene catalog. UI tests rewritten as each
+      area moves.
+- [ ] **Phase 3, missing features:** canvas move, rotate and group tools; source add, remove and grouping;
+      structural undo; paint as a layer; new source types; Flow and tracer interactions; compact numeric
+      inputs.
+- [ ] **Phase 4, play and finish:** cursor source, ripples, thumbnails, Mutate, Export PNG, Zen, scene
+      morphing, remaining looks and flow options, HDR palettes, scene curation.
+- [ ] **Phase 5, tilt and release:** real 3D tilt; acceptance on desktop, narrow and touch across browsers;
+      delete the old runtime and its tests.
+
+Test policy: engine, model and GPU tests keep running; UI tests are rewritten as each shell area replaces the
+old one; held tests are fixed if their code stays and retired with it if it goes.
 
 Archive-retirement record (2026-11-03): the user authorized deletion of the files formerly under `versions/`.
 Archived builds are unavailable; historical release, feature and verification evidence is kept in the Explorer
@@ -25,12 +57,9 @@ entry when ready; an old-runtime parity gate must not create more legacy work.
 
 ## Current working intermediate — static site
 
-**Current main:** http://127.0.0.1:4186/field-explorer/ — F5 this URL. Static output remains
-`.scratch/explorer/main-integration/candidate-dist/`. Current build84modules77ms, worker
-`field-execution-worker-BZPJAUEV.js`, main `index-C94ZJkOL.js`, CSS `index-CSAGmjXc.css`. The refreshed static
-gate passed4/4 in5.6s across Chromium and headed Firefox: real GPU-worker startup at desktop/narrow widths,
-plus continuous labels and frozen-control Save JSON. It includes submitted viewport, Clear, CPU/GPU
-diagnostics and policy-guard changes. Normal `dist`/default entry still awaits standard-main activation.
+**Current main:** `pnpm build` then `pnpm preview`; static output is `dist/`. Packaging E2E passes 4/4 across
+Chromium and headed Firefox: real GPU-worker startup at desktop and narrow widths under a project subpath, no
+outside requests, licenses shipped, one published page. The earlier scratch candidate on port 4186 is retired.
 
 The requested responsive layout is shipped: desktop canvas fits remaining viewport height, settings use two
 columns from1400px, controls cap at18rem, and the settings aside scrolls independently. Mobile keeps normal
@@ -164,9 +193,9 @@ Current integration repair gate (independent review; not release acceptance):
       paths, two-view canvases, Reset and recipe actions are already connected with the scoped evidence above.
       Do not mark those pending again. Explicit unavailable diagnostics are not completed features.
 
-- [ ] Promote the integrated GPU/Preact main to `index.html` after product acceptance; do not create another
-      GPU-only release page. Preserve the committed useful capabilities recorded below without making the
-      retired runtime an implementation or compatibility gate.
+- [x] Promote the integrated GPU/Preact main to `index.html`, done ahead of product acceptance by user
+      decision. Do not create another GPU-only release page. Preserve the committed useful capabilities
+      recorded below without making the retired runtime an implementation or compatibility gate.
 - [ ] Preserve existing main-page functionality while integrating the first interactive Flow/tracer and
       orbital/wave objects in the same controls, tree, clock, worker and recipe path. Numeric proofs are ready
       in parts; application wiring is not complete.
@@ -184,11 +213,12 @@ Current integration repair gate (independent review; not release acceptance):
       product acceptance remain. V1 migration and local S1 review are closed above; the worker/session and
       first main UI interaction path execute successfully; remaining editor routes and product acceptance are
       tracked separately.
-- [ ] Pass committed-feature/scene/interaction/static-host/independent acceptance before changing the default
-      main entry. Headless Firefox lacks an adapter on this host; the native headed window/worker path is
-      verified and production GPU checks are now scheduled. Require WebGPU and explain its absence, with no
-      legacy backend/link; retire the old production runtime after feature migration. Historical release
-      records are evidence only; archived files are retired. No whole-main product acceptance claim yet.
+- [ ] Pass committed-feature/scene/interaction/static-host/independent acceptance before publishing; the
+      default entry has already changed by user decision. Headless Firefox lacks an adapter on this host; the
+      native headed window/worker path is verified and production GPU checks are now scheduled. Require WebGPU
+      and explain its absence, with no legacy backend/link; retire the old production runtime after feature
+      migration. Historical release records are evidence only; archived files are retired. No whole-main
+      product acceptance claim yet.
 - [ ] Continue shape/warp/hillshade, evolving grids, particles/streamlines, dynamic scene curation and final
       GUI refinement afterward; these remain the broader approved goal.
 
@@ -315,7 +345,7 @@ Backlog — high-quality color and HDR (after main integration):
   and contour geometry are unchanged. HDR/color-quality work remains backlog and must not delay main-page
   integration.
 
-Contract: [rendering experiment](docs/rendering-experiment.md). Float32 shader arithmetic **and field
+Contract: [rendering experiment](rendering-experiment.md). Float32 shader arithmetic **and field
 textures** are the target. No deliberate decimal rounding in calculations; visual quality matters rather than
 preserving 15 significant digits.
 
@@ -358,7 +388,7 @@ ownership/recycling.
 
 ## Broader 2D fields — committed production integration
 
-Contract: [field experiments](docs/field-experiments.md). The isolated proofs are accepted; viable production
+Contract: [field experiments](../field-experiments.md). The isolated proofs are accepted; viable production
 integration is now authorized under the foundation design. Current consumers use the static-site contract.
 Product renaming is a separate decision.
 
@@ -655,7 +685,7 @@ oracle. Focused Clear repair and component profiling gates do not certify releas
 the exact evidence, stop boundaries and next steps.
 
 Completed release, prototype and test chronology is retained in the
-[Explorer worklog](docs/history/explorer-worklog.md).
+[Explorer worklog](explorer-worklog.md).
 
 ### Formatting cleanup — completed after worker handoff
 

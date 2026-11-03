@@ -1,3 +1,5 @@
+Historical since 2026-11-03. Rules in force live in `docs/architecture.md` and `docs/goals.md`.
+
 # Rendering experiment
 
 ## Ratified outcome and checkpoint

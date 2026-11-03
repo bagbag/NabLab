@@ -179,6 +179,13 @@ vi.mock('../runtime/field-session', () => ({
       await boundary.holdWorkspace;
       return result;
     }
+    async resetRecording() {
+      return {
+        kind: 'recording-reset' as const,
+        generation: { session: 1, document: 1, tick: 0 },
+        retiredThroughStreamId: 0,
+      };
+    }
     async advance(ticks: number) {
       boundary.tick += ticks;
       await boundary.holdAdvance;
@@ -2252,7 +2259,8 @@ test('manual scalar probes gather world coordinates and camera/field redraws do 
   await vi.waitFor(() => expect(controller.pointReading.value?.time).toBe(1 / 60));
 });
 
-test('point recording shares a bounded manual profile capture and then records only field frames', async () => {
+// Point history itself comes from the worker recording stream; native-probe-controller.test.ts owns that path.
+test('point recording shares a bounded manual profile capture and leaves history to the worker stream', async () => {
   const controller = await setup();
   const output = primaryProbeRef();
   controller.setProbes({
@@ -2264,25 +2272,24 @@ test('point recording shares a bounded manual profile capture and then records o
   expect(boundary.probeGathers).toHaveLength(1);
   expect(boundary.probeGathers[0].points).toHaveLength(65);
   expect(controller.lineReading.value?.values).toHaveLength(64);
-  expect(controller.pointHistory.value).toHaveLength(1);
+  expect(controller.pointHistory.value).toEqual([]);
   controller.handle({ kind: 'zoom', value: 2 });
   await idle();
   expect(boundary.probeGathers).toHaveLength(1);
   controller.handle({ kind: 'step' });
   await idle();
-  expect(boundary.probeGathers).toHaveLength(2);
-  expect(boundary.probeGathers[1].points).toHaveLength(1);
-  expect(controller.pointHistory.value).toHaveLength(2);
+  expect(boundary.probeGathers).toHaveLength(1);
+  expect(controller.pointHistory.value).toEqual([]);
   expect(controller.lineReading.value?.time).toBe(0);
   const geometry = controller.workspace.value.probes;
   controller.clearProbes();
   await idle();
   expect(controller.workspace.value.probes).toBe(geometry);
-  expect(controller.pointHistory.value).toHaveLength(0);
+  expect(controller.pointHistory.value).toEqual([]);
   expect(controller.lineReading.value).toBeNull();
   controller.handle({ kind: 'step' });
   await idle();
-  expect(controller.pointHistory.value).toHaveLength(1);
+  expect(boundary.probeGathers).toHaveLength(1);
   expect(controller.lineReading.value).toBeNull();
 });
 
@@ -2325,7 +2332,7 @@ test('probe geometry changed away and back rejects the earlier in-flight result'
   await idle();
   expect(boundary.probeGathers).toHaveLength(2);
   expect(observed).toEqual([0.9]);
-  expect(controller.pointHistory.value.map((reading) => reading.value)).toEqual([0.9]);
+  expect(controller.pointHistory.value).toEqual([]);
   unsubscribe();
 });
 

@@ -96,6 +96,13 @@ vi.mock('../runtime/field-session', () => ({
       await wire.workspaceGate;
       return { ...publication(), kind: 'workspace' };
     }
+    async resetRecording() {
+      return {
+        kind: 'recording-reset' as const,
+        generation: { session: 1, document: 1, tick: 0 },
+        retiredThroughStreamId: 0,
+      };
+    }
     async advance(ticks: number) {
       wire.tick += ticks;
       return publication();
@@ -511,6 +518,8 @@ test('recording context changes clear old history, close preserves it, and error
   expect(c.pointHistory.value).toEqual([]);
   recordingEvent({ kind: 'recording-batch', stream: first, observations: [], closed: true });
   expect(c.pointHistory.value).toEqual([]);
+  // The new position queues a recording reset; the worker opens the next stream only after it completes.
+  await idle();
 
   const second = recordingContext(c, 11, [0.8, 0.75]);
   recordingEvent({
