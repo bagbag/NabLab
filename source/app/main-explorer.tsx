@@ -15,6 +15,7 @@ import type { FieldSessionOutput } from '../runtime/field-session-protocol';
 import { formatSampleValue } from '../visuals';
 import { CellDiagram } from './cell-diagram';
 import { CustomSourceEditor } from './custom-source-editor';
+import { ExplorerShell, XRayEngineSection } from './explorer-shell';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
 import { FieldProbePanel } from './field-probe-panel';
 import { GainProperty, gainRange } from './gain-property';
@@ -1518,10 +1519,51 @@ function MainExplorer({
   return startupUnavailable.value ? (
     <WebGpuRequired />
   ) : (
-    <main class='main-explorer'>
-      <header>
-        <h1>Field Explorer</h1>
-      </header>
+    <ExplorerShell
+      stage={
+        <div class={`explorer-view-grid${comparisonBinding ? ' explorer-view-grid--comparison' : ''}`}>
+          <CanvasStage
+            canvas={canvas}
+            controller={controller}
+            spatialGestureOwner={spatialGestureOwner}
+            markers={markers}
+            spatialRequest={spatialRequest}
+            orbitPaths={orbitPaths}
+            view={view}
+            onIntent={markRecipeIntent}
+            binding={acceptedWorkspace.modes[activeMode].primary}
+          />
+          {comparisonCanvas.value && (
+            <div hidden={comparisonBinding === null}>
+              <CanvasStage
+                canvas={comparisonCanvas.value}
+                controller={controller}
+                spatialGestureOwner={spatialGestureOwner}
+                surface='comparison'
+                spatialRequest={spatialRequest}
+                onIntent={markRecipeIntent}
+                attachReady={comparisonAttach.current}
+                binding={comparisonBinding ?? acceptedWorkspace.modes[activeMode].primary}
+              />
+            </div>
+          )}
+        </div>
+      }
+      alerts={
+        <>
+          {controller.error.value && (
+            <p role='alert' class='explorer-error'>
+              {controller.error.value}
+            </p>
+          )}
+          {recipeError.value && (
+            <p role='alert' class='explorer-error'>
+              {recipeError.value}
+            </p>
+          )}
+        </>
+      }
+    >
       <TopLevelToolbar
         workspace={workspace}
         onIntent={handleIntent}
@@ -1556,24 +1598,6 @@ function MainExplorer({
               }`
             : undefined,
           status: controller.status.value,
-          detail: (
-            <RuntimeDiagnostics
-              value={commit?.diagnostics}
-              readback={controller.lastReadback.value}
-              gpu={{
-                supported: controller.gpuTimingSupported.value,
-                enabled: controller.gpuProfiling.value,
-                passes: [...controller.gpuPassTimings.value].map(([label, pass]) => ({
-                  label,
-                  milliseconds: pass.milliseconds,
-                  sequence: pass.sequence,
-                  time: pass.stamp.time,
-                })),
-                status: controller.gpuTimingStatus.value,
-                onToggle: (enabled) => controller.setGpuProfiling(enabled),
-              }}
-            />
-          ),
         }}
       >
         <RecipeOpen
@@ -1605,135 +1629,102 @@ function MainExplorer({
           </button>
         </div>
       </TopLevelToolbar>
-      {controller.error.value && (
-        <p role='alert' class='explorer-error'>
-          {controller.error.value}
-        </p>
+      {workspace.tool === 'edit' && (
+        <Sources
+          controller={controller}
+          nodes={nodes}
+          replacementPending={controller.replacementPending.value}
+          onIntent={markRecipeIntent}
+        />
       )}
-      {recipeError.value && (
-        <p role='alert' class='explorer-error'>
-          {recipeError.value}
-        </p>
-      )}
-      <div class='explorer-layout'>
-        <section class='explorer-render-panel'>
-          <div class={`explorer-view-grid${comparisonBinding ? ' explorer-view-grid--comparison' : ''}`}>
-            <CanvasStage
-              canvas={canvas}
-              controller={controller}
-              spatialGestureOwner={spatialGestureOwner}
-              markers={markers}
-              spatialRequest={spatialRequest}
-              orbitPaths={orbitPaths}
-              view={view}
-              onIntent={markRecipeIntent}
-              binding={acceptedWorkspace.modes[activeMode].primary}
+      {workspace.tool === 'inspect' && (
+        <section class='explorer-panel' aria-label='Cell inspector'>
+          <h2>Cell inspector</h2>
+          {workspace.diagram && <CellDiagram cell={cell} />}
+          {cell ? (
+            <div>
+              <p>
+                {comparisonBinding && fieldRefKey(cell.output) === fieldRefKey(comparisonBinding.output)
+                  ? 'Comparison output'
+                  : 'Primary output'}{' '}
+                · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
+              </p>
+              <p>
+                Cell {cell.cell.join(', ')} · case {cell.observation.code}
+                {' · threshold '}
+                {formatSampleValue(cell.threshold)}
+              </p>
+              <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
+              <p>{cell.observation.segmentCount} contour segments</p>
+            </div>
+          ) : (
+            <p>Select a cell.</p>
+          )}
+          <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
+            <FieldProbePanel
+              probes={workspace.probes}
+              pointReading={controller.pointReading.value}
+              lineReading={controller.lineReading.value}
+              pointHistory={controller.pointHistory.value}
+              currentGeneration={commit?.generation ?? null}
+              canCapture={controller.canCaptureProbes}
+              onPointChange={(point) => controller.setProbes({ ...controller.workspace.value.probes, point })}
+              onLineChange={(line) => controller.setProbes({ ...controller.workspace.value.probes, line })}
+              onRecordingChange={(recording) =>
+                controller.setProbes({ ...controller.workspace.value.probes, recording })
+              }
+              onCapture={() => controller.captureProbes()}
+              onClear={() => controller.clearProbes()}
             />
-            {comparisonCanvas.value && (
-              <div hidden={comparisonBinding === null}>
-                <CanvasStage
-                  canvas={comparisonCanvas.value}
-                  controller={controller}
-                  spatialGestureOwner={spatialGestureOwner}
-                  surface='comparison'
-                  spatialRequest={spatialRequest}
-                  onIntent={markRecipeIntent}
-                  attachReady={comparisonAttach.current}
-                  binding={comparisonBinding ?? acceptedWorkspace.modes[activeMode].primary}
-                />
-              </div>
-            )}
-          </div>
+          </fieldset>
         </section>
-        <aside>
-          {workspace.tool === 'edit' && (
-            <Sources
-              controller={controller}
-              nodes={nodes}
-              replacementPending={controller.replacementPending.value}
-              onIntent={markRecipeIntent}
-            />
-          )}
-          {workspace.tool === 'inspect' && (
-            <section class='explorer-panel' aria-label='Cell inspector'>
-              <h2>Cell inspector</h2>
-              {workspace.diagram && <CellDiagram cell={cell} />}
-              {cell ? (
-                <div>
-                  <p>
-                    {comparisonBinding && fieldRefKey(cell.output) === fieldRefKey(comparisonBinding.output)
-                      ? 'Comparison output'
-                      : 'Primary output'}{' '}
-                    · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
-                  </p>
-                  <p>
-                    Cell {cell.cell.join(', ')} · case {cell.observation.code}
-                    {' · threshold '}
-                    {formatSampleValue(cell.threshold)}
-                  </p>
-                  <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
-                  <p>{cell.observation.segmentCount} contour segments</p>
-                </div>
-              ) : (
-                <p>Select a cell.</p>
-              )}
-              <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
-                <FieldProbePanel
-                  probes={workspace.probes}
-                  pointReading={controller.pointReading.value}
-                  lineReading={controller.lineReading.value}
-                  pointHistory={controller.pointHistory.value}
-                  currentGeneration={commit?.generation ?? null}
-                  canCapture={controller.canCaptureProbes}
-                  onPointChange={(point) =>
-                    controller.setProbes({ ...controller.workspace.value.probes, point })
-                  }
-                  onLineChange={(line) =>
-                    controller.setProbes({ ...controller.workspace.value.probes, line })
-                  }
-                  onRecordingChange={(recording) =>
-                    controller.setProbes({ ...controller.workspace.value.probes, recording })
-                  }
-                  onCapture={() => controller.captureProbes()}
-                  onClear={() => controller.clearProbes()}
-                />
-              </fieldset>
-            </section>
-          )}
-          <FieldLookPanel
-            workspace={workspace}
-            displayWorkspace={displayWorkspace}
-            capturedControls={capturedControls}
-            capturedStatistics={capturedStatistics}
-            onIntent={handleIntent}
-            outputs={outputChoices(nodes)}
-            shadingAvailability={(shading, output) =>
-              shading === 'mix'
-                ? appearanceAvailability(commit?.outputs ?? [], output, 'sourceColors')
-                : shading === 'phase'
-                  ? appearanceAvailability(commit?.outputs ?? [], output, 'wavePhase')
-                  : null
-            }
-            rangeAvailability={(range) =>
-              ['full', 'estimated', 'stress'].includes(range)
-                ? 'GPU range estimate integration is pending'
-                : null
-            }
-            aggregate={
-              aggregate?.kind === 'group' && aggregate.aggregate?.kind === 'scalar'
-                ? { method: aggregate.aggregate.method, memberMotion: aggregate.memberMotion }
-                : undefined
-            }
-            paintDataSamples={
-              branch?.kind === 'field' && branch.producer.kind === 'painted'
-                ? branch.producer.samples
-                : undefined
-            }
-            busy={!controller.available.value}
-          />
-        </aside>
-      </div>
-    </main>
+      )}
+      <FieldLookPanel
+        workspace={workspace}
+        displayWorkspace={displayWorkspace}
+        capturedControls={capturedControls}
+        capturedStatistics={capturedStatistics}
+        onIntent={handleIntent}
+        outputs={outputChoices(nodes)}
+        shadingAvailability={(shading, output) =>
+          shading === 'mix'
+            ? appearanceAvailability(commit?.outputs ?? [], output, 'sourceColors')
+            : shading === 'phase'
+              ? appearanceAvailability(commit?.outputs ?? [], output, 'wavePhase')
+              : null
+        }
+        rangeAvailability={(range) =>
+          ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null
+        }
+        aggregate={
+          aggregate?.kind === 'group' && aggregate.aggregate?.kind === 'scalar'
+            ? { method: aggregate.aggregate.method, memberMotion: aggregate.memberMotion }
+            : undefined
+        }
+        paintDataSamples={
+          branch?.kind === 'field' && branch.producer.kind === 'painted' ? branch.producer.samples : undefined
+        }
+        busy={!controller.available.value}
+      />
+      <XRayEngineSection>
+        <RuntimeDiagnostics
+          value={commit?.diagnostics}
+          readback={controller.lastReadback.value}
+          gpu={{
+            supported: controller.gpuTimingSupported.value,
+            enabled: controller.gpuProfiling.value,
+            passes: [...controller.gpuPassTimings.value].map(([label, pass]) => ({
+              label,
+              milliseconds: pass.milliseconds,
+              sequence: pass.sequence,
+              time: pass.stamp.time,
+            })),
+            status: controller.gpuTimingStatus.value,
+            onToggle: (enabled) => controller.setGpuProfiling(enabled),
+          }}
+        />
+      </XRayEngineSection>
+    </ExplorerShell>
   );
 }
 

@@ -1743,11 +1743,9 @@ test('point and line tools create workspace probes through view coordinates and 
   expect(pointMarker()).not.toBeNull();
   expect(lineGeometry()).not.toBeNull();
 
-  const renderPanel = host.querySelector('.explorer-render-panel')!;
   const stageBounds = stage.getBoundingClientRect();
-  const panelBounds = renderPanel.getBoundingClientRect();
-  expect(stageBounds.width).toBeCloseTo(stageBounds.height, 0);
-  expect(panelBounds.height).toBeLessThan(stageBounds.height + 40);
+  expect(stageBounds.width).toBeCloseTo(window.innerWidth, 0);
+  expect(stageBounds.height).toBeCloseTo(window.innerHeight, 0);
 });
 
 test('Cell inspector hosts scalar probes and clears measurements without dropping probe intent', async () => {

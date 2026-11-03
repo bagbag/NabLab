@@ -85,7 +85,6 @@ export type TopLevelToolbarProps = SceneLookControlsProps &
       fps: number | null;
       timings?: string;
       status?: string;
-      detail?: ComponentChildren;
     }>;
     toolAvailability?: (tool: MainWorkspace['tool']) => string | null;
     children?: ComponentChildren;
@@ -578,7 +577,6 @@ export function TopLevelToolbar(props: TopLevelToolbarProps) {
         : `${formatSampleValue(diagnostics.fps)} FPS`,
       diagnostics.timings && ` · ${diagnostics.timings}`,
       diagnostics.status && ` · ${diagnostics.status}`,
-      diagnostics.detail,
     ),
   );
 }
