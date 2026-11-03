@@ -61,6 +61,20 @@ function labelSelect(name: string) {
   }
   return select;
 }
+/** Open recipe resolves the controller snapshot before it calls `replace`; resolves once that call has queued. */
+function openRecipeAndAwaitReplace(controller: ReturnType<typeof mountMainExplorer>['controller']) {
+  const replace = controller.replace.bind(controller);
+  const queued = new Promise<void>((resolve) => {
+    controller.replace = (...args) => {
+      controller.replace = replace;
+      replace(...args);
+      resolve();
+    };
+  });
+  namedButton('Open recipe').click();
+  return queued;
+}
+
 function nodes(node: FieldObjectDefinition): FieldObjectDefinition[] {
   return [node, ...(node.kind === 'group' ? node.children.flatMap(nodes) : [])];
 }
@@ -1171,7 +1185,7 @@ test('import replacement keeps accepted source bindings valid when a scene is se
   await expect.poll(() => host!.textContent).toContain('different-wrappers.json ready to open');
 
   const scene = labelSelect('Scene');
-  namedButton('Open recipe').click();
+  await openRecipeAndAwaitReplace(controller);
   expect(controller.replacementPending.value).toBe(true);
   expect(controller.acceptedView.document.root.children.map((node) => node.id)).toEqual(
     initial.document.root.children.map((node) => node.id),
@@ -1855,7 +1869,7 @@ test('Remix applies one accepted scalar edit and Undo restores its source values
   });
   fileInput.dispatchEvent(new Event('change', { bubbles: true }));
   await expect.poll(() => host!.textContent).toContain('remix-reset.json ready to open');
-  namedButton('Open recipe').click();
+  await openRecipeAndAwaitReplace(controller);
   expect(controller.remixStatus.value).toBe('');
   await expect.poll(() => controller.replacementPending.value).toBe(false);
   expect(controller.acceptedView.workspace.modes.living.provenance).toEqual(
