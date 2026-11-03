@@ -1,8 +1,9 @@
 import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
+import { page, userEvent } from 'vite-plus/test/browser';
 
 import type { EffectiveScalarControls } from '../../app/main-controller';
-import { FieldLookPanel, TopLevelToolbar, type MainControlIntent } from '../../app/main-controls';
+import { FieldLookPanel, Numeric, TopLevelToolbar, type MainControlIntent } from '../../app/main-controls';
 import { copyLook } from '../../looks';
 import { defaultMainWorkspace, type MainWorkspace } from '../../model/field-workspace';
 import type { FieldGpuSummary } from '../../runtime/field-webgpu-queries';
@@ -441,4 +442,34 @@ test('320px viewport wraps toolbar and stacks visible Field/Look panels without 
   expect(owner.documentElement.scrollWidth).toBeLessThanOrEqual(320);
   expect(host!.querySelector('[aria-label="Diagnostics"]')).not.toBeNull();
   expect(panel.querySelectorAll('fieldset')).toHaveLength(2);
+});
+
+test('typing over a focused Numeric value replaces it instead of appending to the old text', async () => {
+  host = document.createElement('div');
+  document.body.append(host);
+  const accepted: number[] = [];
+  const paint = (value: number) =>
+    render(
+      h(Numeric, {
+        label: 'Zoom',
+        value,
+        change: (next: number) => {
+          accepted.push(next);
+          paint(next);
+        },
+      }),
+      host!,
+    );
+  paint(1);
+  const input = host.querySelector<HTMLInputElement>('input.mc-number-input')!;
+  await userEvent.tab();
+  expect(document.activeElement).toBe(input);
+  await userEvent.keyboard('0.5');
+  expect(input.value).toBe('0.5');
+  expect(accepted.at(-1)).toBe(0.5);
+  await userEvent.tab();
+  paint(1);
+  await page.getByRole('spinbutton').fill('0.25');
+  expect(input.value).toBe('0.25');
+  expect(accepted.at(-1)).toBe(0.25);
 });

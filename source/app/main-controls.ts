@@ -284,8 +284,19 @@ export function Numeric({
             change(next);
           }
         },
-        onFocus: () => {
-          activeDraft.value ??= String(value);
+        onFocus: (event: FocusEvent) => {
+          if (activeDraft.value !== null) {
+            return;
+          }
+          // The draft replaces the rounded display text; rewrite it before the re-render so the browser's
+          // focus selection (Tab) survives instead of collapsing and appending typed text to the old value.
+          const input = event.currentTarget as HTMLInputElement;
+          const text = String(value);
+          if (input.value !== text) {
+            input.value = text;
+            input.select();
+          }
+          activeDraft.value = text;
         },
         onBlur: () => {
           activeDraft.value = null;
