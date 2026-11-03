@@ -184,14 +184,13 @@ acceptance has executable Chromium evidence.
 
 ## Living-field interaction refinements (ratified)
 
-Use compact global controls at the top and fit the square canvas into the remaining desktop viewport. Keep
-Field settings and Layers expanded in their own right-hand panel below the contextual editor; omit Combination
-help. Edit and Inspect choose the contextual side panel: sources, paint tools, or the cell inspector. Only
-Inspect shows the selected-cell highlight and diagram; switching to Edit preserves the selection for later
-inspection. Use intrinsic panel/list sizes without decorative blank space. Keep only useful optional help and
-code disclosures. Use a small plot inset and one shared transform for drawing and input. Labels remain
-centered at absolute sample coordinates and may clip at canvas edges; toggling values never changes the plot
-transform.
+The field fills the window; controls float above it in one collapsible panel that does not rescale the world.
+Keep Field settings and Layers expanded inside that panel below the contextual editor; omit Combination help.
+Edit and Inspect choose the contextual panel: sources, paint tools, or the cell inspector. Only Inspect shows
+the selected-cell highlight and diagram; switching to Edit preserves the selection for later inspection. Use
+intrinsic panel/list sizes without decorative blank space. Keep only useful optional help and code
+disclosures. Use no plot inset and one shared transform for drawing and input. Labels remain centered at
+absolute sample coordinates and may clip at canvas edges; toggling values never changes the plot transform.
 
 Use a source checklist with an All checkbox and a partial-selection state. Ctrl/Cmd-click toggles canvas
 membership; a selected group can be dragged together. Sliders edit size and strength, and native shape changes
