@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vite-plus/test';
 import type { CompositionFrame } from '../composition';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import {
-  fieldOutputUnits,
   validateFieldDocument,
   type ExperimentReferences,
   type FieldDocument,
@@ -99,7 +98,7 @@ const defaultRefs: ExperimentReferences = {
   living: '$living',
   scalarAggregate: '$scalar',
 };
-function document(livingChildren: readonly FieldObjectDefinition[], scalarId = '$scalar'): FieldDocument {
+function document(livingChildren: readonly FieldObjectDefinition[]): FieldDocument {
   const paint = {
     ...base('$painted'),
     kind: 'field' as const,
@@ -161,7 +160,7 @@ describe('production mixed field plan', () => {
     for (const scene of scenePresets) {
       const converted = convertSceneDefinition(createScene(scene.id, 123));
       const refs = refsFor(converted.root.id),
-        doc = document([converted.root], converted.root.id);
+        doc = document([converted.root]);
       const program = plan(
         doc,
         [{ ref: converted.scalarOutput, samples: 64, frame }],

@@ -134,7 +134,9 @@ test('multitarget inverse restores targets that were initially unchanged', () =>
 test('spatial gestures normalize both replay directions to net changed targets', () => {
   const original = document();
   const moveB = (node: FieldObjectDefinition): FieldObjectDefinition => {
-    if (node.id === 'b') return { ...node, frame: { ...node.frame, x: 0.7 } };
+    if (node.id === 'b') {
+      return { ...node, frame: { ...node.frame, x: 0.7 } };
+    }
     return node.kind === 'group' ? { ...node, children: node.children.map(moveB) } : node;
   };
   const initial: FieldDocument = {

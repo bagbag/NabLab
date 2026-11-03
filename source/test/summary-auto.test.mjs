@@ -16,7 +16,7 @@ test('GPU summaries and CPU analysis share the same histogram plateau interpreta
 });
 
 test('per-frame observations retain precision and one-second wall-time averaging at different frame rates', () => {
-  const first = { min: 0, max: 1, level: 0.12345678901234567 };
+  const first = { min: 0, max: 1, level: 0.12345678901234566 };
   const next = { min: -0.4, max: 2.4, level: 0.9876543210123456 };
   const initial = updateAutoThresholdObservation(null, first, 0);
   assert.equal(initial.level, first.level);

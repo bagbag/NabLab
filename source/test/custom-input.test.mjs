@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 
 import { createCustomInputProcessor } from '../runtime/custom-input.ts';
+import { sparseArray } from './fixtures/sparse-array.ts';
 
 const generation = { session: 1, document: 2, tick: 3 };
 const input = (overrides = {}) => ({
@@ -55,7 +56,7 @@ test('metadata is validated before any custom expression is compiled', () => {
     { generation: { session: 1, document: 2 } },
     { inputs: [explosive, explosive] },
     { inputs: [input({ worldToLocal: [1, 0, 0, 0, Infinity, 0] })] },
-    { inputs: [input({ ...explosive, worldToLocal: new Array(6) })] },
+    { inputs: [input({ ...explosive, worldToLocal: sparseArray(6) })] },
   ]) {
     assert.throws(
       () => processor.sample(request({ inputs: [explosive], ...patch })),

@@ -2,13 +2,7 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vite-plus/test';
 
-import {
-  sourceNode,
-  groupNode,
-  createComposition,
-  sampleComposition,
-  advanceComposition,
-} from '../composition.ts';
+import { sourceNode, groupNode, createComposition, sampleComposition } from '../composition.ts';
 import {
   sourceFormulas,
   createSources,
@@ -401,7 +395,7 @@ const typicalOptions = (scene, overrides = {}) => ({
 test('typical Droplets use their actual trajectory and avoid the stress coincidence peak of three', () => {
   const scene = createScene('droplets');
   const options = typicalOptions(scene);
-  const before = structuredClone(scene.sources.map(({ evaluate, ...s }) => s));
+  const before = structuredClone(scene.sources.map(({ evaluate: _evaluate, ...s }) => s));
   const estimate = estimateTypicalFieldBounds(scene.sources, scene.method, 0, options);
   assert.equal(estimate.snapshots, 100);
   assert.equal(estimate.samples, 96100);
@@ -409,7 +403,7 @@ test('typical Droplets use their actual trajectory and avoid the stress coincide
   assert.equal(estimateFieldBounds(scene.sources, scene.method).max, 3);
   assert.deepEqual(estimateTypicalFieldBounds(scene.sources, scene.method, 0, options), estimate);
   assert.deepEqual(
-    scene.sources.map(({ evaluate, ...s }) => s),
+    scene.sources.map(({ evaluate: _evaluate, ...s }) => s),
     before,
   );
   assert.notDeepEqual(
@@ -450,7 +444,7 @@ test('typical estimates retain orbit/wander metadata and settings without mutati
   for (const id of ['solar-system', 'nucleus', 'flow-garden']) {
     const scene = createScene(id),
       options = typicalOptions(scene);
-    const before = structuredClone(scene.sources.map(({ evaluate, ...s }) => s));
+    const before = structuredClone(scene.sources.map(({ evaluate: _evaluate, ...s }) => s));
     for (const s of scene.sources) {
       if (s.orbit) {
         Object.freeze(s.orbit);
@@ -470,7 +464,7 @@ test('typical estimates retain orbit/wander metadata and settings without mutati
     );
     assert.deepEqual(estimateTypicalFieldBounds(scene.sources, scene.method, 1, options), estimate);
     assert.deepEqual(
-      scene.sources.map(({ evaluate, ...s }) => s),
+      scene.sources.map(({ evaluate: _evaluate, ...s }) => s),
       before,
     );
   }

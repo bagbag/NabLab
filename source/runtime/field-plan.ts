@@ -785,14 +785,14 @@ export function createOrderedFieldProgram(
       (job) => job.samples === lattice.samples && sameFrame(job.frame, lattice.frame),
     );
     if (sameLatticeJob) {
-      const merged = [...new Set([...sameLatticeJob.validationEntries, ...requiredValidation])].sort(
+      const merged = [...new Set([...sameLatticeJob.validationEntries, ...requiredValidation])].toSorted(
         (a, b) => a - b,
       );
       const position = jobs.indexOf(sameLatticeJob);
       jobs[position] = { ...sameLatticeJob, validationEntries: merged };
     } else {
       jobs.push({
-        validationEntries: [...requiredValidation].sort((a, b) => a - b),
+        validationEntries: [...requiredValidation].toSorted((a, b) => a - b),
         samples: lattice.samples,
         frame: { ...lattice.frame },
         invocationOffset: 0,
@@ -809,7 +809,9 @@ export function createOrderedFieldProgram(
       throw Error('Field program invocation span exceeds safe integer range');
     }
   }
-  const validationEntries = [...new Set(jobs.flatMap((job) => job.validationEntries))].sort((a, b) => a - b);
+  const validationEntries = [...new Set(jobs.flatMap((job) => job.validationEntries))].toSorted(
+    (a, b) => a - b,
+  );
   const result: OrderedFieldProgram = Object.freeze({
     branch: active,
     instructions: Object.freeze(instructions),
@@ -1148,7 +1150,7 @@ function instructionClosure(index: number, instructions: readonly FieldProgramIn
     }
   };
   visit(index);
-  return [...seen].sort((a, b) => a - b);
+  return [...seen].toSorted((a, b) => a - b);
 }
 function unionInto(target: Set<number>, values: readonly number[]): void {
   for (const value of values) {

@@ -5,21 +5,21 @@ import { createPaintStroke, extendPaintStroke, finishPaintStroke } from '../app/
 test('a complete stroke emits incremental edits and one precise inverse and redo patch', () => {
   const values = Array.from({ length: 16 }, (_, index) => index / 7),
     started = createPaintStroke(4, values),
-    first = extendPaintStroke(started, 0.12345678901234567, { x: 0, y: 0 }),
-    second = extendPaintStroke(first.stroke, 0.12345678901234567, { x: 1 / 3, y: 0 });
+    first = extendPaintStroke(started, 0.12345678901234566, { x: 0, y: 0 }),
+    second = extendPaintStroke(first.stroke, 0.12345678901234566, { x: 1 / 3, y: 0 });
 
-  expect(first.patches).toEqual([{ address: { column: 0, row: 0 }, before: 0, after: 0.12345678901234567 }]);
+  expect(first.patches).toEqual([{ address: { column: 0, row: 0 }, before: 0, after: 0.12345678901234566 }]);
   expect(second.patches).toEqual([
-    { address: { column: 1, row: 0 }, before: 1 / 7, after: 0.12345678901234567 },
+    { address: { column: 1, row: 0 }, before: 1 / 7, after: 0.12345678901234566 },
   ]);
   expect(finishPaintStroke(second.stroke)).toEqual({
     undo: [
-      { address: { column: 0, row: 0 }, before: 0.12345678901234567, after: 0 },
-      { address: { column: 1, row: 0 }, before: 0.12345678901234567, after: 1 / 7 },
+      { address: { column: 0, row: 0 }, before: 0.12345678901234566, after: 0 },
+      { address: { column: 1, row: 0 }, before: 0.12345678901234566, after: 1 / 7 },
     ],
     redo: [
-      { address: { column: 0, row: 0 }, before: 0, after: 0.12345678901234567 },
-      { address: { column: 1, row: 0 }, before: 1 / 7, after: 0.12345678901234567 },
+      { address: { column: 0, row: 0 }, before: 0, after: 0.12345678901234566 },
+      { address: { column: 1, row: 0 }, before: 1 / 7, after: 0.12345678901234566 },
     ],
   });
   expect(values[0]).toBe(0);

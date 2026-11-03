@@ -18,7 +18,9 @@ export const distanceReference = {
     return Math.hypot(x - ax - along * dx, y - ay - along * dy) - radius;
   },
   smoothUnion(a: number, b: number, width: number) {
-    if (width === 0) return Math.min(a, b);
+    if (width === 0) {
+      return Math.min(a, b);
+    }
     const h = Math.max(width - Math.abs(a - b), 0) / width;
     return Math.min(a, b) - (width * h * h * h) / 6;
   },

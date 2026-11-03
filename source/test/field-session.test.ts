@@ -615,7 +615,7 @@ describe('main mixed-field session boundary', () => {
     try {
       await Promise.resolve();
       const ids = worker.posts.flatMap((request) => ('id' in request ? [request.id] : []));
-      expect(ids).toEqual([...ids].sort((a, b) => a - b));
+      expect(ids).toEqual([...ids].toSorted((a, b) => a - b));
       const view = worker.posts.find((request) => request.kind === 'attach-view')!;
       if (view.kind !== 'attach-view') {
         throw Error('Expected comparison attachment');

@@ -200,7 +200,7 @@ test('hits choose the nearest circle within 14 CSS pixels and later-drawn marker
   const markers = [marker('left', 100, 120), marker('right', 120, 120)];
   expect(hitSourceMarker(markers, view, { x: 106, y: 120 })).toBe('left');
   expect(hitSourceMarker(markers, view, { x: 110, y: 120 })).toBe('right');
-  expect(hitSourceMarker([...markers].reverse(), view, { x: 110, y: 120 })).toBe('left');
+  expect(hitSourceMarker([...markers].toReversed(), view, { x: 110, y: 120 })).toBe('left');
   expect(
     hitSourceMarker([marker('bottom', 120, 120), marker('top', 120, 120)], view, { x: 120, y: 120 }),
   ).toBe('top');

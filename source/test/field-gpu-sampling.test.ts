@@ -32,7 +32,7 @@ describe('shared native GPU field sampling contract', () => {
       selection: { kind: 'scalar', output: 'value' },
     });
     expect(prepared.uniformWords.buffer).toBeInstanceOf(ArrayBuffer);
-    expect([...prepared.uniformWords.slice(0, 4)]).toEqual([
+    expect(Array.from(prepared.uniformWords.slice(0, 4))).toEqual([
       19,
       8,
       FIELD_GPU_SAMPLE_ABI.scalarKind,
@@ -48,7 +48,7 @@ describe('shared native GPU field sampling contract', () => {
       0.5 + scale * (s * -frame.x + c * -frame.y),
     ];
     const floats = new Float32Array(prepared.uniformWords.buffer);
-    expect([...floats.slice(8, 16)]).toEqual([
+    expect(Array.from(floats.slice(8, 16))).toEqual([
       Math.fround(scale * c),
       Math.fround(-scale * s),
       Math.fround(inverseOrigin[0]),

@@ -220,9 +220,13 @@ vi.mock('../runtime/field-session', () => ({
         branchIds = new Set<string>();
       const collectBranchIds = (node: FieldObjectDefinition): void => {
         branchIds.add(node.id);
-        if (node.kind === 'group') node.children.forEach(collectBranchIds);
+        if (node.kind === 'group') {
+          node.children.forEach(collectBranchIds);
+        }
       };
-      if (branch) collectBranchIds(branch);
+      if (branch) {
+        collectBranchIds(branch);
+      }
       createOrderedFieldProgram(
         candidate.document,
         index,
@@ -706,7 +710,9 @@ test('recipe snapshots use retained captured controls after a frozen output goes
   });
   await idle();
   const paintedOutput = controller.workspace.value.modes.painted.primary;
-  if (paintedOutput.kind !== 'scalar') throw Error('Expected Paint scalar output');
+  if (paintedOutput.kind !== 'scalar') {
+    throw Error('Expected Paint scalar output');
+  }
   scalarControls(paintedOutput.output, 1, 0, { threshold: 0.41, bounds: { min: -3, max: 3 }, step: 0.01 });
   controller.setWorkspace({
     ...controller.workspace.value,
@@ -733,7 +739,9 @@ test('a pending frozen-control receipt remains usable after its output becomes i
   });
   await idle();
   const paintedOutput = controller.workspace.value.modes.painted.primary;
-  if (paintedOutput.kind !== 'scalar') throw Error('Expected Paint scalar output');
+  if (paintedOutput.kind !== 'scalar') {
+    throw Error('Expected Paint scalar output');
+  }
   const generation = controller.committed.value!.generation,
     latticeId = controller.committed.value!.outputs.find(
       ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(paintedOutput.output),
@@ -2538,11 +2546,15 @@ test.each([
 });
 
 function objectById(node: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined {
-  if (node.id === id) return node;
+  if (node.id === id) {
+    return node;
+  }
   if (node.kind === 'group') {
     for (const child of node.children) {
       const found = objectById(child, id);
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
   }
   return undefined;
@@ -2623,7 +2635,9 @@ test('structural rejection preserves history and exact custom-code grants', asyn
   await idle();
   const restored = firstLivingSource();
   expect(restored.kind).toBe('field');
-  if (restored.kind !== 'field') throw Error('Expected the original scalar source');
+  if (restored.kind !== 'field') {
+    throw Error('Expected the original scalar source');
+  }
   expect(restored.producer).toMatchObject({ kind: 'influence', formula: 'blob' });
   expect(main.canRedo).toBe(true);
 });

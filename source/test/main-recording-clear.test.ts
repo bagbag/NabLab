@@ -5,7 +5,7 @@ import { identityCompositionFrame } from '../composition';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
 import type { ScalarObservation } from '../model/scalar-probes';
-import type { FieldSessionEvent, FieldSessionOptions } from '../runtime/field-session';
+import type { FieldSessionOptions } from '../runtime/field-session';
 import type {
   FieldSessionCommit,
   FieldSessionOutput,
@@ -138,7 +138,9 @@ async function setup() {
 
 function recordingContext(c: MainController, streamId: number): FieldSessionRecordingContext {
   const point = c.workspace.value.probes.point;
-  if (!point) throw new Error('Expected a configured point probe');
+  if (!point) {
+    throw new Error('Expected a configured point probe');
+  }
   const descriptor = c.committed.value!.outputs.find(
     ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(point.output),
   )!.descriptor;
@@ -152,12 +154,16 @@ function recordingContext(c: MainController, streamId: number): FieldSessionReco
 }
 
 function deliver(event: FieldSessionRecordingBatchEvent) {
-  if (!fixture.eventSink) throw new Error('Controller did not subscribe to session events');
+  if (!fixture.eventSink) {
+    throw new Error('Controller did not subscribe to session events');
+  }
   fixture.eventSink(event);
 }
 
 function deliverError(event: FieldSessionRecordingErrorEvent) {
-  if (!fixture.eventSink) throw new Error('Controller did not subscribe to session events');
+  if (!fixture.eventSink) {
+    throw new Error('Controller did not subscribe to session events');
+  }
   fixture.eventSink(event);
 }
 

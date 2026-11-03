@@ -155,7 +155,7 @@ test('preserves all V1 workspace precision and maps bindings, with imported prov
         grid: true,
         values: true,
         contour: false,
-        fixedColorBounds: { min: -0.123456789012345, max: 9.987654321098765 },
+        fixedColorBounds: { min: -0.123456789012345, max: 9.987654321098764 },
         probes: {
           point: [0.123456789012345, 0.9],
           line: [
@@ -434,15 +434,14 @@ test('remaps child-output selection keys and all selected/probe/policy reference
     offset: -0.123456789012345,
     producer: { kind: 'influence' as const, formula: 'blob', code: '', softness: 0.123456789012345 },
   };
+  // Spread from a variable: an inline literal would trip excess-property checks on the legacy aggregate shape.
+  const withChildOutputs = { childOutputs: { $paint: { kind: 'scalar', output: 'value' } } };
   const document: ScalarDocument = {
     ...base,
     selectedField: { object: '$paint', kind: 'scalar', output: 'value' },
     root: {
       ...base.root,
-      aggregate: {
-        ...base.root.aggregate!,
-        ...{ childOutputs: { $paint: { kind: 'scalar', output: 'value' } } },
-      },
+      aggregate: { ...base.root.aggregate!, ...withChildOutputs },
       children: [leaf],
     },
   };

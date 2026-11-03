@@ -139,6 +139,7 @@ export function createCustomInputProcessor() {
         } catch (error) {
           throw new Error(
             `Custom input '${input.id}': ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
           );
         }
       }

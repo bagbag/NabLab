@@ -122,7 +122,7 @@ test('grouped Scene/Look native selects respond to arrows and preserve native ac
 
 test('numeric labels round only for display and incomplete drafts never emit policy intents', async () => {
   const state = initial(),
-    precise = 0.12345678901234567;
+    precise = 0.12345678901234566;
   const candidate = {
     ...state,
     scalarPolicies: state.scalarPolicies.map((policy) =>
@@ -145,7 +145,7 @@ test('numeric labels round only for display and incomplete drafts never emit pol
   if (intent.kind !== 'scalar-threshold') {
     throw Error('Expected threshold channel intent');
   }
-  expect(intent.threshold).toBe(0.23456789012345678);
+  expect(intent.threshold).toBe(0.23456789012345677);
 });
 
 test('captured controls display matching GPU values without issuing workspace intents or replacing requested Auto settings', () => {
@@ -313,7 +313,7 @@ test('idle bounds are compact while focus restores exact accepted values without
 
 test('bounded threshold slider edits live at full precision while integer sample counts stay compact', () => {
   const state = initial();
-  const { label, input, intents } = mount(state);
+  const { label, intents } = mount(state);
   const thresholdSlider = host!.querySelector<HTMLInputElement>('input[aria-label="Threshold slider"]')!;
   expect(thresholdSlider.min).toBe(String(state.scalarPolicies[0].bounds.min));
   expect(thresholdSlider.max).toBe(String(state.scalarPolicies[0].bounds.max));
@@ -328,7 +328,7 @@ test('bounded threshold slider edits live at full precision while integer sample
 
 test('focused threshold slider draft survives accepted external value updates', async () => {
   const state = initial();
-  const { label, update, intents } = mount(state);
+  const { update, intents } = mount(state);
   const slider = host!.querySelector<HTMLInputElement>('input[aria-label="Threshold slider"]')!;
   slider.focus();
   slider.value = '0.271828182845905';

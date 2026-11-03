@@ -382,7 +382,7 @@ export const sourceFormulas: {
         }));
         let inside = false,
           distanceSquared = Infinity;
-        for (const [ax, ay, bx, by, dx, dy, inverseLength] of edges) {
+        for (const [ax, ay, _bx, by, dx, dy, inverseLength] of edges) {
           const projection = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) * inverseLength));
           const px = x - ax - projection * dx,
             py = y - ay - projection * dy;
@@ -582,6 +582,7 @@ export function compileJavaScript(code: string): Formula {
   } catch (error) {
     throw new Error(
       `Cannot compile custom JavaScript: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   if (typeof evaluate !== 'function') {
@@ -803,7 +804,9 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
     grid: NoiseGrid | null = null;
   if ((source.rotation ?? 0) === 0 && Math.abs(source.strength) <= 1e6) {
     if (evaluate === blob) {
+      // oxlint-disable-next-line unicorn/no-new-array -- filled by the loop below.
       const x = new Array<number>(n),
+        // oxlint-disable-next-line unicorn/no-new-array -- filled by the loop below.
         y = new Array<number>(n);
       for (let i = 0; i < n; i++) {
         const lx = (i / (n - 1) - cx) / radius,
@@ -916,12 +919,15 @@ export function sampleLivingField(
     )
       ? kernels.map((kernel) => kernel.gaussianAxes!)
       : null;
+  // oxlint-disable-next-line unicorn/no-new-array -- reused per sample on the hot path; every read follows its write.
   const contributions = new Array<number>(sources.length + offset);
   if (offset) {
     contributions[0] = 0;
   }
+  // oxlint-disable-next-line unicorn/no-new-array -- filled row by row below.
   const field = new Array<number[]>(n);
   for (let row = 0; row < n; row++) {
+    // oxlint-disable-next-line unicorn/no-new-array -- hot sampling path; filled column by column below.
     const output = (field[row] = new Array<number>(n));
     for (let column = 0; column < n; column++) {
       if (gaussian) {
@@ -937,6 +943,7 @@ export function sampleLivingField(
           } catch (error) {
             throw new Error(
               `Source '${sources[i].id}' (${sources[i].name}) at sample [${column}, ${row}]: ${error instanceof Error ? error.message : String(error)}`,
+              { cause: error },
             );
           }
         }
@@ -962,6 +969,7 @@ export function sampleLivingField(
       } catch (error) {
         throw new Error(
           `Combined sample [${column}, ${row}] from sources [${sources.map((source) => source.id).join(', ')}]: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
         );
       }
     }
@@ -1124,6 +1132,7 @@ export function advanceSourceActors<T extends MotionActor>(
       } catch (error) {
         throw new Error(
           `Source '${source.id}' (${source.name}): ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
         );
       }
       const available = Math.min(original.cx, 1 - original.cx, original.cy, 1 - original.cy);
@@ -1267,7 +1276,7 @@ export function advanceSourceActors<T extends MotionActor>(
     const angle = dt * 0.4,
       cosine = Math.cos(angle),
       sine = Math.sin(angle);
-    const paths = new Array<OrbitPath | undefined>(sources.length);
+    const paths = Array.from<OrbitPath | undefined>({ length: sources.length });
     for (let i = 0; i < states.length; i++) {
       if (!selected[i]) {
         continue;
@@ -1302,6 +1311,7 @@ export function advanceSourceActors<T extends MotionActor>(
         } catch (error) {
           throw new Error(
             `Source '${sources[i].id}' (${sources[i].name}): ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
           );
         }
         continue;

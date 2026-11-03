@@ -1,4 +1,4 @@
-import { Device, createMockGPUDevice, getMockGPUDeviceInstrumentation } from 'vgpu/core';
+import { createMockGPUDevice, getMockGPUDeviceInstrumentation } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';

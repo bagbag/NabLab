@@ -160,7 +160,7 @@ function checkParameterEdit(previous: ScalarDocument, next: ScalarDocument): voi
   const canonical = (value: unknown): string =>
     JSON.stringify(value, (_key, item) =>
       item && typeof item === 'object' && !Array.isArray(item)
-        ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)))
+        ? Object.fromEntries(Object.entries(item).toSorted(([a], [b]) => a.localeCompare(b)))
         : item,
     );
   if (canonical(signature(previous.root)) !== canonical(signature(next.root))) {

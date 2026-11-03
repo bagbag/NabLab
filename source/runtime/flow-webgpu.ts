@@ -202,7 +202,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       return;
     }
     cleaned = true;
-    for (const value of [...buffers]) {
+    for (const value of Array.from(buffers)) {
       drop(value);
     }
     committed = pending = undefined;
@@ -324,7 +324,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
             alive();
             // Only the accepted particle buffer is protected. Aborted candidates are
             // scratch; at most two scratch buffers plus the accepted state are resident.
-            for (const value of [...pool]) {
+            for (const value of Array.from(pool)) {
               if (value !== committed?.particles && value.options.size !== count * 16) {
                 drop(value);
               }

@@ -30,7 +30,7 @@ test('static recipe links preserve subpaths, Unicode and full-precision definiti
       values: true,
       palette: 'magma',
       threshold: {
-        min: -0.12345678901234567,
+        min: -0.12345678901234566,
         max: 2.1234567890123457,
         level: 0.5000000001,
         automatic: false,
@@ -91,7 +91,7 @@ test('field recipe links preserve V2 document, workspace, custom manifest, and p
     kind: 'influence',
     formula: 'custom',
     code: '(()=>{throw Error("must remain inert")})()',
-    softness: 0.12345678901234567,
+    softness: 0.12345678901234566,
   };
   const link = new URL(createFieldRecipeLink('https://example.test/project/?x=1#old', document, workspace));
   assert.equal(link.origin + link.pathname + link.search, 'https://example.test/project/?x=1');
@@ -101,7 +101,7 @@ test('field recipe links preserve V2 document, workspace, custom manifest, and p
   assert.deepEqual(decoded.document, document);
   assert.deepEqual(decoded.workspace, workspace);
   assert.deepEqual(decoded.customCode, [{ id: leaf.id, code: leaf.producer.code }]);
-  assert.equal(firstField(decoded.document.root.children[1]).producer.softness, 0.12345678901234567);
+  assert.equal(firstField(decoded.document.root.children[1]).producer.softness, 0.12345678901234566);
 });
 
 test('explorer fragment decoder tags legacy V1 recipes while legacy decoder stays compatible', () => {

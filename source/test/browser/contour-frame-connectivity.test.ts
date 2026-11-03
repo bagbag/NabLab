@@ -221,5 +221,5 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     }),
   );
   expect(Array.from(args)).toEqual([4, expected.length, 0, 0]);
-  expect(actual.sort()).toEqual(expected.sort());
+  expect(actual.toSorted()).toEqual(expected.toSorted());
 });

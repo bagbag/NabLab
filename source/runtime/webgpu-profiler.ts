@@ -416,7 +416,7 @@ export class WebGpuProfiler {
   }
 
   private publish(sample: WebGpuProfilerSample): void {
-    for (const listener of [...this.listeners]) {
+    for (const listener of Array.from(this.listeners)) {
       try {
         listener(sample);
       } catch (error) {

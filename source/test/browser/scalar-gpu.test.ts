@@ -9,6 +9,7 @@ import type {
   ScalarGpuView,
 } from '../../runtime/scalar-gpu';
 import { contourCell } from '../../visuals';
+import { sparseArray } from '../fixtures/sparse-array';
 let device: ScalarGpu | undefined;
 afterEach(() => {
   device?.dispose();
@@ -453,7 +454,7 @@ test('sparse plans, inverse parameters and references reject before allocation; 
   gpu.compute(plan([constant('c', 0.5)]), 16, []);
   const allocations = vi.spyOn(gl, 'createTexture');
   try {
-    const sparse = new Array<ScalarGpuInstruction>(2);
+    const sparse = sparseArray<ScalarGpuInstruction>(2);
     sparse[1] = constant('c', 1);
     expect(() => gpu.compute(plan(sparse), 16, [])).toThrow(/ids/);
     expect(() =>
@@ -462,7 +463,7 @@ test('sparse plans, inverse parameters and references reject before allocation; 
           {
             id: 'g',
             kind: 'gaussian',
-            inverse: new Array(6) as unknown as [number, number, number, number, number, number],
+            inverse: sparseArray(6) as unknown as [number, number, number, number, number, number],
             gain: 1,
             offset: 0,
           },
@@ -475,15 +476,15 @@ test('sparse plans, inverse parameters and references reject before allocation; 
       gpu.compute(
         plan([
           constant('c', 1),
-          { id: 'r', kind: 'reduce', method: 'sum', operands: new Array(1), gain: 1, offset: 0 },
+          { id: 'r', kind: 'reduce', method: 'sum', operands: sparseArray(1), gain: 1, offset: 0 },
         ]),
         16,
         [],
       ),
     ).toThrow(/references/);
     expect(allocations).not.toHaveBeenCalled();
-    expect(() => gpu.gather(new Array(1))).toThrow(/integer/);
-    expect(() => gpu.gather([new Array(2) as unknown as [number, number]])).toThrow(/integer/);
+    expect(() => gpu.gather(sparseArray(1))).toThrow(/integer/);
+    expect(() => gpu.gather([sparseArray(2) as unknown as [number, number]])).toThrow(/integer/);
     expect(gpu.gather([[0, 0]])[0]).toBe(0.5);
   } finally {
     allocations.mockRestore();
@@ -778,7 +779,7 @@ test('cell inspection validates before allocation and restores render mode after
   const original = gpu.summary();
   const allocation = vi.spyOn(gl, 'createTexture');
   try {
-    for (const cell of [[-1, 0], [0, 2], [0.5, 0], [0, 0, 0], new Array(2)] as [number, number][]) {
+    for (const cell of [[-1, 0], [0, 2], [0.5, 0], [0, 0, 0], sparseArray(2)] as [number, number][]) {
       expect(() => gpu.inspectCell(cell, 0)).toThrow(/integer cell/);
     }
     for (const threshold of [NaN, Infinity, 1e100]) {

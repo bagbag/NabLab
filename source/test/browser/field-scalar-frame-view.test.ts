@@ -20,8 +20,12 @@ const buffers: Buffer[] = [],
 afterEach(() => {
   renderer?.dispose();
   renderer = undefined;
-  for (const buffer of buffers.splice(0)) buffer.destroy();
-  for (const texture of textures.splice(0)) texture.destroy();
+  for (const buffer of buffers.splice(0)) {
+    buffer.destroy();
+  }
+  for (const texture of textures.splice(0)) {
+    texture.destroy();
+  }
   context?.dispose();
   context = undefined;
 });
@@ -103,12 +107,12 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   textures.push(target);
   const center = async () => {
     const pixels = await target.read({ mipLevel: 0, region: { origin: [16, 16, 0], size: [1, 1, 1] } });
-    return [...pixels.slice(0, 4)];
+    return Array.from(pixels.slice(0, 4));
   };
   await renderer.render(root, base, () => target.gpu);
   const fieldColor = await center();
   const viridis = fieldPalette('viridis').rgba;
-  expect(fieldColor).toEqual([...viridis.slice(128 * 4, 128 * 4 + 4)]);
+  expect(fieldColor).toEqual(Array.from(viridis.slice(128 * 4, 128 * 4 + 4)));
 
   await renderer.render(
     root,
@@ -168,7 +172,9 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   };
   await renderer.render(root, { ...base, look: fixedLook }, () => target.gpu);
   const fixedExpectedIndex = paletteIndex(0.3, -1, 1, 'viridis', 0.5);
-  expect(await center()).toEqual([...viridis.slice(fixedExpectedIndex * 4, fixedExpectedIndex * 4 + 4)]);
+  expect(await center()).toEqual(
+    Array.from(viridis.slice(fixedExpectedIndex * 4, fixedExpectedIndex * 4 + 4)),
+  );
   const strictImage = new Uint8Array(await target.read({ mipLevel: 0, region: 'all' })),
     nativeTarget = context.device.createTexture({
       kind: '2d',

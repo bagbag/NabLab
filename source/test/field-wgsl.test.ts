@@ -89,7 +89,7 @@ function fixture(
       found.add(i);
     };
     visit(index);
-    return [...found].sort((a, b) => a - b);
+    return [...found].toSorted((a, b) => a - b);
   };
   let offset = 0,
     invocation = 0;
@@ -134,7 +134,7 @@ function fixture(
         outputUnits: root.nativeOutput.units,
       })),
       jobs,
-      validationEntries: [...new Set(jobs.flatMap((job) => [...job.validationEntries]))].sort(
+      validationEntries: [...new Set(jobs.flatMap((job) => [...job.validationEntries]))].toSorted(
         (a, b) => a - b,
       ),
     },

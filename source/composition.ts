@@ -412,6 +412,7 @@ export function sampleComposition(root: GroupNode, n: number, t = 0, preview?: s
   }
   const selected = compositionSelection(root, preview);
   if (!selected.active) {
+    // oxlint-disable-next-line unicorn/no-new-array -- filled at once.
     return Array.from({ length: n }, () => new Array<number>(n).fill(0));
   }
   const node = selected.node;
@@ -463,6 +464,7 @@ export function sampleComposition(root: GroupNode, n: number, t = 0, preview?: s
       index,
       node,
       indices,
+      // oxlint-disable-next-line unicorn/no-new-array -- reused per sample on the hot path; written before each combine.
       inputs: new Array(indices.length),
       combine: createCombiner(node.method),
     });
@@ -470,8 +472,10 @@ export function sampleComposition(root: GroupNode, n: number, t = 0, preview?: s
   };
   const outputIndex = compile(node, selected.parent),
     values = new Float64Array(count),
+    // oxlint-disable-next-line unicorn/no-new-array -- filled row by row below.
     field = new Array<number[]>(n);
   for (let row = 0; row < n; row++) {
+    // oxlint-disable-next-line unicorn/no-new-array -- hot sampling path; filled column by column below.
     const output = (field[row] = new Array<number>(n));
     for (let column = 0; column < n; column++) {
       for (const leaf of leaves) {
@@ -498,6 +502,7 @@ export function sampleComposition(root: GroupNode, n: number, t = 0, preview?: s
         } catch (error) {
           throw new Error(
             `Group '${group.node.id}' at sample [${column}, ${row}]: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
           );
         }
       }
@@ -728,7 +733,7 @@ export function groupCompositionNodes(
         result.push(id);
         id = byId.get(id)!.parentId;
       }
-      return result.reverse();
+      return result.toReversed();
     };
   let common = ancestors(chosen[0]);
   for (const entry of chosen.slice(1)) {

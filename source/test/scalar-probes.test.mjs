@@ -14,6 +14,7 @@ import {
   scalarLinePoints,
   appendScalarObservation,
 } from '../model/scalar-probes.ts';
+import { sparseArray } from './fixtures/sparse-array.ts';
 
 test('probes reconstruct requested coordinates from bounded actual lattice samples including edges', () => {
   const positions = [
@@ -37,9 +38,9 @@ test('probes reconstruct requested coordinates from bounded actual lattice sampl
 });
 
 test('line profiles keep direction, full precision and a single point for zero-length lines', () => {
-  const line = scalarLinePoints([0.12345678901234567, 0.75], [1, 0.25]);
+  const line = scalarLinePoints([0.12345678901234566, 0.75], [1, 0.25]);
   assert.equal(line.length, 64);
-  assert.deepEqual(line[0], [0.12345678901234567, 0.75]);
+  assert.deepEqual(line[0], [0.12345678901234566, 0.75]);
   assert.deepEqual(line.at(-1), [1, 0.25]);
   const plan = planScalarProbe(line, 1024);
   assert.ok(plan.points.length <= 256);
@@ -56,7 +57,7 @@ test('invalid measurement geometry/data rejects instead of returning partial pro
     [[-0.1, 0.5]],
     [[1.1, 0.5]],
     [[0.5]],
-    new Array(1),
+    sparseArray(1),
     Array(65).fill([0, 0]),
   ]) {
     assert.throws(() => planScalarProbe(points, 64));
@@ -70,7 +71,7 @@ test('invalid measurement geometry/data rejects instead of returning partial pro
 });
 
 test('recording bounds ordered observations including gaps and replaces same-time values in either direction', () => {
-  const observation = (time, value = 0.12345678901234567 + time) => ({
+  const observation = (time, value = 0.12345678901234566 + time) => ({
     time,
     value,
     generation: { session: 1, document: 1, tick: Math.round(time * 60) },
@@ -84,7 +85,7 @@ test('recording bounds ordered observations including gaps and replaces same-tim
   assert.equal(history.at(-1).time, 599 / 60);
   assert.equal(history[502].time, 590 / 60);
   assert.equal(history[502].value, null);
-  const changed = { ...history.at(-1), value: 0.12345678901234567 };
+  const changed = { ...history.at(-1), value: 0.12345678901234566 };
   history = appendScalarObservation(history, changed);
   assert.equal(history.length, 512);
   assert.equal(history.at(-1).value, changed.value);
@@ -103,7 +104,7 @@ test('recipes retain probe geometry and recording preference without runtime his
   const workspace = {
     ...defaultScalarWorkspace(),
     probes: {
-      point: [0.12345678901234567, 0.6],
+      point: [0.12345678901234566, 0.6],
       line: [
         [0, 1],
         [1, 0],
@@ -118,7 +119,7 @@ test('recipes retain probe geometry and recording preference without runtime his
   for (const probes of [
     { point: [2, 0], line: null, recording: false },
     { point: null, line: [[0, 0]], recording: false },
-    { point: null, line: new Array(2), recording: false },
+    { point: null, line: sparseArray(2), recording: false },
     { point: null, line: null, recording: 'true' },
   ]) {
     assert.throws(() => encodeScalarRecipe(createGaussianDocument(), { ...workspace, probes }));

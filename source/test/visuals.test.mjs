@@ -177,7 +177,7 @@ test('sorted unique levels match independent threshold extraction, including tie
   for (const field of fields) {
     for (const method of ['center', 'high', 'low']) {
       const expected = [...new Set(levels)]
-        .sort((a, b) => a - b)
+        .toSorted((a, b) => a - b)
         .map((level) => {
           const segments = [];
           for (let y = 0; y < field.length - 1; y++) {
@@ -352,7 +352,7 @@ test('gradient arrows suppress tiny marks and fade smoothly toward full strength
 });
 
 test('fitted ranges preserve unrounded padded endpoints', () => {
-  const low = 0.12345678901234567,
+  const low = 0.12345678901234566,
     high = 0.8765432109876543,
     span = high - low;
   const fitted = JSON.parse(evaluate(`JSON.stringify(fittedFieldRange(${low},${high},.5))`));

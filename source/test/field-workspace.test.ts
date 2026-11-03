@@ -16,7 +16,6 @@ import {
   requestedAnalysisSamples,
   validateMainWorkspace,
   validateMainWorkspaceBindings,
-  validateAdmittedWorkspaceBindings,
   validateViewBinding,
   withPreferredAnalysisSamples,
   type MainWorkspace,
@@ -30,7 +29,7 @@ const scalar: FieldRef<ScalarSelection> = {
   object: 'orbital',
   kind: 'scalar',
   output: 'amplitude',
-  projection: { kind: 'signed-amplitude', referencePhase: 0.12345678901234567 },
+  projection: { kind: 'signed-amplitude', referencePhase: 0.12345678901234566 },
 };
 const flow: FlowAppearance = {
   arrows: true,
@@ -46,10 +45,10 @@ function look(): LookSettings {
     cyclicIntensity: 'validity',
     palette: 'berlin',
     colorRange: 'fixed',
-    fixedColorBounds: { min: -2.123456789012345, max: -0.12345678901234567 },
+    fixedColorBounds: { min: -2.123456789012345, max: -0.12345678901234566 },
     levelCount: 13,
     arrowDensity: 5,
-    colorBoost: 0.12345678901234567,
+    colorBoost: 0.12345678901234566,
     coloredLevels: false,
     mixMode: 'oklab',
     levels: true,
@@ -72,7 +71,7 @@ function richWorkspace(): MainWorkspace {
         ...base.modes.painted,
         provenance: { kind: 'authored', origin: 'imported' },
         preset: 'saddle',
-        brushValue: -0.12345678901234567,
+        brushValue: -0.12345678901234566,
         primary: { kind: 'scalar', output: scalar },
         comparison: { kind: 'scalar', output: scalar, shadingOverride: 'solid' },
         inspectedCell: { output: scalar, cell: [13, 21] },
@@ -95,7 +94,7 @@ function richWorkspace(): MainWorkspace {
     scalarPolicies: [
       {
         ...defaultScalarOutputPolicy(scalar),
-        threshold: -0.12345678901234567,
+        threshold: -0.12345678901234566,
         bounds: { min: -3, max: 2 },
         rangeMode: 'full',
         autoThreshold: true,
@@ -103,13 +102,13 @@ function richWorkspace(): MainWorkspace {
     ],
     preferredAnalysisSamples: 1024,
     analysisPresetOverride: { preset: 'contour-lab', samples: 17 },
-    camera: { x: 0.12345678901234567, y: 0.6543210987654321, zoom: 4.123456789012345 },
+    camera: { x: 0.12345678901234566, y: 0.6543210987654321, zoom: 4.123456789012345 },
     playback: { playing: false, speed: 1.2345678901234567 },
     tool: 'line',
     selection: ['flow', 'orbital'],
     probes: {
       recording: true,
-      point: { output: scalar, position: [0.12345678901234567, 0.5] },
+      point: { output: scalar, position: [0.12345678901234566, 0.5] },
       line: { output: scalar, start: [0.1, 0.2], end: [0.8, 0.9] },
     },
   };
@@ -181,7 +180,7 @@ test('full Look and full precision workspace roundtrip preserves both modes/view
   const copied = copyMainWorkspace(restored);
   expect(copied).toEqual(original);
   assertNoSharedObjects(restored, copied);
-  expect(copied.modes.painted.look.fixedColorBounds?.max).toBe(-0.12345678901234567);
+  expect(copied.modes.painted.look.fixedColorBounds?.max).toBe(-0.12345678901234566);
   expect(copied.scalarPolicies[0].output).toEqual(scalar);
 });
 
@@ -244,7 +243,7 @@ test('Auto level remains independent of every range mode and policy identity inc
       scalarPolicies: [
         defaultScalarOutputPolicy(scalar),
         defaultScalarOutputPolicy({
-          projection: { kind: 'signed-amplitude', referencePhase: 0.12345678901234567 },
+          projection: { kind: 'signed-amplitude', referencePhase: 0.12345678901234566 },
           output: 'amplitude',
           kind: 'scalar',
           object: 'orbital',
@@ -831,7 +830,7 @@ test('joint admission leaves effective cell bounds to runtime and paint data ind
       ...state.modes,
       painted: {
         ...state.modes.painted,
-        brushValue: -0.12345678901234567,
+        brushValue: -0.12345678901234566,
         inspectedCell: { output: { object: 'painted', kind: 'scalar', output: 'value' }, cell: [1000, 1000] },
       },
     },

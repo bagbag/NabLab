@@ -1,6 +1,5 @@
 import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
-import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { RecipeOpen } from '../../app/recipe-open';

@@ -222,7 +222,7 @@ test('caller publishes only after acceptance; rejected edits and failed Undo lea
 test('entries detach caller payloads and freeze nested operations and tokens', () => {
   const history = new FieldHistory(),
     targets = ['field'],
-    patch = { gain: 0.12345678901234567 };
+    patch = { gain: 0.12345678901234566 };
   history.record({
     label: 'Precise gain',
     scope: 'living',
@@ -236,7 +236,7 @@ test('entries detach caller payloads and freeze nested operations and tokens', (
   expect(operation).toEqual({
     kind: 'patch-scalar-values',
     targets: ['field'],
-    patch: { gain: 0.12345678901234567 },
+    patch: { gain: 0.12345678901234566 },
   });
   expect(Object.isFrozen(token)).toBe(true);
   expect(Object.isFrozen(token.entry)).toBe(true);

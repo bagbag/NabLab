@@ -14,7 +14,7 @@ function operationTargets(operation: FieldEditOperation): readonly string[] {
 }
 
 function patchProperties(patch: object): readonly string[] {
-  return Object.keys(patch).sort();
+  return Object.keys(patch).toSorted();
 }
 
 function findNodes(
@@ -74,7 +74,7 @@ function signature(
           ...(patch.frame ? Object.keys(patch.frame).map((key) => `frame.${key}`) : []),
           ...(patch.orbitCenter ? ['orbitCenter'] : []),
           ...(patch.wanderCenter ? ['wanderCenter'] : []),
-        ].sort();
+        ].toSorted();
         if (!properties.length) {
           return undefined;
         }

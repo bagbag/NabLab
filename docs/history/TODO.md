@@ -345,9 +345,9 @@ Backlog — high-quality color and HDR (after main integration):
   and contour geometry are unchanged. HDR/color-quality work remains backlog and must not delay main-page
   integration.
 
-Contract: [rendering experiment](rendering-experiment.md). Float32 shader arithmetic **and field
-textures** are the target. No deliberate decimal rounding in calculations; visual quality matters rather than
-preserving 15 significant digits.
+Contract: [rendering experiment](rendering-experiment.md). Float32 shader arithmetic **and field textures**
+are the target. No deliberate decimal rounding in calculations; visual quality matters rather than preserving
+15 significant digits.
 
 - [ ] Measure the delivered GPU pipeline: cold startup, sustained presentation, interaction, uploads/readbacks
       and enabled-layer costs on useful scenes. The renderer choice is settled; a new CPU/Canvas head-to-head
@@ -684,8 +684,7 @@ renewed approval is still required for held retries. The cumulative-loss GPU tes
 oracle. Focused Clear repair and component profiling gates do not certify release acceptance. STATE.md records
 the exact evidence, stop boundaries and next steps.
 
-Completed release, prototype and test chronology is retained in the
-[Explorer worklog](explorer-worklog.md).
+Completed release, prototype and test chronology is retained in the [Explorer worklog](explorer-worklog.md).
 
 ### Formatting cleanup — completed after worker handoff
 

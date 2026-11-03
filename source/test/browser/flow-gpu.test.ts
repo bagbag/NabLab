@@ -8,6 +8,7 @@ import {
   type FlowGpuView,
 } from '../../runtime/flow-gpu';
 import { referenceVelocity, referenceRk4 } from '../fixtures/flow-reference';
+import { sparseArray } from '../fixtures/sparse-array';
 
 type Point = { x: number; y: number };
 const devices: FlowGpu[] = [];
@@ -432,12 +433,19 @@ test('gathers, resource bounds and unsupported initialization are explicit; disp
     [[0.5, 0]],
     [[512, 0]],
     [[0, -1]],
-    new Array(1),
+    sparseArray(1),
     Array.from({ length: 257 }, () => [0, 0]),
   ]) {
     expect(() => gpu.gatherVelocity(points as [number, number][])).toThrow(/256 integer/);
   }
-  for (const indices of [[-1], [16384], [0.5], [NaN], new Array(1), new Array(257).fill(0)]) {
+  for (const indices of [
+    [-1],
+    [16384],
+    [0.5],
+    [NaN],
+    sparseArray<number>(1),
+    Array.from({ length: 257 }, () => 0),
+  ]) {
     expect(() => gpu.gatherTracers(indices)).toThrow(/256 in-range/);
   }
   expect(gpu.stats.readbackValues).toBe(reads);

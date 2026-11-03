@@ -21,7 +21,9 @@ const buffers: Buffer[] = [],
 afterEach(() => {
   renderer?.dispose();
   renderer = undefined;
-  for (const resource of [...buffers.splice(0), ...textures.splice(0)]) resource.destroy();
+  for (const resource of [...buffers.splice(0), ...textures.splice(0)]) {
+    resource.destroy();
+  }
   context?.dispose();
   context = undefined;
 });
@@ -103,7 +105,9 @@ async function brightPixels(
   for (let y = Math.max(0, center - radius); y <= Math.min(width - 1, center + radius); y++) {
     for (let x = Math.max(0, center - radius); x <= Math.min(width - 1, center + radius); x++) {
       const offset = (y * width + x) * 4;
-      if (bytes[offset] > 30 && bytes[offset + 1] > 40 && bytes[offset + 2] > 50) points.push({ x, y });
+      if (bytes[offset] > 30 && bytes[offset + 1] > 40 && bytes[offset + 2] > 50) {
+        points.push({ x, y });
+      }
     }
   }
   return points;

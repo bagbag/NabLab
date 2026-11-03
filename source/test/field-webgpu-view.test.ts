@@ -102,7 +102,7 @@ test('whole-buffer odd root offset is packed in sample records, never rounded to
   expectTypeOf<Extract<keyof FieldViewRequest, 'tick' | 'time' | 'generation'>>().toEqualTypeOf<never>();
   for (const n of [2, 3, 17, 1024]) {
     const prepared = prepareFieldView({ ...root, n, sampleOffset: 17 ** 2 }, request());
-    expect([...prepared.sampling.uniformWords.slice(0, 4)]).toEqual([
+    expect(Array.from(prepared.sampling.uniformWords.slice(0, 4))).toEqual([
       289,
       n,
       1,

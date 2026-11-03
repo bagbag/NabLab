@@ -177,7 +177,9 @@ test('a forward spatial edit applies authored deltas to the evolved pose and kee
     sibling = runtimeLeaf('sibling', { motion: { mode: 'drift' }, initialVelocity: { x: 0.01, y: -0.02 } }),
     root = runtimeGroup('root', [leaf, sibling], { memberMotion: { mode: 'still' } });
   let state = createSpatialState(root);
-  for (let tick = 0; tick < 90; tick++) state = advanceSpatialState(root, state);
+  for (let tick = 0; tick < 90; tick++) {
+    state = advanceSpatialState(root, state);
+  }
   const pose = state.poses.leaf,
     siblingPose = state.poses.sibling;
   const after: MotionNode = {
@@ -229,7 +231,9 @@ test('group restart initializes only that group while retaining descendants and 
     sibling = runtimeLeaf('sibling', { motion: { mode: 'drift' }, initialVelocity: { x: -0.01, y: 0.015 } }),
     root = runtimeGroup('root', [mover, sibling], { memberMotion: { mode: 'still' } });
   let state = createSpatialState(root);
-  for (let tick = 0; tick < 90; tick++) state = advanceSpatialState(root, state);
+  for (let tick = 0; tick < 90; tick++) {
+    state = advanceSpatialState(root, state);
+  }
   const childPose = state.poses.child,
     siblingPose = state.poses.sibling,
     worldBefore = spatialWorldFrames(root, state).get('child')!;
@@ -265,7 +269,9 @@ test('history restart restores authored forcing at a late scene time and leaves 
     root = runtimeGroup('root', [target, sibling], { memberMotion: { mode: 'still' } });
   let late = createSpatialState(root);
   expect(late.poses.wanderer.motionEpochTick).toBeUndefined();
-  for (let tick = 0; tick < 120; tick++) late = advanceSpatialState(root, late);
+  for (let tick = 0; tick < 120; tick++) {
+    late = advanceSpatialState(root, late);
+  }
   const siblingPose = late.poses['still-sibling'];
   const restoredTarget: MotionNode = {
     ...target,
@@ -555,7 +561,7 @@ test('every controller sees unadvanced peers and nested group bounds, independen
   scene.root = groupNode('root', [moving]);
   const root = convertSceneDefinition(scene).root;
   const child = root.children[0] as FieldGroupDefinition;
-  const reversed = { ...root, children: [{ ...child, children: [...child.children].reverse() }] };
+  const reversed = { ...root, children: [{ ...child, children: [...child.children].toReversed() }] };
   let a = createSpatialState(root),
     b = createSpatialState(reversed),
     oracle = scene.root;

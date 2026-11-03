@@ -207,7 +207,9 @@ const replies: FieldSessionReply[] = [];
 const customPorts: MessagePort[] = [];
 afterEach(() => {
   owner?.onmessage?.({ data: { kind: 'dispose', session: 1 } });
-  for (const port of customPorts.splice(0)) port.close();
+  for (const port of customPorts.splice(0)) {
+    port.close();
+  }
   vi.unstubAllGlobals();
 });
 const send = (data: FieldSessionRequest) => owner.onmessage!({ data });
@@ -288,7 +290,9 @@ async function setup() {
 }
 
 function findObject(root: FieldObjectDefinition, id: string): FieldObjectDefinition {
-  if (root.id === id) return root;
+  if (root.id === id) {
+    return root;
+  }
   if (root.kind === 'group') {
     for (const child of root.children) {
       try {
@@ -412,7 +416,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
     command: { kind: 'workspace', workspace: flowWorkspace },
   });
   const flowView = await reply(4);
-  if (flowView.kind !== 'result') throw Error('Flow view selection was not accepted');
+  if (flowView.kind !== 'result') {
+    throw Error('Flow view selection was not accepted');
+  }
   basis = flowView.result.generation;
 
   send({
@@ -428,7 +434,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
   });
   const protectedRemoval = await reply(5);
   expect(protectedRemoval.kind).toBe('rejected');
-  if (protectedRemoval.kind !== 'rejected') throw Error('Expected output-consumer rejection');
+  if (protectedRemoval.kind !== 'rejected') {
+    throw Error('Expected output-consumer rejection');
+  }
   expect(protectedRemoval.generation).toEqual(basis);
   expect(protectedRemoval.failure.message).toContain('the living primary view consumes its output');
   expect(observed.flowInstances[0].disposed).toBe(false);
@@ -460,7 +468,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
   });
   const comparisonProtectedRemoval = await reply(6);
   expect(comparisonProtectedRemoval.kind).toBe('rejected');
-  if (comparisonProtectedRemoval.kind !== 'rejected') throw Error('Expected comparison-consumer rejection');
+  if (comparisonProtectedRemoval.kind !== 'rejected') {
+    throw Error('Expected comparison-consumer rejection');
+  }
   expect(comparisonProtectedRemoval.generation).toEqual(basis);
   expect(comparisonProtectedRemoval.failure.message).toContain(
     'the living comparison view consumes its output',
@@ -492,7 +502,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
   });
   const probeProtectedRemoval = await reply(7);
   expect(probeProtectedRemoval.kind).toBe('rejected');
-  if (probeProtectedRemoval.kind !== 'rejected') throw Error('Expected probe-consumer rejection');
+  if (probeProtectedRemoval.kind !== 'rejected') {
+    throw Error('Expected probe-consumer rejection');
+  }
   expect(probeProtectedRemoval.generation).toEqual(basis);
   expect(probeProtectedRemoval.failure.message).toContain('the point probe consumes its output');
   expect(observed.flowInstances[0].disposed).toBe(false);
@@ -526,7 +538,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
   observed.failIdle = true;
   const failedCandidate = await reply(8);
   expect(failedCandidate.kind).toBe('rejected');
-  if (failedCandidate.kind !== 'rejected') throw Error('Expected candidate acceptance failure');
+  if (failedCandidate.kind !== 'rejected') {
+    throw Error('Expected candidate acceptance failure');
+  }
   expect(failedCandidate.generation).toEqual(basis);
   expect(failedCandidate.failure.message).toContain('Injected pre-accept idle failure');
   expect(observed.flowInstances[0].disposed).toBe(false);
@@ -578,7 +592,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
   });
   const ungrantedUndo = await reply(10);
   expect(ungrantedUndo.kind).toBe('rejected');
-  if (ungrantedUndo.kind !== 'rejected') throw Error('Expected removed custom approval to be pruned');
+  if (ungrantedUndo.kind !== 'rejected') {
+    throw Error('Expected removed custom approval to be pruned');
+  }
   expect(ungrantedUndo.generation).toEqual(basis);
   expect(ungrantedUndo.failure.message).toContain('requires explicit activation');
 
@@ -596,7 +612,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
   });
   const rejectedUndo = await reply(11);
   expect(rejectedUndo.kind).toBe('rejected');
-  if (rejectedUndo.kind !== 'rejected') throw Error('Expected mismatched inverse grant rejection');
+  if (rejectedUndo.kind !== 'rejected') {
+    throw Error('Expected mismatched inverse grant rejection');
+  }
   expect(rejectedUndo.generation).toEqual(basis);
   expect(rejectedUndo.failure.message).toContain(`does not match edited '${customId}'`);
   expect(observed.flowInstances).toHaveLength(1);

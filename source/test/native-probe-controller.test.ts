@@ -231,7 +231,9 @@ function recordingContext(
   return { streamId, output, descriptor, latticeId: descriptor.lattice.id, point: position };
 }
 function recordingEvent(event: FieldSessionRecordingEvent) {
-  if (!wire.eventSink) throw Error('Controller did not subscribe to session events');
+  if (!wire.eventSink) {
+    throw Error('Controller did not subscribe to session events');
+  }
   wire.eventSink(event);
 }
 async function captured(count: number) {
@@ -480,11 +482,17 @@ test('native recording consumes ordered values and gaps without per-frame maps a
   await step(c, 1);
   expect(wire.observations).toHaveLength(captureCount);
   const living = c.document.value.root.children.find((node) => node.id === '$living');
-  if (living?.kind !== 'group') throw Error('Expected Living branch');
+  if (living?.kind !== 'group') {
+    throw Error('Expected Living branch');
+  }
   const aggregate = living.children[0];
-  if (aggregate?.kind !== 'group') throw Error('Expected scalar aggregate');
+  if (aggregate?.kind !== 'group') {
+    throw Error('Expected scalar aggregate');
+  }
   const target = aggregate.children[0];
-  if (target?.kind !== 'field') throw Error('Expected scalar field target');
+  if (target?.kind !== 'field') {
+    throw Error('Expected scalar field target');
+  }
   await c.edit([{ kind: 'patch-scalar-values', targets: [target.id], patch: { gain: 1.1 } }]);
   expect(c.committed.value?.generation.document).toBe(2);
   recordingEvent({

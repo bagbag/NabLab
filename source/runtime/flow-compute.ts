@@ -1,4 +1,3 @@
-/// <reference path="../wgsl.d.ts" />
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
 import vectorVelocityWgsl from '../fields/vector-field.wgsl?raw';
 

@@ -22,6 +22,7 @@ import {
 } from '../runtime/complex-compute';
 import { complexTermBytes, packComplexProducer, type ComplexPlan } from '../runtime/complex-plan';
 import { orbitalReference, orbitalStates } from './fixtures/orbital-reference';
+import { sparseArray } from './fixtures/sparse-array';
 
 const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
 const orbital = (
@@ -318,7 +319,7 @@ test('invalid frames, quantum inputs, clocks and unrepresentable Float32 paramet
   expect(() => prepareComplexCompute({ ...orbital(), modelTimeRate: 1e30 }, frame, 1e30)).toThrow(/Float32/);
   expect(() => prepareComplexCompute({ ...orbital(), modelTimeRate: -1 }, frame, 2)).toThrow();
   expect(() =>
-    packComplexProducer({ ...orbital(), terms: new Array(2) } as ComplexProducer, frame),
+    packComplexProducer({ ...orbital(), terms: sparseArray(2) } as ComplexProducer, frame),
   ).toThrow();
   expect(bytes(accepted)).toEqual(snapshot);
 });

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { CustomInputReply, CustomInputRequest } from '../../runtime/custom-input';
 import { CustomInputSupervisor, type CustomFailure } from '../../runtime/custom-supervisor';
+import { sparseArray } from '../fixtures/sparse-array';
 
 let supervisor: CustomInputSupervisor | undefined;
 const ports: MessagePort[] = [];
@@ -46,7 +47,7 @@ test('custom numeric inputs travel over the execution port and recover after inv
   const sparse = request(4, '(()=>{throw Error("compiled invalid transform")})()');
   const malformed = {
     ...sparse,
-    inputs: [{ ...sparse.inputs[0], worldToLocal: new Array(6) }],
+    inputs: [{ ...sparse.inputs[0], worldToLocal: sparseArray(6) }],
   } as unknown as CustomInputRequest;
   const rejected = await evaluate(port, malformed);
   expect(rejected.kind).toBe('error');

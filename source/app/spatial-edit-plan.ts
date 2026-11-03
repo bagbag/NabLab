@@ -7,7 +7,7 @@ import {
   type CompositionFrame,
 } from '../composition';
 import { defaultMotionSettings } from '../field';
-import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';

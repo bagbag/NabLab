@@ -13,9 +13,15 @@ const contexts: WebGpuContext[] = [],
 
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const query of queries.splice(0)) query.dispose();
-  for (const buffer of buffers.splice(0)) buffer.destroy();
-  for (const context of contexts.splice(0)) context.dispose();
+  for (const query of queries.splice(0)) {
+    query.dispose();
+  }
+  for (const buffer of buffers.splice(0)) {
+    buffer.destroy();
+  }
+  for (const context of contexts.splice(0)) {
+    context.dispose();
+  }
 });
 
 async function setup() {
@@ -141,10 +147,7 @@ test('recording capture map failure and adapter disposal release ring and stagin
   await query.appendScalarRecordingPoint(ring, input, [1, 1], 'lattice');
   const capture = await query.captureScalarRecording(ring),
     original = prototype.mapAsync;
-  vi.spyOn(prototype, 'mapAsync').mockImplementationOnce(function (
-    this: GPUBuffer,
-    ...args: Parameters<GPUBuffer['mapAsync']>
-  ) {
+  vi.spyOn(prototype, 'mapAsync').mockImplementationOnce(function (this: GPUBuffer) {
     return Promise.reject(Error('injected recording map failure'));
   });
   await expect(query.readScalarRecordingCapture(capture)).rejects.toThrow('injected recording map failure');

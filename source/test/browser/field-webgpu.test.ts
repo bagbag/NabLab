@@ -85,7 +85,7 @@ function fixture(
         invocationCount: root.sampleCount,
         validationEntries: root.validationEntries,
       })),
-      validationEntries: [...new Set(indices)].sort((a, b) => a - b),
+      validationEntries: [...new Set(indices)].toSorted((a, b) => a - b),
     },
     descriptors,
     residentInputs: [],

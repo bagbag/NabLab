@@ -144,7 +144,7 @@ export function extractLevelContours(
       throw new Error('Contour levels must be finite');
     }
   }
-  const sorted = [...new Set(levels)].sort((a, b) => a - b);
+  const sorted = [...new Set(levels)].toSorted((a, b) => a - b);
   const result = sorted.map((level) => ({ level, segments: [] as [ContourPoint, ContourPoint][] }));
   for (let y = 0; y < field.length - 1; y++) {
     for (let x = 0; x < width - 1; x++) {

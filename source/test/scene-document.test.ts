@@ -120,7 +120,7 @@ test('legacy optional defaults, custom code, disabled leaves, colors, modifiers,
       y: 0.8,
       vx: 0.031,
       vy: -0.027,
-      radius: 0.12345678901234567,
+      radius: 0.12345678901234566,
       strength: -1.75,
       offset: 0.125,
       enabled: false,
@@ -130,7 +130,7 @@ test('legacy optional defaults, custom code, disabled leaves, colors, modifiers,
         throw new Error('must not evaluate');
       },
       color: '#Aa22Cc',
-      softness: 0.23456789012345678,
+      softness: 0.23456789012345677,
       orbit: { cx: 0.3, cy: 0.4, rx: 0.05, ry: 0.06, angle: 0.7, phase: 1.2, speed: 0.8 },
       wander: { cx: 0.5, cy: 0.5, inner: 0.1, outer: 0.3, rate: 2 },
     },
@@ -189,8 +189,8 @@ test('legacy optional defaults, custom code, disabled leaves, colors, modifiers,
   expect(field.color).toBe('#aa22cc');
   expect(field.gain).toBe(-1.75);
   expect(field.offset).toBe(0.125);
-  expect(field.producer.softness).toBe(0.23456789012345678);
-  expect(field.frame).toEqual({ x: 0.2, y: 0.8, size: 0.12345678901234567, rotation: 0 });
+  expect(field.producer.softness).toBe(0.23456789012345677);
+  expect(field.frame).toEqual({ x: 0.2, y: 0.8, size: 0.12345678901234566, rotation: 0 });
   expect(field.domain).toEqual(leaf.domain);
   expect(field.domain).not.toBe(leaf.domain);
   expect(field.orbit).not.toBe(leaf.orbit);

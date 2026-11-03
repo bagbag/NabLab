@@ -234,6 +234,7 @@ export function sourcePhaseField(sources: FieldSource[], n: number, t = 0): Sour
         } catch (error) {
           throw new Error(
             `Source '${source.id}' (${source.name}) at phase sample [${x}, ${y}]: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
           );
         }
         if (phase === null) {

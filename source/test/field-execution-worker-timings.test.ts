@@ -23,7 +23,9 @@ vi.mock('../runtime/field-webgpu', () => ({
       },
       candidateParameters: (value: { parameters: unknown }) => value.parameters,
       candidateOutputSpan(value: { spans: Map<number, unknown> }, root: number) {
-        if (!value.spans.has(root)) value.spans.set(root, { root });
+        if (!value.spans.has(root)) {
+          value.spans.set(root, { root });
+        }
         return value.spans.get(root);
       },
       accept(value: { parameters: unknown; spans: Map<number, unknown> }) {
@@ -110,13 +112,15 @@ async function setup() {
     command: { kind: 'replace', ...initial, activateCustomCode: false },
   });
   const replaced = await reply(1);
-  if (replaced.kind !== 'result' || replaced.result.kind !== 'commit')
+  if (replaced.kind !== 'result' || replaced.result.kind !== 'commit') {
     throw Error('Worker replacement failed');
+  }
   return { initial, generation: replaced.result.generation, diagnostics: replaced.result.diagnostics };
 }
 function timingRecord(value: FieldSessionReply, id: number) {
-  if (value.kind !== 'result' || !('diagnostics' in value.result))
+  if (value.kind !== 'result' || !('diagnostics' in value.result)) {
     throw Error(`Command ${id} did not publish diagnostics`);
+  }
   const timings = value.result.diagnostics.timings;
   expect(timings).toBeDefined();
   expect(timings?.basis).toBe('worker-wall');
@@ -131,7 +135,9 @@ function timingRecord(value: FieldSessionReply, id: number) {
     'observationCopyMs',
   ] as const) {
     const duration = timings?.[name];
-    if (duration !== undefined) expect(Number.isFinite(duration) && duration >= 0).toBe(true);
+    if (duration !== undefined) {
+      expect(Number.isFinite(duration) && duration >= 0).toBe(true);
+    }
   }
   return { result: value.result, timings: timings! };
 }

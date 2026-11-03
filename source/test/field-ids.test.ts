@@ -20,8 +20,8 @@ function subtree(): FieldGroupDefinition {
   const painted: FieldObjectDefinition = {
     ...base('painted'),
     kind: 'field',
-    gain: 0.12345678901234567,
-    offset: -0.23456789012345678,
+    gain: 0.12345678901234566,
+    offset: -0.23456789012345677,
     producer: { kind: 'painted', samples: 2, values: [0, 0.1, 0.2, 0.3] },
   };
   const explicit: FieldObjectDefinition = {

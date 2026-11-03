@@ -444,7 +444,7 @@ test('complex native gathers use actual evaluator output and zero phase stays un
 });
 
 test('sample capture accepts a complete 289-point analysis grid in one staged read while strict gather stays capped', async () => {
-  const { context, evaluator, query } = await setup(nativeProgram(17));
+  const { evaluator, query } = await setup(nativeProgram(17));
   const input = {
     root: evaluator.committedOutput(0),
     selection: { kind: 'scalar', output: 'value' } as const,
@@ -627,10 +627,7 @@ test('sample capture retires its independent staging buffer after map failure or
   const prototype = Object.getPrototypeOf(input.root.buffer) as GPUBuffer,
     original = prototype.mapAsync;
   const failed = await query.captureSamples(input, [[0.5, 0.5]]);
-  vi.spyOn(prototype, 'mapAsync').mockImplementationOnce(function (
-    this: GPUBuffer,
-    ...args: Parameters<GPUBuffer['mapAsync']>
-  ) {
+  vi.spyOn(prototype, 'mapAsync').mockImplementationOnce(function (this: GPUBuffer) {
     return Promise.reject(Error('injected samples map failure'));
   });
   await expect(query.readSamplesCapture(failed)).rejects.toThrow('injected samples map failure');

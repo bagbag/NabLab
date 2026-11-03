@@ -253,7 +253,7 @@ function rebuildTree(node: FieldNode, replacements: ReadonlyMap<string, FieldNod
   if (replacement.kind !== 'group') {
     return replacement;
   }
-  const children = replacement.children.map((child, index) => rebuildTree(child, replacements));
+  const children = replacement.children.map((child) => rebuildTree(child, replacements));
   return children.some((child, index) => child !== replacement.children[index])
     ? { ...replacement, children }
     : replacement;
@@ -561,7 +561,7 @@ export function applyFieldEdits(
         aggregate = {
           ...aggregate,
           childOutputs: {
-            ...(aggregate.childOutputs ?? {}),
+            ...aggregate.childOutputs,
             [object.id]: structuredClone(operation.childOutput),
           },
         };
@@ -1168,7 +1168,7 @@ export function applyFieldEdits(
         inverse.push({
           kind: 'patch-painted-values',
           target: node.id,
-          patches: inversePatches.reverse(),
+          patches: inversePatches.toReversed(),
         });
         update(node.id, { ...node, producer: { ...node.producer, values: changedValues } });
       }
@@ -1191,6 +1191,6 @@ export function applyFieldEdits(
     customCodeStagedIds: customCodeStagedIds.filter((id) => nodes.has(id)),
     paintChanges,
     spatialTargets,
-    inverse: inverseByOperation.reverse().flat(),
+    inverse: inverseByOperation.toReversed().flat(),
   };
 }

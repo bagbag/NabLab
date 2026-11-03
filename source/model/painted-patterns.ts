@@ -27,6 +27,7 @@ export function createPaintedPattern(id: string, samples: number): PaintedProduc
   if (!paintedPatterns.some((pattern) => pattern.id === id)) {
     throw Error(`Unknown painted pattern '${id}'`);
   }
+  // oxlint-disable-next-line unicorn/no-new-array -- samples is validated to 2-1024 and the loops below fill every slot.
   const values = new Array<number>(samples * samples);
   for (let row = 0; row < samples; row++) {
     for (let column = 0; column < samples; column++) {
@@ -66,6 +67,7 @@ export function resamplePaintedProducer(producer: PaintedProducer, count: number
   }
 
   const old = producer.samples,
+    // oxlint-disable-next-line unicorn/no-new-array -- count is validated to 2-1024 and the loops below fill every slot.
     values = new Array<number>(count * count);
   for (let row = 0; row < count; row++) {
     for (let column = 0; column < count; column++) {

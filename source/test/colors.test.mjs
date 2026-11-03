@@ -17,7 +17,7 @@ import {
   mixCompositionColors,
   compositionPhaseField,
 } from '../colors.ts';
-import { sourceNode, groupNode, createComposition, sampleComposition } from '../composition.ts';
+import { sourceNode, groupNode, sampleComposition } from '../composition.ts';
 import { sampleLivingField, sourceFormulas } from '../field.ts';
 const source = (overrides = {}) => ({
   id: 'color-source',

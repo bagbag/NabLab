@@ -12,5 +12,5 @@
     "skipLibCheck": false,
     "allowImportingTsExtensions": true
   },
-  "files": ["source/vite-env.d.ts", "source/app/main-entry.ts"]
+  "files": ["source/vite-env.d.ts", "source/wgsl.d.ts", "source/app/main-entry.ts"]
 }

@@ -400,7 +400,7 @@ export function createScalarGpu(canvas: OffscreenCanvas): ScalarGpu {
   }
   function cleanup() {
     gl!.useProgram(null);
-    for (const t of [...textures]) {
+    for (const t of Array.from(textures)) {
       dropTexture(t);
     }
     for (const f of fbos) {
@@ -408,7 +408,7 @@ export function createScalarGpu(canvas: OffscreenCanvas): ScalarGpu {
       counters.liveFramebuffers--;
     }
     fbos.clear();
-    for (const p of [...programs]) {
+    for (const p of Array.from(programs)) {
       dropProgram(p);
     }
   }

@@ -52,26 +52,26 @@ function controllerWith(
 test('a completed stroke publishes one forward and inverse semantic transaction', async () => {
   const setup = controllerWith(Array(16).fill(0), 4),
     { controller, edits, transactions } = setup;
-  await controller.beginStroke({ x: 0, y: 0 }, 0.12345678901234567);
-  expect(await controller.finishStroke({ x: 1, y: 0 }, 0.12345678901234567)).toBe(true);
-  expect(setup.accepted.values.slice(0, 4)).toEqual(Array(4).fill(0.12345678901234567));
+  await controller.beginStroke({ x: 0, y: 0 }, 0.12345678901234566);
+  expect(await controller.finishStroke({ x: 1, y: 0 }, 0.12345678901234566)).toBe(true);
+  expect(setup.accepted.values.slice(0, 4)).toEqual(Array(4).fill(0.12345678901234566));
   expect(edits).toHaveLength(2);
   expect(transactions).toHaveLength(1);
   expect(transactions[0].forward).toEqual({
     kind: 'patch-painted-values',
     target: 'paint',
     patches: [
-      { address: { column: 0, row: 0 }, before: 0, after: 0.12345678901234567 },
-      { address: { column: 1, row: 0 }, before: 0, after: 0.12345678901234567 },
-      { address: { column: 2, row: 0 }, before: 0, after: 0.12345678901234567 },
-      { address: { column: 3, row: 0 }, before: 0, after: 0.12345678901234567 },
+      { address: { column: 0, row: 0 }, before: 0, after: 0.12345678901234566 },
+      { address: { column: 1, row: 0 }, before: 0, after: 0.12345678901234566 },
+      { address: { column: 2, row: 0 }, before: 0, after: 0.12345678901234566 },
+      { address: { column: 3, row: 0 }, before: 0, after: 0.12345678901234566 },
     ],
   });
   expect(transactions[0].inverse.patches).toEqual([
-    { address: { column: 0, row: 0 }, before: 0.12345678901234567, after: 0 },
-    { address: { column: 1, row: 0 }, before: 0.12345678901234567, after: 0 },
-    { address: { column: 2, row: 0 }, before: 0.12345678901234567, after: 0 },
-    { address: { column: 3, row: 0 }, before: 0.12345678901234567, after: 0 },
+    { address: { column: 0, row: 0 }, before: 0.12345678901234566, after: 0 },
+    { address: { column: 1, row: 0 }, before: 0.12345678901234566, after: 0 },
+    { address: { column: 2, row: 0 }, before: 0.12345678901234566, after: 0 },
+    { address: { column: 3, row: 0 }, before: 0.12345678901234566, after: 0 },
   ]);
 });
 

@@ -130,7 +130,7 @@ test('scalar and aggregate edits preserve precision, only requested properties, 
     {
       kind: 'patch-scalar-values',
       targets: ['scalar-a', 'scalar-b'],
-      patch: { gain: 0.12345678901234567, color: '#Aa22Cc' },
+      patch: { gain: 0.12345678901234566, color: '#Aa22Cc' },
     },
     { kind: 'patch-scalar-aggregate', target: 'scalar', patch: { offset: -0.9876543210987654 } },
   ]);
@@ -140,7 +140,7 @@ test('scalar and aggregate edits preserve precision, only requested properties, 
   if (leaf.kind !== 'field') {
     throw new Error('Expected scalar field');
   }
-  expect(leaf.gain).toBe(0.12345678901234567);
+  expect(leaf.gain).toBe(0.12345678901234566);
   expect(leaf.offset).toBe(0);
   expect(leaf.color).toBe('#Aa22Cc');
   const leafB = find(result.document.root, 'scalar-b');
@@ -148,7 +148,7 @@ test('scalar and aggregate edits preserve precision, only requested properties, 
   if (leafB.kind !== 'field') {
     throw new Error('Expected second scalar field');
   }
-  expect(leafB.gain).toBe(0.12345678901234567);
+  expect(leafB.gain).toBe(0.12345678901234566);
   expect(leafB.offset).toBe(0.3456789012345678);
   expect(leafB.producer.kind).toBe('influence');
   expect(leafB.color).toBe('#Aa22Cc');
@@ -177,13 +177,15 @@ test('a scalar reducer method change marks the affected aggregate for recompilat
 test('spatial transform edits assign exact frame and path centers with a deep exact inverse', () => {
   const document = fixture(),
     scalar = find(document.root, 'scalar-a');
-  if (scalar.kind !== 'field') throw new Error('Expected scalar field');
+  if (scalar.kind !== 'field') {
+    throw new Error('Expected scalar field');
+  }
   const addPaths = (node: FieldObjectDefinition): FieldObjectDefinition => {
     if (node.id === 'scalar-a') {
       return {
         ...node,
         orbit: {
-          cx: 0.12345678901234567,
+          cx: 0.12345678901234566,
           cy: 0.7654321098765432,
           rx: 0.2,
           ry: 0.3,
@@ -191,7 +193,7 @@ test('spatial transform edits assign exact frame and path centers with a deep ex
           phase: 0.5,
           speed: 0.6,
         },
-        wander: { cx: 0.23456789012345678, cy: 0.6543210987654321, inner: 0.05, outer: 0.2, rate: 0.8 },
+        wander: { cx: 0.23456789012345677, cy: 0.6543210987654321, inner: 0.05, outer: 0.2, rate: 0.8 },
       };
     }
     return node.kind === 'group' ? { ...node, children: node.children.map(addPaths) } : node;
@@ -235,8 +237,8 @@ test('spatial transform edits assign exact frame and path centers with a deep ex
       target: 'scalar-a',
       patch: {
         frame: { x: 0.5, size: 1 },
-        orbitCenter: { cx: 0.12345678901234567, cy: 0.7654321098765432 },
-        wanderCenter: { cx: 0.23456789012345678, cy: 0.6543210987654321 },
+        orbitCenter: { cx: 0.12345678901234566, cy: 0.7654321098765432 },
+        wanderCenter: { cx: 0.23456789012345677, cy: 0.6543210987654321 },
       },
     },
   ]);
@@ -355,7 +357,7 @@ test('vector parameters and a full complex producer payload validate and copy wi
   const document = fixture();
   const replacement: ComplexProducer = {
     kind: 'orbital',
-    terms: [{ n: 1, l: 0, m: 0, coefficient: [0.12345678901234567, -0.25] }],
+    terms: [{ n: 1, l: 0, m: 0, coefficient: [0.12345678901234566, -0.25] }],
     slice: xyOrbitalSlice,
     orientation: identityOrbitalOrientation,
     modelTimeRate: defaultOrbitalModelTimeRate * 2.75,
@@ -391,7 +393,7 @@ test('vector parameters and a full complex producer payload validate and copy wi
     throw new Error('Expected orbital producer');
   }
   expect(complex.producer.modelTimeRate).toBe(2.75);
-  expect(complex.producer.terms[0].coefficient).toEqual([0.12345678901234567, -0.25]);
+  expect(complex.producer.terms[0].coefficient).toEqual([0.12345678901234566, -0.25]);
   expect(complex.producer.terms[0].coefficient).not.toBe(replacement.terms[0].coefficient);
   expect(complex.producer.slice).not.toBe(replacement.slice);
   expect(result.recompileIds).toEqual(['vector', 'complex']);
@@ -1031,7 +1033,9 @@ test('insert applies against the working tree and inverse removes the complete a
     result = applyFieldEdits(document, operations),
     added = find(result.document.root, 'added-group');
   expect(added.kind).toBe('group');
-  if (added.kind !== 'group') throw new Error('Expected inserted group');
+  if (added.kind !== 'group') {
+    throw new Error('Expected inserted group');
+  }
   expect(added.children.map(({ id }) => id)).toEqual(['custom-source', 'added-flow', 'nested-source']);
   expect(result.addedIds).toEqual(['added-group', 'custom-source', 'added-flow', 'nested-source']);
   expect(result.removedIds).toEqual([]);
@@ -1060,7 +1064,9 @@ test('remove captures subtree ids, authored ordinal, and explicit parent child o
     },
   };
   const living = document.root.children[1];
-  if (living.kind !== 'group') throw new Error('Expected Living wrapper');
+  if (living.kind !== 'group') {
+    throw new Error('Expected Living wrapper');
+  }
   const withSelection: FieldDocument = {
     ...document,
     root: {
@@ -1097,14 +1103,18 @@ test('ordered Subtract insertion retains disabled-first operand order and reject
     throw new Error('Expected scalar aggregate');
   }
   const first = find(scalar, 'scalar-a');
-  if (first.kind !== 'field') throw new Error('Expected scalar source');
+  if (first.kind !== 'field') {
+    throw new Error('Expected scalar source');
+  }
   const subtracting: FieldGroupDefinition = {
     ...scalar,
     aggregate: { ...scalar.aggregate, method: 'subtract' },
     children: scalar.children.map((child) => (child.id === first.id ? { ...first, enabled: false } : child)),
   };
   const living = document.root.children[1];
-  if (living.kind !== 'group') throw new Error('Expected Living wrapper');
+  if (living.kind !== 'group') {
+    throw new Error('Expected Living wrapper');
+  }
   const candidate: FieldDocument = {
     ...document,
     root: {

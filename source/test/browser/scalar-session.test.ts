@@ -11,6 +11,7 @@ import { CustomInputSupervisor } from '../../runtime/custom-supervisor';
 import ExecutionWorker from '../../runtime/scalar-execution-worker?worker&inline';
 import { ScalarSession, type ScalarSessionEvent } from '../../runtime/scalar-session';
 import type { ScalarSessionReply, ScalarSessionRequest } from '../../runtime/scalar-session-protocol';
+import { sparseArray } from '../fixtures/sparse-array';
 
 const sessions: ScalarSession[] = [];
 const workers: Worker[] = [];
@@ -82,8 +83,8 @@ test('actual execution worker commits moving Gaussian, small observations and sh
   expect(sample.values).toBeInstanceOf(Float32Array);
   expect(sample.values.length).toBe(2);
   expect(sample.generation).toEqual(changed.generation);
-  expect(Object.keys(sample).sort()).toEqual(['generation', 'values']);
-  expect(Object.keys(changed).sort()).toEqual([
+  expect(Object.keys(sample).toSorted()).toEqual(['generation', 'values']);
+  expect(Object.keys(changed).toSorted()).toEqual([
     'elapsedMs',
     'generation',
     'poses',
@@ -365,7 +366,7 @@ test('cell inspection reports the GPU center branch for the saddle and Float32 c
         expect(result.threshold).toBe(0.5);
         expect(result.ambiguity).toBe(ambiguity);
         expect(result.decision).toEqual({ code: 5, center: 0.5, connectHigh: ambiguity !== 'low' });
-        expect(Object.keys(result).sort()).toEqual([
+        expect(Object.keys(result).toSorted()).toEqual([
           'ambiguity',
           'cell',
           'decision',
@@ -449,7 +450,7 @@ test('one-cell inspection validates lattice bounds and preserves session busy/di
     [],
     [0],
     [0, 0, 0],
-    new Array(2),
+    sparseArray(2),
   ];
   for (const invalid of malformed) {
     await expect(session.inspectCell(invalid as unknown as [number, number])).rejects.toThrow(

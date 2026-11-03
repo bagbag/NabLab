@@ -113,7 +113,7 @@ test('scene catalog covers twenty-three named presets with explicit baseline set
     assert.ok(preset.name && preset.description);
     const scene = createScene(preset.id);
     assert.deepEqual(
-      Object.keys(scene).sort(),
+      Object.keys(scene).toSorted(),
       [
         'root',
         'sources',
@@ -142,7 +142,7 @@ test('scene catalog covers twenty-three named presets with explicit baseline set
         'levels',
         'gradient',
         'description',
-      ].sort(),
+      ].toSorted(),
     );
     assert.equal(scene.description, preset.description);
     assert.ok([17, 64, 128].includes(scene.n));
@@ -152,7 +152,10 @@ test('scene catalog covers twenty-three named presets with explicit baseline set
         scene.motion,
       ),
     );
-    assert.deepEqual(Object.keys(scene.motionSettings).sort(), Object.keys(defaultMotionSettings).sort());
+    assert.deepEqual(
+      Object.keys(scene.motionSettings).toSorted(),
+      Object.keys(defaultMotionSettings).toSorted(),
+    );
     assert.ok(Object.values(scene.motionSettings).every(Number.isFinite));
     assert.ok(['solid', 'heatmap', 'mix', 'phase'].includes(scene.shading));
     assert.ok(Number.isFinite(scene.speed) && scene.speed > 0 && scene.speed <= 3);
@@ -174,8 +177,8 @@ test('scene catalog covers twenty-three named presets with explicit baseline set
     assert.equal(typeof scene.inspect, 'boolean');
     assert.equal(scene.ambiguity, 'center');
     assert.deepEqual(
-      Object.keys(scene.overlays).sort(),
-      ['contour', 'grid', 'points', 'values', 'markers', 'orbitPaths'].sort(),
+      Object.keys(scene.overlays).toSorted(),
+      ['contour', 'grid', 'points', 'values', 'markers', 'orbitPaths'].toSorted(),
     );
     assert.ok(Object.values(scene.overlays).every((value) => typeof value === 'boolean'));
     assert.ok(scene.sources.length > 0 && scene.sources.length <= 32);
@@ -430,7 +433,7 @@ test('every preset supplies its complete curated reset profile', () => {
     },
   };
   for (const id of ids) {
-    const { sources, root, description, ...actual } = createScene(id);
+    const { sources: _sources, root: _root, description: _description, ...actual } = createScene(id);
     const overlays = {
       ...defaults,
       markers: ![
@@ -488,7 +491,7 @@ test('motion knobs reset completely and never alias another scene or the field d
   const baseline = plain(defaultMotionSettings),
     settings = ids.map((id) => createScene(id).motionSettings);
   assert.deepEqual(
-    Object.keys(baseline).sort(),
+    Object.keys(baseline).toSorted(),
     [
       'cohesion',
       'spacing',
@@ -502,7 +505,7 @@ test('motion knobs reset completely and never alias another scene or the field d
       'wanderRadius',
       'flowStrength',
       'flowInertia',
-    ].sort(),
+    ].toSorted(),
   );
   assert.equal(new Set(settings).size, ids.length);
   for (const [i, id] of ids.entries()) {
@@ -538,8 +541,8 @@ test('static examples are paused while noise, terrain and waves evolve without m
 test('droplets preserve the default three-source model and scene semantics are explicit', () => {
   const droplets = createScene('droplets');
   assert.deepEqual(
-    plain(droplets.sources.map(({ color, kind, ...source }) => source)),
-    plain(createSources().map(({ color, ...source }) => source)),
+    plain(droplets.sources.map(({ color: _color, kind: _kind, ...source }) => source)),
+    plain(createSources().map(({ color: _color, ...source }) => source)),
   );
   assert.equal(createScene('nucleus').motion, 'wander');
   assert.equal(createScene('nucleus').shading, 'heatmap');
@@ -1114,7 +1117,7 @@ test('the new wave examples have distinct standing, crossed and radial spatial p
   const crossing = createScene('crossing-waves');
   assert.deepEqual(plain(crossing.sources.map((s) => s.shape)), ['wave', 'verticalWave']);
   const crossed = sampleLivingField(crossing.sources, 64, crossing.method, 0);
-  assert.ok(crossed.some((row, y) => Math.abs(row[17] - crossed[0][17]) > 0.2));
+  assert.ok(crossed.some((row) => Math.abs(row[17] - crossed[0][17]) > 0.2));
   for (let y = 0; y < 64; y++) {
     for (let x = 0; x < 64; x++) {
       assert.ok(Math.abs(crossed[y][x] - crossed[x][y]) < 1e-12);

@@ -1,7 +1,6 @@
 import {
   compositionTransformPoint,
   compositionTransformVector,
-  identityCompositionFrame,
   inverseCompositionFrame,
   snapCompositionMotionRoundoff,
   transformCompositionOrbit,

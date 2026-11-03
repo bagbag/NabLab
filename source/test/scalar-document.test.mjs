@@ -21,10 +21,10 @@ test('authored scalar recipes round trip without callables, runtime poses or dis
     });
   }
   const document = createGaussianDocument();
-  document.root.children[0].frame.rotation = -0.12345678901234567;
+  document.root.children[0].frame.rotation = -0.12345678901234566;
   assert.equal(
     decodeScalarRecipe(encodeScalarRecipe(document)).document.root.children[0].frame.rotation,
-    -0.12345678901234567,
+    -0.12345678901234566,
   );
 });
 
@@ -36,7 +36,7 @@ test('recipe envelopes preserve appearance, manual threshold precision and trans
       playing: false,
       speed: 0.73,
       threshold: {
-        min: -0.12345678901234567,
+        min: -0.12345678901234566,
         max: 2.1234567890123457,
         level: 0.5000000001,
         automatic: false,
@@ -59,7 +59,7 @@ test('recipe envelopes preserve appearance, manual threshold precision and trans
 
 test('fixed palette bounds preserve full precision and older workspaces default to 0…1', () => {
   const document = createGaussianDocument(),
-    bounds = { min: -0.12345678901234567, max: 2.1234567890123457 };
+    bounds = { min: -0.12345678901234566, max: 2.1234567890123457 };
   const workspace = { ...defaultScalarWorkspace(), fixedColorBounds: bounds };
   const decoded = decodeScalarRecipe(encodeScalarRecipe(document, workspace));
   assert.deepEqual(decoded.workspace.fixedColorBounds, bounds);

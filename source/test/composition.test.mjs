@@ -27,7 +27,6 @@ import {
   sampleLivingField,
   advanceSources,
   advanceSourceTargets,
-  prepareLeafKernel,
   leafLocalCoordinates,
   defaultMotionSettings,
   orbitalPosition,

@@ -101,7 +101,7 @@ function request(width = 129, cssWidth = width): FieldViewRequest {
 }
 async function pixel(texture: Texture, x: number, y: number): Promise<number[]> {
   const bytes = await texture.read({ mipLevel: 0, region: { origin: [x, y, 0], size: [1, 1, 1] } });
-  return [...bytes.slice(0, 4)];
+  return Array.from(bytes.slice(0, 4));
 }
 async function redPixels(texture: Texture, width: number, centerX: number, centerY: number, radius = 2) {
   const bytes = await texture.read({ mipLevel: 0, region: 'all' });
@@ -186,9 +186,9 @@ test('native field view reads odd packed prefixes, exact palette entries and phy
     const look = { ...input.look, palette: 'berlin' };
     await renderer.render(span, { ...input, look }, () => texture.gpu);
     const rgba = fieldPalette('berlin').rgba;
-    expect(await pixel(texture, Math.floor(size / 2), Math.floor(size / 2))).toEqual([
-      ...rgba.slice(128 * 4, 128 * 4 + 4),
-    ]);
+    expect(await pixel(texture, Math.floor(size / 2), Math.floor(size / 2))).toEqual(
+      Array.from(rgba.slice(128 * 4, 128 * 4 + 4)),
+    );
     expect(renderer.stats.fieldMaterializeCount).toBe(0);
     expect(renderer.stats.readbackBytes).toBe(0);
   }
@@ -220,7 +220,7 @@ test('complex wrap reconstructs components before phase, intrinsic zero is backg
     background = [16, 23, 37, 255],
     densityStrength = 0.25;
   const observed = await pixel(texture, 17, 17),
-    expected = [...rgba.slice(128 * 4, 128 * 4 + 4)].map((value, index) =>
+    expected = Array.from(rgba.slice(128 * 4, 128 * 4 + 4)).map((value, index) =>
       Math.round(background[index] * (1 - densityStrength) + value * densityStrength),
     );
   observed.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
@@ -314,7 +314,7 @@ test('palette-colored levels retain their color without darkening adjacent field
       right = await pixel(texture, center + dpr, center);
     await renderer.render(span, { ...input, look: { ...look, levels: true } }, () => texture.gpu);
     const rgba = fieldPalette('berlin').rgba;
-    expect(await pixel(texture, center, center)).toEqual([...rgba.slice(128 * 4, 128 * 4 + 4)]);
+    expect(await pixel(texture, center, center)).toEqual(Array.from(rgba.slice(128 * 4, 128 * 4 + 4)));
     expect(await pixel(texture, center - dpr, center)).toEqual(left);
     expect(await pixel(texture, center + dpr, center)).toEqual(right);
   }

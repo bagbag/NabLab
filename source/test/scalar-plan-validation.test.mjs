@@ -3,11 +3,16 @@ import { expect, test } from 'vite-plus/test';
 import { createGaussianDocument } from '../model/scalar-document.ts';
 import { lowerScalarDocument, validateScalarGpuPlan } from '../runtime/scalar-plan.ts';
 import { createScalarState } from '../runtime/scalar-state.ts';
+import { sparseArray } from './fixtures/sparse-array.ts';
 
 const limits = { maxGrid: 1024, maxInstructions: 64, maxInputs: 8 };
 const constant = (id, value = 1) => ({ kind: 'constant', id, value, gain: 1, offset: 0 });
 const input = (id, binding) => ({ kind: 'input', id, input: binding, gain: 1, offset: 0 });
 const plan = (instructions, result = instructions.length - 1) => ({ instructions, result });
+const holeAt = (values, index) => {
+  delete values[index];
+  return values;
+};
 
 test('the current lowerer produces a valid graphics-independent plan', () => {
   const document = createGaussianDocument();
@@ -22,7 +27,7 @@ test('bindings preserve first-use order and deduplicate without requiring the la
 });
 
 test('invalid graph and Float32 inputs reject before a device compiles or uploads', () => {
-  const sparse = new Array(2);
+  const sparse = sparseArray(2);
   sparse[1] = constant('last');
   const cases = [
     plan(sparse),
@@ -30,7 +35,7 @@ test('invalid graph and Float32 inputs reject before a device compiles or upload
     plan([{ ...constant('a'), gain: Infinity }]),
     plan([{ ...constant('a'), offset: 1e100 }]),
     plan([{ ...constant('a'), kind: 'unknown' }]),
-    plan([{ kind: 'gaussian', id: 'a', inverse: [1, 0, , 0, 1, 0], gain: 1, offset: 0 }]),
+    plan([{ kind: 'gaussian', id: 'a', inverse: holeAt([1, 0, 0, 0, 1, 0], 2), gain: 1, offset: 0 }]),
     plan([{ kind: 'reduce', id: 'a', method: 'sum', operands: [0], gain: 1, offset: 0 }]),
     plan([constant('a')], 1),
   ];

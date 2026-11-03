@@ -8,7 +8,9 @@ import { distanceReference, type Point } from '../fixtures/distance-wgsl-referen
 let context: WebGpuContext | undefined;
 const buffers: Buffer[] = [];
 afterEach(() => {
-  for (const buffer of buffers.splice(0)) buffer.destroy();
+  for (const buffer of buffers.splice(0)) {
+    buffer.destroy();
+  }
   context?.dispose();
   context = undefined;
 });

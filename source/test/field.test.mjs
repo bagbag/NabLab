@@ -229,7 +229,7 @@ test('JavaScript: native precedence, functions, strict mode and compilation only
 });
 
 test('JavaScript: syntax errors, nonfunctions, runtime exceptions and invalid output types', () => {
-  for (const code of ['', ' ', '(x,y,t) =>', '(x,y,t) => {', '42', 'null', '({})', '\"text\"']) {
+  for (const code of ['', ' ', '(x,y,t) =>', '(x,y,t) => {', '42', 'null', '({})', '"text"']) {
     assert.throws(() => compileJavaScript(code), /compile|function/i, code);
   }
   assert.throws(() => compileJavaScript(null), /function/i);
@@ -243,7 +243,7 @@ test('JavaScript: syntax errors, nonfunctions, runtime exceptions and invalid ou
     '-Infinity',
     '0/0',
     'Math.sqrt(-1)',
-    '\"1\"',
+    '"1"',
     'null',
     'undefined',
     'true',
@@ -1674,7 +1674,7 @@ test('noise grid: all reducers match the legacy reference at 512 with signed nat
       strength: 0.7,
     },
   ];
-  const values = new Array(3);
+  const values = [];
   for (const method of ['sum', 'mean', 'min', 'max', 'product', 'rss', 'subtract']) {
     const actual = nativeField.sampleLivingField(sources, n, method, t);
     for (let y = 0; y < n; y++) {

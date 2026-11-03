@@ -32,8 +32,12 @@ const contexts: WebGpuContext[] = [];
 const evaluators: FieldWebGpu[] = [];
 
 afterEach(() => {
-  for (const evaluator of evaluators.splice(0)) evaluator.dispose();
-  for (const context of contexts.splice(0)) context.dispose();
+  for (const evaluator of evaluators.splice(0)) {
+    evaluator.dispose();
+  }
+  for (const context of contexts.splice(0)) {
+    context.dispose();
+  }
 });
 
 function nativeDocument(formulas: readonly NativeInfluenceId[] = nativeInfluenceIds): FieldDocument {
@@ -253,8 +257,9 @@ test('all 17 native formulas match their scalar oracles through the active field
       const formulaId = nativeInfluenceIds[rootIndex];
       const formula = formulaById.get(formulaId)!;
       const descriptor = descriptorById.get(`native-${formulaId}`);
-      if (!descriptor || descriptor.kind !== 'native-scalar')
+      if (!descriptor || descriptor.kind !== 'native-scalar') {
         throw Error(`Missing native descriptor for ${formulaId}`);
+      }
       const span = evaluator.candidateOutputSpan(token, rootIndex);
       const bytes = await readOutput(context, span.buffer, span.sampleOffset);
       expect(descriptor.time).toBe(time);
