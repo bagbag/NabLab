@@ -440,12 +440,12 @@ probes retain their actual clocks. Current source component GPU6 and controller2
 GPU gate is partial: Chromium1/1 passed; headed Firefox1/1 failed because render capture was missing, with
 timing-span drops reported. That Firefox gate is at its two-attempt limit after independent challenge, pending
 renewed user permission. Focused Clear is accepted in source: 4/4 units, 2/2 actual-GPU browser tests, and
-app/worker/tooling typechecks pass; two older controller fixtures remain held, so release acceptance is not
-implied. The served 84-module/77ms candidate now includes submitted viewport, Clear, CPU/GPU diagnostics and
-policy-guard changes; its bounded static gate passed4/4 in5.6s across Chromium and headed Firefox. That gate
-does not close the separate held Firefox render-capture case or the Charge dance glitch. Integrated
-current-source playback/presentation performance and full product acceptance remain open. GPU timing transport
-is implemented; held capture verification remains open; no sustained-FPS claim is made.
+app/worker/tooling typechecks pass; the two older controller fixtures were resolved on 2026-11-03; release
+acceptance is not implied. The served 84-module/77ms candidate now includes submitted viewport, Clear, CPU/GPU
+diagnostics and policy-guard changes; its bounded static gate passed4/4 in5.6s across Chromium and headed
+Firefox. That gate does not close the separate held Firefox render-capture case or the Charge dance glitch.
+Integrated current-source playback/presentation performance and full product acceptance remain open. GPU
+timing transport is implemented; held capture verification remains open; no sustained-FPS claim is made.
 
 The accepted technical integration direction is owned by [architecture.md](architecture.md): one spatial
 document, typed field outputs, separate evolving state, worker-owned GPU execution/rendering and isolated
