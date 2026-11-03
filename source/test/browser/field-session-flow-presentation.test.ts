@@ -38,6 +38,26 @@ function tracerMask(pixels: Uint8ClampedArray): Uint8Array {
   return mask;
 }
 
+// The worker acknowledges after submit; the OffscreenCanvas frame reaches the main canvas through the
+// compositor later, so a readback can still show the previous frame. Poll until the presented frame matches.
+async function presentedMask(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  presented: (mask: Uint8Array) => boolean,
+): Promise<Uint8Array> {
+  let latest: Uint8Array = new Uint8Array(0);
+  await expect
+    .poll(async () => {
+      latest = tracerMask(await canvasPixels(canvas, width, height));
+      return presented(latest);
+    })
+    .toBe(true);
+  return latest;
+}
+
+const tracerPixels = (mask: Uint8Array) => mask.reduce((sum, pixel) => sum + pixel, 0);
+
 test('field session presents GPU tracers on first activation and advances their visible positions', async () => {
   const width = 192,
     height = 192,
@@ -87,9 +107,9 @@ test('field session presents GPU tracers on first activation and advances their 
     expect(activated.drawErrors).toEqual([]);
     const before = {
       generation: activated.generation,
-      mask: tracerMask(await canvasPixels(canvas, width, height)),
+      mask: await presentedMask(canvas, width, height, (mask) => tracerPixels(mask) > 0),
     };
-    expect(before.mask.reduce((sum, pixel) => sum + pixel, 0)).toBeGreaterThan(0);
+    expect(tracerPixels(before.mask)).toBeGreaterThan(0);
 
     let advanced: Awaited<ReturnType<typeof session.advance>> | undefined;
     for (let tickGroup = 0; tickGroup < 5; tickGroup++) {
@@ -101,10 +121,15 @@ test('field session presents GPU tracers on first activation and advances their 
     }
     const moved = {
       generation: advanced.generation,
-      mask: tracerMask(await canvasPixels(canvas, width, height)),
+      mask: await presentedMask(
+        canvas,
+        width,
+        height,
+        (mask) => tracerPixels(mask) > 0 && mask.some((pixel, index) => pixel !== before.mask[index]),
+      ),
     };
     expect(moved.generation.tick).toBe(before.generation.tick + 30);
-    expect(moved.mask.reduce((sum, pixel) => sum + pixel, 0)).toBeGreaterThan(0);
+    expect(tracerPixels(moved.mask)).toBeGreaterThan(0);
     expect(moved.mask).not.toEqual(before.mask);
   } finally {
     canvas.remove();
