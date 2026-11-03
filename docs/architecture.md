@@ -56,12 +56,15 @@ code until each step lands.
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope
   floor alone never decides. Lines fade where level spacing nears line width. Glow for both contour modes
-  comes from bloom of line emission (lead call awaiting ratification).
+  comes from bloom of line emission (lead call awaiting ratification). Lines also fade as the slope nears the
+  Float32 floor, so a field that runs out of range far from its sources ends a line softly. Direct art is
+  built (`fields/field-art.wgsl`); until `fx-z8g` the Contour overlay on art Looks is this field line, and
+  marching squares draws only with the old fragment.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
-  separate overlay pipeline. Compiled art variants live in a small bounded map per renderer.
-  `runtime/field-art.ts` owns the art texture and its fill. `runtime/field-compose.ts` owns the float16
-  target, effects, tone map, encode, dither and capability message, per surface. One worker-side owner sets
-  the Auto scale across surfaces.
+  separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
+  per renderer serves every non-native draw. `runtime/field-art.ts` owns the art texture and its fill.
+  `runtime/field-compose.ts` owns the float16 target, effects, tone map, encode, dither and capability
+  message, per surface. One worker-side owner sets the Auto scale across surfaces.
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover only the analysis grid's central square until the density grid lands (lead call awaiting
