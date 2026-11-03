@@ -284,7 +284,7 @@ test('classic compact MS draws straight ambiguous-cell segments and camera-only 
   );
   expect(renderer.stats.contourComputeCount).toBe(2);
   expect(renderer.stats.fieldMaterializeCount).toBe(0);
-  expect(renderer.stats.compileCount).toBe(5);
+  expect(renderer.stats.compileCount).toBe(6);
 });
 
 test('palette-colored levels retain their color without darkening adjacent field pixels at multiple DPRs', async () => {

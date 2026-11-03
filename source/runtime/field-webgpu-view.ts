@@ -530,6 +530,34 @@ ${marchingSquaresWgsl}\n${viewWgsl}\n${flowWgsl}`;
 export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWgsl}
 fn v_source_colors(world:vec2<f32>)->vec4<f32> { return view.background; }`;
 
+function assertBorrowedDisplay(
+  root: FieldViewRoot,
+  request: FieldViewRequest,
+  payload: FieldAnalyticDisplay,
+  label: string,
+) {
+  const display = payload.preparation;
+  if (
+    payload.root !== root ||
+    display.root.object !== request.output.object ||
+    display.root.sampleOffset !== root.sampleOffset ||
+    display.root.samples !== root.n ||
+    JSON.stringify(display.root.nativeSelection) !== JSON.stringify(selection(request.output).selection) ||
+    (['x', 'y', 'size', 'rotation'] as const).some((key) => display.root.frame[key] !== root.frame[key])
+  ) {
+    throw new FieldViewCapabilityError(`${label} must match its exact borrowed numeric root/lattice`);
+  }
+  if (
+    (payload.parameters.usage & 0x80) === 0 ||
+    payload.parameters.size < display.params.byteLength ||
+    (payload.inputs &&
+      ((payload.inputs.usage & 0x80) === 0 || payload.inputs.size < display.inputBufferByteLength)) ||
+    (!payload.inputs && display.inputBufferByteLength > 4)
+  ) {
+    throw new FieldViewCapabilityError(`${label} requires matching read-only parameter/input storage loans`);
+  }
+}
+
 function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) {
   const payload = request.analyticDisplay;
   if (!payload) {
@@ -546,16 +574,7 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
   if (!diagnostic.eligible) {
     throw new FieldViewCapabilityError(diagnostic.reason);
   }
-  if (
-    payload.root !== root ||
-    display.root.object !== request.output.object ||
-    display.root.sampleOffset !== root.sampleOffset ||
-    display.root.samples !== root.n ||
-    JSON.stringify(display.root.nativeSelection) !== JSON.stringify(selection(request.output).selection) ||
-    (['x', 'y', 'size', 'rotation'] as const).some((key) => display.root.frame[key] !== root.frame[key])
-  ) {
-    throw new FieldViewCapabilityError('Analytic display must match its exact borrowed numeric root/lattice');
-  }
+  assertBorrowedDisplay(root, request, payload, 'Analytic display');
   if (payload.sources.length !== diagnostic.members.length) {
     throw new FieldViewCapabilityError('Source-color metadata must match authored diagnostic membership');
   }
@@ -571,17 +590,6 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
       i * 4,
     );
   });
-  if (
-    (payload.parameters.usage & 0x80) === 0 ||
-    payload.parameters.size < display.params.byteLength ||
-    (payload.inputs &&
-      ((payload.inputs.usage & 0x80) === 0 || payload.inputs.size < display.inputBufferByteLength)) ||
-    (!payload.inputs && display.inputBufferByteLength > 4)
-  ) {
-    throw new FieldViewCapabilityError(
-      'Analytic display requires matching read-only parameter/input storage loans',
-    );
-  }
   const lines = diagnostic.members.flatMap((member, index) => [
     `var contribution${index}=evaluated.leaves[${member.leafIndex}u].value;`,
     ...member.groupGainWords.map(
@@ -622,29 +630,7 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
       'Wave phase shading needs an enabled wave source in this scalar field',
     );
   }
-  if (
-    payload.root !== root ||
-    display.root.object !== request.output.object ||
-    display.root.sampleOffset !== root.sampleOffset ||
-    display.root.samples !== root.n ||
-    JSON.stringify(display.root.nativeSelection) !== JSON.stringify(selection(request.output).selection) ||
-    (['x', 'y', 'size', 'rotation'] as const).some((key) => display.root.frame[key] !== root.frame[key])
-  ) {
-    throw new FieldViewCapabilityError(
-      'Wave phase display must match its exact borrowed numeric root/lattice',
-    );
-  }
-  if (
-    (payload.parameters.usage & 0x80) === 0 ||
-    payload.parameters.size < display.params.byteLength ||
-    (payload.inputs &&
-      ((payload.inputs.usage & 0x80) === 0 || payload.inputs.size < display.inputBufferByteLength)) ||
-    (!payload.inputs && display.inputBufferByteLength > 4)
-  ) {
-    throw new FieldViewCapabilityError(
-      'Wave phase display requires matching read-only parameter/input storage loans',
-    );
-  }
+  assertBorrowedDisplay(root, request, payload, 'Wave phase display');
   const seen = new Set<number>(),
     terms = diagnostics.members.map((member, index) => {
       const leaf = display.leaves[member.leafIndex];
@@ -712,6 +698,8 @@ export type FieldViewStats = Readonly<{
   readbackBytes: 0;
   nativeCpuSamples: 0;
 }>;
+
+const maxAnalyticVariants = 8;
 
 const scalarFramePatchWgsl = /* wgsl */ `
 ${fieldScalarFrameWgsl}
@@ -837,7 +825,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
     geometry = undefined;
     pending = undefined;
     spareFrame = undefined;
-    analyticVariant = undefined;
+    analyticVariants.clear();
     analyticColors = undefined;
     detach();
   }
@@ -857,12 +845,17 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
   let scalarPatchUniform: GPUBuffer;
   let flowUniform: GPUBuffer, emptyParticles: GPUBuffer;
   let analyticColors: GPUBuffer | undefined;
-  let analyticVariant: { code: string; layout: GPUBindGroupLayout; pipeline: GPURenderPipeline } | undefined;
+  // Looks and scenes alternate between shader variants; one slot would recompile on every switch.
+  const analyticVariants = new Map<string, GPURenderPipeline>();
+  let analyticLayout: GPUBindGroupLayout | undefined;
   let commonLayout: GPUBindGroupLayout, computeLayout: GPUBindGroupLayout, segmentsLayout: GPUBindGroupLayout;
   let scalarPatchLayout: GPUBindGroupLayout, scalarPatch: GPUComputePipeline | undefined;
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
   let emptyGroup: GPUBindGroup, emptySegmentsGroup: GPUBindGroup, emptyFlowGroup: GPUBindGroup;
-  let fullscreen: GPURenderPipeline, contour: GPURenderPipeline, compute: GPUComputePipeline;
+  let fullscreen: GPURenderPipeline,
+    latticeOverlay: GPURenderPipeline,
+    contour: GPURenderPipeline,
+    compute: GPUComputePipeline;
   let flowArrows: GPURenderPipeline, flowTracers: GPURenderPipeline;
   try {
     await shared.run((scope) =>
@@ -940,6 +933,16 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             operation: 'add' as const,
           },
         };
+        latticeOverlay = await gpu.createRenderPipelineAsync({
+          layout: renderLayout,
+          vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
+          fragment: {
+            module: shader,
+            entryPoint: 'field_view_overlay_fragment',
+            targets: [{ format, blend: flowBlend }],
+          },
+          primitive: { topology: 'triangle-list', cullMode: 'none' },
+        });
         flowArrows = await gpu.createRenderPipelineAsync({
           layout: renderLayout,
           vertex: { module: shader, entryPoint: 'field_flow_arrow_vertex' },
@@ -964,7 +967,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, computeLayout] }),
           compute: { module: shader, entryPoint: 'field_view_contours' },
         });
-        counters.compileCount = 5;
+        counters.compileCount = 6;
         viewUniform = buffer(176, ['uniform', 'copy_dst', 'storage']);
         scalarPatchUniform = buffer(16, ['uniform', 'copy_dst']);
         sampling = buffer(64, ['uniform', 'copy_dst']);
@@ -1073,9 +1076,10 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                 'Analytic display storage exceeds the borrowed Device limits',
               );
             }
-            if (analytic && analyticVariant?.code !== analytic.code) {
+            let analyticPipeline = analytic && analyticVariants.get(analytic.code);
+            if (analytic && !analyticPipeline) {
               const all = 'vertex|fragment|compute';
-              const layout = createBindGroupLayout(shared.device, {
+              analyticLayout ??= createBindGroupLayout(shared.device, {
                 entries: [
                   bind.readonlyStorage(0, all, { minBindingSize: 16 }),
                   bind.uniform(1, all, { minBindingSize: 176 }),
@@ -1088,16 +1092,23 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                 ],
               });
               const shader = shared.device.createShader(analytic.code).gpu;
-              const pipeline = await gpu.createRenderPipelineAsync({
+              analyticPipeline = await gpu.createRenderPipelineAsync({
                 layout: gpu.createPipelineLayout({
-                  bindGroupLayouts: [layout, emptyLayout, segmentsLayout, flowLayout],
+                  bindGroupLayouts: [analyticLayout, emptyLayout, segmentsLayout, flowLayout],
                 }),
                 vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
                 fragment: { module: shader, entryPoint: 'field_view_fragment', targets: [{ format }] },
                 primitive: { topology: 'triangle-list', cullMode: 'none' },
               });
-              analyticVariant = { code: analytic.code, layout, pipeline };
               counters.compileCount++;
+            }
+            if (analytic) {
+              // Most recently used last; the bound only matters for scenes edited over a long session.
+              analyticVariants.delete(analytic.code);
+              analyticVariants.set(analytic.code, analyticPipeline!);
+              if (analyticVariants.size > maxAnalyticVariants) {
+                analyticVariants.delete(analyticVariants.keys().next().value!);
+              }
             }
             if (analytic) {
               if (!analyticColors || analyticColors.size !== analytic.colors.byteLength) {
@@ -1143,7 +1154,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             });
             const analyticCommon = analytic
               ? gpu.createBindGroup({
-                  layout: analyticVariant!.layout,
+                  layout: analyticLayout!,
                   entries: [
                     { binding: 0, resource: { buffer: root.buffer } },
                     { binding: 1, resource: { buffer: viewUniform } },
@@ -1294,12 +1305,17 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                 `view.render.${request.surface ?? 'unspecified'}`,
               ),
             });
-            pass.setPipeline(analytic ? analyticVariant!.pipeline : fullscreen);
+            pass.setPipeline(analyticPipeline ?? fullscreen);
             pass.setBindGroup(0, analyticCommon ?? common);
             pass.setBindGroup(1, emptyGroup);
             pass.setBindGroup(2, emptySegmentsGroup);
             pass.setBindGroup(3, flowGroup);
             pass.draw(3);
+            if (prepared.look.overlays.grid || prepared.look.overlays.points) {
+              pass.setPipeline(latticeOverlay);
+              pass.setBindGroup(0, common);
+              pass.draw(3);
+            }
             if (prepared.contour) {
               pass.setPipeline(contour);
               pass.setBindGroup(0, common);

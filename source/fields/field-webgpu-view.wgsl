@@ -130,7 +130,7 @@ fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) v
   var color=view.background;
   let world=v_world(position.xy);
   if(!v_inside(world)) { return color; }
-  if(view.controls.x==0u && view.controls.y==0u && (view.controls.z&3u)==0u) { return color; }
+  if(view.controls.x==0u && view.controls.y==0u) { return color; }
   let raw=fg_bilinear_components(world,viewSampling);
   let value=fg_project(raw,viewSampling);
   let numeric=fg_project(raw,viewNumeric);
@@ -168,10 +168,10 @@ fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) v
       color=mix(color,v_cyclic(atan2(direction.y,direction.x)),strength);
     }
   }
-  let css=position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
-  let lattice=v_lattice_uv(world)*f32(viewNumeric.n-1u);
-  let cell=min(vec2<u32>(floor(lattice)),vec2<u32>(viewNumeric.n-2u));
   if(view.controls.y>0u) {
+    let css=position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
+    let lattice=v_lattice_uv(world)*f32(viewNumeric.n-1u);
+    let cell=min(vec2<u32>(floor(lattice)),vec2<u32>(viewNumeric.n-2u));
     let samples=v_cell_samples(cell);
     if(v_cell_valid(samples)) {
       for(var i=0u;i<view.controls.y;i++) {
@@ -190,6 +190,22 @@ fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) v
       }
     }
   }
+  return color;
+}
+
+// Grid lines and sample points of the analysis lattice, blended over whichever fragment drew the base.
+@fragment
+fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  var color=vec4<f32>(0.0);
+  let world=v_world(position.xy);
+  if(!v_inside(world)) { return color; }
+  if(view.controls.x!=5u && view.controls.x!=6u) {
+    let raw=fg_bilinear_components(world,viewSampling);
+    let flags=raw.flags|fg_project(raw,viewSampling).flags|fg_project(raw,viewNumeric).flags;
+    if((flags&VIEW_NUMERIC_REJECT)!=0u || !v_valid(raw)) { return color; }
+  }
+  let css=position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
+  let lattice=v_lattice_uv(world)*f32(viewNumeric.n-1u);
   let nearest=round(lattice);
   let latticeCss=v_css(v_lattice_world(nearest/f32(viewNumeric.n-1u)));
   let latticeOrigin=v_css(v_lattice_world(vec2<f32>(0.0)));

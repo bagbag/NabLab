@@ -228,7 +228,7 @@ test('all six analytic mixes match existing CPU color semantics; coarse analysis
     expect(s.renderer.stats.privateFrameAllocations).toBe(beforeNative.privateFrameAllocations);
     expect(s.renderer.stats.presentationCopies).toBe(beforeNative.presentationCopies);
   }
-  expect(s.renderer.stats.compileCount).toBe(6);
+  expect(s.renderer.stats.compileCount).toBe(7);
   await s.renderer.render(
     s.root,
     { ...s.request, look: { ...s.request.look, mixMode: 'weighted' } },
@@ -305,7 +305,7 @@ test('palette/camera metadata reuses one variant; rejected/aborted stages retain
     },
     () => s.texture.gpu,
   );
-  expect(s.renderer.stats.compileCount).toBe(6);
+  expect(s.renderer.stats.compileCount).toBe(7);
   const ineligible = {
     ...s.preparation,
     scalarDiagnostics: { eligible: false as const, reason: 'typed source attribution unavailable' },
