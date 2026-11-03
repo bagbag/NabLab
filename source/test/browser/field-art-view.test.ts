@@ -1,6 +1,7 @@
 import type { Buffer, Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
+import { sourceFormulas } from '../../field';
 import { createLook } from '../../looks';
 import {
   validateFieldDocument,
@@ -42,23 +43,26 @@ afterEach(() => {
 const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
 const size = 129;
 const blobSize = 0.3;
-const blob = (id: string, x: number): ScalarFieldObject => ({
-  ...base(id),
-  frame: { x, y: 0.5, size: blobSize, rotation: 0 },
-  kind: 'field',
-  gain: 1,
-  offset: 0,
-  color: '#ff8a65',
-  producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
-});
+type Shape = Readonly<{ formula: string; size: number; softness: number; gain: number }>;
+const blobShape: Shape = { formula: 'blob', size: blobSize, softness: 0.12, gain: 1 };
+const blob = (id: string, x: number, shape: Shape): ScalarFieldObject =>
+  ({
+    ...base(id),
+    frame: { x, y: 0.5, size: shape.size, rotation: 0 },
+    kind: 'field',
+    gain: shape.gain,
+    offset: 0,
+    color: '#ff8a65',
+    producer: { kind: 'influence', formula: shape.formula, code: '', softness: shape.softness },
+  }) as ScalarFieldObject;
 const blobValue = (cx: number, x: number, y: number) =>
   Math.exp(-(((x - cx) / blobSize) ** 2 + ((y - 0.5) / blobSize) ** 2));
 
-async function setup(method: 'sum' | 'min', centers: readonly number[]) {
+async function setup(method: 'sum' | 'min', centers: readonly number[], shape = blobShape) {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
-  const sources = centers.map((x, i) => blob(`blob${i}`, x));
+  const sources = centers.map((x, i) => blob(`blob${i}`, x, shape));
   const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
     ({
       ...base(id),
@@ -244,6 +248,57 @@ test('level lines sit at the shared level positions and take the palette when as
   colored(onLevel, row).forEach((channel, i) =>
     expect(Math.abs(channel - (rgba[127 * 4 + i] + rgba[128 * 4 + i]) / 2)).toBeLessThanOrEqual(6),
   );
+});
+
+const contourOverlay = { overlays: { ...createLook('source-colors').overlays, contour: true } };
+
+test('a flat field draws no line even when the threshold equals its value', async () => {
+  const s = await setup('sum', [0.5], { ...blobShape, gain: 0 });
+  await s.renderer.render(s.root, s.request(0, contourOverlay), () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  for (let y = 0; y < size; y += 3) {
+    for (let x = 0; x < size; x += 3) {
+      expect(isContour(read(x, y))).toBe(false);
+    }
+  }
+});
+
+test.each([
+  ['bat at low softness', { formula: 'bat', size: 0.35, softness: 0.02, gain: 1 }, 1],
+  ['a small source at low zoom', { formula: 'blob', size: 0.08, softness: 0.12, gain: 1 }, 0.25],
+])('every line pixel has a real crossing within reach: %s', async (_name, shape, zoom) => {
+  const s = await setup('sum', [0.5], shape);
+  const threshold = 0.5;
+  const evaluate = sourceFormulas.find(({ id }) => id === shape.formula)!.evaluate;
+  const value = (x: number, y: number) =>
+    evaluate((x - 0.5) / shape.size, (y - 0.5) / shape.size, 0, shape.softness);
+  const input = { ...s.request(threshold, contourOverlay), camera: { x: 0.5, y: 0.5, zoom } };
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const worldPerPixel = 1 / (size * zoom);
+  let lit = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (!isContour(read(x, y))) {
+        continue;
+      }
+      lit++;
+      const world = worldOf(input, x, y);
+      let low = Infinity,
+        high = -Infinity;
+      // Reach is 2.75 device px; the box adds a pixel for the CPU sampling grid.
+      for (let dy = -4; dy <= 4; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          const sample = value(world.x + dx * worldPerPixel, world.y + dy * worldPerPixel);
+          low = Math.min(low, sample);
+          high = Math.max(high, sample);
+        }
+      }
+      expect(low).toBeLessThanOrEqual(threshold);
+      expect(high).toBeGreaterThanOrEqual(threshold);
+    }
+  }
+  expect(lit).toBeGreaterThan(0);
 });
 
 test('switching between art variants reuses compiled pipelines', async () => {

@@ -1729,6 +1729,9 @@ test('point and line tools create workspace probes through view coordinates and 
   const tickBeforeRecording = controller.committed.value!.generation.tick;
   namedButton('Step').click();
   await expect.poll(() => controller.committed.value?.generation.tick).toBeGreaterThan(tickBeforeRecording);
+  // Samples stay in the GPU ring until it fills or the stream closes, so stopping the recording publishes them.
+  recording.click();
+  await expect.poll(() => controller.acceptedView.workspace.probes.recording).toBe(false);
   await expect.poll(() => controller.pointHistory.value.length).toBeGreaterThan(0);
   const historyPlot = host.querySelector<SVGSVGElement>('#field-probe-point-history');
   expect(Number(historyPlot?.dataset.count)).toBe(controller.pointHistory.value.length);
@@ -1739,7 +1742,7 @@ test('point and line tools create workspace probes through view coordinates and 
   await expect.poll(() => controller.pointHistory.value).toEqual([]);
   expect(controller.workspace.value.probes.point).not.toBeNull();
   expect(controller.workspace.value.probes.line).not.toBeNull();
-  expect(controller.workspace.value.probes.recording).toBe(true);
+  expect(controller.workspace.value.probes.recording).toBe(false);
   expect(pointMarker()).not.toBeNull();
   expect(lineGeometry()).not.toBeNull();
 
