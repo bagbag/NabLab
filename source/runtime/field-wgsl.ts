@@ -689,7 +689,7 @@ export type FieldDisplayWavePhaseDiagnostics = Readonly<{
 }>;
 
 export type FieldDisplayWgslPreparation = Readonly<{
-  /** Library only: caller declares read-only fieldParams/fieldInputs as FpWords at its own bindings. */
+  /** Library only, fp_display and value-only fp_art: caller declares read-only fieldParams/fieldInputs as FpWords at its own bindings. */
   code: string;
   topologyKey: string;
   functionName: 'fp_display';
@@ -803,7 +803,16 @@ export function prepareFieldDisplayWgsl(
       ),
     });
   }
-  const lines = emitInstructions(program.instructions, needed, bases, phases, inputBases, jobIndex, 'world');
+  const evaluation = emitInstructions(
+    program.instructions,
+    needed,
+    bases,
+    phases,
+    inputBases,
+    jobIndex,
+    'world',
+  );
+  const lines = [...evaluation];
   const rejected = [...needed].map((index) => `v${index}.rejected`).join('|');
   leaves.forEach((leaf, slot) => {
     const position = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.components` : 'vec2<f32>(0.0)',
@@ -822,6 +831,13 @@ fn fp_display(world:vec2<f32>)->FpDisplayResult {
   var result:FpDisplayResult;
   if(fp_pair(world).valid==0u) { result.value=fp_unavailable(1u); return result; }
 ${lines.join('\n')}
+}
+fn fp_art(world:vec2<f32>)->FpValue {
+  if(fp_pair(world).valid==0u) { return fp_unavailable(1u); }
+${evaluation.join('\n')}
+  // Keeps the rejected OR: a partial sum over a rejected leaf must not show as valid.
+  if((${rejected})!=0u) { return fp_unavailable(1u); }
+  return v${root.instruction};
 }`;
   return Object.freeze({
     code,

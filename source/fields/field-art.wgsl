@@ -1,0 +1,101 @@
+// Per-pixel art: value, then shade, then encode. Compose after the view passes and a display library that
+// defines art_center, so shading never knows how the value was reconstructed.
+struct ArtValue { components: vec2<f32>, valid: bool, }
+struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, }
+
+const ART_GATE_MARGIN_DEVICE_PX = 1.5;
+// Above the smallest slopes real fields reach at low zoom; a larger clamp deletes real lines.
+const ART_SLOPE_FLOOR = 1e-30;
+
+fn art_decode(encoded: vec3<f32>) -> vec3<f32> {
+  return select(pow((encoded+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),encoded/12.92,encoded<=vec3<f32>(0.04045));
+}
+fn art_encode(linear: vec3<f32>) -> vec4<f32> {
+  let clamped=clamp(linear,vec3<f32>(0.0),vec3<f32>(1.0));
+  return vec4<f32>(select(1.055*pow(clamped,vec3<f32>(1.0/2.4))-vec3<f32>(0.055),clamped*12.92,clamped<=vec3<f32>(0.0031308)),1.0);
+}
+fn art_palette(value: f32) -> vec3<f32> {
+  let position=v_palette_position(value)*255.0;
+  let low=u32(clamp(floor(position),0.0,255.0));
+  let high=min(low+1u,255u);
+  return mix(art_decode(viewPalette[low].rgb),art_decode(viewPalette[high].rgb),clamp(position-f32(low),0.0,1.0));
+}
+fn art_line_coverage(distanceDevice: f32, halfWidthDevice: f32) -> f32 {
+  return 1.0-smoothstep(halfWidthDevice-0.5,halfWidthDevice+0.5,distanceDevice);
+}
+
+@fragment
+fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  let world=v_world(position.xy);
+  let center=art_center(world);
+  let value=center.value.components.x;
+  // Derivatives need uniform control flow, so they come before any branch or return. A quad that straddles
+  // valid and unavailable pixels differentiates against zeros, so its slope is not known.
+  let slope=vec2<f32>(dpdxFine(value),dpdyFine(value));
+  let validEdge=fwidthFine(f32(center.value.valid));
+  let mode=view.controls.x;
+  var color=art_decode(view.background.rgb);
+  if(mode==5u || mode==6u) { color=art_decode(center.sourceColor.rgb); }
+  if(!center.value.valid) { return art_encode(color); }
+  // Plain length underflows at low zoom, where slopes per device pixel are tiny.
+  let largest=max(abs(slope.x),abs(slope.y));
+  let slopeKnown=validEdge==0.0 && largest>=ART_SLOPE_FLOOR && largest<=0x1.fffffep+127;
+  var perDevicePixel=0.0;
+  var direction=vec2<f32>(0.0);
+  if(slopeKnown) {
+    let scaled=slope/largest;
+    let size=length(scaled);
+    perDevicePixel=largest*size;
+    direction=scaled/size;
+  }
+  let threshold=view.threshold.x;
+  if(mode==1u) {
+    var coverage=select(0.0,1.0,value>=threshold);
+    if(slopeKnown) { coverage=clamp((value-threshold)/perDevicePixel+0.5,0.0,1.0); }
+    color=mix(color,art_decode(vec3<f32>(57.0/255.0,188.0/255.0,156.0/255.0)),coverage*155.0/255.0);
+  }
+  if(mode==2u) { color=art_palette(value); }
+  if(!slopeKnown) { return art_encode(color); }
+
+  let devicePerCss=view.transform1.y/view.transform1.w;
+  var levelCoverage=0.0;
+  var level=0.0;
+  var reachDevice=0.0;
+  if(view.controls.y>0u) {
+    let intervals=f32(view.controls.y+1u);
+    let spacing=(view.colors.y-view.colors.x)/intervals;
+    let nearest=clamp(round((value-view.colors.x)/spacing),1.0,f32(view.controls.y));
+    // Same level positions as marching squares, so the two contour modes agree.
+    level=mix(view.colors.x,view.colors.y,nearest/intervals);
+    let halfWidth=view.threshold.z*0.5*devicePerCss;
+    // Lines closer than their own width merge into a flat tint; fading them also bounds the gate's cost.
+    let fade=smoothstep(2.0*(halfWidth+0.5),4.0*(halfWidth+0.5),spacing/perDevicePixel);
+    levelCoverage=art_line_coverage(abs(value-level)/perDevicePixel,halfWidth)*fade;
+    if(levelCoverage>0.0) { reachDevice=max(reachDevice,halfWidth+ART_GATE_MARGIN_DEVICE_PX); }
+  }
+  var thresholdCoverage=0.0;
+  if((view.controls.z&4u)!=0u) {
+    let halfWidth=view.threshold.y*0.5*devicePerCss;
+    thresholdCoverage=art_line_coverage(abs(value-threshold)/perDevicePixel,halfWidth);
+    if(thresholdCoverage>0.0) { reachDevice=max(reachDevice,halfWidth+ART_GATE_MARGIN_DEVICE_PX); }
+  }
+  if(reachDevice==0.0) { return art_encode(color); }
+
+  // A line needs a real crossing within reach: kinks, plateaus and min/max seams look close by slope alone.
+  let offset=direction*reachDevice/(view.transform0.x*devicePerCss);
+  let below=art_value(world-offset);
+  let above=art_value(world+offset);
+  if(!below.valid || !above.valid) { return art_encode(color); }
+  let a=below.components.x;
+  let b=above.components.x;
+  if((a>=level)!=(b>=level)) {
+    var lineColor=art_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
+    var opacity=0.6;
+    if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); opacity=1.0; }
+    color=mix(color,lineColor,levelCoverage*opacity);
+  }
+  if((a>=threshold)!=(b>=threshold)) {
+    color=mix(color,art_decode(view.contour.rgb),thresholdCoverage);
+  }
+  return art_encode(color);
+}

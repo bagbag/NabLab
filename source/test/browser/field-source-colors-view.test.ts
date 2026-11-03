@@ -12,14 +12,13 @@ import {
   type ScalarFieldObject,
 } from '../../model/field-document';
 import { scalarObjectDefaults } from '../../model/scalar-document';
-import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
+import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
 import {
   createOrderedFieldProgram,
   prepareFieldProgram,
   prepareFieldScalarDiagnostics,
 } from '../../runtime/field-plan';
 import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
-import { createFieldWebGpuQueries, type FieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
 import {
   createFieldWebGpuView,
   type FieldWebGpuView,
@@ -31,20 +30,17 @@ import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-co
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
-  evaluator: FieldWebGpu | undefined,
-  queries: FieldWebGpuQueries | undefined;
+  evaluator: FieldWebGpu | undefined;
 const owned: (Buffer | Texture)[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
   renderer?.dispose();
   evaluator?.dispose();
-  queries?.dispose();
   owned.splice(0).forEach((resource) => resource.destroy());
   context?.dispose();
   context = undefined;
   renderer = undefined;
   evaluator = undefined;
-  queries = undefined;
 });
 const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
 const group = (
@@ -336,34 +332,4 @@ test('analytic custom raw input reconstructs the actual job lattice despite a di
       expected = oracle(s.values(world.x, world.y), s.sources, 'weighted');
     actual.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
   }
-});
-
-test('analytic coloring retains actual classic MS geometry and camera-only redraw reuses it', async () => {
-  const s = await setup();
-  queries = await createFieldWebGpuQueries(s.context);
-  const query = { root: s.root, selection: { kind: 'scalar' as const, output: 'value' as const } };
-  const summary = await queries.summarize(query);
-  expect(summary.available).toBe(true);
-  const threshold = (summary.min! + summary.max!) / 2;
-  const cell = await queries.inspectCell(query, [0, 0], threshold, 'center');
-  expect(cell.segmentCount).toBeGreaterThan(0);
-  const input: FieldViewRequest = {
-    ...s.request,
-    numericBounds: { min: summary.min!, max: summary.max! },
-    scalarPolicy: {
-      output: s.request.output as Extract<FieldViewRequest['output'], { kind: 'scalar' }>,
-      threshold,
-      bounds: { min: summary.min!, max: summary.max! },
-      ambiguity: 'center',
-    },
-    look: { ...s.request.look, overlays: { ...s.request.look.overlays, contour: true } },
-  };
-  await s.renderer.render(s.root, input, () => s.texture.gpu);
-  const segment = cell.segments![0],
-    point = { x: (segment[0][0] + segment[1][0]) / 2, y: (segment[0][1] + segment[1][1]) / 2 };
-  const pixel = viewWorldToCss(createViewTransform(input.camera, input.raster), point);
-  expect(await sample(s.texture, Math.floor(pixel.x), Math.floor(pixel.y))).toEqual([117, 241, 209, 255]);
-  expect(s.renderer.stats.contourComputeCount).toBe(1);
-  await s.renderer.render(s.root, { ...input, camera: { x: 0.45, y: 0.5, zoom: 1.2 } }, () => s.texture.gpu);
-  expect(s.renderer.stats.contourComputeCount).toBe(1);
 });

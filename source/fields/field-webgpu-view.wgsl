@@ -50,7 +50,7 @@ fn v_stretch(value: f32) -> f32 {
   if(view.colors.z==0.0) { return value; }
   return asinh(view.colors.z*value)/view.colors.w;
 }
-fn v_palette(value: f32) -> vec4<f32> {
+fn v_palette_position(value: f32) -> f32 {
   var normalized=0.5;
   if(view.controls.w==1u) {
     if(value<0.0 && view.colors.x<0.0) { normalized=0.5*(1.0-v_stretch(max(value,view.colors.x)/view.colors.x)); }
@@ -61,7 +61,10 @@ fn v_palette(value: f32) -> vec4<f32> {
     else if(value>=view.colors.y) { normalized=1.0; }
     else { normalized=v_stretch((value*0.5-view.colors.x*0.5)/(view.colors.y*0.5-view.colors.x*0.5)); }
   }
-  return viewPalette[u32(clamp(floor(normalized*255.0+0.5),0.0,255.0))];
+  return normalized;
+}
+fn v_palette(value: f32) -> vec4<f32> {
+  return viewPalette[u32(clamp(floor(v_palette_position(value)*255.0+0.5),0.0,255.0))];
 }
 fn v_cyclic(angle: f32) -> vec4<f32> {
   let fraction=fract(angle/(2.0*3.141592653589793));

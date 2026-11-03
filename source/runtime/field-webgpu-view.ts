@@ -8,6 +8,7 @@ import {
 
 import { sourceColorHex, sourceColorMixModes } from '../colors';
 import { compositionTransformPoint, compositionTransformVector } from '../composition';
+import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
 import querySamplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 import viewWgsl from '../fields/field-webgpu-view.wgsl?raw';
@@ -259,7 +260,9 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       ? prepareAnalyticDisplay(root, request)
       : look.shading === 'phase'
         ? prepareWavePhaseDisplay(root, request)
-        : undefined;
+        : request.analyticDisplay && look.shading !== 'direction'
+          ? prepareDirectArt(root, request, request.analyticDisplay)
+          : undefined;
   if (look.gradient) {
     if (output.kind !== 'scalar') {
       throw new FieldViewCapabilityError('Gradient arrows require a native scalar output');
@@ -512,7 +515,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     numericOutput,
     sampling: sampleConfig(displayRef),
     numericSampling: sampleConfig(numericRef),
-    contour: look.overlays.contour,
+    // Art draws the threshold line itself, across the whole window.
+    contour: look.overlays.contour && !analytic,
     mode,
     look,
     flow,
@@ -529,6 +533,33 @@ const VIEW_VECTOR_KIND = ${FIELD_GPU_SAMPLE_ABI.vectorKind}u;
 ${marchingSquaresWgsl}\n${viewWgsl}\n${flowWgsl}`;
 export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWgsl}
 fn v_source_colors(world:vec2<f32>)->vec4<f32> { return view.background; }`;
+
+// Source colors and Wave phase read the leaves anyway, so the center value comes from the same evaluation.
+const artCenterFromDisplay = /* wgsl */ `
+fn art_value(world:vec2<f32>)->ArtValue {
+ let v=fp_art(world); return ArtValue(v.components,v.valid!=0u&&v.rejected==0u);
+}
+fn art_center(world:vec2<f32>)->ArtCenter {
+ let evaluated=fp_display(world); let v=evaluated.value;
+ return ArtCenter(ArtValue(v.components,v.valid!=0u&&v.rejected==0u),v_source_colors_of(evaluated));
+}
+fn v_source_colors(world:vec2<f32>)->vec4<f32> { return v_source_colors_of(fp_display(world)); }`;
+
+function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
+  if (request.output.kind !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind) {
+    throw new FieldViewCapabilityError('Direct art requires a native scalar root');
+  }
+  assertBorrowedDisplay(root, request, payload, 'Direct art');
+  const code = `${payload.preparation.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}
+@group(0) @binding(5) var<storage,read> fieldParams:FpWords;
+@group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
+fn art_value(world:vec2<f32>)->ArtValue {
+ let v=fp_art(world); return ArtValue(v.components,v.valid!=0u&&v.rejected==0u);
+}
+fn art_center(world:vec2<f32>)->ArtCenter { return ArtCenter(art_value(world),view.background); }
+fn v_source_colors(world:vec2<f32>)->vec4<f32> { return view.background; }`;
+  return { code, colors: new Float32Array(4), parameters: payload.parameters, inputs: payload.inputs };
+}
 
 function assertBorrowedDisplay(
   root: FieldViewRoot,
@@ -600,12 +631,12 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
     `state=sc_add(state,contribution${index}.components.x,viewSourceColors[${index}u].xyz,${index}u,mode);`,
   ]);
   // Display already owns the shared complex math: compose only the sampling records/functions here.
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${sourceColorsWgsl}
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${sourceColorsWgsl}
 @group(0) @binding(5) var<storage,read> fieldParams:FpWords;
 @group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
 @group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
-fn v_source_colors(world:vec2<f32>)->vec4<f32> {
- let evaluated=fp_display(world);
+${artCenterFromDisplay}
+fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
  if(evaluated.value.rejected!=0u) { return v_unavailable_sample(); }
  if(evaluated.value.valid==0u) { return view.background; }
  let mode=(view.controls.z>>8u)&7u;
@@ -672,11 +703,11 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
         `if(waveActive${index}) { if(waveLog${index}>phaseScale) { let ratio=exp(phaseScale-waveLog${index}); phaseReal*=ratio; phaseImaginary*=ratio; phaseTotal*=ratio; phaseScale=waveLog${index}; } let waveWeight=exp(waveLog${index}-phaseScale); let waveAngle=${phase}; phaseReal+=waveSign${index}*waveWeight*cos(waveAngle); phaseImaginary+=waveSign${index}*waveWeight*sin(waveAngle); phaseTotal+=waveWeight; }`,
       ];
     });
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}
 @group(0) @binding(5) var<storage,read> fieldParams:FpWords;
 @group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
-fn v_source_colors(world:vec2<f32>)->vec4<f32> {
- let evaluated=fp_display(world);
+${artCenterFromDisplay}
+fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
  var phaseScale=-0x1.fffffep+127; var phaseReal=0.0; var phaseImaginary=0.0; var phaseTotal=0.0;
  ${terms.flat().join('\n')}
  if(phaseTotal==0.0) { return view.background; }
@@ -1097,7 +1128,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                   bindGroupLayouts: [analyticLayout, emptyLayout, segmentsLayout, flowLayout],
                 }),
                 vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
-                fragment: { module: shader, entryPoint: 'field_view_fragment', targets: [{ format }] },
+                fragment: { module: shader, entryPoint: 'field_art_fragment', targets: [{ format }] },
                 primitive: { topology: 'triangle-list', cullMode: 'none' },
               });
               counters.compileCount++;
