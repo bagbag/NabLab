@@ -14,8 +14,23 @@ import {
   copyMainWorkspace,
   copyModeWorkspace,
   copyViewBinding,
-  defaultScalarOutputPolicy,
+  withActiveExperiment,
+  withBrushValue,
+  withComparison,
+  withComparisonShading,
+  withDiagram,
+  withEditedScalarPolicy,
+  withEditHandles,
+  withFittedCamera,
+  withFittedThreshold,
+  withKeepCurrentLook,
+  withLookSettings,
+  withPlaying,
   withPreferredAnalysisSamples,
+  withSelectedOutput,
+  withSpeed,
+  withTool,
+  withZoom,
   type MainWorkspace,
   type ProbeWorkspace,
   type ScalarOutputPolicy,
@@ -58,12 +73,13 @@ import {
   type PropertyGesture,
   type Replacement,
 } from './field-command-queue';
-import { canCollectFieldEdit, FieldEditGesture } from './field-edit-gesture';
+import { canCollectFieldEdit } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
 import type { MainControlIntent } from './main-controls';
 import { PaintController, type PaintedProducer } from './paint-controller';
 import type { PaintPoint } from './paint-stroke';
 import { ProbeCoordinator } from './probe-coordinator';
+import { PropertyGestureRecorder } from './property-gesture-recorder';
 import { ValueLabelCoordinator } from './value-label-coordinator';
 
 export function initialMainRecipe(
@@ -179,14 +195,6 @@ type AuthoredLivingBaseline = {
   scalarPolicies: readonly ScalarOutputPolicy[];
   customCodeGrants: readonly FieldCustomCodeGrant[];
 };
-type AcceptedPropertyGesture = {
-  gesture: PropertyGesture;
-  collector: FieldEditGesture;
-  before: FieldDocument;
-  beforePermissions: ReadonlyMap<string, string>;
-  after: FieldDocument;
-  afterPermissions: ReadonlyMap<string, string>;
-};
 export type EffectiveScalarControls = Readonly<{
   identity: FieldGpuScalarFrameIdentity;
   queryRevision: number;
@@ -286,7 +294,11 @@ export class MainController {
   private readonly history = new FieldHistory();
   private readonly historyRevision = signal(0);
   private propertyGesture: PropertyGesture | undefined;
-  private acceptedPropertyGesture: AcceptedPropertyGesture | undefined;
+  private readonly gestures = new PropertyGestureRecorder({
+    history: this.history,
+    permissions: () => this.activatedCustomCode.value,
+    recorded: () => this.historyRevision.value++,
+  });
   private paint:
     | {
         controller?: PaintController;
@@ -1196,36 +1208,10 @@ export class MainController {
   endPropertyGesture() {
     this.propertyGesture = undefined;
     if (!this.draining) {
-      this.finishPropertyGesture();
+      this.gestures.finish();
     }
     this.historyRevision.value++;
     void this.drain();
-  }
-  private codeGrants(
-    operations: readonly FieldEditOperation[],
-    document: FieldDocument,
-    permissions: ReadonlyMap<string, string>,
-  ): readonly FieldCustomCodeGrant[] {
-    const targets = new Set(fieldEditCustomCodeTargets(operations));
-    const grants: FieldCustomCodeGrant[] = [];
-    const visit = (node: FieldObjectDefinition): void => {
-      if (
-        targets.has(node.id) &&
-        node.kind === 'field' &&
-        node.producer.kind === 'influence' &&
-        node.producer.formula === 'custom' &&
-        permissions.get(node.id) === node.producer.code
-      ) {
-        grants.push({ id: node.id, code: node.producer.code });
-      }
-      if (node.kind === 'group') {
-        node.children.forEach(visit);
-      }
-    };
-    if (targets.size) {
-      visit(document.root);
-    }
-    return grants;
   }
   private reconcileCustomPermissions(document: FieldDocument, grants: readonly FieldCustomCodeGrant[] = []) {
     const active = new Map(this.activatedCustomCode.value),
@@ -1262,64 +1248,6 @@ export class MainController {
       ) as MainWorkspace['modes'],
       scalarPolicies: workspace.scalarPolicies.filter((policy) => !removed.has(policy.output.object)),
     };
-  }
-  private finishPropertyGesture() {
-    const accepted = this.acceptedPropertyGesture;
-    if (!accepted) {
-      return;
-    }
-    this.acceptedPropertyGesture = undefined;
-    const entry = accepted.collector.finish();
-    if (entry) {
-      this.history.record({
-        ...entry,
-        codeGrants: {
-          forward: this.codeGrants(entry.forward, accepted.after, accepted.afterPermissions),
-          inverse: this.codeGrants(entry.inverse, accepted.before, accepted.beforePermissions),
-        },
-      });
-      this.historyRevision.value++;
-    }
-  }
-  private recordPropertyEdit(
-    edit: PendingEdit,
-    before: FieldDocument,
-    after: FieldDocument,
-    inverse: readonly FieldEditOperation[],
-    beforePermissions: ReadonlyMap<string, string>,
-  ) {
-    if (!inverse.length) {
-      if (edit.gesture && this.acceptedPropertyGesture?.gesture === edit.gesture) {
-        this.acceptedPropertyGesture.after = after;
-        this.acceptedPropertyGesture.afterPermissions = this.activatedCustomCode.value;
-      }
-      return;
-    }
-    const gesture = edit.gesture ?? { label: 'Edit source', scope: edit.scope };
-    let accepted = this.acceptedPropertyGesture;
-    if (
-      accepted?.gesture !== gesture ||
-      !accepted.collector.accept(before, after, edit.operations, inverse)
-    ) {
-      this.finishPropertyGesture();
-      accepted = {
-        gesture,
-        collector: new FieldEditGesture(gesture.label, gesture.scope),
-        before,
-        beforePermissions,
-        after,
-        afterPermissions: this.activatedCustomCode.value,
-      };
-      if (!accepted.collector.accept(before, after, edit.operations, inverse)) {
-        throw Error('This edit requires its own history owner');
-      }
-      this.acceptedPropertyGesture = accepted;
-    }
-    accepted.after = after;
-    accepted.afterPermissions = this.activatedCustomCode.value;
-    if (!edit.gesture) {
-      this.finishPropertyGesture();
-    }
   }
   private rejectPendingEdits(error: unknown) {
     this.commands.rejectAll(error, () => this.probes.recordingResetDropped());
@@ -1924,7 +1852,7 @@ export class MainController {
   }
   private acceptReplacement(replacement: Replacement, result: FieldSessionCommit) {
     const { document, workspace, activate, customCodeGrants, scope, revision } = replacement;
-    this.finishPropertyGesture();
+    this.gestures.finish();
     this.resetProbeContext();
     this.recordCustomActivation(document, true, activate, [], customCodeGrants);
     if (scope === 'living') {
@@ -1990,7 +1918,7 @@ export class MainController {
     }
     this.accept(result, applied.document, plan.workspace, plan.revision);
     if (history === 'record') {
-      this.recordPropertyEdit(edits[0], before, applied.document, applied.inverse, beforePermissions);
+      this.gestures.record(edits[0], before, applied.document, applied.inverse, beforePermissions);
     } else if (structural) {
       const forward = operations.map((operation): FieldEditOperation => {
         if (operation.kind !== 'insert-object' || operation.index !== undefined) {
@@ -2012,13 +1940,13 @@ export class MainController {
         forward,
         inverse: applied.inverse,
         codeGrants: {
-          forward: this.codeGrants(forward, applied.document, this.activatedCustomCode.value),
-          inverse: this.codeGrants(applied.inverse, before, beforePermissions),
+          forward: this.gestures.codeGrants(forward, applied.document, this.activatedCustomCode.value),
+          inverse: this.gestures.codeGrants(applied.inverse, before, beforePermissions),
         },
       });
       this.historyRevision.value++;
     } else if (history === 'baseline') {
-      this.finishPropertyGesture();
+      this.gestures.finish();
       this.history.clear(scope);
       this.historyRevision.value++;
     }
@@ -2090,14 +2018,14 @@ export class MainController {
           activeEdits = [];
           continue;
         }
-        if (this.acceptedPropertyGesture && this.acceptedPropertyGesture.gesture !== this.propertyGesture) {
-          this.finishPropertyGesture();
+        if (this.gestures.acceptedGesture && this.gestures.acceptedGesture !== this.propertyGesture) {
+          this.gestures.finish();
         }
         if (head?.kind === 'history') {
           const request = head;
           this.commands.shift();
           this.commands.startHistory(request);
-          this.finishPropertyGesture();
+          this.gestures.finish();
           try {
             const token =
               request.direction === 'undo'
@@ -2192,11 +2120,11 @@ export class MainController {
     } finally {
       this.draining = false;
       if (
-        this.acceptedPropertyGesture &&
-        this.acceptedPropertyGesture.gesture !== this.propertyGesture &&
-        !this.commands.hasEditInGesture(this.acceptedPropertyGesture.gesture)
+        this.gestures.acceptedGesture &&
+        this.gestures.acceptedGesture !== this.propertyGesture &&
+        !this.commands.hasEditInGesture(this.gestures.acceptedGesture)
       ) {
-        this.finishPropertyGesture();
+        this.gestures.finish();
       }
       this.busy.value = false;
       void this.probes.capture();
@@ -2213,9 +2141,8 @@ export class MainController {
     }
   }
   private setLook(look: LookSettings, lookId: string) {
-    const w = this.workspace.value,
-      active = w.experiments.active;
-    this.updateWorkspace({ ...w, modes: { ...w.modes, [active]: { ...w.modes[active], look, lookId } } });
+    const w = this.workspace.value;
+    this.updateWorkspace(withLookSettings(w, w.experiments.active, look, lookId));
   }
   private loadScene(id: string, seed: number) {
     const replacement = this.commands.latestReplacement;
@@ -2308,12 +2235,7 @@ export class MainController {
         return;
       case 'experiment':
         this.pendingTicks = 0;
-        this.updateWorkspace({
-          ...w,
-          experiments: { ...w.experiments, active: intent.mode },
-          selection: [],
-          probes: { point: null, line: null, recording: false },
-        });
+        this.updateWorkspace(withActiveExperiment(w, intent.mode));
         return;
       case 'scene':
         this.loadScene(intent.id, crypto.getRandomValues(new Uint32Array(1))[0]);
@@ -2330,67 +2252,48 @@ export class MainController {
         return;
       case 'playing':
         this.pendingTicks = 0;
-        this.updateWorkspace({ ...w, playback: { ...w.playback, playing: intent.value } });
+        this.updateWorkspace(withPlaying(w, intent.value));
         return;
       case 'step':
         this.pendingTicks = Math.min(6, this.pendingTicks + 1);
         void this.drain();
         return;
       case 'speed':
-        this.updateWorkspace({ ...w, playback: { ...w.playback, speed: intent.value } });
+        this.updateWorkspace(withSpeed(w, intent.value));
         return;
       case 'tool':
-        this.updateWorkspace({ ...w, tool: intent.tool });
+        this.updateWorkspace(withTool(w, intent.tool));
         return;
       case 'zoom':
-        this.updateWorkspace({ ...w, camera: { ...w.camera, zoom: intent.value } });
+        this.updateWorkspace(withZoom(w, intent.value));
         return;
       case 'fit-camera':
-        this.updateWorkspace({ ...w, camera: { x: 0.5, y: 0.5, zoom: 1 } });
+        this.updateWorkspace(withFittedCamera(w));
         return;
-      case 'comparison': {
-        const primary = copyViewBinding(mode.primary);
-        const comparison = intent.enabled
-          ? (mode.comparison ??
-            (primary.kind === 'scalar'
-              ? {
-                  ...primary,
-                  shadingOverride:
-                    mode.look.shading === 'heatmap' ? ('solid' as const) : ('heatmap' as const),
-                }
-              : primary))
-          : null;
-        this.updateWorkspace({ ...w, modes: { ...w.modes, [active]: { ...mode, comparison } } });
+      case 'comparison':
+        this.updateWorkspace(withComparison(w, intent.enabled));
         return;
-      }
-      case 'comparison-shading':
-        if (mode.comparison?.kind === 'scalar') {
-          this.updateWorkspace({
-            ...w,
-            modes: {
-              ...w.modes,
-              [active]: { ...mode, comparison: { ...mode.comparison, shadingOverride: intent.shading } },
-            },
-          });
+      case 'comparison-shading': {
+        const next = withComparisonShading(w, intent.shading);
+        if (next !== w) {
+          this.updateWorkspace(next);
         }
         return;
+      }
       case 'keep-look':
-        this.updateWorkspace({ ...w, keepCurrentLook: intent.value });
+        this.updateWorkspace(withKeepCurrentLook(w, intent.value));
         return;
       case 'analysis-samples':
         this.updateWorkspace(withPreferredAnalysisSamples(w, intent.samples));
         return;
       case 'edit-handles':
-        this.updateWorkspace({ ...w, editHandles: intent.value });
+        this.updateWorkspace(withEditHandles(w, intent.value));
         return;
       case 'diagram':
-        this.updateWorkspace({ ...w, diagram: intent.value });
+        this.updateWorkspace(withDiagram(w, intent.value));
         return;
       case 'brush':
-        this.updateWorkspace({
-          ...w,
-          modes: { ...w.modes, painted: { ...w.modes.painted, brushValue: intent.value } },
-        });
+        this.updateWorkspace(withBrushValue(w, intent.value));
         return;
       case 'paint-pattern':
         if (active !== 'painted') {
@@ -2424,42 +2327,15 @@ export class MainController {
         );
         return;
       case 'look-settings':
-        this.updateWorkspace({
-          ...w,
-          modes: {
-            ...w.modes,
-            [intent.mode]: { ...w.modes[intent.mode], look: intent.look, lookId: 'custom' },
-          },
-        });
+        this.updateWorkspace(withLookSettings(w, intent.mode, intent.look, 'custom'));
         return;
-      case 'scalar-policy':
-        {
-          const key = fieldRefKey(intent.policy.output);
-          const requested = w.scalarPolicies.find((policy) => fieldRefKey(policy.output) === key);
-          const shown = this.displayWorkspace.scalarPolicies.find(
-            (policy) => fieldRefKey(policy.output) === key,
-          );
-          if (!requested || !shown) {
-            return;
-          }
-          const thresholdExplicit = intent.policy.threshold !== shown.threshold;
-          const boundsExplicit =
-            intent.policy.bounds.min !== shown.bounds.min || intent.policy.bounds.max !== shown.bounds.max;
-          const policy = {
-            ...intent.policy,
-            // UI intents carry the displayed effective values. Keep requested recipe settings
-            // separate unless the numeric channel itself was edited.
-            threshold: thresholdExplicit ? intent.policy.threshold : requested.threshold,
-            bounds: boundsExplicit ? intent.policy.bounds : requested.bounds,
-          };
-          this.updateWorkspace({
-            ...w,
-            scalarPolicies: w.scalarPolicies.map((candidate) =>
-              fieldRefKey(candidate.output) === key ? policy : candidate,
-            ),
-          });
+      case 'scalar-policy': {
+        const next = withEditedScalarPolicy(w, this.displayWorkspace.scalarPolicies, intent.policy);
+        if (next !== w) {
+          this.updateWorkspace(next);
         }
         return;
+      }
       case 'look': {
         const provenance = mode.provenance,
           reference = sceneLookReference(
@@ -2469,47 +2345,13 @@ export class MainController {
         this.setLook(createLook(intent.id, reference), intent.id);
         return;
       }
-      case 'select-output': {
-        const output = intent.output;
-        const primary =
-          output.kind === 'scalar'
-            ? { kind: 'scalar' as const, output }
-            : output.kind === 'complex'
-              ? { kind: 'phase-density' as const, output, densityBounds: [0, 1] as const }
-              : {
-                  kind: 'velocity' as const,
-                  output,
-                  appearance: {
-                    arrows: true,
-                    tracers: true,
-                    arrowDensity: 3,
-                    arrowColor: '#75f1d1',
-                    tracerColor: '#e5eaff',
-                    tracerRadiusCss: 1.5,
-                  },
-                };
-        this.updateWorkspace({
-          ...w,
-          modes: { ...w.modes, [active]: { ...mode, primary, inspectedCell: null } },
-          scalarPolicies:
-            output.kind === 'scalar' &&
-            !w.scalarPolicies.some((policy) => fieldRefKey(policy.output) === fieldRefKey(output))
-              ? [...w.scalarPolicies, defaultScalarOutputPolicy(output)]
-              : w.scalarPolicies,
-        });
+      case 'select-output':
+        this.updateWorkspace(withSelectedOutput(w, intent.output));
         return;
-      }
       case 'fit-threshold': {
-        const policy = w.scalarPolicies.find(
-          (candidate) => fieldRefKey(candidate.output) === fieldRefKey(intent.output),
-        );
-        if (policy) {
-          this.updateWorkspace({
-            ...w,
-            scalarPolicies: w.scalarPolicies.map((candidate) =>
-              candidate === policy ? { ...policy, rangeMode: 'auto', autoThreshold: true } : candidate,
-            ),
-          });
+        const next = withFittedThreshold(w, intent.output);
+        if (next !== w) {
+          this.updateWorkspace(next);
         }
         return;
       }

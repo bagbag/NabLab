@@ -250,6 +250,155 @@ export function withPreferredAnalysisSamples(workspace: MainWorkspace, samples: 
   return { ...retained, preferredAnalysisSamples: samples };
 }
 
+// Named intent reducers: pure workspace rewrites, tested without a session. A reducer whose intent
+// does not apply returns its input, so callers can skip an update by identity.
+export function withActiveExperiment(workspace: MainWorkspace, active: 'painted' | 'living'): MainWorkspace {
+  return {
+    ...workspace,
+    experiments: { ...workspace.experiments, active },
+    selection: [],
+    probes: { point: null, line: null, recording: false },
+  };
+}
+export function withPlaying(workspace: MainWorkspace, playing: boolean): MainWorkspace {
+  return { ...workspace, playback: { ...workspace.playback, playing } };
+}
+export function withSpeed(workspace: MainWorkspace, speed: number): MainWorkspace {
+  return { ...workspace, playback: { ...workspace.playback, speed } };
+}
+export function withTool(workspace: MainWorkspace, tool: MainWorkspace['tool']): MainWorkspace {
+  return { ...workspace, tool };
+}
+export function withZoom(workspace: MainWorkspace, zoom: number): MainWorkspace {
+  return { ...workspace, camera: { ...workspace.camera, zoom } };
+}
+export function withFittedCamera(workspace: MainWorkspace): MainWorkspace {
+  return { ...workspace, camera: { x: 0.5, y: 0.5, zoom: 1 } };
+}
+export function withKeepCurrentLook(workspace: MainWorkspace, keepCurrentLook: boolean): MainWorkspace {
+  return { ...workspace, keepCurrentLook };
+}
+export function withEditHandles(workspace: MainWorkspace, editHandles: boolean): MainWorkspace {
+  return { ...workspace, editHandles };
+}
+export function withDiagram(workspace: MainWorkspace, diagram: boolean): MainWorkspace {
+  return { ...workspace, diagram };
+}
+export function withBrushValue(workspace: MainWorkspace, brushValue: number): MainWorkspace {
+  return { ...workspace, modes: { ...workspace.modes, painted: { ...workspace.modes.painted, brushValue } } };
+}
+/** Enabling copies the active primary binding, reusing a retained comparison; scalar comparisons start in the other shading. */
+export function withComparison(workspace: MainWorkspace, enabled: boolean): MainWorkspace {
+  const active = workspace.experiments.active,
+    mode = workspace.modes[active],
+    primary = copyViewBinding(mode.primary);
+  const comparison = enabled
+    ? (mode.comparison ??
+      (primary.kind === 'scalar'
+        ? {
+            ...primary,
+            shadingOverride: mode.look.shading === 'heatmap' ? ('solid' as const) : ('heatmap' as const),
+          }
+        : primary))
+    : null;
+  return { ...workspace, modes: { ...workspace.modes, [active]: { ...mode, comparison } } };
+}
+export function withComparisonShading(workspace: MainWorkspace, shadingOverride: FieldView): MainWorkspace {
+  const active = workspace.experiments.active,
+    mode = workspace.modes[active];
+  return mode.comparison?.kind === 'scalar'
+    ? {
+        ...workspace,
+        modes: {
+          ...workspace.modes,
+          [active]: { ...mode, comparison: { ...mode.comparison, shadingOverride } },
+        },
+      }
+    : workspace;
+}
+export function withLookSettings(
+  workspace: MainWorkspace,
+  mode: 'painted' | 'living',
+  look: LookSettings,
+  lookId: string,
+): MainWorkspace {
+  return { ...workspace, modes: { ...workspace.modes, [mode]: { ...workspace.modes[mode], look, lookId } } };
+}
+/**
+ * Applies a policy edited in the UI. The UI carries displayed (effective) values; a channel keeps the
+ * requested recipe value unless the numeric channel itself differs from what was shown.
+ */
+export function withEditedScalarPolicy(
+  workspace: MainWorkspace,
+  shown: readonly ScalarOutputPolicy[],
+  edited: ScalarOutputPolicy,
+): MainWorkspace {
+  const key = fieldRefKey(edited.output),
+    requested = workspace.scalarPolicies.find((policy) => fieldRefKey(policy.output) === key),
+    displayed = shown.find((policy) => fieldRefKey(policy.output) === key);
+  if (!requested || !displayed) {
+    return workspace;
+  }
+  const policy = {
+    ...edited,
+    threshold: edited.threshold !== displayed.threshold ? edited.threshold : requested.threshold,
+    bounds:
+      edited.bounds.min !== displayed.bounds.min || edited.bounds.max !== displayed.bounds.max
+        ? edited.bounds
+        : requested.bounds,
+  };
+  return {
+    ...workspace,
+    scalarPolicies: workspace.scalarPolicies.map((candidate) =>
+      fieldRefKey(candidate.output) === key ? policy : candidate,
+    ),
+  };
+}
+/** Binds the active mode to an output with that family's default view, and adds a scalar's default policy. */
+export function withSelectedOutput(workspace: MainWorkspace, output: FieldRef): MainWorkspace {
+  const active = workspace.experiments.active,
+    mode = workspace.modes[active];
+  const primary: ViewBinding =
+    output.kind === 'scalar'
+      ? { kind: 'scalar', output }
+      : output.kind === 'complex'
+        ? { kind: 'phase-density', output, densityBounds: [0, 1] }
+        : {
+            kind: 'velocity',
+            output,
+            appearance: {
+              arrows: true,
+              tracers: true,
+              arrowDensity: 3,
+              arrowColor: '#75f1d1',
+              tracerColor: '#e5eaff',
+              tracerRadiusCss: 1.5,
+            },
+          };
+  return {
+    ...workspace,
+    modes: { ...workspace.modes, [active]: { ...mode, primary, inspectedCell: null } },
+    scalarPolicies:
+      output.kind === 'scalar' &&
+      !workspace.scalarPolicies.some((policy) => fieldRefKey(policy.output) === fieldRefKey(output))
+        ? [...workspace.scalarPolicies, defaultScalarOutputPolicy(output)]
+        : workspace.scalarPolicies,
+  };
+}
+export function withFittedThreshold(workspace: MainWorkspace, output: FieldRef): MainWorkspace {
+  const policy = workspace.scalarPolicies.find(
+    (candidate) => fieldRefKey(candidate.output) === fieldRefKey(output),
+  );
+  return policy
+    ? {
+        ...workspace,
+        scalarPolicies: workspace.scalarPolicies.map((candidate) =>
+          candidate === policy ? { ...policy, rangeMode: 'auto', autoThreshold: true } : candidate,
+        ),
+      }
+    : workspace;
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
