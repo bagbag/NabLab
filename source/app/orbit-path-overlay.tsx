@@ -8,8 +8,7 @@ export type OrbitPathOverlayProps = Readonly<{
 
 export function OrbitPathOverlay({ paths, view }: OrbitPathOverlayProps) {
   const { cssWidth, cssHeight } = view.raster;
-  const scaleX = view.span * view.camera.zoom * cssWidth,
-    scaleY = view.span * view.camera.zoom * cssHeight;
+  const scale = view.pixelsPerWorld;
   return (
     <svg
       xmlns='http://www.w3.org/2000/svg'
@@ -26,15 +25,13 @@ export function OrbitPathOverlay({ paths, view }: OrbitPathOverlayProps) {
         pointerEvents: 'none',
         background: 'transparent',
         overflow: 'hidden',
-        clipPath: `inset(${view.origin * 100}%)`,
       }}
     >
       {paths.map(({ id, orbit, color }) => {
         const center = viewWorldToCss(view, { x: orbit.cx, y: orbit.cy });
         const cosine = Math.cos(orbit.angle),
           sine = Math.sin(orbit.angle);
-        // Rotate in world space before the possibly non-square CSS projection.
-        const matrix = [scaleX * cosine, scaleY * sine, -scaleX * sine, scaleY * cosine, center.x, center.y];
+        const matrix = [scale * cosine, scale * sine, -scale * sine, scale * cosine, center.x, center.y];
         return (
           <ellipse
             key={id}

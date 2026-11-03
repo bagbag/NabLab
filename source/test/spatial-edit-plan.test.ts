@@ -103,7 +103,7 @@ test('single leaf handles use accepted nested poses and fixed CSS lengths across
   expect(size.line!.lengthCss).toBeLessThanOrEqual(64);
   expect(rotate.line!.lengthCss).toBe(size.line!.lengthCss + 20);
   expect(plan.handles.map(({ css }) => css)).toEqual(dprPlan.handles.map(({ css }) => css));
-  expect(plan.members[0].radiusCss.x).toBeCloseTo(dprPlan.members[0].radiusCss.x, 12);
+  expect(plan.members[0].radiusCss).toBeCloseTo(dprPlan.members[0].radiusCss, 12);
   expect(plan.highlightedIds).toEqual(['leaf']);
   const strength = spatialHandleAtCssLength(
     view(),

@@ -270,12 +270,13 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       );
     }
     const spacing = [80, 54, 36, 26, 18][look.arrowDensity - 1];
-    const columns = Math.max(1, Math.ceil(request.raster.cssWidth / spacing));
-    const rows = Math.max(1, Math.ceil(request.raster.cssHeight / spacing));
-    if (columns > 64 || rows > 64) {
-      throw new FieldViewCapabilityError('Gradient arrow density exceeds the 64×64 glyph budget');
-    }
-    gradient = { columns, rows };
+    // Counts only set instances, so a large window widens the spacing to stay near 4096 glyphs.
+    const { cssWidth, cssHeight } = request.raster;
+    const fit = Math.max(1, Math.sqrt((cssWidth * cssHeight) / (spacing * spacing * 4096)));
+    gradient = {
+      columns: Math.max(1, Math.ceil(cssWidth / (spacing * fit))),
+      rows: Math.max(1, Math.ceil(cssHeight / (spacing * fit))),
+    };
   }
   const policy = request.scalarPolicy;
   const numericOutput = policy?.output ?? (output.kind === 'scalar' ? output : undefined);

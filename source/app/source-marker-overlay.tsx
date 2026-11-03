@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
-import { createViewTransform, measuredViewRaster } from '../model/view-transform';
+import { measuredViewRaster } from '../model/view-transform';
 
 export type SourceMarker = Readonly<{
   id: string;
@@ -46,15 +46,7 @@ export function SourceMarkerOverlay({
       return;
     }
     context.setTransform(canvas.width / cssWidth, 0, 0, canvas.height / cssHeight, 0, 0);
-    // Legacy markers inherit the field's plot clip; only its camera-independent inset is needed here.
-    const { origin, span } = createViewTransform(
-      { x: 0.5, y: 0.5, zoom: 1 },
-      { cssWidth, cssHeight, width: canvas.width, height: canvas.height },
-    );
     context.save();
-    context.beginPath();
-    context.rect(origin * cssWidth, origin * cssHeight, span * cssWidth, span * cssHeight);
-    context.clip();
     context.font = '11px system-ui';
     context.textAlign = 'center';
     context.textBaseline = 'alphabetic';

@@ -16,6 +16,16 @@ afterEach(() => {
   host?.remove();
 });
 
+/** The stage may settle after the first measurement, so the contract is that the raster catches up with it. */
+async function expectRasterMatchesStage(resize: { mock: { calls: unknown[][] } }, stage: HTMLElement) {
+  const difference = () => {
+    const bounds = stage.getBoundingClientRect(),
+      raster = resize.mock.calls.at(-1)![0] as ViewRaster;
+    return Math.max(Math.abs(raster.cssWidth - bounds.width), Math.abs(raster.cssHeight - bounds.height));
+  };
+  await expect.poll(difference).toBeLessThan(0.005);
+}
+
 test('comparison measures its raster while playback continues', async () => {
   await page.viewport(1600, 1200);
   host = document.createElement('div');
@@ -40,10 +50,7 @@ test('comparison measures its raster while playback continues', async () => {
     )
     .toBe(true);
   const stage = host.querySelector<HTMLElement>('[aria-label="Comparison field canvas"]')!;
-  const bounds = stage.getBoundingClientRect();
-  const last = resize.mock.calls.at(-1)!;
-  expect((last[0] as ViewRaster).cssWidth).toBeCloseTo(bounds.width);
-  expect((last[0] as ViewRaster).cssHeight).toBeCloseTo(bounds.height);
+  await expectRasterMatchesStage(resize, stage);
   expect(controller.workspace.value.playback.playing).toBe(true);
   expect(controller.error.value).toBe('');
 });
@@ -97,10 +104,7 @@ test('pre-enabled comparison measures its raster without requiring UI idleness',
       ),
     )
     .toBe(true);
-  const bounds = stage.getBoundingClientRect(),
-    last = resize.mock.calls.at(-1)!;
-  expect((last[0] as ViewRaster).cssWidth).toBeCloseTo(bounds.width);
-  expect((last[0] as ViewRaster).cssHeight).toBeCloseTo(bounds.height);
+  await expectRasterMatchesStage(resize, stage);
   expect(controller.workspace.value.playback.playing).toBe(true);
   expect(controller.error.value).toBe('');
 });

@@ -148,7 +148,7 @@ test('DPR and fractional size updates preserve CSS radius/font, canvas identity 
   expect([stage.width, stage.height]).toEqual([73, 51]);
 });
 
-test('inherits the legacy plot clip without moving edge or offscreen marker anchors', async () => {
+test('draws to the window edge without moving edge or offscreen marker anchors', async () => {
   const { arcs, text } = captureDrawing();
   const { canvas, update } = mount({
     ...props,
@@ -179,7 +179,7 @@ test('inherits the legacy plot clip without moving edge or offscreen marker anch
       [120, 7],
       [120, 233],
     ].map(([x, y]) => alpha(x, y)),
-  ).toEqual([0, 0, 0, 0]);
+  ).toEqual([255, 255, 255, 255]);
   expect(
     [
       [8, 120],
@@ -191,7 +191,7 @@ test('inherits the legacy plot clip without moving edge or offscreen marker anch
   text.length = 0;
   update({ ...props, cssHeight: 240, dpr: 2, markers: [{ ...marker, x: 7, y: 120, label: '' }] });
   await expect.poll(() => text.length).toBe(1);
-  expect(alpha(7, 120)).toBe(0);
+  expect(alpha(7, 120)).toBe(255);
   expect(alpha(8, 120)).toBe(255);
 });
 

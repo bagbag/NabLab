@@ -241,7 +241,9 @@
   }
 
   .main-explorer .explorer-stage {
-    width: min(100%, 100cqh);
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
   }
 
   .main-explorer .explorer-view-grid--comparison > div:not(.explorer-stage) {

@@ -18,19 +18,26 @@ export function measuredViewRaster(
 export type ViewTransform = Readonly<{
   camera: ViewCamera;
   raster: ViewRaster;
-  origin: number;
-  span: number;
+  /** CSS pixels per world unit, the one scale on both axes: zoom 1 fits the scene to the shorter side. */
+  pixelsPerWorld: number;
 }>;
 
-/** Matches main.ts view/world equations; inset is based on CSS width on both axes. */
+export const viewZoomRange = Object.freeze({ min: 0.25, max: 32 });
+/** Float32 spacing passes a device pixel near |128| at zoom 32, so the center stays well inside that. */
+export const viewCenterLimit = 64;
+
+export function clampViewCenter(value: number): number {
+  return Math.max(-viewCenterLimit, Math.min(viewCenterLimit, value));
+}
+
 export function createViewTransform(camera: ViewCamera, raster: ViewRaster): ViewTransform {
   if (
     !camera ||
     ![camera.x, camera.y, camera.zoom].every(Number.isFinite) ||
-    camera.zoom < 1 ||
-    camera.zoom > 32
+    camera.zoom < viewZoomRange.min ||
+    camera.zoom > viewZoomRange.max
   ) {
-    throw Error('View camera requires finite center and zoom 1–32');
+    throw Error(`View camera requires finite center and zoom ${viewZoomRange.min}–${viewZoomRange.max}`);
   }
   if (
     !raster ||
@@ -39,33 +46,31 @@ export function createViewTransform(camera: ViewCamera, raster: ViewRaster): Vie
   ) {
     throw Error('View raster requires positive CSS sizes and integer physical sizes');
   }
-  const origin = Math.min(8, raster.cssWidth / 4) / raster.cssWidth;
-  return { camera: { ...camera }, raster: { ...raster }, origin, span: 1 - 2 * origin };
+  return {
+    camera: { ...camera },
+    raster: { ...raster },
+    pixelsPerWorld: Math.min(raster.cssWidth, raster.cssHeight) * camera.zoom,
+  };
 }
 
 export function viewWorldToCss(view: ViewTransform, point: ViewPoint): ViewPoint {
-  const axis = (value: number, center: number) =>
-    view.origin + view.span * (0.5 + (value - center) * view.camera.zoom);
   return {
-    x: axis(point.x, view.camera.x) * view.raster.cssWidth,
-    y: axis(point.y, view.camera.y) * view.raster.cssHeight,
+    x: view.raster.cssWidth / 2 + (point.x - view.camera.x) * view.pixelsPerWorld,
+    y: view.raster.cssHeight / 2 + (point.y - view.camera.y) * view.pixelsPerWorld,
   };
 }
 
 export function viewCssToWorld(view: ViewTransform, point: ViewPoint): ViewPoint {
-  const axis = (value: number, size: number, center: number) =>
-    center + ((value / size - view.origin) / view.span - 0.5) / view.camera.zoom;
   return {
-    x: axis(point.x, view.raster.cssWidth, view.camera.x),
-    y: axis(point.y, view.raster.cssHeight, view.camera.y),
+    x: view.camera.x + (point.x - view.raster.cssWidth / 2) / view.pixelsPerWorld,
+    y: view.camera.y + (point.y - view.raster.cssHeight / 2) / view.pixelsPerWorld,
   };
 }
 
-/** Three vec4 slots: origin/span/center, zoom/physical raster/CSS width, CSS height/pad. */
 export function packViewTransform(view: ViewTransform): Float32Array<ArrayBuffer> {
   const packed = Float32Array.from([
-    view.origin,
-    view.span,
+    view.pixelsPerWorld,
+    0,
     view.camera.x,
     view.camera.y,
     view.camera.zoom,
@@ -77,7 +82,7 @@ export function packViewTransform(view: ViewTransform): Float32Array<ArrayBuffer
     0,
     0,
   ]);
-  if (![...packed].every(Number.isFinite) || packed[1] <= 0 || packed[7] <= 0 || packed[8] <= 0) {
+  if (![...packed].every(Number.isFinite) || packed[0] <= 0 || packed[7] <= 0 || packed[8] <= 0) {
     throw Error('View transform is not representable in Float32');
   }
   return packed;

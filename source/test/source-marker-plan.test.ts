@@ -217,18 +217,18 @@ test('clip gates all four edges in CSS pixels while partially clipped marker cen
     marker('bottom', 120, 234.75),
   ];
   for (const [point, id] of [
-    [{ x: 8, y: 120 }, 'left'],
-    [{ x: 232, y: 120 }, 'right'],
-    [{ x: 120, y: 8 }, 'top'],
-    [{ x: 120, y: 232 }, 'bottom'],
+    [{ x: 0, y: 120 }, 'left'],
+    [{ x: 240, y: 120 }, 'right'],
+    [{ x: 120, y: 0 }, 'top'],
+    [{ x: 120, y: 240 }, 'bottom'],
   ] as const) {
     expect(hitSourceMarker(markers, view, point)).toBe(id);
   }
   for (const point of [
-    { x: 7.99, y: 120 },
-    { x: 232.01, y: 120 },
-    { x: 120, y: 7.99 },
-    { x: 120, y: 232.01 },
+    { x: -0.01, y: 120 },
+    { x: 240.01, y: 120 },
+    { x: 120, y: -0.01 },
+    { x: 120, y: 240.01 },
   ]) {
     expect(hitSourceMarker(markers, view, point)).toBeUndefined();
   }
@@ -238,8 +238,8 @@ test('clip gates all four edges in CSS pixels while partially clipped marker cen
     width: 480,
     height: 240,
   });
-  expect(hitSourceMarker([marker('top', 100, 2)], rectangular, { x: 100, y: 4 })).toBe('top');
-  expect(hitSourceMarker([marker('top', 100, 2)], rectangular, { x: 100, y: 3.99 })).toBeUndefined();
+  expect(hitSourceMarker([marker('top', 100, 2)], rectangular, { x: 100, y: 0 })).toBe('top');
+  expect(hitSourceMarker([marker('top', 100, 2)], rectangular, { x: 100, y: -0.01 })).toBeUndefined();
 });
 
 test('does not select offscreen or nonfinite anchors and propagates missing committed-pose failures', () => {

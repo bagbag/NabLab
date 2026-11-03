@@ -555,7 +555,8 @@ test('world-space vectors retain their basis while a rotated lattice controls sp
     ),
     span: FieldViewRoot = {
       ...baseRoot,
-      frame: { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 },
+      // Sized so the central arrow cells, at world 0.375 and 0.625, sample inside the rotated lattice.
+      frame: { x: 0.5, y: 0.5, size: 7 / 16, rotation: Math.PI / 2 },
     };
   await renderer.render(span, input, () => frame.gpu);
   expect(await redCount(frame, 258, 112, 97)).toBeGreaterThan(0);

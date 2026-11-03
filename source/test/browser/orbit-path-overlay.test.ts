@@ -188,7 +188,7 @@ test('DPI/camera updates retain SVG and ellipse identity and a one CSS pixel tra
   expect([svg.width.baseVal.value, svg.height.baseVal.value]).toEqual([240, 240]);
   const targetEdge = 165.5,
     row = 120,
-    normalizedEdge = (targetEdge / view.raster.cssWidth - view.origin) / view.span;
+    normalizedEdge = targetEdge / view.raster.cssWidth;
   for (const ratio of [1, 2]) {
     const cameraX = 0.5 + path.orbit.rx - (normalizedEdge - 0.5) / ratio,
       nextView = createViewTransform(
@@ -201,8 +201,8 @@ test('DPI/camera updates retain SVG and ellipse identity and a one CSS pixel tra
     expect(ellipse.getAttribute('vector-effect')).toBe('non-scaling-stroke');
     // Align the tangent to the same pixel phase at both zooms.
     const center = viewWorldToCss(nextView, { x: path.orbit.cx, y: path.orbit.cy }),
-      scaleX = nextView.span * nextView.camera.zoom * nextView.raster.cssWidth,
-      scaleY = nextView.span * nextView.camera.zoom * nextView.raster.cssHeight,
+      scaleX = nextView.pixelsPerWorld,
+      scaleY = nextView.pixelsPerWorld,
       edge = center.x + scaleX * path.orbit.rx;
     const pixels = await rasterize(svg);
     const reference = referenceEllipse(center, scaleX * path.orbit.rx, scaleY * path.orbit.ry);
@@ -221,17 +221,17 @@ test('DPI/camera updates retain SVG and ellipse identity and a one CSS pixel tra
   expect([stage.width, stage.height]).toEqual([73, 51]);
 });
 
-test('clips at the canonical plot without relocating paths and empty toggles preserve layout and pointer pass-through', async () => {
+test('reaches the window edge without relocating paths and empty toggles preserve layout and pointer pass-through', async () => {
   const edgePath = { ...path, orbit: { ...path.orbit, cx: -0.05, cy: 0.5 } };
   const { svg, stage, update } = mount({ paths: [edgePath], view });
   const ellipse = svg.querySelector('ellipse')!;
-  expect(ellipse.getCTM()!.e).toBeCloseTo(-3.2, 5);
+  expect(ellipse.getCTM()!.e).toBeCloseTo(-12, 5);
   const bounds = host!.getBoundingClientRect().toJSON();
   const style = getComputedStyle(svg);
   expect(style.position).toBe('absolute');
   expect(style.pointerEvents).toBe('none');
   expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
-  expect(style.clipPath).toBe('inset(3.33333%)');
+  expect(style.clipPath).toBe('none');
   expect(svg.getAttribute('aria-hidden')).toBe('true');
   expect(document.elementFromPoint(bounds.x + 20, bounds.y + 120)).toBe(stage);
   const pixels = await rasterize(svg);
@@ -248,7 +248,7 @@ test('clips at the canonical plot without relocating paths and empty toggles pre
     }
   }
   expect(inside).toBeGreaterThan(0);
-  expect(outside).toBe(0);
+  expect(outside).toBeGreaterThan(0);
   update({ paths: [], view });
   expect(svg.querySelectorAll('ellipse')).toHaveLength(0);
   const empty = await rasterize(svg);
@@ -260,7 +260,7 @@ test('clips at the canonical plot without relocating paths and empty toggles pre
   expect(svg.querySelectorAll('ellipse')).toHaveLength(1);
 });
 
-test('separate overlay roots have local clips without shared fragment identities', () => {
+test('separate overlay roots have no shared fragment identities', () => {
   const { svg } = mount({ paths: [path], view });
   const other = document.createElement('div');
   host!.append(other);
@@ -273,8 +273,8 @@ test('separate overlay roots have local clips without shared fragment identities
     });
     other.style.cssText = 'position:relative;width:120px;height:60px';
     render(h(OrbitPathOverlay, { paths: [path], view: otherView }), other);
-    expect(getComputedStyle(other.querySelector('svg')!).clipPath).toBe('inset(6.66667%)');
-    expect(getComputedStyle(svg).clipPath).toBe('inset(3.33333%)');
+    expect(getComputedStyle(other.querySelector('svg')!).clipPath).toBe('none');
+    expect(getComputedStyle(svg).clipPath).toBe('none');
     expect(host!.querySelectorAll('[id], [clip-path]')).toHaveLength(0);
   } finally {
     render(null, other);

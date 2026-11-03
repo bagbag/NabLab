@@ -23,7 +23,6 @@ export function SpatialEditOverlay({ plan, view }: SpatialEditOverlayProps) {
       style={{
         width: '100%',
         height: '100%',
-        clipPath: `inset(${view.origin * 100}%)`,
       }}
     >
       {plan?.boundsCss && (

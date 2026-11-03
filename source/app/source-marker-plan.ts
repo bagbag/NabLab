@@ -51,10 +51,10 @@ export function hitSourceMarker(
   if (
     !Number.isFinite(cssPoint.x) ||
     !Number.isFinite(cssPoint.y) ||
-    cssPoint.x < view.origin * cssWidth ||
-    cssPoint.x > (view.origin + view.span) * cssWidth ||
-    cssPoint.y < view.origin * cssHeight ||
-    cssPoint.y > (view.origin + view.span) * cssHeight
+    cssPoint.x < 0 ||
+    cssPoint.x > cssWidth ||
+    cssPoint.y < 0 ||
+    cssPoint.y > cssHeight
   ) {
     return undefined;
   }

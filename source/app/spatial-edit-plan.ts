@@ -44,7 +44,7 @@ export type SpatialEditMember = Readonly<{
   world: ViewPoint;
   css: ViewPoint;
   radiusWorld: number;
-  radiusCss: ViewPoint;
+  radiusCss: number;
 }>;
 export type SpatialEditPlan = Readonly<{
   targets: readonly SpatialEditTarget[];
@@ -88,23 +88,17 @@ export function spatialHandleAtCssLength(
   angle: number,
   lengthCss: number,
 ): Readonly<{ world: ViewPoint; css: ViewPoint }> {
-  const axis = {
-      x: Math.cos(angle) * view.raster.cssWidth,
-      y: Math.sin(angle) * view.raster.cssHeight,
-    },
-    magnitude = Math.hypot(axis.x, axis.y);
-  if (!Number.isFinite(lengthCss) || lengthCss < 0 || !Number.isFinite(magnitude) || magnitude === 0) {
+  if (!Number.isFinite(lengthCss) || lengthCss < 0) {
     throw Error('Spatial handle requires a finite nonnegative CSS length');
   }
   const css = {
-    x: centerCss.x + (axis.x / magnitude) * lengthCss,
-    y: centerCss.y + (axis.y / magnitude) * lengthCss,
+    x: centerCss.x + Math.cos(angle) * lengthCss,
+    y: centerCss.y + Math.sin(angle) * lengthCss,
   };
-  const scale = view.span * view.camera.zoom;
   return {
     world: {
-      x: centerWorld.x + (css.x - centerCss.x) / (view.raster.cssWidth * scale),
-      y: centerWorld.y + (css.y - centerCss.y) / (view.raster.cssHeight * scale),
+      x: centerWorld.x + (css.x - centerCss.x) / view.pixelsPerWorld,
+      y: centerWorld.y + (css.y - centerCss.y) / view.pixelsPerWorld,
     },
     css,
   };
@@ -259,10 +253,7 @@ export function planSpatialEdit(request: SpatialEditPlanRequest): SpatialEditPla
       world,
       css: viewWorldToCss(request.view, world),
       radiusWorld: radius,
-      radiusCss: {
-        x: radius * request.view.raster.cssWidth * request.view.span * request.view.camera.zoom,
-        y: radius * request.view.raster.cssHeight * request.view.span * request.view.camera.zoom,
-      },
+      radiusCss: radius * request.view.pixelsPerWorld,
     })),
     primary = targets.length === 1 ? targets[0] : undefined,
     axisAngle = primary?.worldFrame.rotation ?? 0,
@@ -294,10 +285,7 @@ export function planSpatialEdit(request: SpatialEditPlanRequest): SpatialEditPla
       y: origin.y + sine * x + cosine * y,
     })),
     boundsVisible = primary?.kind === 'group' || targets.length > 1,
-    memberCssScale = Math.hypot(
-      Math.cos(axisAngle) * request.view.raster.cssWidth * request.view.span * request.view.camera.zoom,
-      Math.sin(axisAngle) * request.view.raster.cssHeight * request.view.span * request.view.camera.zoom,
-    ),
+    memberCssScale = request.view.pixelsPerWorld,
     sizeLength =
       primary?.kind === 'group'
         ? groupSizeHandleCss

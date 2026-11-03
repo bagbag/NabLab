@@ -45,8 +45,8 @@ test('keeps all 289 readable integer nodes, exact CSS anchors and aligned world 
   expect(plan.worldPoints[0]).toEqual([0, 0]);
   expect(plan.worldPoints[1]).toEqual([1 / 16, 0]);
   expect(plan.worldPoints.at(-1)).toEqual([1, 1]);
-  expect(plan.positions[0]).toEqual({ x: 8, y: 8 });
-  expect(plan.positions.at(-1)).toEqual({ x: 648, y: 648 });
+  expect(plan.positions[0]).toEqual({ x: 0, y: 0 });
+  expect(plan.positions.at(-1)).toEqual({ x: 656, y: 656 });
   expect(new Set(plan.points.map((point) => point.join(','))).size).toBe(289);
 });
 
@@ -90,11 +90,11 @@ test('dense 1024 lattices retain readable coverage above 256 without planning th
     ),
   });
   const plan = planSampleValues(input)!;
-  expect(plan.points).toHaveLength(625);
+  expect(plan.points).toHaveLength(676);
   expect(plan.points[0]).toEqual([0, 0]);
   expect(plan.points.at(-1)).toEqual([1023, 1023]);
-  expect(plan.positions[0]).toEqual({ x: 8, y: 8 });
-  expect(plan.positions.at(-1)).toEqual({ x: 1016, y: 1016 });
+  expect(plan.positions[0]).toEqual({ x: 0, y: 0 });
+  expect(plan.positions.at(-1)).toEqual({ x: 1024, y: 1024 });
 });
 
 test('density uses the actual formatted sign/width and the legacy 40px spacing floor', () => {
@@ -116,14 +116,14 @@ test('zoom and pan select visible integer samples through the shared camera tran
   expect(plan.points).toHaveLength(81);
   expect(plan.points[0]).toEqual([6, 2]);
   expect(plan.points.at(-1)).toEqual([14, 10]);
-  expect(plan.positions[0]).toEqual({ x: 8, y: 8 });
-  expect(plan.positions.at(-1)).toEqual({ x: 648, y: 648 });
+  expect(plan.positions[0]).toEqual({ x: 0, y: 0 });
+  expect(plan.positions.at(-1)).toEqual({ x: 656, y: 656 });
 });
 
-test('panned half-labels inside the canvas margins survive the plot inset without inward bounding', () => {
+test('panned half-labels near the canvas edges keep their exact anchors without inward bounding', () => {
   const base = request();
   const view = createViewTransform(
-    { x: (328 - 5.25) / 1280, y: (328 - 5.25) / 1280, zoom: 2 },
+    { x: (328 - 5.25) / 1312, y: (328 - 5.25) / 1312, zoom: 2 },
     base.view.raster,
   );
   const plan = planSampleValues({ ...base, view })!;
@@ -132,9 +132,8 @@ test('panned half-labels inside the canvas margins survive the plot inset withou
   expect(plan.positions[corner]).toEqual(viewWorldToCss(view, { x: 0, y: 0 }));
   expect(plan.positions[corner].x).toBeCloseTo(5.25, 10);
   expect(plan.positions[corner].y).toBeCloseTo(5.25, 10);
-  expect(plan.positions[corner].x).toBeLessThan(8);
   const opposite = createViewTransform(
-    { x: (328 + 1280 - 650.75) / 1280, y: (328 + 1280 - 650.75) / 1280, zoom: 2 },
+    { x: (328 + 1312 - 650.75) / 1312, y: (328 + 1312 - 650.75) / 1312, zoom: 2 },
     base.view.raster,
   );
   const rightPlan = planSampleValues({ ...base, view: opposite })!;
@@ -145,8 +144,8 @@ test('panned half-labels inside the canvas margins survive the plot inset withou
   expect(rightPlan.positions[last].y).toBeCloseTo(650.75, 10);
   expect(rightPlan.positions[last].x).toBeGreaterThan(648);
   for (const [center, node, edge] of [
-    [0.25625, 0, 0],
-    [0.74375, 16, 656],
+    [0.25, 0, 0],
+    [0.75, 16, 656],
   ]) {
     const boundary = createViewTransform({ x: center, y: center, zoom: 2 }, base.view.raster);
     const atBoundary = planSampleValues({ ...base, view: boundary })!;

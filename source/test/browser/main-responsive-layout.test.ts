@@ -80,7 +80,9 @@ for (const [width, height, columns] of [
     await expect.poll(() => stage.getBoundingClientRect().width).toBeGreaterThan(200);
     const bounds = stage.getBoundingClientRect();
     expect(bounds.bottom).toBeLessThanOrEqual(height + 1);
-    expect(Math.abs(bounds.width - bounds.height)).toBeLessThan(1);
+    const cell = stage.parentElement!.getBoundingClientRect();
+    expect(Math.abs(bounds.width - cell.width)).toBeLessThan(1);
+    expect(Math.abs(bounds.height - cell.height)).toBeLessThan(1);
     expect(host!.scrollHeight).toBeLessThanOrEqual(height + 1);
     const panel = host!.querySelector<HTMLElement>('.mc-field-panel')!;
     expect(getComputedStyle(panel).gridTemplateColumns.split(' ').length).toBe(columns);

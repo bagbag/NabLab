@@ -53,7 +53,7 @@ const request = (): FieldViewRequest => ({
 test('shared view transform matches the main equation and round-trips coarse/odd rasters, DPR, zoom and pan', () => {
   for (const cssWidth of [1, 17, 253, 1024]) {
     for (const dpr of [1, 1.5, 2, 3]) {
-      for (const zoom of [1, 2, 32]) {
+      for (const zoom of [0.25, 1, 2, 32]) {
         const raster = {
           cssWidth,
           cssHeight: 171,
@@ -70,17 +70,33 @@ test('shared view transform matches the main equation and round-trips coarse/odd
         ]) {
           const css = viewWorldToCss(transform, point),
             world = viewCssToWorld(transform, css);
-          const origin = Math.min(8, cssWidth / 4) / cssWidth;
-          expect(css.x).toBe((origin + (0.5 + (point.x - camera.x) * zoom) * (1 - 2 * origin)) * cssWidth);
+          const scale = Math.min(cssWidth, 171) * zoom;
+          expect(css.x).toBe(cssWidth / 2 + (point.x - camera.x) * scale);
+          expect(css.y).toBe(171 / 2 + (point.y - camera.y) * scale);
           expect(world.x).toBeCloseTo(point.x, 12);
           expect(world.y).toBeCloseTo(point.y, 12);
-          const gpuNormalized = packed[0] + packed[1] * (0.5 + (point.x - packed[2]) * packed[4]);
-          expect(Math.abs(gpuNormalized * raster.width - (css.x / cssWidth) * raster.width)).toBeLessThan(
-            0.004,
-          );
+          const gpuCss = packed[7] / 2 + (point.x - packed[2]) * packed[0];
+          expect(Math.abs((gpuCss - css.x) * (raster.width / cssWidth))).toBeLessThan(0.004);
         }
       }
     }
+  }
+});
+
+test('one scale serves both axes on wide and tall rasters, and zoom 1 fits the shorter side', () => {
+  for (const [cssWidth, cssHeight] of [
+    [2560, 1440],
+    [600, 1400],
+  ]) {
+    const raster = { cssWidth, cssHeight, width: cssWidth * 2, height: cssHeight * 2 };
+    const view = createViewTransform({ x: 0.5, y: 0.5, zoom: 1 }, raster),
+      low = viewWorldToCss(view, { x: 0, y: 0 }),
+      high = viewWorldToCss(view, { x: 1, y: 1 });
+    expect(view.pixelsPerWorld).toBe(Math.min(cssWidth, cssHeight));
+    expect(high.x - low.x).toBe(high.y - low.y);
+    expect(high.x - low.x).toBe(Math.min(cssWidth, cssHeight));
+    expect((low.x + high.x) / 2).toBe(cssWidth / 2);
+    expect((low.y + high.y) / 2).toBe(cssHeight / 2);
   }
 });
 
@@ -89,7 +105,7 @@ test('transform rejects invalid zoom/raster and copies caller metadata', () => {
     transform = createViewTransform(input.camera, input.raster);
   expect(transform.camera).not.toBe(input.camera);
   expect(transform.raster).not.toBe(input.raster);
-  for (const zoom of [0, 33, NaN]) {
+  for (const zoom of [0, 0.2, 33, NaN]) {
     expect(() => createViewTransform({ ...input.camera, zoom }, input.raster)).toThrow();
   }
   for (const width of [0, 0.5, Infinity]) {
@@ -361,13 +377,22 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
       },
     ),
   ).toThrow(/native scalar output/);
-  expect(() =>
-    prepareFieldView(root, {
-      ...a,
-      look: { ...a.look, gradient: true, arrowDensity: 5 },
-      raster: { ...a.raster, cssWidth: 1200 },
-    }),
-  ).toThrow(/64×64/);
+  for (const [cssWidth, cssHeight] of [
+    [1200, a.raster.cssHeight],
+    [2560, 1440],
+    [5120, 2880],
+    [8000, 200],
+  ]) {
+    for (const arrowDensity of [1, 3, 5]) {
+      const { columns, rows } = prepareFieldView(root, {
+        ...a,
+        look: { ...a.look, gradient: true, arrowDensity },
+        raster: { ...a.raster, cssWidth, cssHeight },
+      }).gradient!;
+      expect(columns * rows).toBeLessThanOrEqual(4096 + 2 * Math.sqrt(4096 * (cssWidth / cssHeight)) + 2);
+      expect(columns * rows).toBeGreaterThan(0);
+    }
+  }
   expect(() =>
     prepareFieldView(root, { ...a, look: { ...a.look, shading: 'solid' }, scalarPolicy: undefined }),
   ).toThrow();

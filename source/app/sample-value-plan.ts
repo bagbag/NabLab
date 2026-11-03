@@ -54,7 +54,7 @@ export function planSampleValues({
   }
   const spacing = Math.max(40, measuredWidth + 4);
   const { cssWidth, cssHeight } = view.raster;
-  const step = (frame.size * view.span * view.camera.zoom * Math.min(cssWidth, cssHeight)) / (samples - 1);
+  const step = (frame.size * view.pixelsPerWorld) / (samples - 1);
   const stride = Math.max(1, Math.ceil(spacing / step));
   const left = 0,
     right = cssWidth;

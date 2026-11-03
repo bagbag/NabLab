@@ -27,6 +27,7 @@ import {
   type VelocitySelection,
 } from './field-output';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
+import { viewCenterLimit, viewZoomRange } from './view-transform';
 
 export type ViewBinding =
   | Readonly<{ kind: 'scalar'; output: FieldRef<ScalarSelection>; shadingOverride?: FieldView }>
@@ -484,9 +485,9 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
     between(policy.averagingSeconds, 0, 3);
   }
   requireRecord(workspace.camera);
-  finite(workspace.camera.x);
-  finite(workspace.camera.y);
-  between(workspace.camera.zoom, 1, 32);
+  between(workspace.camera.x, -viewCenterLimit, viewCenterLimit);
+  between(workspace.camera.y, -viewCenterLimit, viewCenterLimit);
+  between(workspace.camera.zoom, viewZoomRange.min, viewZoomRange.max);
   requireRecord(workspace.playback);
   boolean(workspace.playback.playing);
   between(workspace.playback.speed, 0.1, 3);

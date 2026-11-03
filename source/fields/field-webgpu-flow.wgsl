@@ -44,9 +44,6 @@ fn field_gradient_arrow_vertex(vertex: u32, instance: u32) -> FieldFlowArrowVert
   let cell = vec2<u32>(instance % columns, instance / columns);
   let centerCss = (vec2<f32>(cell) + vec2<f32>(0.5)) *
     vec2<f32>(view.transform1.w, view.transform2.x) / vec2<f32>(f32(columns), f32(rows));
-  let contentLow = vec2<f32>(view.transform0.x) * vec2<f32>(view.transform1.w, view.transform2.x);
-  let contentHigh = (vec2<f32>(1.0) - vec2<f32>(view.transform0.x)) *
-    vec2<f32>(view.transform1.w, view.transform2.x);
   let physical = centerCss * view.transform1.yz / vec2<f32>(view.transform1.w, view.transform2.x);
   let world = v_world(physical);
   let gradient = v_scalar_world_gradient(world);
@@ -61,17 +58,15 @@ fn field_gradient_arrow_vertex(vertex: u32, instance: u32) -> FieldFlowArrowVert
   }
   let t = clamp((lengthCss - 4.0) / 6.0, 0.0, 1.0);
   let opacity = round((t * t * (3.0 - 2.0 * t)) * 15.0) / 15.0;
-  let cssSize = vec2<f32>(view.transform1.w, view.transform2.x);
-  let cssGradientScale = (view.transform0.y * view.transform1.x) * (cssSize / max(cssSize.x, cssSize.y));
   var cssGradient = vec2<f32>(0.0);
   if (largestGradient > 0.0) {
-    // Positive common factors do not affect direction; normalize before aspect/zoom scaling.
-    cssGradient = (gradient.value / largestGradient) * cssGradientScale;
+    // Scale is uniform, so CSS direction is the world direction; normalizing avoids overflow.
+    cssGradient = gradient.value / largestGradient;
   }
   let componentScale = max(abs(cssGradient.x), abs(cssGradient.y));
   var direction = vec2<f32>(0.0);
   var drawable = gradient.valid && largestGradient > 0.0 && lengthCss > 4.0 && opacity > 0.0 &&
-    componentScale > 0.0 && all(centerCss >= contentLow) && all(centerCss <= contentHigh);
+    componentScale > 0.0;
   if (drawable) {
     let scaled = cssGradient / componentScale;
     direction = scaled / length(scaled);
@@ -97,8 +92,7 @@ fn field_flow_arrow_vertex(
   let valid = v_valid(sample) && sample.kind == VIEW_VECTOR_KIND && all(sample.components == sample.components);
   var cssVelocity = vec2<f32>(0.0);
   if (valid) {
-    cssVelocity = sample.components * (view.transform0.y * view.transform1.x) *
-      vec2<f32>(view.transform1.w, view.transform2.x);
+    cssVelocity = sample.components * view.transform0.x;
   }
   let speed = length(cssVelocity);
   var direction = vec2<f32>(1.0, 0.0);

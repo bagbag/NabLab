@@ -66,13 +66,13 @@ code until each step lands.
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover only the analysis grid's central square until the density grid lands (lead call awaiting
   ratification).
-- **Measuring frame time.** Presented frames: the p95 interval between accepted commits, at or under 18 ms (a
-  tolerance above the 16.7 ms period, unmeasured). Load, Chromium only: the p95 interval between
+- **Measuring frame time.** A commit happens only when a whole tick is due, so a scene's speed sets its commit
+  rate: Charge dance at 0.85 commits 51 per second at any load. So presented frames are measured at speed 1:
+  at least 58 commits per second, one tick per commit at p95, and a p95 commit interval at or under 20 ms (a
+  tolerance above the 18 ms measured at low load). Load, Chromium only: the p95 interval between
   `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even
-  an empty submit reads about 105 ms, so that wall time says nothing about load, and spans arrive only rarely;
-  presented frames are its only measure until spans prove reliable. Not the FPS readout, which averages and
-  hides gaps, and not requestAnimationFrame alone, which runs on the main thread while rendering runs in the
-  worker.
+  an empty submit reads about 105 ms and spans arrive only rarely, so presented frames are its only measure
+  until spans prove reliable.
 - **Particles.** Gradient particles evaluate the field directly with a light integrator, independent of grid,
   Detail and camera. Existing tracers keep RK4 and the rule that analysis changes never alter tracer
   integration.
@@ -90,9 +90,9 @@ code until each step lands.
   budgets only when measured, not arbitrary round-trip or allocation limits or new benchmark infrastructure.
 - **Wasm and higher-bit storage** have no active task; reconsider only for a demonstrated visual, memory or
   performance problem.
-- **Superseded:** the square 0-1 view, the N by N analysis lattice and zoom-at-least-1 assumptions, and the
-  Painted/Living branch contract below once paint becomes a layer. All still describe the code until those
-  phases land.
+- **Superseded:** the N by N analysis lattice and the Painted/Living branch contract below once paint becomes
+  a layer. Both still describe the code until those phases land. The square view and zoom-at-least-1 are gone:
+  zoom runs 0.25 to 32 and the camera center stays within 64 of the origin (`model/view-transform.ts`).
 
 ## Ownership
 

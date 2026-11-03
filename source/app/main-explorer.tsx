@@ -10,7 +10,7 @@ import { sceneLookReference } from '../model/field-scenes';
 import type { ProbeWorkspace, ViewBinding } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
 import type { ProbePoint } from '../model/scalar-probes';
-import { viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
+import { clampViewCenter, viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { FieldSessionOutput } from '../runtime/field-session-protocol';
 import { formatSampleValue } from '../visuals';
 import { CellDiagram } from './cell-diagram';
@@ -1191,8 +1191,8 @@ function CanvasStage({
           ...workspace,
           camera: {
             ...controller.acceptedView.workspace.camera,
-            x: active.cameraX + active.x - world.x,
-            y: active.cameraY + active.y - world.y,
+            x: clampViewCenter(active.cameraX + active.x - world.x),
+            y: clampViewCenter(active.cameraY + active.y - world.y),
           },
         });
       }}
@@ -1299,7 +1299,7 @@ function ProbeGeometryOverlay({
       viewBox={`0 0 ${cssWidth} ${cssHeight}`}
       preserveAspectRatio='none'
       data-line-start={lineStart ? 'true' : 'false'}
-      style={{ width: '100%', height: '100%', clipPath: `inset(${view.origin * 100}%)` }}
+      style={{ width: '100%', height: '100%' }}
     >
       {start && end && <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} class='explorer-probe-line' />}
       {start && <circle cx={start.x} cy={start.y} r='5' class='explorer-probe-line-point' />}

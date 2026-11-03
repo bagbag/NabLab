@@ -13,6 +13,7 @@ import {
   type ScalarOutputPolicy,
   type ViewBinding,
 } from '../model/field-workspace';
+import { viewZoomRange } from '../model/view-transform';
 import { fieldPalettes } from '../palettes';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { scenePresets } from '../scenes';
@@ -537,8 +538,8 @@ export function TopLevelToolbar(props: TopLevelToolbarProps) {
       h(Numeric, {
         label: 'Zoom',
         value: w.camera.zoom,
-        min: 1,
-        max: 32,
+        min: viewZoomRange.min,
+        max: viewZoomRange.max,
         disabled: busy,
         change: (value) => emit({ kind: 'zoom', value }),
       }),

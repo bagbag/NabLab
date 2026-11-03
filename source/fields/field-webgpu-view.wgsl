@@ -23,11 +23,11 @@ fn v_unavailable_sample() -> vec4<f32> {
   return view.background;
 }
 fn v_css(world: vec2<f32>) -> vec2<f32> {
-  let normalized = view.transform0.x + view.transform0.y*(vec2<f32>(0.5)+(world-view.transform0.zw)*view.transform1.x);
-  return normalized*vec2<f32>(view.transform1.w,view.transform2.x);
+  return vec2<f32>(view.transform1.w,view.transform2.x)*0.5+(world-view.transform0.zw)*view.transform0.x;
 }
 fn v_world(pixel: vec2<f32>) -> vec2<f32> {
-  return view.transform0.zw+((pixel/view.transform1.yz-view.transform0.x)/view.transform0.y-0.5)/view.transform1.x;
+  let size=vec2<f32>(view.transform1.w,view.transform2.x);
+  return view.transform0.zw+(pixel*size/view.transform1.yz-size*0.5)/view.transform0.x;
 }
 fn v_ndc(css: vec2<f32>) -> vec4<f32> {
   let normalized = css/vec2<f32>(view.transform1.w,view.transform2.x);
@@ -127,10 +127,7 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
 
 @fragment
 fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-  let normalized=position.xy/view.transform1.yz;
-  let origin=view.transform0.x;
   var color=view.background;
-  if(any(normalized<vec2<f32>(origin)) || any(normalized>vec2<f32>(1.0-origin))) { return color; }
   let world=v_world(position.xy);
   if(!v_inside(world)) { return color; }
   if(view.controls.x==0u && view.controls.y==0u && (view.controls.z&3u)==0u) { return color; }
@@ -226,8 +223,6 @@ fn field_view_contour_vertex(@builtin(vertex_index) id: u32, @builtin(instance_i
 }
 @fragment
 fn field_view_contour_fragment(vertex: FieldContourVertex) -> @location(0) vec4<f32> {
-  let normalized=vertex.position.xy/view.transform1.yz;
-  if(any(normalized<vec2<f32>(view.transform0.x)) || any(normalized>vec2<f32>(1.0-view.transform0.x))) { discard; }
   let css=vertex.position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
   if(v_distance(css,vertex.a,vertex.b)>view.threshold.y*0.5) { discard; }
   return view.contour;
