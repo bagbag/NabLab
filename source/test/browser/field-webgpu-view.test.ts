@@ -523,6 +523,28 @@ test('a tracer-enabled flow view without an attached particle span is a valid em
   expect(await pixel(frame, 17, 17)).toEqual([16, 23, 37, 255]);
 });
 
+test('private frames are reused across draws and aborts, and replaced when the raster changes', async () => {
+  const { renderer } = await setup(),
+    scalar = root([
+      [0, 0],
+      [1, 0],
+      [1, 0],
+      [0, 0],
+    ]),
+    small = request(32),
+    smallTarget = target(32);
+  for (let draw = 0; draw < 3; draw++) {
+    await renderer.render(scalar, small, () => smallTarget.gpu);
+  }
+  expect(renderer.stats.privateFrameAllocations).toBe(1);
+  renderer.abort(await renderer.stage(scalar, small));
+  await renderer.render(scalar, small, () => smallTarget.gpu);
+  expect(renderer.stats.privateFrameAllocations).toBe(1);
+  const largeTarget = target(64);
+  await renderer.render(scalar, request(64), () => largeTarget.gpu);
+  expect(renderer.stats.privateFrameAllocations).toBe(2);
+});
+
 test('world-space vectors retain their basis while a rotated lattice controls spatial sampling', async () => {
   const { renderer } = await setup(),
     base = request(258, 129),

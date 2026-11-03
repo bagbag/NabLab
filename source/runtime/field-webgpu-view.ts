@@ -798,7 +798,9 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         height: number;
       }
     | undefined;
-  let front: GPUTexture | undefined,
+  // Only one candidate exists at a time and copies are queue-ordered, so one frame serves every draw;
+  // at full window a new frame costs 59 MB.
+  let spareFrame: GPUTexture | undefined,
     detach = () => {};
   const dropBuffer = (resource: GPUBuffer) => {
     const owned = buffers.get(resource);
@@ -834,7 +836,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
     }
     geometry = undefined;
     pending = undefined;
-    front = undefined;
+    spareFrame = undefined;
     analyticVariant = undefined;
     analyticColors = undefined;
     detach();
@@ -1237,15 +1239,24 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
               }
               renderTarget = target;
             } else {
-              const frameTexture = shared.device.createTexture({
-                kind: '2d',
-                size: [width, height],
-                format,
-                usage: ['render_attachment', 'copy_src'],
-              });
-              candidateFrame = frameTexture.gpu;
-              textures.set(candidateFrame, frameTexture);
-              counters.privateFrameAllocations++;
+              if (spareFrame && (spareFrame.width !== width || spareFrame.height !== height)) {
+                dropTexture(spareFrame);
+                spareFrame = undefined;
+              }
+              if (spareFrame) {
+                candidateFrame = spareFrame;
+                spareFrame = undefined;
+              } else {
+                const frameTexture = shared.device.createTexture({
+                  kind: '2d',
+                  size: [width, height],
+                  format,
+                  usage: ['render_attachment', 'copy_src'],
+                });
+                candidateFrame = frameTexture.gpu;
+                textures.set(candidateFrame, frameTexture);
+                counters.privateFrameAllocations++;
+              }
               renderTarget = candidateFrame;
             }
             // The native canvas texture is acquired only after all asynchronous preparation,
@@ -1331,7 +1342,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         });
       } catch (error) {
         shared.deferCleanup(() => {
-          if (candidateFrame && candidateFrame !== front) {
+          if (candidateFrame) {
             dropTexture(candidateFrame);
           }
           if (candidateGeometry && candidateGeometry !== previousGeometry && candidateGeometry !== geometry) {
@@ -1402,10 +1413,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           dropBuffer(geometry.indirect);
           geometry = undefined;
         }
-        if (front) {
-          dropTexture(front);
-        }
-        front = candidate.frame;
+        spareFrame = candidate.frame;
         pending = undefined;
         counters.renderCount++;
       } catch (error) {
@@ -1419,8 +1427,8 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         return;
       }
       pending = undefined;
+      spareFrame = candidate.frame;
       shared.deferCleanup(() => {
-        dropTexture(candidate.frame);
         if (candidate.geometry && candidate.geometry !== geometry) {
           dropBuffer(candidate.geometry.segments);
           dropBuffer(candidate.geometry.indirect);
