@@ -6,6 +6,8 @@ struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, }
 const ART_GATE_MARGIN_DEVICE_PX = 1.5;
 // Above the smallest slopes real fields reach at low zoom; a larger clamp deletes real lines.
 const ART_SLOPE_FLOOR = 1e-30;
+const ART_LOG_SLOPE_FLOOR = -69.08;
+const ART_LOG_SLOPE_FADED_IN = -55.26;
 
 fn art_decode(encoded: vec3<f32>) -> vec3<f32> {
   return select(pow((encoded+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),encoded/12.92,encoded<=vec3<f32>(0.04045));
@@ -58,6 +60,9 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   if(!slopeKnown) { return art_encode(color); }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
+  // Far from every source the field runs out of Float32 range and its slope with it: lines fade out there
+  // instead of stopping dead where the slope crosses the floor.
+  let resolvable=smoothstep(ART_LOG_SLOPE_FLOOR,ART_LOG_SLOPE_FADED_IN,log(perDevicePixel));
   var levelCoverage=0.0;
   var level=0.0;
   var reachDevice=0.0;
@@ -92,10 +97,10 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     var lineColor=art_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
     var opacity=0.6;
     if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); opacity=1.0; }
-    color=mix(color,lineColor,levelCoverage*opacity);
+    color=mix(color,lineColor,levelCoverage*opacity*resolvable);
   }
   if((a>=threshold)!=(b>=threshold)) {
-    color=mix(color,art_decode(view.contour.rgb),thresholdCoverage);
+    color=mix(color,art_decode(view.contour.rgb),thresholdCoverage*resolvable);
   }
   return art_encode(color);
 }

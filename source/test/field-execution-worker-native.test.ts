@@ -156,7 +156,10 @@ vi.mock('../runtime/field-webgpu-view', () => ({
         if (request.look.shading === 'mix' && !request.analyticDisplay) {
           throw Error('Source colors are not materialized');
         }
-        if (request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false) {
+        if (
+          request.look.shading === 'mix' &&
+          request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false
+        ) {
           throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
         }
         render.stages.push({ surface, root, request });
@@ -179,7 +182,10 @@ vi.mock('../runtime/field-webgpu-view', () => ({
         if (request.look.shading === 'mix' && !request.analyticDisplay) {
           throw Error('Source colors are not materialized');
         }
-        if (request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false) {
+        if (
+          request.look.shading === 'mix' &&
+          request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false
+        ) {
           throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
         }
         render.stages.push({ surface, root, request });

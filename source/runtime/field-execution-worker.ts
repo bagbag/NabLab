@@ -1428,7 +1428,7 @@ function planView(
       : {}),
   };
   let analyticDisplay: FieldAnalyticDisplay | undefined;
-  if (look.shading === 'mix' || look.shading === 'phase') {
+  if (binding.kind === 'scalar' && look.shading !== 'direction') {
     const rootIndex = current.nativeRoots.get(fieldRefKey(binding.output)),
       display = rootIndex === undefined ? undefined : current.analyticDisplays.get(rootIndex);
     if (display) {

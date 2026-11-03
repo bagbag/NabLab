@@ -212,6 +212,40 @@ test('no line where a min seam comes close to the threshold without crossing it'
   }
 });
 
+test('level lines sit at the shared level positions and take the palette when asked', async () => {
+  const s = await setup('sum', [0.5]);
+  const levels = { levels: true, levelCount: 3, coloredLevels: false } as const;
+  const input = s.request(0.5, levels);
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  // Bounds 0 to 1 with three levels: 0.25, 0.5 and 0.75. Walk the row through the center, away from x = 64.
+  const row = 64;
+  const background = read(0, 0);
+  const lit: number[] = [];
+  for (let x = 65; x < size; x++) {
+    if (read(x, row)[2] > background[2] + 80) {
+      lit.push(x);
+    }
+  }
+  for (const level of [0.25, 0.5, 0.75]) {
+    const crossing = 0.5 + blobSize * Math.sqrt(-Math.log(level));
+    expect(lit.some((x) => Math.abs(worldOf(input, x, row).x - crossing) < 2 / size)).toBe(true);
+  }
+  // Three crossings, each at most a few pixels wide; nothing else lights up.
+  expect(lit.length).toBeLessThanOrEqual(12);
+
+  await s.renderer.render(s.root, s.request(0.5, { ...levels, coloredLevels: true }), () => s.texture.gpu);
+  const colored = await pixels(s.texture);
+  const { rgba } = fieldPalette(input.look.palette);
+  const onLevel = lit.find(
+    (x) => Math.abs(worldOf(input, x, row).x - (0.5 + blobSize * Math.sqrt(-Math.log(0.5)))) < 1 / size,
+  )!;
+  // Boost 0 places level 0.5 at the middle of the LUT, between entries 127 and 128.
+  colored(onLevel, row).forEach((channel, i) =>
+    expect(Math.abs(channel - (rgba[127 * 4 + i] + rgba[128 * 4 + i]) / 2)).toBeLessThanOrEqual(6),
+  );
+});
+
 test('switching between art variants reuses compiled pipelines', async () => {
   const s = await setup('sum', [0.5]);
   const heatmap = s.request(0.5, { shading: 'heatmap' }),

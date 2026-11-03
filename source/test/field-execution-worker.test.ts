@@ -86,7 +86,10 @@ vi.mock('../runtime/field-webgpu-view', () => ({
         if (request.look.shading === 'mix' && !request.analyticDisplay) {
           throw Error('Source colors are not materialized');
         }
-        if (request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false) {
+        if (
+          request.look.shading === 'mix' &&
+          request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false
+        ) {
           throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
         }
         render.stages.push({ surface, root, request });
@@ -108,7 +111,10 @@ vi.mock('../runtime/field-webgpu-view', () => ({
         if (request.look.shading === 'mix' && !request.analyticDisplay) {
           throw Error('Source colors are not materialized');
         }
-        if (request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false) {
+        if (
+          request.look.shading === 'mix' &&
+          request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false
+        ) {
           throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
         }
         render.stages.push({ surface, root, request });
@@ -791,6 +797,54 @@ test('Painted cannot advance the shared simulation clock', async () => {
   if (result.kind === 'rejected') {
     expect(result.failure.message).toMatch(/Painted.*clock/);
     expect(result.generation).toEqual(initial.generation);
+  }
+});
+
+test('every scalar Look routes through art with the parameter loan, and direction does not', async () => {
+  const initial = await setup();
+  const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
+  const visit = (node: FieldObjectDefinition): void => {
+    if (node.kind === 'field') {
+      fields.push(node);
+    } else if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(findObject(initial.document.root, initial.workspace.experiments.living));
+  const living = initial.workspace.modes.living;
+  const primary = {
+    kind: 'scalar' as const,
+    output: { object: fields[0].id, kind: 'scalar' as const, output: 'value' as const },
+  };
+  let id = 2;
+  for (const [shading, routed] of [
+    ['heatmap', true],
+    ['solid', true],
+    ['shadingNone', true],
+    ['direction', false],
+  ] as const) {
+    render.stages.length = 0;
+    const workspace = {
+      ...initial.workspace,
+      modes: {
+        ...initial.workspace.modes,
+        living: { ...living, primary, look: { ...living.look, shading } },
+      },
+    };
+    send({
+      kind: 'command',
+      session: 1,
+      id,
+      basis: initial.generation,
+      command: { kind: 'workspace', workspace },
+    });
+    expect((await reply(id)).kind).toBe('result');
+    id++;
+    expect(render.stages.length).toBeGreaterThan(0);
+    for (const { request } of render.stages) {
+      expect(request.look.shading).toBe(shading);
+      expect(request.analyticDisplay !== undefined).toBe(routed);
+    }
   }
 });
 
