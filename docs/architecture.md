@@ -16,8 +16,10 @@ than extending old implementations. Archived build files are retired, while thei
 ## Rendering direction (Field Explorer v2)
 
 User rulings of 2026-11-03 unless marked, ahead of proof in phase 1 of the project board. Rulings as given:
-[history/field-explorer-v2-rulings.md](history/field-explorer-v2-rulings.md). Design evidence and open review
-are in `.scratch/ui-v2/plan/`; promote the settled design here after that review and the proof.
+[history/field-explorer-v2-rulings.md](history/field-explorer-v2-rulings.md). Design reviews:
+[history/field-explorer-v2-renderer-review.md](history/field-explorer-v2-renderer-review.md). The art pipeline
+below is reviewed design intent, validation-pending until the phase 1 proof; the old path still describes the
+code until each step lands.
 
 - **Separate art from analysis.** Art has its own field, so camera, DPR and Detail never change values or
   simulation. The analysis grid owns marching squares, inspection and probes.
@@ -27,19 +29,50 @@ are in `.scratch/ui-v2/plan/`; promote the settled design here after that review
   cell size doubles in whole steps (lead working choice). The range is runtime state derived in the worker,
   never saved; only density and mode persist. Edit validation binds to the fixed statistics grid, so
   acceptance never depends on the camera. Design validation-pending:
-  `.scratch/ui-v2/plan/renderer-design-review.md`, addendum.
+  [review, addendum](history/field-explorer-v2-renderer-review.md).
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
   contours stay put under pan, zoom and resize.
 - **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
   (lead working choice, told to the user). The drawer floats, so it does not rescale the world.
 - **Detail** selects the art field: direct fragment evaluation, a scaled texture (Auto, 100, 75, 50) or a
   grid, which reads the analysis grid rather than a second evaluator (lead default awaiting ratification).
-  Auto starts at 100% and lowers only art sharpness to hold 60 fps, with a lock at 100%; stills and exports
-  use full quality. The modes are compared by experiment, and those with no real benefit are retired by the
-  user on the evidence. Source colors and Wave phase are Direct only for now. Detail and contour modes live in
-  the Engine section of X-ray.
+  Auto starts at 100% and lowers only art sharpness to hold 60 fps, possibly below 50% (lead call awaiting
+  ratification), with a lock at 100%; stills and exports use full quality. The modes are compared by
+  experiment, and those with no real benefit are retired by the user on the evidence. Source colors and Wave
+  phase are Direct only for now. Detail and contour modes live in the Engine section of X-ray.
 - **Art contours** are user-selectable: Field contours (derived per pixel) or antialiased Marching squares.
   X-ray always shows real marching squares.
+- **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
+  emission beside `fp_display`: no leaf writes, and it keeps the rejected check and forced unavailable result.
+  `fields/field-art.wgsl` holds one Detail-specific `art_value(world)` returning components and validity, plus
+  one shared sample and shade path in `field_art_fragment`, so shading never knows the Detail. Slope is always
+  the fine derivative of the reconstructed projected value, taken at the top level of the entry before any
+  return, and is unknown where validity changes within the pixel quad or a stencil falls back to nearest.
+  Scaled and Grid share one clamped Catmull-Rom stencil over a composed fetch; Scaled stores raw float bits in
+  `r32uint` or `rg32uint` with one reserved pattern for not valid, and allocates at 100% and renders a
+  sub-rectangle. Routing has one owner, the analytic branch of the worker's `planView`. Source colors and Wave
+  phase use the art fragment and keep per-leaf evaluation.
+- **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
+  `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
+  `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope
+  floor alone never decides. Lines fade where level spacing nears line width. Glow for both contour modes
+  comes from bloom of line emission (lead call awaiting ratification).
+- **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
+  separate overlay pipeline. Compiled art variants live in a small bounded map per renderer.
+  `runtime/field-art.ts` owns the art texture and its fill. `runtime/field-compose.ts` owns the float16
+  target, effects, tone map, encode, dither and capability message, per surface. One worker-side owner sets
+  the Auto scale across surfaces.
+- **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
+  consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
+  Arrows cover only the analysis grid's central square until the density grid lands (lead call awaiting
+  ratification).
+- **Measuring frame time.** Presented frames: the p95 interval between accepted commits, at or under 18 ms (a
+  tolerance above the 16.7 ms period, unmeasured). Load, Chromium only: the p95 interval between
+  `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even
+  an empty submit reads about 105 ms, so that wall time says nothing about load, and spans arrive only rarely;
+  presented frames are its only measure until spans prove reliable. Not the FPS readout, which averages and
+  hides gaps, and not requestAnimationFrame alone, which runs on the main thread while rendering runs in the
+  worker.
 - **Particles.** Gradient particles evaluate the field directly with a light integrator, independent of grid,
   Detail and camera. Existing tracers keep RK4 and the rule that analysis changes never alter tracer
   integration.
