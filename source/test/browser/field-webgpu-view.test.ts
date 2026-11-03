@@ -555,17 +555,18 @@ test('world-space vectors retain their basis while a rotated lattice controls sp
     ),
     span: FieldViewRoot = {
       ...baseRoot,
-      // Sized so the central arrow cells, at world 0.375 and 0.625, sample inside the rotated lattice.
-      frame: { x: 0.5, y: 0.5, size: 7 / 16, rotation: Math.PI / 2 },
+      frame: { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 },
     };
   await renderer.render(span, input, () => frame.gpu);
+  // Cell (2, 1) and (2, 2) centers at device (107.5, 96.75) and (107.5, 161.25). Bilinear speed is 4/3 world per
+  // second there, so arrows are 20.64 CSS px long: tips at x 86.86 and 128.14, with wings 12 device px back.
   expect(await redCount(frame, 258, 112, 97)).toBeGreaterThan(0);
   expect(await redPixels(frame, 258, 108, 103)).toEqual([]);
   expect(await redCount(frame, 258, 103, 161)).toBeGreaterThan(0);
   expect(await redPixels(frame, 258, 108, 169)).toEqual([]);
-  expect(await redCount(frame, 258, 94, 103, 0)).toBeGreaterThan(0);
+  expect(await redCount(frame, 258, 96, 103, 0)).toBeGreaterThan(0);
   expect(await redPixels(frame, 258, 120, 103, 0)).toEqual([]);
-  expect(await redCount(frame, 258, 120, 168, 0)).toBeGreaterThan(0);
+  expect(await redCount(frame, 258, 117, 168, 0)).toBeGreaterThan(0);
   expect(await redPixels(frame, 258, 94, 168, 0)).toEqual([]);
 });
 
