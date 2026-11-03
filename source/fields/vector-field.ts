@@ -7,7 +7,7 @@
  * gather returns exact lattice samples, not reconstructed or normalized directions.
  */
 export const vectorVelocityKernels = ['uniform', 'vortex', 'dipole', 'curl'] as const;
-export type VectorVelocityKernel = typeof vectorVelocityKernels[number];
+export type VectorVelocityKernel = (typeof vectorVelocityKernels)[number];
 export type VectorVelocityDefinition = Readonly<{
   kind: 'velocity';
   kernel: VectorVelocityKernel;
@@ -16,14 +16,24 @@ export type VectorVelocityDefinition = Readonly<{
   seed: number;
 }>;
 export const vectorVelocityDomain = Object.freeze({
-  min: [0, 0] as const, max: [1, 1] as const, axes: 'x-right-y-down' as const,
+  min: [0, 0] as const,
+  max: [1, 1] as const,
+  axes: 'x-right-y-down' as const,
   units: 'normalized-world/scene-second' as const,
 });
 export function validateVectorVelocity(definition: VectorVelocityDefinition): void {
-  if (!definition || definition.kind !== 'velocity' || !vectorVelocityKernels.includes(definition.kernel)) throw Error('Unknown prescribed vector velocity');
-  if (!Number.isFinite(definition.strength) || definition.strength < 0 || definition.strength > 3) throw Error('Velocity strength must be 0–3');
-  if (!Number.isFinite(definition.scale) || definition.scale < .25 || definition.scale > 2.5) throw Error('Velocity scale must be .25–2.5');
-  if (!Number.isInteger(definition.seed) || definition.seed < 0 || definition.seed > 0xffffffff) throw Error('Velocity seed must be an unsigned 32-bit integer');
+  if (!definition || definition.kind !== 'velocity' || !vectorVelocityKernels.includes(definition.kernel)) {
+    throw Error('Unknown prescribed vector velocity');
+  }
+  if (!Number.isFinite(definition.strength) || definition.strength < 0 || definition.strength > 3) {
+    throw Error('Velocity strength must be 0–3');
+  }
+  if (!Number.isFinite(definition.scale) || definition.scale < 0.25 || definition.scale > 2.5) {
+    throw Error('Velocity scale must be .25–2.5');
+  }
+  if (!Number.isInteger(definition.seed) || definition.seed < 0 || definition.seed > 0xffffffff) {
+    throw Error('Velocity seed must be an unsigned 32-bit integer');
+  }
 }
 
 /** Compiler-owned library; callers supply highp float/int and these uniforms.

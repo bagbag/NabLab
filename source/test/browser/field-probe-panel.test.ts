@@ -1,0 +1,216 @@
+import { h, render } from 'preact';
+import { afterEach, expect, test } from 'vite-plus/test';
+
+import { FieldProbePanel, type FieldProbePanelProps } from '../../app/field-probe-panel';
+import type { ProbeWorkspace } from '../../model/field-workspace';
+import type { ScalarObservation } from '../../model/scalar-probes';
+
+let host: HTMLDivElement | undefined;
+afterEach(() => {
+  if (host) {
+    render(null, host);
+    host.remove();
+    host = undefined;
+  }
+});
+
+const generation = { session: 2, document: 3, tick: 8 } as const;
+const probes: ProbeWorkspace = {
+  point: {
+    output: {
+      object: 'wave',
+      kind: 'scalar',
+      output: 'amplitude',
+      projection: { kind: 'signed-amplitude', referencePhase: 1.25 },
+    },
+    position: [0.25, 0.75],
+  },
+  line: {
+    output: { object: 'velocity', kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
+    start: [0, 0.5],
+    end: [1, 0.5],
+  },
+  recording: true,
+};
+const point: ScalarObservation = { time: 4, value: -0.00001, generation };
+
+function baseProps(overrides: Partial<FieldProbePanelProps> = {}): FieldProbePanelProps {
+  return {
+    probes,
+    pointReading: point,
+    lineReading: { time: 4, generation, values: [0, 0.5, null, 1, 0.25] },
+    pointHistory: [
+      { time: 1, value: 0, generation: { ...generation, tick: 1 } },
+      { time: 2, value: null, generation: { ...generation, tick: 2 } },
+      { time: 4, value: 1, generation },
+    ],
+    currentGeneration: generation,
+    canCapture: true,
+    onPointChange: () => {},
+    onLineChange: () => {},
+    onRecordingChange: () => {},
+    onCapture: () => {},
+    onClear: () => {},
+    ...overrides,
+  };
+}
+
+function mount(props: FieldProbePanelProps) {
+  host = document.createElement('div');
+  document.body.append(host);
+  render(h(FieldProbePanel, props), host);
+  return {
+    update(next: FieldProbePanelProps) {
+      render(h(FieldProbePanel, next), host!);
+    },
+    element<T extends Element>(selector: string) {
+      return host!.querySelector<T>(selector)!;
+    },
+  };
+}
+
+test('shows explicit typed projections, current and stale committed readings, and bounded-history plot on time', () => {
+  const ui = mount(baseProps());
+  expect(host!.textContent).toContain('amplitude projected at 1.25 rad');
+  expect(host!.textContent).toContain('velocity magnitude');
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value 0.00 · 4.00 s · tick 8');
+  expect(ui.element('#field-probe-line-reading').textContent).toContain('4.00 s · tick 8');
+  const line = ui.element<SVGSVGElement>('#field-probe-line-profile');
+  expect(line.dataset.gaps).toBe('1');
+  expect(line.querySelectorAll('polyline')).toHaveLength(2);
+  const history = ui.element<SVGSVGElement>('#field-probe-point-history');
+  expect(history.dataset.gaps).toBe('1');
+  expect(history.querySelectorAll('polyline')).toHaveLength(2);
+  expect(ui.element<HTMLInputElement>('#field-probe-record').checked).toBe(true);
+  expect(ui.element('#field-probe-point-reading').textContent).not.toContain('earlier field');
+
+  ui.update(baseProps({ currentGeneration: { ...generation, tick: 9 } }));
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('earlier field');
+});
+
+test('marks raw vector and complex probes unsupported without advertising scalar results', () => {
+  const unsupported: ProbeWorkspace = {
+    point: {
+      output: { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+      position: [0.25, 0.75],
+    },
+    line: {
+      output: { object: 'wave', kind: 'complex', output: 'amplitude' },
+      start: [0, 0.5],
+      end: [1, 0.5],
+    },
+    recording: true,
+  };
+  const ui = mount(baseProps({ probes: unsupported, canCapture: true }));
+  expect(host!.textContent).toContain('Unsupported numeric probe projection: velocity vector');
+  expect(host!.textContent).toContain('Unsupported numeric probe projection: complex amplitude');
+  expect(ui.element('#field-probe-point-reading').textContent).toContain(
+    'Unsupported numeric probe projection',
+  );
+  expect(ui.element('#field-probe-point-reading').textContent).not.toContain('Value ');
+  expect(ui.element<HTMLOutputElement>('#field-probe-point-reading').dataset.value).toBeUndefined();
+  expect(ui.element('#field-probe-line-reading').textContent).toContain(
+    'Unsupported numeric probe projection',
+  );
+  expect(ui.element('#field-probe-line-profile')).toBeNull();
+  expect(ui.element('#field-probe-point-history')).toBeNull();
+  expect(ui.element<HTMLInputElement>('#field-probe-record').disabled).toBe(true);
+  expect(ui.element<HTMLButtonElement>('#field-probe-capture').disabled).toBe(true);
+  expect(ui.element<HTMLButtonElement>('#field-probe-clear').disabled).toBe(false);
+  expect(ui.element<HTMLInputElement>('#field-probe-point-x').value).toBe('0.25');
+  expect(ui.element<HTMLInputElement>('#field-probe-line-1-0').value).toBe('1');
+
+  ui.update(
+    baseProps({
+      probes: { ...unsupported, point: probes.point },
+      canCapture: true,
+    }),
+  );
+  expect(ui.element<HTMLButtonElement>('#field-probe-capture').disabled).toBe(false);
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value ');
+  expect(ui.element('#field-probe-line-reading').textContent).toContain(
+    'Unsupported numeric probe projection',
+  );
+  expect(ui.element('#field-probe-line-profile')).toBeNull();
+});
+
+test('marks the current field unavailable when a reading cannot be compared to a current generation', () => {
+  const ui = mount(baseProps({ currentGeneration: null }));
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('current field unavailable');
+  expect(ui.element('#field-probe-line-reading').textContent).toContain('current field unavailable');
+});
+
+test('formats a captured unavailable point with its capture stamp and distinguishes no capture', () => {
+  const ui = mount(
+    baseProps({
+      pointReading: { time: 5, value: null, generation: { ...generation, tick: 9 } },
+    }),
+  );
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('Unavailable · 5.00 s · tick 9');
+  expect(ui.element<HTMLOutputElement>('#field-probe-point-reading').dataset.value).toBeUndefined();
+  expect(ui.element('#field-probe-point-reading').textContent).not.toContain('Value ');
+
+  ui.update(baseProps({ pointReading: null }));
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('No point capture');
+});
+
+test('coordinate edits retain invalid drafts locally and emit only finite normalized positions', () => {
+  const changed: ProbeWorkspace['point'][] = [];
+  const ui = mount(baseProps({ onPointChange: (next) => changed.push(next) }));
+  const input = ui.element<HTMLInputElement>('#field-probe-point-x');
+  input.value = '1.2';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(input.value).toBe('1.2');
+  expect(changed).toHaveLength(0);
+  input.value = '0.6';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(changed).toEqual([{ ...probes.point!, position: [0.6, 0.75] }]);
+  input.dispatchEvent(new Event('blur', { bubbles: true }));
+  expect(input.value).toBe('0.6');
+});
+
+test('delegates capture, recording and clear actions; disables controls without supplied state', () => {
+  const calls: string[] = [];
+  const ui = mount(
+    baseProps({
+      onCapture: () => calls.push('capture'),
+      onRecordingChange: (recording) => calls.push(`record:${recording}`),
+      onClear: () => calls.push('clear'),
+    }),
+  );
+  ui.element<HTMLButtonElement>('#field-probe-capture').click();
+  const recording = ui.element<HTMLInputElement>('#field-probe-record');
+  recording.checked = false;
+  recording.dispatchEvent(new Event('change', { bubbles: true }));
+  ui.element<HTMLButtonElement>('#field-probe-clear').click();
+  expect(calls).toEqual(['capture', 'record:false', 'clear']);
+
+  ui.update(baseProps({ probes: { point: null, line: null, recording: false }, canCapture: false }));
+  expect(ui.element<HTMLButtonElement>('#field-probe-capture').disabled).toBe(true);
+  expect(ui.element<HTMLButtonElement>('#field-probe-clear').disabled).toBe(true);
+  expect(ui.element<HTMLInputElement>('#field-probe-record').disabled).toBe(true);
+  expect(ui.element('#field-probe-point-reading')).toBeNull();
+  expect(ui.element('#field-probe-line-profile')).toBeNull();
+});
+
+test('labels unconfigured scalar types without inventing readings and exposes all-gap profile validity', () => {
+  const noPoint: ProbeWorkspace = {
+    point: null,
+    line: { ...probes.line!, output: { object: 'field', kind: 'scalar', output: 'density' } },
+    recording: false,
+  };
+  const ui = mount(
+    baseProps({
+      probes: noPoint,
+      pointReading: null,
+      lineReading: { time: 2, generation, values: [null, null] },
+      pointHistory: [],
+    }),
+  );
+  expect(host!.textContent).toContain('density');
+  expect(ui.element('#field-probe-line-reading').textContent).toContain('2.00 s · tick 8');
+  expect(ui.element<SVGSVGElement>('#field-probe-line-profile').dataset.gaps).toBe('2');
+  expect(host!.textContent).toContain('No valid samples');
+  ui.update(baseProps({ probes: noPoint, pointReading: null, lineReading: null, pointHistory: [] }));
+  expect(ui.element('#field-probe-line-reading').textContent).toBe('No profile capture');
+});

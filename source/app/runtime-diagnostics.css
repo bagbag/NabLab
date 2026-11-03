@@ -1,0 +1,45 @@
+.runtime-diagnostics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+}
+
+.runtime-diagnostics dl,
+.runtime-diagnostics dl > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.runtime-diagnostics dl {
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+}
+
+.runtime-diagnostics dd {
+  margin: 0;
+  color: var(--mc-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.runtime-diagnostics-basis,
+.runtime-diagnostics-gpu {
+  color: #aab8ca;
+}
+
+.runtime-diagnostics-gpu-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+}
+
+.runtime-diagnostics-gpu-panel > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}

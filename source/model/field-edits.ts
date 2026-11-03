@@ -1,0 +1,1196 @@
+import { sourceColorHex } from '../colors.ts';
+import { sourceFormulas } from '../field.ts';
+import type { CombineMethod } from '../field.ts';
+import type { VectorVelocityDefinition } from '../fields/vector-field.ts';
+import { validateComplexProducer, type Axes3, type ComplexProducer, type Vec3 } from './complex-field.ts';
+import type {
+  FieldDocument,
+  FieldGroupDefinition,
+  FieldObjectDefinition,
+  ScalarFieldObject,
+} from './field-document.ts';
+import { fieldOutputUnits, validateFieldDocument } from './field-document.ts';
+import type { FieldSelection } from './field-output.ts';
+import { validateFlowDefinition, type FlowDefinition } from './flow-field.ts';
+import { validateScalarAggregate, validateScalarProducer, type ScalarProducer } from './scalar-document.ts';
+import { validateSpatialObjectBase, type SpatialTransformPatch } from './spatial-document.ts';
+
+export type PaintAddress = Readonly<{ column: number; row: number }>;
+export type PaintValuePatch = Readonly<{ address: PaintAddress; before: number; after: number }>;
+
+type EditTargets = Readonly<{ targets: readonly string[] }>;
+export type FieldEditOperation =
+  | Readonly<{
+      kind: 'insert-object';
+      parent: string;
+      index?: number;
+      object: FieldObjectDefinition;
+      childOutput?: FieldSelection;
+    }>
+  | Readonly<{ kind: 'remove-object'; target: string }>
+  | (EditTargets & Readonly<{ kind: 'set-enabled'; enabled: boolean }>)
+  | Readonly<{ kind: 'rename-object'; target: string; name: string }>
+  | (EditTargets &
+      Readonly<{
+        kind: 'patch-scalar-values';
+        patch: Readonly<{ gain?: number; offset?: number; color?: string | null }>;
+      }>)
+  | (EditTargets &
+      Readonly<{
+        kind: 'patch-scalar-influence';
+        patch: Readonly<{ formula?: string; softness?: number; customCode?: string }>;
+      }>)
+  | Readonly<{ kind: 'patch-spatial-transform'; target: string; patch: SpatialTransformPatch }>
+  | Readonly<{ kind: 'replace-scalar-producer'; target: string; producer: ScalarProducer }>
+  | Readonly<{ kind: 'patch-scalar-aggregate'; target: string; patch: ScalarAggregatePatch }>
+  | Readonly<{ kind: 'replace-vector-producer'; target: string; producer: VectorVelocityDefinition }>
+  | Readonly<{ kind: 'replace-flow-tracers'; id: string; tracers: FlowDefinition['tracers'] }>
+  | Readonly<{ kind: 'replace-complex-producer'; target: string; producer: ComplexProducer }>
+  | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>;
+
+export type AcceptedPaintChange = Readonly<{
+  id: string;
+  address: PaintAddress;
+  before: number;
+  after: number;
+}>;
+export type FieldEditResult = Readonly<{
+  document: FieldDocument;
+  inverse: readonly FieldEditOperation[];
+  changedIds: readonly string[];
+  addedIds: readonly string[];
+  removedIds: readonly string[];
+  recompileIds: readonly string[];
+  revalidateAggregateIds: readonly string[];
+  customCodeStagedIds: readonly string[];
+  paintChanges: readonly AcceptedPaintChange[];
+  spatialTargets: readonly string[];
+}>;
+
+export function fieldEditTargets(operations: readonly FieldEditOperation[]): readonly string[] {
+  const targets = new Set<string>();
+  for (const operation of operations) {
+    if ('targets' in operation) {
+      for (const id of operation.targets) {
+        targets.add(id);
+      }
+    } else if ('target' in operation) {
+      targets.add(operation.target);
+    } else if (operation.kind === 'insert-object') {
+      targets.add(operation.parent);
+    } else {
+      targets.add(operation.id);
+    }
+  }
+  return [...targets];
+}
+
+/** Targets whose explicit operations can stage or explicitly activate custom scalar code. */
+export function fieldEditCustomCodeTargets(operations: readonly FieldEditOperation[]): readonly string[] {
+  const targets = new Set<string>();
+  for (const operation of operations) {
+    if (
+      operation.kind === 'patch-scalar-influence' &&
+      (operation.patch.formula === 'custom' || operation.patch.customCode !== undefined)
+    ) {
+      operation.targets.forEach((id) => targets.add(id));
+    } else if (
+      operation.kind === 'replace-scalar-producer' &&
+      operation.producer.kind === 'influence' &&
+      operation.producer.formula === 'custom'
+    ) {
+      targets.add(operation.target);
+    } else if (operation.kind === 'insert-object') {
+      for (const node of subtreeNodes(operation.object)) {
+        if (
+          node.kind === 'field' &&
+          node.producer.kind === 'influence' &&
+          node.producer.formula === 'custom'
+        ) {
+          targets.add(node.id);
+        }
+      }
+    }
+  }
+  return [...targets];
+}
+
+type FieldNode = FieldObjectDefinition;
+type ScalarAggregatePatch = Readonly<{ method?: CombineMethod; gain?: number; offset?: number }>;
+
+function finite(value: number, label: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw Error(`${label} must be finite`);
+  }
+}
+
+function addUnique(values: string[], value: string): void {
+  if (!values.includes(value)) {
+    values.push(value);
+  }
+}
+
+function assertPatchKeys(patch: object, allowed: readonly string[], label: string): void {
+  if (Object.keys(patch).some((key) => !allowed.includes(key))) {
+    throw Error(`${label} contains an unsupported property`);
+  }
+}
+
+function copyComplexProducer(producer: ComplexProducer): ComplexProducer {
+  validateComplexProducer(producer);
+  if (producer.kind === 'complex-wave') {
+    return { ...producer, coefficient: [...producer.coefficient] as [number, number] };
+  }
+  return {
+    ...producer,
+    terms: producer.terms.map((term) => ({
+      ...term,
+      coefficient: [...term.coefficient] as [number, number],
+    })),
+    slice: {
+      ...producer.slice,
+      originBohr: [...producer.slice.originBohr] as [number, number, number],
+      right: [...producer.slice.right] as [number, number, number],
+      up: [...producer.slice.up] as [number, number, number],
+    },
+    orientation: producer.orientation.map((axis) => [...axis] as Vec3) as unknown as Axes3,
+  };
+}
+
+function copyScalarProducer(producer: ScalarProducer): ScalarProducer {
+  validateScalarProducer(producer);
+  return producer.kind === 'influence'
+    ? { kind: producer.kind, formula: producer.formula, code: producer.code, softness: producer.softness }
+    : { kind: producer.kind, samples: producer.samples, values: producer.values.slice() };
+}
+
+function sameScalarProducer(a: ScalarProducer, b: ScalarProducer): boolean {
+  if (a.kind !== b.kind) {
+    return false;
+  }
+  if (a.kind === 'influence' && b.kind === 'influence') {
+    return a.formula === b.formula && a.code === b.code && Object.is(a.softness, b.softness);
+  }
+  if (a.kind === 'painted' && b.kind === 'painted') {
+    return a.samples === b.samples && sameNumbers(a.values, b.values);
+  }
+  return false;
+}
+
+function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+}
+
+function sameComplexProducer(a: ComplexProducer, b: ComplexProducer): boolean {
+  if (a.kind !== b.kind) {
+    return false;
+  }
+  if (a.kind === 'complex-wave' && b.kind === 'complex-wave') {
+    return (
+      a.geometry === b.geometry &&
+      sameNumbers(a.coefficient, b.coefficient) &&
+      Object.is(a.wavenumber, b.wavenumber) &&
+      Object.is(a.angularFrequency, b.angularFrequency)
+    );
+  }
+  if (a.kind !== 'orbital' || b.kind !== 'orbital') {
+    return false;
+  }
+  return (
+    Object.is(a.modelTimeRate, b.modelTimeRate) &&
+    a.terms.length === b.terms.length &&
+    a.terms.every(
+      (term, index) =>
+        term.n === b.terms[index].n &&
+        term.l === b.terms[index].l &&
+        term.m === b.terms[index].m &&
+        sameNumbers(term.coefficient, b.terms[index].coefficient),
+    ) &&
+    sameNumbers(a.orientation.flat(), b.orientation.flat()) &&
+    sameNumbers(a.slice.originBohr, b.slice.originBohr) &&
+    sameNumbers(a.slice.right, b.slice.right) &&
+    sameNumbers(a.slice.up, b.slice.up) &&
+    Object.is(a.slice.bohrPerLocalUnit, b.slice.bohrPerLocalUnit)
+  );
+}
+
+function sameTracers(a: FlowDefinition['tracers'], b: FlowDefinition['tracers']): boolean {
+  if (a === undefined || b === undefined) {
+    return a === b;
+  }
+  const aKeys = Object.keys(a),
+    bKeys = Object.keys(b);
+  return (
+    aKeys.length === bKeys.length &&
+    aKeys.every(
+      (key) => Object.hasOwn(b, key) && Object.is(a[key as keyof typeof a], b[key as keyof typeof b]),
+    )
+  );
+}
+
+function indexTree(root: FieldGroupDefinition): Readonly<{
+  nodes: ReadonlyMap<string, FieldNode>;
+  parents: ReadonlyMap<string, string | undefined>;
+}> {
+  const nodes = new Map<string, FieldNode>(),
+    parents = new Map<string, string | undefined>();
+  const visit = (node: FieldNode, parent?: string): void => {
+    if (nodes.has(node.id)) {
+      throw Error(`Duplicate field object id '${node.id}'`);
+    }
+    nodes.set(node.id, node);
+    parents.set(node.id, parent);
+    if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, node.id));
+    }
+  };
+  visit(root);
+  return { nodes, parents };
+}
+
+function rebuildTree(node: FieldNode, replacements: ReadonlyMap<string, FieldNode>): FieldNode {
+  const replacement = replacements.get(node.id) ?? node;
+  if (replacement.kind !== 'group') {
+    return replacement;
+  }
+  const children = replacement.children.map((child, index) => rebuildTree(child, replacements));
+  return children.some((child, index) => child !== replacement.children[index])
+    ? { ...replacement, children }
+    : replacement;
+}
+
+function subtreeNodes(root: FieldNode): readonly FieldNode[] {
+  const result: FieldNode[] = [];
+  const visit = (node: FieldNode): void => {
+    result.push(node);
+    if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(root);
+  return result;
+}
+
+function replaceTreeNode(
+  root: FieldGroupDefinition,
+  id: string,
+  replacement: FieldNode,
+): FieldGroupDefinition {
+  if (root.id === id) {
+    if (replacement.kind !== 'group') {
+      throw Error('Field document root must remain a group');
+    }
+    return replacement;
+  }
+  const children = root.children.map((child) => {
+    if (child.id === id) {
+      return replacement;
+    }
+    return child.kind === 'group' ? replaceTreeNode(child, id, replacement) : child;
+  });
+  return children.some((child, index) => child !== root.children[index]) ? { ...root, children } : root;
+}
+
+function nativeSelection(node: FieldNode): FieldSelection {
+  if (node.kind === 'field') {
+    return { kind: 'scalar', output: 'value' };
+  }
+  if (node.kind === 'vector-field') {
+    return { kind: 'vector', output: 'velocity', meaning: 'velocity' };
+  }
+  if (node.kind === 'complex-field') {
+    return { kind: 'complex', output: 'amplitude' };
+  }
+  if (node.aggregate?.kind === 'scalar') {
+    return { kind: 'scalar', output: 'value' };
+  }
+  if (node.aggregate?.kind === 'coherent-amplitude') {
+    return { kind: 'complex', output: 'amplitude' };
+  }
+  if (node.aggregate?.kind === 'incoherent-density') {
+    return { kind: 'scalar', output: 'density' };
+  }
+  throw Error(`Organization group '${node.id}' has no arithmetic output`);
+}
+
+function validateAggregateChildren(group: FieldGroupDefinition, index: ReadonlyMap<string, FieldNode>): void {
+  const aggregate = group.aggregate;
+  if (aggregate === null) {
+    return;
+  }
+  const expectedKind = aggregate.kind === 'scalar' ? 'scalar' : 'complex';
+  for (const child of group.children) {
+    const selection = aggregate.childOutputs?.[child.id] ?? nativeSelection(child);
+    if (selection.kind !== expectedKind) {
+      throw Error(`Group '${group.id}' has an incompatible operand '${child.id}'`);
+    }
+    const units = fieldOutputUnits(index, { ...selection, object: child.id });
+    if (units !== aggregate.units) {
+      throw Error(`Group '${group.id}' has an incompatible operand '${child.id}'`);
+    }
+  }
+}
+
+function validateInsertedSubtree(node: FieldObjectDefinition): void {
+  const ids = new Set(subtreeNodes(node).map(({ id }) => id));
+  const freshId = (prefix: string): string => {
+    let id = prefix;
+    while (ids.has(id)) {
+      id += '_';
+    }
+    ids.add(id);
+    return id;
+  };
+  const paintedId = freshId('__field_edit_validation_painted__'),
+    livingId = freshId('__field_edit_validation_living__'),
+    rootId = freshId('__field_edit_validation_root__');
+  const dummyPaint: FieldObjectDefinition = {
+    id: paintedId,
+    name: 'Painted',
+    enabled: true,
+    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    initialVelocity: { x: 0, y: 0 },
+    motion: { mode: 'still' },
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
+  };
+  const living: FieldGroupDefinition = {
+    id: livingId,
+    name: 'Living',
+    enabled: true,
+    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    initialVelocity: { x: 0, y: 0 },
+    motion: { mode: 'still' },
+    kind: 'group',
+    children: [node],
+    aggregate: null,
+    memberMotion: { mode: 'still' },
+  };
+  const root: FieldGroupDefinition = {
+    id: rootId,
+    name: 'Document',
+    enabled: true,
+    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    initialVelocity: { x: 0, y: 0 },
+    motion: { mode: 'still' },
+    kind: 'group',
+    children: [dummyPaint, living],
+    aggregate: null,
+    memberMotion: { mode: 'still' },
+  };
+  validateFieldDocument(
+    { format: 'field-explorer', version: 2, root },
+    { painted: paintedId, living: livingId, scalarAggregate: null },
+  );
+}
+
+function validateLivingBudget(living: FieldGroupDefinition): void {
+  let content = 0,
+    leaves = 0,
+    paintedValues = 0;
+  const visit = (node: FieldNode, depth: number): void => {
+    if (++content > 128 || depth > 32) {
+      throw Error('Living exceeds its object/depth budget');
+    }
+    if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, depth + 1));
+    } else {
+      if (++leaves > 32) {
+        throw Error('Living exceeds 32 field objects');
+      }
+      if (node.kind === 'field' && node.producer.kind === 'painted') {
+        paintedValues += node.producer.values.length;
+        if (paintedValues > 1024 ** 2) {
+          throw Error('Painted data exceeds the living budget');
+        }
+      }
+    }
+  };
+  living.children.forEach((child) => visit(child, 0));
+}
+
+function livingWrapper(root: FieldGroupDefinition): FieldGroupDefinition {
+  const [painted, living] = root.children;
+  if (
+    root.children.length !== 2 ||
+    painted?.kind !== 'field' ||
+    painted.producer.kind !== 'painted' ||
+    living?.kind !== 'group'
+  ) {
+    throw Error('Structural edits require the retained Painted and Living branches');
+  }
+  return living;
+}
+
+/**
+ * Apply a small ordered batch to an already admitted document. The document owner
+ * validates structural/load candidates; this path validates only changed payloads.
+ */
+export function applyFieldEdits(
+  document: FieldDocument,
+  operations: readonly FieldEditOperation[],
+): FieldEditResult {
+  if (!document || document.version !== 2 || document.root?.kind !== 'group') {
+    throw Error('Unsupported field document');
+  }
+  if (!Array.isArray(operations) || operations.length > 1024) {
+    throw Error('Field edit batch exceeds 1024 operations');
+  }
+
+  const originalIndex = indexTree(document.root),
+    originalIds = new Set(originalIndex.nodes.keys());
+  let workingRoot = document.root,
+    { nodes, parents } = originalIndex;
+  const replacements = new Map<string, FieldNode>();
+  const changedIds: string[] = [],
+    recompileIds: string[] = [],
+    revalidateAggregateIds: string[] = [];
+  const spatialTargets: string[] = [];
+  const customCodeStagedIds: string[] = [],
+    paintChanges: AcceptedPaintChange[] = [];
+  const clonedPaintValues = new Map<string, number[]>();
+  const paintCounts = new Map<string, number>();
+  const inverseByOperation: FieldEditOperation[][] = operations.map(() => []);
+  const insertedIds = new Set<string>();
+
+  const current = (id: string): FieldNode => {
+    const node = replacements.get(id) ?? nodes.get(id);
+    if (!node) {
+      throw Error(`Unknown field object '${id}'`);
+    }
+    return node;
+  };
+  const changed = (id: string): void => addUnique(changedIds, id);
+  const needsCompile = (id: string): void => {
+    addUnique(recompileIds, id);
+    let parent = parents.get(id);
+    while (parent !== undefined) {
+      const ancestor = current(parent);
+      if (ancestor.kind === 'group' && ancestor.aggregate !== null) {
+        addUnique(recompileIds, parent);
+      }
+      parent = parents.get(parent);
+    }
+  };
+  const needsAggregateValidation = (id: string): void => {
+    let parent: string | undefined = id;
+    while (parent !== undefined) {
+      const ancestor = current(parent);
+      if (ancestor.kind === 'group' && ancestor.aggregate !== null) {
+        addUnique(revalidateAggregateIds, parent);
+      }
+      parent = parents.get(parent);
+    }
+  };
+  const update = (id: string, node: FieldNode, validateAggregates = true): void => {
+    replacements.set(id, node);
+    changed(id);
+    if (validateAggregates) {
+      needsAggregateValidation(id);
+    }
+  };
+  const targets = (ids: readonly string[]): readonly FieldNode[] => {
+    if (!Array.isArray(ids) || ids.length === 0 || new Set(ids).size !== ids.length) {
+      throw Error('Edit targets must be nonempty unique ids');
+    }
+    return ids.map(current);
+  };
+
+  for (let operationIndex = 0; operationIndex < operations.length; operationIndex++) {
+    const operation = operations[operationIndex],
+      inverse = inverseByOperation[operationIndex];
+    if (operation.kind === 'insert-object') {
+      if (typeof operation.parent !== 'string' || !operation.parent) {
+        throw Error('Inserted objects require a Living group parent');
+      }
+      if (!operation.object || typeof operation.object !== 'object') {
+        throw Error('Inserted object must be a field object');
+      }
+      const materialized = rebuildTree(workingRoot, replacements) as FieldGroupDefinition,
+        materializedIndex = indexTree(materialized),
+        parent = materializedIndex.nodes.get(operation.parent);
+      if (!parent || parent.kind !== 'group') {
+        throw Error(`Unknown insertion group '${operation.parent}'`);
+      }
+      const living = livingWrapper(materialized),
+        parentInLiving = (() => {
+          let id: string | undefined = parent.id;
+          while (id !== undefined) {
+            if (id === living.id) {
+              return true;
+            }
+            id = materializedIndex.parents.get(id);
+          }
+          return false;
+        })();
+      if (!parentInLiving) {
+        throw Error(`Structural inserts must target the Living branch ('${parent.id}')`);
+      }
+      const index = operation.index === undefined ? parent.children.length : operation.index;
+      if (!Number.isSafeInteger(index) || index < 0 || index > parent.children.length) {
+        throw Error(`Insert index is outside group '${parent.id}'`);
+      }
+      if (operation.childOutput !== undefined && parent.aggregate === null) {
+        throw Error(`Organization group '${parent.id}' cannot store a child output selection`);
+      }
+      const object = structuredClone(operation.object),
+        inserted = subtreeNodes(object),
+        subtreeIdSet = new Set<string>();
+      for (const node of inserted) {
+        if (subtreeIdSet.has(node.id) || materializedIndex.nodes.has(node.id) || originalIds.has(node.id)) {
+          throw Error(`Inserted field object id '${node.id}' is already used`);
+        }
+        if (insertedIds.has(node.id)) {
+          throw Error(`Inserted field object id '${node.id}' is reused in this edit batch`);
+        }
+        subtreeIdSet.add(node.id);
+      }
+      validateInsertedSubtree(object);
+      let aggregate =
+        parent.aggregate === null
+          ? null
+          : {
+              ...parent.aggregate,
+              ...(parent.aggregate.childOutputs === undefined
+                ? {}
+                : { childOutputs: { ...parent.aggregate.childOutputs } }),
+            };
+      if (aggregate !== null && operation.childOutput !== undefined) {
+        aggregate = {
+          ...aggregate,
+          childOutputs: {
+            ...(aggregate.childOutputs ?? {}),
+            [object.id]: structuredClone(operation.childOutput),
+          },
+        };
+      }
+      const children = [...parent.children];
+      children.splice(index, 0, object);
+      const nextParent = { ...parent, children, aggregate };
+      let nextRoot = replaceTreeNode(materialized, parent.id, nextParent);
+      const nextLiving = livingWrapper(nextRoot);
+      validateLivingBudget(nextLiving);
+      const nextIndex = indexTree(nextRoot);
+      validateAggregateChildren(nextParent, nextIndex.nodes);
+      workingRoot = nextRoot;
+      nodes = nextIndex.nodes;
+      parents = nextIndex.parents;
+      replacements.clear();
+      for (const node of inserted) {
+        insertedIds.add(node.id);
+        changed(node.id);
+        if (
+          node.kind === 'field' &&
+          node.producer.kind === 'influence' &&
+          node.producer.formula === 'custom'
+        ) {
+          addUnique(customCodeStagedIds, node.id);
+        }
+      }
+      let ancestor: string | undefined = parent.id;
+      while (ancestor !== undefined) {
+        changed(ancestor);
+        ancestor = parents.get(ancestor);
+      }
+      needsCompile(parent.id);
+      needsAggregateValidation(parent.id);
+      inverse.push({ kind: 'remove-object', target: object.id });
+      continue;
+    }
+
+    if (operation.kind === 'remove-object') {
+      const materialized = rebuildTree(workingRoot, replacements) as FieldGroupDefinition,
+        materializedIndex = indexTree(materialized),
+        target = materializedIndex.nodes.get(operation.target),
+        parentId = materializedIndex.parents.get(operation.target);
+      if (!target || parentId === undefined) {
+        throw Error(`Unknown or protected field object '${operation.target}'`);
+      }
+      const living = livingWrapper(materialized),
+        targetInLiving = (() => {
+          let id: string | undefined = target.id;
+          while (id !== undefined) {
+            if (id === living.id) {
+              return true;
+            }
+            id = materializedIndex.parents.get(id);
+          }
+          return false;
+        })();
+      if (!targetInLiving || target.id === living.id) {
+        throw Error(`Structural removes must target an object inside Living ('${target.id}')`);
+      }
+      const parent = materializedIndex.nodes.get(parentId);
+      if (!parent || parent.kind !== 'group') {
+        throw Error(`Unknown parent for field object '${target.id}'`);
+      }
+      const index = parent.children.findIndex((child) => child.id === target.id);
+      if (index < 0) {
+        throw Error(`Parent '${parent.id}' does not contain '${target.id}'`);
+      }
+      const removedSelection = parent.aggregate?.childOutputs?.[target.id],
+        children = [...parent.children];
+      children.splice(index, 1);
+      let aggregate = parent.aggregate;
+      if (aggregate?.childOutputs !== undefined && Object.hasOwn(aggregate.childOutputs, target.id)) {
+        const childOutputs = { ...aggregate.childOutputs };
+        delete childOutputs[target.id];
+        aggregate = { ...aggregate, childOutputs };
+      }
+      const nextParent = { ...parent, children, aggregate },
+        nextRoot = replaceTreeNode(materialized, parent.id, nextParent),
+        nextLiving = livingWrapper(nextRoot);
+      validateLivingBudget(nextLiving);
+      const nextIndex = indexTree(nextRoot);
+      validateAggregateChildren(nextParent, nextIndex.nodes);
+      workingRoot = nextRoot;
+      nodes = nextIndex.nodes;
+      parents = nextIndex.parents;
+      replacements.clear();
+      let ancestor: string | undefined = parent.id;
+      while (ancestor !== undefined) {
+        changed(ancestor);
+        ancestor = parents.get(ancestor);
+      }
+      needsCompile(parent.id);
+      needsAggregateValidation(parent.id);
+      inverse.push({
+        kind: 'insert-object',
+        parent: parent.id,
+        index,
+        object: structuredClone(target),
+        ...(removedSelection === undefined ? {} : { childOutput: structuredClone(removedSelection) }),
+      });
+      continue;
+    }
+
+    if (operation.kind === 'set-enabled') {
+      if (typeof operation.enabled !== 'boolean') {
+        throw Error('Enabled state must be boolean');
+      }
+      const prior = new Map<boolean, string[]>();
+      for (const node of targets(operation.targets)) {
+        if (node.enabled !== operation.enabled) {
+          const ids = prior.get(node.enabled) ?? [];
+          ids.push(node.id);
+          prior.set(node.enabled, ids);
+          update(node.id, { ...node, enabled: operation.enabled });
+          needsCompile(node.id);
+        }
+      }
+      for (const [enabled, ids] of prior) {
+        inverse.push({ kind: 'set-enabled', targets: ids, enabled });
+      }
+      continue;
+    }
+
+    if (operation.kind === 'rename-object') {
+      const node = current(operation.target);
+      if (typeof operation.name !== 'string') {
+        throw Error('Object name must be a string');
+      }
+      const name = operation.name.trim();
+      if (!name) {
+        throw Error('Object name cannot be empty');
+      }
+      const candidate = { ...node, name };
+      validateSpatialObjectBase(candidate);
+      if (name !== node.name) {
+        inverse.push({ kind: 'rename-object', target: node.id, name: node.name });
+        update(node.id, candidate, false);
+      }
+      continue;
+    }
+
+    if (operation.kind === 'patch-spatial-transform') {
+      const node = current(operation.target);
+      if (node.id === document.root.id || parents.get(node.id) === document.root.id) {
+        throw Error(`Spatial transform cannot target retained document or experiment wrapper '${node.id}'`);
+      }
+      const patch = operation.patch;
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+        throw Error('Spatial transform patch must be an object');
+      }
+      assertPatchKeys(patch, ['frame', 'orbitCenter', 'wanderCenter'], 'Spatial transform patch');
+      if (!Object.keys(patch).length) {
+        throw Error('Spatial transform patch is empty');
+      }
+      addUnique(spatialTargets, node.id);
+
+      let nextFrame = node.frame;
+      let frameInverse: Partial<SpatialTransformPatch['frame']> | undefined;
+      if (patch.frame !== undefined) {
+        const framePatch = patch.frame;
+        if (!framePatch || typeof framePatch !== 'object' || Array.isArray(framePatch)) {
+          throw Error('Spatial frame patch must be an object');
+        }
+        assertPatchKeys(framePatch, ['x', 'y', 'size', 'rotation'], 'Spatial frame patch');
+        const frameKeys = (['x', 'y', 'size', 'rotation'] as const).filter((key) =>
+          Object.hasOwn(framePatch, key),
+        );
+        if (!frameKeys.length) {
+          throw Error('Spatial frame patch is empty');
+        }
+        for (const key of frameKeys) {
+          const value = framePatch[key];
+          if (value === undefined) {
+            throw Error(`Spatial frame '${key}' must be finite`);
+          }
+          finite(value, `Spatial frame '${key}'`);
+          if (key === 'size' && value <= 0) {
+            throw Error('Spatial frame size must be positive');
+          }
+        }
+        const inverseFrame: { x?: number; y?: number; size?: number; rotation?: number } = {};
+        const candidate = { ...node.frame, ...framePatch };
+        for (const key of frameKeys) {
+          if (!Object.is(candidate[key], node.frame[key])) {
+            inverseFrame[key] = node.frame[key];
+          }
+        }
+        if (Object.keys(inverseFrame).length) {
+          nextFrame = candidate;
+          frameInverse = inverseFrame;
+        }
+      }
+
+      let nextOrbit = node.orbit;
+      let orbitInverse: SpatialTransformPatch['orbitCenter'] | undefined;
+      if (patch.orbitCenter !== undefined) {
+        const center = patch.orbitCenter;
+        if (!center || typeof center !== 'object' || Array.isArray(center)) {
+          throw Error('Orbit center patch must be an object');
+        }
+        assertPatchKeys(center, ['cx', 'cy'], 'Orbit center patch');
+        if (!Object.hasOwn(center, 'cx') || !Object.hasOwn(center, 'cy')) {
+          throw Error('Orbit center patch requires cx and cy');
+        }
+        finite(center.cx, 'Orbit center x');
+        finite(center.cy, 'Orbit center y');
+        if (!node.orbit) {
+          throw Error(`Object '${node.id}' has no authored Orbit path`);
+        }
+        if (!Object.is(center.cx, node.orbit.cx) || !Object.is(center.cy, node.orbit.cy)) {
+          orbitInverse = { cx: node.orbit.cx, cy: node.orbit.cy };
+          nextOrbit = { ...node.orbit, cx: center.cx, cy: center.cy };
+        }
+      }
+
+      let nextWander = node.wander;
+      let wanderInverse: SpatialTransformPatch['wanderCenter'] | undefined;
+      if (patch.wanderCenter !== undefined) {
+        const center = patch.wanderCenter;
+        if (!center || typeof center !== 'object' || Array.isArray(center)) {
+          throw Error('Wander center patch must be an object');
+        }
+        assertPatchKeys(center, ['cx', 'cy'], 'Wander center patch');
+        if (!Object.hasOwn(center, 'cx') || !Object.hasOwn(center, 'cy')) {
+          throw Error('Wander center patch requires cx and cy');
+        }
+        finite(center.cx, 'Wander center x');
+        finite(center.cy, 'Wander center y');
+        if (!node.wander) {
+          throw Error(`Object '${node.id}' has no authored Wander region`);
+        }
+        if (!Object.is(center.cx, node.wander.cx) || !Object.is(center.cy, node.wander.cy)) {
+          wanderInverse = { cx: node.wander.cx, cy: node.wander.cy };
+          nextWander = { ...node.wander, cx: center.cx, cy: center.cy };
+        }
+      }
+
+      if (nextFrame !== node.frame || nextOrbit !== node.orbit || nextWander !== node.wander) {
+        const candidate = {
+          ...node,
+          frame: nextFrame,
+          ...(nextOrbit === undefined ? {} : { orbit: nextOrbit }),
+          ...(nextWander === undefined ? {} : { wander: nextWander }),
+        };
+        validateSpatialObjectBase(candidate);
+        const inversePatch: {
+          frame?: { x?: number; y?: number; size?: number; rotation?: number };
+          orbitCenter?: SpatialTransformPatch['orbitCenter'];
+          wanderCenter?: SpatialTransformPatch['wanderCenter'];
+        } = {};
+        if (frameInverse) {
+          inversePatch.frame = frameInverse;
+        }
+        if (orbitInverse) {
+          inversePatch.orbitCenter = orbitInverse;
+        }
+        if (wanderInverse) {
+          inversePatch.wanderCenter = wanderInverse;
+        }
+        inverse.push({ kind: 'patch-spatial-transform', target: node.id, patch: inversePatch });
+        update(node.id, candidate);
+      }
+      continue;
+    }
+
+    if (operation.kind === 'patch-scalar-values') {
+      const patch = operation.patch;
+      if (!patch || Object.keys(patch).length === 0) {
+        throw Error('Scalar value patch is empty');
+      }
+      assertPatchKeys(patch, ['gain', 'offset', 'color'], 'Scalar value patch');
+      for (const node of targets(operation.targets)) {
+        if (node.kind !== 'field') {
+          throw Error(`Object '${node.id}' is not a scalar field`);
+        }
+        if (patch.gain !== undefined) {
+          finite(patch.gain, 'Scalar gain');
+        }
+        if (patch.offset !== undefined) {
+          finite(patch.offset, 'Scalar offset');
+        }
+        if (patch.color !== undefined && patch.color !== null) {
+          sourceColorHex({ id: node.id, color: patch.color });
+        }
+        const color = patch.color === null ? undefined : patch.color;
+        const changedNode: ScalarFieldObject = {
+          ...node,
+          ...(patch.gain === undefined ? {} : { gain: patch.gain }),
+          ...(patch.offset === undefined ? {} : { offset: patch.offset }),
+          ...(patch.color === undefined ? {} : { color }),
+        };
+        const valueChanged = changedNode.gain !== node.gain || changedNode.offset !== node.offset;
+        if (valueChanged || changedNode.color !== node.color) {
+          const inversePatch: { gain?: number; offset?: number; color?: string | null } = {};
+          if (patch.gain !== undefined && changedNode.gain !== node.gain) {
+            inversePatch.gain = node.gain;
+          }
+          if (patch.offset !== undefined && changedNode.offset !== node.offset) {
+            inversePatch.offset = node.offset;
+          }
+          if (patch.color !== undefined && changedNode.color !== node.color) {
+            inversePatch.color = node.color ?? null;
+          }
+          inverse.push({ kind: 'patch-scalar-values', targets: [node.id], patch: inversePatch });
+          update(node.id, changedNode, valueChanged);
+        }
+      }
+      continue;
+    }
+
+    if (operation.kind === 'patch-scalar-influence') {
+      const patch = operation.patch;
+      if (!patch || Object.keys(patch).length === 0) {
+        throw Error('Scalar influence patch is empty');
+      }
+      assertPatchKeys(patch, ['formula', 'softness', 'customCode'], 'Scalar influence patch');
+      if (patch.formula !== undefined && typeof patch.formula !== 'string') {
+        throw Error('Formula id must be a string');
+      }
+      for (const node of targets(operation.targets)) {
+        if (node.kind !== 'field' || node.producer.kind !== 'influence') {
+          throw Error(`Object '${node.id}' has no scalar influence producer`);
+        }
+        const formulaId = patch.formula === undefined ? node.producer.formula : patch.formula;
+        const native =
+          formulaId === 'custom' ? undefined : sourceFormulas.find((formula) => formula.id === formulaId);
+        if (formulaId !== 'custom' && !native) {
+          throw Error(`Unknown native formula '${formulaId}'`);
+        }
+        if (patch.softness !== undefined && (!Number.isFinite(patch.softness) || patch.softness <= 0)) {
+          throw Error('Softness must be finite and positive');
+        }
+        const formulaChanged = formulaId !== node.producer.formula;
+        let code = node.producer.code;
+        if (formulaId === 'custom') {
+          if (patch.customCode !== undefined) {
+            code = patch.customCode;
+          } else if (formulaChanged) {
+            throw Error(`Custom formula for '${node.id}' requires staged code`);
+          }
+          if (typeof code !== 'string') {
+            throw Error('Invalid staged custom code');
+          }
+        } else {
+          if (patch.customCode !== undefined) {
+            throw Error('Custom code can only be staged for a custom formula');
+          }
+          if (patch.formula !== undefined) {
+            code = native!.expression;
+          }
+        }
+        const producer = {
+          ...node.producer,
+          formula: formulaId,
+          code,
+          softness: patch.softness ?? node.producer.softness,
+        };
+        validateScalarProducer(producer);
+        const producerChanged =
+          formulaChanged ||
+          producer.code !== node.producer.code ||
+          producer.softness !== node.producer.softness;
+        if (!producerChanged) {
+          continue;
+        }
+        inverse.push({
+          kind: 'replace-scalar-producer',
+          target: node.id,
+          producer: copyScalarProducer(node.producer),
+        });
+        update(node.id, { ...node, producer });
+        if (formulaChanged || producer.code !== node.producer.code) {
+          needsCompile(node.id);
+          if (formulaId === 'custom') {
+            addUnique(customCodeStagedIds, node.id);
+          }
+        }
+      }
+      continue;
+    }
+
+    if (operation.kind === 'replace-scalar-producer') {
+      const node = current(operation.target);
+      if (node.kind !== 'field') {
+        throw Error(`Object '${node.id}' is not a scalar field`);
+      }
+      const producer = copyScalarProducer(operation.producer);
+      if (sameScalarProducer(node.producer, producer)) {
+        continue;
+      }
+      inverse.push({
+        kind: 'replace-scalar-producer',
+        target: node.id,
+        producer: copyScalarProducer(node.producer),
+      });
+      update(node.id, { ...node, producer });
+      const previous = node.producer,
+        familyChanged = previous.kind !== producer.kind,
+        producerLayoutChanged =
+          previous.kind === 'painted' && producer.kind === 'painted' && previous.samples !== producer.samples,
+        formulaChanged =
+          previous.kind === 'influence' &&
+          producer.kind === 'influence' &&
+          previous.formula !== producer.formula,
+        customCodeChanged =
+          previous.kind === 'influence' &&
+          producer.kind === 'influence' &&
+          (previous.formula === 'custom' || producer.formula === 'custom') &&
+          previous.code !== producer.code;
+      if (familyChanged || producerLayoutChanged || formulaChanged || customCodeChanged) {
+        needsCompile(node.id);
+      }
+      if (
+        producer.kind === 'influence' &&
+        producer.formula === 'custom' &&
+        (previous.kind !== 'influence' || previous.formula !== 'custom' || previous.code !== producer.code)
+      ) {
+        addUnique(customCodeStagedIds, node.id);
+      }
+      continue;
+    }
+
+    if (operation.kind === 'patch-scalar-aggregate') {
+      const patch = operation.patch;
+      if (!patch || Object.keys(patch).length === 0) {
+        throw Error('Scalar aggregate patch is empty');
+      }
+      assertPatchKeys(patch, ['method', 'gain', 'offset'], 'Scalar aggregate patch');
+      const node = current(operation.target);
+      if (node.kind !== 'group' || node.aggregate?.kind !== 'scalar') {
+        throw Error(`Object '${node.id}' has no scalar aggregate`);
+      }
+      if (patch.gain !== undefined) {
+        finite(patch.gain, 'Aggregate gain');
+      }
+      if (patch.offset !== undefined) {
+        finite(patch.offset, 'Aggregate offset');
+      }
+      const aggregate = { ...node.aggregate, ...patch };
+      validateScalarAggregate(aggregate);
+      if (
+        aggregate.method !== node.aggregate.method ||
+        aggregate.gain !== node.aggregate.gain ||
+        aggregate.offset !== node.aggregate.offset
+      ) {
+        const inversePatch: { method?: CombineMethod; gain?: number; offset?: number } = {};
+        if (aggregate.method !== node.aggregate.method) {
+          inversePatch.method = node.aggregate.method;
+        }
+        if (aggregate.gain !== node.aggregate.gain) {
+          inversePatch.gain = node.aggregate.gain;
+        }
+        if (aggregate.offset !== node.aggregate.offset) {
+          inversePatch.offset = node.aggregate.offset;
+        }
+        inverse.push({ kind: 'patch-scalar-aggregate', target: node.id, patch: inversePatch });
+        update(node.id, { ...node, aggregate });
+        if (aggregate.method !== node.aggregate.method) {
+          needsCompile(node.id);
+        }
+      }
+      continue;
+    }
+
+    if (operation.kind === 'replace-vector-producer') {
+      const node = current(operation.target);
+      if (node.kind !== 'vector-field') {
+        throw Error(`Object '${node.id}' is not a vector field`);
+      }
+      if (
+        node.producer.kernel !== operation.producer.kernel ||
+        node.producer.strength !== operation.producer.strength ||
+        node.producer.scale !== operation.producer.scale ||
+        node.producer.seed !== operation.producer.seed
+      ) {
+        const producer = { ...operation.producer };
+        validateFlowDefinition({
+          producer,
+          ...(node.tracers === undefined ? {} : { tracers: node.tracers }),
+        });
+        inverse.push({ kind: 'replace-vector-producer', target: node.id, producer: { ...node.producer } });
+        update(node.id, { ...node, producer });
+        if (producer.kernel !== node.producer.kernel) {
+          needsCompile(node.id);
+        }
+      }
+      continue;
+    }
+
+    if (operation.kind === 'replace-flow-tracers') {
+      const node = current(operation.id);
+      if (node.kind !== 'vector-field') {
+        throw Error(`Object '${node.id}' is not a vector field`);
+      }
+      const candidate: FlowDefinition = {
+        producer: node.producer,
+        ...(operation.tracers === undefined ? {} : { tracers: operation.tracers }),
+      };
+      validateFlowDefinition(candidate);
+      const copied = operation.tracers === undefined ? undefined : { ...operation.tracers };
+      if (sameTracers(node.tracers, copied)) {
+        continue;
+      }
+      inverse.push({
+        kind: 'replace-flow-tracers',
+        id: node.id,
+        tracers: node.tracers === undefined ? undefined : { ...node.tracers },
+      });
+      const { tracers: _previousTracers, ...withoutTracers } = node;
+      update(node.id, {
+        ...withoutTracers,
+        ...(copied === undefined ? {} : { tracers: copied }),
+      });
+      continue;
+    }
+
+    if (operation.kind === 'replace-complex-producer') {
+      const node = current(operation.target);
+      if (node.kind !== 'complex-field') {
+        throw Error(`Object '${node.id}' is not a complex field`);
+      }
+      const producer = copyComplexProducer(operation.producer);
+      if (!sameComplexProducer(node.producer, producer)) {
+        inverse.push({
+          kind: 'replace-complex-producer',
+          target: node.id,
+          producer: copyComplexProducer(node.producer),
+        });
+      }
+      update(node.id, { ...node, producer });
+      needsCompile(node.id);
+      continue;
+    }
+
+    if (operation.kind === 'patch-painted-values') {
+      const node = current(operation.target);
+      if (node.kind !== 'field' || node.producer.kind !== 'painted') {
+        throw Error(`Object '${node.id}' is not a painted scalar field`);
+      }
+      const { samples, values } = node.producer;
+      if (
+        !Number.isSafeInteger(samples) ||
+        samples < 2 ||
+        samples > 1024 ||
+        !Array.isArray(values) ||
+        values.length !== samples ** 2
+      ) {
+        throw Error(`Painted field '${node.id}' has an invalid grid`);
+      }
+      if (!Array.isArray(operation.patches) || operation.patches.length === 0) {
+        throw Error('Paint patch batch is empty');
+      }
+      const count = (paintCounts.get(node.id) ?? 0) + operation.patches.length;
+      if (count > samples ** 2) {
+        throw Error(`Paint patch batch exceeds '${node.id}' grid budget`);
+      }
+      paintCounts.set(node.id, count);
+      let changedValues = clonedPaintValues.get(node.id);
+      const inversePatches: PaintValuePatch[] = [];
+      for (const patch of operation.patches) {
+        const { column, row } = patch.address;
+        if (
+          !Number.isSafeInteger(column) ||
+          !Number.isSafeInteger(row) ||
+          column < 0 ||
+          row < 0 ||
+          column >= samples ||
+          row >= samples
+        ) {
+          throw Error(`Paint address for '${node.id}' is outside its ${samples}×${samples} grid`);
+        }
+        finite(patch.before, 'Paint before value');
+        finite(patch.after, 'Paint after value');
+        if (Math.abs(patch.after) > 1e6) {
+          throw Error('Paint value exceeds the contribution limit');
+        }
+        const address = row * samples + column;
+        const currentValue = changedValues?.[address] ?? values[address];
+        if (!Object.is(currentValue, patch.before)) {
+          throw Error(`Stale paint value at '${node.id}' (${column}, ${row})`);
+        }
+        if (Object.is(patch.before, patch.after)) {
+          continue;
+        }
+        if (!changedValues) {
+          changedValues = values.slice();
+          clonedPaintValues.set(node.id, changedValues);
+        }
+        changedValues[address] = patch.after;
+        inversePatches.push({
+          address: { column, row },
+          before: patch.after,
+          after: patch.before,
+        });
+        paintChanges.push({
+          id: node.id,
+          address: { column, row },
+          before: patch.before,
+          after: patch.after,
+        });
+      }
+      if (changedValues && changedValues !== values) {
+        inverse.push({
+          kind: 'patch-painted-values',
+          target: node.id,
+          patches: inversePatches.reverse(),
+        });
+        update(node.id, { ...node, producer: { ...node.producer, values: changedValues } });
+      }
+      continue;
+    }
+    throw Error(`Unknown field edit operation '${String((operation as { kind?: unknown }).kind)}'`);
+  }
+
+  const root = rebuildTree(workingRoot, replacements);
+  if (root.kind !== 'group') {
+    throw Error('Field document root must remain a group');
+  }
+  return {
+    document: root === document.root ? document : { ...document, root },
+    changedIds: changedIds.filter((id) => nodes.has(id)),
+    addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),
+    removedIds: [...originalIds].filter((id) => !nodes.has(id)),
+    recompileIds: recompileIds.filter((id) => nodes.has(id)),
+    revalidateAggregateIds: revalidateAggregateIds.filter((id) => nodes.has(id)),
+    customCodeStagedIds: customCodeStagedIds.filter((id) => nodes.has(id)),
+    paintChanges,
+    spatialTargets,
+    inverse: inverseByOperation.reverse().flat(),
+  };
+}

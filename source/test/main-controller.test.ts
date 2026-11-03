@@ -1,0 +1,2697 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+
+import { initialMainRecipe, MainController } from '../app/main-controller';
+import { identityCompositionFrame } from '../composition';
+import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
+import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
+import { remixFieldDocument } from '../model/field-remix';
+import {
+  defaultScalarOutputPolicy,
+  requestedAnalysisSamples,
+  validateMainWorkspaceBindings,
+  type MainWorkspace,
+} from '../model/field-workspace';
+import type { ViewRaster } from '../model/view-transform';
+import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
+import { createOrderedFieldProgram } from '../runtime/field-plan';
+import type { FieldSessionOptions } from '../runtime/field-session';
+import type {
+  FieldCustomCodeGrant,
+  FieldSessionCell,
+  FieldSessionCommit,
+  FieldSessionCapturedObservation,
+  FieldSessionObserveSpec,
+  FieldSessionOutput,
+  FieldScalarPolicyUpdate,
+} from '../runtime/field-session-protocol';
+import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
+import { createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
+
+const boundary = vi.hoisted(() => ({
+  workspace: undefined as MainWorkspace | undefined,
+  document: undefined as FieldDocument | undefined,
+  onEvent: undefined as FieldSessionOptions['onEvent'],
+  tick: 0,
+  raster: undefined as ViewRaster | undefined,
+  rasterRevision: 0,
+  replacements: 0,
+  replaceFlags: [] as boolean[],
+  replaceGrants: [] as (readonly FieldCustomCodeGrant[] | undefined)[],
+  max: 1,
+  inspections: 0,
+  gathers: [] as number[],
+  observations: [] as FieldSessionObserveSpec[],
+  captureId: 0,
+  probeGathers: [] as {
+    output: FieldRef;
+    latticeId: number;
+    points: readonly (readonly [number, number])[];
+  }[],
+  holdProbeGather: undefined as Promise<void> | undefined,
+  rejectProbeGather: false,
+  probeValues: undefined as readonly number[] | undefined,
+  holdGather: undefined as Promise<void> | undefined,
+  holdInspection: undefined as Promise<void> | undefined,
+  holdWorkspace: undefined as Promise<void> | undefined,
+  workspaceCalls: 0,
+  workspacePolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
+  editPolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
+  holdEdit: undefined as Promise<void> | undefined,
+  holdAdvance: undefined as Promise<void> | undefined,
+  rejectReplacement: false,
+  holdReplacement: undefined as Promise<void> | undefined,
+  rejectEdit: false,
+  rejectGather: false,
+  editFlags: [] as boolean[],
+  editGrants: [] as (readonly FieldCustomCodeGrant[] | undefined)[],
+  editSpatialReplay: [] as ('restart-affected' | undefined)[],
+  editSpatialTargets: [] as string[][],
+  poses: {} as SpatialRuntimeState['poses'],
+}));
+
+function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
+  const output = workspace.modes[workspace.experiments.active].primary.output;
+  const inspected = workspace.modes[workspace.experiments.active].inspectedCell?.output;
+  const requested = [
+    output,
+    ...(inspected ? [inspected] : []),
+    ...(workspace.probes.point ? [workspace.probes.point.output] : []),
+    ...(workspace.probes.line ? [workspace.probes.line.output] : []),
+  ].filter(
+    (ref, index, refs) => refs.findIndex((other) => fieldRefKey(ref) === fieldRefKey(other)) === index,
+  );
+  const samples = requestedAnalysisSamples(workspace);
+  const histogram = new Uint32Array(256);
+  histogram[0] = 20;
+  histogram[128] = 10;
+  histogram[255] = 1;
+  return requested.map((output): FieldSessionOutput => ({
+    descriptor: {
+      ref: output,
+      units: 'legacy-value',
+      evaluation: 'analytic',
+      lattice: { id: samples, samples, frame: identityCompositionFrame },
+      reconstruction: { kind: 'component-bilinear', components: 1 },
+      outside: 'unavailable',
+      validity: 'finite',
+    },
+    summary: {
+      available: true,
+      min: 0,
+      max: boundary.max,
+      validCount: samples ** 2,
+      unavailableCount: 0,
+      histogram,
+      histogramSampleCount: 31,
+      histogramValidCount: 31,
+    },
+  }));
+}
+function committed(): FieldSessionCommit {
+  return {
+    kind: 'commit',
+    generation: { session: 1, document: 1, tick: boundary.tick },
+    time: boundary.tick / 60,
+    poses: boundary.poses,
+    outputs: outputs(boundary.workspace!),
+    diagnostics: {
+      updateMs: 1,
+      inputUploadBytes: 0,
+      parameterUploadBytes: 0,
+      readbackBytes: 16,
+      liveBuffers: 1,
+    },
+    drawErrors: [],
+    ...(boundary.raster
+      ? {
+          submittedViews: [
+            {
+              surface: 'primary' as const,
+              revision: boundary.rasterRevision,
+              raster: boundary.raster,
+              camera: boundary.workspace!.camera,
+              generation: { session: 1, document: 1, tick: boundary.tick },
+              output: boundary.workspace!.modes[boundary.workspace!.experiments.active].primary.output,
+            },
+          ],
+        }
+      : {}),
+  };
+}
+
+vi.mock('../runtime/field-session', () => ({
+  FieldSession: class {
+    ready = Promise.resolve({});
+    constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
+      boundary.onEvent = options.onEvent;
+    }
+    async replace(
+      document: FieldDocument,
+      workspace: MainWorkspace,
+      activate = false,
+      grants?: readonly FieldCustomCodeGrant[],
+    ) {
+      boundary.replacements++;
+      boundary.replaceFlags.push(activate);
+      boundary.replaceGrants.push(grants);
+      await boundary.holdReplacement;
+      if (boundary.rejectReplacement) {
+        boundary.rejectReplacement = false;
+        throw Error('Replacement rejected');
+      }
+      validateMainWorkspaceBindings(document, workspace);
+      boundary.document = document;
+      boundary.workspace = workspace;
+      boundary.poses = createSpatialState(document.root).poses;
+      return committed();
+    }
+    async setWorkspace(workspace: MainWorkspace, policyUpdates?: readonly FieldScalarPolicyUpdate[]) {
+      boundary.workspaceCalls++;
+      boundary.workspacePolicyUpdates.push(policyUpdates);
+      boundary.workspace = workspace;
+      const current = committed();
+      const result = {
+        ...current,
+        kind: 'workspace',
+        diagnostics: { ...current.diagnostics, updateMs: 0.25 },
+      };
+      await boundary.holdWorkspace;
+      return result;
+    }
+    async advance(ticks: number) {
+      boundary.tick += ticks;
+      await boundary.holdAdvance;
+      return committed();
+    }
+    async edit(
+      operations: readonly FieldEditOperation[],
+      activate: boolean,
+      workspace = boundary.workspace!,
+      grants?: readonly FieldCustomCodeGrant[],
+      spatialReplay?: 'restart-affected',
+      policyUpdates?: readonly FieldScalarPolicyUpdate[],
+    ) {
+      boundary.editFlags.push(activate);
+      boundary.editGrants.push(grants);
+      boundary.editSpatialReplay.push(spatialReplay);
+      boundary.editSpatialTargets.push(
+        operations.flatMap((operation) =>
+          operation.kind === 'patch-spatial-transform' ? [operation.target] : [],
+        ),
+      );
+      boundary.editPolicyUpdates.push(policyUpdates);
+      await boundary.holdEdit;
+      if (boundary.rejectEdit) {
+        boundary.rejectEdit = false;
+        throw Error('Field candidate rejected');
+      }
+      const candidate = applyFieldEdits(boundary.document!, operations);
+      const index = validateMainWorkspaceBindings(candidate.document, workspace);
+      const branchId = workspace.experiments[workspace.experiments.active],
+        branch = candidate.document.root.children.find((node) => node.id === branchId),
+        branchIds = new Set<string>();
+      const collectBranchIds = (node: FieldObjectDefinition): void => {
+        branchIds.add(node.id);
+        if (node.kind === 'group') node.children.forEach(collectBranchIds);
+      };
+      if (branch) collectBranchIds(branch);
+      createOrderedFieldProgram(
+        candidate.document,
+        index,
+        workspace.experiments,
+        workspace.experiments.active,
+        [
+          {
+            ref: workspace.modes[workspace.experiments.active].primary.output,
+            samples: requestedAnalysisSamples(workspace),
+            frame: identityCompositionFrame,
+          },
+        ],
+        { samples: requestedAnalysisSamples(workspace), frame: identityCompositionFrame },
+        candidate.changedIds.filter((id) => branchIds.has(id)),
+      );
+      boundary.document = candidate.document;
+      boundary.workspace = workspace;
+      return committed();
+    }
+    async inspectCell(
+      output: FieldRef,
+      latticeId: number,
+      cell: readonly [number, number],
+      threshold: number,
+      ambiguity: 'center' | 'high' | 'low',
+    ): Promise<FieldSessionCell> {
+      boundary.inspections++;
+      const result: FieldSessionCell = {
+        kind: 'cell',
+        generation: committed().generation,
+        output,
+        latticeId,
+        cell,
+        threshold,
+        ambiguity,
+        observation: {
+          available: true,
+          numericReject: false,
+          code: 5,
+          corners: [1, 0, 1, 0],
+          segmentCount: 2,
+        },
+      };
+      await boundary.holdInspection;
+      return result;
+    }
+    async resizeView(_surface: string, raster: ViewRaster) {
+      boundary.raster = raster;
+      boundary.rasterRevision++;
+      const submitted = committed().submittedViews![0];
+      boundary.onEvent?.({ kind: 'view-submitted', view: submitted });
+    }
+    async gather(output: FieldRef, latticeId: number, points: readonly (readonly [number, number])[]) {
+      const index = boundary.probeGathers.length;
+      boundary.probeGathers.push({ output, latticeId, points: structuredClone(points) });
+      const descriptor = outputs(boundary.workspace!).find(
+        ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
+      )?.descriptor;
+      if (!descriptor || descriptor.lattice.id !== latticeId) {
+        throw Error('Probe references a stale output/lattice');
+      }
+      const result = {
+        kind: 'gather',
+        generation: committed().generation,
+        output,
+        latticeId,
+        samples: points.map(([x, y]): FieldGpuSample => ({
+          components: [boundary.probeValues?.[index] ?? x - y, 0],
+          flags: FIELD_GPU_SAMPLE_ABI.nativeValid,
+          kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+          nativeValid: true,
+          numericReject: false,
+        })),
+      };
+      await boundary.holdProbeGather;
+      if (boundary.rejectProbeGather) {
+        boundary.rejectProbeGather = false;
+        throw Error('Probe gather rejected');
+      }
+      return result;
+    }
+    async gatherNodes(output: FieldRef, latticeId: number, points: readonly (readonly [number, number])[]) {
+      boundary.gathers.push(points.length);
+      if (boundary.rejectGather) {
+        boundary.rejectGather = false;
+        throw Error('Gather rejected');
+      }
+      const result = {
+        kind: 'gather',
+        generation: committed().generation,
+        output,
+        latticeId,
+        samples: points.map(([x, y]): FieldGpuSample => ({
+          components: [x - y, 0],
+          flags: FIELD_GPU_SAMPLE_ABI.nativeValid,
+          kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+          nativeValid: true,
+          numericReject: false,
+        })),
+      };
+      await boundary.holdGather;
+      return result;
+    }
+    async observe(spec: FieldSessionObserveSpec): Promise<FieldSessionCapturedObservation> {
+      boundary.observations.push(structuredClone(spec));
+      const output = outputs(boundary.workspace!).find(
+        ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(spec.output),
+      );
+      if (!output || output.descriptor.lattice.id !== spec.latticeId) {
+        throw Error('Observation references a stale output/lattice');
+      }
+      const current = committed();
+      const stamp = {
+        captureId: ++boundary.captureId,
+        generation: current.generation,
+        time: current.time,
+        output: spec.output,
+        latticeId: spec.latticeId,
+        policyRevision: spec.policyRevision,
+        geometryRevision: spec.geometryRevision,
+        descriptor: output.descriptor,
+      };
+      if (spec.kind === 'cell') {
+        const policy = boundary.workspace!.scalarPolicies.find(
+          (entry) => fieldRefKey(entry.output) === fieldRefKey(spec.output),
+        );
+        const threshold =
+          spec.thresholdPolicy.kind === 'explicit' ? spec.thresholdPolicy.threshold : policy!.threshold;
+        const cell = await this.inspectCell(
+          spec.output,
+          spec.latticeId,
+          spec.cell,
+          threshold,
+          spec.ambiguity,
+        );
+        return { ...cell, ...stamp };
+      }
+      const samples =
+        spec.coordinates === 'world'
+          ? await this.gather(spec.output, spec.latticeId, spec.points)
+          : await this.gatherNodes(spec.output, spec.latticeId, spec.points);
+      return { kind: 'samples', ...stamp, samples: samples.samples };
+    }
+    dispose() {}
+  },
+}));
+
+let controller: MainController | undefined;
+beforeEach(() => {
+  boundary.tick = 0;
+  boundary.raster = undefined;
+  boundary.rasterRevision = 0;
+  boundary.replacements = 0;
+  boundary.replaceFlags.length = 0;
+  boundary.replaceGrants.length = 0;
+  boundary.max = 1;
+  boundary.inspections = 0;
+  boundary.gathers.length = 0;
+  boundary.observations.length = 0;
+  boundary.captureId = 0;
+  boundary.probeGathers.length = 0;
+  boundary.holdProbeGather = undefined;
+  boundary.rejectProbeGather = false;
+  boundary.probeValues = undefined;
+  boundary.holdGather = undefined;
+  boundary.holdInspection = undefined;
+  boundary.holdWorkspace = undefined;
+  boundary.workspaceCalls = 0;
+  boundary.workspacePolicyUpdates.length = 0;
+  boundary.editPolicyUpdates.length = 0;
+  boundary.holdEdit = undefined;
+  boundary.holdAdvance = undefined;
+  boundary.rejectReplacement = false;
+  boundary.holdReplacement = undefined;
+  boundary.rejectEdit = false;
+  boundary.rejectGather = false;
+  boundary.editFlags.length = 0;
+  boundary.editGrants.length = 0;
+  boundary.editSpatialReplay.length = 0;
+  boundary.editSpatialTargets.length = 0;
+});
+afterEach(() => controller?.dispose());
+async function setup(automatic = false) {
+  const initial = initialMainRecipe();
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    scalarPolicies: initial.workspace.scalarPolicies.map((policy) => ({
+      ...policy,
+      rangeMode: automatic ? 'auto' : 'manual',
+      autoThreshold: automatic,
+    })),
+  };
+  controller = new MainController({} as HTMLCanvasElement, initial);
+  await controller.ready;
+  await idle();
+  return controller;
+}
+async function idle() {
+  await vi.waitFor(() => expect(controller!.busy.value).toBe(false));
+}
+function primaryScalarOutput(controller: MainController): FieldRef<ScalarSelection> {
+  const primary = controller.workspace.value.modes[controller.workspace.value.experiments.active].primary;
+  if (primary.kind !== 'scalar') {
+    throw Error('Expected a scalar primary output in this policy test');
+  }
+  return primary.output;
+}
+async function setupRecipeSnapshot() {
+  const controller = await setup();
+  const output = primaryScalarOutput(controller),
+    key = fieldRefKey(output);
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    scalarPolicies: controller.workspace.value.scalarPolicies.map((policy) =>
+      fieldRefKey(policy.output) === key ? policy : { ...policy, autoThreshold: true, rangeMode: 'auto' },
+    ),
+  });
+  await idle();
+  return controller;
+}
+function scalarControls(
+  output: FieldRef,
+  revision: number,
+  policyRevision: number,
+  effective = { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 },
+  generation = controller!.committed.value!.generation,
+  capturedLatticeId?: number,
+) {
+  const descriptor = controller!.committed.value!.outputs.find(
+      ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
+    )?.descriptor,
+    latticeId = capturedLatticeId ?? descriptor?.lattice.id;
+  if (latticeId === undefined) {
+    throw Error(`No current or captured lattice for '${output.object}'`);
+  }
+  const observation: FieldGpuScalarFrameObservation = {
+    identity: {
+      generation,
+      time: generation.tick / 60,
+      output: output as FieldRef<ScalarSelection>,
+      latticeId,
+      policyRevision,
+    },
+    revision,
+    effective,
+    statistics: { available: true, validCount: 1, unavailableCount: 0, numericRejectCount: 0 },
+  };
+  boundary.onEvent?.({ kind: 'scalar-controls', observation });
+}
+
+test('view-only acknowledgements retain the field update timing', async () => {
+  const controller = await setup();
+  const field = controller.committed.value!;
+  controller.handle({ kind: 'zoom', value: 2 });
+  await idle();
+  expect(boundary.workspaceCalls).toBeGreaterThan(0);
+  expect(controller.committed.value?.generation).toEqual(field.generation);
+  expect(controller.committed.value?.diagnostics.updateMs).toBe(field.diagnostics.updateMs);
+});
+
+test('retained inspected cell refreshes after a field step', async () => {
+  const controller = await setup();
+  controller.inspectCell([0, 0]);
+  await idle();
+  expect(controller.cell.value?.generation.tick).toBe(0);
+  controller.handle({ kind: 'step' });
+  await idle();
+  expect(controller.cell.value?.generation).toEqual(controller.committed.value?.generation);
+  expect(boundary.inspections).toBe(2);
+});
+
+test('an inspection superseded by a policy intent cannot present its old policy', async () => {
+  const controller = await setup();
+  let release!: () => void;
+  boundary.holdInspection = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.inspectCell([0, 0]);
+  await vi.waitFor(() => expect(boundary.inspections).toBe(1));
+  const output = controller.workspace.value.modes.living.primary.output;
+  const policy = controller.workspace.value.scalarPolicies.find(
+    (policy) => policy.output.object === output.object,
+  )!;
+  controller.handle({ kind: 'scalar-policy', policy: { ...policy, threshold: 0.731 } });
+  release();
+  await idle();
+  expect(controller.cell.value?.threshold).toBe(0.731);
+  expect(boundary.inspections).toBe(2);
+});
+
+test('Auto settings remain worker-owned when analysis materializes a new lattice', async () => {
+  const controller = await setup(true);
+  const output = controller.workspace.value.modes.living.primary.output;
+  const policy = () =>
+    controller.workspace.value.scalarPolicies.find((policy) => policy.output.object === output.object)!;
+  const before = policy().bounds.max;
+  boundary.max = 10;
+  controller.handle({ kind: 'analysis-samples', samples: 128 });
+  await idle();
+  expect(policy().bounds.max).toBe(before);
+  expect(controller.workspace.value.playback.playing).toBe(false);
+});
+
+test('standalone view errors remain visible without discarding an accepted field', async () => {
+  const controller = await setup();
+  const accepted = controller.committed.value;
+  boundary.onEvent?.({
+    kind: 'error',
+    generation: accepted!.generation,
+    failure: { code: 'view', message: 'Resize draw failed' },
+  });
+  expect(controller.error.value).toBe('Resize draw failed');
+  expect(controller.status.value).toBe('Field accepted; view needs attention');
+  expect(controller.available.value).toBe(true);
+  expect(controller.committed.value).toBe(accepted);
+});
+
+test('Auto workspace acknowledgements preserve a newer camera intent without CPU feedback', async () => {
+  const controller = await setup(true);
+  const output = controller.workspace.value.modes.living.primary.output;
+  const beforeMax = controller.workspace.value.scalarPolicies.find(
+    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+  )!.bounds.max;
+  let release!: () => void;
+  boundary.holdWorkspace = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const before = boundary.workspaceCalls;
+  boundary.max = 10;
+  controller.handle({ kind: 'analysis-samples', samples: 128 });
+  await vi.waitFor(() => expect(boundary.workspaceCalls).toBe(before + 1));
+  controller.handle({ kind: 'zoom', value: 2 });
+  release();
+  await idle();
+  const policy = controller.workspace.value.scalarPolicies.find(
+    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+  )!;
+  expect(policy.bounds.max).toBe(beforeMax);
+  expect(controller.workspace.value.camera.zoom).toBe(2);
+  expect(boundary.workspaceCalls - before).toBe(2);
+});
+
+test('retained inspection queries its explicit output even when primary shows another field', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const aggregate = living.children[0] as FieldGroupDefinition;
+  const output = { object: aggregate.children[0].id, kind: 'scalar', output: 'value' } as const;
+  const workspace: MainWorkspace = {
+    ...controller.workspace.value,
+    modes: {
+      ...controller.workspace.value.modes,
+      living: { ...controller.workspace.value.modes.living, inspectedCell: { output, cell: [0, 0] } },
+    },
+    scalarPolicies: [
+      ...controller.workspace.value.scalarPolicies,
+      { ...defaultScalarOutputPolicy(output), rangeMode: 'manual', autoThreshold: false, threshold: 0.731 },
+    ],
+  };
+  validateMainWorkspaceBindings(controller.document.value, workspace);
+  controller.setWorkspace(workspace);
+  await idle();
+  expect(controller.cell.value?.output).toEqual(output);
+  expect(controller.cell.value?.threshold).toBe(0.731);
+});
+
+test('fatal session notification disables further commands while keeping the accepted field', async () => {
+  const controller = await setup();
+  const accepted = controller.committed.value;
+  boundary.onEvent?.({
+    kind: 'error',
+    generation: accepted!.generation,
+    failure: { code: 'execution', message: 'Worker crashed' },
+  });
+  expect(controller.available.value).toBe(false);
+  expect(controller.committed.value).toBe(accepted);
+  expect(controller.error.value).toBe('Worker crashed');
+});
+
+test('scalar policy revisions distinguish Auto freeze from explicit same-value threshold intent', async () => {
+  const controller = await setup();
+  const output = primaryScalarOutput(controller);
+  const policy = () =>
+    controller.workspace.value.scalarPolicies.find(
+      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+    )!;
+  controller.handle({ kind: 'scalar-policy', policy: { ...policy(), autoThreshold: true } });
+  await idle();
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 1 }]);
+
+  controller.setScalarThreshold(output, policy().threshold);
+  await idle();
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 2, threshold: 0.5 }]);
+  expect(policy().threshold).toBe(0.5);
+  expect(policy().autoThreshold).toBe(false);
+
+  controller.setScalarThreshold(output, policy().threshold);
+  await idle();
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 3, threshold: 0.5 }]);
+
+  scalarControls(output, 7, 3, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  expect(
+    controller.displayWorkspace.scalarPolicies.find((candidate) => candidate.output.object === output.object)
+      ?.threshold,
+  ).toBe(0.73);
+  expect(policy().threshold).toBe(0.5);
+  controller.handle({ kind: 'zoom', value: 1.5 });
+  await idle();
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([]);
+});
+
+test('freezing a captured Auto value sends only a revision and keeps recipe settings requested', async () => {
+  const controller = await setup(true);
+  const output = primaryScalarOutput(controller);
+  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  const shown = controller.displayWorkspace.scalarPolicies.find(
+    (candidate) => candidate.output.object === output.object,
+  )!;
+  controller.handle({ kind: 'scalar-policy', policy: { ...shown, autoThreshold: false } });
+  await idle();
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 1 }]);
+  expect(
+    controller.workspace.value.scalarPolicies.find((candidate) => candidate.output.object === output.object)
+      ?.threshold,
+  ).toBe(0.5);
+});
+
+test('recipe snapshots wait for matching frozen controls and serialize only captured channels', async () => {
+  const controller = await setupRecipeSnapshot();
+  const output = primaryScalarOutput(controller);
+  const requested = controller.workspace.value.scalarPolicies.find(
+    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+  )!;
+  let settled = false;
+  const snapshot = controller.snapshotForRecipe().then((value) => {
+    settled = true;
+    return value;
+  });
+  await Promise.resolve();
+  expect(settled).toBe(false);
+
+  scalarControls(output, 20, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  const captured = await snapshot;
+  const serialized = captured.workspace.scalarPolicies.find(
+    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+  )!;
+  expect(serialized).toMatchObject({ threshold: 0.73, bounds: { min: -2, max: 2 }, autoThreshold: false });
+  expect(
+    controller.workspace.value.scalarPolicies.find(
+      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+    ),
+  ).toEqual(requested);
+});
+
+test('recipe snapshots keep authored controls for frozen inactive outputs that never ran', async () => {
+  const controller = await setup(),
+    living = primaryScalarOutput(controller);
+  const painted = controller.workspace.value.scalarPolicies.find(
+    (policy) => policy.output.object === '$painted',
+  )!;
+  const snapshot = controller.snapshotForRecipe();
+  scalarControls(living, 1, 0);
+  const captured = await snapshot;
+  expect(captured.workspace.scalarPolicies.find((policy) => policy.output.object === '$painted')).toEqual(
+    painted,
+  );
+});
+
+test('recipe snapshots use retained captured controls after a frozen output goes inactive', async () => {
+  const controller = await setup(),
+    living = primaryScalarOutput(controller);
+  const painted = controller.workspace.value.scalarPolicies.find(
+    (policy) => policy.output.object === '$painted',
+  )!;
+  scalarControls(living, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    experiments: { ...controller.workspace.value.experiments, active: 'painted' },
+  });
+  await idle();
+  const paintedOutput = controller.workspace.value.modes.painted.primary;
+  if (paintedOutput.kind !== 'scalar') throw Error('Expected Paint scalar output');
+  scalarControls(paintedOutput.output, 1, 0, { threshold: 0.41, bounds: { min: -3, max: 3 }, step: 0.01 });
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    experiments: { ...controller.workspace.value.experiments, active: 'living' },
+  });
+  await idle();
+
+  const snapshot = await controller.snapshotForRecipe();
+  expect(
+    snapshot.workspace.scalarPolicies.find((policy) => policy.output.object === painted.output.object),
+  ).toMatchObject({
+    threshold: 0.41,
+    bounds: { min: -3, max: 3 },
+  });
+});
+
+test('a pending frozen-control receipt remains usable after its output becomes inactive', async () => {
+  const controller = await setup(),
+    living = primaryScalarOutput(controller);
+  scalarControls(living, 1, 0);
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    experiments: { ...controller.workspace.value.experiments, active: 'painted' },
+  });
+  await idle();
+  const paintedOutput = controller.workspace.value.modes.painted.primary;
+  if (paintedOutput.kind !== 'scalar') throw Error('Expected Paint scalar output');
+  const generation = controller.committed.value!.generation,
+    latticeId = controller.committed.value!.outputs.find(
+      ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(paintedOutput.output),
+    )!.descriptor.lattice.id;
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    experiments: { ...controller.workspace.value.experiments, active: 'living' },
+  });
+  await idle();
+  const snapshot = controller.snapshotForRecipe();
+  scalarControls(
+    paintedOutput.output,
+    1,
+    0,
+    { threshold: 0.41, bounds: { min: -3, max: 3 }, step: 0.01 },
+    generation,
+    latticeId,
+  );
+  const captured = await snapshot;
+  expect(
+    captured.workspace.scalarPolicies.find((policy) => policy.output.object === paintedOutput.output.object),
+  ).toMatchObject({
+    threshold: 0.41,
+    bounds: { min: -3, max: 3 },
+  });
+});
+
+test('recipe snapshots preserve requested controls for policies that remain Auto', async () => {
+  const controller = await setup(true);
+  const requested = structuredClone(controller.workspace.value);
+  const snapshot = await controller.snapshotForRecipe();
+  expect(snapshot.workspace).toEqual(requested);
+});
+
+test('recipe snapshot barrier rejects when document or workspace intent changes', async () => {
+  const controller = await setupRecipeSnapshot();
+  const pending = controller.snapshotForRecipe();
+  await Promise.resolve();
+  controller.handle({ kind: 'zoom', value: 2 });
+  await expect(pending).rejects.toThrow('Recipe changed while waiting for captured scalar controls');
+});
+
+test('Save after a known controls-read failure rejects and a fresh receipt permits export again', async () => {
+  const controller = await setup(),
+    output = primaryScalarOutput(controller);
+  const commit = controller.committed.value!;
+  const descriptor = commit.outputs.find(
+    (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
+  )!.descriptor;
+  boundary.onEvent?.({
+    kind: 'scalar-controls-error',
+    identity: {
+      generation: commit.generation,
+      time: commit.time,
+      output,
+      latticeId: descriptor.lattice.id,
+      policyRevision: 0,
+    },
+    revision: 1,
+    failure: { code: 'observation', message: 'Controls map failed' },
+  });
+  let failure: string | undefined;
+  void controller.snapshotForRecipe().catch((error: Error) => {
+    failure = error.message;
+  });
+  await vi.waitFor(() => expect(failure).toContain('Controls map failed'));
+  scalarControls(output, 2, 0);
+  await expect(controller.snapshotForRecipe()).resolves.toMatchObject({
+    document: controller.document.value,
+  });
+});
+
+test('an unacknowledged scalar policy snapshot also accompanies field edit commands', async () => {
+  const controller = await setup();
+  const output = primaryScalarOutput(controller);
+  let release!: () => void;
+  boundary.holdWorkspace = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.setScalarThreshold(output, 0.8);
+  await vi.waitFor(() => expect(boundary.workspaceCalls).toBe(1));
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const aggregate = living.children[0] as FieldGroupDefinition;
+  const edit = controller.edit([
+    { kind: 'patch-scalar-values', targets: [aggregate.children[0].id], patch: { gain: 1.1 } },
+  ]);
+  release();
+  await edit;
+  expect(boundary.editPolicyUpdates[0]).toEqual([{ output, revision: 1, threshold: 0.8 }]);
+});
+
+test('edit completion waits for acceptance and activation never spreads to an unapproved pending batch', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const aggregate = living.children[0] as FieldGroupDefinition;
+  const target = aggregate.children[0].id;
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
+  const approved = controller.edit(
+    [{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.2 } }],
+    true,
+  );
+  const ordinary = controller.edit([
+    { kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.3 } },
+  ]);
+  expect(first).toBeInstanceOf(Promise);
+  let finished = false;
+  void first.then(() => {
+    finished = true;
+  });
+  await Promise.resolve();
+  expect(finished).toBe(false);
+  release();
+  await Promise.all([first, approved, ordinary]);
+  expect(boundary.editFlags).toEqual([false, true, false]);
+  const accepted = (
+    controller.document.value.root.children.find((node) => node.id === '$living') as FieldGroupDefinition
+  ).children[0] as FieldGroupDefinition;
+  expect(accepted.children[0]).toMatchObject({ id: target, gain: 1.3 });
+});
+
+test('late scalar-control captures cannot replace a newer policy or camera intent', async () => {
+  const controller = await setup();
+  const output = primaryScalarOutput(controller);
+  const policy = () =>
+    controller.workspace.value.scalarPolicies.find(
+      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+    )!;
+  const before = boundary.workspaceCalls;
+  let release!: () => void;
+  boundary.holdWorkspace = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.setScalarThreshold(output, 0.9);
+  expect(boundary.workspaceCalls).toBe(before + 1);
+  controller.handle({ kind: 'scalar-policy', policy: { ...policy(), autoThreshold: true } });
+  controller.handle({ kind: 'zoom', value: 2 });
+  release();
+  await idle();
+  expect(boundary.workspacePolicyUpdates.slice(-2)).toEqual([
+    [{ output, revision: 1, threshold: 0.9 }],
+    [{ output, revision: 2, threshold: 0.9 }],
+  ]);
+  const generation = controller.committed.value!.generation;
+  scalarControls(output, 9, 1, undefined, { ...generation, document: generation.document - 1 });
+  expect(controller.effectiveControls.value.has(fieldRefKey(output))).toBe(false);
+  expect(controller.workspace.value.camera.zoom).toBe(2);
+  scalarControls(output, 10, 2);
+  expect(
+    controller.displayWorkspace.scalarPolicies.find((candidate) => candidate.output.object === output.object)
+      ?.threshold,
+  ).toBe(0.73);
+  expect(
+    controller.workspace.value.scalarPolicies.find((candidate) => candidate.output.object === output.object)
+      ?.threshold,
+  ).toBe(0.9);
+});
+
+test('a delayed scalar-control capture from an earlier accepted tick remains eligible', async () => {
+  const controller = await setup();
+  const output = primaryScalarOutput(controller);
+  const capturedGeneration = controller.committed.value!.generation;
+  controller.handle({ kind: 'step' });
+  await idle();
+  expect(controller.committed.value!.generation.tick).toBeGreaterThan(capturedGeneration.tick);
+
+  scalarControls(
+    output,
+    1,
+    0,
+    { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 },
+    capturedGeneration,
+  );
+
+  expect(controller.effectiveControls.value.has(fieldRefKey(output))).toBe(true);
+  expect(controller.getEffectiveControls(output)?.identity.generation).toEqual(capturedGeneration);
+  expect(
+    controller.displayWorkspace.scalarPolicies.find(
+      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+    )?.threshold,
+  ).toBe(0.73);
+});
+
+test('scalar-control query revisions are monotonic per output when captures complete out of order', async () => {
+  const controller = await setup();
+  const first = primaryScalarOutput(controller);
+  const second: FieldRef<ScalarSelection> = { object: '$painted', kind: 'scalar', output: 'value' };
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    probes: { ...controller.workspace.value.probes, point: { output: second, position: [0, 0] } },
+  });
+  await idle();
+
+  scalarControls(first, 100, 0);
+  scalarControls(second, 99, 0);
+
+  expect(controller.getEffectiveControls(first)?.queryRevision).toBe(100);
+  expect(controller.getEffectiveControls(second)?.queryRevision).toBe(99);
+});
+
+test('painted pointer edits apply live and one scoped Undo restores the complete stroke without clock movement', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.731 });
+  await idle();
+  const painted = () => controller.document.value.root.children.find((node) => node.id === '$painted');
+  const original = structuredClone(painted());
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
+  await idle();
+  expect(painted()).toMatchObject({ producer: { values: [0.731, 0, 0, 1] } });
+  await controller.endPaint({ x: 1, y: 0 });
+  expect(controller.canUndo).toBe(true);
+  expect(painted()).toMatchObject({ producer: { values: [0.731, 0.731, 0, 1] } });
+  controller.undo();
+  await idle();
+  expect(painted()).toEqual(original);
+  expect(controller.canRedo).toBe(true);
+  controller.redo();
+  await idle();
+  expect(painted()).toMatchObject({ producer: { values: [0.731, 0.731, 0, 1] } });
+  expect(controller.committed.value!.time).toBe(0);
+});
+
+test('a Living scene replacement preserves dormant Painted stroke Undo', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.731 });
+  await idle();
+  const original = structuredClone(
+    controller.document.value.root.children.find((node) => node.id === '$painted'),
+  );
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
+  await controller.endPaint({ x: 0, y: 0 });
+  expect(controller.canUndo).toBe(true);
+  controller.handle({ kind: 'scene', id: 'dipole' });
+  await idle();
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  await idle();
+  expect(controller.canUndo).toBe(true);
+  controller.undo();
+  await idle();
+  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toEqual(original);
+});
+
+test('a keyed final edit stays after an intervening activation batch', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
+  const gain = (value: number) => [
+    { kind: 'patch-scalar-values' as const, targets: [target], patch: { gain: value } },
+  ];
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const completions = [
+    controller.edit(gain(1.1)),
+    controller.edit(gain(1.2), false, `gain:${target}`),
+    controller.edit(gain(1.3), true),
+    controller.edit(gain(1.4), false, `gain:${target}`),
+  ];
+  release();
+  await Promise.all(completions);
+  const accepted = (
+    controller.document.value.root.children.find((node) => node.id === '$living') as FieldGroupDefinition
+  ).children[0] as FieldGroupDefinition;
+  expect(accepted.children[0]).toMatchObject({ id: target, gain: 1.4 });
+  expect(boundary.editFlags).toEqual([false, false, true, false]);
+});
+
+test('fatal session failure settles active, queued and future edit completions', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
+  const gain = (value: number) => [
+    { kind: 'patch-scalar-values' as const, targets: [target], patch: { gain: value } },
+  ];
+  let reject!: (error: Error) => void;
+  boundary.holdEdit = new Promise<void>((_resolve, failed) => {
+    reject = failed;
+  });
+  const first = controller.edit(gain(1.1));
+  const queued = controller.edit(gain(1.2));
+  const accepted = controller.committed.value;
+  boundary.onEvent?.({
+    kind: 'error',
+    generation: accepted!.generation,
+    failure: { code: 'execution', message: 'Worker crashed' },
+  });
+  reject(new Error('Worker crashed'));
+  const later = controller.edit(gain(1.3));
+  const outcomes: string[] = [];
+  for (const promise of [first, queued, later]) {
+    void promise.then(
+      () => outcomes.push('resolved'),
+      () => outcomes.push('rejected'),
+    );
+  }
+  await vi.waitFor(() => expect(outcomes).toEqual(['rejected', 'rejected', 'rejected']));
+  expect(controller.available.value).toBe(false);
+  expect(controller.committed.value).toBe(accepted);
+});
+
+test('explicit activation of identical imported code updates only its accepted permission display', async () => {
+  const controller = await setup();
+  const current = controller.document.value;
+  const living = current.root.children.find((node) => node.id === '$living') as FieldGroupDefinition;
+  const aggregate = living.children[0] as FieldGroupDefinition;
+  const template = aggregate.children[0];
+  if (template.kind !== 'field') {
+    throw Error('Missing scalar fixture source');
+  }
+  const hidden = {
+    ...template,
+    id: 'unreviewed',
+    enabled: false,
+    producer: { kind: 'influence' as const, formula: 'custom', code: '() => .75', softness: 0.2 },
+  };
+  const document = {
+    ...current,
+    root: {
+      ...current.root,
+      children: current.root.children.map((node) =>
+        node === living
+          ? { ...living, children: [{ ...aggregate, children: [...aggregate.children, hidden] }] }
+          : node,
+      ),
+    },
+  };
+  validateMainWorkspaceBindings(document, controller.workspace.value);
+  controller.replace(document, controller.workspace.value);
+  await idle();
+  expect(controller.activatedCustomCode.value.size).toBe(0);
+  await controller.edit([{ kind: 'rename-object', target: hidden.id, name: 'Reviewed label only' }], true);
+  expect(controller.activatedCustomCode.value.size).toBe(0);
+  await controller.edit(
+    [{ kind: 'patch-scalar-influence', targets: [hidden.id], patch: { customCode: hidden.producer.code } }],
+    true,
+  );
+  expect([...controller.activatedCustomCode.value]).toEqual([[hidden.id, hidden.producer.code]]);
+});
+
+test('the first Painted stroke retains its final position while Living work and the mode switch are pending', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const earlier = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.731 });
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
+  const finished = controller.endPaint({ x: 1, y: 0 });
+  release();
+  await earlier;
+  await finished;
+  await idle();
+  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
+    producer: { values: [0.731, 0.731, 0, 1] },
+  });
+  expect(controller.canUndo).toBe(true);
+  expect(controller.error.value).toBe('');
+  expect(controller.committed.value!.time).toBe(0);
+});
+
+test('accepted stroke batches keep their Painted scope after a newer return to Living', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const earlier = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.731 });
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
+  const finished = controller.endPaint({ x: 1, y: 0 });
+  controller.handle({ kind: 'experiment', mode: 'living' });
+  controller.setWorkspace({ ...controller.workspace.value, selection: [target] });
+  const newer = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.3 } }]);
+  release();
+  await Promise.all([earlier, finished, newer]);
+  await idle();
+  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
+    producer: { values: [0.731, 0.731, 0, 1] },
+  });
+  const acceptedLiving = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  expect((acceptedLiving.children[0] as FieldGroupDefinition).children[0]).toMatchObject({ gain: 1.3 });
+  expect(boundary.workspace!.experiments.active).toBe('living');
+  expect(controller.workspace.value.experiments.active).toBe('living');
+  expect(controller.workspace.value.selection).toEqual([target]);
+  expect(controller.error.value).toBe('');
+  expect(controller.committed.value!.time).toBe(0);
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  await idle();
+  expect(controller.canUndo).toBe(true);
+});
+
+test('a Painted pattern clears only accepted stroke history, retaining it when replacement rejects', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.731 });
+  await idle();
+  controller.beginPaint({ x: 0, y: 0 });
+  await controller.endPaint({ x: 0, y: 0 });
+  expect(controller.canUndo).toBe(true);
+  let reject!: (reason: Error) => void;
+  boundary.holdEdit = new Promise<void>((_resolve, failed) => {
+    reject = failed;
+  });
+  controller.handle({ kind: 'paint-pattern', id: 'gradient' });
+  expect(controller.canUndo).toBe(true);
+  reject(new Error('Replacement rejected'));
+  await idle();
+  expect(controller.canUndo).toBe(true);
+  boundary.holdEdit = undefined;
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.handle({ kind: 'paint-pattern', id: 'gradient' });
+  expect(controller.canUndo).toBe(true);
+  release();
+  await idle();
+  expect(controller.canUndo).toBe(false);
+  expect(controller.canRedo).toBe(false);
+});
+
+test('sample labels observe one complete plan and publish its accepted stamp', async () => {
+  const controller = await setup();
+  controller.resize(1200, 1200, 2);
+  controller.setValueLabelMeasure((text) => text.length * 8);
+  expect(boundary.gathers).toEqual([]);
+  const workspace = controller.workspace.value;
+  controller.setWorkspace({
+    ...workspace,
+    modes: {
+      ...workspace.modes,
+      living: {
+        ...workspace.modes.living,
+        look: {
+          ...workspace.modes.living.look,
+          overlays: { ...workspace.modes.living.look.overlays, values: true },
+        },
+      },
+    },
+  });
+  await idle();
+  expect(controller.valueLabels.value.length).toBeGreaterThan(256);
+  expect(boundary.gathers).toHaveLength(1);
+  expect(boundary.gathers[0]).toBeGreaterThan(256);
+  expect(boundary.gathers.reduce((sum, count) => sum + count, 0)).toBe(controller.valueLabels.value.length);
+  expect(boundary.observations).toHaveLength(1);
+  expect(boundary.observations[0]).toMatchObject({
+    kind: 'samples',
+    coordinates: 'lattice',
+    output: controller.workspace.value.modes.living.primary.output,
+    latticeId: controller.committed.value!.outputs[0].descriptor.lattice.id,
+    policyRevision: 0,
+    points: expect.any(Array),
+  });
+  expect(controller.valueLabelCapture.value).toMatchObject({
+    generation: controller.committed.value!.generation,
+    output: boundary.observations[0].output,
+    latticeId: boundary.observations[0].latticeId,
+    policyRevision: 0,
+    geometryRevision: expect.any(Number),
+  });
+  expect(controller.raster.value).toEqual({
+    cssWidth: 1200,
+    cssHeight: 1200,
+    width: 2400,
+    height: 2400,
+    dpr: 2,
+  });
+  const count = boundary.gathers.length;
+  controller.setWorkspace(workspace);
+  await idle();
+  expect(controller.valueLabels.value).toEqual([]);
+  expect(boundary.gathers.length).toBe(count);
+});
+
+test('a stroke started during grid resizing uses the accepted new grid and keeps one Undo', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.731 });
+  await idle();
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.handle({ kind: 'paint-grid-samples', samples: 4 });
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
+  controller.movePaint({ x: 0.5, y: 0 });
+  const finished = controller.endPaint({ x: 1, y: 0 });
+  release();
+  await finished;
+  await idle();
+  const node = controller.document.value.root.children.find((node) => node.id === '$painted');
+  if (node?.kind !== 'field' || node.producer.kind !== 'painted') {
+    throw Error('Missing Painted grid');
+  }
+  expect(node.producer.samples).toBe(4);
+  expect(node.producer.values.slice(0, 4)).toEqual([0.731, 0.731, 0.731, 0.731]);
+  expect(controller.canUndo).toBe(true);
+  controller.undo();
+  await idle();
+  const restored = controller.document.value.root.children.find((node) => node.id === '$painted');
+  if (restored?.kind !== 'field' || restored.producer.kind !== 'painted') {
+    throw Error('Missing restored grid');
+  }
+  expect(restored.producer.samples).toBe(4);
+  expect(restored.producer.values.slice(0, 4)).toEqual([
+    1,
+    expect.closeTo(2 / 3, 14),
+    expect.closeTo(1 / 3, 14),
+    0,
+  ]);
+  expect(controller.canUndo).toBe(false);
+  expect(controller.error.value).toBe('');
+});
+
+test('a held sample batch cannot resurrect labels after the layer is hidden', async () => {
+  const controller = await setup();
+  controller.resize(400, 400, 1);
+  controller.setValueLabelMeasure((text) => text.length * 8);
+  let release!: () => void;
+  boundary.holdGather = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const workspace = controller.workspace.value;
+  controller.setWorkspace({
+    ...workspace,
+    modes: {
+      ...workspace.modes,
+      living: {
+        ...workspace.modes.living,
+        look: {
+          ...workspace.modes.living.look,
+          overlays: { ...workspace.modes.living.look.overlays, values: true },
+        },
+      },
+    },
+  });
+  await vi.waitFor(() => expect(boundary.gathers.length).toBe(1));
+  expect(controller.valueLabels.value).toEqual([]);
+  controller.setWorkspace(workspace);
+  release();
+  await idle();
+  expect(controller.valueLabels.value).toEqual([]);
+  expect(controller.error.value).toBe('');
+});
+
+test('a rejected edit preserves the complete label capture for the retained paused field', async () => {
+  const controller = await setup();
+  controller.resize(1200, 1200, 1);
+  controller.setValueLabelMeasure((text) => text.length * 8);
+  let release!: () => void;
+  boundary.holdGather = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const workspace = controller.workspace.value;
+  controller.setWorkspace({
+    ...workspace,
+    modes: {
+      ...workspace.modes,
+      living: {
+        ...workspace.modes.living,
+        look: {
+          ...workspace.modes.living.look,
+          overlays: { ...workspace.modes.living.look.overlays, values: true },
+        },
+      },
+    },
+  });
+  await vi.waitFor(() => expect(boundary.gathers.length).toBe(1));
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
+  boundary.rejectEdit = true;
+  const rejected = expect(
+    controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]),
+  ).rejects.toThrow('Field candidate rejected');
+  release();
+  await rejected;
+  await vi.waitFor(() => expect(controller.valueLabels.value.length).toBeGreaterThan(256));
+  expect(boundary.gathers).toHaveLength(1);
+  expect(boundary.gathers[0]).toBe(controller.valueLabels.value.length);
+  expect(controller.valueLabelCapture.value?.generation).toEqual(controller.committed.value!.generation);
+  expect(controller.committed.value!.time).toBe(0);
+});
+
+test('a failed label gather does not retry automatically and can recover after an explicit toggle', async () => {
+  const controller = await setup();
+  controller.resize(400, 400, 1);
+  controller.setValueLabelMeasure((text) => text.length * 8);
+  const workspace = controller.workspace.value;
+  const visible = {
+    ...workspace,
+    modes: {
+      ...workspace.modes,
+      living: {
+        ...workspace.modes.living,
+        look: {
+          ...workspace.modes.living.look,
+          overlays: { ...workspace.modes.living.look.overlays, values: true },
+        },
+      },
+    },
+  };
+  boundary.rejectGather = true;
+  controller.setWorkspace(visible);
+  await idle();
+  expect(boundary.gathers.length).toBe(1);
+  for (let index = 0; index < 5; index++) {
+    controller.pulse(index * 16);
+    await idle();
+  }
+  expect(boundary.gathers.length).toBe(1);
+  expect(controller.valueLabels.value).toEqual([]);
+  controller.setWorkspace(workspace);
+  await idle();
+  controller.setWorkspace(visible);
+  await vi.waitFor(() => expect(controller.valueLabels.value.length).toBeGreaterThan(0));
+});
+
+test('typed orbital scenes load through the main route while retaining Painted data and preferred samples', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'analysis-samples', samples: 512 });
+  await idle();
+  const painted = controller.document.value.root.children.find(
+    (node) => node.id === controller.workspace.value.experiments.painted,
+  );
+  controller.handle({ kind: 'scene', id: 'orbital-superposition' });
+  await idle();
+  expect(controller.workspace.value.modes.living.primary).toMatchObject({
+    kind: 'phase-density',
+    output: { object: 'orbital-superposition', kind: 'complex', output: 'amplitude' },
+  });
+  expect(
+    controller.document.value.root.children.find(
+      (node) => node.id === controller.workspace.value.experiments.painted,
+    ),
+  ).toBe(painted);
+  expect(controller.workspace.value.preferredAnalysisSamples).toBe(512);
+  expect(controller.workspace.value.selection).toEqual(['orbital-wavefunction']);
+  controller.handle({ kind: 'look', id: 'outline' });
+  await idle();
+  expect(controller.workspace.value.modes.living.look.overlays.contour).toBe(true);
+  expect(controller.error.value).toBe('');
+});
+
+test('scene load remaps IDs and output references that collide with retained Painted data', async () => {
+  const initial = initialMainRecipe();
+  const paintedId = 'orbital-superposition';
+  const prior = initial.workspace.experiments.painted;
+  initial.document = {
+    ...initial.document,
+    root: {
+      ...initial.document.root,
+      children: initial.document.root.children.map((node) =>
+        node.id === prior ? { ...node, id: paintedId } : node,
+      ),
+    },
+  };
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    experiments: { ...initial.workspace.experiments, painted: paintedId },
+    modes: {
+      ...initial.workspace.modes,
+      painted: {
+        ...initial.workspace.modes.painted,
+        primary: { kind: 'scalar', output: { object: paintedId, kind: 'scalar', output: 'value' } },
+      },
+    },
+    scalarPolicies: initial.workspace.scalarPolicies.map((policy) =>
+      policy.output.object === prior
+        ? { ...policy, output: { ...policy.output, object: paintedId } }
+        : policy,
+    ),
+  };
+  const main = (controller = new MainController({} as HTMLCanvasElement, initial));
+  await main.ready;
+  await idle();
+  const painted = main.document.value.root.children.find((node) => node.id === paintedId);
+  main.handle({ kind: 'scene', id: 'orbital-superposition' });
+  await idle();
+  expect(main.workspace.value.experiments.painted).toBe(paintedId);
+  expect(main.document.value.root.children.find((node) => node.id === paintedId)).toBe(painted);
+  expect(main.workspace.value.modes.living.primary.output.object).toBe('orbital-superposition~import-1');
+  const index = validateMainWorkspaceBindings(main.document.value, main.workspace.value);
+  const aggregate = index.get(main.workspace.value.experiments.scalarAggregate!);
+  expect(aggregate?.kind === 'group' && aggregate.aggregate?.childOutputs).toHaveProperty(
+    'orbital-superposition~import-1',
+  );
+  expect(index.get('orbital-superposition~import-1')).toMatchObject({ motionKey: 'orbital-superposition' });
+});
+
+test('comparison retains linked sources and clock while changing its scalar shading independently', async () => {
+  const controller = await setup();
+  const authored = controller.document.value;
+  const primary = controller.workspace.value.modes.living.primary;
+  controller.handle({ kind: 'comparison', enabled: true });
+  await idle();
+  expect(controller.workspace.value.modes.living.comparison).toMatchObject({
+    kind: 'scalar',
+    output: primary.output,
+  });
+  controller.handle({ kind: 'comparison-shading', shading: 'shadingNone' });
+  await idle();
+  expect(controller.workspace.value.modes.living.comparison).toMatchObject({
+    shadingOverride: 'shadingNone',
+  });
+  expect(controller.workspace.value.modes.living.primary).toBe(primary);
+  expect(controller.document.value).toBe(authored);
+  expect(controller.committed.value!.time).toBe(0);
+  controller.handle({ kind: 'comparison', enabled: false });
+  await idle();
+  expect(controller.workspace.value.modes.living.comparison).toBeNull();
+  expect(controller.error.value).toBe('');
+});
+
+test('object selection shares antichain rules for direct clicks and additive checkboxes', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const aggregate = living.children[0] as FieldGroupDefinition;
+  const [first, second] = aggregate.children;
+  expect(controller.selectObject(aggregate.id)).toBe(true);
+  expect(controller.workspace.value.selection).toEqual([aggregate.id]);
+  controller.selectObject(first.id, { extend: true });
+  expect(controller.workspace.value.selection).toEqual([first.id]);
+  controller.selectObject(second.id, { extend: true, selected: true });
+  expect(controller.workspace.value.selection).toEqual([first.id, second.id]);
+  controller.selectObject(first.id, { extend: true, selected: false });
+  expect(controller.workspace.value.selection).toEqual([second.id]);
+  expect(controller.selectObject('$painted')).toBe(false);
+  expect(controller.workspace.value.selection).toEqual([second.id]);
+  await idle();
+  expect(controller.committed.value!.time).toBe(0);
+  expect(controller.error.value).toBe('');
+});
+
+test.each(['queued', 'in-flight'] as const)(
+  'a newer scene composes with a %s import from one matched basis',
+  async (timing) => {
+    const main = await setup();
+    const importedDocument: FieldDocument = {
+      ...main.document.value,
+      root: {
+        ...main.document.value.root,
+        id: 'import-document',
+        children: main.document.value.root.children.map((node) => {
+          if (node.id !== '$painted') {
+            return { ...node, id: 'import-living' };
+          }
+          if (node.kind !== 'field') {
+            throw Error('Expected a scalar Painted fixture');
+          }
+          return {
+            ...node,
+            id: 'import-painted',
+            producer: { kind: 'painted' as const, samples: 2, values: [0.123456789012345, 0.34, 0.56, 0.78] },
+          };
+        }),
+      },
+    };
+    const importedWorkspace: MainWorkspace = {
+      ...main.workspace.value,
+      experiments: {
+        ...main.workspace.value.experiments,
+        painted: 'import-painted',
+        living: 'import-living',
+      },
+      modes: {
+        ...main.workspace.value.modes,
+        painted: {
+          ...main.workspace.value.modes.painted,
+          primary: { kind: 'scalar', output: { object: 'import-painted', kind: 'scalar', output: 'value' } },
+        },
+      },
+      scalarPolicies: main.workspace.value.scalarPolicies.map((policy) =>
+        policy.output.object === '$painted'
+          ? { ...policy, output: { ...policy.output, object: 'import-painted' } }
+          : policy,
+      ),
+    };
+    validateMainWorkspaceBindings(importedDocument, importedWorkspace);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    if (timing === 'queued') {
+      boundary.holdEdit = held;
+      const living = main.document.value.root.children.find(
+        (node) => node.id === '$living',
+      ) as FieldGroupDefinition;
+      const target = (living.children[0] as FieldGroupDefinition).children[0].id;
+      void main.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
+    } else {
+      boundary.holdReplacement = held;
+    }
+    main.replace(importedDocument, importedWorkspace);
+    main.handle({ kind: 'scene', id: 'orbital-superposition' });
+    release();
+    await idle();
+    expect(main.document.value.root.id).toBe('import-document');
+    expect(main.workspace.value.experiments).toMatchObject({
+      painted: 'import-painted',
+      living: 'import-living',
+    });
+    expect(main.workspace.value.modes.living.provenance).toMatchObject({
+      kind: 'preset',
+      id: 'orbital-superposition',
+    });
+    expect(main.document.value.root.children.find((node) => node.id === 'import-painted')).toMatchObject({
+      producer: { values: [0.123456789012345, 0.34, 0.56, 0.78] },
+    });
+    validateMainWorkspaceBindings(main.document.value, main.workspace.value);
+    expect(main.error.value).toBe('');
+  },
+);
+
+function firstLivingSource() {
+  const living = controller!.document.value.root.children.find(
+    (node) => node.id === controller!.workspace.value.experiments.living,
+  ) as FieldGroupDefinition;
+  return (living.children[0] as FieldGroupDefinition).children[0];
+}
+function sourceGain() {
+  const node = firstLivingSource();
+  if (node.kind !== 'field') {
+    throw Error('Expected scalar source');
+  }
+  return node.gain;
+}
+function gainEdit(value: number): readonly FieldEditOperation[] {
+  return [{ kind: 'patch-scalar-values', targets: [firstLivingSource().id], patch: { gain: value } }];
+}
+function spatialSizeEdit(value: number): readonly FieldEditOperation[] {
+  return [
+    {
+      kind: 'patch-spatial-transform',
+      target: firstLivingSource().id,
+      patch: { frame: { size: value } },
+    },
+  ];
+}
+
+test('accepted ordinary property edits undo and redo without rewinding simulation time', async () => {
+  const controller = await setup();
+  const original = sourceGain();
+  await controller.edit(gainEdit(1.2345678912345));
+  expect(controller.canUndo).toBe(true);
+  controller.handle({ kind: 'step' });
+  await idle();
+  const time = controller.committed.value!.time;
+  controller.undo();
+  await idle();
+  expect(sourceGain()).toBe(original);
+  expect(controller.committed.value!.time).toBe(time);
+  expect(controller.canUndo).toBe(false);
+  expect(controller.canRedo).toBe(true);
+  controller.redo();
+  await idle();
+  expect(sourceGain()).toBe(1.2345678912345);
+  expect(boundary.editSpatialReplay).toEqual([undefined, undefined, undefined]);
+});
+
+test('size history replay restarts only the edited target without changing scene time', async () => {
+  const controller = await setup();
+  const target = firstLivingSource().id,
+    original = firstLivingSource().frame.size,
+    edited = original * 1.25;
+  controller.beginPropertyGesture('Size');
+  const edit = controller.edit(spatialSizeEdit(edited), false, 'size');
+  controller.endPropertyGesture();
+  await edit;
+  await idle();
+  expect(firstLivingSource().frame.size).toBe(edited);
+  expect(boundary.editSpatialReplay).toEqual([undefined]);
+
+  controller.handle({ kind: 'step' });
+  await idle();
+  const time = controller.committed.value!.time;
+
+  controller.undo();
+  await idle();
+  expect(firstLivingSource().frame.size).toBe(original);
+  expect(boundary.editSpatialReplay).toEqual([undefined, 'restart-affected']);
+  expect(boundary.editSpatialTargets).toEqual([[target], [target]]);
+  expect(controller.committed.value!.time).toBe(time);
+
+  controller.redo();
+  await idle();
+  expect(firstLivingSource().frame.size).toBe(edited);
+  expect(boundary.editSpatialReplay).toEqual([undefined, 'restart-affected', 'restart-affected']);
+  expect(boundary.editSpatialTargets).toEqual([[target], [target], [target]]);
+  expect(controller.committed.value!.time).toBe(time);
+});
+
+test('a rejected canvas spatial suffix preserves the accepted gesture prefix for Undo', async () => {
+  const controller = await setup(),
+    original = firstLivingSource().frame.size,
+    acceptedSize = original * 1.2,
+    rejectedSize = original * 1.4;
+  controller.beginPropertyGesture('canvas-spatial-transform');
+  await controller.editSpatialTransform(spatialSizeEdit(acceptedSize));
+  boundary.rejectEdit = true;
+  await expect(controller.editSpatialTransform(spatialSizeEdit(rejectedSize))).rejects.toThrow(
+    'Field candidate rejected',
+  );
+  controller.endPropertyGesture();
+  await idle();
+  expect(firstLivingSource().frame.size).toBe(acceptedSize);
+  expect(controller.canUndo).toBe(true);
+  controller.undo();
+  await idle();
+  expect(firstLivingSource().frame.size).toBe(original);
+  expect(controller.canUndo).toBe(false);
+  expect(boundary.editSpatialReplay).toEqual([undefined, undefined, 'restart-affected']);
+});
+
+test('a closed property gesture waits for its final accepted value and records one Undo', async () => {
+  const controller = await setup();
+  const original = sourceGain();
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.beginPropertyGesture('Strength');
+  const edits = [1.1, 1.2, 1.345678912345].map((gain) => controller.edit(gainEdit(gain), false, 'strength'));
+  expect(controller.canUndo).toBe(false);
+  controller.endPropertyGesture();
+  release();
+  await Promise.all(edits);
+  await idle();
+  expect(sourceGain()).toBe(1.345678912345);
+  expect(controller.canUndo).toBe(true);
+  controller.undo();
+  await idle();
+  expect(sourceGain()).toBe(original);
+  expect(controller.canUndo).toBe(false);
+  controller.redo();
+  await idle();
+  expect(sourceGain()).toBe(1.345678912345);
+});
+
+test('different queued gestures with the same key keep their history boundaries', async () => {
+  const controller = await setup();
+  const original = sourceGain();
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.beginPropertyGesture('Strength');
+  const first = controller.edit(gainEdit(1.2), false, 'strength');
+  controller.endPropertyGesture();
+  controller.beginPropertyGesture('Strength');
+  const second = controller.edit(gainEdit(1.4), false, 'strength');
+  controller.endPropertyGesture();
+  release();
+  await Promise.all([first, second]);
+  await idle();
+  controller.undo();
+  await idle();
+  expect(sourceGain()).toBe(1.2);
+  controller.undo();
+  await idle();
+  expect(sourceGain()).toBe(original);
+});
+
+test('a rejected gesture suffix preserves the accepted prefix as one Undo', async () => {
+  const controller = await setup();
+  const original = sourceGain();
+  controller.beginPropertyGesture('Strength');
+  await controller.edit(gainEdit(1.2), false, 'strength');
+  boundary.rejectEdit = true;
+  await expect(controller.edit(gainEdit(1.4), false, 'strength')).rejects.toThrow('Field candidate rejected');
+  controller.endPropertyGesture();
+  await idle();
+  expect(sourceGain()).toBe(1.2);
+  controller.undo();
+  await idle();
+  expect(sourceGain()).toBe(original);
+  expect(controller.canUndo).toBe(false);
+});
+
+test('a net-zero property gesture preserves an existing Redo entry', async () => {
+  const controller = await setup();
+  const original = sourceGain();
+  await controller.edit(gainEdit(1.4));
+  controller.undo();
+  await idle();
+  expect(controller.canRedo).toBe(true);
+  controller.beginPropertyGesture('Strength');
+  await controller.edit(gainEdit(1.2), false, 'strength');
+  await controller.edit(gainEdit(original), false, 'strength');
+  controller.endPropertyGesture();
+  await idle();
+  expect(controller.canUndo).toBe(false);
+  expect(controller.canRedo).toBe(true);
+  controller.redo();
+  await idle();
+  expect(sourceGain()).toBe(1.4);
+});
+
+test('rejected property Undo retains its journal position and accepted document', async () => {
+  const controller = await setup();
+  await controller.edit(gainEdit(1.4));
+  const accepted = controller.document.value;
+  boundary.rejectEdit = true;
+  controller.undo();
+  await idle();
+  expect(controller.error.value).toContain('Field candidate rejected');
+  expect(controller.document.value).toBe(accepted);
+  expect(controller.canUndo).toBe(true);
+  expect(controller.canRedo).toBe(false);
+  controller.undo();
+  await idle();
+  expect(controller.canRedo).toBe(true);
+});
+
+test('custom-code property history replays exact directional grants without broad activation', async () => {
+  const controller = await setup();
+  const target = firstLivingSource().id;
+  const codeA = '(x, y, t) => Math.exp(-x*x-y*y)';
+  const codeB = '(x, y, t) => .5 + .2*Math.cos(x+t)';
+  await controller.edit(
+    [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: codeA } }],
+    true,
+  );
+  await controller.edit(
+    [{ kind: 'patch-scalar-influence', targets: [target], patch: { customCode: codeB } }],
+    true,
+  );
+  expect(controller.activatedCustomCode.value.get(target)).toBe(codeB);
+  controller.undo();
+  await idle();
+  expect(boundary.editFlags.at(-1)).toBe(false);
+  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code: codeA }]);
+  expect(controller.activatedCustomCode.value.get(target)).toBe(codeA);
+  controller.redo();
+  await idle();
+  expect(boundary.editFlags.at(-1)).toBe(false);
+  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code: codeB }]);
+  expect(controller.activatedCustomCode.value.get(target)).toBe(codeB);
+});
+
+test('authored Living Reset restores its accepted imported baseline, exact approvals, and latest Painted data', async () => {
+  const controller = await setup();
+  const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
+  const visit = (node: FieldObjectDefinition): void => {
+    if (node.kind === 'field' && node.producer.kind === 'influence') {
+      fields.push(node);
+    } else if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(controller.document.value.root.children.find((node) => node.id === '$living')!);
+  const [approvedA, approvedB] = fields;
+  if (!approvedA || !approvedB) {
+    throw Error('Imported baseline fixture needs two scalar sources');
+  }
+  const codeA = '(x, y, t) => 0.25',
+    codeB = '(x, y, t) => 0.75';
+  const imported = applyFieldEdits(controller.document.value, [
+    {
+      kind: 'patch-scalar-influence',
+      targets: [approvedA.id],
+      patch: { formula: 'custom', customCode: codeA },
+    },
+    {
+      kind: 'patch-scalar-influence',
+      targets: [approvedB.id],
+      patch: { formula: 'custom', customCode: codeB },
+    },
+  ]).document;
+  const importedWorkspace: MainWorkspace = {
+    ...controller.workspace.value,
+    modes: {
+      ...controller.workspace.value.modes,
+      living: {
+        ...controller.workspace.value.modes.living,
+        primary: { kind: 'scalar', output: { object: approvedA.id, kind: 'scalar', output: 'value' } },
+        provenance: { kind: 'authored', origin: 'imported' },
+      },
+    },
+  };
+  controller.replace(imported, importedWorkspace, true);
+  await idle();
+  expect(controller.activatedCustomCode.value).toEqual(
+    new Map([
+      [approvedA.id, codeA],
+      [approvedB.id, codeB],
+    ]),
+  );
+
+  await controller.edit(
+    [{ kind: 'patch-scalar-influence', targets: [approvedA.id], patch: { customCode: '() => 0.9' } }],
+    false,
+  );
+  await idle();
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    preferredAnalysisSamples: 128,
+    keepCurrentLook: true,
+    camera: { x: 0.27, y: 0.64, zoom: 1.7 },
+    modes: {
+      ...controller.workspace.value.modes,
+      living: {
+        ...controller.workspace.value.modes.living,
+        primary: { kind: 'scalar', output: { object: approvedB.id, kind: 'scalar', output: 'value' } },
+      },
+    },
+  });
+  await idle();
+
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.731 });
+  await idle();
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
+  await controller.endPaint({ x: 0, y: 0 });
+  await idle();
+  const paintedBeforeReset = structuredClone(
+    controller.document.value.root.children.find((node) => node.id === '$painted'),
+  );
+  controller.handle({ kind: 'experiment', mode: 'living' });
+  await idle();
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+
+  const lookup = (node: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined => {
+    if (node.id === id) {
+      return node;
+    }
+    if (node.kind === 'group') {
+      for (const child of node.children) {
+        const found = lookup(child, id);
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return undefined;
+  };
+  expect(lookup(controller.document.value.root, approvedA.id)).toMatchObject({
+    producer: { formula: 'custom', code: codeA },
+  });
+  expect(lookup(controller.document.value.root, approvedB.id)).toMatchObject({
+    producer: { formula: 'custom', code: codeB },
+  });
+  expect(controller.workspace.value.modes.living.primary).toEqual(importedWorkspace.modes.living.primary);
+  expect(controller.workspace.value.modes.living.provenance).toEqual({
+    kind: 'authored',
+    origin: 'imported',
+  });
+  expect(controller.workspace.value.preferredAnalysisSamples).toBe(128);
+  expect(controller.workspace.value.keepCurrentLook).toBe(true);
+  expect(controller.workspace.value.camera).toEqual({ x: 0.27, y: 0.64, zoom: 1.7 });
+  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toEqual(
+    paintedBeforeReset,
+  );
+  expect(boundary.replaceFlags.at(-1)).toBe(false);
+  expect(boundary.replaceGrants.at(-1)).toEqual([
+    { id: approvedA.id, code: codeA },
+    { id: approvedB.id, code: codeB },
+  ]);
+  expect(controller.activatedCustomCode.value).toEqual(
+    new Map([
+      [approvedA.id, codeA],
+      [approvedB.id, codeB],
+    ]),
+  );
+  expect(controller.canUndo).toBe(false);
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  await idle();
+  expect(controller.canUndo).toBe(true);
+});
+
+test('a rejected authored Living Reset retains the accepted baseline and history', async () => {
+  const controller = await setup();
+  const baseline = structuredClone(controller.document.value),
+    authoredWorkspace: MainWorkspace = {
+      ...controller.workspace.value,
+      modes: {
+        ...controller.workspace.value.modes,
+        living: {
+          ...controller.workspace.value.modes.living,
+          provenance: { kind: 'authored', origin: 'imported' },
+        },
+      },
+    };
+  controller.replace(baseline, authoredWorkspace);
+  await idle();
+  await controller.edit(gainEdit(1.4));
+  await idle();
+  const edited = structuredClone(controller.document.value);
+  expect(controller.canUndo).toBe(true);
+  boundary.rejectReplacement = true;
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(controller.document.value).toEqual(edited);
+  expect(controller.canUndo).toBe(true);
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(controller.document.value).toEqual(baseline);
+  expect(controller.canUndo).toBe(false);
+});
+
+test('a code-history rejection cannot publish its directional permission or move the journal', async () => {
+  const controller = await setup();
+  const target = firstLivingSource().id;
+  const editCode = (code: string): readonly FieldEditOperation[] => [
+    { kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } },
+  ];
+  await controller.edit(editCode('() => .5'), true);
+  await controller.edit(editCode('() => .75'), true);
+  const accepted = controller.document.value;
+  boundary.rejectEdit = true;
+  controller.undo();
+  await idle();
+  expect(controller.document.value).toBe(accepted);
+  expect(controller.activatedCustomCode.value.get(target)).toBe('() => .75');
+  expect(controller.canUndo).toBe(true);
+  expect(controller.canRedo).toBe(false);
+});
+
+test('a bulk Painted edit with the property-history owner rejects before publishing any data', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  await idle();
+  const before = controller.document.value;
+  const commands = boundary.editFlags.length;
+  await expect(
+    controller.edit([
+      {
+        kind: 'replace-scalar-producer',
+        target: '$painted',
+        producer: { kind: 'painted', samples: 2, values: [0.2, 0.3, 0.4, 0.5] },
+      },
+    ]),
+  ).rejects.toThrow(/history owner/);
+  expect(controller.document.value).toBe(before);
+  expect(boundary.editFlags.length).toBe(commands);
+  expect(controller.canUndo).toBe(false);
+});
+
+test.each([false, true])(
+  'gesture history respects an accepted/rejected replacement barrier (rejected=%s)',
+  async (rejected) => {
+    const controller = await setup();
+    const original = sourceGain();
+    controller.beginPropertyGesture('Strength');
+    await controller.edit(gainEdit(1.2), false, 'strength');
+    let release!: () => void;
+    boundary.holdEdit = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const suffix = controller.edit(gainEdit(1.4), false, 'strength');
+    boundary.rejectReplacement = rejected;
+    controller.handle({ kind: 'scene', id: 'orbital-superposition' });
+    release();
+    await suffix;
+    await idle();
+    expect(controller.canUndo).toBe(rejected);
+    if (rejected) {
+      expect(sourceGain()).toBe(1.4);
+      controller.undo();
+      await idle();
+      expect(sourceGain()).toBe(original);
+      expect(controller.error.value).toBe('');
+    } else {
+      expect(controller.workspace.value.modes.living.provenance).toMatchObject({
+        id: 'orbital-superposition',
+      });
+    }
+  },
+);
+
+test.each([false, true])(
+  'Undo retains its place between earlier and later edits (earlier queued=%s)',
+  async (queued) => {
+    const controller = await setup();
+    const original = sourceGain();
+    await controller.edit(gainEdit(1.2));
+    let release!: () => void;
+    boundary.holdAdvance = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    controller.handle({ kind: 'step' });
+    const before = queued ? controller.edit(gainEdit(1.3), false, 'strength') : Promise.resolve();
+    controller.undo();
+    const after = controller.edit(gainEdit(1.4), false, 'strength');
+    release();
+    await Promise.all([before, after]);
+    await idle();
+    expect(sourceGain()).toBe(1.4);
+    expect(controller.canRedo).toBe(false);
+    controller.undo();
+    await idle();
+    expect(sourceGain()).toBe(queued ? 1.2 : original);
+  },
+);
+
+test('same-gesture no-op code approval supplies the exact forward replay grant', async () => {
+  const controller = await setup();
+  const target = firstLivingSource().id;
+  const editCode = (code: string): readonly FieldEditOperation[] => [
+    { kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } },
+  ];
+  await controller.edit([{ kind: 'set-enabled', targets: [target], enabled: false }]);
+  await controller.edit(editCode('() => .25'), true);
+  controller.beginPropertyGesture('Custom code');
+  await controller.edit(editCode('() => .5'));
+  await controller.edit(editCode('() => .5'), true);
+  controller.endPropertyGesture();
+  await idle();
+  await controller.edit([{ kind: 'set-enabled', targets: [target], enabled: true }]);
+  controller.undo();
+  await idle();
+  controller.undo();
+  await idle();
+  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code: '() => .25' }]);
+  controller.redo();
+  await idle();
+  expect(boundary.editFlags.at(-1)).toBe(false);
+  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code: '() => .5' }]);
+  expect(controller.activatedCustomCode.value.get(target)).toBe('() => .5');
+  controller.redo();
+  await idle();
+  expect(firstLivingSource().enabled).toBe(true);
+  expect(controller.error.value).toBe('');
+});
+
+test('a new Painted stroke waits for an older queued Undo and uses its accepted data', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.25 });
+  await idle();
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
+  await controller.endPaint({ x: 0, y: 0 });
+  let release!: () => void;
+  boundary.holdWorkspace = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.handle({ kind: 'zoom', value: 1.5 });
+  controller.undo();
+  controller.handle({ kind: 'brush', value: 0.6 });
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
+  const end = controller.endPaint({ x: 0, y: 0 });
+  release();
+  await end;
+  await idle();
+  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
+    producer: { values: [0.6, 0, 0, 1] },
+  });
+  expect(controller.error.value).toBe('');
+  controller.undo();
+  await idle();
+  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
+    producer: { values: [1, 0, 0, 1] },
+  });
+  expect(controller.canUndo).toBe(false);
+});
+
+test('multiple Undo requests queued during a frame keep their order', async () => {
+  const controller = await setup();
+  const original = sourceGain();
+  await controller.edit(gainEdit(1.2));
+  await controller.edit(gainEdit(1.3));
+  let release!: () => void;
+  boundary.holdAdvance = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.handle({ kind: 'step' });
+  controller.undo();
+  controller.undo();
+  release();
+  await idle();
+  expect(sourceGain()).toBe(original);
+  expect(controller.canUndo).toBe(false);
+  expect(controller.canRedo).toBe(true);
+});
+
+test.each([false, true])(
+  'Undo honors its originating mode and a later desired mode (mode before Undo=%s)',
+  async (modeFirst) => {
+    const controller = await setup();
+    const original = sourceGain();
+    controller.handle({ kind: 'experiment', mode: 'painted' });
+    controller.handle({ kind: 'tool', tool: 'edit' });
+    controller.handle({ kind: 'brush', value: 0.7 });
+    await idle();
+    controller.beginPaint({ x: 0, y: 0 });
+    await controller.endPaint({ x: 0, y: 0 });
+    controller.handle({ kind: 'experiment', mode: 'living' });
+    await idle();
+    await controller.edit(gainEdit(1.2));
+    let release!: () => void;
+    boundary.holdAdvance = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    controller.handle({ kind: 'step' });
+    if (modeFirst) {
+      controller.handle({ kind: 'experiment', mode: 'painted' });
+    }
+    controller.undo();
+    if (!modeFirst) {
+      controller.handle({ kind: 'experiment', mode: 'painted' });
+    }
+    release();
+    await idle();
+    expect(sourceGain()).toBe(modeFirst ? 1.2 : original);
+    expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
+      producer: { values: [modeFirst ? 1 : 0.7, 0, 0, 1] },
+    });
+    expect(controller.workspace.value.experiments.active).toBe('painted');
+    expect(controller.acceptedView.workspace.experiments.active).toBe('painted');
+    expect(controller.error.value).toBe('');
+  },
+);
+
+test('discarding a later Undo preserves the earlier in-flight Painted barrier for a new stroke', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.7 });
+  await idle();
+  controller.beginPaint({ x: 0, y: 0 });
+  await controller.endPaint({ x: 0, y: 0 });
+  controller.handle({ kind: 'brush', value: 0.8 });
+  await idle();
+  controller.beginPaint({ x: 1, y: 0 });
+  await controller.endPaint({ x: 1, y: 0 });
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls = boundary.editFlags.length;
+  controller.undo();
+  await vi.waitFor(() => expect(boundary.editFlags.length).toBe(calls + 1));
+  controller.undo();
+  controller.handle({ kind: 'experiment', mode: 'living' });
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  controller.handle({ kind: 'experiment', mode: 'painted' });
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  controller.handle({ kind: 'brush', value: 0.4 });
+  expect(controller.beginPaint({ x: 1, y: 0 })).toBe(true);
+  const end = controller.endPaint({ x: 1, y: 0 });
+  release();
+  await end;
+  await idle();
+  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
+    producer: { values: [0.7, 0.4, 0, 1] },
+  });
+  expect(controller.workspace.value.experiments.active).toBe('painted');
+  expect(controller.error.value).toBe('');
+  controller.undo();
+  await idle();
+  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
+    producer: { values: [0.7, 0, 0, 1] },
+  });
+});
+
+function primaryProbeRef() {
+  return controller!.workspace.value.modes.living.primary.output;
+}
+
+test('manual scalar probes gather world coordinates and camera/field redraws do not recapture', async () => {
+  const controller = await setup();
+  controller.setProbes({
+    point: { output: primaryProbeRef(), position: [0.25, 0.75] },
+    line: null,
+    recording: false,
+  });
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(1);
+  expect(boundary.probeGathers[0].points).toEqual([[0.25, 0.75]]);
+  expect(controller.pointReading.value?.value).toBe(-0.5);
+  expect(controller.pointHistory.value).toHaveLength(0);
+  controller.handle({ kind: 'zoom', value: 2 });
+  await idle();
+  controller.handle({ kind: 'step' });
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(1);
+  controller.captureProbes();
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(2);
+  await vi.waitFor(() => expect(controller.pointReading.value?.time).toBe(1 / 60));
+});
+
+test('point recording shares a bounded manual profile capture and then records only field frames', async () => {
+  const controller = await setup();
+  const output = primaryProbeRef();
+  controller.setProbes({
+    point: { output, position: [0.2, 0.1] },
+    line: { output, start: [0, 0.5], end: [1, 0.5] },
+    recording: true,
+  });
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(1);
+  expect(boundary.probeGathers[0].points).toHaveLength(65);
+  expect(controller.lineReading.value?.values).toHaveLength(64);
+  expect(controller.pointHistory.value).toHaveLength(1);
+  controller.handle({ kind: 'zoom', value: 2 });
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(1);
+  controller.handle({ kind: 'step' });
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(2);
+  expect(boundary.probeGathers[1].points).toHaveLength(1);
+  expect(controller.pointHistory.value).toHaveLength(2);
+  expect(controller.lineReading.value?.time).toBe(0);
+  const geometry = controller.workspace.value.probes;
+  controller.clearProbes();
+  await idle();
+  expect(controller.workspace.value.probes).toBe(geometry);
+  expect(controller.pointHistory.value).toHaveLength(0);
+  expect(controller.lineReading.value).toBeNull();
+  controller.handle({ kind: 'step' });
+  await idle();
+  expect(controller.pointHistory.value).toHaveLength(1);
+  expect(controller.lineReading.value).toBeNull();
+});
+
+test('distinct point and line outputs complete once each without erasing the other reading', async () => {
+  const controller = await setup();
+  const point = primaryProbeRef();
+  const line = { object: firstLivingSource().id, kind: 'scalar', output: 'value' } as const;
+  controller.setProbes({
+    point: { output: point, position: [0.25, 0.75] },
+    line: { output: line, start: [0, 0.5], end: [1, 0.5] },
+    recording: false,
+  });
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(2);
+  expect(controller.pointReading.value?.value).toBe(-0.5);
+  expect(controller.lineReading.value?.values[0]).toBe(-0.5);
+  expect(controller.lineReading.value?.values.at(-1)).toBe(0.5);
+});
+
+test('probe geometry changed away and back rejects the earlier in-flight result', async () => {
+  const controller = await setup();
+  let release!: () => void;
+  boundary.holdProbeGather = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  boundary.probeValues = [0.1, 0.9];
+  const output = primaryProbeRef();
+  const at = (x: number) => ({ point: { output, position: [x, 0.5] as const }, line: null, recording: true });
+  const observed: (number | null)[] = [];
+  const unsubscribe = controller.pointReading.subscribe((reading) => {
+    if (reading) {
+      observed.push(reading.value);
+    }
+  });
+  controller.setProbes(at(0.2));
+  await vi.waitFor(() => expect(boundary.probeGathers).toHaveLength(1));
+  controller.setProbes(at(0.8));
+  controller.setProbes(at(0.2));
+  release();
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(2);
+  expect(observed).toEqual([0.9]);
+  expect(controller.pointHistory.value.map((reading) => reading.value)).toEqual([0.9]);
+  unsubscribe();
+});
+
+test('Clear ignores an in-flight probe result without removing geometry or retrying', async () => {
+  const controller = await setup();
+  let release!: () => void;
+  boundary.holdProbeGather = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  controller.setProbes({
+    point: { output: primaryProbeRef(), position: [0.2, 0.5] },
+    line: null,
+    recording: false,
+  });
+  await vi.waitFor(() => expect(boundary.probeGathers).toHaveLength(1));
+  controller.clearProbes();
+  release();
+  await idle();
+  expect(controller.pointReading.value).toBeNull();
+  expect(controller.pointHistory.value).toHaveLength(0);
+  expect(boundary.probeGathers).toHaveLength(1);
+  expect(controller.workspace.value.probes.point).not.toBeNull();
+});
+
+test('a failed probe query preserves the field, stops retrying, and allows explicit capture', async () => {
+  const controller = await setup();
+  const field = controller.document.value;
+  boundary.rejectProbeGather = true;
+  controller.setProbes({
+    point: { output: primaryProbeRef(), position: [0.2, 0.5] },
+    line: null,
+    recording: false,
+  });
+  await idle();
+  expect(controller.document.value).toBe(field);
+  expect(controller.error.value).toContain('Probe gather rejected');
+  controller.pulse(1000);
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(1);
+  controller.captureProbes();
+  await idle();
+  expect(boundary.probeGathers).toHaveLength(2);
+  await vi.waitFor(() => expect(controller.pointReading.value?.value).toBe(-0.3));
+});
+
+test.each(['resize', 'remove'] as const)(
+  'remaining probe requests retire before dispatch after %s',
+  async (change) => {
+    const controller = await setup();
+    controller.handle({ kind: 'playing', value: true });
+    await idle();
+    let release!: () => void;
+    boundary.holdProbeGather = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const point = { output: primaryProbeRef(), position: [0.25, 0.75] as const };
+    const line = {
+      output: { object: firstLivingSource().id, kind: 'scalar' as const, output: 'value' as const },
+      start: [0, 0.5] as const,
+      end: [1, 0.5] as const,
+    };
+    controller.setProbes({ point, line, recording: false });
+    await vi.waitFor(() => expect(boundary.probeGathers).toHaveLength(1));
+    if (change === 'resize') {
+      controller.handle({ kind: 'analysis-samples', samples: 128 });
+    } else {
+      controller.setProbes({ point, line: null, recording: false });
+    }
+    release();
+    await idle();
+    expect(controller.error.value).toBe('');
+    expect(controller.workspace.value.playback.playing).toBe(true);
+    expect(controller.pointReading.value?.value).toBe(-0.5);
+    if (change === 'remove') {
+      expect(boundary.probeGathers).toHaveLength(1);
+      expect(controller.lineReading.value).toBeNull();
+    } else {
+      expect(boundary.probeGathers).toHaveLength(3);
+      expect(boundary.probeGathers.slice(1).every((query) => query.latticeId === 128)).toBe(true);
+      expect(controller.lineReading.value?.values).toHaveLength(64);
+    }
+  },
+);
+
+test('Remix uses the accepted native scalar model as one undoable edit without resetting runtime', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children[1] as FieldGroupDefinition;
+  const fields = (living.children[0] as FieldGroupDefinition).children;
+  await controller.edit(
+    [
+      { kind: 'patch-scalar-values', targets: [fields[0].id], patch: { offset: 0.125 } },
+      { kind: 'set-enabled', targets: [fields[1].id], enabled: false },
+      {
+        kind: 'patch-scalar-influence',
+        targets: [fields[2].id],
+        patch: { formula: 'custom', customCode: '() => .25' },
+      },
+    ],
+    true,
+  );
+  controller.handle({ kind: 'step' });
+  await idle();
+  const before = controller.document.value;
+  const workspace = controller.acceptedView.workspace;
+  const expected = remixFieldDocument(before, workspace, 1000);
+  const time = controller.committed.value!.time;
+  const poses = controller.committed.value!.poses;
+  const permissions = controller.activatedCustomCode.value;
+  const calls = boundary.editFlags.length;
+  const replacements = boundary.replacements;
+  const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+    (array as Uint32Array)[0] = 1000;
+    return array;
+  });
+  try {
+    expect(controller.canRemix).toBe(true);
+    controller.handle({ kind: 'remix' });
+    expect(controller.remixStatus.value).toBe('Applying Remix · Seed 1000');
+    expect(controller.canRemix).toBe(false);
+    await vi.waitFor(() => expect(controller.remixStatus.value).toBe('Applied Remix · Seed 1000'));
+    expect(random).toHaveBeenCalledTimes(1);
+    expect(controller.document.value).toEqual(expected);
+    expect(controller.document.value).not.toEqual(before);
+    expect(boundary.editFlags.slice(calls)).toEqual([false]);
+    expect(boundary.replacements).toBe(replacements);
+    expect(controller.committed.value!.time).toBe(time);
+    expect(controller.committed.value!.poses).toEqual(poses);
+    expect(controller.activatedCustomCode.value).toBe(permissions);
+    expect(controller.workspace.value.modes.living.provenance).toEqual(workspace.modes.living.provenance);
+    controller.undo();
+    await idle();
+    expect(controller.document.value).toEqual(before);
+    expect(controller.committed.value!.time).toBe(time);
+    controller.redo();
+    await idle();
+    expect(controller.document.value).toEqual(expected);
+    controller.handle({ kind: 'experiment', mode: 'painted' });
+    await idle();
+    expect(controller.canRemix).toBe(false);
+    controller.handle({ kind: 'remix' });
+    expect(random).toHaveBeenCalledTimes(1);
+  } finally {
+    random.mockRestore();
+  }
+});
+
+test('rejected Remix retains the accepted document and journal and reports its seed', async () => {
+  const controller = await setup();
+  const before = controller.document.value;
+  const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+    (array as Uint32Array)[0] = 0xffffffff;
+    return array;
+  });
+  try {
+    boundary.rejectEdit = true;
+    controller.handle({ kind: 'remix' });
+    await vi.waitFor(() => expect(controller.remixStatus.value).toBe('Remix rejected · Seed 4294967295'));
+    expect(controller.document.value).toBe(before);
+    expect(controller.canUndo).toBe(false);
+    expect(controller.canRedo).toBe(false);
+    expect(controller.canRemix).toBe(true);
+    expect(controller.error.value).toContain('Field candidate rejected');
+  } finally {
+    random.mockRestore();
+  }
+});
+
+test.each([
+  ['scene', 'queued'],
+  ['scene', 'active'],
+  ['import', 'queued'],
+  ['import', 'active'],
+] as const)('a newer %s supersedes %s Remix and clears its status', async (replacement, timing) => {
+  const controller = await setup();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  if (timing === 'queued') {
+    boundary.holdAdvance = held;
+    controller.handle({ kind: 'step' });
+  } else {
+    boundary.holdEdit = held;
+  }
+  const calls = boundary.editFlags.length;
+  controller.handle({ kind: 'remix' });
+  expect(controller.remixStatus.value).toMatch(/^Applying Remix · Seed \d+$/);
+  if (replacement === 'scene') {
+    controller.handle({ kind: 'scene', id: 'orbital-superposition' });
+  } else {
+    const incoming = initialMainRecipe('orbital-superposition');
+    controller.replace(incoming.document, incoming.workspace);
+  }
+  expect(controller.remixStatus.value).toBe('');
+  expect(controller.canRemix).toBe(false);
+  release();
+  await idle();
+  expect(controller.remixStatus.value).toBe('');
+  expect(boundary.editFlags).toHaveLength(calls + (timing === 'active' ? 1 : 0));
+  expect(controller.workspace.value.modes.living.provenance).toMatchObject({ id: 'orbital-superposition' });
+  expect(controller.canUndo).toBe(false);
+  expect(controller.error.value).toBe('');
+});
+
+function objectById(node: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined {
+  if (node.id === id) return node;
+  if (node.kind === 'group') {
+    for (const child of node.children) {
+      const found = objectById(child, id);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+test('accepted structural edits add a source, add a group with a child, and restore exact subtree history', async () => {
+  const main = await setup();
+  const tick = main.committed.value!.generation.tick;
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const firstSource = main.addSource();
+  await vi.waitFor(() => expect(boundary.editFlags).toHaveLength(1));
+  const secondSource = main.addSource();
+  release();
+  const sourceCommit = await firstSource;
+  await secondSource;
+  boundary.holdEdit = undefined;
+  expect(sourceCommit.generation.tick).toBe(tick);
+  const source = objectById(main.document.value.root, 'source-1');
+  expect(objectById(main.document.value.root, 'source-2')).toBeDefined();
+  expect(source).toMatchObject({
+    kind: 'field',
+    producer: { kind: 'influence', formula: 'blob' },
+  });
+
+  await main.addGroup();
+  const group = objectById(main.document.value.root, 'group-1');
+  expect(group).toMatchObject({
+    kind: 'group',
+    aggregate: { kind: 'scalar', method: 'sum', units: 'legacy-value' },
+    children: [],
+  });
+  expect(main.selectObject(group!.id)).toBe(true);
+  await idle();
+  await main.addSource();
+  const populated = objectById(main.document.value.root, group!.id) as FieldGroupDefinition;
+  expect(populated.children).toHaveLength(1);
+  const originalSubtree = structuredClone(populated);
+
+  expect(main.selectObject(group!.id)).toBe(true);
+  await idle();
+  await main.removeSelection();
+  expect(objectById(main.document.value.root, group!.id)).toBeUndefined();
+  expect(main.workspace.value.selection).toEqual([]);
+  expect(main.committed.value!.generation.tick).toBe(tick);
+  main.undo();
+  await idle();
+  expect(objectById(main.document.value.root, group!.id)).toEqual(originalSubtree);
+  expect(main.committed.value!.generation.tick).toBe(tick);
+  main.redo();
+  await idle();
+  expect(objectById(main.document.value.root, group!.id)).toBeUndefined();
+});
+
+test('structural rejection preserves history and exact custom-code grants', async () => {
+  const main = await setup();
+  const target = firstLivingSource().id;
+  const code = '(x, y, t) => Math.exp(-x*x-y*y)';
+  await main.edit(
+    [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } }],
+    true,
+  );
+  const before = main.document.value;
+  const permissions = new Map(main.activatedCustomCode.value);
+  expect(permissions.get(target)).toBe(code);
+  expect(main.selectObject(target)).toBe(true);
+  await idle();
+
+  boundary.rejectEdit = true;
+  await expect(main.removeSelection()).rejects.toThrow('Field candidate rejected');
+  expect(main.document.value).toBe(before);
+  expect(main.activatedCustomCode.value).toEqual(permissions);
+  expect(main.canUndo).toBe(true);
+
+  main.undo();
+  await idle();
+  const restored = firstLivingSource();
+  expect(restored.kind).toBe('field');
+  if (restored.kind !== 'field') throw Error('Expected the original scalar source');
+  expect(restored.producer).toMatchObject({ kind: 'influence', formula: 'blob' });
+  expect(main.canRedo).toBe(true);
+});
+
+test('successful structural deletion prunes a grant and Undo restores only its exact approved code', async () => {
+  const main = await setup();
+  const target = firstLivingSource().id;
+  const code = '(x, y, t) => Math.exp(-x*x-y*y)';
+  await main.edit(
+    [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } }],
+    true,
+  );
+  expect(main.selectObject(target)).toBe(true);
+  await idle();
+  await main.removeSelection();
+  expect(main.activatedCustomCode.value.has(target)).toBe(false);
+  main.undo();
+  await idle();
+  expect(objectById(main.document.value.root, target)).toMatchObject({
+    kind: 'field',
+    producer: { kind: 'influence', formula: 'custom', code },
+  });
+  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code }]);
+  expect(main.activatedCustomCode.value.get(target)).toBe(code);
+  main.redo();
+  await idle();
+  expect(main.activatedCustomCode.value.has(target)).toBe(false);
+});
+
+test('structural additions reject scenes with no compatible scalar output instead of creating ignored sources', async () => {
+  const initial = initialMainRecipe('orbital-superposition');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  controller = new MainController({} as HTMLCanvasElement, initial);
+  await controller.ready;
+  await idle();
+  const before = controller.document.value;
+  await expect(controller.addSource()).rejects.toThrow('No compatible legacy-value group');
+  await expect(controller.addGroup()).rejects.toThrow('No compatible legacy-value group');
+  expect(controller.document.value).toBe(before);
+  expect(controller.canUndo).toBe(false);
+});
+
+test('structural acceptance retains a newer camera intent and dormant Painted history', async () => {
+  const main = await setup();
+  main.handle({ kind: 'experiment', mode: 'painted' });
+  main.handle({ kind: 'tool', tool: 'edit' });
+  main.handle({ kind: 'brush', value: 0.375 });
+  await idle();
+  expect(main.beginPaint({ x: 0, y: 0 })).toBe(true);
+  await main.endPaint({ x: 0, y: 0 });
+  main.handle({ kind: 'experiment', mode: 'living' });
+  await idle();
+
+  let release!: () => void;
+  boundary.editFlags.length = 0;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const addition = main.addSource();
+  await vi.waitFor(() => expect(boundary.editFlags.length).toBeGreaterThan(0));
+  main.handle({ kind: 'zoom', value: 1.7 });
+  release();
+  await addition;
+  boundary.holdEdit = undefined;
+  await idle();
+  expect(main.workspace.value.camera.zoom).toBe(1.7);
+
+  main.handle({ kind: 'experiment', mode: 'painted' });
+  await idle();
+  expect(main.canUndo).toBe(true);
+  main.undo();
+  await idle();
+  expect(
+    main.document.value.root.children.find((node) => node.id === main.workspace.value.experiments.painted),
+  ).toMatchObject({
+    producer: { kind: 'painted', values: [1, 0, 0, 1] },
+  });
+});

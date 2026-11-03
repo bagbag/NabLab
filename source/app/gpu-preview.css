@@ -1,50 +1,266 @@
-:root { color-scheme: dark; font-family: system-ui, sans-serif; color: #e0e6ee; background: #0c1017; font-size: 14px; }
-* { box-sizing: border-box; }
-body { margin: 0; }
-main { max-width: 1500px; margin: auto; padding: clamp(12px, 2vw, 28px); }
-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
-h1 { font-size: 1.4rem; margin: 0 0 6px; font-weight: 600; letter-spacing: -.02em; }
-h2 { font-size: 1rem; margin: 0 0 14px; }
-p { margin: 0; color: #9caabd; line-height: 1.5; }
-#diagnostics { color: #a9d1c7; font-size: .85rem; max-width: 560px; }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 330px); gap: 18px; align-items: start; }
-.stage, aside { min-width: 0; }
-aside { display: grid; gap: 12px; }
-.panel { background: #141b26; border: 1px solid #263246; border-radius: 10px; padding: 16px; min-width: 0; }
-.toolbar { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; padding: 10px 0; }
-.toolbar label { display: flex; align-items: center; gap: 6px; margin: 0; }
-.toolbar span { color: #9caabd; font-size: .85rem; }
-button, select, input, textarea { font: inherit; color: inherit; background: #1d2838; border: 1px solid #35455e; border-radius: 5px; min-height: 34px; max-width: 100%; }
-button { padding: 6px 11px; cursor: pointer; }
-button:hover { background: #2b3c53; }
-button:disabled { opacity: .45; cursor: default; }
-label { display: grid; gap: 6px; margin: 12px 0; color: #bdc9db; font-size: .88rem; }
-input, select, textarea { width: 100%; padding: 5px 8px; min-width: 0; }
-input[type=range] { padding: 0; accent-color: #72c9b1; }
-input[type=checkbox] { width: 16px; min-height: 16px; accent-color: #72c9b1; }
-.check { display: flex; align-items: center; }
-textarea { min-height: 105px; font-family: ui-monospace, monospace; resize: vertical; }
-canvas { display: block; width: 100%; aspect-ratio: 1; background: #080c11; box-shadow: 0 0 0 1px #263246; border-radius: 9px; cursor: crosshair; }
-.field-surface { position: relative; }
-.analysis-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; background: transparent; box-shadow: none; opacity: .35; }
-.values-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; background: transparent; box-shadow: none; }
-.probe-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.probe-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.probe-coordinates label { margin: 5px 0; }
-.color-bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.color-bounds label { margin: 8px 0; }
-.color-bounds input[aria-invalid=true] { border-color: #c17c70; }
-#color-bounds-error { display: block; margin-top: 8px; color: #ffb5a7; font-size: .8rem; }
-.probe-plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
-.probe-plot { margin: 12px 0 0; min-width: 0; }
-.probe-plot figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: .85rem; }
-.probe-plot figcaption span { color: #9caabd; }
-.probe-plot svg { display: block; width: 100%; height: 112px; }
-.stage > .measurements { margin-top: 12px; }
-.note { font-size: .8rem; margin: 8px 0; }
-output { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-#inspection { line-height: 1.7; }
-#error { color: #ffb5a7; border: 1px solid #7e433e; padding: 10px; margin-bottom: 14px; overflow-wrap: anywhere; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .76rem; max-height: 300px; overflow: auto; }
-:focus-visible { outline: 2px solid #8bdbc5; outline-offset: 3px; }
-@media (max-width: 740px) { .layout { grid-template-columns: minmax(0, 1fr); } aside { grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); } }
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  color: #e0e6ee;
+  background: #0c1017;
+  font-size: 14px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 1500px;
+  margin: auto;
+  padding: clamp(12px, 2vw, 28px);
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+h1 {
+  font-size: 1.4rem;
+  margin: 0 0 6px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+h2 {
+  font-size: 1rem;
+  margin: 0 0 14px;
+}
+p {
+  margin: 0;
+  color: #9caabd;
+  line-height: 1.5;
+}
+#diagnostics {
+  color: #a9d1c7;
+  font-size: 0.85rem;
+  max-width: 560px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 330px);
+  gap: 18px;
+  align-items: start;
+}
+.stage,
+aside {
+  min-width: 0;
+}
+aside {
+  display: grid;
+  gap: 12px;
+}
+.panel {
+  background: #141b26;
+  border: 1px solid #263246;
+  border-radius: 10px;
+  padding: 16px;
+  min-width: 0;
+}
+.toolbar {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 10px 0;
+}
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.toolbar span {
+  color: #9caabd;
+  font-size: 0.85rem;
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: #1d2838;
+  border: 1px solid #35455e;
+  border-radius: 5px;
+  min-height: 34px;
+  max-width: 100%;
+}
+button {
+  padding: 6px 11px;
+  cursor: pointer;
+}
+button:hover {
+  background: #2b3c53;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  color: #bdc9db;
+  font-size: 0.88rem;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 5px 8px;
+  min-width: 0;
+}
+input[type='range'] {
+  padding: 0;
+  accent-color: #72c9b1;
+}
+input[type='checkbox'] {
+  width: 16px;
+  min-height: 16px;
+  accent-color: #72c9b1;
+}
+.check {
+  display: flex;
+  align-items: center;
+}
+textarea {
+  min-height: 105px;
+  font-family: ui-monospace, monospace;
+  resize: vertical;
+}
+canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  background: #080c11;
+  box-shadow: 0 0 0 1px #263246;
+  border-radius: 9px;
+  cursor: crosshair;
+}
+.field-surface {
+  position: relative;
+}
+.analysis-grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: transparent;
+  box-shadow: none;
+  opacity: 0.35;
+}
+.values-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: transparent;
+  box-shadow: none;
+}
+.probe-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.probe-coordinates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.probe-coordinates label {
+  margin: 5px 0;
+}
+.color-bounds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.color-bounds label {
+  margin: 8px 0;
+}
+.color-bounds input[aria-invalid='true'] {
+  border-color: #c17c70;
+}
+#color-bounds-error {
+  display: block;
+  margin-top: 8px;
+  color: #ffb5a7;
+  font-size: 0.8rem;
+}
+.probe-plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+}
+.probe-plot {
+  margin: 12px 0 0;
+  min-width: 0;
+}
+.probe-plot figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+.probe-plot figcaption span {
+  color: #9caabd;
+}
+.probe-plot svg {
+  display: block;
+  width: 100%;
+  height: 112px;
+}
+.stage > .measurements {
+  margin-top: 12px;
+}
+.note {
+  font-size: 0.8rem;
+  margin: 8px 0;
+}
+output {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#inspection {
+  line-height: 1.7;
+}
+#error {
+  color: #ffb5a7;
+  border: 1px solid #7e433e;
+  padding: 10px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.76rem;
+  max-height: 300px;
+  overflow: auto;
+}
+:focus-visible {
+  outline: 2px solid #8bdbc5;
+  outline-offset: 3px;
+}
+@media (max-width: 740px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  aside {
+    grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  }
+}

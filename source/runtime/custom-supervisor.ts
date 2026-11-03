@@ -1,5 +1,5 @@
+import type { FieldGeneration } from '../model/field-generation';
 import CustomWorker from './custom-input-worker.ts?worker';
-import type { FieldGeneration } from './custom-input';
 
 export type CustomTicket = Readonly<{ id: number; generation: FieldGeneration }>;
 export type CustomFailure = Readonly<{ ticket: CustomTicket | null; message: string }>;
@@ -10,14 +10,23 @@ type Notice =
   | { kind: 'connection-error'; message: string };
 
 function validTicket(ticket: CustomTicket): boolean {
-  return Number.isSafeInteger(ticket.id) && ticket.id >= 0 && !!ticket.generation
-    && [ticket.generation.session, ticket.generation.document, ticket.generation.tick]
-      .every(value => Number.isSafeInteger(value) && value >= 0);
+  return (
+    Number.isSafeInteger(ticket.id) &&
+    ticket.id >= 0 &&
+    !!ticket.generation &&
+    [ticket.generation.session, ticket.generation.document, ticket.generation.tick].every(
+      (value) => Number.isSafeInteger(value) && value >= 0,
+    )
+  );
 }
 
 function sameTicket(a: CustomTicket, b: CustomTicket): boolean {
-  return a.id === b.id && a.generation.session === b.generation.session
-    && a.generation.document === b.generation.document && a.generation.tick === b.generation.tick;
+  return (
+    a.id === b.id &&
+    a.generation.session === b.generation.session &&
+    a.generation.document === b.generation.document &&
+    a.generation.tick === b.generation.tick
+  );
 }
 
 /** Main owns termination; the returned port goes directly to the GPU execution worker. */
@@ -27,31 +36,52 @@ export class CustomInputSupervisor {
   private active: CustomTicket | null = null;
   private disposed = false;
 
-  constructor(private readonly onFailure: (failure: CustomFailure) => void, private readonly timeoutMs = 2000) {
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('Custom timeout must be finite and positive');
+  constructor(
+    private readonly onFailure: (failure: CustomFailure) => void,
+    private readonly timeoutMs = 2000,
+  ) {
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new Error('Custom timeout must be finite and positive');
+    }
   }
 
-  get connected(): boolean { return this.worker !== null; }
+  get connected(): boolean {
+    return this.worker !== null;
+  }
 
   connect(): MessagePort {
-    if (this.disposed) throw new Error('Custom evaluator is disposed');
-    if (this.worker) throw new Error('Custom evaluator already has an execution connection');
+    if (this.disposed) {
+      throw new Error('Custom evaluator is disposed');
+    }
+    if (this.worker) {
+      throw new Error('Custom evaluator already has an execution connection');
+    }
     const channel = new MessageChannel();
     let worker: Worker;
     try {
       worker = new CustomWorker();
       this.worker = worker;
       worker.onmessage = (event: MessageEvent<Notice>) => {
-        if (this.worker !== worker) return;
+        if (this.worker !== worker) {
+          return;
+        }
         const notice = event.data;
-        if (notice?.kind === 'connected') return;
-        if (notice?.kind === 'connection-error') { this.fail(notice.message); return; }
+        if (notice?.kind === 'connected') {
+          return;
+        }
+        if (notice?.kind === 'connection-error') {
+          this.fail(notice.message);
+          return;
+        }
         if (!notice || (notice.kind !== 'started' && notice.kind !== 'finished') || !validTicket(notice)) {
           this.fail('Invalid custom evaluator notice');
           return;
         }
         if (notice.kind === 'started') {
-          if (this.active) { this.fail('Overlapping custom input jobs'); return; }
+          if (this.active) {
+            this.fail('Overlapping custom input jobs');
+            return;
+          }
           this.active = { id: notice.id, generation: notice.generation };
           this.timer = setTimeout(() => this.fail('Custom JavaScript timed out'), this.timeoutMs);
         } else if (!this.active || !sameTicket(this.active, notice)) {
@@ -63,9 +93,15 @@ export class CustomInputSupervisor {
       };
       worker.onerror = (event) => {
         event.preventDefault();
-        if (this.worker === worker) this.fail(event.message || 'Custom evaluator crashed');
+        if (this.worker === worker) {
+          this.fail(event.message || 'Custom evaluator crashed');
+        }
       };
-      worker.onmessageerror = () => { if (this.worker === worker) this.fail('Custom evaluator message could not be read'); };
+      worker.onmessageerror = () => {
+        if (this.worker === worker) {
+          this.fail('Custom evaluator message could not be read');
+        }
+      };
       worker.postMessage({ kind: 'connect', port: channel.port2 }, [channel.port2]);
       return channel.port1;
     } catch (error) {
@@ -77,7 +113,9 @@ export class CustomInputSupervisor {
   }
 
   private clearTimer(): void {
-    if (this.timer !== null) clearTimeout(this.timer);
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+    }
     this.timer = null;
   }
 
@@ -101,7 +139,9 @@ export class CustomInputSupervisor {
   }
 
   dispose(): void {
-    if (this.disposed) return;
+    if (this.disposed) {
+      return;
+    }
     this.disposed = true;
     this.release();
   }

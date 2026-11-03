@@ -1,9 +1,4 @@
-/** Kernel admission only; this is not an authored orbital/document schema. */
-export function validateOrbitalQuantumNumbers(n:number, l:number, m:number):void {
-  if (![n,l,m].every(Number.isInteger) || n < 1 || n > 4 || l < 0 || l >= n || m < -l || m > l) {
-    throw Error('Hydrogen orbital requires integer 1<=n<=4, 0<=l<n and -l<=m<=l');
-  }
-}
+export { validateOrbitalQuantumNumbers } from '../model/complex-field';
 
 /** GLSL ES 3.00, caller-supplied highp float/int.
  * Normalized Z=1, nonrelativistic single electron, fixed point nucleus; no spin.

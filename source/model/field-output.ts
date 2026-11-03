@@ -1,0 +1,102 @@
+import type { CompositionFrame } from '../composition';
+
+export type ComplexProjection =
+  | Readonly<{ kind: 'density' | 'phase' }>
+  | Readonly<{ kind: 'signed-amplitude'; referencePhase: number }>;
+export type ScalarSelection =
+  | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
+  | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: ComplexProjection }>
+  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: Readonly<{ kind: 'magnitude' }> }>;
+export type VelocitySelection = Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>;
+export type AmplitudeSelection = Readonly<{ kind: 'complex'; output: 'amplitude' }>;
+export type FieldSelection = ScalarSelection | VelocitySelection | AmplitudeSelection;
+export type FieldRef<S extends FieldSelection = FieldSelection> = S & Readonly<{ object: string }>;
+export type AmplitudeUnit = 'dimensionless' | 'a0^-3/2';
+export type ScalarUnit =
+  | 'legacy-value'
+  | 'dimensionless'
+  | 'a0^-3/2'
+  | 'a0^-3'
+  | 'radian'
+  | 'world/scene-second';
+
+export type FieldLattice = Readonly<{ id: number; samples: number; frame: CompositionFrame }>;
+export type FieldReconstruction =
+  | Readonly<{ kind: 'component-bilinear'; components: 1 | 2 }>
+  | Readonly<{
+      kind: 'after-reconstruction';
+      source: FieldRef<AmplitudeSelection>;
+      projection: ComplexProjection;
+    }>
+  | Readonly<{
+      kind: 'after-reconstruction';
+      source: FieldRef<VelocitySelection>;
+      projection: Readonly<{ kind: 'magnitude' }>;
+    }>
+  | Readonly<{ kind: 'ordered-reduction' }>;
+export type FieldOutputDescriptor = Readonly<{
+  ref: FieldRef;
+  units: ScalarUnit | AmplitudeUnit;
+  evaluation: 'analytic' | 'sampled';
+  lattice: FieldLattice;
+  reconstruction: FieldReconstruction;
+  outside: 'unavailable';
+  validity: 'finite' | 'phase-nonzero' | 'operand-validity';
+}>;
+
+/** Stable across object-key ordering; projection parameters are part of the output identity. */
+export function fieldRefKey(ref: FieldRef): string {
+  return JSON.stringify([
+    ref.object,
+    ref.kind,
+    ref.output,
+    'projection' in ref ? ref.projection.kind : null,
+    'projection' in ref && ref.projection.kind === 'signed-amplitude' ? ref.projection.referencePhase : null,
+  ]);
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Port shape only; the document owner also resolves object identity, availability and units. */
+export function validateFieldRef(value: unknown): asserts value is FieldRef {
+  if (!record(value) || typeof value.object !== 'string' || !value.object || value.object.length > 128) {
+    throw Error('Output reference requires a nonempty object id of at most 128 characters');
+  }
+  if (value.kind === 'complex' && value.output === 'amplitude' && value.projection === undefined) {
+    return;
+  }
+  if (
+    value.kind === 'vector' &&
+    value.output === 'velocity' &&
+    value.meaning === 'velocity' &&
+    value.projection === undefined
+  ) {
+    return;
+  }
+  if (value.kind === 'scalar') {
+    if ((value.output === 'value' || value.output === 'density') && value.projection === undefined) {
+      return;
+    }
+    const projection = value.projection;
+    if (record(projection)) {
+      if (value.output === 'velocity' && projection.kind === 'magnitude') {
+        return;
+      }
+      if (value.output === 'amplitude') {
+        if (projection.kind === 'density' || projection.kind === 'phase') {
+          return;
+        }
+        if (
+          projection.kind === 'signed-amplitude' &&
+          typeof projection.referencePhase === 'number' &&
+          Number.isFinite(projection.referencePhase)
+        ) {
+          return;
+        }
+      }
+    }
+  }
+  throw Error('Unsupported output kind, port or scalar projection');
+}

@@ -1,189 +1,702 @@
 # Outstanding work
 
-This is the complete current backlog. **Committed** means authorized work; **investigation** means a problem to resolve with evidence; **proposal** needs a later decision. The viable experiments and GPU production path are authorized; passing prototype checks does not establish integrated feature parity or production performance.
+This is the complete current backlog. **Committed** means authorized work; **investigation** means a problem
+to resolve with evidence; **proposal** needs a later decision. The viable experiments and GPU production path
+are authorized; passing prototype checks do not establish integrated product acceptance or production
+performance.
+
+**User requested pause after this Markdown sync. Resume work only on request.**
+
+Resume snapshot and worker handles: [STATE.md](STATE.md). Latest user direction: let existing assignments
+finish; do not start new workers or refill completed slots.
+
+Archive-retirement record (2026-11-03): the user authorized deletion of the files formerly under `versions/`.
+Archived builds are unavailable; historical release, feature and verification evidence is kept in the Explorer
+worklog. This does not withdraw any product-feature commitment or test evidence.
+
+## Current direction — greenfield and evergreen
+
+The new `app/main-*` + `runtime/field-*` explorer is the product target. Legacy `main.ts`, GPU preview,
+scalar/WebGL2 runtimes and archived versions receive no maintenance, review or compatibility work. Extract
+shared math/data still consumed by the new app into clear owners, then retire obsolete implementations. Useful
+capabilities remain required on the new foundation. The user explicitly cancelled archive retention; 95
+generated files under `versions/` and their active links have been retired. Mount the new main as standard
+entry when ready; an old-runtime parity gate must not create more legacy work.
 
 ## Current working intermediate — static site
 
-`pnpm build` produces `dist/index.html` (complete explorer) and `dist/gpu-preview.html` (temporary GPU migration preview), with local JS/CSS/worker assets. `pnpm preview` serves them. Direct-file/single-HTML delivery is retired; preserve historical frozen releases. One eventual UI/runtime remains the target.
+**Current main:** http://127.0.0.1:4186/field-explorer/ — F5 this URL. Static output remains
+`.scratch/explorer/main-integration/candidate-dist/`. Current build84modules77ms, worker
+`field-execution-worker-BZPJAUEV.js`, main `index-C94ZJkOL.js`, CSS `index-CSAGmjXc.css`. The refreshed static
+gate passed4/4 in5.6s across Chromium and headed Firefox: real GPU-worker startup at desktop/narrow widths,
+plus continuous labels and frozen-control Save JSON. It includes submitted viewport, Clear, CPU/GPU
+diagnostics and policy-guard changes. Normal `dist`/default entry still awaits standard-main activation.
 
-- [x] Build with standard Vite and the seven approved pinned pnpm dependencies; remove the custom single-file builder, worker-source loader and Blob wrapper. No dependency patch remains.
-- [x] Independently verify project-subpath static hosting in Chromium/Firefox: four E2E cases pass, including native/custom workers, actual cell inspection and runtime-license assets.
-- [x] Verify Pan default, exclusive Pan/Edit/Inspect and Edit-only in-view tools: ten hosted scenarios pass; Contour Lab keeps its Inspect recommendation.
-- [x] Verify the built GPU page through 16 consecutive iframe open/Pause/close cycles: 16 workers created and closed, 16 pagehide events, zero page errors.
-- [x] Retain all original 459 behavioral cases; the latest release-unit selection passes 482 cases. Strict application/worker/browser/config checks pass.
-- [x] Finish the normal parallel browser integration gate: **703/703 tests pass**, 35 files, 11.59 seconds for preview 6, preserving maxWorkers4, deadlines and assertions. Four Chromium/Firefox static project-subpath checks and all strict typechecks also pass.
-- [x] Freeze **V4 preview 4** under `versions/v4-preview4/`; all ten files match the tested `dist/` hashes. Complete explorer and temporary GPU preview remain explicitly separate in this migration checkpoint.
-- [x] Record the verified static checkpoint in the authorized coherent commit. No push; experimental dependencies and candidates remain in ignored scratch.
-- [x] Freeze **V4 preview 5** with the completed edit-tool refinement. Corrected source passes **691/691 tests** in the normal parallel run, all strict typechecks and four Chromium/Firefox static-subpath checks. Four desktop/narrow interaction walks and independent motion-boundary closure pass. All ten frozen files match tested `dist/` and the live preview's HTTP hashes; the earlier unpublished candidate is preserved only as superseded scratch evidence.
-- [x] Freeze **V4 preview 6** with static recipe sharing in the GPU preview. All703 tests, strict typechecks, four static-subpath checks and independent review pass. Links preserve full-precision definitions/workspace, keep imported code staged, handle malformed/oversized data and clipboard denial, and retain newer scene/import intent. All ten files match tested `dist/` and live HTTP hashes. Earlier frozen versions remain intact.
-- [x] Freeze **V4 preview 7** with scalar point/profile/time probes, bounded actual-GPU observations and optional recipe probe geometry/preferences. Final normal suite passes720/720 across36files in13.76s; strict graphs, four current static-subpath checks and independent feature/repair review pass. All ten frozen files match final tested `dist/` and live HTTP assets. The earlier intermittent Firefox startup failures remain recorded below; no causal fix is claimed.
-- [x] Freeze **V4 preview 8** with independent fixed heatmap bounds, full-precision recipe compatibility and preserved unfinished edits during imports. Final normal suite passes728/728 across36files in14.61s; strict graphs, four static-subpath cases in3.6s, independent source/codec/pixel/import/desktop/narrow review and final error-layout closure pass. All ten files match final tested `dist/` and live HTTP assets. No new dependency or renderer path.
-- [x] Freeze **V4 preview 9** with a persistent cached analysis grid and consistent tiny-value readouts. Final normal suite passes741/741 across36files in16.36s; strict typechecks, four static-subpath checks in3.6s and independent source/codec/pixel/import/desktop/narrow/real-DPR2 verification pass. Dense1024 visual closure preserves field contrast. All ten frozen files match tested `dist/` and live HTTP assets. Values and point-class GPU overlays remain open.
-- [x] Freeze **V4 preview 10** with seeded native gain/softness Remix through the existing parameter edit/Undo path. Final normal suite passes763/763 across37files in17.44s; strict checks, four static-subpath cases in3.4s and independent14-unit/8-browser/four desktop/narrow Playwright walks pass. All ten files match tested dist, pinned reviewed assets and live HTTP. No transform edits, lifetime variation cap, new dependency or full Scene/Look parity claim.
-- [x] Freeze **V4 preview 11** with actual-lattice sample values, finite same-generation batches, clipped labels and recipe visibility. Normal suite783/783 across38files in20.94s, strict graphs and static4/4in3.6s pass. Independent125units/14browser/six desktop-narrow-DPR2 walks pass. All ten assets match tested dist and live HTTP. Enabled labels cost~38–73ms Step-ready versus~3–5ms off in the recorded matrix; no60FPS/GPU-time claim. Root packed-gather optimization remains below.
-- [x] Freeze **V4 preview12** with packed sparse GPU observations and adaptive gain slider windows. Normal792/792 tests across39files20.24s, strict3graphs and22/22 static/control E2E cases12.9s pass. Independent8GPU probes and4 desktop/narrowDPR2 walks pass. Six additional matched visual walks and16 timing blocks complete; enabled-label medians64/1024 are Chromium6.1/10.2ms and Firefox11/10ms versus preview11's37.65/49.85ms and56/72.5ms. Step-ready, not GPU time/FPS. An initial791/792 run exposed a resize-oracle race; waiting for the actual backing resize preserves exact-label assertions. All ten frozen assets equal tested dist and checked HTTP.
-- [x] Diagnose the separate cold-test dependency reload. Explicit optimization removed that reload; current GUI tests instead load bundled static assets, so the temporary application-optimization override is retired. Current combined failures have no reload warning. Do not raise timeouts, skip assertions or change production disposal speculatively.
-- [x] Make GUI integration checks exercise the actual static delivery graph using standard Vite public-file serving and a build before browser/all tests. Existing assertions are preserved; this stronger delivery target did not resolve the combined Chromium failures. Numerical/module tests still import their source owners.
-- [x] Isolate and fix the Chromium test environment at its launcher. The old default run failed 21/686; the same sources passed at maxWorkers1, which established scheduling sensitivity but was not adopted as a fix. Controlled overlap then identified the default headless-shell's SwiftShader backend: a 1024-grid contour draw delayed unrelated SDF/session work beyond 15 seconds. The same artifact and workload on full Chromium/Metal completed those tasks in 14–21 ms. Both test launchers now select supported `channel: 'chromium'` only for Chromium; Firefox is unchanged. Independent source/evidence review passes, and the actual normal maxWorkers4 suite now passes 686/686. No production renderer workaround, serial policy or deadline increase was added. This does not certify software-renderer performance or explain the unavailable original mismatched image pair.
-- [x] Replace the confirmed stale-frame capture oracle with independent topology/presentation probes, preserving exact full-image comparison and read-only inspection assertions. The focused Chromium/Firefox case passes in both engines; strict tooling checks and independent bounded closure review pass. This does not resolve the separate concurrent timeouts or explain the unavailable original mismatched image pair.
+The requested responsive layout is shipped: desktop canvas fits remaining viewport height, settings use two
+columns from1400px, controls cap at18rem, and the settings aside scrolls independently. Mobile keeps normal
+page flow. Source regressions reproduced oversized canvases in both browsers, then passed8/8. Independent
+headed-Firefox screenshots/bounds cover1920×1080,1440×900,1366×768,390×844 with comparison off/on. No
+horizontal overflow; desktop canvases fit and comparison canvases align. `responsive-layout-review.md` owns
+evidence.
 
-Current GPU preview: Gaussian/group/custom/painted-saddle fields, heatmap/bilinear fill/classic contours, actual GPU cell decisions, per-frame Auto, fixed stepping, property history and recipe save/open/share. Full Scene/Look/camera/source editing/color/phase/comparison parity remains open. New shape/flow/orbital modules are being integrated separately; they are not yet available in this UI.
+### Priority now — fixes, cleanup/restructuring, then integration
 
-Latest frozen preview12 adds packed sparse observations and adaptive gain sliders to preview11 values/Remix/probes/color bounds/Grid. All ten files match tested `dist/` and checked live HTTP at publication. Earlier frozen releases remain intact. Intermittent Firefox startup remains an investigation.
+The user explicitly put review fixes ahead of new field features. The complete backlog remains approved;
+SDF/wave/scene experimentation cannot displace these repairs. This is an unfrozen intermediate, not full
+Preview13 acceptance; individual green gates do not certify the whole current worktree.
 
-Independent fixed heatmap bounds are complete in preview8. A reproduced pending-import bug that erased unfinished drafts is fixed at the restoration owner. Current sequential palettes are retained until the diverging/cyclic normalization owners migrate; broader Look parity remains open below. No second backend or Look catalog was added.
+- [ ] Root-cause the captured Firefox Charge dance glitch: seed2288764886,64 samples, recommended Look,
+      Berlin, zero threshold. The field has a rectangular discontinuity; the left contour has a closed loop
+      plus a detached fragment. Current source review and final-frame contour-buffer checks do not explain the
+      transient. Boyle completed fresh headed-Firefox captures: the current worker loaded HTTP200 without
+      page/worker errors; accepted tick233 and stopped step234 have submitted-view receipts. These do not
+      establish the artifact's cause. Both earlier scripts paused before their screenshots. Lead then
+      collected eight genuinely live Firefox screenshots at ticks231–255, with active-playback receipt
+      brackets and no page errors. Inspected frames00/03/07 show no decisive reproduction; the defect remains
+      open. Evidence: `live-current-charge-dance/` in frame-order scratch. No worker assignment remains
+      active. Preserve image/field/policy/contour identities and clocks; no cosmetic joining, waits or
+      compositor attribution without evidence. Screenshot and reports are under
+      `.scratch/explorer/firefox-frame-order/`.
 
-Tiny negative scalar probe/inspector/diagnostic values now display `0.00`, matching the complete explorer. Both-engine red was reproduced; the existing exact two-decimal formatter is shared through visuals.ts and reused without rounding samples. Independent bounded verification,731/731 normal tests across36files in15.17s, all strict graphs and four static-subpath checks in3.5s passed for that fix. It is included in frozen preview9.
+- [x] Native submission/GPU Auto/asynchronous observations, complete labels, captured controls, direct native
+      rendering, comparison raster repair, dormant frozen-policy retention and palette outline removal are
+      implemented. Shared generation/quantum owners and unused scalar-WebGPU/archive retirement are done.
+- [x] Ordered recording producer/query/session/controller is implemented with null gaps, stop draining and
+      contiguous-sequence enforcement (17 focused controller cases). Mounted actual main recording passes2/2
+      browsers; producer/controller21 focused units pass. No synthetic GPU values or presentation-FPS claim.
+- [x] A newly discovered authored-edit regression in policy prior validation is repaired in source. Forward
+      document revisions now preserve valid policy state; backward/session/output/lattice mismatches still
+      reject. Actual red4 became24/24 both-engine cases plus inactive-mode edit/reactivation2/2. This fix was
+      absent from the prior259ms artifact and is included in the current84-module/77ms candidate.
+- [ ] Finish acceptance of unified device-pixel viewport ownership and submitted-view receipts (F1/F2).
+      Implementation is included in the current candidate. New real-browser coverage now passes actual
+      pointer/comparison behavior 8/8 across Chromium and headed Firefox; measured/ submitted identity has 6
+      CPU and 31 worker/session cases passing. These results supersede the older red pointer/comparison
+      assertions, but do not certify every viewport source/overlay path. Independent source review supports
+      the repair; its later browser run crashed before assertions and adds no passing evidence. The actual
+      worker URL/error was not retained; an earlier legacy-dist-worker attribution was corrected. The earlier
+      captured-raster stage/present race is closed. No scanout claim.
+- [ ] Finish in-page timing verification. CPU stages now measured at worker boundaries; host timing1 +worker12
+      tests pass. UI wall-time breakdown passes24 controls/component browser cases. GPU timing transport and
+      controller/UI integration are implemented in the current84-module/77ms candidate: transport1 selected
+      unit +2 actual browser cases and profiler adapters8 browser cases pass; independent consumer review
+      reproduced six GPU component cases and two controller cases. The mounted-main GPU gate is partial:
+      Chromium1/1 passed; headed Firefox1/1 failed because the render capture was missing, with dropped timing
+      spans explicitly reported. Two all-render assertions failed across workers. Independent challenge
+      rejects the unrun cumulative-loss fallback as uncorrelated: capture target-stamped raw samples before
+      choosing a replacement oracle. The held-map worker gate also needs a targeted assertion that permits
+      real drop notifications; automatic approval review rejected its rerun pending renewed permission. An
+      isolated view timestamp fixture is prepared/typechecked, not executed. Details:
+      `gpu-timing-held-tests-challenge.md` and `gpu-timing-integration.md` in main-integration scratch. Do not
+      mark the main gate complete. Shared render-pass features must be labeled as combined GPU costs; no
+      integrated current-source FPS measurement is claimed.
+- [x] Focused recording Clear repair accepted and included in the current candidate. Clear uses the existing
+      mutation-pump `reset-recording` command/result, including geometry context; there is no separate request
+      lane. The immediate controller gate, retired-stream floor, worker close-before-await, unread-ring
+      discard and fresh-stream behavior passed4/4 units and2/2 actual-GPU Chromium/Firefox tests;
+      app/worker/tooling typechecks pass. Clear preserves geometry, recording preference and field generation.
+- [ ] The two older controller fixtures remain at their retry hold and were not rerun; the focused Clear fix
+      does not certify full recording/UI/history release acceptance. The older worker test also reported two
+      rings before its Clear request; retain that fixture/setup question without reopening the accepted Clear
+      behavior.
+- [ ] Resolve the retry-limited source-marker selection failure. Source-only diagnosis confirms that the
+      spatial-handle branch consumes no-hit clicks before marker selection; the instrumentation-ready proposal
+      is recorded in `main-marker-cause.md`. The failed marker retry remains held; do not rerun or alter it
+      without the required gate. Isolated Firefox orbit-stroke and Chromium pointer-cancel assertions reached
+      their retry limits; independent review found test-oracle mismatches and prepared exact corrections,
+      without tolerance changes or runs. Renewed permission is pending. The separate main-orbital
+      exact-capture retry approval also remains pending. Do not weaken assertions, force strict mode or
+      increase deadlines.
+- [ ] Continue controller/worker lifecycle extraction along existing seams (Q3/Q6) and remaining shared
+      foundation work. Q2 stays parked as a structural validation API/ownership choice, not an FPS blocker.
+      The current entry map now corrects its stale app-typecheck-root/build claims and identifies active
+      formula, motion, custom-JS, formatting, scene and composition consumers before host-module retirement.
+      Measure allocation, shader/level, compilation, UI and payload costs before introducing caches/pooling
+      (P3–P7).
 
-Current slice: persistent analysis Grid is implemented using cached transparent2D presentation, shared lattice coordinates and workspace/import patterns. Independent verification confirms23 fresh units,8 fresh browser cases, strict graphs and4 real-DPR2 desktop/narrow walks, including alignment, command-free toggles, caching, probe clicks, rejected edits and recipe intent. Final normal suite passes741/741 across36files in16.36s and all4 static-subpath cases pass in3.6s. Dense1024 visual closure passes with every grid line retained and opacity0.35; preview9 is frozen with all ten dist/frozen/HTTP hashes equal. Capacity-failed partial assessments are not counted as completed verification. Keep full legacy point-class coverage for GPU integration; sparse classes are not accepted as parity. Later sample values retain the existing readability density rather than a new total256-label cap; request bounds and generation safety still apply.
+### Current integration status — 2026-11-03
 
-Preview10: seeded scalar Remix is integrated through the existing immutable document, parameter transaction and Undo/Redo path. Enabled native gains and supported softness vary by up to20% per invocation; topology, motion, offsets, custom/painted data and disabled branches stay unchanged. Each click shows its fresh seed; recipes preserve exact results. Newer Remix supersedes delayed file reads; staged imports disable it. Focused14 author units, all strict graphs and8 current Chromium/Firefox GUI cases pass; the normal full suite passes763/763 across37files in17.44s. All4 static-subpath cases pass in3.4s; independent verification and four actual desktop/narrow Playwright walks pass. Frozen10 matches the reviewed/tested dist. The values slice is published in preview11; preview12 publishes improved observation cost and gain controls.
+The ordered recording path is connected through worker/session/controller. The mounted main E2E passed in
+Chromium and headed Firefox with three accepted GPU Step frames, stop/drain, ordered times/ticks/history, and
+a final value matched to an independent GPU point capture; producer and consumer focused tests pass 21/21. The
+focused Clear repair is now independently accepted in source (4/4 units, 2/2 actual-GPU browser tests, three
+typechecks). The two older controller fixtures remain held and do not establish full release acceptance.
 
-Preview11: sample-value overlays are integrated using finite batches of actual lattice nodes in the existing pump. All120 legacy/codec and5 batching units,14 Chromium/Firefox cases, strict graphs and783 full-suite cases pass. New cases cover289-label density, absolute clipped edges, signs/tiny numbers, stale held batches, paused rejection recovery, point-recording priority, gather-error recovery and link/import intent. All4 static checks and independent source/visual/cost checks pass. Frozen11 is accepted with the measured enabled-layer cost retained as an open optimization, not hidden.
+The refreshed 84-module/77ms candidate passed its bounded static gate and includes submitted viewport, Clear,
+CPU/GPU diagnostics and policy-guard changes. The full release and Charge dance glitch remain open. The
+mounted-main Firefox render-capture gate also remains held separately; the static 4/4 does not close it.
 
-## V4 preview 3 checkpoint — published
+Captured scalar controls, source markers, probes, comparison views and native rendering are integrated in the
+current main. Focused gates are evidence for those slices, not a combined release gate. Prototype and release
+chronology has moved to the worklog.
 
-Previous standalone release: `versions/marching-squares-v4-preview3.html` (459 tests at publication). Frozen v2, v3 and earlier previews stay intact. New working builds use the static-site contract below.
+## Preview 13 — next main-page release
 
-- [x] Finish independent integration review of nested composition, worker consumers and UI; close confirmed findings before publication. The recursive Product bounds-ordering defect is repaired with post-modifier clamping and three regressions; real Chromium/Firefox worker/UI checks now include the attainable 195312.5 value. Bounds and current Auto/Look correctness are independently closed. Native flat Terrain512 sampling measures about 8.2 → 10.2 ms versus frozen V3 (~24% slower), despite faster Gaussians. The user explicitly accepts this interim CPU limitation and cancelled its repair because the production target is GPU. Record it honestly; it no longer blocks publication. Canonical contract: [groups](docs/groups.md).
-- [x] Finish scaled/rotated-group gesture checks: moving, resizing, strength and rotation, child motion domains, selection antichains, reparenting and inherited/explicit motion. The reproduced scaled-domain drag failure is fixed with shared-delta constraints and a regression; independently recheck it.
-- [x] Verify the single wrapping canvas toolbar (Edit/Inspect/Pan, Pause/Step/Reset/Speed, Zoom/Fit): latest desktop/mobile group runs and independent focused Chromium layout checks pass. Publish it with the next intermediate.
-- [x] Complete current model/worker/UI and desktop/mobile acceptance, with Chromium/Firefox static project-subpath checks, linked views, group gestures, subtree enabling, preserved modes and asynchronous edits. The exact generated candidate is published.
-- [x] Capture/review all 23 scenes at 0/10 simulated seconds on desktop/mobile (92 captures). Later capture Auto is fitted at the snapshot; separate tests verify averaging at 30/60/144 field-frame rates. Every-field-frame Auto and the removed Hz control are published. Broader dynamic curation remains a later committed pass.
-- [x] Retain final author handoffs and measured CPU limitations; preserve source capacity, function/Look coverage, recursive bounds and typical/stress estimation semantics. Optimize CPU code only when it remains in the final CPU path; do not optimize reference-only or GPU-bound sampling/solver implementations.
-- [x] Commit the reviewed/published checkpoint. Root, `dist/index.html` and frozen preview3 are identical; README/contracts are reconciled. No push requested.
+The earlier implementation remains at the standard entry until the new main passes committed-feature, scene,
+interaction, static-host and independent acceptance. It receives no further maintenance or compatibility work.
+The current static candidate is served under `/field-explorer/`; focused checks and prototypes do not
+establish whole-product acceptance. Open integration commitments below remain required before default-entry
+activation.
 
-Already published: Scene/Look split and grouping, Carbon-12, offsets/enabling, subtraction, stable palette bounds, six color mixes, configurable Wander/Turbulent flow, cyclic magnitude options, absolute clipped value labels, full-precision threshold model with 1-second averaging, nested groups and both motion levels, tree editor, canvas edit handles and linked comparison. The 459-test suite includes scaled-domain, bounds-ordering, Painted/Looks and every-field-frame Auto regressions. Independent correctness and final candidate acceptance pass; the measured interim CPU performance trade-off is explicitly accepted.
+- [ ] Add output-specific comparison sample labels; never copy the primary output's numbers into another view.
+      Richer dynamic comparisons remain the separate rendering backlog.
+- [ ] Finish compact numeric presentation and the approved threshold/size/strength sliders. Source Size now
+      uses exact spatial patches and existing property gestures/journal; a Chromium1/1 main-widget test checks
+      accepted edits and Undo/Redo. Mixed selections report mixed values and ancestor/descendant targets are
+      normalized. Controller replay63/63 and spatial runtime16/16 pass; independent spatial review remains.
+      Independent model/runtime/session/worker/controller review now passes116/116 with no confirmed defect;
+      this does not complete canvas tools. Full precision stays internal. Final cross-feature GUI and canvas
+      move/rotate/group tools remain.
+
+Current integration repair gate (independent review; not release acceptance):
+
+- [ ] Close the four headed Firefox main GUI failures. Investigation confirms orbital/import global-idle
+      predicates are invalid during playback; accepted target/commit is the readiness authority. Live Paint
+      completes before pointer-up but measured1.66s in one diagnostic; responsiveness still needs attention.
+      Comparison attachment reproduced a real worker busy rejection. The existing bounded worker request owner
+      now admits view actions across execution/redraw; host11/11 and strict worker pass. Independent scheduler
+      review and corrected actual GUI gate remain. No increased runner deadline, paused-playback workaround or
+      transferred-canvas retry. Evidence: firefox-acceptance-repair.md and comparison-admission logs under
+      .scratch/explorer/main-integration/.
+- [ ] Finish remaining main integration: object/group structural and pose editing/history, comparison labels,
+      source CRUD/groups, remaining Flow/tracer interactions and broader comparison settings. Source parameter
+      history, Paint patterns/grid/strokes, code activation/editor, labels/diagram, marker selection/orbit
+      paths, two-view canvases, Reset and recipe actions are already connected with the scoped evidence above.
+      Do not mark those pending again. Explicit unavailable diagnostics are not completed features.
+
+- [ ] Promote the integrated GPU/Preact main to `index.html` after product acceptance; do not create another
+      GPU-only release page. Preserve the committed useful capabilities recorded below without making the
+      retired runtime an implementation or compatibility gate.
+- [ ] Preserve existing main-page functionality while integrating the first interactive Flow/tracer and
+      orbital/wave objects in the same controls, tree, clock, worker and recipe path. Numeric proofs are ready
+      in parts; application wiring is not complete.
+- [ ] Complete production WebGPU integration and product acceptance. The device/render/summary/query
+      implementation and native17 path pass bounded Chromium tests; borrowed-context/scalar staging passes14
+      Chromium cases. The unified mixed evaluator passes8 actual Chromium cases, including four1024² roots
+      dispatched in2D. Query4/4, renderer5/5 and connected worker5/5 Chromium cases pass; integrated product
+      acceptance remains open. The current mounted main executes through the mixed WebGPU worker; standard
+      entry activation and full committed-feature acceptance remain open. Approved vgpu0.6.0 is
+      pinned/installed without scripts or patches.
+- [ ] Finish shared model/workspace integration with the full main page. Pure document/units, retained
+      branches, full workspace/Look/comparison, joint bindings,23-scene conversion, motion and source payloads
+      now exist and have focused tests. V2 recipe codec (with inert custom-code manifest), stable-id semantic
+      edits and reusable Preact controls are authored. Remaining controller/editor routes and independent
+      product acceptance remain. V1 migration and local S1 review are closed above; the worker/session and
+      first main UI interaction path execute successfully; remaining editor routes and product acceptance are
+      tracked separately.
+- [ ] Pass committed-feature/scene/interaction/static-host/independent acceptance before changing the default
+      main entry. Headless Firefox lacks an adapter on this host; the native headed window/worker path is
+      verified and production GPU checks are now scheduled. Require WebGPU and explain its absence, with no
+      legacy backend/link; retire the old production runtime after feature migration. Historical release
+      records are evidence only; archived files are retired. No whole-main product acceptance claim yet.
+- [ ] Continue shape/warp/hillshade, evolving grids, particles/streamlines, dynamic scene curation and final
+      GUI refinement afterward; these remain the broader approved goal.
+
+## Main quality review — intake before default-entry activation
+
+Review: `.scratch/explorer/main-quality-review/main-quality-review.md`; item dispositions and current-source
+verification: `main-quality-triage.md` alongside it. Finish in-flight probe/UI acceptance, then reduce the
+foundation machinery without changing behavior. These are cleanup targets, not authorization to remove useful
+features.
+
+Q1 and Q5 are closed; detailed evidence is in the historical record. Q2–Q4 remain open, with Q3/Q6 sharing one
+extraction item. Q7 and F3, F4, F5, F6, F7 and F8 had no entries in the source backlog and are not inferred
+here. F1/F2 and P1–P8 retain their existing dispositions below.
+
+- [ ] Q2 (parked API/ownership choice; not an FPS blocker): settle one structural program-validation owner
+      against actual callers. Current construction, preparation and WGSL packing all call the validator.
+      Preserve genuinely distinct current-document coherence and device-limit checks; do not remove checks by
+      assumption. CPU attribution measures about0.14–0.16ms total preparation for32 leaves, independent of
+      64/1024 samples. Nested programs are not deeply immutable. No opaque brand or validation removal is
+      implemented. Evidence: main-quality-review/plan-validation-audit.md in scratch.
+- [ ] Q3/Q6: extract probe/value-label/command lifecycle owners behind current regression gates, keeping one
+      session/pump and publication authority. Separate worker candidate resolution/staging/commit where it
+      makes rollback ownership clearer. Field generation does not replace geometry/workspace intent revisions;
+      those can change without a field generation. No second scheduler or generic stale-result framework.
+- [ ] Q4: decide authored experiment ownership before default-entry activation. The source-backed paper
+      comparison is complete in .scratch/explorer/main-quality-review/experiment-document-comparison.md.
+      Separate documents remove branch splices; current one-tree remains authorized pending user choice.
+      Include recipe, output identity, clock, dormant state, queue/history and scope costs. Two documents
+      remove the Painted splice but do not remove the need for per-experiment history and intent ownership.
+      User decision required before changing the current revisable representation.
 
 ## Foundation for viable integration — committed assessment
 
-- [x] Run the requested step-back and architectural assessment of models, interfaces, ownership, execution and rendering against the broader 2D Field Explorer goal. User wants all viable experiments integrated, preserving interactive objects/groups and existing useful features.
-- [x] Ground the design in current source and runnable scalar/shape/flow/stateful/GPU prototypes. [Architecture](docs/architecture.md) owns typed outputs, definition/runtime/view separation, dependencies, time, worker/GPU ownership and failure boundaries. Per-family sampling defaults remain explicit activation gates.
-- [x] Compare plain data/functions, focused lifetime owners and larger graph/framework approaches on realistic consumer cases. Retain plain definitions/functions plus focused resource owners; no universal hierarchy or graph editor.
-- [x] Obtain independent architecture review. The bounded R2 amendment is accepted: the unsafe moving-pose inverse is withdrawn, while the user's three semantic choices below remain open. Core technical integration proceeds under delegated authority; this does not complete those gated behaviors.
-- [ ] Resolve the confirmed architecture-history finding before moving-object Undo ships: applying an inverse drag after ordinary motion can leave the object outside its valid domain. User choice pending between restoring the authored setup/restarting only affected motion and preserving motion by transforming its whole region. No existing Preview3 defect is claimed. Define removed-object state restoration and moving-parent structural edits as part of this contract.
-- [ ] Settle two later simulation choices before their consumers ship: cell-unit domain growth versus fixed-domain grid refinement; transient live forcing versus simulation-state Undo. Keep display Samples separate from solver layout. These choices do not block tooling or the first stateless GPU slice.
-- [x] **Share the existing spatial/plan contracts:** `model/spatial-document.ts` owns the unchanged spatial base with a scalar compatibility alias. Plan types and the existing validation body now belong to `runtime/scalar-plan.ts`; WebGL consumes that owner and retains type reexports. Normal796/796 tests across40files21.17s,22 E2E cases11.1s and all strict graphs pass. Independent verification confirms exact baseline shape/body,12 focused units and strict graphs. No v2 recipe/schema or field activation is implied; preview12 stays the latest frozen release.
-- [ ] Activate the shared scalar/vector/complex contract after its completed design-level review closure: one spatial base/tree, finite typed output selections, atomic intended roots plus changed-producer validation, independent views and one global preferred analysis resolution. Preserve version1 recipes and scalar facades. Flow/complex candidate modules are delivered; shared document/worker/view/UI integration is not implemented. Resolve tracer ownership and live coefficient policy before those dependent consumers.
-- [ ] Integrate all viable demonstrated capabilities in coherent, independently usable slices after foundation assessment; retain required custom-input paths, useful features and honest mathematical/performance semantics. The user explicitly wants viable integration, not only disconnected demonstrations.
-- [x] Add the approved package/build/test setup using the latest stable versions, exact pnpm-lock.yaml resolution, pinned packageManager and compatibility checks: `preact`, `@preact/signals`, `vite`, `typescript`, `vitest`, `@playwright/test`, `@vitest/browser-playwright`. Preact + Signals is the settled UI choice. No other direct dependency may be added without approval; no router, state library, math library or UI kit is implied.
-- Tooling: pnpm 12.16.1; Preact 11.1.1, Signals 2.11.4, Vite 8.3.5, TypeScript 7.0.2, Vitest/provider 5.0.5 and Playwright 1.64.1 installed and locked. The original 459 cases are preserved. Strict application, worker, browser-test and configuration checking passes; Node-only E2E/build tooling uses JavaScript, so the additional Node-types request is withdrawn. No eighth direct dependency is needed. Preact UI integration remains a bounded transition rather than full feature parity.
-- [x] Convert existing production files to ordinary TypeScript modules and preserve the original 459 behavioral cases, with real module imports for math and a restricted legacy fixture adapter for private controller/worker instrumentation. Strict DOM/worker graphs pass; the adapter retires as those legacy consumers migrate. Narrow motion actors to their actual data needs so the GPU runtime advances objects without fake evaluators or custom compilation.
-- [x] Accept the standard static Vite build under a project subpath. Independent source/build/license checks and four actual Chromium/Firefox E2E cases pass. The retired loader's HMR omission and inline-Blob leak no longer require fixes. Current delivery and the separate test-harness gate are recorded above.
-- [x] Freeze the first usable GPU/Preact transition in V4 preview 4 after the final combined checks. Standard `dist/` builds contain the complete explorer and a separate Gaussian/group/custom/painted-saddle preview with actual GPU inspection, property history and recipe save/open activation. Independent runtime/GUI/static/Pan findings are closed. Native-only work starts no custom worker. Preserve the complete entry until full parity; the temporary preview is not its replacement.
-- [x] Close the bounded GPU runtime review. Sparse query-transform validation is fixed; classic contours now use segment geometry with stable physical width across cells and coarse rasters, including 1024 samples. GPU cell inspection queries the actual contour program's Float32 decision; GUI inspection no longer derives a conflicting topology in JavaScript. Separate device 68-case, session 22-case and UI 30-case Chromium/Firefox runs pass. Runtime and focused GUI findings are independently closed; packaging/integration checks remain separate.
-- Current integration evidence and the remaining test-harness investigation are owned by the working-intermediate section above. Earlier prototype/focused runs do not establish whole-suite or 1024/60 acceptance.
-- [x] Finish the bounded native shader library: all 17 influences, ordinary local domains through ±32, softness outlines and hour-scale/wrap-continuous waves pass actual Chromium/Firefox cases in the combined run. Four waves use one CPU-wrapped time uniform; scene/noise/custom time stays unchanged. Removed extreme-only tests/helpers per user ruling. No precision framework or all-finite accuracy promise.
-- [ ] Wire the native shader library into execution-plan lowering and the GPU preview; Gaussian-only production coverage is not full native-function parity.
-- [x] Refine existing canvas interaction: Pan default; exclusive Pan/Edit/Inspect; in-view move/size/strength/rotation only in Edit; ordinary scene/reset and asynchronous mode choices verified. GPU camera/gesture parity remains below.
-- [x] Close final verification of the implemented edit-tool refinement: compact screen-sized handles, visible selection boxes/member highlights, centered group/multiple-selection move grips, numeric labels, hover/drag feedback and Alt-drag fine adjustment. Four desktop/narrow Chromium/Firefox mouse interaction walks and independent visual review pass. All 96 explorer unit cases pass within the 691-case full run. Self-review additionally reproduced and fixed a centered transform moving the group's own Orbit outside its domain; reuse of the existing drag constraint preserves valid motion. Independent focused three-case closure and an outward/inward reversal probe pass. Selection alone preserves authored frames and motion state; group center retention is limited by its own motion bounds. Published in preview 5.
-- [x] Verify static `dist/index.html`, temporary `dist/gpu-preview.html` and local assets on GitHub Pages-style project subpaths. Static HTTP hosting is sufficient; the user explicitly retired single-HTML/direct-file requirements. Preserve frozen historical releases. No backend is needed. Four actual project-subpath E2E cases pass.
-- [ ] Migrate tests/build/module boundaries coherently with the foundation: useful type-checking, Vitest numerical/runtime tests, Playwright-backed browser tests, reproducible pnpm scripts and pnpm lock. Do not add an npm lockfile. Preserve current behavioral coverage.
-- [ ] Finish with a GUI refinement pass across all integrated capabilities: scene/function grouping, contextual inspectors, spatial groups versus field operations, simulation-specific controls, layer/view choices, comparison, keyboard/touch/DPR, compact diagnostics and responsive toolbars. Keep features discoverable without clutter or hiding current state.
+- **Ratified:** spatial edits store exact authored property endpoints. Canvas pointer intent stays relative
+  and transient; numeric controls, accepted edits and Undo/Redo share one canonical operation. No separate
+  durable Move/Scale/Rotate command family.
+- [ ] Implement/test that moving-object Undo rule before pose history ships. Never apply stale inverse drag
+      deltas after evolution. User settled deletion Undo: restore authored setup and restart the restored
+      object, without runtime snapshots or scene-clock rewind. Canvas transform edits keep motion running by
+      default. Moving-parent structural edits still need explicit semantics; no existing Preview3 defect
+      claim.
+- [ ] Implement/test both solver resize operations with their actual consumers. Settle transient live forcing
+      versus simulation-state Undo before those interactions ship. These gates do not block stateless GPU
+      work.
+- [ ] Activate the shared scalar/vector/complex contract after its completed design-level review closure: one
+      spatial base/tree, finite typed output selections, atomic intended roots plus changed-producer
+      validation, independent views and one global preferred analysis resolution. Preserve version1 recipes
+      and scalar facades. Shared documents, typed outputs, workspace bindings, mixed-program lowering, motion
+      and family payloads are authored. Worker/view/UI integration is incomplete. Attached tracers and free
+      live coefficients with Normalize are the revisable lead defaults for unpublished integration; they are
+      not explicit user ratifications.
+- [ ] Integrate all viable demonstrated capabilities in coherent, independently usable slices after foundation
+      assessment; retain required custom-input paths, useful features and honest mathematical/performance
+      semantics. The user explicitly wants viable integration, not only disconnected demonstrations.
+- Tooling: pnpm 12.16.1; Preact 11.1.1, Signals 2.11.4, Vite 8.3.5, TypeScript 7.0.2, Vitest/provider 5.0.5
+  and Playwright 1.64.1 installed and locked. The original 459 cases are preserved. Strict application,
+  worker, browser-test and configuration checking passes; Node-only E2E/build tooling uses JavaScript, so the
+  additional Node-types request is withdrawn. The subsequently approved eighth direct dependency, vgpu0.6.0,
+  is installed without scripts or a patch for the WebGPU integration. Preact is the current greenfield main
+  UI; committed feature and standard-entry acceptance remain open without a retired-runtime compatibility
+  gate.
+- Current integration evidence and the remaining test-harness investigation are owned by the
+  working-intermediate section above. Earlier prototype/focused runs do not establish whole-suite or 1024/60
+  acceptance.
+- [x] Native shader activation in the execution worker/main page. Production WebGPU-target lowering/compiler
+      now represents all17 formulas with numeric transforms/softness/raw time and wrapped wave phase; no
+      native CPU inputs. Shared metadata/GLSL compatibility and promoted WGSL byte identity are checked.
+      Earlier20 focused plan/compiler tests and555 units establish that historical slice. The mixed WebGPU
+      worker and tested main TSX mount execute native plans; full main/default-entry product acceptance
+      remains open above. The old Gaussian-only GL preview limitation is not the current execution-worker
+      state.
+- [ ] Migrate tests/build/module boundaries coherently with the foundation: useful type-checking, Vitest
+      numerical/runtime tests, Playwright-backed browser tests, reproducible pnpm scripts and pnpm lock. Do
+      not add an npm lockfile. Preserve current behavioral coverage.
+- [ ] Finish with a GUI refinement pass across all integrated capabilities: scene/function grouping,
+      contextual inspectors, spatial groups versus field operations, simulation-specific controls, layer/view
+      choices, comparison, keyboard/touch/DPR, compact diagnostics and responsive toolbars. Keep features
+      discoverable without clutter or hiding current state.
 
 ## GPU rendering and computation — committed isolated experiments
 
-Contract: [rendering experiment](docs/rendering-experiment.md). Float32 shader arithmetic **and field textures** are the target. No deliberate decimal rounding in calculations; visual quality matters rather than preserving 15 significant digits.
+Backlog — richer comparison (proposal under refinement):
 
-- [x] First offline WebGL2 heatmap/fill/levels proof with worker-owned CPU sampling plus OffscreenCanvas rendering; independent review accepted the isolated checkpoint. It avoids recurring worker-to-main field transfers. Its numeric CPU raster reference is not a production Canvas speed comparison.
-- [x] Measure CPU-sampled 1024 fields. Native Terrain sampling was about 40 ms Chromium / 66 ms Firefox in the prototype; that path cannot supply fresh 60 Hz fields. Worker ownership improves main-thread responsiveness, not sampling throughput.
-- [x] Finish corrected GPU-native sampling benchmark/report and fresh independent review (bounded prototype accepted; production gates below remain): blobs, coherent/fractal noise, rings/waves, nested reducers and CPU custom-JS texture inputs. Native-only frames must skip CPU grid sampling/uploads. Preserve old artifacts and distinguish CPU submission, GPU compute/draw, uploads and acknowledgements from actual presentation latency.
-- [ ] Measure the delivered GPU pipeline: cold startup, sustained presentation, interaction, uploads/readbacks and enabled-layer costs on useful scenes. The renderer choice is settled; a new CPU/Canvas head-to-head benchmark is optional context, not a release gate or CPU-optimization task. Prototype acknowledgement times alone do not establish 1024/60 FPS.
-- [ ] Finish remaining GPU promotion consumers: source/group preview, compact truthful timings, resize/DPR/lifecycle and full-function coverage. Negative/cumulative rotation shader emission is repaired in the uniform-based production device and covered by passing browser cases. Prototype 384² timings do not establish displayed 1024/60.
-- [ ] Advance the committed GPU production path where evidence and architecture give a clear answer; surface genuine trade-offs: worker-owned field/render lifecycle, truthful unsupported-GPU handling, source/function coverage, custom-JS watchdog/restart, inspection/sample labels without recurring full-grid readback, resizing/DPR and resource cleanup. Preserve static hosting and existing useful features.
-- [ ] Expose clearly named **Marching squares** contours (straight segments extracted from an explicit sample grid) and **Field contours** (smooth boundaries of the displayed field). Cell inspection and ambiguity controls describe marching squares. Keep fill/reconstruction labels consistent with the selected interpretation; comparison can show both.
-- [ ] Add **Native / display-resolution** rendering for analytic fields, reusing the actual GPU field functions at rendered pixel positions. Keep the explicit analysis grid for marching squares, point classes, values and cell inspection. Painted/evolved/custom-input grids retain their own data resolution and are reconstructed for display; render quality does not change simulation dynamics. Profile useful scenes before choosing the default quality. This is a design target, not an existing option.
-- [x] Write custom-JS inputs directly into reusable Float32 buffers with finite checks, raw-before-gain/offset ordering, direct evaluator→execution ports and recycling. Production avoids row-matrix packing. Benchmark the mixed 1024 path before further CPU optimization; no 60 Hz claim.
-- [ ] Extend field-aware reconstruction to phase complex components, gradient vectors and source-color contributions/accumulators. Preserve categorical dominant-source boundaries and measure custom/source-color upload costs.
+- [ ] Replace the fixed pair with dynamic Add/Duplicate/Remove views and a selected-view settings panel. Each
+      tile identifies its differing settings and owns inspection against its exact output/lattice/policy.
+- **Ratified:** sources and simulation time stay linked. Source geometry, strength, enabling, motion, Painted
+  data and solver grids remain shared. Per-view sample settings affect analysis/rendering, not separate
+  simulations.
+- [ ] Compare appearance/layers, coarse/fine/native reconstruction, thresholds/ambiguity/levels,
+      palettes/color bounds and compatible scalar combinator overrides. Combinator changes must be labeled as
+      different field results over the same sources.
+- [ ] Offer linked camera and compatible numeric scales, with explicit per-view overrides. Shared color bounds
+      should remain useful for intensity comparisons so independent Auto normalization does not hide
+      differences. Reuse identical computations and measure the additional cost of genuinely different
+      grids/composition.
 
-Keep nearest/pixelated inspection and measured render-scale/palette quality work available as useful view refinements. Bounded cubic reconstruction, higher-bit display buffers, Float16 and Wasm have no active implementation task; reconsider only for a demonstrated visual, memory or performance problem. WebGPU integration is active under the helper-selection section below. Float32 remains the target. SharedArrayBuffer is not an active requirement: GPU fields stay resident and custom inputs already use transferable ownership/recycling.
+Backlog — high-quality color and HDR (after main integration):
+
+- [ ] Replace discrete palette lookup stepping with continuous interpolation and assess perceptual
+      interpolation (including Oklab) on animated scenes. Preserve scientific palette intent, signed centers
+      and categorical source boundaries.
+- [ ] Provide presentation-quality presets plus advanced settings for compatible output precision/format,
+      sRGB/Display-P3 color space, SDR/HDR and optional dithering. Bit depth and canvas format are dependent
+      choices; do not offer an unsupported arbitrary10-bit canvas option. Show effective configuration without
+      claiming measured physical display precision. Global defaults with per-comparison-view overrides are a
+      proposed UI direction.
+- [ ] Add configurable higher-precision presentation, including float16 canvas output where supported. Float32
+      field computation/storage stays unchanged. Verify the complete output path; successful HDR canvas
+      configuration alone does not prove physical HDR display.
+- [ ] Use HDR where it improves the visuals: curated luminous waves/particles/density peaks and
+      purpose-designed HDR palette variants, with coherent SDR rendering. Candidate looks include warm Ember,
+      violet/teal Aurora, cyan Glacier and blue/orange Signed glow; these names/designs are proposals, not
+      standardized or validated scientific maps. Judge real animated scenes and controls before choosing
+      defaults.
+- [ ] Keep HDR brightness/exposure distinct from palette interpolation and scalar thresholds. Current SDR
+      palettes should retain their intended appearance instead of being automatically stretched into HDR.
+- [ ] Tune Auto threshold and Auto color-range behavior for visual appeal as well as coverage: per-frame
+      normalization can hide changing intensity. Compare stable/reference scaling and adaptive modes on actual
+      evolving scenes; keep threshold, color range and luminance/exposure independently meaningful. Preserve
+      configurable smoothing and per-frame observations. Evaluate initial/evolved contrast, motion, peak
+      intensity and signed-field balance before choosing scene defaults.
+- **Updated decision:** presentation quality is configurable, including optional dithering. This supersedes
+  the earlier no-dithering ruling. Keep Off/Auto/On choices at the output stage; scalar data, classification
+  and contour geometry are unchanged. HDR/color-quality work remains backlog and must not delay main-page
+  integration.
+
+Contract: [rendering experiment](docs/rendering-experiment.md). Float32 shader arithmetic **and field
+textures** are the target. No deliberate decimal rounding in calculations; visual quality matters rather than
+preserving 15 significant digits.
+
+- [ ] Measure the delivered GPU pipeline: cold startup, sustained presentation, interaction, uploads/readbacks
+      and enabled-layer costs on useful scenes. The renderer choice is settled; a new CPU/Canvas head-to-head
+      benchmark is optional context, not a release gate or CPU-optimization task. Prototype acknowledgement
+      times alone do not establish 1024/60 FPS.
+- [ ] Finish remaining GPU promotion consumers: source/group preview, compact truthful timings,
+      resize/DPR/lifecycle and full-function coverage. Negative/cumulative rotation shader emission is
+      repaired in the uniform-based production device and covered by passing browser cases. Prototype 384²
+      timings do not establish displayed 1024/60.
+- [ ] Advance the committed GPU production path where evidence and architecture give a clear answer; surface
+      genuine trade-offs: worker-owned field/render lifecycle, truthful unsupported-GPU handling,
+      source/function coverage, custom-JS watchdog/restart, inspection/sample labels without recurring
+      full-grid readback, resizing/DPR and resource cleanup. Preserve static hosting and existing useful
+      features.
+- [ ] Expose clearly named **Marching squares** contours (straight segments extracted from an explicit sample
+      grid) and **Field contours** (smooth boundaries of the displayed field). Cell inspection and ambiguity
+      controls describe marching squares. Keep fill/reconstruction labels consistent with the selected
+      interpretation; comparison can show both.
+- **Ratified:** use pixel-level evaluation now for source-color mixing, sharing the existing shader compiler
+  instead of dense native per-source planes. Analysis samples still own classic marching squares and
+  inspection; custom/data fields retain their data lattices. Implement accepted input/parameter borrowing
+  through existing resource owners. Scratch timings show viability, not integrated production performance.
+- [ ] Add **Native / display-resolution** rendering for analytic fields, reusing the actual GPU field
+      functions at rendered pixel positions. Keep the explicit analysis grid for marching squares, point
+      classes, values and cell inspection. Painted/evolved/custom-input grids retain their own data resolution
+      and are reconstructed for display; render quality does not change simulation dynamics. Profile useful
+      scenes before choosing the default quality. This is a design target, not an existing option.
+- [ ] Extend field-aware reconstruction to phase complex components, gradient vectors and source-color
+      contributions/accumulators. Preserve categorical dominant-source boundaries and measure
+      custom/source-color upload costs.
+
+Keep nearest/pixelated inspection and measured render-scale/palette quality work available as useful view
+refinements. Bounded cubic reconstruction, higher-bit display buffers, Float16 and Wasm have no active
+implementation task; reconsider only for a demonstrated visual, memory or performance problem. WebGPU
+integration is active under the helper-selection section below. Float32 remains the target. SharedArrayBuffer
+is not an active requirement: GPU fields stay resident and custom inputs already use transferable
+ownership/recycling.
 
 ## Broader 2D fields — committed production integration
 
-Contract: [field experiments](docs/field-experiments.md). The isolated proofs are accepted; viable production integration is now authorized under the foundation design. Current consumers use the static-site contract. Product renaming is a separate decision.
+Contract: [field experiments](docs/field-experiments.md). The isolated proofs are accepted; viable production
+integration is now authorized under the foundation design. Current consumers use the static-site contract.
+Product renaming is a separate decision.
 
-- [ ] **Shape fields:** production GLSL primitives, smooth union/intersection/subtraction, pullback warping and hillshading are authored. Ten actual Chromium/Firefox cases and 36 HTTP-consumer checks pass; strict checks pass. Independent bounded math/source review passes. Next: typed distance/implicit outputs, execution/view/UI wiring and useful dynamic scenes. Preserve exact-versus-approximate distance meaning and zero boundaries.
-- [ ] **Flow fields:** production vector kernels and a GPU-resident tracer/arrow owner are authored, with square isotropic world coordinates, fixed integration and explicit context ownership. Four pure reference tests, strict checks, all 18 actual Chromium/Firefox executions, four desktop/narrow HTTP-consumer checks and independent bounded final review pass. References are retained test fixtures, with no gitignored scratch dependency. Next: execution/UI wiring, streamlines/trails and gradient/contour-following particles.
-- [ ] **Stateful grids:** Gray–Scott reaction–diffusion, genuine wave propagation/reflection/interference and SmoothLife-like continuous cellular automata. Author demo and 14 numerical tests delivered; independent equations/solver/browser review passed defining behavior but found invalid-seed/family recovery repeatedly reuses Wave dt in Gray–Scott. The coherent selector/parameter recovery repair and real-browser regression are independently closed; the isolated proof is accepted. Preserve solver/control integrity during integration. Use evolving grids rather than time-only formulas.
-- [ ] Choose coherent integration slices after review: editable field objects, reusable visualization, controls appropriate to each simulation, stable reset/step behavior and honest performance limits. Avoid introducing a general framework before these consumers demonstrate the need.
+- [ ] **Shape fields:** production GLSL primitives, smooth union/intersection/subtraction, pullback warping
+      and hillshading are authored. Ten actual Chromium/Firefox cases and 36 HTTP-consumer checks pass; strict
+      checks pass. Independent bounded math/source review passes. Next: typed distance/implicit outputs,
+      execution/view/UI wiring and useful dynamic scenes. Preserve exact-versus-approximate distance meaning
+      and zero boundaries.
+- [ ] **Flow fields:** production vector kernels and a GPU-resident tracer/arrow owner are authored, with
+      square isotropic world coordinates, fixed integration and explicit context ownership. Four pure
+      reference tests, strict checks, all 18 actual Chromium/Firefox executions, four desktop/narrow
+      HTTP-consumer checks and independent bounded final review pass. References are retained test fixtures,
+      with no gitignored scratch dependency. Next: execution/UI wiring, streamlines/trails and
+      gradient/contour-following particles.
+- [ ] **Stateful grids:** Gray–Scott reaction–diffusion, genuine wave propagation/reflection/interference and
+      SmoothLife-like continuous cellular automata. Author demo and 14 numerical tests delivered; independent
+      equations/solver/browser review passed defining behavior but found invalid-seed/family recovery
+      repeatedly reuses Wave dt in Gray–Scott. The coherent selector/parameter recovery repair and
+      real-browser regression are independently closed; the isolated proof is accepted. Preserve
+      solver/control integrity during integration. Use evolving grids rather than time-only formulas.
+- [ ] Choose coherent integration slices after review: editable field objects, reusable visualization,
+      controls appropriate to each simulation, stable reset/step behavior and honest performance limits. Avoid
+      introducing a general framework before these consumers demonstrate the need.
 
 ## Orbital and wave-field objects — committed integration
 
-Use our interactive sources/objects/groups to generate electron-cloud and related scientific-looking scenes naturally; no static image replicas or disconnected orbital-only viewer. Support both scientifically grounded configurations and freer animated experiments with our own visual styling.
+Use our interactive sources/objects/groups to generate electron-cloud and related scientific-looking scenes
+naturally; no static image replicas or disconnected orbital-only viewer. Support both scientifically grounded
+configurations and freer animated experiments with our own visual styling.
 
-- [ ] Implement the accepted scalar/complex distinction in document/execution composition: coherent amplitudes sum before deriving density; density-only blending remains separate. Finish group projection and slice binding at activation; no generic graph framework.
-- [ ] Integrate reusable orbital objects. Hydrogen-like Z=1 n=1…4 complex-amplitude GPU kernels, a test-only numerical reference and an actual-module HTTP consumer are authored; focused strict checks pass. All 12 Chromium/Firefox executions now pass. The initial Chromium phase-density drift was traced to a non-unit sin/cos pair and fixed by normalizing the phase vector; test limits were unchanged. Both HTTP-consumer browser checks and independent bounded kernel/basis review pass. The model is a nonrelativistic single electron with a fixed point nucleus; density remains 3D volume density on a slice, not a projection or 2D renormalization. Next: editable orientation/scale/strength, coherent superpositions and UI wiring.
-- [ ] Provide density, signed-amplitude and phase/density views where meaningful; selectable 2D slice orientation and useful fixed/normalized color mappings. Distinguish slices from projections, and nonnegative probability density from signed amplitude.
-- [ ] Make motion and parameter editing part of the same object/group interaction model. Single-state density is stationary; animate slices, spatial transforms or coherent superpositions rather than implying electrons follow classical orbital paths. Preserve the separate Carbon-12 particle illustration.
-- [ ] Validate nodal patterns, sign/phase behavior, superposition interference and visually useful starting presets. Scientific-looking output alone does not establish a physically accurate many-electron atom.
+- [ ] Implement the accepted scalar/complex distinction in document/execution composition: coherent amplitudes
+      sum before deriving density; density-only blending remains separate. Finish group projection and slice
+      binding at activation; no generic graph framework.
+- [ ] Integrate reusable orbital objects. Hydrogen-like Z=1 n=1…4 complex-amplitude GPU kernels, a test-only
+      numerical reference and an actual-module HTTP consumer are authored; focused strict checks pass. All 12
+      Chromium/Firefox executions now pass. The initial Chromium phase-density drift was traced to a non-unit
+      sin/cos pair and fixed by normalizing the phase vector; test limits were unchanged. Both HTTP-consumer
+      browser checks and independent bounded kernel/basis review pass. The model is a nonrelativistic single
+      electron with a fixed point nucleus; density remains 3D volume density on a slice, not a projection or
+      2D renormalization. Next: editable orientation/scale/strength, coherent superpositions and UI wiring.
+- [ ] Provide density, signed-amplitude and phase/density views where meaningful; selectable 2D slice
+      orientation and useful fixed/normalized color mappings. Distinguish slices from projections, and
+      nonnegative probability density from signed amplitude.
+- [ ] Make motion and parameter editing part of the same object/group interaction model. Single-state density
+      is stationary; animate slices, spatial transforms or coherent superpositions rather than implying
+      electrons follow classical orbital paths. Preserve the separate Carbon-12 particle illustration.
+- [ ] Validate nodal patterns, sign/phase behavior, superposition interference and visually useful starting
+      presets. Scientific-looking output alone does not establish a physically accurate many-electron atom.
 
 ## Performance and usability investigations
 
-- **Waves startup:** reported real 10-to-60 FPS sluggishness is not fully reproduced/root-caused. Chromium runs showed a smaller 43-to-60 or 50-to-60 warmup; FPS-counter reset fixed a separate stale reading. Revisit exact browser/grid/layers and cold compilation/allocation/queue costs if the stall persists.
-- **Firefox dense rendering:** Waves512 measured around 20 FPS; colored multilevel Noise/Terrain contours are expensive. Native Terrain sampling/packed transfer and paused level caching help particular costs, not all animated drawing. Use production GPU comparison to isolate remaining work and prevent native fast-path regressions.
-- **Auto/estimates:** assess useful variation versus over-normalizing motion, especially Droplets. Frequent analysis and smooth averaging are implemented; verify real scenes and typical-motion estimates rather than using rare complete overlap as the default. Keep full/stress/manual alternatives explicit.
-- **Browser/device coverage:** physical touch and fresh Safari profiling remain unverified; desktop Chromium, emulated touch and Firefox have executable evidence. Check display-scale/context recovery when adopting a new renderer.
-- **Investigation — intermittent Firefox startup/session connection:** two final probe-source runs failed with GPU initialization / existing scalar-session bootstrap timeouts and a Vitest Firefox browser-session connection timeout; respectively689 and646 cases completed. The second ended after163.67s. Independent assessment found no proven cause. Changed controls pass:32 actual Firefox app-frame cycles (observed live-worker peak1,31 closes before teardown; last close unobserved), predecessor/bootstrap pair2cases, overlapping Firefox files36cases, both-browser files72cases and added direct-GPU/1024 workload140cases. The original full workload then passes720/720,36files13.76s with detailed pool/provider/API logs and unchanged policies. That run used four initial sessions without later page creation; no stalled process required sampling. It establishes the current release gate, not a causal repair or guarantee of future startup reliability. Failed evidence is preserved. No forced cleanup, new preference, timeout increase or concurrency reduction. Common macOS warnings also occur on passing runs; display-off predates earlier passes. Revisit on recurrence with the actual session/context/page/worker stage and read-only samples of the exact task-owned processes; avoid another blind retry or speculative production change.
-- **Working fix — property slider bounds:** adaptive gain windows represent imported/remixed out-of-range values, hold steady while focused/dragging, and refit on blur, idle changes or a new scene. Raw definitions and existing history callbacks remain unchanged. Seven helper units,18 focused two-engine E2E cases and separate Chromium touch checks pass; combined792/full22 E2E gates also pass. Independent GPU/GUI acceptance passes and preview12 is frozen.
-- **Working optimization — sparse GPU observations:** each nonempty <=256-point gather now uses one packed16×16 GPU target/readback, retaining Float32 order/duplicates and zero work for empty requests. Saved-HEAD control reads256 times versus one for the same values;70/70 source GPU cases pass across Chromium/Firefox. Preview11 baseline Step-ready medians: Chromium64 Off4.05ms/On37.65ms,1024 Off5.25/On49.85; Firefox64 Off3/On56,1024 Off5/On72.5. This is not GPU time/FPS. Matched post-change label Step-ready medians64/1024: Chromium6.1/10.2ms, Firefox11/10ms; off medians4.05/6.55ms and5.5/8ms. Each cell has8 observations; Firefox64 enabled includes one65ms outlier. Independent acceptance passes and preview12 is frozen. No GPU-time/FPS guarantee or native CPU sampling optimization is involved.
-- **Optional layer diagnostics proposal:** per-layer CPU/GPU costs for shading, levels, main contour, arrows, grid and text; retain compact always-visible normal diagnostics. Separate level outline control is also a proposal. Measure the reported colored-level cost before choosing defaults.
+- **Firefox presentation/labels/comparison:** user reports default Droplets jumping/flickering and sample
+  labels flashing.32 actual static-candidate screenshots/13 commits show smooth CPU poses and no repeated
+  older PNG in that sample; this does not disprove compositor tearing. The earlier label-count alternation
+  (0/256 during asynchronous refresh) is fixed in source: capture identity is truthful, invalidation and
+  replacement are guarded, and a single-flight/latest-pending reader handoff lets native advances continue.
+  The controller review's13 pure unit cases pass. This resolves the count/publication defect, not the separate
+  user-reported visual flicker; that is not declared globally fixed. A newer Charge dance screenshot shows a
+  rectangular shaded seam and a closed contour plus detached stale-looking fragment. Arendt owns contour-root
+  investigation; Boyle owns frame-consistency review. Current source review has not localized the cause; the
+  screenshot needs matched submitted generation/root identity, sample-validity statistics and contour counts
+  before attributing it to field data or stale geometry. See
+  `.scratch/explorer/firefox-frame-order/charge-dance-glitch-review.md`. Comparison sizing had two global-idle
+  waits, now removed. Resize during stage/present also mixed mutable raster sizes; one captured raster now
+  carries through presentation and queued redraw uses the latest size. The source fixes are in the current
+  static refresh. Original toggle regression2/2 and independent combined spatial/raster8/8 pass; held-raster
+  worker regression passes. A later pre-enabled test relied on incidental scheduling, then its single revised
+  barrier fixture failed because updates coalesced. At the retry limit, independent review prepared a
+  reversible UI-predicate isolation test; the user approved replacement and one run. That exact run now
+  passes4/4 Chromium/Firefox, retaining real attachment/raster and the separate worker queue proof. No sleeps,
+  raised timeouts or weakened raster assertions. Logs: comparison-ui-idle-approved.log; capture:
+  .scratch/explorer/firefox-frame-order/. Remaining flicker is not declared globally fixed.
+- **Root review:** read the latest greenfield verdict/addenda. Confirm each finding against current source
+  before adopting it. Consolidate viewport/raster ownership and asynchronous presentation/observations using
+  the existing typed model/compiler. Preserve distinct classic marching squares versus field/level contours;
+  do not erase a capability to unify a drawing path. World-anchored glyph spacing is a proposed behavior
+  change, not yet ratified. Avoid an automatic eight-layer/five-service rewrite based on file size/import
+  counts alone. Report: .scratch/rendering-foundation/root-fix-review/greenfield-verdict.md.
+- **Independent Claude Sonnet review completed:** user-requested CLI used only Read/Grep/Glob, no shell,
+  edits, MCP servers or children; actual model claude-sonnet-5-5. It confirms label invalidation and
+  identifies mutable resize state between stage/present as a source-level race. Cross-canvas physical
+  presentation is not proven atomic; GPU queue ordering within the shared device remains sound. Verify runtime
+  effects before claiming their cause. .scratch/explorer/firefox-quality-review/sonnet-review.md.
+
+- **Firefox new-main throughput — historical profile; current-source performance unmeasured:** the reported
+  1.4FPS was reproduced on an earlier candidate at536–538ms advances plus205–214ms Auto redraws. A later
+  pre-native-loop source profile measured198–218ms advances and3–4ms Auto redraws (about4.5–5 updates/s), with
+  two4/276-byte maps at85–109ms. Those numbers describe that measured revision, not today's submission path.
+  Native stateless submission, resident GPU Auto, asynchronous captured observations and direct native
+  rendering are now implemented in source; renderer/query/controller/UI correctness gates pass on source. The
+  served candidate is now84modules/77ms and contains the recent viewport/Clear/diagnostics/policy changes; its
+  4/4 static gate does not measure playback FPS or integrated GPU timestamps. No current mounted playback FPS
+  or integrated GPU-timestamp profile is claimed. Galileo's optional timestamp transport remains in progress;
+  worker wall times must not be labeled GPU time. The native path preserves unavailable invalid samples while
+  authored/custom/stateful transactions retain recovery. Historical profile and query evidence:
+  `.scratch/explorer/main-integration/firefox-pipeline-improvement.md` and `gpu-readback-architecture.md`.
+  Mozilla1870699 describes completion polling; it does not prove today's bottleneck or its cause. No
+  sleeps/prefs/empty-submit/browser workaround or relaxed failure behavior.
+
+### Follow-up performance review — current-source disposition
+
+Read `.scratch/rendering-foundation/root-fix-review/followup-performance-review.md`. It is source-only; the
+following tasks distinguish confirmed paths from unmeasured costs. Full P1–P8 disposition:
+`.scratch/rendering-foundation/root-fix-review/followup-performance-disposition.md`.
+
+- [ ] **P1/P2 — frame and presentation latency:** measure the delivered native submission/Auto/observation
+      path and visible presentation separately. The source implementation and coherent viewport receipts are
+      present and included in the current served candidate; the latest mounted-main GPU gate has a missing
+      Firefox render capture. Earlier readback-heavy profiles are historical, not today's performance
+      baseline. Three error filters are present per scoped operation, but scope pops totaled1–3ms in that old
+      trace; “one GPU-process round trip per pop” is unproven. Preserve required transactional failures.
+- [ ] **P3 — allocation and copies:** measure full-raster texture, contour-buffer and bind-group creation.
+      Rethink retention per operation: strict authored Look failures must preserve the accepted image, while
+      admitted native Play may render directly. Evaluate resize-keyed reuse/bindings where needed. The user
+      explicitly requested rethinking implementations, not freezing private staging on every frame. Preserve
+      failure behavior and borrowed-resource lifetimes rather than a particular allocation/copy mechanism.
+- [ ] **P4 — shader/layer work:** measure repeated component/projection sampling, per-pixel level loops and
+      analytic source evaluation on relevant scenes. Reuse identical reconstruction only when configs and
+      flags match. Evaluate efficient level geometry without deleting colored levels or conflating them with
+      the active classic marching-squares contour; preserve requested pixel-level source-color quality.
+- [ ] **P5 — compilation:** measure warm scene/Look alternation and added-comparison compile counts. The
+      current analytic cache is one slot and base pipelines are per renderer. Reuse device/format/layout
+      compatible pipelines when the measurements justify it; string hashing or an arbitrary-size LRU is not a
+      requirement in itself.
+- [ ] **P6 — UI subscriptions:** count actual root/leaf renders and CPU work in the real main. Root signal
+      reads and reconciliation/key creation exist. Arendt measured80 field commits +81 workspace accepts
+      causing161 root renders, with measured controls rendering at the same cadence in Chromium/Firefox. CPU
+      cost remains unmeasured; report `.scratch/explorer/main-render-cost/report.md`. Isolate narrow
+      subscriptions where useful without a speculative blanket memo pass or a newly imposed4Hz throttle.
+- [ ] **P7 — command payload ownership:** profile large Paint/custom/edit payloads before removing copies. The
+      pre-send clone is an intentional admission snapshot across asynchronous readiness. Any replacement must
+      preserve caller intent and retained authored/history buffers; do not detach them through transfer. User
+      explicitly wants implementation reconsidered: immutable handoff is required, double cloning is not.
+      Likewise share reconstruction work across projections and reevaluate mixing work without losing
+      phase/density distinctions, same-frame attribution or the chosen smooth visuals.
+- **P8 — retain:** bounded tick batching, GPU histogram reduction, resident parameters/Paint and <=256-address
+  sparse gathers are confirmed. Reuse existing instrumentation for Chromium/headed-Firefox map/scope/compile/
+  submit/allocation counts; distinguish wall waits from GPU time. Add measured regression budgets only when
+  supported, not arbitrary round-trip/allocation limits or new benchmark infrastructure.
+- [x] Native frame-submission handoff implemented in source per
+      `.scratch/explorer/main-integration/native-frame-submission-design.md`: submission is separate from
+      captured controls/labels/probes, Auto is GPU-resident, and ordered512-point recording retains strict
+      authored/custom/stateful transactions. Per-operation staging, immutable handoff and shared native roots
+      avoid mandatory per-frame copies. The corrected query/view handoff uses16-byte effective policy and
+      276-byte statistics buffers with query-private EMA. The latest mounted-main GPU gate remains partial;
+      current-source sustained playback/presentation performance is unmeasured.
+
+### Other retained investigations
+
+- **Waves startup:** reported real 10-to-60 FPS sluggishness is not fully reproduced/root-caused. Chromium
+  runs showed a smaller 43-to-60 or 50-to-60 warmup; FPS-counter reset fixed a separate stale reading. Revisit
+  exact browser/grid/layers and cold compilation/allocation/queue costs if the stall persists.
+- **Firefox dense rendering:** Waves512 measured around 20 FPS; colored multilevel Noise/Terrain contours are
+  expensive. Native Terrain sampling/packed transfer and paused level caching help particular costs, not all
+  animated drawing. Use production GPU comparison to isolate remaining work and prevent native fast-path
+  regressions.
+- **Auto/estimates:** assess useful variation versus over-normalizing motion, especially Droplets. Frequent
+  analysis and smooth averaging are implemented; verify real scenes and typical-motion estimates rather than
+  using rare complete overlap as the default. Keep full/stress/manual alternatives explicit.
+- **Browser/device coverage:** physical touch and fresh Safari profiling remain unverified; desktop Chromium,
+  emulated touch and Firefox have executable evidence. Check display-scale/context recovery when adopting a
+  new renderer.
+- **Investigation — intermittent Firefox startup/session connection:** two final probe-source runs failed with
+  GPU initialization / existing scalar-session bootstrap timeouts and a Vitest Firefox browser-session
+  connection timeout; respectively689 and646 cases completed. The second ended after163.67s. Independent
+  assessment found no proven cause. Changed controls pass:32 actual Firefox app-frame cycles (observed
+  live-worker peak1,31 closes before teardown; last close unobserved), predecessor/bootstrap pair2cases,
+  overlapping Firefox files36cases, both-browser files72cases and added direct-GPU/1024 workload140cases. The
+  original full workload then passes720/720,36files13.76s with detailed pool/provider/API logs and unchanged
+  policies. That run used four initial sessions without later page creation; no stalled process required
+  sampling. It establishes the current release gate, not a causal repair or guarantee of future startup
+  reliability. Failed evidence is preserved. No forced cleanup, new preference, timeout increase or
+  concurrency reduction. Common macOS warnings also occur on passing runs; display-off predates earlier
+  passes. Revisit on recurrence with the actual session/context/page/worker stage and read-only samples of the
+  exact task-owned processes; avoid another blind retry or speculative production change.
+- **Optional layer diagnostics proposal:** per-layer CPU/GPU costs for shading, levels, main contour, arrows,
+  grid and text; retain compact always-visible normal diagnostics. The user chose removal of colored-level
+  outlines; an additional outline control is not needed. Measure remaining colored-level cost separately.
 
 ## Dynamic scenes, fun and appearances — committed pass after mechanics
 
-- [ ] Curate predefined scenes after integration so the collection demonstrates every distinct field/simulation/rendering family through attractive dynamic behavior. Favor meaningful motion/evolution over static demonstrations; retain intentional static study cases where they teach something useful.
-- [ ] Consolidate duplicate scenes and redundant variants; the user explicitly permits removing duplicative scenes in this curation pass. Preserve underlying useful functions and feature coverage.
-- [ ] Make recommended Looks, palettes, thresholds, motion/solver settings and input affordances suit each scene; keep global sample preferences and independent Scene/Look comparisons coherent.
-- [ ] Assess and add viable engaging interactions: pointer impulses, stirring/forces, emitters, seeds/brushes, grabbing/moving objects and field-driven particles. Map them clearly to scene capabilities, with mouse/touch/keyboard access, Pause/Step and Undo behavior.
-- [ ] Assess useful new appearance treatments with the actual fields: hillshading, particle trails/flow texture, phase/density encodings, selective glow/contrast and clearly distinguished contour reconstruction. Add effects only with a concrete visual/interactive benefit and measured cost; do not hide physical/value semantics behind styling.
-- [ ] Capture and review initial/evolved scenes, real interactions and scene transitions; refine visual defaults for every retained scene. Then complete the final cross-feature GUI pass recorded under the foundation work.
+The inspected new-main candidate is usable at desktop/narrow widths but still exposes long inactive numeric
+input values and a very tall appearance sidebar. Refine compact numeric drafts, contextual control grouping,
+and panel density in the final GUI pass; preserve full internal precision and existing feature visibility.
+
+- [ ] Curate predefined scenes after integration so the collection demonstrates every distinct
+      field/simulation/rendering family through attractive dynamic behavior. Favor meaningful motion/evolution
+      over static demonstrations; retain intentional static study cases where they teach something useful.
+- [ ] Consolidate duplicate scenes and redundant variants; the user explicitly permits removing duplicative
+      scenes in this curation pass. Preserve underlying useful functions and feature coverage.
+- [ ] Make recommended Looks, palettes, thresholds, motion/solver settings and input affordances suit each
+      scene; keep global sample preferences and independent Scene/Look comparisons coherent.
+- [ ] Assess and add viable engaging interactions: pointer impulses, stirring/forces, emitters, seeds/brushes,
+      grabbing/moving objects and field-driven particles. Map them clearly to scene capabilities, with
+      mouse/touch/keyboard access, Pause/Step and Undo behavior.
+- [ ] Assess useful new appearance treatments with the actual fields: hillshading, particle trails/flow
+      texture, phase/density encodings, selective glow/contrast and clearly distinguished contour
+      reconstruction. Add effects only with a concrete visual/interactive benefit and measured cost; do not
+      hide physical/value semantics behind styling.
+- [ ] Capture and review initial/evolved scenes, real interactions and scene transitions; refine visual
+      defaults for every retained scene. Then complete the final cross-feature GUI pass recorded under the
+      foundation work.
 
 ## Additional composition proposals
 
-- Demonstrate subtraction recipes using nested groups: first/base, mean or maximum base minus sum/mean/maximum cutters. The current tree/reducers can express these; decide whether named recipes or extra flat modes add useful clarity.
-- Strongest magnitude, smooth max/min with blend width, RMS and saturating sum remain proposed combinators. Distance-specific smooth Boolean operations belong to the distance-field semantics, not an ambiguous replacement for influence combination.
-- Arbitrary blending of all rendering modes is not a current commitment; explicit phase×magnitude, direction×slope and linked comparison are the chosen combinations.
+- Demonstrate subtraction recipes using nested groups: first/base, mean or maximum base minus sum/mean/maximum
+  cutters. The current tree/reducers can express these; decide whether named recipes or extra flat modes add
+  useful clarity.
+- Strongest magnitude, smooth max/min with blend width, RMS and saturating sum remain proposed combinators.
+  Distance-specific smooth Boolean operations belong to the distance-field semantics, not an ambiguous
+  replacement for influence combination.
+- Arbitrary blending of all rendering modes is not a current commitment; explicit phase×magnitude,
+  direction×slope and linked comparison are the chosen combinations.
 
 ## Exploration tools — committed
 
-- [ ] **Undo/redo beyond painting:** object creation/removal/grouping, transforms and parameter edits. Treat a slider drag as one user edit; keep simulation ticks out of edit history. Revisit with the new definition/runtime ownership so undo semantics remain coherent. Property-only coalesced undo/redo is implemented in the GPU preview; broader tree/pose edits remain.
-- [ ] **Save/reopen/share experiments:** preserve definitions, settings and seeds; support saving/reopening and static-host-compatible sharing. Define versioned files/links, stateful snapshot limits and explicit handling of imported trusted custom code. This is approved and replaces the previous save/import/export deferral. GPU-preview static fragment links are published in preview 6 using the existing versioned recipe validator and activation gate; four unit and eight focused Chromium/Firefox cases, the full703-case suite, strict typechecks, four static-subpath checks (including actual share-link reloads) and independent closure pass. Links are bounded to64KiB with JSON-file fallback. Reproduced older-file/newer-link and picker-reselection races are fixed at their input owners. Broader-family recipes and stateful snapshot semantics remain.
-- [ ] **Bounded Remix:** seeded, sensible variations of the current scene, with Undo and safe numerical parameter ranges. Broader than the existing Random sources scene; keep recognizable starting experiments. A backend-independent scalar parameter candidate passes13 focused tests and preserves object identity, authored data and motion. It is limited to native gain attenuation and progressively weakens fields, so it is not accepted as the intended Remix feature. The current working integration supersedes that candidate with two-sided native gain/softness variations and one existing edit/Undo transaction; Preview10 passes full/static/independent acceptance. Frame/size changes still require the pose-history contract. Retain runtime transactional validation because changing signed cancellation can increase aggregate magnitude despite smaller individual gains. No CPU field evaluator or new history owner is needed.
-- [ ] **Interactive probes:** point/line/time measurements for scalar values, vector direction/magnitude and complex phase/density. Scalar UI is published in preview7 using bounded actual-GPU lattice gathers and explicitly named bilinear reconstruction; optional geometry/preferences persist in recipes, histories remain transient. Independent code review, five desktop/narrow/DPR2 walks and focused Chrome/Firefox checks pass. Resize-marker and stale-workspace findings are repaired and independently closed; later user settings survive queued replacement and delayed file reads while untouched imported settings apply. Sparse codec/plan inputs reject before partial output. Final720-case normal suite, strict checks and four static-subpath checks pass. Extend typed vector/complex measurements when those producers integrate. No recurring full-grid readback.
+- [ ] **Undo/redo beyond painting:** object creation/removal/grouping, transforms and parameter edits. Treat a
+      slider drag as one user edit; keep simulation ticks out of edit history. Revisit with the new
+      definition/runtime ownership so undo semantics remain coherent. Property-only coalesced undo/redo is
+      implemented in the GPU preview; broader tree/pose edits remain. The new main has exact spatial
+      model/collector operations (35 focused tests) and continuing-motion/restart runtime reconciliation (16
+      tests). Session/worker, controller and actual canvas consumers remain integration work.
+- [ ] **Save/reopen/share experiments:** preserve definitions, settings and seeds; support saving/reopening
+      and static-host-compatible sharing. Define versioned files/links, stateful snapshot limits and explicit
+      handling of imported trusted custom code. This is approved and replaces the previous save/import/export
+      deferral. GPU-preview static fragment links are published in preview 6 using the existing versioned
+      recipe validator and activation gate; four unit and eight focused Chromium/Firefox cases, the
+      full703-case suite, strict typechecks, four static-subpath checks (including actual share-link reloads)
+      and independent closure pass. Links are bounded to64KiB with JSON-file fallback. Reproduced
+      older-file/newer-link and picker-reselection races are fixed at their input owners. Broader-family
+      recipes and stateful snapshot semantics remain.
+- [ ] **Bounded Remix:** seeded, sensible variations of the current scene, with Undo and safe numerical
+      parameter ranges. Broader than the existing Random sources scene; keep recognizable starting
+      experiments. A backend-independent scalar parameter candidate passes13 focused tests and preserves
+      object identity, authored data and motion. It is limited to native gain attenuation and progressively
+      weakens fields, so it is not accepted as the intended Remix feature. The current working integration
+      supersedes that candidate with two-sided native gain/softness variations and one existing edit/Undo
+      transaction; Preview10 passes full/static/independent acceptance. Frame/size changes still require the
+      pose-history contract. Retain runtime transactional validation because changing signed cancellation can
+      increase aggregate magnitude despite smaller individual gains. No CPU field evaluator or new history
+      owner is needed.
+- [ ] **Interactive probes:** point/line/time measurements for scalar values, vector direction/magnitude and
+      complex phase/density. Scalar UI is published in preview7 using bounded actual-GPU lattice gathers and
+      explicitly named bilinear reconstruction; optional geometry/preferences persist in recipes, histories
+      remain transient. Independent code review, five desktop/narrow/DPR2 walks and focused Chrome/Firefox
+      checks pass. Resize-marker and stale-workspace findings are repaired and independently closed; later
+      user settings survive queued replacement and delayed file reads while untouched imported settings apply.
+      Sparse codec/plan inputs reject before partial output. Final720-case normal suite, strict checks and
+      four static-subpath checks pass. Extend typed vector/complex measurements when those producers
+      integrate. No recurring full-grid readback.
 
 ## WebGPU helper selection and parallel integration
 
-- [x] Compare matched **TypeGPU and vgpu** experiments using direct WGSL: two editable sources, GPU diffusion feedback, bilinear heatmap, OffscreenCanvas worker, reset/step/resize and bounded probes. Both pass Chromium at128/1024 with 20 reference comparisons each and lifecycle/input-retention checks. Independent code/evidence review passes the bounded slice; neither is full production acceptance. Firefox's test runtime has no WebGPU adapter, explicitly unavailable rather than a pass.
-- [x] Select **vgpu** for the next WebGPU integration slice, following the user's delegated choice after experiments. WGSL owns resource declarations; reflection, named bindings, compute/render passes and public resource lifetimes fit our pipeline. TypeGPU's typed host schemas remain a credible alternative; no numerical or performance superiority is claimed. vgpu's current DOM candidate passes full TypeScript7 checking; TypeGPU's minimal public import additionally fails eight published variance checks. Production adoption is not yet applied.
-- [ ] Resolve **worker-safe published declarations** before adopting vgpu under the current worker-only typecheck contract. Both libraries reference missing HTMLCanvasElement in that environment. The minimal upstream type-only fix is prepared and independently reviewed: strict DOM/Worker positive and negative consumers pass; emitted runtime JS is unchanged. Current release/main/canary still lack the fix. A separate upstream source-build value-global error remains disclosed; no successful upstream strict source-build claim. vgpu is approved; the user challenged the pnpm patch, which remains held while the public worker-safe core path is evaluated. No fake browser globals, installed dependency patch or compiler-policy relaxation has been applied. Retire any approved local patch when a fixed release passes these consumer gates. Fresh2026-11-02 live registry/main/canary recheck confirms latest0.6.0 and both unconditional HTMLCanvasElement references; six strict consumer checks reproduce the failure and proposed fix. **User approved vgpu, but explicitly challenged the pnpm patch. Keep that patch held.** Public worker-safe `vgpu/core` now passes a bounded actual OffscreenCanvas compute/render/gather consumer, strict worker typing and lifecycle checks without patches. UniformPool snapshots, ordered submissions and packed storage preserve distinct per-operation values. This is not the current recursive scalar-plan port or full render/pixel parity. Independent review confirms both clean routes remain viable: root owns reflected packing/managed capture; core leaves concrete packing/submission ownership to the application. Resolve that trade-off before adoption; the patch remains held and root dependencies unchanged.
-- [ ] Integrate the selected helper through the existing execution worker, committed generation/validation boundary and custom-JS isolation, preserving feature parity. Avoid a second permanent backend or experiment protocol. CPU remains only for retained control/custom/UI work. WebGPU is the evaluated target; existing working releases remain intact during migration.
-- Experimental dependencies stay isolated in ignored `.scratch/explorer/gpu-library-comparison/`: TypeGPU0.12.9, vgpu0.6.0 and WebGPU types0.1.74. Install passes with pinned pnpm12.16.1 and reviewed explicit denials of unused Node/Dawn builds. Application dependencies/lockfile remain unchanged. TypeScript7 already supplies WebGPU types; the redundant extra ambient reference was an experiment configuration error, now corrected. Independent compatibility checks separate it from actual library declaration failures.
-- [x] **Native scalar WGSL:** all17 functions compile and pass 7,875 Chromium/Metal comparisons, maximum error4.33e-5; independent bounded review passes. Candidate only, not yet application-integrated.
-- [x] **Vector WGSL candidate:** reusable velocity, analytic gradient/curl and RK4 pass 1,326 actual GPU queries (maximum component error2.44e-5) and 48 identical integration pairs. Independent bounded review passes. Flow/tracer application integration remains open above.
-- [x] **Geometry/orbital WGSL candidate:** source translation and 1,324 actual GPU comparisons pass across 331 observations, with zero mismatches. Independent bounded review passes; editable object/view application integration remains open above.
-- [x] **Stateful WGSL candidates:** Gray–Scott and genuine wave kernels plus explicit parameter packing pass eight CPU reference checks, strict own-code/build checks and eight actual Chromium GPU cases, including 32-step evolution, boundary modes, rejection retention and bounded readback. Independent bounded review passes; chosen-helper/application integration remains. Caller-defined units/timesteps do not settle the pending product domain/Undo choices.
-- [x] **SmoothLife WGSL candidate:** accepted sparse periodic SmoothLife-like rate update is authored and frozen. Seven CPU reference checks, strict own-code/build checks and four actual Chromium GPU cases pass at32/64 grids, radii4..8; maximum observed error2.58e-6, integer translation bit-exact, invalid-edit retention and bounded-readback cleanup covered. Independent review passes, including fresh CPU, strict and four-case Chromium GPU execution. No original-paper glider, 1024 performance or Firefox-adapter claim; application integration remains separate.
-- [x] **Source-color WGSL candidate:** six existing color-mixing rules are ported using already evaluated contributions, preserving absolute weights, ancestor gains, background fade, linear/Oklab transforms and dominant first-on-Float32-tie. Strict DOM/Worker checks, five offline cases and516 actual Chromium observations pass, with at most one RGB byte difference and86 exact dominant winners. Independent bounded source/strict/reference/packing/hash review passes; retained GPU evidence was inspected rather than replayed. Firefox adapter unavailable. Application integration remains separate. Do not replace categorical winners with interpolated RGB.
-- [x] **Classic marching-squares WGSL candidate:** shared numerical functions for geometry/inspection preserve corner order, equality-high, ambiguity modes and Float32 decisions. Strict fixture/harness checking and82 actual Chromium GPU observations pass, including all16cases×3modes, saddles/equality/edge fixtures. Classification/connectivity/count exact; endpoint maxerror5.96e-8 within declared2e-6. Independent bounded review passes with15 offline owner/table tests, strict checking, frozen hashes and retained GPU evidence inspection. Firefox adapter unavailable. Smooth field isolines remain separate; application integration is not implied.
-- [x] Inspect additional helpers from primary documentation: [webgpu-utils](https://github.com/greggman/webgpu-utils), [wgsl_reflect](https://github.com/brendan-duncan/wgsl_reflect), [WESL](https://github.com/webgpu-tools/wesl-js) and [luma.gl](https://luma.gl/docs/api-reference/core/device). None added to the application; do not combine libraries by default.
+- [ ] Integrate the selected helper through the existing execution worker, committed generation/validation
+      boundary and custom-JS isolation, preserving committed behavior. Avoid a second permanent backend or
+      experiment protocol. CPU remains only for retained control/custom/UI work. WebGPU is the evaluated
+      target; historical release records remain, and their standalone artifacts were retired on 2026-11-03.
+- Experimental dependencies stay isolated in ignored `.scratch/explorer/gpu-library-comparison/`:
+  TypeGPU0.12.9, vgpu0.6.0 and WebGPU types0.1.74. Install passes with pinned pnpm12.16.1 and reviewed
+  explicit denials of unused Node/Dawn builds. The comparison did not add TypeGPU or extra WebGPU types to the
+  application; approved vgpu0.6.0 has since been installed in the application/lockfile. TypeScript7 already
+  supplies WebGPU types; the redundant extra ambient reference was an experiment configuration error, now
+  corrected. Independent compatibility checks separate it from actual library declaration failures. Worker
+  handoff (2026-11-03; all six handles are listed in STATE.md):
 
-Current assignments (live state, not a count of delivered candidates):
+Exclusive performance windows are closed; no benchmark hold is active. The mounted-main Firefox render-capture
+gate remains at its two-attempt limit; independent challenge is complete and renewed user permission is
+pending. Normal functional runs remain separate from that held gate.
 
-- **Lead:** preview12 remains the latest frozen release. The shared spatial/plan-contract source refactor passes796 full tests,22 E2E cases, strict checks and independent verification; docs are synchronized for this coherent preparation. Continue actual-consumer GPU integration. No production WebGPU driver/helper entry or dependency patch is activated.
-- **Erdos** (`01a19d51-215b-79f3-b445-c5e1641bc2b5`): same-review closure of Flow harness repairs. Independent diagnosis found three actual harness bugs (method dispatch, reference arity and seed merging), while historical coordinate-error attribution remains unproven without raw readback. Confirm corrections/diagnostics before another GPU run; no calibration/tolerance change.
-- **Pascal** (`01a19d44-d2cb-7823-ac8f-351f7df79b80`): bounded independent review of new complex-adapter GPU evidence against the already reviewed host candidate. No browser/root changes.
-- **Boole** (`01a19d53-f44a-70c3-acd1-0c5578708f70`): actual existing scalar-plan WGSL preparation candidate delivered (5 pure tests, strict DOM/Worker checks), preserving7 reducers and numeric-only code/key stability with3 storage bindings. Now preparing its real GPU compiler/dispatch gate; browser/build/GPU held until lead grant. No all17-native/production-driver claim.
+Lead owns controller/UI integration and build. The served candidate is now84modules/77ms; its bounded static
+gate passes4/4 in5.6s. The separate Firefox render-capture hold and Charge dance glitch remain open.
+Current-source component GPU6 + controller2 cases pass.
 
-Tesla delivered Flow harness repairs plus3 pure probes/5 syntax checks and archived original helpers/failures. Direct accepted velocity versus identity wrapper, per-point values, parameter bytes and helper hashes are prepared. GPU replay awaits review closure/window grant. Helmholtz completed actual complex-adapter conformance:46 observations/552 comparisons/0 mismatches/maxabs4.13442e-7 on Chromium native hardware;6buffers destroyed, none mapped, device/browser/server closed. Firefox adapter UNAVAILABLE. No main-UI/session integration claim.
+| Worker   | Last assignment                                         | State                                                                                   |
+| -------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Galileo2 | GPU timing transport and isolated view fixture          | Completed; fixture is not run, related gates held                                       |
+| Hooke2   | Held-test challenge/preparation and GPU consumer review | Completed; consumer2 units +6 UI browser cases pass                                     |
+| Sartre2  | Clear repair and profiler held-test challenge           | Completed; Clear independently accepted, timing oracle needs correlation                |
+| Arendt2  | Viewport ownership and contour-root diagnostic          | Completed; final contour209 segments match exactly in2 browsers, transient remains open |
+| Boyle2   | Actual-app Charge dance capture/startup evidence        | Completed; current worker HTTP200, tick233/234 captures, artifact cause remains open    |
+| Hegel2   | TODO/README/goals reconciliation                        | Completed; lead owns final STATE/TODO sync                                              |
 
+The latest user instruction is to let these assignments finish and start no new workers or replacement
+assignments. Temporary429 retry permission applies to an unfinished existing assignment only. All six
+assignments have now finished; no replacement work was started.
 
-Completed and closed: Descartes independently verifies the shared-contract refactor; Helmholtz delivers the complex GPU gate; Einstein delivered the18-test/strict Flow frame+serial candidate and an incomplete actualGPU gate; Pascal independently passes the complex host candidate (17 tests, strict DOM/Worker checks,6,289 independent assertions; no GPU/shipping claim); Copernicus independently accepts preview12; Darwin delivered packed gathers (70 actual two-engine cases); Locke delivered gain controls (7 units,18 E2E and Chromium touch); Euler delivered the worker-safe public `vgpu/core` experiment (actual Chromium128/1024 compute/bounded gathers/lifecycle and distinct uniform-snapshot checks). Hilbert independently passes that bounded core candidate and confirms both core and patched-root remain viable; root's reflection/capture helpers are a maintainability benefit, not a required behavior. Firefox WebGPU adapter is unavailable. Production helper entry/patch ownership still needs resolution; no installed patch or backend port is claimed.
+### Current worker/hold status
 
-Mencius delivered the Flow family/packing/control candidate (14 pure tests and strict checks); Gauss delivered orbital/wave definitions,80-byte packing, controls and independent-reference tests (17 pure cases and strict checks). Both authors are closed; these are prepared modules, not shipped UI. Flow frame/serial refinement is delivered. Native Chromium compiles the composed shader without diagnostics; four uniform-frame cases pass, then vortex/identity has1.04198 parity error. Two oracle-calibration failures reached the stop limit; all later RK4/state/lifecycle checks remain unexecuted. Browsers/server closed; independent diagnosis is active above. No production defect or Flow acceptance is claimed. Complex whole-form Apply must be replaced with live editing before integration. Zeno delivered the amended shared-model proposal; Popper independently closes R1/R2 and lattice/probe/cell identities at the design level with no remaining confirmed defect. Both completed and are closed. This is not implementation acceptance. Two product choices remain open: attached versus independently selectable tracers, and free live coefficients with normalization status/action versus normalization-preserving editing. Neither author recommendation is user approval.
+Normal functional browser checks need no exclusive performance window. The retry holds remain the isolated
+orbit-stroke and pointer-cancel cases, main orbital exact capture, marker selection, two older recording
+fixtures and the profiler render/held-map gates. Independent challenges and prepared changes are recorded;
+renewed approval is still required for held retries. The cumulative-loss GPU test fallback is not an accepted
+oracle. Focused Clear repair and component profiling gates do not certify release acceptance. STATE.md records
+the exact evidence, stop boundaries and next steps.
 
-James completed bounded values verification and is closed; all own browsers/CLI handles closed. Banach and Chandrasekhar completed author/offline handoffs and are closed; the initial Undo finding was withdrawn as a false positive. Earlier Remix authors/reviewers are complete, not active jobs.
+Completed release, prototype and test chronology is retained in the
+[Explorer worklog](docs/history/explorer-worklog.md).
 
-Lovelace completed independent Grid verification and dense-grid visual closure and is closed. Godel's startup and Harvey's continuation hit capacity and are closed; Harvey's119-unit output remains partial evidence, not a completed review. Sagan, Ptolemy, Rawls and Galileo completed their bounded formatter/plan/palette/probe handoffs and are closed. Goodall's earlier root challenge/control reviews are retained; optional final-log reconciliation was canceled when unnecessary and is not an additional completed review. The intermittent investigation reopens on recurrence. Averroes's limited Remix preparation and Huygens's bounds patch are delivered and closed. Kernel/declaration-fix authors and reviewers are complete and closed. Accepted kernel candidates remain scratch-only; completed reviews do not imply shipped UI support.
+### Formatting cleanup — completed after worker handoff
 
-## Retained deferrals
+- [x] Applied the approved formatter to the28 remaining files after all workers finished. Full
+      `pnpm format:check` passes across284 files; app/worker/tooling typechecks pass. A separate verification
+      build passes4/4 static Chromium/headed-Firefox cases (6.5s). Worker and CSS output match the served
+      build; main module ordering changes its hash. The original4186 artifact remains available. No held test
+      ran, dependency changed, worker started or Git state mutated. Evidence:
+      `.scratch/explorer/main-integration/handoff-format-final.log`, `format-*-types.log`, `format-build.log`,
+      `format-static.log`.
 
-Guided tutorials remain deferred. Saving/import/export are now approved under the exploration tools above. No Rust/Wasm rewrite, GPU migration of arbitrary JavaScript, mathematical-expression parser or production backend removal is authorized merely by this backlog. Completed v3 evidence remains in the frozen release/docs; completed features are not pending work again.
+### Main lint cleanup — completed
+
+- [x] Removed all 39 lint errors in `main-controller.ts` and `main-explorer.tsx`: required braces, unused
+      imports and explicit unused values for intentional reactive history reads. Current scoped lint exits0
+      with15 warnings; all3 typechecks pass. All6 emitted verification files are byte-identical to the
+      prior4/4-tested formatting build, so no browser or held-test rerun was needed. Whole-project baseline
+      still has errors elsewhere; this is not global lint closure. Logs:
+      `.scratch/explorer/main-integration/main-lint-cleanup.log`, `lint-cleanup-*-types.log`,
+      `lint-cleanup-output-comparison.txt`.
+
+### Resident-resource cleanup — completed in source
+
+- [x] Removed temporary Set-to-array copies in resident-input/evaluator disposal; cleanup only deletes current
+      members, with no insertion path. Added required braces in recipe actions/history. Scoped lint exits0;31
+      focused resource/history units and all3 typechecks pass. Evidence:
+      `.scratch/explorer/main-integration/lifecycle-cleanup-{unit,lint}.log` and `lifecycle-*-types.log`. This
+      source change is included in the current77ms artifact; refreshed static checks pass4/4 in5.6s. No held
+      test ran.
+- Intentional lint finding: Painted preallocation uses validated2–1024 sample dimensions and fills every slot
+  before publication/resampling. The two `no-new-array` findings are not confirmed defects; replacing them
+  with an extra initialization pass is not justified. Keep them separate from real correctness failures when
+  deciding lint policy.
+
+Current cleanup refresh: `main-cleanup-refresh-build.log` records84modules77ms;
+`main-cleanup-refresh-static.log` records4/4 passing actual Chromium/Firefox checks in5.6s. Formatting, main
+lint and resident-resource cleanup are delivered at the same4186 URL. The Firefox visual artifact and held
+retries remain open.
+
+Firefox visual investigation update: the current77ms build also completed eight live captures at2560×1325 CSS
+(field1038.5²), tick brackets231–265, no page errors; all eight visually inspected without a decisive
+reproduction. Across both capture sizes16 live frames are reviewed. Defect remains open; current-build user
+confirmation requested and pending. Evidence `.scratch/explorer/firefox-frame-order/live-large-charge-dance/`.
+No production change or new worker. Further identical capture runs need new evidence, not blind repetition.

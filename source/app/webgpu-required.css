@@ -1,0 +1,45 @@
+.webgpu-required {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: clamp(1rem, 5vw, 3rem);
+  color: #e8edf6;
+  background: radial-gradient(ellipse at 50% 5%, rgb(113 220 203 / 13%), transparent 55%), #0e1420;
+  font:
+    16px / 1.55 system-ui,
+    sans-serif;
+}
+
+.webgpu-required-card {
+  width: min(100%, 36rem);
+  padding: clamp(1.25rem, 5vw, 2.5rem);
+  border: 1px solid #354258;
+  border-radius: 1rem;
+  background: #171e2c;
+  box-shadow: 0 1.5rem 5rem rgb(0 0 0 / 24%);
+}
+
+.webgpu-required-card h1,
+.webgpu-required-card p {
+  margin: 0;
+}
+
+.webgpu-required-card h1 {
+  margin-bottom: 0.75rem;
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  line-height: 1.2;
+}
+
+.webgpu-required-card p + p {
+  margin-top: 0.75rem;
+  color: #b8c4d6;
+}
+
+.webgpu-required-card .webgpu-required-kicker {
+  margin-bottom: 0.55rem;
+  color: #71dccb;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}

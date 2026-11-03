@@ -1,0 +1,117 @@
+.field-probe-panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  color: #e0e6ee;
+  background: #141b26;
+  border: 1px solid #263246;
+  border-radius: 10px;
+}
+.field-probe-panel h2,
+.field-probe-panel h3,
+.field-probe-panel p,
+.field-probe-panel figure {
+  margin: 0;
+}
+.field-probe-panel h2 {
+  font-size: 1rem;
+}
+.field-probe-panel h3 {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.field-probe-panel p,
+.field-probe-panel .field-probe-output,
+.field-probe-panel .field-probe-axis {
+  color: #9caabd;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.field-probe-toolbar,
+.field-probe-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.field-probe-toolbar button,
+.field-probe-coordinate input {
+  font: inherit;
+  color: inherit;
+  background: #1d2838;
+  border: 1px solid #35455e;
+  border-radius: 5px;
+  min-height: 34px;
+}
+.field-probe-toolbar button {
+  padding: 6px 11px;
+  cursor: pointer;
+}
+.field-probe-toolbar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.field-probe-check {
+  font-size: 0.85rem;
+}
+.field-probe-check input {
+  accent-color: #72c9b1;
+}
+.field-probe-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.field-probe-coordinates,
+.field-probe-plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+}
+.field-probe-coordinate {
+  display: grid;
+  gap: 5px;
+  color: #bdc9db;
+  font-size: 0.84rem;
+}
+.field-probe-coordinate input {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+}
+.field-probe-panel output {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.field-probe-plot {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px !important;
+}
+.field-probe-plot figcaption {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+.field-probe-plot figcaption span {
+  color: #9caabd;
+}
+.field-probe-plot svg {
+  display: block;
+  width: 100%;
+  height: 112px;
+}
+.field-probe-axis {
+  font-size: 0.78rem !important;
+}
+.field-probe-empty {
+  color: #ffb5a7 !important;
+}
+.field-probe-panel :focus-visible {
+  outline: 2px solid #8bdbc5;
+  outline-offset: 3px;
+}

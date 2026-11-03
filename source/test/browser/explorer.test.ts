@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vite-plus/test';
 
 let frame: HTMLIFrameElement | undefined;
 
@@ -10,14 +10,18 @@ afterEach(() => {
 async function openExplorer() {
   frame = document.createElement('iframe');
   frame.style.cssText = 'width:1200px;height:800px;border:0';
-  const loaded = new Promise<void>((resolve) => frame!.addEventListener('load', () => resolve(), { once: true }));
+  const loaded = new Promise<void>((resolve) =>
+    frame!.addEventListener('load', () => resolve(), { once: true }),
+  );
   frame.src = '/index.html';
   document.body.append(frame);
   await loaded;
   const app = frame.contentDocument!;
   const element = <T extends HTMLElement>(id: string) => {
     const result = app.getElementById(id);
-    if (!result) throw new Error(`Missing explorer control: ${id}`);
+    if (!result) {
+      throw new Error(`Missing explorer control: ${id}`);
+    }
     return result as T;
   };
   await expect.poll(() => element('performance').textContent).toContain('compute');
@@ -50,7 +54,9 @@ test('linked views retain the selected scene through pause and a single step', a
   const { element, select } = await openExplorer();
   select('scenePreset', 'ring');
   await expect.poll(() => element('sceneDescription').textContent).toContain('annular');
-  if (element('play').textContent === 'Pause') element('play').click();
+  if (element('play').textContent === 'Pause') {
+    element('play').click();
+  }
   await expect.poll(() => element<HTMLButtonElement>('step').disabled).toBe(false);
   element<HTMLInputElement>('compare').click();
   await expect.poll(() => element('comparisonWrap').hidden).toBe(false);

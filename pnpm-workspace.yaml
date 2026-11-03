@@ -1,0 +1,6 @@
+allowBuilds:
+  '@vgpu/adapter-node': true
+  webgpu: true
+overrides:
+  'vite@*': 'npm:@voidzero-dev/vite-plus-core@1.4'
+  'vitest@*': '5.0'

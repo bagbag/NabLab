@@ -1,33 +1,83 @@
 import { validateScalarGpuPlan, type ScalarGpuPlan } from './scalar-plan';
 export type { ScalarGpuMethod, ScalarGpuInstruction, ScalarGpuPlan } from './scalar-plan';
-export type ScalarGpuColor = readonly [number,number,number,number];
-export type ScalarGpuView = {width:number; height:number; palette:Uint8Array; threshold:number; colorMin:number; colorMax:number; heatmap?:boolean; fill?:boolean; contour?:boolean; ambiguity?:'center'|'high'|'low'; contourWidth?:number; background?:ScalarGpuColor; contourColor?:ScalarGpuColor};
-export type ScalarGpuCellInspection = {code:number; center:number; connectHigh:boolean};
-export type ScalarGpuSummary = {generation:number; n:number; min:number; max:number; histogram:Uint32Array; sampleCount:number; histogramBasis:'uniform-lattice-subsample'};
-export type ScalarGpuStats = {compileCount:number; computeCount:number; renderCount:number; uploadedBytes:number; readbackValues:number; liveTextures:number; liveFramebuffers:number; livePrograms:number; nativeCpuSamples:0};
-export type ScalarGpuCapabilities = {webgl2:true; r32f:true; maxGrid:number; maxInstructions:number; maxInputs:number};
+export type ScalarGpuColor = readonly [number, number, number, number];
+export type ScalarGpuView = {
+  width: number;
+  height: number;
+  palette: Uint8Array;
+  threshold: number;
+  colorMin: number;
+  colorMax: number;
+  heatmap?: boolean;
+  fill?: boolean;
+  contour?: boolean;
+  ambiguity?: 'center' | 'high' | 'low';
+  contourWidth?: number;
+  background?: ScalarGpuColor;
+  contourColor?: ScalarGpuColor;
+};
+export type ScalarGpuCellInspection = { code: number; center: number; connectHigh: boolean };
+export type ScalarGpuSummary = {
+  generation: number;
+  n: number;
+  min: number;
+  max: number;
+  histogram: Uint32Array;
+  sampleCount: number;
+  histogramBasis: 'uniform-lattice-subsample';
+};
+export type ScalarGpuStats = {
+  compileCount: number;
+  computeCount: number;
+  renderCount: number;
+  uploadedBytes: number;
+  readbackValues: number;
+  liveTextures: number;
+  liveFramebuffers: number;
+  livePrograms: number;
+  nativeCpuSamples: 0;
+};
+export type ScalarGpuCapabilities = {
+  webgl2: true;
+  r32f: true;
+  maxGrid: number;
+  maxInstructions: number;
+  maxInputs: number;
+};
 export interface ScalarGpu {
-  compute(plan:ScalarGpuPlan,n:number,inputs:readonly Float32Array[]):ScalarGpuSummary;
-  render(view:ScalarGpuView):void;
-  gather(points:readonly (readonly [number,number])[]):Float32Array;
-  inspectCell(cell:readonly [number,number],threshold:number,ambiguity?:'center'|'high'|'low'):ScalarGpuCellInspection;
-  summary():ScalarGpuSummary;
-  dispose():void;
-  readonly stats:Readonly<ScalarGpuStats>;
-  readonly capabilities:Readonly<ScalarGpuCapabilities>;
+  compute(plan: ScalarGpuPlan, n: number, inputs: readonly Float32Array[]): ScalarGpuSummary;
+  render(view: ScalarGpuView): void;
+  gather(points: readonly (readonly [number, number])[]): Float32Array;
+  inspectCell(
+    cell: readonly [number, number],
+    threshold: number,
+    ambiguity?: 'center' | 'high' | 'low',
+  ): ScalarGpuCellInspection;
+  summary(): ScalarGpuSummary;
+  dispose(): void;
+  readonly stats: Readonly<ScalarGpuStats>;
+  readonly capabilities: Readonly<ScalarGpuCapabilities>;
 }
 const vertex = `#version 300 es
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
 const header = `#version 300 es
 precision highp float;precision highp int;
 `;
-const reduction = header+`uniform sampler2D sourceTex;out vec4 color;
+const reduction =
+  header +
+  `uniform sampler2D sourceTex;out vec4 color;
 void main(){ivec2 base=ivec2(gl_FragCoord.xy)*2,sz=textureSize(sourceTex,0);vec4 r=vec4(1e30,-1e30,0,0);for(int y=0;y<2;y++)for(int x=0;x<2;x++){ivec2 p=base+ivec2(x,y);if(all(lessThan(p,sz))){vec4 v=texelFetch(sourceTex,p,0);r.x=min(r.x,v.x);r.y=max(r.y,v.y);r.z=max(r.z,v.z);}}color=r;}`;
-const sampleFragment = header+`uniform sampler2D sourceTex;uniform int grid;uniform int side;out vec4 color;
+const sampleFragment =
+  header +
+  `uniform sampler2D sourceTex;uniform int grid;uniform int side;out vec4 color;
 void main(){ivec2 p=ivec2(round((gl_FragCoord.xy-.5)/float(max(1,side-1))*float(grid-1)));color=vec4(texelFetch(sourceTex,p,0).r,0,0,1);}`;
-const gatherFragment = header+`uniform sampler2D sourceTex;uniform ivec4 points[128];uniform int count;out vec4 color;
+const gatherFragment =
+  header +
+  `uniform sampler2D sourceTex;uniform ivec4 points[128];uniform int count;out vec4 color;
 void main(){int index=int(gl_FragCoord.y-.5)*16+int(gl_FragCoord.x-.5);if(index>=count){color=vec4(0);return;}ivec4 pair=points[index/2];ivec2 point=(index%2)==0?pair.xy:pair.zw;color=vec4(texelFetch(sourceTex,point,0).r,0,0,1);}`;
-const displayFragment = header + `
+const displayFragment =
+  header +
+  `
 uniform sampler2D fieldTex;
 uniform sampler2D paletteTex;
 uniform int grid;
@@ -51,7 +101,9 @@ void main() {
   if (modes.y == 1 && value >= range.x) color = mix(color, vec4(.15, .35, .8, 1), .45);
 }
 `;
-const contourVertex = header + `
+const contourVertex =
+  header +
+  `
 uniform sampler2D fieldTex;
 uniform int grid;
 uniform vec2 raster;
@@ -133,7 +185,9 @@ void main() {
   gl_Position = vec4(pixel.x / raster.x * 2. - 1., 1. - pixel.y / raster.y * 2., 0, 1);
 }
 `;
-const contourFragment = header + `
+const contourFragment =
+  header +
+  `
 uniform vec2 raster;
 uniform float lineWidth;
 uniform vec4 contourColor;
@@ -157,56 +211,102 @@ void main() {
 }
 `;
 
-type Target={texture:WebGLTexture; fbo:WebGLFramebuffer; size:number};
-export function createScalarGpu(canvas:OffscreenCanvas):ScalarGpu {
-  const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:true});
-  if(!gl)throw Error('GPU unsupported: WebGL2 is required; enable hardware acceleration or use a supported browser.');
-  if(!gl.getExtension('EXT_color_buffer_float'))throw Error('GPU unsupported: EXT_color_buffer_float is required; update your browser/GPU driver.');
-  const counters:ScalarGpuStats={compileCount:0,computeCount:0,renderCount:0,uploadedBytes:0,readbackValues:0,liveTextures:0,liveFramebuffers:0,livePrograms:0,nativeCpuSamples:0};
-  const textures=new Set<WebGLTexture>(),fbos=new Set<WebGLFramebuffer>(),programs=new Set<WebGLProgram>();
-  const capabilities:ScalarGpuCapabilities={webgl2:true,r32f:true,maxGrid:Math.min(1024,gl.getParameter(gl.MAX_TEXTURE_SIZE)),maxInstructions:Math.min(64,Math.floor((gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS)-16)/3)),maxInputs:Math.min(8,gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))};
-  let disposed=false,committed:Target|undefined,computeProgram:WebGLProgram|undefined,key='',last:ScalarGpuSummary|undefined;
-  let queryTarget:Target|undefined,gatherProgram:WebGLProgram|undefined;
+type Target = { texture: WebGLTexture; fbo: WebGLFramebuffer; size: number };
+export function createScalarGpu(canvas: OffscreenCanvas): ScalarGpu {
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true });
+  if (!gl) {
+    throw Error(
+      'GPU unsupported: WebGL2 is required; enable hardware acceleration or use a supported browser.',
+    );
+  }
+  if (!gl.getExtension('EXT_color_buffer_float')) {
+    throw Error('GPU unsupported: EXT_color_buffer_float is required; update your browser/GPU driver.');
+  }
+  const counters: ScalarGpuStats = {
+    compileCount: 0,
+    computeCount: 0,
+    renderCount: 0,
+    uploadedBytes: 0,
+    readbackValues: 0,
+    liveTextures: 0,
+    liveFramebuffers: 0,
+    livePrograms: 0,
+    nativeCpuSamples: 0,
+  };
+  const textures = new Set<WebGLTexture>(),
+    fbos = new Set<WebGLFramebuffer>(),
+    programs = new Set<WebGLProgram>();
+  const capabilities: ScalarGpuCapabilities = {
+    webgl2: true,
+    r32f: true,
+    maxGrid: Math.min(1024, gl.getParameter(gl.MAX_TEXTURE_SIZE)),
+    maxInstructions: Math.min(64, Math.floor((gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) - 16) / 3)),
+    maxInputs: Math.min(8, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)),
+  };
+  let disposed = false,
+    committed: Target | undefined,
+    computeProgram: WebGLProgram | undefined,
+    key = '',
+    last: ScalarGpuSummary | undefined;
+  let queryTarget: Target | undefined, gatherProgram: WebGLProgram | undefined;
   function alive() {
-    if (disposed) throw Error('GPU device disposed');
-    if (gl!.isContextLost()) throw Error('GPU context lost: pause execution and reset the recipe; evolved state is not recovered.');
+    if (disposed) {
+      throw Error('GPU device disposed');
+    }
+    if (gl!.isContextLost()) {
+      throw Error('GPU context lost: pause execution and reset the recipe; evolved state is not recovered.');
+    }
   }
-  function check(label:string) {
+  function check(label: string) {
     const error = gl!.getError();
-    if (error !== gl!.NO_ERROR) throw Error(`${label}: WebGL error ${error}`);
+    if (error !== gl!.NO_ERROR) {
+      throw Error(`${label}: WebGL error ${error}`);
+    }
   }
-  function dropTexture(t:WebGLTexture) {
+  function dropTexture(t: WebGLTexture) {
     if (textures.delete(t)) {
       gl!.deleteTexture(t);
       counters.liveTextures--;
     }
   }
-  function dropTarget(t:Target) {
+  function dropTarget(t: Target) {
     dropTexture(t.texture);
     if (fbos.delete(t.fbo)) {
       gl!.deleteFramebuffer(t.fbo);
       counters.liveFramebuffers--;
     }
   }
-  function dropProgram(p:WebGLProgram) {
+  function dropProgram(p: WebGLProgram) {
     if (programs.delete(p)) {
       gl!.deleteProgram(p);
       counters.livePrograms--;
     }
   }
-  function texture(size:number, rgba:boolean, data:Float32Array|null=null):WebGLTexture {
+  function texture(size: number, rgba: boolean, data: Float32Array | null = null): WebGLTexture {
     const t = gl!.createTexture();
-    if (!t) throw Error('GPU texture allocation failed');
+    if (!t) {
+      throw Error('GPU texture allocation failed');
+    }
     textures.add(t);
     counters.liveTextures++;
     try {
       gl!.activeTexture(gl!.TEXTURE0);
-      gl!.bindTexture(gl!.TEXTURE_2D,t);
-      gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_MIN_FILTER,gl!.NEAREST);
-      gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_MAG_FILTER,gl!.NEAREST);
-      gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_WRAP_S,gl!.CLAMP_TO_EDGE);
-      gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_WRAP_T,gl!.CLAMP_TO_EDGE);
-      gl!.texImage2D(gl!.TEXTURE_2D,0,rgba?gl!.RGBA32F:gl!.R32F,size,size,0,rgba?gl!.RGBA:gl!.RED,gl!.FLOAT,data);
+      gl!.bindTexture(gl!.TEXTURE_2D, t);
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.NEAREST);
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.NEAREST);
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+      gl!.texImage2D(
+        gl!.TEXTURE_2D,
+        0,
+        rgba ? gl!.RGBA32F : gl!.R32F,
+        size,
+        size,
+        0,
+        rgba ? gl!.RGBA : gl!.RED,
+        gl!.FLOAT,
+        data,
+      );
       check('Texture allocation');
       return t;
     } catch (e) {
@@ -214,8 +314,8 @@ export function createScalarGpu(canvas:OffscreenCanvas):ScalarGpu {
       throw e;
     }
   }
-  function target(size:number, rgba:boolean):Target {
-    const t = texture(size,rgba);
+  function target(size: number, rgba: boolean): Target {
+    const t = texture(size, rgba);
     const fbo = gl!.createFramebuffer();
     if (!fbo) {
       dropTexture(t);
@@ -224,99 +324,122 @@ export function createScalarGpu(canvas:OffscreenCanvas):ScalarGpu {
     fbos.add(fbo);
     counters.liveFramebuffers++;
     try {
-      gl!.bindFramebuffer(gl!.FRAMEBUFFER,fbo);
-      gl!.framebufferTexture2D(gl!.FRAMEBUFFER,gl!.COLOR_ATTACHMENT0,gl!.TEXTURE_2D,t,0);
+      gl!.bindFramebuffer(gl!.FRAMEBUFFER, fbo);
+      gl!.framebufferTexture2D(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.TEXTURE_2D, t, 0);
       if (gl!.checkFramebufferStatus(gl!.FRAMEBUFFER) !== gl!.FRAMEBUFFER_COMPLETE) {
         throw Error('GPU unsupported: actual float framebuffer probe failed; update GPU driver/browser.');
       }
-      return {texture:t,fbo,size};
+      return { texture: t, fbo, size };
     } catch (e) {
-      dropTarget({texture:t,fbo,size});
+      dropTarget({ texture: t, fbo, size });
       throw e;
     }
   }
-  function program(source:string, vertexSource=vertex):WebGLProgram {
+  function program(source: string, vertexSource = vertex): WebGLProgram {
     const p = gl!.createProgram();
-    if (!p) throw Error('GPU program allocation failed');
-    const shaders:WebGLShader[] = [];
+    if (!p) {
+      throw Error('GPU program allocation failed');
+    }
+    const shaders: WebGLShader[] = [];
     try {
-      for (const [kind,code] of [[gl!.VERTEX_SHADER,vertexSource],[gl!.FRAGMENT_SHADER,source]] as const) {
+      for (const [kind, code] of [
+        [gl!.VERTEX_SHADER, vertexSource],
+        [gl!.FRAGMENT_SHADER, source],
+      ] as const) {
         const shader = gl!.createShader(kind);
-        if (!shader) throw Error('GPU shader allocation failed');
+        if (!shader) {
+          throw Error('GPU shader allocation failed');
+        }
         shaders.push(shader);
-        gl!.shaderSource(shader,code);
+        gl!.shaderSource(shader, code);
         gl!.compileShader(shader);
-        if (!gl!.getShaderParameter(shader,gl!.COMPILE_STATUS)) throw Error(`GPU shader: ${gl!.getShaderInfoLog(shader)}`);
-        gl!.attachShader(p,shader);
+        if (!gl!.getShaderParameter(shader, gl!.COMPILE_STATUS)) {
+          throw Error(`GPU shader: ${gl!.getShaderInfoLog(shader)}`);
+        }
+        gl!.attachShader(p, shader);
       }
       gl!.linkProgram(p);
-      if (!gl!.getProgramParameter(p,gl!.LINK_STATUS)) throw Error(`GPU link: ${gl!.getProgramInfoLog(p)}`);
+      if (!gl!.getProgramParameter(p, gl!.LINK_STATUS)) {
+        throw Error(`GPU link: ${gl!.getProgramInfoLog(p)}`);
+      }
       programs.add(p);
       counters.livePrograms++;
       return p;
     } finally {
       for (const shader of shaders) {
-        if (gl!.getAttachedShaders(p)?.includes(shader)) gl!.detachShader(p,shader);
+        if (gl!.getAttachedShaders(p)?.includes(shader)) {
+          gl!.detachShader(p, shader);
+        }
         gl!.deleteShader(shader);
       }
-      if (!programs.has(p)) gl!.deleteProgram(p);
+      if (!programs.has(p)) {
+        gl!.deleteProgram(p);
+      }
     }
   }
-  function bind(p:WebGLProgram, name:string, t:WebGLTexture, unit=0) {
-    gl!.activeTexture(gl!.TEXTURE0+unit);
-    gl!.bindTexture(gl!.TEXTURE_2D,t);
-    gl!.uniform1i(gl!.getUniformLocation(p,name),unit);
+  function bind(p: WebGLProgram, name: string, t: WebGLTexture, unit = 0) {
+    gl!.activeTexture(gl!.TEXTURE0 + unit);
+    gl!.bindTexture(gl!.TEXTURE_2D, t);
+    gl!.uniform1i(gl!.getUniformLocation(p, name), unit);
   }
-  function draw(p:WebGLProgram, t:Target, width=t.size, height=t.size) {
+  function draw(p: WebGLProgram, t: Target, width = t.size, height = t.size) {
     gl!.useProgram(p);
-    gl!.bindFramebuffer(gl!.FRAMEBUFFER,t.fbo);
-    gl!.viewport(0,0,width,height);
-    gl!.drawArrays(gl!.TRIANGLES,0,3);
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, t.fbo);
+    gl!.viewport(0, 0, width, height);
+    gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     check('GPU draw');
   }
-  function read(t:Target, x=0, y=0, width=1, height=1) {
-    const data = new Float32Array(width*height*4);
-    gl!.bindFramebuffer(gl!.FRAMEBUFFER,t.fbo);
+  function read(t: Target, x = 0, y = 0, width = 1, height = 1) {
+    const data = new Float32Array(width * height * 4);
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, t.fbo);
     gl!.readBuffer(gl!.COLOR_ATTACHMENT0);
-    gl!.readPixels(x,y,width,height,gl!.RGBA,gl!.FLOAT,data);
+    gl!.readPixels(x, y, width, height, gl!.RGBA, gl!.FLOAT, data);
     check('RGBA/FLOAT readback');
-    counters.readbackValues += width*height;
+    counters.readbackValues += width * height;
     return data;
   }
   function cleanup() {
     gl!.useProgram(null);
-    for (const t of [...textures]) dropTexture(t);
+    for (const t of [...textures]) {
+      dropTexture(t);
+    }
     for (const f of fbos) {
       gl!.deleteFramebuffer(f);
       counters.liveFramebuffers--;
     }
     fbos.clear();
-    for (const p of [...programs]) dropProgram(p);
+    for (const p of [...programs]) {
+      dropProgram(p);
+    }
   }
-  let reduceProgram:WebGLProgram, sampleProgram:WebGLProgram;
-  let displayProgram:WebGLProgram, contourProgram:WebGLProgram, palette:WebGLTexture;
+  let reduceProgram: WebGLProgram, sampleProgram: WebGLProgram;
+  let displayProgram: WebGLProgram, contourProgram: WebGLProgram, palette: WebGLTexture;
   try {
-    const probe = target(1,false);
+    const probe = target(1, false);
     try {
-      gl.clearColor(.25,0,0,1);
+      gl.clearColor(0.25, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (read(probe)[0] !== .25) throw Error('GPU unsupported: R32F read/write probe failed.');
+      if (read(probe)[0] !== 0.25) {
+        throw Error('GPU unsupported: R32F read/write probe failed.');
+      }
     } finally {
       dropTarget(probe);
     }
     reduceProgram = program(reduction);
     sampleProgram = program(sampleFragment);
     displayProgram = program(displayFragment);
-    contourProgram = program(contourFragment,contourVertex);
-    palette = texture(1,true);
+    contourProgram = program(contourFragment, contourVertex);
+    palette = texture(1, true);
   } catch (e) {
     cleanup();
     throw e;
   }
-  function shader(plan:ScalarGpuPlan, bindings:number[]) {
-    const lines:string[] = [];
+  function shader(plan: ScalarGpuPlan, bindings: number[]) {
+    const lines: string[] = [];
     plan.instructions.forEach((instruction, i) => {
-      const a = `p[${i*3}]`, b = `p[${i*3+1}]`, c = `p[${i*3+2}]`;
+      const a = `p[${i * 3}]`,
+        b = `p[${i * 3 + 1}]`,
+        c = `p[${i * 3 + 2}]`;
       let raw = '0.';
       switch (instruction.kind) {
         case 'gaussian':
@@ -330,24 +453,40 @@ export function createScalarGpu(canvas:OffscreenCanvas):ScalarGpu {
           raw = `texelFetch(input${instruction.input},ivec2(gl_FragCoord.xy),0).r`;
           break;
         case 'reduce': {
-          const names = instruction.operands.map(j => `v${j}`);
-          if (!names.length) break;
+          const names = instruction.operands.map((j) => `v${j}`);
+          if (!names.length) {
+            break;
+          }
           const method = instruction.method;
           raw = `r${i}`;
-          const initial = method === 'product' ? '1.' : method === 'min' || method === 'max' ? names[0] : '0.';
+          const initial =
+            method === 'product' ? '1.' : method === 'min' || method === 'max' ? names[0] : '0.';
           lines.push(`float ${raw}=${initial};`);
           if (method === 'subtract') {
             lines.push(`float rest${i}=0.;`);
-            for (const name of names.slice(1)) lines.push(`rest${i}+=${name};`);
+            for (const name of names.slice(1)) {
+              lines.push(`rest${i}+=${name};`);
+            }
             lines.push(`${raw}=${names[0]}-rest${i};`);
           } else {
             for (const name of names) {
               switch (method) {
-                case 'sum': lines.push(`${raw}+=${name};`); break;
-                case 'mean': lines.push(`${raw}+=${name}/${names.length}.;`); break;
-                case 'product': lines.push(`${raw}*=${name};`); break;
-                case 'rss': lines.push(`${raw}=length(vec2(${raw},${name}));`); break;
-                case 'min': case 'max': lines.push(`${raw}=${method}(${raw},${name});`); break;
+                case 'sum':
+                  lines.push(`${raw}+=${name};`);
+                  break;
+                case 'mean':
+                  lines.push(`${raw}+=${name}/${names.length}.;`);
+                  break;
+                case 'product':
+                  lines.push(`${raw}*=${name};`);
+                  break;
+                case 'rss':
+                  lines.push(`${raw}=length(vec2(${raw},${name}));`);
+                  break;
+                case 'min':
+                case 'max':
+                  lines.push(`${raw}=${method}(${raw},${name});`);
+                  break;
               }
             }
           }
@@ -357,10 +496,12 @@ export function createScalarGpu(canvas:OffscreenCanvas):ScalarGpu {
       lines.push(`float v${i}=${a}.x*((${raw})+${a}.y);`);
       lines.push(`invalid=invalid||isnan(v${i})||isinf(v${i})||abs(v${i})>1e6;`);
     });
-    return header + `
-uniform vec4 p[${plan.instructions.length*3}];
+    return (
+      header +
+      `
+uniform vec4 p[${plan.instructions.length * 3}];
 uniform int grid;
-${bindings.map(i => `uniform sampler2D input${i};`).join('\n')}
+${bindings.map((i) => `uniform sampler2D input${i};`).join('\n')}
 layout(location=0) out float field;
 layout(location=1) out vec4 status;
 void main() {
@@ -369,64 +510,83 @@ void main() {
   ${lines.join('\n  ')}
   field=v${plan.result};
   status=vec4(invalid?0.:field,invalid?0.:field,invalid?1.:0.,0);
-}`;
+}`
+    );
   }
-  function copySummary(){if(!last)throw Error('No committed GPU field');return {...last,histogram:last.histogram.slice()};}
+  function copySummary() {
+    if (!last) {
+      throw Error('No committed GPU field');
+    }
+    return { ...last, histogram: last.histogram.slice() };
+  }
   return {
-    get stats(){return {...counters};},get capabilities(){return {...capabilities};},
-    compute(plan,n,inputs) {
+    get stats() {
+      return { ...counters };
+    },
+    get capabilities() {
+      return { ...capabilities };
+    },
+    compute(plan, n, inputs) {
       alive();
-      const bindings = validateScalarGpuPlan(plan,n,inputs,capabilities);
+      const bindings = validateScalarGpuPlan(plan, n, inputs, capabilities);
       const nextKey = JSON.stringify([
         plan.result,
-        plan.instructions.map(v => [v.id, v.kind, v.kind === 'input' ? v.input : v.kind === 'reduce' ? [v.method,v.operands] : null]),
+        plan.instructions.map((v) => [
+          v.id,
+          v.kind,
+          v.kind === 'input' ? v.input : v.kind === 'reduce' ? [v.method, v.operands] : null,
+        ]),
       ]);
       let candidateProgram = computeProgram;
-      let staged:Target|undefined;
-      const temporary:Target[] = [];
-      const uploaded:WebGLTexture[] = [];
+      let staged: Target | undefined;
+      const temporary: Target[] = [];
+      const uploaded: WebGLTexture[] = [];
       try {
         if (nextKey !== key) {
-          candidateProgram = program(shader(plan,bindings));
+          candidateProgram = program(shader(plan, bindings));
           counters.compileCount++;
         }
-        staged = target(n,false);
-        const status = target(n,true);
+        staged = target(n, false);
+        const status = target(n, true);
         temporary.push(status);
-        gl.bindFramebuffer(gl.FRAMEBUFFER,staged.fbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,status.texture,0);
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, staged.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, status.texture, 0);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
           throw Error('GPU staged MRT framebuffer incomplete');
         }
         gl.useProgram(candidateProgram!);
-        const parameters = new Float32Array(plan.instructions.length*12);
-        plan.instructions.forEach((v,i) => {
-          parameters[i*12] = v.gain;
-          parameters[i*12+1] = v.offset;
-          if (v.kind === 'constant') parameters[i*12+2] = v.value;
-          if (v.kind === 'gaussian') parameters.set(v.inverse,i*12+4);
+        const parameters = new Float32Array(plan.instructions.length * 12);
+        plan.instructions.forEach((v, i) => {
+          parameters[i * 12] = v.gain;
+          parameters[i * 12 + 1] = v.offset;
+          if (v.kind === 'constant') {
+            parameters[i * 12 + 2] = v.value;
+          }
+          if (v.kind === 'gaussian') {
+            parameters.set(v.inverse, i * 12 + 4);
+          }
         });
-        gl.uniform4fv(gl.getUniformLocation(candidateProgram!,'p[0]'),parameters);
-        gl.uniform1i(gl.getUniformLocation(candidateProgram!,'grid'),n);
+        gl.uniform4fv(gl.getUniformLocation(candidateProgram!, 'p[0]'), parameters);
+        gl.uniform1i(gl.getUniformLocation(candidateProgram!, 'grid'), n);
         for (const i of bindings) {
-          uploaded.push(texture(n,false,inputs[i]));
+          uploaded.push(texture(n, false, inputs[i]));
           counters.uploadedBytes += inputs[i].byteLength;
         }
         gl.useProgram(candidateProgram!);
-        bindings.forEach((i,unit) => bind(candidateProgram!,`input${i}`,uploaded[unit],unit));
-        draw(candidateProgram!,staged);
+        bindings.forEach((i, unit) => bind(candidateProgram!, `input${i}`, uploaded[unit], unit));
+        draw(candidateProgram!, staged);
 
-        gl.bindFramebuffer(gl.FRAMEBUFFER,staged.fbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,null,0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, staged.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0);
         gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
         let reduced = status;
         while (reduced.size > 1) {
-          const next = target(Math.ceil(reduced.size/2),true);
+          const next = target(Math.ceil(reduced.size / 2), true);
           temporary.push(next);
           gl.useProgram(reduceProgram);
-          bind(reduceProgram,'sourceTex',reduced.texture);
-          draw(reduceProgram,next);
+          bind(reduceProgram, 'sourceTex', reduced.texture);
+          draw(reduceProgram, next);
           reduced = next;
         }
         const extrema = read(reduced);
@@ -434,17 +594,22 @@ void main() {
           throw Error('GPU candidate rejected: invalid intermediate contribution (finite limit 1e6)');
         }
 
-        const side = Math.min(n,64), samples = target(side,true);
+        const side = Math.min(n, 64),
+          samples = target(side, true);
         temporary.push(samples);
         gl.useProgram(sampleProgram);
-        bind(sampleProgram,'sourceTex',staged.texture);
-        gl.uniform1i(gl.getUniformLocation(sampleProgram,'grid'),n);
-        gl.uniform1i(gl.getUniformLocation(sampleProgram,'side'),side);
-        draw(sampleProgram,samples);
-        const values = read(samples,0,0,side,side), histogram = new Uint32Array(64);
-        for (let i=0;i<side*side;i++) {
-          const span = extrema[1]-extrema[0];
-          const bin = span === 0 ? 0 : Math.max(0,Math.min(63,Math.floor((values[i*4]-extrema[0])/span*64)));
+        bind(sampleProgram, 'sourceTex', staged.texture);
+        gl.uniform1i(gl.getUniformLocation(sampleProgram, 'grid'), n);
+        gl.uniform1i(gl.getUniformLocation(sampleProgram, 'side'), side);
+        draw(sampleProgram, samples);
+        const values = read(samples, 0, 0, side, side),
+          histogram = new Uint32Array(64);
+        for (let i = 0; i < side * side; i++) {
+          const span = extrema[1] - extrema[0];
+          const bin =
+            span === 0
+              ? 0
+              : Math.max(0, Math.min(63, Math.floor(((values[i * 4] - extrema[0]) / span) * 64)));
           histogram[bin]++;
         }
 
@@ -453,130 +618,233 @@ void main() {
         committed = staged;
         staged = undefined;
         if (candidateProgram !== computeProgram) {
-          if (computeProgram) dropProgram(computeProgram);
+          if (computeProgram) {
+            dropProgram(computeProgram);
+          }
           computeProgram = candidateProgram;
         }
         key = nextKey;
         last = {
-          generation:(last?.generation??0)+1,n,min:extrema[0],max:extrema[1],histogram,
-          sampleCount:side*side,histogramBasis:'uniform-lattice-subsample',
+          generation: (last?.generation ?? 0) + 1,
+          n,
+          min: extrema[0],
+          max: extrema[1],
+          histogram,
+          sampleCount: side * side,
+          histogramBasis: 'uniform-lattice-subsample',
         };
         counters.computeCount++;
-        if (previous) dropTarget(previous);
+        if (previous) {
+          dropTarget(previous);
+        }
         return copySummary();
       } finally {
-        if (staged) dropTarget(staged);
-        for (const t of temporary) dropTarget(t);
-        for (const t of uploaded) dropTexture(t);
-        if (candidateProgram && candidateProgram !== computeProgram) dropProgram(candidateProgram);
-        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        if (staged) {
+          dropTarget(staged);
+        }
+        for (const t of temporary) {
+          dropTarget(t);
+        }
+        for (const t of uploaded) {
+          dropTexture(t);
+        }
+        if (candidateProgram && candidateProgram !== computeProgram) {
+          dropProgram(candidateProgram);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
     },
-    summary(){alive();return copySummary();},
-    gather(points){
+    summary() {
       alive();
-      if(!committed)throw Error('No committed GPU field');
-      if(!Array.isArray(points)||points.length>256||!Array.from(points).every(p=>Array.isArray(p)&&p.length===2&&Array.from(p).every(v=>Number.isInteger(v)&&v>=0&&v<committed!.size)))throw Error('Gather requires at most 256 integer lattice points');
-      if(points.length===0)return new Float32Array(0);
-      let newTarget:Target|undefined,newProgram:WebGLProgram|undefined;
-      try{
-        if(!queryTarget)newTarget=target(16,true);
-        if(!gatherProgram)newProgram=program(gatherFragment);
-        queryTarget??=newTarget;
-        gatherProgram??=newProgram;
-        const coordinates=new Int32Array(512);
-        points.forEach(([x,y],i)=>{coordinates[i*2]=x;coordinates[i*2+1]=y;});
-        gl.useProgram(gatherProgram!);
-        bind(gatherProgram!,'sourceTex',committed!.texture);
-        gl.uniform4iv(gl.getUniformLocation(gatherProgram!,'points[0]'),coordinates);
-        gl.uniform1i(gl.getUniformLocation(gatherProgram!,'count'),points.length);
-        const rows=Math.ceil(points.length/16);
-        draw(gatherProgram!,queryTarget!,16,rows);
-        const packed=read(queryTarget!,0,0,16,rows),values=new Float32Array(points.length);
-        for(let i=0;i<points.length;i++)values[i]=packed[i*4];
-        return values;
-      }catch(e){
-        if(newTarget&&queryTarget!==newTarget)dropTarget(newTarget);
-        if(newProgram&&gatherProgram!==newProgram)dropProgram(newProgram);
-        throw e;
-      }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,null);}
+      return copySummary();
     },
-    inspectCell(cell,threshold,ambiguity='center') {
+    gather(points) {
       alive();
-      if (!committed) throw Error('No committed GPU field');
-      if (!Array.isArray(cell) || cell.length !== 2
-          || !Array.from(cell).every(v => Number.isInteger(v) && v >= 0 && v < committed!.size-1)
-          || !Number.isFinite(threshold) || !Number.isFinite(Math.fround(threshold))
-          || !['center','high','low'].includes(ambiguity)) {
-        throw Error('Cell inspection requires an in-range integer cell, finite Float32 threshold and known ambiguity');
+      if (!committed) {
+        throw Error('No committed GPU field');
+      }
+      if (
+        !Array.isArray(points) ||
+        points.length > 256 ||
+        !Array.from(points).every(
+          (p) =>
+            Array.isArray(p) &&
+            p.length === 2 &&
+            Array.from(p).every((v) => Number.isInteger(v) && v >= 0 && v < committed!.size),
+        )
+      ) {
+        throw Error('Gather requires at most 256 integer lattice points');
+      }
+      if (points.length === 0) {
+        return new Float32Array(0);
+      }
+      let newTarget: Target | undefined, newProgram: WebGLProgram | undefined;
+      try {
+        if (!queryTarget) {
+          newTarget = target(16, true);
+        }
+        if (!gatherProgram) {
+          newProgram = program(gatherFragment);
+        }
+        queryTarget ??= newTarget;
+        gatherProgram ??= newProgram;
+        const coordinates = new Int32Array(512);
+        points.forEach(([x, y], i) => {
+          coordinates[i * 2] = x;
+          coordinates[i * 2 + 1] = y;
+        });
+        gl.useProgram(gatherProgram!);
+        bind(gatherProgram!, 'sourceTex', committed!.texture);
+        gl.uniform4iv(gl.getUniformLocation(gatherProgram!, 'points[0]'), coordinates);
+        gl.uniform1i(gl.getUniformLocation(gatherProgram!, 'count'), points.length);
+        const rows = Math.ceil(points.length / 16);
+        draw(gatherProgram!, queryTarget!, 16, rows);
+        const packed = read(queryTarget!, 0, 0, 16, rows),
+          values = new Float32Array(points.length);
+        for (let i = 0; i < points.length; i++) {
+          values[i] = packed[i * 4];
+        }
+        return values;
+      } catch (e) {
+        if (newTarget && queryTarget !== newTarget) {
+          dropTarget(newTarget);
+        }
+        if (newProgram && gatherProgram !== newProgram) {
+          dropProgram(newProgram);
+        }
+        throw e;
+      } finally {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+    },
+    inspectCell(cell, threshold, ambiguity = 'center') {
+      alive();
+      if (!committed) {
+        throw Error('No committed GPU field');
+      }
+      if (
+        !Array.isArray(cell) ||
+        cell.length !== 2 ||
+        !Array.from(cell).every((v) => Number.isInteger(v) && v >= 0 && v < committed!.size - 1) ||
+        !Number.isFinite(threshold) ||
+        !Number.isFinite(Math.fround(threshold)) ||
+        !['center', 'high', 'low'].includes(ambiguity)
+      ) {
+        throw Error(
+          'Cell inspection requires an in-range integer cell, finite Float32 threshold and known ambiguity',
+        );
       }
       try {
-        queryTarget ??= target(16,true);
+        queryTarget ??= target(16, true);
         gl.useProgram(contourProgram);
-        bind(contourProgram,'fieldTex',committed.texture);
-        gl.uniform1i(gl.getUniformLocation(contourProgram,'grid'),committed.size);
-        gl.uniform1f(gl.getUniformLocation(contourProgram,'threshold'),threshold);
-        gl.uniform1i(gl.getUniformLocation(contourProgram,'ambiguity'),['center','high','low'].indexOf(ambiguity));
-        gl.uniform2i(gl.getUniformLocation(contourProgram,'queryCell'),cell[0],cell[1]);
-        gl.uniform1i(gl.getUniformLocation(contourProgram,'queryMode'),1);
-        gl.bindFramebuffer(gl.FRAMEBUFFER,queryTarget.fbo);
-        gl.viewport(0,0,1,1);
-        gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+        bind(contourProgram, 'fieldTex', committed.texture);
+        gl.uniform1i(gl.getUniformLocation(contourProgram, 'grid'), committed.size);
+        gl.uniform1f(gl.getUniformLocation(contourProgram, 'threshold'), threshold);
+        gl.uniform1i(
+          gl.getUniformLocation(contourProgram, 'ambiguity'),
+          ['center', 'high', 'low'].indexOf(ambiguity),
+        );
+        gl.uniform2i(gl.getUniformLocation(contourProgram, 'queryCell'), cell[0], cell[1]);
+        gl.uniform1i(gl.getUniformLocation(contourProgram, 'queryMode'), 1);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, queryTarget.fbo);
+        gl.viewport(0, 0, 1, 1);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         check('GPU cell inspection');
         const values = read(queryTarget);
-        return {code:values[0],center:values[1],connectHigh:values[2] === 1};
+        return { code: values[0], center: values[1], connectHigh: values[2] === 1 };
       } finally {
         gl.useProgram(contourProgram);
-        gl.uniform1i(gl.getUniformLocation(contourProgram,'queryMode'),0);
-        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        gl.uniform1i(gl.getUniformLocation(contourProgram, 'queryMode'), 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
     },
     render(view) {
       alive();
-      const background = view.background??[.04,.055,.08,1];
-      const contourColor = view.contourColor??[.88,.93,1,1];
-      const validColor = (c:readonly number[]) => Array.isArray(c) && c.length === 4 && Array.from(c).every(v => Number.isFinite(v) && v >= 0 && v <= 1);
-      if (!committed) throw Error('No committed GPU field');
-      if (!validColor(background) || !validColor(contourColor)
-          || !Number.isInteger(view.width) || !Number.isInteger(view.height)
-          || view.width < 1 || view.height < 1
-          || view.width > gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)
-          || view.height > gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)
-          || !(view.palette instanceof Uint8Array) || view.palette.length !== 1024
-          || ![view.threshold,view.colorMin,view.colorMax,view.contourWidth??1.5].every(v => Number.isFinite(v) && Number.isFinite(Math.fround(v)))
-          || view.colorMax <= view.colorMin || (view.contourWidth??1.5) < 0
-          || !['center','high','low'].includes(view.ambiguity??'center')) {
+      const background = view.background ?? [0.04, 0.055, 0.08, 1];
+      const contourColor = view.contourColor ?? [0.88, 0.93, 1, 1];
+      const validColor = (c: readonly number[]) =>
+        Array.isArray(c) &&
+        c.length === 4 &&
+        Array.from(c).every((v) => Number.isFinite(v) && v >= 0 && v <= 1);
+      if (!committed) {
+        throw Error('No committed GPU field');
+      }
+      if (
+        !validColor(background) ||
+        !validColor(contourColor) ||
+        !Number.isInteger(view.width) ||
+        !Number.isInteger(view.height) ||
+        view.width < 1 ||
+        view.height < 1 ||
+        view.width > gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) ||
+        view.height > gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) ||
+        !(view.palette instanceof Uint8Array) ||
+        view.palette.length !== 1024 ||
+        ![view.threshold, view.colorMin, view.colorMax, view.contourWidth ?? 1.5].every(
+          (v) => Number.isFinite(v) && Number.isFinite(Math.fround(v)),
+        ) ||
+        view.colorMax <= view.colorMin ||
+        (view.contourWidth ?? 1.5) < 0 ||
+        !['center', 'high', 'low'].includes(view.ambiguity ?? 'center')
+      ) {
         throw Error('Invalid GPU view raster, palette, range or contour settings');
       }
-      if (canvas.width !== view.width) canvas.width = view.width;
-      if (canvas.height !== view.height) canvas.height = view.height;
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-      gl.viewport(0,0,view.width,view.height);
+      if (canvas.width !== view.width) {
+        canvas.width = view.width;
+      }
+      if (canvas.height !== view.height) {
+        canvas.height = view.height;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, view.width, view.height);
       gl.useProgram(displayProgram);
-      bind(displayProgram,'fieldTex',committed.texture);
-      bind(displayProgram,'paletteTex',palette,1);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,view.palette);
-      gl.uniform1i(gl.getUniformLocation(displayProgram,'grid'),committed.size);
-      gl.uniform2f(gl.getUniformLocation(displayProgram,'raster'),view.width,view.height);
-      gl.uniform3f(gl.getUniformLocation(displayProgram,'range'),view.threshold,view.colorMin,view.colorMax);
-      gl.uniform2i(gl.getUniformLocation(displayProgram,'modes'),view.heatmap===false?0:1,view.fill?1:0);
-      gl.uniform4fv(gl.getUniformLocation(displayProgram,'background'),background);
-      gl.drawArrays(gl.TRIANGLES,0,3);
-      if (view.contour && (view.contourWidth??1.5) > 0) {
+      bind(displayProgram, 'fieldTex', committed.texture);
+      bind(displayProgram, 'paletteTex', palette, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, view.palette);
+      gl.uniform1i(gl.getUniformLocation(displayProgram, 'grid'), committed.size);
+      gl.uniform2f(gl.getUniformLocation(displayProgram, 'raster'), view.width, view.height);
+      gl.uniform3f(
+        gl.getUniformLocation(displayProgram, 'range'),
+        view.threshold,
+        view.colorMin,
+        view.colorMax,
+      );
+      gl.uniform2i(
+        gl.getUniformLocation(displayProgram, 'modes'),
+        view.heatmap === false ? 0 : 1,
+        view.fill ? 1 : 0,
+      );
+      gl.uniform4fv(gl.getUniformLocation(displayProgram, 'background'), background);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (view.contour && (view.contourWidth ?? 1.5) > 0) {
         gl.useProgram(contourProgram);
-        gl.uniform1i(gl.getUniformLocation(contourProgram,'queryMode'),0);
-        bind(contourProgram,'fieldTex',committed.texture);
-        gl.uniform1i(gl.getUniformLocation(contourProgram,'grid'),committed.size);
-        gl.uniform2f(gl.getUniformLocation(contourProgram,'raster'),view.width,view.height);
-        gl.uniform1f(gl.getUniformLocation(contourProgram,'threshold'),view.threshold);
-        gl.uniform1i(gl.getUniformLocation(contourProgram,'ambiguity'),['center','high','low'].indexOf(view.ambiguity??'center'));
-        gl.uniform1f(gl.getUniformLocation(contourProgram,'lineWidth'),view.contourWidth??1.5);
-        gl.uniform4fv(gl.getUniformLocation(contourProgram,'contourColor'),contourColor);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,2*(committed.size-1)*(committed.size-1));
+        gl.uniform1i(gl.getUniformLocation(contourProgram, 'queryMode'), 0);
+        bind(contourProgram, 'fieldTex', committed.texture);
+        gl.uniform1i(gl.getUniformLocation(contourProgram, 'grid'), committed.size);
+        gl.uniform2f(gl.getUniformLocation(contourProgram, 'raster'), view.width, view.height);
+        gl.uniform1f(gl.getUniformLocation(contourProgram, 'threshold'), view.threshold);
+        gl.uniform1i(
+          gl.getUniformLocation(contourProgram, 'ambiguity'),
+          ['center', 'high', 'low'].indexOf(view.ambiguity ?? 'center'),
+        );
+        gl.uniform1f(gl.getUniformLocation(contourProgram, 'lineWidth'), view.contourWidth ?? 1.5);
+        gl.uniform4fv(gl.getUniformLocation(contourProgram, 'contourColor'), contourColor);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 2 * (committed.size - 1) * (committed.size - 1));
       }
       check('GPU render');
       counters.renderCount++;
     },
-    dispose(){if(disposed)return;cleanup();queryTarget=undefined;committed=undefined;computeProgram=undefined;last=undefined;disposed=true;gl.bindFramebuffer(gl.FRAMEBUFFER,null);},
+    dispose() {
+      if (disposed) {
+        return;
+      }
+      cleanup();
+      queryTarget = undefined;
+      committed = undefined;
+      computeProgram = undefined;
+      last = undefined;
+      disposed = true;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    },
   };
 }

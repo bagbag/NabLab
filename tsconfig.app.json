@@ -1,12 +1,10 @@
 {
+  "extends": "./tsconfig.json",
   "compilerOptions": {
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": [
-      "ES2023",
-      "DOM"
-    ],
+    "lib": ["ES2023", "ESNext.Disposable", "DOM"],
     "types": [],
     "strict": true,
     "noEmit": true,
@@ -14,12 +12,5 @@
     "skipLibCheck": false,
     "allowImportingTsExtensions": true
   },
-  "files": [
-    "source/main.ts",
-    "source/vite-env.d.ts",
-    "source/runtime/custom-supervisor.ts",
-    "source/model/scalar-document.ts",
-    "source/runtime/scalar-session.ts",
-    "source/app/gpu-preview.ts"
-  ]
+  "files": ["source/vite-env.d.ts", "source/app/main-explorer.tsx"]
 }

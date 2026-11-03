@@ -1,0 +1,258 @@
+import { expect, test } from 'vite-plus/test';
+
+import type { SourceMarker } from '../app/source-marker-overlay';
+import { hitSourceMarker, planSourceMarkers } from '../app/source-marker-plan';
+import { sourceColorHex } from '../colors';
+import type {
+  FieldDocument,
+  FieldGroupDefinition,
+  FieldObjectDefinition,
+  ScalarFieldObject,
+} from '../model/field-document';
+import { scalarObjectDefaults } from '../model/scalar-document';
+import { createViewTransform, viewWorldToCss } from '../model/view-transform';
+import { createSpatialState } from '../runtime/spatial-state';
+
+const view = createViewTransform(
+  { x: 0.5, y: 0.5, zoom: 1 },
+  { cssWidth: 240, cssHeight: 240, width: 240, height: 240 },
+);
+function scalar(id: string, patch: Partial<ScalarFieldObject> = {}): ScalarFieldObject {
+  return {
+    ...scalarObjectDefaults(id),
+    kind: 'field',
+    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.2 },
+    gain: 1,
+    offset: 0,
+    ...patch,
+  };
+}
+function group(
+  id: string,
+  children: readonly FieldObjectDefinition[],
+  patch: Partial<FieldGroupDefinition> = {},
+): FieldGroupDefinition {
+  return {
+    ...scalarObjectDefaults(id),
+    kind: 'group',
+    aggregate: null,
+    memberMotion: { mode: 'inherit' },
+    children,
+    ...patch,
+  };
+}
+function fixture(children: readonly FieldObjectDefinition[] = [scalar('a'), scalar('b')]) {
+  const document: FieldDocument = {
+    format: 'field-explorer',
+    version: 2,
+    root: group(
+      'root',
+      [
+        scalar('painted', {
+          producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
+          motion: { mode: 'still' },
+        }),
+        group('living', children, { motion: { mode: 'still' } }),
+      ],
+      { motion: { mode: 'still' } },
+    ),
+  };
+  return { document, state: createSpatialState(document.root) };
+}
+function marker(id: string, x: number, y: number): SourceMarker {
+  return { id, x, y, color: '#64b5f6', selected: false, label: id };
+}
+
+test('projects committed nested rotated/scaled leaf centers through the canonical camera without mutating inputs', () => {
+  const { document, state } = fixture([
+    group('outer', [group('inner', [scalar('a', { color: '#64b5f6' })])]),
+  ]);
+  const committed = {
+    ...state,
+    tick: 30,
+    time: 0.5,
+    poses: {
+      ...state.poses,
+      outer: { ...state.poses.outer, frame: { x: 0.6, y: 0.4, size: 2, rotation: Math.PI / 2 } },
+      inner: { ...state.poses.inner, frame: { x: 0.75, y: 0.25, size: 0.5, rotation: Math.PI / 2 } },
+      a: { ...state.poses.a, frame: { x: 0.75, y: 0.25, size: 0.01, rotation: 1.2 } },
+    },
+  };
+  const cameraView = createViewTransform(
+    { x: 0.8, y: 1, zoom: 2 },
+    { cssWidth: 240, cssHeight: 160, width: 480, height: 320 },
+  );
+  const before = JSON.stringify({ document, committed });
+  const markers = planSourceMarkers(document, committed, 'living', ['outer'], cameraView);
+  const expected = viewWorldToCss(cameraView, { x: 0.85, y: 1.15 });
+  expect(markers).toHaveLength(1);
+  expect(markers[0].x).toBeCloseTo(expected.x, 10);
+  expect(markers[0].y).toBeCloseTo(expected.y, 10);
+  expect(markers[0]).toMatchObject({ id: 'a', color: '#64b5f6', selected: true, label: '1' });
+  expect(planSourceMarkers(document, state, 'living', [], cameraView)[0].x).not.toBeCloseTo(markers[0].x, 5);
+  expect(JSON.stringify({ document, committed })).toBe(before);
+});
+
+test('numbers all Living leaves stably across disabled subtrees while drawing only enabled descendants', () => {
+  const a = scalar('a'),
+    b = scalar('b'),
+    c = scalar('c');
+  const hidden = fixture([group('hidden', [a, b], { enabled: false }), c]);
+  const shown = fixture([group('hidden', [a, b]), c]);
+  const disabledLeaf = fixture([a, { ...b, enabled: false }, c]);
+  expect(
+    planSourceMarkers(hidden.document, hidden.state, 'living', [], view).map(({ id, label }) => [id, label]),
+  ).toEqual([['c', '3']]);
+  expect(
+    planSourceMarkers(shown.document, shown.state, 'living', [], view).map(({ id, label }) => [id, label]),
+  ).toEqual([
+    ['a', '1'],
+    ['b', '2'],
+    ['c', '3'],
+  ]);
+  expect(
+    planSourceMarkers(disabledLeaf.document, disabledLeaf.state, 'living', [], view).map(({ id, label }) => [
+      id,
+      label,
+    ]),
+  ).toEqual([
+    ['a', '1'],
+    ['c', '3'],
+  ]);
+  const rootOff = { ...shown.document, root: { ...shown.document.root, enabled: false } };
+  expect(planSourceMarkers(rootOff, shown.state, 'living', [], view)).toEqual([]);
+  const livingOff = {
+    ...shown.document,
+    root: {
+      ...shown.document.root,
+      children: shown.document.root.children.map((node) =>
+        node.id === 'living' ? { ...node, enabled: false } : node,
+      ),
+    },
+  };
+  expect(planSourceMarkers(livingOff, shown.state, 'living', [], view)).toEqual([]);
+});
+
+test('selection highlights descendants of selected ancestors without leaking to siblings or the other branch', () => {
+  const { document, state } = fixture([group('nested', [scalar('a')]), scalar('b')]);
+  const selection = (ids: readonly string[]) =>
+    planSourceMarkers(document, state, 'living', ids, view).map(({ selected }) => selected);
+  expect(selection(['a'])).toEqual([true, false]);
+  expect(selection(['nested'])).toEqual([true, false]);
+  expect(selection(['living'])).toEqual([true, true]);
+  expect(selection(['root'])).toEqual([true, true]);
+  expect(selection(['painted', 'unknown'])).toEqual([false, false]);
+});
+
+test('scalar, vector and complex leaves remain markers regardless of zero/negative strength or tiny/large size', () => {
+  const flow: FieldObjectDefinition = {
+    ...scalarObjectDefaults('flow'),
+    kind: 'vector-field',
+    frame: { x: 0.5, y: 0.5, size: 0.001, rotation: 0 },
+    producer: { kind: 'velocity', kernel: 'vortex', strength: -1, scale: 1, seed: 7 },
+  };
+  const wave: FieldObjectDefinition = {
+    ...scalarObjectDefaults('wave'),
+    kind: 'complex-field',
+    producer: {
+      kind: 'complex-wave',
+      geometry: 'plane',
+      coefficient: [0, 0],
+      wavenumber: 1,
+      angularFrequency: 1,
+    },
+  };
+  const { document, state } = fixture([
+    scalar('zero', { gain: 0 }),
+    scalar('negative', { gain: -2, frame: { x: 0.5, y: 0.5, size: 10, rotation: 0 } }),
+    flow,
+    wave,
+  ]);
+  const markers = planSourceMarkers(document, state, 'living', [], view);
+  expect(markers.map(({ id, label }) => [id, label])).toEqual([
+    ['zero', '1'],
+    ['negative', '2'],
+    ['flow', '3'],
+    ['wave', '4'],
+  ]);
+  expect(markers.every(({ x, y }) => x === 120 && y === 120)).toBe(true);
+  expect(markers.map(({ id, color }) => color === sourceColorHex({ id }))).toEqual([true, true, true, true]);
+  expect(hitSourceMarker(markers, view, { x: 134, y: 120 })).toBe('wave');
+  expect(hitSourceMarker(markers, view, { x: 134.01, y: 120 })).toBeUndefined();
+  expect(hitSourceMarker(markers, view, { x: 220, y: 120 })).toBeUndefined();
+});
+
+test('planning and fixed-radius hits are independent of physical DPR', () => {
+  const { document, state } = fixture();
+  const highDpi = createViewTransform(view.camera, { ...view.raster, width: 480, height: 480 });
+  const normal = planSourceMarkers(document, state, 'living', [], view);
+  expect(planSourceMarkers(document, state, 'living', [], highDpi)).toEqual(normal);
+  for (const point of [
+    { x: 120, y: 120 },
+    { x: 134, y: 120 },
+    { x: 134.01, y: 120 },
+  ]) {
+    expect(hitSourceMarker(normal, highDpi, point)).toBe(hitSourceMarker(normal, view, point));
+  }
+});
+
+test('hits choose the nearest circle within 14 CSS pixels and later-drawn markers on equal distance', () => {
+  const markers = [marker('left', 100, 120), marker('right', 120, 120)];
+  expect(hitSourceMarker(markers, view, { x: 106, y: 120 })).toBe('left');
+  expect(hitSourceMarker(markers, view, { x: 110, y: 120 })).toBe('right');
+  expect(hitSourceMarker([...markers].reverse(), view, { x: 110, y: 120 })).toBe('left');
+  expect(
+    hitSourceMarker([marker('bottom', 120, 120), marker('top', 120, 120)], view, { x: 120, y: 120 }),
+  ).toBe('top');
+  expect(hitSourceMarker([marker('a', 120, 120)], view, { x: 120, y: 134 })).toBe('a');
+  expect(hitSourceMarker(markers, view, { x: 200, y: 200 })).toBeUndefined();
+  expect(hitSourceMarker([], view, { x: 120, y: 120 })).toBeUndefined();
+});
+
+test('clip gates all four edges in CSS pixels while partially clipped marker centers stay absolute', () => {
+  const markers = [
+    marker('left', 5.25, 120),
+    marker('right', 234.75, 120),
+    marker('top', 120, 5.25),
+    marker('bottom', 120, 234.75),
+  ];
+  for (const [point, id] of [
+    [{ x: 8, y: 120 }, 'left'],
+    [{ x: 232, y: 120 }, 'right'],
+    [{ x: 120, y: 8 }, 'top'],
+    [{ x: 120, y: 232 }, 'bottom'],
+  ] as const) {
+    expect(hitSourceMarker(markers, view, point)).toBe(id);
+  }
+  for (const point of [
+    { x: 7.99, y: 120 },
+    { x: 232.01, y: 120 },
+    { x: 120, y: 7.99 },
+    { x: 120, y: 232.01 },
+  ]) {
+    expect(hitSourceMarker(markers, view, point)).toBeUndefined();
+  }
+  const rectangular = createViewTransform(view.camera, {
+    cssWidth: 240,
+    cssHeight: 120,
+    width: 480,
+    height: 240,
+  });
+  expect(hitSourceMarker([marker('top', 100, 2)], rectangular, { x: 100, y: 4 })).toBe('top');
+  expect(hitSourceMarker([marker('top', 100, 2)], rectangular, { x: 100, y: 3.99 })).toBeUndefined();
+});
+
+test('does not select offscreen or nonfinite anchors and propagates missing committed-pose failures', () => {
+  const markers = [
+    marker('offscreen', -100, 120),
+    marker('invalid', NaN, 120),
+    marker('infinite', Infinity, 120),
+  ];
+  expect(hitSourceMarker(markers, view, { x: 10, y: 120 })).toBeUndefined();
+  expect(hitSourceMarker([marker('a', 120, 120)], view, { x: NaN, y: 120 })).toBeUndefined();
+  expect(hitSourceMarker([marker('a', 120, 120)], view, { x: 120, y: Infinity })).toBeUndefined();
+  const { document, state } = fixture();
+  expect(() => planSourceMarkers(document, { ...state, poses: {} }, 'living', [], view)).toThrow(
+    /Missing runtime pose/,
+  );
+});

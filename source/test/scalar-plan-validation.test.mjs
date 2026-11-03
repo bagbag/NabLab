@@ -1,7 +1,8 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
+
 import { createGaussianDocument } from '../model/scalar-document.ts';
-import { createScalarState } from '../runtime/scalar-state.ts';
 import { lowerScalarDocument, validateScalarGpuPlan } from '../runtime/scalar-plan.ts';
+import { createScalarState } from '../runtime/scalar-state.ts';
 
 const limits = { maxGrid: 1024, maxInstructions: 64, maxInputs: 8 };
 const constant = (id, value = 1) => ({ kind: 'constant', id, value, gain: 1, offset: 0 });
@@ -21,9 +22,11 @@ test('bindings preserve first-use order and deduplicate without requiring the la
 });
 
 test('invalid graph and Float32 inputs reject before a device compiles or uploads', () => {
-  const sparse = new Array(2); sparse[1] = constant('last');
+  const sparse = new Array(2);
+  sparse[1] = constant('last');
   const cases = [
-    plan(sparse), plan([constant('same'), constant('same')]),
+    plan(sparse),
+    plan([constant('same'), constant('same')]),
     plan([{ ...constant('a'), gain: Infinity }]),
     plan([{ ...constant('a'), offset: 1e100 }]),
     plan([{ ...constant('a'), kind: 'unknown' }]),
@@ -31,17 +34,33 @@ test('invalid graph and Float32 inputs reject before a device compiles or upload
     plan([{ kind: 'reduce', id: 'a', method: 'sum', operands: [0], gain: 1, offset: 0 }]),
     plan([constant('a')], 1),
   ];
-  for (const program of cases) expect(() => validateScalarGpuPlan(program, 2, [], limits)).toThrow();
+  for (const program of cases) {
+    expect(() => validateScalarGpuPlan(program, 2, [], limits)).toThrow();
+  }
   const program = plan([input('a', 0)]);
-  for (const samples of [new Float32Array(3), new Float32Array([1, NaN, 2, 3]), new Float32Array([1, Infinity, 2, 3])]) {
+  for (const samples of [
+    new Float32Array(3),
+    new Float32Array([1, NaN, 2, 3]),
+    new Float32Array([1, Infinity, 2, 3]),
+  ]) {
     expect(() => validateScalarGpuPlan(program, 2, [samples], limits)).toThrow();
   }
 });
 
 test('limits come from the actual device without changing ordered reduction semantics', () => {
-  const nodes = [constant('a'), { kind: 'reduce', id: 'sum', method: 'sum', operands: [0, 0], gain: 1, offset: 0 }];
+  const nodes = [
+    constant('a'),
+    { kind: 'reduce', id: 'sum', method: 'sum', operands: [0, 0], gain: 1, offset: 0 },
+  ];
   expect(validateScalarGpuPlan(plan(nodes), 2, [], limits)).toEqual([]);
   expect(() => validateScalarGpuPlan(plan(nodes), 2, [], { ...limits, maxInstructions: 1 })).toThrow();
   expect(() => validateScalarGpuPlan(plan(nodes), 1025, [], limits)).toThrow();
-  expect(() => validateScalarGpuPlan(plan([constant('a'), { ...nodes[1], operands: Array(1025).fill(0) }]), 2, [], limits)).toThrow();
+  expect(() =>
+    validateScalarGpuPlan(
+      plan([constant('a'), { ...nodes[1], operands: Array(1025).fill(0) }]),
+      2,
+      [],
+      limits,
+    ),
+  ).toThrow();
 });

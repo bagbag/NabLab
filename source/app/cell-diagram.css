@@ -1,0 +1,64 @@
+.cell-diagram {
+  width: min(100%, 240px);
+  color: #cbd4e5;
+  font-size: 0.8rem;
+}
+.cell-diagram-heading {
+  margin: 0 0 4px;
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.cell-diagram-graphic {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: visible;
+}
+.cell-diagram-boundary {
+  fill: #101722;
+  stroke: #63738d;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.cell-diagram-segment line {
+  stroke: #75f1d1;
+  stroke-width: 3;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.cell-diagram-crossing {
+  fill: #fff;
+}
+.cell-diagram-corner circle {
+  stroke: #101722;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.cell-diagram-corner.is-high circle {
+  fill: #f8bc70;
+}
+.cell-diagram-corner.is-low circle {
+  fill: #63738d;
+}
+.cell-diagram-value,
+.cell-diagram-state,
+.cell-diagram-empty {
+  fill: currentColor;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  text-anchor: middle;
+}
+.cell-diagram-state {
+  fill: #9caabd;
+  font-size: 10px;
+}
+.cell-diagram-empty {
+  dominant-baseline: middle;
+}
+.cell-diagram-summary {
+  min-height: 1.5em;
+  margin: 2px 0 0;
+  color: #9caabd;
+  line-height: 1.5;
+}

@@ -18,11 +18,16 @@ owner.onmessage = (event: MessageEvent<{ kind: 'connect'; port: MessagePort }>) 
       reply = processor.sample(request);
     } catch (error) {
       reply = {
-        kind: 'error', id: request?.id, generation: request?.generation,
+        kind: 'error',
+        id: request?.id,
+        generation: request?.generation,
         message: error instanceof Error ? error.message : String(error),
       };
     }
-    inputPort!.postMessage(reply, reply.kind === 'result' ? reply.inputs.map(input => input.values.buffer) : []);
+    inputPort!.postMessage(
+      reply,
+      reply.kind === 'result' ? reply.inputs.map((input) => input.values.buffer) : [],
+    );
     owner.postMessage({ kind: 'finished', id: request?.id, generation: request?.generation });
   };
   inputPort.start();

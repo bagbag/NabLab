@@ -1,0 +1,223 @@
+.main-controls {
+  --mc-border: #c6cdd5;
+  --mc-accent: #206980;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+.main-controls *,
+.main-controls *::before,
+.main-controls *::after {
+  box-sizing: border-box;
+}
+.main-controls button,
+.main-controls input,
+.main-controls select {
+  font: inherit;
+  color: inherit;
+  accent-color: var(--mc-accent);
+}
+.main-controls button,
+.main-controls select,
+.main-controls input:not([type='checkbox']):not([type='color']) {
+  min-height: 2.1rem;
+  border: 1px solid var(--mc-border);
+  border-radius: 0.35rem;
+  background: Canvas;
+  padding: 0.3rem 0.45rem;
+}
+.main-controls button {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.main-controls button[aria-pressed='true'] {
+  border-color: var(--mc-accent);
+  background: var(--mc-accent);
+  color: white;
+}
+.main-controls :disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.main-controls :focus-visible {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 2px;
+}
+.main-controls.mc-scene-row,
+.main-controls .mc-scene-row,
+.main-controls .mc-action-row,
+.main-controls .mc-edit-row,
+.main-controls .mc-buttons,
+.main-controls .mc-parameter-row,
+.main-controls .mc-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 0.75rem;
+}
+.main-controls .mc-scene-row {
+  margin-bottom: 0.65rem;
+}
+.main-controls .mc-buttons {
+  align-items: center;
+  gap: 0.3rem;
+}
+.main-controls .mc-edit-row {
+  margin-top: 0.5rem;
+}
+.main-controls .mc-control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  font-size: 0.88rem;
+}
+.main-controls .mc-control select {
+  width: 100%;
+  max-width: 100%;
+}
+.main-controls .mc-number {
+  flex: 0 1 auto;
+}
+.main-controls .mc-number-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.main-controls .mc-number-label > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+.main-controls .mc-scene-row > .mc-number,
+.main-controls .mc-action-row > .mc-number,
+.main-controls .mc-edit-row > .mc-number,
+.main-controls .mc-parameter-row > .mc-number {
+  flex: 0 1 8rem;
+}
+.main-controls .mc-number input {
+  width: 100%;
+  min-width: 0;
+}
+.main-controls .mc-number input.mc-range {
+  min-height: 1rem;
+  height: 1rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.main-controls output {
+  color: var(--mc-accent);
+  font-variant-numeric: tabular-nums;
+}
+.main-controls .mc-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.1rem;
+  font-size: 0.9rem;
+}
+.main-controls input[type='checkbox'] {
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+.main-controls .mc-diagnostics {
+  display: block;
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.main-controls .mc-explanation {
+  flex-basis: 100%;
+}
+.main-controls.mc-field-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+.main-controls fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--mc-border);
+  border-radius: 0.5rem;
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.main-controls legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.main-controls .mc-field-row {
+  align-items: end;
+  gap: 0.45rem 0.65rem;
+}
+.main-controls .mc-field-row > .mc-control {
+  flex: 1 1 9rem;
+}
+.main-controls .mc-field-row > .mc-number {
+  flex: 1 1 8rem;
+}
+.main-controls .mc-threshold,
+.main-controls .mc-family,
+.main-controls .mc-motion {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.main-controls .mc-parameter-row {
+  gap: 0.35rem 0.5rem;
+}
+.main-controls .mc-bounds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.main-controls .mc-bounds input {
+  width: 100%;
+  min-width: 0;
+}
+.main-controls .mc-bounds small {
+  grid-column: 1 / -1;
+}
+.main-controls [aria-invalid='true'] {
+  border-color: #a42e37 !important;
+}
+.main-controls .mc-layer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.15rem 0.6rem;
+}
+.main-controls p,
+.main-controls small {
+  margin: 0;
+  line-height: 1.4;
+}
+@media (max-width: 700px) {
+  .main-controls.mc-field-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .main-controls .mc-scene-row > .mc-control {
+    flex: 1 1 9rem;
+  }
+  .main-controls .mc-action-row {
+    align-items: end;
+  }
+  .main-controls .mc-action-row > .mc-buttons {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 360px) {
+  .main-controls .mc-layer-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .main-controls .mc-buttons {
+    gap: 0.25rem;
+  }
+}

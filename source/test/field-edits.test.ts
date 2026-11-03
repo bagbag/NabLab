@@ -1,0 +1,1169 @@
+import { expect, test } from 'vite-plus/test';
+
+import type { CompositionMotion } from '../composition.ts';
+import { sourceFormulas, type CombineMethod } from '../field.ts';
+import {
+  defaultOrbitalModelTimeRate,
+  identityOrbitalOrientation,
+  xyOrbitalSlice,
+} from '../model/complex-field.ts';
+import type { ComplexProducer } from '../model/complex-field.ts';
+import {
+  validateFieldDocument,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+} from '../model/field-document.ts';
+import {
+  applyFieldEdits,
+  fieldEditCustomCodeTargets,
+  fieldEditTargets,
+  type FieldEditOperation,
+} from '../model/field-edits.ts';
+import type { FlowDefinition } from '../model/flow-field.ts';
+import type { ScalarProducer } from '../model/scalar-document.ts';
+import type { SpatialObjectBase } from '../model/spatial-document.ts';
+
+const still: CompositionMotion = { mode: 'still' };
+const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 } as const;
+const base = (id: string): SpatialObjectBase => ({
+  id,
+  name: id,
+  enabled: true,
+  frame,
+  initialVelocity: { x: 0, y: 0 },
+  motion: still,
+});
+const displayCode = (formula: string): string =>
+  sourceFormulas.find((item) => item.id === formula)!.expression;
+
+function fixture(paintValues: readonly number[] = [0, 1, 2, 3]): FieldDocument {
+  const paint: FieldObjectDefinition = {
+    ...base('paint'),
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'painted', samples: 2, values: paintValues },
+  };
+  const scalarLeaf: FieldObjectDefinition = {
+    ...base('scalar-a'),
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.12 },
+    color: '#123456',
+  };
+  const scalarLeafB: FieldObjectDefinition = {
+    ...base('scalar-b'),
+    kind: 'field',
+    gain: -2,
+    offset: 0.3456789012345678,
+    producer: { kind: 'influence', formula: 'cone', code: displayCode('cone'), softness: 0.2 },
+    color: '#654321',
+  };
+  const scalarGroup: FieldGroupDefinition = {
+    ...base('scalar'),
+    kind: 'group',
+    children: [scalarLeaf, scalarLeafB],
+    memberMotion: { mode: 'inherit' },
+    aggregate: { kind: 'scalar', method: 'sum' as CombineMethod, units: 'legacy-value', gain: 1, offset: 0 },
+  };
+  const vector: FieldObjectDefinition = {
+    ...base('vector'),
+    kind: 'vector-field',
+    producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 17 },
+  };
+  const complex: FieldObjectDefinition = {
+    ...base('complex'),
+    kind: 'complex-field',
+    producer: {
+      kind: 'complex-wave',
+      geometry: 'plane',
+      coefficient: [1, 0],
+      wavenumber: 1,
+      angularFrequency: 0.5,
+    },
+  };
+  const livingBranch: FieldGroupDefinition = {
+    ...base('living-branch'),
+    kind: 'group',
+    children: [scalarGroup, vector, complex],
+    memberMotion: still,
+    aggregate: null,
+  };
+  const root: FieldGroupDefinition = {
+    ...base('root'),
+    kind: 'group',
+    children: [paint, livingBranch],
+    memberMotion: still,
+    aggregate: null,
+  };
+  const document = { format: 'field-explorer', version: 2, root } as const;
+  validateFieldDocument(document, { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' });
+  return document;
+}
+
+function find(root: FieldGroupDefinition, id: string): FieldObjectDefinition {
+  if (root.id === id) {
+    return root;
+  }
+  for (const child of root.children) {
+    if (child.id === id) {
+      return child;
+    }
+    if (child.kind === 'group') {
+      try {
+        return find(child, id);
+      } catch {
+        /* continue the fixture lookup */
+      }
+    }
+  }
+  throw new Error(`Missing fixture node ${id}`);
+}
+
+test('scalar and aggregate edits preserve precision, only requested properties, and untouched branch identities', () => {
+  const document = fixture(),
+    painted = document.root.children[0],
+    living = document.root.children[1];
+  const result = applyFieldEdits(document, [
+    {
+      kind: 'patch-scalar-values',
+      targets: ['scalar-a', 'scalar-b'],
+      patch: { gain: 0.12345678901234567, color: '#Aa22Cc' },
+    },
+    { kind: 'patch-scalar-aggregate', target: 'scalar', patch: { offset: -0.9876543210987654 } },
+  ]);
+  const leaf = find(result.document.root, 'scalar-a');
+  const group = find(result.document.root, 'scalar');
+  expect(leaf.kind).toBe('field');
+  if (leaf.kind !== 'field') {
+    throw new Error('Expected scalar field');
+  }
+  expect(leaf.gain).toBe(0.12345678901234567);
+  expect(leaf.offset).toBe(0);
+  expect(leaf.color).toBe('#Aa22Cc');
+  const leafB = find(result.document.root, 'scalar-b');
+  expect(leafB.kind).toBe('field');
+  if (leafB.kind !== 'field') {
+    throw new Error('Expected second scalar field');
+  }
+  expect(leafB.gain).toBe(0.12345678901234567);
+  expect(leafB.offset).toBe(0.3456789012345678);
+  expect(leafB.producer.kind).toBe('influence');
+  expect(leafB.color).toBe('#Aa22Cc');
+  expect(group.kind).toBe('group');
+  if (group.kind !== 'group' || group.aggregate?.kind !== 'scalar') {
+    throw new Error('Expected scalar aggregate');
+  }
+  expect(group.aggregate.method).toBe('sum');
+  expect(group.aggregate.gain).toBe(1);
+  expect(group.aggregate.offset).toBe(-0.9876543210987654);
+  expect(result.document.root.children[0]).toBe(painted);
+  expect(result.document.root.children[1]).not.toBe(living);
+  expect(result.changedIds).toEqual(['scalar-a', 'scalar-b', 'scalar']);
+  expect(result.recompileIds).toEqual([]);
+  expect(result.revalidateAggregateIds).toEqual(['scalar']);
+});
+
+test('a scalar reducer method change marks the affected aggregate for recompilation and validation', () => {
+  const result = applyFieldEdits(fixture(), [
+    { kind: 'patch-scalar-aggregate', target: 'scalar', patch: { method: 'max' } },
+  ]);
+  expect(result.recompileIds).toEqual(['scalar']);
+  expect(result.revalidateAggregateIds).toEqual(['scalar']);
+});
+
+test('spatial transform edits assign exact frame and path centers with a deep exact inverse', () => {
+  const document = fixture(),
+    scalar = find(document.root, 'scalar-a');
+  if (scalar.kind !== 'field') throw new Error('Expected scalar field');
+  const addPaths = (node: FieldObjectDefinition): FieldObjectDefinition => {
+    if (node.id === 'scalar-a') {
+      return {
+        ...node,
+        orbit: {
+          cx: 0.12345678901234567,
+          cy: 0.7654321098765432,
+          rx: 0.2,
+          ry: 0.3,
+          angle: 0.4,
+          phase: 0.5,
+          speed: 0.6,
+        },
+        wander: { cx: 0.23456789012345678, cy: 0.6543210987654321, inner: 0.05, outer: 0.2, rate: 0.8 },
+      };
+    }
+    return node.kind === 'group' ? { ...node, children: node.children.map(addPaths) } : node;
+  };
+  const original = {
+    ...document,
+    root: addPaths(document.root) as FieldGroupDefinition,
+  } as FieldDocument;
+  const forward: FieldEditOperation[] = [
+    {
+      kind: 'patch-spatial-transform',
+      target: 'scalar-a',
+      patch: {
+        frame: { x: 0.8123456789012345, size: 1.25 },
+        orbitCenter: { cx: 0.9876543210987654, cy: 0.1111111111111111 },
+        wanderCenter: { cx: 0.8765432109876543, cy: 0.2222222222222222 },
+      },
+    },
+  ];
+  const result = applyFieldEdits(original, forward);
+  const changed = find(result.document.root, 'scalar-a');
+  expect(changed).toMatchObject({
+    frame: { x: 0.8123456789012345, y: 0.5, size: 1.25, rotation: 0 },
+    orbit: {
+      cx: 0.9876543210987654,
+      cy: 0.1111111111111111,
+      rx: 0.2,
+      ry: 0.3,
+      angle: 0.4,
+      phase: 0.5,
+      speed: 0.6,
+    },
+    wander: { cx: 0.8765432109876543, cy: 0.2222222222222222, inner: 0.05, outer: 0.2, rate: 0.8 },
+  });
+  expect(result.spatialTargets).toEqual(['scalar-a']);
+  expect(result.changedIds).toEqual(['scalar-a']);
+  expect(result.recompileIds).toEqual([]);
+  expect(result.inverse).toEqual([
+    {
+      kind: 'patch-spatial-transform',
+      target: 'scalar-a',
+      patch: {
+        frame: { x: 0.5, size: 1 },
+        orbitCenter: { cx: 0.12345678901234567, cy: 0.7654321098765432 },
+        wanderCenter: { cx: 0.23456789012345678, cy: 0.6543210987654321 },
+      },
+    },
+  ]);
+  expect(applyFieldEdits(result.document, result.inverse).document).toStrictEqual(original);
+  expect(
+    (result.inverse[0] as Extract<FieldEditOperation, { kind: 'patch-spatial-transform' }>).patch.orbitCenter,
+  ).not.toBe(
+    (forward[0] as Extract<FieldEditOperation, { kind: 'patch-spatial-transform' }>).patch.orbitCenter,
+  );
+  expect(result.document.root.children[0]).toBe(original.root.children[0]);
+});
+
+test('valid spatial no-ops report explicit targets without changing the document', () => {
+  const document = fixture();
+  const result = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'scalar-a', patch: { frame: { x: 0.5 } } },
+    { kind: 'patch-spatial-transform', target: 'scalar-a', patch: { frame: { x: 0.5 } } },
+  ]);
+  expect(result.document).toBe(document);
+  expect(result.spatialTargets).toEqual(['scalar-a']);
+  expect(result.changedIds).toEqual([]);
+  expect(result.inverse).toEqual([]);
+});
+
+test('spatial edits can target content groups and protect retained document/experiment wrappers', () => {
+  const document = fixture();
+  const result = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'scalar', patch: { frame: { rotation: 0.25 } } },
+  ]);
+  expect(result.changedIds).toEqual(['scalar']);
+  expect(result.revalidateAggregateIds).toEqual(['scalar']);
+  for (const target of ['root', 'paint', 'living-branch']) {
+    expect(() =>
+      applyFieldEdits(document, [{ kind: 'patch-spatial-transform', target, patch: { frame: { x: 0.5 } } }]),
+    ).toThrow(/retained document or experiment wrapper/);
+  }
+});
+
+test('spatial patches reject empty, unsupported, non-finite, non-positive, or absent-path values', () => {
+  const document = fixture();
+  const invalid: FieldEditOperation[] = [
+    { kind: 'patch-spatial-transform', target: 'scalar-a', patch: {} },
+    { kind: 'patch-spatial-transform', target: 'scalar-a', patch: { frame: {} } },
+    { kind: 'patch-spatial-transform', target: 'scalar-a', patch: { frame: { size: 0 } } },
+    { kind: 'patch-spatial-transform', target: 'scalar-a', patch: { frame: { x: Infinity } } },
+    { kind: 'patch-spatial-transform', target: 'scalar-a', patch: { orbitCenter: { cx: 0.4, cy: 0.6 } } },
+    { kind: 'patch-spatial-transform', target: 'scalar-a', patch: { frame: { x: 0.4, scale: 2 } } as never },
+  ];
+  for (const operation of invalid) {
+    expect(() => applyFieldEdits(document, [operation])).toThrow();
+  }
+});
+
+test('softness-only edits preserve native display text while native formula edits restore catalog display text', () => {
+  const document = fixture();
+  const softness = applyFieldEdits(document, [
+    {
+      kind: 'patch-scalar-influence',
+      targets: ['scalar-a'],
+      patch: { softness: 0.4567890123456789 },
+    },
+  ]);
+  const softField = find(softness.document.root, 'scalar-a');
+  if (softField.kind !== 'field' || softField.producer.kind !== 'influence') {
+    throw new Error('Expected influence field');
+  }
+  expect(softField.producer.code).toBe(displayCode('blob'));
+  expect(softness.recompileIds).toEqual([]);
+
+  const formula = applyFieldEdits(document, [
+    {
+      kind: 'patch-scalar-influence',
+      targets: ['scalar-a'],
+      patch: { formula: 'cone' },
+    },
+  ]);
+  const formulaField = find(formula.document.root, 'scalar-a');
+  if (formulaField.kind !== 'field' || formulaField.producer.kind !== 'influence') {
+    throw new Error('Expected influence field');
+  }
+  expect(formulaField.producer.code).toBe(displayCode('cone'));
+  expect(formula.recompileIds).toEqual(['scalar-a', 'scalar']);
+});
+
+test('enable, native formula and custom-code edits return worker flags without compiling code', () => {
+  const document = fixture();
+  const result = applyFieldEdits(document, [
+    { kind: 'set-enabled', targets: ['scalar-a'], enabled: false },
+    {
+      kind: 'patch-scalar-influence',
+      targets: ['scalar-a'],
+      patch: { formula: 'cone', softness: 0.3333333333333333 },
+    },
+    {
+      kind: 'patch-scalar-influence',
+      targets: ['scalar-a'],
+      patch: { formula: 'custom', customCode: '(x,y,t)=>x+y+t' },
+    },
+  ]);
+  const leaf = find(result.document.root, 'scalar-a');
+  expect(leaf.kind).toBe('field');
+  if (leaf.kind !== 'field' || leaf.producer.kind !== 'influence') {
+    throw new Error('Expected influence field');
+  }
+  expect(leaf.enabled).toBe(false);
+  expect(leaf.producer.formula).toBe('custom');
+  expect(leaf.producer.code).toBe('(x,y,t)=>x+y+t');
+  expect(leaf.producer.softness).toBe(0.3333333333333333);
+  expect(result.recompileIds).toEqual(['scalar-a', 'scalar']);
+  expect(result.revalidateAggregateIds).toEqual(['scalar']);
+  expect(result.customCodeStagedIds).toEqual(['scalar-a']);
+  expect(document.root.children[1].kind).toBe('group');
+});
+
+test('vector parameters and a full complex producer payload validate and copy without aliases', () => {
+  const document = fixture();
+  const replacement: ComplexProducer = {
+    kind: 'orbital',
+    terms: [{ n: 1, l: 0, m: 0, coefficient: [0.12345678901234567, -0.25] }],
+    slice: xyOrbitalSlice,
+    orientation: identityOrbitalOrientation,
+    modelTimeRate: defaultOrbitalModelTimeRate * 2.75,
+  };
+  const result = applyFieldEdits(document, [
+    {
+      kind: 'replace-vector-producer',
+      target: 'vector',
+      producer: { kind: 'velocity', kernel: 'curl', strength: 2.75, scale: 0.625, seed: 0xfedcba98 },
+    },
+    { kind: 'replace-complex-producer', target: 'complex', producer: replacement },
+  ]);
+  const vector = find(result.document.root, 'vector'),
+    complex = find(result.document.root, 'complex');
+  expect(vector.kind).toBe('vector-field');
+  if (vector.kind !== 'vector-field') {
+    throw new Error('Expected vector field');
+  }
+  expect(vector.producer).toEqual({
+    kind: 'velocity',
+    kernel: 'curl',
+    strength: 2.75,
+    scale: 0.625,
+    seed: 0xfedcba98,
+  });
+  expect(complex.kind).toBe('complex-field');
+  if (complex.kind !== 'complex-field') {
+    throw new Error('Expected complex field');
+  }
+  expect(complex.producer).toEqual(replacement);
+  expect(complex.producer).not.toBe(replacement);
+  if (complex.producer.kind !== 'orbital' || replacement.kind !== 'orbital') {
+    throw new Error('Expected orbital producer');
+  }
+  expect(complex.producer.modelTimeRate).toBe(2.75);
+  expect(complex.producer.terms[0].coefficient).toEqual([0.12345678901234567, -0.25]);
+  expect(complex.producer.terms[0].coefficient).not.toBe(replacement.terms[0].coefficient);
+  expect(complex.producer.slice).not.toBe(replacement.slice);
+  expect(result.recompileIds).toEqual(['vector', 'complex']);
+});
+
+test('Flow tracer replacement validates and deep-copies through the Flow model owner', () => {
+  const document = fixture();
+  const tracers = { tracerCount: 129, seed: 17, lifetime: 4, boundary: 'wrap' as const, substeps: 2 };
+  const result = applyFieldEdits(document, [{ kind: 'replace-flow-tracers', id: 'vector', tracers }]);
+  const vector = find(result.document.root, 'vector');
+  expect(vector.kind).toBe('vector-field');
+  if (vector.kind !== 'vector-field') {
+    throw new Error('Expected vector field');
+  }
+  expect(vector.tracers).toEqual(tracers);
+  expect(vector.tracers).not.toBe(tracers);
+  expect(vector.producer).toBe(
+    (find(document.root, 'vector') as Extract<FieldObjectDefinition, { kind: 'vector-field' }>).producer,
+  );
+  expect(result.document.root.children[0]).toBe(document.root.children[0]);
+  expect(document.root.children[1]).not.toBe(result.document.root.children[1]);
+});
+
+test('Flow tracer undefined removes settings and preserves absent or explicit-undefined inputs', () => {
+  const document = fixture();
+  const configured = applyFieldEdits(document, [
+    {
+      kind: 'replace-flow-tracers',
+      id: 'vector',
+      tracers: {
+        tracerCount: 128,
+        seed: 9,
+        lifetime: 8,
+        boundary: 'respawn',
+      },
+    },
+  ]).document;
+  const removed = applyFieldEdits(configured, [
+    { kind: 'replace-flow-tracers', id: 'vector', tracers: undefined },
+  ]).document;
+  const vector = find(removed.root, 'vector');
+  expect(vector.kind).toBe('vector-field');
+  if (vector.kind !== 'vector-field') {
+    throw new Error('Expected vector field');
+  }
+  expect(vector.tracers).toBeUndefined();
+  expect('tracers' in vector).toBe(false);
+
+  const original = find(document.root, 'vector');
+  if (original.kind !== 'vector-field') {
+    throw new Error('Expected vector field');
+  }
+  const explicitUndefined = {
+    ...document,
+    root: {
+      ...document.root,
+      children: document.root.children.map((child) =>
+        child.kind === 'group'
+          ? {
+              ...child,
+              children: child.children.map((item) =>
+                item.id === 'vector' ? { ...item, tracers: undefined } : item,
+              ),
+            }
+          : child,
+      ),
+    },
+  } as FieldDocument;
+  const unchanged = applyFieldEdits(explicitUndefined, [
+    { kind: 'replace-flow-tracers', id: 'vector', tracers: undefined },
+  ]);
+  expect(unchanged.document).toBe(explicitUndefined);
+  expect(
+    'tracers' in
+      (find(unchanged.document.root, 'vector') as Extract<FieldObjectDefinition, { kind: 'vector-field' }>),
+  ).toBe(true);
+  expect(original.tracers).toBeUndefined();
+});
+
+test('Flow inverse treats absent and explicit-undefined tracers as the same optional state', () => {
+  const document = fixture(),
+    vector = find(document.root, 'vector');
+  if (vector.kind !== 'vector-field') {
+    throw new Error('Expected vector field');
+  }
+  Object.assign(vector, { tracers: undefined });
+  const edited = applyFieldEdits(document, [
+      {
+        kind: 'replace-flow-tracers',
+        id: 'vector',
+        tracers: { tracerCount: 8, seed: 2, lifetime: 5, boundary: 'wrap' },
+      },
+    ]),
+    restored = applyFieldEdits(edited.document, edited.inverse).document,
+    restoredVector = find(restored.root, 'vector');
+  expect(restoredVector.kind).toBe('vector-field');
+  if (restoredVector.kind !== 'vector-field') {
+    throw new Error('Expected vector field');
+  }
+  expect(restoredVector.tracers).toBeUndefined();
+  expect('tracers' in restoredVector).toBe(false);
+});
+
+test('rename changes only display metadata and supports undo/redo without changing geometry or identity', () => {
+  const document = fixture(),
+    before = find(document.root, 'scalar-a'),
+    operation: FieldEditOperation = {
+      kind: 'rename-object',
+      target: 'scalar-a',
+      name: '  Renamed field  ',
+    },
+    renamed = applyFieldEdits(document, [operation]);
+  const after = find(renamed.document.root, 'scalar-a');
+  expect(after.name).toBe('Renamed field');
+  expect(after.id).toBe(before.id);
+  expect(after.frame).toBe(before.frame);
+  expect(after.initialVelocity).toBe(before.initialVelocity);
+  expect(after.motion).toBe(before.motion);
+  expect({ ...after, name: before.name }).toStrictEqual(before);
+  expect(renamed.changedIds).toEqual(['scalar-a']);
+  expect(renamed.recompileIds).toEqual([]);
+  expect(renamed.revalidateAggregateIds).toEqual([]);
+  expect(renamed.customCodeStagedIds).toEqual([]);
+  expect(renamed.inverse).toEqual([{ kind: 'rename-object', target: 'scalar-a', name: before.name }]);
+
+  const undone = applyFieldEdits(renamed.document, renamed.inverse),
+    redone = applyFieldEdits(undone.document, undone.inverse);
+  expect(undone.document).toStrictEqual(document);
+  expect(find(redone.document.root, 'scalar-a').name).toBe('Renamed field');
+});
+
+test('rename target extraction grants only the explicitly addressed node and preserves the 32-leaf limit', () => {
+  const document = fixture(),
+    root = document.root,
+    living = root.children[1];
+  if (living.kind !== 'group') {
+    throw new Error('Expected Living group');
+  }
+  const full = {
+    ...document,
+    root: {
+      ...root,
+      children: [
+        root.children[0],
+        {
+          ...living,
+          children: [
+            ...living.children,
+            ...Array.from({ length: 28 }, (_, index) => ({
+              ...base(`capacity-${index}`),
+              kind: 'vector-field' as const,
+              producer: {
+                kind: 'velocity' as const,
+                kernel: 'uniform' as const,
+                strength: 1,
+                scale: 1,
+                seed: index,
+              },
+            })),
+          ],
+        },
+      ],
+    },
+  } as const satisfies FieldDocument;
+  const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
+  expect([...validateFieldDocument(full, refs).values()].filter((node) => node.kind !== 'group').length).toBe(
+    33,
+  ); // Includes Painted; the Living limit remains 32.
+
+  const operation: FieldEditOperation = {
+    kind: 'rename-object',
+    target: 'scalar-a',
+    name: 'Renamed',
+  };
+  expect(fieldEditTargets([operation])).toEqual(['scalar-a']);
+  expect(fieldEditCustomCodeTargets([operation])).toEqual([]);
+  expect(
+    fieldEditCustomCodeTargets([
+      operation,
+      {
+        kind: 'patch-scalar-influence',
+        targets: ['scalar-b'],
+        patch: { formula: 'custom', customCode: '(x,y)=>x-y' },
+      },
+    ]),
+  ).toEqual(['scalar-b']);
+  const result = applyFieldEdits(full, [operation]);
+  const admitted = validateFieldDocument(result.document, refs);
+  expect([...admitted.keys()]).toEqual([...validateFieldDocument(full, refs).keys()]);
+  expect([...admitted.values()].filter((node) => node.kind !== 'group').length).toBe(33);
+});
+
+test('invalid rename rejects the whole batch without changing accepted authored data', () => {
+  const document = fixture(),
+    before = structuredClone(document);
+  expect(() =>
+    applyFieldEdits(document, [
+      { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 4 } },
+      { kind: 'rename-object', target: 'scalar-b', name: 'n'.repeat(257) },
+    ]),
+  ).toThrow(/metadata/);
+  expect(() =>
+    applyFieldEdits(document, [{ kind: 'rename-object', target: 'scalar-b', name: '   ' }]),
+  ).toThrow(/cannot be empty/);
+  expect(document).toStrictEqual(before);
+  expect(() =>
+    applyFieldEdits(document, [{ kind: 'rename-object', target: 'not-present', name: 'Missing' }]),
+  ).toThrow(/Unknown field object/);
+});
+
+test('paint patches are ordered, before-checked and copied once per producer per batch', () => {
+  let copies = 0;
+  const values = [1, 2, 3, 4];
+  Object.defineProperty(values, 'slice', {
+    value: () => {
+      copies++;
+      return Array.from(values);
+    },
+  });
+  const document = fixture(values);
+  const result = applyFieldEdits(document, [
+    {
+      kind: 'patch-painted-values',
+      target: 'paint',
+      patches: [
+        { address: { column: 1, row: 0 }, before: 2, after: 7.123456789012345 },
+        { address: { column: 1, row: 0 }, before: 7.123456789012345, after: 9 },
+        { address: { column: 0, row: 1 }, before: 3, after: -4 },
+      ],
+    },
+  ]);
+  const paint = find(result.document.root, 'paint');
+  expect(paint.kind).toBe('field');
+  if (paint.kind !== 'field' || paint.producer.kind !== 'painted') {
+    throw new Error('Expected painted field');
+  }
+  expect(copies).toBe(1);
+  expect(paint.producer.values).toEqual([1, 9, -4, 4]);
+  expect(paint.producer.values).not.toBe(values);
+  expect(values).toEqual([1, 2, 3, 4]);
+  expect(result.paintChanges).toEqual([
+    { id: 'paint', address: { column: 1, row: 0 }, before: 2, after: 7.123456789012345 },
+    { id: 'paint', address: { column: 1, row: 0 }, before: 7.123456789012345, after: 9 },
+    { id: 'paint', address: { column: 0, row: 1 }, before: 3, after: -4 },
+  ]);
+});
+
+test('Living edits never read inactive Painted values', () => {
+  const document = fixture();
+  const paint = find(document.root, 'paint');
+  if (paint.kind !== 'field' || paint.producer.kind !== 'painted') {
+    throw new Error('Expected painted field');
+  }
+  Object.defineProperty(paint.producer, 'values', {
+    get: () => {
+      throw new Error('inactive paint data was read');
+    },
+  });
+  const result = applyFieldEdits(document, [
+    { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 3 } },
+  ]);
+  expect(result.document.root.children[0]).toBe(document.root.children[0]);
+  expect(result.document.root.children[1]).not.toBe(document.root.children[1]);
+});
+
+test('rejected batches are atomic and reject invalid finite values, addresses and patch budgets', () => {
+  const document = fixture(),
+    original = JSON.stringify(document);
+  expect(() =>
+    applyFieldEdits(document, [
+      { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 8 } },
+      {
+        kind: 'replace-vector-producer',
+        target: 'vector',
+        producer: { kind: 'velocity', kernel: 'uniform', strength: Infinity, scale: 1, seed: 1 },
+      },
+    ]),
+  ).toThrow();
+  expect(JSON.stringify(document)).toBe(original);
+  expect(() =>
+    applyFieldEdits(document, [
+      { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 8 } },
+      {
+        kind: 'replace-flow-tracers',
+        id: 'vector',
+        tracers: { tracerCount: 0, seed: 1, lifetime: 4, boundary: 'wrap' } as NonNullable<
+          FlowDefinition['tracers']
+        >,
+      },
+    ]),
+  ).toThrow(/Tracer count/);
+  expect(JSON.stringify(document)).toBe(original);
+  expect(() =>
+    applyFieldEdits(document, [
+      { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { offset: NaN } },
+    ]),
+  ).toThrow();
+  expect(() =>
+    applyFieldEdits(document, [
+      {
+        kind: 'patch-painted-values',
+        target: 'paint',
+        patches: [{ address: { column: 2, row: 0 }, before: 2, after: 4 }],
+      },
+    ]),
+  ).toThrow(/outside/);
+  expect(() =>
+    applyFieldEdits(document, [
+      {
+        kind: 'patch-painted-values',
+        target: 'paint',
+        patches: Array.from({ length: 5 }, (_, i) => ({
+          address: { column: i % 2, row: Math.floor(i / 2) },
+          before: i < 2 ? i : i === 2 ? 2 : 0,
+          after: i + 10,
+        })),
+      },
+    ]),
+  ).toThrow(/budget/);
+});
+
+test('ordered edit inverses restore authored fields across every operation and preserve paint branch identity when untouched', () => {
+  const document = fixture(),
+    scalarB = find(document.root, 'scalar-b');
+  if (scalarB.kind !== 'field') {
+    throw new Error('Expected scalar field');
+  }
+  Object.assign(scalarB, { enabled: false });
+  const vector = find(document.root, 'vector');
+  if (vector.kind !== 'vector-field') {
+    throw new Error('Expected vector field');
+  }
+  Object.assign(vector, { tracers: { tracerCount: 16, seed: 31, lifetime: 6, boundary: 'wrap' } });
+  const complex = find(document.root, 'complex');
+  if (complex.kind !== 'complex-field') {
+    throw new Error('Expected complex field');
+  }
+  Object.assign(complex, {
+    producer: {
+      kind: 'orbital',
+      terms: [
+        { n: 2, l: 1, m: 0, coefficient: [0.3333333333333333, -0.125] },
+        { n: 3, l: 2, m: -1, coefficient: [-0.5, 0.75] },
+      ],
+      slice: xyOrbitalSlice,
+      orientation: identityOrbitalOrientation,
+      modelTimeRate: 1.23456789012345,
+    },
+  });
+  const before = structuredClone(document);
+  const operations = [
+    { kind: 'set-enabled', targets: ['scalar-a', 'scalar-b'], enabled: false },
+    { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 0.5, offset: 0.25, color: null } },
+    { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { formula: 'cone', softness: 0.3 } },
+    {
+      kind: 'patch-scalar-influence',
+      targets: ['scalar-a'],
+      patch: { formula: 'custom', customCode: '(x,y)=>x-y' },
+    },
+    { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { customCode: '(x,y)=>x*y' } },
+    { kind: 'patch-scalar-aggregate', target: 'scalar', patch: { method: 'max', gain: 0.75 } },
+    {
+      kind: 'replace-vector-producer',
+      target: 'vector',
+      producer: { kind: 'velocity', kernel: 'curl', strength: 2, scale: 2, seed: 19 },
+    },
+    {
+      kind: 'replace-flow-tracers',
+      id: 'vector',
+      tracers: undefined,
+    },
+    {
+      kind: 'replace-complex-producer',
+      target: 'complex',
+      producer: {
+        kind: 'orbital',
+        terms: [{ n: 2, l: 1, m: -1, coefficient: [0.125, -0.75] }],
+        slice: { originBohr: [0.25, -0.5, 1], right: [1, 0, 0], up: [0, 1, 0], bohrPerLocalUnit: 12 },
+        orientation: [
+          [0, 1, 0],
+          [-1, 0, 0],
+          [0, 0, 1],
+        ],
+        modelTimeRate: 1.75,
+      },
+    },
+    {
+      kind: 'patch-painted-values',
+      target: 'paint',
+      patches: [
+        { address: { column: 0, row: 0 }, before: 0, after: 4 },
+        { address: { column: 0, row: 0 }, before: 4, after: 7 },
+        { address: { column: 1, row: 0 }, before: 1, after: -2 },
+      ],
+    },
+  ] satisfies FieldEditOperation[];
+  const changed = applyFieldEdits(document, operations),
+    restored = applyFieldEdits(changed.document, changed.inverse);
+  expect(restored.document).toStrictEqual(before);
+  expect(changed.inverse.map((operation) => operation.kind)).toEqual([
+    'patch-painted-values',
+    'replace-complex-producer',
+    'replace-flow-tracers',
+    'replace-vector-producer',
+    'patch-scalar-aggregate',
+    'replace-scalar-producer',
+    'replace-scalar-producer',
+    'replace-scalar-producer',
+    'patch-scalar-values',
+    'set-enabled',
+  ]);
+  expect(changed.inverse[0]).toEqual({
+    kind: 'patch-painted-values',
+    target: 'paint',
+    patches: [
+      { address: { column: 1, row: 0 }, before: -2, after: 1 },
+      { address: { column: 0, row: 0 }, before: 7, after: 4 },
+      { address: { column: 0, row: 0 }, before: 4, after: 0 },
+    ],
+  });
+  expect(changed.inverse.at(-1)).toEqual({ kind: 'set-enabled', targets: ['scalar-a'], enabled: true });
+});
+
+test('no-op edits have no inverse and unrelated Living inverses never read or copy inactive Painted values', () => {
+  const document = fixture(),
+    paint = find(document.root, 'paint'),
+    scalar = find(document.root, 'scalar-a'),
+    complex = find(document.root, 'complex');
+  if (paint.kind !== 'field' || paint.producer.kind !== 'painted') {
+    throw new Error('Expected painted field');
+  }
+  if (complex.kind !== 'complex-field') {
+    throw new Error('Expected complex field');
+  }
+  if (scalar.kind !== 'field') {
+    throw new Error('Expected scalar field');
+  }
+  const noOp = applyFieldEdits(document, [
+    { kind: 'set-enabled', targets: ['scalar-a'], enabled: true },
+    { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 1, color: '#123456' } },
+    { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { softness: 0.12 } },
+    { kind: 'patch-scalar-aggregate', target: 'scalar', patch: { method: 'sum' } },
+    {
+      kind: 'replace-vector-producer',
+      target: 'vector',
+      producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 17 },
+    },
+    { kind: 'replace-flow-tracers', id: 'vector', tracers: undefined },
+    { kind: 'replace-complex-producer', target: 'complex', producer: complex.producer },
+    { kind: 'replace-scalar-producer', target: 'scalar-a', producer: scalar.producer },
+  ]);
+  expect(noOp.inverse).toEqual([]);
+  const paintNoOp = applyFieldEdits(document, [
+    {
+      kind: 'patch-painted-values',
+      target: 'paint',
+      patches: [{ address: { column: 0, row: 0 }, before: 0, after: 0 }],
+    },
+  ]);
+  expect(paintNoOp.inverse).toEqual([]);
+  Object.defineProperty(paint.producer, 'values', {
+    get: () => {
+      throw new Error('inactive paint data was read');
+    },
+  });
+  const changed = applyFieldEdits(document, [
+    { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 4 } },
+  ]);
+  expect(changed.document.root.children[0]).toBe(document.root.children[0]);
+  const restored = applyFieldEdits(changed.document, changed.inverse);
+  expect(restored.document.root.children[0]).toBe(document.root.children[0]);
+});
+
+test('native formula edits with non-catalog display code remain editable and invert exactly', () => {
+  const noncanonical = fixture(),
+    scalar = find(noncanonical.root, 'scalar-a');
+  if (scalar.kind !== 'field' || scalar.producer.kind !== 'influence') {
+    throw new Error('Expected influence field');
+  }
+  Object.assign(scalar.producer, { code: 'authored display text' });
+  const changed = applyFieldEdits(noncanonical, [
+      { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { formula: 'cone' } },
+    ]),
+    restored = applyFieldEdits(changed.document, changed.inverse),
+    result = find(restored.document.root, 'scalar-a');
+  expect(changed.document).not.toBe(noncanonical);
+  expect(changed.recompileIds).toEqual(['scalar-a', 'scalar']);
+  expect(changed.inverse[0].kind).toBe('replace-scalar-producer');
+  expect(result.kind).toBe('field');
+  if (result.kind !== 'field' || result.producer.kind !== 'influence') {
+    throw new Error('Expected restored influence field');
+  }
+  expect(result.producer.code).toBe('authored display text');
+});
+
+test('scalar producer replacement validates and copies full influence and resized Painted payloads', () => {
+  const document = fixture(),
+    scalar = find(document.root, 'scalar-a'),
+    paint = find(document.root, 'paint');
+  if (scalar.kind !== 'field' || paint.kind !== 'field' || paint.producer.kind !== 'painted') {
+    throw new Error('Expected scalar fields');
+  }
+  const authored: ScalarProducer = {
+    kind: 'influence',
+    formula: 'blob',
+    code: 'catalog expression with authored spacing',
+    softness: 0.625,
+  };
+  const custom: ScalarProducer = {
+    kind: 'influence',
+    formula: 'custom',
+    code: '(x,y,t)=>x-y+t',
+    softness: 0.4,
+  };
+  const resized = {
+    kind: 'painted',
+    samples: 3,
+    values: Array.from({ length: 9 }, (_, index) => index / 7),
+  } as const;
+  const result = applyFieldEdits(document, [
+    { kind: 'replace-scalar-producer', target: 'scalar-a', producer: authored },
+    { kind: 'replace-scalar-producer', target: 'scalar-b', producer: custom },
+    { kind: 'replace-scalar-producer', target: 'paint', producer: resized },
+  ]);
+  const changedScalar = find(result.document.root, 'scalar-a'),
+    changedPaint = find(result.document.root, 'paint');
+  expect(changedScalar.kind).toBe('field');
+  if (changedScalar.kind !== 'field') {
+    throw new Error('Expected scalar field');
+  }
+  expect(changedScalar.producer).toEqual(authored);
+  expect(changedScalar.producer).not.toBe(authored);
+  expect(changedPaint.kind).toBe('field');
+  if (changedPaint.kind !== 'field' || changedPaint.producer.kind !== 'painted') {
+    throw new Error('Expected Painted field');
+  }
+  expect(changedPaint.producer).toEqual(resized);
+  expect(changedPaint.producer.values).not.toBe(resized.values);
+  expect(result.recompileIds).toContain('paint');
+  expect(result.customCodeStagedIds).toEqual(['scalar-b']);
+  expect(result.recompileIds).toEqual(['scalar-b', 'scalar', 'paint']);
+  expect(applyFieldEdits(result.document, result.inverse).document).toStrictEqual(document);
+
+  const familyChange = applyFieldEdits(document, [
+    { kind: 'replace-scalar-producer', target: 'paint', producer: custom },
+  ]);
+  expect(familyChange.recompileIds).toEqual(['paint']);
+  expect(familyChange.customCodeStagedIds).toEqual(['paint']);
+  expect(applyFieldEdits(familyChange.document, familyChange.inverse).document).toStrictEqual(document);
+
+  const original = JSON.stringify(document);
+  expect(() =>
+    applyFieldEdits(document, [
+      { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 2 } },
+      {
+        kind: 'replace-scalar-producer',
+        target: 'paint',
+        producer: { kind: 'painted', samples: 3, values: [1] },
+      },
+    ]),
+  ).toThrow(/Invalid painted sample layout/);
+  expect(JSON.stringify(document)).toBe(original);
+});
+
+test('field edit target extraction deduplicates across operation kinds in first-seen order', () => {
+  const operations: FieldEditOperation[] = [
+    { kind: 'set-enabled', targets: ['a', 'b', 'a'], enabled: true },
+    { kind: 'patch-scalar-values', targets: ['b', 'c'], patch: { gain: 2 } },
+    { kind: 'patch-scalar-influence', targets: [], patch: { softness: 1 } },
+    { kind: 'patch-scalar-influence', targets: ['d'], patch: { softness: 2 } },
+    {
+      kind: 'replace-scalar-producer',
+      target: 'e',
+      producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.12 },
+    },
+    { kind: 'patch-scalar-aggregate', target: 'c', patch: { gain: 3 } },
+    {
+      kind: 'replace-vector-producer',
+      target: 'f',
+      producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 1 },
+    },
+    { kind: 'replace-flow-tracers', id: 'g', tracers: undefined },
+    {
+      kind: 'replace-complex-producer',
+      target: 'h',
+      producer: {
+        kind: 'complex-wave',
+        geometry: 'plane',
+        coefficient: [1, 0],
+        wavenumber: 1,
+        angularFrequency: 0,
+      },
+    },
+    { kind: 'patch-painted-values', target: 'a', patches: [] },
+  ];
+  expect(fieldEditTargets(operations)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  expect(fieldEditTargets([])).toEqual([]);
+});
+
+test('insert applies against the working tree and inverse removes the complete authored subtree', () => {
+  const document = fixture(),
+    bundle: FieldGroupDefinition = {
+      ...base('added-group'),
+      kind: 'group',
+      children: [
+        {
+          ...base('custom-source'),
+          kind: 'field',
+          gain: 1,
+          offset: 0,
+          producer: { kind: 'influence', formula: 'custom', code: '(x,y,t)=>x-y+t', softness: 0.4 },
+        },
+        {
+          ...base('added-flow'),
+          kind: 'vector-field',
+          producer: { kind: 'velocity', kernel: 'vortex', strength: 1.2, scale: 0.9, seed: 23 },
+          tracers: { tracerCount: 64, seed: 9, lifetime: 4, boundary: 'respawn', substeps: 4 },
+        },
+      ],
+      aggregate: null,
+      memberMotion: still,
+    },
+    operations: FieldEditOperation[] = [
+      { kind: 'insert-object', parent: 'living-branch', index: 1, object: bundle },
+      {
+        kind: 'insert-object',
+        parent: 'added-group',
+        object: {
+          ...base('nested-source'),
+          kind: 'field',
+          gain: 1,
+          offset: 0,
+          producer: { kind: 'influence', formula: 'cone', code: displayCode('cone'), softness: 0.2 },
+        },
+      },
+    ],
+    result = applyFieldEdits(document, operations),
+    added = find(result.document.root, 'added-group');
+  expect(added.kind).toBe('group');
+  if (added.kind !== 'group') throw new Error('Expected inserted group');
+  expect(added.children.map(({ id }) => id)).toEqual(['custom-source', 'added-flow', 'nested-source']);
+  expect(result.addedIds).toEqual(['added-group', 'custom-source', 'added-flow', 'nested-source']);
+  expect(result.removedIds).toEqual([]);
+  expect(fieldEditTargets(operations)).toEqual(['living-branch', 'added-group']);
+  expect(fieldEditCustomCodeTargets(operations)).toEqual(['custom-source']);
+  expect(result.customCodeStagedIds).toEqual(['custom-source']);
+  expect(result.inverse).toEqual([
+    { kind: 'remove-object', target: 'nested-source' },
+    { kind: 'remove-object', target: 'added-group' },
+  ]);
+  expect(applyFieldEdits(result.document, result.inverse).document).toStrictEqual(document);
+});
+
+test('remove captures subtree ids, authored ordinal, and explicit parent child output for Undo', () => {
+  const document = fixture(),
+    scalar = find(document.root, 'scalar');
+  if (scalar.kind !== 'group' || scalar.aggregate?.kind !== 'scalar') {
+    throw new Error('Expected scalar aggregate');
+  }
+  const selectedScalar: FieldGroupDefinition = {
+    ...scalar,
+    aggregate: {
+      ...scalar.aggregate,
+      method: 'subtract',
+      childOutputs: { 'scalar-a': { kind: 'scalar', output: 'value' } },
+    },
+  };
+  const living = document.root.children[1];
+  if (living.kind !== 'group') throw new Error('Expected Living wrapper');
+  const withSelection: FieldDocument = {
+    ...document,
+    root: {
+      ...document.root,
+      children: [
+        document.root.children[0],
+        {
+          ...living,
+          children: living.children.map((child) => (child.id === scalar.id ? selectedScalar : child)),
+        },
+      ],
+    },
+  };
+  const removed = applyFieldEdits(withSelection, [{ kind: 'remove-object', target: 'scalar-a' }]);
+  expect(removed.addedIds).toEqual([]);
+  expect(removed.removedIds).toEqual(['scalar-a']);
+  expect(removed.changedIds).not.toContain('scalar-a');
+  expect(removed.inverse).toEqual([
+    {
+      kind: 'insert-object',
+      parent: 'scalar',
+      index: 0,
+      object: find(withSelection.root, 'scalar-a'),
+      childOutput: { kind: 'scalar', output: 'value' },
+    },
+  ]);
+  expect(applyFieldEdits(removed.document, removed.inverse).document).toStrictEqual(withSelection);
+});
+
+test('ordered Subtract insertion retains disabled-first operand order and rejects incompatible native output', () => {
+  const document = fixture(),
+    scalar = find(document.root, 'scalar');
+  if (scalar.kind !== 'group' || scalar.aggregate?.kind !== 'scalar') {
+    throw new Error('Expected scalar aggregate');
+  }
+  const first = find(scalar, 'scalar-a');
+  if (first.kind !== 'field') throw new Error('Expected scalar source');
+  const subtracting: FieldGroupDefinition = {
+    ...scalar,
+    aggregate: { ...scalar.aggregate, method: 'subtract' },
+    children: scalar.children.map((child) => (child.id === first.id ? { ...first, enabled: false } : child)),
+  };
+  const living = document.root.children[1];
+  if (living.kind !== 'group') throw new Error('Expected Living wrapper');
+  const candidate: FieldDocument = {
+    ...document,
+    root: {
+      ...document.root,
+      children: [
+        document.root.children[0],
+        {
+          ...living,
+          children: living.children.map((child) => (child.id === scalar.id ? subtracting : child)),
+        },
+      ],
+    },
+  };
+  const added: FieldObjectDefinition = {
+    ...base('subtract-term'),
+    kind: 'field',
+    gain: 0.75,
+    offset: 0,
+    producer: { kind: 'influence', formula: 'cone', code: displayCode('cone'), softness: 0.2 },
+  };
+  const result = applyFieldEdits(candidate, [
+    { kind: 'insert-object', parent: scalar.id, index: 1, object: added },
+  ]);
+  const changed = find(result.document.root, scalar.id);
+  if (changed.kind !== 'group' || changed.aggregate?.kind !== 'scalar') {
+    throw new Error('Expected updated scalar aggregate');
+  }
+  expect(changed.aggregate.method).toBe('subtract');
+  expect(changed.children.map(({ id }) => id)).toEqual(['scalar-a', 'subtract-term', 'scalar-b']);
+  expect(changed.children[0].enabled).toBe(false);
+  expect(result.revalidateAggregateIds).toContain(scalar.id);
+  expect(result.recompileIds).toContain(scalar.id);
+  const vector: FieldObjectDefinition = {
+    ...base('new-vector'),
+    kind: 'vector-field',
+    producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 7 },
+  };
+  expect(() =>
+    applyFieldEdits(candidate, [{ kind: 'insert-object', parent: scalar.id, object: vector }]),
+  ).toThrow(/incompatible operand/);
+});
+
+test('an inserted object removed later in the same batch is absent from final topology deltas', () => {
+  const document = fixture(),
+    object: FieldObjectDefinition = {
+      ...base('temporary-source'),
+      kind: 'field',
+      gain: 1,
+      offset: 0,
+      producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.1 },
+    },
+    result = applyFieldEdits(document, [
+      { kind: 'insert-object', parent: 'living-branch', object },
+      { kind: 'remove-object', target: object.id },
+    ]);
+  expect(result.addedIds).toEqual([]);
+  expect(result.removedIds).toEqual([]);
+  expect(result.changedIds).not.toContain(object.id);
+  expect(result.recompileIds).not.toContain(object.id);
+  expect(result.inverse.map(({ kind }) => kind)).toEqual(['insert-object', 'remove-object']);
+  expect(applyFieldEdits(result.document, result.inverse).document).toStrictEqual(document);
+});

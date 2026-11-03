@@ -3,10 +3,7 @@
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": [
-      "ES2023",
-      "WebWorker"
-    ],
+    "lib": ["ES2023", "ESNext.Disposable", "WebWorker"],
     "types": [],
     "strict": true,
     "noEmit": true,
@@ -14,9 +11,5 @@
     "skipLibCheck": false,
     "allowImportingTsExtensions": true
   },
-  "files": [
-    "source/field-worker.ts",
-    "source/runtime/custom-input-worker.ts",
-    "source/runtime/scalar-execution-worker.ts"
-  ]
+  "files": ["source/runtime/custom-input-worker.ts", "source/runtime/field-execution-worker.ts"]
 }

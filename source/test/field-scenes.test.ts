@@ -1,0 +1,190 @@
+import { expect, test } from 'vite-plus/test';
+
+import { createLook } from '../looks';
+import { orbitalNormalizationStatus } from '../model/complex-field';
+import { fieldOutputUnits, type FieldObjectDefinition } from '../model/field-document';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
+import {
+  createCoherentOrbitalScene,
+  createFieldScene,
+  createFlowVortexScene,
+  fieldScenePresets,
+  sceneLookReference,
+} from '../model/field-scenes';
+import { validateMainWorkspaceBindings } from '../model/field-workspace';
+import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
+import type { SpatialRuntimeState } from '../runtime/spatial-state';
+import { createScene, scenePresets } from '../scenes';
+
+function poses(
+  document: ReturnType<typeof createCoherentOrbitalScene>['document'],
+): SpatialRuntimeState['poses'] {
+  const result: Record<string, SpatialRuntimeState['poses'][string]> = {};
+  const visit = (node: FieldObjectDefinition): void => {
+    result[node.id] = { frame: { ...node.frame }, velocity: { ...node.initialVelocity } };
+    if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(document.root);
+  return result;
+}
+
+test('Flow vortex scene has resident tracer ownership and a real velocity-magnitude scalar aggregate', () => {
+  const first = createFlowVortexScene(1234);
+  const second = createFlowVortexScene(1234);
+  const { document, workspace } = first;
+  const index = validateMainWorkspaceBindings(document, workspace);
+  const living = index.get(workspace.experiments.living);
+  expect(living?.kind).toBe('group');
+  if (living?.kind !== 'group') {
+    throw new Error('Expected Living wrapper');
+  }
+  const aggregateId = workspace.experiments.scalarAggregate;
+  if (aggregateId === null) {
+    throw Error('Expected a speed aggregate');
+  }
+  const aggregate = index.get(aggregateId);
+  expect(aggregate?.kind).toBe('group');
+  if (aggregate?.kind !== 'group') {
+    throw new Error('Expected scalar aggregate');
+  }
+  const flow = aggregate.children[0];
+  expect(flow?.kind).toBe('vector-field');
+  if (flow?.kind !== 'vector-field') {
+    throw new Error('Expected native Flow object');
+  }
+  expect(flow.producer).toEqual({
+    kind: 'velocity',
+    kernel: 'vortex',
+    strength: 1.2,
+    scale: 0.9,
+    seed: 1234,
+  });
+  expect(flow.tracers).toMatchObject({ tracerCount: 256, seed: 1234, boundary: 'respawn' });
+  expect(aggregate.aggregate).toMatchObject({
+    kind: 'scalar',
+    units: 'world/scene-second',
+    childOutputs: { [flow.id]: { kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } } },
+  });
+  expect(fieldOutputUnits(index, workspace.modes.living.primary.output)).toBe('world/scene-second');
+  expect(workspace.playback.playing).toBe(true);
+  expect(second.document).toEqual(document);
+  expect(second.workspace).toEqual(workspace);
+  expect(second.document).not.toBe(document);
+});
+
+test('coherent orbital scene links a normalized moving superposition and its density scalar', () => {
+  const { document, workspace } = createCoherentOrbitalScene();
+  const index = validateMainWorkspaceBindings(document, workspace);
+  const aggregateId = workspace.experiments.scalarAggregate;
+  if (aggregateId === null) {
+    throw Error('Expected a density aggregate');
+  }
+  const aggregate = index.get(aggregateId);
+  expect(aggregate?.kind).toBe('group');
+  if (aggregate?.kind !== 'group') {
+    throw new Error('Expected scalar aggregate');
+  }
+  const superposition = aggregate.children[0];
+  expect(superposition?.kind).toBe('group');
+  if (superposition?.kind !== 'group') {
+    throw new Error('Expected coherent superposition');
+  }
+  expect(superposition.aggregate).toEqual({ kind: 'coherent-amplitude', units: 'a0^-3/2' });
+  const orbital = superposition.children[0];
+  expect(orbital?.kind).toBe('complex-field');
+  if (orbital?.kind !== 'complex-field' || orbital.producer.kind !== 'orbital') {
+    throw new Error('Expected native orbital producer');
+  }
+  expect(orbital.producer.terms.map(({ n, l, m }) => [n, l, m])).toEqual([
+    [1, 0, 0],
+    [2, 1, 1],
+  ]);
+  expect(orbital.producer.terms.map(({ coefficient }) => coefficient)).toEqual([
+    [0.2, 0],
+    [0, Math.sqrt(0.96)],
+  ]);
+  expect(
+    orbital.producer.terms.reduce(
+      (norm, { coefficient: [real, imaginary] }) => norm + real ** 2 + imaginary ** 2,
+      0,
+    ),
+  ).toBeCloseTo(1, 14);
+  expect(orbital.producer.slice.bohrPerLocalUnit).toBe(5);
+  expect(orbitalNormalizationStatus(orbital.producer)).toBe('normalized');
+  expect(orbital.producer.modelTimeRate).toBe(1);
+  expect(aggregate.aggregate).toMatchObject({
+    kind: 'scalar',
+    units: 'a0^-3',
+    childOutputs: {
+      [superposition.id]: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+    },
+  });
+  expect(workspace.modes.living.primary).toMatchObject({
+    kind: 'phase-density',
+    output: { object: superposition.id, kind: 'complex', output: 'amplitude' },
+    densityBounds: [0, 0.04 / Math.PI],
+  });
+  expect(workspace.preferredAnalysisSamples).toBe(64);
+  expect(workspace.selection).toEqual(['orbital-wavefunction']);
+  expect(index.get(workspace.selection[0])?.kind).toBe('complex-field');
+  expect(workspace.playback.playing).toBe(true);
+
+  const refs = [workspace.modes.living.primary.output, workspace.modes.living.primary.output];
+  const program = createOrderedFieldProgram(
+    document,
+    index,
+    workspace.experiments,
+    'living',
+    refs.map((ref) => ({ ref, samples: 16, frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 } })),
+    { samples: 16, frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 } },
+  );
+  const state = (time: number): SpatialRuntimeState => ({
+    tick: Math.round(time * 60),
+    time,
+    poses: poses(document),
+  });
+  const atStart = prepareFieldProgram(program, document, state(0), []);
+  const later = prepareFieldProgram(program, document, state(2), []);
+  expect(atStart.descriptors.find((item) => item.kind === 'complex-orbital')).toMatchObject({ modelTime: 0 });
+  expect(later.descriptors.find((item) => item.kind === 'complex-orbital')).toMatchObject({ modelTime: 2 });
+  expect(fieldOutputUnits(index, workspace.modes.living.primary.output)).toBe('a0^-3/2');
+  expect(fieldOutputUnits(index, { object: aggregate.id, kind: 'scalar', output: 'value' })).toBe('a0^-3');
+});
+
+test('both typed scenes survive the versioned recipe codec with all bindings intact', () => {
+  for (const scene of [createFlowVortexScene(987), createCoherentOrbitalScene()]) {
+    const decoded = decodeFieldRecipe(encodeFieldRecipe(scene.document, scene.workspace));
+    expect(decoded.document).toEqual(scene.document);
+    expect(decoded.workspace).toEqual(scene.workspace);
+    expect(decoded.customCode).toEqual([]);
+    validateMainWorkspaceBindings(decoded.document, decoded.workspace);
+  }
+});
+
+test('field scene catalog IDs produce typed preset workspaces and their real Look references', () => {
+  expect(fieldScenePresets.map(({ id, name, group }) => ({ id, name, group }))).toEqual([
+    { id: 'field-vortex', name: 'Vortex with tracers', group: 'Flow fields' },
+    { id: 'orbital-superposition', name: 'Moving orbital superposition', group: 'Complex fields' },
+  ]);
+  for (const preset of fieldScenePresets) {
+    const scene = createFieldScene(preset.id, 321),
+      reference = sceneLookReference(preset.id, 321);
+    expect(scene.workspace.modes.living.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
+    expect(createLook('recommended', reference)).toEqual(scene.workspace.modes.living.look);
+    expect(reference.bounds).toEqual(
+      scene.workspace.scalarPolicies.find(
+        (policy) => policy.output.object === scene.workspace.experiments.scalarAggregate,
+      )?.bounds,
+    );
+  }
+});
+
+test('legacy scene Look references remain sourced from createScene', () => {
+  expect(scenePresets).toHaveLength(23);
+  const legacy = createScene('ring', 51),
+    reference = sceneLookReference('ring', 51);
+  expect(reference.bounds).toEqual(legacy.bounds);
+  expect(createLook('recommended', reference)).toEqual(createLook('recommended', legacy));
+});

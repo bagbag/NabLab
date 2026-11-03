@@ -7,27 +7,31 @@
     "node": ">=26.0.0"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
-    "test": "vitest run --project unit",
-    "test:browser": "pnpm build && vitest run --project browser",
-    "test:all": "pnpm build && vitest run",
-    "test:e2e": "pnpm build && playwright test",
+    "dev": "vp dev --host 127.0.0.1",
+    "build": "vp build",
+    "test": "vp test run --project unit",
+    "test:browser": "vp build && vp test run --project browser",
+    "test:all": "vp build && vp test run",
+    "test:e2e": "vp build && vp exec playwright test",
+    "format": "vp fmt --write",
+    "format:check": "vp fmt --check",
+    "lint": "vp lint source vite.config.ts playwright.config.ts",
     "typecheck:tooling": "tsc -p tsconfig.tooling.json",
     "typecheck:app": "tsc -p tsconfig.app.json",
     "typecheck:worker": "tsc -p tsconfig.worker.json",
     "typecheck": "pnpm typecheck:app && pnpm typecheck:worker && pnpm typecheck:tooling",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vp preview --host 127.0.0.1"
   },
   "dependencies": {
-    "@preact/signals": "2.11.4",
-    "preact": "11.1.1"
+    "@preact/signals": "2.11",
+    "preact": "11.1",
+    "vgpu": "0.6"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
-    "@vitest/browser-playwright": "5.0.5",
-    "typescript": "7.0.2",
-    "vite": "8.3.5",
-    "vitest": "5.0.5"
+    "@playwright/test": "1.64",
+    "@vitest/browser-playwright": "5.0",
+    "typescript": "7.0",
+    "vite-plus": "1.4",
+    "vitest": "5.0"
   }
 }

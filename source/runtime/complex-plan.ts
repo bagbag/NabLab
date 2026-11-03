@@ -1,0 +1,85 @@
+import { validateCompositionFrame, type CompositionFrame } from '../composition';
+import {
+  complexUnits,
+  dot3,
+  validateComplexProducer,
+  type ComplexProducer,
+  type ComplexUnits,
+  type Vec3,
+} from '../model/complex-field';
+
+export type ComplexPlan = Readonly<{ units: ComplexUnits; records: ArrayBuffer; count: number }>;
+// Matches ComplexTerm in complex-field.wgsl: header, coefficient/frequencies, origin, dx, dy.
+export const complexTermBytes = 80;
+
+/** Frame is resolved by the sole spatial/runtime owner, not read from a second tree. */
+export function packComplexProducer(producer: ComplexProducer, worldFrame: CompositionFrame): ComplexPlan {
+  validateComplexProducer(producer);
+  validateCompositionFrame(worldFrame);
+  const c = Math.cos(worldFrame.rotation) / worldFrame.size;
+  const s = Math.sin(worldFrame.rotation) / worldFrame.size;
+  const localOrigin = [-c * worldFrame.x - s * worldFrame.y, s * worldFrame.x - c * worldFrame.y] as const;
+  const count = producer.kind === 'orbital' ? producer.terms.length : 1;
+  const records = new ArrayBuffer(count * complexTermBytes),
+    view = new DataView(records);
+  let origin: Vec3 = [localOrigin[0], localOrigin[1], 0],
+    dx: Vec3 = [c, -s, 0],
+    dy: Vec3 = [s, c, 0];
+  if (producer.kind === 'orbital') {
+    const { slice, orientation } = producer,
+      scale = slice.bohrPerLocalUnit;
+    const rotateBack = (p: Vec3): Vec3 => [
+      dot3(p, orientation[0]),
+      dot3(p, orientation[1]),
+      dot3(p, orientation[2]),
+    ];
+    const coordinate = (i: number): number =>
+      slice.originBohr[i] + scale * (slice.right[i] * localOrigin[0] - slice.up[i] * localOrigin[1]);
+    const point: Vec3 = [coordinate(0), coordinate(1), coordinate(2)];
+    origin = rotateBack(point);
+    dx = rotateBack([
+      scale * (slice.right[0] * c + slice.up[0] * s),
+      scale * (slice.right[1] * c + slice.up[1] * s),
+      scale * (slice.right[2] * c + slice.up[2] * s),
+    ]);
+    dy = rotateBack([
+      scale * (slice.right[0] * s - slice.up[0] * c),
+      scale * (slice.right[1] * s - slice.up[1] * c),
+      scale * (slice.right[2] * s - slice.up[2] * c),
+    ]);
+  }
+  const f32 = (offset: number, value: number): void => {
+    const packed = Math.fround(value);
+    if (!Number.isFinite(packed) || (value !== 0 && packed === 0)) {
+      throw new Error('Complex input is outside nonzero finite Float32 range');
+    }
+    view.setFloat32(offset, packed, true);
+  };
+  for (let i = 0; i < count; i++) {
+    const offset = i * complexTermBytes,
+      term = producer.kind === 'orbital' ? producer.terms[i] : undefined;
+    view.setUint32(offset, producer.kind === 'orbital' ? 0 : producer.geometry === 'plane' ? 1 : 2, true);
+    view.setInt32(offset + 4, term?.n ?? 0, true);
+    view.setInt32(offset + 8, term?.l ?? 0, true);
+    view.setInt32(offset + 12, term?.m ?? 0, true);
+    const coefficient = term
+      ? term.coefficient
+      : producer.kind === 'complex-wave'
+        ? producer.coefficient
+        : [0, 0];
+    f32(offset + 16, coefficient[0]);
+    f32(offset + 20, coefficient[1]);
+    f32(offset + 24, producer.kind === 'complex-wave' ? producer.angularFrequency : 0);
+    f32(offset + 28, producer.kind === 'complex-wave' ? producer.wavenumber : 0);
+    for (const [lane, vector] of [
+      [32, origin],
+      [48, dx],
+      [64, dy],
+    ] as const) {
+      for (let axis = 0; axis < 3; axis++) {
+        f32(offset + lane + 4 * axis, vector[axis]);
+      }
+    }
+  }
+  return { units: complexUnits(producer), records, count };
+}

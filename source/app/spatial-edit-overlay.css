@@ -1,0 +1,47 @@
+.spatial-edit-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: transparent;
+}
+
+.spatial-edit-overlay__bounds {
+  fill: #70dfc40b;
+  stroke: #a3e9dbb0;
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.spatial-edit-overlay__member {
+  fill: transparent;
+  stroke: #a3e9dbb0;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.spatial-edit-overlay__line {
+  fill: none;
+  stroke: #dce9ff88;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.spatial-edit-overlay__handle {
+  stroke: #dce9ff;
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.spatial-edit-overlay__handle--move {
+  fill: #172539;
+}
+
+.spatial-edit-overlay__handle--size {
+  fill: #70dfc4;
+}
+
+.spatial-edit-overlay__handle--rotate {
+  fill: #a697ff;
+}

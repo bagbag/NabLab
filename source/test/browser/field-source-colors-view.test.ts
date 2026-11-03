@@ -1,0 +1,369 @@
+import type { Buffer, Texture } from 'vgpu/core';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+
+import { mixSourceColors, sourceColorHex, sourceColorMixModes } from '../../colors';
+import type { FieldSource } from '../../field';
+import { createLook } from '../../looks';
+import {
+  validateFieldDocument,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+  type ScalarFieldObject,
+} from '../../model/field-document';
+import { scalarObjectDefaults } from '../../model/scalar-document';
+import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
+import {
+  createOrderedFieldProgram,
+  prepareFieldProgram,
+  prepareFieldScalarDiagnostics,
+} from '../../runtime/field-plan';
+import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
+import { createFieldWebGpuQueries, type FieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
+import {
+  createFieldWebGpuView,
+  type FieldWebGpuView,
+  type FieldViewRequest,
+} from '../../runtime/field-webgpu-view';
+import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
+import { createSpatialState } from '../../runtime/spatial-state';
+import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+
+let context: WebGpuContext | undefined,
+  renderer: FieldWebGpuView | undefined,
+  evaluator: FieldWebGpu | undefined,
+  queries: FieldWebGpuQueries | undefined;
+const owned: (Buffer | Texture)[] = [];
+afterEach(() => {
+  vi.restoreAllMocks();
+  renderer?.dispose();
+  evaluator?.dispose();
+  queries?.dispose();
+  owned.splice(0).forEach((resource) => resource.destroy());
+  context?.dispose();
+  context = undefined;
+  renderer = undefined;
+  evaluator = undefined;
+  queries = undefined;
+});
+const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
+const group = (
+  id: string,
+  children: readonly FieldObjectDefinition[],
+  gain: number | null = null,
+): FieldGroupDefinition => ({
+  ...base(id),
+  kind: 'group',
+  children,
+  memberMotion: { mode: 'still' },
+  aggregate:
+    gain === null ? null : { kind: 'scalar', units: 'legacy-value', method: 'sum', gain, offset: 0.5 },
+});
+async function setup(custom = false) {
+  context = await createWebGpuContext();
+  renderer = await createFieldWebGpuView(context);
+  evaluator = createFieldWebGpu(context);
+  const a: ScalarFieldObject = {
+    ...base('gaussian'),
+    frame: { x: 0.4, y: 0.5, size: 0.2, rotation: 0 },
+    kind: 'field',
+    gain: 0.7,
+    offset: -0.1,
+    color: '#ff8a65',
+    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  };
+  const b: ScalarFieldObject = {
+    ...base('second'),
+    frame: { x: 0.6, y: 0.45, size: 0.4, rotation: custom ? 0.3 : 0 },
+    kind: 'field',
+    gain: -0.4,
+    offset: -0.15,
+    producer: {
+      kind: 'influence',
+      formula: custom ? 'custom' : 'wave',
+      code: custom ? 'return x-y;' : '',
+      softness: 0.12,
+    },
+  };
+  const paint: ScalarFieldObject = {
+    ...base('painted'),
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'painted', samples: 2, values: [0, 1, 1, 0] },
+  };
+  const document: FieldDocument = {
+    format: 'field-explorer',
+    version: 2,
+    root: group('document', [
+      paint,
+      group('living', [group('aggregate', [a, group('nested', [b], 1.25)], -0.8)]),
+    ]),
+  };
+  const index = validateFieldDocument(document, {
+    painted: 'painted',
+    living: 'living',
+    scalarAggregate: 'aggregate',
+  });
+  const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
+  const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
+  const program = createOrderedFieldProgram(
+    document,
+    index,
+    { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
+    'living',
+    [{ ref, samples: 2, frame }],
+    { samples: 2, frame },
+  );
+  const prepared = prepareFieldProgram(
+    program,
+    document,
+    { ...createSpatialState(document.root), time: 1.3, tick: 78 },
+    custom ? [{ job: 0, id: b.id, wordOffset: 0, samples: 2 }] : [],
+  );
+  let inputs: GPUBuffer | undefined;
+  const raw = [-0.2, 0.7, -0.6, 0.4];
+  if (custom) {
+    const input = context.device.createBuffer({ size: 16, usage: ['storage', 'copy_dst'] });
+    input.write(new Float32Array(raw));
+    owned.push(input);
+    inputs = input.gpu;
+  }
+  const token = await evaluator.stage(prepareFieldWgsl(prepared), inputs);
+  evaluator.accept(token);
+  const root = evaluator.committedOutput(0);
+  const preparation = prepareFieldDisplayWgsl(
+    prepared,
+    0,
+    prepareFieldScalarDiagnostics(document, index, program, 0),
+  );
+  const texture = context.device.createTexture({
+    kind: '2d',
+    size: [65, 65],
+    format: context.capabilities.canvasFormat,
+    usage: ['copy_dst', 'copy_src', 'render_attachment'],
+  });
+  owned.push(texture);
+  const request: FieldViewRequest = {
+    output: ref,
+    look: createLook('source-colors'),
+    colorBounds: { min: -2, max: 2 },
+    camera: { x: 0.5, y: 0.5, zoom: 1 },
+    raster: { cssWidth: 65, cssHeight: 65, width: 65, height: 65 },
+    analyticDisplay: {
+      root,
+      preparation,
+      parameters: evaluator.committedParameters(),
+      inputs,
+      sources: [a, b],
+    },
+  };
+  const values = (x: number, y: number) => {
+    const first = (Math.exp(-(((x - 0.4) / 0.2) ** 2 + ((y - 0.5) / 0.2) ** 2)) - 0.1) * 0.7;
+    const secondRaw = custom
+      ? raw[0] * (1 - x) * (1 - y) + raw[1] * x * (1 - y) + raw[2] * (1 - x) * y + raw[3] * x * y
+      : 0.5 + 0.5 * Math.sin(6 * ((x - 0.6) / 0.4) - 1.3);
+    return [
+      Math.fround(first * Math.fround(-0.8)),
+      Math.fround(Math.fround((secondRaw - 0.15) * -0.4) * 1.25 * Math.fround(-0.8)),
+    ];
+  };
+  return { root, request, texture, sources: [a, b], values, preparation, renderer, context, evaluator };
+}
+const sample = async (texture: Texture, x: number, y: number) => [
+  ...new Uint8Array(
+    await texture.read({ mipLevel: 0, region: { origin: [x, y, 0], size: [1, 1, 1] } }),
+  ).slice(0, 4),
+];
+function oracle(
+  values: number[],
+  sources: readonly ScalarFieldObject[],
+  mode: (typeof sourceColorMixModes)[number],
+) {
+  const constants: FieldSource[] = values.map((value, i) => ({
+    id: sources[i].id,
+    name: sources[i].id,
+    x: 0.5,
+    y: 0.5,
+    vx: 0,
+    vy: 0,
+    radius: 0.5,
+    strength: value,
+    shape: 'custom',
+    code: '',
+    evaluate: () => 1,
+    color: sourceColorHex(sources[i]),
+  }));
+  return mixSourceColors(constants, 2, 0, mode).slice(0, 4);
+}
+
+test('all six analytic mixes match existing CPU color semantics; coarse analysis does not cap detail', async () => {
+  const s = await setup();
+  const points = [
+    [32, 32],
+    [22, 32],
+    [42, 26],
+    [18, 40],
+  ] as const;
+  const writes = vi.spyOn(s.context.device.gpu.queue, 'writeBuffer');
+  for (const mode of sourceColorMixModes) {
+    const request = { ...s.request, look: { ...s.request.look, mixMode: mode } };
+    await s.renderer.render(s.root, request, () => s.texture.gpu);
+    const strictPixels: number[][] = [];
+    for (const [x, y] of points) {
+      const world = viewCssToWorld(createViewTransform(request.camera, request.raster), {
+        x: x + 0.5,
+        y: y + 0.5,
+      });
+      const expected = oracle(s.values(world.x, world.y), s.sources, mode);
+      const actual = await sample(s.texture, x, y);
+      actual.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
+      strictPixels.push(actual);
+    }
+    const beforeNative = s.renderer.stats;
+    await s.renderer.renderNative(s.root, request, () => s.texture.gpu);
+    for (const [index, [x, y]] of points.entries()) {
+      expect(await sample(s.texture, x, y)).toEqual(strictPixels[index]);
+    }
+    expect(s.renderer.stats.privateFrameAllocations).toBe(beforeNative.privateFrameAllocations);
+    expect(s.renderer.stats.presentationCopies).toBe(beforeNative.presentationCopies);
+  }
+  expect(s.renderer.stats.compileCount).toBe(6);
+  await s.renderer.render(
+    s.root,
+    { ...s.request, look: { ...s.request.look, mixMode: 'weighted' } },
+    () => s.texture.gpu,
+  );
+  const corners = [
+    [0, 0],
+    [1, 0],
+    [0, 1],
+    [1, 1],
+  ].map(([x, y]) => s.values(x, y));
+  const sampled = corners[0].map((_, i) => corners.reduce((sum, value) => sum + value[i] / 4, 0));
+  const sampledColor = oracle(sampled, s.sources, 'weighted');
+  const actual = await sample(s.texture, 32, 32);
+  expect(Math.max(...actual.map((value, i) => Math.abs(value - sampledColor[i])))).toBeGreaterThan(20);
+  expect(
+    writes.mock.calls.some(
+      ([buffer]) => buffer === s.root.buffer || buffer === s.request.analyticDisplay!.parameters,
+    ),
+  ).toBe(false);
+  expect(s.renderer.stats).toMatchObject({ fieldMaterializeCount: 0, readbackBytes: 0, nativeCpuSamples: 0 });
+});
+
+test('palette/camera metadata reuses one variant; rejected/aborted stages retain prior pixels and loans', async () => {
+  const s = await setup();
+  await s.renderer.render(s.root, s.request, () => s.texture.gpu);
+  const before = await sample(s.texture, 32, 32),
+    count = s.renderer.stats.renderCount;
+  await expect(
+    s.renderer.stage(s.root, {
+      ...s.request,
+      analyticDisplay: { ...s.request.analyticDisplay!, root: { ...s.root } },
+    }),
+  ).rejects.toThrow(/exact borrowed/);
+  const abandoned = await s.renderer.stage(s.root, {
+    ...s.request,
+    analyticDisplay: {
+      ...s.request.analyticDisplay!,
+      sources: [{ id: s.sources[0].id, color: '#00ff00' }, s.sources[1]],
+    },
+  });
+  expect(await sample(s.texture, 32, 32)).toEqual(before);
+  s.renderer.abort(abandoned);
+  expect(s.renderer.stats.renderCount).toBe(count);
+  const bad = { ...s.preparation, code: s.preparation.code + '\nthis is invalid WGSL;' };
+  await expect(
+    s.renderer.stage(s.root, {
+      ...s.request,
+      analyticDisplay: { ...s.request.analyticDisplay!, preparation: bad },
+    }),
+  ).rejects.toThrow();
+  expect(await sample(s.texture, 32, 32)).toEqual(before);
+  const destroyed = s.context.device.createBuffer({
+    size: s.preparation.params.byteLength,
+    usage: ['storage'],
+  });
+  destroyed.destroy();
+  await expect(
+    s.renderer.stage(s.root, {
+      ...s.request,
+      analyticDisplay: { ...s.request.analyticDisplay!, parameters: destroyed.gpu },
+    }),
+  ).rejects.toThrow();
+  expect(await sample(s.texture, 32, 32)).toEqual(before);
+  await s.renderer.render(
+    s.root,
+    {
+      ...s.request,
+      camera: { x: 0.45, y: 0.5, zoom: 1.2 },
+      analyticDisplay: {
+        ...s.request.analyticDisplay!,
+        sources: [{ id: s.sources[0].id, color: '#00ff00' }, s.sources[1]],
+      },
+    },
+    () => s.texture.gpu,
+  );
+  expect(s.renderer.stats.compileCount).toBe(6);
+  const ineligible = {
+    ...s.preparation,
+    scalarDiagnostics: { eligible: false as const, reason: 'typed source attribution unavailable' },
+  };
+  await expect(
+    s.renderer.stage(s.root, {
+      ...s.request,
+      analyticDisplay: { ...s.request.analyticDisplay!, preparation: ineligible },
+    }),
+  ).rejects.toThrow(/typed source attribution/);
+  expect(s.context.status).toBe('alive');
+});
+
+test('analytic custom raw input reconstructs the actual job lattice despite a different producer frame', async () => {
+  const s = await setup(true);
+  expect(s.preparation.residentInputs[0].frame).toEqual(s.root.frame);
+  await s.renderer.render(s.root, s.request, () => s.texture.gpu);
+  for (const [x, y] of [
+    [18, 22],
+    [32, 32],
+    [44, 39],
+  ]) {
+    const world = viewCssToWorld(createViewTransform(s.request.camera, s.request.raster), {
+      x: x + 0.5,
+      y: y + 0.5,
+    });
+    const actual = await sample(s.texture, x, y),
+      expected = oracle(s.values(world.x, world.y), s.sources, 'weighted');
+    actual.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
+  }
+});
+
+test('analytic coloring retains actual classic MS geometry and camera-only redraw reuses it', async () => {
+  const s = await setup();
+  queries = await createFieldWebGpuQueries(s.context);
+  const query = { root: s.root, selection: { kind: 'scalar' as const, output: 'value' as const } };
+  const summary = await queries.summarize(query);
+  expect(summary.available).toBe(true);
+  const threshold = (summary.min! + summary.max!) / 2;
+  const cell = await queries.inspectCell(query, [0, 0], threshold, 'center');
+  expect(cell.segmentCount).toBeGreaterThan(0);
+  const input: FieldViewRequest = {
+    ...s.request,
+    numericBounds: { min: summary.min!, max: summary.max! },
+    scalarPolicy: {
+      output: s.request.output as Extract<FieldViewRequest['output'], { kind: 'scalar' }>,
+      threshold,
+      bounds: { min: summary.min!, max: summary.max! },
+      ambiguity: 'center',
+    },
+    look: { ...s.request.look, overlays: { ...s.request.look.overlays, contour: true } },
+  };
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const segment = cell.segments![0],
+    point = { x: (segment[0][0] + segment[1][0]) / 2, y: (segment[0][1] + segment[1][1]) / 2 };
+  const pixel = viewWorldToCss(createViewTransform(input.camera, input.raster), point);
+  expect(await sample(s.texture, Math.floor(pixel.x), Math.floor(pixel.y))).toEqual([117, 241, 209, 255]);
+  expect(s.renderer.stats.contourComputeCount).toBe(1);
+  await s.renderer.render(s.root, { ...input, camera: { x: 0.45, y: 0.5, zoom: 1.2 } }, () => s.texture.gpu);
+  expect(s.renderer.stats.contourComputeCount).toBe(1);
+});

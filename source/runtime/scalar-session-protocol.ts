@@ -1,9 +1,23 @@
+import type { FieldGeneration } from '../model/field-generation';
 import type { ScalarDocument } from '../model/scalar-document';
-import type { FieldGeneration } from './custom-input';
-import type { ScalarGpuCellInspection, ScalarGpuCapabilities, ScalarGpuStats, ScalarGpuSummary, ScalarGpuView } from './scalar-gpu';
+import type {
+  ScalarGpuCellInspection,
+  ScalarGpuCapabilities,
+  ScalarGpuStats,
+  ScalarGpuSummary,
+  ScalarGpuView,
+} from './scalar-gpu';
 import type { ScalarRuntimeState } from './scalar-state';
 
-export type ScalarSessionErrorCode = 'busy' | 'disposed' | 'capability' | 'execution' | 'view' | 'context-lost';
+export { sameFieldGeneration } from '../model/field-generation';
+
+export type ScalarSessionErrorCode =
+  | 'busy'
+  | 'disposed'
+  | 'capability'
+  | 'execution'
+  | 'view'
+  | 'context-lost';
 export type ScalarSessionFailure = Readonly<{ code: ScalarSessionErrorCode; message: string }>;
 export type ScalarSessionCommit = Readonly<{
   generation: FieldGeneration;
@@ -25,7 +39,10 @@ export type ScalarSessionCellInspection = Readonly<{
   ambiguity: 'center' | 'high' | 'low';
   decision: ScalarGpuCellInspection;
 }>;
-export type ScalarSessionViewResult = Readonly<{ generation: FieldGeneration; stats: Readonly<ScalarGpuStats> }>;
+export type ScalarSessionViewResult = Readonly<{
+  generation: FieldGeneration;
+  stats: Readonly<ScalarGpuStats>;
+}>;
 export type ScalarSessionEvent =
   | { kind: 'commit'; commit: ScalarSessionCommit }
   | { kind: 'error'; failure: ScalarSessionFailure; generation: FieldGeneration }
@@ -47,12 +64,23 @@ export type ScalarSessionReply =
   | { kind: 'disposed'; session: number }
   | { kind: 'ready'; session: number; capabilities: ScalarGpuCapabilities }
   | { kind: 'init-error'; session: number; failure: ScalarSessionFailure }
-  | { kind: 'result'; session: number; id: number; result: ScalarSessionCommit | ScalarSessionGather | ScalarSessionViewResult | ScalarSessionCellInspection }
-  | { kind: 'rejected'; session: number; id: number; failure: ScalarSessionFailure; generation: FieldGeneration }
+  | {
+      kind: 'result';
+      session: number;
+      id: number;
+      result:
+        | ScalarSessionCommit
+        | ScalarSessionGather
+        | ScalarSessionViewResult
+        | ScalarSessionCellInspection;
+    }
+  | {
+      kind: 'rejected';
+      session: number;
+      id: number;
+      failure: ScalarSessionFailure;
+      generation: FieldGeneration;
+    }
   | { kind: 'need-custom'; session: number; connection: number }
   | { kind: 'drop-custom'; session: number; connection: number }
   | { kind: 'context-lost'; session: number; failure: ScalarSessionFailure; generation: FieldGeneration };
-
-export function sameFieldGeneration(a: FieldGeneration | undefined, b: FieldGeneration): boolean {
-  return !!a && a.session === b.session && a.document === b.document && a.tick === b.tick;
-}

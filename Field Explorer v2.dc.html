@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#0a0f1c;overflow:hidden}
+a{color:#5eead4}a:hover{color:#99f6e4}
+input[type=range]{accent-color:#5eead4}
+</style>
+</helmet>
+<div ref="{{ rootRef }}" style="position:fixed;inset:0;overflow:hidden;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#e2e8f0;font-size:13px;background:{{ rootBg }}">
+  <div style="position:absolute;inset:0;transform-origin:50% 50%;transform:{{ stageTransform }}">
+    <canvas ref="{{ fieldRef }}" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
+    <canvas ref="{{ bloomRef }}" style="position:absolute;inset:0;width:100%;height:100%;filter:blur(30px) saturate(1.4);mix-blend-mode:screen;pointer-events:none;opacity:{{ bloomOpacity }}"></canvas>
+    <canvas ref="{{ trailRef }}" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas>
+    <canvas ref="{{ overlayRef }}" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:{{ cursor }}"></canvas>
+  </div>
+  <div style="position:absolute;inset:0;pointer-events:none;background:{{ vignette }};opacity:{{ vignetteOpacity }}"></div>
+  <div ref="{{ grainRef }}" style="position:absolute;inset:0;pointer-events:none;background-size:160px 160px;mix-blend-mode:{{ grainBlend }};opacity:{{ grainOpacity }}"></div>
+
+  <sc-if value="{{ showUI }}" hint-placeholder-val="{{ true }}">
+    <div style="position:absolute;top:16px;left:16px;right:{{ rightInset }};display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;pointer-events:none">
+      <div style="pointer-events:auto;background:rgba(12,18,32,0.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(148,163,184,0.14);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.35);padding:8px 14px;display:flex;flex-direction:column;gap:1px;min-width:150px">
+        <div style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#7c8aa3">Field Explorer</div>
+        <div style="font-size:15px;font-weight:600">{{ sceneName }}</div>
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#7c8aa3">seed {{ seed }}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start">
+        <div style="pointer-events:auto;background:rgba(12,18,32,0.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(148,163,184,0.14);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.35);padding:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          <div style="display:flex;gap:2px">
+            <sc-for list="{{ tools }}" as="item" hint-placeholder-count="5">
+              <button onClick="{{ item.onClick }}" title="{{ item.title }}" style="background:{{ item.bg }};color:{{ item.color }};border:none;padding:7px 10px;border-radius:7px;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer;display:flex;gap:6px;align-items:center">{{ item.label }}<span style="font-family:'IBM Plex Mono',monospace;font-size:10px;opacity:0.45">{{ item.key }}</span></button>
+            </sc-for>
+          </div>
+          <div style="width:1px;align-self:stretch;background:rgba(148,163,184,0.16)"></div>
+          <div style="display:flex;gap:2px;align-items:center">
+            <button onClick="{{ togglePause }}" style="background:transparent;color:#e2e8f0;border:none;padding:7px 10px;border-radius:7px;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer;min-width:58px" style-hover="background:rgba(148,163,184,0.12)">{{ pauseLabel }}</button>
+            <button onClick="{{ step }}" style="background:transparent;color:#cbd5e1;border:none;padding:7px 10px;border-radius:7px;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer;opacity:{{ stepOpacity }}" style-hover="background:rgba(148,163,184,0.12)">Step</button>
+            <label style="display:flex;align-items:center;gap:8px;padding:0 8px;color:#7c8aa3;font-size:12px">Speed<input type="range" min="0" max="3" step="0.05" value="{{ speed }}" onInput="{{ onSpeed }}" style="width:80px"><span style="font-family:'IBM Plex Mono',monospace;color:#5eead4;width:32px">{{ speedLabel }}</span></label>
+          </div>
+          <div style="width:1px;align-self:stretch;background:rgba(148,163,184,0.16)"></div>
+          <div style="display:flex;gap:2px">
+            <button onClick="{{ fitView }}" style="background:transparent;color:#cbd5e1;border:none;padding:7px 10px;border-radius:7px;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer" style-hover="background:rgba(148,163,184,0.12)">Fit</button>
+            <button onClick="{{ undo }}" title="Undo" style="background:transparent;color:#cbd5e1;border:none;padding:7px 9px;border-radius:7px;font:500 14px 'IBM Plex Sans',sans-serif;cursor:pointer;opacity:{{ undoOpacity }}" style-hover="background:rgba(148,163,184,0.12)">↶</button>
+            <button onClick="{{ redo }}" title="Redo" style="background:transparent;color:#cbd5e1;border:none;padding:7px 9px;border-radius:7px;font:500 14px 'IBM Plex Sans',sans-serif;cursor:pointer;opacity:{{ redoOpacity }}" style-hover="background:rgba(148,163,184,0.12)">↷</button>
+          </div>
+          <div style="width:1px;align-self:stretch;background:rgba(148,163,184,0.16)"></div>
+          <div style="display:flex;gap:2px">
+            <button onClick="{{ exportPng }}" style="background:transparent;color:#cbd5e1;border:none;padding:7px 10px;border-radius:7px;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer" style-hover="background:rgba(148,163,184,0.12)">Export PNG</button>
+            <button onClick="{{ toggleZen }}" style="background:transparent;color:#cbd5e1;border:none;padding:7px 10px;border-radius:7px;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer;display:flex;gap:6px;align-items:center" style-hover="background:rgba(148,163,184,0.12)">Zen<span style="font-family:'IBM Plex Mono',monospace;font-size:10px;opacity:0.45">Z</span></button>
+          </div>
+        </div>
+        <sc-if value="{{ showAddBar }}" hint-placeholder-val="{{ false }}">
+          <div style="pointer-events:auto;background:rgba(12,18,32,0.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(148,163,184,0.14);border-radius:10px;padding:4px;display:flex;gap:2px;align-items:center">
+            <sc-for list="{{ addTypes }}" as="item" hint-placeholder-count="5">
+              <button onClick="{{ item.onClick }}" style="background:{{ item.bg }};color:{{ item.color }};border:none;padding:6px 10px;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">{{ item.label }}</button>
+            </sc-for>
+            <span style="padding:0 10px;font-size:11px;color:#7c8aa3">click to place · shift = negative · right-click removes</span>
+          </div>
+        </sc-if>
+        <sc-if value="{{ showPaintBar }}" hint-placeholder-val="{{ false }}">
+          <div style="pointer-events:auto;background:rgba(12,18,32,0.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(148,163,184,0.14);border-radius:10px;padding:4px 4px 4px 12px;display:flex;gap:10px;align-items:center">
+            <label style="display:flex;align-items:center;gap:8px;color:#cbd5e1;font-size:12px">Brush<input type="range" min="0.04" max="0.4" step="0.01" value="{{ brush }}" onInput="{{ onBrush }}" style="width:90px"></label>
+            <span style="font-size:11px;color:#7c8aa3">drag to raise · shift or right-drag to lower</span>
+            <button onClick="{{ clearPaint }}" style="background:transparent;color:#cbd5e1;border:none;padding:6px 10px;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer" style-hover="background:rgba(148,163,184,0.12)">Clear paint</button>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+
+    <sc-if value="{{ drawerOpen }}" hint-placeholder-val="{{ true }}">
+      <div style="position:absolute;top:16px;right:16px;bottom:16px;width:320px;background:rgba(12,18,32,0.8);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(148,163,184,0.14);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;overflow:hidden">
+        <div style="display:flex;align-items:center;gap:2px;padding:8px;border-bottom:1px solid rgba(148,163,184,0.12)">
+          <sc-for list="{{ tabs }}" as="item" hint-placeholder-count="4">
+            <button onClick="{{ item.onClick }}" style="flex:1;background:{{ item.bg }};color:{{ item.color }};border:none;padding:7px 0;border-radius:7px;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer">{{ item.label }}</button>
+          </sc-for>
+          <button onClick="{{ toggleDrawer }}" title="Hide panel" style="background:transparent;color:#7c8aa3;border:none;padding:7px 9px;border-radius:7px;font:500 14px 'IBM Plex Sans',sans-serif;cursor:pointer" style-hover="background:rgba(148,163,184,0.12)">»</button>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:20px">
+
+          <sc-if value="{{ tabLook }}" hint-placeholder-val="{{ true }}">
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#7c8aa3">Render</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px;background:rgba(148,163,184,0.08);padding:3px;border-radius:9px">
+                <sc-for list="{{ renders }}" as="item" hint-placeholder-count="4">
+                  <button onClick="{{ item.onClick }}" style="background:{{ item.bg }};color:{{ item.color }};border:none;padding:7px 0;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">{{ item.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#7c8aa3">Palette</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <sc-for list="{{ palettes }}" as="item" hint-placeholder-count="4">
+                  <button onClick="{{ item.onClick }}" style="background:rgba(148,163,184,0.06);border:1px solid {{ item.border }};border-radius:9px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:6px;text-align:left">
+                    <div style="height:22px;border-radius:5px;background:{{ item.gradient }}"></div>
+                    <div style="font:500 12px 'IBM Plex Sans',sans-serif;color:#cbd5e1;padding-left:2px">{{ item.name }}</div>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#7c8aa3">Contours</div>
+              <div style="display:flex;gap:2px;background:rgba(148,163,184,0.08);padding:3px;border-radius:9px">
+                <sc-for list="{{ contourStyles }}" as="item" hint-placeholder-count="4">
+                  <button onClick="{{ item.onClick }}" style="flex:1;background:{{ item.bg }};color:{{ item.color }};border:none;padding:6px 0;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">{{ item.label }}</button>
+                </sc-for>
+              </div>
+              <label style="display:flex;align-items:center;gap:10px;color:#cbd5e1">Levels<input type="range" min="0" max="16" step="1" value="{{ levels }}" onInput="{{ onLevels }}" style="flex:1"><span style="font-family:'IBM Plex Mono',monospace;color:#5eead4;width:32px;text-align:right">{{ levels }}</span></label>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#7c8aa3">Terrain</div>
+              <label style="display:flex;align-items:center;gap:10px;color:#cbd5e1">Tilt<input type="range" min="0" max="60" step="1" value="{{ tilt }}" onInput="{{ onTilt }}" style="flex:1"><span style="font-family:'IBM Plex Mono',monospace;color:#5eead4;width:32px;text-align:right">{{ tiltLabel }}</span></label>
+              <label style="display:flex;align-items:center;gap:10px;color:#cbd5e1">Depth<input type="range" min="0" max="3" step="0.05" value="{{ depth }}" onInput="{{ onDepth }}" style="flex:1"><span style="font-family:'IBM Plex Mono',monospace;color:#5eead4;width:32px;text-align:right">{{ depthLabel }}</span></label>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ tabLayers }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;flex-direction:column;gap:2px">
+              <sc-for list="{{ layerRows }}" as="item" hint-placeholder-count="7">
+                <button onClick="{{ item.onClick }}" style="display:flex;align-items:center;gap:12px;background:transparent;border:none;padding:10px 8px;border-radius:8px;cursor:pointer;text-align:left;color:{{ item.color }}" style-hover="background:rgba(148,163,184,0.08)">
+                  <span style="width:28px;height:16px;border-radius:8px;background:{{ item.track }};position:relative;flex:none"><span style="position:absolute;top:2px;left:{{ item.knob }};width:12px;height:12px;border-radius:6px;background:#e2e8f0"></span></span>
+                  <span style="flex:1;font:500 13px 'IBM Plex Sans',sans-serif">{{ item.name }}</span>
+                  <span style="font-size:11px;color:#7c8aa3">{{ item.hint }}</span>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ tabMotion }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#7c8aa3">Flow</div>
+              <div style="display:flex;gap:2px;background:rgba(148,163,184,0.08);padding:3px;border-radius:9px">
+                <sc-for list="{{ flows }}" as="item" hint-placeholder-count="4">
+                  <button onClick="{{ item.onClick }}" style="flex:1;background:{{ item.bg }};color:{{ item.color }};border:none;padding:6px 0;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">{{ item.label }}</button>
+                </sc-for>
+              </div>
+              <label style="display:flex;align-items:center;gap:10px;color:#cbd5e1">Swirl<input type="range" min="0" max="1.5" step="0.05" value="{{ swirl }}" onInput="{{ onSwirl }}" style="flex:1"><span style="font-family:'IBM Plex Mono',monospace;color:#5eead4;width:32px;text-align:right">{{ swirlLabel }}</span></label>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:2px">
+              <sc-for list="{{ motionRows }}" as="item" hint-placeholder-count="6">
+                <button onClick="{{ item.onClick }}" style="display:flex;align-items:center;gap:12px;background:transparent;border:none;padding:10px 8px;border-radius:8px;cursor:pointer;text-align:left;color:{{ item.color }}" style-hover="background:rgba(148,163,184,0.08)">
+                  <span style="width:28px;height:16px;border-radius:8px;background:{{ item.track }};position:relative;flex:none"><span style="position:absolute;top:2px;left:{{ item.knob }};width:12px;height:12px;border-radius:6px;background:#e2e8f0"></span></span>
+                  <span style="flex:1;font:500 13px 'IBM Plex Sans',sans-serif">{{ item.name }}</span>
+                  <span style="font-size:11px;color:#7c8aa3">{{ item.hint }}</span>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ tabField }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#7c8aa3">Symmetry</div>
+              <div style="display:flex;gap:2px;background:rgba(148,163,184,0.08);padding:3px;border-radius:9px">
+                <sc-for list="{{ symmetries }}" as="item" hint-placeholder-count="4">
+                  <button onClick="{{ item.onClick }}" style="flex:1;background:{{ item.bg }};color:{{ item.color }};border:none;padding:6px 0;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">{{ item.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:14px">
+              <label style="display:flex;flex-direction:column;gap:6px;color:#cbd5e1"><span style="display:flex;justify-content:space-between">Falloff<span style="font-family:'IBM Plex Mono',monospace;color:#5eead4">{{ falloffLabel }}</span></span><input type="range" min="0.4" max="2.2" step="0.05" value="{{ falloff }}" onInput="{{ onFalloff }}"></label>
+              <div style="display:flex;flex-direction:column;gap:6px;color:#cbd5e1">Combine
+                <div style="display:flex;gap:2px;background:rgba(148,163,184,0.08);padding:3px;border-radius:9px">
+                  <sc-for list="{{ combines }}" as="item" hint-placeholder-count="3">
+                    <button onClick="{{ item.onClick }}" style="flex:1;background:{{ item.bg }};color:{{ item.color }};border:none;padding:6px 0;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">{{ item.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="font-size:12px;color:#7c8aa3;line-height:1.5;text-wrap:pretty">{{ chargeCount }} sources in the scene.</div>
+            </div>
+            <div style="border-top:1px solid rgba(148,163,184,0.12);padding-top:12px;display:flex;flex-direction:column;gap:12px">
+              <button onClick="{{ toggleAdvanced }}" style="background:transparent;border:none;color:#7c8aa3;font:500 11px 'IBM Plex Sans',sans-serif;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;text-align:left;padding:0;display:flex;justify-content:space-between">Advanced<span>{{ advancedArrow }}</span></button>
+              <sc-if value="{{ advancedOpen }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;flex-direction:column;gap:6px;color:#cbd5e1">Grid resolution
+                  <div style="display:flex;gap:2px;background:rgba(148,163,184,0.08);padding:3px;border-radius:9px">
+                    <sc-for list="{{ resolutions }}" as="item" hint-placeholder-count="3">
+                      <button onClick="{{ item.onClick }}" style="flex:1;background:{{ item.bg }};color:{{ item.color }};border:none;padding:6px 0;border-radius:6px;font:500 12px 'IBM Plex Mono',monospace;cursor:pointer">{{ item.label }}</button>
+                    </sc-for>
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr auto;gap:8px 12px;font-size:12px">
+                  <span style="color:#7c8aa3">Ambiguous cells</span><span>Center value</span>
+                  <span style="color:#7c8aa3">Color range</span><span>tanh fit</span>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+    </sc-if>
+    <sc-if value="{{ drawerClosed }}" hint-placeholder-val="{{ false }}">
+      <button onClick="{{ toggleDrawer }}" style="position:absolute;top:16px;right:16px;background:rgba(12,18,32,0.72);backdrop-filter:blur(16px);border:1px solid rgba(148,163,184,0.14);border-radius:10px;color:#e2e8f0;padding:9px 14px;font:500 13px 'IBM Plex Sans',sans-serif;cursor:pointer">« Panel</button>
+    </sc-if>
+
+    <div style="position:absolute;left:16px;right:{{ rightInset }};bottom:16px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:flex-end;pointer-events:none">
+      <div style="pointer-events:auto;background:rgba(12,18,32,0.74);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(148,163,184,0.14);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.35);padding:10px 14px;display:flex;flex-direction:column;gap:9px;width:290px">
+        <div style="display:flex;align-items:center;gap:8px;color:#cbd5e1">
+          <span style="width:64px">Threshold</span>
+          <input type="range" min="-1" max="1" step="0.01" value="{{ threshold }}" onInput="{{ onThreshold }}" style="flex:1;min-width:0">
+          <span ref="{{ thrRef }}" style="font-family:'IBM Plex Mono',monospace;color:#5eead4;width:40px;text-align:right">{{ thresholdLabel }}</span>
+          <button onClick="{{ toggleBreathe }}" title="Sweep threshold" style="background:{{ breatheBg }};color:{{ breatheColor }};border:none;padding:4px 8px;border-radius:6px;font:500 11px 'IBM Plex Sans',sans-serif;cursor:pointer">Breathe</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;color:#cbd5e1">
+          <span style="width:64px">Time</span>
+          <input ref="{{ timeRef }}" type="range" min="0" max="{{ timeMax }}" step="0.01" onInput="{{ onScrub }}" style="flex:1;min-width:0">
+          <span ref="{{ timeLabelRef }}" style="font-family:'IBM Plex Mono',monospace;color:#5eead4;width:40px;text-align:right">0.0s</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;color:#cbd5e1">
+          <span style="width:64px">Loop</span>
+          <div style="flex:1;display:flex;gap:2px;background:rgba(148,163,184,0.08);padding:2px;border-radius:7px">
+            <sc-for list="{{ loops }}" as="item" hint-placeholder-count="4">
+              <button onClick="{{ item.onClick }}" style="flex:1;background:{{ item.bg }};color:{{ item.color }};border:none;padding:4px 0;border-radius:5px;font:500 11px 'IBM Plex Mono',monospace;cursor:pointer">{{ item.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div ref="{{ readoutRef }}" style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#7c8aa3;white-space:pre">hover the field</div>
+        <sc-if value="{{ showStats }}" hint-placeholder-val="{{ true }}">
+          <div ref="{{ statsRef }}" style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:#56627a">—</div>
+        </sc-if>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;max-width:100%;min-width:0">
+        <sc-if value="{{ mutOpen }}" hint-placeholder-val="{{ false }}">
+          <div style="pointer-events:auto;background:rgba(12,18,32,0.74);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(94,234,212,0.3);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.35);padding:8px;display:flex;gap:8px;align-items:center">
+            <span style="font-size:11px;color:#7c8aa3;padding:0 6px;width:70px;line-height:1.35">Pick one to evolve</span>
+            <sc-for list="{{ mutations }}" as="item" hint-placeholder-count="4">
+              <button onClick="{{ item.onClick }}" style="background:transparent;border:none;padding:0;cursor:pointer;flex:none" style-hover="transform:translateY(-2px)">
+                <canvas data-mut="{{ $index }}" width="216" height="134" style="width:108px;height:67px;border-radius:7px;display:block;background:#111827"></canvas>
+              </button>
+            </sc-for>
+            <div style="display:flex;flex-direction:column;gap:4px">
+              <button onClick="{{ openMutate }}" style="background:rgba(148,163,184,0.1);color:#cbd5e1;border:none;padding:6px 10px;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">Reroll</button>
+              <button onClick="{{ closeMutate }}" style="background:transparent;color:#7c8aa3;border:none;padding:6px 10px;border-radius:6px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">Close</button>
+            </div>
+          </div>
+        </sc-if>
+        <div style="pointer-events:auto;background:rgba(12,18,32,0.74);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(148,163,184,0.14);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.35);padding:8px;display:flex;gap:8px;overflow-x:auto;max-width:100%">
+          <sc-for list="{{ scenes }}" as="item" hint-placeholder-count="9">
+            <button onClick="{{ item.onClick }}" style="background:transparent;border:none;padding:0;cursor:pointer;display:flex;flex-direction:column;gap:5px;align-items:stretch;flex:none">
+              <canvas data-thumb="{{ $index }}" width="168" height="104" style="width:84px;height:52px;border-radius:7px;display:block;outline:2px solid {{ item.ring }};outline-offset:1px;background:#111827"></canvas>
+              <span style="font:500 11px 'IBM Plex Sans',sans-serif;color:{{ item.color }};text-align:left;white-space:nowrap">{{ item.name }}</span>
+            </button>
+          </sc-for>
+          <div style="display:flex;flex-direction:column;gap:4px;flex:none">
+            <button onClick="{{ openMutate }}" title="4 variations of this scene (M)" style="width:72px;height:24px;background:rgba(148,163,184,0.1);color:#e2e8f0;border:none;border-radius:6px;cursor:pointer;font:600 12px 'IBM Plex Sans',sans-serif" style-hover="background:rgba(148,163,184,0.18)">Mutate</button>
+            <button onClick="{{ dice }}" title="Random scene (D)" style="width:72px;height:24px;background:rgba(94,234,212,0.14);color:#5eead4;border:none;border-radius:6px;cursor:pointer;font:600 12px 'IBM Plex Sans',sans-serif" style-hover="background:rgba(94,234,212,0.22)">Roll</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ zen }}" hint-placeholder-val="{{ false }}">
+    <button onClick="{{ toggleZen }}" style="position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:rgba(12,18,32,0.5);border:1px solid rgba(148,163,184,0.12);color:#7c8aa3;border-radius:20px;padding:6px 14px;font:500 12px 'IBM Plex Sans',sans-serif;cursor:pointer">Zen · press Z to exit</button>
+  </sc-if>
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;top:90px;left:50%;transform:translateX(-50%);background:#5eead4;color:#06231f;padding:7px 14px;border-radius:8px;font:600 12px 'IBM Plex Sans',sans-serif;pointer-events:none">{{ toast }}</div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;showStats&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;},&quot;particleCount&quot;:{&quot;editor&quot;:&quot;int&quot;,&quot;default&quot;:900,&quot;min&quot;:0,&quot;max&quot;:3000,&quot;step&quot;:100,&quot;tsType&quot;:&quot;number&quot;}}">
+const PAL = {
+  berlin: { name: 'Berlin', stops: [[0,[190,205,255]],[0.22,[60,140,215]],[0.5,[16,12,14]],[0.78,[175,66,30]],[1,[255,200,182]]] },
+  ember: { name: 'Ember', stops: [[0,[14,10,34]],[0.35,[104,30,92]],[0.6,[222,82,52]],[0.85,[250,182,84]],[1,[255,246,214]]] },
+  aurora: { name: 'Aurora', stops: [[0,[8,16,36]],[0.3,[22,86,124]],[0.55,[40,196,170]],[0.8,[188,238,160]],[1,[248,255,228]]] },
+  ink: { name: 'Mono', stops: [[0,[236,232,222]],[0.5,[56,60,70]],[1,[10,11,16]]] },
+};
+const LUT = {};
+for (const k in PAL) {
+  const s = PAL[k].stops, L = new Uint8ClampedArray(768);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255; let j = 0;
+    while (j < s.length - 2 && t > s[j + 1][0]) j++;
+    const [t0, c0] = s[j], [t1, c1] = s[j + 1], f = Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
+    for (let c = 0; c < 3; c++) L[i * 3 + c] = c0[c] + (c1[c] - c0[c]) * f;
+  }
+  LUT[k] = L;
+}
+const TYPES = ['charge', 'sink', 'vortex', 'wall', 'noise'];
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+const noise2 = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1); return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy; };
+const fbm = (x, y) => 0.65 * noise2(x, y) + 0.35 * noise2(2 * x + 5.2, 2 * y + 1.3);
+const mk = (a, i) => ({ type: a[5] || 'charge', x: a[0], y: a[1], q: a[2], s: a[3] ?? .3, o: a[4] ?? .05, ang: a[6] ?? 0, w: .5 + ((i * .37) % .7), ph: i * 1.9, vx: 0, vy: 0 });
+const ring = [[0,0,1,.3,.02]].concat([0,1,2,3,4,5].map(k => [Math.cos(k*Math.PI/3)*.62, Math.sin(k*Math.PI/3)*.62, k%2?-.8:.8, .2, .05]));
+const lattice = []; for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) lattice.push([i*.55, j*.55, (i+j+2)%2?-1:1, .21, .04]);
+const SCENES = [
+  { name: 'Charge dance', seed: 2288764886, c: [[.2,-.62,1,.3,.06],[-.62,.28,.9,.26,.07],[.12,.78,.9,.28,.05],[-.28,-.12,-1,.34,.08],[.22,.3,-1,.32,.07]] },
+  { name: 'Dipole', seed: 1024, c: [[-.45,0,1,.36,.04],[.45,0,-1,.36,.04]] },
+  { name: 'Quadrupole', seed: 4096, c: [[-.4,-.4,1,.3,.05],[.4,-.4,-1,.3,.05],[.4,.4,1,.3,.05],[-.4,.4,-1,.3,.05]] },
+  { name: 'Ring', seed: 7777, c: ring },
+  { name: 'Twin orbits', seed: 31337, c: [[-.35,0,1,.26,.3],[.35,0,-1,.26,.3],[0,-.35,-.8,.22,.22],[0,.35,.8,.22,.22]] },
+  { name: 'Lattice', seed: 9001, c: lattice },
+  { name: 'Whirlpool', seed: 5150, c: [[0,0,1,.5,.02,'vortex'],[.6,-.45,-.8,.25,.06],[-.55,.5,.8,.25,.06]] },
+  { name: 'Walls', seed: 2112, c: [[-.3,-.38,1,.16,.04,'wall',.3],[.3,.38,-1,.16,.04,'wall',-.4],[0,0,.8,.25,.05],[.62,-.5,-.6,.2,.05,'sink']] },
+  { name: 'Nebula', seed: 4242, c: [[-.3,-.1,1,.5,.06,'noise'],[.35,.2,-1,.45,.06,'noise'],[0,.62,.8,.25,.05,'sink']] },
+];
+const rngFrom = (seed) => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const hsv = (h, s, v) => { const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s); switch (i % 6) { case 0: return [v, t, p]; case 1: return [q, v, p]; case 2: return [p, v, t]; case 3: return [p, q, v]; case 4: return [t, p, v]; default: return [v, p, q]; } };
+const PN = 220, PEXT = 2.2;
+const SPEEDCOL = ['rgba(45,212,191,0.55)', 'rgba(125,211,252,0.6)', 'rgba(224,242,254,0.65)', 'rgba(253,230,138,0.7)', 'rgba(251,146,60,0.8)'];
+const PAPER = [236, 230, 216], INKP = [128, 44, 30], INKN = [28, 40, 78], INKLINE = '#2a201a';
+const ACC = '#5eead4', ACC_BG = 'rgba(94,234,212,0.16)';
+const GLYPH = { charge: null, sink: '↓', vortex: '↻', noise: '~' };
+
+class Component extends DCLogic {
+  state = { tool: 'pan', paused: false, speed: 0.85, zen: false, drawerOpen: true, tab: 'look', sceneIdx: 0, sceneName: SCENES[0].name, seed: SCENES[0].seed,
+    palette: 'berlin', render: 'heat', contourStyle: 'glow', flow: 'particles', swirl: 0.8, levels: 8, threshold: 0, falloff: 1, combine: 'sum', res: 220,
+    tilt: 0, depth: 1, symmetry: 'none', addType: 'charge', brush: 0.15, breathe: false, loopLen: 20,
+    gravity: false, cursorCharge: false, sound: false, colorBySpeed: false, bounce: false, smooth: true,
+    advancedOpen: false, mutOpen: false, mutV: 0,
+    layers: { relief: true, contours: true, flow: true, bloom: true, sources: false, critical: false, grain: true }, toast: null, hist: 0, fut: 0 };
+  rootRef = React.createRef(); fieldRef = React.createRef(); bloomRef = React.createRef(); trailRef = React.createRef(); overlayRef = React.createRef();
+  readoutRef = React.createRef(); statsRef = React.createRef(); grainRef = React.createRef(); timeRef = React.createRef(); timeLabelRef = React.createRef(); thrRef = React.createRef();
+  charges = SCENES[0].c.map(mk); t = 0; zoom = 1; panX = 0; panY = 0; parts = []; hist = []; fut = []; probe = null; fps = 60; frameN = 0;
+  ripples = []; paint = new Float32Array(PN * PN); painted = false; muts = []; cursorW = null; cursorSign = 1; effTh = 0; spdAvg = 0;
+
+  componentDidMount() {
+    this.off = document.createElement('canvas');
+    const ov = this.overlayRef.current;
+    ov.addEventListener('pointerdown', this.onDown); window.addEventListener('pointermove', this.onMove); window.addEventListener('pointerup', this.onUp);
+    ov.addEventListener('pointerleave', this.onLeave); ov.addEventListener('wheel', this.onWheel, { passive: false }); ov.addEventListener('contextmenu', this.onContext);
+    window.addEventListener('keydown', this.onKey);
+    const g = document.createElement('canvas'); g.width = g.height = 160; const gx = g.getContext('2d'), id = gx.createImageData(160, 160);
+    for (let i = 0; i < id.data.length; i += 4) { const n = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = n; id.data[i + 3] = 255; }
+    gx.putImageData(id, 0, 0); if (this.grainRef.current) this.grainRef.current.style.backgroundImage = `url(${g.toDataURL()})`;
+    this.raf = requestAnimationFrame(this.frame);
+    this.drawThumbs();
+  }
+  componentWillUnmount() {
+    cancelAnimationFrame(this.raf); this.stopAudio();
+    window.removeEventListener('pointermove', this.onMove); window.removeEventListener('pointerup', this.onUp); window.removeEventListener('keydown', this.onKey);
+  }
+  componentDidUpdate(_, p) {
+    const s = this.state;
+    if (['palette', 'zen', 'falloff', 'combine', 'mutV', 'mutOpen'].some(k => p[k] !== s[k])) this.drawThumbs();
+  }
+
+  per(rate, t) { const L = this.state.loopLen; return L ? 2 * Math.PI * Math.max(1, Math.round(rate * L / (2 * Math.PI))) * t / L : t * rate; }
+  fold(x, y) {
+    const m = this.state.symmetry;
+    if (m === 'mirror') return [Math.abs(x), y];
+    if (m === 'quad') return [Math.abs(x), Math.abs(y)];
+    if (m === 'kaleido') { const sec = Math.PI / 3, r = Math.hypot(x, y); let a = Math.atan2(y, x); a = ((a % sec) + sec) % sec; if (a > sec / 2) a = sec - a; return [r * Math.cos(a), r * Math.sin(a)]; }
+    return [x, y];
+  }
+  prep(c, px, py, rx, ry, vph, nx, ny, ang) {
+    const s = c.s * this.state.falloff;
+    return { c, type: c.type || 'charge', q: c.q, px, py, rx, ry, s, s2: s * s, len: s * 2.2, w2: (s * .35) ** 2, ca: Math.cos(ang), sa: Math.sin(ang), vph, nx, ny };
+  }
+  positions(t) {
+    const L = this.state.loopLen, nx = L ? .6 * Math.cos(2 * Math.PI * t / L) : t * .3, ny = L ? .6 * Math.sin(2 * Math.PI * t / L) : t * .17, vph = this.per(1.5, t);
+    return this.charges.map(c => {
+      const rx = c.x + c.o * Math.cos(this.per(c.w, t) + c.ph), ry = c.y + c.o * Math.sin(this.per(c.w * 1.3, t) + c.ph), [px, py] = this.fold(rx, ry);
+      return this.prep(c, px, py, rx, ry, vph, nx, ny, (c.ang || 0) + .25 * Math.sin(this.per(.2, t) + c.ph));
+    });
+  }
+  evalCore(x, y, L) {
+    if (!L.length) return 0;
+    let v = 0, mx = -1e9, mn = 1e9;
+    for (const c of L) {
+      const dx = x - c.px, dy = y - c.py; let e;
+      if (c.type === 'sink') e = c.q / (1 + (dx * dx + dy * dy) / (.12 * c.s2));
+      else if (c.type === 'vortex') { const r2 = dx * dx + dy * dy, r = Math.sqrt(r2); e = c.q * Math.exp(-r2 / c.s2) * (.35 + .65 * Math.cos(3 * Math.atan2(dy, dx) + 6 * r / c.s - c.vph)); }
+      else if (c.type === 'wall') { const tt = Math.max(-c.len, Math.min(c.len, dx * c.ca + dy * c.sa)), ex = dx - tt * c.ca, ey = dy - tt * c.sa; e = c.q * Math.exp(-(ex * ex + ey * ey) / c.w2); }
+      else if (c.type === 'noise') { const r2 = dx * dx + dy * dy; e = r2 > c.s2 * 9 ? 0 : c.q * Math.exp(-r2 / c.s2) * (.2 + 1.3 * fbm(dx * 3 / c.s + c.nx, dy * 3 / c.s + c.ny)); }
+      else e = c.q * Math.exp(-(dx * dx + dy * dy) / c.s2);
+      v += e; if (e > mx) mx = e; if (e < mn) mn = e;
+    }
+    const comb = this.state.combine;
+    return comb === 'max' ? mx : comb === 'min' ? mn : v;
+  }
+  paintAt(x, y) {
+    const fx = (x + PEXT) / (2 * PEXT) * (PN - 1), fy = (y + PEXT) / (2 * PEXT) * (PN - 1);
+    if (fx < 0 || fy < 0 || fx >= PN - 1 || fy >= PN - 1) return 0;
+    const i = fx | 0, j = fy | 0, u = fx - i, w = fy - j, k = j * PN + i, P = this.paint;
+    return (P[k] * (1 - u) + P[k + 1] * u) * (1 - w) + (P[k + PN] * (1 - u) + P[k + PN + 1] * u) * w;
+  }
+  evalAt(x, y, L) {
+    [x, y] = this.fold(x, y);
+    let v = this.evalCore(x, y, L);
+    if (this.painted) v += this.paintAt(x, y);
+    for (const r of this.ripples) { const d = Math.hypot(x - r.x, y - r.y) - r.age * .9; v += .7 * Math.exp(-r.age * .8) * Math.sin(d * 16) * Math.exp(-d * d / .03); }
+    return v;
+  }
+  brushAt(x, y, sign) {
+    [x, y] = this.fold(x, y);
+    const R = this.state.brush, cell = 2 * PEXT / (PN - 1), rc = Math.ceil(R * 2 / cell), ci = Math.round((x + PEXT) / cell), cj = Math.round((y + PEXT) / cell), P = this.paint;
+    for (let j = cj - rc; j <= cj + rc; j++) for (let i = ci - rc; i <= ci + rc; i++) {
+      if (i < 0 || j < 0 || i >= PN || j >= PN) continue;
+      const dx = i * cell - PEXT - x, dy = j * cell - PEXT - y, k = j * PN + i;
+      P[k] = Math.max(-1.5, Math.min(1.5, P[k] + sign * .07 * Math.exp(-(dx * dx + dy * dy) / (R * R))));
+    }
+    this.painted = true;
+  }
+  sampleG(gx, gy) {
+    const GW = this.GW, GH = this.GH, V = this.V;
+    if (!V || gx < 0 || gy < 0 || gx >= GW - 1 || gy >= GH - 1) return null;
+    const i = gx | 0, j = gy | 0, u = gx - i, w = gy - j, k = j * GW + i, a = V[k], b = V[k + 1], c = V[k + GW], d = V[k + GW + 1];
+    return [a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w, (b - a) * (1 - w) + (d - c) * w, (c - a) * (1 - u) + (d - b) * u];
+  }
+
+  drawThumb(cv, charges) {
+    const L = LUT[this.state.palette], list = charges.map(c => this.prep(c, c.x + c.o * Math.cos(c.ph), c.y + c.o * Math.sin(c.ph), 0, 0, 0, 0, 0, c.ang || 0));
+    const W = cv.width, H = cv.height, ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), sc = H / 2.3;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const v = this.evalCore((i - W / 2) / sc, (j - H / 2) / sc, list), k = ((.5 + .5 * Math.tanh(v * 1.4)) * 255) | 0, o = (j * W + i) * 4;
+      img.data[o] = L[k * 3]; img.data[o + 1] = L[k * 3 + 1]; img.data[o + 2] = L[k * 3 + 2]; img.data[o + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  drawThumbs() {
+    const root = this.rootRef.current; if (!root) return;
+    root.querySelectorAll('canvas[data-thumb]').forEach(cv => { const sc = SCENES[+cv.dataset.thumb]; if (sc) this.drawThumb(cv, sc.c.map(mk)); });
+    root.querySelectorAll('canvas[data-mut]').forEach(cv => { const m = this.muts[+cv.dataset.mut]; if (m) this.drawThumb(cv, m); });
+  }
+
+  view() {
+    const cv = this.overlayRef.current, w = cv.clientWidth, h = cv.clientHeight;
+    const inset = this.state.drawerOpen && !this.state.zen ? 352 : 0;
+    return { w, h, cx: (w - inset) / 2, cy: h / 2, scale: Math.min(w - inset, h) / 2 * .92 * this.zoom };
+  }
+  toWorld(sx, sy, v = this.view()) { return [(sx - v.cx) / v.scale + this.panX, (sy - v.cy) / v.scale + this.panY]; }
+  toScreen(x, y, v) { return [v.cx + (x - this.panX) * v.scale, v.cy + (y - this.panY) * v.scale]; }
+  tiltScale() { return 1 + this.state.tilt / 60 * .7; }
+  local(e) {
+    const r = this.rootRef.current.getBoundingClientRect(), w = r.width, h = r.height;
+    let X = e.clientX - r.left - w / 2, Y = e.clientY - r.top - h / 2;
+    const th = this.state.tilt * Math.PI / 180;
+    if (th > 0) { const p = 1400, k = this.tiltScale(), sn = Math.sin(th), cs = Math.cos(th), ys = Y * p / (p * cs + Y * sn), xs = X * (p - ys * sn) / p; X = xs / k; Y = ys / k; }
+    return [X + w / 2, Y + h / 2];
+  }
+
+  stepMorph(now) {
+    const m = this.morph, e0 = Math.min(1, (now - m.start) / m.dur), e = e0 < .5 ? 2 * e0 * e0 : 1 - Math.pow(-2 * e0 + 2, 2) / 2, lr = (a, b) => a + (b - a) * e, out = [];
+    for (let i = 0; i < Math.max(m.from.length, m.to.length); i++) {
+      const a = m.from[i], b = m.to[i];
+      if (a && b && a.type === b.type) out.push({ ...b, x: lr(a.x, b.x), y: lr(a.y, b.y), q: lr(a.q, b.q), s: lr(a.s, b.s), o: lr(a.o, b.o), w: lr(a.w, b.w), ph: lr(a.ph, b.ph), ang: lr(a.ang || 0, b.ang || 0) });
+      else { if (a) out.push({ ...a, q: a.q * (1 - e) }); if (b) out.push({ ...b, q: b.q * e }); }
+    }
+    this.charges = out;
+    if (e0 >= 1) { this.charges = m.to; this.morph = null; this.setState({}); }
+  }
+  startMorph(to) {
+    this.hist = []; this.fut = []; this.probe = null;
+    if (!this.state.smooth) { this.charges = to; this.clearTrails = true; return; }
+    this.morph = { from: this.charges.map(c => ({ ...c })), to, start: performance.now(), dur: 1600 };
+  }
+  stepGravity(dt) {
+    const cs = this.charges, G = .25;
+    for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+      const a = cs[i], b = cs[j], dx = b.x - a.x, dy = b.y - a.y, r2 = dx * dx + dy * dy + .01, r = Math.sqrt(r2), f = G / r2 * dt;
+      a.vx = (a.vx || 0) + dx / r * f * Math.abs(b.q); a.vy = (a.vy || 0) + dy / r * f * Math.abs(b.q);
+      b.vx = (b.vx || 0) - dx / r * f * Math.abs(a.q); b.vy = (b.vy || 0) - dy / r * f * Math.abs(a.q);
+    }
+    const damp = Math.pow(.6, dt);
+    for (const c of cs) {
+      if (this.drag && this.drag.c === c) continue;
+      c.vx = ((c.vx || 0) - c.x * .15 * dt) * damp; c.vy = ((c.vy || 0) - c.y * .15 * dt) * damp;
+      const sp = Math.hypot(c.vx, c.vy); if (sp > 1.5) { c.vx *= 1.5 / sp; c.vy *= 1.5 / sp; }
+      c.x += c.vx * dt; c.y += c.vy * dt;
+    }
+    for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+      const a = cs[i], b = cs[j];
+      if (Math.hypot(a.x - b.x, a.y - b.y) < .06) {
+        const wa = Math.abs(a.q), wb = Math.abs(b.q), q = a.q + b.q, x = (a.x * wa + b.x * wb) / (wa + wb), y = (a.y * wa + b.y * wb) / (wa + wb);
+        cs.splice(j, 1);
+        if (Math.abs(q) < .15) cs.splice(i, 1);
+        else Object.assign(a, { x, y, q: Math.max(-2, Math.min(2, q)), s: Math.min(.6, Math.hypot(a.s, b.s) * .8), vx: (a.vx * wa + b.vx * wb) / (wa + wb), vy: (a.vy * wa + b.vy * wb) / (wa + wb) });
+        this.addRipple(x, y); this.ping(220 + Math.abs(q) * 220); this.setState({});
+        return;
+      }
+    }
+  }
+  addRipple(x, y) { const [fx, fy] = this.fold(x, y); this.ripples.push({ x: fx, y: fy, age: 0 }); if (this.ripples.length > 12) this.ripples.shift(); }
+
+  frame = (now) => {
+    this.raf = requestAnimationFrame(this.frame);
+    const S = this.state, fc = this.fieldRef.current, tc = this.trailRef.current, oc = this.overlayRef.current, bc = this.bloomRef.current;
+    if (!fc || !tc || !oc) return;
+    const dt = Math.min(.05, (now - (this.last || now)) / 1000 || .016); this.last = now;
+    if (dt > 0) this.fps = this.fps * .95 + (1 / dt) * .05;
+    const adv = S.paused ? (this.stepOnce ? 1 / 30 : 0) : dt; this.stepOnce = false;
+    const dts = adv * S.speed * 1.2;
+    this.t += dts; if (S.loopLen) this.t = ((this.t % S.loopLen) + S.loopLen) % S.loopLen;
+    const t0 = performance.now();
+    if (this.morph) this.stepMorph(now); else if (S.gravity && dts > 0) this.stepGravity(dts);
+    for (const r of this.ripples) r.age += dts; this.ripples = this.ripples.filter(r => r.age < 4);
+
+    const v = this.view(), { w, h } = v, dpr = Math.min(2, window.devicePixelRatio || 1);
+    for (const c of [fc, tc, oc]) if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const GW = S.res, GH = Math.max(2, Math.round(GW * h / w));
+    if (!this.V || this.V.length !== GW * GH) { this.V = new Float32Array(GW * GH); this.off.width = GW; this.off.height = GH; this.img = this.off.getContext('2d').createImageData(GW, GH); if (bc) { bc.width = GW; bc.height = GH; } }
+    this.GW = GW; this.GH = GH;
+    const pos = this.positions(this.t);
+    if (S.cursorCharge && this.cursorW) { const [px, py] = this.fold(this.cursorW[0], this.cursorW[1]), cc = this.prep({ type: 'charge', q: this.cursorSign, s: .22 }, px, py, this.cursorW[0], this.cursorW[1], 0, 0, 0, 0); cc.cursor = true; pos.push(cc); }
+    const V = this.V, cw = w / (GW - 1), chh = h / (GH - 1);
+    let E = 0;
+    for (let j = 0; j < GH; j++) {
+      const wy = (j * chh - v.cy) / v.scale + this.panY;
+      for (let i = 0; i < GW; i++) { const val = this.evalAt((i * cw - v.cx) / v.scale + this.panX, wy, pos); V[j * GW + i] = val; E += Math.abs(val); }
+    }
+    E /= GW * GH;
+    const effTh = S.threshold + (S.breathe ? .45 * Math.sin(this.per(.9, this.t)) : 0); this.effTh = effTh;
+
+    const mode = S.render, L = LUT[S.palette], d = this.img.data, LY = S.layers, bands = S.contourStyle === 'bands', NL = Math.max(2, S.levels), rk = 3.2 * S.depth, gfac = v.scale / (cw * 2) * .7;
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const k = j * GW + i, val = V[k]; let r, g, b;
+      if (mode === 'heat') { let t = .5 + .5 * Math.tanh(val * 1.4); if (bands) t = (Math.floor(t * NL) + .5) / NL; const li = Math.min(255, (t * 255) | 0) * 3; r = L[li]; g = L[li + 1]; b = L[li + 2]; }
+      else if (mode === 'domain') {
+        const gx = V[i < GW - 1 ? k + 1 : k] - V[i > 0 ? k - 1 : k], gy = V[j < GH - 1 ? k + GW : k] - V[j > 0 ? k - GW : k];
+        const hue = (Math.atan2(gy, gx) / 6.2832 + 1) % 1, mag = Math.tanh(Math.hypot(gx, gy) * gfac), z = val * NL * .5, fr = z - Math.floor(z);
+        [r, g, b] = hsv(hue, .7, (.16 + .84 * mag) * (.7 + .3 * fr)); r *= 255; g *= 255; b *= 255;
+      } else if (mode === 'ink') {
+        let a = Math.pow(Math.abs(Math.tanh(val * 1.4)), 1.25) * .9; if (bands) a = Math.round(a * NL) / NL;
+        const ink = val > 0 ? INKP : INKN; r = PAPER[0] + (ink[0] - PAPER[0]) * a; g = PAPER[1] + (ink[1] - PAPER[1]) * a; b = PAPER[2] + (ink[2] - PAPER[2]) * a;
+      } else { r = 11; g = 15; b = 25; }
+      if (LY.relief && mode !== 'lines' && i > 0 && j > 0 && i < GW - 1 && j < GH - 1) {
+        const sh = Math.max(.5, Math.min(1.55, 1 + ((V[k - 1] - V[k + 1]) + (V[k - GW] - V[k + GW])) * rk)); r *= sh; g *= sh; b *= sh;
+      }
+      d[k * 4] = r; d[k * 4 + 1] = g; d[k * 4 + 2] = b; d[k * 4 + 3] = 255;
+    }
+    this.off.getContext('2d').putImageData(this.img, 0, 0);
+    if (bc && LY.bloom && mode !== 'ink') bc.getContext('2d').putImageData(this.img, 0, 0);
+    const fx = fc.getContext('2d'); fx.setTransform(dpr, 0, 0, dpr, 0, 0); fx.imageSmoothingEnabled = true;
+    fx.drawImage(this.off, 0, 0, GW, GH, -cw / 2, -chh / 2, w + cw, h + chh);
+
+    const a = Math.atan(S.swirl), ca = Math.cos(a), sa = Math.sin(a), gscale = v.scale / cw;
+    const tx = tc.getContext('2d'); tx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const flowOn = LY.flow && (S.flow === 'particles' || S.flow === 'trails');
+    if (!flowOn || this.clearTrails) { tx.clearRect(0, 0, w, h); this.clearTrails = false; }
+    let spdSum = 0;
+    if (flowOn) {
+      const target = this.props.particleCount ?? 900;
+      const spawn = (p) => { const [x, y] = this.toWorld(Math.random() * w, Math.random() * h, v); p.x = x; p.y = y; p.age = 0; p.max = 50 + Math.random() * 110; p.flip = 1; const sm = this.sampleG(Math.random() * 0 + (this.toScreen(x, y, v)[0]) / cw, this.toScreen(x, y, v)[1] / chh); p.side = sm && sm[0] < effTh ? -1 : 1; return p; };
+      while (this.parts.length < target) { const p = spawn({}); p.age = Math.random() * p.max; this.parts.push(p); }
+      this.parts.length = Math.min(this.parts.length, target);
+      tx.globalCompositeOperation = 'destination-out'; tx.fillStyle = `rgba(0,0,0,${S.flow === 'trails' ? .022 : .085})`; tx.fillRect(0, 0, w, h);
+      tx.globalCompositeOperation = 'source-over'; tx.lineWidth = 1;
+      const paths = S.colorBySpeed ? SPEEDCOL.map(() => new Path2D()) : [new Path2D(), new Path2D()];
+      const stepLen = (dts === 0 ? 0 : .0065 * Math.max(.15, S.speed)) / this.zoom, vort = S.symmetry === 'none' ? pos.filter(p => p.type === 'vortex') : [];
+      for (const p of this.parts) {
+        const [sx, sy] = this.toScreen(p.x, p.y, v), sm = this.sampleG(sx / cw, sy / chh);
+        if (!sm) { spawn(p); continue; }
+        const gx = sm[1] * gscale, gy = sm[2] * gscale, m = Math.hypot(gx, gy) || 1e-6, f = Math.min(1, m * 1.2) * p.flip, ux = gx / m, uy = gy / m;
+        let vx = (ux * ca - uy * sa) * f, vy = (ux * sa + uy * ca) * f;
+        for (const vc of vort) { const dx = p.x - vc.px, dy = p.y - vc.py, r2 = dx * dx + dy * dy, r = Math.sqrt(r2) + .03, ff = vc.q * Math.exp(-r2 / vc.s2) * 1.4; vx += -dy / r * ff; vy += dx / r * ff; }
+        const spd = Math.min(1.5, Math.hypot(vx, vy)), nx = p.x + vx * stepLen, ny = p.y + vy * stepLen, [s1x, s1y] = this.toScreen(nx, ny, v);
+        if (S.bounce && stepLen > 0) { const sm2 = this.sampleG(s1x / cw, s1y / chh); if (sm2 && (sm2[0] < effTh ? -1 : 1) !== p.side) { p.flip *= -1; p.age++; continue; } }
+        const path = S.colorBySpeed ? paths[Math.min(4, (spd * 4) | 0)] : paths[sm[0] >= 0 ? 0 : 1];
+        path.moveTo(sx, sy); path.lineTo(s1x, s1y); spdSum += spd;
+        p.x = nx; p.y = ny; if (stepLen > 0) p.age++;
+        if (p.age > p.max || s1x < -20 || s1y < -20 || s1x > w + 20 || s1y > h + 20) spawn(p);
+      }
+      if (S.colorBySpeed) paths.forEach((pth, i) => { tx.strokeStyle = mode === 'ink' ? `rgba(40,30,24,${.25 + i * .1})` : SPEEDCOL[i]; tx.stroke(pth); });
+      else {
+        const cols = mode === 'ink' ? ['rgba(40,30,24,0.5)', 'rgba(40,30,24,0.5)'] : mode === 'domain' ? ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0.55)'] : ['rgba(255,236,226,0.6)', 'rgba(214,232,255,0.6)'];
+        tx.strokeStyle = cols[0]; tx.stroke(paths[0]); tx.strokeStyle = cols[1]; tx.stroke(paths[1]);
+      }
+      this.spdAvg = spdSum / Math.max(1, this.parts.length);
+    }
+
+    const ox = oc.getContext('2d'); ox.setTransform(dpr, 0, 0, dpr, 0, 0); ox.clearRect(0, 0, w, h);
+    if (LY.flow && S.flow === 'stream') {
+      const SP = 30, path = new Path2D();
+      for (let gy = 0; gy < h; gy += SP) for (let gx = 0; gx < w; gx += SP) {
+        const x0 = gx + hash(gx, gy) * SP, y0 = gy + hash(gy + 7, gx + 3) * SP;
+        for (const dir of [1, -1]) {
+          let x = x0, y = y0; path.moveTo(x, y);
+          for (let s = 0; s < 40; s++) { const sm = this.sampleG(x / cw, y / chh); if (!sm) break; const m = Math.hypot(sm[1], sm[2]); if (m < 1e-6) break; const ux = sm[1] / m, uy = sm[2] / m; x += (ux * ca - uy * sa) * 3 * dir; y += (ux * sa + uy * ca) * 3 * dir; path.lineTo(x, y); }
+        }
+      }
+      ox.strokeStyle = mode === 'ink' ? 'rgba(40,30,24,0.32)' : 'rgba(230,240,255,0.3)'; ox.lineWidth = 1; ox.stroke(path);
+    }
+    if (LY.contours) {
+      const lv = mode === 'lines' ? S.levels * 2 : S.levels, br = (c) => Math.min(255, c * .8 + 70);
+      for (let k = 1; k < lv; k++) {
+        const tt = k / lv, level = Math.atanh(2 * tt - 1) / 1.4; if (Math.abs(level - effTh) < .02) continue;
+        const li = ((tt * 255) | 0) * 3;
+        ox.strokeStyle = mode === 'ink' ? 'rgba(40,30,24,0.4)' : mode === 'domain' ? 'rgba(255,255,255,0.3)' : mode === 'lines' ? `rgba(${br(L[li])},${br(L[li + 1])},${br(L[li + 2])},0.85)` : bands ? 'rgba(255,255,255,0.22)' : `rgba(${Math.min(255, L[li] + 60)},${Math.min(255, L[li + 1] + 60)},${Math.min(255, L[li + 2] + 60)},0.45)`;
+        ox.lineWidth = mode === 'lines' ? 1.2 : 1; ox.stroke(this.march(V, GW, GH, cw, chh, level));
+      }
+      const main = this.march(V, GW, GH, cw, chh, effTh);
+      if (mode === 'ink') { ox.strokeStyle = INKLINE; ox.lineWidth = 1.8; ox.stroke(main); }
+      else if (S.contourStyle === 'glow') {
+        ox.save(); ox.shadowColor = 'rgba(94,234,212,0.95)'; ox.shadowBlur = 16; ox.strokeStyle = 'rgba(94,234,212,0.9)'; ox.lineWidth = 2.5; ox.stroke(main); ox.restore();
+        ox.strokeStyle = '#d9fff7'; ox.lineWidth = 1; ox.stroke(main);
+      } else if (S.contourStyle === 'chroma') {
+        ox.save(); ox.globalCompositeOperation = 'lighter'; ox.lineWidth = 2; ox.shadowBlur = 10;
+        for (const [dx, dy, col] of [[-2, 0, 'rgba(255,50,110,0.9)'], [0, 1.2, 'rgba(60,255,170,0.8)'], [2, 0, 'rgba(70,130,255,0.9)']]) { ox.setTransform(dpr, 0, 0, dpr, dx * dpr, dy * dpr); ox.shadowColor = col; ox.strokeStyle = col; ox.stroke(main); }
+        ox.restore(); ox.setTransform(dpr, 0, 0, dpr, 0, 0); ox.strokeStyle = 'rgba(255,255,255,0.85)'; ox.lineWidth = .8; ox.stroke(main);
+      } else { ox.strokeStyle = ACC; ox.lineWidth = 1.6; ox.stroke(main); }
+    }
+    if (LY.critical) {
+      const offs = [-GW - 1, -GW, -GW + 1, 1, GW + 1, GW, GW - 1, -1], col = mode === 'ink' ? INKLINE : '#f8fafc'; let cnt = 0;
+      ox.strokeStyle = col; ox.fillStyle = col; ox.lineWidth = 1.3;
+      for (let j = 2; j < GH - 2 && cnt < 120; j++) for (let i = 2; i < GW - 2; i++) {
+        const k = j * GW + i, c = V[k]; let gt = 0, lt = 0, chg = 0, md = 0, prev = V[k + offs[7]] - c;
+        for (let q = 0; q < 8; q++) { const dd = V[k + offs[q]] - c; if (dd > 0) gt++; else if (dd < 0) lt++; if ((dd > 0) !== (prev > 0)) chg++; prev = dd; md = Math.max(md, Math.abs(dd)); }
+        const x = i * cw, y = j * chh;
+        if (lt === 8 && Math.abs(c) > .03) { ox.beginPath(); ox.moveTo(x, y - 6); ox.lineTo(x + 5, y + 3.5); ox.lineTo(x - 5, y + 3.5); ox.closePath(); ox.fill(); cnt++; }
+        else if (gt === 8 && Math.abs(c) > .03) { ox.beginPath(); ox.moveTo(x, y + 6); ox.lineTo(x + 5, y - 3.5); ox.lineTo(x - 5, y - 3.5); ox.closePath(); ox.stroke(); cnt++; }
+        else if (chg >= 4 && gt + lt === 8 && md > 2e-4) { ox.beginPath(); ox.moveTo(x - 4, y - 4); ox.lineTo(x + 4, y + 4); ox.moveTo(x + 4, y - 4); ox.lineTo(x - 4, y + 4); ox.stroke(); cnt++; }
+      }
+    }
+    if (LY.sources || S.tool === 'move' || S.tool === 'add') {
+      ox.font = "600 12px 'IBM Plex Mono', monospace"; ox.textAlign = 'center'; ox.textBaseline = 'middle';
+      for (const p of pos) {
+        if (p.cursor) continue;
+        const [sx, sy] = this.toScreen(p.rx, p.ry, v), hot = this.hover === p.c || (this.drag && this.drag.c === p.c), col = p.q > 0 ? '#ffb8a6' : '#a8c8ff';
+        if (p.type === 'wall') { ox.strokeStyle = col; ox.lineWidth = 2; ox.setLineDash([4, 4]); ox.beginPath(); ox.moveTo(sx - p.ca * p.len * v.scale, sy - p.sa * p.len * v.scale); ox.lineTo(sx + p.ca * p.len * v.scale, sy + p.sa * p.len * v.scale); ox.stroke(); ox.setLineDash([]); }
+        if (hot) { ox.beginPath(); ox.arc(sx, sy, 15, 0, 7); ox.strokeStyle = ACC; ox.lineWidth = 1.5; ox.stroke(); }
+        ox.beginPath(); ox.arc(sx, sy, 9, 0, 7); ox.fillStyle = 'rgba(10,15,28,0.75)'; ox.fill();
+        ox.strokeStyle = col; ox.lineWidth = 1.5; ox.stroke();
+        ox.fillStyle = col; ox.fillText(GLYPH[p.type] || (p.q > 0 ? '+' : '−'), sx, sy + .5);
+      }
+    }
+    if (S.cursorCharge && this.cursorW) { const [sx, sy] = this.toScreen(this.cursorW[0], this.cursorW[1], v); ox.beginPath(); ox.arc(sx, sy, 18, 0, 7); ox.strokeStyle = this.cursorSign > 0 ? 'rgba(255,184,166,0.7)' : 'rgba(168,200,255,0.7)'; ox.lineWidth = 1; ox.setLineDash([3, 4]); ox.stroke(); ox.setLineDash([]); }
+    if (this.probe) {
+      const [sx, sy] = this.toScreen(this.probe.x, this.probe.y, v), val = this.evalAt(this.probe.x, this.probe.y, pos);
+      ox.strokeStyle = ACC; ox.lineWidth = 1; ox.beginPath(); ox.arc(sx, sy, 6, 0, 7); ox.moveTo(sx - 12, sy); ox.lineTo(sx - 8, sy); ox.moveTo(sx + 8, sy); ox.lineTo(sx + 12, sy); ox.moveTo(sx, sy - 12); ox.lineTo(sx, sy - 8); ox.moveTo(sx, sy + 8); ox.lineTo(sx, sy + 12); ox.stroke();
+      const label = val.toFixed(3); ox.font = "500 11px 'IBM Plex Mono', monospace"; ox.textAlign = 'left'; ox.textBaseline = 'middle';
+      const tw = ox.measureText(label).width; ox.fillStyle = 'rgba(10,15,28,0.85)'; ox.fillRect(sx + 16, sy - 10, tw + 12, 20); ox.fillStyle = ACC; ox.fillText(label, sx + 22, sy);
+    }
+    this.lastPos = pos;
+
+    this.frameN++;
+    if (LY.grain && this.grainRef.current) this.grainRef.current.style.backgroundPosition = `${(Math.random() * 160) | 0}px ${(Math.random() * 160) | 0}px`;
+    if (S.breathe && this.thrRef.current) this.thrRef.current.textContent = (effTh >= 0 ? ' ' : '') + effTh.toFixed(2);
+    if (this.frameN % 3 === 0 && this.timeRef.current && !this.scrubbing) { const mx = S.loopLen || 60; this.timeRef.current.value = this.t % mx; if (this.timeLabelRef.current) this.timeLabelRef.current.textContent = (this.t % mx).toFixed(1) + 's'; }
+    if (this.frameN % 15 === 0 && this.statsRef.current) this.statsRef.current.textContent = `${this.fps.toFixed(0)} fps · ${(performance.now() - t0).toFixed(1)} ms · ${GW}×${GH}`;
+    if (this.au && this.frameN % 6 === 0) {
+      const A = this.au, ct = A.A.currentTime, base = 48 + E * 240;
+      A.o1.frequency.setTargetAtTime(base, ct, .4); A.o2.frequency.setTargetAtTime(base * 1.5 * 1.003, ct, .4); A.o3.frequency.setTargetAtTime(base * 2.01, ct, .4);
+      A.f.frequency.setTargetAtTime(220 + this.spdAvg * 2400 + E * 1400, ct, .3);
+      A.g.gain.setTargetAtTime(S.paused ? .015 : .05, ct, .4);
+    }
+  };
+
+  march(V, GW, GH, cw, ch, Lv) {
+    const P = new Path2D();
+    for (let j = 0; j < GH - 1; j++) for (let i = 0; i < GW - 1; i++) {
+      const a = V[j * GW + i] - Lv, b = V[j * GW + i + 1] - Lv, c = V[(j + 1) * GW + i + 1] - Lv, d = V[(j + 1) * GW + i] - Lv;
+      if ((a > 0) === (b > 0) && (b > 0) === (c > 0) && (c > 0) === (d > 0)) continue;
+      const pts = [];
+      if ((a > 0) !== (b > 0)) pts.push([i + a / (a - b), j]);
+      if ((b > 0) !== (c > 0)) pts.push([i + 1, j + b / (b - c)]);
+      if ((d > 0) !== (c > 0)) pts.push([i + d / (d - c), j + 1]);
+      if ((a > 0) !== (d > 0)) pts.push([i, j + a / (a - d)]);
+      const seg = (p, q) => { P.moveTo(p[0] * cw, p[1] * ch); P.lineTo(q[0] * cw, q[1] * ch); };
+      if (pts.length === 2) seg(pts[0], pts[1]);
+      else if (pts.length === 4) { const ctr = (a + b + c + d) / 4; if ((ctr > 0) === (a > 0)) { seg(pts[0], pts[1]); seg(pts[2], pts[3]); } else { seg(pts[0], pts[3]); seg(pts[1], pts[2]); } }
+    }
+    return P;
+  }
+
+  startAudio() {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const A = new AC(), g = A.createGain(), f = A.createBiquadFilter();
+    g.gain.value = 0; g.connect(A.destination); f.type = 'lowpass'; f.frequency.value = 500; f.Q.value = 5; f.connect(g);
+    const mkO = (type) => { const o = A.createOscillator(); o.type = type; o.connect(f); o.start(); return o; };
+    this.au = { A, g, f, o1: mkO('triangle'), o2: mkO('sine'), o3: mkO('sine') };
+  }
+  stopAudio() { if (!this.au) return; const A = this.au; A.g.gain.setTargetAtTime(0, A.A.currentTime, .15); setTimeout(() => A.A.close(), 600); this.au = null; }
+  ping(freq) {
+    const a = this.au; if (!a) return;
+    const o = a.A.createOscillator(), g = a.A.createGain(), ct = a.A.currentTime;
+    o.type = 'sine'; o.frequency.value = freq; g.gain.setValueAtTime(.0001, ct); g.gain.exponentialRampToValueAtTime(.12, ct + .01); g.gain.exponentialRampToValueAtTime(.0001, ct + 1.2);
+    o.connect(g); g.connect(a.A.destination); o.start(); o.stop(ct + 1.3);
+  }
+
+  nearest(sx, sy, v) {
+    let best = null, bd = 26;
+    for (const p of this.lastPos || []) { if (p.cursor) continue; const [x, y] = this.toScreen(p.rx, p.ry, v), dd = Math.hypot(x - sx, y - sy); if (dd < bd) { bd = dd; best = p; } }
+    return best;
+  }
+  snap() { return JSON.stringify(this.charges); }
+  pushHist() { this.hist.push(this.snap()); if (this.hist.length > 60) this.hist.shift(); this.fut = []; this.setState({ hist: this.hist.length, fut: 0 }); }
+  undo = () => { if (!this.hist.length) return; this.fut.push(this.snap()); this.charges = JSON.parse(this.hist.pop()); this.setState({ hist: this.hist.length, fut: this.fut.length }); };
+  redo = () => { if (!this.fut.length) return; this.hist.push(this.snap()); this.charges = JSON.parse(this.fut.pop()); this.setState({ hist: this.hist.length, fut: this.fut.length }); };
+
+  onDown = (e) => {
+    const tool = this.state.tool;
+    if (e.button !== 0 && !(e.button === 2 && tool === 'paint')) return;
+    const [sx, sy] = this.local(e), v = this.view(), [wx, wy] = this.toWorld(sx, sy, v);
+    if (tool === 'pan') this.drag = { type: 'pan', sx, sy, wx, wy, px: this.panX, py: this.panY, t: performance.now(), moved: 0 };
+    else if (tool === 'move') { if (this.morph) return; const p = this.nearest(sx, sy, v); if (p) { this.pushHist(); this.drag = { type: 'charge', c: p.c, dx: p.rx - p.c.x, dy: p.ry - p.c.y }; p.c.vx = 0; p.c.vy = 0; } }
+    else if (tool === 'add') {
+      if (this.morph) return;
+      const ty = this.state.addType; this.pushHist();
+      this.charges.push(mk([wx, wy, e.shiftKey ? -1 : 1, { wall: .16, vortex: .38, noise: .4, sink: .24 }[ty] || .26, .05, ty, Math.random() * 3], this.charges.length + 3));
+      this.setState({}); this.ping(e.shiftKey ? 330 : 520);
+    }
+    else if (tool === 'paint') { this.drag = { type: 'paint', sign: (e.shiftKey || e.button === 2) ? -1 : 1 }; this.brushAt(wx, wy, this.drag.sign); }
+    else if (tool === 'probe') this.probe = { x: wx, y: wy };
+  };
+  onMove = (e) => {
+    const oc = this.overlayRef.current; if (!oc) return;
+    const [sx, sy] = this.local(e), v = this.view(), [wx, wy] = this.toWorld(sx, sy, v), over = e.target === oc;
+    this.cursorW = over ? [wx, wy] : null; this.cursorSign = e.shiftKey ? -1 : 1;
+    const D = this.drag;
+    if (D?.type === 'pan') { D.moved = Math.max(D.moved, Math.hypot(sx - D.sx, sy - D.sy)); if (D.moved > 4) { this.panX = D.px - (sx - D.sx) / v.scale; this.panY = D.py - (sy - D.sy) / v.scale; this.clearTrails = true; } }
+    else if (D?.type === 'charge') { D.c.x = wx - D.dx; D.c.y = wy - D.dy; }
+    else if (D?.type === 'paint') this.brushAt(wx, wy, D.sign);
+    this.hover = this.state.tool === 'move' ? this.nearest(sx, sy, v)?.c : null;
+    if (over && this.readoutRef.current && this.lastPos) {
+      const val = this.evalAt(wx, wy, this.lastPos), f = (n) => (n >= 0 ? ' ' : '') + n.toFixed(2);
+      this.readoutRef.current.textContent = `x ${f(wx)}   y ${f(-wy)}   v ${f(val)}`;
+    }
+  };
+  onUp = () => {
+    const D = this.drag;
+    if (D?.type === 'pan' && D.moved <= 4 && performance.now() - D.t < 400) { this.addRipple(D.wx, D.wy); this.ping(440 + Math.random() * 220); }
+    this.drag = null;
+  };
+  onLeave = () => { this.cursorW = null; };
+  onContext = (e) => {
+    e.preventDefault(); if (this.state.tool === 'paint' || this.morph) return;
+    const [sx, sy] = this.local(e), p = this.nearest(sx, sy, this.view());
+    if (p) { this.pushHist(); this.charges = this.charges.filter(c => c !== p.c); this.setState({}); this.ping(180); }
+  };
+  onWheel = (e) => {
+    e.preventDefault();
+    const [sx, sy] = this.local(e), v = this.view(), [bx, by] = this.toWorld(sx, sy, v);
+    const nz = Math.max(.3, Math.min(8, this.zoom * Math.exp(-e.deltaY * .0015))), ns = v.scale * nz / this.zoom;
+    this.zoom = nz; this.panX += bx - ((sx - v.cx) / ns + this.panX); this.panY += by - ((sy - v.cy) / ns + this.panY);
+    this.clearTrails = true;
+  };
+  onKey = (e) => {
+    if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+    const k = e.key.toLowerCase();
+    if ((e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
+    if (e.metaKey || e.ctrlKey) return;
+    if (k === ' ') { e.preventDefault(); this.togglePause(); }
+    else if (k === 'z') this.toggleZen();
+    else if (k === 'd') this.dice();
+    else if (k === 'm') this.openMutate();
+    else { const m = { h: 'pan', v: 'move', a: 'add', b: 'paint', p: 'probe' }[k]; if (m) this.setState({ tool: m }); }
+  };
+
+  togglePause = () => this.setState(s => ({ paused: !s.paused }));
+  toggleZen = () => this.setState(s => ({ zen: !s.zen }));
+  toggleDrawer = () => this.setState(s => ({ drawerOpen: !s.drawerOpen }));
+  flash(msg) { clearTimeout(this.tt); this.setState({ toast: msg }); this.tt = setTimeout(() => this.setState({ toast: null }), 1600); }
+  loadScene(i) { const sc = SCENES[i]; this.startMorph(sc.c.map(mk)); this.setState({ sceneIdx: i, sceneName: sc.name, seed: sc.seed, hist: 0, fut: 0 }); }
+  randomCharges(r) {
+    const n = 3 + Math.floor(r() * 5), cs = [];
+    for (let i = 0; i < n; i++) { const ty = r() < .55 ? 'charge' : TYPES[1 + Math.floor(r() * 4)]; cs.push(mk([(r() * 2 - 1) * .8, (r() * 2 - 1) * .8, (r() < .5 ? -1 : 1) * (.6 + r() * .4), ty === 'wall' ? .16 : .18 + r() * .25, .02 + r() * .12, ty, r() * 3], i + Math.floor(r() * 9))); }
+    return cs;
+  }
+  dice = () => {
+    const seed = (Math.random() * 4294967295) >>> 0, r = rngFrom(seed), pals = Object.keys(PAL);
+    this.startMorph(this.randomCharges(r));
+    this.setState({ sceneIdx: -1, sceneName: 'Random', seed, palette: pals[Math.floor(r() * pals.length)], hist: 0, fut: 0 });
+  };
+  mutateFrom(cs, r) {
+    let out = cs.map(c => ({ ...c, x: c.x + (r() - .5) * .35, y: c.y + (r() - .5) * .35, s: Math.max(.12, Math.min(.6, c.s * (.75 + r() * .5))), q: r() < .15 ? -c.q : c.q * (.8 + r() * .4), ang: (c.ang || 0) + (r() - .5), vx: 0, vy: 0 }));
+    if (r() < .35 && out.length > 2) out.splice(Math.floor(r() * out.length), 1);
+    if (r() < .45) out.push(mk([(r() * 2 - 1) * .7, (r() * 2 - 1) * .7, r() < .5 ? -1 : 1, .18 + r() * .2, .03 + r() * .08, TYPES[Math.floor(r() * TYPES.length)], r() * 3], out.length + 3));
+    if (r() < .3 && out.length) { const k = Math.floor(r() * out.length); out[k] = { ...out[k], type: TYPES[Math.floor(r() * TYPES.length)] }; }
+    return out;
+  }
+  openMutate = () => {
+    const base = this.morph ? this.morph.to : this.charges, r = rngFrom((Math.random() * 1e9) | 0);
+    this.muts = [0, 1, 2, 3].map(() => this.mutateFrom(base, r));
+    this.setState(s => ({ mutOpen: true, mutV: s.mutV + 1 }));
+  };
+  adoptMut(i) {
+    const m = this.muts[i]; if (!m) return;
+    this.startMorph(m.map(c => ({ ...c })));
+    const r = rngFrom((Math.random() * 1e9) | 0); this.muts = [0, 1, 2, 3].map(() => this.mutateFrom(m, r));
+    this.setState(s => ({ sceneIdx: -1, sceneName: 'Mutation', seed: (Math.random() * 4294967295) >>> 0, mutV: s.mutV + 1, hist: 0, fut: 0 }));
+  }
+  exportPng = () => {
+    const f = this.fieldRef.current, c = document.createElement('canvas'); c.width = f.width; c.height = f.height;
+    const x = c.getContext('2d'); x.drawImage(f, 0, 0); x.drawImage(this.trailRef.current, 0, 0); x.drawImage(this.overlayRef.current, 0, 0);
+    c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `field-${this.state.seed}.png`; a.click(); });
+    this.flash('PNG exported');
+  };
+
+  seg(list, cur, key) { return list.map(([id, label]) => ({ label, bg: cur === id ? ACC_BG : 'transparent', color: cur === id ? ACC : '#cbd5e1', onClick: () => this.setState({ [key]: id }) })); }
+  row(name, hint, on, onClick) { return { name, hint, onClick, color: on ? '#e2e8f0' : '#7c8aa3', track: on ? '#14b8a6' : 'rgba(148,163,184,0.25)', knob: on ? '14px' : '2px' }; }
+
+  renderVals() {
+    const S = this.state, showUI = !S.zen, ink = S.render === 'ink';
+    const toolDefs = [['pan', 'Pan', 'H', 'Drag to pan, click for a ripple, scroll to zoom'], ['move', 'Move', 'V', 'Drag sources'], ['add', 'Add', 'A', 'Place sources'], ['paint', 'Paint', 'B', 'Paint the field'], ['probe', 'Probe', 'P', 'Pin a value readout']];
+    const layerDefs = [['relief', 'Relief', 'hill shading'], ['contours', 'Contours', 'isolines'], ['flow', 'Flow', 'particles / lines'], ['bloom', 'Bloom', 'glow on peaks'], ['critical', 'Critical points', 'peaks ▲ pits ▽ saddles ×'], ['sources', 'Sources', 'markers'], ['grain', 'Grain & vignette', 'film look']];
+    const motionDefs = [['colorBySpeed', 'Color by speed', 'particles'], ['bounce', 'Bounce off threshold', 'trap particles'], ['gravity', 'Gravity', 'attract & merge'], ['cursorCharge', 'Cursor is a source', 'shift = negative'], ['sound', 'Sound', 'field drone'], ['smooth', 'Morph scenes', 'smooth transitions']];
+    return {
+      ...S, showUI,
+      rootRef: this.rootRef, fieldRef: this.fieldRef, bloomRef: this.bloomRef, trailRef: this.trailRef, overlayRef: this.overlayRef, readoutRef: this.readoutRef, statsRef: this.statsRef,
+      grainRef: this.grainRef, timeRef: this.timeRef, timeLabelRef: this.timeLabelRef, thrRef: this.thrRef,
+      showStats: this.props.showStats ?? true,
+      rootBg: ink ? '#e3dccd' : '#0a0f1c',
+      stageTransform: S.tilt > 0 ? `perspective(1400px) rotateX(${S.tilt}deg) scale(${this.tiltScale()})` : 'none',
+      bloomOpacity: S.layers.bloom && !ink ? .55 : 0,
+      vignette: ink ? 'radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 50%, rgba(80,52,24,0.38) 100%)' : 'radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.62) 100%)',
+      vignetteOpacity: S.layers.grain ? 1 : 0, grainOpacity: S.layers.grain ? (ink ? .2 : .085) : 0, grainBlend: ink ? 'multiply' : 'overlay',
+      cursor: { pan: 'grab', move: 'pointer', add: 'copy', paint: 'crosshair', probe: 'crosshair' }[S.tool],
+      rightInset: S.drawerOpen && showUI ? '352px' : '16px',
+      drawerOpen: S.drawerOpen && showUI, drawerClosed: !S.drawerOpen && showUI,
+      tools: toolDefs.map(([id, label, key, title]) => ({ label, key, title, bg: S.tool === id ? ACC_BG : 'transparent', color: S.tool === id ? ACC : '#cbd5e1', onClick: () => this.setState({ tool: id }) })),
+      showAddBar: S.tool === 'add', showPaintBar: S.tool === 'paint',
+      addTypes: this.seg([['charge', 'Charge'], ['sink', 'Sink'], ['vortex', 'Vortex'], ['wall', 'Wall'], ['noise', 'Noise blob']], S.addType, 'addType'),
+      onBrush: e => this.setState({ brush: +e.target.value }),
+      clearPaint: () => { this.paint.fill(0); this.painted = false; },
+      pauseLabel: S.paused ? 'Play' : 'Pause', stepOpacity: S.paused ? 1 : .4,
+      step: () => { this.stepOnce = true; if (!S.paused) this.setState({ paused: true }); },
+      speedLabel: S.speed.toFixed(2), onSpeed: e => this.setState({ speed: +e.target.value }),
+      fitView: () => { this.zoom = 1; this.panX = 0; this.panY = 0; this.clearTrails = true; },
+      undo: this.undo, redo: this.redo, undoOpacity: S.hist ? 1 : .35, redoOpacity: S.fut ? 1 : .35,
+      exportPng: this.exportPng, toggleZen: this.toggleZen, toggleDrawer: this.toggleDrawer, togglePause: this.togglePause, dice: this.dice,
+      tabs: [['look', 'Look'], ['layers', 'Layers'], ['motion', 'Motion'], ['field', 'Field']].map(([id, label]) => ({ label, bg: S.tab === id ? 'rgba(148,163,184,0.14)' : 'transparent', color: S.tab === id ? '#f1f5f9' : '#7c8aa3', onClick: () => this.setState({ tab: id }) })),
+      tabLook: S.tab === 'look', tabLayers: S.tab === 'layers', tabMotion: S.tab === 'motion', tabField: S.tab === 'field',
+      renders: this.seg([['heat', 'Heatmap'], ['domain', 'Domain color'], ['ink', 'Ink wash'], ['lines', 'Line art']], S.render, 'render'),
+      palettes: Object.entries(PAL).map(([id, p]) => ({ name: p.name, border: S.palette === id ? ACC : 'rgba(148,163,184,0.14)', gradient: `linear-gradient(90deg, ${p.stops.map(([t, c]) => `rgb(${c.join(',')}) ${t * 100}%`).join(', ')})`, onClick: () => this.setState({ palette: id }) })),
+      contourStyles: this.seg([['glow', 'Glow'], ['chroma', 'Chromatic'], ['lines', 'Lines'], ['bands', 'Bands']], S.contourStyle, 'contourStyle'),
+      onLevels: e => this.setState({ levels: +e.target.value }),
+      tiltLabel: S.tilt + '°', onTilt: e => this.setState({ tilt: +e.target.value }),
+      depthLabel: S.depth.toFixed(2), onDepth: e => this.setState({ depth: +e.target.value }),
+      flows: this.seg([['particles', 'Particles'], ['trails', 'Trails'], ['stream', 'Streamlines'], ['off', 'Off']], S.flow, 'flow'),
+      swirlLabel: S.swirl.toFixed(2), onSwirl: e => this.setState({ swirl: +e.target.value }),
+      layerRows: layerDefs.map(([id, name, hint]) => this.row(name, hint, S.layers[id], () => this.setState(s => ({ layers: { ...s.layers, [id]: !s.layers[id] } })))),
+      motionRows: motionDefs.map(([id, name, hint]) => this.row(name, hint, S[id], () => {
+        if (id === 'sound') { if (S.sound) this.stopAudio(); else this.startAudio(); }
+        if (id === 'gravity' && !S.gravity) this.charges.forEach(c => { c.vx = 0; c.vy = 0; });
+        this.setState(s => ({ [id]: !s[id] }));
+      })),
+      symmetries: this.seg([['none', 'None'], ['mirror', 'Mirror'], ['quad', 'Quad'], ['kaleido', 'Kaleido']], S.symmetry, 'symmetry'),
+      combines: this.seg([['sum', 'Sum'], ['max', 'Max'], ['min', 'Min']], S.combine, 'combine'),
+      resolutions: [[120, 'Low'], [220, 'Med'], [320, 'High']].map(([id, label]) => ({ label, bg: S.res === id ? ACC_BG : 'transparent', color: S.res === id ? ACC : '#cbd5e1', onClick: () => this.setState({ res: id }) })),
+      falloffLabel: S.falloff.toFixed(2), onFalloff: e => this.setState({ falloff: +e.target.value }),
+      chargeCount: this.charges.length,
+      toggleAdvanced: () => this.setState(s => ({ advancedOpen: !s.advancedOpen })), advancedArrow: S.advancedOpen ? '−' : '+',
+      thresholdLabel: (S.threshold >= 0 ? ' ' : '') + S.threshold.toFixed(2), onThreshold: e => this.setState({ threshold: +e.target.value }),
+      toggleBreathe: () => this.setState(s => ({ breathe: !s.breathe })), breatheBg: S.breathe ? ACC_BG : 'rgba(148,163,184,0.1)', breatheColor: S.breathe ? ACC : '#cbd5e1',
+      timeMax: S.loopLen || 60,
+      onScrub: e => { this.t = +e.target.value; if (this.timeLabelRef.current) this.timeLabelRef.current.textContent = this.t.toFixed(1) + 's'; if (!S.paused) this.setState({ paused: true }); },
+      loops: [[0, 'Off'], [10, '10s'], [20, '20s'], [40, '40s']].map(([id, label]) => ({ label, bg: S.loopLen === id ? ACC_BG : 'transparent', color: S.loopLen === id ? ACC : '#cbd5e1', onClick: () => this.setState({ loopLen: id }) })),
+      scenes: SCENES.map((sc, i) => ({ name: sc.name, ring: S.sceneIdx === i ? ACC : 'transparent', color: S.sceneIdx === i ? '#f1f5f9' : '#7c8aa3', onClick: () => this.loadScene(i) })),
+      mutations: [0, 1, 2, 3].map(i => ({ onClick: () => this.adoptMut(i) })),
+      openMutate: this.openMutate, closeMutate: () => this.setState({ mutOpen: false }),
+      hasToast: !!S.toast,
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -7,19 +7,10 @@
  * Tests cover ordinary controls, local coordinates through ±32 and outlines.
  * Regression tolerances describe sampled visual behavior, not all finite inputs.
  */
-export const nativeInfluenceIds = [
-  'blob', 'ellipse', 'ring', 'square', 'diamond', 'ripple',
-  'cone', 'heart', 'bat', 'star', 'flower', 'noise', 'fractal',
-  'wave', 'radialWave', 'reverseWave', 'verticalWave',
-] as const;
-export type NativeInfluenceId = typeof nativeInfluenceIds[number];
-
-export const nativeWaveInfluenceIds = ['wave','radialWave','reverseWave','verticalWave'] as const satisfies readonly NativeInfluenceId[];
-
-/** Control math for the four -t wave phases; never wrap scene/noise/custom time. */
-export function nativeInfluenceWaveTime(sceneTime: number): number {
-  return sceneTime % (2*Math.PI);
-}
+import { nativeInfluenceIds } from './native-influence.ts';
+import type { NativeInfluenceId } from './native-influence.ts';
+export { nativeInfluenceIds, nativeWaveInfluenceIds, nativeInfluenceWaveTime } from './native-influence.ts';
+export type { NativeInfluenceId } from './native-influence.ts';
 
 const logistic = `
 float ni_logistic(float d, float softness) {
@@ -97,7 +88,8 @@ const bodies: Record<NativeInfluenceId, string> = {
   ring: 'float d=length(p)-1.0; return exp(-8.0*d*d);',
   square: 'vec2 q=p*p; return exp(-dot(q,q));',
   diamond: 'float d=abs(p.x)+abs(p.y); return exp(-d*d);',
-  ripple: 'float envelope=exp(-dot(p,p)/2.0); return envelope == 0.0 ? 0.0 : envelope*(1.0+ni_cos(8.0*length(p)))/2.0;',
+  ripple:
+    'float envelope=exp(-dot(p,p)/2.0); return envelope == 0.0 ? 0.0 : envelope*(1.0+ni_cos(8.0*length(p)))/2.0;',
   cone: 'return ni_logistic(length(p)-0.5,softness);',
   heart: `float scale=max(1.0,max(abs(p.x),abs(p.y)));
     vec2 n=vec2(p.x,-p.y)/scale; float inverse=1.0/scale;
@@ -142,34 +134,59 @@ const bodies: Record<NativeInfluenceId, string> = {
   reverseWave: 'return 0.5+0.5*ni_sin(-6.0*p.x-t);',
   verticalWave: 'return 0.5+0.5*ni_sin(6.0*p.y-t);',
 };
-const softened = new Set<NativeInfluenceId>(['cone','heart','bat','star','flower']);
-const trigonometric = new Set<NativeInfluenceId>(['ripple','star','flower','wave','radialWave','reverseWave','verticalWave']);
+const softened = new Set<NativeInfluenceId>(['cone', 'heart', 'bat', 'star', 'flower']);
+const trigonometric = new Set<NativeInfluenceId>([
+  'ripple',
+  'star',
+  'flower',
+  'wave',
+  'radialWave',
+  'reverseWave',
+  'verticalWave',
+]);
 
 function assertNative(id: NativeInfluenceId): void {
-  if (!Object.hasOwn(bodies,id)) throw new Error(`Unknown native influence: ${String(id)}`);
+  if (!Object.hasOwn(bodies, id)) {
+    throw new Error(`Unknown native influence: ${String(id)}`);
+  }
 }
 
 /** One library per shader; deterministic order, including shared helpers once. */
 export function nativeInfluenceLibrary(usedIds: Iterable<NativeInfluenceId>): string {
   const used = new Set(usedIds);
-  for (const id of used) assertNative(id);
+  for (const id of used) {
+    assertNative(id);
+  }
   const parts: string[] = [];
-  if ([...used].some(id => softened.has(id))) parts.push(logistic);
-  if ([...used].some(id => trigonometric.has(id))) parts.push(trigonometry);
-  if (used.has('noise') || used.has('fractal')) parts.push(noise);
-  for (const id of nativeInfluenceIds) if (used.has(id)) {
-    parts.push(`float ni_${id}(vec2 p, float t, float softness) {\n${bodies[id]}\n}`);
+  if ([...used].some((id) => softened.has(id))) {
+    parts.push(logistic);
+  }
+  if ([...used].some((id) => trigonometric.has(id))) {
+    parts.push(trigonometry);
+  }
+  if (used.has('noise') || used.has('fractal')) {
+    parts.push(noise);
+  }
+  for (const id of nativeInfluenceIds) {
+    if (used.has(id)) {
+      parts.push(`float ni_${id}(vec2 p, float t, float softness) {\n${bodies[id]}\n}`);
+    }
   }
   return parts.join('\n');
 }
 
 /** Compiler-owned identifiers only; choose the prepared waveTime for wave IDs. */
 export function nativeInfluenceExpression(
-  id: NativeInfluenceId, localIdentifier: string, timeIdentifier: string, softnessIdentifier: string,
+  id: NativeInfluenceId,
+  localIdentifier: string,
+  timeIdentifier: string,
+  softnessIdentifier: string,
 ): string {
   assertNative(id);
-  for (const identifier of [localIdentifier,timeIdentifier,softnessIdentifier]) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(identifier)) throw new Error('Expected a compiler-owned GLSL identifier');
+  for (const identifier of [localIdentifier, timeIdentifier, softnessIdentifier]) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(identifier)) {
+      throw new Error('Expected a compiler-owned GLSL identifier');
+    }
   }
   return `ni_${id}(${localIdentifier}, ${timeIdentifier}, ${softnessIdentifier})`;
 }

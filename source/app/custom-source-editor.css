@@ -1,0 +1,57 @@
+.custom-source-editor {
+  --cse-border: #c6cdd5;
+  --cse-accent: #206980;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+.custom-source-editor *,
+.custom-source-editor *::before,
+.custom-source-editor *::after {
+  box-sizing: border-box;
+}
+.custom-source-editor button,
+.custom-source-editor textarea {
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--cse-border);
+  border-radius: 0.35rem;
+  background: Canvas;
+  padding: 0.35rem 0.45rem;
+}
+.custom-source-editor button {
+  justify-self: start;
+  cursor: pointer;
+}
+.custom-source-editor :focus-visible {
+  outline: 2px solid var(--cse-accent);
+  outline-offset: 2px;
+}
+.custom-source-editor .cse-code-control {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.86rem;
+}
+.custom-source-editor textarea {
+  width: 100%;
+  min-height: 8rem;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.82rem;
+  tab-size: 2;
+}
+.custom-source-editor .cse-error {
+  margin: 0;
+  color: #a42e37;
+}
+.custom-source-editor details {
+  font-size: 0.82rem;
+}
+.custom-source-editor summary {
+  cursor: pointer;
+}
+.custom-source-editor details p {
+  margin: 0.35rem 0 0;
+}

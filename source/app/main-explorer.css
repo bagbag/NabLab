@@ -1,0 +1,314 @@
+.main-explorer {
+  box-sizing: border-box;
+  color-scheme: dark;
+  --mc-border: #354258;
+  --mc-accent: #71dccb;
+  background: #0e1420;
+  color: #e8edf6;
+  padding: 0.75rem;
+  font:
+    15px / 1.4 system-ui,
+    sans-serif;
+}
+
+.main-explorer * {
+  box-sizing: border-box;
+}
+
+.main-explorer .main-controls {
+  --mc-border: #354258;
+  --mc-accent: #71dccb;
+}
+
+.main-explorer h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.35rem;
+}
+
+.main-explorer h2 {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+.main-explorer .explorer-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem);
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.main-explorer .explorer-panel,
+.main-explorer .explorer-render-panel {
+  min-width: 0;
+  border: 1px solid #354258;
+  border-radius: 0.6rem;
+  padding: 0.65rem;
+  background: #171e2c;
+}
+
+.main-explorer .explorer-render-panel {
+  align-self: start;
+  width: 100%;
+}
+
+.main-explorer aside,
+.main-explorer .explorer-scalar-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.main-explorer .mc-field-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.main-explorer .explorer-probe-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.main-explorer .explorer-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.main-explorer .explorer-view-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.main-explorer .explorer-view-grid--comparison {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.main-explorer .explorer-view-grid--comparison > div {
+  min-width: 0;
+}
+
+.main-explorer .explorer-view-grid--comparison > [hidden] {
+  display: none;
+}
+
+.main-explorer .explorer-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.main-explorer .explorer-probe-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.main-explorer .explorer-probe-line {
+  stroke: #a697ff;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.main-explorer .explorer-probe-line-point {
+  fill: #0c1017;
+  stroke: #a697ff;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.main-explorer .explorer-probe-point {
+  fill: #0c1017;
+  stroke: #f8bc70;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.main-explorer .explorer-probe-pending {
+  fill: #fff;
+  stroke: #a697ff;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.main-explorer .explorer-source-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+}
+
+.main-explorer .explorer-source-controls {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.main-explorer .explorer-structure-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 0.5rem;
+}
+
+.main-explorer .explorer-source-row label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.main-explorer .explorer-scalar-editor label {
+  display: flex;
+  flex-direction: column;
+}
+
+.main-explorer .explorer-size-property {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.main-explorer .explorer-size-property label {
+  display: flex;
+  flex-direction: column;
+}
+
+.main-explorer .explorer-error {
+  color: #ffd2ab;
+  overflow-wrap: anywhere;
+}
+
+.main-explorer .mc-field-panel {
+  align-items: start;
+}
+
+.main-explorer .mc-field-panel fieldset > .mc-control,
+.main-explorer .mc-field-panel .mc-threshold > .mc-control,
+.main-explorer .mc-field-panel .mc-bounds {
+  width: 100%;
+  max-width: 18rem;
+}
+
+.main-explorer .mc-field-panel select {
+  max-width: 18rem;
+}
+
+@media (min-width: 901px) {
+  .main-explorer {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  .main-explorer > header,
+  .main-explorer > .main-controls {
+    flex-shrink: 0;
+  }
+
+  .main-explorer .explorer-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .main-explorer .explorer-layout > aside {
+    min-height: 0;
+    overflow: auto;
+    padding-right: 0.25rem;
+    scrollbar-gutter: stable;
+  }
+
+  .main-explorer .explorer-render-panel {
+    align-self: stretch;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+    padding: 0.35rem;
+  }
+
+  .main-explorer .explorer-view-grid {
+    container-type: size;
+    height: 100%;
+    align-items: center;
+    justify-items: center;
+  }
+
+  .main-explorer .explorer-stage {
+    width: min(100%, 100cqh);
+  }
+
+  .main-explorer .explorer-view-grid--comparison > div:not(.explorer-stage) {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+  }
+
+  .main-explorer .explorer-view-grid--comparison > [hidden] {
+    display: none;
+  }
+}
+
+@media (min-width: 1400px) {
+  .main-explorer .explorer-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(36rem, 43vw, 46rem);
+  }
+
+  .main-explorer .mc-field-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.main-explorer .recipe-open > input[type='file'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.main-explorer .recipe-open-review {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid #354258;
+  border-radius: 0.4rem;
+}
+
+.main-explorer .recipe-open-custom {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.main-explorer .recipe-open-custom p {
+  margin: 0.25rem 0;
+}
+
+.main-explorer .recipe-open-custom pre {
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 800px) {
+  .main-explorer .explorer-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .main-explorer .explorer-view-grid--comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

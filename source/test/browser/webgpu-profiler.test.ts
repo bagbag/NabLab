@@ -1,0 +1,225 @@
+import { Device, createMockGPUDevice, getMockGPUDeviceInstrumentation } from 'vgpu/core';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+
+import { identityCompositionFrame } from '../../composition';
+import type { FieldGeneration } from '../../model/field-generation';
+import type { PreparedFieldProgram } from '../../runtime/field-plan';
+import { createFieldWebGpu } from '../../runtime/field-webgpu';
+import { createFieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
+import { prepareFieldWgsl } from '../../runtime/field-wgsl';
+import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+import type { WebGpuProfilerSample } from '../../runtime/webgpu-profiler';
+
+const contexts: WebGpuContext[] = [];
+const generation: FieldGeneration = { session: 1, document: 1, tick: 1 };
+
+function nativeProgram(): PreparedFieldProgram {
+  const frame = { ...identityCompositionFrame },
+    output = { nativeKind: 'scalar', units: 'legacy-value' } as const;
+  return {
+    program: {
+      branch: 'living',
+      instructions: [{ id: 'native', kind: 'native-scalar', formula: 'blob', output }],
+      roots: [
+        {
+          instruction: 0,
+          object: 'native',
+          nativeOutput: output,
+          nativeSelection: { kind: 'scalar', output: 'value' },
+          samples: 3,
+          frame,
+          sampleOffset: 0,
+          sampleCount: 9,
+          validationEntries: [0],
+        },
+      ],
+      requests: [
+        {
+          nativeRoot: 0,
+          object: 'native',
+          selection: { kind: 'scalar', output: 'value' },
+          outputUnits: output.units,
+        },
+      ],
+      jobs: [
+        {
+          nativeRoot: 0,
+          samples: 3,
+          frame,
+          invocationOffset: 0,
+          invocationCount: 9,
+          validationEntries: [0],
+        },
+      ],
+      validationEntries: [0],
+    },
+    descriptors: [
+      {
+        instruction: 0,
+        id: 'native',
+        kind: 'native-scalar',
+        frame,
+        gain: 1,
+        offset: 0,
+        softness: 0.2,
+        time: 0,
+      },
+    ],
+    residentInputs: [],
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const context of contexts.splice(0)) {
+    context.dispose();
+  }
+});
+
+async function withNavigatorGpu(value: unknown, run: () => Promise<void>) {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'gpu');
+  try {
+    Object.defineProperty(navigator, 'gpu', { configurable: true, value });
+    await run();
+  } finally {
+    if (original) {
+      Object.defineProperty(navigator, 'gpu', original);
+    } else {
+      Reflect.deleteProperty(navigator, 'gpu');
+    }
+  }
+}
+
+function mockDevice(features: readonly GPUFeatureName[] = []) {
+  const gpu = createMockGPUDevice({ features });
+  Object.assign(gpu, {
+    addEventListener() {},
+    removeEventListener() {},
+    lost: new Promise<GPUDeviceLostInfo>(() => undefined),
+  });
+  return gpu;
+}
+
+test('requests timestamp-query only when the adapter advertises it and leaves unsupported startup usable', async () => {
+  const supportedGpu = mockDevice(['timestamp-query']),
+    unsupportedGpu = mockDevice(),
+    supportedRequest = vi.fn(async () => supportedGpu),
+    unsupportedRequest = vi.fn(async () => unsupportedGpu);
+  await withNavigatorGpu(
+    {
+      requestAdapter: async () => ({
+        features: new Set(['timestamp-query']),
+        requestDevice: supportedRequest,
+      }),
+      getPreferredCanvasFormat: () => 'rgba8unorm',
+    },
+    async () => {
+      const context = await createWebGpuContext();
+      contexts.push(context);
+      expect(context.profiling.status).toBe('disabled');
+      expect(supportedRequest).toHaveBeenCalledWith({ requiredFeatures: ['timestamp-query'] });
+      expect(getMockGPUDeviceInstrumentation(supportedGpu).calls.createQuerySet).toBe(0);
+      expect(getMockGPUDeviceInstrumentation(supportedGpu).calls.createBuffer).toBe(0);
+    },
+  );
+  await withNavigatorGpu(
+    {
+      requestAdapter: async () => ({ features: new Set(), requestDevice: unsupportedRequest }),
+      getPreferredCanvasFormat: () => 'rgba8unorm',
+    },
+    async () => {
+      const context = await createWebGpuContext();
+      contexts.push(context);
+      expect(context.profiling.status).toBe('unsupported');
+      expect(unsupportedRequest).toHaveBeenCalledWith();
+      expect(getMockGPUDeviceInstrumentation(unsupportedGpu).calls.createQuerySet).toBe(0);
+      expect(getMockGPUDeviceInstrumentation(unsupportedGpu).calls.createBuffer).toBe(0);
+    },
+  );
+});
+
+test('records an actual supported compute-pass GPU timestamp', async ({ skip }) => {
+  const context = await createWebGpuContext();
+  contexts.push(context);
+  if (context.profiling.status === 'unsupported') {
+    skip('Adapter does not advertise timestamp-query; no GPU timing result was measured.');
+  }
+  context.profiling.setEnabled(true);
+  context.profiling.setStamp({ generation, time: 0.5, commandId: 1 });
+  const sampleResult = new Promise<WebGpuProfilerSample>((resolve) => context.profiling.onSample(resolve)),
+    encoder = context.device.gpu.createCommandEncoder(),
+    timestampWrites = context.profiling.timestampWrites(encoder, 'field.evaluate');
+  expect(timestampWrites).toBeDefined();
+  const pass = encoder.beginComputePass({ timestampWrites });
+  pass.end();
+  context.submit(encoder);
+  const sample = await sampleResult;
+  expect(sample.sequence).toBe(1);
+  expect(sample.stamp).toEqual({ generation, time: 0.5, commandId: 1 });
+  expect(sample.status).toBe('complete');
+  expect(sample.spans).toHaveLength(1);
+  expect(sample.spans[0].label).toBe('field.evaluate');
+  expect(Number.isFinite(sample.spans[0].milliseconds)).toBe(true);
+  expect(sample.spans[0].milliseconds).toBeGreaterThanOrEqual(0);
+});
+
+test('field evaluator publishes a finite field.evaluate GPU span with its accepted-operation stamp', async ({
+  skip,
+}) => {
+  const context = await createWebGpuContext();
+  contexts.push(context);
+  if (context.profiling.status === 'unsupported') {
+    skip('Adapter does not advertise timestamp-query; no GPU timing result was measured.');
+  }
+  context.profiling.setEnabled(true);
+  const stamp = { generation, time: 0.75, commandId: 8 },
+    sampleResult = new Promise<WebGpuProfilerSample>((resolve) => context.profiling.onSample(resolve)),
+    evaluator = createFieldWebGpu(context);
+  context.profiling.setStamp(stamp);
+  const candidate = await evaluator.stage(prepareFieldWgsl(nativeProgram()));
+  evaluator.accept(candidate);
+  const sample = await sampleResult;
+  expect(sample.stamp).toEqual(stamp);
+  expect(sample.status).toBe('complete');
+  expect(sample.spans).toEqual([
+    expect.objectContaining({ label: 'field.evaluate', milliseconds: expect.any(Number) }),
+  ]);
+  expect(Number.isFinite(sample.spans[0].milliseconds)).toBe(true);
+  evaluator.dispose();
+});
+
+test('field summary exposes separate finite reduction and histogram spans', async ({ skip }) => {
+  const context = await createWebGpuContext();
+  contexts.push(context);
+  if (context.profiling.status === 'unsupported') {
+    skip('Adapter does not advertise timestamp-query; no GPU timing result was measured.');
+  }
+  context.profiling.setEnabled(true);
+  const stamp = { generation, time: 0.875, commandId: 9 },
+    samples: WebGpuProfilerSample[] = [],
+    evaluator = createFieldWebGpu(context),
+    queries = await createFieldWebGpuQueries(context);
+  context.profiling.setStamp(stamp);
+  context.profiling.onSample((sample) => samples.push(sample));
+  try {
+    const candidate = await evaluator.stage(prepareFieldWgsl(nativeProgram()));
+    const input = {
+      root: evaluator.candidateOutputSpan(candidate, 0),
+      selection: { kind: 'scalar', output: 'value' } as const,
+    };
+    evaluator.accept(candidate);
+    const summary = await queries.summarize(input);
+    expect(summary.available).toBe(true);
+    await vi.waitFor(() => expect(samples).toHaveLength(4));
+    expect(samples.every((sample) => sample.stamp?.commandId === stamp.commandId)).toBe(true);
+    expect(
+      samples.flatMap((sample) => sample.spans).every((span) => Number.isFinite(span.milliseconds)),
+    ).toBe(true);
+    expect(samples.flatMap((sample) => sample.spans).map((span) => span.label)).toEqual(
+      expect.arrayContaining(['field.evaluate', 'query.reduce', 'query.histogram']),
+    );
+  } finally {
+    queries.dispose();
+    evaluator.dispose();
+  }
+});

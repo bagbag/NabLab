@@ -1,20 +1,34 @@
 import { test, expect } from '@playwright/test';
 
 function observeAssets(page) {
-  const errors = [], unexpectedRequests = [], scripts = [];
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('request', request => { if (request.url().endsWith('.js')) scripts.push(request.url()); });
-  return { errors, unexpectedRequests, scripts, async route() {
-    await page.route(/^https?:/, route => {
-      if (route.request().url().startsWith('http://127.0.0.1:4173/field-explorer/')) return route.continue();
-      unexpectedRequests.push(route.request().url());
-      return route.abort();
-    });
-  } };
+  const errors = [],
+    unexpectedRequests = [],
+    scripts = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    if (request.url().endsWith('.js')) {
+      scripts.push(request.url());
+    }
+  });
+  return {
+    errors,
+    unexpectedRequests,
+    scripts,
+    async route() {
+      await page.route(/^https?:/, (route) => {
+        if (route.request().url().startsWith('http://127.0.0.1:4173/field-explorer/')) {
+          return route.continue();
+        }
+        unexpectedRequests.push(route.request().url());
+        return route.abort();
+      });
+    },
+  };
 }
 
 test('static project-subpath runs field workers, Pan/Edit and cell inspection', async ({ page }) => {
-  const observed = observeAssets(page); await observed.route();
+  const observed = observeAssets(page);
+  await observed.route();
   await page.goto('./');
   await expect(page.locator('#performance')).toContainText('compute');
   await expect(page.locator('#pan')).toHaveAttribute('aria-pressed', 'true');
@@ -33,7 +47,8 @@ test('static project-subpath runs field workers, Pan/Edit and cell inspection', 
 });
 
 test('static GPU preview runs native/custom workers, inspection and license assets', async ({ page }) => {
-  const observed = observeAssets(page); await observed.route();
+  const observed = observeAssets(page);
+  await observed.route();
   await page.goto('gpu-preview.html');
   await expect(page.locator('#diagnostics')).toContainText('GPU ready');
   await page.locator('#play').click();

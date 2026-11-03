@@ -2,25 +2,98 @@
 
 ## Outcome
 
-Provide an interactive, locally runnable page for people exploring how marching squares turns a scalar field into contours. Direct manipulation and optional explanations should make the relationship between input values, the threshold, individual cells, and the resulting contour visible.
+Provide an interactive, locally runnable page for people exploring how marching squares turns a scalar field
+into contours. Direct manipulation and optional explanations should make the relationship between input
+values, the threshold, individual cells, and the resulting contour visible.
+
+Visual appeal and playful interaction are core outcomes. Curate dynamic scenes and rendering quality for
+pleasing motion, composition, color and legibility, and assess them in the running interface rather than
+accepting numerical correctness alone.
 
 ## Current delivery contract
 
-The user now requires a statically served site; a single self-contained HTML file and direct `file://` loading are no longer requirements. Use standard Vite builds, relative assets and worker files under `dist/`, suitable for GitHub Pages project subpaths. Preserve previously frozen standalone releases as historical artifacts. A temporary GPU preview may coexist with the complete explorer during migration; converge to one interface/runtime once GPU parity passes.
+The user now requires a statically served site; a single self-contained HTML file and direct `file://` loading
+are no longer requirements. Use standard Vite builds, relative assets and worker files under `dist/`, suitable
+for GitHub Pages project subpaths. Earlier standalone archive files are retired; the checkpoint evidence below
+is historical only. The greenfield `app/main-*` / `runtime/field-*` application is the production target. The
+standard `index.html` still serves the earlier entry until the new main passes product acceptance, but that
+implementation receives no further maintenance or compatibility work. Acceptance follows committed useful
+capabilities and realistic use, not runtime/source parity. Production requires WebGPU; when unavailable,
+explain that requirement without a legacy backend or legacy link.
 
-The approved simplifications are one standard build, one eventual UI/runtime, plain typed modules instead of a generic field/plugin framework, and acceptance focused on realistic use. Retain custom-code isolation and transactional state preservation because they address ordinary failure cases. Retire legacy CPU sampling/controller/test adapters when their last production consumer migrates; do not remove useful features to shorten that migration.
+Treat the project as greenfield and evergreen: the new `app/main-*` / `runtime/field-*` application is the
+product target. Do no maintenance, compatibility or review work on retired legacy main, scalar/WebGL2 or
+preview runtimes. Extract shared math/data still used by the new app into their proper owners, then remove
+obsolete implementations. Useful capabilities remain required on the new foundation; legacy feature records
+are references, not a requirement to keep old code or archived builds alive.
 
-V4 preview12 is frozen under `versions/v4-preview12/`: complete explorer plus the temporary GPU preview with batched sparse observations and adaptive gain sliders, retaining actual-lattice values, Remix/history, recipe sharing, scalar probes, independent color bounds and cached Grid. All792 normal tests,22 static/control E2E cases, strict checks and independent GPU/GUI verification pass; all ten files match the tested build and checked HTTP assets. Matched native-Gaussian label observations improve materially (about6–11ms median Step-ready versus38–73ms before), without a1024/60FPS guarantee. Earlier Firefox startup failures remain an unresolved investigation. Full GPU parity and broader field integration remain active. The user approved vgpu; its unpatched public core passes a bounded worker experiment, while helper entry/packing ownership remains open and the declaration patch stays held. Experimental dependencies remain isolated.
+The approved simplifications are one standard build, one eventual UI/runtime, plain typed modules instead of a
+generic field/plugin framework, and acceptance focused on realistic use. Retain custom-code isolation and
+transactional state preservation because they address ordinary failure cases. Retire legacy CPU
+sampling/controller/test adapters when their last production consumer migrates; do not remove useful features
+to shorten that migration.
+
+V4 preview12 was the last archived checkpoint: complete explorer plus the temporary GPU preview with batched
+sparse observations and adaptive gain sliders, retaining actual-lattice values, Remix/history, recipe sharing,
+scalar probes, independent color bounds and cached Grid. Its archive files were retired on 2026-11-03; this
+record remains historical evidence. At publication all792 normal tests,22 static/control E2E cases, strict
+checks and independent GPU/GUI verification passed; all ten files matched the tested build and checked HTTP
+assets. Matched native-Gaussian label observations improve materially (about6–11ms median Step-ready
+versus38–73ms before), without a1024/60FPS guarantee. Earlier Firefox startup failures remain an unresolved
+investigation. Native GPU execution/rendering is integrated in the greenfield source; broader field
+integration, whole-main acceptance and performance measurement remain active. Approved vgpu0.6.0 is now
+installed for the unpatched public-core production port; the declaration patch stays held. Main-page
+activation remains pending.
+
+## Preview 13 — main-page integration
+
+The user explicitly directs the next release toward `index.html`, not another GPU-preview increment. Deliver a
+usable main interface that preserves the committed useful capabilities of the earlier explorer while using the
+production GPU architecture. The feature commitments—source functions, Scenes/Looks, nested groups/motion,
+painting, editing, overlays, inspection, comparison and exploration tools—remain. They are product acceptance
+criteria, not a requirement to maintain, rebuild or compare against the retired runtime. The next
+broader-family target is interactive Flow/tracers and orbital/complex-wave objects in that same interface and
+object model; do not publish another disconnected viewer.
+
+The walking skeleton is a scalar scene, a Flow field with resident tracers and a coherent orbital/wave object
+using the same controller, clock, selection/editor and worker; save/reopen restores authored settings/seeds,
+and ordinary edits apply live. Before promoting this as the main release, finish the existing-feature
+migration and real scene/interaction acceptance. Numeric kernel checks alone are infrastructure evidence, not
+this product milestone.
+
+Acceptance includes the standard static project-subpath build, independent integration review, real main-page
+desktop/narrow interactions, initial/evolved scene review, editing/inspection/history/recipe tests, actual GPU
+observations and scoped performance measurements. Until promotion, the standard entry remains as-is; no legacy
+maintenance work is implied. The test host's headless Firefox profile has no WebGPU adapter; the headed
+profile runs real GPU checks, while full-main acceptance remains unfinished. The user settled
+unsupported-client handling: require WebGPU and explain its absence, with no legacy fallback/link. Implement
+and verify that state before switching the default main entry. Current-source browser acceptance remains
+incomplete; do not imply whole-app cross-browser acceptance from component gates.
+
+Shape/warp/hillshade, evolving grids, broader particles/streamlines, dynamic scene curation and the final
+cross-feature GUI pass remain committed work beyond this first main integration, not removed scope.
+Moving-pose Undo restores the previous authored setup and restarts only the affected object's motion while the
+scene clock continues. For a group transform, restart only the group's own motion; members retain their
+current local motion. Redo restores the authored endpoint and restarts that same affected motion. Canvas
+move/resize/rotate keeps motion running by default. Store exact authored transform endpoints for accepted
+edits/history, with relative pointer movement confined to the canvas interaction. Deletion Undo restores the
+authored setup and restarts the restored object, without a runtime snapshot. Solver resizing offers explicit
+Refine (fixed area, finer cells; default) and Expand (fixed cell size, more area), separate from Samples.
+These ratified behaviors still need consumer implementation/tests. Moving-parent structural edits and
+transient forcing versus state Undo remain open. Source/data/solver/analysis/display resolutions retain
+separate owners.
 
 ## First milestone
 
-Deliver a single HTML file with embedded JavaScript and CSS that opens in a browser without a server or external dependencies. It starts with an interesting field and immediately displays its contour.
+Deliver a single HTML file with embedded JavaScript and CSS that opens in a browser without a server or
+external dependencies. It starts with an interesting field and immediately displays its contour.
 
 The explorer can:
 
 - Set a selectable scalar brush value by clicking or dragging across grid points, using mouse or touch.
 - Adjust the threshold and see the contour update.
-- Independently toggle the contour and explanatory overlays, including the grid, point values, and above-threshold classification.
+- Independently toggle the contour and explanatory overlays, including the grid, point values, and
+  above-threshold classification.
 - Inspect a cell and see its corner values, classifications, case number, and resulting segments.
 - Choose between ambiguity-resolution methods and see how the selected method resolves ambiguous cells.
 - Load a few simple starting patterns, including a saddle case, and reset an experiment.
@@ -28,39 +101,95 @@ The explorer can:
 - See an enlarged selected-cell diagram with corner values, classifications, edge crossings, and segments.
 - Undo complete drawing strokes without resetting the field.
 
-The interface makes the brush value and affected point clear and explains how values equal to the threshold are classified. Numeric overlays remain optional and controls remain usable at common screen sizes. Canvas marks and labels preserve their CSS display size on high-DPI screens.
+The interface makes the brush value and affected point clear and explains how values equal to the threshold
+are classified. Numeric overlays remain optional and controls remain usable at common screen sizes. Canvas
+marks and labels preserve their CSS display size on high-DPI screens.
 
 ## Acceptance evidence
 
-Open the file directly in a browser and exercise editing, threshold changes, overlays, presets, reset, and cell inspection. Construct and inspect a saddle case, compare ambiguity-resolution methods, and observe how changing a corner value or threshold changes its result. Check that intermediate values produce interpolated contour crossings and that mouse and touch interactions work.
+Open the file directly in a browser and exercise editing, threshold changes, overlays, presets, reset, and
+cell inspection. Construct and inspect a saddle case, compare ambiguity-resolution methods, and observe how
+changing a corner value or threshold changes its result. Check that intermediate values produce interpolated
+contour crossings and that mouse and touch interactions work.
 
-Verify that a whole drag is undone in one action, the heatmap can be hidden independently, and the enlarged diagram reflects the selected cell. Check layout, hit testing, and readability across desktop and mobile viewports and different pixel densities.
+Verify that a whole drag is undone in one action, the heatmap can be hidden independently, and the enlarged
+diagram reflects the selected cell. Check layout, hit testing, and readability across desktop and mobile
+viewports and different pixel densities.
 
-The value hypothesis is that direct editing and optional cell-level explanations help someone understand how local decisions form a contour. The cheapest useful test is to have an explorer construct and inspect several different patterns, including a saddle, and describe the resulting changes.
+The value hypothesis is that direct editing and optional cell-level explanations help someone understand how
+local decisions form a contour. The cheapest useful test is to have an explorer construct and inspect several
+different patterns, including a saddle, and describe the resulting changes.
 
 ## Living field milestone (ratified)
 
-Extend exploration to moving, formula-defined sources whose combined field produces changing contours. Preserve separate painted and living experiments when switching modes. Sources can be added, removed, dragged, and edited through their shape/influence function, size, and strength. Ship predefined shapes as TypeScript functions and also allow a live custom JavaScript `(x, y, t) => value` function after a short typing debounce. Here x and y are local coordinates and t is simulation time in seconds: pausing freezes it, stepping advances it, restarting resets it. No mathematical expression parser is required. Custom JavaScript is a trusted-code feature; evaluate it in a terminable worker with a timeout so invalid or hanging code preserves the last valid scene and leaves the controls responsive. Motion initially supports drift/bounce, attraction, and repulsion, with pause, single-step, and speed controls.
+Extend exploration to moving, formula-defined sources whose combined field produces changing contours.
+Preserve separate painted and living experiments when switching modes. Sources can be added, removed, dragged,
+and edited through their shape/influence function, size, and strength. Ship predefined shapes as TypeScript
+functions and also allow a live custom JavaScript `(x, y, t) => value` function after a short typing debounce.
+Here x and y are local coordinates and t is simulation time in seconds: pausing freezes it, stepping advances
+it, restarting resets it. No mathematical expression parser is required. Custom JavaScript is a trusted-code
+feature; evaluate it in a terminable worker with a timeout so invalid or hanging code preserves the last valid
+scene and leaves the controls responsive. Motion initially supports drift/bounce, attraction, and repulsion,
+with pause, single-step, and speed controls.
 
-Offer sum, mean, maximum, minimum, product, and root-sum-square combination, defaulting to sum. Explain their meanings and accommodate their output ranges in threshold and heatmap controls. Resolution is configurable from coarse inspection to finer grids; changing resolution resamples the same living scene without changing its objects. Zoom and pan keep individual cells inspectable. Preserve existing optional overlays, ambiguity choices, enlarged cell inspection, and the offline HTML output built from TypeScript with Canvas 2D.
+Offer sum, mean, maximum, minimum, product, and root-sum-square combination, defaulting to sum. Explain their
+meanings and accommodate their output ranges in threshold and heatmap controls. Resolution is configurable
+from coarse inspection to finer grids; changing resolution resamples the same living scene without changing
+its objects. Zoom and pan keep individual cells inspectable. Preserve existing optional overlays, ambiguity
+choices, enlarged cell inspection, and the offline HTML output built from TypeScript with Canvas 2D.
 
-Acceptance: watch sources merge and separate; pause and inspect a cell; compare all six combination methods and multiple resolutions with stationary objects; edit a formula and observe its field; recover from invalid formulas without corrupting the scene. Verify painted experiments survive a living-mode visit. Use a simple moving two-source scene as the earliest executable proof. Measure performance on larger grids before claiming supported animation rates. The value hypothesis is that controllable movement and formula-defined influence expose contour changes that are cumbersome to construct manually.
+Acceptance: watch sources merge and separate; pause and inspect a cell; compare all six combination methods
+and multiple resolutions with stationary objects; edit a formula and observe its field; recover from invalid
+formulas without corrupting the scene. Verify painted experiments survive a living-mode visit. Use a simple
+moving two-source scene as the earliest executable proof. Measure performance on larger grids before claiming
+supported animation rates. The value hypothesis is that controllable movement and formula-defined influence
+expose contour changes that are cumbersome to construct manually.
 
-Motion formulas, collisions, flocking, and 3D are deferred. Desktop mouse and emulated mobile touch browser acceptance has executable Chromium evidence.
+Motion formulas, collisions, flocking, and 3D are deferred. Desktop mouse and emulated mobile touch browser
+acceptance has executable Chromium evidence.
 
 ## Living-field interaction refinements (ratified)
 
-Use compact global controls at the top and fit the square canvas into the remaining desktop viewport. Keep Field settings and Layers expanded in their own right-hand panel below the contextual editor; omit Combination help. Edit and Inspect choose the contextual side panel: sources, paint tools, or the cell inspector. Only Inspect shows the selected-cell highlight and diagram; switching to Edit preserves the selection for later inspection. Use intrinsic panel/list sizes without decorative blank space. Keep only useful optional help and code disclosures. Use a small plot inset and one shared transform for drawing and input. Labels remain centered at absolute sample coordinates and may clip at canvas edges; toggling values never changes the plot transform.
+Use compact global controls at the top and fit the square canvas into the remaining desktop viewport. Keep
+Field settings and Layers expanded in their own right-hand panel below the contextual editor; omit Combination
+help. Edit and Inspect choose the contextual side panel: sources, paint tools, or the cell inspector. Only
+Inspect shows the selected-cell highlight and diagram; switching to Edit preserves the selection for later
+inspection. Use intrinsic panel/list sizes without decorative blank space. Keep only useful optional help and
+code disclosures. Use a small plot inset and one shared transform for drawing and input. Labels remain
+centered at absolute sample coordinates and may clip at canvas edges; toggling values never changes the plot
+transform.
 
-Use a source checklist with an All checkbox and a partial-selection state. Ctrl/Cmd-click toggles canvas membership; a selected group can be dragged together. Sliders edit size and strength, and native shape changes apply live. Each control changes only its property across the group; mixed values are indicated. Replace Apply, separate bulk scope, and bulk property checkboxes with this one selection model. Custom code uses a 350 ms debounce; invalid drafts retain the valid running scene and show an editor-specific error. Timeouts still pause the scene. Include heart, bat silhouette, star, and flower native presets.
+Use a source checklist with an All checkbox and a partial-selection state. Ctrl/Cmd-click toggles canvas
+membership; a selected group can be dragged together. Sliders edit size and strength, and native shape changes
+apply live. Each control changes only its property across the group; mixed values are indicated. Replace
+Apply, separate bulk scope, and bulk property checkboxes with this one selection model. Custom code uses a 350
+ms debounce; invalid drafts retain the valid running scene and show an editor-specific error. Timeouts still
+pause the scene. Include heart, bat silhouette, star, and flower native presets.
 
-Keep source access independent of contour visibility through a small fixed screen-space handle target and the source list. Away from handles, accept body picks only within the displayed threshold region, choosing the strongest absolute contribution. Do not select invisible far-away field tails. Empty-space clicks clear selection without modifiers.
+Keep source access independent of contour visibility through a small fixed screen-space handle target and the
+source list. Away from handles, accept body picks only within the displayed threshold region, choosing the
+strongest absolute contribution. Do not select invisible far-away field tails. Empty-space clicks clear
+selection without modifiers.
 
-Keep internal thresholds and bounds unrounded, with full JavaScript numeric precision; only displayed labels round to two decimals. Preserve threshold policies and manual bounds across mode switching. Living Auto selects useful observed bounds and a useful level; manual interaction freezes them. Retain conservative source bounds, sampled estimates and snapshot fitting as explicit alternatives. Include FPS in the always-visible header diagnostics without a separate canvas counter or disclosure button. Keep source checkbox rows compact.
+Keep internal thresholds and bounds unrounded, with full JavaScript numeric precision; only displayed labels
+round to two decimals. Preserve threshold policies and manual bounds across mode switching. Living Auto
+selects useful observed bounds and a useful level; manual interaction freezes them. Retain conservative source
+bounds, sampled estimates and snapshot fitting as explicit alternatives. Include FPS in the always-visible
+header diagnostics without a separate canvas counter or disclosure button. Keep source checkbox rows compact.
 
-Provide a distinct Threshold fill overview layer as a cached raster mask of the bilinear field. Keep individual classified samples for zoomed inspection; explain the coarse-grid boundary difference from straight marching-squares segments in optional layer help. Batch points, cache contours, and coalesce redraws. Render text using readable CSS-pixel fonts. Show a spaced subset of sample-value labels at overview scale, with more labels as zoom permits; zoom hints overlay the canvas without resizing it. Place the cell-diagram visibility control in Inspect beside the diagram. Arrow keys change focused dropdowns directly while preserving normal opening keys.
+Provide a distinct Threshold fill overview layer as a cached raster mask of the bilinear field. Keep
+individual classified samples for zoomed inspection; explain the coarse-grid boundary difference from straight
+marching-squares segments in optional layer help. Batch points, cache contours, and coalesce redraws. Render
+text using readable CSS-pixel fonts. Show a spaced subset of sample-value labels at overview scale, with more
+labels as zoom permits; zoom hints overlay the canvas without resizing it. Place the cell-diagram visibility
+control in Inspect beside the diagram. Arrow keys change focused dropdowns directly while preserving normal
+opening keys.
 
-Acceptance covers composition of overlapping edits, stable slider bounds during motion, per-property group editing, mixed states, weak-source access, rejection of distant tails, shared input/drawing transforms, debounce cancellation, stale response protection, and preservation of painted/living experiments. Desktop and emulated mobile touch layout acceptance is checked with Playwright; performance observations are engine- and machine-specific.
+Acceptance covers composition of overlapping edits, stable slider bounds during motion, per-property group
+editing, mixed states, weak-source access, rejection of distant tails, shared input/drawing transforms,
+debounce cancellation, stale response protection, and preservation of painted/living experiments. Desktop and
+emulated mobile touch layout acceptance is checked with Playwright; performance observations are engine- and
+machine-specific.
 
 ## Other deferrals
 
@@ -68,68 +197,235 @@ Guided tutorials remain deferred. Save/reopen/share is now committed under the b
 
 ## Visualization release checkpoint (completed)
 
-Finish and verify a standalone version before the next experiments. Include 512 samples per axis; fixed two-decimal sample labels with evenly spaced rows; cached grid and lazy reusable shading buffers; event-driven idle rendering; per-source Softness and a fourth custom function argument; opaque color heatmap using fixed value bounds; multi-level topographic contours; individual source preview; and gradient arrows. Silhouette presets use continuous falloff around their preserved 0.5 outline. Softness is exposed for applicable silhouettes and custom functions. Gaussian defaults remain unchanged. Heart and radial silhouette distances are approximations, not uniformly Euclidean distances.
+Finish and verify a standalone version before the next experiments. Include 512 samples per axis; fixed
+two-decimal sample labels with evenly spaced rows; cached grid and lazy reusable shading buffers; event-driven
+idle rendering; per-source Softness and a fourth custom function argument; opaque color heatmap using fixed
+value bounds; multi-level topographic contours; individual source preview; and gradient arrows. Silhouette
+presets use continuous falloff around their preserved 0.5 outline. Softness is exposed for applicable
+silhouettes and custom functions. Gaussian defaults remain unchanged. Heart and radial silhouette distances
+are approximations, not uniformly Euclidean distances.
 
-Acceptance: unit and worker tests, actual Playwright desktop/touch checks, visible label/overlay inspection, and browser measurements compared with the previous output. Completed: 106 Node tests pass, independent preview/render review passed, and Playwright desktop/emulated-touch plus new layer checks pass. `versions/marching-squares-v2.html` preserves the standalone checkpoint.
+Acceptance: unit and worker tests, actual Playwright desktop/touch checks, visible label/overlay inspection,
+and browser measurements compared with the previous output. Completed: 106 Node tests pass, independent
+preview/render review passed, and Playwright desktop/emulated-touch plus new layer checks pass. The V2
+standalone checkpoint artifact is retired; this document preserves its feature and acceptance record.
 
 ## Color and experiments milestone (completed in v3)
 
-After the visualization checkpoint, add stable per-source colors and a contribution-mixing view; reproducible scenes including droplets, a nucleus/orbit-like illustration, clusters and a ring; coherent animated noise fields; and the previously proposed positive/negative hole-cutting sources, cursor attractor and seeded random scene. These remain scalar-field illustrations, not physical or atomic simulations. Scene loading replaces the living experiment coherently, including sources, time, motion, combination and useful visualization settings. Noise and color must compose with the existing single-source preview, soft sources, inspection and fixed value ranges. All remain offline in the generated HTML; optional experiments must not add work to the default rendering path.
+After the visualization checkpoint, add stable per-source colors and a contribution-mixing view; reproducible
+scenes including droplets, a nucleus/orbit-like illustration, clusters and a ring; coherent animated noise
+fields; and the previously proposed positive/negative hole-cutting sources, cursor attractor and seeded random
+scene. These remain scalar-field illustrations, not physical or atomic simulations. Scene loading replaces the
+living experiment coherently, including sources, time, motion, combination and useful visualization settings.
+Noise and color must compose with the existing single-source preview, soft sources, inspection and fixed value
+ranges. All remain offline in the generated HTML; optional experiments must not add work to the default
+rendering path.
 
 ## Curated experiments refinements (ratified)
 
-Every scene is a full starting configuration, including threshold policy, view, palette, overlays, level count, mixing, motion, speed, playback, combined preview and fit view. The user sample-count preference survives ordinary scene changes. Contour Lab temporarily uses 17 samples for 16 cells, then the preference is restored. Offer 16 and 17 for their distinct central cell/sample alignment; omit redundant 15. Subsequent edits compose with an in-flight load; scene data and its metadata commit together. Reset restores the current preset, not the original droplets unconditionally. Newer selection, inspection and camera actions remain authoritative.
+Every scene is a full starting configuration, including threshold policy, view, palette, overlays, level
+count, mixing, motion, speed, playback, combined preview and fit view. The user sample-count preference
+survives ordinary scene changes. Contour Lab temporarily uses 17 samples for 16 cells, then the preference is
+restored. Offer 16 and 17 for their distinct central cell/sample alignment; omit redundant 15. Subsequent
+edits compose with an in-flight load; scene data and its metadata commit together. Reset restores the current
+preset, not the original droplets unconditionally. Newer selection, inspection and camera actions remain
+authoritative.
 
-Scalar level contours share the selected heatmap palette and value mapping, with an outline for legibility; the active threshold remains emphasized. Scientific palette tables are bundled with attribution: Viridis, Magma, Inferno, Plasma, Cividis, Batlow, Berlin, grayscale and Classic blue–amber for scalar values; cyclic Twilight for phase and direction. Berlin's neutral pivot remains zero, including asymmetric or one-sided ranges.
+Scalar level contours share the selected heatmap palette and value mapping without a dark outline; the user
+chose its removal because it overwhelmed the colored lines. The active threshold remains emphasized.
+Scientific palette tables are bundled with attribution: Viridis, Magma, Inferno, Plasma, Cividis, Batlow,
+Berlin, grayscale and Classic blue–amber for scalar values; cyclic Twilight for phase and direction. Berlin's
+neutral pivot remains zero, including asymmetric or one-sided ranges.
 
-Wave phase has explicit plane/radial wave functions. Combined phase is the signed-strength-weighted phasor angle; destructive interference fades by coherence, and unsupported shapes do not invent a phase. Gradient direction is independently available for every scalar field, fading flat regions. Both views use a fixed cyclic scale distinct from scalar range controls.
+Wave phase has explicit plane/radial wave functions. Combined phase is the signed-strength-weighted phasor
+angle; destructive interference fades by coherence, and unsupported shapes do not invent a phase. Gradient
+direction is independently available for every scalar field, fading flat regions. Both views use a fixed
+cyclic scale distinct from scalar range controls.
 
-Motion includes active Cluster with cohesion, separation, damping and configurable activity; activity zero allows settling. Collapse retains pure attraction. Vortex and coherent noise Flow have contextual controls. Retain drift, repulsion, orbit, cursor attraction and stationary sources. Add bounded heterogeneous wandering for moving atom particles; move the fixed-orbit illustration to a separate compressed Solar system scene. These are visual dynamics, not physical simulations.
+Motion includes active Cluster with cohesion, separation, damping and configurable activity; activity zero
+allows settling. Collapse retains pure attraction. Vortex and coherent noise Flow have contextual controls.
+Retain drift, repulsion, orbit, cursor attraction and stationary sources. Add bounded heterogeneous wandering
+for moving atom particles; move the fixed-orbit illustration to a separate compressed Solar system scene.
+These are visual dynamics, not physical simulations.
 
-Range policy is now ratified: Auto chooses both a useful actual threshold and useful observed range, rather than making rare total source overlap define the default slider. Use histogram analysis for ordinary fields, scene-selected relative levels for waves/ring/atom and zero for signed charge scenes. Analyze a bounded sample once for every new field frame; do not impose a separate updates-per-second setting. Smooth level and both bounds continuously with configurable exponential averaging, default one second. Avoid decimal quantization and hold/jump deadbands. Threshold interaction disables Auto and freezes its range; reenabling Auto resumes it. Retain explicit Full source bounds, Estimated sampled layouts, manual bounds and padded Fit current range. Color contrast remains independently configurable. Do not advertise estimates as guarantees or add redundant estimation hints.
+Range policy is now ratified: Auto chooses both a useful actual threshold and useful observed range, rather
+than making rare total source overlap define the default slider. Use histogram analysis for ordinary fields,
+scene-selected relative levels for waves/ring/atom and zero for signed charge scenes. Analyze a bounded sample
+once for every new field frame; do not impose a separate updates-per-second setting. Smooth level and both
+bounds continuously with configurable exponential averaging, default one second. Avoid decimal quantization
+and hold/jump deadbands. Threshold interaction disables Auto and freezes its range; reenabling Auto resumes
+it. Retain explicit Full source bounds, Estimated sampled layouts, manual bounds and padded Fit current range.
+Color contrast remains independently configurable. Do not advertise estimates as guarantees or add redundant
+estimation hints.
 
 ## Version 3 checkpoint (completed)
 
-Create a new working standalone version at the root F5 entry and preserve a frozen v3 copy under `versions/`. Organize authoring under `source/` and tests under `source/test/`. Preserve useful features: the user explicitly approved removing only the Soft shapes scene, retaining its native functions; the delegated sample-count decision retains 16 and 17.
+The V3 checkpoint used a working standalone root entry; its archived copy is retired. Organize authoring under
+`source/` and tests under `source/test/`. Preserve useful features: the user explicitly approved removing only
+the Soft shapes scene, retaining its native functions; the delegated sample-count decision retains 16 and 17.
 
-Include the native shapes, palettes, phase/direction, source colors/mixing, noise and complete scene profiles. Refine Nucleus into a lithium-7 illustration with three protons, four neutrons and three electrons; core particles and electrons use bounded wandering rather than fixed ellipses. Keep this illustrative rather than claiming physical accuracy. Solar system provides the Sun and eight named planets with compressed orbital distances/speeds. Cluster should expose structure through scalar heatmap/levels and separation, rather than flattening into additive white. Extend the successful Dipole with moving dipole, quadrupole and charge dance, and Waves with standing, crossing and ripple-interference scenes.
+Include the native shapes, palettes, phase/direction, source colors/mixing, noise and complete scene profiles.
+Refine Nucleus into a lithium-7 illustration with three protons, four neutrons and three electrons; core
+particles and electrons use bounded wandering rather than fixed ellipses. Keep this illustrative rather than
+claiming physical accuracy. Solar system provides the Sun and eight named planets with compressed orbital
+distances/speeds. Cluster should expose structure through scalar heatmap/levels and separation, rather than
+flattening into additive white. Extend the successful Dipole with moving dipole, quadrupole and charge dance,
+and Waves with standing, crossing and ripple-interference scenes.
 
-Resolve restored-control startup mismatch, transactional scene metadata, live source dragging, edge value-label alignment and tiny numeric labels. Diagnostics retain FPS and useful compute/delivery/draw timings, omitting redundant sample/cell counts. Profile Terrain at 512 and Waves cold startup in actual browsers; transfer typed results and optimize repeated native calculations before selecting another backend. Preserve the standalone file contract; no Rust/Wasm or GPU migration has been ratified.
+Resolve restored-control startup mismatch, transactional scene metadata, live source dragging, edge
+value-label alignment and tiny numeric labels. Diagnostics retain FPS and useful compute/delivery/draw
+timings, omitting redundant sample/cell counts. Profile Terrain at 512 and Waves cold startup in actual
+browsers; transfer typed results and optimize repeated native calculations before selecting another backend.
+Preserve the standalone file contract; no Rust/Wasm or GPU migration has been ratified.
 
-Acceptance requires all model/worker/UI tests, independent integration review, real Playwright desktop and emulated-touch acceptance, screenshots of each preset at initial and later states, and scoped performance measurements with honest remaining limitations. Completed on 2026-11-02: 307 tests pass; independent integration findings are closed; all 20 scenes have desktop/touch browser and initial/later screenshot evidence; Firefox reload and paused-contour timing checks pass. The frozen output is `versions/marching-squares-v3.html`, identical to the root release artifact at the v3 checkpoint; the root now serves working V4 intermediates. Remaining performance investigations are recorded in TODO.md. Visual review covers every preset, especially Nucleus and Cluster. Synchronize README and outstanding investigations before freezing the version. The user has explicitly authorized Git initialization, `.gitignore`, and an initial verified commit; no push is requested.
+Acceptance requires all model/worker/UI tests, independent integration review, real Playwright desktop and
+emulated-touch acceptance, screenshots of each preset at initial and later states, and scoped performance
+measurements with honest remaining limitations. Completed on 2026-11-02: 307 tests pass; independent
+integration findings are closed; all 20 scenes have desktop/touch browser and initial/later screenshot
+evidence; Firefox reload and paused-contour timing checks pass. At the V3 checkpoint, the output was identical
+to the root release artifact; its archived copy is retired. The root now serves working V4 intermediates.
+Remaining performance investigations are recorded in TODO.md. Visual review covers every preset, especially
+Nucleus and Cluster. Synchronize README and outstanding investigations before freezing the version. The user
+has explicitly authorized Git initialization, `.gitignore`, and an initial verified commit; no push is
+requested.
 
-After this release, make a separate GUI refinement pass. The user ratified composable Scenes and Looks: Scenes own sources, functions, strengths, motion and threshold policy; Looks own shading, palette, color mixing, contours, arrows and overlays. Each scene opens with a recommended Look by default; Keep current look preserves visual settings for comparisons. Do not multiply scenes into every rendering combination. Improve browsing with clear grouping rather than an undifferentiated catalog. Preserve the global sample preference. Do not remove features during this pass without asking.
+After this release, make a separate GUI refinement pass. The user ratified composable Scenes and Looks: Scenes
+own sources, functions, strengths, motion and threshold policy; Looks own shading, palette, color mixing,
+contours, arrows and overlays. Each scene opens with a recommended Look by default; Keep current look
+preserves visual settings for comparisons. Do not multiply scenes into every rendering combination. Improve
+browsing with clear grouping rather than an undifferentiated catalog. Preserve the global sample preference.
+Do not remove features during this pass without asking.
 
-The next atom refinement should use a larger atom with 5–8 electrons and visibly moving nucleons. Carbon-12 (six protons, six neutrons, six electrons) is the recommended reversible default. Increase the source capacity needed for that scene and make the nucleus larger on screen, with visible jostling and broader irregular electron movement. Preserve the current Li-7 checkpoint first.
+The next atom refinement should use a larger atom with 5–8 electrons and visibly moving nucleons. Carbon-12
+(six protons, six neutrons, six electrons) is the recommended reversible default. Increase the source capacity
+needed for that scene and make the nucleus larger on screen, with visible jostling and broader irregular
+electron movement. Preserve the current Li-7 checkpoint first.
 
-Continuous Auto remains desired; the user declined setup-once as its replacement. Analyze each new field frame and keep configurable wall-clock averaging for smooth threshold/range changes. Display active bounds next to the policy selector, distinct from sampled extrema. The current forced-coincidence estimator is too broad for Droplets: refine a typical-motion estimate while keeping explicit conservative Full source bounds.
+Continuous Auto remains desired; the user declined setup-once as its replacement. Analyze each new field frame
+and keep configurable wall-clock averaging for smooth threshold/range changes. Display active bounds next to
+the policy selector, distinct from sampled extrema. The current forced-coincidence estimator is too broad for
+Droplets: refine a typical-motion estimate while keeping explicit conservative Full source bounds.
 
-V4 is active. Approved additions include Scenes/Looks with Keep current look; grouped source families/variants; adaptive one/two-column controls; per-field-frame continuous Auto and configurable averaging with visible active bounds; typical-motion estimates while retaining stress/full options; Carbon-12 with visible nucleon motion; Subtraction; independently fixed palette bounds/defaults; offsets and Signed noise/Signed terrain/Noisy waves; explicit source enabling; configurable Wander and separate Turbulent flow while retaining Charge dance orbits; linear-light/Oklab/Screen/dominant color mixing; explicit phase/amplitude and direction/slope encodings; linked side-by-side comparison. Sample labels stay at absolute coordinates, clip at canvas edges, and share a sign-aware density. Publish tested working intermediate builds at the root as features finish. V4 preview 3 is published; comparison, nested groups and the revised Auto behavior are published in that intermediate.
+The following V4 approval and publication record is historical; the useful capability commitments are carried
+forward in the current-main backlog. Approved additions included Scenes/Looks with Keep current look; grouped
+source families/variants; adaptive one/two-column controls; per-field-frame continuous Auto and configurable
+averaging with visible active bounds; typical-motion estimates while retaining stress/full options; Carbon-12
+with visible nucleon motion; Subtraction; independently fixed palette bounds/defaults; offsets and Signed
+noise/Signed terrain/Noisy waves; explicit source enabling; configurable Wander and separate Turbulent flow
+while retaining Charge dance orbits; linear-light/Oklab/Screen/dominant color mixing; explicit phase/amplitude
+and direction/slope encodings; linked side-by-side comparison. Sample labels stay at absolute coordinates,
+clip at canvas edges, and share a sign-aware density. V4 preview 3 published comparison, nested groups and the
+revised Auto behavior in that intermediate. Current implementation/acceptance status is tracked in TODO.md;
+the retired runtime and archived builds are not parity targets.
 
-V4 groups are now ratified, including nesting and both whole-group movement and member motion defaults with individual source/subgroup overrides. Required examples are a stationary Holes base with collapsing cutouts, and Core/Electrons inside a movable Atom. Groups have their own scalar combination and enabling; temporary multi-selection remains separate. Preserve world geometry during structural edits, active-source validation, native sampling performance, and existing Looks. Canvas editing should expose selected-source size/strength/rotation. Playback belongs in the render panel and threshold in Field; tighten influence-slider spacing while separating composition controls. These groups and inheritance rules are verified and published in V4 preview 3; the broader field-explorer foundation is a separate architectural assessment.
+V4 groups are now ratified, including nesting and both whole-group movement and member motion defaults with
+individual source/subgroup overrides. Required examples are a stationary Holes base with collapsing cutouts,
+and Core/Electrons inside a movable Atom. Groups have their own scalar combination and enabling; temporary
+multi-selection remains separate. Preserve world geometry during structural edits, active-source validation,
+native sampling performance, and existing Looks. Canvas editing should expose selected-source
+size/strength/rotation. Playback belongs in the render panel and threshold in Field; tighten influence-slider
+spacing while separating composition controls. These groups and inheritance rules are verified and published
+in V4 preview 3; the broader field-explorer foundation is a separate architectural assessment.
 
-Group motion domains travel with their group frame. Reparenting preserves world geometry and explicit motion overrides, while inherited motion follows the new group defaults. Controllers read one immutable substep snapshot and commit their own targets together. Disabled subtrees freeze local pose/path state, while global simulation time continues.
+Group motion domains travel with their group frame. Reparenting preserves world geometry and explicit motion
+overrides, while inherited motion follows the new group defaults. Controllers read one immutable substep
+snapshot and commit their own targets together. Disabled subtrees freeze local pose/path state, while global
+simulation time continues.
 
-The nested-group contract is owned by [groups.md](groups.md); implementation acceptance passed for V4 preview 3.
+The nested-group contract is owned by [groups.md](groups.md); implementation acceptance passed for V4
+preview 3.
 
-A parallel [rendering experiment](rendering-experiment.md) is now authorized: isolated WebGL2 heatmap/fill/levels and worker-owned OffscreenCanvas comparison, retaining CPU field authority. Production integration follows comparative evidence; it is not a V4 feature removal or silent backend replacement.
+A parallel [rendering experiment](rendering-experiment.md) was authorized at that stage: isolated WebGL2
+heatmap/fill/levels and worker-owned OffscreenCanvas comparison, retaining CPU field authority. The later
+ratified production direction is the greenfield WebGPU main described above; the experiment record remains
+historical evidence, not the current production plan.
 
-Precision clarification: internal calculations must not be deliberately rounded to display decimals. Ordinary floating-point storage/arithmetic, including Float32 for GPU field computation, is acceptable; the priority is coherent, artifact-free visuals. The parallel rendering experiment now includes GPU-native sampling with CPU custom-JavaScript contributions uploaded only when needed.
+Precision clarification: internal calculations must not be deliberately rounded to display decimals. Ordinary
+floating-point storage/arithmetic, including Float32 for GPU field computation, is acceptable; the priority is
+coherent, artifact-free visuals. The parallel rendering experiment now includes GPU-native sampling with CPU
+custom-JavaScript contributions uploaded only when needed.
 
-The user authorized parallel isolated [2D field experiments](field-experiments.md): shape/distance/warping/hillshade, vector flow/tracers/particles, and stateful reaction–diffusion/waves/continuous cellular automata. They do not block the next V4 intermediate; production integration follows demonstrated value and review.
+The user authorized parallel isolated [2D field experiments](field-experiments.md):
+shape/distance/warping/hillshade, vector flow/tracers/particles, and stateful
+reaction–diffusion/waves/continuous cellular automata. They do not block the next V4 intermediate; production
+integration follows demonstrated value and review.
 
-The user has inspected the parallel experiments, especially Flow, and requested integrating all viable capabilities into the explorer. Before that integration, reassess the model, public/internal interfaces, ownership, execution and rendering foundation for a coherent 2D Field Explorer. Preserve the pending V4 intermediate gate and useful existing behavior; bring consequential architecture/semantic changes back for ratification before a broad refactor. Classes versus plain data/functions is an open architectural choice, not a requirement to create a hierarchy.
+The user inspected the parallel experiments, especially Flow, and requested integrating all viable
+capabilities into the explorer. The model, interfaces, ownership, execution and rendering foundation were
+reassessed for a coherent 2D Field Explorer; the current target and acceptance are in the greenfield sections
+above and TODO.md. Preserve useful behavior and return consequential architecture/semantic choices for
+ratification. Classes versus plain data/functions remains an architectural choice, not a requirement to create
+a hierarchy.
 
-The user delegates implementation of architecture choices that have a clear evidence-backed answer, while genuine consequential trade-offs still return to the user. Finish with GUI refinement across the integrated capabilities. Preact + `@preact/signals` is now selected. The approved direct dependency allowlist is `preact`, `@preact/signals`, `vite`, `typescript`, `vitest`, `@playwright/test` and `@vitest/browser-playwright`, using latest stable versions with a lockfile; any other direct dependency needs approval. Build output must be a static site suitable for GitHub Pages, including project-subpath asset handling. Historical standalone releases remain preserved; the current entry uses the static delivery contract above.
+The user delegates implementation of architecture choices that have a clear evidence-backed answer, while
+genuine consequential trade-offs still return to the user. Finish with GUI refinement across the integrated
+capabilities. Preact + `@preact/signals` is now selected. The approved direct dependency allowlist is
+`preact`, `@preact/signals`, `vite`, `typescript`, `vitest`, `@playwright/test` and
+`@vitest/browser-playwright` and the subsequently approved `vgpu`, using latest stable versions with a
+lockfile; any other direct dependency needs approval. Build output must be a static site suitable for GitHub
+Pages, including project-subpath asset handling. Historical standalone archives are retired; release evidence
+remains in this document. The current entry uses the static delivery contract above.
 
-After integrating the field mechanics, curate the predefined scenes to showcase distinct features with attractive dynamic behavior. The user explicitly permits consolidating duplicate scenes during this pass. Fun is a goal: assess engaging pointer/brush/force/emitter interactions and useful appearance options, then finish the cross-feature GUI refinement. Auto analysis should follow every new field frame rather than a separate updates-per-second setting; retain configurable wall-clock averaging, default one second.
+After integrating the field mechanics, curate the predefined scenes to showcase distinct features with
+attractive dynamic behavior. The user explicitly permits consolidating duplicate scenes during this pass. Fun
+is a goal: assess engaging pointer/brush/force/emitter interactions and useful appearance options, then finish
+the cross-feature GUI refinement. Auto analysis should follow every new field frame rather than a separate
+updates-per-second setting; retain configurable wall-clock averaging, default one second.
 
-The user approved all four exploration tools: Undo/redo for object/parameter edits, save/reopen/share scenes, seeded bounded Remix, and interactive point/line/time probes. This supersedes the earlier saving/import/export deferral. Integrate them with the accepted definition/runtime ownership and static/offline build contracts. Dynamic scene curation, engaging interactions, viable useful appearance additions and the final GUI pass are committed parts of the broader integration work.
+The user approved all four exploration tools: Undo/redo for object/parameter edits, save/reopen/share scenes,
+seeded bounded Remix, and interactive point/line/time probes. This supersedes the earlier saving/import/export
+deferral. Integrate them with the accepted definition/runtime ownership and static/offline build contracts.
+Dynamic scene curation, engaging interactions, viable useful appearance additions and the final GUI pass are
+committed parts of the broader integration work.
 
-GPU is now the committed production compute/render target. The user explicitly cancelled further optimization of the native CPU sampling path and accepts its measured interim Terrain512 regression (~8.2 to 10.2 ms versus frozen V3) while the next intermediate retains that path. CPU custom-JavaScript inputs, control/UI work and reference tests remain necessary; a duplicate full native CPU production backend is not required. Do not describe the interim regression as repaired.
+GPU is now the committed production compute/render target. The user explicitly cancelled further optimization
+of the native CPU sampling path and accepts its measured interim Terrain512 regression (~8.2 to 10.2 ms versus
+the V3 checkpoint) while the next intermediate retains that path. CPU custom-JavaScript inputs, control/UI
+work and reference tests remain necessary; a duplicate full native CPU production backend is not required. Do
+not describe the interim regression as repaired.
 
-Scope implementations and acceptance to realistic use throughout the project. Favor useful visuals, ordinary interactive scenes, hours-long sessions and plausible input/lifecycle failures. Do not add numerical machinery, architecture or release gates for fantastical magnitudes such as a 1e20-second clock. Retain meaningful feature coverage and integrity; this is a direction to remove speculative complexity, not useful behavior.
+Scope implementations and acceptance to realistic use throughout the project. Favor useful visuals, ordinary
+interactive scenes, hours-long sessions and plausible input/lifecycle failures. Do not add numerical
+machinery, architecture or release gates for fantastical magnitudes such as a 1e20-second clock. Retain
+meaningful feature coverage and integrity; this is a direction to remove speculative complexity, not useful
+behavior.
 
-CPU optimization is limited to work that remains on the CPU in the final architecture, including custom-JavaScript input evaluation/packing, object/control work, UI, serialization and required messaging/planning. Keep reference-only and GPU-bound implementations correct without spending performance scope on them. Use pnpm, a pnpm lockfile and a pinned package-manager version; do not introduce an npm lockfile.
+CPU optimization is limited to work that remains on the CPU in the final architecture, including
+custom-JavaScript input evaluation/packing, object/control work, UI, serialization and required
+messaging/planning. Keep reference-only and GPU-bound implementations correct without spending performance
+scope on them. Use pnpm, a pnpm lockfile and a pinned package-manager version; do not introduce an npm
+lockfile.
 
-The accepted technical integration direction is owned by [architecture.md](architecture.md): one spatial document, typed field outputs, separate evolving state, worker-owned GPU execution/rendering and isolated custom execution. The independent review supports those boundaries; moving-object Undo requires a focused semantic correction before that behavior ships. Outstanding choices and per-family activation gates remain in TODO. Tooling preparation is a separate working slice and does not establish GPU parity or complete the Preact migration.
+Built-in stateless animation must continue when an evaluated sample is invalid: leave that sample unavailable
+and report captured diagnostics, rather than pausing or rolling back the whole native scene. Authored edits,
+custom evaluation and evolving simulations retain transactional recovery. Native Auto and observations are
+separated from the per-frame CPU readback barrier while preserving numerical meaning and captured frame
+identity. The current greenfield source implements native submission/observation separation, GPU
+Auto/statistics, direct native rendering and captured recording/controls. Captured controls, labels, cells and
+probes retain their actual clocks. Current source component GPU6 and controller2 cases pass. The mounted-main
+GPU gate is partial: Chromium1/1 passed; headed Firefox1/1 failed because render capture was missing, with
+timing-span drops reported. That Firefox gate is at its two-attempt limit after independent challenge, pending
+renewed user permission. Focused Clear is accepted in source: 4/4 units, 2/2 actual-GPU browser tests, and
+app/worker/tooling typechecks pass; two older controller fixtures remain held, so release acceptance is not
+implied. The served 84-module/77ms candidate now includes submitted viewport, Clear, CPU/GPU diagnostics and
+policy-guard changes; its bounded static gate passed4/4 in5.6s across Chromium and headed Firefox. That gate
+does not close the separate held Firefox render-capture case or the Charge dance glitch. Integrated
+current-source playback/presentation performance and full product acceptance remain open. GPU timing transport
+is implemented; held capture verification remains open; no sustained-FPS claim is made.
+
+The accepted technical integration direction is owned by [architecture.md](architecture.md): one spatial
+document, typed field outputs, separate evolving state, worker-owned GPU execution/rendering and isolated
+custom execution. The independent review supports those boundaries; moving-object Undo follows the ratified
+authored-setup/restart rule above, with implementation still due. Remaining choices and per-family activation
+gates are tracked in TODO. Tooling preparation is separate from product acceptance; it does not establish
+whole-main release readiness.
+
+The user approved dprint and its web-language plugins, then requested a stronger maintenance/adoption bar and
+reconsidered formatter selection. Oxlint is approved for safety/correctness checks, without style rules.
+Plugin versions should be visible in package.json/pnpm outdated where npm packages exist. The tiny wasm-fmt
+WGSL wrapper is rejected. Biome was approved for an isolated formatting trial; the latest explicit direction
+is to apply Vite+ directly to the working project, without a temporary copy, and verify it there. Use Oxfmt's
+native import sorting and always parenthesize arrow-function parameters. The full authored-project formatting
+pass is approved; keep generated output excluded. Keep pnpm, static hosting, explicit app/worker/tooling
+typechecks and current useful product behavior. Do not silently adopt third-party formatter plugins or use a
+migration to weaken browser/worker checks.

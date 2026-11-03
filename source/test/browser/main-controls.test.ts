@@ -1,0 +1,444 @@
+import { h, render } from 'preact';
+import { afterEach, expect, test } from 'vite-plus/test';
+
+import type { EffectiveScalarControls } from '../../app/main-controller';
+import { FieldLookPanel, TopLevelToolbar, type MainControlIntent } from '../../app/main-controls';
+import { copyLook } from '../../looks';
+import { defaultMainWorkspace, type MainWorkspace } from '../../model/field-workspace';
+import type { FieldGpuSummary } from '../../runtime/field-webgpu-queries';
+import { createScene } from '../../scenes';
+
+import controlsCss from '../../app/main-controls.css?inline';
+
+let host: HTMLDivElement | undefined, frame: HTMLIFrameElement | undefined;
+afterEach(() => {
+  if (host) {
+    render(null, host);
+    host.remove();
+  }
+  frame?.remove();
+  host = undefined;
+  frame = undefined;
+});
+function initial(): MainWorkspace {
+  const state = defaultMainWorkspace(
+    { painted: 'painted', living: 'living', scalarAggregate: 'field' },
+    { painted: copyLook(createScene('ring')), living: copyLook(createScene('waves')) },
+  );
+  return {
+    ...state,
+    modes: {
+      ...state.modes,
+      living: { ...state.modes.living, provenance: { kind: 'preset', id: 'waves', seed: 123 } },
+    },
+  };
+}
+function mount(
+  state = initial(),
+  owner = document,
+  displayWorkspace = state,
+  capturedControls?: EffectiveScalarControls,
+  capturedStatistics?: FieldGpuSummary,
+) {
+  host = owner.createElement('div');
+  owner.body.append(host);
+  const intents: MainControlIntent[] = [];
+  const update = (
+    next: MainWorkspace,
+    display = next,
+    controls = capturedControls,
+    statistics = capturedStatistics,
+  ) => {
+    state = next;
+    displayWorkspace = display;
+    capturedControls = controls;
+    capturedStatistics = statistics;
+    const onIntent = (intent: MainControlIntent) => intents.push(intent);
+    render(
+      h(
+        'div',
+        {},
+        h(TopLevelToolbar, {
+          workspace: state,
+          onIntent,
+          lookAvailability: (id) => (id === 'wave-phase' ? 'No compatible phase channel' : null),
+          paintPatterns: [
+            { id: 'islands', name: 'Islands' },
+            { id: 'saddle', name: 'Saddle' },
+          ],
+          diagnostics: { fps: 59.123456, timings: 'compute 2.34 ms' },
+        }),
+        h(FieldLookPanel, {
+          workspace: state,
+          displayWorkspace,
+          capturedControls,
+          capturedStatistics,
+          onIntent,
+          outputs: [{ label: 'Field', output: state.modes.living.primary.output }],
+          shadingAvailability: (shading) => (shading === 'phase' ? 'No compatible phase channel' : null),
+          rangeAvailability: () => null,
+          aggregate: { method: 'sum', memberMotion: { mode: 'still' } },
+        }),
+      ),
+      host!,
+    );
+  };
+  update(state);
+  const label = (name: string) => {
+    const found = Array.from(host!.querySelectorAll('label')).find((item) =>
+      item.textContent?.startsWith(name),
+    );
+    if (!found) {
+      throw Error(`Missing control ${name}`);
+    }
+    return found;
+  };
+  const input = (name: string) => label(name).querySelector('input')!;
+  const select = (name: string) => label(name).querySelector('select')!;
+  const enter = (element: HTMLInputElement, value: string) => {
+    element.value = value;
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  return { intents, update, label, input, select, enter };
+}
+
+test('grouped Scene/Look native selects respond to arrows and preserve native activation keys', () => {
+  const { select, intents } = mount();
+  const scene = select('Scene');
+  scene.focus();
+  const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+  scene.dispatchEvent(down);
+  expect(down.defaultPrevented).toBe(true);
+  expect(intents).toEqual([{ kind: 'scene', id: 'noisy-waves' }]);
+  for (const key of ['Enter', ' ']) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    scene.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  }
+  const look = select('Look');
+  expect(look.querySelectorAll('optgroup').length).toBeGreaterThan(1);
+  expect(look.querySelector<HTMLOptionElement>('option[value="wave-phase"]')?.disabled).toBe(true);
+});
+
+test('numeric labels round only for display and incomplete drafts never emit policy intents', async () => {
+  const state = initial(),
+    precise = 0.12345678901234567;
+  const candidate = {
+    ...state,
+    scalarPolicies: state.scalarPolicies.map((policy) =>
+      policy.output.object === 'field' ? { ...policy, threshold: precise } : policy,
+    ),
+  };
+  const { label, input, enter, intents } = mount(candidate);
+  expect(label('Threshold').querySelector('output')?.textContent).toBe('0.12');
+  expect(input('Threshold').value).toBe('0.12');
+  input('Threshold').focus();
+  await expect.poll(() => input('Threshold').value).toBe(String(precise));
+  input('Threshold').blur();
+  await expect.poll(() => input('Threshold').value).toBe('0.12');
+  enter(input('Threshold'), '');
+  await expect.poll(() => input('Threshold').getAttribute('aria-invalid')).toBe('true');
+  expect(intents).toHaveLength(0);
+  enter(input('Threshold'), '.23456789012345678');
+  expect(intents).toHaveLength(1);
+  const intent = intents[0];
+  if (intent.kind !== 'scalar-threshold') {
+    throw Error('Expected threshold channel intent');
+  }
+  expect(intent.threshold).toBe(0.23456789012345678);
+});
+
+test('captured controls display matching GPU values without issuing workspace intents or replacing requested Auto settings', () => {
+  const state = initial(),
+    requestedPolicy = state.scalarPolicies.find((policy) => policy.output.object === 'field')!,
+    requested = {
+      ...state,
+      scalarPolicies: state.scalarPolicies.map((policy) =>
+        policy === requestedPolicy
+          ? {
+              ...policy,
+              autoThreshold: true,
+              autoRule: 'relative' as const,
+              autoFraction: 0.31,
+              averagingSeconds: 0.85,
+            }
+          : policy,
+      ),
+    },
+    policy = requested.scalarPolicies.find((candidate) => candidate.output.object === 'field')!,
+    displayWorkspace = {
+      ...requested,
+      scalarPolicies: requested.scalarPolicies.map((candidate) =>
+        candidate.output.object === 'field'
+          ? {
+              ...candidate,
+              threshold: 0.375,
+              bounds: { min: -2.25, max: 3.5 },
+              autoThreshold: false,
+              autoRule: 'zero' as const,
+              autoFraction: 0,
+              averagingSeconds: 0.1,
+            }
+          : candidate,
+      ),
+    },
+    capturedControls: EffectiveScalarControls = {
+      identity: {
+        generation: { session: 1, document: 2, tick: 3 },
+        time: 1.234,
+        output: policy.output,
+        latticeId: 7,
+        policyRevision: 4,
+      },
+      queryRevision: 9,
+      threshold: 0.375,
+      bounds: { min: -2.25, max: 3.5 },
+      step: 0.08984375,
+      statistics: {
+        available: true,
+        min: -0.5,
+        max: 1.25,
+        validCount: 17,
+        unavailableCount: 2,
+        numericRejectCount: 0,
+      },
+    },
+    capturedStatistics: FieldGpuSummary = {
+      available: true,
+      min: -0.5,
+      max: 1.25,
+      validCount: 17,
+      unavailableCount: 2,
+      histogram: new Uint32Array(64),
+      histogramSampleCount: 17,
+      histogramValidCount: 17,
+    },
+    { input, label, select, update, intents } = mount(requested);
+
+  update(requested, displayWorkspace, capturedControls, capturedStatistics);
+  expect(input('Threshold').value).toBe('0.38');
+  expect(input('Threshold bounds minimum').value).toBe('-2.25');
+  expect(input('Threshold bounds maximum').value).toBe('3.50');
+  expect(label('Auto level').querySelector<HTMLInputElement>('input')?.checked).toBe(true);
+  expect(select('Auto rule').value).toBe('relative');
+  expect(input('Averaging seconds').value).toBe('0.85');
+  expect(host!.textContent).toContain('Observed -0.50–1.25 · 17 samples · t=1.23');
+  expect(intents).toEqual([]);
+
+  input('Threshold').focus();
+  input('Threshold').value = '0.81';
+  input('Threshold').dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents[0]).toMatchObject({
+    kind: 'scalar-threshold',
+    output: requested.scalarPolicies.find((policy) => policy.output.object === 'field')!.output,
+    threshold: 0.81,
+  });
+  input('Threshold').blur();
+
+  const newer = {
+      ...requested,
+      scalarPolicies: requested.scalarPolicies.map((candidate) =>
+        candidate.output.object === 'field'
+          ? { ...candidate, threshold: 0.91, autoThreshold: false }
+          : candidate,
+      ),
+    },
+    newerDisplay = {
+      ...displayWorkspace,
+      scalarPolicies: displayWorkspace.scalarPolicies.map((candidate) =>
+        candidate.output.object === 'field' ? { ...candidate, threshold: 0.91 } : candidate,
+      ),
+    };
+  update(newer, newerDisplay, capturedControls);
+  expect(input('Threshold').value).toBe('0.91');
+  expect(intents).toHaveLength(1);
+});
+
+test('same-value threshold and bounds edits carry explicit numeric channels', () => {
+  const state = initial(),
+    policy = state.scalarPolicies.find((candidate) => candidate.output.object === 'field')!;
+  const { input, intents } = mount(state);
+  const threshold = input('Threshold');
+  threshold.focus();
+  threshold.value = String(policy.threshold);
+  threshold.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents.at(-1)).toEqual({
+    kind: 'scalar-threshold',
+    output: policy.output,
+    threshold: policy.threshold,
+  });
+
+  const minimum = input('Threshold bounds minimum');
+  minimum.focus();
+  minimum.value = String(policy.bounds.min);
+  minimum.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents.at(-1)).toEqual({
+    kind: 'scalar-bounds',
+    output: policy.output,
+    bounds: policy.bounds,
+  });
+});
+
+test('idle bounds are compact while focus restores exact accepted values without emitting an intent', async () => {
+  const state = initial();
+  const candidate = {
+    ...state,
+    modes: {
+      ...state.modes,
+      living: {
+        ...state.modes.living,
+        look: {
+          ...state.modes.living.look,
+          colorRange: 'fixed' as const,
+          fixedColorBounds: { min: -0.123456789, max: 0.987654321 },
+        },
+      },
+    },
+  };
+  const { input, intents } = mount(candidate);
+  const minimum = input('Color bounds minimum');
+  const maximum = input('Color bounds maximum');
+  expect(minimum.value).toBe('-0.12');
+  expect(maximum.value).toBe('0.99');
+  minimum.focus();
+  await expect.poll(() => minimum.value).toBe(String(candidate.modes.living.look.fixedColorBounds.min));
+  maximum.focus();
+  await expect.poll(() => maximum.value).toBe(String(candidate.modes.living.look.fixedColorBounds.max));
+  expect(intents).toHaveLength(0);
+  maximum.blur();
+  await expect.poll(() => minimum.value).toBe('-0.12');
+  await expect.poll(() => maximum.value).toBe('0.99');
+  expect(intents).toHaveLength(0);
+});
+
+test('bounded threshold slider edits live at full precision while integer sample counts stay compact', () => {
+  const state = initial();
+  const { label, input, intents } = mount(state);
+  const thresholdSlider = host!.querySelector<HTMLInputElement>('input[aria-label="Threshold slider"]')!;
+  expect(thresholdSlider.min).toBe(String(state.scalarPolicies[0].bounds.min));
+  expect(thresholdSlider.max).toBe(String(state.scalarPolicies[0].bounds.max));
+  thresholdSlider.value = '0.314159265358979';
+  thresholdSlider.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents[0]).toMatchObject({ kind: 'scalar-threshold', threshold: 0.314159265358979 });
+  expect(label('Analysis samples').querySelector('output')?.textContent).toBe(
+    String(state.preferredAnalysisSamples),
+  );
+  expect(label('Analysis samples').querySelector('input[type="range"]')).toBeNull();
+});
+
+test('focused threshold slider draft survives accepted external value updates', async () => {
+  const state = initial();
+  const { label, update, intents } = mount(state);
+  const slider = host!.querySelector<HTMLInputElement>('input[aria-label="Threshold slider"]')!;
+  slider.focus();
+  slider.value = '0.271828182845905';
+  slider.dispatchEvent(new Event('input', { bubbles: true }));
+  update({
+    ...state,
+    scalarPolicies: state.scalarPolicies.map((policy) =>
+      policy.output.object === 'field' ? { ...policy, threshold: 0.777 } : policy,
+    ),
+  });
+  expect(host!.querySelector<HTMLInputElement>('input[aria-label="Threshold slider"]')?.value).toBe(
+    '0.271828182845905',
+  );
+  expect(intents).toHaveLength(1);
+  slider.blur();
+  await expect
+    .poll(() => host!.querySelector<HTMLInputElement>('input[aria-label="Threshold slider"]')?.value)
+    .toBe('0.777');
+});
+
+test('fixed bounds publish only complete ordered pairs; edits preserve independent threshold policy', async () => {
+  const state = initial();
+  const candidate = {
+    ...state,
+    modes: {
+      ...state.modes,
+      living: {
+        ...state.modes.living,
+        look: {
+          ...state.modes.living.look,
+          colorRange: 'fixed' as const,
+          fixedColorBounds: { min: -1, max: 1 },
+        },
+      },
+    },
+  };
+  const { input, enter, intents, update } = mount(candidate);
+  enter(input('Color bounds minimum'), '2');
+  await expect.poll(() => input('Color bounds minimum').getAttribute('aria-invalid')).toBe('true');
+  expect(intents).toHaveLength(0);
+  input('Color bounds minimum').focus();
+  input('Color bounds maximum').focus();
+  expect(input('Color bounds minimum').value).toBe('2');
+  enter(input('Color bounds maximum'), '3.123456789012345');
+  const intent = intents[0];
+  if (intent.kind !== 'look-settings') {
+    throw Error('Expected Look intent');
+  }
+  expect(intent.look.fixedColorBounds).toEqual({ min: 2, max: 3.123456789012345 });
+  expect(candidate.scalarPolicies).toEqual(state.scalarPolicies);
+  update({
+    ...candidate,
+    experiments: { ...candidate.experiments, active: 'painted' },
+    modes: { ...candidate.modes, painted: { ...candidate.modes.painted, look: candidate.modes.living.look } },
+  });
+  await expect.poll(() => input('Color bounds minimum').value).toBe('-1.00');
+});
+
+test('focused numeric drafts survive accepted external updates and release to the latest value on blur', async () => {
+  const state = initial();
+  const { input, enter, update, intents } = mount(state);
+  input('Threshold').focus();
+  enter(input('Threshold'), '');
+  await expect.poll(() => input('Threshold').getAttribute('aria-invalid')).toBe('true');
+  update({
+    ...state,
+    scalarPolicies: state.scalarPolicies.map((policy) =>
+      policy.output.object === 'field' ? { ...policy, threshold: 0.321 } : policy,
+    ),
+  });
+  await expect.poll(() => input('Threshold').value).toBe('');
+  expect(intents).toHaveLength(0);
+  input('Threshold').blur();
+  await expect.poll(() => input('Threshold').value).toBe('0.32');
+});
+
+test('controls update independently of the external canvas and expose edit tools only in Edit', async () => {
+  const canvas = document.createElement('canvas');
+  document.body.append(canvas);
+  try {
+    const state = initial(),
+      { update } = mount(state);
+    expect(host!.querySelector('[aria-label="Edit tools"]')).toBeNull();
+    update({ ...state, tool: 'edit' });
+    await expect.poll(() => host!.querySelector('[aria-label="Edit tools"]') !== null).toBe(true);
+    update({ ...state, tool: 'inspect' });
+    await expect.poll(() => host!.querySelector('[aria-label="Edit tools"]')).toBeNull();
+    expect(canvas.isConnected).toBe(true);
+    expect(host!.querySelector('canvas')).toBeNull();
+    expect(host!.querySelector('[aria-label="Diagnostics"]')?.textContent).toBe(
+      '59.12 FPS · compute 2.34 ms',
+    );
+    expect(host!.querySelector('[aria-label="Field settings and layers"]')).not.toBeNull();
+  } finally {
+    canvas.remove();
+  }
+});
+
+test('320px viewport wraps toolbar and stacks visible Field/Look panels without horizontal overflow', () => {
+  frame = document.createElement('iframe');
+  frame.style.cssText = 'width:320px;height:1400px;border:0';
+  document.body.append(frame);
+  const owner = frame.contentDocument!;
+  const style = owner.createElement('style');
+  style.textContent = `${controlsCss}\nbody{margin:0;font:14px sans-serif;}`;
+  owner.head.append(style);
+  mount(initial(), owner);
+  const panel = host!.querySelector<HTMLElement>('.mc-field-panel')!;
+  expect(frame.contentWindow!.getComputedStyle(panel).gridTemplateColumns.split(' ')).toHaveLength(1);
+  expect(owner.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+  expect(host!.querySelector('[aria-label="Diagnostics"]')).not.toBeNull();
+  expect(panel.querySelectorAll('fieldset')).toHaveLength(2);
+});

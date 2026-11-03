@@ -1,0 +1,346 @@
+import { useSignal } from '@preact/signals';
+
+import type { FieldRef } from '../model/field-output';
+import type { ProbeWorkspace } from '../model/field-workspace';
+import type { ScalarObservation } from '../model/scalar-probes';
+import { formatSampleValue } from '../visuals';
+
+import './field-probe-panel.css';
+
+export type FieldProbeProfile = Readonly<{
+  time: number;
+  generation: ScalarObservation['generation'];
+  /** Null entries are unavailable samples and render as visible gaps in the profile. */
+  values: readonly (number | null)[];
+}>;
+export type FieldProbePanelProps = Readonly<{
+  probes: ProbeWorkspace;
+  pointReading: ScalarObservation | null;
+  lineReading: FieldProbeProfile | null;
+  pointHistory: readonly ScalarObservation[];
+  currentGeneration: ScalarObservation['generation'] | null;
+  canCapture: boolean;
+  onPointChange: (point: ProbeWorkspace['point']) => void;
+  onLineChange: (line: ProbeWorkspace['line']) => void;
+  onRecordingChange: (recording: boolean) => void;
+  onCapture: () => void;
+  onClear: () => void;
+}>;
+
+type ProjectionInfo =
+  | Readonly<{ supported: true; label: string }>
+  | Readonly<{ supported: false; label: string }>;
+
+function projectionInfo(ref: FieldRef): ProjectionInfo {
+  if (ref.kind === 'complex') {
+    return { supported: false, label: 'Unsupported numeric probe projection: complex amplitude' };
+  }
+  if (ref.kind === 'vector') {
+    return { supported: false, label: 'Unsupported numeric probe projection: velocity vector' };
+  }
+  if (ref.output === 'value') {
+    return { supported: true, label: 'scalar value' };
+  }
+  if (ref.output === 'density') {
+    return { supported: true, label: 'density' };
+  }
+  if (ref.output === 'velocity') {
+    return { supported: true, label: 'velocity magnitude' };
+  }
+  if (!('projection' in ref)) {
+    return { supported: false, label: 'Unsupported numeric probe projection: unprojected scalar output' };
+  }
+  switch (ref.projection.kind) {
+    case 'density':
+      return { supported: true, label: 'amplitude projected to density' };
+    case 'phase':
+      return { supported: true, label: 'amplitude projected to phase' };
+    case 'signed-amplitude':
+      return {
+        supported: true,
+        label: `amplitude projected at ${formatSampleValue(ref.projection.referencePhase)} rad`,
+      };
+  }
+}
+
+function Coordinate({
+  id,
+  label,
+  value,
+  change,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  change: (value: number) => void;
+}) {
+  const draft = useSignal<string | null>(null);
+  return (
+    <label class='field-probe-coordinate'>
+      {label}
+      <input
+        id={id}
+        type='number'
+        min='0'
+        max='1'
+        step='any'
+        value={draft.value ?? String(value)}
+        onInput={(event) => {
+          const input = event.currentTarget as HTMLInputElement;
+          draft.value = input.value;
+          if (
+            input.value !== '' &&
+            Number.isFinite(input.valueAsNumber) &&
+            input.valueAsNumber >= 0 &&
+            input.valueAsNumber <= 1
+          ) {
+            change(input.valueAsNumber);
+          }
+        }}
+        onBlur={() => {
+          draft.value = null;
+        }}
+      />
+    </label>
+  );
+}
+
+function stamp(
+  reading: Pick<ScalarObservation, 'time' | 'generation'>,
+  current: ScalarObservation['generation'] | null,
+) {
+  const earlier =
+    current !== null &&
+    (current.session !== reading.generation.session ||
+      current.document !== reading.generation.document ||
+      current.tick !== reading.generation.tick);
+  const status = current === null ? ' · current field unavailable' : earlier ? ' · earlier field' : '';
+  return `${reading.time.toFixed(2)} s · tick ${reading.generation.tick}${status}`;
+}
+
+function Plot({
+  id,
+  title,
+  samples,
+  xLabel,
+}: {
+  id: string;
+  title: string;
+  samples: readonly Readonly<{ x: number; value: number | null }>[];
+  xLabel: string;
+}) {
+  if (!samples.length) {
+    return null;
+  }
+  const finite = samples.flatMap(({ value }) => (value !== null && Number.isFinite(value) ? [value] : []));
+  if (!finite.length) {
+    return (
+      <figure class='field-probe-plot'>
+        <figcaption>
+          {title}
+          <span>Unavailable</span>
+        </figcaption>
+        <svg
+          id={id}
+          viewBox='0 0 320 112'
+          role='img'
+          aria-label={`${title}, no valid samples`}
+          data-count='0'
+          data-gaps={samples.length}
+        />
+        <p class='field-probe-empty'>No valid samples</p>
+        <p class='field-probe-axis'>{xLabel}</p>
+      </figure>
+    );
+  }
+  const min = Math.min(...finite),
+    max = Math.max(...finite);
+  const firstX = samples[0].x,
+    lastX = samples.at(-1)!.x;
+  const coords = samples.map(({ x, value }) =>
+    value === null || !Number.isFinite(value)
+      ? null
+      : {
+          x: firstX === lastX ? 160 : 8 + ((x - firstX) / (lastX - firstX)) * 304,
+          y: max === min ? 56 : 104 - ((value - min) / (max - min)) * 96,
+        },
+  );
+  const paths: string[] = [];
+  let run: string[] = [];
+  for (const point of coords) {
+    if (!point) {
+      if (run.length) {
+        paths.push(run.join(' '));
+      }
+      run = [];
+    } else {
+      run.push(`${point.x},${point.y}`);
+    }
+  }
+  if (run.length) {
+    paths.push(run.join(' '));
+  }
+  const latest = coords.findLast((point) => point !== null);
+  return (
+    <figure class='field-probe-plot'>
+      <figcaption>
+        {title}
+        <span>
+          {formatSampleValue(min)} … {formatSampleValue(max)}
+        </span>
+      </figcaption>
+      <svg
+        id={id}
+        viewBox='0 0 320 112'
+        role='img'
+        aria-label={title}
+        data-count={finite.length}
+        data-gaps={samples.length - finite.length}
+      >
+        <title>
+          {title}, scalar values {formatSampleValue(min)} to {formatSampleValue(max)}
+        </title>
+        <line x1='8' y1='104' x2='312' y2='104' stroke='#35455e' />
+        {paths.map((points, index) => (
+          <polyline key={index} points={points} fill='none' stroke='#72c9b1' stroke-width='2' />
+        ))}
+        {latest && <circle cx={latest.x} cy={latest.y} r='3' fill='#f8bc70' />}
+      </svg>
+      <p class='field-probe-axis'>{xLabel}</p>
+    </figure>
+  );
+}
+
+export function FieldProbePanel(props: FieldProbePanelProps) {
+  const { probes, pointReading, lineReading, pointHistory, currentGeneration } = props;
+  const point = probes.point,
+    line = probes.line,
+    pointProjection = point ? projectionInfo(point.output) : null,
+    lineProjection = line ? projectionInfo(line.output) : null,
+    hasSupportedProbe = !!((pointProjection?.supported ?? false) || (lineProjection?.supported ?? false));
+  return (
+    <section class='field-probe-panel' aria-label='Scalar probes'>
+      <h2>Scalar probes</h2>
+      <p class='field-probe-output'>
+        Point: {pointProjection?.label ?? 'not configured'} · Line:{' '}
+        {lineProjection?.label ?? 'not configured'}
+      </p>
+      <div class='field-probe-toolbar'>
+        <button
+          type='button'
+          id='field-probe-capture'
+          disabled={!props.canCapture || !hasSupportedProbe}
+          onClick={props.onCapture}
+        >
+          Capture
+        </button>
+        <label class='field-probe-check'>
+          <input
+            id='field-probe-record'
+            type='checkbox'
+            checked={probes.recording}
+            disabled={!point || !pointProjection?.supported}
+            onChange={(event) => props.onRecordingChange((event.currentTarget as HTMLInputElement).checked)}
+          />
+          Record point
+        </label>
+        <button type='button' id='field-probe-clear' disabled={!point && !line} onClick={props.onClear}>
+          Clear measurements
+        </button>
+      </div>
+      {point && (
+        <div class='field-probe-section'>
+          <h3>Point · {pointProjection!.label}</h3>
+          <div class='field-probe-coordinates'>
+            <Coordinate
+              id='field-probe-point-x'
+              label='Point X'
+              value={point.position[0]}
+              change={(x) => props.onPointChange({ ...point, position: [x, point.position[1]] })}
+            />
+            <Coordinate
+              id='field-probe-point-y'
+              label='Point Y'
+              value={point.position[1]}
+              change={(y) => props.onPointChange({ ...point, position: [point.position[0], y] })}
+            />
+          </div>
+          <output
+            id='field-probe-point-reading'
+            data-value={pointProjection!.supported ? pointReading?.value : undefined}
+            data-tick={pointProjection!.supported ? pointReading?.generation.tick : undefined}
+          >
+            {!pointProjection!.supported
+              ? pointProjection!.label
+              : pointReading
+                ? pointReading.value === null
+                  ? `Unavailable · ${stamp(pointReading, currentGeneration)}`
+                  : `Value ${formatSampleValue(pointReading.value)} · ${stamp(pointReading, currentGeneration)}`
+                : 'No point capture'}
+          </output>
+          {pointProjection!.supported && !pointReading && (
+            <p class='field-probe-validity'>No point capture is committed.</p>
+          )}
+        </div>
+      )}
+      {line && (
+        <div class='field-probe-section'>
+          <h3>Line · {lineProjection!.label}</h3>
+          <div class='field-probe-coordinates'>
+            {([line.start, line.end] as const).flatMap((position, endpoint) =>
+              ([0, 1] as const).map((axis) => {
+                const label = `${endpoint === 0 ? 'Start' : 'End'} ${axis === 0 ? 'X' : 'Y'}`;
+                return (
+                  <Coordinate
+                    key={`${endpoint}-${axis}`}
+                    id={`field-probe-line-${endpoint}-${axis}`}
+                    label={label}
+                    value={position[axis]}
+                    change={(next) => {
+                      const changed: [number, number] = [...position];
+                      changed[axis] = next;
+                      props.onLineChange(
+                        endpoint === 0 ? { ...line, start: changed } : { ...line, end: changed },
+                      );
+                    }}
+                  />
+                );
+              }),
+            )}
+          </div>
+          <output id='field-probe-line-reading'>
+            {!lineProjection!.supported
+              ? lineProjection!.label
+              : lineReading
+                ? stamp(lineReading, currentGeneration)
+                : 'No profile capture'}
+          </output>
+          {lineProjection!.supported && lineReading && (
+            <Plot
+              id='field-probe-line-profile'
+              title='Line profile'
+              samples={lineReading.values.map((value, index) => ({ x: index, value }))}
+              xLabel='Start → end'
+            />
+          )}
+        </div>
+      )}
+      <div class='field-probe-plots'>
+        {pointProjection?.supported && (
+          <Plot
+            id='field-probe-point-history'
+            title='Point recording'
+            samples={pointHistory.map((sample) => ({ x: sample.time, value: sample.value }))}
+            xLabel='Time (s)'
+          />
+        )}
+        {pointProjection?.supported && pointHistory.length > 0 && (
+          <p class='field-probe-validity'>
+            History spans {pointHistory[0].time.toFixed(2)}–{pointHistory.at(-1)!.time.toFixed(2)} s (
+            {pointHistory.length} committed readings).
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
