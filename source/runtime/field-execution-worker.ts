@@ -1572,15 +1572,65 @@ async function draw(
   }
   return errors;
 }
+/** What one command has staged and not yet accepted. Accepting removes an entry, so rollback aborts the rest. */
+type StagedCandidates = {
+  field?: FieldWebGpuCandidate;
+  input?: FieldInputCandidate;
+  scalars: ScalarCandidate[];
+  flows: { id: string; adapter: FlowWebGpu; token: FlowWebGpuCandidate; fresh: boolean }[];
+};
+function acceptStagedField(staged: StagedCandidates, scalarFrames: Map<string, FieldGpuScalarFrame>) {
+  evaluator!.accept(staged.field!);
+  staged.field = undefined;
+  inputs!.accept(staged.input!);
+  staged.input = undefined;
+  acceptScalarCandidates(staged.scalars, scalarFrames);
+}
+/** Returns the adapters no accepted flow uses; the caller disposes them once recording has reconciled. */
+function acceptStagedFlows(staged: StagedCandidates, native: boolean): readonly FlowWebGpu[] {
+  const retired = native
+    ? []
+    : [...flows]
+        .filter(
+          ([flowId, adapter]) =>
+            !staged.flows.some((candidate) => candidate.id === flowId && candidate.adapter === adapter),
+        )
+        .map(([, adapter]) => adapter);
+  if (!native) {
+    flows.clear();
+  }
+  for (const candidate of staged.flows) {
+    candidate.adapter.accept(candidate.token);
+    flows.set(candidate.id, candidate.adapter);
+  }
+  staged.flows.length = 0;
+  return retired;
+}
+function abortStagedCandidates(staged: StagedCandidates) {
+  if (context?.status === 'alive') {
+    for (const candidate of staged.scalars) {
+      queries!.abortScalarFrame(candidate.token);
+    }
+    if (staged.field) {
+      evaluator!.abort(staged.field);
+    }
+  }
+  if (staged.input) {
+    inputs!.abort(staged.input);
+  }
+  for (const candidate of staged.flows) {
+    candidate.adapter.abort(candidate.token);
+    if (candidate.fresh) {
+      candidate.adapter.dispose();
+    }
+  }
+}
 async function execute(id: number, command: FieldSessionCommand): Promise<void> {
   const started = performance.now();
   const timings: MutableWorkerTimings = { basis: 'worker-wall', mode: 'strict' };
-  let fieldCandidate: FieldWebGpuCandidate | undefined, inputCandidate: FieldInputCandidate | undefined;
-  const flowCandidates: { id: string; adapter: FlowWebGpu; token: FlowWebGpuCandidate; fresh: boolean }[] =
-    [];
+  const staged: StagedCandidates = { scalars: [], flows: [] };
   const returnedCustom: FieldRawCustomInput[] = [];
-  const scalarCandidates: ScalarCandidate[] = [],
-    controlCaptures: FieldGpuScalarFrameCapture[] = [],
+  const controlCaptures: FieldGpuScalarFrameCapture[] = [],
     controlsErrors: ControlsFailure[] = [];
   let topology: Readonly<{ addedIds: readonly string[]; removedIds: readonly string[] }> = {
     addedIds: [],
@@ -1778,7 +1828,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           ),
           scalarFrames.get(key),
         );
-        scalarCandidates.push({ key, token });
+        staged.scalars.push({ key, token });
         scalarFrames.set(key, queries!.candidateScalarFrame(token));
         changedPolicies.add(key);
       }
@@ -1792,12 +1842,12 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       const candidate = { ...scene!, workspace, scalarFrames, dormantPolicies, policyRevisions };
       const drawStarted = performance.now();
       const viewStageStarted = performance.now();
-      const staged = await stageWorkspaceViews(candidate);
-      if (staged.length) {
+      const views = await stageWorkspaceViews(candidate);
+      if (views.length) {
         addWorkerTiming(timings, 'drawMs', viewStageStarted);
       }
       alive();
-      acceptScalarCandidates(scalarCandidates, scalarFrames);
+      acceptScalarCandidates(staged.scalars, scalarFrames);
       scene = candidate;
       await reconcileRecording(scene, false);
       const observationCopyStarted = performance.now();
@@ -1811,8 +1861,8 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         addWorkerTiming(timings, 'observationCopyMs', observationCopyStarted);
       }
       const viewPresentStarted = performance.now();
-      const drawErrors = await presentWorkspaceViews(staged);
-      if (staged.length) {
+      const drawErrors = await presentWorkspaceViews(views);
+      if (views.length) {
         addWorkerTiming(timings, 'drawMs', viewPresentStarted);
       }
       post({
@@ -1970,7 +2020,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       dropCustom('Custom input no longer enabled');
     }
     const inputStarted = performance.now();
-    inputCandidate = await inputs!.stage(layout, returnedCustom);
+    const inputCandidate = (staged.input = await inputs!.stage(layout, returnedCustom));
     addWorkerTiming(timings, 'inputMs', inputStarted);
     const fieldPlanningStarted = performance.now();
     const preparedProgram = prepareFieldProgram(program, document, state, layout.bindings),
@@ -1981,9 +2031,9 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           : prepareNativeAnalyticDisplays(document, index, program, preparedProgram);
     addWorkerTiming(timings, 'planningMs', fieldPlanningStarted);
     const fieldStarted = performance.now();
-    fieldCandidate = native
+    const fieldCandidate = (staged.field = native
       ? await evaluator!.stageNativeFrame(prepared, inputs!.candidateBuffer(inputCandidate))
-      : await evaluator!.stage(prepared, inputs!.candidateBuffer(inputCandidate));
+      : await evaluator!.stage(prepared, inputs!.candidateBuffer(inputCandidate)));
     addWorkerTiming(timings, 'fieldMs', fieldStarted);
     const outputs = new Map<string, PublishedOutput>(),
       nativeRoots = new Map<string, number>(),
@@ -2047,7 +2097,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           scalarFrames.set(key, await queries!.updateNativeScalarFrame(active, query, config, identity));
         } else {
           const token = await queries!.stageScalarFrame(query, config, identity, prior);
-          scalarCandidates.push({ key, token });
+          staged.scalars.push({ key, token });
           scalarFrames.set(key, queries!.candidateScalarFrame(token));
         }
         if (active) {
@@ -2084,7 +2134,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         }
         throw error;
       }
-      flowCandidates.push({ id: flowId, adapter, token, fresh: !previous });
+      staged.flows.push({ id: flowId, adapter, token, fresh: !previous });
     }
     if (activeFlows.size && !native) {
       addWorkerTiming(timings, 'flowMs', flowStarted);
@@ -2112,7 +2162,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
     let stagedViews: StagedView[] | undefined;
     if (command.kind === 'workspace') {
       const viewStageStarted = performance.now();
-      stagedViews = await stageWorkspaceViews(candidateScene, flowCandidates, {
+      stagedViews = await stageWorkspaceViews(candidateScene, staged.flows, {
         parameters: evaluator!.candidateParameters(fieldCandidate),
         inputs: inputs!.candidateBuffer(inputCandidate),
       });
@@ -2124,31 +2174,14 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
     context!.assertIdle();
     // Standalone workspace materialization joins field preparation before publication.
     // Later presentation failures remain draw errors on the accepted field.
-    evaluator!.accept(fieldCandidate);
-    fieldCandidate = undefined;
-    inputs!.accept(inputCandidate);
-    inputCandidate = undefined;
-    acceptScalarCandidates(scalarCandidates, scalarFrames);
+    acceptStagedField(staged, scalarFrames);
     settleScalarPolicies(scene, candidateScene, usedFrames, usedDormant, command.kind === 'replace', updates);
-    const retired = native
-      ? []
-      : [...flows].filter(
-          ([id, adapter]) =>
-            !flowCandidates.some((candidate) => candidate.id === id && candidate.adapter === adapter),
-        );
-    if (!native) {
-      flows.clear();
-    }
-    for (const candidate of flowCandidates) {
-      candidate.adapter.accept(candidate.token);
-      flows.set(candidate.id, candidate.adapter);
-    }
-    flowCandidates.length = 0;
+    const retired = acceptStagedFlows(staged, native);
     scene = candidateScene;
     generation = target;
     await reconcileRecording(scene, command.kind === 'replace');
     await appendRecordingSample(scene, generation, id);
-    for (const [, adapter] of retired) {
+    for (const adapter of retired) {
       adapter.dispose();
     }
     const observationCopyStarted = performance.now();
@@ -2181,23 +2214,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           };
     post({ kind: 'result', session, id, result });
   } catch (error) {
-    if (context?.status === 'alive') {
-      for (const candidate of scalarCandidates) {
-        queries!.abortScalarFrame(candidate.token);
-      }
-    }
-    if (fieldCandidate && context?.status === 'alive') {
-      evaluator!.abort(fieldCandidate);
-    }
-    if (inputCandidate) {
-      inputs!.abort(inputCandidate);
-    }
-    for (const candidate of flowCandidates) {
-      candidate.adapter.abort(candidate.token);
-      if (candidate.fresh) {
-        candidate.adapter.dispose();
-      }
-    }
+    abortStagedCandidates(staged);
     post({
       kind: 'rejected',
       session,

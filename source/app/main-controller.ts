@@ -15,7 +15,6 @@ import {
   copyModeWorkspace,
   copyViewBinding,
   defaultScalarOutputPolicy,
-  requestedAnalysisSamples,
   withPreferredAnalysisSamples,
   type MainWorkspace,
   type ProbeWorkspace,
@@ -24,7 +23,6 @@ import {
 } from '../model/field-workspace';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { scalarObjectDefaults } from '../model/scalar-document';
-import { appendScalarObservation, type ScalarObservation } from '../model/scalar-probes';
 import { convertSceneDefinition } from '../model/scene-document';
 import {
   createViewTransform,
@@ -35,14 +33,12 @@ import {
 import { FieldSession } from '../runtime/field-session';
 import type {
   FieldCustomCodeGrant,
-  FieldSessionCell,
   FieldSessionCommit,
+  FieldSessionObserveSpec,
   FieldSessionPublication,
-  FieldSessionObservationStamp,
   FieldSubmittedView,
   FieldSurfaceId,
   FieldSessionOutput,
-  FieldSessionRecordingEvent,
   FieldSessionWorkspaceResult,
   FieldScalarPolicyUpdate,
 } from '../runtime/field-session-protocol';
@@ -53,14 +49,22 @@ import type {
 import { spatialWorldFrames } from '../runtime/spatial-state';
 import type { WebGpuProfilerSample, WebGpuProfilerStamp } from '../runtime/webgpu-profiler';
 import { createScene } from '../scenes';
+import {
+  FieldCommandQueue,
+  rejectEdits,
+  resolveEdits,
+  type PendingEdit,
+  type PendingHistory,
+  type PropertyGesture,
+  type Replacement,
+} from './field-command-queue';
 import { canCollectFieldEdit, FieldEditGesture } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
-import { planFieldProbes, type FieldProbePlan, type FieldProbeRequest } from './field-probe-plan';
 import type { MainControlIntent } from './main-controls';
 import { PaintController, type PaintedProducer } from './paint-controller';
 import type { PaintPoint } from './paint-stroke';
-import type { SampleValueLabel } from './sample-value-overlay';
-import { planSampleValues, type SampleValuePlan } from './sample-value-plan';
+import { ProbeCoordinator } from './probe-coordinator';
+import { ValueLabelCoordinator } from './value-label-coordinator';
 
 export function initialMainRecipe(
   sceneId = 'droplets',
@@ -168,14 +172,6 @@ function findFieldObject(node: FieldObjectDefinition, id: string): FieldObjectDe
   }
   return undefined;
 }
-type Replacement = {
-  document: FieldDocument;
-  workspace: MainWorkspace;
-  activate: boolean;
-  customCodeGrants?: readonly FieldCustomCodeGrant[];
-  revision: number;
-  scope: 'all' | 'living';
-};
 type AuthoredLivingBaseline = {
   branch: FieldGroupDefinition;
   mode: MainWorkspace['modes']['living'];
@@ -183,7 +179,6 @@ type AuthoredLivingBaseline = {
   scalarPolicies: readonly ScalarOutputPolicy[];
   customCodeGrants: readonly FieldCustomCodeGrant[];
 };
-type PropertyGesture = { label: string; scope: 'painted' | 'living' };
 type AcceptedPropertyGesture = {
   gesture: PropertyGesture;
   collector: FieldEditGesture;
@@ -192,34 +187,6 @@ type AcceptedPropertyGesture = {
   after: FieldDocument;
   afterPermissions: ReadonlyMap<string, string>;
 };
-type PendingHistory = {
-  kind: 'history';
-  scope: 'painted' | 'living';
-  direction: 'undo' | 'redo';
-  workspace: MainWorkspace;
-  revision: number;
-  settled: Promise<void>;
-  settle: () => void;
-};
-type PendingRecordingReset = { kind: 'recording-reset' };
-type PendingEdit = {
-  kind: 'edit';
-  operations: readonly FieldEditOperation[];
-  activate: boolean;
-  scope: 'painted' | 'living';
-  history: 'record' | 'preserve' | 'baseline' | 'structural';
-  historyLabel?: string;
-  gesture?: PropertyGesture;
-  workspace: MainWorkspace;
-  revision: number;
-  key?: string;
-  waiters: {
-    resolve: () => void;
-    reject: (error: unknown) => void;
-    acceptResult?: (result: FieldSessionCommit) => void;
-  }[];
-};
-
 export type EffectiveScalarControls = Readonly<{
   identity: FieldGpuScalarFrameIdentity;
   queryRevision: number;
@@ -260,20 +227,31 @@ export type PresentedFieldScene = Readonly<{
   view: ViewTransform;
   submitted: FieldSubmittedView;
 }>;
-type RecordingConsumerStream = {
-  streamId: number;
-  contextKey: string;
-  lastSequence: number;
-  closed: boolean;
-};
 
 /** One bounded intent pump, separate from the worker's sole simulation clock/publication. */
 export class MainController {
   readonly document;
   readonly workspace;
+  private readonly labels = new ValueLabelCoordinator({
+    ...this.observationHost(),
+    raster: () => this.raster.value,
+    presentedPrimary: () => this.presentedScene('primary'),
+    effectiveStatistics: (output) => this.getEffectiveControls(output)?.statistics,
+    replacementOutstanding: () => this.commands.replacementQueued || this.replacementPending.value,
+    probeReading: () => this.probes.reading,
+    captureProbes: () => void this.probes.capture(),
+  });
+  private readonly probes = new ProbeCoordinator({
+    ...this.observationHost(),
+    available: () => this.available.value,
+    replacementPending: () => this.replacementPending.value,
+    pumping: () => this.draining,
+    valueLabelsReading: () => this.labels.reading,
+    captureValueLabels: () => void this.labels.captureLabels(),
+  });
   readonly committed = signal<FieldSessionPublication | null>(null);
   readonly effectiveControls = signal<ReadonlyMap<string, EffectiveScalarControls>>(new Map());
-  readonly cell = signal<(FieldSessionCell & FieldSessionObservationStamp) | null>(null);
+  readonly cell = this.probes.cell;
   readonly error = signal('');
   readonly status = signal('Starting GPU…');
   readonly available = signal(false);
@@ -298,61 +276,17 @@ export class MainController {
   readonly replacementPending = signal(false);
   readonly remixStatus = signal('');
   private readonly pendingRemix = signal<{ seed: number } | null>(null);
-  readonly pointReading = signal<ScalarObservation | null>(null);
-  readonly lineReading = signal<FieldProbePlan['lineReading']>(null);
-  readonly pointHistory = signal<readonly ScalarObservation[]>([]);
-  private recordingConsumerStream: RecordingConsumerStream | undefined;
-  private retiredRecordingStreamId = 0;
-  private pendingRecordingResets = 0;
-  private recordingResetFailed = false;
-  private recordingResetFailureRevision = 0;
-  private pendingRecordingResetError:
-    | Extract<FieldSessionRecordingEvent, { kind: 'recording-error' }>
-    | undefined;
-  private recordingHistoryContextKey: string | undefined;
-  private probeKeys: { point: string | undefined; line: string | undefined } = {
-    point: undefined,
-    line: undefined,
-  };
-  private probeRevision = { point: 0, line: 0 };
-  private probeFrame: string | undefined;
-  private probeRead: object | undefined;
-  private preferProbeCapture = false;
-  private cellGeometryKey: string | undefined;
-  private cellGeometryRevision = 0;
-  private cellFrame: string | undefined;
-  private pendingProbes = { point: false, line: false };
-  private probeCapture:
-    | {
-        probes: ProbeWorkspace;
-        requests: FieldProbeRequest[];
-        revision: { point: number; line: number };
-      }
-    | undefined;
-  readonly valueLabels = signal<readonly SampleValueLabel[]>([]);
-  readonly valueLabelCapture = signal<FieldSessionObservationStamp | null>(null);
+  readonly pointReading = this.probes.pointReading;
+  readonly lineReading = this.probes.lineReading;
+  readonly pointHistory = this.probes.pointHistory;
+  readonly valueLabels = this.labels.labels;
+  readonly valueLabelCapture = this.labels.captureStamp;
   readonly raster = signal({ cssWidth: 0, cssHeight: 0, width: 0, height: 0, dpr: 1 });
   readonly presentedScenes = signal<ReadonlyMap<FieldSurfaceId, PresentedFieldScene>>(new Map());
-  private valueMeasure: ((text: string) => number) | undefined;
-  private valueKey: string | undefined;
-  private valueGeometryRevision = 0;
-  private valueFrameKey: string | undefined;
-  private valueCapture: object | undefined;
-  private valueRefresh:
-    | {
-        plan: SampleValuePlan;
-        key: string;
-        geometryRevision: number;
-        policyRevision: number;
-        output: FieldRef;
-        latticeId: number;
-      }
-    | undefined;
   private readonly history = new FieldHistory();
   private readonly historyRevision = signal(0);
   private propertyGesture: PropertyGesture | undefined;
   private acceptedPropertyGesture: AcceptedPropertyGesture | undefined;
-  private inFlightHistory: PendingHistory | undefined;
   private paint:
     | {
         controller?: PaintController;
@@ -372,10 +306,7 @@ export class MainController {
   private workspaceRevision = 0;
   private acceptedWorkspaceRevision = 0;
   private nextStructuralId = { source: 1, group: 1 };
-  private pendingReplace: Replacement | undefined;
-  private inFlightReplacement: Replacement | undefined;
-  private pendingCommands: (PendingEdit | PendingHistory | PendingRecordingReset)[] = [];
-  private pendingCell: readonly [number, number] | undefined;
+  private readonly commands = new FieldCommandQueue();
   private pendingTicks = 0;
   private draining = false;
   private disposed = false;
@@ -415,7 +346,7 @@ export class MainController {
               event.observations[event.observations.length - 1].time,
             );
           }
-          this.acceptRecordingEvent(event);
+          this.probes.acceptRecordingEvent(event);
         } else if (event.kind === 'scalar-controls') {
           this.recordReadback('controls', event.readbackMs, event.observation.identity.time);
           this.acceptScalarControls(event.observation);
@@ -464,7 +395,25 @@ export class MainController {
     this.workspaceRevision++;
     this.pendingTicks = 0;
     this.accumulatedSeconds = 0;
-    this.reconcileValueLabels();
+    this.labels.reconcile();
+  }
+  private observationHost() {
+    return {
+      workspace: () => this.workspace.value,
+      acceptedWorkspace: () => this.acceptedWorkspace,
+      commit: () => this.committed.value,
+      observationsAdmitted: () => this.observationsAdmitted(),
+      disposed: () => this.disposed,
+      policyRevision: (output: FieldRef) => this.scalarPolicyRevisions.get(fieldRefKey(output)) ?? 0,
+      observe: (spec: FieldSessionObserveSpec) => this.session.observe(spec),
+      recordReadback: (kind: string, milliseconds: number | undefined, time: number) =>
+        this.recordReadback(kind, milliseconds, time),
+      reportFailure: (message: string, status: string) => this.reportFailure(message, status),
+    };
+  }
+  private reportFailure(message: string, status: string) {
+    this.error.value = message;
+    this.status.value = status;
   }
   private recordReadback(kind: string, milliseconds: number | undefined, time: number) {
     if (milliseconds !== undefined) {
@@ -522,10 +471,7 @@ export class MainController {
     explicitPolicyChannels: ReadonlyMap<string, readonly ('threshold' | 'bounds')[]> = new Map(),
   ) {
     const previous = this.workspace.value;
-    if (
-      this.pointProbeKey(previous.probes.point) !== this.pointProbeKey(next.probes.point) &&
-      next.probes.recording
-    ) {
+    if (this.probes.recordedPointMoved(previous.probes, next.probes)) {
       this.queueRecordingReset();
     }
     this.intentRevision++;
@@ -533,15 +479,12 @@ export class MainController {
     if (this.propertyGesture && this.propertyGesture.scope !== next.experiments.active) {
       this.endPropertyGesture();
     }
-    if (this.inspectionSettings(this.workspace.value) !== this.inspectionSettings(next)) {
-      this.cell.value = null;
-      this.pendingCell = next.modes[next.experiments.active].inspectedCell?.cell;
-    }
+    this.probes.noteInspectionIntent(this.workspace.value, next);
     this.workspace.value = next;
     this.workspaceRevision++;
     this.reevaluateRecipeSnapshots();
-    this.reconcileValueLabels();
-    this.reconcileProbes();
+    this.labels.reconcile();
+    this.probes.reconcile();
     void this.drain();
   }
   setWorkspace(next: MainWorkspace) {
@@ -896,8 +839,8 @@ export class MainController {
       this.sentScalarPolicies.delete(key);
     }
     this.reevaluateRecipeSnapshots();
-    this.reconcileValueLabels();
-    void this.captureValueLabels();
+    this.labels.reconcile();
+    void this.labels.captureLabels();
   }
   private acceptScalarControlsError(
     identity: FieldGpuScalarFrameIdentity,
@@ -940,284 +883,35 @@ export class MainController {
     }
   }
   setProbes(probes: ProbeWorkspace) {
-    const previous = this.workspace.value.probes;
-    if (!previous.recording && probes.recording && probes.point?.output.kind === 'scalar') {
-      this.pendingProbes.point = true;
-    }
+    this.probes.noteProbesIntent(this.workspace.value.probes, probes);
     this.updateWorkspace({ ...this.workspace.value, probes });
   }
   get canCaptureProbes(): boolean {
-    const workspace = this.workspace.value;
-    return (
-      this.available.value &&
-      !this.replacementPending.value &&
-      this.acceptedWorkspace.experiments.active === workspace.experiments.active &&
-      [workspace.probes.point, workspace.probes.line].some(
-        (probe) =>
-          probe?.output.kind === 'scalar' &&
-          this.committed.value?.outputs.some(
-            ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(probe.output),
-          ),
-      )
-    );
+    return this.probes.canCapture;
   }
   captureProbes() {
     if (!this.canCaptureProbes) {
       return;
     }
-    const { probes } = this.workspace.value;
-    this.pendingProbes.point ||= probes.point?.output.kind === 'scalar';
-    this.pendingProbes.line ||= probes.line?.output.kind === 'scalar';
+    this.probes.requestCapture();
     void this.drain();
   }
   clearProbes() {
-    this.probeRevision.point++;
-    this.probeRevision.line++;
-    this.probeCapture = undefined;
-    this.pendingProbes = { point: false, line: false };
-    this.pointReading.value = null;
-    this.lineReading.value = null;
-    this.pointHistory.value = [];
-    this.recordingConsumerStream = undefined;
+    this.probes.clear();
     this.queueRecordingReset();
   }
-  private pointProbeKey(point: ProbeWorkspace['point']): string | undefined {
-    return point ? JSON.stringify([fieldRefKey(point.output), point.position]) : undefined;
-  }
   private queueRecordingReset() {
-    if (this.pendingCommands.length >= 128) {
-      this.recordingResetFailed = true;
-      this.recordingResetFailureRevision++;
-      this.recordingFailure(
-        'Too many pending edits; wait for the current edit to finish before clearing point history',
-      );
+    if (this.commands.full) {
+      this.probes.recordingResetRefused();
       return;
     }
-    this.pendingRecordingResets++;
-    this.recordingConsumerStream = undefined;
-    this.pendingCommands.push({ kind: 'recording-reset' });
+    this.probes.recordingResetQueued();
+    this.commands.push({ kind: 'recording-reset' });
     void this.drain();
-  }
-  private recordingContextKey(stream: FieldSessionRecordingEvent['stream']): string {
-    return JSON.stringify([fieldRefKey(stream.output), stream.point, stream.descriptor]);
-  }
-  private currentRecordingContextKey(): string | undefined {
-    const point = this.workspace.value.probes.point;
-    if (!point) {
-      return undefined;
-    }
-    const descriptor = this.committed.value?.outputs.find(
-      ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(point.output),
-    )?.descriptor;
-    return JSON.stringify([fieldRefKey(point.output), point.position, descriptor ?? null]);
-  }
-  private recordingSelectionMatches(stream: FieldSessionRecordingEvent['stream']): boolean {
-    const point = this.workspace.value.probes.point;
-    if (
-      !point ||
-      fieldRefKey(point.output) !== fieldRefKey(stream.output) ||
-      point.position[0] !== stream.point[0] ||
-      point.position[1] !== stream.point[1]
-    ) {
-      return false;
-    }
-    const descriptor = this.committed.value?.outputs.find(
-      ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(point.output),
-    )?.descriptor;
-    return (
-      !descriptor || this.recordingContextKey({ ...stream, descriptor }) === this.recordingContextKey(stream)
-    );
-  }
-  private recordingFailure(message: string) {
-    this.error.value = message;
-    this.status.value = 'Point recording unavailable';
-  }
-  private acceptRecordingEvent(event: FieldSessionRecordingEvent) {
-    if (this.pendingRecordingResets > 0) {
-      if (
-        event.kind === 'recording-error' &&
-        (!this.pendingRecordingResetError ||
-          event.stream.streamId > this.pendingRecordingResetError.stream.streamId)
-      ) {
-        this.pendingRecordingResetError = event;
-      }
-      return;
-    }
-    if (this.recordingResetFailed || event.stream.streamId <= this.retiredRecordingStreamId) {
-      return;
-    }
-    const { stream } = event,
-      contextKey = this.recordingContextKey(stream);
-    if (this.recordingConsumerStream?.closed && this.recordingConsumerStream.streamId === stream.streamId) {
-      return;
-    }
-    if (this.recordingConsumerStream?.streamId === stream.streamId) {
-      if (this.recordingConsumerStream.contextKey !== contextKey) {
-        this.recordingConsumerStream.closed = true;
-        this.recordingFailure('Recording stream context changed without a new stream identity');
-        return;
-      }
-    } else {
-      this.recordingConsumerStream = {
-        streamId: stream.streamId,
-        contextKey,
-        lastSequence: 0,
-        closed: false,
-      };
-      if (this.recordingSelectionMatches(stream)) {
-        if (this.recordingHistoryContextKey !== contextKey) {
-          this.pointHistory.value = [];
-        }
-        this.recordingHistoryContextKey = contextKey;
-      }
-    }
-    const state = this.recordingConsumerStream!;
-    if (event.kind === 'recording-error') {
-      if (!Number.isSafeInteger(event.throughSequence) || event.throughSequence < state.lastSequence) {
-        this.recordingFailure('Recording error has an invalid sequence boundary');
-      } else {
-        state.lastSequence = event.throughSequence;
-        this.recordingFailure(event.failure.message);
-      }
-      state.closed = true;
-      return;
-    }
-    if (
-      stream.output.kind !== 'scalar' ||
-      fieldRefKey(stream.descriptor.ref) !== fieldRefKey(stream.output) ||
-      stream.latticeId !== stream.descriptor.lattice.id
-    ) {
-      state.closed = true;
-      this.recordingFailure('Recording batch does not identify a scalar output and lattice');
-      return;
-    }
-    const selectionMatches = this.recordingSelectionMatches(stream);
-    for (const observation of event.observations) {
-      if (!Number.isSafeInteger(observation.sequence) || observation.sequence !== state.lastSequence + 1) {
-        state.closed = true;
-        this.recordingFailure('Recording batch skipped or repeated an observation sequence');
-        return;
-      }
-      if (
-        !Number.isFinite(observation.time) ||
-        (observation.value !== null && !Number.isFinite(observation.value))
-      ) {
-        state.closed = true;
-        this.recordingFailure('Recording batch contains an invalid observation');
-        return;
-      }
-      state.lastSequence = observation.sequence;
-      if (!selectionMatches) {
-        continue;
-      }
-      if (this.recordingHistoryContextKey !== contextKey) {
-        this.pointHistory.value = [];
-        this.recordingHistoryContextKey = contextKey;
-      }
-      const captured: ScalarObservation = {
-        generation: observation.generation,
-        time: observation.time,
-        value: observation.value,
-      };
-      this.pointHistory.value = appendScalarObservation(this.pointHistory.value, captured);
-      const current = this.pointReading.value;
-      if (
-        selectionMatches &&
-        (!current ||
-          observation.generation.session > current.generation.session ||
-          (observation.generation.session === current.generation.session &&
-            (observation.generation.document > current.generation.document ||
-              (observation.generation.document === current.generation.document &&
-                observation.generation.tick >= current.generation.tick))))
-      ) {
-        this.pointReading.value = captured;
-      }
-    }
-    if (event.closed) {
-      state.closed = true;
-    }
   }
   private resetProbeContext() {
     this.clearProbes();
-    this.probeKeys = { point: undefined, line: undefined };
-    this.probeFrame = undefined;
-    this.recordingConsumerStream = undefined;
-    this.recordingHistoryContextKey = undefined;
-  }
-  private reconcileProbes() {
-    const workspace = this.workspace.value,
-      commit = this.committed.value;
-    const historyContextKey = this.currentRecordingContextKey();
-    if (historyContextKey !== this.recordingHistoryContextKey) {
-      this.pointHistory.value = [];
-      this.recordingHistoryContextKey = historyContextKey;
-    }
-    for (const role of ['point', 'line'] as const) {
-      const probe = workspace.probes[role];
-      const descriptor =
-        probe &&
-        commit?.outputs.find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(probe.output))
-          ?.descriptor;
-      const key = probe
-        ? JSON.stringify([
-            workspace.experiments.active,
-            commit && [commit.generation.session, commit.generation.document],
-            fieldRefKey(probe.output),
-            'position' in probe ? probe.position : [probe.start, probe.end],
-            descriptor && [
-              descriptor.units,
-              descriptor.lattice,
-              descriptor.reconstruction,
-              descriptor.outside,
-            ],
-          ])
-        : undefined;
-      if (key !== this.probeKeys[role]) {
-        this.probeKeys[role] = key ?? undefined;
-        this.probeRevision[role]++;
-        this.pendingProbes[role] = probe?.output.kind === 'scalar';
-        if (role === 'point') {
-          this.pointReading.value = null;
-        } else {
-          this.lineReading.value = null;
-        }
-      }
-    }
-    const frame = commit ? JSON.stringify(commit.generation) : undefined;
-    if (frame !== this.probeFrame) {
-      this.probeFrame = frame;
-    }
-  }
-  private prepareProbeCapture() {
-    if (
-      this.probeCapture ||
-      !this.committed.value ||
-      this.replacementPending.value ||
-      (!this.pendingProbes.point && !this.pendingProbes.line)
-    ) {
-      return;
-    }
-    const { probes } = this.acceptedWorkspace;
-    const selected: ProbeWorkspace = {
-      point: this.pendingProbes.point ? probes.point : null,
-      line: this.pendingProbes.line ? probes.line : null,
-      recording: false,
-    };
-    const commit = this.committed.value;
-    const plan = planFieldProbes({
-      probes: selected,
-      outputs: commit.outputs,
-      generation: commit.generation,
-      time: commit.time,
-    });
-    this.pendingProbes = { point: false, line: false };
-    if (plan.requests.length) {
-      this.probeCapture = {
-        probes: selected,
-        requests: [...plan.requests],
-        revision: { ...this.probeRevision },
-      };
-    }
+    this.probes.forgetContext();
   }
   get acceptedView() {
     return { document: this.document.value, workspace: this.acceptedWorkspace, commit: this.committed.value };
@@ -1258,9 +952,9 @@ export class MainController {
         }
       }
       this.presentedScenes.value = next;
-      this.reconcileValueLabels();
+      this.labels.reconcile();
     });
-    void this.captureValueLabels();
+    void this.labels.captureLabels();
   }
   selectObject(id: string, options: { extend?: boolean; selected?: boolean } = {}): boolean {
     const workspace = this.workspace.value;
@@ -1344,36 +1038,7 @@ export class MainController {
       ...(key ? { key } : {}),
       waiters: [{ resolve, reject }],
     };
-    let segmentStart = this.pendingCommands.length;
-    while (segmentStart > 0) {
-      const previous = this.pendingCommands[segmentStart - 1];
-      if (
-        previous.kind !== 'edit' ||
-        previous.activate !== activate ||
-        previous.scope !== scope ||
-        previous.history !== history ||
-        previous.gesture !== entry.gesture
-      ) {
-        break;
-      }
-      segmentStart--;
-    }
-    const previous =
-      key && (history !== 'record' || entry.gesture)
-        ? this.pendingCommands.findIndex(
-            (edit, index) => edit.kind === 'edit' && index >= segmentStart && edit.key === key,
-          )
-        : -1;
-    if (previous >= 0) {
-      const replaced = this.pendingCommands[previous];
-      if (replaced.kind !== 'edit') {
-        throw Error('Only pending edits can be coalesced');
-      }
-      entry.waiters.unshift(...replaced.waiters);
-      this.pendingCommands[previous] = entry;
-    } else if (this.pendingCommands.length < 128) {
-      this.pendingCommands.push(entry);
-    } else {
+    if (!this.commands.enqueueEdit(entry)) {
       this.error.value = 'Too many pending edits; wait for the current edit to finish';
       reject(new Error(this.error.value));
       return completion;
@@ -1475,25 +1140,7 @@ export class MainController {
       }
     };
     collect(this.document.value.root);
-    for (const command of this.pendingCommands) {
-      if (command.kind === 'edit') {
-        for (const operation of command.operations) {
-          if (operation.kind === 'insert-object') {
-            collect(operation.object);
-          }
-        }
-      } else if (command.kind === 'history') {
-        const token =
-          command.direction === 'undo'
-            ? this.history.peekUndo(command.scope)
-            : this.history.peekRedo(command.scope);
-        for (const operation of token?.entry[command.direction === 'undo' ? 'inverse' : 'forward'] ?? []) {
-          if (operation.kind === 'insert-object') {
-            collect(operation.object);
-          }
-        }
-      }
-    }
+    this.commands.queuedInsertions(this.history).forEach(collect);
     while (true) {
       const candidate = `${base}-${this.nextStructuralId[base]++}`;
       if (!reserved.has(candidate)) {
@@ -1507,7 +1154,7 @@ export class MainController {
     requestedWorkspace = this.workspace.value,
   ): Promise<FieldSessionCommit> {
     this.endPropertyGesture();
-    if (!this.available.value || this.pendingCommands.length >= 128) {
+    if (!this.available.value || this.commands.full) {
       return Promise.reject(Error('The field session cannot accept a structural edit right now'));
     }
     const workspace = requestedWorkspace,
@@ -1527,7 +1174,7 @@ export class MainController {
         revision: this.workspaceRevision,
         waiters: [{ resolve: () => {}, reject, acceptResult: resolve }],
       };
-      this.pendingCommands.push(entry);
+      this.commands.push(entry);
       void this.drain();
     });
   }
@@ -1675,19 +1322,7 @@ export class MainController {
     }
   }
   private rejectPendingEdits(error: unknown) {
-    for (const command of this.pendingCommands.splice(0)) {
-      if (command.kind === 'history') {
-        this.settleHistory(command);
-      } else if (command.kind === 'edit') {
-        for (const waiter of command.waiters) {
-          waiter.reject(error);
-        }
-      } else {
-        this.pendingRecordingResets--;
-        this.recordingResetFailed = true;
-        this.recordingResetFailureRevision++;
-      }
-    }
+    this.commands.rejectAll(error, () => this.probes.recordingResetDropped());
   }
   private recordCustomActivation(
     document: FieldDocument,
@@ -1812,17 +1447,17 @@ export class MainController {
     this.remixStatus.value = '';
     this.endPropertyGesture();
     this.replacementPending.value = true;
-    this.pendingReplace = {
+    this.commands.queueReplacement({
       document,
       workspace,
       activate,
       ...(customCodeGrants ? { customCodeGrants } : {}),
       revision: this.workspaceRevision + 1,
       scope,
-    };
+    });
     this.rejectPendingEdits(new Error('Edit superseded by scene replacement'));
     this.pendingTicks = 0;
-    this.pendingCell = undefined;
+    this.probes.dropPendingCell();
     this.updateWorkspace(workspace);
   }
   get canRemix(): boolean {
@@ -1928,33 +1563,19 @@ export class MainController {
     }
   }
   private requestHistory(direction: PendingHistory['direction']) {
-    if (this.pendingCommands.length >= 128) {
+    if (this.commands.full) {
       this.error.value = 'Too many pending edits; wait for the current edit to finish';
       return;
     }
     this.intentRevision++;
     this.reevaluateRecipeSnapshots();
-    let settle!: () => void;
-    const settled = new Promise<void>((resolve) => {
-      settle = resolve;
-    });
-    const request: PendingHistory = {
-      kind: 'history',
+    this.commands.enqueueHistory({
       scope: this.workspace.value.experiments.active,
       direction,
       workspace: this.workspace.value,
       revision: this.workspaceRevision,
-      settled,
-      settle,
-    };
-    this.pendingCommands.push(request);
+    });
     void this.drain();
-  }
-  private settleHistory(request: PendingHistory) {
-    request.settle();
-    if (this.inFlightHistory === request) {
-      this.inFlightHistory = undefined;
-    }
   }
   private paintedProducer(): PaintedProducer {
     const target = this.document.value.root.children.find(
@@ -2029,12 +1650,9 @@ export class MainController {
       finishing: false,
     };
     const waits = [
-      this.pendingPaintedBase?.ready,
-      this.inFlightHistory?.scope === 'painted' ? this.inFlightHistory.settled : undefined,
-      ...this.pendingCommands.flatMap((command) =>
-        command.kind === 'history' && command.scope === 'painted' ? [command.settled] : [],
-      ),
-    ].filter((ready): ready is Promise<void> => !!ready);
+      ...(this.pendingPaintedBase ? [this.pendingPaintedBase.ready] : []),
+      ...this.commands.outstandingHistory('painted'),
+    ];
     const baseline = waits.length ? Promise.all(waits) : undefined;
     this.paint = paint;
     this.painting.value = true;
@@ -2143,8 +1761,7 @@ export class MainController {
       this.error.value = 'Cell inspection needs an explicit scalar output';
       return;
     }
-    this.cell.value = null;
-    this.pendingCell = cell;
+    this.probes.inspect(cell);
     this.updateWorkspace({
       ...workspace,
       modes: {
@@ -2178,9 +1795,7 @@ export class MainController {
     );
   }
   setValueLabelMeasure(measureText: (text: string) => number) {
-    this.valueMeasure = measureText;
-    this.valueKey = undefined;
-    this.reconcileValueLabels();
+    this.labels.setMeasure(measureText);
     void this.drain();
   }
   pulse(now: number) {
@@ -2230,9 +1845,9 @@ export class MainController {
       if (this.frameTimes.length > 1) {
         this.fps.value = ((this.frameTimes.length - 1) * 1000) / (now - this.frameTimes[0]);
       }
-      this.reconcileInspection();
-      this.reconcileValueLabels();
-      this.reconcileProbes();
+      this.probes.reconcileInspection();
+      this.labels.reconcile();
+      this.probes.reconcile();
     });
   }
   private acceptWorkspace(result: FieldSessionWorkspaceResult, workspace: MainWorkspace, revision: number) {
@@ -2255,9 +1870,9 @@ export class MainController {
       this.reevaluateRecipeSnapshots();
       this.error.value = result.drawErrors.map((error) => error.message).join('; ');
       this.status.value = result.drawErrors.length ? 'Field accepted; view needs attention' : 'Ready';
-      this.reconcileInspection();
-      this.reconcileValueLabels();
-      this.reconcileProbes();
+      this.probes.reconcileInspection();
+      this.labels.reconcile();
+      this.probes.reconcile();
     });
   }
   private recordExecutedScalarOutputs(
@@ -2278,404 +1893,139 @@ export class MainController {
       });
     }
   }
-  private inspectionSettings(workspace: MainWorkspace): string {
-    const request = workspace.modes[workspace.experiments.active].inspectedCell;
-    const policy =
-      request &&
-      workspace.scalarPolicies.find((policy) => fieldRefKey(policy.output) === fieldRefKey(request.output));
-    return JSON.stringify([
-      workspace.experiments.active,
-      request,
-      requestedAnalysisSamples(workspace),
-      policy?.threshold,
-      policy?.ambiguity,
-    ]);
-  }
-  private reconcileInspection() {
-    const workspace = this.workspace.value;
-    const request = workspace.modes[workspace.experiments.active].inspectedCell;
-    const output =
-      request &&
-      this.committed.value?.outputs.find(
-        (output) => fieldRefKey(output.descriptor.ref) === fieldRefKey(request.output),
-      );
-    const policy =
-      request &&
-      workspace.scalarPolicies.find((policy) => fieldRefKey(policy.output) === fieldRefKey(request.output));
-    if (
-      !request ||
-      !output ||
-      !policy ||
-      request.cell.some((value) => value >= output.descriptor.lattice.samples - 1)
-    ) {
-      this.cell.value = null;
-      this.pendingCell = undefined;
-      if (this.cellGeometryKey !== undefined) {
-        this.cellGeometryRevision++;
-      }
-      this.cellGeometryKey = undefined;
-      this.cellFrame = undefined;
-      return;
-    }
-    const commit = this.committed.value!;
-    const key = JSON.stringify([
-      commit.generation.session,
-      commit.generation.document,
-      workspace.experiments.active,
-      request,
-      output.descriptor,
-      this.scalarPolicyRevisions.get(fieldRefKey(request.output)) ?? 0,
-      policy.ambiguity,
-    ]);
-    if (key !== this.cellGeometryKey) {
-      this.cellGeometryKey = key;
-      this.cellGeometryRevision++;
-      this.cell.value = null;
-    }
-    const frame = JSON.stringify([commit.generation, key]);
-    if (frame !== this.cellFrame) {
-      this.cellFrame = frame;
-      this.pendingCell = request.cell;
-    }
-  }
-  private async captureProbeObservations() {
-    if (
-      this.probeRead ||
-      this.valueCapture ||
-      this.draining ||
-      this.disposed ||
-      !this.available.value ||
-      this.replacementPending.value ||
-      this.pendingCommands.length ||
-      this.workspaceRevision !== this.acceptedWorkspaceRevision
-    ) {
-      return;
-    }
-    const commit = this.committed.value;
-    if (!commit) {
-      return;
-    }
-    this.prepareProbeCapture();
-    const cell = this.probeCapture && this.preferProbeCapture ? undefined : this.pendingCell;
-    if (cell) {
-      this.pendingCell = undefined;
-    }
-    const inspection = this.acceptedWorkspace.modes[this.acceptedWorkspace.experiments.active].inspectedCell;
-    const plan = cell ? undefined : this.probeCapture;
-    const request = plan?.requests.shift();
-    if (!cell && !request) {
-      if (plan) {
-        this.probeCapture = undefined;
-      }
-      return;
-    }
-    const output = cell ? inspection?.output : request!.output;
-    const descriptor = commit.outputs.find(
-      (entry) => output && fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
-    )?.descriptor;
-    if (!output || !descriptor) {
-      if (plan && !plan.requests.length) {
-        this.probeCapture = undefined;
-      }
-      void this.captureProbeObservations();
-      return;
-    }
-    const cellKey = this.cellGeometryKey,
-      geometryRevision = this.cellGeometryRevision;
-    const pointCurrent =
-      !!request && request.pointIndex !== null && plan!.revision.point === this.probeRevision.point;
-    const lineCurrent =
-      !!request && request.lineIndices !== null && plan!.revision.line === this.probeRevision.line;
-    if (
-      request &&
-      ((!pointCurrent && !lineCurrent) ||
-        request.latticeId !== descriptor.lattice.id ||
-        request.generation.session !== commit.generation.session ||
-        request.generation.document !== commit.generation.document)
-    ) {
-      if (!plan!.requests.length) {
-        this.probeCapture = undefined;
-      }
-      void this.captureProbeObservations();
-      return;
-    }
-    const policyRevision = this.scalarPolicyRevisions.get(fieldRefKey(output)) ?? 0;
-    const cellIntent = JSON.stringify([
-      this.acceptedWorkspace.experiments.active,
-      inspection,
-      policyRevision,
-    ]);
-    const cellCurrent = () =>
-      this.cellGeometryKey === cellKey &&
-      this.cellGeometryRevision === geometryRevision &&
-      cellIntent ===
-        JSON.stringify([
-          this.workspace.value.experiments.active,
-          this.workspace.value.modes[this.workspace.value.experiments.active].inspectedCell,
-          this.scalarPolicyRevisions.get(fieldRefKey(output)) ?? 0,
-        ]);
-    const token = {};
-    this.probeRead = token;
-    this.preferProbeCapture = !!cell;
-    try {
-      if (cell) {
-        const policy = this.acceptedWorkspace.scalarPolicies.find(
-          (entry) => fieldRefKey(entry.output) === fieldRefKey(output),
-        );
-        if (!policy) {
-          throw Error('No accepted scalar policy for inspection');
-        }
-        const captured = await this.session.observe({
-          kind: 'cell',
-          output,
-          latticeId: descriptor.lattice.id,
-          policyRevision,
-          geometryRevision,
-          cell,
-          ambiguity: policy.ambiguity,
-          thresholdPolicy: { kind: 'effective' },
-        });
-        this.recordReadback('cell', captured.readbackMs, captured.time);
-        if (this.disposed || this.replacementPending.value || !cellCurrent()) {
-          return;
-        }
-        if (captured.kind !== 'cell') {
-          throw Error('Cell inspection requires a captured cell');
-        }
-        if (
-          !this.workspace.value.playback.playing &&
-          !sameFieldGeneration(captured.generation, this.committed.value!.generation)
-        ) {
-          this.pendingCell = cell;
-          return;
-        }
-        this.cell.value = captured;
-      } else {
-        const captured = await this.session.observe({
-          kind: 'samples',
-          coordinates: 'world',
-          points: request!.points,
-          output,
-          latticeId: descriptor.lattice.id,
-          policyRevision,
-          geometryRevision: Math.max(plan!.revision.point, plan!.revision.line),
-        });
-        this.recordReadback('probe', captured.readbackMs, captured.time);
-        if (this.disposed || this.replacementPending.value || this.probeCapture !== plan) {
-          return;
-        }
-        if (captured.kind !== 'samples') {
-          throw Error('Probe capture requires captured samples');
-        }
-        const current = this.committed.value!;
-        if (
-          !this.workspace.value.playback.playing &&
-          !sameFieldGeneration(captured.generation, current.generation)
-        ) {
-          this.pendingProbes.point ||= pointCurrent;
-          this.pendingProbes.line ||= lineCurrent;
-          return;
-        }
-        // Rebuild the existing plan at the capture's clock; never relabel an older result as the latest tick.
-        const input = {
-          probes: plan!.probes,
-          outputs: [{ descriptor: captured.descriptor }],
-          generation: captured.generation,
-          time: captured.time,
-          pointHistory: this.pointHistory.value,
-        };
-        const rebound = planFieldProbes(input).requests.find(
-          (entry) => fieldRefKey(entry.output) === fieldRefKey(output),
-        );
-        if (!rebound) {
-          return;
-        }
-        const resolved = planFieldProbes({
-          ...input,
-          gathered: { request: rebound, result: { ...captured, kind: 'gather' } },
-        });
-        if (resolved.acceptedGather) {
-          if (pointCurrent && plan!.revision.point === this.probeRevision.point) {
-            this.pointReading.value = resolved.pointReading;
-          }
-          if (lineCurrent && plan!.revision.line === this.probeRevision.line) {
-            this.lineReading.value = resolved.lineReading;
-          }
-        }
-      }
-    } catch (error) {
-      if (
-        !this.disposed &&
-        !this.replacementPending.value &&
-        (cell ? cellCurrent() : this.probeCapture === plan)
-      ) {
-        this.error.value = error instanceof Error ? error.message : String(error);
-        this.status.value = cell ? 'Cell inspection unavailable' : 'Probe measurements unavailable';
-      }
-    } finally {
-      if (plan && this.probeCapture === plan && !plan.requests.length) {
-        this.probeCapture = undefined;
-      }
-      if (this.probeRead === token) {
-        this.probeRead = undefined;
-      }
-      void this.captureValueLabels();
-      void this.captureProbeObservations();
-    }
-  }
-  private reconcileValueLabels() {
-    const workspace = this.workspace.value,
-      commit = this.committed.value;
-    const mode = workspace.modes[workspace.experiments.active];
-    const output = commit?.outputs.find(
-      (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(mode.primary.output),
+  /** Observation reads run only against the accepted intent, with no command queued ahead of them. */
+  private observationsAdmitted(): boolean {
+    return (
+      !this.disposed &&
+      this.available.value &&
+      !this.replacementPending.value &&
+      !this.commands.length &&
+      this.workspaceRevision === this.acceptedWorkspaceRevision
     );
-    const raster = this.raster.value;
-    const presented = this.presentedScene('primary');
-    if (
-      this.pendingReplace ||
-      this.replacementPending.value ||
-      !commit ||
-      !presented ||
-      !output ||
-      mode.primary.kind !== 'scalar' ||
-      !mode.look.overlays.values ||
-      !this.valueMeasure ||
-      raster.cssWidth <= 0 ||
-      raster.cssHeight <= 0 ||
-      workspace.experiments.active !== this.acceptedWorkspace.experiments.active
-    ) {
-      this.valueKey = undefined;
-      this.valueFrameKey = undefined;
-      this.valueRefresh = undefined;
-      this.valueLabels.value = [];
-      this.valueLabelCapture.value = null;
-      return;
+  }
+  private withRetainedPainted(target: Replacement): Replacement {
+    if (target.scope !== 'living') {
+      return target;
     }
-    if (!sameFieldGeneration(presented.commit.generation, commit.generation)) {
-      this.valueRefresh = undefined;
-      return;
-    }
-    const statistics =
-      this.getEffectiveControls(mode.primary.output)?.statistics ??
-      (commit.kind === 'commit'
-        ? commit.outputs.find(
-            (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(mode.primary.output),
-          )?.summary
-        : undefined);
-    const numericBounds =
-      statistics?.available &&
-      statistics.validCount > 0 &&
-      statistics.min !== undefined &&
-      statistics.max !== undefined &&
-      Number.isFinite(statistics.min) &&
-      Number.isFinite(statistics.max)
-        ? { min: statistics.min, max: statistics.max }
-        : undefined;
-    const plan = planSampleValues({
-      descriptor: output.descriptor,
-      view: presented.view,
-      ...(numericBounds ? { numericBounds } : {}),
-      measureText: this.valueMeasure,
-    });
-    if (!plan?.points.length) {
-      this.valueKey = undefined;
-      this.valueFrameKey = undefined;
-      this.valueRefresh = undefined;
-      this.valueLabels.value = [];
-      this.valueLabelCapture.value = null;
-      return;
-    }
-    const key = JSON.stringify([
-      commit.generation.session,
-      workspace.experiments.active,
-      output.descriptor,
-      plan.geometryKey,
-    ]);
-    if (key !== this.valueKey) {
-      this.valueKey = key;
-      this.valueFrameKey = undefined;
-      this.valueGeometryRevision++;
-      this.valueLabels.value = [];
-      this.valueLabelCapture.value = null;
-    }
-    const policyRevision = this.scalarPolicyRevisions.get(fieldRefKey(output.descriptor.ref)) ?? 0;
-    const frameKey = JSON.stringify([commit.generation, key, policyRevision]);
-    if (frameKey === this.valueFrameKey) {
-      return;
-    }
-    this.valueFrameKey = frameKey;
-    this.valueRefresh = {
-      key,
-      plan,
-      output: output.descriptor.ref,
-      latticeId: output.descriptor.lattice.id,
-      geometryRevision: this.valueGeometryRevision,
-      policyRevision,
+    return {
+      ...target,
+      document: {
+        ...target.document,
+        root: {
+          ...target.document.root,
+          children: target.document.root.children.map((node) =>
+            node.id === target.workspace.experiments.painted
+              ? this.document.value.root.children.find((current) => current.id === node.id)!
+              : node,
+          ),
+        },
+      },
     };
   }
-  private async captureValueLabels() {
-    if (
-      this.valueCapture ||
-      this.probeRead ||
-      !this.valueRefresh ||
-      this.disposed ||
-      !this.available.value ||
-      this.replacementPending.value ||
-      this.pendingCommands.length ||
-      this.workspaceRevision !== this.acceptedWorkspaceRevision
-    ) {
-      return;
+  private acceptReplacement(replacement: Replacement, result: FieldSessionCommit) {
+    const { document, workspace, activate, customCodeGrants, scope, revision } = replacement;
+    this.finishPropertyGesture();
+    this.resetProbeContext();
+    this.recordCustomActivation(document, true, activate, [], customCodeGrants);
+    if (scope === 'living') {
+      this.history.clear('living');
+    } else {
+      this.history.clearAll();
+      this.paint = undefined;
+      this.painting.value = false;
     }
-    const pending = this.valueRefresh;
-    this.valueRefresh = undefined;
-    this.valueCapture = pending;
-    try {
-      const capture = await this.session.observe({
-        kind: 'samples',
-        coordinates: 'lattice',
-        points: pending.plan.points,
-        output: pending.output,
-        latticeId: pending.latticeId,
-        geometryRevision: pending.geometryRevision,
-        policyRevision: pending.policyRevision,
-      });
-      this.recordReadback('values', capture.readbackMs, capture.time);
-      if (
-        this.disposed ||
-        this.valueKey !== pending.key ||
-        this.valueGeometryRevision !== pending.geometryRevision
-      ) {
-        return;
-      }
-      if (capture.kind !== 'samples' || capture.samples.length !== pending.plan.points.length) {
-        throw Error('Sample labels require one complete captured plan');
-      }
-      this.valueLabels.value = pending.plan.positions.flatMap((position, index) => {
-        const sample = capture.samples[index];
-        return sample.nativeValid && !sample.numericReject && Number.isFinite(sample.components[0])
-          ? [{ ...position, value: sample.components[0] }]
-          : [];
-      });
-      const { samples: _samples, ...stamp } = capture;
-      this.valueLabelCapture.value = stamp;
-    } catch (error) {
-      if (
-        !this.disposed &&
-        this.valueKey === pending.key &&
-        this.valueGeometryRevision === pending.geometryRevision
-      ) {
-        this.error.value = error instanceof Error ? error.message : String(error);
-        this.status.value = 'Sample values unavailable';
-      }
-    } finally {
-      this.valueCapture = undefined;
-      void this.captureProbeObservations();
-      if (!this.disposed && this.valueRefresh) {
-        void this.captureValueLabels();
-      }
-    }
+    this.historyRevision.value++;
+    this.scalarPolicyRevisions.clear();
+    this.pendingScalarPolicies.clear();
+    this.sentScalarPolicies.clear();
+    this.effectiveControls.value = new Map();
+    this.probes.cell.value = null;
+    this.frameTimes.length = 0;
+    this.accept(result, document, workspace, revision);
+    this.captureAuthoredLivingBaseline(document, workspace);
   }
+  private planEditBatch(edits: readonly PendingEdit[]) {
+    const { activate, scope, history } = edits[0];
+    const operations = edits.flatMap((edit) => edit.operations);
+    const switched = scope !== this.acceptedWorkspace.experiments.active,
+      structural = history === 'structural';
+    const before = this.document.value;
+    const beforePermissions = this.activatedCustomCode.value;
+    const applied = applyFieldEdits(before, operations);
+    const workspace = structural
+      ? this.cleanRemovedWorkspaceReferences(edits[0].workspace, applied.removedIds)
+      : switched
+        ? edits[0].workspace
+        : this.acceptedWorkspace;
+    const sendsWorkspace = structural || switched;
+    const revision = sendsWorkspace ? edits[0].revision : this.acceptedWorkspaceRevision;
+    return {
+      edits,
+      operations,
+      activate,
+      scope,
+      history,
+      structural,
+      before,
+      beforePermissions,
+      applied,
+      workspace,
+      sendsWorkspace,
+      revision,
+    };
+  }
+  private acceptEditBatch(plan: ReturnType<MainController['planEditBatch']>, result: FieldSessionCommit) {
+    const { edits, operations, activate, scope, history, structural, before, beforePermissions, applied } =
+      plan;
+    if (structural && applied.removedIds.length) {
+      this.workspace.value = this.cleanRemovedWorkspaceReferences(this.workspace.value, applied.removedIds);
+      this.workspaceRevision++;
+      this.labels.reconcile();
+      this.probes.reconcile();
+    }
+    if (structural) {
+      this.reconcileCustomPermissions(applied.document);
+    } else {
+      this.recordCustomActivation(applied.document, false, activate, fieldEditCustomCodeTargets(operations));
+    }
+    this.accept(result, applied.document, plan.workspace, plan.revision);
+    if (history === 'record') {
+      this.recordPropertyEdit(edits[0], before, applied.document, applied.inverse, beforePermissions);
+    } else if (structural) {
+      const forward = operations.map((operation): FieldEditOperation => {
+        if (operation.kind !== 'insert-object' || operation.index !== undefined) {
+          return operation;
+        }
+        const parent = findFieldObject(applied.document.root, operation.parent);
+        if (parent?.kind !== 'group') {
+          throw Error('Accepted insert lost its parent');
+        }
+        const index = parent.children.findIndex((child) => child.id === operation.object.id);
+        if (index < 0) {
+          throw Error('Accepted insert lost its ordinal');
+        }
+        return { ...operation, index };
+      });
+      this.history.record({
+        label: edits[0].historyLabel ?? 'Edit structure',
+        scope,
+        forward,
+        inverse: applied.inverse,
+        codeGrants: {
+          forward: this.codeGrants(forward, applied.document, this.activatedCustomCode.value),
+          inverse: this.codeGrants(applied.inverse, before, beforePermissions),
+        },
+      });
+      this.historyRevision.value++;
+    } else if (history === 'baseline') {
+      this.finishPropertyGesture();
+      this.history.clear(scope);
+      this.historyRevision.value++;
+    }
+    resolveEdits(edits, result);
+  }
+  // Session awaits stay in this one loop: an async helper's extra microtask hops would let waiters
+  // and observation captures run between a command's acceptance and the next pump decision.
   private async drain() {
     if (this.draining || this.disposed || !this.available.value) {
       return;
@@ -2686,192 +2036,57 @@ export class MainController {
     let activeEdits: PendingEdit[] = [];
     try {
       while (!this.disposed && this.available.value) {
-        if (this.pendingReplace) {
-          const target = this.pendingReplace,
-            revision = target.revision;
-          this.pendingReplace = undefined;
-          attemptedRevision = revision;
-          const document =
-            target.scope === 'living'
-              ? {
-                  ...target.document,
-                  root: {
-                    ...target.document.root,
-                    children: target.document.root.children.map((node) =>
-                      node.id === target.workspace.experiments.painted
-                        ? this.document.value.root.children.find((current) => current.id === node.id)!
-                        : node,
-                    ),
-                  },
-                }
-              : target.document;
-          const candidate = { ...target, document };
-          this.inFlightReplacement = candidate;
+        const replacement = this.commands.takeReplacement();
+        if (replacement) {
+          attemptedRevision = replacement.revision;
+          const candidate = this.withRetainedPainted(replacement);
+          this.commands.setRunningReplacement(candidate);
           let result: FieldSessionCommit;
           try {
             result = await this.session.replace(
-              document,
-              target.workspace,
-              target.activate,
-              target.customCodeGrants,
+              candidate.document,
+              candidate.workspace,
+              candidate.activate,
+              candidate.customCodeGrants,
             );
           } finally {
-            this.inFlightReplacement = undefined;
-            this.replacementPending.value = !!this.pendingReplace;
+            this.commands.setRunningReplacement(undefined);
+            this.replacementPending.value = this.commands.replacementQueued;
           }
-          this.finishPropertyGesture();
-          this.resetProbeContext();
-          this.recordCustomActivation(document, true, target.activate, [], target.customCodeGrants);
-          if (target.scope === 'living') {
-            this.history.clear('living');
-          } else {
-            this.history.clearAll();
-            this.paint = undefined;
-            this.painting.value = false;
-          }
-          this.historyRevision.value++;
-          this.scalarPolicyRevisions.clear();
-          this.pendingScalarPolicies.clear();
-          this.sentScalarPolicies.clear();
-          this.effectiveControls.value = new Map();
-          this.cell.value = null;
-          this.frameTimes.length = 0;
-          this.accept(result, document, target.workspace, revision);
-          this.captureAuthoredLivingBaseline(document, target.workspace);
+          this.acceptReplacement(candidate, result);
           continue;
         }
-        const head = this.pendingCommands[0];
+        const head = this.commands.head;
         if (head?.kind === 'recording-reset') {
-          this.pendingCommands.shift();
-          const failureRevision = this.recordingResetFailureRevision;
+          this.commands.shift();
+          const failureRevision = this.probes.recordingResetStarted();
           try {
             const result = await this.session.resetRecording();
-            this.retiredRecordingStreamId = Math.max(
-              this.retiredRecordingStreamId,
-              result.retiredThroughStreamId,
-            );
-            this.recordingConsumerStream = undefined;
-            this.pendingRecordingResets--;
-            if (this.pendingRecordingResets === 0 && failureRevision === this.recordingResetFailureRevision) {
-              this.recordingResetFailed = false;
-              const pendingError = this.pendingRecordingResetError;
-              this.pendingRecordingResetError = undefined;
-              if (pendingError && pendingError.stream.streamId > this.retiredRecordingStreamId) {
-                this.acceptRecordingEvent(pendingError);
-              }
-            }
+            this.probes.recordingResetAccepted(result.retiredThroughStreamId, failureRevision);
           } catch (error) {
-            this.pendingRecordingResets--;
-            this.recordingResetFailed = true;
-            this.recordingResetFailureRevision++;
-            this.recordingFailure(
-              `Could not reset point history: ${error instanceof Error ? error.message : String(error)}`,
-            );
+            this.probes.recordingResetRejected(error);
           }
           continue;
         }
         if (head?.kind === 'edit') {
-          const { activate, scope, history, gesture } = head;
-          const end = this.pendingCommands.findIndex(
-            (edit, index) =>
-              edit.kind !== 'edit' ||
-              edit.activate !== activate ||
-              edit.scope !== scope ||
-              edit.history !== history ||
-              edit.gesture !== gesture ||
-              ((history === 'record' || history === 'structural') && index > 0),
-          );
-          const edits = (activeEdits = this.pendingCommands
-            .splice(0, end < 0 ? this.pendingCommands.length : end)
-            .map((command) => {
-              if (command.kind !== 'edit') {
-                throw Error('History is an edit coalescing boundary');
-              }
-              return command;
-            }));
-          const operations = edits.flatMap((edit) => edit.operations);
-          const switched = scope !== this.acceptedWorkspace.experiments.active,
-            structural = history === 'structural';
-          const before = this.document.value;
-          const beforePermissions = this.activatedCustomCode.value;
-          const applied = applyFieldEdits(before, operations);
-          const workspace = structural
-            ? this.cleanRemovedWorkspaceReferences(edits[0].workspace, applied.removedIds)
-            : switched
-              ? edits[0].workspace
-              : this.acceptedWorkspace;
-          const revision = structural || switched ? edits[0].revision : this.acceptedWorkspaceRevision;
-          attemptedRevision = revision;
-          if (history === 'record' && applied.inverse.length && !canCollectFieldEdit(before, operations)) {
+          const plan = this.planEditBatch((activeEdits = this.commands.takeEditBatch()));
+          attemptedRevision = plan.revision;
+          if (
+            plan.history === 'record' &&
+            plan.applied.inverse.length &&
+            !canCollectFieldEdit(plan.before, plan.operations)
+          ) {
             throw Error('This edit requires its own history owner');
           }
           const result = await this.session.edit(
-            operations,
-            activate,
-            structural || switched ? workspace : undefined,
+            plan.operations,
+            plan.activate,
+            plan.sendsWorkspace ? plan.workspace : undefined,
             undefined,
             undefined,
             this.scalarPolicyUpdatesForDispatch(),
           );
-          if (structural && applied.removedIds.length) {
-            this.workspace.value = this.cleanRemovedWorkspaceReferences(
-              this.workspace.value,
-              applied.removedIds,
-            );
-            this.workspaceRevision++;
-            this.reconcileValueLabels();
-            this.reconcileProbes();
-          }
-          if (structural) {
-            this.reconcileCustomPermissions(applied.document);
-          } else {
-            this.recordCustomActivation(
-              applied.document,
-              false,
-              activate,
-              fieldEditCustomCodeTargets(operations),
-            );
-          }
-          this.accept(result, applied.document, workspace, revision);
-          if (history === 'record') {
-            this.recordPropertyEdit(edits[0], before, applied.document, applied.inverse, beforePermissions);
-          } else if (structural) {
-            const forward = operations.map((operation): FieldEditOperation => {
-              if (operation.kind !== 'insert-object' || operation.index !== undefined) {
-                return operation;
-              }
-              const parent = findFieldObject(applied.document.root, operation.parent);
-              if (parent?.kind !== 'group') {
-                throw Error('Accepted insert lost its parent');
-              }
-              const index = parent.children.findIndex((child) => child.id === operation.object.id);
-              if (index < 0) {
-                throw Error('Accepted insert lost its ordinal');
-              }
-              return { ...operation, index };
-            });
-            this.history.record({
-              label: edits[0].historyLabel ?? 'Edit structure',
-              scope,
-              forward,
-              inverse: applied.inverse,
-              codeGrants: {
-                forward: this.codeGrants(forward, applied.document, this.activatedCustomCode.value),
-                inverse: this.codeGrants(applied.inverse, before, beforePermissions),
-              },
-            });
-            this.historyRevision.value++;
-          } else if (history === 'baseline') {
-            this.finishPropertyGesture();
-            this.history.clear(scope);
-            this.historyRevision.value++;
-          }
-          for (const edit of edits) {
-            for (const waiter of edit.waiters) {
-              waiter.acceptResult?.(result);
-              waiter.resolve();
-            }
-          }
+          this.acceptEditBatch(plan, result);
           activeEdits = [];
           continue;
         }
@@ -2880,8 +2095,8 @@ export class MainController {
         }
         if (head?.kind === 'history') {
           const request = head;
-          this.pendingCommands.shift();
-          this.inFlightHistory = request;
+          this.commands.shift();
+          this.commands.startHistory(request);
           this.finishPropertyGesture();
           try {
             const token =
@@ -2936,7 +2151,7 @@ export class MainController {
             this.historyRevision.value++;
             continue;
           } finally {
-            this.settleHistory(request);
+            this.commands.settleHistory(request);
           }
         }
         if (
@@ -2963,16 +2178,12 @@ export class MainController {
         break;
       }
     } catch (error) {
-      for (const edit of activeEdits) {
-        for (const waiter of edit.waiters) {
-          waiter.reject(error);
-        }
-      }
+      rejectEdits(activeEdits, error);
       if (this.disposed || this.terminalError) {
         return;
       }
       this.pendingTicks = 0;
-      this.pendingCell = undefined;
+      this.probes.dropPendingCell();
       if (this.workspaceRevision <= attemptedRevision) {
         this.workspace.value = this.acceptedWorkspace;
         this.workspaceRevision = this.acceptedWorkspaceRevision;
@@ -2983,16 +2194,18 @@ export class MainController {
       if (
         this.acceptedPropertyGesture &&
         this.acceptedPropertyGesture.gesture !== this.propertyGesture &&
-        !this.pendingCommands.some(
-          (edit) => edit.kind === 'edit' && edit.gesture === this.acceptedPropertyGesture!.gesture,
-        )
+        !this.commands.hasEditInGesture(this.acceptedPropertyGesture.gesture)
       ) {
         this.finishPropertyGesture();
       }
       this.busy.value = false;
-      void this.captureProbeObservations();
-      void this.captureValueLabels();
-      if ((this.pendingReplace || this.pendingCommands.length) && !this.disposed && this.available.value) {
+      void this.probes.capture();
+      void this.labels.captureLabels();
+      if (
+        (this.commands.replacementQueued || this.commands.length) &&
+        !this.disposed &&
+        this.available.value
+      ) {
         queueMicrotask(() => {
           void this.drain();
         });
@@ -3005,7 +2218,7 @@ export class MainController {
     this.updateWorkspace({ ...w, modes: { ...w.modes, [active]: { ...w.modes[active], look, lookId } } });
   }
   private loadScene(id: string, seed: number) {
-    const replacement = this.pendingReplace ?? this.inFlightReplacement;
+    const replacement = this.commands.latestReplacement;
     const retainedDocument = replacement?.document ?? this.document.value;
     const previous = this.workspace.value;
     const incoming = initialMainRecipe(id, seed);

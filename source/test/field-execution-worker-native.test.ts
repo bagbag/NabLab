@@ -31,6 +31,7 @@ const render = vi.hoisted(() => ({
   cellCaptures: [] as any[],
   rejectStrict: false,
   rejectFlow: false,
+  rejectFlowAccept: false,
   nativePreparation: undefined as any,
   queryCalls: [] as { input: any; config: any; identity: any; prior?: any }[],
   committedParameters: undefined as unknown,
@@ -221,7 +222,9 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
       render.committedInput = candidate.buffer;
       render.events.push('input-accept');
     },
-    abort() {},
+    abort() {
+      render.events.push('input-abort');
+    },
     dispose() {},
   }),
 }));
@@ -278,6 +281,9 @@ vi.mock('../runtime/flow-webgpu', () => ({
         return undefined;
       },
       accept() {
+        if (render.rejectFlowAccept) {
+          throw Error('flow accept failed');
+        }
         return metadata;
       },
       abort() {},
@@ -337,6 +343,7 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFl
   render.sampleCaptures.length = 0;
   render.cellCaptures.length = 0;
   render.rejectStrict = false;
+  render.rejectFlowAccept = false;
   render.rejectFlow = false;
   render.allowFlow = allowFlow;
   owner = {
@@ -795,11 +802,30 @@ test('enabled hidden Flow forces strict validation and a late Flow rejection abo
   expect(render.events).toContain('field-stage');
   expect(render.events).toContain('scalar-abort');
   expect(render.events).toContain('field-abort');
+  expect(render.events).toContain('input-abort');
   expect(render.events).not.toContain('field-native-stage');
   render.rejectFlow = false;
   const next = await advance(3, initial.generation);
   expect(next.kind).toBe('commit');
   expect(next.generation.tick).toBe(1);
+});
+
+test('a failure after field and input acceptance aborts neither accepted candidate', async () => {
+  const initial = await setup(withFlow(true), undefined, true);
+  render.events.length = 0;
+  render.rejectFlowAccept = true;
+  send({
+    kind: 'command',
+    session: 1,
+    id: 2,
+    basis: initial.generation,
+    command: { kind: 'advance', ticks: 1 },
+  });
+  expect((await reply(2)).kind).toBe('rejected');
+  expect(render.events).toContain('field-accept');
+  expect(render.events).toContain('input-accept');
+  expect(render.events).not.toContain('field-abort');
+  expect(render.events).not.toContain('input-abort');
 });
 
 test('executing custom inputs force strict validation and preserve publication on rejection', async () => {

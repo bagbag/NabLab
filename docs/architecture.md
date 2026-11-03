@@ -404,9 +404,11 @@ policy or append probe observations. Legacy recipes without saved bounds retain 
 sequential-palette preview.
 
 Preact owns controls and panels; Signals hold small document/workspace/status state. Semantic commands belong
-to the controller. GPU grids and particles are not reactive UI state. Canvas identity remains stable across
-component updates. Finish scene curation after mechanics and the cross-feature GUI refinement last;
-intermediate controls must still be usable.
+to the controller, whose one pump executes them. `app/field-command-queue.ts` owns what is queued,
+`app/probe-coordinator.ts` owns probe, cell-inspection and point-recording observations, and
+`app/value-label-coordinator.ts` owns sample labels. GPU grids and particles are not reactive UI state. Canvas
+identity remains stable across component updates. Finish scene curation after mechanics and the cross-feature
+GUI refinement last; intermediate controls must still be usable.
 
 ## Working defaults for the next integration
 
