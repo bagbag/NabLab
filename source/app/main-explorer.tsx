@@ -1410,7 +1410,7 @@ function MainExplorer({
       : nodes.find((node) => node.id === acceptedWorkspace.experiments.scalarAggregate);
   const cell = controller.cell.value;
   const comparisonBinding = acceptedWorkspace.modes[activeMode].comparison;
-  const split = useSplitLayout(comparisonBinding !== null);
+  const split = useSplitLayout(controller, comparisonBinding !== null);
   const provenance = acceptedWorkspace.modes[activeMode].provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;

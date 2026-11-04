@@ -14,15 +14,21 @@ export const sideLabels: Readonly<Record<FieldSurfaceId, 'A' | 'B'>> = { primary
  * The layout while comparing; it returns to Split when the comparison goes away. F flips A and B in place
  * and takes Split to A.
  */
-export function useSplitLayout(comparing: boolean) {
+export function useSplitLayout(controller: MainController, comparing: boolean) {
   const stored = useSignal<SplitLayout>('split');
   useEffect(() => {
     if (!comparing) {
       stored.value = 'split';
     }
   }, [comparing, stored]);
+  const layout: SplitLayout = comparing ? stored.value : 'split';
+  // A side the layout hides stops rendering; its stage keeps the full-window size (CSS), so showing it is a draw, not a resize.
+  useEffect(() => {
+    controller.setViewVisible('primary', layout !== 'b');
+    controller.setViewVisible('comparison', layout !== 'a');
+  }, [controller, layout]);
   return {
-    layout: comparing ? stored.value : ('split' as SplitLayout),
+    layout,
     /** Returns the side now shown. */
     flip(): 'A' | 'B' {
       stored.value = stored.peek() === 'a' ? 'b' : 'a';

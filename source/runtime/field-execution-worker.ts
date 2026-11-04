@@ -126,6 +126,7 @@ type Surface = {
   renderer: FieldWebGpuView;
   raster: ViewRaster;
   revision: number;
+  visible: boolean;
 };
 type PublishedOutput = { value: FieldSessionOutput; query: FieldGpuQueryInput };
 type NativeAnalyticDisplayPreparation = Pick<FieldAnalyticDisplay, 'preparation' | 'sources'>;
@@ -1381,7 +1382,7 @@ function planView(
   const workspace = current.workspace,
     mode = workspace.modes[workspace.experiments.active],
     binding = id === 'primary' ? mode.primary : mode.comparison;
-  if (!binding) {
+  if (!binding || !surface.visible) {
     return undefined;
   }
   const output = current.outputs.get(fieldRefKey(binding.output));
@@ -2267,6 +2268,7 @@ async function attach(id: FieldSurfaceId, canvas: OffscreenCanvas) {
       height: Math.max(1, canvas.height),
     },
     revision: 0,
+    visible: true,
   });
 }
 async function redraw() {
@@ -2603,6 +2605,17 @@ owner.onmessage = (event: MessageEvent<FieldSessionRequest>) => {
     if (typeof request.enabled === 'boolean') {
       profilingEnabled = request.enabled;
       context?.profiling.setEnabled(profilingEnabled);
+    }
+    return;
+  }
+  if (request.kind === 'set-view-visible') {
+    const surface = surfaces.get(request.surface);
+    if (surface && surface.visible !== request.visible) {
+      surface.visible = request.visible;
+      if (request.visible) {
+        // Draws at once, paused or not, at the camera and field accepted meanwhile.
+        void redraw();
+      }
     }
     return;
   }

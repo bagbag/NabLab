@@ -53,6 +53,7 @@ async function mount(width = 1600, initial = initialMainRecipe()) {
 const grid = () => host!.querySelector<HTMLElement>('.explorer-view-grid')!;
 const stageA = () => host!.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
 const stageB = () => host!.querySelector<HTMLElement>('[aria-label="Comparison field canvas"]')!;
+const isHidden = (element: HTMLElement) => getComputedStyle(element).visibility === 'hidden';
 const panel = () => host!.querySelector<HTMLElement>('.explorer-floating-panel')!;
 const namedButton = (name: string) =>
   Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === name)!;
@@ -96,7 +97,7 @@ async function settled(controller: MainController) {
         const bounds = stage().getBoundingClientRect(),
           raster = controller.presentedScene(surface)?.submitted.raster;
         return (
-          bounds.width === 0 ||
+          getComputedStyle(stage()).visibility === 'hidden' ||
           (raster &&
             Math.abs(raster.cssWidth - bounds.width) < 0.5 &&
             Math.abs(raster.cssHeight - bounds.height) < 0.5)
@@ -216,7 +217,7 @@ test('flip shows the other side in the same place on the same camera, and a pan 
   const placeA = stageA().getBoundingClientRect();
   const viewA = controller.presentedScene('primary')!;
   const pictureA = await picture(stageA());
-  expect(stageB().getBoundingClientRect().width).toBe(0);
+  expect(isHidden(stageB())).toBe(true);
 
   press({ key: 'F' });
   await expect.poll(() => grid().dataset.layout).toBe('b');
@@ -224,7 +225,7 @@ test('flip shows the other side in the same place on the same camera, and a pan 
   await settled(controller);
   const placeB = stageB().getBoundingClientRect();
   expect(placeB.toJSON()).toEqual(placeA.toJSON());
-  expect(stageA().getBoundingClientRect().width).toBe(0);
+  expect(isHidden(stageA())).toBe(true);
   const viewB = controller.presentedScene('comparison')!;
   expect(viewB.view.camera).toEqual(viewA.view.camera);
   expect(viewB.view.raster).toEqual(viewA.view.raster);
@@ -252,16 +253,14 @@ test('flip shows the other side in the same place on the same camera, and a pan 
   });
   await expect.poll(() => controller.workspace.value.camera.x).not.toBe(start.x);
   controller.handle({ kind: 'zoom', value: 2 });
-  await expect
-    .poll(() => {
-      const camera = controller.workspace.value.camera;
-      return ['primary', 'comparison'].map(
-        (surface) =>
-          JSON.stringify(controller.presentedScene(surface as 'primary' | 'comparison')?.submitted.camera) ===
-          JSON.stringify(camera),
-      );
-    })
-    .toEqual([true, true]);
+  const drawsCamera = (surface: 'primary' | 'comparison') => () =>
+    JSON.stringify(controller.presentedScene(surface)?.submitted.camera) ===
+    JSON.stringify(controller.workspace.value.camera);
+  await expect.poll(drawsCamera('comparison')).toBe(true);
+  // The side that was hidden draws the same moved camera when it is shown.
+  press({ key: 'f' });
+  await expect.poll(() => grid().dataset.layout).toBe('a');
+  await expect.poll(drawsCamera('primary')).toBe(true);
   expect(controller.workspace.value.camera.zoom).toBe(2);
 });
 
@@ -363,7 +362,7 @@ test('below 901 px Split stacks or sits two-up in flow, a side fills the width, 
     await expect.poll(() => grid().dataset.layout).toBe('a');
     await settled(controller);
     expect(stageA().getBoundingClientRect().width).toBeGreaterThan(width * 0.85);
-    expect(stageB().getBoundingClientRect().width).toBe(0);
+    expect(isHidden(stageB())).toBe(true);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
     namedButton('Back to Split').click();
     await expect.poll(() => grid().dataset.layout).toBe('split');
@@ -392,6 +391,68 @@ test('each side shows A or B, with its own GPU total only while profiling is on'
   await expect.poll(tags).toEqual(['A', 'B']);
 });
 
-test.todo(
-  'a hidden side does not render: its view.render pass sequence stops advancing (blocked, see fx-e9v)',
-);
+test('a hidden side stops rendering and draws at once on show, paused, at the camera set meanwhile', async () => {
+  const controller = await mount();
+  await compare(controller);
+  const resizes: unknown[] = [];
+  const resize = controller.resizeComparison.bind(controller);
+  controller.resizeComparison = (...args: Parameters<typeof resize>) => {
+    resizes.push(args[0]);
+    return resize(...args);
+  };
+  const supported = controller.gpuTimingSupported.value === true;
+  const sequence = (surface: string) =>
+    controller.gpuPassTimings.value.get(`view.render.${surface}`)?.sequence ?? 0;
+  const advance = async (ticks: number) => {
+    for (let i = 0; i < ticks; i++) {
+      const tick = controller.committed.value!.generation.tick;
+      controller.handle({ kind: 'step' });
+      await expect.poll(() => controller.committed.value!.generation.tick).toBe(tick + 1);
+    }
+    await frames(4);
+  };
+  if (supported) {
+    controller.setGpuProfiling(true);
+  }
+
+  press({ key: 'f' });
+  await expect.poll(() => grid().dataset.layout).toBe('a');
+  await settled(controller);
+  await frames(4);
+  const hiddenCamera = controller.presentedScene('comparison')!.submitted.camera;
+  const resized = resizes.length;
+  if (supported) {
+    await advance(2);
+    const b = sequence('comparison'),
+      a = sequence('primary');
+    await advance(3);
+    // The visible side keeps rendering while the hidden one stops.
+    await expect.poll(() => sequence('primary')).toBeGreaterThan(a);
+    expect(sequence('comparison')).toBe(b);
+  }
+
+  // Pan and zoom while B is hidden, paused: B still shows the old camera until it is shown.
+  controller.handle({ kind: 'zoom', value: 2 });
+  await expect.poll(() => controller.presentedScene('primary')!.submitted.camera.zoom).toBe(2);
+  await frames(4);
+  expect(controller.presentedScene('comparison')!.submitted.camera).toEqual(hiddenCamera);
+
+  const tick = controller.committed.value!.generation.tick;
+  const before = sequence('comparison');
+  press({ key: 'f' });
+  await expect.poll(() => grid().dataset.layout).toBe('b');
+  await expect.poll(() => controller.presentedScene('comparison')!.submitted.camera.zoom).toBe(2);
+  expect(controller.committed.value!.generation.tick).toBe(tick);
+  // The stage was already full window while hidden: showing it asks for no resize.
+  expect(resizes.length).toBe(resized);
+  expect(controller.presentedScene('comparison')!.submitted.raster).toEqual(
+    controller.presentedScene('primary')!.submitted.raster,
+  );
+  if (supported) {
+    await advance(2);
+    await expect.poll(() => sequence('comparison')).toBeGreaterThan(before);
+    const a = sequence('primary');
+    await advance(2);
+    expect(sequence('primary')).toBe(a);
+  }
+});

@@ -369,6 +369,12 @@ export class FieldSession {
     this.alive();
     this.send({ kind: 'resize-view', session: this.session, surface, revision, raster });
   }
+  /** A hidden surface keeps its attachment and raster but is not planned, so it costs no GPU time. */
+  async setViewVisible(surface: FieldSurfaceId, visible: boolean): Promise<void> {
+    await this.ready;
+    this.alive();
+    this.send({ kind: 'set-view-visible', session: this.session, surface, visible });
+  }
   private viewCommand(surface: FieldSurfaceId, send: (id: number) => void): Promise<void> {
     if ([...this.views.values()].some((view) => view.surface === surface)) {
       return Promise.reject(new FieldSessionError('busy', 'View attachment is already pending'));

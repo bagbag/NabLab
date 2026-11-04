@@ -119,9 +119,10 @@ code until each step lands.
   layout (Split, A or B) is explorer view state, not in history or the recipe. F flips A and B full window in
   place and takes Split to A; X-ray has the way back to Split. In Split the grid ends at the open panel's left
   edge, so neither surface applies `insetRight`; one full-window side keeps the Zoom 1 rule. Below 901 px
-  Split stacks (up to 800 px) or sits two-up in flow. A full-window side only hides the other with CSS: the
-  hidden surface still renders until the worker can skip it (open, `fx-e9v`). While GPU profiling is on, each
-  side shows its own GPU total.
+  Split stacks (up to 800 px) or sits two-up in flow. The side a full-window layout hides keeps its attachment
+  and sits unseen at full-window size, and the worker skips it (`set-view-visible`, checked in `planView`), so
+  it costs no GPU time and a flip needs no resize; showing it draws at once, paused or not. Its last presented
+  scene stays stale until then. While GPU profiling is on, each side shows its own GPU total.
 - **Color.** Field values stay Float32; composition is float16 with continuous palettes, mixed in linear:
   Oklab differs by under half a byte between adjacent entries of every palette, so it adds nothing. Dithering is fixed
   per pixel at the output stage only, leaving scalar data, classification and contour geometry unchanged; `fx-hp0`

@@ -1717,6 +1717,13 @@ export class MainController {
     next.delete('comparison');
     this.presentedScenes.value = next;
   }
+  setViewVisible(surface: FieldSurfaceId, visible: boolean): void {
+    void this.session.setViewVisible(surface, visible).catch((error) => {
+      if (!this.disposed) {
+        this.reportError(error);
+      }
+    });
+  }
   resizeComparison(size: ViewRaster | number, height?: number, dpr?: number): Promise<void> {
     return this.session.resizeView(
       'comparison',

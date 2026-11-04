@@ -256,6 +256,7 @@ export type FieldSessionRequest =
       canvas: OffscreenCanvas;
     }>
   | Readonly<{ kind: 'detach-view'; session: number; id: number; surface: FieldSurfaceId }>
+  | Readonly<{ kind: 'set-view-visible'; session: number; surface: FieldSurfaceId; visible: boolean }>
   | Readonly<{
       kind: 'resize-view';
       session: number;
