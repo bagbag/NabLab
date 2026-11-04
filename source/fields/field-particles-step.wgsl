@@ -7,7 +7,8 @@ struct ParticleStep { count: u32, points: u32, head: u32, steps: u32, serial: u3
 
 const PARTICLE_PROBE_WORLD = 0.002;
 const PARTICLE_STEP_WORLD = 0.0065;
-const PARTICLE_SWIRL = 0.8;
+// The prototype's swirl setting is 0.8, which it turns by as a slope rather than as an angle.
+const PARTICLE_TURN = atan(0.8);
 
 fn particle_random(seed: u32) -> f32 {
   let state=seed*747796405u+2891336453u;
@@ -56,8 +57,8 @@ fn field_particles_step(@builtin(global_invocation_id) invocation: vec3<u32>) {
       var velocity=vec2<f32>(0.0);
       if(size>0.0) {
         let turned=vec2<f32>(
-          gradient.x*cos(PARTICLE_SWIRL)-gradient.y*sin(PARTICLE_SWIRL),
-          gradient.x*sin(PARTICLE_SWIRL)+gradient.y*cos(PARTICLE_SWIRL),
+          gradient.x*cos(PARTICLE_TURN)-gradient.y*sin(PARTICLE_TURN),
+          gradient.x*sin(PARTICLE_TURN)+gradient.y*cos(PARTICLE_TURN),
         );
         velocity=turned/size*min(1.0,1.2*size/span);
       }

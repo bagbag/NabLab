@@ -417,7 +417,7 @@ test('a particle step follows the field gradient, turned by the swirl', async ()
     await draw(particled(request(false), frame / 60));
   }
   const { values, count, points, head } = await particleRing();
-  const swirl = 0.8,
+  const swirl = Math.atan(0.8),
     probe = 0.002;
   let compared = 0,
     moved = 0;
@@ -434,8 +434,8 @@ test('a particle step follows the field gradient, turned by the swirl', async ()
       speed = (Math.min(1, (1.2 * size) / particleSpan) * 0.0065) / size,
       vx = (gx * Math.cos(swirl) - gy * Math.sin(swirl)) * speed,
       vy = (gx * Math.sin(swirl) + gy * Math.cos(swirl)) * speed;
-    expect(values[after] - x).toBeCloseTo(vx, 3);
-    expect(values[after + 1] - y).toBeCloseTo(vy, 3);
+    expect(values[after] - x).toBeCloseTo(vx, 4);
+    expect(values[after + 1] - y).toBeCloseTo(vy, 4);
     compared++;
     moved += Math.hypot(vx, vy) > 1e-4 ? 1 : 0;
   }
@@ -477,4 +477,24 @@ test('particles draw trails over art, and absent or off changes nothing', async 
     changed += byte !== plain[i] ? 1 : 0;
   });
   expect(changed).toBeGreaterThan(500);
+});
+
+test('ribbons write no line emission, so bloom sees only their brightness', async () => {
+  const { request, draw } = await setup();
+  const look = (bloom: boolean, input: FieldViewRequest): FieldViewRequest => ({
+    ...input,
+    look: { ...input.look, shading: 'shadingNone', bloom },
+  });
+  for (let frame = 0; frame < 30; frame++) {
+    await draw(look(false, particled(request(false), frame / 60)));
+  }
+  const off = await draw(look(false, particled(request(false), 30 / 60)));
+  const on = await draw(look(true, particled(request(false), 30 / 60)));
+  let lift = 0;
+  on.forEach((byte, i) => {
+    lift = Math.max(lift, byte - off[i]);
+  });
+  // Their brightness passes the bloom threshold. Emission, at ten times color, lifts it past 200.
+  expect(lift).toBeGreaterThan(10);
+  expect(lift).toBeLessThan(100);
 });

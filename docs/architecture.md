@@ -51,7 +51,7 @@ code until each step lands.
   (`ToolStrip`, `ThresholdDock`, `FieldPanel`, `LookPanel`, `LayersPanel`, `MotionPanel`). Hotkeys (one table,
   `toolShortcuts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, Space Play/Pause, Ctrl/Cmd+Z and
   Shift+Ctrl/Cmd+Z undo and redo; they ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast (`useToast`) names
-  Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet (particles, looks, Zen,
+  Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet (looks, Zen,
   export, split, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned Grid
@@ -111,7 +111,7 @@ code until each step lands.
   time, so trail length follows neither frame rate nor load, and a pause stops them. They spawn in the visible world
   rectangle. Trails are world-space ribbons from a ring of 40 points, so they stay on their path through pan and zoom;
   feedback raster was not built, at 236 MB per surface. Ribbons draw in the scene frame without writing emission, so
-  bloom sees only their brightness. Swirl is fixed at the prototype's 0.8 until `fx-afw`. Existing tracers keep RK4 and
+  bloom sees only their brightness. Swirl is fixed at the prototype's setting of 0.8, a turn of `atan(0.8)`, until `fx-afw`. Existing tracers keep RK4 and
   the rule that analysis changes never alter tracer integration.
 - **Comparison.** A split view with per-side contour mode, plus a hotkey A/B flip. Sources and
   simulation time stay linked; per-view sample settings affect analysis and rendering only, not separate
