@@ -75,7 +75,11 @@ const wave = (id: string, x: number): ScalarFieldObject => ({
   color: '#ff8a65',
   producer: { kind: 'influence', formula: 'wave', code: '', softness: 0.12 },
 });
-const group = (id: string, children: FieldGroupDefinition['children'], aggregate: boolean): FieldGroupDefinition => ({
+const group = (
+  id: string,
+  children: FieldGroupDefinition['children'],
+  aggregate: boolean,
+): FieldGroupDefinition => ({
   ...base(id),
   kind: 'group',
   children,
@@ -142,29 +146,33 @@ async function scene(count: number) {
   return { computeMs, draw };
 }
 
-test('a many-source program compiles cold within the limit, in every shading', { timeout: 300_000 }, async () => {
-  saltShaders();
-  context = await createWebGpuContext();
-  renderer = await createFieldWebGpuView(context);
-  texture = context.device.createTexture({
-    kind: '2d',
-    size: [64, 64],
-    format: context.capabilities.canvasFormat,
-    usage: ['copy_dst', 'copy_src', 'render_attachment'],
-  });
-  // The fixed view pipelines belong to the first draw of any scene, not to this program.
-  await (await scene(1)).draw('color-field');
-  salted = 0;
+test(
+  'a many-source program compiles cold within the limit, in every shading',
+  { timeout: 300_000 },
+  async () => {
+    saltShaders();
+    context = await createWebGpuContext();
+    renderer = await createFieldWebGpuView(context);
+    texture = context.device.createTexture({
+      kind: '2d',
+      size: [64, 64],
+      format: context.capabilities.canvasFormat,
+      usage: ['copy_dst', 'copy_src', 'render_attachment'],
+    });
+    // The fixed view pipelines belong to the first draw of any scene, not to this program.
+    await (await scene(1)).draw('color-field');
+    salted = 0;
 
-  const { computeMs, draw } = await scene(12);
-  const times = {
-    computeMs,
-    directMs: await draw('color-field'),
-    sourceColorsMs: await draw('source-colors'),
-    wavePhaseMs: await draw('wave-phase'),
-  };
-  console.log(`COLD COMPILE ${JSON.stringify(times)}`);
-  // One compute program and three art programs, or the salt stopped reaching the compiler and this proves nothing.
-  expect(salted).toBeGreaterThanOrEqual(4);
-  expect(Math.max(...Object.values(times))).toBeLessThan(coldCompileLimitMs);
-});
+    const { computeMs, draw } = await scene(12);
+    const times = {
+      computeMs,
+      directMs: await draw('color-field'),
+      sourceColorsMs: await draw('source-colors'),
+      wavePhaseMs: await draw('wave-phase'),
+    };
+    console.log(`COLD COMPILE ${JSON.stringify(times)}`);
+    // One compute program and three art programs, or the salt stopped reaching the compiler and this proves nothing.
+    expect(salted).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...Object.values(times))).toBeLessThan(coldCompileLimitMs);
+  },
+);

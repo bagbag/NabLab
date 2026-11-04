@@ -228,7 +228,7 @@ test('native code is retained as display text and missing softness uses the lega
   expect(field.producer.formula).not.toBe('custom');
 });
 
-test('all 17 native formulas retain their code identity and legacy softness behavior', () => {
+test('all native formulas retain their code identity and legacy softness behavior', () => {
   const template = createSources()[0];
   const scene = createScene('droplets');
   scene.root.children = sourceFormulas.map((formula, index) =>
@@ -241,7 +241,7 @@ test('all 17 native formulas retain their code identity and legacy softness beha
     }),
   );
   const converted = convertSceneDefinition(scene).root;
-  expect(converted.children.length).toBe(17);
+  expect(converted.children.length).toBe(sourceFormulas.length);
   converted.children.forEach((node, index) => {
     expect(node.kind).toBe('field');
     if (node.kind !== 'field' || node.producer.kind !== 'influence') {

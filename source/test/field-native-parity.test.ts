@@ -80,8 +80,10 @@ test('active field preparation packs all native formulas and wraps only wave pha
   const prepared = prepareFieldProgram(program, document, state, []);
   const descriptors = prepared.descriptors.filter((descriptor) => descriptor.kind === 'native-scalar');
 
-  expect(program.instructions.filter((instruction) => instruction.kind === 'native-scalar')).toHaveLength(17);
-  expect(descriptors).toHaveLength(17);
+  expect(program.instructions.filter((instruction) => instruction.kind === 'native-scalar')).toHaveLength(
+    nativeInfluenceIds.length,
+  );
+  expect(descriptors).toHaveLength(nativeInfluenceIds.length);
   for (const id of nativeInfluenceIds) {
     const descriptor = descriptors.find((item) => item.id === `native-${id}`);
     expect(descriptor).toMatchObject({ kind: 'native-scalar', time: state.time });

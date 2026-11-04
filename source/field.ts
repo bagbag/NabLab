@@ -532,11 +532,50 @@ export const sourceFormulas: {
         return 0.5 + 0.5 * Math.sin(phase(x, y, t));
       },
     },
+    {
+      id: 'sink',
+      name: 'Sink',
+      // Lorentzian: sharp core and a heavy tail, unlike the Gaussian blob.
+      evaluate: (x, y) => 1 / (1 + (x * x + y * y) / 0.12),
+    },
+    {
+      id: 'vortex',
+      name: 'Vortex',
+      // Signed spiral arms; the phase turns at one radian per second. Not a velocity field.
+      outputBounds: { min: -0.3, max: 1 },
+      evaluate: (x, y, t) => {
+        const envelope = Math.exp(-(x * x + y * y));
+        return envelope === 0
+          ? 0
+          : envelope *
+              (0.35 +
+                0.65 * Math.cos(3 * (x === 0 && y === 0 ? 0 : Math.atan2(y, x)) + 6 * Math.hypot(x, y) - t));
+      },
+    },
+    {
+      id: 'wall',
+      name: 'Wall',
+      // Capsule around a horizontal segment of half-length 2.2 and width 0.35; the source rotation aims it.
+      evaluate: (x, y) => {
+        const along = Math.max(-2.2, Math.min(2.2, x));
+        return Math.exp(-((x - along) ** 2 + y * y) / 0.1225);
+      },
+    },
+    {
+      id: 'noiseBlob',
+      name: 'Noise blob',
+      evaluate: ((noise) => (x: number, y: number, t: number) => {
+        const envelope = Math.exp(-(x * x + y * y));
+        return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x, 3 * y, t));
+      })(createNoiseEvaluator(2)),
+      expression: `((noise) => (x, y, t) => { const envelope = Math.exp(-(x * x + y * y)); return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x, 3 * y, t)); })((${createNoiseEvaluator.toString()})(2))`,
+    },
   ] satisfies {
     id: string;
     name: string;
     evaluate: Formula;
     expression?: string;
+    outputBounds?: Readonly<{ min: number; max: number }>;
     supportsSoftness?: boolean;
     supportsPhase?: boolean;
   }[]
@@ -548,7 +587,10 @@ export const sourceFormulas: {
       : 'supportsPhase' in shape && shape.supportsPhase
         ? 'waves'
         : 'shapes',
-  outputBounds: Object.freeze({ min: 0, max: 1 }),
+  outputBounds: Object.freeze({
+    min: ('outputBounds' in shape ? shape.outputBounds?.min : undefined) ?? 0,
+    max: ('outputBounds' in shape ? shape.outputBounds?.max : undefined) ?? 1,
+  }),
   expression: ('expression' in shape ? shape.expression : undefined) ?? shape.evaluate.toString(),
 }));
 

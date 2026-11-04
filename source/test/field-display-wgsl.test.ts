@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
-import { nativeInfluenceIds, nativeWaveInfluenceIds } from '../fields/native-influence';
+import { nativeInfluenceIds, nativeWrappedClockInfluenceIds } from '../fields/native-influence';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../runtime/field-wgsl';
 import { displayFixture } from './fixtures/field-display';
 
@@ -41,7 +41,7 @@ test('all native formulas and reduction methods use the same instruction body in
       if (instruction.kind !== 'native-scalar') {
         throw Error('Fixture requires native leaves');
       }
-      const wave = nativeWaveInfluenceIds.some((id) => id === instruction.formula);
+      const wave = nativeWrappedClockInfluenceIds.some((id) => id === instruction.formula);
       const base = leaf.parameterWordOffset;
       expect(display.code).toContain(
         `ni_${instruction.formula}(p${leaf.instruction}.components,fp_f(${base + (wave ? 4 : 3)}u)`,

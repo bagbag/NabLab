@@ -28,7 +28,10 @@ const source = (overrides = {}) => ({ ...createSources()[0], ...overrides });
 
 test('native normalized bounds are readonly metadata and derive three Gaussians regardless of layout', () => {
   for (const preset of sourceFormulas) {
-    assert.deepEqual(preset.outputBounds, { min: 0, max: 1 });
+    assert.deepEqual(
+      preset.outputBounds,
+      preset.id === 'vortex' ? { min: -0.3, max: 1 } : { min: 0, max: 1 },
+    );
     assert.ok(Object.isFrozen(preset.outputBounds));
   }
   const sources = createSources();

@@ -9,7 +9,7 @@ import arithmeticWgsl from '../fields/field-program.wgsl?raw';
 import {
   nativeInfluenceIds,
   nativeInfluenceWaveTime,
-  nativeWaveInfluenceIds,
+  nativeWrappedClockInfluenceIds,
   type NativeInfluenceId,
 } from '../fields/native-influence';
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
@@ -358,7 +358,7 @@ function emitInstructions(
         lines.push(`let ${name}=fp_pair(vec2<f32>(0.0));`);
         break;
       case 'native-scalar': {
-        const clock = nativeWaveInfluenceIds.some((id) => id === instruction.formula) ? b + 4 : b + 3;
+        const clock = nativeWrappedClockInfluenceIds.some((id) => id === instruction.formula) ? b + 4 : b + 3;
         lines.push(
           `let p${i}=fp_affine(world,${b + 5}u);`,
           `var ${name}=p${i};`,

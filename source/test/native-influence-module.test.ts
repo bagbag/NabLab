@@ -31,6 +31,10 @@ const ids = [
   'radialWave',
   'reverseWave',
   'verticalWave',
+  'sink',
+  'vortex',
+  'wall',
+  'noiseBlob',
 ] as const;
 
 test('neutral metadata is the single source and GLSL keeps compatibility exports', () => {

@@ -66,6 +66,10 @@ test('catalog: native presets match their displayed JavaScript and remain bounde
     'radialWave',
     'reverseWave',
     'verticalWave',
+    'sink',
+    'vortex',
+    'wall',
+    'noiseBlob',
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -81,9 +85,23 @@ test('catalog: native presets match their displayed JavaScript and remain bounde
       [1e308, 1e308],
     ]) {
       const value = preset.evaluate(x, y, 0);
-      assert.ok(Number.isFinite(value) && value >= 0 && value <= 1, preset.id);
+      assert.ok(
+        Number.isFinite(value) && value >= preset.outputBounds.min && value <= preset.outputBounds.max,
+        preset.id,
+      );
       near(custom(x, y, 0), value);
-      if (!['noise', 'fractal', 'wave', 'radialWave', 'reverseWave', 'verticalWave'].includes(preset.id)) {
+      if (
+        ![
+          'noise',
+          'fractal',
+          'wave',
+          'radialWave',
+          'reverseWave',
+          'verticalWave',
+          'vortex',
+          'noiseBlob',
+        ].includes(preset.id)
+      ) {
         assert.equal(preset.evaluate(x, y, 1), value, `${preset.id} ignores time`);
       }
     }
@@ -714,7 +732,7 @@ test('softness: native expressions copy independently with identical fourth-argu
         [1e308, 1e308],
       ]) {
         const value = p.evaluate(x, y, 1.5, softness);
-        assert.ok(Number.isFinite(value) && value >= 0 && value <= 1, p.id);
+        assert.ok(Number.isFinite(value) && value >= p.outputBounds.min && value <= p.outputBounds.max, p.id);
         near(copied(x, y, 1.5, softness), value);
         if (!p.supportsSoftness) {
           assert.equal(value, p.evaluate(x, y, 1.5, 0.12));
@@ -2337,7 +2355,7 @@ test('catalog families derive from native identity metadata without changing fun
   for (const p of sourceFormulas) {
     const expected = ['noise', 'fractal'].includes(p.id) ? 'noise' : p.supportsPhase ? 'waves' : 'shapes';
     assert.equal(p.family, expected);
-    assert.deepEqual(plain(p.outputBounds), { min: 0, max: 1 });
+    assert.deepEqual(plain(p.outputBounds), p.id === 'vortex' ? { min: -0.3, max: 1 } : { min: 0, max: 1 });
     assert.equal(typeof p.evaluate, 'function');
   }
   assert.deepEqual(plain(sourceFormulas.filter((p) => p.family === 'waves').map((p) => p.id)), [

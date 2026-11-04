@@ -6,6 +6,7 @@ import {
   nativeInfluenceIds,
   nativeInfluenceWaveTime,
   nativeWaveInfluenceIds,
+  nativeWrappedClockInfluenceIds,
   type NativeInfluenceId,
 } from '../../fields/native-influence';
 import { nativeInfluenceWgsl } from '../../fields/native-influence-wgsl';
@@ -228,7 +229,7 @@ async function readOutput(context: WebGpuContext, buffer: GPUBuffer, sampleOffse
   );
 }
 
-test('all 17 native formulas match their scalar oracles through the active field WebGPU path', async () => {
+test('all native formulas match their scalar oracles through the active field WebGPU path', async () => {
   const context = await createWebGpuContext();
   contexts.push(context);
   const evaluator = createFieldWebGpu(context);
@@ -264,7 +265,7 @@ test('all 17 native formulas match their scalar oracles through the active field
       const bytes = await readOutput(context, span.buffer, span.sampleOffset);
       expect(descriptor.time).toBe(time);
       const inputTime = Math.fround(
-        nativeWaveInfluenceIds.includes(formulaId as (typeof nativeWaveInfluenceIds)[number])
+        nativeWrappedClockInfluenceIds.includes(formulaId as (typeof nativeWrappedClockInfluenceIds)[number])
           ? nativeInfluenceWaveTime(time)
           : time,
       );

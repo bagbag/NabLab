@@ -3,7 +3,7 @@
 // caller owns gain/offset, reduction, validation and any post-modifier limits.
 // All entries share (p, clock, softness). Unused arguments intentionally remain.
 // Supply finite practical Float32 inputs and positive softness (caller default .12).
-// The four *Wave/wave entries take preparedWavePhase = f32(sceneTime % (2*Math.PI)),
+// The four *Wave/wave entries and vortex take preparedWavePhase = f32(sceneTime % (2*Math.PI)),
 // prepared in host double precision once per frame. Noise/fractal take raw sceneTime.
 // No bindings, entry points, resource ownership, imports or library dependency.
 
@@ -195,4 +195,24 @@ fn ni_reverseWave(p: vec2<f32>, preparedWavePhase: f32, softness: f32) -> f32 {
 }
 fn ni_verticalWave(p: vec2<f32>, preparedWavePhase: f32, softness: f32) -> f32 {
   return 0.5+0.5*ni_sin(ni_verticalWave_phase(p,preparedWavePhase));
+}
+fn ni_sink(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
+  return 1.0/(1.0+dot(p,p)/0.12);
+}
+// Takes preparedWavePhase like the waves; time enters only as -t, so the wrapped clock is exact.
+fn ni_vortex(p: vec2<f32>, preparedWavePhase: f32, softness: f32) -> f32 {
+  let envelope = exp(-dot(p,p));
+  if (envelope == 0.0) { return 0.0; }
+  var angle = 0.0;
+  if (p.x != 0.0 || p.y != 0.0) { angle = atan2(p.y,p.x); }
+  return envelope*(0.35+0.65*ni_cos(3.0*angle+6.0*length(p)-preparedWavePhase));
+}
+fn ni_wall(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
+  let d = vec2<f32>(p.x-clamp(p.x,-2.2,2.2),p.y);
+  return exp(-dot(d,d)/0.1225);
+}
+fn ni_noiseBlob(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
+  let envelope = exp(-dot(p,p));
+  if (envelope == 0.0) { return 0.0; }
+  return envelope*(0.2+0.8*ni_coherent(3.0*p,sceneTime,2u));
 }

@@ -7,6 +7,7 @@ import {
   nativeInfluenceLibrary,
   nativeInfluenceWaveTime,
   nativeWaveInfluenceIds,
+  nativeWrappedClockInfluenceIds,
 } from '../../fields/native-influence-glsl';
 import type { NativeInfluenceId } from '../../fields/native-influence-glsl';
 
@@ -14,6 +15,7 @@ type Point = readonly [number, number];
 const oracle = new Map(sourceFormulas.map((formula) => [formula.id, formula]));
 const tolerance = 1e-4;
 const waveIds = new Set<NativeInfluenceId>(nativeWaveInfluenceIds);
+const wrappedClockIds = new Set<NativeInfluenceId>(nativeWrappedClockInfluenceIds);
 
 // Test-only readback harness; no device/session imports or production CPU backend.
 function harness(
@@ -21,7 +23,7 @@ function harness(
   rgba: boolean,
   ids: readonly NativeInfluenceId[] = nativeInfluenceIds,
   expressions = ids.map((id) =>
-    nativeInfluenceExpression(id, 'local', waveIds.has(id) ? 'waveTime' : 'time', 'softness'),
+    nativeInfluenceExpression(id, 'local', wrappedClockIds.has(id) ? 'waveTime' : 'time', 'softness'),
   ),
 ) {
   const canvas = new OffscreenCanvas(points.length, ids.length);
@@ -158,7 +160,7 @@ function harness(
 
 test('native registry exactly covers the authoritative scalar registry', () => {
   expect(new Set(nativeInfluenceIds)).toEqual(new Set(sourceFormulas.map((formula) => formula.id)));
-  expect(nativeInfluenceIds.length).toBe(17);
+  expect(nativeInfluenceIds.length).toBe(21);
   expect(waveIds).toEqual(
     new Set(sourceFormulas.filter((formula) => formula.supportsPhase).map((formula) => formula.id)),
   );
@@ -326,8 +328,8 @@ for (const rgba of [false, true]) {
               if (
                 !Number.isFinite(expected) ||
                 !Number.isFinite(actual) ||
-                actual < -1e-7 ||
-                actual > 1 + 1e-7
+                actual < oracle.get(id)!.outputBounds.min - 1e-7 ||
+                actual > oracle.get(id)!.outputBounds.max + 1e-7
               ) {
                 throw new Error(`${id}: invalid scalar ${actual}, oracle ${expected} at ${x},${y}`);
               }
@@ -374,7 +376,7 @@ for (const rgba of [false, true]) {
               const [x, y] = points[i],
                 cpu = oracle.get(id)!.evaluate;
               const original = cpu(x, y, time, softness);
-              const inputTime = waveIds.has(id) ? nativeInfluenceWaveTime(time) : time;
+              const inputTime = wrappedClockIds.has(id) ? nativeInfluenceWaveTime(time) : time;
               const rounded = cpu(
                 Math.fround(x),
                 Math.fround(y),
@@ -382,7 +384,11 @@ for (const rgba of [false, true]) {
                 Math.fround(softness),
               );
               const actual = at(id, i);
-              if (!Number.isFinite(actual) || actual < -1e-7 || actual > 1 + 1e-7) {
+              if (
+                !Number.isFinite(actual) ||
+                actual < oracle.get(id)!.outputBounds.min - 1e-7 ||
+                actual > oracle.get(id)!.outputBounds.max + 1e-7
+              ) {
                 throw new Error(`${id}: invalid wider-domain scalar ${actual}`);
               }
               const m = maxima[id];
@@ -395,7 +401,12 @@ for (const rgba of [false, true]) {
       }
       console.log(
         'NATIVE_WIDER',
-        JSON.stringify({ format, points: points.length, count: points.length * 17 * 9, maxima }),
+        JSON.stringify({
+          format,
+          points: points.length,
+          count: points.length * nativeInfluenceIds.length * 9,
+          maxima,
+        }),
       );
       // These are regression ceilings over these practical samples, not an API promise.
       for (const id of nativeInfluenceIds) {
@@ -406,7 +417,7 @@ for (const rgba of [false, true]) {
     }
   }, 60000);
 
-  test(`${format}: wrapped wave uniform stays accurate and continuous through hours and clock wraps`, () => {
+  test(`${format}: wrapped clock uniform stays accurate and continuous through hours and clock wraps`, () => {
     const points: Point[] = [
       [0, 0],
       [3.3, -3.3],
@@ -414,20 +425,20 @@ for (const rgba of [false, true]) {
       [-32, -32],
       [0.371, -0.7325],
     ];
-    const gpu = harness(points, rgba, nativeWaveInfluenceIds);
+    const gpu = harness(points, rgba, nativeWrappedClockInfluenceIds);
     let maxError = 0,
       count = 0;
     try {
       const check = (time: number) => {
         const at = gpu.sample(time);
-        for (const id of nativeWaveInfluenceIds) {
+        for (const id of nativeWrappedClockInfluenceIds) {
           for (let i = 0; i < points.length; i++) {
             const [x, y] = points[i],
               expected = oracle.get(id)!.evaluate(x, y, time);
             const actual = at(id, i);
             expect(Number.isFinite(actual), `${id},${time}`).toBe(true);
-            expect(actual).toBeGreaterThanOrEqual(0);
-            expect(actual).toBeLessThanOrEqual(1);
+            expect(actual).toBeGreaterThanOrEqual(oracle.get(id)!.outputBounds.min - 1e-7);
+            expect(actual).toBeLessThanOrEqual(oracle.get(id)!.outputBounds.max + 1e-7);
             maxError = Math.max(maxError, Math.abs(actual - expected));
             count++;
           }
@@ -441,7 +452,7 @@ for (const rgba of [false, true]) {
       for (const delta of [1e-3, 1e-5]) {
         const before = check(wrap - delta),
           after = check(wrap + delta);
-        for (const id of nativeWaveInfluenceIds) {
+        for (const id of nativeWrappedClockInfluenceIds) {
           for (let i = 0; i < points.length; i++) {
             // Half-amplitude sine is 0.5-Lipschitz; allow ordinary Float32 error.
             expect(Math.abs(after(id, i) - before(id, i))).toBeLessThan(delta + 5e-5);
@@ -453,9 +464,12 @@ for (const rgba of [false, true]) {
       let previous = start;
       for (let frame = 1; frame <= 10; frame++) {
         const current = check(28800.37 + frame / 60);
-        for (const id of nativeWaveInfluenceIds) {
+        for (const id of nativeWrappedClockInfluenceIds) {
           for (let i = 0; i < points.length; i++) {
-            expect(Math.abs(current(id, i) - previous(id, i))).toBeLessThan(1 / 120 + 5e-5);
+            // Half-amplitude sine slope 0.5 per radian; vortex arms 0.65 at the core.
+            expect(Math.abs(current(id, i) - previous(id, i))).toBeLessThan(
+              (id === 'vortex' ? 0.65 : 0.5) / 60 + 5e-5,
+            );
           }
         }
         previous = current;

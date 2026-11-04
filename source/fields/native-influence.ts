@@ -16,6 +16,10 @@ export const nativeInfluenceIds = [
   'radialWave',
   'reverseWave',
   'verticalWave',
+  'sink',
+  'vortex',
+  'wall',
+  'noiseBlob',
 ] as const;
 export type NativeInfluenceId = (typeof nativeInfluenceIds)[number];
 
@@ -24,6 +28,12 @@ export const nativeWaveInfluenceIds = [
   'radialWave',
   'reverseWave',
   'verticalWave',
+] as const satisfies readonly NativeInfluenceId[];
+
+/** Ids whose phase is `-t` and so read the wrapped clock; only the waves feed the wave-phase views. */
+export const nativeWrappedClockInfluenceIds = [
+  ...nativeWaveInfluenceIds,
+  'vortex',
 ] as const satisfies readonly NativeInfluenceId[];
 
 /** Control math for the four -t wave phases; never wrap scene/noise/custom time. */

@@ -264,7 +264,9 @@ painted/living state.
 Scenes and Looks are independently selectable. Scenes initialize the field and recommend a Look; Keep current
 look retains appearance across scene changes. Looks configure shading, palette, color ranges and overlays
 without changing sources or threshold policy. Source functions are grouped into Shapes, Noise, Waves and
-Custom JavaScript families.
+Custom JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time,
+down to -0.3), Wall (a rotatable capsule ridge) and Noise blob (a Gaussian envelope modulating coherent noise)
+sit under Shapes.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope

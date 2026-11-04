@@ -240,11 +240,13 @@ evidence, not a second permanent backend commitment. The project board owns acti
 evidence.
 
 `runtime/field-plan.ts` owns the new main's mixed scalar/vector/complex instructions, document lowering and
-plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all17 scalar
+plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all 21 scalar
 influences without native CPU samples. Shared `fields/native-influence.ts` owns wave membership and clock
-preparation: preserve raw scene time and wrap only the four wave phases before Float32 upload.
-Pose/time/softness/gain edits retain shader topology. Device-specific resource limits remain graphics-owner
-checks, separate from document/plan integrity.
+preparation: preserve raw scene time and wrap the four wave phases and the vortex phase (both read the wrapped
+clock; only the waves feed wave-phase views) before Float32 upload. Source types sink, vortex, wall and noise
+blob are native influences with CPU oracles in `field.ts`, selected through the ordinary shape control; vortex
+is signed (output bounds -0.3 to 1) and is not a velocity field. Pose/time/softness/gain edits retain shader
+topology. Device-specific resource limits remain graphics-owner checks, separate from document/plan integrity.
 
 Source colors use pixel-level analytic evaluation through the shared compiler, rather than dense native leaf
 planes. Views borrow the matching candidate or accepted parameters and custom/data inputs from their existing
@@ -262,7 +264,7 @@ authored/custom/stateful admission still validates its candidate. Sustained pres
 costs remain tracked on the project board.
 
 `runtime/scalar-plan.ts` still serves the older GL preview during migration. The unused scalar-only WebGPU
-adapter/compiler is retired; the active mixed-field parity tests retain all17 native formulas and realistic
+adapter/compiler is retired; the active mixed-field parity tests retain all 21 native formulas and realistic
 wave-clock packing coverage. Shared numeric formulas remain intact; historical release records remain while
 their standalone artifacts are retired.
 

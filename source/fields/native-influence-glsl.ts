@@ -2,14 +2,20 @@
  * GLSL ES 3.00 callers supply highp float AND highp int precision. Inputs are
  * finite local coordinates, nonnegative time, and positive softness (default
  * 0.12 belongs to the caller). Numeric pose/time/softness belong in uniforms.
- * The four nativeWaveInfluenceIds receive nativeInfluenceWaveTime(sceneTime);
+ * The four nativeWaveInfluenceIds and vortex (nativeWrappedClockInfluenceIds) receive
+ * nativeInfluenceWaveTime(sceneTime);
  * other kernels receive sceneTime. Prepare once per frame before Float32 upload.
  * Tests cover ordinary controls, local coordinates through ±32 and outlines.
  * Regression tolerances describe sampled visual behavior, not all finite inputs.
  */
 import { nativeInfluenceIds } from './native-influence.ts';
 import type { NativeInfluenceId } from './native-influence.ts';
-export { nativeInfluenceIds, nativeWaveInfluenceIds, nativeInfluenceWaveTime } from './native-influence.ts';
+export {
+  nativeInfluenceIds,
+  nativeWaveInfluenceIds,
+  nativeWrappedClockInfluenceIds,
+  nativeInfluenceWaveTime,
+} from './native-influence.ts';
 export type { NativeInfluenceId } from './native-influence.ts';
 
 const logistic = `
@@ -133,6 +139,15 @@ const bodies: Record<NativeInfluenceId, string> = {
   radialWave: 'return 0.5+0.5*ni_sin(6.0*length(p)-t);',
   reverseWave: 'return 0.5+0.5*ni_sin(-6.0*p.x-t);',
   verticalWave: 'return 0.5+0.5*ni_sin(6.0*p.y-t);',
+  sink: 'return 1.0/(1.0+dot(p,p)/0.12);',
+  vortex: `float envelope=exp(-dot(p,p));
+    if (envelope==0.0) return 0.0;
+    float angle=(p.x==0.0 && p.y==0.0) ? 0.0 : atan(p.y,p.x);
+    return envelope*(0.35+0.65*ni_cos(3.0*angle+6.0*length(p)-t));`,
+  wall: `vec2 d=vec2(p.x-clamp(p.x,-2.2,2.2),p.y);
+    return exp(-dot(d,d)/0.1225);`,
+  noiseBlob: `float envelope=exp(-dot(p,p));
+    return envelope==0.0 ? 0.0 : envelope*(0.2+0.8*ni_coherent(3.0*p,t,2));`,
 };
 const softened = new Set<NativeInfluenceId>(['cone', 'heart', 'bat', 'star', 'flower']);
 const trigonometric = new Set<NativeInfluenceId>([
@@ -143,6 +158,7 @@ const trigonometric = new Set<NativeInfluenceId>([
   'radialWave',
   'reverseWave',
   'verticalWave',
+  'vortex',
 ]);
 
 function assertNative(id: NativeInfluenceId): void {
@@ -164,7 +180,7 @@ export function nativeInfluenceLibrary(usedIds: Iterable<NativeInfluenceId>): st
   if ([...used].some((id) => trigonometric.has(id))) {
     parts.push(trigonometry);
   }
-  if (used.has('noise') || used.has('fractal')) {
+  if (used.has('noise') || used.has('fractal') || used.has('noiseBlob')) {
     parts.push(noise);
   }
   for (const id of nativeInfluenceIds) {
