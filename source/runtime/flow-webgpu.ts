@@ -21,6 +21,8 @@ export type FlowWebGpuAdvance = Readonly<{
   ticks: readonly Readonly<{ frame: CompositionFrame; time: number }>[];
   /** Parent's intended publication time after these ticks. */
   time: number;
+  /** Default true: wait for the GPU particle status. Playing frames pass false and never wait. */
+  readStatus?: boolean;
 }>;
 export type FlowWebGpuMetadata = Readonly<
   FlowWebGpuSetup & {
@@ -309,6 +311,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     effect: FlowWebGpuMetadata['particleEffect'],
     passes: readonly Pass[],
     base?: State,
+    readStatus = true,
   ) {
     const count = setup.definition.tracers?.tracerCount ?? 0;
     checkSize(count);
@@ -369,29 +372,33 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
               }
               particles = output;
             }
-            dispatch(
-              encoder,
-              statusPipeline!,
-              statusLayout!,
-              [particles!, status],
-              Math.ceil(count / 64),
-              'flow.validate',
-            );
-            stats.validationPasses++;
+            if (readStatus) {
+              dispatch(
+                encoder,
+                statusPipeline!,
+                statusLayout!,
+                [particles!, status],
+                Math.ceil(count / 64),
+                'flow.validate',
+              );
+              stats.validationPasses++;
+            }
             context.submit(encoder);
-            // Buffer.read owns one transient four-byte staging allocation.
-            stats.liveBuffers++;
-            stats.liveBufferBytes += 4;
-            stats.peakBufferBytes = Math.max(stats.peakBufferBytes, stats.liveBufferBytes);
-            try {
-              const result = await status.read(4);
-              stats.readbackBytes += 4;
-              if (new DataView(result).getUint32(0, true) !== 0) {
-                throw Error('Flow candidate rejected: invalid GPU particle status');
+            if (readStatus) {
+              // Buffer.read owns one transient four-byte staging allocation.
+              stats.liveBuffers++;
+              stats.liveBufferBytes += 4;
+              stats.peakBufferBytes = Math.max(stats.peakBufferBytes, stats.liveBufferBytes);
+              try {
+                const result = await status.read(4);
+                stats.readbackBytes += 4;
+                if (new DataView(result).getUint32(0, true) !== 0) {
+                  throw Error('Flow candidate rejected: invalid GPU particle status');
+                }
+              } finally {
+                stats.liveBuffers--;
+                stats.liveBufferBytes -= 4;
               }
-            } finally {
-              stats.liveBuffers--;
-              stats.liveBufferBytes -= 4;
             }
           }),
         );
@@ -484,7 +491,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       ready();
       const base = current(),
         a = base.metadata;
-      keys(input, ['ticks', 'time']);
+      keys(input, ['ticks', 'time', 'readStatus']);
       finiteTime(input.time);
       if (!Array.isArray(input.ticks) || input.ticks.length < 1 || input.ticks.length > 6) {
         throw Error('Flow advance requires 1–6 explicit pre-tick frames/times');
@@ -535,6 +542,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
               : 'deferred-reset',
         passes,
         base,
+        input.readStatus,
       );
     },
     candidateMetadata(token) {

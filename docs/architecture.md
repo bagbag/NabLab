@@ -297,7 +297,8 @@ marching-squares geometry and inspection; custom/painted inputs retain their own
 GPU queue order carries staging-to-presentation dependencies without CPU completion fences between passes.
 Error scopes retain GPU validation. Authored operations use private staged frames for failed-view recovery;
 admitted native animation renders directly. Resident scalar statistics and Auto policy feed rendering without
-numeric-status/summary maps in the native acknowledgement path. Independent captured staging supplies
+numeric-status/summary maps in the native acknowledgement path, and so does every advance command without a
+custom source, including advances that step Flow tracers (fx-ai1). Independent captured staging supplies
 controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump. Strict
 authored/custom/stateful admission still validates its candidate. Sustained presentation and enabled-layer
 costs remain tracked on the project board.

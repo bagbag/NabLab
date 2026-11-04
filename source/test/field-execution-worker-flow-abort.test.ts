@@ -3,7 +3,13 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createFlowVortexScene } from '../model/field-scenes';
 import type { FieldSessionReply, FieldSessionRequest } from '../runtime/field-session-protocol';
 
-const gpu = vi.hoisted(() => ({ idleFailure: false, disposed: [] as string[], created: 0 }));
+const gpu = vi.hoisted(() => ({
+  idleFailure: false,
+  disposed: [] as string[],
+  created: 0,
+  // One entry per GPU wait the worker may request: the field status read, the Flow status read, the summary.
+  reads: [] as string[],
+}));
 
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule({
@@ -17,7 +23,8 @@ vi.mock('../runtime/webgpu-context', async () =>
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => ({
     stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-    async stage() {
+    async stage(_preparation: unknown, _input: unknown, options?: { readStatus?: boolean }) {
+      gpu.reads.push(`field:${options?.readStatus ?? true}`);
       return {};
     },
     accept() {},
@@ -32,6 +39,7 @@ vi.mock('../runtime/field-webgpu-queries', () => ({
   createFieldWebGpuQueries: async () => ({
     stats: { readbackBytes: 0 },
     async summarize() {
+      gpu.reads.push('summary');
       return { available: false };
     },
     dispose() {},
@@ -75,7 +83,8 @@ vi.mock('../runtime/flow-webgpu', () => ({
       async stageEdit() {
         return { span };
       },
-      async stageAdvance() {
+      async stageAdvance(input: { readStatus?: boolean }) {
+        gpu.reads.push(`flow:${input.readStatus ?? true}`);
         return { span };
       },
       candidateOutput(candidate: { span: unknown }) {
@@ -120,6 +129,7 @@ async function boot() {
   replies.length = 0;
   gpu.disposed.length = 0;
   gpu.created = 0;
+  gpu.reads.length = 0;
   owner = {
     postMessage(posted) {
       replies.push(posted);
@@ -191,4 +201,36 @@ test('a rejected advance aborts the accepted Flow adapter without disposing it',
   expect((await reply(2)).kind).toBe('rejected');
   expect(gpu.created).toBe(1);
   expect(gpu.disposed).toEqual([]);
+});
+
+test('advance on a Flow scene takes no GPU reads while the replacement that built it keeps its field read', async () => {
+  await boot();
+  send({
+    kind: 'command',
+    session: 1,
+    id: 1,
+    basis: { session: 1, document: 0, tick: 0 },
+    command: {
+      kind: 'replace',
+      document: recipe.document,
+      workspace: recipe.workspace,
+      activateCustomCode: false,
+    },
+  });
+  const accepted = await reply(1);
+  if (accepted.kind !== 'result' || accepted.result.kind !== 'commit') {
+    throw Error(`Flow fixture replacement failed: ${JSON.stringify(accepted)}`);
+  }
+  expect(gpu.reads).toContain('field:true');
+  gpu.reads.length = 0;
+  send({
+    kind: 'command',
+    session: 1,
+    id: 2,
+    basis: accepted.result.generation,
+    command: { kind: 'advance', ticks: 1 },
+  });
+  const advanced = await reply(2);
+  expect(advanced.kind).toBe('result');
+  expect(gpu.reads).toEqual(['field:false', 'flow:false']);
 });

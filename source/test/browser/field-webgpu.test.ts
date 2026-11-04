@@ -441,6 +441,18 @@ test('GPU-only resident input loan is reused read-only without scans/uploads/con
   }
 });
 
+test('strict stage with readStatus false takes no read and accepts a value past the numeric limit; the default refuses it', async () => {
+  const { evaluator } = await setup(),
+    reads = vi.spyOn(Buffer.prototype, 'read'),
+    past = prepareFieldWgsl(native(3, 1, 1_000_001));
+  const token = await evaluator.stage(past, undefined, { readStatus: false });
+  expect(reads).not.toHaveBeenCalled();
+  expect(evaluator.stats.readbackBytes).toBe(0);
+  evaluator.accept(token);
+  await expect(evaluator.stage(past)).rejects.toThrow(/numeric status/);
+  expect(reads).toHaveBeenCalledTimes(1);
+});
+
 test('validation-only jobs have zero logical output, a physical 16-byte sentinel and no fabricated root', async () => {
   const { evaluator } = await setup(),
     source = native(17),

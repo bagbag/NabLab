@@ -223,6 +223,24 @@ test('invalid GPU status rejects candidate, retains accepted buffer and metadata
   expect(adapter.committedMetadata().serial).toBe(2);
 });
 
+test('advance with readStatus false waits on nothing, adds no validation pass and keeps the state accepted', async () => {
+  const { adapter, read } = setup();
+  adapter.accept(await adapter.stageReset(fixture()));
+  const before = adapter.stats;
+  read.mockClear();
+  const token = await adapter.stageAdvance({ ...advance(), readStatus: false });
+  expect(read).not.toHaveBeenCalled();
+  expect(adapter.stats).toMatchObject({
+    readbackBytes: before.readbackBytes,
+    validationPasses: before.validationPasses,
+  });
+  adapter.accept(token);
+  expect(adapter.committedMetadata().serial).toBe(2);
+  // The default still reads, so edits and custom-source frames keep their refusal.
+  await adapter.stageAdvance(advance(3 + 1 / 60));
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 test('map failure and GPU validation error both retain accepted state', async () => {
   const { adapter, read, context } = setup();
   adapter.accept(await adapter.stageReset(fixture()));

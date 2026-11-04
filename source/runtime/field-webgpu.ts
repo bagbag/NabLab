@@ -32,7 +32,11 @@ export type FieldWebGpuStats = Readonly<{
 }>;
 export interface FieldWebGpu {
   /** Caller retains an immutable resident buffer from entry until this promise settles. */
-  stage(preparation: FieldWgslPreparation, residentInput?: GPUBuffer): Promise<FieldWebGpuCandidate>;
+  stage(
+    preparation: FieldWgslPreparation,
+    residentInput?: GPUBuffer,
+    options?: { readStatus?: boolean },
+  ): Promise<FieldWebGpuCandidate>;
   /** Native frames retain GPU sample flags and skip CPU numeric-status acceptance. */
   stageNativeFrame(
     preparation: FieldWgslPreparation,
@@ -302,7 +306,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
   async function stageCandidate(
     preparation: FieldWgslPreparation,
     residentInput: GPUBuffer | undefined,
-    admission: 'strict' | 'native-frame',
+    readStatus: boolean,
   ): Promise<FieldWebGpuCandidate> {
     alive();
     context.assertIdle();
@@ -375,7 +379,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
             pass.end();
           }
           context.submit(encoder);
-          if (admission === 'strict') {
+          if (readStatus) {
             stats.liveBuffers++;
             stats.liveBufferBytes += 4;
             stats.peakBufferBytes = Math.max(stats.peakBufferBytes, stats.liveBufferBytes);
@@ -453,9 +457,9 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     get capabilities() {
       return capabilities;
     },
-    stage: (preparation, residentInput) => stageCandidate(preparation, residentInput, 'strict'),
-    stageNativeFrame: (preparation, residentInput) =>
-      stageCandidate(preparation, residentInput, 'native-frame'),
+    stage: (preparation, residentInput, options) =>
+      stageCandidate(preparation, residentInput, options?.readStatus ?? true),
+    stageNativeFrame: (preparation, residentInput) => stageCandidate(preparation, residentInput, false),
     candidateMetadata(token) {
       return copyMetadata(requireCandidate(token).metadata);
     },

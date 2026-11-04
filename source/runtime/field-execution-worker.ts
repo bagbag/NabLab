@@ -1910,6 +1910,8 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
     addWorkerTiming(timings, 'planningMs', planningStarted);
     timings.mode = native ? 'native' : 'strict';
     const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
+      // Playing advance never waits on the GPU (fx-3ol); edits and custom sources keep their reads.
+      waitsForGpu = command.kind !== 'advance' || hasCustom,
       customStarted = performance.now();
     for (let jobIndex = 0; jobIndex < program.jobs.length; jobIndex++) {
       const job = program.jobs[jobIndex],
@@ -1982,7 +1984,9 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
     const fieldStarted = performance.now();
     const fieldCandidate = (staged.field = native
       ? await evaluator!.stageNativeFrame(prepared, inputs!.candidateBuffer(inputCandidate))
-      : await evaluator!.stage(prepared, inputs!.candidateBuffer(inputCandidate)));
+      : await evaluator!.stage(prepared, inputs!.candidateBuffer(inputCandidate), {
+          readStatus: waitsForGpu,
+        }));
     addWorkerTiming(timings, 'fieldMs', fieldStarted);
     const outputs = new Map<string, PublishedOutput>(),
       nativeRoots = new Map<string, number>(),
@@ -2000,7 +2004,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         selection: request.selection,
         ...(request.referencePhase === undefined ? {} : { referencePhase: request.referencePhase }),
       };
-      const summary = ref.kind === 'scalar' && !native ? await queries!.summarize(query) : undefined;
+      const summary = ref.kind === 'scalar' && waitsForGpu ? await queries!.summarize(query) : undefined;
       const outputDescriptor = descriptor(ref, program, i, command.kind === 'replace' ? undefined : scene),
         analyticDisplay = analyticDisplays.get(request.nativeRoot);
       outputs.set(fieldRefKey(ref), {
@@ -2073,7 +2077,11 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         token = !previous
           ? await adapter.stageReset(setup)
           : command.kind === 'advance'
-            ? await adapter.stageAdvance({ ticks: ticks.get(flowId)!, time: state.time })
+            ? await adapter.stageAdvance({
+                ticks: ticks.get(flowId)!,
+                time: state.time,
+                readStatus: waitsForGpu,
+              })
             : flowResetRequired(previous.committedMetadata().definition, node)
               ? await adapter.stageReset(setup)
               : await adapter.stageEdit(setup);
