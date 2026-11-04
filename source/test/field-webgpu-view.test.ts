@@ -1,5 +1,6 @@
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 
+import { sourceSrgbToLinear } from '../colors';
 import { identityCompositionFrame } from '../composition';
 import { createLook } from '../looks';
 import {
@@ -20,7 +21,8 @@ import {
   fieldContourBudget,
   FieldViewCapabilityError,
   fieldViewCapabilities,
-  prepareFieldView,
+  prepareFieldView as prepareView,
+  type FieldAnalyticDisplay,
   type FieldViewRequest,
   type FieldViewRoot,
 } from '../runtime/field-webgpu-view';
@@ -35,7 +37,26 @@ const root = {
   kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
   frame: identityCompositionFrame,
 };
-const request = (): FieldViewRequest => ({
+// Preparation reads only the display's layout and loan sizes, so its metadata stands in for a real one.
+const display = (spanRoot: FieldViewRoot, output: FieldViewRequest['output']) =>
+  ({
+    root: spanRoot,
+    preparation: {
+      root: {
+        object: output.object,
+        sampleOffset: spanRoot.sampleOffset,
+        samples: spanRoot.n,
+        frame: spanRoot.frame,
+      },
+      params: new Float32Array(4),
+      inputBufferByteLength: 4,
+    },
+    parameters: { size: 16, usage: 0x80 } as GPUBuffer,
+    sources: [],
+  }) as unknown as FieldAnalyticDisplay;
+const prepareFieldView = (spanRoot: FieldViewRoot, input: Omit<FieldViewRequest, 'analyticDisplay'>) =>
+  prepareView(spanRoot, { ...input, analyticDisplay: display(spanRoot, input.output) });
+const request = (): Omit<FieldViewRequest, 'analyticDisplay'> => ({
   output: { object: 'a', kind: 'scalar', output: 'value' },
   look: createLook('color-field', createScene('droplets', 1)),
   colorBounds: { min: -2, max: 3 },
@@ -141,7 +162,7 @@ test('whole-buffer odd root offset is packed in sample records, never rounded to
 });
 
 test('complex phase-density uses the common phase/density projection codes after component reconstruction', () => {
-  const input: FieldViewRequest = {
+  const input: Omit<FieldViewRequest, 'analyticDisplay'> = {
     ...request(),
     output: { object: 'psi', kind: 'complex', output: 'amplitude' },
     scalarPolicy: undefined,
@@ -152,7 +173,7 @@ test('complex phase-density uses the common phase/density projection codes after
   expect(prepared.sampling.projection).toBe(FIELD_GPU_SAMPLING_PROJECTION.phase);
   expect(prepared.numericSampling.projection).toBe(FIELD_GPU_SAMPLING_PROJECTION.density);
   expect(() => prepareFieldView({ ...root, kind: FIELD_GPU_SAMPLE_ABI.scalarKind }, input)).toThrow();
-  const magnitude: FieldViewRequest = {
+  const magnitude: Omit<FieldViewRequest, 'analyticDisplay'> = {
     ...request(),
     output: { object: 'v', kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
     scalarPolicy: undefined,
@@ -162,18 +183,18 @@ test('complex phase-density uses the common phase/density projection codes after
   ).toBe(FIELD_GPU_SAMPLING_PROJECTION.magnitude);
 });
 
-test('all original LUT entries and separate cyclic LUT survive preparation without palette substitutions', () => {
+test('the cyclic and linear palette LUTs survive preparation without palette substitutions', () => {
+  const twilight = fieldPalettes.find((p) => p.id === 'twilight')!;
   for (const palette of fieldPalettes) {
     const prepared = prepareFieldView(root, {
       ...request(),
       look: { ...request().look, palette: palette.id },
     });
     for (let i = 0; i < 1024; i++) {
-      expect(prepared.lut[i]).toBe(Math.fround(palette.rgba[i] / 255));
-    }
-    const twilight = fieldPalettes.find((p) => p.id === 'twilight')!;
-    for (let i = 0; i < 1024; i++) {
-      expect(prepared.lut[1024 + i]).toBe(Math.fround(twilight.rgba[i] / 255));
+      expect(prepared.lut[i]).toBe(Math.fround(twilight.rgba[i] / 255));
+      expect(prepared.lut[1024 + i]).toBe(
+        Math.fround(i % 4 === 3 ? palette.rgba[i] / 255 : sourceSrgbToLinear(palette.rgba[i])),
+      );
     }
   }
 });

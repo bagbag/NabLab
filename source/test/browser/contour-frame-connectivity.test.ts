@@ -16,7 +16,7 @@ import {
   type FieldGpuScalarFrame,
 } from '../../runtime/field-webgpu-queries';
 import { createFieldWebGpuView, type FieldWebGpuView } from '../../runtime/field-webgpu-view';
-import { prepareFieldWgsl } from '../../runtime/field-wgsl';
+import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { advanceSpatialState, createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -111,8 +111,8 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     if (iteration) {
       state = advanceSpatialState(recipe.document.root, state, undefined, workspace.experiments.living);
     }
-    const preparation = prepareFieldWgsl(prepareFieldProgram(program, recipe.document, state, []));
-    const candidate = await evaluator.stageNativeFrame(preparation);
+    const prepared = prepareFieldProgram(program, recipe.document, state, []);
+    const candidate = await evaluator.stageNativeFrame(prepareFieldWgsl(prepared));
     evaluator.accept(candidate);
     root = evaluator.committedOutput(program.requests[0].nativeRoot);
     const input = { root, selection: program.requests[0].selection };
@@ -131,6 +131,13 @@ test('Charge dance native contour draw range contains only final same-frame MS s
       {
         surface: 'primary',
         output,
+        analyticDisplay: {
+          root,
+          preparation: prepareFieldDisplayWgsl(prepared, 0),
+          parameters: evaluator.committedParameters(),
+          sources: [],
+        },
+        contourMode: 'marching-squares',
         scalarFrame: frame,
         scalarPolicy,
         colorBounds: scalarPolicy.bounds,

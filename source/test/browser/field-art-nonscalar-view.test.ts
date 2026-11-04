@@ -68,7 +68,10 @@ async function setup(document: FieldDocument, roles: Roles, output: Ref) {
   fieldInputs.accept(token);
   const root = evaluator.committedOutput(0);
   const preparation = prepareFieldDisplayWgsl(prepared, 0);
-  const draw = async (size: number, request: Omit<FieldViewRequest, 'output' | 'raster' | 'camera'>) => {
+  const draw = async (
+    size: number,
+    request: Omit<FieldViewRequest, 'output' | 'raster' | 'camera' | 'analyticDisplay'>,
+  ) => {
     const full = {
       ...request,
       output,

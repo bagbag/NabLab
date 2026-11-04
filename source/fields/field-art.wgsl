@@ -16,7 +16,7 @@ fn art_palette(value: f32) -> vec3<f32> {
   let position=v_palette_position(value)*255.0;
   let low=u32(clamp(floor(position),0.0,255.0));
   let high=min(low+1u,255u);
-  return mix(viewPalette[512u+low].rgb,viewPalette[512u+high].rgb,clamp(position-f32(low),0.0,1.0));
+  return mix(viewPalette[256u+low].rgb,viewPalette[256u+high].rgb,clamp(position-f32(low),0.0,1.0));
 }
 fn art_line_coverage(distanceDevice: f32, halfWidthDevice: f32) -> f32 {
   return 1.0-smoothstep(halfWidthDevice-0.5,halfWidthDevice+0.5,distanceDevice);

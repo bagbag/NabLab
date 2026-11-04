@@ -1,9 +1,7 @@
-import type { Buffer, Texture } from 'vgpu/core';
+import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { identityCompositionFrame } from '../../composition';
 import { createLook } from '../../looks';
-import { FIELD_GPU_SAMPLE_ABI } from '../../runtime/field-gpu-layout';
 import {
   createFieldWebGpuView,
   type FieldWebGpuView,
@@ -12,17 +10,18 @@ import {
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import type { WebGpuProfilerSample } from '../../runtime/webgpu-profiler';
 import { createScene } from '../../scenes';
+import { paintedScalar, type AnalyticField } from '../fixtures/field-analytic-view';
 
 let context: WebGpuContext | undefined,
   view: FieldWebGpuView | undefined,
-  rootBuffer: Buffer | undefined,
+  field: AnalyticField | undefined,
   target: Texture | undefined;
 
 afterEach(() => {
   view?.dispose();
   view = undefined;
-  rootBuffer?.destroy();
-  rootBuffer = undefined;
+  field?.dispose();
+  field = undefined;
   target?.destroy();
   target = undefined;
   context?.dispose();
@@ -35,20 +34,7 @@ test('actual native view render publishes its own finite surface-stamped GPU spa
     skip('Adapter does not advertise timestamp-query; no GPU timing result was measured.');
   }
 
-  const n = 2,
-    bytes = new ArrayBuffer(n * n * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
-    samples = new DataView(bytes);
-  for (let index = 0; index < n * n; index++) {
-    samples.setFloat32(index * 16, (index - 1.5) / 2, true);
-    samples.setFloat32(index * 16 + 4, 0, true);
-    samples.setUint32(index * 16 + 8, FIELD_GPU_SAMPLE_ABI.nativeValid, true);
-    samples.setUint32(index * 16 + 12, FIELD_GPU_SAMPLE_ABI.scalarKind, true);
-  }
-  rootBuffer = context.device.createBuffer({
-    size: bytes.byteLength,
-    usage: ['storage', 'copy_dst'],
-  });
-  rootBuffer.write(bytes);
+  field = await paintedScalar(context, [-0.75, -0.25, 0.25, 0.75]);
   target = context.device.createTexture({
     kind: '2d',
     size: [16, 16],
@@ -63,24 +49,15 @@ test('actual native view render publishes its own finite surface-stamped GPU spa
 
   const request: FieldViewRequest = {
     surface: 'primary',
-    output: { object: 'source', kind: 'scalar', output: 'value' },
+    output: field.ref,
+    analyticDisplay: field.analyticDisplay,
     look: createLook('color-field', createScene('droplets', 1)),
     colorBounds: { min: -1, max: 1 },
     numericBounds: { min: -1, max: 1 },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth: 16, cssHeight: 16, width: 16, height: 16 },
   };
-  await view.renderNative(
-    {
-      buffer: rootBuffer.gpu,
-      sampleOffset: 0,
-      n,
-      kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
-      frame: identityCompositionFrame,
-    },
-    request,
-    () => target!.gpu,
-  );
+  await view.renderNative(field.root, request, () => target!.gpu);
 
   const sample = await result;
   expect(sample.stamp).toEqual(stamp);

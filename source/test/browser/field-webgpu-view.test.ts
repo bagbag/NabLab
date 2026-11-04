@@ -4,42 +4,38 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { identityCompositionFrame } from '../../composition';
 import type { CompositionFrame } from '../../composition';
 import { createLook } from '../../looks';
+import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
-import { fieldPalette } from '../../palettes';
-import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSampleKind } from '../../runtime/field-gpu-layout';
-import type {
-  FieldNumericDescriptor,
-  FieldProgramInstruction,
-  FieldProgramRequest,
-  FieldProgramRoot,
-  FieldProgramJob,
-  FieldSelectionShape,
-  PreparedFieldProgram,
-} from '../../runtime/field-plan';
-import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
+import { FIELD_GPU_SAMPLE_ABI } from '../../runtime/field-gpu-layout';
 import {
   createFieldWebGpuView,
   type FieldWebGpuView,
   type FieldViewRoot,
   type FieldViewRequest,
 } from '../../runtime/field-webgpu-view';
-import { prepareFieldWgsl } from '../../runtime/field-wgsl';
 import type { FlowWebGpuParticleSpan } from '../../runtime/flow-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
+import {
+  paintedScalar,
+  expectPaletteBlend,
+  readSamples,
+  uniformVector,
+  type AnalyticField,
+} from '../fixtures/field-analytic-view';
 
-let context: WebGpuContext | undefined,
-  renderer: FieldWebGpuView | undefined,
-  fieldEvaluator: FieldWebGpu | undefined;
+let context: WebGpuContext | undefined, renderer: FieldWebGpuView | undefined;
 const buffers: Buffer[] = [],
-  textures: Texture[] = [];
+  textures: Texture[] = [],
+  fields: AnalyticField<FieldRef>[] = [];
 afterEach(() => {
-  fieldEvaluator?.dispose();
-  fieldEvaluator = undefined;
   renderer?.dispose();
   renderer = undefined;
   for (const resource of [...buffers.splice(0), ...textures.splice(0)]) {
     resource.destroy();
+  }
+  for (const field of fields.splice(0)) {
+    field.dispose();
   }
   context?.dispose();
   context = undefined;
@@ -59,36 +55,48 @@ function target(width = 129, height = width): Texture {
   textures.push(texture);
   return texture;
 }
-function root(
+/** A scalar field that is the bilinear lattice `values` over `frame`, drawn through its analytic display. */
+async function scalar(values: readonly number[], frame?: CompositionFrame) {
+  const field = await paintedScalar(context!, values, frame);
+  fields.push(field);
+  return field;
+}
+async function vector(strength: number, frame: CompositionFrame = identityCompositionFrame) {
+  const field = await uniformVector(context!, frame, strength);
+  fields.push(field);
+  return field;
+}
+/**
+ * Flow arrows read the committed lattice, while the picture comes from the display. A lattice the producer cannot
+ * make (a saddle, a rejected sample) is borrowed beside the display of a uniform field with the same layout.
+ */
+async function craftedVector(
   values: readonly (readonly [number, number])[],
-  n = 2,
-  kind: FieldGpuSampleKind = FIELD_GPU_SAMPLE_ABI.scalarKind,
+  frame: CompositionFrame = identityCompositionFrame,
   flags: number = FIELD_GPU_SAMPLE_ABI.nativeValid,
-): FieldViewRoot {
-  const prefix = 17 ** 2,
-    data = new ArrayBuffer((prefix + n * n) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
+): Promise<AnalyticField<FieldRef>> {
+  const field = await vector(1, frame),
+    data = new ArrayBuffer(4 * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
     view = new DataView(data);
-  for (let i = 0; i < prefix + n * n; i++) {
-    const value = i < prefix ? [99, 99] : values[(i - prefix) % values.length];
+  values.forEach((value, i) => {
     view.setFloat32(i * 16, value[0], true);
     view.setFloat32(i * 16 + 4, value[1], true);
     view.setUint32(i * 16 + 8, flags, true);
-    view.setUint32(i * 16 + 12, kind, true);
-  }
-  const buffer = context!.device.createBuffer({
-    size: data.byteLength,
-    usage: ['storage', 'copy_dst', 'copy_src'],
+    view.setUint32(i * 16 + 12, FIELD_GPU_SAMPLE_ABI.vectorKind, true);
   });
+  const buffer = context!.device.createBuffer({ size: data.byteLength, usage: ['storage', 'copy_dst'] });
   buffer.write(data);
   buffers.push(buffer);
-  return { buffer: buffer.gpu, sampleOffset: prefix, n, kind, frame: identityCompositionFrame };
+  const crafted: FieldViewRoot = { ...field.root, buffer: buffer.gpu };
+  return { ...field, root: crafted, analyticDisplay: { ...field.analyticDisplay, root: crafted } };
 }
-function request(width = 129, cssWidth = width): FieldViewRequest {
+function request(field: AnalyticField<FieldRef>, width = 129, cssWidth = width): FieldViewRequest {
   return {
-    output: { object: 'a', kind: 'scalar', output: 'value' },
+    output: field.ref,
+    analyticDisplay: field.analyticDisplay,
     look: createLook('color-field', createScene('droplets', 1)),
     scalarPolicy: {
-      output: { object: 'a', kind: 'scalar', output: 'value' },
+      output: field.ref as FieldRef<ScalarSelection>,
       threshold: 0,
       bounds: { min: -1, max: 1 },
       ambiguity: 'high',
@@ -119,146 +127,33 @@ async function redPixels(texture: Texture, width: number, centerX: number, cente
 async function redCount(texture: Texture, width: number, centerX: number, centerY: number, radius = 2) {
   return (await redPixels(texture, width, centerX, centerY, radius)).length;
 }
-function vectorProducer(frame: CompositionFrame): PreparedFieldProgram {
-  const selection: FieldSelectionShape = { kind: 'vector', output: 'velocity', meaning: 'velocity' },
-    output = { nativeKind: 'vector', units: 'world/scene-second' } as const,
-    instruction: FieldProgramInstruction = { id: 'producer', kind: 'vector', kernel: 'uniform', output },
-    root: FieldProgramRoot = {
-      instruction: 0,
-      object: 'producer',
-      nativeSelection: selection,
-      nativeOutput: output,
-      samples: 2,
-      frame,
-      sampleOffset: 0,
-      sampleCount: 4,
-      validationEntries: [0],
-    },
-    request: FieldProgramRequest = {
-      nativeRoot: 0,
-      object: 'producer',
-      selection,
-      outputUnits: 'world/scene-second',
-    },
-    job: FieldProgramJob = {
-      nativeRoot: 0,
-      validationEntries: [0],
-      samples: 2,
-      frame,
-      invocationOffset: 0,
-      invocationCount: 4,
-    },
-    descriptor: FieldNumericDescriptor = {
-      instruction: 0,
-      id: 'producer',
-      kind: 'vector',
-      frame,
-      strength: 1.6,
-      scale: 1,
-      seed: 0,
-    };
-  return {
-    program: {
-      branch: 'living',
-      instructions: [instruction],
-      roots: [root],
-      requests: [request],
-      jobs: [job],
-      validationEntries: [0],
-    },
-    descriptors: [descriptor],
-    residentInputs: [],
-  };
-}
-
-test('native field view reads odd packed prefixes, exact palette entries and physical/CSS DPR without field writes', async () => {
-  const { renderer } = await setup();
-  const span = root([[0, 0]]),
-    borrowed = buffers[0],
-    before = await borrowed.read(64, span.sampleOffset * 16);
+test('native field view reads the exact palette entry and physical/CSS DPR without field writes', async () => {
+  const { renderer } = await setup(),
+    field = await scalar([0, 0, 0, 0]),
+    span = field.root,
+    before = await readSamples(context!, span, 4);
   for (const [size, css] of [
     [17, 17],
     [35, 17.5],
     [129, 43],
   ]) {
     const texture = target(size),
-      input = request(size, css);
+      input = request(field, size, css);
     const look = { ...input.look, palette: 'berlin' };
     await renderer.render(span, { ...input, look }, () => texture.gpu);
-    const rgba = fieldPalette('berlin').rgba;
-    expect(await pixel(texture, Math.floor(size / 2), Math.floor(size / 2))).toEqual(
-      Array.from(rgba.slice(128 * 4, 128 * 4 + 4)),
-    );
+    expectPaletteBlend(await pixel(texture, Math.floor(size / 2), Math.floor(size / 2)), 'berlin', 127.5);
     expect(renderer.stats.fieldMaterializeCount).toBe(0);
     expect(renderer.stats.readbackBytes).toBe(0);
   }
-  expect(await borrowed.read(64, span.sampleOffset * 16)).toEqual(before);
-});
-
-test('complex wrap reconstructs components before phase, intrinsic zero is background, numeric rejection is distinct', async () => {
-  const { renderer } = await setup(),
-    texture = target(35),
-    base = request(35, 17.5);
-  const input: FieldViewRequest = {
-    ...base,
-    output: { object: 'psi', kind: 'complex', output: 'amplitude' },
-    scalarPolicy: undefined,
-    phaseDensityBounds: [0, 1],
-  };
-  const span = root(
-    [
-      [-0.5, 0.025],
-      [-0.5, -0.025],
-      [-0.5, 0.025],
-      [-0.5, -0.025],
-    ],
-    2,
-    FIELD_GPU_SAMPLE_ABI.complexKind,
-  );
-  await renderer.render(span, input, () => texture.gpu);
-  const rgba = fieldPalette('twilight').rgba,
-    background = [16, 23, 37, 255],
-    densityStrength = 0.25;
-  const observed = await pixel(texture, 17, 17),
-    expected = Array.from(rgba.slice(128 * 4, 128 * 4 + 4)).map((value, index) =>
-      Math.round(background[index] * (1 - densityStrength) + value * densityStrength),
-    );
-  observed.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
-  const zero = root([[0, 0]], 2, FIELD_GPU_SAMPLE_ABI.complexKind);
-  await renderer.render(zero, input, () => texture.gpu);
-  expect(await pixel(texture, 17, 17)).toEqual([16, 23, 37, 255]);
-  // Deliberate invalid sample fixture; its real flags must remain untouched by either renderer path.
-  const rejected = root([[0, 0]], 2, FIELD_GPU_SAMPLE_ABI.complexKind, FIELD_GPU_SAMPLE_ABI.numericReject);
-  const rejectedBuffer = buffers.find(({ gpu }) => gpu === rejected.buffer)!;
-  const sampleFlags = async () =>
-    new DataView(
-      await rejectedBuffer.read(
-        4,
-        rejected.sampleOffset * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes + FIELD_GPU_SAMPLE_ABI.flagsByteOffset,
-      ),
-    ).getUint32(0, true);
-  await renderer.render(rejected, input, () => texture.gpu);
-  expect(await pixel(texture, 17, 17)).toEqual(background);
-  expect(await sampleFlags()).toBe(FIELD_GPU_SAMPLE_ABI.numericReject);
-  const beforeNativeUnavailable = renderer.stats;
-  const nativeTexture = target(35);
-  await renderer.renderNative(rejected, input, () => nativeTexture.gpu);
-  expect(await pixel(nativeTexture, 17, 17)).toEqual(background);
-  expect(await sampleFlags()).toBe(FIELD_GPU_SAMPLE_ABI.numericReject);
-  expect(renderer.stats.nativeCpuSamples).toBe(beforeNativeUnavailable.nativeCpuSamples);
-  expect(renderer.stats.readbackBytes).toBe(beforeNativeUnavailable.readbackBytes);
+  expect(await readSamples(context!, span, 4)).toEqual(before);
 });
 
 test('classic compact MS draws straight ambiguous-cell segments and camera-only redraw does not compute geometry', async () => {
   const { renderer } = await setup(),
     texture = target(),
-    input = request();
-  const span = root([
-    [1, 0],
-    [-1, 0],
-    [-1, 0],
-    [1, 0],
-  ]);
+    field = await scalar([1, -1, -1, 1]),
+    input = { ...request(field), contourMode: 'marching-squares' as const },
+    span = field.root;
   const look = {
     ...input.look,
     shading: 'shadingNone' as const,
@@ -284,18 +179,14 @@ test('classic compact MS draws straight ambiguous-cell segments and camera-only 
   );
   expect(renderer.stats.contourComputeCount).toBe(2);
   expect(renderer.stats.fieldMaterializeCount).toBe(0);
-  expect(renderer.stats.compileCount).toBe(6);
+  expect(renderer.stats.compileCount).toBe(5);
 });
 
 test('a raster inset moves field and contour geometry together, as a pure translation by half the inset', async () => {
   const { renderer } = await setup(),
-    input = request();
-  const span = root([
-    [1, 0],
-    [-1, 0],
-    [-1, 0],
-    [1, 0],
-  ]);
+    field = await scalar([1, -1, -1, 1]),
+    input = { ...request(field), contourMode: 'marching-squares' as const };
+  const span = field.root;
   const looks = [
     input.look,
     { ...input.look, shading: 'shadingNone' as const, overlays: { ...input.look.overlays, contour: true } },
@@ -333,16 +224,12 @@ test('a raster inset moves field and contour geometry together, as a pure transl
 
 test('palette-colored levels retain their color without darkening adjacent field pixels at multiple DPRs', async () => {
   const { renderer } = await setup();
-  const span = root([
-    [-1, 0],
-    [1, 0],
-    [-1, 0],
-    [1, 0],
-  ]);
+  const field = await scalar([-1, 1, -1, 1]),
+    span = field.root;
   for (const dpr of [1, 3]) {
     const width = 129 * dpr,
       texture = target(width),
-      input = request(width, 129),
+      input = request(field, width, 129),
       center = Math.floor(width / 2);
     const look = {
       ...input.look,
@@ -357,8 +244,7 @@ test('palette-colored levels retain their color without darkening adjacent field
     const left = await pixel(texture, center - dpr, center),
       right = await pixel(texture, center + dpr, center);
     await renderer.render(span, { ...input, look: { ...look, levels: true } }, () => texture.gpu);
-    const rgba = fieldPalette('berlin').rgba;
-    expect(await pixel(texture, center, center)).toEqual(Array.from(rgba.slice(128 * 4, 128 * 4 + 4)));
+    expectPaletteBlend(await pixel(texture, center, center), 'berlin', 127.5);
     expect(await pixel(texture, center - dpr, center)).toEqual(left);
     expect(await pixel(texture, center + dpr, center)).toEqual(right);
   }
@@ -367,28 +253,30 @@ test('palette-colored levels retain their color without darkening adjacent field
 test('unsupported compiler diagnostics reject while preserving old presentation pixels and borrowed field resources', async () => {
   const { renderer } = await setup(),
     texture = target(17),
-    input = request(17),
-    span = root([[0.5, 0]]);
+    field = await scalar([0.5, 0.5, 0.5, 0.5]),
+    input = request(field, 17),
+    span = field.root;
   await renderer.render(span, input, () => texture.gpu);
   const before = await pixel(texture, 8, 8),
     stats = renderer.stats;
   await expect(
     renderer.render(span, { ...input, look: { ...input.look, shading: 'mix' } }, () => texture.gpu),
-  ).rejects.toThrow(/contribution hook/);
+  ).rejects.toThrow(/authored diagnostic membership/);
   await expect(
     renderer.render(span, { ...input, look: { ...input.look, shading: 'phase' } }, () => texture.gpu),
   ).rejects.toThrow(/enabled wave source in this scalar field/);
   expect(await pixel(texture, 8, 8)).toEqual(before);
   expect(renderer.stats).toEqual(stats);
   renderer.dispose();
-  expect(new Float32Array(await buffers[0].read(16, span.sampleOffset * 16))[0]).toBe(0.5);
+  expect(new Float32Array((await readSamples(context!, span, 1)).buffer)[0]).toBe(0.5);
   expect(context!.status).toBe('alive');
 });
 
 test('staged Look changes leave presentation untouched until accepted and can be abandoned', async () => {
   const { renderer } = await setup();
-  const span = root([[0.7, 0]]),
-    input = request(),
+  const field = await scalar([0.7, 0.7, 0.7, 0.7]),
+    span = field.root,
+    input = request(field),
     texture = target();
   await renderer.render(span, input, () => texture.gpu);
   const before = await pixel(texture, 64, 64);
@@ -414,14 +302,9 @@ test('staged Look changes leave presentation untouched until accepted and can be
 test('existing translated/rotated lattice frame is shared by native reconstruction and classic geometry at zoom/pan', async () => {
   const { renderer } = await setup(),
     texture = target(129),
-    input = request();
-  const base = root([
-    [1, 0],
-    [-1, 0],
-    [-1, 0],
-    [1, 0],
-  ]);
-  const span: FieldViewRoot = { ...base, frame: { x: 0.45, y: 0.55, size: 0.5, rotation: Math.PI / 2 } };
+    field = await scalar([1, -1, -1, 1], { x: 0.45, y: 0.55, size: 0.5, rotation: Math.PI / 2 }),
+    input = { ...request(field), contourMode: 'marching-squares' as const };
+  const span = field.root;
   const look = {
     ...input.look,
     shading: 'shadingNone' as const,
@@ -437,10 +320,10 @@ test('existing translated/rotated lattice frame is shared by native reconstructi
 
 test('resident native vector arrows follow camera/DPR in CSS pixels without changing the field buffer', async () => {
   const { renderer } = await setup(),
-    base = request(258, 129),
+    field = await vector(0.8),
+    base = request(field, 258, 129),
     input: FieldViewRequest = {
       ...base,
-      output: { object: 'v', kind: 'vector', output: 'velocity', meaning: 'velocity' },
       scalarPolicy: undefined,
       look: { ...base.look, shading: 'shadingNone' },
       camera: { x: 0.48, y: 0.53, zoom: 1.5 },
@@ -455,23 +338,23 @@ test('resident native vector arrows follow camera/DPR in CSS pixels without chan
         },
       },
     },
-    span = root([[0.8, 0]], 2, FIELD_GPU_SAMPLE_ABI.vectorKind),
-    borrowed = buffers[0],
-    before = await borrowed.read(64, span.sampleOffset * 16);
+    span = field.root,
+    before = await readSamples(context!, span, 4);
   const frame = target(258);
   // The viewport-center glyph is inside the native lattice under this zoom/pan.
   await renderer.render(span, input, () => frame.gpu);
   const center = await pixel(frame, 122, 118);
   expect(center[0]).toBeGreaterThan(center[1] + 80);
   expect(center[0]).toBeGreaterThan(180);
-  expect(await borrowed.read(64, span.sampleOffset * 16)).toEqual(before);
+  expect(await readSamples(context!, span, 4)).toEqual(before);
   expect(renderer.stats.readbackBytes).toBe(0);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 
 test('borrowed committed tracer span draws CSS-radius antialiased quads and remains byte-identical', async () => {
   const { renderer } = await setup(),
-    base = request(258, 129),
+    field = await vector(0.8),
+    base = request(field, 258, 129),
     frame = target(258),
     particleBuffer = context!.device.createBuffer({ size: 16, usage: ['storage', 'copy_src', 'copy_dst'] });
   buffers.push(particleBuffer);
@@ -489,7 +372,6 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
     before = await particleBuffer.read(16),
     input: FieldViewRequest = {
       ...base,
-      output: { object: 'v', kind: 'vector', output: 'velocity', meaning: 'velocity' },
       scalarPolicy: undefined,
       look: { ...base.look, shading: 'shadingNone' },
       flow: {
@@ -503,9 +385,8 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
         },
         particles,
       },
-    },
-    span = root([[0.8, 0]], 2, FIELD_GPU_SAMPLE_ABI.vectorKind);
-  await renderer.render(span, input, () => frame.gpu);
+    };
+  await renderer.render(field.root, input, () => frame.gpu);
   const center = await pixel(frame, 129, 129),
     outsideRadius = await pixel(frame, 140, 129);
   expect(center[1]).toBeGreaterThan(center[0] + 80);
@@ -517,11 +398,20 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
 
 test('unavailable numeric vectors suppress flow arrows without changing the shading-none background', async () => {
   const { renderer } = await setup(),
-    base = request(258, 129),
+    invalid = await craftedVector(
+      [
+        [0.8, 0],
+        [0.8, 0],
+        [0.8, 0],
+        [0.8, 0],
+      ],
+      undefined,
+      FIELD_GPU_SAMPLE_ABI.numericReject,
+    ),
+    base = request(invalid, 258, 129),
     frame = target(258),
     input: FieldViewRequest = {
       ...base,
-      output: { object: 'v', kind: 'vector', output: 'velocity', meaning: 'velocity' },
       scalarPolicy: undefined,
       look: { ...base.look, shading: 'shadingNone' },
       flow: {
@@ -534,9 +424,8 @@ test('unavailable numeric vectors suppress flow arrows without changing the shad
           tracerRadiusCss: 2,
         },
       },
-    },
-    invalid = root([[0.8, 0]], 2, FIELD_GPU_SAMPLE_ABI.vectorKind, FIELD_GPU_SAMPLE_ABI.numericReject);
-  await renderer.render(invalid, input, () => frame.gpu);
+    };
+  await renderer.render(invalid.root, input, () => frame.gpu);
   expect(await pixel(frame, 122, 118)).toEqual([16, 23, 37, 255]);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
   expect(renderer.stats.readbackBytes).toBe(0);
@@ -544,11 +433,11 @@ test('unavailable numeric vectors suppress flow arrows without changing the shad
 
 test('a tracer-enabled flow view without an attached particle span is a valid empty presentation', async () => {
   const { renderer } = await setup(),
-    base = request(35, 17.5),
+    field = await vector(0.8),
+    base = request(field, 35, 17.5),
     frame = target(35),
     input: FieldViewRequest = {
       ...base,
-      output: { object: 'v', kind: 'vector', output: 'velocity', meaning: 'velocity' },
       scalarPolicy: undefined,
       look: { ...base.look, shading: 'shadingNone' },
       flow: {
@@ -561,41 +450,44 @@ test('a tracer-enabled flow view without an attached particle span is a valid em
           tracerRadiusCss: 2,
         },
       },
-    },
-    span = root([[0.8, 0]], 2, FIELD_GPU_SAMPLE_ABI.vectorKind);
-  await renderer.render(span, input, () => frame.gpu);
+    };
+  await renderer.render(field.root, input, () => frame.gpu);
   expect(await pixel(frame, 17, 17)).toEqual([16, 23, 37, 255]);
 });
 
 test('private frames are reused across draws and aborts, and replaced when the raster changes', async () => {
   const { renderer } = await setup(),
-    scalar = root([
-      [0, 0],
-      [1, 0],
-      [1, 0],
-      [0, 0],
-    ]),
-    small = request(32),
+    field = await scalar([0, 1, 1, 0]),
+    lattice = field.root,
+    small = request(field, 32),
     smallTarget = target(32);
   for (let draw = 0; draw < 3; draw++) {
-    await renderer.render(scalar, small, () => smallTarget.gpu);
+    await renderer.render(lattice, small, () => smallTarget.gpu);
   }
   expect(renderer.stats.privateFrameAllocations).toBe(1);
-  renderer.abort(await renderer.stage(scalar, small));
-  await renderer.render(scalar, small, () => smallTarget.gpu);
+  renderer.abort(await renderer.stage(lattice, small));
+  await renderer.render(lattice, small, () => smallTarget.gpu);
   expect(renderer.stats.privateFrameAllocations).toBe(1);
   const largeTarget = target(64);
-  await renderer.render(scalar, request(64), () => largeTarget.gpu);
+  await renderer.render(lattice, request(field, 64), () => largeTarget.gpu);
   expect(renderer.stats.privateFrameAllocations).toBe(2);
 });
 
 test('world-space vectors retain their basis while a rotated lattice controls spatial sampling', async () => {
   const { renderer } = await setup(),
-    base = request(258, 129),
+    field = await craftedVector(
+      [
+        [8, 0],
+        [-8, 0],
+        [-8, 0],
+        [8, 0],
+      ],
+      { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 },
+    ),
+    base = request(field, 258, 129),
     frame = target(258),
     input: FieldViewRequest = {
       ...base,
-      output: { object: 'v', kind: 'vector', output: 'velocity', meaning: 'velocity' },
       scalarPolicy: undefined,
       look: { ...base.look, shading: 'shadingNone' },
       flow: {
@@ -608,22 +500,8 @@ test('world-space vectors retain their basis while a rotated lattice controls sp
           tracerRadiusCss: 2,
         },
       },
-    },
-    baseRoot = root(
-      [
-        [8, 0],
-        [-8, 0],
-        [-8, 0],
-        [8, 0],
-      ],
-      2,
-      FIELD_GPU_SAMPLE_ABI.vectorKind,
-    ),
-    span: FieldViewRoot = {
-      ...baseRoot,
-      frame: { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 },
     };
-  await renderer.render(span, input, () => frame.gpu);
+  await renderer.render(field.root, input, () => frame.gpu);
   // Cell (2, 1) and (2, 2) centers at device (107.5, 96.75) and (107.5, 161.25). Bilinear speed is 4/3 world per
   // second there, so arrows are 20.64 CSS px long: tips at x 86.86 and 128.14, with wings 12 device px back.
   expect(await redCount(frame, 258, 112, 97)).toBeGreaterThan(0);
@@ -639,12 +517,12 @@ test('world-space vectors retain their basis while a rotated lattice controls sp
 test('actual rotated vector producer presents its already-transformed world velocity once', async () => {
   const { renderer } = await setup(),
     producerFrame = { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 },
+    field = await vector(1.6, producerFrame),
     frame = target(258),
     input: FieldViewRequest = {
-      ...request(258, 129),
-      output: { object: 'producer', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+      ...request(field, 258, 129),
       scalarPolicy: undefined,
-      look: { ...request(258, 129).look, shading: 'shadingNone' },
+      look: { ...request(field, 258, 129).look, shading: 'shadingNone' },
       flow: {
         appearance: {
           arrows: true,
@@ -656,10 +534,7 @@ test('actual rotated vector producer presents its already-transformed world velo
         },
       },
     };
-  fieldEvaluator = createFieldWebGpu(context!);
-  const token = await fieldEvaluator.stage(prepareFieldWgsl(vectorProducer(producerFrame)));
-  fieldEvaluator.accept(token);
-  const span = fieldEvaluator.committedOutput(0);
+  const span = field.root;
   await renderer.render(span, input, () => frame.gpu);
   expect(span.frame).toEqual(producerFrame);
   expect(await redCount(frame, 258, 108, 96)).toBeGreaterThan(0);

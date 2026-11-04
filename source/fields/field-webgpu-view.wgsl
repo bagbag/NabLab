@@ -66,13 +66,10 @@ fn v_palette_position(value: f32) -> f32 {
 fn v_decode(encoded: vec3<f32>) -> vec3<f32> {
   return select(pow((encoded+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),encoded/12.92,encoded<=vec3<f32>(0.04045));
 }
-fn v_palette(value: f32) -> vec4<f32> {
-  return viewPalette[u32(clamp(floor(v_palette_position(value)*255.0+0.5),0.0,255.0))];
-}
 fn v_cyclic(angle: f32) -> vec4<f32> {
   let position=fract(angle/(2.0*3.141592653589793))*255.0;
   let low=u32(clamp(floor(position),0.0,255.0));
-  return mix(viewPalette[256u+low],viewPalette[256u+min(low+1u,255u)],clamp(position-f32(low),0.0,1.0));
+  return mix(viewPalette[low],viewPalette[min(low+1u,255u)],clamp(position-f32(low),0.0,1.0));
 }
 fn v_cell_samples(cell: vec2<u32>) -> array<FieldProgramSample,4> {
   let n=viewNumeric.n;
@@ -132,72 +129,7 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
   return vec4<f32>(vec2<f32>(f32((id<<1u)&2u),f32(id&2u))*2.0-1.0,0.0,1.0);
 }
 
-// The grid path: it reads committed lattice samples. Only tests that draw a lattice directly reach it.
-@fragment
-fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-  var color=view.background;
-  let world=v_world(position.xy);
-  if(!v_inside(world)) { return color; }
-  if(view.controls.x==0u && view.controls.y==0u) { return color; }
-  let raw=fg_bilinear_components(world,viewSampling);
-  let value=fg_project(raw,viewSampling);
-  let numeric=fg_project(raw,viewNumeric);
-  let mode=view.controls.x;
-  if(((raw.flags|value.flags|numeric.flags)&VIEW_NUMERIC_REJECT)!=0u) { return v_unavailable_sample(); }
-  if(!v_valid(raw)) { return color; }
-  if(mode==1u && v_valid(numeric) && numeric.components.x>=view.threshold.x) {
-    color=mix(color,vec4<f32>(57.0/255.0,188.0/255.0,156.0/255.0,1.0),155.0/255.0);
-  }
-  if(mode==2u && v_valid(value)) { color=v_palette(value.components.x); }
-  if(mode==3u && any(raw.components!=vec2<f32>(0.0))) {
-    // Projection is shared: density and phase configs are supplied by the host.
-    if(v_valid(value) && v_valid(numeric)) {
-      let strength=clamp((numeric.components.x-view.density.x)/(view.density.y-view.density.x),0.0,1.0);
-      color=mix(color,v_cyclic(value.components.x),strength);
-    }
-  }
-  if(mode==4u) {
-    var direction=raw.components; var valid=true;
-    if(viewSampling.nativeKind!=VIEW_VECTOR_KIND || viewSampling.projection!=0u) {
-      let gradient=v_scalar_world_gradient(world);
-      valid=gradient.valid;
-      direction=gradient.value;
-    }
-    let largest=max(abs(direction.x),abs(direction.y));
-    if(valid && largest>0.0 && all(abs(direction)<=vec2<f32>(0x1.fffffep+127))) {
-      // tanh already rounds to one in Float32 here; avoid squaring huge finite vectors.
-      var weight=1.0;
-      if(largest<16.0) { weight=tanh(length(direction)); }
-      let strength=select(smoothstep(0.0,0.08,weight),weight,view.density.w!=0.0);
-      color=mix(color,v_cyclic(atan2(direction.y,direction.x)),strength);
-    }
-  }
-  if(view.controls.y>0u) {
-    let css=position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
-    let lattice=v_lattice_uv(world)*f32(viewNumeric.n-1u);
-    let cell=min(vec2<u32>(floor(lattice)),vec2<u32>(viewNumeric.n-2u));
-    let samples=v_cell_samples(cell);
-    if(v_cell_valid(samples)) {
-      for(var i=0u;i<view.controls.y;i++) {
-        let level=mix(view.colors.x,view.colors.y,f32(i+1u)/f32(view.controls.y+1u));
-        let decision=ms_cell(v_values(samples),level,u32(view.density.z));
-        for(var segment=0u;segment<decision.segment_count;segment++) {
-          let start=select(decision.first_start,decision.second_start,segment==1u);
-          let end=select(decision.first_end,decision.second_end,segment==1u);
-          let a=v_css(v_lattice_world((vec2<f32>(cell)+start)/f32(viewNumeric.n-1u)));
-          let b=v_css(v_lattice_world((vec2<f32>(cell)+end)/f32(viewNumeric.n-1u)));
-          let distance=v_distance(css,a,b);
-          if((view.controls.z&8u)!=0u) {
-            if(distance<=view.threshold.z*0.5) { color=v_palette(level); }
-          } else if(distance<=view.threshold.z*0.5) { color=mix(color,vec4<f32>(238.0/255.0,245.0/255.0,1.0,1.0),0.6); }
-        }
-      }
-    }
-  }
-  return color;
-}
-
-// Grid lines and sample points of the analysis lattice, blended over whichever fragment drew the base.
+// Grid lines and sample points of the analysis lattice, drawn over the encoded art frame.
 @fragment
 fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   var color=vec4<f32>(0.0);
@@ -247,10 +179,6 @@ fn field_view_contour_coverage(vertex: FieldContourVertex) -> f32 {
   // One device pixel of soft edge at any DPR; the derivative comes before any branch.
   let coverage=clamp(0.5+(view.threshold.y*0.5-distanceCss)/max(fwidth(distanceCss),1e-6),0.0,1.0);
   return coverage;
-}
-@fragment
-fn field_view_contour_fragment(vertex: FieldContourVertex) -> @location(0) vec4<f32> {
-  return vec4<f32>(view.contour.rgb,view.contour.a*field_view_contour_coverage(vertex));
 }
 // In the linear scene frame, where its coverage reaches bloom through alpha as field lines' does.
 @fragment

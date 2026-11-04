@@ -80,8 +80,7 @@ code until each step lands.
   and is unknown where validity changes within the pixel quad. Source colors and Wave phase use the art
   fragment and keep per-leaf evaluation. Vector and complex roots draw through it too, with lines reading the
   numeric projection; scalar Direction takes its gradient from the fine slope. The worker builds this display
-  for every root, so no product path reaches `field_view_fragment` any more: only tests that draw a lattice
-  directly.
+  for every root and a view request requires it, so art is the only shading path.
 - **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope

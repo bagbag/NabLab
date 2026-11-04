@@ -1,28 +1,30 @@
-import type { Buffer, Texture } from 'vgpu/core';
+import type { Texture } from 'vgpu/core';
 // Focused scalar-gradient renderer GPU acceptance cases.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { identityCompositionFrame } from '../../composition';
+import type { CompositionFrame } from '../../composition';
 import { createLook } from '../../looks';
-import { FIELD_GPU_SAMPLE_ABI } from '../../runtime/field-gpu-layout';
 import {
   createFieldWebGpuView,
   fieldWebGpuViewWgsl,
   type FieldViewRequest,
-  type FieldViewRoot,
   type FieldWebGpuView,
 } from '../../runtime/field-webgpu-view';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
+import { paintedScalar, readSamples, type AnalyticField } from '../fixtures/field-analytic-view';
 
 let context: WebGpuContext | undefined, renderer: FieldWebGpuView | undefined;
-const buffers: Buffer[] = [],
-  textures: Texture[] = [];
+const textures: Texture[] = [],
+  fields: AnalyticField[] = [];
 afterEach(() => {
   renderer?.dispose();
   renderer = undefined;
-  for (const resource of [...buffers.splice(0), ...textures.splice(0)]) {
-    resource.destroy();
+  for (const texture of textures.splice(0)) {
+    texture.destroy();
+  }
+  for (const field of fields.splice(0)) {
+    field.dispose();
   }
   context?.dispose();
   context = undefined;
@@ -48,39 +50,22 @@ function target(width: number, height = width): Texture {
   textures.push(texture);
   return texture;
 }
-function root(
-  values: readonly (readonly [number, number])[],
-  frame = identityCompositionFrame,
-): FieldViewRoot {
-  const prefix = 17 ** 2,
-    n = 2,
-    bytes = new ArrayBuffer((prefix + n * n) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
-    data = new DataView(bytes);
-  for (let i = 0; i < prefix + n * n; i++) {
-    const value = i < prefix ? [0, 0] : values[i - prefix];
-    data.setFloat32(i * 16, value[0], true);
-    data.setFloat32(i * 16 + 4, value[1], true);
-    data.setUint32(i * 16 + 8, FIELD_GPU_SAMPLE_ABI.nativeValid, true);
-    data.setUint32(i * 16 + 12, FIELD_GPU_SAMPLE_ABI.scalarKind, true);
-  }
-  const buffer = context!.device.createBuffer({
-    size: bytes.byteLength,
-    usage: ['storage', 'copy_dst', 'copy_src'],
-  });
-  buffer.write(bytes);
-  buffers.push(buffer);
-  return { buffer: buffer.gpu, sampleOffset: prefix, n, kind: FIELD_GPU_SAMPLE_ABI.scalarKind, frame };
+async function root(values: readonly number[], frame?: CompositionFrame): Promise<AnalyticField> {
+  const field = await paintedScalar(context!, values, frame);
+  fields.push(field);
+  return field;
 }
-function request(width: number, cssWidth = width): FieldViewRequest {
+function request(field: AnalyticField, width: number, cssWidth = width): FieldViewRequest {
   return {
-    output: { object: 'scalar', kind: 'scalar', output: 'value' },
+    output: field.ref,
+    analyticDisplay: field.analyticDisplay,
     look: {
       ...createLook('color-field', createScene('droplets', 1)),
       shading: 'shadingNone',
       gradient: true,
     },
     scalarPolicy: {
-      output: { object: 'scalar', kind: 'scalar', output: 'value' },
+      output: field.ref,
       threshold: 0,
       bounds: { min: -1, max: 1 },
       ambiguity: 'center',
@@ -116,23 +101,16 @@ async function brightPixels(
 test('rotated scalar lattice draws resident linear-gradient arrows in the covector world direction', async () => {
   const view = await setup(),
     texture = target(129),
-    span = root(
-      [
-        [0, 0],
-        [0.5, 0],
-        [0, 0],
-        [0.5, 0],
-      ],
-      { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 },
-    ),
-    before = await buffers[0].read(64, span.sampleOffset * 16);
-  await view.render(span, request(129), () => texture.gpu);
+    field = await root([0, 0.5, 0, 0.5], { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 }),
+    span = field.root,
+    before = await readSamples(context!, span, 4);
+  await view.render(span, request(field, 129), () => texture.gpu);
   const points = await brightPixels(texture, 129, 1, 48, 12),
     width = Math.max(...points.map((point) => point.x)) - Math.min(...points.map((point) => point.x)),
     height = Math.max(...points.map((point) => point.y)) - Math.min(...points.map((point) => point.y));
   expect(points.length).toBeGreaterThan(0);
   expect(height).toBeGreaterThan(width);
-  expect(await buffers[0].read(64, span.sampleOffset * 16)).toEqual(before);
+  expect(await readSamples(context!, span, 4)).toEqual(before);
   expect(view.stats.fieldMaterializeCount).toBe(0);
   expect(view.stats.readbackBytes).toBe(0);
   expect(view.stats.nativeCpuSamples).toBe(0);
@@ -143,27 +121,12 @@ test('legacy weak-gradient cutoff suppresses arrows while a visible gradient rem
     weakTexture = target(129),
     fadedTexture = target(129),
     visibleTexture = target(129),
-    weak = root([
-      [0, 0],
-      [0.01, 0],
-      [0, 0],
-      [0.01, 0],
-    ]),
-    faded = root([
-      [0, 0],
-      [0.35, 0],
-      [0, 0],
-      [0.35, 0],
-    ]),
-    visible = root([
-      [0, 0],
-      [0.5, 0],
-      [0, 0],
-      [0.5, 0],
-    ]);
-  await view.render(weak, request(129), () => weakTexture.gpu);
-  await view.render(faded, request(129), () => fadedTexture.gpu);
-  await view.render(visible, request(129), () => visibleTexture.gpu);
+    weak = await root([0, 0.01, 0, 0.01]),
+    faded = await root([0, 0.35, 0, 0.35]),
+    visible = await root([0, 0.5, 0, 0.5]);
+  await view.render(weak.root, request(weak, 129), () => weakTexture.gpu);
+  await view.render(faded.root, request(faded, 129), () => fadedTexture.gpu);
+  await view.render(visible.root, request(visible, 129), () => visibleTexture.gpu);
   const weakPoints = await brightPixels(weakTexture, 129, 1, 48, 12),
     fadedPoints = await brightPixels(fadedTexture, 129, 1, 48, 12),
     visiblePoints = await brightPixels(visibleTexture, 129, 1, 48, 12);
@@ -182,14 +145,9 @@ test('gradient glyph geometry stays in CSS pixels across DPR', async () => {
   const view = await setup(),
     one = target(129),
     two = target(258),
-    span = root([
-      [0, 0],
-      [0.5, 0],
-      [0, 0],
-      [0.5, 0],
-    ]);
-  await view.render(span, request(129, 129), () => one.gpu);
-  await view.render(span, request(258, 129), () => two.gpu);
+    field = await root([0, 0.5, 0, 0.5]);
+  await view.render(field.root, request(field, 129, 129), () => one.gpu);
+  await view.render(field.root, request(field, 258, 129), () => two.gpu);
   const atOne = await brightPixels(one, 129, 1, 48, 12),
     atTwo = await brightPixels(two, 258, 2, 48, 12),
     cssWidth = (points: readonly { x: number }[], dpr: number) =>

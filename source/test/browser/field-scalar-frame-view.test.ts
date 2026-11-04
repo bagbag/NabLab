@@ -1,25 +1,24 @@
 import type { Buffer, Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { identityCompositionFrame } from '../../composition';
 import { createLook } from '../../looks';
-import { fieldPalette, paletteIndex } from '../../palettes';
-import { FIELD_GPU_SCALAR_FRAME_ABI, FIELD_GPU_SAMPLE_ABI } from '../../runtime/field-gpu-layout';
+import { FIELD_GPU_SCALAR_FRAME_ABI } from '../../runtime/field-gpu-layout';
 import type { FieldGpuScalarFrame } from '../../runtime/field-webgpu-queries';
-import {
-  createFieldWebGpuView,
-  type FieldWebGpuView,
-  type FieldViewRoot,
-} from '../../runtime/field-webgpu-view';
+import { createFieldWebGpuView, type FieldWebGpuView } from '../../runtime/field-webgpu-view';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
+import { paintedScalar, expectPaletteBlend, type AnalyticField } from '../fixtures/field-analytic-view';
 
-let context: WebGpuContext | undefined, renderer: FieldWebGpuView | undefined;
+let context: WebGpuContext | undefined,
+  renderer: FieldWebGpuView | undefined,
+  field: AnalyticField | undefined;
 const buffers: Buffer[] = [],
   textures: Texture[] = [];
 afterEach(() => {
   renderer?.dispose();
   renderer = undefined;
+  field?.dispose();
+  field = undefined;
   for (const buffer of buffers.splice(0)) {
     buffer.destroy();
   }
@@ -33,23 +32,8 @@ afterEach(() => {
 test('GPU scalar policy patches field/threshold ranges and preserves fixed palette boost', async () => {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
-  const data = new ArrayBuffer(4 * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
-    samples = new DataView(data);
-  for (let i = 0; i < 4; i++) {
-    samples.setFloat32(i * 16, 0.3, true);
-    samples.setUint32(i * 16 + 8, FIELD_GPU_SAMPLE_ABI.nativeValid, true);
-    samples.setUint32(i * 16 + 12, FIELD_GPU_SAMPLE_ABI.scalarKind, true);
-  }
-  const rootBuffer = context.device.createBuffer({ size: data.byteLength, usage: ['storage', 'copy_dst'] });
-  rootBuffer.write(data);
-  buffers.push(rootBuffer);
-  const root: FieldViewRoot = {
-    buffer: rootBuffer.gpu,
-    sampleOffset: 0,
-    n: 2,
-    kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
-    frame: identityCompositionFrame,
-  };
+  field = await paintedScalar(context, [0.3, 0.3, 0.3, 0.3]);
+  const root = field.root;
   const effectiveBytes = new ArrayBuffer(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes),
     effectiveView = new DataView(effectiveBytes);
   effectiveView.setFloat32(0, 0.5, true);
@@ -74,7 +58,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   });
   statisticsBuffer.write(statisticsBytes);
   buffers.push(statisticsBuffer);
-  const output = { object: 'a', kind: 'scalar' as const, output: 'value' as const },
+  const output = field.ref,
     scalarFrame: FieldGpuScalarFrame = {
       input: { root, selection: { kind: 'scalar', output: 'value' } },
       effective: effectiveBuffer.gpu,
@@ -91,6 +75,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
     raster = { cssWidth: 33, cssHeight: 33, width: 33, height: 33 },
     base = {
       output,
+      analyticDisplay: field.analyticDisplay,
       look: { ...createLook('color-field', createScene('droplets', 1)), palette: 'viridis' },
       scalarPolicy: { output, threshold: 0, bounds: { min: -1, max: 1 }, ambiguity: 'high' as const },
       colorBounds: { min: -1, max: 1 },
@@ -111,8 +96,8 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   };
   await renderer.render(root, base, () => target.gpu);
   const fieldColor = await center();
-  const viridis = fieldPalette('viridis').rgba;
-  expect(fieldColor).toEqual(Array.from(viridis.slice(128 * 4, 128 * 4 + 4)));
+  // The statistics put 0.3 mid-range, between entries 127 and 128.
+  expectPaletteBlend(fieldColor, 'viridis', 127.5);
 
   await renderer.render(
     root,
@@ -171,10 +156,8 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
     colorBoost: 0.5,
   };
   await renderer.render(root, { ...base, look: fixedLook }, () => target.gpu);
-  const fixedExpectedIndex = paletteIndex(0.3, -1, 1, 'viridis', 0.5);
-  expect(await center()).toEqual(
-    Array.from(viridis.slice(fixedExpectedIndex * 4, fixedExpectedIndex * 4 + 4)),
-  );
+  const boost = 10 ** (2 * 0.5) - 1;
+  expectPaletteBlend(await center(), 'viridis', (Math.asinh(boost * 0.65) / Math.asinh(boost)) * 255);
   const strictImage = new Uint8Array(await target.read({ mipLevel: 0, region: 'all' })),
     nativeTarget = context.device.createTexture({
       kind: '2d',
@@ -206,6 +189,6 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   const acceptedPixels = await center();
   await expect(
     renderer.render(root, { ...base, look: { ...base.look, shading: 'mix' } }, () => target.gpu),
-  ).rejects.toThrow(/contribution hook/);
+  ).rejects.toThrow(/authored diagnostic membership/);
   expect(await center()).toEqual(acceptedPixels);
 });
