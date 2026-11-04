@@ -531,7 +531,7 @@ test('ordered subtraction preserves the disabled first zero, all methods emit fi
       expect(prepared.code).toContain('rest3=fp_add(rest3,o3_2)');
       expect(prepared.code).toContain('fp_add(o3_0,FpValue(-rest3.components');
     }
-    expect(prepared.code).toContain('gain * shifted, legacy');
+    expect(prepared.code).toContain('gain * (raw.components.x + offset), legacy');
     expect(prepared.code).toContain('legacy && !(abs(value) <= 1000000.0)');
   }
 });
@@ -595,7 +595,6 @@ test('unselected validation instructions reject before cancellation while unrela
   expect(a).toContain('v2.rejected');
   expect(b).not.toContain('v2');
   expect(value.sampleCount).toBe(13);
-  expect(value.code).toContain('fp_productOverflows(a.components.x, b.components.x)');
 });
 
 test('resident painted/custom spans remain metadata-only and custom code never enters WGSL', () => {

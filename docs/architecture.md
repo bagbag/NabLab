@@ -73,9 +73,7 @@ code until each step lands.
   floor alone never decides. The threshold fill's soft edge obeys the same check; without a real crossing, a
   pixel takes the hard value test. Lines fade where level spacing nears line width. Glow for both contour
   modes comes from bloom of line emission (lead call awaiting ratification). Lines also fade as the slope
-  nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly in
-  Direct; in Scaled the slope on such a tail reads the next, far larger texel, so the line stays until the
-  values stop crossing. Direct art is built (`fields/field-art.wgsl`); until `fx-z8g` the Contour overlay on
+  nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly. Direct art is built (`fields/field-art.wgsl`); until `fx-z8g` the Contour overlay on
   art Looks is this field line, and marching squares draws only with the old fragment.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
   separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
@@ -271,7 +269,13 @@ Apply authored edits/replacements and custom or evolving-state advances transact
 generation until candidate validation succeeds, including intermediate-node limits. Stage evolving state,
 motion and random state as well as resources. Bound pending jobs, buffers, shaders, trails, probes and
 instrumentation. Dispose failed/superseded resources after their last use. Pose, gain and ordinary parameter
-changes update numeric inputs without recompiling shaders.
+changes update numeric inputs without recompiling shaders. Adding or removing a source or changing a formula
+kind changes the generated program, so it compiles anew.
+
+The user's rule, 2026-11-04: we don't need to protect against unrealistic inputs. Code and tests carry no guards
+for them. Field programs check a result for finiteness where they produce a value, not before each step: guards
+on every sum and product made Metal compile for up to tens of seconds, because its compiler inlines them at each
+call site (`fx-re4.22`).
 
 For admitted built-in stateless animation, the new main submits without a per-frame CPU numeric
 acceptance/readback barrier. Invalid samples remain unavailable and are reported through captured diagnostics;

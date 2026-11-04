@@ -423,8 +423,6 @@ struct FpWords { data: array<u32>, }
 fn fp_u(offset:u32)->u32 { return fieldParams.data[offset]; }
 fn fp_f(offset:u32)->f32 { return bitcast<f32>(fp_u(offset)); }
 fn fp_affine(p:vec2<f32>,base:u32)->FpValue {
-  if(fp_productOverflows(fp_f(base),p.x)||fp_productOverflows(fp_f(base+3u),p.x)
-      ||fp_productOverflows(fp_f(base+1u),p.y)||fp_productOverflows(fp_f(base+4u),p.y)) { return fp_unavailable(1u); }
   let x=fp_pair(vec2<f32>(fp_f(base),fp_f(base+3u))*p.x);
   let y=fp_pair(vec2<f32>(fp_f(base+1u),fp_f(base+4u))*p.y);
   return fp_add(fp_add(x,y),fp_pair(vec2<f32>(fp_f(base+2u),fp_f(base+5u))));
