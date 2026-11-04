@@ -61,10 +61,15 @@ test('actual native view render publishes its own finite surface-stamped GPU spa
 
   const sample = await result;
   expect(sample.stamp).toEqual(stamp);
-  expect(sample.status).toBe('complete');
-  expect(sample.droppedPasses).toBe(0);
-  expect(sample.spans).toHaveLength(1);
-  expect(sample.spans[0].label).toBe('view.render.primary');
-  expect(Number.isFinite(sample.spans[0].milliseconds)).toBe(true);
-  expect(sample.spans[0].milliseconds).toBeGreaterThanOrEqual(0);
+  // The art pass (view.render) and the compose pass each publish a span. Firefox's timestamp clock can
+  // report a pass end before its start; the profiler then counts that pass as dropped instead of publishing it.
+  expect(sample.status).toBe(sample.droppedPasses === 0 ? 'complete' : 'partial');
+  expect(sample.spans.length + sample.droppedPasses).toBe(2);
+  const labels = sample.spans.map((span) => span.label);
+  expect(labels).toContain('view.render.primary');
+  expect(labels.every((label) => ['view.render.primary', 'view.compose.primary'].includes(label))).toBe(true);
+  for (const span of sample.spans) {
+    expect(Number.isFinite(span.milliseconds)).toBe(true);
+    expect(span.milliseconds).toBeGreaterThanOrEqual(0);
+  }
 });

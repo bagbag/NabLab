@@ -77,7 +77,15 @@ test('actual worker acknowledges field publication while its profiler staging ma
   if (publication.kind !== 'result' || publication.result.kind !== 'commit') {
     throw Error(`Expected a strict field commit, received ${JSON.stringify(publication)}`);
   }
-  expect(messages.some((message) => message.kind === 'gpu-timing')).toBe(false);
+  // Frames that cannot get a staging buffer while the map is held report 'dropped' without spans; no
+  // measured sample may arrive before release.
+  expect(
+    messages.some(
+      (message) =>
+        message.kind === 'gpu-timing' &&
+        (message.sample.status !== 'dropped' || message.sample.spans.length > 0),
+    ),
+  ).toBe(false);
 
   worker.postMessage({ kind: 'test-release-profile-maps' });
   const timing = await waitForMessage(

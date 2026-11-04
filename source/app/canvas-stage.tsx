@@ -307,6 +307,20 @@ export function CanvasStage({
         if (gesture.current || !surfaceView) {
           return;
         }
+        const selectMarkerAt = (pointer: {
+          clientX: number;
+          clientY: number;
+          shiftKey: boolean;
+          ctrlKey: boolean;
+          metaKey: boolean;
+        }) => {
+          const selected = hitSourceMarker(markers!, view!, logicalPoint(pointer.clientX, pointer.clientY));
+          if (selected) {
+            controller.selectObject(selected, {
+              extend: pointer.shiftKey || pointer.ctrlKey || pointer.metaKey,
+            });
+          }
+        };
         const workspace = controller.workspace.value;
         const latestInteractionKey = `${sceneKey}:${selectedOutputKey}:${workspace.tool}:${controller.replacementPending.value}`;
         if (lineStartKey.current !== latestInteractionKey) {
@@ -447,6 +461,10 @@ export function CanvasStage({
             }
             return;
           }
+          // A selection makes the handle plan exist, so a press that misses every handle still picks a marker.
+          if (surface === 'primary' && markers && view) {
+            selectMarkerAt(event);
+          }
         } else if (
           workspace.tool === 'edit' &&
           surface === 'primary' &&
@@ -455,12 +473,7 @@ export function CanvasStage({
           view &&
           !controller.replacementPending.value
         ) {
-          const selected = hitSourceMarker(markers, view, logicalPoint(event.clientX, event.clientY));
-          if (selected) {
-            controller.selectObject(selected, {
-              extend: event.shiftKey || event.ctrlKey || event.metaKey,
-            });
-          }
+          selectMarkerAt(event);
         } else if (
           controller.acceptedView.workspace.experiments.active === 'painted' &&
           workspace.tool === 'edit' &&

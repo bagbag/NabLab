@@ -398,7 +398,9 @@ export class MainController {
     })();
     void this.ready.catch(() => undefined);
   }
+  private rejectionPending = false;
   private reportError(error: unknown) {
+    this.rejectionPending = true;
     this.error.value = error instanceof Error ? error.message : String(error);
     this.status.value = 'Paused after rejected intent';
     this.workspace.value = {
@@ -1771,6 +1773,7 @@ export class MainController {
       this.committed.value = result;
       this.acceptSubmittedViews(result.submittedViews);
       this.reevaluateRecipeSnapshots();
+      this.rejectionPending = false;
       this.error.value = result.drawErrors.map((error) => error.message).join('; ');
       this.status.value = result.drawErrors.length ? 'Field accepted; view needs attention' : 'Ready';
       const now = performance.now();
@@ -1804,8 +1807,12 @@ export class MainController {
       }
       this.acceptSubmittedViews(result.submittedViews);
       this.reevaluateRecipeSnapshots();
-      this.error.value = result.drawErrors.map((error) => error.message).join('; ');
-      this.status.value = result.drawErrors.length ? 'Field accepted; view needs attention' : 'Ready';
+      // Accepting the pause that follows a rejected intent must not erase that intent's message.
+      if (!this.rejectionPending || result.drawErrors.length) {
+        this.error.value = result.drawErrors.map((error) => error.message).join('; ');
+        this.status.value = result.drawErrors.length ? 'Field accepted; view needs attention' : 'Ready';
+      }
+      this.rejectionPending = false;
       this.probes.reconcileInspection();
       this.labels.reconcile();
       this.probes.reconcile();

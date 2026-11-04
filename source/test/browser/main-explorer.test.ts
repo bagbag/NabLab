@@ -438,7 +438,9 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
   expect(initialValues).toEqual([1, 0, 0, 1]);
   const paintStage = host.querySelector<HTMLElement>('.explorer-stage')!;
   const paintBounds = paintStage.getBoundingClientRect();
+  // The floating drawer's inset shifts the scene, so the transform needs the live raster's insets.
   const transform = createViewTransform(controller.workspace.value.camera, {
+    ...controller.raster.value,
     cssWidth: paintBounds.width,
     cssHeight: paintBounds.height,
     width: canvas.width,
