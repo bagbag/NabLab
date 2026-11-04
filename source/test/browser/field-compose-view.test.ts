@@ -104,8 +104,8 @@ async function setup() {
       frame,
     }),
     prepared = prepareFieldProgram(program, fields, createSpatialState(fields.root), []);
-  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared)));
-  const root = evaluator.committedOutput(0),
+  await evaluator.evaluate(prepareFieldWgsl(prepared));
+  const root = evaluator.output(0),
     preparation = prepareFieldDisplayWgsl(prepared, 0);
   const look = createLook('color-field');
   const request = (dither: boolean, raster = size, grid = false): FieldViewRequest => ({
@@ -118,11 +118,10 @@ async function setup() {
       overlays: { ...look.overlays, grid, points: false, contour: false },
     },
     colorBounds: { min: 0, max: 1 },
-    numericBounds: { min: 0, max: 1 },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth: raster, cssHeight: raster, width: raster, height: raster },
     dither,
-    analyticDisplay: { root, preparation, parameters: evaluator!.committedParameters(), sources: [] },
+    analyticDisplay: { root, preparation, parameters: evaluator!.parameters(), sources: [] },
   });
   const draw = async (input: FieldViewRequest) => {
     const texture = context!.device.createTexture({
@@ -278,7 +277,6 @@ function lined(
   return {
     ...input,
     contourMode,
-    numericBounds: bounds,
     scalarPolicy: {
       output: input.output as Extract<FieldViewRequest['output'], { kind: 'scalar' }>,
       threshold,

@@ -123,10 +123,9 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
     prepared = prepareFieldProgram(program, document, state, []),
     membership = prepareFieldScalarDiagnostics(document, admitted, program, 0),
     waveMembership = prepareFieldWavePhaseDiagnostics(document, admitted, program, 0),
-    display = prepareFieldDisplayWgsl(prepared, 0, membership, waveMembership),
-    token = await evaluator.stage(prepareFieldWgsl(prepared));
-  evaluator.accept(token);
-  const root = evaluator.committedOutput(0),
+    display = prepareFieldDisplayWgsl(prepared, 0, membership, waveMembership);
+  await evaluator.evaluate(prepareFieldWgsl(prepared));
+  const root = evaluator.output(0),
     texture = context.device.createTexture({
       kind: '2d',
       size: [65, 65],
@@ -137,7 +136,7 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
   const analyticDisplay = {
       root,
       preparation: display,
-      parameters: evaluator.committedParameters(),
+      parameters: evaluator.parameters(),
       sources: [{ id: plane.id }, { id: radial.id }, { id: 'ignored-offset' }],
       wavePhaseDiagnostics: display.wavePhaseDiagnostics,
     },
@@ -187,19 +186,6 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
       255,
     ];
   phasePixel.forEach((value, index) => expect(Math.abs(value - expected[index]!)).toBeLessThanOrEqual(3));
-
-  const nativeTexture = context.device.createTexture({
-    kind: '2d',
-    size: [65, 65],
-    format: context.capabilities.canvasFormat,
-    usage: ['copy_src', 'render_attachment'],
-  });
-  resources.push(nativeTexture);
-  const beforeNative = renderer.stats;
-  await renderer.renderNative(root, request, () => nativeTexture.gpu);
-  expect(await pixel(nativeTexture, x, y)).toEqual(phasePixel);
-  expect(renderer.stats.privateFrameAllocations).toBe(beforeNative.privateFrameAllocations);
-  expect(renderer.stats.presentationCopies).toBe(beforeNative.presentationCopies);
 
   await renderer.render(root, { ...request, look: { ...look, shading: 'heatmap' } }, () => texture.gpu);
   expect(await pixel(texture, x, y)).not.toEqual(phasePixel);

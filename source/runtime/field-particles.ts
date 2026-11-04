@@ -22,8 +22,7 @@ export type FieldParticleInspection = Readonly<{
 }>;
 
 /**
- * Gradient particles of one renderer. Their state is view state outside any candidate: an aborted stage can at most
- * move them one step early, which nothing can observe. They read no GPU results back, so frames stay on the native path.
+ * Gradient particles of one renderer, as view state. They read no GPU results back, so frames never wait on them.
  */
 export type FieldParticles = Readonly<{
   /** Compiles the step for this art program; a new program starts the particles over. */

@@ -46,6 +46,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
         reconstruction: { kind: 'component-bilinear', components: 1 },
         validity: 'finite',
       },
+      appearanceAvailability: { sourceColors: null, wavePhase: null },
     }));
 }
 

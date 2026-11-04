@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
-import type { FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import type { FieldObjectDefinition } from '../model/field-document';
 import type { FieldGeneration } from '../model/field-generation';
 import type {
-  FieldSessionPublication,
+  FieldSessionCommit,
   FieldSessionObserveSpec,
   FieldSessionReply,
   FieldSessionRequest,
@@ -12,13 +12,9 @@ import type {
 
 const render = vi.hoisted(() => ({
   gate: undefined as Promise<void> | undefined,
-  gateSurface: undefined as number | undefined,
   layouts: [] as unknown[],
   presented: [] as string[],
   stages: [] as { surface: number; root: unknown; request: any }[],
-  stageStarts: [] as { surface: number; raster: any }[],
-  renderedRasters: [] as { surface: number; raster: any }[],
-  presentedRasters: [] as { surface: number; staged: any; target: any }[],
   events: [] as string[],
   viewsCreated: 0,
   failMix: false,
@@ -29,61 +25,32 @@ const render = vi.hoisted(() => ({
   observationError: undefined as Error | undefined,
   sampleCaptures: [] as any[],
   cellCaptures: [] as any[],
-  rejectStrict: false,
-  rejectFlow: false,
-  rejectFlowAccept: false,
-  nativePreparation: undefined as any,
+  preparation: undefined as any,
   queryCalls: [] as { input: any; config: any; identity: any; prior?: any }[],
-  committedParameters: undefined as unknown,
-  committedInput: undefined as unknown,
 }));
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {
-    let committed: any;
+    const spans = new Map<number, unknown>();
     return {
       stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-      async stage() {
-        render.events.push('field-stage');
-        if (render.rejectStrict) {
-          throw Error('Injected strict field rejection');
-        }
-        return {
-          parameters: { kind: 'candidate-parameters' },
-          spans: new Map<number, unknown>(),
-        };
+      async evaluate(preparation: any) {
+        render.preparation = preparation;
+        render.events.push('field-evaluate');
+        spans.clear();
       },
-      async stageNativeFrame(preparation: any) {
-        render.nativePreparation = preparation;
-        render.events.push('field-native-stage');
-        return { parameters: {}, spans: new Map<number, unknown>() };
+      parameters() {
+        return { kind: 'parameters' };
       },
-      candidateParameters(candidate: any) {
-        return candidate.parameters;
-      },
-      candidateOutputSpan(candidate: any, rootIndex: number) {
-        let span = candidate.spans.get(rootIndex);
+      output(rootIndex: number) {
+        let span = spans.get(rootIndex);
         if (!span) {
           span = { rootIndex, sampleOffset: rootIndex * 4 };
-          candidate.spans.set(rootIndex, span);
+          spans.set(rootIndex, span);
         }
         return span;
-      },
-      accept(candidate: any) {
-        committed = candidate;
-        render.committedParameters = candidate.parameters;
-        render.events.push('field-accept');
-      },
-      abort() {
-        render.events.push('field-abort');
-      },
-      committedParameters() {
-        return committed?.parameters;
-      },
-      committedOutput(rootIndex: number) {
-        return committed?.spans.get(rootIndex);
       },
       dispose() {},
     };
@@ -92,18 +59,14 @@ vi.mock('../runtime/field-webgpu', () => ({
 vi.mock('../runtime/field-webgpu-queries', async () => {
   const { workerScalarFrameMock } = await import('./fixtures/worker-scalar-frame-mock');
   return {
+    validateScalarFrameConfig: () => undefined,
     createFieldWebGpuQueries: async () => {
       const query = workerScalarFrameMock(render.events);
-      const native = query.updateNativeScalarFrame.bind(query),
-        stage = query.stageScalarFrame.bind(query),
+      const update = query.updateScalarFrame.bind(query),
         read = query.readCapture.bind(query);
-      query.updateNativeScalarFrame = async (prior, input, config, identity) => {
+      query.updateScalarFrame = async (input, config, identity, prior) => {
         render.queryCalls.push({ input, config, identity, prior });
-        return native(prior, input, config, identity);
-      };
-      query.stageScalarFrame = async (input, config, identity, prior) => {
-        render.queryCalls.push({ input, config, identity, prior });
-        return stage(input, config, identity, prior);
+        return update(input, config, identity, prior);
       };
       query.readCapture = async (capture) => {
         render.events.push('controls-read-start');
@@ -163,48 +126,9 @@ vi.mock('../runtime/field-webgpu-view', () => ({
           throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
         }
         render.stages.push({ surface, root, request });
-        render.renderedRasters.push({ surface, raster: request.raster });
         render.events.push('view-render');
         render.presented.push(request.look.shading);
       },
-      async renderNative(root: unknown, request: any) {
-        render.events.push('view-native');
-        return this.render(root, request);
-      },
-      async stage(root: unknown, request: any) {
-        render.stageStarts.push({ surface, raster: request.raster });
-        if (render.gateSurface === undefined || render.gateSurface === surface) {
-          await render.gate;
-        }
-        if (request.look.shading === 'mix' && render.failMix) {
-          throw Error('Injected Source colors view failure');
-        }
-        if (request.look.shading === 'mix' && !request.analyticDisplay) {
-          throw Error('Source colors are not materialized');
-        }
-        if (
-          request.look.shading === 'mix' &&
-          request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false
-        ) {
-          throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
-        }
-        render.stages.push({ surface, root, request });
-        render.events.push('view-stage');
-        return { shading: request.look.shading, raster: request.raster };
-      },
-      async present(candidate: { shading: string; raster: any }, target: () => any) {
-        const texture = target();
-        render.presentedRasters.push({
-          surface,
-          staged: candidate.raster,
-          target: { width: texture.width, height: texture.height },
-        });
-        if (candidate.raster.width !== texture.width || candidate.raster.height !== texture.height) {
-          throw Error('Staged raster does not match the presentation target');
-        }
-        render.presented.push(candidate.shading);
-      },
-      abort() {},
       dispose() {},
     };
   },
@@ -213,23 +137,12 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../runtime/field-webgpu-inputs')>()),
   createFieldWebGpuInputs: () => ({
     stats: { inputUploadBytes: 0, liveBuffers: 0 },
-    async stage(layout: unknown) {
+    upload(layout: unknown) {
       render.layouts.push(layout);
-      render.events.push('input-stage');
-      return { buffer: { kind: 'candidate-input' } };
+      render.events.push('input-upload');
     },
-    candidateBuffer(candidate: any) {
-      return candidate.buffer;
-    },
-    committedBuffer() {
-      return render.committedInput;
-    },
-    accept(candidate: any) {
-      render.committedInput = candidate.buffer;
-      render.events.push('input-accept');
-    },
-    abort() {
-      render.events.push('input-abort');
+    buffer() {
+      return undefined;
     },
     dispose() {},
   }),
@@ -251,11 +164,8 @@ vi.mock('../runtime/flow-webgpu', () => ({
     };
     return {
       stats: {
-        stageCount: 0,
-        acceptCount: 0,
         resetPasses: 0,
         integrationPasses: 0,
-        validationPasses: 0,
         compileCount: 0,
         parameterUploadBytes: 0,
         readbackBytes: 0,
@@ -267,36 +177,15 @@ vi.mock('../runtime/flow-webgpu', () => ({
         particleReadbackBytes: 0,
         trailBytes: 0,
       },
-      async stageReset() {
-        return {};
-      },
-      async stageEdit() {
-        return {};
-      },
-      async stageAdvance() {
+      async reset() {},
+      async edit() {},
+      async advance() {
         render.events.push('flow-advance');
-        if (render.rejectFlow) {
-          throw Error('Injected Flow rejection');
-        }
-        return {};
       },
-      candidateMetadata() {
+      metadata() {
         return metadata;
       },
-      candidateOutput() {
-        return undefined;
-      },
-      accept() {
-        if (render.rejectFlowAccept) {
-          throw Error('flow accept failed');
-        }
-        return metadata;
-      },
-      abort() {},
-      committedMetadata() {
-        return metadata;
-      },
-      committedOutput() {
+      output() {
         return undefined;
       },
       dispose() {},
@@ -334,13 +223,11 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFl
   replies.length = 0;
   render.events.length = 0;
   render.stages.length = 0;
-  render.stageStarts.length = 0;
   render.queryCalls.length = 0;
   render.layouts.length = 0;
   render.presented.length = 0;
   render.viewsCreated = 0;
   render.gate = undefined;
-  render.gateSurface = undefined;
   render.failMix = false;
   render.controlsGate = gate;
   render.controlsError = undefined;
@@ -348,9 +235,6 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFl
   render.observationError = undefined;
   render.sampleCaptures.length = 0;
   render.cellCaptures.length = 0;
-  render.rejectStrict = false;
-  render.rejectFlowAccept = false;
-  render.rejectFlow = false;
   render.allowFlow = allowFlow;
   owner = {
     postMessage(value) {
@@ -399,13 +283,10 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFl
   }
   return { ...initial, generation: loaded.result.generation };
 }
-async function advance(id: number, basis: FieldGeneration): Promise<FieldSessionPublication> {
+async function advance(id: number, basis: FieldGeneration): Promise<FieldSessionCommit> {
   send({ kind: 'command', session: 1, id, basis, command: { kind: 'advance', ticks: 1 } });
   const value = await reply(id);
-  if (
-    value.kind !== 'result' ||
-    (value.result.kind !== 'commit' && value.result.kind !== 'frame-submitted')
-  ) {
+  if (value.kind !== 'result' || value.result.kind !== 'commit') {
     throw Error(`Missing frame: ${JSON.stringify(value)}`);
   }
   return value.result;
@@ -439,20 +320,6 @@ function withFlow(enabled: boolean) {
   };
   return recipe;
 }
-function withCustom() {
-  const recipe = initialMainRecipe();
-  let changed = false;
-  function visit(node: FieldObjectDefinition): FieldObjectDefinition {
-    if (!changed && node.kind === 'field' && node.producer.kind === 'influence') {
-      changed = true;
-      return { ...node, producer: { ...node.producer, formula: 'custom', code: '() => .25' } };
-    }
-    return node.kind === 'group' ? { ...node, children: node.children.map(visit) } : node;
-  }
-  recipe.document = { ...recipe.document, root: visit(recipe.document.root) as FieldGroupDefinition };
-  return recipe;
-}
-
 function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessionObserveSpec {
   const output = initial.workspace.modes.living.primary.output;
   const loaded = replies.find((value) => value.kind === 'result' && value.id === 1);
@@ -472,57 +339,6 @@ function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessi
     points: Array.from({ length: 289 }, (_, i) => [i % 17, Math.floor(i / 17)] as const),
   };
 }
-
-test('a failed private reactivation retains the dormant GPU policy token for the next stage', async () => {
-  const recipe = initialMainRecipe();
-  recipe.workspace = {
-    ...recipe.workspace,
-    modes: {
-      ...recipe.workspace.modes,
-      living: {
-        ...recipe.workspace.modes.living,
-        look: { ...recipe.workspace.modes.living.look, shading: 'mix' },
-      },
-    },
-  };
-  const initial = await setup(recipe);
-  const inactive = {
-    ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'painted' as const },
-  };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 2,
-    basis: initial.generation,
-    command: { kind: 'workspace', workspace: inactive },
-  });
-  expect(await reply(2)).toMatchObject({ kind: 'result', result: { kind: 'workspace' } });
-  expect(render.events).toContain('scalar-detach');
-  render.failMix = true;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 3,
-    basis: initial.generation,
-    command: { kind: 'workspace', workspace: initial.workspace },
-  });
-  expect(await reply(3)).toMatchObject({ kind: 'rejected' });
-  const retained = render.queryCalls.at(-1)!.prior;
-  expect(retained.kind).toBe('dormant');
-  expect(render.events).toContain('scalar-abort');
-  render.failMix = false;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 4,
-    basis: initial.generation,
-    command: { kind: 'workspace', workspace: initial.workspace },
-  });
-  expect(await reply(4)).toMatchObject({ kind: 'result', result: { kind: 'workspace' } });
-  expect(render.queryCalls.at(-1)!.prior).toBe(retained);
-  expect(render.queryCalls.at(-1)!.config.reset).toBe(false);
-});
 
 test('whole replacement releases dormant policy ownership and initializes fresh state', async () => {
   const initial = await setup();
@@ -557,7 +373,7 @@ test('whole replacement releases dormant policy ownership and initializes fresh 
   expect(render.queryCalls.at(-1)!.config.reset).toBe(true);
 });
 
-test('whole-plan observation maps independently while native advances continue, retaining the captured stamp', async () => {
+test('whole-plan observation maps independently while advances continue, retaining the captured stamp', async () => {
   const initial = await setup();
   let release!: () => void;
   render.observationGate = new Promise<void>((resolve) => {
@@ -664,7 +480,7 @@ test('cell observation uses the effective loan or explicit threshold and returns
   expect(await reply(3)).toMatchObject({ kind: 'observation-result', observation: { threshold: 0.625 } });
 });
 
-test('native acknowledgements and same-frame view loans continue while one copied controls read remains held', async () => {
+test('acknowledgements and same-frame view loans continue while one copied controls read remains held', async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -676,14 +492,13 @@ test('native acknowledgements and same-frame view loans continue while one copie
   let basis = initial.generation;
   for (let id = 2; id <= 4; id++) {
     const frame = await advance(id, basis);
-    expect(frame.kind).toBe('frame-submitted');
+    expect(frame.kind).toBe('commit');
     expect(frame.outputs.every((output) => !('summary' in output))).toBe(true);
     expect(frame.drawErrors).toEqual([]);
     basis = frame.generation;
   }
   expect(basis.tick).toBe(3);
-  expect(render.events.filter((value) => value === 'field-native-stage')).toHaveLength(3);
-  expect(render.events).not.toContain('field-stage');
+  expect(render.events.filter((value) => value === 'field-evaluate')).toHaveLength(3);
   expect(render.events).not.toContain('query-summary');
   expect(render.events).not.toContain('controls-copy');
   for (const staged of render.stages) {
@@ -709,12 +524,12 @@ test('native acknowledgements and same-frame view loans continue while one copie
   expect(next.generation.tick).toBe(4);
 });
 
-test('controls map failure follows its ACK and never rejects or rolls back an accepted native field', async () => {
+test('controls map failure follows its ACK and never rejects or rolls back an accepted field', async () => {
   const initial = await setup();
   await vi.waitFor(() => expect(replies.some((value) => value.kind === 'scalar-controls')).toBe(true));
   render.controlsError = Error('Injected observation mapping error');
   const frame = await advance(2, initial.generation);
-  expect(frame.kind).toBe('frame-submitted');
+  expect(frame.kind).toBe('commit');
   await vi.waitFor(() => expect(replies.some((value) => value.kind === 'scalar-controls-error')).toBe(true));
   const error = replies.find((value) => value.kind === 'scalar-controls-error');
   if (error?.kind !== 'scalar-controls-error') {
@@ -797,85 +612,15 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
   expect(render.queryCalls.at(-1)!.identity.policyRevision).toBe(8);
 });
 
-test('enabled hidden Flow forces strict validation and a late Flow rejection aborts scalar candidates and clock', async () => {
-  const initial = await setup(withFlow(true), undefined, true);
-  render.events.length = 0;
-  render.rejectFlow = true;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 2,
-    basis: initial.generation,
-    command: { kind: 'advance', ticks: 1 },
-  });
-  const failed = await reply(2);
-  expect(failed.kind).toBe('rejected');
-  if (failed.kind === 'rejected') {
-    expect(failed.generation).toEqual(initial.generation);
-  }
-  expect(render.events).toContain('field-stage');
-  expect(render.events).toContain('scalar-abort');
-  expect(render.events).toContain('field-abort');
-  expect(render.events).toContain('input-abort');
-  expect(render.events).not.toContain('field-native-stage');
-  render.rejectFlow = false;
-  const next = await advance(3, initial.generation);
-  expect(next.kind).toBe('commit');
-  expect(next.generation.tick).toBe(1);
-});
-
-test('a failure after field and input acceptance aborts neither accepted candidate', async () => {
-  const initial = await setup(withFlow(true), undefined, true);
-  render.events.length = 0;
-  render.rejectFlowAccept = true;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 2,
-    basis: initial.generation,
-    command: { kind: 'advance', ticks: 1 },
-  });
-  expect((await reply(2)).kind).toBe('rejected');
-  expect(render.events).toContain('field-accept');
-  expect(render.events).toContain('input-accept');
-  expect(render.events).not.toContain('field-abort');
-  expect(render.events).not.toContain('input-abort');
-});
-
-test('executing custom inputs force strict validation and preserve publication on rejection', async () => {
-  const initial = await setup(withCustom(), undefined, false, true);
-  render.events.length = 0;
-  render.rejectStrict = true;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 2,
-    basis: initial.generation,
-    command: { kind: 'advance', ticks: 1 },
-  });
-  const failed = await reply(2);
-  expect(failed.kind).toBe('rejected');
-  if (failed.kind === 'rejected') {
-    expect(failed.generation).toEqual(initial.generation);
-  }
-  expect(render.events).toContain('field-stage');
-  expect(render.events).not.toContain('field-native-stage');
-  render.rejectStrict = false;
-  const next = await advance(3, initial.generation);
-  expect(next.kind).toBe('commit');
-  expect(next.generation.tick).toBe(1);
-});
-
-test('disabled hidden Flow does not block stateless submission or advance frozen family state', async () => {
+test('disabled hidden Flow does not block advancing the frozen family state', async () => {
   const initial = await setup(withFlow(false), undefined, true);
-  render.events.length = 0;
   const next = await advance(2, initial.generation);
-  expect(next.kind).toBe('frame-submitted');
-  expect(render.events).toContain('field-native-stage');
-  expect(render.events).not.toContain('flow-advance');
+  expect(next.generation.tick).toBe(1);
+  expect(next.time).toBeCloseTo(1 / 60, 9);
+  expect(next.drawErrors).toEqual([]);
 });
 
-test('cached analytic preparation follows the actual packed topology when strict-only validation dependencies disappear', async () => {
+test('cached analytic preparation follows the actual packed topology when validation-only dependencies disappear', async () => {
   const recipe = initialMainRecipe(),
     hidden = find(initialMainRecipe('orbital-superposition').document.root, 'complex-field');
   if (!hidden) {
@@ -905,16 +650,16 @@ test('cached analytic preparation follows the actual packed topology when strict
   const initial = await setup(recipe);
   render.stages.length = 0;
   const first = await advance(2, initial.generation);
-  expect(first.kind).toBe('frame-submitted');
+  expect(first.kind).toBe('commit');
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation.params.byteLength).toBe(
-    render.nativePreparation.params.byteLength,
+    render.preparation.params.byteLength,
   );
   const preparation = render.stages.at(-1)!.request.analyticDisplay.preparation;
   await advance(3, first.generation);
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation).toBe(preparation);
 });
 
-test('an executing immutable Painted input remains eligible for native advance', async () => {
+test('an executing immutable Painted input is uploaded on advance', async () => {
   const recipe = initialMainRecipe();
   const painted = recipe.document.root.children.find(
     (node) => node.id === recipe.workspace.experiments.painted,
@@ -946,7 +691,7 @@ test('an executing immutable Painted input remains eligible for native advance',
   };
   const initial = await setup(recipe);
   const next = await advance(2, initial.generation);
-  expect(next.kind).toBe('frame-submitted');
+  expect(next.kind).toBe('commit');
   expect(render.layouts.at(-1)).toMatchObject({
     regions: [expect.objectContaining({ id: retained.id, kind: 'painted' })],
   });

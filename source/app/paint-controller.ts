@@ -38,7 +38,7 @@ function addressIndex(samples: number, patch: PaintValuePatch): number {
   ) {
     throw Error('Paint history address is outside the accepted grid');
   }
-  if (!Number.isFinite(patch.before) || !Number.isFinite(patch.after) || Math.abs(patch.after) > 1e6) {
+  if (!Number.isFinite(patch.before) || !Number.isFinite(patch.after)) {
     throw Error('Paint history values are invalid');
   }
   return row * samples + column;

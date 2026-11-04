@@ -9,61 +9,38 @@ import { advanceSpatialState, type SpatialRuntimeState } from '../runtime/spatia
 
 const render = vi.hoisted(() => ({
   gate: undefined as Promise<void> | undefined,
-  gateSurface: undefined as number | undefined,
   layouts: [] as unknown[],
   presented: [] as string[],
   stages: [] as { surface: number; root: unknown; request: any }[],
-  stageStarts: [] as { surface: number; raster: any }[],
-  renderedRasters: [] as { surface: number; raster: any }[],
-  presentedRasters: [] as { surface: number; staged: any; target: any }[],
   events: [] as string[],
   viewsCreated: 0,
   failMix: false,
   allowFlow: false,
-  committedParameters: undefined as unknown,
-  committedInput: undefined as unknown,
+  parameters: { kind: 'parameters' },
+  input: { kind: 'input' },
 }));
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {
-    let committed: any;
+    const spans = new Map<number, unknown>();
     return {
       stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-      async stage() {
-        render.events.push('field-stage');
-        return {
-          parameters: { kind: 'candidate-parameters' },
-          spans: new Map<number, unknown>(),
-        };
+      async evaluate() {
+        render.events.push('field-evaluate');
+        spans.clear();
       },
-      async stageNativeFrame() {
-        render.events.push('field-native-stage');
-        return { parameters: {}, spans: new Map<number, unknown>() };
+      parameters() {
+        return render.parameters;
       },
-      candidateParameters(candidate: any) {
-        return candidate.parameters;
-      },
-      candidateOutputSpan(candidate: any, rootIndex: number) {
-        let span = candidate.spans.get(rootIndex);
+      output(rootIndex: number) {
+        let span = spans.get(rootIndex);
         if (!span) {
           span = { rootIndex, sampleOffset: rootIndex * 4 };
-          candidate.spans.set(rootIndex, span);
+          spans.set(rootIndex, span);
         }
         return span;
-      },
-      accept(candidate: any) {
-        committed = candidate;
-        render.committedParameters = candidate.parameters;
-        render.events.push('field-accept');
-      },
-      abort() {},
-      committedParameters() {
-        return committed?.parameters;
-      },
-      committedOutput(rootIndex: number) {
-        return committed?.spans.get(rootIndex);
       },
       dispose() {},
     };
@@ -71,7 +48,10 @@ vi.mock('../runtime/field-webgpu', () => ({
 }));
 vi.mock('../runtime/field-webgpu-queries', async () => {
   const { workerScalarFrameMock } = await import('./fixtures/worker-scalar-frame-mock');
-  return { createFieldWebGpuQueries: async () => workerScalarFrameMock(render.events) };
+  return {
+    validateScalarFrameConfig: () => undefined,
+    createFieldWebGpuQueries: async () => workerScalarFrameMock(render.events),
+  };
 });
 
 vi.mock('../runtime/field-webgpu-view', () => ({
@@ -93,47 +73,9 @@ vi.mock('../runtime/field-webgpu-view', () => ({
           throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
         }
         render.stages.push({ surface, root, request });
-        render.renderedRasters.push({ surface, raster: request.raster });
         render.events.push('view-render');
         render.presented.push(request.look.shading);
       },
-      async renderNative(root: unknown, request: any) {
-        return this.render(root, request);
-      },
-      async stage(root: unknown, request: any) {
-        render.stageStarts.push({ surface, raster: request.raster });
-        if (render.gateSurface === undefined || render.gateSurface === surface) {
-          await render.gate;
-        }
-        if (request.look.shading === 'mix' && render.failMix) {
-          throw Error('Injected Source colors view failure');
-        }
-        if (request.look.shading === 'mix' && !request.analyticDisplay) {
-          throw Error('Source colors are not materialized');
-        }
-        if (
-          request.look.shading === 'mix' &&
-          request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false
-        ) {
-          throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
-        }
-        render.stages.push({ surface, root, request });
-        render.events.push('view-stage');
-        return { shading: request.look.shading, raster: request.raster };
-      },
-      async present(candidate: { shading: string; raster: any }, target: () => any) {
-        const texture = target();
-        render.presentedRasters.push({
-          surface,
-          staged: candidate.raster,
-          target: { width: texture.width, height: texture.height },
-        });
-        if (candidate.raster.width !== texture.width || candidate.raster.height !== texture.height) {
-          throw Error('Staged raster does not match the presentation target');
-        }
-        render.presented.push(candidate.shading);
-      },
-      abort() {},
       dispose() {},
     };
   },
@@ -142,22 +84,13 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../runtime/field-webgpu-inputs')>()),
   createFieldWebGpuInputs: () => ({
     stats: { inputUploadBytes: 0, liveBuffers: 0 },
-    async stage(layout: unknown) {
+    upload(layout: unknown) {
       render.layouts.push(layout);
-      render.events.push('input-stage');
-      return { buffer: { kind: 'candidate-input' } };
+      render.events.push('input-upload');
     },
-    candidateBuffer(candidate: any) {
-      return candidate.buffer;
+    buffer() {
+      return render.input;
     },
-    committedBuffer() {
-      return render.committedInput;
-    },
-    accept(candidate: any) {
-      render.committedInput = candidate.buffer;
-      render.events.push('input-accept');
-    },
-    abort() {},
     dispose() {},
   }),
 }));
@@ -178,11 +111,8 @@ vi.mock('../runtime/flow-webgpu', () => ({
     };
     return {
       stats: {
-        stageCount: 0,
-        acceptCount: 0,
         resetPasses: 0,
         integrationPasses: 0,
-        validationPasses: 0,
         compileCount: 0,
         parameterUploadBytes: 0,
         readbackBytes: 0,
@@ -194,29 +124,13 @@ vi.mock('../runtime/flow-webgpu', () => ({
         particleReadbackBytes: 0,
         trailBytes: 0,
       },
-      async stageReset() {
-        return {};
-      },
-      async stageEdit() {
-        return {};
-      },
-      async stageAdvance() {
-        return {};
-      },
-      candidateMetadata() {
+      async reset() {},
+      async edit() {},
+      async advance() {},
+      metadata() {
         return metadata;
       },
-      candidateOutput() {
-        return undefined;
-      },
-      accept() {
-        return metadata;
-      },
-      abort() {},
-      committedMetadata() {
-        return metadata;
-      },
-      committedOutput() {
+      output() {
         return undefined;
       },
       dispose() {},
@@ -255,19 +169,13 @@ async function setup(recipe = initialMainRecipe(), allowFlow = false) {
   vi.resetModules();
   replies.length = 0;
   render.gate = undefined;
-  render.gateSurface = undefined;
   render.layouts.length = 0;
   render.presented.length = 0;
   render.stages.length = 0;
-  render.stageStarts.length = 0;
-  render.renderedRasters.length = 0;
-  render.presentedRasters.length = 0;
   render.events.length = 0;
   render.viewsCreated = 0;
   render.failMix = false;
   render.allowFlow = allowFlow;
-  render.committedParameters = undefined;
-  render.committedInput = undefined;
   owner = {
     postMessage: (reply) => {
       replies.push(reply);
@@ -366,7 +274,7 @@ test('a command arriving during asynchronous resize drawing is retained and runs
   const result = await reply(2);
   expect(early).toEqual([]);
   expect(result.kind).toBe('result');
-  if (result.kind === 'result' && result.result.kind === 'frame-submitted') {
+  if (result.kind === 'result' && result.result.kind === 'commit') {
     expect(result.result.time).toBe(1 / 60);
   }
   expect(replies.filter((reply) => 'id' in reply && reply.id === 2)).toHaveLength(1);
@@ -412,13 +320,13 @@ test('an explicit no-op spatial target is rejected against the edit command work
   });
   const advanced = await reply(3);
   expect(advanced.kind).toBe('result');
-  if (advanced.kind === 'result' && advanced.result.kind === 'frame-submitted') {
+  if (advanced.kind === 'result' && advanced.result.kind === 'commit') {
     expect(advanced.result.generation).toMatchObject({ document: initial.generation.document, tick: 1 });
     expect(advanced.result.time).toBe(1 / 60);
   }
 });
 
-test('replacement grants accept exact candidate custom bytes and reject mismatches atomically', async () => {
+test('replacement grants accept exact custom bytes and reject mismatches', async () => {
   const initial = await setup();
   const fields: FieldObjectDefinition[] = [];
   const collectFields = (node: FieldObjectDefinition): void => {
@@ -508,11 +416,11 @@ test('replacement grants accept exact candidate custom bytes and reject mismatch
   expect(rejected.kind).toBe('rejected');
   if (rejected.kind === 'rejected') {
     expect(rejected.generation).toEqual(accepted.result.generation);
-    expect(rejected.failure.message).toContain(`does not match candidate '${approvedId}'`);
+    expect(rejected.failure.message).toContain(`does not match replacement '${approvedId}'`);
   }
 });
 
-test('worker spatial edit continues motion, replays at the retained tick, and rejects invalid candidates atomically', async () => {
+test('worker spatial edit continues motion, replays at the retained tick, and rejects an invalid edit', async () => {
   const initial = await setup(movingRecipe()),
     targetId = initial.workspace.experiments.scalarAggregate!,
     authored = findObject(initial.document.root, targetId);
@@ -524,10 +432,7 @@ test('worker spatial edit continues motion, replays at the retained tick, and re
   ) => {
     send({ kind: 'command', session: 1, id, basis, command });
     const value = await reply(id);
-    if (
-      value.kind !== 'result' ||
-      value.result.kind !== (command.kind === 'advance' ? 'frame-submitted' : 'commit')
-    ) {
+    if (value.kind !== 'result' || value.result.kind !== 'commit') {
       throw Error(`Expected committed worker command ${id}`);
     }
     basis = value.result.generation;
@@ -538,7 +443,7 @@ test('worker spatial edit continues motion, replays at the retained tick, and re
     await nextCommit(id, { kind: 'advance', ticks: 6 });
   }
   const evolved = current;
-  if (!evolved || evolved.kind !== 'frame-submitted') {
+  if (!evolved || evolved.kind !== 'commit') {
     throw Error('Missing evolved worker state');
   }
   expect(evolved.time).toBe(1.5);
@@ -645,84 +550,7 @@ test('comparison attachment waits for active field execution rather than rejecti
   expect(replies.filter((value) => 'id' in value && value.id === 3)).toHaveLength(1);
 });
 
-test('a resize during staged workspace presentation uses the captured raster then redraws the latest size', async () => {
-  const initial = await setup();
-  send({ kind: 'attach-view', session: 1, id: 2, surface: 'comparison', canvas: presentationCanvas() });
-  expect((await reply(2)).kind).toBe('view-ready');
-  await vi.waitFor(() => expect(render.events.filter((event) => event === 'view-render')).toHaveLength(2));
-
-  render.stageStarts.length = 0;
-  render.presentedRasters.length = 0;
-  render.renderedRasters.length = 0;
-  let releaseStage!: () => void;
-  render.gate = new Promise<void>((resolve) => {
-    releaseStage = resolve;
-  });
-  render.gateSurface = 1;
-  const workspace = {
-    ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'living' as const },
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...initial.workspace.modes.living,
-        comparison: initial.workspace.modes.living.primary,
-      },
-    },
-    camera: { ...initial.workspace.camera, x: initial.workspace.camera.x + 0.01 },
-  };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 3,
-    basis: initial.generation,
-    command: { kind: 'workspace', workspace },
-  });
-  await vi.waitFor(() => expect(render.stageStarts).toHaveLength(2));
-  send({
-    kind: 'resize-view',
-    session: 1,
-    surface: 'comparison',
-    revision: 1,
-    raster: { cssWidth: 180, cssHeight: 140, width: 360, height: 280 },
-  });
-  releaseStage();
-
-  const result = await reply(3);
-  expect(result.kind).toBe('result');
-  if (result.kind !== 'result' || result.result.kind !== 'workspace') {
-    throw Error('Expected the workspace candidate to commit');
-  }
-  expect(result.result.drawErrors).toEqual([]);
-  expect(result.result.submittedViews?.find((view) => view.surface === 'comparison')?.revision).toBe(0);
-  expect(render.presentedRasters).toHaveLength(2);
-  expect(
-    render.presentedRasters.every(
-      ({ staged, target }) => staged.width === target.width && staged.height === target.height,
-    ),
-  ).toBe(true);
-  await vi.waitFor(() =>
-    expect(
-      render.renderedRasters.some(
-        ({ surface, raster }) => surface === 1 && raster.width === 360 && raster.height === 280,
-      ),
-    ).toBe(true),
-  );
-  await vi.waitFor(() =>
-    expect(
-      replies.some(
-        (value) =>
-          value.kind === 'view-submitted' &&
-          value.view.surface === 'comparison' &&
-          value.view.revision === 1 &&
-          value.view.raster.width === 360 &&
-          value.view.raster.height === 280,
-      ),
-    ).toBe(true),
-  );
-});
-
-test('failed Source colors staging rejects without relabelling the retained workspace', async () => {
+test('a failed Source colors draw is a draw error on the accepted workspace, not a rejection', async () => {
   const initial = await setup();
   render.failMix = true;
   const workspace = {
@@ -743,13 +571,14 @@ test('failed Source colors staging rejects without relabelling the retained work
     command: { kind: 'workspace', workspace },
   });
   const failed = await reply(2);
-  expect(failed.kind).toBe('rejected');
-  if (failed.kind === 'rejected') {
-    expect(failed.generation).toEqual(initial.generation);
-    expect(failed.failure.message).toContain('Injected Source colors view failure');
+  if (failed.kind !== 'result' || failed.result.kind !== 'workspace') {
+    throw Error(`Expected an accepted workspace, got ${JSON.stringify(failed)}`);
   }
+  expect(failed.result.generation).toEqual(initial.generation);
+  expect(failed.result.drawErrors).toEqual([
+    expect.objectContaining({ message: expect.stringContaining('Injected Source colors view failure') }),
+  ]);
   render.failMix = false;
-  render.presented.length = 0;
   send({
     kind: 'command',
     session: 1,
@@ -758,12 +587,11 @@ test('failed Source colors staging rejects without relabelling the retained work
     command: { kind: 'advance', ticks: 1 },
   });
   const advanced = await reply(3);
-  expect(advanced.kind).toBe('result');
-  if (advanced.kind === 'result' && advanced.result.kind === 'frame-submitted') {
-    expect(advanced.result.drawErrors).toEqual([]);
-    expect(advanced.result.time).toBe(1 / 60);
+  if (advanced.kind !== 'result' || advanced.result.kind !== 'commit') {
+    throw Error(`Expected an advance, got ${JSON.stringify(advanced)}`);
   }
-  expect(render.presented).toEqual([initial.workspace.modes.living.look.shading]);
+  expect(advanced.result.drawErrors).toEqual([]);
+  expect(advanced.result.time).toBe(1 / 60);
 });
 
 test('Painted cannot advance the shared simulation clock', async () => {
@@ -851,7 +679,7 @@ test.each(['field-vortex', 'orbital-superposition'])('%s routes its view through
   }
 });
 
-test('Source colors stages both views with candidate then accepted field/input loans', async () => {
+test('Source colors draws both views with the field parameter and input loans', async () => {
   const initial = await setup();
   const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
   const visit = (node: FieldObjectDefinition): void => {
@@ -900,35 +728,32 @@ test('Source colors stages both views with candidate then accepted field/input l
     basis: initial.generation,
     command: { kind: 'workspace', workspace },
   });
-  const candidate = await reply(3);
-  expect(candidate.kind).toBe('result');
-  if (candidate.kind !== 'result' || candidate.result.kind !== 'workspace') {
-    throw Error('Expected Source colors workspace candidate to commit');
+  const first = await reply(3);
+  expect(first.kind).toBe('result');
+  if (first.kind !== 'result' || first.result.kind !== 'workspace') {
+    throw Error('Expected Source colors workspace to commit');
   }
-  expect(candidate.result.drawErrors).toEqual([]);
-  expect(candidate.result.generation).toEqual(initial.generation);
-  const candidateAvailability = candidate.result.outputs.map(({ descriptor, appearanceAvailability }) => [
+  expect(first.result.drawErrors).toEqual([]);
+  expect(first.result.generation).toEqual(initial.generation);
+  const availability = first.result.outputs.map(({ descriptor, appearanceAvailability }) => [
     descriptor.ref.object,
     appearanceAvailability,
   ]);
-  expect(candidateAvailability).toEqual([
+  expect(availability).toEqual([
     [primary.output.object, { sourceColors: null, wavePhase: expect.any(String) }],
     [comparison.output.object, { sourceColors: null, wavePhase: expect.any(String) }],
   ]);
-  const candidateViews = [...render.stages];
-  expect(candidateViews.map(({ surface }) => surface)).toEqual([0, 1]);
-  expect(render.events.indexOf('view-stage')).toBeGreaterThan(render.events.indexOf('input-stage'));
-  expect(render.events.lastIndexOf('view-stage')).toBeLessThan(render.events.indexOf('field-accept'));
-  expect(render.events.lastIndexOf('view-stage')).toBeLessThan(render.events.indexOf('input-accept'));
-  for (const { root, request } of candidateViews) {
+  const views = [...render.stages];
+  expect(views.map(({ surface }) => surface)).toEqual([0, 1]);
+  for (const { root, request } of views) {
     const analytic = request.analyticDisplay;
     expect(analytic.root).toBe(root);
-    expect(analytic.parameters).toBe(render.committedParameters);
-    expect(analytic.inputs).toBe(render.committedInput);
+    expect(analytic.parameters).toBe(render.parameters);
+    expect(analytic.inputs).toBe(render.input);
     expect(analytic.sources).toHaveLength(1);
     expect(analytic.sources[0].id).toBe(request.output.object);
   }
-  expect(candidateViews.map(({ request }) => request.analyticDisplay.sources[0].id)).toEqual([
+  expect(views.map(({ request }) => request.analyticDisplay.sources[0].id)).toEqual([
     primarySource.id,
     comparisonSource.id,
   ]);
@@ -961,13 +786,13 @@ test('Source colors stages both views with candidate then accepted field/input l
       descriptor.ref.object,
       appearanceAvailability,
     ]),
-  ).toEqual(candidateAvailability);
-  expect(render.events).not.toContain('field-stage');
-  expect(render.events).not.toContain('input-stage');
+  ).toEqual(availability);
+  expect(render.events).not.toContain('field-evaluate');
+  expect(render.events).not.toContain('input-upload');
   for (const { root, request } of render.stages) {
     expect(request.analyticDisplay.root).toBe(root);
-    expect(request.analyticDisplay.parameters).toBe(render.committedParameters);
-    expect(request.analyticDisplay.inputs).toBe(render.committedInput);
+    expect(request.analyticDisplay.parameters).toBe(render.parameters);
+    expect(request.analyticDisplay.inputs).toBe(render.input);
   }
 
   render.stages.length = 0;
@@ -997,13 +822,13 @@ test('Source colors stages both views with candidate then accepted field/input l
     expect(phase.result.generation).toEqual(initial.generation);
     expect(phase.result.drawErrors).toEqual([]);
   }
-  expect(render.events).not.toContain('field-stage');
+  expect(render.events).not.toContain('field-evaluate');
   expect(render.stages).toHaveLength(2);
   for (const { root, request } of render.stages) {
     expect(request.look.shading).toBe('phase');
     expect(request.analyticDisplay.root).toBe(root);
-    expect(request.analyticDisplay.parameters).toBe(render.committedParameters);
-    expect(request.analyticDisplay.inputs).toBe(render.committedInput);
+    expect(request.analyticDisplay.parameters).toBe(render.parameters);
+    expect(request.analyticDisplay.inputs).toBe(render.input);
   }
 });
 

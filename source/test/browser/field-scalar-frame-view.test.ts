@@ -159,21 +159,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   await renderer.render(root, { ...base, look: fixedLook }, () => target.gpu);
   const boost = 10 ** (2 * 0.43) - 1;
   expectPaletteBlend(await center(), 'inferno', (Math.asinh(boost * 0.65) / Math.asinh(boost)) * 255);
-  const strictImage = new Uint8Array(await target.read({ mipLevel: 0, region: 'all' })),
-    nativeTarget = context.device.createTexture({
-      kind: '2d',
-      size: [33, 33],
-      format: context.capabilities.canvasFormat,
-      usage: ['copy_src', 'render_attachment'],
-    });
-  textures.push(nativeTarget);
-  const beforeNative = renderer.stats;
-  await renderer.renderNative(root, { ...base, look: fixedLook }, () => nativeTarget.gpu);
-  expect(new Uint8Array(await nativeTarget.read({ mipLevel: 0, region: 'all' }))).toEqual(strictImage);
-  expect(renderer.stats.privateFrameAllocations).toBe(beforeNative.privateFrameAllocations);
-  expect(renderer.stats.presentationCopies).toBe(beforeNative.presentationCopies);
-  expect(renderer.stats.renderCount).toBe(beforeNative.renderCount + 1);
-  expect(context.status).toBe('alive');
+  const fixedImage = new Uint8Array(await target.read({ mipLevel: 0, region: 'all' }));
   const tooSmall = context.device.createTexture({
     kind: '2d',
     size: [32, 33],
@@ -181,8 +167,8 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
     usage: ['copy_src', 'render_attachment'],
   });
   textures.push(tooSmall);
-  await expect(renderer.renderNative(root, base, () => tooSmall.gpu)).rejects.toThrow(/match raster\/format/);
-  expect(new Uint8Array(await nativeTarget.read({ mipLevel: 0, region: 'all' }))).toEqual(strictImage);
+  await expect(renderer.render(root, base, () => tooSmall.gpu)).rejects.toThrow(/match raster\/format/);
+  expect(new Uint8Array(await target.read({ mipLevel: 0, region: 'all' }))).toEqual(fixedImage);
   expect((await tooSmall.read({ mipLevel: 0, region: { origin: [0, 0, 0], size: [1, 1, 1] } })).length).toBe(
     4,
   );

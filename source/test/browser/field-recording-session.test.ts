@@ -44,10 +44,10 @@ test('actual session records accepted GPU publications and drains them when stop
 
   const first = await session.advance(),
     second = await session.advance();
-  expect(first.kind).toBe('frame-submitted');
-  expect(second.kind).toBe('frame-submitted');
-  if (first.kind !== 'frame-submitted' || second.kind !== 'frame-submitted') {
-    throw Error('Expected native field publications');
+  expect(first.kind).toBe('commit');
+  expect(second.kind).toBe('commit');
+  if (first.kind !== 'commit' || second.kind !== 'commit') {
+    throw Error('Expected field commits');
   }
 
   await session.setWorkspace({

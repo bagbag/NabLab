@@ -4,7 +4,7 @@ import type { AutoThresholdRule } from '../auto-threshold';
 import autoPolicyWgsl from '../fields/field-auto-policy.wgsl?raw';
 import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import type { FieldGeneration } from '../model/field-generation';
-import { fieldRefKey, validateFieldRef, type FieldRef, type ScalarSelection } from '../model/field-output';
+import { validateFieldRef, type FieldRef, type ScalarSelection } from '../model/field-output';
 import {
   readFieldGpuSample,
   FIELD_GPU_SAMPLE_ABI,
@@ -179,7 +179,8 @@ fn fg_summaryReduce(@builtin(local_invocation_id) local: vec3<u32>, @builtin(wor
   }
 }
 
-fn fg_histogram(id: vec3<u32>) {
+@compute @workgroup_size(64)
+fn fg_summaryHistogram(@builtin(global_invocation_id) id: vec3<u32>) {
   let range = fg_summaryInputs[0];
   if (range.validCount == 0u) { return; }
   let side = min(fg_sampling.n, 64u);
@@ -202,10 +203,6 @@ fn fg_histogram(id: vec3<u32>) {
   }
   atomicAdd(&fg_summaryBins.values[bin], 1u);
 }
-@compute @workgroup_size(64)
-fn fg_summaryHistogram(@builtin(global_invocation_id) id: vec3<u32>) { fg_histogram(id); }
-@compute @workgroup_size(64)
-fn fg_nativeHistogram(@builtin(global_invocation_id) id: vec3<u32>) { fg_histogram(id); }
 @compute @workgroup_size(64)
 fn fg_packSummary(@builtin(local_invocation_id) id: vec3<u32>) {
   if (id.x == 0u) {
@@ -278,7 +275,7 @@ export type FieldGpuScalarFrameIdentity = Readonly<{
   latticeId: number;
   policyRevision: number;
 }>;
-/** Query-owned read-only loan. Native update or successful replacement expires it. */
+/** Query-owned read-only loan of the frame's buffers, valid until the frame is released. */
 export type FieldGpuScalarFrame = Readonly<{
   input: FieldGpuQueryInput;
   effective: GPUBuffer;
@@ -304,8 +301,6 @@ export type FieldGpuScalarFrameConfig = Readonly<{
   applyManualBounds?: boolean;
   applyManualThreshold?: boolean;
 }>;
-declare const scalarCandidateBrand: unique symbol;
-export type FieldGpuScalarFrameCandidate = Readonly<{ [scalarCandidateBrand]: true }>;
 declare const scalarCaptureBrand: unique symbol;
 export type FieldGpuScalarFrameCapture = Readonly<{
   [scalarCaptureBrand]: true;
@@ -412,24 +407,19 @@ export interface FieldWebGpuQueries {
   /** Requires all unread ring slots to have been captured; captured staging survives retirement. */
   retireScalarRecordingRing(ring: FieldGpuScalarRecordingRing): void;
   summarize(input: FieldGpuQueryInput): Promise<FieldGpuSummary>;
-  stageScalarFrame(
+  /**
+   * Analyses the field and advances the policy in place. A prior frame or dormant state carries
+   * effective channels and EMA forward and is consumed; without one the frame starts from the config.
+   */
+  updateScalarFrame(
     input: FieldGpuQueryInput,
     config: FieldGpuScalarFrameConfig,
     identity: FieldGpuScalarFrameIdentity,
     prior?: FieldGpuScalarFrame | FieldGpuScalarPolicyState,
-  ): Promise<FieldGpuScalarFrameCandidate>;
-  candidateScalarFrame(token: FieldGpuScalarFrameCandidate): FieldGpuScalarFrame;
-  acceptScalarFrame(token: FieldGpuScalarFrameCandidate): FieldGpuScalarFrame;
-  abortScalarFrame(token: FieldGpuScalarFrameCandidate): void;
+  ): Promise<FieldGpuScalarFrame>;
   releaseScalarFrame(frame: FieldGpuScalarFrame): void;
   detachScalarPolicy(frame: FieldGpuScalarFrame): FieldGpuScalarPolicyState;
   releaseScalarPolicy(state: FieldGpuScalarPolicyState): void;
-  updateNativeScalarFrame(
-    accepted: FieldGpuScalarFrame,
-    input: FieldGpuQueryInput,
-    config: FieldGpuScalarFrameConfig,
-    identity: FieldGpuScalarFrameIdentity,
-  ): Promise<FieldGpuScalarFrame>;
   captureScalarFrame(frame: FieldGpuScalarFrame, histogram?: boolean): Promise<FieldGpuScalarFrameCapture>;
   /** Mapping owns independent staging and never holds WebGpuContext.run. */
   readCapture(capture: FieldGpuScalarFrameCapture): Promise<FieldGpuScalarFrameObservation>;
@@ -439,6 +429,34 @@ export interface FieldWebGpuQueries {
 const ambiguityValue = (value: FieldGpuCellAmbiguity) => ({ center: 0, high: 1, low: 2 } as const)[value];
 const f32Finite = (value: number) =>
   Number.isFinite(value) && Number.isFinite(Math.fround(value)) && (value === 0 || Math.fround(value) !== 0);
+/** Field writes land in place, so callers check this before evaluating; a later refusal would show the refused field. */
+export function validateScalarFrameConfig(config: FieldGpuScalarFrameConfig) {
+  if (
+    !['otsu', 'relative', 'zero'].includes(config.rule) ||
+    typeof config.autoRange !== 'boolean' ||
+    typeof config.autoLevel !== 'boolean' ||
+    ![
+      config.fraction,
+      config.wallDeltaMs,
+      config.averagingSeconds,
+      config.threshold,
+      config.bounds?.min,
+      config.bounds?.max,
+    ].every(f32Finite) ||
+    config.fraction < 0 ||
+    config.fraction > 1 ||
+    config.wallDeltaMs < 0 ||
+    config.averagingSeconds < 0 ||
+    config.averagingSeconds > 3 ||
+    Math.fround(config.bounds.min) >= Math.fround(config.bounds.max) ||
+    !Number.isFinite(Math.fround(Math.fround(config.bounds.max) - Math.fround(config.bounds.min))) ||
+    [config.reset, config.applyManualBounds, config.applyManualThreshold].some(
+      (value) => value !== undefined && typeof value !== 'boolean',
+    )
+  ) {
+    throw Error('Invalid scalar frame policy controls');
+  }
+}
 function decodeCellObservation(bytes: ArrayBuffer): FieldGpuCellObservation {
   if (bytes.byteLength !== 80) {
     throw Error('GPU field cell capture returned an invalid byte length');
@@ -476,22 +494,8 @@ function decodeCellObservation(bytes: ArrayBuffer): FieldGpuCellObservation {
 }
 type QueryBuffer = GPUBuffer | Buffer;
 const rawBuffer = (buffer: QueryBuffer): GPUBuffer => (buffer instanceof Buffer ? buffer.gpu : buffer);
-type ScalarBundle = {
-  effective: Buffer;
-  statistics: Buffer;
-  state: Buffer;
-  loan: FieldGpuScalarFrame;
-  kind: 'candidate' | 'accepted' | 'retired';
-  prior?: ScalarBundle | DormantScalarPolicy;
-  locked: boolean;
-};
-type DormantScalarPolicy = {
-  effective: Buffer;
-  state: Buffer;
-  identity: FieldGpuScalarFrameIdentity;
-  kind: 'dormant' | 'retired';
-  locked: boolean;
-};
+type ScalarBundle = { effective: Buffer; statistics: Buffer; state: Buffer; retired: boolean };
+type DormantScalarPolicy = { effective: Buffer; state: Buffer; retired: boolean };
 type QueryCapture = {
   buffer?: GPUBuffer;
   byteLength: number;
@@ -519,7 +523,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     pipelines = new Map<string, GPUComputePipeline>();
   const scalarFrames = new WeakMap<FieldGpuScalarFrame, ScalarBundle>(),
     scalarPolicies = new WeakMap<FieldGpuScalarPolicyState, DormantScalarPolicy>(),
-    scalarCandidates = new Map<FieldGpuScalarFrameCandidate, ScalarBundle>(),
     captures = new Map<object, QueryCapture>(),
     recordingRings = new Map<FieldGpuScalarRecordingRing, RecordingRingState>();
   let scalarRevision = 0;
@@ -543,7 +546,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     for (const capture of captures.keys()) {
       dropCapture(capture);
     }
-    scalarCandidates.clear();
     recordingRings.clear();
     pipelines.clear();
     stats.livePipelines = 0;
@@ -630,20 +632,18 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     return pipeline;
   }
   try {
-    await context.run((scope) =>
-      scope(async () => {
-        for (const [name, entry] of [
-          ['gather', 'fg_gatherPoints'],
-          ['gather-nodes', 'fg_gatherNodes'],
-          ['cell', 'fg_inspectCell'],
-          ['summary-first', 'fg_summaryFirst'],
-          ['summary-reduce', 'fg_summaryReduce'],
-          ['summary-histogram', 'fg_summaryHistogram'],
-        ] as const) {
-          await compile(name, entry);
-        }
-      }),
-    );
+    await context.run(async () => {
+      for (const [name, entry] of [
+        ['gather', 'fg_gatherPoints'],
+        ['gather-nodes', 'fg_gatherNodes'],
+        ['cell', 'fg_inspectCell'],
+        ['summary-first', 'fg_summaryFirst'],
+        ['summary-reduce', 'fg_summaryReduce'],
+        ['summary-histogram', 'fg_summaryHistogram'],
+      ] as const) {
+        await compile(name, entry);
+      }
+    });
   } catch (error) {
     disposed = true;
     removeDisposeHook();
@@ -714,7 +714,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     input: FieldGpuQueryInput,
     prepared: FieldGpuSamplingPreparation,
     output: Buffer,
-    native: boolean,
   ) {
     const owned: Buffer[] = [];
     const temporary = (size: number) => {
@@ -757,12 +756,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       const encoder = gpu.createCommandEncoder();
       encoder.clearBuffer(bins.gpu);
       context.submit(encoder);
-      const histogramName = native ? 'native-histogram' : 'summary-histogram';
-      if (!pipelines.has(histogramName)) {
-        await compile(histogramName, 'fg_nativeHistogram');
-      }
       await dispatch(
-        pipelines.get(histogramName)!,
+        pipelines.get('summary-histogram')!,
         [
           { binding: 0, buffer: input.root.buffer },
           { binding: 1, buffer: config },
@@ -793,29 +788,16 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     }
   }
 
-  function frameBundle(frame: FieldGpuScalarFrame, accepted = false): ScalarBundle {
+  function frameBundle(frame: FieldGpuScalarFrame): ScalarBundle {
     alive();
     const bundle = scalarFrames.get(frame);
-    if (
-      !bundle ||
-      bundle.loan !== frame ||
-      bundle.kind === 'retired' ||
-      (accepted && bundle.kind !== 'accepted')
-    ) {
+    if (!bundle || bundle.retired) {
       throw Error('Stale or wrong-owner scalar frame loan');
     }
     return bundle;
   }
-  function candidateBundle(token: FieldGpuScalarFrameCandidate): ScalarBundle {
-    alive();
-    const value = scalarCandidates.get(token);
-    if (!value) {
-      throw Error('Stale or wrong-owner scalar frame candidate');
-    }
-    return value;
-  }
   function retireScalar(bundle: ScalarBundle | DormantScalarPolicy) {
-    bundle.kind = 'retired';
+    bundle.retired = true;
     drop(bundle.effective);
     if ('statistics' in bundle) {
       drop(bundle.statistics);
@@ -825,7 +807,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
   function dormantPolicy(token: FieldGpuScalarPolicyState): DormantScalarPolicy {
     alive();
     const policy = scalarPolicies.get(token);
-    if (!policy || policy.kind !== 'dormant') {
+    if (!policy || policy.retired) {
       throw Error('Stale or wrong-owner scalar policy state');
     }
     return policy;
@@ -896,31 +878,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     ) {
       throw Error('Invalid scalar frame identity');
     }
-    if (
-      !['otsu', 'relative', 'zero'].includes(config.rule) ||
-      typeof config.autoRange !== 'boolean' ||
-      typeof config.autoLevel !== 'boolean' ||
-      ![
-        config.fraction,
-        config.wallDeltaMs,
-        config.averagingSeconds,
-        config.threshold,
-        config.bounds?.min,
-        config.bounds?.max,
-      ].every(f32Finite) ||
-      config.fraction < 0 ||
-      config.fraction > 1 ||
-      config.wallDeltaMs < 0 ||
-      config.averagingSeconds < 0 ||
-      config.averagingSeconds > 3 ||
-      Math.fround(config.bounds.min) >= Math.fround(config.bounds.max) ||
-      !Number.isFinite(Math.fround(Math.fround(config.bounds.max) - Math.fround(config.bounds.min))) ||
-      [config.reset, config.applyManualBounds, config.applyManualThreshold].some(
-        (value) => value !== undefined && typeof value !== 'boolean',
-      )
-    ) {
-      throw Error('Invalid scalar frame policy controls');
-    }
+    validateScalarFrameConfig(config);
     const copiedIdentity: FieldGpuScalarFrameIdentity = Object.freeze({
       ...identity,
       generation: Object.freeze({ ...identity.generation }),
@@ -938,63 +896,14 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       identity: copiedIdentity,
     };
   }
-  function checkPrior(
-    prior: ScalarBundle | DormantScalarPolicy,
-    input: FieldGpuQueryInput,
-    identity: FieldGpuScalarFrameIdentity,
-    reset = false,
-  ) {
-    if (prior.locked) {
-      throw Error('Scalar frame already has an outstanding candidate');
-    }
-    const before = 'loan' in prior ? prior.loan.identity : prior.identity;
-    // The supplied prior carries policy continuity across authored edits; replacement stages fresh state.
-    if (
-      fieldRefKey(before.output) !== fieldRefKey(identity.output) ||
-      before.generation.session !== identity.generation.session ||
-      before.generation.document > identity.generation.document
-    ) {
-      throw Error('Scalar policy output/session/document context changed');
-    }
-    if (
-      !reset &&
-      'loan' in prior &&
-      (before.latticeId !== identity.latticeId ||
-        prior.loan.input.root.n !== input.root.n ||
-        prior.loan.input.root.kind !== input.root.kind ||
-        (['x', 'y', 'size', 'rotation'] as const).some(
-          (key) => prior.loan.input.root.frame[key] !== input.root.frame[key],
-        ))
-    ) {
-      throw Error('Scalar frame context changed: reset it or omit the prior loan');
-    }
-  }
-  function scalarLoan(
-    bundle: ScalarBundle,
-    input: FieldGpuQueryInput,
-    identity: FieldGpuScalarFrameIdentity,
-    revision: number,
-  ): FieldGpuScalarFrame {
-    const loan = Object.freeze({
-      input,
-      identity,
-      effective: bundle.effective.gpu,
-      statistics: bundle.statistics.gpu,
-      revision,
-    });
-    bundle.loan = loan;
-    scalarFrames.set(loan, bundle);
-    return loan;
-  }
   async function enqueueScalar(
     bundle: ScalarBundle,
     input: FieldGpuQueryInput,
     config: FieldGpuScalarFrameConfig,
     prepared: FieldGpuSamplingPreparation,
-    native: boolean,
     initialize: boolean,
   ) {
-    await enqueueSummary(input, prepared, bundle.statistics, native);
+    await enqueueSummary(input, prepared, bundle.statistics);
     if (!pipelines.has('scalar-finalize')) {
       await compile('scalar-finalize', 'fg_finalizeScalar', scalarFinalizerWgsl);
     }
@@ -1110,40 +1019,38 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       });
       pointBuffer = trackUpload(byteLength, ['storage', 'copy_dst'], pointWords);
       output = makeBuffer(byteLength, ['storage', 'copy_src']);
-      await context.run((scope) =>
-        scope(async () => {
-          const staging = gpu.createBuffer({ size: byteLength, usage: 0x08 | 0x01 });
-          captures.set(token, {
-            buffer: staging,
-            byteLength,
-            kind: 'samples',
-            reading: false,
-            sampleCount,
-            outputKind: prepared.outputKind,
-          });
-          stats.liveBuffers++;
-          const encoder = gpu.createCommandEncoder(),
-            pipeline = pipelines.get(coordinates === 'world' ? 'gather' : 'gather-nodes')!;
-          for (let start = 0; start < sampleCount; start += chunkCapacity) {
-            const count = Math.min(chunkCapacity, sampleCount - start),
-              offset = start * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-              size = count * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes;
-            encodeDispatch(
-              encoder,
-              pipeline,
-              [
-                { binding: 0, buffer: input.root.buffer },
-                { binding: 1, buffer: sampling! },
-                { binding: 2, buffer: pointBuffer!, offset, size },
-                { binding: 3, buffer: output!, offset, size },
-              ],
-              Math.ceil(count / 64),
-            );
-          }
-          encoder.copyBufferToBuffer(output!.gpu, 0, staging, 0, byteLength);
-          context.submit(encoder);
-        }),
-      );
+      await context.run(async () => {
+        const staging = gpu.createBuffer({ size: byteLength, usage: 0x08 | 0x01 });
+        captures.set(token, {
+          buffer: staging,
+          byteLength,
+          kind: 'samples',
+          reading: false,
+          sampleCount,
+          outputKind: prepared.outputKind,
+        });
+        stats.liveBuffers++;
+        const encoder = gpu.createCommandEncoder(),
+          pipeline = pipelines.get(coordinates === 'world' ? 'gather' : 'gather-nodes')!;
+        for (let start = 0; start < sampleCount; start += chunkCapacity) {
+          const count = Math.min(chunkCapacity, sampleCount - start),
+            offset = start * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+            size = count * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes;
+          encodeDispatch(
+            encoder,
+            pipeline,
+            [
+              { binding: 0, buffer: input.root.buffer },
+              { binding: 1, buffer: sampling! },
+              { binding: 2, buffer: pointBuffer!, offset, size },
+              { binding: 3, buffer: output!, offset, size },
+            ],
+            Math.ceil(count / 64),
+          );
+        }
+        encoder.copyBufferToBuffer(output!.gpu, 0, staging, 0, byteLength);
+        context.submit(encoder);
+      });
       alive();
       return token;
     } catch (error) {
@@ -1194,18 +1101,16 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       point: Buffer | undefined,
       sampling: Buffer | undefined;
     try {
-      await context.run((scope) =>
-        scope(async () => {
-          samples = makeBuffer(FIELD_GPU_SCALAR_RECORDING_CAPACITY * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes, [
-            'storage',
-            'copy_src',
-            'copy_dst',
-          ]);
-          scratch = makeBuffer(FIELD_GPU_SAMPLE_ABI.sampleStrideBytes, ['storage', 'copy_src']);
-          point = makeBuffer(16, ['storage', 'copy_dst']);
-          sampling = makeBuffer(64, ['uniform', 'copy_dst']);
-        }),
-      );
+      await context.run(async () => {
+        samples = makeBuffer(FIELD_GPU_SCALAR_RECORDING_CAPACITY * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes, [
+          'storage',
+          'copy_src',
+          'copy_dst',
+        ]);
+        scratch = makeBuffer(FIELD_GPU_SAMPLE_ABI.sampleStrideBytes, ['storage', 'copy_src']);
+        point = makeBuffer(16, ['storage', 'copy_dst']);
+        sampling = makeBuffer(64, ['uniform', 'copy_dst']);
+      });
       alive();
       recordingRings.set(token, {
         samples: samples!,
@@ -1251,35 +1156,33 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       return false;
     }
     const words = new Float32Array([Math.fround(point[0]), Math.fround(point[1]), 0, 0]);
-    await context.run((scope) =>
-      scope(async () => {
-        ring.point.write(words);
-        ring.sampling.write(prepared.uniformWords);
-        stats.queryUploadBytes += words.byteLength;
-        stats.parameterUploadBytes += prepared.uniformWords.byteLength;
-        const encoder = gpu.createCommandEncoder();
-        encodeDispatch(
-          encoder,
-          pipelines.get(coordinates === 'world' ? 'gather' : 'gather-nodes')!,
-          [
-            { binding: 0, buffer: input.root.buffer },
-            { binding: 1, buffer: ring.sampling },
-            { binding: 2, buffer: ring.point },
-            { binding: 3, buffer: ring.scratch },
-          ],
-          1,
-          'query.recording',
-        );
-        encoder.copyBufferToBuffer(
-          ring.scratch.gpu,
-          0,
-          ring.samples.gpu,
-          ring.cursor * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-          FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-        );
-        context.submit(encoder);
-      }),
-    );
+    await context.run(async () => {
+      ring.point.write(words);
+      ring.sampling.write(prepared.uniformWords);
+      stats.queryUploadBytes += words.byteLength;
+      stats.parameterUploadBytes += prepared.uniformWords.byteLength;
+      const encoder = gpu.createCommandEncoder();
+      encodeDispatch(
+        encoder,
+        pipelines.get(coordinates === 'world' ? 'gather' : 'gather-nodes')!,
+        [
+          { binding: 0, buffer: input.root.buffer },
+          { binding: 1, buffer: ring.sampling },
+          { binding: 2, buffer: ring.point },
+          { binding: 3, buffer: ring.scratch },
+        ],
+        1,
+        'query.recording',
+      );
+      encoder.copyBufferToBuffer(
+        ring.scratch.gpu,
+        0,
+        ring.samples.gpu,
+        ring.cursor * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+        FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+      );
+      context.submit(encoder);
+    });
     alive();
     ring.cursor = (ring.cursor + 1) % FIELD_GPU_SCALAR_RECORDING_CAPACITY;
     ring.unread++;
@@ -1310,38 +1213,35 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       throw Error('Scalar recording capture exceeds the device maximum buffer size');
     }
     try {
-      await context.run((scope) =>
-        scope(async () => {
-          const staging = gpu.createBuffer({ size: byteLength, usage: 0x08 | 0x01 }),
-            readStart =
-              (ring.cursor - count + FIELD_GPU_SCALAR_RECORDING_CAPACITY) %
-              FIELD_GPU_SCALAR_RECORDING_CAPACITY,
-            firstCount = Math.min(count, FIELD_GPU_SCALAR_RECORDING_CAPACITY - readStart),
-            firstBytes = firstCount * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-            encoder = gpu.createCommandEncoder();
-          captures.set(captureToken, {
-            buffer: staging,
-            byteLength,
-            kind: 'recording',
-            reading: false,
-            sampleCount: count,
-            outputKind: FIELD_GPU_SAMPLE_ABI.scalarKind,
-          });
-          stats.liveBuffers++;
-          ring.capture = captureToken;
-          encoder.copyBufferToBuffer(
-            ring.samples.gpu,
-            readStart * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-            staging,
-            0,
-            firstBytes,
-          );
-          if (firstCount < count) {
-            encoder.copyBufferToBuffer(ring.samples.gpu, 0, staging, firstBytes, byteLength - firstBytes);
-          }
-          context.submit(encoder);
-        }),
-      );
+      await context.run(async () => {
+        const staging = gpu.createBuffer({ size: byteLength, usage: 0x08 | 0x01 }),
+          readStart =
+            (ring.cursor - count + FIELD_GPU_SCALAR_RECORDING_CAPACITY) % FIELD_GPU_SCALAR_RECORDING_CAPACITY,
+          firstCount = Math.min(count, FIELD_GPU_SCALAR_RECORDING_CAPACITY - readStart),
+          firstBytes = firstCount * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+          encoder = gpu.createCommandEncoder();
+        captures.set(captureToken, {
+          buffer: staging,
+          byteLength,
+          kind: 'recording',
+          reading: false,
+          sampleCount: count,
+          outputKind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+        });
+        stats.liveBuffers++;
+        ring.capture = captureToken;
+        encoder.copyBufferToBuffer(
+          ring.samples.gpu,
+          readStart * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+          staging,
+          0,
+          firstBytes,
+        );
+        if (firstCount < count) {
+          encoder.copyBufferToBuffer(ring.samples.gpu, 0, staging, firstBytes, byteLength - firstBytes);
+        }
+        context.submit(encoder);
+      });
       alive();
       ring.unread = 0;
       return captureToken;
@@ -1430,8 +1330,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     let frame: FieldGpuScalarFrame | undefined, threshold: number | undefined;
     if (framePolicy) {
       frame = policy.frame;
-      const bundle = frameBundle(frame, true);
-      if (!bundle.loan || !sameSamplingInput(bundle.loan.input, input)) {
+      frameBundle(frame);
+      if (!sameSamplingInput(frame.input, input)) {
         throw Error('Scalar frame must match the cell sampling input');
       }
     } else {
@@ -1452,32 +1352,30 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       sampling = uniform(prepared.uniformWords);
       config = uniform(configWords, true);
       result = makeBuffer(80, ['storage', 'copy_src']);
-      await context.run((scope) =>
-        scope(async () => {
-          const staging = gpu.createBuffer({ size: 84, usage: 0x08 | 0x01 });
-          captures.set(token, { buffer: staging, byteLength: 84, kind: 'cell', reading: false });
-          stats.liveBuffers++;
-          const encoder = gpu.createCommandEncoder();
-          if (frame) {
-            const bundle = frameBundle(frame, true);
-            encoder.copyBufferToBuffer(bundle.effective.gpu, 0, config!.gpu, 16, 4);
-          }
-          encodeDispatch(
-            encoder,
-            pipelines.get('cell')!,
-            [
-              { binding: 0, buffer: input.root.buffer },
-              { binding: 1, buffer: sampling! },
-              { binding: 4, buffer: config! },
-              { binding: 5, buffer: result! },
-            ],
-            1,
-          );
-          encoder.copyBufferToBuffer(result!.gpu, 0, staging, 0, 80);
-          encoder.copyBufferToBuffer(config!.gpu, 16, staging, 80, 4);
-          context.submit(encoder);
-        }),
-      );
+      await context.run(async () => {
+        const staging = gpu.createBuffer({ size: 84, usage: 0x08 | 0x01 });
+        captures.set(token, { buffer: staging, byteLength: 84, kind: 'cell', reading: false });
+        stats.liveBuffers++;
+        const encoder = gpu.createCommandEncoder();
+        if (frame) {
+          const bundle = frameBundle(frame);
+          encoder.copyBufferToBuffer(bundle.effective.gpu, 0, config!.gpu, 16, 4);
+        }
+        encodeDispatch(
+          encoder,
+          pipelines.get('cell')!,
+          [
+            { binding: 0, buffer: input.root.buffer },
+            { binding: 1, buffer: sampling! },
+            { binding: 4, buffer: config! },
+            { binding: 5, buffer: result! },
+          ],
+          1,
+        );
+        encoder.copyBufferToBuffer(result!.gpu, 0, staging, 0, 80);
+        encoder.copyBufferToBuffer(config!.gpu, 16, staging, 80, 4);
+        context.submit(encoder);
+      });
       alive();
       return token;
     } catch (error) {
@@ -1545,27 +1443,25 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       });
       pointsBuffer = trackUpload(pointWords.byteLength, ['storage', 'copy_dst'], pointWords);
       output = makeBuffer(points.length * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes, ['storage', 'copy_src']);
-      return await context.run(async (scope) =>
-        scope(async () => {
-          await dispatch(
-            pipelines.get(coordinates === 'world' ? 'gather' : 'gather-nodes')!,
-            [
-              { binding: 0, buffer: input.root.buffer },
-              { binding: 1, buffer: sampling! },
-              { binding: 2, buffer: pointsBuffer! },
-              { binding: 3, buffer: output! },
-            ],
-            Math.ceil(points.length / 64),
-            'query.observation',
-          );
-          const bytes = await read(output!, points.length * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes);
-          const samples = points.map((_, index) => readFieldGpuSample(bytes, index));
-          if (samples.some((sample) => sample.kind !== prepared.outputKind)) {
-            throw Error('GPU field query returned a mismatched projection kind');
-          }
-          return Object.freeze(samples);
-        }),
-      );
+      return await context.run(async () => {
+        await dispatch(
+          pipelines.get(coordinates === 'world' ? 'gather' : 'gather-nodes')!,
+          [
+            { binding: 0, buffer: input.root.buffer },
+            { binding: 1, buffer: sampling! },
+            { binding: 2, buffer: pointsBuffer! },
+            { binding: 3, buffer: output! },
+          ],
+          Math.ceil(points.length / 64),
+          'query.observation',
+        );
+        const bytes = await read(output!, points.length * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes);
+        const samples = points.map((_, index) => readFieldGpuSample(bytes, index));
+        if (samples.some((sample) => sample.kind !== prepared.outputKind)) {
+          throw Error('GPU field query returned a mismatched projection kind');
+        }
+        return Object.freeze(samples);
+      });
     } finally {
       drop(output);
       drop(pointsBuffer);
@@ -1614,23 +1510,21 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         sampling = uniform(prepared.uniformWords);
         config = uniform(configWords);
         result = makeBuffer(80, ['storage', 'copy_src']);
-        return await context.run(async (scope) =>
-          scope(async () => {
-            await dispatch(
-              pipelines.get('cell')!,
-              [
-                { binding: 0, buffer: input.root.buffer },
-                { binding: 1, buffer: sampling! },
-                { binding: 4, buffer: config! },
-                { binding: 5, buffer: result! },
-              ],
-              1,
-              'query.observation',
-            );
-            const observation = decodeCellObservation(await read(result!, 80));
-            return observation;
-          }),
-        );
+        return await context.run(async () => {
+          await dispatch(
+            pipelines.get('cell')!,
+            [
+              { binding: 0, buffer: input.root.buffer },
+              { binding: 1, buffer: sampling! },
+              { binding: 4, buffer: config! },
+              { binding: 5, buffer: result! },
+            ],
+            1,
+            'query.observation',
+          );
+          const observation = decodeCellObservation(await read(result!, 80));
+          return observation;
+        });
       } finally {
         drop(result);
         drop(config);
@@ -1673,177 +1567,87 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         'copy_dst',
       ]);
       try {
-        return await context.run((scope) =>
-          scope(async () => {
-            await enqueueSummary(input, prepared, output, false);
-            const bytes = await read(output, FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
-              view = new DataView(bytes);
-            const validCount = view.getUint32(8, true),
-              unavailableCount = view.getUint32(12, true);
-            const histogram = new Uint32Array(bytes.slice(FIELD_GPU_SCALAR_FRAME_ABI.statisticsHeaderBytes));
-            return Object.freeze({
-              available: validCount !== 0,
-              ...(validCount ? { min: view.getFloat32(0, true), max: view.getFloat32(4, true) } : {}),
-              validCount,
-              unavailableCount,
-              histogram,
-              histogramSampleCount: validCount
-                ? Math.min(input.root.n, FIELD_GPU_QUERY_LIMITS.histogramSide) ** 2
-                : 0,
-              histogramValidCount: histogram.reduce((sum, value) => sum + value, 0),
-            });
-          }),
-        );
+        return await context.run(async () => {
+          await enqueueSummary(input, prepared, output);
+          const bytes = await read(output, FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
+            view = new DataView(bytes);
+          const validCount = view.getUint32(8, true),
+            unavailableCount = view.getUint32(12, true);
+          const histogram = new Uint32Array(bytes.slice(FIELD_GPU_SCALAR_FRAME_ABI.statisticsHeaderBytes));
+          return Object.freeze({
+            available: validCount !== 0,
+            ...(validCount ? { min: view.getFloat32(0, true), max: view.getFloat32(4, true) } : {}),
+            validCount,
+            unavailableCount,
+            histogram,
+            histogramSampleCount: validCount
+              ? Math.min(input.root.n, FIELD_GPU_QUERY_LIMITS.histogramSide) ** 2
+              : 0,
+            histogramValidCount: histogram.reduce((sum, value) => sum + value, 0),
+          });
+        });
       } finally {
         drop(output);
       }
     },
-    async stageScalarFrame(input, config, identity, prior) {
+    async updateScalarFrame(input, config, identity, prior) {
       alive();
       context.assertIdle();
       const snapshot = snapshotScalar(input, config, identity);
-      const previous = prior
-        ? scalarPolicies.has(prior as FieldGpuScalarPolicyState)
+      const dormant =
+        prior && scalarPolicies.has(prior as FieldGpuScalarPolicyState)
           ? dormantPolicy(prior as FieldGpuScalarPolicyState)
-          : frameBundle(prior as FieldGpuScalarFrame, true)
-        : undefined;
-      if (previous) {
-        checkPrior(previous, input, identity, config.reset);
-        previous.locked = true;
+          : undefined;
+      const allocate = (size: number) => makeBuffer(size, ['storage', 'copy_src', 'copy_dst']);
+      let bundle: ScalarBundle;
+      if (dormant) {
+        dormant.retired = true;
+        bundle = {
+          effective: dormant.effective,
+          state: dormant.state,
+          statistics: allocate(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
+          retired: false,
+        };
+      } else if (prior) {
+        bundle = frameBundle(prior as FieldGpuScalarFrame);
+      } else {
+        bundle = {
+          effective: allocate(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes),
+          statistics: allocate(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
+          state: allocate(36),
+          retired: false,
+        };
       }
-      const owned: Buffer[] = [];
-      const allocate = (size: number) => {
-        const value = makeBuffer(size, ['storage', 'copy_src', 'copy_dst']);
-        owned.push(value);
-        return value;
-      };
-      try {
-        const bundle = await context.run((scope) =>
-          scope(async () => {
-            const value: ScalarBundle = {
-              effective: allocate(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes),
-              statistics: allocate(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
-              state: allocate(36),
-              loan: undefined as unknown as FieldGpuScalarFrame,
-              kind: 'candidate',
-              prior: previous,
-              locked: false,
-            };
-            if (previous) {
-              const encoder = gpu.createCommandEncoder();
-              encoder.copyBufferToBuffer(
-                previous.effective.gpu,
-                0,
-                value.effective.gpu,
-                0,
-                FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes,
-              );
-              if ('statistics' in previous) {
-                encoder.copyBufferToBuffer(
-                  previous.statistics.gpu,
-                  0,
-                  value.statistics.gpu,
-                  0,
-                  FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes,
-                );
-              }
-              encoder.copyBufferToBuffer(previous.state.gpu, 0, value.state.gpu, 0, 36);
-              context.submit(encoder);
-            }
-            await enqueueScalar(value, snapshot.input, snapshot.config, snapshot.prepared, true, !previous);
-            return value;
-          }),
-        );
-        alive();
-        scalarLoan(bundle, snapshot.input, snapshot.identity, ++scalarRevision);
-        const token = Object.freeze({}) as FieldGpuScalarFrameCandidate;
-        scalarCandidates.set(token, bundle);
-        return token;
-      } catch (error) {
-        for (const buffer of owned) {
-          drop(buffer);
-        }
-        if (previous) {
-          previous.locked = false;
-        }
-        throw error;
-      }
-    },
-    candidateScalarFrame(token) {
-      return candidateBundle(token).loan;
-    },
-    acceptScalarFrame(token) {
-      context.assertIdle();
-      const bundle = candidateBundle(token);
-      scalarCandidates.delete(token);
-      if (bundle.prior) {
-        bundle.prior.locked = false;
-        retireScalar(bundle.prior);
-        bundle.prior = undefined;
-      }
-      bundle.kind = 'accepted';
-      return scalarLoan(bundle, bundle.loan.input, bundle.loan.identity, bundle.loan.revision);
-    },
-    abortScalarFrame(token) {
-      context.assertIdle();
-      const bundle = candidateBundle(token);
-      scalarCandidates.delete(token);
-      if (bundle.prior) {
-        bundle.prior.locked = false;
-      }
-      retireScalar(bundle);
+      await context.run(() =>
+        enqueueScalar(bundle, snapshot.input, snapshot.config, snapshot.prepared, !prior),
+      );
+      alive();
+      const loan = Object.freeze({
+        input: snapshot.input,
+        identity: snapshot.identity,
+        effective: bundle.effective.gpu,
+        statistics: bundle.statistics.gpu,
+        revision: ++scalarRevision,
+      });
+      scalarFrames.set(loan, bundle);
+      return loan;
     },
     releaseScalarFrame(frame) {
       context.assertIdle();
-      const bundle = frameBundle(frame, true);
-      if (bundle.locked) {
-        throw Error('Scalar frame has an outstanding candidate');
-      }
-      retireScalar(bundle);
+      retireScalar(frameBundle(frame));
     },
     detachScalarPolicy(frame) {
       context.assertIdle();
-      const bundle = frameBundle(frame, true);
-      if (bundle.locked) {
-        throw Error('Scalar frame has an outstanding candidate');
-      }
+      const bundle = frameBundle(frame);
       const token = Object.freeze({}) as FieldGpuScalarPolicyState;
-      scalarPolicies.set(token, {
-        effective: bundle.effective,
-        state: bundle.state,
-        identity: bundle.loan.identity,
-        kind: 'dormant',
-        locked: false,
-      });
-      bundle.kind = 'retired';
+      scalarPolicies.set(token, { effective: bundle.effective, state: bundle.state, retired: false });
+      bundle.retired = true;
       drop(bundle.statistics);
       return token;
     },
     releaseScalarPolicy(token) {
       context.assertIdle();
-      const policy = dormantPolicy(token);
-      if (policy.locked) {
-        throw Error('Scalar policy has an outstanding candidate');
-      }
-      retireScalar(policy);
-    },
-    async updateNativeScalarFrame(accepted, input, config, identity) {
-      alive();
-      context.assertIdle();
-      const snapshot = snapshotScalar(input, config, identity),
-        bundle = frameBundle(accepted, true);
-      checkPrior(bundle, input, identity, config.reset);
-      try {
-        await context.run((scope) =>
-          scope(() => enqueueScalar(bundle, snapshot.input, snapshot.config, snapshot.prepared, true, false)),
-        );
-        alive();
-        return scalarLoan(bundle, snapshot.input, snapshot.identity, ++scalarRevision);
-      } catch (error) {
-        // Native updates are in-place: a genuine GPU failure cannot promise old bytes.
-        retireScalar(bundle);
-        throw error;
-      }
+      retireScalar(dormantPolicy(token));
     },
     async captureScalarFrame(frame, histogram = false) {
       alive();
@@ -1860,31 +1664,29 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         byteLength,
       }) as FieldGpuScalarFrameCapture;
       try {
-        await context.run((scope) =>
-          scope(async () => {
-            const staging = gpu.createBuffer({ size: byteLength, usage: 0x08 | 0x01 });
-            captures.set(token, { buffer: staging, byteLength, kind: 'scalar-frame', reading: false });
-            stats.liveBuffers++;
-            const encoder = gpu.createCommandEncoder();
-            encoder.copyBufferToBuffer(
-              bundle.effective.gpu,
-              0,
-              staging,
-              0,
-              FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes,
-            );
-            encoder.copyBufferToBuffer(
-              bundle.statistics.gpu,
-              0,
-              staging,
-              FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes,
-              histogram
-                ? FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes
-                : FIELD_GPU_SCALAR_FRAME_ABI.statisticsHeaderBytes,
-            );
-            context.submit(encoder);
-          }),
-        );
+        await context.run(async () => {
+          const staging = gpu.createBuffer({ size: byteLength, usage: 0x08 | 0x01 });
+          captures.set(token, { buffer: staging, byteLength, kind: 'scalar-frame', reading: false });
+          stats.liveBuffers++;
+          const encoder = gpu.createCommandEncoder();
+          encoder.copyBufferToBuffer(
+            bundle.effective.gpu,
+            0,
+            staging,
+            0,
+            FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes,
+          );
+          encoder.copyBufferToBuffer(
+            bundle.statistics.gpu,
+            0,
+            staging,
+            FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes,
+            histogram
+              ? FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes
+              : FIELD_GPU_SCALAR_FRAME_ABI.statisticsHeaderBytes,
+          );
+          context.submit(encoder);
+        });
         alive();
         return token;
       } catch (error) {

@@ -14,56 +14,32 @@ const observed = vi.hoisted(() => ({
     disposed: boolean;
   }[],
   nextFlowId: 0,
-  failIdle: false,
 }));
 
 vi.mock('../runtime/webgpu-context', async () =>
-  (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule({
-    assertIdle() {
-      if (observed.failIdle) {
-        observed.failIdle = false;
-        throw Error('Injected pre-accept idle failure');
-      }
-    },
-  }),
+  (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
 
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {
-    let committed: any;
+    const spans = new Map<number, unknown>(),
+      parameters = {};
     return {
       stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-      async stage() {
-        observed.events.push('field-stage');
-        return { parameters: {}, spans: new Map<number, unknown>() };
+      async evaluate() {
+        observed.events.push('field-evaluate');
+        spans.clear();
       },
-      async stageNativeFrame() {
-        observed.events.push('field-native-stage');
-        return { parameters: {}, spans: new Map<number, unknown>() };
+      parameters() {
+        return parameters;
       },
-      candidateParameters(candidate: any) {
-        return candidate.parameters;
-      },
-      candidateOutputSpan(candidate: any, rootIndex: number) {
-        let span = candidate.spans.get(rootIndex);
+      output(rootIndex: number) {
+        let span = spans.get(rootIndex);
         if (!span) {
           span = { rootIndex };
-          candidate.spans.set(rootIndex, span);
+          spans.set(rootIndex, span);
         }
         return span;
-      },
-      accept(candidate: any) {
-        committed = candidate;
-        observed.events.push('field-accept');
-      },
-      abort() {
-        observed.events.push('field-abort');
-      },
-      committedParameters() {
-        return committed?.parameters;
-      },
-      committedOutput(rootIndex: number) {
-        return committed?.spans.get(rootIndex);
       },
       dispose() {},
     };
@@ -72,28 +48,21 @@ vi.mock('../runtime/field-webgpu', () => ({
 
 vi.mock('../runtime/field-webgpu-queries', async () => {
   const { workerScalarFrameMock } = await import('./fixtures/worker-scalar-frame-mock');
-  return { createFieldWebGpuQueries: async () => workerScalarFrameMock(observed.events) };
+  return {
+    validateScalarFrameConfig: () => undefined,
+    createFieldWebGpuQueries: async () => workerScalarFrameMock(observed.events),
+  };
 });
 
 vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../runtime/field-webgpu-inputs')>()),
   createFieldWebGpuInputs: () => ({
     stats: { inputUploadBytes: 0, liveBuffers: 0 },
-    async stage() {
-      observed.events.push('input-stage');
-      return { buffer: {} };
+    upload() {
+      observed.events.push('input-upload');
     },
-    candidateBuffer(candidate: any) {
-      return candidate.buffer;
-    },
-    committedBuffer() {
+    buffer() {
       return {};
-    },
-    accept() {
-      observed.events.push('input-accept');
-    },
-    abort() {
-      observed.events.push('input-abort');
     },
     dispose() {},
   }),
@@ -105,18 +74,6 @@ vi.mock('../runtime/field-webgpu-view', () => ({
       observed.requests.push(request);
       observed.events.push('view-render');
     },
-    async renderNative(root: unknown, request: any) {
-      return this.render(root, request);
-    },
-    async stage(_root: unknown, request: any) {
-      observed.requests.push(request);
-      observed.events.push('view-stage');
-      return request;
-    },
-    async present() {
-      observed.events.push('view-present');
-    },
-    abort() {},
     dispose() {},
   }),
 }));
@@ -126,25 +83,20 @@ vi.mock('../runtime/flow-webgpu', () => ({
     const id = observed.nextFlowId++,
       instance = { id, resets: [] as number[], disposed: false };
     observed.flowInstances.push(instance);
-    let committed: any;
-    const token = (setup: any, effect: string) => ({
-      setup,
-      effect,
-      metadata: {
+    let metadata: any;
+    const output = { instance: id };
+    const publish = (setup: any, effect: string) => {
+      metadata = {
         ...setup,
-        serial: (committed?.metadata.serial ?? 0) + 1,
+        serial: (metadata?.serial ?? 0) + 1,
         initialized: true,
         particleEffect: effect,
-      },
-      output: { instance: id },
-    });
+      };
+    };
     return {
       stats: {
-        stageCount: 0,
-        acceptCount: 0,
         resetPasses: 0,
         integrationPasses: 0,
-        validationPasses: 0,
         compileCount: 0,
         parameterUploadBytes: 0,
         readbackBytes: 0,
@@ -156,39 +108,24 @@ vi.mock('../runtime/flow-webgpu', () => ({
         particleReadbackBytes: 0,
         trailBytes: 0,
       },
-      async stageReset(setup: any) {
+      async reset(setup: any) {
         instance.resets.push(setup.definition.producer.seed);
         observed.events.push(`flow-${id}-reset`);
-        return token(setup, 'reset');
+        publish(setup, 'reset');
       },
-      async stageEdit(setup: any) {
+      async edit(setup: any) {
         observed.events.push(`flow-${id}-edit`);
-        return token(setup, 'preserve');
+        publish(setup, 'preserve');
       },
-      async stageAdvance(advance: any) {
+      async advance(advance: any) {
         observed.events.push(`flow-${id}-advance`);
-        const setup = { ...committed.metadata, time: advance.time };
-        return token(setup, 'advance');
+        publish({ ...metadata, time: advance.time }, 'advance');
       },
-      candidateMetadata(candidate: any) {
-        return candidate.metadata;
+      metadata() {
+        return metadata;
       },
-      candidateOutput(candidate: any) {
-        return candidate.output;
-      },
-      accept(candidate: any) {
-        committed = candidate;
-        observed.events.push(`flow-${id}-accept`);
-        return candidate.metadata;
-      },
-      abort() {
-        observed.events.push(`flow-${id}-abort`);
-      },
-      committedMetadata() {
-        return committed.metadata;
-      },
-      committedOutput() {
-        return committed.output;
+      output() {
+        return output;
       },
       dispose() {
         instance.disposed = true;
@@ -240,7 +177,6 @@ async function setup() {
   observed.requests.length = 0;
   observed.flowInstances.length = 0;
   observed.nextFlowId = 0;
-  observed.failIdle = false;
   customPorts.length = 0;
   owner = {
     postMessage: (value) => {
@@ -305,7 +241,7 @@ function findObject(root: FieldObjectDefinition, id: string): FieldObjectDefinit
   throw Error(`Missing fixture object '${id}'`);
 }
 
-test('structural edits retain current motion, protect consumers, clean workspace, retire Flow after accept, and restore exact custom grants', async () => {
+test('structural edits retain current motion, protect consumers, clean workspace, retire Flow after the field is evaluated, and restore exact custom grants', async () => {
   const initial = await setup(),
     livingId = initial.workspace.experiments.living,
     code = '(x,y,t)=>x-y+t',
@@ -526,28 +462,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
   send({
     kind: 'command',
     session: 1,
-    id: 8,
-    basis,
-    command: {
-      kind: 'edit',
-      operations: [{ kind: 'remove-object', target: bundleId }],
-      activateCustomCode: false,
-      workspace: cleanupWorkspace,
-    },
-  });
-  observed.failIdle = true;
-  const failedCandidate = await reply(8);
-  expect(failedCandidate.kind).toBe('rejected');
-  if (failedCandidate.kind !== 'rejected') {
-    throw Error('Expected candidate acceptance failure');
-  }
-  expect(failedCandidate.generation).toEqual(basis);
-  expect(failedCandidate.failure.message).toContain('Injected pre-accept idle failure');
-  expect(observed.flowInstances[0].disposed).toBe(false);
-
-  send({
-    kind: 'command',
-    session: 1,
     id: 9,
     basis,
     command: {
@@ -569,7 +483,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
   expect(removed.result.poses).not.toHaveProperty(flowId);
   expect(removed.result.outputs.some(({ descriptor }) => descriptor.ref.object === flowId)).toBe(false);
   expect(observed.flowInstances[0].disposed).toBe(true);
-  expect(observed.events.lastIndexOf('field-accept')).toBeLessThan(observed.events.indexOf('flow-0-dispose'));
+  expect(observed.events.lastIndexOf('field-evaluate')).toBeLessThan(
+    observed.events.indexOf('flow-0-dispose'),
+  );
   const lastRequest = observed.requests.at(-1);
   expect(lastRequest.camera).toEqual(cleanupWorkspace.camera);
 

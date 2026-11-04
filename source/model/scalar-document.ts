@@ -147,9 +147,6 @@ export function validateScalarProducer(producer: ScalarProducer): void {
     }
     for (const value of producer.values) {
       finite(value, 'Painted value');
-      if (Math.abs(value) > 1e6) {
-        throw new Error('Painted value exceeds the contribution limit');
-      }
     }
   } else {
     throw new Error('Unknown field producer');

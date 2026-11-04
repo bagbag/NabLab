@@ -117,9 +117,9 @@ async function scene(count: number) {
   const evaluator = createFieldWebGpu(context!);
   evaluators.push(evaluator);
   const started = performance.now();
-  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared)));
+  await evaluator.evaluate(prepareFieldWgsl(prepared));
   const computeMs = performance.now() - started;
-  const root = evaluator.committedOutput(0);
+  const root = evaluator.output(0);
   const preparation = prepareFieldDisplayWgsl(
     prepared,
     0,
@@ -130,14 +130,13 @@ async function scene(count: number) {
     output: ref,
     look: createLook(look),
     colorBounds: { min: 0, max: 1 },
-    numericBounds: { min: 0, max: 1 },
     scalarPolicy: { output: ref, threshold: 0.5, bounds: { min: 0, max: 1 }, ambiguity: 'center' },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth: 64, cssHeight: 64, width: 64, height: 64 },
     analyticDisplay: {
       root,
       preparation,
-      parameters: evaluator.committedParameters(),
+      parameters: evaluator.parameters(),
       sources,
       wavePhaseDiagnostics: preparation.wavePhaseDiagnostics,
     },

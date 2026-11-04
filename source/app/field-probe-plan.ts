@@ -17,7 +17,7 @@ export type FieldProbeRequest = Readonly<{
   latticeId: number;
   generation: FieldGeneration;
   time: number;
-  /** Normalized world positions passed to FieldSession.gather, never lattice-node coordinates. */
+  /** Normalized world positions sampled through FieldSession.observe, never lattice-node coordinates. */
   points: readonly ProbePoint[];
   pointIndex: number | null;
   lineIndices: readonly number[] | null;
@@ -28,7 +28,7 @@ export type FieldProbeGather = Readonly<{
 }>;
 export type FieldProbePlanInput = Readonly<{
   probes: MainWorkspace['probes'];
-  outputs: readonly FieldSessionOutput[];
+  outputs: readonly Pick<FieldSessionOutput, 'descriptor'>[];
   generation: FieldGeneration;
   time: number;
   pointHistory?: readonly ScalarObservation[];

@@ -42,7 +42,6 @@ export type FieldSessionCapabilities = Readonly<{
 export type FieldSessionWorkerTimings = Readonly<{
   /** These are worker elapsed intervals, not GPU execution durations. */
   basis: 'worker-wall';
-  mode: 'strict' | 'native';
   planningMs?: number;
   customMs?: number;
   inputMs?: number;
@@ -65,7 +64,7 @@ export type FieldSessionDiagnostics = Readonly<{
 }>;
 export type FieldSessionOutput = Readonly<{
   descriptor: FieldOutputDescriptor;
-  appearanceAvailability?: Readonly<{
+  appearanceAvailability: Readonly<{
     /** null means supported; otherwise this is the view's unavailable reason. */
     sourceColors: string | null;
     wavePhase: string | null;
@@ -81,13 +80,6 @@ export type FieldSessionCommit = Readonly<{
   drawErrors: readonly Readonly<{ surface: FieldSurfaceId; message: string }>[];
   submittedViews?: readonly FieldSubmittedView[];
 }>;
-export type FieldSessionFrameSubmitted = Readonly<
-  Omit<FieldSessionCommit, 'kind' | 'outputs'> & {
-    kind: 'frame-submitted';
-    outputs: readonly Pick<FieldSessionOutput, 'descriptor' | 'appearanceAvailability'>[];
-  }
->;
-export type FieldSessionPublication = FieldSessionCommit | FieldSessionFrameSubmitted;
 /** Explicit numeric intent remains distinct from freezing the GPU's effective Auto channel. */
 export type FieldScalarPolicyUpdate = Readonly<{
   output: FieldRef<ScalarSelection>;
@@ -319,7 +311,7 @@ export type FieldSessionReply =
       session: number;
       id: number;
       result:
-        | FieldSessionPublication
+        | FieldSessionCommit
         | FieldSessionObservation
         | FieldSessionCell
         | FieldSessionWorkspaceResult

@@ -30,7 +30,7 @@ export type FieldCompose = Readonly<{
 const bloomRadiusCss = 30;
 type Chain = Readonly<{ texture: Texture; whole: GPUTextureView; levels: readonly GPUTextureView[] }>;
 
-/** One per renderer: staged frames encode within their own submission, so one scene frame and chain serve them all. */
+/** One per renderer: a frame encodes within its own submission, so one scene frame and chain serve them all. */
 export async function createFieldCompose(
   shared: WebGpuContext,
   format: GPUTextureFormat,

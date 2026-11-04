@@ -233,7 +233,7 @@ export function reconcileSpatialTopology(
 
   for (const id of added) {
     if (!nodes.has(id) || state.poses[id] !== undefined) {
-      throw Error(`Added spatial object '${id}' must be new in the candidate tree`);
+      throw Error(`Added spatial object '${id}' must be new in the edited tree`);
     }
   }
   for (const id of removed) {

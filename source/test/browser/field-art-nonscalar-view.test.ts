@@ -62,11 +62,10 @@ async function setup(document: FieldDocument, roles: Roles, output: Ref) {
     { samples: 129, frame: identityCompositionFrame },
   );
   const layout = describeFieldInputs(program, index);
-  const token = await fieldInputs.stage(layout, []);
+  fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
-  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared), fieldInputs.candidateBuffer(token)));
-  fieldInputs.accept(token);
-  const root = evaluator.committedOutput(0);
+  await evaluator.evaluate(prepareFieldWgsl(prepared), fieldInputs.buffer());
+  const root = evaluator.output(0);
   const preparation = prepareFieldDisplayWgsl(prepared, 0);
   const draw = async (
     size: number,
@@ -80,8 +79,8 @@ async function setup(document: FieldDocument, roles: Roles, output: Ref) {
       analyticDisplay: {
         root,
         preparation,
-        parameters: evaluator!.committedParameters(),
-        ...(fieldInputs.committedBuffer() ? { inputs: fieldInputs.committedBuffer()! } : {}),
+        parameters: evaluator!.parameters(),
+        ...(fieldInputs.buffer() ? { inputs: fieldInputs.buffer()! } : {}),
         sources: [],
       },
     } as FieldViewRequest;
@@ -260,7 +259,7 @@ test.each([
   const recipe = initialMainRecipe('field-vortex', 17);
   const draw = await setup(recipe.document, recipe.workspace.experiments, magnitude);
   const bounds = { min: 0, max: 1 };
-  const shaded = await draw(201, { look: look('heatmap'), colorBounds: bounds, numericBounds: bounds });
+  const shaded = await draw(201, { look: look('heatmap'), colorBounds: bounds });
   compareColors(
     shaded,
     201,
@@ -273,7 +272,6 @@ test.each([
   const lined = await draw(129, {
     look: look('heatmap', true),
     colorBounds: bounds,
-    numericBounds: bounds,
     scalarPolicy: { output: magnitude, threshold, bounds, ambiguity: 'center' },
   });
   const beyond = compareLine(lined, 129, speed, threshold);
@@ -326,7 +324,6 @@ test('complex phase and density color from the CPU amplitude, and the density li
   const lined = await draw(129, {
     ...request,
     look: look('heatmap', true),
-    numericBounds: bounds,
     scalarPolicy: { output: policyOutput, threshold, bounds, ambiguity: 'center' },
   });
   compareLine(lined, 129, density, threshold);
@@ -378,7 +375,7 @@ test('scalar direction takes its hue and weight from the CPU gradient, across th
   // Art's slope spans one pixel, so coarse pixels would blur its error into this comparison.
   const size = 801;
   const bounds = { min: 0, max: 1 };
-  const request = { colorBounds: bounds, numericBounds: bounds };
+  const request = { colorBounds: bounds };
   const background = (await draw(size, { ...request, look: look('shadingNone') })).read(0, 0);
   const picture = await draw(size, { ...request, look: look('direction') });
   compareColors(

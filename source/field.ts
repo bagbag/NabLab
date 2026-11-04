@@ -759,19 +759,17 @@ export function scaleSourceValue(source: Pick<FieldSource, 'strength' | 'offset'
     throw new Error('Source offset must be finite');
   }
   if (!Number.isFinite(value)) {
-    throw new Error('Contribution must be finite with magnitude at most 1e6');
+    throw new Error('Contribution must be finite');
   }
   const contribution = source.strength === 0 ? 0 : source.strength * (value + offset);
-  if (!Number.isFinite(contribution) || Math.abs(contribution) > 1e6) {
-    throw new Error('Contribution must be finite with magnitude at most 1e6');
+  if (!Number.isFinite(contribution)) {
+    throw new Error('Contribution must be finite');
   }
   return contribution;
 }
 
 export type PreparedLeafKernel = {
   sample: (column: number, row: number) => number;
-  scalar: (column: number, row: number) => number;
-  boundary: (column: number, row: number) => number;
   readonly gaussianAxes?: { x: readonly number[]; y: readonly number[] };
 };
 
@@ -813,6 +811,7 @@ export function leafCoordinatesInto(
   out.x = (dx * c + dy * s) / source.radius;
   out.y = (-dx * s + dy * c) / source.radius;
 }
+const maxSeparableStrength = 1e6;
 export function prepareLeafKernel(source: FieldSource, n: number, t = 0): PreparedLeafKernel {
   if (!Number.isSafeInteger(n) || n < 2) {
     throw new Error('Grid size n must be an integer of at least 2');
@@ -830,7 +829,8 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
     evaluate = source.evaluate;
   let axes: { x: number[]; y: number[] } | null = null,
     grid: NoiseGrid | null = null;
-  if ((source.rotation ?? 0) === 0 && Math.abs(source.strength) <= 1e6) {
+  // Past this strength, separable axes lose the tiny Gaussian tails a direct evaluation keeps.
+  if ((source.rotation ?? 0) === 0 && Math.abs(source.strength) <= maxSeparableStrength) {
     if (evaluate === blob) {
       // oxlint-disable-next-line unicorn/no-new-array -- filled by the loop below.
       const x = new Array<number>(n),
@@ -849,8 +849,6 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
   }
   const scaling: Pick<FieldSource, 'strength' | 'offset'> = { strength: 0, offset: 0 },
     local = { x: 0, y: 0 };
-  let last = 0,
-    gaussianSample = false;
   const contextual = (error: unknown, column: number, row: number): never => {
     throw new Error(
       `Source '${source.id}' (${source.name}) at sample [${column}, ${row}]: ${error instanceof Error ? error.message : String(error)}`,
@@ -860,18 +858,8 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
     leafCoordinatesInto(source, column / (n - 1), row / (n - 1), local);
     return source.evaluate(local.x, local.y, t, source.softness ?? 0.12);
   };
-  const scalar = (column: number, row: number): number => {
-    scaling.strength = source.strength;
-    scaling.offset = source.offset;
-    try {
-      return scaleSourceValue(scaling, direct(column, row));
-    } catch (error) {
-      return contextual(error, column, row);
-    }
-  };
   return {
     gaussianAxes: axes ?? undefined,
-    scalar,
     sample(column, row) {
       scaling.strength = source.strength;
       scaling.offset = source.offset;
@@ -882,35 +870,14 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
           source.y !== cy ||
           source.radius !== radius ||
           (source.rotation ?? 0) !== 0 ||
-          Math.abs(source.strength) > 1e6)
+          Math.abs(source.strength) > maxSeparableStrength)
       ) {
         axes = null;
         grid = null;
       }
-      gaussianSample = axes !== null;
       try {
-        let raw = axes ? axes.x[column] * axes.y[row] : grid ? grid(column, row) : direct(column, row);
-        if (
-          axes &&
-          Math.abs(Math.abs(scaling.strength * (raw + (scaling.offset ?? 0))) - 1e6) <
-            1e6 * Number.EPSILON * 64
-        ) {
-          raw = direct(column, row);
-        }
-        return (last = scaleSourceValue(scaling, raw));
-      } catch (error) {
-        return contextual(error, column, row);
-      }
-    },
-    boundary(column, row) {
-      if (!gaussianSample) {
-        return last;
-      }
-      try {
-        return scaleSourceValue(
-          scaling,
-          blob((column / (n - 1) - cx) / radius, (row / (n - 1) - cy) / radius, t),
-        );
+        const raw = axes ? axes.x[column] * axes.y[row] : grid ? grid(column, row) : direct(column, row);
+        return scaleSourceValue(scaling, raw);
       } catch (error) {
         return contextual(error, column, row);
       }
@@ -963,11 +930,7 @@ export function sampleLivingField(
           try {
             const raw = gaussian[i].x[column] * gaussian[i].y[row],
               source = sources[i];
-            contributions[i + offset] =
-              Math.abs(Math.abs(source.strength * (raw + (source.offset ?? 0))) - 1e6) <
-              1e6 * Number.EPSILON * 64
-                ? kernels[i].scalar(column, row)
-                : scaleSourceValue(source, raw);
+            contributions[i + offset] = scaleSourceValue(source, raw);
           } catch (error) {
             throw new Error(
               `Source '${sources[i].id}' (${sources[i].name}) at sample [${column}, ${row}]: ${error instanceof Error ? error.message : String(error)}`,
@@ -981,19 +944,7 @@ export function sampleLivingField(
         }
       }
       try {
-        let value = combine(contributions);
-        if (Math.abs(Math.abs(value) - 1e6) < 1e6 * Number.EPSILON * 64) {
-          for (let i = 0; i < kernels.length; i++) {
-            contributions[i + offset] = gaussian
-              ? kernels[i].scalar(column, row)
-              : kernels[i].boundary(column, row);
-          }
-          value = combine(contributions);
-        }
-        if (Math.abs(value) > 1e6) {
-          throw new Error('Magnitude exceeds 1e6');
-        }
-        output[column] = value;
+        output[column] = combine(contributions);
       } catch (error) {
         throw new Error(
           `Combined sample [${column}, ${row}] from sources [${sources.map((source) => source.id).join(', ')}]: ${error instanceof Error ? error.message : String(error)}`,

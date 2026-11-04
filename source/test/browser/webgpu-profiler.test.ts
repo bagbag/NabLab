@@ -176,8 +176,7 @@ test('field evaluator publishes a finite field.evaluate GPU span with its accept
     sampleResult = new Promise<WebGpuProfilerSample>((resolve) => context.profiling.onSample(resolve)),
     evaluator = createFieldWebGpu(context);
   context.profiling.setStamp(stamp);
-  const candidate = await evaluator.stage(prepareFieldWgsl(nativeProgram()));
-  evaluator.accept(candidate);
+  await evaluator.evaluate(prepareFieldWgsl(nativeProgram()));
   const sample = await sampleResult;
   expect(sample.stamp).toEqual(stamp);
   expect(sample.status).toBe('complete');
@@ -202,12 +201,11 @@ test('field summary exposes separate finite reduction and histogram spans', asyn
   context.profiling.setStamp(stamp);
   context.profiling.onSample((sample) => samples.push(sample));
   try {
-    const candidate = await evaluator.stage(prepareFieldWgsl(nativeProgram()));
+    await evaluator.evaluate(prepareFieldWgsl(nativeProgram()));
     const input = {
-      root: evaluator.candidateOutputSpan(candidate, 0),
+      root: evaluator.output(0),
       selection: { kind: 'scalar', output: 'value' } as const,
     };
-    evaluator.accept(candidate);
     const summary = await queries.summarize(input);
     expect(summary.available).toBe(true);
     await vi.waitFor(() => expect(samples).toHaveLength(4));

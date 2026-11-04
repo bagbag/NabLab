@@ -23,14 +23,14 @@ test('a GPU validation error reaches the context through the uncaptured-error ev
   const { context, events } = setup(),
     reported: Error[] = [];
   context.onUncapturedError((error) => reported.push(error));
-  await context.run((scope) => scope(async () => undefined));
+  await context.run(async () => undefined);
   const event = Object.assign(new Event('uncapturederror'), { error: { message: 'bad bind group' } });
   events.dispatchEvent(event);
   events.dispatchEvent(event);
   expect(reported).toHaveLength(1);
   expect(context.status).toBe('failed');
   expect(context.failure?.message).toMatch(/bad bind group/);
-  await expect(context.run((scope) => scope(async () => undefined))).rejects.toThrow(/bad bind group/);
+  await expect(context.run(async () => undefined)).rejects.toThrow(/bad bind group/);
   context.dispose();
 });
 
@@ -49,7 +49,7 @@ test('runs never push or pop error scopes', async () => {
     pushErrorScope: () => calls.push('push'),
     popErrorScope: async () => calls.push('pop'),
   });
-  await context.run((scope) => scope(async () => undefined));
+  await context.run(async () => undefined);
   expect(calls).toEqual([]);
   context.dispose();
 });

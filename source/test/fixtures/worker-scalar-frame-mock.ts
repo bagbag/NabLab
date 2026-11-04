@@ -15,20 +15,6 @@ export function workerScalarFrameMock(events: string[]) {
       events.push('query-summary');
       return { available: false };
     },
-    async stageScalarFrame(input: any, config: any, identity: any, prior?: any) {
-      events.push('scalar-stage');
-      return { frame: loan(input, config, identity), prior };
-    },
-    candidateScalarFrame(token: any) {
-      return token.frame;
-    },
-    acceptScalarFrame(token: any) {
-      events.push('scalar-accept');
-      return { ...token.frame };
-    },
-    abortScalarFrame() {
-      events.push('scalar-abort');
-    },
     releaseScalarFrame() {
       events.push('scalar-release');
     },
@@ -39,8 +25,8 @@ export function workerScalarFrameMock(events: string[]) {
     releaseScalarPolicy() {
       events.push('scalar-policy-release');
     },
-    async updateNativeScalarFrame(prior: any, input: any, config: any, identity: any) {
-      events.push('scalar-native');
+    async updateScalarFrame(input: any, config: any, identity: any, prior?: any) {
+      events.push('scalar-update');
       return loan(input, config, identity, prior);
     },
     async captureScalarFrame(frame: any) {

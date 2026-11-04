@@ -94,7 +94,7 @@ test.each([false, true])(
       expect(controls.observation.effective.bounds).toEqual({ min: -1, max: 2 });
     }
     const next = await session.advance(1);
-    expect(next.kind).toBe('frame-submitted');
+    expect(next.kind).toBe('commit');
     expect(next.generation.tick).toBe(2);
     await session.setWorkspace({
       ...initial.workspace,

@@ -33,6 +33,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
         outside: 'unavailable',
         validity: 'finite',
       },
+      appearanceAvailability: { sourceColors: null, wavePhase: null },
     },
   ];
 }

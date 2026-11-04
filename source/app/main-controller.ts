@@ -51,7 +51,6 @@ import type {
   FieldCustomCodeGrant,
   FieldSessionCommit,
   FieldSessionObserveSpec,
-  FieldSessionPublication,
   FieldSubmittedView,
   FieldSurfaceId,
   FieldSessionOutput,
@@ -232,7 +231,7 @@ type ExecutedScalarOutput = Readonly<{
 export type PresentedFieldScene = Readonly<{
   document: FieldDocument;
   workspace: MainWorkspace;
-  commit: FieldSessionPublication;
+  commit: FieldSessionCommit;
   view: ViewTransform;
   submitted: FieldSubmittedView;
 }>;
@@ -258,7 +257,7 @@ export class MainController {
     valueLabelsReading: () => this.labels.reading,
     captureValueLabels: () => void this.labels.captureLabels(),
   });
-  readonly committed = signal<FieldSessionPublication | null>(null);
+  readonly committed = signal<FieldSessionCommit | null>(null);
   readonly effectiveControls = signal<ReadonlyMap<string, EffectiveScalarControls>>(new Map());
   readonly cell = this.probes.cell;
   readonly error = signal('');
@@ -1780,7 +1779,7 @@ export class MainController {
     void this.drain();
   }
   private accept(
-    result: FieldSessionPublication,
+    result: FieldSessionCommit,
     document: FieldDocument,
     workspace: MainWorkspace,
     revision: number,

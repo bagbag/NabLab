@@ -63,13 +63,11 @@ function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
   };
   return { index, program, layout: describeFieldInputs(program, index) };
 }
-test('native-only programs allocate/upload no input storage', async () => {
+test('native-only programs allocate/upload no input storage', () => {
   const { inputs, gpu } = setup(),
     { layout } = fixture([]);
-  const token = await inputs.stage(layout, []);
-  expect(inputs.candidateBuffer(token)).toBeUndefined();
-  inputs.accept(token);
-  expect(inputs.committedBuffer()).toBeUndefined();
+  inputs.upload(layout, []);
+  expect(inputs.buffer()).toBeUndefined();
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
   expect(inputs.stats).toMatchObject({
     liveBuffers: 0,
@@ -93,68 +91,53 @@ test('paint is shared across output jobs while each custom lattice gets its own 
   ]);
   expect(layout.byteLength).toBe(22 * 4);
 });
-test('unchanged paint is not iterated, packed or uploaded on repeated evaluation', async () => {
+test('unchanged paint is not iterated, packed or uploaded on repeated evaluation', () => {
   const { inputs } = setup(),
     { layout } = fixture(['painted']);
-  const first = await inputs.stage(layout, []),
-    buffer = inputs.candidateBuffer(first);
-  inputs.accept(first);
+  inputs.upload(layout, []);
+  const buffer = inputs.buffer();
   const values = layout.regions[0].kind === 'painted' ? layout.regions[0].values : [];
   Object.defineProperty(values, Symbol.iterator, {
     value: () => {
       throw Error('must not read unchanged paint');
     },
   });
-  const next = await inputs.stage(layout, []);
-  expect(inputs.candidateBuffer(next)).toBe(buffer);
-  inputs.accept(next);
+  inputs.upload(layout, []);
+  expect(inputs.buffer()).toBe(buffer);
   expect(inputs.stats).toMatchObject({
     paintPackCount: 1,
     paintUploadBytes: 16,
-    copyBytes: 0,
     liveBuffers: 1,
   });
 });
-test('custom stages copy retained paint on the GPU and never repack it', async () => {
+test('custom upload does not re-upload retained paint', () => {
   const { inputs, gpu } = setup(),
     { layout } = fixture(['painted', 'custom']);
   const custom = [{ id: 'input-1', job: 0, values: new Float32Array(9).fill(0.2) }];
-  inputs.accept(await inputs.stage(layout, custom));
+  inputs.upload(layout, custom);
   const encoder = vi.spyOn(gpu, 'createCommandEncoder');
-  const next = await inputs.stage(layout, custom);
-  inputs.accept(next);
-  expect(encoder).toHaveBeenCalledTimes(1);
+  inputs.upload(layout, custom);
+  expect(encoder).not.toHaveBeenCalled();
   expect(inputs.stats).toMatchObject({
     paintPackCount: 1,
     paintUploadBytes: 16,
     customUploadBytes: 72,
-    copyBytes: 16,
-    liveBuffers: 2,
+    liveBuffers: 1,
   });
-  const rejected = await inputs.stage(layout, custom);
-  inputs.abort(rejected);
-  expect(() => inputs.accept(rejected)).toThrow(/Stale/);
-  const retry = await inputs.stage(layout, custom);
-  inputs.accept(retry);
-  expect(inputs.stats.liveBuffers).toBe(2);
 });
-test('missing custom data preserves the committed paint without uploads', async () => {
+test('missing custom data throws and leaves the paint in place without uploads', () => {
   const { inputs } = setup(),
     first = fixture(['painted']);
-  const token = await inputs.stage(first.layout, []),
-    old = inputs.candidateBuffer(token);
-  inputs.accept(token);
+  inputs.upload(first.layout, []);
+  const old = inputs.buffer();
   const mixed = fixture(['painted', 'custom']);
-  expect(inputs.committedBuffer()).toBe(old);
-  await expect(inputs.stage(mixed.layout, [])).rejects.toThrow(/Missing/);
-  expect(inputs.committedBuffer()).toBe(old);
-  const unchanged = await inputs.stage(first.layout, []);
-  expect(inputs.candidateBuffer(unchanged)).toBe(old);
-  inputs.abort(unchanged);
-  expect(inputs.committedBuffer()).toBe(old);
+  expect(() => inputs.upload(mixed.layout, [])).toThrow(/Missing/);
+  expect(inputs.buffer()).toBe(old);
+  inputs.upload(first.layout, []);
+  expect(inputs.buffer()).toBe(old);
   expect(inputs.stats.liveBuffers).toBe(1);
 });
-test('unneeded paint payloads are never read and dispose releases owned buffers only', async () => {
+test('unneeded paint payloads are never read and dispose releases owned buffers only', () => {
   const { inputs, context } = setup(),
     source = fixture([]);
   source.index.set('inactive', {
@@ -163,7 +146,7 @@ test('unneeded paint payloads are never read and dispose releases owned buffers 
     },
   } as unknown as FieldObjectDefinition);
   expect(describeFieldInputs(source.program, source.index).regions).toHaveLength(0);
-  inputs.accept(await inputs.stage(fixture(['painted']).layout, []));
+  inputs.upload(fixture(['painted']).layout, []);
   inputs.dispose();
   expect(inputs.stats.liveBuffers).toBe(0);
   expect(context.status).toBe('alive');

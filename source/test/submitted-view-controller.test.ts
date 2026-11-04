@@ -42,6 +42,7 @@ function publication(): FieldSessionCommit {
           outside: 'unavailable',
           validity: 'finite',
         },
+        appearanceAvailability: { sourceColors: null, wavePhase: null },
       },
     ],
     poses: {},
@@ -72,7 +73,7 @@ vi.mock('../runtime/field-session', () => ({
     }
     async advance(ticks: number) {
       wire.tick += ticks;
-      return { ...publication(), kind: 'frame-submitted' };
+      return publication();
     }
     async resizeView() {}
     async detachView() {}

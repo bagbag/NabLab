@@ -53,11 +53,10 @@ test('actual native view render publishes its own finite surface-stamped GPU spa
     analyticDisplay: field.analyticDisplay,
     look: createLook('color-field', createScene('droplets', 1)),
     colorBounds: { min: -1, max: 1 },
-    numericBounds: { min: -1, max: 1 },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth: 16, cssHeight: 16, width: 16, height: 16 },
   };
-  await view.renderNative(field.root, request, () => target!.gpu);
+  await view.render(field.root, request, () => target!.gpu);
 
   const sample = await result;
   expect(sample.stamp).toEqual(stamp);

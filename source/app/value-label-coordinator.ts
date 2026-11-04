@@ -8,7 +8,7 @@ import type {
   FieldSessionCapturedObservation,
   FieldSessionObservationStamp,
   FieldSessionObserveSpec,
-  FieldSessionPublication,
+  FieldSessionCommit,
 } from '../runtime/field-session-protocol';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import type { SampleValueLabel } from './sample-value-overlay';
@@ -17,9 +17,9 @@ import { planSampleValues, type SampleValuePlan } from './sample-value-plan';
 export type ValueLabelHost = Readonly<{
   workspace: () => MainWorkspace;
   acceptedWorkspace: () => MainWorkspace;
-  commit: () => FieldSessionPublication | null;
+  commit: () => FieldSessionCommit | null;
   raster: () => Readonly<{ cssWidth: number; cssHeight: number }>;
-  presentedPrimary: () => Readonly<{ commit: FieldSessionPublication; view: ViewTransform }> | undefined;
+  presentedPrimary: () => Readonly<{ commit: FieldSessionCommit; view: ViewTransform }> | undefined;
   effectiveStatistics: (
     output: FieldRef<ScalarSelection>,
   ) => FieldGpuScalarFrameObservation['statistics'] | undefined;

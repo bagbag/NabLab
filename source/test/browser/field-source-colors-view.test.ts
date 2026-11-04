@@ -127,9 +127,8 @@ async function setup(custom = false) {
     owned.push(input);
     inputs = input.gpu;
   }
-  const token = await evaluator.stage(prepareFieldWgsl(prepared), inputs);
-  evaluator.accept(token);
-  const root = evaluator.committedOutput(0);
+  await evaluator.evaluate(prepareFieldWgsl(prepared), inputs);
+  const root = evaluator.output(0);
   const preparation = prepareFieldDisplayWgsl(
     prepared,
     0,
@@ -152,7 +151,7 @@ async function setup(custom = false) {
     analyticDisplay: {
       root,
       preparation,
-      parameters: evaluator.committedParameters(),
+      parameters: evaluator.parameters(),
       inputs,
       sources: [a, b],
       wavePhaseDiagnostics: preparation.wavePhaseDiagnostics,
@@ -209,7 +208,6 @@ test('all six analytic mixes match existing CPU color semantics; coarse analysis
   for (const mode of sourceColorMixModes) {
     const request = { ...s.request, look: { ...s.request.look, mixMode: mode } };
     await s.renderer.render(s.root, request, () => s.texture.gpu);
-    const strictPixels: number[][] = [];
     for (const [x, y] of points) {
       const world = viewCssToWorld(createViewTransform(request.camera, request.raster), {
         x: x + 0.5,
@@ -218,15 +216,7 @@ test('all six analytic mixes match existing CPU color semantics; coarse analysis
       const expected = oracle(s.values(world.x, world.y), s.sources, mode);
       const actual = await sample(s.texture, x, y);
       actual.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
-      strictPixels.push(actual);
     }
-    const beforeNative = s.renderer.stats;
-    await s.renderer.renderNative(s.root, request, () => s.texture.gpu);
-    for (const [index, [x, y]] of points.entries()) {
-      expect(await sample(s.texture, x, y)).toEqual(strictPixels[index]);
-    }
-    expect(s.renderer.stats.privateFrameAllocations).toBe(beforeNative.privateFrameAllocations);
-    expect(s.renderer.stats.presentationCopies).toBe(beforeNative.presentationCopies);
   }
   expect(s.renderer.stats.compileCount).toBe(5);
   await s.renderer.render(
@@ -252,29 +242,21 @@ test('all six analytic mixes match existing CPU color semantics; coarse analysis
   expect(s.renderer.stats).toMatchObject({ fieldMaterializeCount: 0, readbackBytes: 0, nativeCpuSamples: 0 });
 });
 
-test('palette/camera metadata reuses one variant; rejected/aborted stages retain prior pixels and loans', async () => {
+test('palette/camera metadata reuses one variant; a rejected draw retains prior pixels', async () => {
   const s = await setup();
   await s.renderer.render(s.root, s.request, () => s.texture.gpu);
-  const before = await sample(s.texture, 32, 32),
-    count = s.renderer.stats.renderCount;
+  const before = await sample(s.texture, 32, 32);
   await expect(
-    s.renderer.stage(s.root, {
-      ...s.request,
-      analyticDisplay: { ...s.request.analyticDisplay!, root: { ...s.root } },
-    }),
+    s.renderer.render(
+      s.root,
+      {
+        ...s.request,
+        analyticDisplay: { ...s.request.analyticDisplay!, root: { ...s.root } },
+      },
+      () => s.texture.gpu,
+    ),
   ).rejects.toThrow(/exact borrowed/);
-  const abandoned = await s.renderer.stage(s.root, {
-    ...s.request,
-    analyticDisplay: {
-      ...s.request.analyticDisplay!,
-      sources: [{ id: s.sources[0].id, color: '#00ff00' }, s.sources[1]],
-    },
-  });
   expect(await sample(s.texture, 32, 32)).toEqual(before);
-  s.renderer.abort(abandoned);
-  expect(s.renderer.stats.renderCount).toBe(count);
-  // Invalid WGSL or a destroyed buffer is a GPU validation error: it fails the context through the
-  // uncaptured-error handler instead of rejecting one stage, so only abort is covered here.
   await s.renderer.render(
     s.root,
     {
@@ -293,10 +275,11 @@ test('palette/camera metadata reuses one variant; rejected/aborted stages retain
     scalarDiagnostics: { eligible: false as const, reason: 'typed source attribution unavailable' },
   };
   await expect(
-    s.renderer.stage(s.root, {
-      ...s.request,
-      analyticDisplay: { ...s.request.analyticDisplay!, preparation: ineligible },
-    }),
+    s.renderer.render(
+      s.root,
+      { ...s.request, analyticDisplay: { ...s.request.analyticDisplay!, preparation: ineligible } },
+      () => s.texture.gpu,
+    ),
   ).rejects.toThrow(/typed source attribution/);
   expect(s.context.status).toBe('alive');
 });
@@ -333,7 +316,6 @@ async function marchingSquaresSetup() {
   const bounds = { min: summary.min!, max: summary.max! };
   const contoured = (shading: 'mix' | 'phase' | 'heatmap'): FieldViewRequest => ({
     ...s.request,
-    numericBounds: bounds,
     scalarPolicy: {
       output: s.request.output as Extract<FieldViewRequest['output'], { kind: 'scalar' }>,
       threshold,

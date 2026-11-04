@@ -106,15 +106,14 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     wallDeltaMs: 1000 / 60,
   };
   let frame: FieldGpuScalarFrame | undefined;
-  let root: ReturnType<FieldWebGpu['committedOutput']> | undefined;
+  let root: ReturnType<FieldWebGpu['output']> | undefined;
   for (let iteration = 0; iteration < 16; iteration++) {
     if (iteration) {
       state = advanceSpatialState(recipe.document.root, state, undefined, workspace.experiments.living);
     }
     const prepared = prepareFieldProgram(program, recipe.document, state, []);
-    const candidate = await evaluator.stageNativeFrame(prepareFieldWgsl(prepared));
-    evaluator.accept(candidate);
-    root = evaluator.committedOutput(program.requests[0].nativeRoot);
+    await evaluator.evaluate(prepareFieldWgsl(prepared));
+    root = evaluator.output(program.requests[0].nativeRoot);
     const input = { root, selection: program.requests[0].selection };
     const identity = {
       generation: { session: 1, document: 1, tick: state.tick },
@@ -123,10 +122,8 @@ test('Charge dance native contour draw range contains only final same-frame MS s
       latticeId: 1,
       policyRevision: 0,
     };
-    frame = frame
-      ? await queries.updateNativeScalarFrame(frame, input, config, identity)
-      : queries.acceptScalarFrame(await queries.stageScalarFrame(input, config, identity));
-    await renderer.renderNative(
+    frame = await queries.updateScalarFrame(input, config, identity, frame);
+    await renderer.render(
       root,
       {
         surface: 'primary',
@@ -134,7 +131,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
         analyticDisplay: {
           root,
           preparation: prepareFieldDisplayWgsl(prepared, 0),
-          parameters: evaluator.committedParameters(),
+          parameters: evaluator.parameters(),
           sources: [],
         },
         contourMode: 'marching-squares',

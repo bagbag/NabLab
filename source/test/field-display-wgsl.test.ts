@@ -9,9 +9,7 @@ test('display is a read-only callable library with the exact compute parameter s
   const display = prepareFieldDisplayWgsl(prepared, 0);
   expect(display.params).toEqual(prepareFieldWgsl(prepared).params);
   expect(display.code).toContain('fn fp_display(world:vec2<f32>)->FpDisplayResult');
-  expect(display.code).not.toMatch(
-    /@compute|@fragment|@binding|atomicOr|fieldOutputs|fieldNumericStatus|sampleIndex/,
-  );
+  expect(display.code).not.toMatch(/@compute|@fragment|@binding|atomicOr|fieldOutputs|sampleIndex/);
   expect(display.leaves.map((leaf) => leaf.object)).toEqual([
     'native-0',
     'native-1',

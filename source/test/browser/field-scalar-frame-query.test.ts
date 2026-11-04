@@ -121,11 +121,10 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   const clean = Array.from({ length: n * n }, (_, i) => (i % 64) - 32);
   const firstInput = input(clean, n);
   const maps = vi.spyOn(Object.getPrototypeOf(firstInput.root.buffer), 'mapAsync');
-  const token = await query.stageScalarFrame(firstInput, config({ averagingSeconds: 0 }), identity());
-  let frame = query.acceptScalarFrame(token);
+  let frame = await query.updateScalarFrame(firstInput, config({ averagingSeconds: 0 }), identity());
   const mixed = clean.map((value, i) => (i % 101 === 0 ? undefined : i % 103 === 0 ? NaN : value));
   const selected = input(mixed, n);
-  frame = await query.updateNativeScalarFrame(frame, selected, config({ averagingSeconds: 0 }), identity(1));
+  frame = await query.updateScalarFrame(selected, config({ averagingSeconds: 0 }), identity(1), frame);
   expect(frame.input.root).toBe(selected.root);
   expect(frame.effective.size).toBe(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes);
   expect(frame.statistics.size).toBe(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes);
@@ -135,7 +134,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   expect(query.stats.readbackBytes).toBe(0);
   expect(query.stats.liveBuffers).toBe(4);
   const capturedRevision = frame.revision;
-  frame = await query.updateNativeScalarFrame(frame, firstInput, config(), identity(2));
+  frame = await query.updateScalarFrame(firstInput, config(), identity(2), frame);
   const result = await query.readCapture(capture),
     h = histogram(mixed, n);
   expect(maps).toHaveBeenCalledTimes(1);
@@ -153,12 +152,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   expect('input' in result).toBe(false);
   const steady = query.stats.liveBuffers;
   for (let tick = 3; tick < 15; tick++) {
-    frame = await query.updateNativeScalarFrame(
-      frame,
-      firstInput,
-      config({ wallDeltaMs: 16 }),
-      identity(tick),
-    );
+    frame = await query.updateScalarFrame(firstInput, config({ wallDeltaMs: 16 }), identity(tick), frame);
     expect(query.stats.liveBuffers).toBe(steady);
   }
   expect(steady).toBe(3);
@@ -166,39 +160,16 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('private policy staging retains valid native samples and counts non-finite ones as unavailable', async () => {
-  const { query, input } = await setup();
-  let frame = query.acceptScalarFrame(await query.stageScalarFrame(input(oldValues), config(), identity()));
-  const values = [NaN, ...oldValues.slice(1)],
-    selected = input(values),
-    controls = config({ averagingSeconds: 0 });
-  frame = await query.updateNativeScalarFrame(frame, selected, controls, identity(1));
-  const staged = await query.stageScalarFrame(selected, controls, identity(2), frame);
-  const observed = await query.readCapture(
-    await query.captureScalarFrame(query.candidateScalarFrame(staged), true),
-  );
-  expect(observed.statistics.histogram).toEqual(histogram(values).bins);
-  expect(observed.statistics.validCount).toBe(8);
-  expect(observed.statistics.unavailableCount).toBe(1);
-  query.abortScalarFrame(staged);
-  await expect(query.summarize(selected)).resolves.toMatchObject({ validCount: 8, unavailableCount: 1 });
-  expect((await query.readCapture(await query.captureScalarFrame(frame, true))).statistics.histogram).toEqual(
-    histogram(values).bins,
-  );
-  query.releaseScalarFrame(frame);
-});
-
 test('resident Auto holds unusable frames and resumes with the entire interval and current config', async () => {
   const { query, input } = await setup();
-  const token = await query.stageScalarFrame(input(oldValues), config(), identity());
-  let frame = query.acceptScalarFrame(token);
+  let frame = await query.updateScalarFrame(input(oldValues), config(), identity());
   let cpu = updateAutoThresholdObservation(null, observation(oldValues), 0, 'relative');
   for (const tick of [1, 2]) {
-    frame = await query.updateNativeScalarFrame(
-      frame,
+    frame = await query.updateScalarFrame(
       input(Array.from({ length: 9 }, () => NaN)),
       config({ wallDeltaMs: 100, averagingSeconds: tick === 1 ? 1 : 3 }),
       identity(tick, tick),
+      frame,
     );
     const result = await query.readCapture(await query.captureScalarFrame(frame, true));
     effective(result, cpu);
@@ -207,22 +178,22 @@ test('resident Auto holds unusable frames and resumes with the entire interval a
     expect(result.statistics.min).toBeUndefined();
   }
   const resumed = config({ wallDeltaMs: 100, fraction: 0.8, averagingSeconds: 0.5 });
-  frame = await query.updateNativeScalarFrame(frame, input(nextValues), resumed, identity(3, 3));
+  frame = await query.updateScalarFrame(input(nextValues), resumed, identity(3, 3), frame);
   cpu = updateAutoThresholdObservation(cpu, observation(nextValues), 300, 'relative', 0.8, {
     averagingSeconds: 0.5,
   });
   effective(await query.readCapture(await query.captureScalarFrame(frame)), cpu);
   const changed = config({ wallDeltaMs: 100, fraction: 0.2, averagingSeconds: 3 });
-  frame = await query.updateNativeScalarFrame(frame, input(nextValues), changed, identity(4, 4));
+  frame = await query.updateScalarFrame(input(nextValues), changed, identity(4, 4), frame);
   cpu = updateAutoThresholdObservation(cpu, observation(nextValues), 400, 'relative', 0.2, {
     averagingSeconds: 3,
   });
   effective(await query.readCapture(await query.captureScalarFrame(frame)), cpu);
-  frame = await query.updateNativeScalarFrame(
-    frame,
+  frame = await query.updateScalarFrame(
     input(nextValues),
     config({ rule: 'zero', averagingSeconds: 0 }),
     identity(5, 5),
+    frame,
   );
   cpu = updateAutoThresholdObservation(cpu, observation(nextValues), 400, 'zero', 0.5, {
     averagingSeconds: 0,
@@ -233,42 +204,41 @@ test('resident Auto holds unusable frames and resumes with the entire interval a
 test('effective channels freeze independently, explicit manual values win, and unusable frames keep admitted fallback', async () => {
   const { query, input } = await setup();
   const missing = input(Array.from({ length: 9 }, () => undefined));
-  let frame = query.acceptScalarFrame(await query.stageScalarFrame(missing, config(), identity()));
+  let frame = await query.updateScalarFrame(missing, config(), identity());
   let result = await query.readCapture(await query.captureScalarFrame(frame));
   expect(result.effective).toMatchObject({
     threshold: 0.5,
     bounds: { min: -2, max: 3 },
     step: Math.fround(0.01),
   });
-  frame = await query.updateNativeScalarFrame(
-    frame,
+  frame = await query.updateScalarFrame(
     input(Array.from({ length: 9 }, () => 2)),
     config({ averagingSeconds: 0 }),
     identity(1),
+    frame,
   );
   result = await query.readCapture(await query.captureScalarFrame(frame));
   const frozenBounds = result.effective.bounds;
-  frame = await query.updateNativeScalarFrame(
-    frame,
+  frame = await query.updateScalarFrame(
     input(nextValues),
     config({ autoRange: false, averagingSeconds: 0 }),
     identity(2),
+    frame,
   );
   result = await query.readCapture(await query.captureScalarFrame(frame));
   expect(result.effective.bounds).toEqual(frozenBounds);
   expect(result.effective.threshold).toBe(frozenBounds.min);
-  frame = await query.updateNativeScalarFrame(
-    frame,
+  frame = await query.updateScalarFrame(
     input(nextValues),
     config({ autoRange: false, autoLevel: false, applyManualBounds: true }),
     identity(3),
+    frame,
   );
   result = await query.readCapture(await query.captureScalarFrame(frame));
   expect(result.effective.bounds).toEqual({ min: -2, max: 3 });
   expect(result.effective.threshold).toBe(frozenBounds.min);
   expect(result.effective.step).toBeCloseTo(0.01, 7);
-  frame = await query.updateNativeScalarFrame(
-    frame,
+  frame = await query.updateScalarFrame(
     missing,
     config({
       autoRange: false,
@@ -277,90 +247,33 @@ test('effective channels freeze independently, explicit manual values win, and u
       bounds: { min: -0.1, max: 0.1 },
     }),
     identity(4),
+    frame,
   );
   result = await query.readCapture(await query.captureScalarFrame(frame));
   expect(result.effective.bounds.min).toBeCloseTo(-0.1, 7);
   expect(result.effective.bounds.max).toBeCloseTo(0.1, 7);
   expect(result.effective.threshold).toBeCloseTo(0.1, 7);
-  frame = await query.updateNativeScalarFrame(
-    frame,
+  frame = await query.updateScalarFrame(
     input(nextValues),
     config({ autoRange: false, applyManualThreshold: true, threshold: 0.075 }),
     identity(5),
+    frame,
   );
   result = await query.readCapture(await query.captureScalarFrame(frame));
   expect(result.effective.threshold).toBeCloseTo(0.075, 7);
-  frame = await query.updateNativeScalarFrame(
-    frame,
+  frame = await query.updateScalarFrame(
     input(nextValues),
     config({ autoRange: false, autoLevel: false }),
     identity(6),
+    frame,
   );
   const held = await query.readCapture(await query.captureScalarFrame(frame));
   expect(held.effective).toEqual(result.effective);
 });
 
-test('candidate abort retains accepted policy, pending elapsed and loans; acceptance retires old loans', async () => {
+test('detached maps do not block a scalar update and map failure/disposal release bounded capture resources', async () => {
   const { query, input } = await setup();
-  let frame = query.acceptScalarFrame(await query.stageScalarFrame(input(oldValues), config(), identity()));
-  frame = await query.updateNativeScalarFrame(
-    frame,
-    input(Array.from({ length: 9 }, () => NaN)),
-    config({ wallDeltaMs: 100 }),
-    identity(1),
-  );
-  const before = await query.readCapture(await query.captureScalarFrame(frame, true));
-  const candidate = await query.stageScalarFrame(
-    input(nextValues),
-    config({ wallDeltaMs: 200, averagingSeconds: 0 }),
-    identity(2),
-    frame,
-  );
-  const candidateLoan = query.candidateScalarFrame(candidate);
-  expect(candidateLoan.effective).not.toBe(frame.effective);
-  expect(query.stats.liveBuffers).toBe(6);
-  await expect(query.updateNativeScalarFrame(frame, input(oldValues), config(), identity(2))).rejects.toThrow(
-    /outstanding candidate/,
-  );
-  const retained = await query.readCapture(await query.captureScalarFrame(frame, true));
-  expect(retained.effective).toEqual(before.effective);
-  expect(retained.statistics).toEqual(before.statistics);
-  query.abortScalarFrame(candidate);
-  expect(query.stats.liveBuffers).toBe(3);
-  expect(() => query.candidateScalarFrame(candidate)).toThrow(/Stale/);
-  await expect(query.captureScalarFrame(candidateLoan)).rejects.toThrow(/Stale/);
-  frame = await query.updateNativeScalarFrame(
-    frame,
-    input(nextValues),
-    config({ wallDeltaMs: 200 }),
-    identity(2),
-  );
-  const cpu = updateAutoThresholdObservation(
-    updateAutoThresholdObservation(null, observation(oldValues), 0, 'relative'),
-    observation(nextValues),
-    300,
-    'relative',
-  );
-  effective(await query.readCapture(await query.captureScalarFrame(frame)), cpu);
-  const old = frame;
-  const success = await query.stageScalarFrame(
-    input(nextValues),
-    config({ autoRange: false, autoLevel: false }),
-    identity(3),
-    frame,
-  );
-  const staged = query.candidateScalarFrame(success);
-  frame = query.acceptScalarFrame(success);
-  expect(frame.effective).toBe(staged.effective);
-  expect(frame).not.toBe(staged);
-  expect(query.stats.liveBuffers).toBe(3);
-  await expect(query.captureScalarFrame(old)).rejects.toThrow(/Stale/);
-  await expect(query.captureScalarFrame(staged)).rejects.toThrow(/Stale/);
-});
-
-test('detached maps do not block native submission and map failure/disposal release bounded capture resources', async () => {
-  const { query, input } = await setup();
-  let frame = query.acceptScalarFrame(await query.stageScalarFrame(input(oldValues), config(), identity()));
+  let frame = await query.updateScalarFrame(input(oldValues), config(), identity());
   const capture = await query.captureScalarFrame(frame);
   expect(capture.byteLength).toBe(32);
   const prototype = Object.getPrototypeOf(frame.effective) as GPUBuffer,
@@ -376,12 +289,7 @@ test('detached maps do not block native submission and map failure/disposal rele
     return original.call(this, mode).then(() => gate);
   });
   const pending = query.readCapture(capture);
-  frame = await query.updateNativeScalarFrame(
-    frame,
-    input(nextValues),
-    config({ wallDeltaMs: 100 }),
-    identity(1),
-  );
+  frame = await query.updateScalarFrame(input(nextValues), config({ wallDeltaMs: 100 }), identity(1), frame);
   expect(query.stats.liveBuffers).toBe(4);
   release();
   const old = await pending;
@@ -397,28 +305,27 @@ test('detached maps do not block native submission and map failure/disposal rele
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('scalar frame snapshots CPU identity and config and rejects mismatched context before touching accepted buffers', async () => {
+test('scalar frame snapshots CPU identity and config when the update starts', async () => {
   const { query, input } = await setup();
   const selected = input(oldValues),
     stamp = identity();
   const controls = { ...config(), bounds: { min: -2, max: 3 } };
-  const staged = query.stageScalarFrame(selected, controls, stamp);
+  const pending = query.updateScalarFrame(selected, controls, stamp);
   stamp.generation.tick = 99;
   stamp.output.object = 'mutated';
   controls.bounds.min = -99;
-  const frame = query.acceptScalarFrame(await staged);
+  const frame = await pending;
   expect(frame.identity.generation.tick).toBe(0);
   expect(frame.identity.output.object).toBe('scalar');
-  await expect(
-    query.updateNativeScalarFrame(frame, selected, config(), { ...identity(1), latticeId: 2 }),
-  ).rejects.toThrow(/context changed/);
-  await expect(
-    query.stageScalarFrame(selected, config({ bounds: { min: 1, max: 1 } }), identity(1), frame),
-  ).rejects.toThrow(/policy controls/);
   expect(query.stats.liveBuffers).toBe(3);
-  const reset = await query.updateNativeScalarFrame(frame, selected, config({ reset: true }), {
-    ...identity(1),
-    latticeId: 2,
-  });
+  const reset = await query.updateScalarFrame(
+    selected,
+    config({ reset: true }),
+    {
+      ...identity(1),
+      latticeId: 2,
+    },
+    frame,
+  );
   expect(reset.identity.latticeId).toBe(2);
 });

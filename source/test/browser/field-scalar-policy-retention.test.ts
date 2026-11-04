@@ -85,15 +85,16 @@ async function setupQuery() {
   return { query, input };
 }
 
-test('dormant policy owns exactly two buffers, reattaches fresh statistics and preserves freeze through math reset/abort', async () => {
+test('dormant policy owns exactly two buffers, reattaches fresh statistics and preserves freeze through math reset', async () => {
   const { query, input } = await setupQuery(),
     first = input(3);
   const maps = vi.spyOn(Object.getPrototypeOf(first.root.buffer), 'mapAsync');
-  let frame = query.acceptScalarFrame(
-    await query.stageScalarFrame(first, config({ averagingSeconds: 0 }), identity()),
-  );
-  frame = query.acceptScalarFrame(
-    await query.stageScalarFrame(first, config({ autoLevel: false, autoRange: false }), identity(1), frame),
+  let frame = await query.updateScalarFrame(first, config({ averagingSeconds: 0 }), identity());
+  frame = await query.updateScalarFrame(
+    first,
+    config({ autoLevel: false, autoRange: false }),
+    identity(1),
+    frame,
   );
   const before = await query.captureScalarFrame(frame),
     count = maps.mock.calls.length;
@@ -103,13 +104,7 @@ test('dormant policy owns exactly two buffers, reattaches fresh statistics and p
   await expect(query.captureScalarFrame(frame)).rejects.toThrow(/Stale/);
   const next = input(5);
   const frozen = config({ autoLevel: false, autoRange: false, reset: true });
-  const aborted = await query.stageScalarFrame(next, frozen, identity(2, 2), policy);
-  expect(() => query.releaseScalarPolicy(policy)).toThrow(/outstanding/);
-  query.abortScalarFrame(aborted);
-  expect(query.stats.liveBuffers).toBe(3);
-  const accepted = query.acceptScalarFrame(
-    await query.stageScalarFrame(next, frozen, identity(2, 2), policy),
-  );
+  const accepted = await query.updateScalarFrame(next, frozen, identity(2, 2), policy);
   expect(() => query.releaseScalarPolicy(policy)).toThrow(/Stale/);
   expect(accepted.input.root).toBe(next.root);
   expect(accepted.effective.size).toBe(16);
@@ -120,48 +115,22 @@ test('dormant policy owns exactly two buffers, reattaches fresh statistics and p
     current = await query.readCapture(after);
   expect(current.effective).toEqual(old.effective);
   expect(current.statistics).toMatchObject({ min: 0, max: 24, validCount: 25 });
-  const explicit = query.acceptScalarFrame(
-    await query.stageScalarFrame(
-      next,
-      {
-        ...frozen,
-        applyManualThreshold: true,
-        threshold: 0.5,
-        applyManualBounds: true,
-        bounds: { min: -2, max: 3 },
-      },
-      identity(3, 2),
-      accepted,
-    ),
+  const explicit = await query.updateScalarFrame(
+    next,
+    {
+      ...frozen,
+      applyManualThreshold: true,
+      threshold: 0.5,
+      applyManualBounds: true,
+      bounds: { min: -2, max: 3 },
+    },
+    identity(3, 2),
+    accepted,
   );
   const patched = await query.readCapture(await query.captureScalarFrame(explicit));
   expect(patched.effective).toMatchObject({ threshold: 0.5, bounds: { min: -2, max: 3 } });
   const retained = query.detachScalarPolicy(explicit);
   expect(query.stats.liveBuffers).toBe(2);
-  await expect(
-    query.stageScalarFrame(
-      next,
-      config(),
-      { ...identity(4), generation: { session: 1, document: 0, tick: 4 } },
-      retained,
-    ),
-  ).rejects.toThrow(/context changed/);
-  await expect(
-    query.stageScalarFrame(
-      next,
-      config(),
-      { ...identity(4), output: { ...identity().output, object: 'other' } },
-      retained,
-    ),
-  ).rejects.toThrow(/context changed/);
-  await expect(
-    query.stageScalarFrame(
-      next,
-      config(),
-      { ...identity(4), generation: { session: 2, document: 1, tick: 4 } },
-      retained,
-    ),
-  ).rejects.toThrow(/context changed/);
   query.releaseScalarPolicy(retained);
   expect(query.stats.liveBuffers).toBe(0);
 });
@@ -169,18 +138,11 @@ test('dormant policy owns exactly two buffers, reattaches fresh statistics and p
 test('dormant EMA and pending skipped-frame delta survive new roots without a math reset', async () => {
   const { query, input } = await setupQuery(),
     first = input(3);
-  let frame = query.acceptScalarFrame(await query.stageScalarFrame(first, config(), identity()));
-  frame = await query.updateNativeScalarFrame(
-    frame,
-    input(3, true),
-    config({ wallDeltaMs: 150 }),
-    identity(1),
-  );
+  let frame = await query.updateScalarFrame(first, config(), identity());
+  frame = await query.updateScalarFrame(input(3, true), config({ wallDeltaMs: 150 }), identity(1), frame);
   const policy = query.detachScalarPolicy(frame),
     next = input(5);
-  const resumed = query.acceptScalarFrame(
-    await query.stageScalarFrame(next, config({ wallDeltaMs: 350 }), identity(2, 2), policy),
-  );
+  const resumed = await query.updateScalarFrame(next, config({ wallDeltaMs: 350 }), identity(2, 2), policy);
   const captured = await query.readCapture(await query.captureScalarFrame(resumed));
   const old = updateAutoThresholdObservation(null, { min: 0, max: 8, level: 4 }, 0, 'relative', 0.5, {
     averagingSeconds: 1,

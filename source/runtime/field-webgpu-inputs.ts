@@ -16,8 +16,6 @@ export type FieldInputLayout = Readonly<{
   byteLength: number;
 }>;
 export type FieldRawCustomInput = Readonly<{ id: string; job: number; values: Float32Array<ArrayBuffer> }>;
-declare const inputCandidateBrand: unique symbol;
-export type FieldInputCandidate = Readonly<{ [inputCandidateBrand]: true }>;
 
 /** Metadata only. Paint has one resident region even when several output jobs consume it. */
 export function describeFieldInputs(
@@ -73,22 +71,16 @@ export function describeFieldInputs(
   return { bindings, regions, byteLength: Math.max(4, words * 4) };
 }
 
-type State = { layout: FieldInputLayout; buffer?: Buffer };
-type Pending = State & { token: FieldInputCandidate; borrowed: boolean };
 export interface FieldWebGpuInputs {
-  stage(layout: FieldInputLayout, custom: readonly FieldRawCustomInput[]): Promise<FieldInputCandidate>;
-  candidateBuffer(token: FieldInputCandidate): GPUBuffer | undefined;
-  /** Borrowed read-only until the next successful accept or disposal. */
-  committedBuffer(): GPUBuffer | undefined;
-  accept(token: FieldInputCandidate): void;
-  abort(token: FieldInputCandidate): void;
+  /** Writes in place; only what changed reaches the GPU. */
+  upload(layout: FieldInputLayout, custom: readonly FieldRawCustomInput[]): void;
+  /** Borrowed read-only until the next upload or disposal. */
+  buffer(): GPUBuffer | undefined;
   dispose(): void;
   readonly stats: Readonly<{
-    stageCount: number;
     inputUploadBytes: number;
     paintUploadBytes: number;
     customUploadBytes: number;
-    copyBytes: number;
     paintPackCount: number;
     liveBuffers: number;
     liveBufferBytes: number;
@@ -98,27 +90,23 @@ export interface FieldWebGpuInputs {
 
 /** Concrete admitted-input lifetime: no CPU concatenation, field sampling or custom evaluation. */
 export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInputs {
-  const device = context.device,
-    gpu = device.gpu;
+  const device = context.device;
   const maxBytes = Math.min(
     context.capabilities.limits.maxBufferSize,
     context.capabilities.limits.maxStorageBufferBindingSize,
   );
   const owned = new Set<Buffer>();
   const stats = {
-    stageCount: 0,
     inputUploadBytes: 0,
     paintUploadBytes: 0,
     customUploadBytes: 0,
-    copyBytes: 0,
     paintPackCount: 0,
     liveBuffers: 0,
     liveBufferBytes: 0,
     nativeCpuSamples: 0 as const,
   };
-  let committed: State | undefined, pending: Pending | undefined, spare: Buffer | undefined;
+  let current: FieldInputLayout | undefined, resident: Buffer | undefined;
   let disposed = false,
-    staging = false,
     detach = () => {};
   function alive() {
     if (disposed) {
@@ -144,20 +132,13 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
     for (const buffer of owned) {
       drop(buffer);
     }
-    committed = pending = undefined;
-    spare = undefined;
+    current = resident = undefined;
     detach();
   }
   detach = context.onDispose(() => {
     disposed = true;
     cleanup();
   });
-  function candidate(token: FieldInputCandidate): Pending {
-    if (!pending || pending.token !== token) {
-      throw Error('Stale or wrong-owner resident input candidate');
-    }
-    return pending;
-  }
   function sameRegion(a: FieldInputRegion, b: FieldInputRegion): boolean {
     return (
       a.kind === 'painted' &&
@@ -171,12 +152,9 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
     get stats() {
       return { ...stats };
     },
-    async stage(layout, custom) {
+    upload(layout, custom) {
       alive();
       context.assertIdle();
-      if (pending || staging) {
-        throw Error('Resident input candidate pending');
-      }
       if (
         !Number.isSafeInteger(layout.byteLength) ||
         layout.byteLength < 4 ||
@@ -225,109 +203,42 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
       if (Math.max(4, wordOffset * 4) !== copied.byteLength || raw.size !== customCount) {
         throw Error('Resident input regions do not match supplied data');
       }
-      const unchanged =
-        committed &&
-        copied.byteLength === committed.layout.byteLength &&
-        copied.regions.length === committed.layout.regions.length &&
-        copied.regions.every(
-          (region, i) =>
-            region.wordOffset === committed!.layout.regions[i].wordOffset &&
-            sameRegion(region, committed!.layout.regions[i]),
-        );
-      const token = Object.freeze({}) as FieldInputCandidate;
-      if (!copied.regions.length || unchanged) {
-        pending = {
-          token,
-          layout: copied,
-          buffer: unchanged ? committed!.buffer : undefined,
-          borrowed: !!unchanged,
-        };
-        stats.stageCount++;
-        return token;
+      if (!copied.regions.length) {
+        drop(resident);
+        resident = undefined;
+      } else {
+        const retained = resident?.options.size === copied.byteLength ? current : undefined;
+        if (!retained) {
+          drop(resident);
+          resident = allocate(copied.byteLength);
+        }
+        for (const region of copied.regions) {
+          const bytes = region.samples ** 2 * 4;
+          if (region.kind === 'custom') {
+            resident!.write(raw.get(`${region.job}\0${region.id}`)!.values, region.wordOffset * 4);
+            stats.inputUploadBytes += bytes;
+            stats.customUploadBytes += bytes;
+          } else if (
+            !retained?.regions.some(
+              (previous) => previous.wordOffset === region.wordOffset && sameRegion(region, previous),
+            )
+          ) {
+            const values = Float32Array.from(region.values);
+            if (values.length !== region.samples ** 2) {
+              throw Error('Admitted paint layout changed');
+            }
+            resident!.write(values, region.wordOffset * 4);
+            stats.paintPackCount++;
+            stats.inputUploadBytes += bytes;
+            stats.paintUploadBytes += bytes;
+          }
+        }
       }
-      staging = true;
-      let output: Buffer | undefined;
-      try {
-        await context.run(async (scope) =>
-          scope(async () => {
-            if (spare && spare.options.size !== copied.byteLength) {
-              drop(spare);
-              spare = undefined;
-            }
-            output = spare ?? allocate(copied.byteLength);
-            spare = undefined;
-            const encoder = gpu.createCommandEncoder();
-            let copiedBytes = 0;
-            for (const region of copied.regions) {
-              const bytes = region.samples ** 2 * 4;
-              if (region.kind === 'painted') {
-                const old = committed?.layout.regions.find((previous) => sameRegion(region, previous));
-                if (old && committed?.buffer) {
-                  encoder.copyBufferToBuffer(
-                    committed.buffer.gpu,
-                    old.wordOffset * 4,
-                    output.gpu,
-                    region.wordOffset * 4,
-                    bytes,
-                  );
-                  copiedBytes += bytes;
-                } else {
-                  const values = Float32Array.from(region.values);
-                  if (values.length !== region.samples ** 2) {
-                    throw Error('Admitted paint layout changed');
-                  }
-                  output.write(values, region.wordOffset * 4);
-                  stats.paintPackCount++;
-                  stats.inputUploadBytes += bytes;
-                  stats.paintUploadBytes += bytes;
-                }
-              } else {
-                output.write(raw.get(`${region.job}\0${region.id}`)!.values, region.wordOffset * 4);
-                stats.inputUploadBytes += bytes;
-                stats.customUploadBytes += bytes;
-              }
-            }
-            if (copiedBytes) {
-              gpu.queue.submit([encoder.finish()]);
-              stats.copyBytes += copiedBytes;
-            }
-          }),
-        );
-        alive();
-        pending = { token, layout: copied, buffer: output, borrowed: false };
-        output = undefined;
-        stats.stageCount++;
-        return token;
-      } catch (error) {
-        drop(output);
-        throw error;
-      } finally {
-        staging = false;
-      }
+      current = copied;
     },
-    candidateBuffer(token) {
-      return candidate(token).buffer?.gpu;
-    },
-    committedBuffer() {
+    buffer() {
       alive();
-      return committed?.buffer?.gpu;
-    },
-    accept(token) {
-      const value = candidate(token);
-      if (!value.borrowed && committed?.buffer) {
-        drop(spare);
-        spare = committed.buffer;
-      }
-      committed = value;
-      pending = undefined;
-    },
-    abort(token) {
-      const value = candidate(token);
-      if (!value.borrowed && value.buffer) {
-        drop(spare);
-        spare = value.buffer;
-      }
-      pending = undefined;
+      return resident?.gpu;
     },
     dispose() {
       if (disposed) {

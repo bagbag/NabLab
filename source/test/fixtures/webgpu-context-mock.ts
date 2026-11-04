@@ -39,7 +39,7 @@ export function mockWebGpuContext(overrides: Partial<ContextSurface> = {}): Cont
     assertAlive() {},
     assertIdle() {},
     submit() {},
-    run: (body) => body((work) => work()),
+    run: (body) => body(),
     onDispose: () => () => {},
     onUncapturedError() {},
     deferCleanup: (cleanup) => cleanup(),

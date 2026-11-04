@@ -33,7 +33,6 @@ export const FIELD_WGSL_ABI = Object.freeze({
   paramsBinding: 0,
   residentInputsBinding: 1,
   outputsBinding: 2,
-  numericStatusBinding: 3,
   workgroupSize: 64,
 });
 
@@ -45,7 +44,6 @@ export type FieldWgslPreparation = Readonly<{
   invocationCount: number;
   outputBufferByteLength: number;
   inputBufferByteLength: number;
-  numericStatusByteLength: 4;
   /** Logical groups; the 2D rectangle may contain padding groups. */
   workgroupCount: number;
   /** x varies fastest; dispatch with z=1. Hosts may repack with their actual dimension limit. */
@@ -613,8 +611,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
   });
   const code = `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${fieldProgramSampleWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n@group(0) @binding(0) var<storage,read> fieldParams: FpWords;
 @group(0) @binding(1) var<storage,read> fieldInputs: FpWords;
-@group(0) @binding(2) var<storage,read_write> fieldOutputs: array<FieldProgramSample>;
-@group(0) @binding(3) var<storage,read_write> fieldNumericStatus: atomic<u32>;\n${functions.join('\n')}
+@group(0) @binding(2) var<storage,read_write> fieldOutputs: array<FieldProgramSample>;\n${functions.join('\n')}
 @compute @workgroup_size(${FIELD_WGSL_ABI.workgroupSize},1,1) fn main(@builtin(global_invocation_id) invocation:vec3<u32>,@builtin(num_workgroups) workgroups:vec3<u32>) {
   let count=fp_u(0u);
   let requiredGroups=(count/${FIELD_WGSL_ABI.workgroupSize}u)+select(0u,1u,count%${FIELD_WGSL_ABI.workgroupSize}u!=0u);
@@ -633,7 +630,6 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
     invocationCount,
     outputBufferByteLength: count * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
     inputBufferByteLength: inputBytes,
-    numericStatusByteLength: 4,
     workgroupCount: Math.ceil(invocationCount / FIELD_WGSL_ABI.workgroupSize),
     dispatchWorkgroups: fieldDispatchWorkgroups(invocationCount),
     roots: program.roots,

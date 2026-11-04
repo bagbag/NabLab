@@ -65,7 +65,6 @@ const request = (): Omit<FieldViewRequest, 'analyticDisplay'> => ({
     bounds: { min: -1, max: 1 },
     ambiguity: 'center',
   },
-  numericBounds: { min: -2, max: 3 },
   camera: { x: 0.5, y: 0.5, zoom: 1 },
   raster: { cssWidth: 253, cssHeight: 171, width: 506, height: 342 },
 });
@@ -299,7 +298,6 @@ test('resident scalar frame admits classic geometry without CPU extrema and keys
     prepare = (revision: number) =>
       prepareFieldView(root, {
         ...input,
-        numericBounds: undefined,
         scalarFrame: { ...scalarFrame, revision },
         look,
       });
@@ -309,14 +307,6 @@ test('resident scalar frame admits classic geometry without CPU extrema and keys
   expect(() =>
     prepareFieldView(root, {
       ...input,
-      numericBounds: undefined,
-      look,
-    }),
-  ).toThrow(/actual finite projected-lattice bounds/);
-  expect(() =>
-    prepareFieldView(root, {
-      ...input,
-      numericBounds: undefined,
       scalarFrame: {
         ...scalarFrame,
         input: {
@@ -347,12 +337,6 @@ test('full levels/grid/point coverage and bounded compact classic geometry have 
     workgroups: 16353,
   });
   expect(fieldContourBudget(1024).bytes + 16).toBeLessThanOrEqual(32 * 1024 ** 2);
-  expect(() => prepareFieldView(root, { ...a, look, numericBounds: undefined })).toThrow(
-    FieldViewCapabilityError,
-  );
-  expect(() => prepareFieldView(root, { ...a, look, numericBounds: { min: -1e38, max: 1e38 } })).toThrow(
-    FieldViewCapabilityError,
-  );
 });
 
 test('phase requires a selected wave source while scalar gradient glyphs prepare bounded resident sampling', () => {
@@ -373,13 +357,6 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
       scalarPolicy: undefined,
     }),
   ).toThrow(/matching committed scalar policy/);
-  expect(() =>
-    prepareFieldView(root, {
-      ...a,
-      look: { ...a.look, gradient: true },
-      numericBounds: undefined,
-    }),
-  ).toThrow(/actual projected-lattice bounds/);
   expect(() =>
     prepareFieldView(
       { ...root, kind: FIELD_GPU_SAMPLE_ABI.vectorKind },
@@ -419,9 +396,6 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
   expect(() => prepareFieldView(root, { ...a, colorBounds: { min: 0, max: 1e-40 } })).toThrow(
     FieldViewCapabilityError,
   );
-  expect(() =>
-    prepareFieldView(root, { ...a, look: { ...a.look, shading: 'direction' }, numericBounds: undefined }),
-  ).toThrow(FieldViewCapabilityError);
 });
 
 test('flow view preparation retains appearance, scales the established 18×12 density baseline and permits no tracers', () => {

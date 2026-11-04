@@ -170,9 +170,8 @@ test('one mixed program reuses exact libraries and materializes only root-major 
   expect(prepared.invocationCount).toBe(17);
   expect(prepared.outputBufferByteLength).toBe(17 * 16);
   expect(prepared.inputBufferByteLength).toBe(4);
-  expect(prepared.numericStatusByteLength).toBe(4);
   expect(prepared.code).not.toMatch(/texture_|@fragment|@vertex|flow_integrate|flow_reset/);
-  expect(prepared.code.match(/@binding\(/g)).toHaveLength(4);
+  expect(prepared.code.match(/@binding\(/g)).toHaveLength(3);
   expect(prepared.code).toContain('components: vec2<f32>, flags: u32, kind: u32');
   expect(prepared.code).toContain('value.valid*1u,');
   expect(prepared.code.indexOf(fieldProgramSampleWgsl)).toBe(

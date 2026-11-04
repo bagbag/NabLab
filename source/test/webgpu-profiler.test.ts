@@ -131,9 +131,7 @@ test('bounded ring drops busy samples and explicit capacity truncation while con
   context.submit(busyCommand);
   expect(samples.at(-1)).toMatchObject({ status: 'dropped', spans: [], droppedPasses: 1 });
 
-  await expect(context.run(async (scope) => await scope(async () => 'still alive'))).resolves.toBe(
-    'still alive',
-  );
+  await expect(context.run(async () => 'still alive')).resolves.toBe('still alive');
   for (const gate of gates) {
     gate.resolve();
   }

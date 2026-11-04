@@ -31,17 +31,16 @@ code until each step lands.
   toggle in the X-ray Engine section fixes the range to the area zoom 1 shows in the current window, so
   resizing moves only where the grid ends, never a value (fx-re4.7). Past a budget of about 2 million cells,
   cell size doubles in whole steps (budget fx-re4.6; doubling is a lead working choice). The range is runtime
-  state derived in the worker, never saved; only density and mode persist. Edit validation binds to the fixed
-  statistics grid, so acceptance never depends on the camera. Design validation-pending:
+  state derived in the worker, never saved; only density and mode persist. Design validation-pending:
   [review, addendum](history/field-explorer-v2-renderer-review.md).
 - **One update path** (fx-3ol). A playing or edited view never waits on the GPU, because Firefox answers GPU
   completion on a fixed 100 ms timer. The CPU admits what it can know: document validity, compile, descriptor
   limits and custom values it computed itself. Nothing checks numeric values (fx-i9w): a huge value simply
   renders, and Undo restores the picture. `valid` still marks where a field has no value (outside a painted
   frame, disabled, undefined phase). GPU validation errors and device loss are the only GPU-side failure
-  boundary. Paused inspection and probes may wait, since a person asked. Stateful grid solvers need their own
-  answer before they ship (fx-0ll). Strict admission below is retired in slices (fx-5ec: edit waits and error
-  scopes gone; fx-6tq: the rest).
+  boundary. Every command writes the GPU in place and draws straight to the canvas: nothing is staged, so a
+  failed GPU job has nothing to restore, and Undo or Reset is the recovery. Paused inspection and probes may
+  wait, since a person asked. Stateful grid solvers need their own answer before they ship (fx-0ll).
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
   contours stay put under pan, zoom and resize.
 - **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
@@ -127,13 +126,13 @@ code until each step lands.
   until spans prove reliable. Presenting between ticks, so slower speeds stay smooth and 120 Hz gets used, is
   ruled and follows the proof (`fx-sqi.1`).
 - **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per
-  renderer as view state: not saved, no undo, outside any candidate, and no GPU readback, so frames stay
-  native. A compute pass samples the art program at four offsets from one call site and moves up the gradient
-  at a fixed rate of simulation time, so trail length follows neither frame rate nor load, and a pause stops
-  them. Direction is field-driven; step length and probe distance divide by camera zoom, so trails look the
-  same at every zoom. They spawn, and are killed, in the visible world rectangle grown by 24% on each half
-  extent (1.54 times the area, hence 1400 to keep the on-screen density of 900), so trails enter from past the
-  edge. A point's `w` is 0 unset, 1 start of a path, 1 + age after; a ribbon segment's alpha is scaled by
+  renderer as view state: not saved, no undo, and no GPU readback, so frames never wait. A compute pass
+  samples the art program at four offsets from one call site and moves up the gradient at a fixed rate of
+  simulation time, so trail length follows neither frame rate nor load, and a pause stops them. Direction is
+  field-driven; step length and probe distance divide by camera zoom, so trails look the same at every zoom.
+  They spawn, and are killed, in the visible world rectangle grown by 24% on each half extent (1.54 times the
+  area, hence 1400 to keep the on-screen density of 900), so trails enter from past the edge. A point's `w` is
+  0 unset, 1 start of a path, 1 + age after; a ribbon segment's alpha is scaled by
   `min(1, CSS length / nominal CSS step)`, so stalled particles fade, and by `min(1, age / 12)` of its newer
   point, so births fade in. Trails are world-space ribbons from a ring of 40 points, so they stay on their
   path through pan and zoom; feedback raster was not built, at 236 MB per surface. Ribbons draw in the scene
@@ -225,11 +224,10 @@ scalar reductions preserve the existing modifier and disabled-operand rules.
 Retain Painted and Living branches inside one organization root, with workspace references identifying each
 branch and Living's scalar aggregate. This is the lead's revisable internal representation choice. Field
 combination/member-motion controls target the scalar aggregate; wrappers have no arithmetic output. Structural
-edits and output bindings stay within an experiment. Active mode bounds execution, numeric validation and
-custom evaluation; retained inactive data is not executing data. Hidden enabled consumers within active Living
-still advance. Switching validates/materializes the target before accepting its workspace, retains both
-experiments and their states, and clears wall-time debt. Painted pauses the shared clock; returning to Living
-neither resets nor catches up.
+edits and output bindings stay within an experiment. Active mode bounds execution and custom evaluation;
+retained inactive data is not executing data. Hidden enabled consumers within active Living still advance.
+Switching validates the target document before running it, retains both experiments and their states, and
+clears wall-time debt. Painted pauses the shared clock; returning to Living neither resets nor catches up.
 
 Living may be organization-only, without a designated scalar aggregate. Its workspace then supplies an
 explicit primary view binding; defaults add a scalar policy only for a scalar binding. Aggregate controls and
@@ -272,11 +270,11 @@ remain tests, not another production backend. Report missing required GPU capabi
 
 WebGPU uses direct WGSL and the approved vgpu public core, selected after matched working vgpu/TypeGPU
 experiments and independent review. Installed0.6.0 requires no dependency patch or compiler-policy relaxation.
-WGSL owns shader layouts; the execution worker owns resources and rendering. The new main candidate runs in
-Chromium and headed Firefox, including scalar/vector/complex fields, Flow tracers, source colors and wave
-phase. Headless Firefox is blocklisted on this host; its adapter absence does not describe the verified headed
-path. Concrete layouts/packing stay with their existing owners. There is no WebGL2 backend. The project board
-owns activation and outstanding evidence.
+WGSL owns shader layouts; the execution worker owns resources and rendering. The app runs in Chromium and
+headed Firefox, including scalar/vector/complex fields, Flow tracers, source colors and wave phase. Headless
+Firefox is blocklisted on this host; its adapter absence does not describe the verified headed path. Concrete
+layouts/packing stay with their existing owners. There is no WebGL2 backend. The project board owns activation
+and outstanding evidence.
 
 `runtime/field-plan.ts` owns the new main's mixed scalar/vector/complex instructions, document lowering and
 plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all 21 scalar
@@ -288,26 +286,26 @@ is signed (output bounds -0.3 to 1) and is not a velocity field. Pose/time/softn
 topology. Device-specific resource limits remain graphics-owner checks, separate from document/plan integrity.
 
 Source colors use pixel-level analytic evaluation through the shared compiler, rather than dense native leaf
-planes. Views borrow the matching candidate or accepted parameters and custom/data inputs from their existing
-resource owners. Scalar wave phase/coherence uses that same compiler's wave-local positions, phase functions
-and parameter words, independently of intrinsic complex phase. Accepted output metadata owns appearance
-availability; the UI does not duplicate membership rules. The analysis grid still defines classic
-marching-squares geometry and inspection; custom/painted inputs retain their own data resolution.
+planes. Views borrow the current parameters and custom/data inputs from their existing resource owners. Scalar
+wave phase/coherence uses that same compiler's wave-local positions, phase functions and parameter words,
+independently of intrinsic complex phase. Published output metadata owns appearance availability; the UI does
+not duplicate membership rules. The analysis grid still defines classic marching-squares geometry and
+inspection; custom/painted inputs retain their own data resolution.
 
-GPU queue order carries staging-to-presentation dependencies without CPU completion fences between passes. The
-uncaptured-error handler and device loss are the GPU failure boundary: runs push no error scopes, since three
-scopes cost about 10 ms per update in Firefox. A validation error fails the context. Authored operations use
-private staged frames for failed-view recovery; admitted native animation renders directly. No command maps a
-numeric status or summary: edits, custom sources and advances alike take resident scalar statistics and Auto
-policy into rendering without a wait, including advances that step Flow tracers (fx-ai1). Undo and Redo reset
-the Auto policy's smoothing so the level and range return with the restored picture. Independent captured
-staging supplies controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump.
-The control read is sampled, one in flight per output, so the dock can show the previous frame until the next
+GPU queue order carries every dependency between passes, with no CPU completion fence. Evaluation, Auto and
+view passes write their buffers in place and draw straight to the canvas texture, acquired just before
+submission. The uncaptured-error handler and device loss are the GPU failure boundary: runs push no error
+scopes, since three scopes cost about 10 ms per update in Firefox. A validation error fails the context. No
+command maps a numeric status or summary: edits, custom sources and advances alike take resident scalar
+statistics and Auto policy into rendering without a wait. Flow advances on the same frame path as everything
+else, whether or not tracers are enabled (a disabled Flow only follows the clock). Undo and Redo reset the
+Auto policy's smoothing so the level and range return with the restored picture. Independent captured staging
+supplies controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump. The
+control read is sampled, one in flight per output, so the dock can show the previous frame until the next
 command. After an edit the controller keeps the last controls for display only (dock and value-label width)
 while the lattice and policy revision match, so Threshold and Observed hold their values through a drag
-(`getDisplayControls`); recipe snapshots and the status text read only controls for the exact document. Strict
-authored/custom/stateful staging is retired in fx-6tq. Sustained presentation and enabled-layer costs remain
-tracked on the project board.
+(`getDisplayControls`); recipe snapshots and the status text read only controls for the exact document.
+Sustained presentation and enabled-layer costs remain tracked on the project board.
 
 The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; the active mixed-field parity
 tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
@@ -324,16 +322,18 @@ full fields to main.
 Arbitrary custom JavaScript runs in a lazily started disposable worker, isolated from the sole owner of
 committed GPU state. Transfer raw custom inputs directly to execution through a MessagePort, before leaf
 gain/offset and reduction. Main supervises its watchdog. Native-only scenes start no custom worker or CPU
-native grid evaluation. A custom timeout rejects the candidate and pauses advancement while preserving
-committed work. Transferable buffer ownership is not evidence of a memory copy or a zero-cost GPU upload;
-measure and bound handoff/recycling.
+native grid evaluation. A custom timeout rejects the command and pauses advancement. Custom values are
+computed before the GPU is touched, so the running scene is unchanged. Transferable buffer ownership is not
+evidence of a memory copy or a zero-cost GPU upload; measure and bound handoff/recycling.
 
-Apply authored edits/replacements and custom or evolving-state advances transactionally. Keep the committed
-generation until candidate validation succeeds, including intermediate-node limits. Stage evolving state,
-motion and random state as well as resources. Bound pending jobs, buffers, shaders, trails, probes and
-instrumentation. Dispose failed/superseded resources after their last use. Pose, gain and ordinary parameter
-changes update numeric inputs without recompiling shaders. Adding or removing a source or changing a formula
-kind changes the generated program, so it compiles anew.
+One command runs in one order: plan and check on the CPU, evaluate custom sources, then write Flow, inputs,
+field and Auto in place, publish the scene, and draw. A refusal in the planning part (a bad document, compile
+planning, a limit, scalar bounds with no 32-bit value, a custom failure) leaves the scene as it was and adds
+no history. Past that point nothing is staged and a failure has nothing to restore; Undo or Reset is the
+recovery. A view that cannot draw reports as a draw error on the published scene, and its setting stays. Bound
+pending jobs, buffers, shaders, trails, probes and instrumentation. Pose, gain and ordinary parameter changes
+update numeric inputs without recompiling shaders. Adding or removing a source or changing a formula kind
+changes the generated program, so it compiles anew.
 
 The user's rule, 2026-11-04: we don't need to protect against unrealistic inputs. Code and tests carry no
 guards for them. Field programs check nothing numeric (fx-i9w): no finiteness test, no 1e6 limit. Guards on
@@ -341,37 +341,25 @@ every sum and product made Metal compile for up to tens of seconds, because its 
 call site (`fx-re4.22`). Overflow arrives as a valid inf or NaN; the query kernels and `readFieldGpuSample`
 read a non-finite sample as no value, so statistics and Auto stay finite.
 
-For admitted built-in stateless animation, the new main submits without a per-frame CPU numeric
-acceptance/readback barrier. Invalid samples remain unavailable; they do not roll back or pause the whole
-native scene. Authored transactions, custom evaluation, evolving state, GPU validation errors and device loss
-retain their failure boundaries. Submission acknowledgements name accepted generation/poses and descriptors;
-captured observations carry their own generation/time and cannot advance or rewind the scene clock. This is
-implemented in the working main candidate, not a full-release or presentation-throughput claim.
+Submission replies name the generation, poses and descriptors; captured observations carry their own
+generation/time and cannot advance or rewind the scene clock.
 
 The execution session is the sole scene publication boundary: definitions, required roots, poses/time, family
-state/serials, effective lattices and generation become visible together. Family adapters prepare candidates
-and own their allocations; the shared context owns the Device and GPU operation lifetime. Neither a successful
-family stage nor a context operation commits the scene. Abort earlier candidates when a later family fails; do
-not implement family commits followed by rollback.
+state/serials, effective lattices and generation become visible together. Family adapters own their
+allocations; the shared context owns the Device and GPU operation lifetime.
 
 Keep admitted data lifetime separate from evaluation. Reuse resident painted inputs and compiled topology
 across numeric edits; only changed data/layout or recreated resources requires a paint upload. Custom results
 remain changing inputs. Whole document/workspace admission is for import and structural changes, not the
-ordinary drag/tick path. Parameter updates still validate affected GPU contributions and intermediates. This
-belongs to the existing session and concrete adapters, without a global cache service or content hashing.
+ordinary drag/tick path. This belongs to the existing session and concrete adapters, without a global cache
+service or content hashing.
 
 For cross-family activation, replacement carries its intended output references with the definitions. Ordinary
-edits retain accepted consumer roots. An edit that activates a retained experiment carries its intended
-workspace in the same transaction: validate the edited document and newly active branch before publishing
-either. Such a workspace cannot change experiment ownership. Queued edits retain their originating experiment,
-and coalescing cannot cross experiment or custom-activation boundaries. Newer workspace intent survives
-completion of an earlier scoped edit. Validate changed/newly enabled native producers and affected required
-reductions before history acceptance, including invisible producers; scalar compatibility retains its existing
-whole-tree intermediate checks. Every enabled stateful consumer advances regardless of visibility.
-Transactional evaluation failure retains definitions, roots, layouts, runtime and history. A later drawing
-failure reports separately from a successful field commit; failed standalone view materialization retains the
-previous view. These are candidate-lattice/intermediate guarantees, not certification of every future
-world-space value.
+edits retain current consumer roots. An edit that activates a retained experiment carries its intended
+workspace in the same command: the edited document and newly active branch are checked before either runs.
+Such a workspace cannot change experiment ownership. Queued edits retain their originating experiment, and
+coalescing cannot cross experiment or custom-activation boundaries. Newer workspace intent survives completion
+of an earlier scoped edit. Every enabled stateful consumer advances regardless of visibility.
 
 Context loss pauses execution. Stateless definitions can be reevaluated; GPU-only evolved state cannot be
 claimed recovered exactly without snapshots/replay. Offer explicit recipe reset and disclose that limitation.
@@ -390,11 +378,11 @@ analysis Samples. This is a ratified integration target, not implemented solver-
 
 Analyze every new committed field frame for Auto using bounded GPU/worker summaries. Camera-only redraws reuse
 the summary. The current main applies configurable wall-time averaging, default one second; no independent
-analysis-Hz setting. Native submission uses this same policy in GPU state consumed by rendering, with
-generation-tagged asynchronous observations for controls. Capture observations before source buffers are
-reused; do not relabel them as a newer frame. Preserve each committed point-recording sample through bounded
-batching rather than dropping frames during readback. Paused inspection may await its requested observation.
-Keep observed Auto, conservative bounds, estimates and manual policy distinct.
+analysis-Hz setting. Rendering consumes this policy in GPU state, with generation-tagged asynchronous
+observations for controls. Capture observations before source buffers are reused; do not relabel them as a
+newer frame. Preserve each committed point-recording sample through bounded batching rather than dropping
+frames during readback. Paused inspection may await its requested observation. Keep observed Auto,
+conservative bounds, estimates and manual policy distinct.
 
 GPU renders numeric field reconstruction, shading and heavy overlays. Canvas 2D presents text, handles and
 cell diagrams from bounded observations using shared coordinate transforms. Classic marching-squares straight
@@ -465,19 +453,17 @@ and whole-recipe replacement replaces both scopes. Preserve dormant Painted stro
 loads.
 
 Send stable-id semantic property edits and bounded paint-address patches through the existing session. The
-worker validates candidates against resident accepted definitions. An unrelated Living drag/gain edit must not
-clone or rescan unchanged inactive1024² paint data; bulk import/resize/save may remain bulk operations.
-Bound/coalesce pending gesture targets, retain final pointer-up, reject stale accepted bases explicitly, and
-publish history only after success. This is a targeted protocol extension, not a generic patch language or
-second cache authority.
+worker checks them against its resident definitions. An unrelated Living drag/gain edit must not clone or
+rescan unchanged inactive1024² paint data; bulk import/resize/save may remain bulk operations. Bound/coalesce
+pending gesture targets, retain final pointer-up, reject stale accepted bases explicitly, and publish history
+only after success. This is a targeted protocol extension, not a generic patch language or second cache
+authority.
 
 Remix prepares an immutable seeded native gain/softness edit in `model/scalar-remix.ts` and submits it through
-that same parameter-edit transaction. Disabled branches, custom/painted producers, transforms and motion
-initialization retain their owners and values. Bounds are relative per invocation, not lifetime caps. Existing
-GPU validation remains authoritative, including intermediate contributions and signed cancellation; rejection
-creates no history entry. Each click uses a fresh seed shown in status, while recipes store the resulting
-authored values. A newer Remix invalidates older pending file reads through the existing import revision;
-staged code must be resolved first.
+that same parameter edit. Disabled branches, custom/painted producers, transforms and motion initialization
+retain their owners and values. Bounds are relative per invocation, not lifetime caps. Each click uses a fresh
+seed shown in status, while recipes store the resulting authored values. A newer Remix invalidates older
+pending file reads through the existing import revision; staged code must be resolved first.
 
 Save versioned recipes containing definitions/settings/seeds, painted authored samples and relevant workspace.
 Reopen initializes the recipe, not an arbitrary evolved state. Validate imported structure, finite values,
@@ -560,11 +546,10 @@ history does not require compatibility maintenance.
 ## Main integration implementation checkpoint
 
 The first concrete `FieldSession`/execution worker now executes the shared mixed program, resident
-painted/custom inputs, queries, spatial state and staged Flow state. The main TSX mount uses a signal-based
-intent controller on this same worker; initial Step, live scalar-property edits, zoom and cell inspection
-execute together. This is an implementation checkpoint, not the default-entry or full-parity milestone. The
-remaining integration and implementation of the settled WebGPU-required client policy are tracked on the
-project board.
+painted/custom inputs, queries, spatial state and Flow state. The main TSX mount uses a signal-based intent
+controller on this same worker; initial Step, live scalar-property edits, zoom and cell inspection execute
+together. This is an implementation checkpoint, not the default-entry or full-parity milestone. The remaining
+integration and implementation of the settled WebGPU-required client policy are tracked on the project board.
 
 Canvas presentation textures are acquired immediately before synchronous submission, after asynchronous
 private-frame preparation. Holding a canvas texture across that preparation can expire it. Numeric editors

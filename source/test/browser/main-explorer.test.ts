@@ -8,7 +8,7 @@ import { planSourceMarkers } from '../../app/source-marker-plan';
 import { sourceFormulas } from '../../field';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import type { ScalarFieldObject } from '../../model/field-document';
-import { fieldRefKey, type FieldRef } from '../../model/field-output';
+import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
 import { encodeFieldRecipe } from '../../model/field-recipe';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
@@ -1156,6 +1156,53 @@ test('a gain of 2e6 renders without blank patches or a message, Auto adapts, and
   // The auto level snaps back with the field instead of staying smoothed toward the huge values.
   await expect.poll(levelOf).toBe(level);
   expect(await picture()).toEqual(before);
+});
+
+test('an edit refused for out-of-range bounds never reaches the picture', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe();
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.busy.value).toBe(false);
+  const picture = async () => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${await page.screenshot({ element: host!.querySelector('canvas')!, base64: true, save: false })}`;
+    await image.decode();
+    const scratch = document.createElement('canvas');
+    scratch.width = image.width;
+    scratch.height = image.height;
+    const context = scratch.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    let hash = 2166136261;
+    for (const byte of context.getImageData(340, 200, 520, 480).data) {
+      hash = Math.imul(hash ^ byte, 16777619);
+    }
+    return hash;
+  };
+  const output = controller.committed
+    .value!.outputs.map(({ descriptor }) => descriptor.ref)
+    .find((ref) => ref.kind === 'scalar')! as FieldRef<ScalarSelection>;
+  const bounds = controller.workspace.value.scalarPolicies.find(
+    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+  )!.bounds;
+  const before = await picture();
+  const nodeCount = nodes(controller.document.value.root).length;
+
+  // 1e39 is a finite number the Bounds field accepts, but it has no 32-bit value on the GPU.
+  controller.setScalarBounds(output, { min: bounds.min, max: 1e39 });
+  await expect(controller.addSource()).rejects.toThrow('Invalid scalar frame policy controls');
+  await expect.poll(() => controller.busy.value).toBe(false);
+  expect(nodes(controller.document.value.root)).toHaveLength(nodeCount);
+
+  // Any redraw of the kept scene shows the kept field, not the refused one.
+  controller.setScalarBounds(output, bounds);
+  await expect.poll(() => controller.busy.value).toBe(false);
+  expect(await picture()).toBe(before);
 });
 
 test('main Open recipe stages a real file before replacing the accepted document', async () => {

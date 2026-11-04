@@ -140,8 +140,7 @@ async function setup(source: PreparedFieldProgram) {
   evaluators.push(evaluator);
   const query = await createFieldWebGpuQueries(context);
   queries.push(query);
-  const token = await evaluator.stage(prepareFieldWgsl(source));
-  evaluator.accept(token);
+  await evaluator.evaluate(prepareFieldWgsl(source));
   return { context, evaluator, query };
 }
 
@@ -320,7 +319,7 @@ test('actual coherent evaluator cancellation stays native-valid and phase-unavai
       })),
     },
   });
-  const root = evaluator.committedOutput(2),
+  const root = evaluator.output(2),
     points = [
       [0, 0],
       [1, 1],
@@ -344,7 +343,7 @@ test('actual coherent evaluator cancellation stays native-valid and phase-unavai
 test('node gather rejects invalid addresses before allocation and accepts the bounded 256-node batch', async () => {
   const { evaluator, query } = await setup(nativeProgram());
   const input = {
-    root: evaluator.committedOutput(0),
+    root: evaluator.output(0),
     selection: { kind: 'scalar', output: 'value' } as const,
   };
   const before = query.stats;
@@ -404,9 +403,8 @@ test('actual evaluator output supports ordered duplicate point gathers at odd ro
       { kind: 'scalar', output: 'value' },
     ],
   );
-  const token = await evaluator.stage(prepareFieldWgsl(source));
-  evaluator.accept(token);
-  const span = evaluator.committedOutput(1);
+  await evaluator.evaluate(prepareFieldWgsl(source));
+  const span = evaluator.output(1);
   expect(span.sampleOffset).toBe(9);
   const values = await query.gather({ root: span, selection: { kind: 'scalar', output: 'value' } }, [
     [0.5, 0.5],
@@ -422,14 +420,14 @@ test('actual evaluator output supports ordered duplicate point gathers at odd ro
 
 test('complex native gathers use actual evaluator output and zero phase stays unavailable', async () => {
   const { evaluator, query } = await setup(complexProgram([1, 0]));
-  const span = evaluator.committedOutput(0),
+  const span = evaluator.output(0),
     root = { root: span, selection: { kind: 'complex', output: 'amplitude' } as const };
   const atCenter = await query.gather(root, [[0.5, 0.5]]);
   expect(atCenter[0]).toMatchObject({ components: [1, 0], kind: 3, nativeValid: true });
   const zero = await setup(complexProgram([0, 0]));
   const phase = await zero.query.gather(
     {
-      root: zero.evaluator.committedOutput(0),
+      root: zero.evaluator.output(0),
       selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' },
     },
     [[0.5, 0.5]],
@@ -438,10 +436,10 @@ test('complex native gathers use actual evaluator output and zero phase stays un
   expect(zero.query.stats.liveBuffers).toBe(0);
 });
 
-test('sample capture accepts a complete 289-point analysis grid in one staged read while strict gather stays capped', async () => {
+test('sample capture accepts a complete 289-point analysis grid in one read while gather stays capped', async () => {
   const { evaluator, query } = await setup(nativeProgram(17));
   const input = {
-    root: evaluator.committedOutput(0),
+    root: evaluator.output(0),
     selection: { kind: 'scalar', output: 'value' } as const,
   };
   const points = Array.from(
@@ -464,7 +462,7 @@ test('sample capture accepts a complete 289-point analysis grid in one staged re
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('held sample map does not block native scalar update and captured samples survive root reuse', async () => {
+test('held sample map does not block a scalar update and captured samples survive root reuse', async () => {
   const { context, query } = await setup(nativeProgram(17));
   const root = nodeRoot(
     context,
@@ -482,9 +480,7 @@ test('held sample map does not block native scalar update and captured samples s
     [16, 16],
   ] as const;
   const expected = await query.gatherNodes(input, points);
-  const frame = query.acceptScalarFrame(
-    await query.stageScalarFrame(input, scalarFrameConfig(), scalarIdentity()),
-  );
+  const frame = await query.updateScalarFrame(input, scalarFrameConfig(), scalarIdentity());
   const capture = await query.captureSamples(input, points, 'lattice');
   const prototype = Object.getPrototypeOf(input.root.buffer) as GPUBuffer,
     original = prototype.mapAsync;
@@ -510,11 +506,11 @@ test('held sample map does not block native scalar update and captured samples s
     replacementView.setUint32(offset + 12, FIELD_GPU_SAMPLE_ABI.scalarKind, true);
   }
   context.device.gpu.queue.writeBuffer(input.root.buffer, 0, replacement);
-  const updated = await query.updateNativeScalarFrame(
-    frame,
+  const updated = await query.updateScalarFrame(
     input,
     scalarFrameConfig({ autoRange: true, wallDeltaMs: 16 }),
     scalarIdentity(1),
+    frame,
   );
   release();
   expect(await reading).toEqual(expected);
@@ -556,22 +552,20 @@ test('sample and cell captures preserve native unavailable flags as observations
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('frame-based cell capture copies its actual GPU threshold before a later native update', async () => {
+test('frame-based cell capture copies its actual GPU threshold before a later update', async () => {
   const { evaluator, query } = await setup(nativeProgram(3));
   const input = {
-    root: evaluator.committedOutput(0),
+    root: evaluator.output(0),
     selection: { kind: 'scalar', output: 'value' } as const,
   };
-  const initial = query.acceptScalarFrame(
-    await query.stageScalarFrame(input, scalarFrameConfig(), scalarIdentity()),
-  );
+  const initial = await query.updateScalarFrame(input, scalarFrameConfig(), scalarIdentity());
   const cell = [1, 1] as const;
   const capture = await query.captureCell(input, cell, { frame: initial, ambiguity: 'center' });
-  const updated = await query.updateNativeScalarFrame(
-    initial,
+  const updated = await query.updateScalarFrame(
     input,
     scalarFrameConfig({ threshold: 0.25, wallDeltaMs: 16 }),
     scalarIdentity(1),
+    initial,
   );
   const captured = await query.readCellCapture(capture),
     expected = await query.inspectCell(input, cell, 0.75, 'center');
@@ -585,7 +579,7 @@ test('frame-based cell capture copies its actual GPU threshold before a later na
 test('sample capture retires its independent staging buffer after map failure or query disposal', async () => {
   const { context, evaluator, query } = await setup(nativeProgram());
   const input = {
-    root: evaluator.committedOutput(0),
+    root: evaluator.output(0),
     selection: { kind: 'scalar', output: 'value' } as const,
   };
   const prototype = Object.getPrototypeOf(input.root.buffer) as GPUBuffer,
@@ -608,7 +602,7 @@ test('sample capture retires its independent staging buffer after map failure or
 test('actual scalar cell and summary queries return native lattice decisions, finite range and bounded histogram', async () => {
   const { evaluator, query } = await setup(nativeProgram(3));
   const input = {
-    root: evaluator.committedOutput(0),
+    root: evaluator.output(0),
     selection: { kind: 'scalar', output: 'value' } as const,
   };
   const cell = await query.inspectCell(input, [1, 1], 0.5);
@@ -633,7 +627,7 @@ test('actual scalar cell and summary queries return native lattice decisions, fi
 test('all-zero complex phase summary is unavailable without classifying missing phase as a rejection', async () => {
   const { evaluator, query } = await setup(complexProgram([0, 0]));
   const summary = await query.summarize({
-    root: evaluator.committedOutput(0),
+    root: evaluator.output(0),
     selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' },
   });
   expect(summary).toMatchObject({

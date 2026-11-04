@@ -4,9 +4,7 @@ import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, type FieldGpuRootSpan } from '.
 import { fieldDispatchWorkgroups, type FieldWgslPreparation } from './field-wgsl';
 import type { WebGpuContext } from './webgpu-context';
 
-declare const fieldCandidateBrand: unique symbol;
-export type FieldWebGpuCandidate = Readonly<{ [fieldCandidateBrand]: true }>;
-export type FieldWebGpuMetadata = Readonly<{
+type FieldWebGpuMetadata = Readonly<{
   sampleCount: number;
   invocationCount: number;
   outputBufferByteLength: number;
@@ -18,8 +16,6 @@ export type FieldWebGpuMetadata = Readonly<{
 }>;
 export type FieldWebGpuStats = Readonly<{
   backend: 'webgpu';
-  stageCount: number;
-  acceptCount: number;
   compileCount: number;
   parameterUploadBytes: number;
   inputUploadBytes: 0;
@@ -31,22 +27,14 @@ export type FieldWebGpuStats = Readonly<{
   livePipelines: number;
 }>;
 export interface FieldWebGpu {
-  /** Caller retains an immutable resident buffer from entry until this promise settles. */
-  stage(preparation: FieldWgslPreparation, residentInput?: GPUBuffer): Promise<FieldWebGpuCandidate>;
-  /** Native frames retain GPU sample flags and skip CPU numeric-status acceptance. */
-  stageNativeFrame(
-    preparation: FieldWgslPreparation,
-    residentInput?: GPUBuffer,
-  ): Promise<FieldWebGpuCandidate>;
-  candidateMetadata(candidate: FieldWebGpuCandidate): FieldWebGpuMetadata;
-  candidateOutputSpan(candidate: FieldWebGpuCandidate, rootIndex: number): FieldGpuRootSpan;
-  candidateParameters(candidate: FieldWebGpuCandidate): GPUBuffer;
-  accept(candidate: FieldWebGpuCandidate): FieldWebGpuMetadata;
-  abort(candidate: FieldWebGpuCandidate): void;
-  committedMetadata(): FieldWebGpuMetadata;
-  committedOutput(rootIndex: number): FieldGpuRootSpan;
-  /** Read-only until the next successful accept or disposal; staging/rejection preserves it. */
-  committedParameters(): GPUBuffer;
+  /**
+   * Evaluates in place: spans and parameters from an earlier call read the new values, or are retired
+   * when the size changes. Caller retains an immutable resident buffer until this promise settles.
+   */
+  evaluate(preparation: FieldWgslPreparation, residentInput?: GPUBuffer): Promise<void>;
+  /** A fresh span per evaluation: view geometry treats a new span as new field values. */
+  output(rootIndex: number): FieldGpuRootSpan;
+  parameters(): GPUBuffer;
   dispose(): void;
   readonly stats: FieldWebGpuStats;
   readonly capabilities: Readonly<{
@@ -58,20 +46,9 @@ export interface FieldWebGpu {
   }>;
 }
 
-type Output = {
-  buffer: Buffer;
-  parameters: Buffer;
-  metadata: FieldWebGpuMetadata;
-  spans: readonly FieldGpuRootSpan[];
-};
-type Pending = Output & { token: FieldWebGpuCandidate; acceptedMetadata: FieldWebGpuMetadata };
-const copyMetadata = (value: FieldWebGpuMetadata): FieldWebGpuMetadata => ({
-  ...structuredClone(value),
-  sampleAbi: FIELD_GPU_SAMPLE_ABI,
-});
 const integer = (value: number) => Number.isSafeInteger(value) && value >= 0;
 
-/** One program/resource owner, borrowing context failure, scope and native lifetime boundaries. */
+/** One program/resource owner, borrowing context failure and native lifetime boundaries. */
 export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
   context.assertAlive();
   const device = context.device,
@@ -85,16 +62,14 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     workgroupSize: 64 as const,
   });
   if (
-    limits.maxStorageBuffersPerShaderStage < 4 ||
+    limits.maxStorageBuffersPerShaderStage < 3 ||
     limits.maxComputeInvocationsPerWorkgroup < 64 ||
     limits.maxComputeWorkgroupSizeX < 64
   ) {
-    throw Error('WebGPU limits cannot support the four-binding field program');
+    throw Error('WebGPU limits cannot support the three-binding field program');
   }
   const stats = {
     backend: 'webgpu' as const,
-    stageCount: 0,
-    acceptCount: 0,
     compileCount: 0,
     parameterUploadBytes: 0,
     inputUploadBytes: 0 as const,
@@ -109,11 +84,9 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
   let disposed = false,
     cleaned = false,
     detach = () => {};
-  let params: Buffer | undefined,
-    status: Buffer | undefined,
-    dummy: Buffer | undefined,
-    scratch: Buffer | undefined;
-  let committed: Output | undefined, pending: Pending | undefined;
+  let params: Buffer | undefined, dummy: Buffer | undefined;
+  let output: Buffer | undefined;
+  let spans: readonly FieldGpuRootSpan[] = [];
   let layout: GPUBindGroupLayout | undefined, pipelineLayout: GPUPipelineLayout | undefined;
   let pipeline: GPUComputePipeline | undefined,
     pipelineCode = '',
@@ -147,8 +120,8 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     for (const buffer of buffers) {
       drop(buffer);
     }
-    committed = pending = undefined;
-    params = status = dummy = scratch = undefined;
+    spans = [];
+    params = dummy = output = undefined;
     layout = pipelineLayout = undefined;
     pipeline = undefined;
     pipelineCode = pipelineKey = '';
@@ -159,28 +132,6 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     disposed = true;
     cleanup();
   });
-  function requireCandidate(token: FieldWebGpuCandidate): Pending {
-    alive();
-    if (!pending || pending.token !== token) {
-      throw Error('Stale or wrong-owner field GPU candidate');
-    }
-    return pending;
-  }
-  function requireCommitted(): Output {
-    alive();
-    if (!committed) {
-      throw Error('No accepted field GPU output');
-    }
-    return committed;
-  }
-  function span(output: Output, index: number): FieldGpuRootSpan {
-    if (!Number.isInteger(index) || index < 0 || index >= output.metadata.roots.length) {
-      throw Error(
-        'Native root index outside field GPU output; validation-only programs have no output spans',
-      );
-    }
-    return output.spans[index];
-  }
   function snapshot(preparation: FieldWgslPreparation, residentInput?: GPUBuffer) {
     if (
       !(preparation.params instanceof Uint32Array) ||
@@ -217,7 +168,6 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
       !integer(preparation.inputBufferByteLength) ||
       preparation.inputBufferByteLength < 4 ||
       preparation.inputBufferByteLength % 4 ||
-      preparation.numericStatusByteLength !== 4 ||
       preparation.workgroupCount !== Math.ceil(metadata.invocationCount / 64)
     ) {
       throw Error('Inconsistent field preparation counts/byte requirements');
@@ -299,138 +249,6 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
       dispatchWorkgroups,
     };
   }
-  async function stageCandidate(
-    preparation: FieldWgslPreparation,
-    residentInput: GPUBuffer | undefined,
-  ): Promise<FieldWebGpuCandidate> {
-    alive();
-    context.assertIdle();
-    if (pending) {
-      throw Error('Field GPU candidate pending: accept or abort it before staging another');
-    }
-    const prepared = snapshot(preparation, residentInput);
-    let output: Buffer | undefined,
-      nextPipeline = pipeline,
-      newPipeline = false;
-    return context.run(async (scope) => {
-      try {
-        await scope(async () => {
-          if (!layout) {
-            layout = createBindGroupLayout(device, {
-              entries: [
-                bind.readonlyStorage(0, 'compute', { minBindingSize: 4 }),
-                bind.readonlyStorage(1, 'compute', { minBindingSize: 4 }),
-                bind.storage(2, 'compute', { minBindingSize: 16 }),
-                bind.storage(3, 'compute', { minBindingSize: 4 }),
-              ],
-            });
-            pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [layout] });
-          }
-          if (!nextPipeline || prepared.code !== pipelineCode || prepared.key !== pipelineKey) {
-            const shader = device.createShader(prepared.code);
-            nextPipeline = await gpu.createComputePipelineAsync({
-              layout: pipelineLayout!,
-              compute: { module: shader.gpu, entryPoint: 'main' },
-            });
-            newPipeline = true;
-            stats.livePipelines++;
-            stats.compileCount++;
-          }
-          if (scratch && scratch.options.size !== prepared.metadata.physicalOutputBufferByteLength) {
-            drop(scratch);
-            scratch = undefined;
-          }
-          output = scratch ?? allocate(prepared.metadata.physicalOutputBufferByteLength);
-          scratch = undefined;
-          if (!params || params.options.size < prepared.words.byteLength) {
-            const next = allocate(prepared.words.byteLength);
-            drop(params);
-            params = next;
-          }
-          status ??= allocate(4);
-          if (!prepared.input) {
-            dummy ??= allocate(4);
-          }
-          params.write(prepared.words);
-          stats.parameterUploadBytes += prepared.words.byteLength;
-          const group = gpu.createBindGroup({
-            layout: layout!,
-            entries: [
-              { binding: 0, resource: { buffer: params.gpu } },
-              { binding: 1, resource: { buffer: prepared.input ?? dummy!.gpu, size: prepared.inputBytes } },
-              { binding: 2, resource: { buffer: output.gpu } },
-              { binding: 3, resource: { buffer: status.gpu } },
-            ],
-          });
-          const encoder = gpu.createCommandEncoder();
-          encoder.clearBuffer(status.gpu);
-          if (prepared.workgroups) {
-            const pass = encoder.beginComputePass({
-              timestampWrites: context.profiling.timestampWrites(encoder, 'field.evaluate'),
-            });
-            pass.setPipeline(nextPipeline!);
-            pass.setBindGroup(0, group);
-            pass.dispatchWorkgroups(prepared.dispatchWorkgroups[0], prepared.dispatchWorkgroups[1]);
-            pass.end();
-          }
-          context.submit(encoder);
-          // No status read: a value past the limits shows as unavailable pixels (fx-3ol).
-        });
-        alive();
-        const token = Object.freeze({}) as FieldWebGpuCandidate,
-          acceptedMetadata = copyMetadata(prepared.metadata);
-        const spans: readonly FieldGpuRootSpan[] = Object.freeze(
-          prepared.metadata.roots.map((root) =>
-            Object.freeze({
-              buffer: output!.gpu,
-              sampleOffset: root.sampleOffset,
-              n: root.samples,
-              kind: fieldGpuKindCode(root.nativeOutput.nativeKind),
-              frame: Object.freeze({ ...root.frame }),
-            }),
-          ),
-        );
-        pending = {
-          token,
-          buffer: output!,
-          parameters: params!,
-          metadata: prepared.metadata,
-          spans,
-          acceptedMetadata,
-        };
-        output = undefined;
-        params = undefined;
-        if (newPipeline) {
-          if (pipeline) {
-            stats.livePipelines--;
-          }
-          pipeline = nextPipeline;
-          pipelineCode = prepared.code;
-          pipelineKey = prepared.key;
-        }
-        stats.stageCount++;
-        return token;
-      } catch (error) {
-        drop(output);
-        output = undefined;
-        drop(params);
-        params = undefined;
-        drop(status);
-        status = undefined;
-        drop(dummy);
-        dummy = undefined;
-        // An allocation/layout error can yield invalid handles without throwing synchronously.
-        // Retire candidate-only handles; never disturb the accepted root buffer.
-        if (newPipeline) {
-          stats.livePipelines--;
-        }
-        if (!pipeline) {
-          layout = pipelineLayout = undefined;
-        }
-        throw error;
-      }
-    });
-  }
   return {
     get stats() {
       return { ...stats };
@@ -438,45 +256,93 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     get capabilities() {
       return capabilities;
     },
-    stage: stageCandidate,
-    stageNativeFrame: stageCandidate,
-    candidateMetadata(token) {
-      return copyMetadata(requireCandidate(token).metadata);
+    async evaluate(preparation, residentInput) {
+      alive();
+      const prepared = snapshot(preparation, residentInput);
+      await context.run(async () => {
+        if (!layout) {
+          layout = createBindGroupLayout(device, {
+            entries: [
+              bind.readonlyStorage(0, 'compute', { minBindingSize: 4 }),
+              bind.readonlyStorage(1, 'compute', { minBindingSize: 4 }),
+              bind.storage(2, 'compute', { minBindingSize: 16 }),
+            ],
+          });
+          pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [layout] });
+        }
+        if (!pipeline || prepared.code !== pipelineCode || prepared.key !== pipelineKey) {
+          const shader = device.createShader(prepared.code);
+          pipeline = await gpu.createComputePipelineAsync({
+            layout: pipelineLayout!,
+            compute: { module: shader.gpu, entryPoint: 'main' },
+          });
+          pipelineCode = prepared.code;
+          pipelineKey = prepared.key;
+          stats.livePipelines = 1;
+          stats.compileCount++;
+        }
+        if (!output || output.options.size !== prepared.metadata.physicalOutputBufferByteLength) {
+          drop(output);
+          output = allocate(prepared.metadata.physicalOutputBufferByteLength);
+        }
+        if (!params || params.options.size < prepared.words.byteLength) {
+          drop(params);
+          params = allocate(prepared.words.byteLength);
+        }
+        if (!prepared.input) {
+          dummy ??= allocate(4);
+        }
+        params.write(prepared.words);
+        stats.parameterUploadBytes += prepared.words.byteLength;
+        const group = gpu.createBindGroup({
+          layout: layout!,
+          entries: [
+            { binding: 0, resource: { buffer: params.gpu } },
+            { binding: 1, resource: { buffer: prepared.input ?? dummy!.gpu, size: prepared.inputBytes } },
+            { binding: 2, resource: { buffer: output.gpu } },
+          ],
+        });
+        const encoder = gpu.createCommandEncoder();
+        if (prepared.workgroups) {
+          const pass = encoder.beginComputePass({
+            timestampWrites: context.profiling.timestampWrites(encoder, 'field.evaluate'),
+          });
+          pass.setPipeline(pipeline);
+          pass.setBindGroup(0, group);
+          pass.dispatchWorkgroups(prepared.dispatchWorkgroups[0], prepared.dispatchWorkgroups[1]);
+          pass.end();
+        }
+        context.submit(encoder);
+        const buffer = output.gpu;
+        spans = Object.freeze(
+          prepared.metadata.roots.map((root) =>
+            Object.freeze({
+              buffer,
+              sampleOffset: root.sampleOffset,
+              n: root.samples,
+              kind: fieldGpuKindCode(root.nativeOutput.nativeKind),
+              frame: Object.freeze({ ...root.frame }),
+            }),
+          ),
+        );
+      });
     },
-    candidateOutputSpan(token, rootIndex) {
-      return span(requireCandidate(token), rootIndex);
-    },
-    candidateParameters(token) {
-      return requireCandidate(token).parameters.gpu;
-    },
-    accept(token) {
-      context.assertIdle();
-      const value = requireCandidate(token);
-      scratch = committed?.buffer;
-      params = committed?.parameters;
-      committed = value;
-      pending = undefined;
-      stats.acceptCount++;
-      return value.acceptedMetadata;
-    },
-    abort(token) {
-      context.assertIdle();
-      const value = requireCandidate(token);
-      if (scratch) {
-        drop(scratch);
+    output(rootIndex) {
+      alive();
+      const span = spans[rootIndex];
+      if (!span) {
+        throw Error(
+          'Native root index outside field GPU output; validation-only programs have no output spans',
+        );
       }
-      scratch = value.buffer;
-      params = value.parameters;
-      pending = undefined;
+      return span;
     },
-    committedMetadata() {
-      return copyMetadata(requireCommitted().metadata);
-    },
-    committedOutput(rootIndex) {
-      return span(requireCommitted(), rootIndex);
-    },
-    committedParameters() {
-      return requireCommitted().parameters.gpu;
+    parameters() {
+      alive();
+      if (!params) {
+        throw Error('No field GPU output yet');
+      }
+      return params.gpu;
     },
     dispose() {
       if (disposed) {

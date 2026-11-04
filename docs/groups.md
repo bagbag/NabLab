@@ -4,9 +4,9 @@
 
 Nested groups belong in V4. A user can combine sources differently within groups, give groups/member sets
 distinct dynamics, move a compound object, override inherited motion per source/subgroup, and disable a
-subtree. Preserve static-site delivery, existing functions/layers/Looks, transactional edits, and performance
-of the final retained execution paths. The user accepts the measured interim native-CPU Terrain regression
-while the GPU production path is built. Temporary selection is distinct from persistent grouping.
+subtree. Preserve static-site delivery, existing functions/layers/Looks, undoable edits, and performance of
+the final retained execution paths. The user accepts the measured interim native-CPU Terrain regression while
+the GPU production path is built. Temporary selection is distinct from persistent grouping.
 
 Walking cases: Holes has a stationary base and a cutout group using Collapse. Carbon-12 has Core and Electrons
 groups inside Atom; core and electrons use independent defaults, while Atom can move as a unit. A wave/noise

@@ -1136,9 +1136,6 @@ export function applyFieldEdits(
         }
         finite(patch.before, 'Paint before value');
         finite(patch.after, 'Paint after value');
-        if (Math.abs(patch.after) > 1e6) {
-          throw Error('Paint value exceeds the contribution limit');
-        }
         const address = row * samples + column;
         const currentValue = changedValues?.[address] ?? values[address];
         if (!Object.is(currentValue, patch.before)) {

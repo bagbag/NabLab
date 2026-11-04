@@ -5,7 +5,9 @@ import type { FieldSessionReply, FieldSessionRequest } from '../runtime/field-se
 
 const flow = vi.hoisted(() => ({
   lifecycle: [] as string[],
-  span: { marker: 'accepted-flow-span' },
+  span: { marker: 'flow-span' },
+  // Scalar summaries are a GPU wait; no command may ask for one (fx-3ol).
+  reads: [] as string[],
 }));
 const view = vi.hoisted(() => ({
   presented: [] as { palette: string; particles: unknown }[],
@@ -20,18 +22,11 @@ vi.mock('../runtime/webgpu-context', async () =>
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => ({
     stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-    async stage() {
-      return {};
-    },
-    accept() {},
-    abort() {},
-    candidateOutputSpan() {
+    async evaluate() {},
+    output() {
       return { buffer: {}, sampleOffset: 0, n: 3, kind: 2, frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 } };
     },
-    candidateParameters() {
-      return {};
-    },
-    committedParameters() {
+    parameters() {
       return {};
     },
     dispose() {},
@@ -41,6 +36,7 @@ vi.mock('../runtime/field-webgpu-queries', () => ({
   createFieldWebGpuQueries: async () => ({
     stats: { readbackBytes: 0 },
     async summarize() {
+      flow.reads.push('summary');
       return { available: false };
     },
     dispose() {},
@@ -50,72 +46,41 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../runtime/field-webgpu-inputs')>()),
   createFieldWebGpuInputs: () => ({
     stats: { inputUploadBytes: 0, liveBuffers: 0 },
-    async stage() {
-      return {};
-    },
-    candidateBuffer() {
+    upload() {},
+    buffer() {
       return undefined;
     },
-    committedBuffer() {
-      return undefined;
-    },
-    accept() {},
-    abort() {},
     dispose() {},
   }),
 }));
-vi.mock('../runtime/field-webgpu-view', () => {
-  return {
-    createFieldWebGpuView: async () => ({
-      async render(_root: unknown, request: { look: { palette: string }; flow?: { particles?: unknown } }) {
-        recordView(request);
-      },
-      async stage(_root: unknown, request: { look: { palette: string }; flow?: { particles?: unknown } }) {
-        return { palette: request.look.palette, particles: request.flow?.particles };
-      },
-      async present(candidate: { palette: string; particles: unknown }) {
-        view.presented.push(candidate);
-      },
-      abort() {},
-      dispose() {},
-    }),
-  };
-});
+vi.mock('../runtime/field-webgpu-view', () => ({
+  createFieldWebGpuView: async () => ({
+    async render(_root: unknown, request: { look: { palette: string }; flow?: { particles?: unknown } }) {
+      recordView(request);
+    },
+    dispose() {},
+  }),
+}));
 vi.mock('../runtime/flow-webgpu', () => ({
-  createFlowWebGpu: () => {
-    let committed = flow.span;
-    return {
-      stats: { parameterUploadBytes: 0, readbackBytes: 0, liveBuffers: 0 },
-      async stageReset() {
-        flow.lifecycle.push('stageReset');
-        return { span: flow.span };
-      },
-      async stageEdit() {
-        flow.lifecycle.push('stageEdit');
-        return { span: flow.span };
-      },
-      async stageAdvance() {
-        flow.lifecycle.push('stageAdvance');
-        return { span: flow.span };
-      },
-      candidateOutput(candidate: { span: unknown }) {
-        return candidate.span;
-      },
-      accept(candidate: { span: typeof flow.span }) {
-        flow.lifecycle.push('accept');
-        committed = candidate.span;
-        return { definition: {} };
-      },
-      abort() {},
-      committedMetadata() {
-        return { definition: {} };
-      },
-      committedOutput() {
-        return committed;
-      },
-      dispose() {},
-    };
-  },
+  createFlowWebGpu: () => ({
+    stats: { parameterUploadBytes: 0, readbackBytes: 0, liveBuffers: 0 },
+    async reset() {
+      flow.lifecycle.push('reset');
+    },
+    async edit() {
+      flow.lifecycle.push('edit');
+    },
+    async advance() {
+      flow.lifecycle.push('advance');
+    },
+    metadata() {
+      return { definition: {} };
+    },
+    output() {
+      return flow.span;
+    },
+    dispose() {},
+  }),
 }));
 
 let owner: {
@@ -134,10 +99,11 @@ async function reply(id: number) {
   return replies.find((item) => 'id' in item && item.id === id)!;
 }
 
-test('Look-only worker command reuses the committed Flow span without advancing Flow', async () => {
+async function boot() {
   vi.resetModules();
   replies.length = 0;
   flow.lifecycle.length = 0;
+  flow.reads.length = 0;
   view.presented.length = 0;
   owner = {
     postMessage(posted) {
@@ -148,18 +114,21 @@ test('Look-only worker command reuses the committed Flow span without advancing 
   vi.stubGlobal('self', owner);
   const workerEntry = '../runtime/field-execution-worker';
   await import(workerEntry);
-
-  const recipe = createFlowVortexScene(71),
-    workspace = { ...recipe.workspace, preferredAnalysisSamples: 17 },
-    canvas = {
-      width: 96,
-      height: 96,
-      getContext() {
-        return { configure() {}, unconfigure() {} };
-      },
-    } as unknown as OffscreenCanvas;
+  const canvas = {
+    width: 96,
+    height: 96,
+    getContext() {
+      return { configure() {}, unconfigure() {} };
+    },
+  } as unknown as OffscreenCanvas;
   send({ kind: 'init', session: 1, canvas });
   await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('ready'));
+}
+
+test('Look-only worker command reuses the Flow span without advancing Flow', async () => {
+  await boot();
+  const recipe = createFlowVortexScene(71),
+    workspace = { ...recipe.workspace, preferredAnalysisSamples: 17 };
   send({
     kind: 'command',
     session: 1,
@@ -171,9 +140,9 @@ test('Look-only worker command reuses the committed Flow span without advancing 
   if (initial.kind !== 'result' || initial.result.kind !== 'commit') {
     throw Error(`Flow fixture replacement failed: ${JSON.stringify(initial)}`);
   }
-  expect(flow.lifecycle).toEqual(['stageReset', 'accept']);
-  const acceptedSpan = view.presented.at(-1)?.particles;
-  expect(acceptedSpan).toBe(flow.span);
+  expect(flow.lifecycle).toEqual(['reset']);
+  const span = view.presented.at(-1)?.particles;
+  expect(span).toBe(flow.span);
 
   const changedLook = {
     ...workspace,
@@ -194,6 +163,38 @@ test('Look-only worker command reuses the committed Flow span without advancing 
     throw Error('Look-only command did not complete as a workspace result');
   }
   expect(result.result.generation).toEqual(initial.result.generation);
-  expect(view.presented.at(-1)).toEqual({ palette: 'magma', particles: acceptedSpan });
-  expect(flow.lifecycle).toEqual(['stageReset', 'accept']);
+  expect(view.presented.at(-1)).toEqual({ palette: 'magma', particles: span });
+  expect(flow.lifecycle).toEqual(['reset']);
+});
+
+test('replace and advance on a Flow scene request no scalar summary', async () => {
+  await boot();
+  const recipe = createFlowVortexScene(71);
+  send({
+    kind: 'command',
+    session: 1,
+    id: 1,
+    basis: { session: 1, document: 0, tick: 0 },
+    command: {
+      kind: 'replace',
+      document: recipe.document,
+      workspace: recipe.workspace,
+      activateCustomCode: false,
+    },
+  });
+  const accepted = await reply(1);
+  if (accepted.kind !== 'result' || accepted.result.kind !== 'commit') {
+    throw Error(`Flow fixture replacement failed: ${JSON.stringify(accepted)}`);
+  }
+  expect(flow.reads).toEqual([]);
+  send({
+    kind: 'command',
+    session: 1,
+    id: 2,
+    basis: accepted.result.generation,
+    command: { kind: 'advance', ticks: 1 },
+  });
+  expect((await reply(2)).kind).toBe('result');
+  expect(flow.reads).toEqual([]);
+  expect(flow.lifecycle).toEqual(['reset', 'advance']);
 });

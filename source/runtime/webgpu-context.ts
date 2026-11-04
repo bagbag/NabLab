@@ -9,7 +9,6 @@ export class WebGpuUnavailableError extends Error {
   }
 }
 
-export type WebGpuScope = <T>(body: () => Promise<T>) => Promise<T>;
 export type WebGpuContextCapabilities = Readonly<{
   backend: 'webgpu';
   limits: GPUSupportedLimits;
@@ -95,56 +94,19 @@ export class WebGpuContext {
     this.profiling.submit(encoder);
   }
 
-  /** Includes parent GPU consumers in the same scope-overlap and retirement boundary. */
-  async run<T>(body: (scope: WebGpuScope) => Promise<T>): Promise<T> {
+  /**
+   * One GPU operation at a time, with retirement deferred until it ends. Validation errors and device
+   * loss reach the context through the global handler and gpu.lost: error scopes would cost three
+   * round trips per update, about 10 ms in Firefox (fx-3ol).
+   */
+  async run<T>(body: () => Promise<T>): Promise<T> {
     this.assertIdle();
     this.busy = true;
-    let active = true,
-      scopeActive = false,
-      outstanding: Promise<unknown> | undefined;
-    const scope: WebGpuScope = <U>(work: () => Promise<U>): Promise<U> => {
-      if (!active) {
-        return Promise.reject(Error('GPU operation scope expired'));
-      }
-      if (scopeActive) {
-        return Promise.reject(Error('GPU operation scopes cannot overlap'));
-      }
-      this.assertAlive();
-      scopeActive = true;
-      const execution = (async () => {
-        // Validation errors and device loss reach the context through the global
-        // 'uncapturederror' handler and gpu.lost; per-run error scopes cost three round trips
-        // per update, about 10 ms in Firefox (fx-3ol).
-        const result = await work();
-        this.assertAlive();
-        return result;
-      })();
-      const tracked = execution.finally(() => {
-        scopeActive = false;
-      });
-      outstanding = tracked;
-      // A caller returning early must not release the shared boundary or create an
-      // unhandled rejection while run() waits for the operation it failed to await.
-      void tracked.catch(() => undefined);
-      return tracked;
-    };
     try {
-      const result = await body(scope);
-      if (scopeActive) {
-        await outstanding;
-        throw Error('GPU scope must be awaited before operation returns');
-      }
+      const result = await body();
       this.assertAlive();
       return result;
     } finally {
-      if (scopeActive) {
-        try {
-          await outstanding;
-        } catch {
-          /* preserve the operation failure */
-        }
-      }
-      active = false;
       this.busy = false;
       this.flushRetired();
     }

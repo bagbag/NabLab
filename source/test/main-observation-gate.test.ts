@@ -43,6 +43,7 @@ function publication(): FieldSessionCommit {
           outside: 'unavailable',
           validity: 'finite',
         },
+        appearanceAvailability: { sourceColors: null, wavePhase: null },
       },
     ],
     diagnostics: {
@@ -99,7 +100,7 @@ vi.mock('../runtime/field-session', () => ({
       boundary.advances++;
       boundary.tick += ticks;
       const value = publication();
-      return { ...value, kind: 'frame-submitted' };
+      return value;
     }
     async gatherNodes(output: FieldRef, latticeId: number, points: readonly (readonly [number, number])[]) {
       boundary.captures++;

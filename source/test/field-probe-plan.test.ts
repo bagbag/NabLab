@@ -22,6 +22,7 @@ function output(ref: FieldRef = scalar, latticeId = 11): FieldSessionOutput {
       outside: 'unavailable',
       validity: 'finite',
     },
+    appearanceAvailability: { sourceColors: null, wavePhase: null },
   };
 }
 

@@ -100,8 +100,8 @@ async function setup(
     frame,
   });
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
-  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared)));
-  const root = evaluator.committedOutput(0);
+  await evaluator.evaluate(prepareFieldWgsl(prepared));
+  const root = evaluator.output(0);
   const preparation = prepareFieldDisplayWgsl(
     prepared,
     0,
@@ -118,11 +118,10 @@ async function setup(
     output: ref,
     look: { ...createLook('source-colors'), shading: 'shadingNone', ...overrides },
     colorBounds: { min: 0, max: 1 },
-    numericBounds: { min: 0, max: 1 },
     scalarPolicy: { output: ref, threshold, bounds: { min: 0, max: 1 }, ambiguity: 'center' },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth: size, cssHeight: size, width: size, height: size },
-    analyticDisplay: { root, preparation, parameters: evaluator!.committedParameters(), sources },
+    analyticDisplay: { root, preparation, parameters: evaluator!.parameters(), sources },
   });
   return { root, request, texture, renderer };
 }
@@ -539,12 +538,10 @@ async function setupPainted(values: readonly number[]) {
     frame,
   });
   const layout = describeFieldInputs(program, index);
-  const token = await fieldInputs.stage(layout, []);
+  fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
-  const buffer = fieldInputs.candidateBuffer(token);
-  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared), buffer));
-  fieldInputs.accept(token);
-  const root = evaluator.committedOutput(0);
+  await evaluator.evaluate(prepareFieldWgsl(prepared), fieldInputs.buffer());
+  const root = evaluator.output(0);
   const preparation = prepareFieldDisplayWgsl(
     prepared,
     0,
@@ -561,15 +558,14 @@ async function setupPainted(values: readonly number[]) {
     output: ref,
     look: { ...createLook('source-colors'), shading: 'shadingNone', ...contourOverlay },
     colorBounds: { min: 0, max: 1 },
-    numericBounds: { min: 0, max: 1 },
     scalarPolicy: { output: ref, threshold, bounds: { min: 0, max: 1 }, ambiguity: 'center' },
     camera: { x: 0.5, y: 0.5, zoom: 0.5 },
     raster: { cssWidth: size, cssHeight: size, width: size, height: size },
     analyticDisplay: {
       root,
       preparation,
-      parameters: evaluator!.committedParameters(),
-      ...(fieldInputs.committedBuffer() ? { inputs: fieldInputs.committedBuffer()! } : {}),
+      parameters: evaluator!.parameters(),
+      ...(fieldInputs.buffer() ? { inputs: fieldInputs.buffer()! } : {}),
       sources: [paint],
     },
   });

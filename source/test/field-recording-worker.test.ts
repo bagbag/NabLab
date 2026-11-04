@@ -15,12 +15,10 @@ const render = vi.hoisted(() => ({
   captureCount: 0,
   readCount: 0,
   retireCount: 0,
-  stageCount: 0,
-  nativeStageCount: 0,
+  evaluateCount: 0,
   readGate: undefined as Promise<void> | undefined,
   readStarted: undefined as (() => void) | undefined,
   readFailure: undefined as Error | undefined,
-  rejectStage: false,
   rings: [] as any[],
   events: [] as FieldSessionReply[],
 }));
@@ -31,25 +29,19 @@ vi.mock('../runtime/webgpu-context', async () =>
 
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {
-    let committed: any;
+    const parameters = {},
+      spans = new Map<number, unknown>();
     return {
       stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-      async stage() {
-        render.stageCount++;
-        if (render.rejectStage) {
-          throw Error('Injected field candidate rejection');
-        }
-        return { parameters: {}, spans: new Map<number, unknown>() };
+      async evaluate() {
+        render.evaluateCount++;
+        spans.clear();
       },
-      async stageNativeFrame() {
-        render.nativeStageCount++;
-        return { parameters: {}, spans: new Map<number, unknown>() };
+      parameters() {
+        return parameters;
       },
-      candidateParameters(candidate: any) {
-        return candidate.parameters;
-      },
-      candidateOutputSpan(candidate: any, rootIndex: number) {
-        let span = candidate.spans.get(rootIndex);
+      output(rootIndex: number) {
+        let span = spans.get(rootIndex);
         if (!span) {
           span = {
             rootIndex,
@@ -58,19 +50,9 @@ vi.mock('../runtime/field-webgpu', () => ({
             kind: 1,
             frame: { x: 0, y: 0, size: 1, rotation: 0 },
           };
-          candidate.spans.set(rootIndex, span);
+          spans.set(rootIndex, span);
         }
         return span;
-      },
-      accept(candidate: any) {
-        committed = candidate;
-      },
-      abort() {},
-      committedParameters() {
-        return committed?.parameters;
-      },
-      committedOutput(rootIndex: number) {
-        return committed?.spans.get(rootIndex);
       },
       dispose() {},
     };
@@ -81,6 +63,7 @@ vi.mock('../runtime/field-webgpu-queries', async () => {
   const { workerScalarFrameMock } = await import('./fixtures/worker-scalar-frame-mock');
   return {
     FIELD_GPU_SCALAR_RECORDING_CAPACITY: 512,
+    validateScalarFrameConfig: () => undefined,
     createFieldWebGpuQueries: async () => {
       const query = workerScalarFrameMock([]) as unknown as FieldWebGpuQueries;
       query.createScalarRecordingRing = async () => {
@@ -144,17 +127,10 @@ vi.mock('../runtime/field-webgpu-inputs', () => ({
   describeFieldInputs: () => ({ bindings: [], regions: [], byteLength: 4 }),
   createFieldWebGpuInputs: () => ({
     stats: { inputUploadBytes: 0, liveBuffers: 0 },
-    async stage() {
-      return { buffer: {} };
-    },
-    candidateBuffer(candidate: any) {
-      return candidate.buffer;
-    },
-    committedBuffer() {
+    upload() {},
+    buffer() {
       return {};
     },
-    accept() {},
-    abort() {},
     dispose() {},
   }),
 }));
@@ -162,12 +138,6 @@ vi.mock('../runtime/field-webgpu-inputs', () => ({
 vi.mock('../runtime/field-webgpu-view', () => ({
   createFieldWebGpuView: async () => ({
     async render() {},
-    async renderNative() {},
-    async stage() {
-      return {};
-    },
-    async present() {},
-    abort() {},
     dispose() {},
   }),
 }));
@@ -225,12 +195,10 @@ async function setup(workspace = recordingWorkspace()) {
   render.captureCount = 0;
   render.readCount = 0;
   render.retireCount = 0;
-  render.stageCount = 0;
-  render.nativeStageCount = 0;
+  render.evaluateCount = 0;
   render.readGate = undefined;
   render.readStarted = undefined;
   render.readFailure = undefined;
-  render.rejectStage = false;
   render.rings.length = 0;
   render.events.length = 0;
   owner = {
@@ -273,7 +241,7 @@ test('worker batches more than512 accepted publications in order and waits only 
   const firstReadStarted = new Promise<void>((resolve) => (readStarted = resolve));
   render.readGate = new Promise<void>((resolve) => (releaseRead = resolve));
   render.readStarted = readStarted;
-  const start = render.nativeStageCount;
+  const start = render.evaluateCount;
   let basis = initial.generation;
   for (let id = 2; id <= 512; id++) {
     const result = await advance(id, basis);
@@ -294,12 +262,12 @@ test('worker batches more than512 accepted publications in order and waits only 
     }
     basis = result.result.generation;
   }
-  const stagesBeforeBoundedWait = render.nativeStageCount,
+  const stagesBeforeBoundedWait = render.evaluateCount,
     saturated = advance(1025, basis);
   await firstReadStarted;
   await vi.waitFor(() => expect(render.captureCount).toBe(1));
   await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(render.nativeStageCount).toBe(stagesBeforeBoundedWait);
+  expect(render.evaluateCount).toBe(stagesBeforeBoundedWait);
   expect(replies.some((value) => 'id' in value && value.id === 1025)).toBe(false);
   releaseRead();
   const accepted = await saturated;
@@ -330,10 +298,10 @@ test('worker batches more than512 accepted publications in order and waits only 
   expect(batches.filter((batch) => batch.kind === 'recording-batch' && batch.closed)).toHaveLength(1);
   expect(render.captureCount).toBe(3);
   expect(render.retireCount).toBe(1);
-  expect(render.nativeStageCount).toBeGreaterThan(start);
+  expect(render.evaluateCount).toBeGreaterThan(start);
 }, 30000);
 
-test('same-time accepted edits retain one stream; failed candidates add no record; point changes and stop close streams', async () => {
+test('same-time accepted edits retain one stream; point changes and stop close streams', async () => {
   const initial = await setup(),
     recipe = initialMainRecipe(),
     living = recipe.document.root.children.find((node) => node.id === initial.workspace.experiments.living);
@@ -348,21 +316,6 @@ test('same-time accepted edits retain one stream; failed candidates add no recor
     throw Error('Expected an editable scalar source');
   }
 
-  render.rejectStage = true;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 2,
-    basis: initial.generation,
-    command: {
-      kind: 'edit',
-      operations: [{ kind: 'patch-scalar-values', targets: [target.id], patch: { gain: 1.1 } }],
-      activateCustomCode: false,
-    },
-  });
-  expect(await reply(2)).toMatchObject({ kind: 'rejected' });
-  expect(render.appendCount).toBe(1);
-  render.rejectStage = false;
   send({
     kind: 'command',
     session: 1,

@@ -6,8 +6,6 @@ import { flowComputeWgsl } from './flow-compute';
 import { lowerFlowAdvance, lowerFlowEdit, lowerFlowReset } from './flow-plan';
 import type { WebGpuContext } from './webgpu-context';
 
-declare const flowCandidateBrand: unique symbol;
-export type FlowWebGpuCandidate = Readonly<{ [flowCandidateBrand]: true }>;
 export type FlowWebGpuSetup = Readonly<{
   definition: FlowDefinition;
   frame: CompositionFrame;
@@ -29,7 +27,7 @@ export type FlowWebGpuMetadata = Readonly<
     particleEffect: 'absent' | 'reset' | 'deferred-reset' | 'preserve' | 'advance';
   }
 >;
-/** Borrowed until the next accepted stage or disposal; never write through this span. */
+/** Borrowed until the next reset, advance or disposal; never write through this span. */
 export type FlowWebGpuParticleSpan = Readonly<{
   buffer: GPUBuffer;
   byteOffset: 0;
@@ -42,11 +40,8 @@ export type FlowWebGpuParticleSpan = Readonly<{
   layout: 'xy-age-flags';
 }>;
 export type FlowWebGpuStats = Readonly<{
-  stageCount: number;
-  acceptCount: number;
   resetPasses: number;
   integrationPasses: number;
-  validationPasses: number;
   compileCount: number;
   parameterUploadBytes: number;
   readbackBytes: number;
@@ -59,23 +54,17 @@ export type FlowWebGpuStats = Readonly<{
   trailBytes: 0;
 }>;
 export interface FlowWebGpu {
-  stageReset(setup: FlowWebGpuSetup): Promise<FlowWebGpuCandidate>;
-  /** Producer/frame/analysis/enabled edits preserve state; tracer settings require stageReset. */
-  stageEdit(setup: FlowWebGpuSetup): Promise<FlowWebGpuCandidate>;
-  stageAdvance(advance: FlowWebGpuAdvance): Promise<FlowWebGpuCandidate>;
-  candidateMetadata(candidate: FlowWebGpuCandidate): FlowWebGpuMetadata;
-  candidateOutput(candidate: FlowWebGpuCandidate): FlowWebGpuParticleSpan | undefined;
-  /** No GPU calls, allocation, or failure checks after token validation: parent owns publication. */
-  accept(candidate: FlowWebGpuCandidate): FlowWebGpuMetadata;
-  abort(candidate: FlowWebGpuCandidate): void;
-  committedMetadata(): FlowWebGpuMetadata;
-  committedOutput(): FlowWebGpuParticleSpan | undefined;
+  reset(setup: FlowWebGpuSetup): Promise<void>;
+  /** Producer/frame/analysis/enabled edits preserve state; tracer settings require reset. */
+  edit(setup: FlowWebGpuSetup): Promise<void>;
+  advance(advance: FlowWebGpuAdvance): Promise<void>;
+  metadata(): FlowWebGpuMetadata;
+  output(): FlowWebGpuParticleSpan | undefined;
   readonly stats: FlowWebGpuStats;
   dispose(): void;
 }
 
 type State = { metadata: FlowWebGpuMetadata; particles?: Buffer; span?: FlowWebGpuParticleSpan };
-type Pending = State & { token: FlowWebGpuCandidate };
 type Pass = { parameters: ArrayBuffer; reset: boolean };
 const finiteTime = (time: number) => {
   if (!Number.isFinite(time) || time < 0) {
@@ -129,11 +118,8 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     throw Error('WebGPU limits cannot support the accepted Flow kernel');
   }
   const stats = {
-    stageCount: 0,
-    acceptCount: 0,
     resetPasses: 0,
     integrationPasses: 0,
-    validationPasses: 0,
     compileCount: 0,
     parameterUploadBytes: 0,
     readbackBytes: 0,
@@ -149,9 +135,8 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     pool = new Set<Buffer>();
   let disposed = false,
     cleaned = false,
-    staging = false,
     detach = () => {};
-  let committed: State | undefined, pending: Pending | undefined;
+  let state: State | undefined;
   let kernelLayout: GPUBindGroupLayout | undefined;
   let resetPipeline: GPUComputePipeline | undefined, integratePipeline: GPUComputePipeline | undefined;
   function alive() {
@@ -187,7 +172,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     for (const value of Array.from(buffers)) {
       drop(value);
     }
-    committed = pending = undefined;
+    state = undefined;
     kernelLayout = undefined;
     resetPipeline = integratePipeline = undefined;
     stats.livePipelines = 0;
@@ -199,23 +184,14 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
   });
   function current(): State {
     alive();
-    if (!committed) {
-      throw Error('Flow requires an accepted reset');
+    if (!state) {
+      throw Error('Flow requires a reset');
     }
-    return committed;
-  }
-  function candidate(token: FlowWebGpuCandidate): Pending {
-    if (!pending || pending.token !== token) {
-      throw Error('Stale or wrong-owner Flow candidate');
-    }
-    return pending;
+    return state;
   }
   function ready() {
     alive();
     context.assertIdle();
-    if (pending || staging) {
-      throw Error('Flow candidate pending: accept or abort before staging another');
-    }
   }
   function checkSize(count: number) {
     if (
@@ -273,7 +249,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     pass.dispatchWorkgroups(workgroups);
     pass.end();
   }
-  async function stage(
+  async function apply(
     setup: FlowWebGpuSetup,
     serial: number,
     effect: FlowWebGpuMetadata['particleEffect'],
@@ -282,73 +258,69 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
   ) {
     const count = setup.definition.tracers?.tracerCount ?? 0;
     checkSize(count);
-    staging = true;
     let particles = base?.particles;
-    const temporary: Buffer[] = [],
-      touched = new Set<Buffer>();
-    try {
-      if (passes.length) {
-        await context.run((scope) =>
-          scope(async () => {
-            await pipelines();
-            alive();
-            // Only the accepted particle buffer is protected. Aborted candidates are
-            // scratch; at most two scratch buffers plus the accepted state are resident.
-            for (const value of Array.from(pool)) {
-              if (value !== committed?.particles && value.options.size !== count * 16) {
-                drop(value);
-              }
+    if (passes.length) {
+      const temporary: Buffer[] = [];
+      const transient = (size: number, uniform = false) => {
+        const value = allocate(size, uniform);
+        temporary.push(value);
+        return value;
+      };
+      try {
+        await context.run(async () => {
+          await pipelines();
+          alive();
+          for (const value of Array.from(pool)) {
+            if (value.options.size !== count * 16) {
+              drop(value);
             }
-            const scratch = [...pool].filter((value) => value !== committed?.particles);
-            const needed = passes.length > 1 ? 2 : 1;
-            while (scratch.length < needed) {
-              const value = allocate(count * 16);
-              pool.add(value);
-              scratch.push(value);
-              touched.add(value);
+          }
+          const dummy = transient(16),
+            velocity = transient(8);
+          const encoder = gpu.createCommandEncoder();
+          for (const plan of passes) {
+            const uniform = transient(64, true);
+            uniform.write(new Uint8Array(plan.parameters));
+            stats.parameterUploadBytes += 64;
+            // A kernel cannot read and write one buffer, so substeps alternate between two.
+            let output = [...pool].find((value) => value !== particles);
+            if (!output) {
+              output = allocate(count * 16);
+              pool.add(output);
             }
-            function transient(size: number, uniform = false) {
-              const value = allocate(size, uniform);
-              temporary.push(value);
-              return value;
+            dispatch(
+              encoder,
+              plan.reset ? resetPipeline! : integratePipeline!,
+              kernelLayout!,
+              [uniform, particles ?? dummy, output, velocity],
+              Math.ceil(count / 64),
+              plan.reset ? 'flow.reset' : 'flow.advance',
+            );
+            if (plan.reset) {
+              stats.resetPasses++;
+            } else {
+              stats.integrationPasses++;
             }
-            const dummy = transient(16),
-              velocity = transient(8);
-            const encoder = gpu.createCommandEncoder();
-            for (let index = 0; index < passes.length; index++) {
-              const plan = passes[index],
-                uniform = transient(64, true);
-              uniform.write(new Uint8Array(plan.parameters));
-              stats.parameterUploadBytes += 64;
-              const output = scratch[index % needed];
-              touched.add(output);
-              dispatch(
-                encoder,
-                plan.reset ? resetPipeline! : integratePipeline!,
-                kernelLayout!,
-                [uniform, particles ?? dummy, output, velocity],
-                Math.ceil(count / 64),
-                plan.reset ? 'flow.reset' : 'flow.advance',
-              );
-              if (plan.reset) {
-                stats.resetPasses++;
-              } else {
-                stats.integrationPasses++;
-              }
-              particles = output;
-            }
-            context.submit(encoder);
-          }),
-        );
+            particles = output;
+          }
+          context.submit(encoder);
+        });
+      } finally {
+        for (const value of temporary) {
+          drop(value);
+        }
       }
-      alive();
-      const metadata: FlowWebGpuMetadata = Object.freeze({
+    }
+    alive();
+    state = {
+      metadata: Object.freeze({
         ...setup,
         serial,
         initialized: particles !== undefined,
         particleEffect: effect,
-      });
-      const span: FlowWebGpuParticleSpan | undefined =
+      }),
+      particles,
+      span:
         particles &&
         Object.freeze({
           buffer: particles.gpu,
@@ -359,42 +331,26 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
           coordinates: 'world-x-right-y-down',
           bounds: 'unit-square',
           layout: 'xy-age-flags',
-        });
-      const token = Object.freeze({}) as FlowWebGpuCandidate;
-      pending = { token, metadata, particles, span };
-      stats.stageCount++;
-      return token;
-    } catch (error) {
-      // Invalid resource handles must not enter the reusable pool. Accepted state
-      // has never been an output and survives any failure of this candidate.
-      for (const value of touched) {
-        drop(value);
-      }
-      throw error;
-    } finally {
-      for (const value of temporary) {
-        drop(value);
-      }
-      staging = false;
-    }
+        }),
+    };
   }
   return {
     get stats() {
       return { ...stats };
     },
-    stageReset(input) {
+    reset(input) {
       ready();
       const setup = snapshot(input),
         plan = lowerFlowReset(setup.definition, setup.frame, setup.samples);
       const active = setup.enabled && plan.allocateTracerState;
-      return stage(
+      return apply(
         setup,
         0,
         !plan.allocateTracerState ? 'absent' : active ? 'reset' : 'deferred-reset',
         active ? [{ parameters: plan.parameters, reset: true }] : [],
       );
     },
-    stageEdit(input) {
+    edit(input) {
       ready();
       const base = current(),
         setup = snapshot(input),
@@ -404,7 +360,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       }
       lowerFlowEdit(a.definition, setup.definition, a.frame, setup.frame, a.samples, setup.samples);
       const initialize = setup.enabled && setup.definition.tracers !== undefined && !base.particles;
-      return stage(
+      return apply(
         setup,
         a.serial,
         !setup.definition.tracers
@@ -425,7 +381,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
         base,
       );
     },
-    stageAdvance(input) {
+    advance(input) {
       ready();
       const base = current(),
         a = base.metadata;
@@ -468,7 +424,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
           passes.push(...plan.passes.map((parameters) => ({ parameters, reset: false })));
         }
       }
-      return stage(
+      return apply(
         setup,
         serial,
         !a.definition.tracers
@@ -482,27 +438,10 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
         base,
       );
     },
-    candidateMetadata(token) {
-      return candidate(token).metadata;
-    },
-    candidateOutput(token) {
-      return candidate(token).span;
-    },
-    accept(token) {
-      const value = candidate(token);
-      committed = value;
-      pending = undefined;
-      stats.acceptCount++;
-      return value.metadata;
-    },
-    abort(token) {
-      candidate(token);
-      pending = undefined;
-    },
-    committedMetadata() {
+    metadata() {
       return current().metadata;
     },
-    committedOutput() {
+    output() {
       return current().span;
     },
     dispose() {

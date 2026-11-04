@@ -9,7 +9,7 @@ import type {
   FieldSessionCell,
   FieldSessionObservationStamp,
   FieldSessionObserveSpec,
-  FieldSessionPublication,
+  FieldSessionCommit,
   FieldSessionRecordingEvent,
 } from '../runtime/field-session-protocol';
 import { planFieldProbes, type FieldProbePlan, type FieldProbeRequest } from './field-probe-plan';
@@ -17,7 +17,7 @@ import { planFieldProbes, type FieldProbePlan, type FieldProbeRequest } from './
 export type ProbeHost = Readonly<{
   workspace: () => MainWorkspace;
   acceptedWorkspace: () => MainWorkspace;
-  commit: () => FieldSessionPublication | null;
+  commit: () => FieldSessionCommit | null;
   available: () => boolean;
   replacementPending: () => boolean;
   /** The controller's shared gate on observation reads; see MainController.observationsAdmitted. */

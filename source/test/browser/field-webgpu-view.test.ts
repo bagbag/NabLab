@@ -56,8 +56,8 @@ function target(width = 129, height = width): Texture {
   return texture;
 }
 /** A scalar field that is the bilinear lattice `values` over `frame`, drawn through its analytic display. */
-async function scalar(values: readonly number[], frame?: CompositionFrame, gain?: number, native?: boolean) {
-  const field = await paintedScalar(context!, values, frame, gain, native);
+async function scalar(values: readonly number[], frame?: CompositionFrame, gain?: number) {
+  const field = await paintedScalar(context!, values, frame, gain);
   fields.push(field);
   return field;
 }
@@ -114,7 +114,6 @@ function request(field: AnalyticField<FieldRef>, width = 129, cssWidth = width):
       bounds: { min: -1, max: 1 },
       ambiguity: 'high',
     },
-    numericBounds: { min: -1, max: 1 },
     colorBounds: { min: -1, max: 1 },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth, cssHeight: cssWidth, width, height: width },
@@ -295,33 +294,6 @@ test('unsupported compiler diagnostics reject while preserving old presentation 
   expect(context!.status).toBe('alive');
 });
 
-test('staged Look changes leave presentation untouched until accepted and can be abandoned', async () => {
-  const { renderer } = await setup();
-  const field = await scalar([0.7, 0.7, 0.7, 0.7]),
-    span = field.root,
-    input = request(field),
-    texture = target();
-  await renderer.render(span, input, () => texture.gpu);
-  const before = await pixel(texture, 64, 64);
-  const changed = {
-    ...input,
-    look: {
-      ...input.look,
-      shading: 'shadingNone' as const,
-      overlays: { ...input.look.overlays, contour: false },
-    },
-  };
-  const abandoned = await renderer.stage(span, changed);
-  expect(await pixel(texture, 64, 64)).toEqual(before);
-  renderer.abort(abandoned);
-  expect(await pixel(texture, 64, 64)).toEqual(before);
-  const accepted = await renderer.stage(span, changed);
-  await renderer.present(accepted, () => texture.gpu);
-  expect(await pixel(texture, 64, 64)).not.toEqual(before);
-  await renderer.render(span, input, () => texture.gpu);
-  expect(await pixel(texture, 64, 64)).toEqual(before);
-});
-
 test('existing translated/rotated lattice frame is shared by native reconstruction and classic geometry at zoom/pan', async () => {
   const { renderer } = await setup(),
     texture = target(129),
@@ -478,24 +450,6 @@ test('a tracer-enabled flow view without an attached particle span is a valid em
   expect(await pixel(frame, 17, 17)).toEqual([16, 23, 37, 255]);
 });
 
-test('private frames are reused across draws and aborts, and replaced when the raster changes', async () => {
-  const { renderer } = await setup(),
-    field = await scalar([0, 1, 1, 0]),
-    lattice = field.root,
-    small = request(field, 32),
-    smallTarget = target(32);
-  for (let draw = 0; draw < 3; draw++) {
-    await renderer.render(lattice, small, () => smallTarget.gpu);
-  }
-  expect(renderer.stats.privateFrameAllocations).toBe(1);
-  renderer.abort(await renderer.stage(lattice, small));
-  await renderer.render(lattice, small, () => smallTarget.gpu);
-  expect(renderer.stats.privateFrameAllocations).toBe(1);
-  const largeTarget = target(64);
-  await renderer.render(lattice, request(field, 64), () => largeTarget.gpu);
-  expect(renderer.stats.privateFrameAllocations).toBe(2);
-});
-
 test('world-space vectors retain their basis while a rotated lattice controls spatial sampling', async () => {
   const { renderer } = await setup(),
     field = await craftedVector(
@@ -570,11 +524,11 @@ test('actual rotated vector producer presents its already-transformed world velo
 test('pixels with no value draw the background, not a color; a huge lattice still draws color', async () => {
   const { renderer } = await setup(),
     texture = target(33),
-    small = await scalar([0, 1, 2, 3], { x: 0.5, y: 0.5, size: 0.25, rotation: 0 }, 1, true);
+    small = await scalar([0, 1, 2, 3], { x: 0.5, y: 0.5, size: 0.25, rotation: 0 }, 1);
   await renderer.render(small.root, request(small, 33), () => texture.gpu);
   expect(await pixel(texture, 1, 1)).toEqual([16, 23, 37, 255]);
   expect(await pixel(texture, 16, 16)).not.toEqual([16, 23, 37, 255]);
-  const huge = await scalar([1e6, 1e6, 1e6, 1e6], undefined, 2, true);
+  const huge = await scalar([1e6, 1e6, 1e6, 1e6], undefined, 2);
   await renderer.render(huge.root, request(huge, 33), () => texture.gpu);
   expect(await pixel(texture, 16, 16)).not.toEqual([16, 23, 37, 255]);
 });

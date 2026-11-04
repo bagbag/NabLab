@@ -19,57 +19,53 @@ async function probe(
   const context = await createWebGpuContext();
   const owned: GPUBuffer[] = [];
   try {
-    return await context.run((scope) =>
-      scope(async () => {
-        const gpu = context.device.gpu;
-        const buffer = (size: number, usage: number) => {
-          const value = gpu.createBuffer({ size, usage });
-          owned.push(value);
-          return value;
-        };
-        const input = buffer(parameters.byteLength, 0x80 | 0x08);
-        const counts = buffer(histograms.byteLength, 0x80 | 0x08);
-        const output = buffer(rows * 48, 0x80 | 0x04);
-        const staging = buffer(rows * 48, 0x01 | 0x08);
-        gpu.queue.writeBuffer(input, 0, parameters);
-        gpu.queue.writeBuffer(counts, 0, histograms);
-        const module = gpu.createShaderModule({
-          code: `${autoPolicyWgsl}
+    return await context.run(async () => {
+      const gpu = context.device.gpu;
+      const buffer = (size: number, usage: number) => {
+        const value = gpu.createBuffer({ size, usage });
+        owned.push(value);
+        return value;
+      };
+      const input = buffer(parameters.byteLength, 0x80 | 0x08);
+      const counts = buffer(histograms.byteLength, 0x80 | 0x08);
+      const output = buffer(rows * 48, 0x80 | 0x04);
+      const staging = buffer(rows * 48, 0x01 | 0x08);
+      gpu.queue.writeBuffer(input, 0, parameters);
+      gpu.queue.writeBuffer(counts, 0, histograms);
+      const module = gpu.createShaderModule({
+        code: `${autoPolicyWgsl}
 @group(0) @binding(0) var<storage,read> parameters:array<vec4<f32>>;
 @group(0) @binding(1) var<storage,read> counts:array<u32>;
 @group(0) @binding(2) var<storage,read_write> results:array<vec4<f32>>;
 ${body}`,
-        });
-        expect(
-          (await module.getCompilationInfo()).messages
-            .filter((m) => m.type === 'error')
-            .map((m) => m.message),
-        ).toEqual([]);
-        const pipeline = await gpu.createComputePipelineAsync({
-          layout: 'auto',
-          compute: { module, entryPoint: 'probe' },
-        });
-        const group = gpu.createBindGroup({
-          layout: pipeline.getBindGroupLayout(0),
-          entries: [input, counts, output].map((value, binding) => ({
-            binding,
-            resource: { buffer: value },
-          })),
-        });
-        const encoder = gpu.createCommandEncoder();
-        const pass = encoder.beginComputePass();
-        pass.setPipeline(pipeline);
-        pass.setBindGroup(0, group);
-        pass.dispatchWorkgroups(1);
-        pass.end();
-        encoder.copyBufferToBuffer(output, 0, staging, 0, staging.size);
-        gpu.queue.submit([encoder.finish()]);
-        await staging.mapAsync(1);
-        const result = new Float32Array(staging.getMappedRange().slice(0));
-        staging.unmap();
-        return result;
-      }),
-    );
+      });
+      expect(
+        (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error').map((m) => m.message),
+      ).toEqual([]);
+      const pipeline = await gpu.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module, entryPoint: 'probe' },
+      });
+      const group = gpu.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [input, counts, output].map((value, binding) => ({
+          binding,
+          resource: { buffer: value },
+        })),
+      });
+      const encoder = gpu.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(1);
+      pass.end();
+      encoder.copyBufferToBuffer(output, 0, staging, 0, staging.size);
+      gpu.queue.submit([encoder.finish()]);
+      await staging.mapAsync(1);
+      const result = new Float32Array(staging.getMappedRange().slice(0));
+      staging.unmap();
+      return result;
+    });
   } finally {
     for (const buffer of owned) {
       buffer.destroy();

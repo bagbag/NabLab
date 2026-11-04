@@ -171,46 +171,6 @@ describe('main mixed-field session boundary', () => {
       expect(await outcome).toBe('execution');
     });
   });
-  it('accepts native submission only for advancement and keeps strict transactions distinct', async () => {
-    const onEvent = vi.fn();
-    const { session, worker, id } = await setup({ onEvent });
-    try {
-      const replacing = session.replace(document, workspace, false);
-      await Promise.resolve();
-      const replaceId = lastCommand(worker).id;
-      worker.reply({
-        kind: 'result',
-        session: id,
-        id: replaceId,
-        result: { ...commit(id), kind: 'frame-submitted' },
-      });
-      await Promise.resolve();
-      expect(onEvent).not.toHaveBeenCalled();
-      await expect(session.advance()).rejects.toMatchObject({ code: 'busy' });
-      worker.reply({ kind: 'result', session: id, id: replaceId, result: commit(id) });
-      await replacing;
-      onEvent.mockClear();
-
-      const advancing = session.advance(2);
-      void advancing.catch(() => undefined);
-      await Promise.resolve();
-      const frame = {
-        ...commit(id, 1, 2),
-        kind: 'frame-submitted' as const,
-        diagnostics: { ...commit(id).diagnostics, readbackBytes: 0 },
-      };
-      worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: frame });
-      expect(onEvent).toHaveBeenCalledExactlyOnceWith({ kind: 'frame-submitted', frame });
-      expect(await advancing).toEqual(frame);
-      const next = session.advance(1);
-      await Promise.resolve();
-      expect(lastCommand(worker).basis).toEqual(generation(id, 1, 2));
-      worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id, 1, 3) });
-      await next;
-    } finally {
-      session.dispose();
-    }
-  });
   it('sends profiling toggles before readiness and forwards samples without joining command acknowledgements', async () => {
     const onEvent = vi.fn(),
       session = new FieldSession(canvas(), { onEvent }),
@@ -329,10 +289,7 @@ describe('main mixed-field session boundary', () => {
         kind: 'result',
         session: id,
         id: lastCommand(worker).id,
-        result: {
-          ...commit(id, 1, 2),
-          kind: 'frame-submitted',
-        },
+        result: commit(id, 1, 2),
       });
       await advancing;
       const next = session.gatherNodes(output, 7, []);
@@ -409,7 +366,7 @@ describe('main mixed-field session boundary', () => {
         kind: 'result',
         session: id,
         id: command.id,
-        result: { ...commit(id, 1, 1), kind: 'frame-submitted' },
+        result: commit(id, 1, 1),
       });
       await advancing;
       const capturedGeneration = generation(id, 1, 0),
@@ -517,7 +474,7 @@ describe('main mixed-field session boundary', () => {
         kind: 'result',
         session: id,
         id: command.id,
-        result: { ...commit(id, 1, 1), kind: 'frame-submitted' },
+        result: commit(id, 1, 1),
       });
       await advancing;
 
@@ -602,10 +559,10 @@ describe('main mixed-field session boundary', () => {
         kind: 'result',
         session: id,
         id: command.id,
-        result: { ...commit(id, 1, 1), kind: 'frame-submitted' },
+        result: commit(id, 1, 1),
       });
       await expect(advancing).resolves.toMatchObject({
-        kind: 'frame-submitted',
+        kind: 'commit',
         generation: generation(id, 1, 1),
       });
     } finally {

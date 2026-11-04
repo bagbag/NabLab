@@ -378,22 +378,22 @@ test('sampling: world endpoints, local coordinates, strength, no mutation and re
   }
 });
 
-test('sampling: source errors, contribution and combined limits; failure is transient and atomic', () => {
+test('sampling: source errors, finite contributions; failure is transient and atomic', () => {
   const s = source({ code: '(x,y,t) => 1/x', evaluate: compileJavaScript('(x,y,t) => 1/x') });
   const before = { ...s };
   assert.throws(() => sampleLivingField([s], 3, 'sum'), /test-source.*finite|finite.*test-source/i);
   assert.deepEqual(s, before);
   s.x = 0.25;
   assert.equal(sampleLivingField([s], 3, 'sum').length, 3);
-  for (const value of [Infinity, NaN, 1000001, -1000001]) {
+  for (const value of [Infinity, NaN]) {
     assert.throws(() => sampleLivingField([source({ evaluate: () => value })], 2, 'sum'), /test-source/);
   }
   for (const overrides of [{ radius: 0 }, { radius: -1 }, { x: NaN }, { strength: Infinity }]) {
     assert.throws(() => sampleLivingField([source(overrides)], 2, 'sum'), /test-source/);
   }
-  const million = source({ evaluate: () => 1e6 });
-  assert.equal(sampleLivingField([million], 2, 'sum')[0][0], 1e6);
-  assert.throws(() => sampleLivingField([million, million], 2, 'sum'), /combined.*test-source/i);
+  const huge = source({ evaluate: () => 1e308 });
+  assert.equal(sampleLivingField([huge], 2, 'sum')[0][0], 1e308);
+  assert.throws(() => sampleLivingField([huge, huge], 2, 'sum'), /combined.*test-source/i);
   const previous = sampleLivingField([source()], 2, 'sum');
   assert.throws(
     () =>
@@ -596,17 +596,7 @@ test('sampling: Gaussian threshold neighborhoods retain reference accuracy and b
     assert.equal(actual[0][0], strength);
   }
   for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']) {
-    const sources = [source({ evaluate: () => 1e6 }), source({ evaluate: () => 1e6 })];
-    if (['mean', 'max', 'min'].includes(method)) {
-      assert.equal(sampleLivingField(sources, 2, method)[0][0], 1e6);
-    } else if (method === 'subtract') {
-      assert.equal(sampleLivingField(sources, 2, method)[0][0], 0);
-    } else {
-      assert.throws(
-        () => sampleLivingField(sources, 2, method),
-        /Combined sample \[0, 0\].*test-source.*1e6/,
-      );
-    }
+    const sources = [source(), source()];
     sources[0].evaluate = () => 0.25;
     sources[1].evaluate = () => -0.5;
     near(sampleLivingField(sources, 2, method)[0][0], combineValues([0.25, -0.5], method));
@@ -640,17 +630,7 @@ test('sampling: native Gaussian axes use linear exponent work, custom functions 
   assert.equal(customCalls, 64 * 64);
 });
 
-test('sampling: noncentral Gaussian safety boundary and intermediate product overflow', () => {
-  const s = { ...createSources()[0], x: -0.25, y: -0.125, radius: 1 };
-  const base = s.evaluate(0.25, 0.125, 0);
-  for (const factor of [1 - 4 * Number.EPSILON, 1, 1 + 4 * Number.EPSILON]) {
-    s.strength = (1e6 / base) * factor;
-    if (s.strength * base > 1e6) {
-      assert.throws(() => sampleLivingField([s], 2, 'sum'), /source-1.*sample \[0, 0\].*Contribution/);
-    } else {
-      assert.equal(sampleLivingField([s], 2, 'sum')[0][0], s.strength * base);
-    }
-  }
+test('sampling: intermediate product overflow', () => {
   const huge = Array.from({ length: 52 }, () => source({ evaluate: () => 1e6 }));
   huge.push(source({ evaluate: () => 0 }));
   assert.throws(
@@ -678,23 +658,6 @@ test('sampling: custom side effects changing a native source take effect at the 
     return [native, edit];
   }
   assert.deepEqual(plain(sampleLivingField(scene(), 2, 'sum')), plain(referenceSample(scene(), 2, 'sum')));
-  function boundaryScene() {
-    const native = { ...createSources()[0], x: 0, y: 0, radius: 1, strength: 1e6 };
-    const edit = source({
-      strength: 0,
-      evaluate() {
-        native.evaluate = () => {
-          throw new Error('changed evaluator');
-        };
-        return 1;
-      },
-    });
-    return [native, edit];
-  }
-  assert.throws(
-    () => sampleLivingField(boundaryScene(), 2, 'sum'),
-    /source-1.*sample \[1, 0\].*changed evaluator/,
-  );
 });
 
 test('softness: catalog metadata, defaults, validation and fourth custom argument', () => {
@@ -1801,16 +1764,10 @@ test('noise grid: unsafe coordinates and strengths fall back; limits and recover
         }
       }
     }
-    const excessive = { ...nativeField.createSources()[0], shape: id, evaluate: p.evaluate, strength: 1e308 };
-    assert.throws(() => nativeField.sampleLivingField([excessive], 64, 'sum'), /source-1.*Contribution/);
-    excessive.strength = 1;
+    const excessive = { ...nativeField.createSources()[0], shape: id, evaluate: p.evaluate, strength: 1 };
     assert.equal(nativeField.sampleLivingField([excessive], 64, 'sum').length, 64);
     const centered = { ...excessive, x: 0.5, y: 0.5, strength: 1e6 };
     assert.equal(nativeField.sampleLivingField([centered, centered], 17, 'mean')[8][8], 5e5);
-    assert.throws(
-      () => nativeField.sampleLivingField([centered, centered], 17, 'sum'),
-      /Combined sample.*Magnitude exceeds/,
-    );
   }
 });
 
@@ -2053,7 +2010,7 @@ test('subtract: first minus the summed remainder, ordered and immutable with exi
   );
 });
 
-test('subtract: sampling keeps source strengths and calls, native kernels and contextual magnitude errors', () => {
+test('subtract: sampling keeps source strengths and calls, native kernels and contextual errors', () => {
   const sources = [
     source({ id: 'first', strength: 2, evaluate: (x, y, t) => x + y + t }),
     source({ id: 'second', strength: -3, evaluate: () => 0.5 }),
@@ -2067,12 +2024,6 @@ test('subtract: sampling keeps source strengths and calls, native kernels and co
     }
   }
   assert.deepEqual(sources, before);
-  const million = source({ evaluate: () => 1e6 });
-  assert.equal(sampleLivingField([million, million, million], 2, 'subtract')[0][0], -1e6);
-  assert.throws(
-    () => sampleLivingField([million, million, million, source({ evaluate: () => 1 })], 2, 'subtract'),
-    /Combined sample \[0, 0\].*Magnitude exceeds/,
-  );
   let calls = 0;
   const bad = source({
     id: 'bad-rest',
@@ -2288,7 +2239,6 @@ test('offset: canonical scaling applies inside strength, validates inputs, and k
     assert.throws(() => scaleSourceValue({ strength: 0, offset: 0 }, value), /Contribution/);
   }
   assert.throws(() => scaleSourceValue({ strength: NaN }, 1), /strength/);
-  assert.throws(() => scaleSourceValue({ strength: 1, offset: 1e6 }, 1), /Contribution/);
 });
 
 test('offset: native caches and all reducers match scalar shifted contributions without extra evaluations', () => {
@@ -2325,7 +2275,7 @@ test('offset: native caches and all reducers match scalar shifted contributions 
   assert.throws(() => sampleLivingField([s], 17, 'sum'), /test-source.*offset evaluator error/);
 });
 
-test('offset: contextual validation, snapshot semantics, signed limits and phase DC independence', () => {
+test('offset: contextual validation, snapshot semantics and phase DC independence', () => {
   for (const offset of [NaN, Infinity, null]) {
     assert.throws(() => sampleLivingField([source({ offset })], 2, 'sum'), /test-source.*offset/);
   }
@@ -2342,24 +2292,12 @@ test('offset: contextual validation, snapshot semantics, signed limits and phase
     [1, 3],
     [3, 3],
   ]);
-  const tooLarge = source({ strength: 2, offset: 1e6, evaluate: () => 1 });
-  assert.throws(() => sampleLivingField([tooLarge], 2, 'sum'), /test-source.*sample \[0, 0\].*Contribution/);
-  const boundary = source({ offset: -1e6, evaluate: () => 0 });
-  assert.equal(sampleLivingField([boundary], 2, 'sum')[0][0], -1e6);
   for (const id of ['wave', 'reverseWave', 'verticalWave', 'radialWave']) {
     const p = sourceFormulas.find((p) => p.id === id),
       a = source({ shape: id, evaluate: p.evaluate }),
       b = { ...a, offset: -0.5 };
     assert.equal(sourcePhaseAt(a, 0.2, 0.3, 1), sourcePhaseAt(b, 0.2, 0.3, 1));
   }
-});
-
-test('offset: Gaussian rounding at the contribution limit uses the scalar safety decision', () => {
-  const s = { ...createSources()[0], x: -1 / 37, y: -4 / 41, radius: 1, offset: 0.8 };
-  const raw = s.evaluate(-s.x, -s.y, 0);
-  s.strength = 1e6 / (raw + s.offset);
-  assert.ok(s.strength * (Math.exp(-s.x * s.x) * Math.exp(-s.y * s.y) + s.offset) > 1e6);
-  assert.equal(sampleLivingField([s], 2, 'sum')[0][0], 1e6);
 });
 
 test('catalog families derive from native identity metadata without changing functions or bounds', () => {
@@ -2513,13 +2451,18 @@ test('leaf kernel: reusable native grids and direct scalar points retain rotatio
   for (const id of ['blob', 'noise', 'fractal']) {
     const native = sourceFormulas.find((p) => p.id === id),
       s = source({ shape: id, evaluate: native.evaluate, offset: -0.3, strength: -1.2 }),
-      kernel = prepareLeafKernel(s, 17, 1.7);
+      kernel = prepareLeafKernel(s, 17, 1.7),
+      direct = (x, y) => {
+        const local = { x: 0, y: 0 };
+        leafCoordinatesInto(s, x / 16, y / 16, local);
+        return scaleSourceValue(s, s.evaluate(local.x, local.y, 1.7, s.softness ?? 0.12));
+      };
     for (const [x, y] of [
       [0, 0],
       [7, 12],
       [16, 16],
     ]) {
-      near(kernel.sample(x, y), kernel.scalar(x, y), 2e-14);
+      near(kernel.sample(x, y), direct(x, y), 2e-14);
     }
     s.rotation = 0.7;
     for (const [x, y] of [
@@ -2527,7 +2470,7 @@ test('leaf kernel: reusable native grids and direct scalar points retain rotatio
       [7, 12],
       [16, 16],
     ]) {
-      near(kernel.sample(x, y), kernel.scalar(x, y), 2e-14);
+      near(kernel.sample(x, y), direct(x, y), 2e-14);
     }
   }
   const s = source({

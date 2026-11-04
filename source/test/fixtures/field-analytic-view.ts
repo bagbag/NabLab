@@ -1,6 +1,6 @@
 import { expect } from 'vite-plus/test';
 
-// Committed fields with the analytic display that the view requires, for tests that draw without a worker.
+// Evaluated fields with the analytic display that the view requires, for tests that draw without a worker.
 import type { CompositionFrame } from '../../composition';
 import {
   validateFieldDocument,
@@ -45,7 +45,6 @@ export async function paintedScalar(
   values: readonly number[],
   frame: CompositionFrame = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
   gain = 1,
-  native = false,
 ): Promise<AnalyticField> {
   const evaluator = createFieldWebGpu(context),
     inputs = createFieldWebGpuInputs(context);
@@ -92,21 +91,18 @@ export async function paintedScalar(
       frame,
     }),
     layout = describeFieldInputs(program, index),
-    token = await inputs.stage(layout, []),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
-  // Only a native frame commits a rejected sample; the strict stage refuses the candidate.
-  const stage = native ? evaluator.stageNativeFrame : evaluator.stage;
-  evaluator.accept(await stage.call(evaluator, prepareFieldWgsl(prepared), inputs.candidateBuffer(token)));
-  inputs.accept(token);
-  const root = evaluator.committedOutput(0);
+  inputs.upload(layout, []);
+  await evaluator.evaluate(prepareFieldWgsl(prepared), inputs.buffer());
+  const root = evaluator.output(0);
   return {
     ref,
     root,
     analyticDisplay: {
       root,
       preparation: prepareFieldDisplayWgsl(prepared, 0),
-      parameters: evaluator.committedParameters(),
-      ...(inputs.committedBuffer() ? { inputs: inputs.committedBuffer()! } : {}),
+      parameters: evaluator.parameters(),
+      ...(inputs.buffer() ? { inputs: inputs.buffer()! } : {}),
       sources: [],
     },
     dispose: () => {
@@ -172,15 +168,15 @@ export async function uniformVector(
       descriptors: [descriptor],
       residentInputs: [],
     };
-  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared)));
-  const committed = evaluator.committedOutput(0);
+  await evaluator.evaluate(prepareFieldWgsl(prepared));
+  const committed = evaluator.output(0);
   return {
     ref: { object: 'producer', kind: 'vector', output: 'velocity', meaning: 'velocity' },
     root: committed,
     analyticDisplay: {
       root: committed,
       preparation: prepareFieldDisplayWgsl(prepared, 0),
-      parameters: evaluator.committedParameters(),
+      parameters: evaluator.parameters(),
       sources: [],
     },
     dispose: () => evaluator.dispose(),

@@ -6,7 +6,7 @@ import { identityCompositionFrame } from '../composition';
 import type { FieldGeneration } from '../model/field-generation';
 import type { FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
-import type { FieldSessionPublication, FieldSessionRecordingEvent } from '../runtime/field-session-protocol';
+import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session-protocol';
 
 const generation: FieldGeneration = { session: 1, document: 1, tick: 1 };
 const ref: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };
@@ -29,7 +29,7 @@ const commit = {
   generation,
   time: 0,
   outputs: [{ descriptor }],
-} as unknown as FieldSessionPublication;
+} as unknown as FieldSessionCommit;
 
 function setup(overrides: Partial<ProbeHost> = {}) {
   const observe = vi.fn(() => new Promise<never>(() => {}));

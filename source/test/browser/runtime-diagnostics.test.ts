@@ -13,7 +13,7 @@ test('worker stages retain their measured values without claiming GPU time or ad
   const diagnostics: FieldSessionDiagnostics = {
     updateMs: 4.123456,
     drawMs: 1.125,
-    timings: { basis: 'worker-wall', mode: 'native', fieldMs: 0.312345, analysisMs: 0.4 },
+    timings: { basis: 'worker-wall', fieldMs: 0.312345, analysisMs: 0.4 },
     parameterUploadBytes: 0,
     inputUploadBytes: 0,
     readbackBytes: 0,

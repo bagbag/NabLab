@@ -12,8 +12,6 @@ import type {
   FieldSessionCell,
   FieldSessionCommand,
   FieldSessionCommit,
-  FieldSessionFrameSubmitted,
-  FieldSessionPublication,
   FieldSessionRecordingResetResult,
   FieldScalarPolicyUpdate,
   FieldCustomCodeGrant,
@@ -44,7 +42,6 @@ export type FieldSessionEvent =
   | Readonly<{ kind: 'view-submitted'; view: FieldSubmittedView }>
   | Readonly<{ kind: 'gpu-timing'; sample: FieldSessionGpuTimingSample }>
   | Readonly<{ kind: 'commit'; commit: FieldSessionCommit }>
-  | Readonly<{ kind: 'frame-submitted'; frame: FieldSessionFrameSubmitted }>
   | FieldSessionRecordingEvent
   | Readonly<{
       kind: 'scalar-controls';
@@ -63,7 +60,7 @@ export type FieldSessionOptions = Readonly<{
   onEvent?: (event: FieldSessionEvent) => void;
 }>;
 type Result =
-  | FieldSessionPublication
+  | FieldSessionCommit
   | FieldSessionObservation
   | FieldSessionCell
   | FieldSessionWorkspaceResult
@@ -208,7 +205,7 @@ export class FieldSession {
       ...(history ? { history } : {}),
     });
   }
-  advance(ticks = 1, cursor?: WorldCursor): Promise<FieldSessionPublication> {
+  advance(ticks = 1, cursor?: WorldCursor): Promise<FieldSessionCommit> {
     return this.command({ kind: 'advance', ticks, ...(cursor ? { cursor } : {}) });
   }
   setWorkspace(
@@ -524,9 +521,6 @@ export class FieldSession {
             result.cell[1] === command.cell[1]))
       );
     }
-    if (command.kind === 'advance') {
-      return result.kind === 'commit' || result.kind === 'frame-submitted';
-    }
     if (command.kind === 'reset-recording') {
       return result.kind === 'recording-reset';
     }
@@ -710,8 +704,6 @@ export class FieldSession {
     this.generation = { ...reply.result.generation };
     if (reply.result.kind === 'commit') {
       this.emit({ kind: 'commit', commit: reply.result });
-    } else if (reply.result.kind === 'frame-submitted') {
-      this.emit({ kind: 'frame-submitted', frame: reply.result });
     } else if (reply.result.kind === 'workspace') {
       this.emit({ kind: 'workspace', workspace: reply.result });
     }

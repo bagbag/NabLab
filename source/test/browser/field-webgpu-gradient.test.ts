@@ -70,7 +70,6 @@ function request(field: AnalyticField, width: number, cssWidth = width): FieldVi
       bounds: { min: -1, max: 1 },
       ambiguity: 'center',
     },
-    numericBounds: { min: -1, max: 1 },
     colorBounds: { min: -1, max: 1 },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth, cssHeight: cssWidth, width, height: width },

@@ -10,23 +10,21 @@ import { displayFixture } from '../fixtures/field-display';
 test('real compute and fragment consumers compile; scalar display matches numeric compute at actual nodes', async () => {
   const context = await createWebGpuContext();
   try {
-    await context.run((scope) =>
-      scope(async () => {
-        const gpu = context.device.gpu;
-        for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss'] as const) {
-          const prepared = displayFixture(nativeInfluenceIds, method);
-          const result = await probe(gpu, prepared);
-          for (let i = 0; i < 9; i++) {
-            const numeric = result.numeric.getFloat32(i * 16, true);
-            expect(result.numeric.getUint32(i * 16 + 8, true) & 1).toBe(1);
-            expect(result.display[i * 4 + 2]).toBe(1);
-            expect(result.display[i * 4 + 3]).toBe(0);
-            expect(Math.abs(result.display[i * 4] - numeric)).toBeLessThan(0.00001);
-          }
-          expect(result.status).toBe(0);
+    await context.run(async () => {
+      const gpu = context.device.gpu;
+      for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss'] as const) {
+        const prepared = displayFixture(nativeInfluenceIds, method);
+        const result = await probe(gpu, prepared);
+        for (let i = 0; i < 9; i++) {
+          const numeric = result.numeric.getFloat32(i * 16, true);
+          expect(result.numeric.getUint32(i * 16 + 8, true) & 1).toBe(1);
+          expect(result.display[i * 4 + 2]).toBe(1);
+          expect(result.display[i * 4 + 3]).toBe(0);
+          expect(Math.abs(result.display[i * 4] - numeric)).toBeLessThan(0.00001);
         }
-      }),
-    );
+        expect(result.status).toBe(0);
+      }
+    });
   } finally {
     context.dispose();
   }
@@ -35,52 +33,50 @@ test('real compute and fragment consumers compile; scalar display matches numeri
 test('custom and painted display reconstruct actual raw input frames/lattices before modifiers', async () => {
   const context = await createWebGpuContext();
   try {
-    await context.run((scope) =>
-      scope(async () => {
-        const prepared = displayFixture(['blob'], 'sum', ['painted', 'custom']);
-        const result = await probe(context.device.gpu, prepared);
-        for (let i = 0; i < 9; i++) {
-          expect(Math.abs(result.display[i * 4] - result.numeric.getFloat32(i * 16, true))).toBeLessThan(
-            0.00001,
-          );
-          expect(result.display[i * 4 + 2]).toBe(1);
-        }
-        const world = { x: 0.17, y: 0.37 };
-        const descriptor = prepared.descriptors[0];
-        if (descriptor.kind !== 'native-scalar') {
-          throw Error('Expected native descriptor');
-        }
-        const local = compositionTransformPoint(inverseCompositionFrame(descriptor.frame), world.x, world.y);
-        const native =
-          (Math.exp(-((local.x - 0.5) ** 2 + (local.y - 0.5) ** 2)) + descriptor.offset) * descriptor.gain;
-        // Actual paint 2x2=[-1,2,3,0], actual custom 3x3 samples x-y; both own identity frames.
-        const paint = -1 + 3 * world.x + 4 * world.y - 6 * world.x * world.y;
-        const expected = (native + (paint - 0.2) * 0.6 + (world.x - world.y + 0.1) * -0.4 + 0.05) * 0.7;
-        expect(Math.abs(result.display[9 * 4] - expected)).toBeLessThan(0.00001);
-        expect(result.display[9 * 4 + 2]).toBe(1);
-        // Outside actual input data, unavailable is not numeric rejection and does not become zero-valid.
-        expect(Array.from(result.display.slice(10 * 4 + 2, 10 * 4 + 4))).toEqual([0, 0]);
-        expect(result.status).toBe(0);
-        const transformed = {
-          ...prepared,
-          residentInputs: prepared.residentInputs.map((input) => ({
-            ...input,
-            frame: { ...input.frame, x: 0.48, y: 0.52, size: 1.1, rotation: 0.2 },
-          })),
-        };
-        const moved = await probe(context.device.gpu, transformed);
-        const dataLocal = compositionTransformPoint(
-          inverseCompositionFrame(transformed.residentInputs[0].frame),
-          world.x,
-          world.y,
+    await context.run(async () => {
+      const prepared = displayFixture(['blob'], 'sum', ['painted', 'custom']);
+      const result = await probe(context.device.gpu, prepared);
+      for (let i = 0; i < 9; i++) {
+        expect(Math.abs(result.display[i * 4] - result.numeric.getFloat32(i * 16, true))).toBeLessThan(
+          0.00001,
         );
-        const movedPaint = -1 + 3 * dataLocal.x + 4 * dataLocal.y - 6 * dataLocal.x * dataLocal.y;
-        const movedExpected =
-          (native + (movedPaint - 0.2) * 0.6 + (dataLocal.x - dataLocal.y + 0.1) * -0.4 + 0.05) * 0.7;
-        expect(moved.display[9 * 4 + 2]).toBe(1);
-        expect(Math.abs(moved.display[9 * 4] - movedExpected)).toBeLessThan(0.00001);
-      }),
-    );
+        expect(result.display[i * 4 + 2]).toBe(1);
+      }
+      const world = { x: 0.17, y: 0.37 };
+      const descriptor = prepared.descriptors[0];
+      if (descriptor.kind !== 'native-scalar') {
+        throw Error('Expected native descriptor');
+      }
+      const local = compositionTransformPoint(inverseCompositionFrame(descriptor.frame), world.x, world.y);
+      const native =
+        (Math.exp(-((local.x - 0.5) ** 2 + (local.y - 0.5) ** 2)) + descriptor.offset) * descriptor.gain;
+      // Actual paint 2x2=[-1,2,3,0], actual custom 3x3 samples x-y; both own identity frames.
+      const paint = -1 + 3 * world.x + 4 * world.y - 6 * world.x * world.y;
+      const expected = (native + (paint - 0.2) * 0.6 + (world.x - world.y + 0.1) * -0.4 + 0.05) * 0.7;
+      expect(Math.abs(result.display[9 * 4] - expected)).toBeLessThan(0.00001);
+      expect(result.display[9 * 4 + 2]).toBe(1);
+      // Outside actual input data, unavailable is not numeric rejection and does not become zero-valid.
+      expect(Array.from(result.display.slice(10 * 4 + 2, 10 * 4 + 4))).toEqual([0, 0]);
+      expect(result.status).toBe(0);
+      const transformed = {
+        ...prepared,
+        residentInputs: prepared.residentInputs.map((input) => ({
+          ...input,
+          frame: { ...input.frame, x: 0.48, y: 0.52, size: 1.1, rotation: 0.2 },
+        })),
+      };
+      const moved = await probe(context.device.gpu, transformed);
+      const dataLocal = compositionTransformPoint(
+        inverseCompositionFrame(transformed.residentInputs[0].frame),
+        world.x,
+        world.y,
+      );
+      const movedPaint = -1 + 3 * dataLocal.x + 4 * dataLocal.y - 6 * dataLocal.x * dataLocal.y;
+      const movedExpected =
+        (native + (movedPaint - 0.2) * 0.6 + (dataLocal.x - dataLocal.y + 0.1) * -0.4 + 0.05) * 0.7;
+      expect(moved.display[9 * 4 + 2]).toBe(1);
+      expect(Math.abs(moved.display[9 * 4] - movedExpected)).toBeLessThan(0.00001);
+    });
   } finally {
     context.dispose();
   }

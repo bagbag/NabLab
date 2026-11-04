@@ -92,7 +92,7 @@ function fixture(sizes = [3]): PreparedFieldProgram {
 }
 
 // Host guard tests only: the public mock never evaluates WGSL. These rejections
-// occur before allocation/compilation; real candidate behavior is a browser gate.
+// occur before allocation/compilation; real evaluation is a browser gate.
 test('actual compiler preparation retains logical groups and maps large workloads to valid 2D dispatches', () => {
   const { gpu, evaluator } = setup(),
     preparation = prepareFieldWgsl(fixture([1024, 1024, 1024, 1024]));
@@ -105,7 +105,6 @@ test('actual compiler preparation retains logical groups and maps large workload
   expect(fieldDispatchWorkgroups(0)).toEqual([0, 1]);
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
   expect(evaluator.stats).toMatchObject({
-    stageCount: 0,
     liveBuffers: 0,
     parameterUploadBytes: 0,
     readbackBytes: 0,
@@ -114,10 +113,10 @@ test('actual compiler preparation retains logical groups and maps large workload
 
 test('real storage/dispatch limits reject actual preparations without inventing a root or grid cap', async () => {
   const { evaluator, gpu } = setup({ maxStorageBufferBindingSize: 128 });
-  await expect(evaluator.stage(prepareFieldWgsl(fixture()))).rejects.toThrow(/outputs.*144.*128/);
+  await expect(evaluator.evaluate(prepareFieldWgsl(fixture()))).rejects.toThrow(/outputs.*144.*128/);
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
   const small = setup({ maxComputeWorkgroupsPerDimension: 1 });
-  await expect(small.evaluator.stage(prepareFieldWgsl(fixture([17])))).rejects.toThrow(
+  await expect(small.evaluator.evaluate(prepareFieldWgsl(fixture([17])))).rejects.toThrow(
     'Field dispatch exceeds the supplied two-dimensional workgroup limit',
   );
   expect(getMockGPUDeviceInstrumentation(small.gpu).calls.createBuffer).toBe(0);
@@ -129,17 +128,16 @@ test('mismatched preparation counts and byte requirements reject before any GPU 
   for (const invalid of [
     { ...valid, sampleCount: 10 },
     { ...valid, workgroupCount: 2 },
-    { ...valid, numericStatusByteLength: 8 },
   ]) {
-    await expect(evaluator.stage(invalid as typeof valid)).rejects.toThrow(/Inconsistent/);
+    await expect(evaluator.evaluate(invalid as typeof valid)).rejects.toThrow(/Inconsistent/);
   }
-  await expect(evaluator.stage({ ...valid, dispatchWorkgroups: [2, 1] } as typeof valid)).rejects.toThrow(
+  await expect(evaluator.evaluate({ ...valid, dispatchWorkgroups: [2, 1] } as typeof valid)).rejects.toThrow(
     /2D dispatch/,
   );
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
 });
 
-test('staging maps no numeric status: a rejected value is an unavailable pixel, not a refusal', async () => {
+test('evaluating maps no numeric status: a rejected value is an unavailable pixel, not a refusal', async () => {
   const { evaluator, gpu } = setup(),
     preparation = prepareFieldWgsl(fixture()),
     rejectedStatus = new ArrayBuffer(4);
@@ -151,14 +149,13 @@ test('staging maps no numeric status: a rejected value is an unavailable pixel, 
   new DataView(rejectedStatus).setUint32(0, 1, true);
   const read = vi.spyOn(Buffer.prototype, 'read').mockResolvedValue(rejectedStatus);
 
-  evaluator.accept(await evaluator.stageNativeFrame(preparation));
-  evaluator.accept(await evaluator.stage(preparation));
+  await evaluator.evaluate(preparation);
   expect(read).not.toHaveBeenCalled();
-  expect(evaluator.stats).toMatchObject({ readbackBytes: 0, nativeCpuSamples: 0, stageCount: 2 });
+  expect(evaluator.stats).toMatchObject({ readbackBytes: 0, nativeCpuSamples: 0 });
 });
 
 test('unsupported four-storage layout fails explicitly and evaluator disposal leaves the borrowed context alive', () => {
-  expect(() => setup({ maxStorageBuffersPerShaderStage: 3 })).toThrow(/four-binding/);
+  expect(() => setup({ maxStorageBuffersPerShaderStage: 2 })).toThrow(/three-binding/);
   const { context, evaluator } = setup();
   const destroy = vi.spyOn(context.device, 'destroy');
   evaluator.dispose();
@@ -179,13 +176,13 @@ test('shared-context overlap and disposed calls reject without touching native s
     await barrier;
   });
   try {
-    await expect(evaluator.stage(prepareFieldWgsl(fixture()))).rejects.toThrow(/busy/);
+    await expect(evaluator.evaluate(prepareFieldWgsl(fixture()))).rejects.toThrow(/busy/);
   } finally {
     release();
     await parent;
   }
   evaluator.dispose();
-  await expect(evaluator.stage(prepareFieldWgsl(fixture()))).rejects.toThrow(/disposed/);
+  await expect(evaluator.evaluate(prepareFieldWgsl(fixture()))).rejects.toThrow(/disposed/);
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
 });
 
@@ -235,6 +232,6 @@ test('actual resident preparation requires the borrowed whole storage buffer bef
   };
   const preparation = prepareFieldWgsl(resident);
   expect(preparation.inputBufferByteLength).toBe(16);
-  await expect(evaluator.stage(preparation)).rejects.toThrow(/resident input.*STORAGE/);
+  await expect(evaluator.evaluate(preparation)).rejects.toThrow(/resident input.*STORAGE/);
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
 });

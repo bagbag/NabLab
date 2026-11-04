@@ -160,8 +160,8 @@ test('actual native worker advances and renders two GPU views while a real contr
   let basis = loaded.generation;
   for (const id of [4, 5, 6]) {
     const frame = await command(id, basis, { kind: 'advance', ticks: 1 });
-    if (frame.kind !== 'frame-submitted') {
-      throw Error('Admitted stateless advance must use native submission');
+    if (frame.kind !== 'commit') {
+      throw Error('Advance must commit');
     }
     expect(frame.drawErrors).toEqual([]);
     expect(frame.outputs.every((output) => !('summary' in output))).toBe(true);
@@ -179,8 +179,8 @@ test('actual native worker advances and renders two GPU views while a real contr
   }
   expect(old.observation.identity.generation.tick).toBe(0);
   const next = await command(7, basis, { kind: 'advance', ticks: 1 });
-  if (next.kind !== 'frame-submitted') {
-    throw Error('Stateless advance must publish a native frame');
+  if (next.kind !== 'commit') {
+    throw Error('Advance must commit');
   }
   expect(next.generation.tick).toBe(4);
   await waitReply(
@@ -374,7 +374,7 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   await session.ready;
   await session.replace(initial.document, initial.workspace, false);
   const frame = await session.advance(1);
-  expect(frame.kind).toBe('frame-submitted');
+  expect(frame.kind).toBe('commit');
   expect(frame.drawErrors).toEqual([]);
   const scratch = document.createElement('canvas');
   scratch.width = scratch.height = 64;

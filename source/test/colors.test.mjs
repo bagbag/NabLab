@@ -139,7 +139,6 @@ test('mix validates mode, grid, time, colors and per-source sample safety with s
     { softness: 0 },
     { strength: Infinity },
     { evaluate: () => NaN },
-    { evaluate: () => 1000001 },
     {
       evaluate() {
         throw new Error('formula failed');
@@ -193,13 +192,7 @@ test('offset color mixing retains legacy zero/undefined behavior and evaluates e
 
 test('offset mixes enforce canonical finite contribution guards with source context', () => {
   for (const mode of ['weighted', 'additive']) {
-    for (const overrides of [
-      { offset: NaN },
-      { offset: Infinity },
-      { offset: -Infinity },
-      { offset: 1e6 },
-      { strength: -1e6, offset: 1 },
-    ]) {
+    for (const overrides of [{ offset: NaN }, { offset: Infinity }, { offset: -Infinity }]) {
       assert.throws(() => pixel([source(overrides)], mode), /color-source/);
     }
     assert.deepEqual(

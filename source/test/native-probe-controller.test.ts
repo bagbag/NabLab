@@ -9,7 +9,7 @@ import type { FieldSessionEvent } from '../runtime/field-session';
 import type {
   FieldSessionCapturedObservation,
   FieldSessionObserveSpec,
-  FieldSessionPublication,
+  FieldSessionCommit,
   FieldSessionOutput,
   FieldSessionRecordingEvent,
 } from '../runtime/field-session-protocol';
@@ -52,11 +52,12 @@ function outputs(): FieldSessionOutput[] {
       reconstruction: { kind: 'component-bilinear', components: 1 },
       validity: 'finite',
     },
+    appearanceAvailability: { sourceColors: null, wavePhase: null },
   }));
 }
-function publication(kind: 'commit' | 'frame-submitted' = 'frame-submitted'): FieldSessionPublication {
+function publication(): FieldSessionCommit {
   return {
-    kind,
+    kind: 'commit',
     generation: { session: 1, document: wire.document, tick: wire.tick },
     time: wire.tick / 60,
     outputs: outputs(),
@@ -89,7 +90,7 @@ vi.mock('../runtime/field-session', () => ({
     ready = Promise.resolve({});
     async replace(_document: unknown, workspace: MainWorkspace) {
       wire.workspace = workspace;
-      return publication('commit');
+      return publication();
     }
     async setWorkspace(workspace: MainWorkspace) {
       wire.workspace = workspace;
@@ -109,7 +110,7 @@ vi.mock('../runtime/field-session', () => ({
     }
     async edit() {
       wire.document++;
-      return publication('commit');
+      return publication();
     }
     async observe(spec: FieldSessionObserveSpec): Promise<FieldSessionCapturedObservation> {
       wire.observations.push(structuredClone(spec));
