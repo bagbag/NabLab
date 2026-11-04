@@ -105,9 +105,14 @@ code until each step lands.
   `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even
   an empty submit reads about 105 ms and spans arrive only rarely, so presented frames are its only measure
   until spans prove reliable.
-- **Particles.** Gradient particles evaluate the field directly with a light integrator, independent of grid and
-  camera. Existing tracers keep RK4 and the rule that analysis changes never alter tracer
-  integration.
+- **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per renderer as
+  view state: not saved, no undo, outside any candidate, and no GPU readback, so frames stay native. A compute pass
+  samples the art program at four offsets from one call site and moves up the gradient at a fixed rate of simulation
+  time, so trail length follows neither frame rate nor load, and a pause stops them. They spawn in the visible world
+  rectangle. Trails are world-space ribbons from a ring of 40 points, so they stay on their path through pan and zoom;
+  feedback raster was not built, at 236 MB per surface. Ribbons draw in the scene frame without writing emission, so
+  bloom sees only their brightness. Swirl is fixed at the prototype's 0.8 until `fx-afw`. Existing tracers keep RK4 and
+  the rule that analysis changes never alter tracer integration.
 - **Comparison.** A split view with per-side contour mode, plus a hotkey A/B flip. Sources and
   simulation time stay linked; per-view sample settings affect analysis and rendering only, not separate
   simulations.

@@ -396,7 +396,6 @@ test('every preset supplies its complete curated reset profile', () => {
       palette: 'berlin',
       colorRange: 'field',
       levels: true,
-      gradient: true,
       levelCount: 10,
     },
     'standing-waves': {
@@ -831,7 +830,7 @@ test('moving signed profiles preserve charge counts, curved dipole geometry and 
     assert.equal(scene.overlays.orbitPaths, false);
     assert.equal(scene.running, true);
     assert.equal(scene.levels, true);
-    assert.equal(scene.gradient, true);
+    assert.equal(scene.gradient, id !== 'charge-dance');
     assert.equal(new Set(scene.sources.map((s) => s.color)).size, 2);
     allSources.push(...scene.sources);
     for (const s of scene.sources) {
