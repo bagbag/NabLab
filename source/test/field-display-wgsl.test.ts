@@ -126,42 +126,11 @@ test('wave-phase display metadata reuses local positions and shared source/ances
   expect(words[rootGain + 1]).toBe(Math.fround(0.05));
 });
 
-test('invalid roots and unsupported native output kinds reject explicitly', () => {
+test('invalid roots reject explicitly', () => {
   const prepared = displayFixture();
   for (const root of [-1, 1, 0.5, NaN]) {
     expect(() => prepareFieldDisplayWgsl(prepared, root)).toThrow(/root/);
   }
-  const output = { nativeKind: 'vector', units: 'world/scene-second' } as const;
-  const nativeSelection = { kind: 'vector', output: 'velocity', meaning: 'velocity' } as const;
-  const root = {
-    ...prepared.program.roots[0],
-    instruction: 0,
-    object: 'vector',
-    nativeOutput: output,
-    nativeSelection,
-    validationEntries: [0],
-  };
-  expect(() =>
-    prepareFieldDisplayWgsl(
-      {
-        program: {
-          ...prepared.program,
-          instructions: [{ id: 'vector', kind: 'vector', kernel: 'uniform', output }],
-          roots: [root],
-          requests: [
-            { nativeRoot: 0, object: 'vector', selection: nativeSelection, outputUnits: output.units },
-          ],
-          jobs: [{ ...prepared.program.jobs[0], validationEntries: [0] }],
-          validationEntries: [0],
-        },
-        descriptors: [
-          { instruction: 0, id: 'vector', kind: 'vector', frame: root.frame, strength: 1, scale: 1, seed: 0 },
-        ],
-        residentInputs: [],
-      },
-      0,
-    ),
-  ).toThrow(/scalar/);
 });
 
 test('empty scalar roots have no attributed leaves and a valid WGSL result shape', () => {

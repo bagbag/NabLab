@@ -262,7 +262,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       ? prepareAnalyticDisplay(root, request)
       : look.shading === 'phase'
         ? prepareWavePhaseDisplay(root, request)
-        : request.analyticDisplay && look.shading !== 'direction'
+        : request.analyticDisplay
           ? prepareDirectArt(root, request, request.analyticDisplay)
           : undefined;
   if (look.gradient) {
@@ -542,6 +542,33 @@ const artValueWgsl = /* wgsl */ `
 fn art_value(pixel:vec2<f32>)->ArtValue {
  let v=fp_art(v_world(pixel)); return ArtValue(v.components,v.valid!=0u&&v.rejected==0u);
 }`;
+const artScalarWgsl = /* wgsl */ `
+${artValueWgsl}
+fn art_center(pixel:vec2<f32>)->ArtCenter { return ArtCenter(art_value(pixel),view.background); }`;
+// Vector and complex roots: lines and values read the numeric projection, and color comes from the components.
+const artProjectedWgsl = /* wgsl */ `
+fn art_sample(pixel:vec2<f32>)->FieldProgramSample {
+ let v=fp_art(v_world(pixel));
+ let flags=select(select(0u,VIEW_NATIVE_VALID,v.valid!=0u),VIEW_NUMERIC_REJECT,v.rejected!=0u);
+ return FieldProgramSample(v.components,flags,viewSampling.nativeKind);
+}
+fn art_projected(raw:FieldProgramSample)->ArtValue {
+ let p=fg_project(raw,viewNumeric); return ArtValue(p.components,v_valid(p));
+}
+fn art_value(pixel:vec2<f32>)->ArtValue { return art_projected(art_sample(pixel)); }
+fn art_center(pixel:vec2<f32>)->ArtCenter {
+ let raw=art_sample(pixel); let value=fg_project(raw,viewSampling); let numeric=fg_project(raw,viewNumeric);
+ var color=view.background;
+ if(((raw.flags|value.flags|numeric.flags)&VIEW_NUMERIC_REJECT)!=0u) { color=v_unavailable_sample(); }
+ else if(v_valid(raw)) {
+  if(view.controls.x==3u && any(raw.components!=vec2<f32>(0.0)) && v_valid(value) && v_valid(numeric)) {
+   let strength=clamp((numeric.components.x-view.density.x)/(view.density.y-view.density.x),0.0,1.0);
+   color=mix(color,v_cyclic(value.components.x),strength);
+  }
+  if(view.controls.x==4u && viewSampling.projection==0u) { color=art_direction(color,raw.components); }
+ }
+ return ArtCenter(ArtValue(numeric.components,v_valid(numeric)),color);
+}`;
 const artCenterFromDisplay = /* wgsl */ `
 ${artValueWgsl}
 fn art_center(pixel:vec2<f32>)->ArtCenter {
@@ -550,15 +577,11 @@ fn art_center(pixel:vec2<f32>)->ArtCenter {
 }`;
 
 function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
-  if (request.output.kind !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind) {
-    throw new FieldViewCapabilityError('Direct art requires a native scalar root');
-  }
   assertBorrowedDisplay(root, request, payload, 'Direct art');
   const code = `${payload.preparation.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}
 @group(0) @binding(5) var<storage,read> fieldParams:FpWords;
 @group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
-${artValueWgsl}
-fn art_center(pixel:vec2<f32>)->ArtCenter { return ArtCenter(art_value(pixel),view.background); }`;
+${root.kind === FIELD_GPU_SAMPLE_ABI.scalarKind ? artScalarWgsl : artProjectedWgsl}`;
   return { code, colors: new Float32Array(4), parameters: payload.parameters, inputs: payload.inputs };
 }
 

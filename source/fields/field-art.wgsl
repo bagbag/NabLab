@@ -29,6 +29,16 @@ fn art_threshold_fill(color: vec3<f32>, coverage: f32) -> vec3<f32> {
   return mix(color,art_decode(vec3<f32>(57.0/255.0,188.0/255.0,156.0/255.0)),coverage*155.0/255.0);
 }
 
+fn art_direction(under: vec4<f32>, direction: vec2<f32>) -> vec4<f32> {
+  let largest=max(abs(direction.x),abs(direction.y));
+  if(!(largest>0.0) || !all(abs(direction)<=vec2<f32>(0x1.fffffep+127))) { return under; }
+  // tanh already rounds to one in Float32 here; avoid squaring huge finite vectors.
+  var weight=1.0;
+  if(largest<16.0) { weight=tanh(length(direction)); }
+  let strength=select(smoothstep(0.0,0.08,weight),weight,view.density.w!=0.0);
+  return mix(under,v_cyclic(atan2(direction.y,direction.x)),strength);
+}
+
 @fragment
 fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let center=art_center(position.xy);
@@ -39,7 +49,12 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let validEdge=fwidthFine(f32(center.value.valid));
   let mode=view.controls.x;
   var color=art_decode(view.background.rgb);
-  if(mode==5u || mode==6u) { color=art_decode(center.sourceColor.rgb); }
+  if(mode>=3u) { color=art_decode(center.sourceColor.rgb); }
+  if(mode==4u && (viewSampling.nativeKind!=VIEW_VECTOR_KIND || viewSampling.projection!=0u) && validEdge==0.0) {
+    // Slope per device pixel, as a world gradient.
+    let gradient=slope*view.transform0.x*view.transform1.y/view.transform1.w;
+    color=art_decode(art_direction(view.background,gradient).rgb);
+  }
   if(!center.value.valid) { return art_encode(color); }
   // Plain length underflows at low zoom, where slopes per device pixel are tiny.
   let largest=max(abs(slope.x),abs(slope.y));

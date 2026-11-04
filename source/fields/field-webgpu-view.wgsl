@@ -128,8 +128,7 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
   return vec4<f32>(vec2<f32>(f32((id<<1u)&2u),f32(id&2u))*2.0-1.0,0.0,1.0);
 }
 
-// Transitional: vector, phase-density and scalar Direction outputs until they move to field_art_fragment with
-// every other scalar Look (fx-re4.20). Retires in phase 2.
+// The grid path, for roots without a native analytic display: it reads committed lattice samples.
 @fragment
 fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   var color=view.background;

@@ -58,7 +58,9 @@ code until each step lands.
   `art_value(pixel)` and `art_center(pixel)` over device pixels, returning components and validity. Slope is
   always the fine derivative of the projected value, taken at the top level of the entry before any return, and
   is unknown where validity changes within the pixel quad. Source colors and Wave phase use the art fragment and
-  keep per-leaf evaluation.
+  keep per-leaf evaluation. Vector and complex roots draw through it too, with lines reading the numeric
+  projection; scalar Direction takes its gradient from the fine slope. Roots without a native analytic display,
+  such as custom inputs, stay on the grid path (`field_view_fragment`).
 - **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope

@@ -800,7 +800,7 @@ test('Painted cannot advance the shared simulation clock', async () => {
   }
 });
 
-test('every scalar Look routes through art with the parameter loan, and direction does not', async () => {
+test('every scalar Look routes through art with the parameter loan', async () => {
   const initial = await setup();
   const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
   const visit = (node: FieldObjectDefinition): void => {
@@ -817,12 +817,7 @@ test('every scalar Look routes through art with the parameter loan, and directio
     output: { object: fields[0].id, kind: 'scalar' as const, output: 'value' as const },
   };
   let id = 2;
-  for (const [shading, routed] of [
-    ['heatmap', true],
-    ['solid', true],
-    ['shadingNone', true],
-    ['direction', false],
-  ] as const) {
+  for (const shading of ['heatmap', 'solid', 'shadingNone', 'direction'] as const) {
     render.stages.length = 0;
     const workspace = {
       ...initial.workspace,
@@ -843,8 +838,16 @@ test('every scalar Look routes through art with the parameter loan, and directio
     expect(render.stages.length).toBeGreaterThan(0);
     for (const { request } of render.stages) {
       expect(request.look.shading).toBe(shading);
-      expect(request.analyticDisplay !== undefined).toBe(routed);
+      expect(request.analyticDisplay).toBeDefined();
     }
+  }
+});
+
+test.each(['field-vortex', 'orbital-superposition'])('%s routes its view through art', async (scene) => {
+  await setup(initialMainRecipe(scene), true);
+  expect(render.stages.length).toBeGreaterThan(0);
+  for (const { request } of render.stages) {
+    expect(request.analyticDisplay).toBeDefined();
   }
 });
 

@@ -28,6 +28,12 @@ vi.mock('../runtime/field-webgpu', () => ({
     candidateOutputSpan() {
       return { buffer: {}, sampleOffset: 0, n: 3, kind: 2, frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 } };
     },
+    candidateParameters() {
+      return {};
+    },
+    committedParameters() {
+      return {};
+    },
     dispose() {},
   }),
 }));
@@ -48,6 +54,9 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
       return {};
     },
     candidateBuffer() {
+      return undefined;
+    },
+    committedBuffer() {
       return undefined;
     },
     accept() {},

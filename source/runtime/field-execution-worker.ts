@@ -607,11 +607,11 @@ function prepareNativeAnalyticDisplays(
 ): ReadonlyMap<number, NativeAnalyticDisplayPreparation> {
   const displays = new Map<number, NativeAnalyticDisplayPreparation>();
   program.roots.forEach((root, rootIndex) => {
-    if (root.nativeOutput.nativeKind !== 'scalar') {
-      return;
-    }
     const membership = prepareFieldScalarDiagnostics(document, index, program, rootIndex),
-      wavePhaseMembership = prepareFieldWavePhaseDiagnostics(document, index, program, rootIndex),
+      wavePhaseMembership =
+        root.nativeOutput.nativeKind === 'scalar'
+          ? prepareFieldWavePhaseDiagnostics(document, index, program, rootIndex)
+          : undefined,
       preparation = prepareFieldDisplayWgsl(prepared, rootIndex, membership, wavePhaseMembership),
       sources = membership.eligible
         ? membership.members.map(({ object }) => {
@@ -1428,25 +1428,23 @@ function planView(
       : {}),
   };
   let analyticDisplay: FieldAnalyticDisplay | undefined;
-  if (binding.kind === 'scalar' && look.shading !== 'direction') {
-    const rootIndex = current.nativeRoots.get(fieldRefKey(binding.output)),
-      display = rootIndex === undefined ? undefined : current.analyticDisplays.get(rootIndex);
-    if (display) {
-      const loans = fieldLoans ?? {
-        parameters: evaluator!.committedParameters(),
-        inputs: inputs!.committedBuffer(),
-      };
-      analyticDisplay = {
-        root: output.query.root,
-        preparation: display.preparation,
-        parameters: loans.parameters,
-        ...(loans.inputs ? { inputs: loans.inputs } : {}),
-        sources: display.sources,
-        ...(display.preparation.wavePhaseDiagnostics
-          ? { wavePhaseDiagnostics: display.preparation.wavePhaseDiagnostics }
-          : {}),
-      };
-    }
+  const rootIndex = current.nativeRoots.get(fieldRefKey(binding.output)),
+    display = rootIndex === undefined ? undefined : current.analyticDisplays.get(rootIndex);
+  if (display) {
+    const loans = fieldLoans ?? {
+      parameters: evaluator!.committedParameters(),
+      inputs: inputs!.committedBuffer(),
+    };
+    analyticDisplay = {
+      root: output.query.root,
+      preparation: display.preparation,
+      parameters: loans.parameters,
+      ...(loans.inputs ? { inputs: loans.inputs } : {}),
+      sources: display.sources,
+      ...(display.preparation.wavePhaseDiagnostics
+        ? { wavePhaseDiagnostics: display.preparation.wavePhaseDiagnostics }
+        : {}),
+    };
   }
   const request: FieldViewRequest = {
     surface: id,

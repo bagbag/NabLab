@@ -718,9 +718,6 @@ export function prepareFieldDisplayWgsl(
   const emission = prepareFieldEmission(prepared);
   const { program, words, bases, phases, inputBases, inputBytes } = emission;
   const root = program.roots[rootIndex];
-  if (root.nativeOutput.nativeKind !== 'scalar') {
-    throw Error('Display emission currently requires a native scalar root');
-  }
   const jobIndex = program.jobs.findIndex((job) => job.nativeRoot === rootIndex);
   const needed = instructionClosure(program.instructions, [root.instruction]);
   const leaves = Object.freeze(
