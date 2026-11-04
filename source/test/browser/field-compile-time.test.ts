@@ -1,0 +1,170 @@
+import type { Texture } from 'vgpu/core';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+
+import { createLook } from '../../looks';
+import {
+  validateFieldDocument,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type ScalarFieldObject,
+} from '../../model/field-document';
+import { scalarObjectDefaults } from '../../model/scalar-document';
+import {
+  createOrderedFieldProgram,
+  prepareFieldProgram,
+  prepareFieldScalarDiagnostics,
+  prepareFieldWavePhaseDiagnostics,
+} from '../../runtime/field-plan';
+import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
+import {
+  createFieldWebGpuView,
+  type FieldViewRequest,
+  type FieldWebGpuView,
+} from '../../runtime/field-webgpu-view';
+import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
+import { createSpatialState } from '../../runtime/spatial-state';
+import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+
+// A generated program must compile in time a person does not notice: helpers that looked simple once cost tens of
+// seconds here, because Metal inlines them at every call site (fx-re4.22). The slowest measures about 240 ms.
+const coldCompileLimitMs = 1000;
+
+// A fresh profile is not cold: macOS keeps its Metal cache outside it, and Dawn renames identifiers. Only a changed
+// literal reaches the compiler as new text. This one sits in field-program.wgsl, in every generated program.
+const saltedLiteral = '<= 1000000.0';
+
+let context: WebGpuContext | undefined,
+  renderer: FieldWebGpuView | undefined,
+  texture: Texture | undefined,
+  salted = 0;
+const evaluators: FieldWebGpu[] = [];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  renderer?.dispose();
+  evaluators.splice(0).forEach((evaluator) => evaluator.dispose());
+  texture?.destroy();
+  context?.dispose();
+  context = renderer = texture = undefined;
+  salted = 0;
+});
+
+function saltShaders() {
+  const original = GPUDevice.prototype.createShaderModule;
+  vi.spyOn(GPUDevice.prototype, 'createShaderModule').mockImplementation(function (
+    this: GPUDevice,
+    descriptor: GPUShaderModuleDescriptor,
+  ) {
+    if (!descriptor.code.includes(saltedLiteral)) {
+      return original.call(this, descriptor);
+    }
+    salted++;
+    // Whole sixteenths, so each stays a distinct Float32 near the limit it replaces.
+    const salt = (1_000_000 + Math.floor(Math.random() * 100_000) / 16).toFixed(4);
+    return original.call(this, { ...descriptor, code: descriptor.code.replace(saltedLiteral, `<= ${salt}`) });
+  });
+}
+
+const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
+const wave = (id: string, x: number): ScalarFieldObject => ({
+  ...base(id),
+  frame: { x, y: 0.5, size: 0.4, rotation: 0.1 },
+  kind: 'field',
+  gain: 1,
+  offset: 0,
+  color: '#ff8a65',
+  producer: { kind: 'influence', formula: 'wave', code: '', softness: 0.12 },
+});
+const group = (id: string, children: FieldGroupDefinition['children'], aggregate: boolean): FieldGroupDefinition => ({
+  ...base(id),
+  kind: 'group',
+  children,
+  memberMotion: { mode: 'still' },
+  aggregate: aggregate ? { kind: 'scalar', units: 'legacy-value', method: 'sum', gain: 1, offset: 0 } : null,
+});
+
+async function scene(count: number) {
+  const sources = Array.from({ length: count }, (_, i) => wave(`w${i}`, 0.05 + 0.07 * i));
+  const painted: ScalarFieldObject = {
+    ...base('painted'),
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
+  };
+  const document: FieldDocument = {
+    format: 'field-explorer',
+    version: 2,
+    root: group('document', [painted, group('living', [group('aggregate', sources, true)], false)], false),
+  };
+  const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
+  const index = validateFieldDocument(document, roles);
+  const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
+  const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }], {
+    samples: 2,
+    frame,
+  });
+  const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
+  const evaluator = createFieldWebGpu(context!);
+  evaluators.push(evaluator);
+  const started = performance.now();
+  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared)));
+  const computeMs = performance.now() - started;
+  const root = evaluator.committedOutput(0);
+  const preparation = prepareFieldDisplayWgsl(
+    prepared,
+    0,
+    prepareFieldScalarDiagnostics(document, index, program, 0),
+    prepareFieldWavePhaseDiagnostics(document, index, program, 0),
+  );
+  const request = (look: Parameters<typeof createLook>[0]): FieldViewRequest => ({
+    output: ref,
+    look: createLook(look),
+    colorBounds: { min: 0, max: 1 },
+    numericBounds: { min: 0, max: 1 },
+    scalarPolicy: { output: ref, threshold: 0.5, bounds: { min: 0, max: 1 }, ambiguity: 'center' },
+    camera: { x: 0.5, y: 0.5, zoom: 1 },
+    raster: { cssWidth: 64, cssHeight: 64, width: 64, height: 64 },
+    analyticDisplay: {
+      root,
+      preparation,
+      parameters: evaluator.committedParameters(),
+      sources,
+      wavePhaseDiagnostics: preparation.wavePhaseDiagnostics,
+    },
+  });
+  const draw = async (look: Parameters<typeof createLook>[0]) => {
+    const before = performance.now();
+    await renderer!.render(root, request(look), () => texture!.gpu);
+    return performance.now() - before;
+  };
+  return { computeMs, draw };
+}
+
+test('a many-source program compiles cold within the limit, in every shading', { timeout: 300_000 }, async () => {
+  saltShaders();
+  context = await createWebGpuContext();
+  renderer = await createFieldWebGpuView(context);
+  texture = context.device.createTexture({
+    kind: '2d',
+    size: [64, 64],
+    format: context.capabilities.canvasFormat,
+    usage: ['copy_dst', 'copy_src', 'render_attachment'],
+  });
+  // The fixed view pipelines belong to the first draw of any scene, not to this program.
+  await (await scene(1)).draw('color-field');
+  salted = 0;
+
+  const { computeMs, draw } = await scene(12);
+  const times = {
+    computeMs,
+    directMs: await draw('color-field'),
+    sourceColorsMs: await draw('source-colors'),
+    wavePhaseMs: await draw('wave-phase'),
+  };
+  console.log(`COLD COMPILE ${JSON.stringify(times)}`);
+  // One compute program and three art programs, or the salt stopped reaching the compiler and this proves nothing.
+  expect(salted).toBeGreaterThanOrEqual(4);
+  expect(Math.max(...Object.values(times))).toBeLessThan(coldCompileLimitMs);
+});
