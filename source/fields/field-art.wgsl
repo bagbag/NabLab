@@ -8,11 +8,10 @@ const ART_GATE_MARGIN_DEVICE_PX = 1.5;
 const ART_SLOPE_FLOOR = 1e-30;
 const ART_LOG_SLOPE_FLOOR = -69.08;
 const ART_LOG_SLOPE_FADED_IN = -55.26;
+const ART_RELIEF = 0.25;
 
-fn art_decode(encoded: vec3<f32>) -> vec3<f32> {
-  return select(pow((encoded+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),encoded/12.92,encoded<=vec3<f32>(0.04045));
-}
-fn art_linear(linear: vec3<f32>) -> vec4<f32> { return vec4<f32>(linear,1.0); }
+// Alpha is line emission, which bloom reads.
+fn art_linear(linear: vec3<f32>) -> vec4<f32> { return vec4<f32>(linear,0.0); }
 fn art_palette(value: f32) -> vec3<f32> {
   let position=v_palette_position(value)*255.0;
   let low=u32(clamp(floor(position),0.0,255.0));
@@ -23,7 +22,7 @@ fn art_line_coverage(distanceDevice: f32, halfWidthDevice: f32) -> f32 {
   return 1.0-smoothstep(halfWidthDevice-0.5,halfWidthDevice+0.5,distanceDevice);
 }
 fn art_threshold_fill(color: vec3<f32>, coverage: f32) -> vec3<f32> {
-  return mix(color,art_decode(vec3<f32>(57.0/255.0,188.0/255.0,156.0/255.0)),coverage*155.0/255.0);
+  return mix(color,v_decode(vec3<f32>(57.0/255.0,188.0/255.0,156.0/255.0)),coverage*155.0/255.0);
 }
 
 fn art_direction(under: vec4<f32>, direction: vec2<f32>) -> vec4<f32> {
@@ -45,12 +44,12 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let slope=vec2<f32>(dpdxFine(value),dpdyFine(value));
   let validEdge=fwidthFine(f32(center.value.valid));
   let mode=view.controls.x;
-  var color=art_decode(view.background.rgb);
-  if(mode>=3u) { color=art_decode(center.sourceColor.rgb); }
+  var color=v_decode(view.background.rgb);
+  if(mode>=3u) { color=v_decode(center.sourceColor.rgb); }
   if(mode==4u && (viewSampling.nativeKind!=VIEW_VECTOR_KIND || viewSampling.projection!=0u) && validEdge==0.0) {
     // Slope per device pixel, as a world gradient.
     let gradient=slope*view.transform0.x*view.transform1.y/view.transform1.w;
-    color=art_decode(art_direction(view.background,gradient).rgb);
+    color=v_decode(art_direction(view.background,gradient).rgb);
   }
   if(!center.value.valid) { return art_linear(color); }
   // Plain length underflows at low zoom, where slopes per device pixel are tiny.
@@ -69,6 +68,13 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   var fillCoverage=select(0.0,select(0.0,1.0,value>=threshold),filled);
   if(mode==2u) { color=art_palette(value); }
   if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
+  if((view.controls.z&16u)!=0u) {
+    // Light from the upper left, on a slope measured against the color range, so neither zoom nor field scale moves it.
+    let span=view.colors.y-view.colors.x;
+    let sloped=(slope.x+slope.y)*view.transform0.x*view.transform1.y/view.transform1.w/span;
+    let shade=clamp(1.0+ART_RELIEF*sloped,0.5,1.55);
+    color*=shade*shade;
+  }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
   // Far from every source the field runs out of Float32 range and its slope with it: lines fade out there
@@ -110,14 +116,17 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let crossesThreshold=(a>=threshold)!=(b>=threshold);
   if(inFillBand && crossesThreshold) { fillCoverage=softFill; }
   color=art_threshold_fill(color,fillCoverage);
+  var emission=0.0;
   if((a>=level)!=(b>=level)) {
-    var lineColor=art_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
+    var lineColor=v_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
     var opacity=0.6;
     if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); opacity=1.0; }
     color=mix(color,lineColor,levelCoverage*opacity*resolvable);
+    emission=max(emission,levelCoverage*resolvable);
   }
   if(crossesThreshold) {
-    color=mix(color,art_decode(view.contour.rgb),thresholdCoverage*resolvable);
+    color=mix(color,v_decode(view.contour.rgb),thresholdCoverage*resolvable);
+    emission=max(emission,thresholdCoverage*resolvable);
   }
-  return art_linear(color);
+  return vec4<f32>(color,emission);
 }

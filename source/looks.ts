@@ -1,5 +1,6 @@
 import { sourceFormulas } from './field.ts';
 import type { FieldSource } from './field.ts';
+import type { FieldRef } from './model/field-output.ts';
 import type { SceneDefinition } from './scenes.ts';
 export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction';
 export const lookKeys = [
@@ -12,6 +13,8 @@ export const lookKeys = [
   'arrowDensity',
   'colorBoost',
   'coloredLevels',
+  'relief',
+  'bloom',
   'mixMode',
   'levels',
   'gradient',
@@ -54,6 +57,14 @@ export const lookPresets = [
   { id: 'phase-amplitude', name: 'Phase × amplitude', group: 'Cyclic' },
   { id: 'samples', name: 'Sample study', group: 'Study' },
 ] as const;
+/** Relief lights a height. Colors that encode an angle would lose it, and a wrapped phase has no slope to light. */
+export function reliefApplies(shading: FieldView, output: FieldRef): boolean {
+  return (
+    output.kind === 'scalar' &&
+    (shading === 'heatmap' || shading === 'mix') &&
+    !(output.output === 'amplitude' && output.projection.kind === 'phase')
+  );
+}
 export function copyLook(profile: LookSettings): LookSettings {
   return {
     ...Object.fromEntries(lookKeys.map((key) => [key, profile[key]])),

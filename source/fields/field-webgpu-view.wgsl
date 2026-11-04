@@ -1,7 +1,7 @@
 // Compose after the shared sampling bundle and accepted marching-squares functions.
 struct FieldViewUniform {
   transform0: vec4<f32>, transform1: vec4<f32>, transform2: vec4<f32>,
-  // controls.z: overlay bits0..3; source-color mode bits8..10.
+  // controls.z: overlay bits0..3, relief bit4; source-color mode bits8..10.
   controls: vec4<u32>, colors: vec4<f32>, threshold: vec4<f32>, density: vec4<f32>,
   background: vec4<f32>, contour: vec4<f32>,
   latticeX: vec4<f32>, latticeY: vec4<f32>,
@@ -62,6 +62,9 @@ fn v_palette_position(value: f32) -> f32 {
     else { normalized=v_stretch((value*0.5-view.colors.x*0.5)/(view.colors.y*0.5-view.colors.x*0.5)); }
   }
   return normalized;
+}
+fn v_decode(encoded: vec3<f32>) -> vec3<f32> {
+  return select(pow((encoded+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),encoded/12.92,encoded<=vec3<f32>(0.04045));
 }
 fn v_palette(value: f32) -> vec4<f32> {
   return viewPalette[u32(clamp(floor(v_palette_position(value)*255.0+0.5),0.0,255.0))];
@@ -238,11 +241,19 @@ fn field_view_contour_vertex(@builtin(vertex_index) id: u32, @builtin(instance_i
   let corner=vec2<f32>(f32(id&1u),f32((id>>1u)&1u));
   return FieldContourVertex(v_ndc(mix(low,high,corner)),a,b);
 }
-@fragment
-fn field_view_contour_fragment(vertex: FieldContourVertex) -> @location(0) vec4<f32> {
+fn field_view_contour_coverage(vertex: FieldContourVertex) -> f32 {
   let css=vertex.position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
   let distanceCss=v_distance(css,vertex.a,vertex.b);
   // One device pixel of soft edge at any DPR; the derivative comes before any branch.
   let coverage=clamp(0.5+(view.threshold.y*0.5-distanceCss)/max(fwidth(distanceCss),1e-6),0.0,1.0);
-  return vec4<f32>(view.contour.rgb,view.contour.a*coverage);
+  return coverage;
+}
+@fragment
+fn field_view_contour_fragment(vertex: FieldContourVertex) -> @location(0) vec4<f32> {
+  return vec4<f32>(view.contour.rgb,view.contour.a*field_view_contour_coverage(vertex));
+}
+// In the linear scene frame, where its coverage reaches bloom through alpha as field lines' does.
+@fragment
+fn field_view_contour_scene_fragment(vertex: FieldContourVertex) -> @location(0) vec4<f32> {
+  return vec4<f32>(v_decode(view.contour.rgb),view.contour.a*field_view_contour_coverage(vertex));
 }

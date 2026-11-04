@@ -30,6 +30,7 @@ const viewPassNames: Readonly<Record<string, string>> = {
   policy: 'View policy',
   contours: 'Marching squares',
   render: 'Render',
+  bloom: 'Bloom',
   compose: 'Compose',
   overlays: 'Overlays',
 };
@@ -38,7 +39,7 @@ function passName(label: string): string {
   if (passNames[label]) {
     return passNames[label];
   }
-  const view = /^view\.(policy|contours|render|compose|overlays)\.(.+)$/.exec(label);
+  const view = /^view\.(policy|contours|render|bloom|compose|overlays)\.(.+)$/.exec(label);
   if (view) {
     const name = viewPassNames[view[1]];
     return `${name} · ${view[2]}`;

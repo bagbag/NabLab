@@ -1,7 +1,17 @@
+import { bind, createBindGroupLayout, createSampler, type Texture } from 'vgpu/core';
+
+import bloomWgsl from '../fields/field-bloom.wgsl?raw';
 import composeWgsl from '../fields/field-compose.wgsl?raw';
 import type { WebGpuContext } from './webgpu-context';
 
 export const composeSceneFormat = 'rgba16float' satisfies GPUTextureFormat;
+
+export type FieldComposeOptions = Readonly<{
+  dither: boolean;
+  bloom: boolean;
+  /** Sets the bloom radius, which is a fixed size on screen at any device pixel ratio. */
+  devicePerCss: number;
+}>;
 
 export type FieldCompose = Readonly<{
   /** The linear frame art draws into. Its contents last until the encode of the same submission. */
@@ -10,26 +20,39 @@ export type FieldCompose = Readonly<{
   encode(
     encoder: GPUCommandEncoder,
     target: GPUTexture,
-    dither: boolean,
-    timestampWrites?: GPURenderPassTimestampWrites,
+    options: FieldComposeOptions,
+    timestamps?: Readonly<{ bloom?: GPURenderPassTimestampWrites; encode?: GPURenderPassTimestampWrites }>,
   ): void;
-  readonly stats: Readonly<{ sceneAllocations: number }>;
+  readonly stats: Readonly<{ sceneAllocations: number; bloomAllocations: number }>;
   dispose(): void;
 }>;
 
-/** One per renderer: staged frames encode within their own submission, so a single scene frame serves them all. */
+const bloomRadiusCss = 30;
+type Chain = Readonly<{ texture: Texture; whole: GPUTextureView; levels: readonly GPUTextureView[] }>;
+
+/** One per renderer: staged frames encode within their own submission, so one scene frame and chain serve them all. */
 export async function createFieldCompose(
   shared: WebGpuContext,
   format: GPUTextureFormat,
 ): Promise<FieldCompose> {
   const gpu = shared.device.gpu;
-  const module = shared.device.createShader(composeWgsl).gpu;
-  const layout = gpu.createBindGroupLayout({
+  const module = shared.device.createShader(composeWgsl).gpu,
+    bloomModule = shared.device.createShader(bloomWgsl).gpu;
+  const layout = createBindGroupLayout(shared.device, {
     entries: [
-      { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+      bind.texture(0, 'fragment', { sampleType: 'float' }),
+      bind.texture(1, 'fragment', { sampleType: 'float' }),
+      bind.sampler(2, 'fragment', { type: 'filtering' }),
     ],
   });
-  const encodes = (dither: boolean) =>
+  const bloomLayout = createBindGroupLayout(shared.device, {
+    entries: [
+      bind.texture(0, 'fragment', { sampleType: 'float' }),
+      bind.sampler(1, 'fragment', { type: 'filtering' }),
+    ],
+  });
+  const bilinear = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
+  const encodes = (dither: boolean, bloom: boolean) =>
     gpu.createRenderPipelineAsync({
       layout: gpu.createPipelineLayout({ bindGroupLayouts: [layout] }),
       vertex: { module, entryPoint: 'compose_vertex' },
@@ -37,46 +60,173 @@ export async function createFieldCompose(
         module,
         entryPoint: 'compose_fragment',
         targets: [{ format }],
-        constants: { dither: dither ? 1 : 0 },
+        constants: { dither: dither ? 1 : 0, bloom: bloom ? 1 : 0 },
       },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
     });
-  const [plain, dithered] = await Promise.all([encodes(false), encodes(true)]);
-  let frame: GPUTexture | undefined, view: GPUTextureView | undefined, group: GPUBindGroup | undefined;
-  const stats = { sceneAllocations: 0 };
-  const release = () => {
-    const old = frame;
-    if (old) {
-      shared.deferCleanup(() => old.destroy());
+  const bloomStep = (entryPoint: string, blend?: GPUBlendState) =>
+    gpu.createRenderPipelineAsync({
+      layout: gpu.createPipelineLayout({ bindGroupLayouts: [bloomLayout] }),
+      vertex: { module: bloomModule, entryPoint: 'bloom_vertex' },
+      fragment: {
+        module: bloomModule,
+        entryPoint,
+        targets: [{ format: composeSceneFormat, ...(blend ? { blend } : {}) }],
+      },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+    });
+  const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' } as const;
+  const [plain, dithered, glowing, glowingDithered, prefilter, down, up] = await Promise.all([
+    encodes(false, false),
+    encodes(true, false),
+    encodes(false, true),
+    encodes(true, true),
+    bloomStep('bloom_prefilter'),
+    bloomStep('bloom_down'),
+    bloomStep('bloom_up', { color: add, alpha: add }),
+  ]);
+  const unlit = shared.device.createTexture({
+    kind: '2d',
+    size: [1, 1],
+    format: composeSceneFormat,
+    usage: ['texture_binding'],
+  });
+  const unlitView = unlit.gpu.createView();
+  let frame: Texture | undefined, view: GPUTextureView | undefined, chain: Chain | undefined;
+  const stats = { sceneAllocations: 0, bloomAllocations: 0 };
+  const retire = (texture: Texture | undefined) => {
+    if (texture) {
+      shared.deferCleanup(() => texture.destroy());
     }
-    frame = view = group = undefined;
+  };
+  const bloomChain = (width: number, height: number, devicePerCss: number): Chain => {
+    const baseWidth = Math.max(1, Math.ceil(width / 2)),
+      baseHeight = Math.max(1, Math.ceil(height / 2));
+    const levels = Math.max(
+      1,
+      Math.min(
+        Math.round(Math.log2(bloomRadiusCss * devicePerCss)),
+        Math.floor(Math.log2(Math.min(baseWidth, baseHeight))) + 1,
+      ),
+    );
+    if (
+      chain?.texture.gpu.width !== baseWidth ||
+      chain.texture.gpu.height !== baseHeight ||
+      chain.levels.length !== levels
+    ) {
+      retire(chain?.texture);
+      const texture = shared.device.createTexture({
+        kind: '2d',
+        size: [baseWidth, baseHeight],
+        format: composeSceneFormat,
+        mipLevelCount: levels,
+        usage: ['render_attachment', 'texture_binding'],
+      });
+      chain = {
+        texture,
+        whole: texture.gpu.createView(),
+        levels: Array.from({ length: levels }, (_, baseMipLevel) =>
+          texture.gpu.createView({ baseMipLevel, mipLevelCount: 1 }),
+        ),
+      };
+      stats.bloomAllocations++;
+    }
+    return chain;
+  };
+  const step = (
+    encoder: GPUCommandEncoder,
+    pipeline: GPURenderPipeline,
+    source: GPUTextureView,
+    target: GPUTextureView,
+    loadOp: GPULoadOp,
+    timestampWrites?: GPURenderPassTimestampWrites,
+  ) => {
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{ view: target, loadOp, storeOp: 'store' }],
+      ...(timestampWrites ? { timestampWrites } : {}),
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(
+      0,
+      gpu.createBindGroup({
+        layout: bloomLayout,
+        entries: [
+          { binding: 0, resource: source },
+          { binding: 1, resource: bilinear },
+        ],
+      }),
+    );
+    pass.draw(3);
+    pass.end();
   };
   return {
     stats,
     scene(width, height) {
-      if (frame?.width !== width || frame.height !== height) {
-        release();
-        frame = gpu.createTexture({
+      if (frame?.gpu.width !== width || frame.gpu.height !== height) {
+        retire(frame);
+        frame = shared.device.createTexture({
+          kind: '2d',
           size: [width, height],
           format: composeSceneFormat,
-          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+          usage: ['render_attachment', 'texture_binding'],
         });
-        view = frame.createView();
-        group = gpu.createBindGroup({ layout, entries: [{ binding: 0, resource: view }] });
+        view = frame.gpu.createView();
         stats.sceneAllocations++;
       }
       return view!;
     },
-    encode(encoder, target, dither, timestampWrites) {
+    encode(encoder, target, { dither, bloom, devicePerCss }, timestamps) {
+      let glow = unlitView;
+      if (bloom) {
+        const { whole, levels } = bloomChain(frame!.gpu.width, frame!.gpu.height, devicePerCss);
+        // One span over the chain: the first pass opens it and the last closes it.
+        const writes = timestamps?.bloom,
+          steps = levels.length * 2 - 1;
+        let taken = 0;
+        const span = (): GPURenderPassTimestampWrites | undefined => {
+          const at = taken++;
+          if (!writes || (at !== 0 && at !== steps - 1)) {
+            return undefined;
+          }
+          return {
+            querySet: writes.querySet,
+            ...(at === 0 ? { beginningOfPassWriteIndex: writes.beginningOfPassWriteIndex } : {}),
+            ...(at === steps - 1 ? { endOfPassWriteIndex: writes.endOfPassWriteIndex } : {}),
+          };
+        };
+        step(encoder, prefilter, view!, levels[0], 'clear', span());
+        for (let level = 1; level < levels.length; level++) {
+          step(encoder, down, levels[level - 1], levels[level], 'clear', span());
+        }
+        for (let level = levels.length - 2; level >= 0; level--) {
+          step(encoder, up, levels[level + 1], levels[level], 'load', span());
+        }
+        glow = whole;
+      }
       const pass = encoder.beginRenderPass({
         colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store' }],
-        ...(timestampWrites ? { timestampWrites } : {}),
+        ...(timestamps?.encode ? { timestampWrites: timestamps.encode } : {}),
       });
-      pass.setPipeline(dither ? dithered : plain);
-      pass.setBindGroup(0, group!);
+      pass.setPipeline(bloom ? (dither ? glowingDithered : glowing) : dither ? dithered : plain);
+      pass.setBindGroup(
+        0,
+        gpu.createBindGroup({
+          layout,
+          entries: [
+            { binding: 0, resource: view! },
+            { binding: 1, resource: glow },
+            { binding: 2, resource: bilinear },
+          ],
+        }),
+      );
       pass.draw(3);
       pass.end();
     },
-    dispose: release,
+    dispose() {
+      retire(frame);
+      retire(chain?.texture);
+      retire(unlit);
+      frame = view = chain = undefined;
+    },
   };
 }

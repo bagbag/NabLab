@@ -33,7 +33,7 @@ async function setup(scene: string) {
   return mounted.controller;
 }
 
-async function chooseShading(value: 'mix' | 'phase') {
+async function chooseShading(value: 'mix' | 'phase' | 'direction') {
   const select = Array.from(host!.querySelectorAll('label'))
     .find((label) => label.textContent?.startsWith('Shading'))!
     .querySelector('select')!;
@@ -126,6 +126,36 @@ test('the Contours control switches the main view between Field contours and Mar
   expect(await choose('field')).toBe(field);
 });
 
+test('Relief and Bloom change the picture, and Relief waits for a shading it can light', async () => {
+  const controller = await setup('droplets');
+  const box = (name: string) =>
+    Array.from(host!.querySelectorAll('label'))
+      .find((label) => label.textContent === name)!
+      .querySelector('input')!;
+  const presented = () => controller.presentedScene('primary')?.workspace.modes.living.look;
+  const toggle = async (name: 'Relief' | 'Bloom', key: 'relief' | 'bloom', on: boolean) => {
+    await expect.poll(() => controller.busy.value).toBe(false);
+    box(name).click();
+    await expect.poll(() => presented()?.[key] === true).toBe(on);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    expect(controller.error.value).toBe('');
+    return image();
+  };
+  const plain = image();
+  const relief = await toggle('Relief', 'relief', true);
+  expect(relief).not.toBe(plain);
+  const both = await toggle('Bloom', 'bloom', true);
+  expect(both).not.toBe(relief);
+  expect(await toggle('Relief', 'relief', false)).not.toBe(both);
+  expect(await toggle('Bloom', 'bloom', false)).toBe(plain);
+  await expect.poll(() => controller.busy.value).toBe(false);
+  expect(box('Relief').disabled).toBe(false);
+  await chooseShading('direction');
+  await expect.poll(() => controller.busy.value).toBe(false);
+  expect(box('Relief').disabled).toBe(true);
+  expect(box('Bloom').disabled).toBe(false);
+});
+
 // Scalar projections of a vector or complex root draw through art too, not only the root's own output.
 test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview output', async (scene) => {
   const initial = initialMainRecipe(scene, 17);
@@ -146,7 +176,8 @@ test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview 
   expect(others.length).toBeGreaterThan(1);
   const { controller } = mounted;
   const chosen = () => JSON.stringify(controller.workspace.value.modes.living.primary.output);
-  const presented = () => JSON.stringify(controller.presentedScene('primary')?.workspace.modes.living.primary.output);
+  const presented = () =>
+    JSON.stringify(controller.presentedScene('primary')?.workspace.modes.living.primary.output);
   for (const value of others) {
     // The select ignores changes while busy.
     await expect.poll(() => controller.busy.value).toBe(false);

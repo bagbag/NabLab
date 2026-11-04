@@ -215,3 +215,157 @@ test('overlays draw over the encoded frame, leaving the rest of it alone', async
   // Lines of a 9 by 9 grid cover a small part of the frame: a cleared frame would change nearly all of it.
   expect(changed).toBeLessThan(art.length / 2);
 });
+
+test('relief shades color by the world slope against the color range, and leaves it alone when off', async () => {
+  const { request, draw } = await setup();
+  const span = 0.3;
+  const lit = (camera: FieldViewRequest['camera'], relief?: boolean): FieldViewRequest => {
+    const input = request(false);
+    return {
+      ...input,
+      camera,
+      colorBounds: { min: 0, max: span },
+      look: { ...input.look, ...(relief === undefined ? {} : { relief }) },
+    };
+  };
+  const camera = { x: 0.5, y: 0.5, zoom: 1 };
+  const flat = await draw(lit(camera));
+  expect(await draw(lit(camera, false))).toEqual(flat);
+  for (const view of [camera, { x: 0.45, y: 0.55, zoom: 2 }]) {
+    const input = lit(view, true),
+      bytes = await draw(input),
+      transform = createViewTransform(input.camera, input.raster);
+    let worst = 0,
+      lighter = 0,
+      darker = 0;
+    for (let y = 8; y < size - 8; y += 3) {
+      for (let x = 8; x < size - 8; x += 3) {
+        const world = viewCssToWorld(transform, { x: x + 0.5, y: y + 0.5 }),
+          field = value(world.x, world.y),
+          slope = ((-2 * field) / blobSize ** 2) * (world.x - 0.5 + (world.y - 0.5)),
+          shade = Math.min(1.55, Math.max(0.5, 1 + (0.25 * slope) / span));
+        for (let channel = 0; channel < 3; channel++) {
+          const color = decode(viridis(field / span, channel) / 255) * shade ** 2,
+            expected = 255 * encode(Math.min(1, color));
+          worst = Math.max(worst, Math.abs(bytes[(y * size + x) * 4 + channel] - expected));
+        }
+        lighter += shade > 1.05 ? 1 : 0;
+        darker += shade < 0.95 ? 1 : 0;
+      }
+    }
+    expect(worst).toBeLessThan(2);
+    expect(lighter).toBeGreaterThan(100);
+    expect(darker).toBeGreaterThan(100);
+  }
+});
+
+test('relief leaves colors that encode an angle alone', async () => {
+  const { request, draw } = await setup();
+  const input = request(false),
+    direction = { ...input, look: { ...input.look, shading: 'direction' as const } };
+  expect(await draw({ ...direction, look: { ...direction.look, relief: true } })).toEqual(
+    await draw(direction),
+  );
+});
+
+const threshold = 0.295;
+function lined(
+  input: FieldViewRequest,
+  contourMode: 'field' | 'marching-squares',
+  bloom?: boolean,
+): FieldViewRequest {
+  const bounds = { min: 0, max: 1 };
+  return {
+    ...input,
+    contourMode,
+    numericBounds: bounds,
+    scalarPolicy: {
+      output: input.output as Extract<FieldViewRequest['output'], { kind: 'scalar' }>,
+      threshold,
+      bounds,
+      ambiguity: 'center',
+    },
+    look: {
+      ...input.look,
+      shading: 'shadingNone',
+      overlays: { ...input.look.overlays, contour: true },
+      ...(bloom === undefined ? {} : { bloom }),
+    },
+  };
+}
+const green = (bytes: Uint8Array, width: number, x: number, y: number) => bytes[(y * width + x) * 4 + 1];
+
+test.each(['field', 'marching-squares'] as const)(
+  'bloom makes the %s line glow, falling off with distance, and leaves far pixels exact',
+  async (mode) => {
+    const { request, draw } = await setup();
+    const off = await draw(lined(request(false), mode));
+    expect(await draw(lined(request(false), mode, false))).toEqual(off);
+    const on = await draw(lined(request(false), mode, true));
+    expect(await draw(lined(request(false), mode, true))).toEqual(on);
+    const row = size / 2;
+    let line = size - 1;
+    while (line > 0 && green(off, size, line, row) < 120) {
+      line--;
+    }
+    expect(line).toBeGreaterThan(row);
+    const glow = (distance: number) =>
+      green(on, size, line + distance, row) - green(off, size, line + distance, row);
+    expect(glow(4)).toBeGreaterThan(glow(16));
+    expect(glow(16)).toBeGreaterThan(0);
+    // Bloom only adds.
+    on.forEach((byte, i) => {
+      if (byte < off[i]) {
+        expect(`byte ${i}: ${byte}`).toBe(`at least ${off[i]}`);
+      }
+    });
+    // The frame's corners are far past the blur of a line round its center.
+    for (const [x, y] of [
+      [0, 0],
+      [size - 1, 0],
+      [0, size - 1],
+      [size - 1, size - 1],
+    ]) {
+      expect(green(on, size, x, y)).toBe(green(off, size, x, y));
+    }
+  },
+);
+
+test('the glow of a line keeps its size on screen at a higher device pixel ratio', async () => {
+  const { request, draw } = await setup();
+  const reach = async (scale: number) => {
+    const raster = { cssWidth: size, cssHeight: size, width: size * scale, height: size * scale };
+    const input = { ...request(false), raster };
+    const off = await draw(lined(input, 'field')),
+      on = await draw(lined(input, 'field', true));
+    const width = size * scale,
+      row = width / 2;
+    let line = width - 1;
+    while (line > 0 && green(off, width, line, row) < 120) {
+      line--;
+    }
+    const at = (x: number) => green(on, width, x, row) - green(off, width, x, row);
+    const near = at(line + 4 * scale);
+    let far = line + 4 * scale;
+    while (far < width - 1 && at(far) > near / 2) {
+      far++;
+    }
+    return (far - line) / scale;
+  };
+  const one = await reach(1),
+    two = await reach(2);
+  expect(two / one).toBeGreaterThan(0.6);
+  expect(two / one).toBeLessThan(1.6);
+});
+
+test('bloom keeps one chain until the raster changes, and off allocates none', async () => {
+  const { request, draw } = await setup();
+  const allocations = () => renderer!.stats.composeBloomAllocations;
+  await draw(lined(request(false), 'field'));
+  expect(allocations()).toBe(0);
+  await draw(lined(request(false), 'field', true));
+  await draw(lined(request(true), 'field', true));
+  expect(allocations()).toBe(1);
+  await draw(lined(request(false, 128), 'field', true));
+  expect(allocations()).toBe(2);
+});

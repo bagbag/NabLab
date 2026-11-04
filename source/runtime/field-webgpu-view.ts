@@ -15,7 +15,13 @@ import viewWgsl from '../fields/field-webgpu-view.wgsl?raw';
 import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
-import { copyFlowAppearance, copyLook, type FlowAppearance, type LookSettings } from '../looks';
+import {
+  copyFlowAppearance,
+  copyLook,
+  reliefApplies,
+  type FlowAppearance,
+  type LookSettings,
+} from '../looks';
 import { validateFieldRef, type FieldRef } from '../model/field-output';
 import {
   validateWorkspaceLook,
@@ -434,6 +440,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.overlays.points ? 2 : 0) |
     (fieldLine ? 4 : 0) |
     (look.coloredLevels ? 8 : 0) |
+    (look.relief === true && reliefApplies(look.shading, output) ? 16 : 0) |
     (look.shading === 'mix' ? sourceColorMixModes.indexOf(look.mixMode) << 8 : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
   const k = 10 ** (2 * look.colorBoost) - 1;
@@ -758,6 +765,7 @@ export type FieldViewStats = Readonly<{
   contourComputeCount: number;
   compileCount: number;
   composeSceneAllocations: number;
+  composeBloomAllocations: number;
   privateFrameAllocations: number;
   presentationCopies: number;
   fieldMaterializeCount: 0;
@@ -923,6 +931,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
   let fullscreen: GPURenderPipeline,
     latticeOverlay: GPURenderPipeline,
     contour: GPURenderPipeline,
+    sceneContour: GPURenderPipeline,
     compute: GPUComputePipeline;
   let flowArrows: GPURenderPipeline, flowTracers: GPURenderPipeline;
   try {
@@ -1006,6 +1015,16 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           },
           primitive: { topology: 'triangle-strip', cullMode: 'none' },
         });
+        sceneContour = await gpu.createRenderPipelineAsync({
+          layout: renderLayout,
+          vertex: { module: shader, entryPoint: 'field_view_contour_vertex' },
+          fragment: {
+            module: shader,
+            entryPoint: 'field_view_contour_scene_fragment',
+            targets: [{ format: composeSceneFormat, blend: flowBlend }],
+          },
+          primitive: { topology: 'triangle-strip', cullMode: 'none' },
+        });
         latticeOverlay = await gpu.createRenderPipelineAsync({
           layout: renderLayout,
           vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
@@ -1070,7 +1089,11 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
     ): Promise<FieldViewCandidate | void>;
   } = {
     get stats() {
-      return { ...counters, composeSceneAllocations: compose?.stats.sceneAllocations ?? 0 };
+      return {
+        ...counters,
+        composeSceneAllocations: compose?.stats.sceneAllocations ?? 0,
+        composeBloomAllocations: compose?.stats.bloomAllocations ?? 0,
+      };
     },
     async render(root, request, acquireTarget) {
       const candidate = await view.stage(root, request);
@@ -1392,19 +1415,33 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
               art.setBindGroup(0, analyticCommon!);
               overlayGroups(art);
               art.draw(3);
+              if (prepared.contour) {
+                art.setPipeline(sceneContour);
+                art.setBindGroup(0, common);
+                art.setBindGroup(2, contourGroup!);
+                art.drawIndirect(candidateGeometry!.indirect, 0);
+              }
               art.end();
               compose!.encode(
                 encoder,
                 renderTarget,
-                request.dither === true,
-                shared.profiling.timestampWrites(encoder, `view.compose.${surface}`),
+                {
+                  dither: request.dither === true,
+                  bloom: prepared.look.bloom === true,
+                  devicePerCss: request.raster.width / request.raster.cssWidth,
+                },
+                {
+                  bloom: prepared.look.bloom
+                    ? shared.profiling.timestampWrites(encoder, `view.bloom.${surface}`)
+                    : undefined,
+                  encode: shared.profiling.timestampWrites(encoder, `view.compose.${surface}`),
+                },
               );
             }
-            // X-ray overlays, arrows and tracers draw over the encoded frame, so effects and tone mapping leave them.
+            // X-ray overlays, arrows and tracers draw over the encoded frame, so bloom leaves them.
             const overlays =
               prepared.look.overlays.grid ||
               prepared.look.overlays.points ||
-              prepared.contour ||
               prepared.gradient ||
               drawFlowArrows ||
               drawFlowTracers;
@@ -1433,7 +1470,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                 pass.setBindGroup(0, common);
                 pass.draw(3);
               }
-              if (prepared.contour) {
+              if (!analyticPipeline && prepared.contour) {
                 pass.setPipeline(contour);
                 pass.setBindGroup(0, common);
                 pass.setBindGroup(2, contourGroup!);

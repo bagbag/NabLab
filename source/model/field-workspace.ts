@@ -506,6 +506,11 @@ export function validateWorkspaceLook(look: LookSettings): void {
     throw Error('Invalid color mixing');
   }
   boolean(look.coloredLevels);
+  for (const effect of [look.relief, look.bloom]) {
+    if (effect !== undefined) {
+      boolean(effect);
+    }
+  }
   boolean(look.levels);
   boolean(look.gradient);
   requireRecord(look.overlays);

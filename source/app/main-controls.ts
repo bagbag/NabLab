@@ -4,7 +4,14 @@ import { h, type ComponentChildren } from 'preact';
 import { sourceColorMixModes } from '../colors';
 import { compositionMotionModes, type CompositionMotion } from '../composition';
 import { motionSettingBounds, sourceFormulas, type CombineMethod, type MotionMode } from '../field';
-import { copyLook, lookPresets, paletteDefaultBounds, type FieldView, type LookSettings } from '../looks';
+import {
+  copyLook,
+  lookPresets,
+  paletteDefaultBounds,
+  reliefApplies,
+  type FieldView,
+  type LookSettings,
+} from '../looks';
 import type { FieldRef, ScalarSelection } from '../model/field-output';
 import { fieldScenePresets } from '../model/field-scenes';
 import {
@@ -1049,6 +1056,13 @@ export function FieldLookPanel({
           (coloredLevels) => changeLook({ coloredLevels }),
           scalarDisabled,
         ),
+        check(
+          'Relief',
+          look.relief === true,
+          (relief) => changeLook({ relief }),
+          busy || !reliefApplies(look.shading, view.output),
+        ),
+        check('Bloom', look.bloom === true, (bloom) => changeLook({ bloom }), busy),
         check('Gradient arrows', look.gradient, (gradient) => changeLook({ gradient }), scalarDisabled),
         ...(
           [

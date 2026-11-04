@@ -32,6 +32,10 @@ export type SceneDefinition = {
   arrowDensity: number;
   colorBoost: number;
   coloredLevels: boolean;
+  /** Hill shading from the field's slope. Absent means off. */
+  relief?: boolean;
+  /** Glow around lines and bright color. Absent means off. */
+  bloom?: boolean;
   mixMode: SourceColorMixMode;
   running: boolean;
   inspect: boolean;
@@ -264,6 +268,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     arrowDensity: 3,
     colorBoost: 0,
     coloredLevels: true,
+    relief: false,
+    bloom: false,
     mixMode: 'weighted',
     running: true,
     inspect: false,
@@ -649,6 +655,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     }
     case 'charge-dance': {
       scene.bounds = { min: -3, max: 3 };
+      scene.relief = true;
+      scene.bloom = true;
       scene.motion = 'orbit';
       scene.speed = 0.85;
       scene.levelCount = 10;

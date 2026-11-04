@@ -70,10 +70,17 @@ code until each step lands.
   nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
   separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
-  per renderer serves every non-native draw. `runtime/field-compose.ts` owns one float16 frame per renderer and
-  encodes it into the output frame during stage, with dither; effects and a tone map join it with `fx-r2n`, canvas
-  format and the capability message with `fx-81d`. Art writes linear; X-ray overlays, arrows and tracers draw over the
-  encoded frame.
+  per renderer serves every non-native draw. `runtime/field-compose.ts` owns one float16 frame and one bloom chain per
+  renderer and encodes into the output frame during stage, with dither; canvas format and the capability message join
+  it with `fx-81d`. Art and Marching squares write linear; X-ray overlays, arrows and tracers draw over the encoded
+  frame, so they neither glow nor take the bloom.
+- **Relief and bloom** (design intent, validation-pending). Both are optional Look booleans, absent means off, so saved
+  files stay valid. Relief multiplies color in `field_art_fragment` by a hillshade from the world slope over the color
+  range, so neither zoom nor field scale moves it; `reliefApplies` limits it to Color heatmap and Source colors, where
+  color reads as height. Bloom reads scene alpha as line emission, set by field lines and Marching squares alike, and
+  adds a share of bright color only, since a lift of dark color in linear shows as a veil. Its chain is half resolution
+  with a level count from about 30 CSS px, so the size holds at any device pixel ratio. Compose screens it over the
+  scene, which cannot pass 1, so there is no tone map and color bloom does not reach stays exact.
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover only the analysis grid's central square until the density grid lands (lead call awaiting
