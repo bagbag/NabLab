@@ -137,7 +137,7 @@ async function probe(gpu: GPUDevice, prepared: PreparedFieldProgram) {
 @group(0) @binding(2) var<storage,read_write> probeOutput:array<vec4<f32>>;
 @compute @workgroup_size(1) fn probe(@builtin(global_invocation_id) id:vec3<u32>) {
  let points=array<vec2<f32>,${points.length}>(${points.map((p) => `vec2<f32>(${p.join(',')})`).join(',')});
- let r=fp_display(points[id.x]);probeOutput[id.x]=vec4<f32>(r.value.components,f32(r.value.valid),f32(r.value.rejected));
+ let r=fp_display(points[id.x]);probeOutput[id.x]=vec4<f32>(r.value.components,f32(r.value.valid),0.0);
 }
 @vertex fn vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4<f32> {
  let p=array<vec2<f32>,3>(vec2<f32>(-1,-1),vec2<f32>(3,-1),vec2<f32>(-1,3));return vec4<f32>(p[i],0,1);

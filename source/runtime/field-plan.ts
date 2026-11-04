@@ -845,7 +845,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const admittedScalarUnits: readonly ScalarUnit[] = [
-  'legacy-value',
   'dimensionless',
   'a0^-3/2',
   'a0^-3',
@@ -1292,7 +1291,7 @@ export function validateOrderedFieldProgram(
         }
         if (
           output.nativeKind !== 'scalar' ||
-          (instruction.method === 'product' && !['legacy-value', 'dimensionless'].includes(output.units))
+          (instruction.method === 'product' && output.units !== 'dimensionless')
         ) {
           throw Error(`Invalid scalar reducer output '${instruction.id}'`);
         }

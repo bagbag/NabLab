@@ -59,14 +59,9 @@ function writePointSample(context: WebGpuContext, root: FieldGpuRootSpan, sequen
   const sample = new ArrayBuffer(FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
     view = new DataView(sample),
     offset = (root.sampleOffset + 4) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-    unavailable = sequence % 17 === 0,
-    numericReject = sequence % 53 === 0;
+    unavailable = sequence % 17 === 0 || sequence % 53 === 0;
   view.setFloat32(0, sequence + 0.25, true);
-  view.setUint32(
-    8,
-    numericReject ? FIELD_GPU_SAMPLE_ABI.numericReject : unavailable ? 0 : FIELD_GPU_SAMPLE_ABI.nativeValid,
-    true,
-  );
+  view.setUint32(8, unavailable ? 0 : FIELD_GPU_SAMPLE_ABI.nativeValid, true);
   view.setUint32(12, FIELD_GPU_SAMPLE_ABI.scalarKind, true);
   context.device.gpu.queue.writeBuffer(root.buffer, offset, sample);
 }
@@ -117,7 +112,6 @@ test('ordered scalar ring wraps without drops and keeps mapped captures independ
     const valid = sequence % 17 !== 0 && sequence % 53 !== 0;
     expect(first[index].components[0]).toBe(valid ? sequence + 0.25 : 0);
     expect(first[index].nativeValid).toBe(valid);
-    expect(first[index].numericReject).toBe(sequence % 53 === 0);
   });
   const secondCapture = await query.captureScalarRecording(ring);
   expect(secondCapture.count).toBe(512);
@@ -128,7 +122,6 @@ test('ordered scalar ring wraps without drops and keeps mapped captures independ
     const valid = sequence % 17 !== 0 && sequence % 53 !== 0;
     expect(second[index].components[0]).toBe(valid ? sequence + 0.25 : 0);
     expect(second[index].nativeValid).toBe(valid);
-    expect(second[index].numericReject).toBe(sequence % 53 === 0);
   });
   expect(maps).toHaveBeenCalledTimes(2);
   expect(query.stats).toMatchObject({

@@ -38,7 +38,7 @@ afterEach(() => {
   }
 });
 
-const scalar = { nativeKind: 'scalar', units: 'legacy-value' } as const;
+const scalar = { nativeKind: 'scalar', units: 'dimensionless' } as const;
 const complex = { nativeKind: 'complex', units: 'dimensionless' } as const;
 const frame = () => ({ ...identityCompositionFrame });
 
@@ -216,7 +216,7 @@ test('node gathers address exact transformed-root nodes without sampling unavail
   ]);
   expect(values.map((value) => value.components[0])).toEqual([5, 1, 9, 5, 0]);
   expect(values.map((value) => value.nativeValid)).toEqual([true, true, true, true, false]);
-  expect(values.every((value) => value.kind === 1 && !value.numericReject)).toBe(true);
+  expect(values.every((value) => value.kind === 1)).toBe(true);
   expect(values[0]).toEqual(values[3]);
   expect(query.stats).toMatchObject({ queryUploadBytes: 5 * 16, readbackBytes: 5 * 16, liveBuffers: 0 });
 });
@@ -255,7 +255,7 @@ test('node projections preserve complex phase, signed amplitude and zero cancell
   expect(phase[1].components[0]).toBeCloseTo(Math.PI / 2, 6);
   expect(phase[2].components[0]).toBeCloseTo(-Math.PI / 2, 6);
   expect(phase.map((value) => value.nativeValid)).toEqual([true, true, true, false, false]);
-  expect(phase.every((value) => value.kind === 1 && !value.numericReject)).toBe(true);
+  expect(phase.every((value) => value.kind === 1)).toBe(true);
   const density = await query.gatherNodes(
     { root, selection: { kind: 'scalar', output: 'amplitude', projection: 'density' } },
     [
@@ -331,18 +331,13 @@ test('actual coherent evaluator cancellation stays native-valid and phase-unavai
     points,
   );
   expect(
-    native.every(
-      (sample) =>
-        sample.nativeValid && !sample.numericReject && sample.components.every((value) => value === 0),
-    ),
+    native.every((sample) => sample.nativeValid && sample.components.every((value) => value === 0)),
   ).toBe(true);
   const phase = await query.gatherNodes(
     { root, selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' } },
     points,
   );
-  expect(phase.every((sample) => !sample.nativeValid && !sample.numericReject && sample.kind === 1)).toBe(
-    true,
-  );
+  expect(phase.every((sample) => !sample.nativeValid && sample.kind === 1)).toBe(true);
   expect(query.stats.liveBuffers).toBe(0);
 });
 
@@ -420,7 +415,7 @@ test('actual evaluator output supports ordered duplicate point gathers at odd ro
   ]);
   expect(values).toHaveLength(3);
   expect(values[0]).toEqual(values[1]);
-  expect(values[0]).toMatchObject({ kind: 1, nativeValid: true, numericReject: false, components: [2, 0] });
+  expect(values[0]).toMatchObject({ kind: 1, nativeValid: true, components: [2, 0] });
   expect(query.stats.readbackBytes).toBe(3 * 16);
   expect(query.stats.liveBuffers).toBe(0);
 });
@@ -439,7 +434,7 @@ test('complex native gathers use actual evaluator output and zero phase stays un
     },
     [[0.5, 0.5]],
   );
-  expect(phase[0]).toMatchObject({ kind: 1, nativeValid: false, numericReject: false });
+  expect(phase[0]).toMatchObject({ kind: 1, nativeValid: false });
   expect(zero.query.stats.liveBuffers).toBe(0);
 });
 
@@ -463,9 +458,7 @@ test('sample capture accepts a complete 289-point analysis grid in one staged re
   const samples = await query.readSamplesCapture(capture);
   expect(maps).toHaveBeenCalledTimes(1);
   expect(samples).toHaveLength(289);
-  expect(samples.every((sample) => sample.kind === 1 && sample.nativeValid && !sample.numericReject)).toBe(
-    true,
-  );
+  expect(samples.every((sample) => sample.kind === 1 && sample.nativeValid)).toBe(true);
   expect(samples[8 * 17 + 8].components[0]).toBeCloseTo(1, 6);
   expect(query.stats).toMatchObject({ queryUploadBytes: 289 * 16, readbackBytes: beforeReadback + 289 * 16 });
   expect(query.stats.liveBuffers).toBe(0);
@@ -532,23 +525,15 @@ test('held sample map does not block native scalar update and captured samples s
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('sample and cell captures preserve native unavailable and numeric-reject flags as observations', async () => {
+test('sample and cell captures preserve native unavailable flags as observations', async () => {
   const { context, query } = await setup(nativeProgram());
   const unavailableRoot = nodeRoot(
     context,
     [[1, 0], undefined, [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [8, 0], [9, 0]],
     1,
   );
-  const rejectedRoot = nodeRoot(
-    context,
-    [[1, 0], undefined, [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [8, 0], [9, 0]],
-    1,
-    3,
-    [1, FIELD_GPU_SAMPLE_ABI.numericReject, 1, 1, 1, 1, 1, 1, 1],
-  );
   const selection = { kind: 'scalar', output: 'value' } as const;
-  const unavailableInput = { root: unavailableRoot, selection },
-    rejectedInput = { root: rejectedRoot, selection };
+  const unavailableInput = { root: unavailableRoot, selection };
   const unavailable = await query.readSamplesCapture(
     await query.captureSamples(
       unavailableInput,
@@ -559,35 +544,14 @@ test('sample and cell captures preserve native unavailable and numeric-reject fl
       'lattice',
     ),
   );
-  const rejected = await query.readSamplesCapture(
-    await query.captureSamples(
-      rejectedInput,
-      [
-        [0, 0],
-        [1, 0],
-      ],
-      'lattice',
-    ),
-  );
-  expect(unavailable.map(({ nativeValid, numericReject }) => [nativeValid, numericReject])).toEqual([
-    [true, false],
-    [false, false],
-  ]);
-  expect(rejected[1]).toMatchObject({ nativeValid: false, numericReject: true });
+  expect(unavailable.map(({ nativeValid }) => nativeValid)).toEqual([true, false]);
 
   const unavailableCell = await query.readCellCapture(
     await query.captureCell(unavailableInput, [0, 0], { threshold: 0.5, ambiguity: 'center' }),
   );
-  const rejectedCell = await query.readCellCapture(
-    await query.captureCell(rejectedInput, [0, 0], { threshold: 0.5, ambiguity: 'center' }),
-  );
   expect(unavailableCell).toEqual({
     threshold: 0.5,
-    observation: { available: false, numericReject: false },
-  });
-  expect(rejectedCell).toEqual({
-    threshold: 0.5,
-    observation: { available: false, numericReject: true },
+    observation: { available: false },
   });
   expect(query.stats.liveBuffers).toBe(0);
 });
@@ -648,7 +612,7 @@ test('actual scalar cell and summary queries return native lattice decisions, fi
     selection: { kind: 'scalar', output: 'value' } as const,
   };
   const cell = await query.inspectCell(input, [1, 1], 0.5);
-  expect(cell).toMatchObject({ available: true, numericReject: false, code: 15, segmentCount: 0 });
+  expect(cell).toMatchObject({ available: true, code: 15, segmentCount: 0 });
   expect(cell.corners).toHaveLength(4);
   expect(cell.corners!.every((value) => value > 0.5)).toBe(true);
   const summary = await query.summarize(input);
@@ -683,7 +647,7 @@ test('all-zero complex phase summary is unavailable without classifying missing 
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('summary batches final reduction and endpoint histogram into one 276-byte map', async () => {
+test('summary batches final reduction and endpoint histogram into one 272-byte map', async () => {
   const { context, query } = await setup(nativeProgram());
   for (const n of [17, 65]) {
     const values = Array.from({ length: n * n }, (_, i): readonly [number, number] | undefined =>
@@ -694,7 +658,7 @@ test('summary batches final reduction and endpoint histogram into one 276-byte m
     const before = query.stats.readbackBytes;
     const summary = await query.summarize({ root, selection: { kind: 'scalar', output: 'value' } });
     expect(maps).toHaveBeenCalledTimes(1);
-    expect(query.stats.readbackBytes - before).toBe(276);
+    expect(query.stats.readbackBytes - before).toBe(272);
     const side = Math.min(n, 64),
       histogram = new Uint32Array(64);
     for (let y = 0; y < side; y++) {
@@ -723,36 +687,29 @@ test('summary batches final reduction and endpoint histogram into one 276-byte m
   }
 });
 
-test('batched summary preserves constant bins, missing values and numeric rejection with one map each', async () => {
+test('batched summary preserves constant bins and missing values with one map each', async () => {
   const { context, query } = await setup(nativeProgram());
   const cases = [
     Array.from({ length: 9 }, (): readonly [number, number] => [0.25, 0]),
     Array.from({ length: 9 }, () => undefined),
-    Array.from({ length: 9 }, (_, i): readonly [number, number] => [i === 4 ? NaN : 0.25, 0]),
   ];
   for (const [index, values] of cases.entries()) {
     const root = nodeRoot(context, values, 1);
     const maps = vi.spyOn(Object.getPrototypeOf(root.buffer), 'mapAsync');
     const before = query.stats.readbackBytes;
-    if (index === 2) {
-      await expect(query.summarize({ root, selection: { kind: 'scalar', output: 'value' } })).rejects.toThrow(
-        /rejected 1 numeric contribution/,
-      );
-    } else {
-      const summary = await query.summarize({ root, selection: { kind: 'scalar', output: 'value' } });
-      expect(summary.available).toBe(index === 0);
-      expect(summary.validCount).toBe(index === 0 ? 9 : 0);
-      expect(summary.unavailableCount).toBe(index === 0 ? 0 : 9);
-      expect(summary.histogramSampleCount).toBe(index === 0 ? 9 : 0);
-      expect(summary.histogramValidCount).toBe(index === 0 ? 9 : 0);
-      expect(Array.from(summary.histogram)).toEqual(
-        Array.from({ length: 64 }, (_, bin) => (bin === 0 && index === 0 ? 9 : 0)),
-      );
-      expect(summary.min).toBe(index === 0 ? 0.25 : undefined);
-      expect(summary.max).toBe(index === 0 ? 0.25 : undefined);
-    }
+    const summary = await query.summarize({ root, selection: { kind: 'scalar', output: 'value' } });
+    expect(summary.available).toBe(index === 0);
+    expect(summary.validCount).toBe(index === 0 ? 9 : 0);
+    expect(summary.unavailableCount).toBe(index === 0 ? 0 : 9);
+    expect(summary.histogramSampleCount).toBe(index === 0 ? 9 : 0);
+    expect(summary.histogramValidCount).toBe(index === 0 ? 9 : 0);
+    expect(Array.from(summary.histogram)).toEqual(
+      Array.from({ length: 64 }, (_, bin) => (bin === 0 && index === 0 ? 9 : 0)),
+    );
+    expect(summary.min).toBe(index === 0 ? 0.25 : undefined);
+    expect(summary.max).toBe(index === 0 ? 0.25 : undefined);
     expect(maps).toHaveBeenCalledTimes(1);
-    expect(query.stats.readbackBytes - before).toBe(276);
+    expect(query.stats.readbackBytes - before).toBe(272);
     expect(query.stats.liveBuffers).toBe(0);
     expect(context.status).toBe('alive');
     maps.mockRestore();

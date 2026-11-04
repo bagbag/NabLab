@@ -77,7 +77,7 @@ async function setup(
       kind: 'group',
       children,
       memberMotion: { mode: 'still' },
-      aggregate: aggregate ? { kind: 'scalar', units: 'legacy-value', method, gain: 1, offset: 0 } : null,
+      aggregate: aggregate ? { kind: 'scalar', units: 'dimensionless', method, gain: 1, offset: 0 } : null,
     }) as FieldGroupDefinition;
   const painted: ScalarFieldObject = {
     ...base('painted'),
@@ -515,7 +515,7 @@ async function setupPainted(values: readonly number[]) {
       children,
       memberMotion: { mode: 'still' },
       aggregate: aggregate
-        ? { kind: 'scalar', units: 'legacy-value', method: 'sum', gain: 1, offset: 0 }
+        ? { kind: 'scalar', units: 'dimensionless', method: 'sum', gain: 1, offset: 0 }
         : null,
     }) as FieldGroupDefinition;
   const document: FieldDocument = {

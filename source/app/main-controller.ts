@@ -245,7 +245,7 @@ export class MainController {
     ...this.observationHost(),
     raster: () => this.raster.value,
     presentedPrimary: () => this.presentedScene('primary'),
-    effectiveStatistics: (output) => this.getEffectiveControls(output)?.statistics,
+    effectiveStatistics: (output) => this.getDisplayControls(output)?.statistics,
     replacementOutstanding: () => this.commands.replacementQueued || this.replacementPending.value,
     probeReading: () => this.probes.reading,
     captureProbes: () => void this.probes.capture(),
@@ -693,7 +693,7 @@ export class MainController {
       return workspace;
     }
     const policies = workspace.scalarPolicies.map((policy) => {
-      const effective = this.getEffectiveControls(policy.output);
+      const effective = this.getDisplayControls(policy.output);
       if (!effective) {
         return policy;
       }
@@ -703,16 +703,6 @@ export class MainController {
       ? workspace
       : { ...workspace, scalarPolicies: policies };
   }
-  /** Status plus a note when samples went past the value limits; the GPU counts them and the view shows them unavailable (fx-3ol). */
-  get statusText(): string {
-    let rejected = 0;
-    for (const { identity } of this.effectiveControls.value.values()) {
-      rejected += this.getEffectiveControls(identity.output)?.statistics.numericRejectCount ?? 0;
-    }
-    return rejected
-      ? `${this.status.value} · ${rejected} samples past the value limits show as unavailable`
-      : this.status.value;
-  }
   getEffectiveControls(output: FieldRef<ScalarSelection>): EffectiveScalarControls | undefined {
     const key = fieldRefKey(output),
       publication = this.committed.value;
@@ -720,6 +710,31 @@ export class MainController {
       return undefined;
     }
     return this.getRetainedEffectiveControls(output);
+  }
+  /**
+   * The dock and value labels only: the last controls for this output, kept across document edits while the
+   * lattice and policy revision match. Reads take a GPU round trip (about 107 ms in Firefox), so during a
+   * drag every edit would otherwise drop the display back to authored values. Never feeds recipe snapshots.
+   */
+  getDisplayControls(output: FieldRef<ScalarSelection>): EffectiveScalarControls | undefined {
+    const strict = this.getEffectiveControls(output);
+    if (strict) {
+      return strict;
+    }
+    const key = fieldRefKey(output),
+      publication = this.committed.value,
+      effective = this.effectiveControls.value.get(key),
+      descriptor = publication?.outputs.find(
+        ({ descriptor }) => fieldRefKey(descriptor.ref) === key,
+      )?.descriptor;
+    return effective &&
+      publication &&
+      descriptor &&
+      effective.identity.generation.session === publication.generation.session &&
+      effective.identity.latticeId === descriptor.lattice.id &&
+      effective.identity.policyRevision === (this.scalarPolicyRevisions.get(key) ?? 0)
+      ? effective
+      : undefined;
   }
   private getRetainedEffectiveControls(
     output: FieldRef<ScalarSelection>,
@@ -1092,7 +1107,7 @@ export class MainController {
         kind: 'group',
         name: 'Group',
         memberMotion: { mode: 'still' },
-        aggregate: { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+        aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
         children: [],
       },
       parent = this.structuralParent();
@@ -1143,7 +1158,7 @@ export class MainController {
     const compatible = (node: FieldObjectDefinition | undefined): node is FieldGroupDefinition =>
       node?.kind === 'group' &&
       node.aggregate?.kind === 'scalar' &&
-      node.aggregate.units === 'legacy-value' &&
+      node.aggregate.units === 'dimensionless' &&
       designatedMembers.has(node.id);
     for (const selected of workspace.selection) {
       const node = index.get(selected);
@@ -1154,7 +1169,7 @@ export class MainController {
     if (compatible(designatedRoot)) {
       return designatedRoot.id;
     }
-    throw Error('No compatible legacy-value group is available for structural additions');
+    throw Error('No compatible scalar group is available for structural additions');
   }
   private allocateStructuralId(base: 'source' | 'group'): string {
     const reserved = new Set<string>();
@@ -1772,7 +1787,7 @@ export class MainController {
   ) {
     batch(() => {
       if (this.committed.value && this.committed.value.generation.document !== result.generation.document) {
-        this.effectiveControls.value = new Map();
+        // effectiveControls survives for display; the strict getters compare the document themselves.
         this.scalarControlOutcomes.clear();
         this.executedScalarOutputs.clear();
       }

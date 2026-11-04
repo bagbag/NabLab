@@ -51,7 +51,7 @@ function assertMappedTree(legacy: CompositionNode, converted: FieldObjectDefinit
       throw new Error('Expected scalar aggregate');
     }
     expect(converted.aggregate.method).toBe(legacy.method);
-    expect(converted.aggregate.units).toBe('legacy-value');
+    expect(converted.aggregate.units).toBe('dimensionless');
     expect(converted.aggregate.gain).toBe(legacy.strength);
     expect(converted.aggregate.offset).toBe(legacy.offset);
     expect(converted.memberMotion).toEqual(legacy.memberMotion);
@@ -164,7 +164,7 @@ test('legacy optional defaults, custom code, disabled leaves, colors, modifiers,
   expect(converted.root.aggregate).toEqual({
     kind: 'scalar',
     method: 'subtract',
-    units: 'legacy-value',
+    units: 'dimensionless',
     gain: 0.625,
     offset: -0.25,
   });

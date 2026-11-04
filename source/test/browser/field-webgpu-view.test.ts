@@ -419,7 +419,7 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 
-test('unavailable numeric vectors suppress flow arrows without changing the shading-none background', async () => {
+test('invalid vector samples suppress flow arrows without changing the shading-none background', async () => {
   const { renderer } = await setup(),
     invalid = await craftedVector(
       [
@@ -429,7 +429,7 @@ test('unavailable numeric vectors suppress flow arrows without changing the shad
         [0.8, 0],
       ],
       undefined,
-      FIELD_GPU_SAMPLE_ABI.numericReject,
+      0,
     ),
     base = request(invalid, 258, 129),
     frame = target(258),
@@ -567,12 +567,16 @@ test('actual rotated vector producer presents its already-transformed world velo
   expect(await redCount(frame, 258, 98, 97)).toBe(0);
 });
 
-test('a lattice beyond the contribution limit draws the unavailable background, not a color', async () => {
+test('pixels with no value draw the background, not a color; a huge lattice still draws color', async () => {
   const { renderer } = await setup(),
     texture = target(33),
-    field = await scalar([1e6, 1e6, 1e6, 1e6], undefined, 2, true);
-  await renderer.render(field.root, request(field, 33), () => texture.gpu);
-  expect(await pixel(texture, 16, 16)).toEqual([16, 23, 37, 255]);
+    small = await scalar([0, 1, 2, 3], { x: 0.5, y: 0.5, size: 0.25, rotation: 0 }, 1, true);
+  await renderer.render(small.root, request(small, 33), () => texture.gpu);
+  expect(await pixel(texture, 1, 1)).toEqual([16, 23, 37, 255]);
+  expect(await pixel(texture, 16, 16)).not.toEqual([16, 23, 37, 255]);
+  const huge = await scalar([1e6, 1e6, 1e6, 1e6], undefined, 2, true);
+  await renderer.render(huge.root, request(huge, 33), () => texture.gpu);
+  expect(await pixel(texture, 16, 16)).not.toEqual([16, 23, 37, 255]);
 });
 
 test('flow arrows read the lattice at its sample offset, not at the start of the buffer', async () => {

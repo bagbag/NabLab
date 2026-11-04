@@ -113,7 +113,7 @@ test('dormant policy owns exactly two buffers, reattaches fresh statistics and p
   expect(() => query.releaseScalarPolicy(policy)).toThrow(/Stale/);
   expect(accepted.input.root).toBe(next.root);
   expect(accepted.effective.size).toBe(16);
-  expect(accepted.statistics.size).toBe(276);
+  expect(accepted.statistics.size).toBe(272);
   const after = await query.captureScalarFrame(accepted);
   expect(maps.mock.calls.length).toBe(count);
   const old = await query.readCapture(before),

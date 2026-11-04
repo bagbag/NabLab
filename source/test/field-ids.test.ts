@@ -41,7 +41,7 @@ function subtree(): FieldGroupDefinition {
     aggregate: {
       kind: 'scalar',
       method: 'sum',
-      units: 'legacy-value',
+      units: 'dimensionless',
       gain: 1,
       offset: 0,
       childOutputs: {

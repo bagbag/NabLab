@@ -47,7 +47,7 @@ function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
       inputKind: kind,
       sampleLayout: kind === 'painted' ? 'authored-field' : 'common-lattice',
       outside: 'unavailable',
-      output: { nativeKind: 'scalar', units: 'legacy-value' },
+      output: { nativeKind: 'scalar', units: 'dimensionless' },
       ...(kind === 'custom' ? { customCode: '(x,y) => x*y' } : {}),
     })),
     roots: [],

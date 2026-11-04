@@ -35,7 +35,7 @@ function publication(): FieldSessionCommit {
       {
         descriptor: {
           ref,
-          units: 'legacy-value',
+          units: 'dimensionless',
           evaluation: 'analytic',
           lattice: { id: 17, samples: 17, frame: identityCompositionFrame },
           reconstruction: { kind: 'component-bilinear', components: 1 },

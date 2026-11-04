@@ -42,7 +42,7 @@ function nativeDocument(): FieldDocument {
     kind: 'group',
     children: fields,
     memberMotion: { mode: 'still' },
-    aggregate: { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
   };
   const living: FieldGroupDefinition = {
     ...base('$living'),

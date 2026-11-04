@@ -30,8 +30,9 @@ import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-co
 const coldCompileLimitMs = 1000;
 
 // A fresh profile is not cold: macOS keeps its Metal cache outside it, and Dawn renames identifiers. Only a changed
-// literal reaches the compiler as new text. This one sits in field-program.wgsl, in every generated program.
-const saltedLiteral = '<= 1000000.0';
+// literal reaches the compiler as new text. The salt scales fp_modify's result, which every scalar program runs; the
+// picture shifts by a part in a million, which this test does not look at.
+const saltedExpression = 'gain * (raw.components.x + offset)';
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
@@ -55,13 +56,16 @@ function saltShaders() {
     this: GPUDevice,
     descriptor: GPUShaderModuleDescriptor,
   ) {
-    if (!descriptor.code.includes(saltedLiteral)) {
+    if (!descriptor.code.includes(saltedExpression)) {
       return original.call(this, descriptor);
     }
     salted++;
-    // Whole sixteenths, so each stays a distinct Float32 near the limit it replaces.
-    const salt = (1_000_000 + Math.floor(Math.random() * 100_000) / 16).toFixed(4);
-    return original.call(this, { ...descriptor, code: descriptor.code.replace(saltedLiteral, `<= ${salt}`) });
+    // Whole 2^-20 steps, so each stays a distinct Float32 near 1.
+    const salt = (1 + Math.ceil(Math.random() * 65_536) / 1_048_576).toFixed(10);
+    return original.call(this, {
+      ...descriptor,
+      code: descriptor.code.replace(saltedExpression, `(${saltedExpression}) * ${salt}`),
+    });
   });
 }
 
@@ -84,7 +88,7 @@ const group = (
   kind: 'group',
   children,
   memberMotion: { mode: 'still' },
-  aggregate: aggregate ? { kind: 'scalar', units: 'legacy-value', method: 'sum', gain: 1, offset: 0 } : null,
+  aggregate: aggregate ? { kind: 'scalar', units: 'dimensionless', method: 'sum', gain: 1, offset: 0 } : null,
 });
 
 async function scene(count: number) {

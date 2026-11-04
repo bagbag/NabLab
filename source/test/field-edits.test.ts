@@ -66,7 +66,7 @@ function fixture(paintValues: readonly number[] = [0, 1, 2, 3]): FieldDocument {
     kind: 'group',
     children: [scalarLeaf, scalarLeafB],
     memberMotion: { mode: 'inherit' },
-    aggregate: { kind: 'scalar', method: 'sum' as CombineMethod, units: 'legacy-value', gain: 1, offset: 0 },
+    aggregate: { kind: 'scalar', method: 'sum' as CombineMethod, units: 'dimensionless', gain: 1, offset: 0 },
   };
   const vector: FieldObjectDefinition = {
     ...base('vector'),

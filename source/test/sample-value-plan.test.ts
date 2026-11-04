@@ -7,7 +7,7 @@ import { createViewTransform, viewWorldToCss } from '../model/view-transform';
 
 const descriptor: FieldOutputDescriptor = {
   ref: { object: 'field', kind: 'scalar', output: 'value' },
-  units: 'legacy-value',
+  units: 'dimensionless',
   evaluation: 'analytic',
   lattice: { id: 7, samples: 17, frame: identityCompositionFrame },
   reconstruction: { kind: 'component-bilinear', components: 1 },

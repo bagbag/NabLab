@@ -42,23 +42,21 @@ matrix per leaf/group. Extract/reuse the existing native Gaussian/noise preparat
 sampling retains the existing fast path and numerical behavior. Rotation zero preserves that path; rotated
 anisotropic/noise sources can use the generic path initially.
 
-Each node's scalar output is strength × (combined/function value + offset), validated finite and within the
-existing 1e6 contribution limit. Disabled subtrees never compile/evaluate their custom code and do not advance
-internally. For Subtraction, the first child's base stays zero when disabled; remaining active children are
-subtracted. Mean counts active direct children, including an enabled empty group whose reduction is zero
-before its own gain/offset. An empty group is still a logical motion actor with a small fallback radius.
-Grouping is an explicit compositional operation: Mean/Subtract/nonlinear group modifiers may change the field.
-Preserve world poses when grouping/reparenting/ungrouping; do not invent hidden weights to make all reducers
-associative.
+Each node's scalar output is strength × (combined/function value + offset), with no numeric limit on the GPU
+(fx-i9w). Disabled subtrees never compile/evaluate their custom code and do not advance internally. For
+Subtraction, the first child's base stays zero when disabled; remaining active children are subtracted. Mean
+counts active direct children, including an enabled empty group whose reduction is zero before its own
+gain/offset. An empty group is still a logical motion actor with a small fallback radius. Grouping is an
+explicit compositional operation: Mean/Subtract/nonlinear group modifiers may change the field. Preserve world
+poses when grouping/reparenting/ungrouping; do not invent hidden weights to make all reducers associative.
 
 All scene worker requests use one serialized tree contract; legacy flat public sampler methods can wrap an
 identity root. Numeric results remain transferred buffers and public scalar matrices remain ordinary rows.
 Full sampling still validates every enabled node before an isolated preview commits. Disabled ancestors
 suppress preview. Isolated preview retains ancestor geometry but evaluates the chosen subtree independently of
 ancestor scalar gains/offsets. Color/phase views validate leaf scalar outputs before applying ancestor
-diagnostic gains. Those gains are not standalone scalar contributions and must not inherit the leaf 1e6 limit;
-stable accumulation handles large weights without rejecting a valid cancelling scalar tree. Color/phase views
-use effective leaf poses and ancestor gains; they remain source-contribution/phasor views, independent of
+diagnostic gains. Stable accumulation handles large weights in a cancelling scalar tree. Color/phase views use
+effective leaf poses and ancestor gains; they remain source-contribution/phasor views, independent of
 nonlinear scalar reducers. Group DC offsets are not invented wave phases.
 
 Recursive interval bounds apply the same reducers and node modifiers. Typical estimates advance the same tree

@@ -130,7 +130,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   expect(frame.effective.size).toBe(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes);
   expect(frame.statistics.size).toBe(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes);
   const capture = await query.captureScalarFrame(frame, true);
-  expect(capture.byteLength).toBe(292);
+  expect(capture.byteLength).toBe(288);
   expect(maps).not.toHaveBeenCalled();
   expect(query.stats.readbackBytes).toBe(0);
   expect(query.stats.liveBuffers).toBe(4);
@@ -139,7 +139,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   const result = await query.readCapture(capture),
     h = histogram(mixed, n);
   expect(maps).toHaveBeenCalledTimes(1);
-  expect(query.stats.readbackBytes).toBe(292);
+  expect(query.stats.readbackBytes).toBe(288);
   expect(result.revision).toBe(capturedRevision);
   expect(result.identity.generation.tick).toBe(1);
   expect(result.statistics.histogram).toEqual(h.bins);
@@ -148,8 +148,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
     min: -32,
     max: 31,
     validCount: mixed.filter((value) => value !== undefined && Number.isFinite(value)).length,
-    unavailableCount: mixed.filter((value) => value === undefined).length,
-    numericRejectCount: mixed.filter((value) => value !== undefined && Number.isNaN(value)).length,
+    unavailableCount: mixed.filter((value) => value === undefined || Number.isNaN(value)).length,
   });
   expect('input' in result).toBe(false);
   const steady = query.stats.liveBuffers;
@@ -167,7 +166,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('private policy staging retains valid native samples while strict field summaries still reject', async () => {
+test('private policy staging retains valid native samples and counts non-finite ones as unavailable', async () => {
   const { query, input } = await setup();
   let frame = query.acceptScalarFrame(await query.stageScalarFrame(input(oldValues), config(), identity()));
   const values = [NaN, ...oldValues.slice(1)],
@@ -180,9 +179,9 @@ test('private policy staging retains valid native samples while strict field sum
   );
   expect(observed.statistics.histogram).toEqual(histogram(values).bins);
   expect(observed.statistics.validCount).toBe(8);
-  expect(observed.statistics.numericRejectCount).toBe(1);
+  expect(observed.statistics.unavailableCount).toBe(1);
   query.abortScalarFrame(staged);
-  await expect(query.summarize(selected)).rejects.toThrow(/numeric/);
+  await expect(query.summarize(selected)).resolves.toMatchObject({ validCount: 8, unavailableCount: 1 });
   expect((await query.readCapture(await query.captureScalarFrame(frame, true))).statistics.histogram).toEqual(
     histogram(values).bins,
   );
@@ -203,7 +202,7 @@ test('resident Auto holds unusable frames and resumes with the entire interval a
     );
     const result = await query.readCapture(await query.captureScalarFrame(frame, true));
     effective(result, cpu);
-    expect(result.statistics).toMatchObject({ available: false, validCount: 0, numericRejectCount: 9 });
+    expect(result.statistics).toMatchObject({ available: false, validCount: 0, unavailableCount: 9 });
     expect(result.statistics.histogram).toEqual(new Uint32Array(64));
     expect(result.statistics.min).toBeUndefined();
   }
@@ -363,7 +362,7 @@ test('detached maps do not block native submission and map failure/disposal rele
   const { query, input } = await setup();
   let frame = query.acceptScalarFrame(await query.stageScalarFrame(input(oldValues), config(), identity()));
   const capture = await query.captureScalarFrame(frame);
-  expect(capture.byteLength).toBe(36);
+  expect(capture.byteLength).toBe(32);
   const prototype = Object.getPrototypeOf(frame.effective) as GPUBuffer,
     original = prototype.mapAsync;
   let release!: () => void;
@@ -388,7 +387,7 @@ test('detached maps do not block native submission and map failure/disposal rele
   const old = await pending;
   expect(old.identity.generation.tick).toBe(0);
   expect(query.stats.liveBuffers).toBe(3);
-  expect(query.stats.readbackBytes).toBe(36);
+  expect(query.stats.readbackBytes).toBe(32);
   await expect(query.readCapture(capture)).rejects.toThrow(/Stale/);
   maps.mockRejectedValueOnce(Error('Injected mapping failure'));
   await expect(query.readCapture(await query.captureScalarFrame(frame))).rejects.toThrow(/mapping failure/);

@@ -12,13 +12,7 @@ export type AmplitudeSelection = Readonly<{ kind: 'complex'; output: 'amplitude'
 export type FieldSelection = ScalarSelection | VelocitySelection | AmplitudeSelection;
 export type FieldRef<S extends FieldSelection = FieldSelection> = S & Readonly<{ object: string }>;
 export type AmplitudeUnit = 'dimensionless' | 'a0^-3/2';
-export type ScalarUnit =
-  | 'legacy-value'
-  | 'dimensionless'
-  | 'a0^-3/2'
-  | 'a0^-3'
-  | 'radian'
-  | 'world/scene-second';
+export type ScalarUnit = 'dimensionless' | 'a0^-3/2' | 'a0^-3' | 'radian' | 'world/scene-second';
 
 export type FieldLattice = Readonly<{ id: number; samples: number; frame: CompositionFrame }>;
 export type FieldReconstruction =

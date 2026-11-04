@@ -93,7 +93,7 @@ function lastCommand(worker: (typeof mocks.workers)[number]) {
 function descriptor(output: { object: string; kind: 'scalar'; output: 'value' }): FieldOutputDescriptor {
   return {
     ref: output,
-    units: 'legacy-value',
+    units: 'dimensionless',
     evaluation: 'sampled',
     lattice: { id: 7, samples: 17, frame: {} as FieldOutputDescriptor['lattice']['frame'] },
     reconstruction: { kind: 'component-bilinear', components: 1 },
@@ -278,7 +278,6 @@ describe('main mixed-field session boundary', () => {
           max: 1,
           validCount: 4,
           unavailableCount: 0,
-          numericRejectCount: 0,
         },
       };
       worker.reply({ kind: 'scalar-controls', session: id + 1, observation });
@@ -430,7 +429,6 @@ describe('main mixed-field session boundary', () => {
           flags: 1,
           kind: 1 as const,
           nativeValid: true,
-          numericReject: false,
         };
       worker.reply({
         kind: 'observation-result',
@@ -505,7 +503,6 @@ describe('main mixed-field session boundary', () => {
           threshold: 0.625,
           observation: {
             available: true,
-            numericReject: false,
             code: 0,
             center: 0.5,
             connectHigh: false,
@@ -560,7 +557,7 @@ describe('main mixed-field session boundary', () => {
           cell: [1, 2],
           ambiguity: 'high',
           threshold: Math.fround(0.2),
-          observation: { available: false, numericReject: false },
+          observation: { available: false },
         },
       });
       await expect(explicit).resolves.toMatchObject({ kind: 'cell', threshold: Math.fround(0.2) });

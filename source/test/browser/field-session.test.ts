@@ -252,9 +252,8 @@ test('mode switch retains authored paint and actual cell decisions without reset
     code: 'stale-basis',
   });
 });
-test('a value past the numeric limit is accepted, counted as rejected and shown unavailable', async () => {
-  const events: FieldSessionEvent[] = [],
-    session = await setup({ onEvent: (event) => events.push(event) }),
+test('a gain far past the old value limit is accepted and probed like any other value', async () => {
+  const session = await setup(),
     source = fixture();
   const first = await session.replace(source.document, source.workspace, false),
     output = first.outputs[0].descriptor;
@@ -262,13 +261,10 @@ test('a value past the numeric limit is accepted, counted as rejected and shown 
     { kind: 'patch-scalar-values', targets: ['moving'], patch: { gain: 2e6 } },
   ]);
   expect(edited.generation.document).toBe(first.generation.document + 1);
-  const rejected = () => {
-    const last = events.filter((event) => event.kind === 'scalar-controls').at(-1);
-    return last?.kind === 'scalar-controls' ? last.observation.statistics.numericRejectCount : 0;
-  };
-  await vi.waitFor(() => expect(rejected()).toBeGreaterThan(0));
-  // A probe still reports the rejected sample instead of fabricating a value.
-  await expect(session.gather(output.ref, output.lattice.id, [[0.5, 0.5]])).rejects.toThrow(/numeric/);
+  const { samples } = await session.gather(output.ref, output.lattice.id, [[0.5, 0.5]]);
+  const sample = samples[0];
+  expect(sample.nativeValid).toBe(true);
+  expect(Math.abs(sample.components[0])).toBeGreaterThan(1e6);
   const step = await session.advance();
   expect(step.generation).toEqual({ ...edited.generation, tick: 1 });
 });

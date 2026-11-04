@@ -12,7 +12,7 @@ export function displayFixture(
   method: CombineMethod = 'sum',
   residents: readonly ('painted' | 'custom')[] = [],
 ): PreparedFieldProgram {
-  const output = { nativeKind: 'scalar', units: 'legacy-value' } as const;
+  const output = { nativeKind: 'scalar', units: 'dimensionless' } as const;
   const instructions: FieldProgramInstruction[] = formulas.map((formula, i) => ({
     id: `native-${i}`,
     kind: 'native-scalar',

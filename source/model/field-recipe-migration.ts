@@ -104,7 +104,7 @@ export function migrateScalarRecipe(
           : {
               ...structuredClone(aggregate),
               kind: 'scalar',
-              units: 'legacy-value',
+              units: 'dimensionless',
               method: node.aggregate!.method,
               gain: node.aggregate!.gain,
               offset: node.aggregate!.offset,

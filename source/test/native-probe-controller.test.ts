@@ -45,7 +45,7 @@ function outputs(): FieldSessionOutput[] {
   return refs.map((ref) => ({
     descriptor: {
       ref,
-      units: 'legacy-value',
+      units: 'dimensionless',
       evaluation: 'analytic',
       lattice: { id: samples, samples, frame: identityCompositionFrame },
       outside: 'unavailable',
@@ -136,7 +136,7 @@ vi.mock('../runtime/field-session', () => ({
               cell: spec.cell,
               ambiguity: spec.ambiguity,
               threshold: wire.threshold,
-              observation: { available: true, numericReject: false, code: 5 },
+              observation: { available: true, code: 5 },
             }
           : {
               ...stamp,
@@ -146,7 +146,6 @@ vi.mock('../runtime/field-session', () => ({
                 flags: 1,
                 kind: 1,
                 nativeValid: i !== 2,
-                numericReject: false,
               })),
             };
       try {

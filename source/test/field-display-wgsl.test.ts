@@ -86,7 +86,7 @@ test('numeric validation-only locals never become display leaf membership', () =
   };
   const compute = prepareFieldWgsl({ ...prepared, program });
   const display = prepareFieldDisplayWgsl({ ...prepared, program }, 0);
-  expect(compute.code.slice(compute.code.indexOf('fn fp_job0'))).toContain('v2.rejected');
+  expect(compute.code.slice(compute.code.indexOf('fn fp_job0'))).toMatch(/v2/);
   expect(display.leaves.map((leaf) => leaf.object)).toEqual(['native-0']);
   expect(display.code.slice(display.code.indexOf('fn fp_display'))).not.toMatch(/v1|v2|atomic/);
   expect(display.code).toContain('result.leaves[0u]=FpDisplayLeaf(v0,p0.components,p0.valid)');
@@ -138,7 +138,7 @@ test('empty scalar roots have no attributed leaves and a valid WGSL result shape
   const display = prepareFieldDisplayWgsl(prepared, 0);
   expect(display.leaves).toEqual([]);
   expect(display.code).toContain('leaves:array<FpDisplayLeaf,1>');
-  expect(display.code).toContain('result.value=rootChecked;');
+  expect(display.code).toContain('result.value=v0;');
   expect(display.code).not.toContain('result.leaves[');
   expect(display.params).toEqual(prepareFieldWgsl(prepared).params);
 });

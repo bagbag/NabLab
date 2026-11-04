@@ -88,7 +88,7 @@ describe('shared native GPU field sampling contract', () => {
     expect([magnitude.projection, magnitude.outputKind, magnitude.scalar]).toEqual([4, 1, true]);
   });
 
-  it('rejects invalid spans and keeps zero-phase semantic holes distinct from numeric rejection', () => {
+  it('rejects invalid spans and keeps zero-phase semantic holes as unavailable', () => {
     const base = {
       root: rootSpan(8, FIELD_GPU_SAMPLE_ABI.complexKind, identityCompositionFrame, 7, 71),
       selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' } as const,
@@ -107,10 +107,9 @@ describe('shared native GPU field sampling contract', () => {
       }),
     ).toThrow(/span/);
 
-    // In WGSL, cx_phase returns valid=0 at the complex zero; that maps to flags=0, never reject=2.
+    // In WGSL, cx_phase returns valid=0 at the complex zero; that maps to flags=0.
     expect(fieldGpuSamplingWgsl).toContain('valid = phase.valid != 0u');
-    expect(fieldGpuSamplingWgsl).toContain('if (!valid) { return fg_unavailable(outputKind, false); }');
-    expect(fieldGpuSamplingWgsl).toContain('return fg_unavailable(outputKind, true);');
+    expect(fieldGpuSamplingWgsl).toContain('if (!valid) { return fg_unavailable(outputKind); }');
   });
 
   it('composes the sample ABI exactly once and exposes lattice plus bilinear query helpers', () => {

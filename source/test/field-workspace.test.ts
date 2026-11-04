@@ -500,7 +500,7 @@ const jointScalar = (id: string): ScalarFieldObject => ({
   offset: 0,
   producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
 });
-const jointAggregate = { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 } as const;
+const jointAggregate = { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 } as const;
 function jointDocument(
   scalarRoot = jointGroup(
     'field',
@@ -798,7 +798,7 @@ test('joint admission delegates dimensional compatibility and definition validit
   validateMainWorkspaceBindings(jointDocument(undefined, [dimensional]), state);
   const relabelled = {
     ...dimensional,
-    aggregate: { ...dimensional.aggregate!, units: 'legacy-value' },
+    aggregate: { ...dimensional.aggregate!, units: 'radian' },
   } as FieldGroupDefinition;
   expect(() => validateMainWorkspaceBindings(jointDocument(undefined, [relabelled]), state)).toThrow(
     /incompatible/,

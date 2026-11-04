@@ -63,7 +63,7 @@ function nativeDocument(formulas: readonly NativeInfluenceId[] = nativeInfluence
     kind: 'group',
     children: fields,
     memberMotion: { mode: 'still' },
-    aggregate: { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
   };
   const living: FieldGroupDefinition = {
     ...base('$living'),
@@ -281,7 +281,6 @@ test('all native formulas match their scalar oracles through the active field We
           const expectedRaw = formula.evaluate(localX, localY, inputTime, softness);
           const expected = gain * (expectedRaw + offset);
           expect(sample.kind).toBe(1);
-          expect(sample.numericReject).toBe(false);
           expect(sample.nativeValid).toBe(true);
           expect(sample.components[1]).toBe(0);
           expect(Number.isFinite(sample.components[0])).toBe(true);

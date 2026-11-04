@@ -62,7 +62,6 @@ function sample(
     flags,
     kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
     nativeValid: true,
-    numericReject: false,
     ...options,
   };
 }
@@ -188,7 +187,7 @@ test('rejects changed requests and mismatched output, lattice, or generation wit
   }
 });
 
-test('publishes invalid and numeric-rejected profile samples as gaps and records unavailable points', () => {
+test('publishes invalid profile samples as gaps and records unavailable points', () => {
   const linePlan = planFieldProbes(input({ probes: lineProbe() }));
   const profile = planFieldProbes(
     input({
@@ -199,9 +198,7 @@ test('publishes invalid and numeric-rejected profile samples as gaps and records
           index === 1
             ? sample(99, 0, { nativeValid: false })
             : index === 2
-              ? sample(3, FIELD_GPU_SAMPLE_ABI.nativeValid | FIELD_GPU_SAMPLE_ABI.numericReject, {
-                  numericReject: true,
-                })
+              ? sample(3, 0, { nativeValid: false })
               : sample(index === 0 ? 2 : index === 3 ? 4 : index),
         ),
       ),
@@ -215,11 +212,7 @@ test('publishes invalid and numeric-rejected profile samples as gaps and records
   const invalidPoint = planFieldProbes(
     input({
       probes: pointProbe(scalar, [0.3, 0.5], true),
-      gathered: gathered(pointPlan.requests[0], [
-        sample(10, FIELD_GPU_SAMPLE_ABI.nativeValid | FIELD_GPU_SAMPLE_ABI.numericReject, {
-          numericReject: true,
-        }),
-      ]),
+      gathered: gathered(pointPlan.requests[0], [sample(10, 0, { nativeValid: false })]),
     }),
   );
   expect(invalidPoint.acceptedGather).toBe(true);

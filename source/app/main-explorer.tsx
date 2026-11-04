@@ -168,7 +168,7 @@ function MainExplorer({
   const displayWorkspace = controller.displayWorkspace;
   const requestedPolicy = activeScalarPolicy(workspace);
   const capturedControls = requestedPolicy
-    ? controller.getEffectiveControls(requestedPolicy.output)
+    ? controller.getDisplayControls(requestedPolicy.output)
     : undefined;
   const capturedStatistics = capturedControls?.statistics;
   const activeMode = acceptedWorkspace.experiments.active;
@@ -638,7 +638,7 @@ function MainExplorer({
                       : ''
                   }`
                 : undefined,
-              status: controller.statusText,
+              status: controller.status.value,
             }}
           />
         </>

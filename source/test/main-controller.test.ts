@@ -89,7 +89,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
   return requested.map((output): FieldSessionOutput => ({
     descriptor: {
       ref: output,
-      units: 'legacy-value',
+      units: 'dimensionless',
       evaluation: 'analytic',
       lattice: { id: samples, samples, frame: identityCompositionFrame },
       reconstruction: { kind: 'component-bilinear', components: 1 },
@@ -254,7 +254,6 @@ vi.mock('../runtime/field-session', () => ({
         ambiguity,
         observation: {
           available: true,
-          numericReject: false,
           code: 5,
           corners: [1, 0, 1, 0],
           segmentCount: 2,
@@ -288,7 +287,6 @@ vi.mock('../runtime/field-session', () => ({
           flags: FIELD_GPU_SAMPLE_ABI.nativeValid,
           kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
           nativeValid: true,
-          numericReject: false,
         })),
       };
       await boundary.holdProbeGather;
@@ -314,7 +312,6 @@ vi.mock('../runtime/field-session', () => ({
           flags: FIELD_GPU_SAMPLE_ABI.nativeValid,
           kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
           nativeValid: true,
-          numericReject: false,
         })),
       };
       await boundary.holdGather;
@@ -463,7 +460,7 @@ function scalarControls(
     },
     revision,
     effective,
-    statistics: { available: true, validCount: 1, unavailableCount: 0, numericRejectCount: 0 },
+    statistics: { available: true, validCount: 1, unavailableCount: 0 },
   };
   boundary.onEvent?.({ kind: 'scalar-controls', observation });
 }
@@ -2576,7 +2573,7 @@ test('accepted structural edits add a source, add a group with a child, and rest
   const group = objectById(main.document.value.root, 'group-1');
   expect(group).toMatchObject({
     kind: 'group',
-    aggregate: { kind: 'scalar', method: 'sum', units: 'legacy-value' },
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless' },
     children: [],
   });
   expect(main.selectObject(group!.id)).toBe(true);
@@ -2664,8 +2661,8 @@ test('structural additions reject scenes with no compatible scalar output instea
   await controller.ready;
   await idle();
   const before = controller.document.value;
-  await expect(controller.addSource()).rejects.toThrow('No compatible legacy-value group');
-  await expect(controller.addGroup()).rejects.toThrow('No compatible legacy-value group');
+  await expect(controller.addSource()).rejects.toThrow('No compatible scalar group');
+  await expect(controller.addGroup()).rejects.toThrow('No compatible scalar group');
   expect(controller.document.value).toBe(before);
   expect(controller.canUndo).toBe(false);
 });

@@ -43,7 +43,7 @@ struct FgCellOutput {
   secondEnd: vec2<f32>,
 }
 struct FgSummaryControl { count: u32, _pad0: u32, _pad1: u32, _pad2: u32, }
-struct FgSummaryPartial { minimum: f32, maximum: f32, validCount: u32, unavailableCount: u32, numericRejectCount: u32, }
+struct FgSummaryPartial { minimum: f32, maximum: f32, validCount: u32, unavailableCount: u32, }
 struct FgSummaryBins { values: array<atomic<u32>, 64>, }
 
 @group(0) @binding(0) var<storage, read> fp_samples: array<FieldProgramSample>;
@@ -62,7 +62,6 @@ var<workgroup> fg_minimums: array<f32, 64>;
 var<workgroup> fg_maximums: array<f32, 64>;
 var<workgroup> fg_validCounts: array<u32, 64>;
 var<workgroup> fg_unavailableCounts: array<u32, 64>;
-var<workgroup> fg_rejectCounts: array<u32, 64>;
 
 fn fg_reduceLocal(lane: u32) {
   workgroupBarrier();
@@ -72,7 +71,6 @@ fn fg_reduceLocal(lane: u32) {
       fg_maximums[lane] = max(fg_maximums[lane], fg_maximums[lane + stride]);
       fg_validCounts[lane] += fg_validCounts[lane + stride];
       fg_unavailableCounts[lane] += fg_unavailableCounts[lane + stride];
-      fg_rejectCounts[lane] += fg_rejectCounts[lane + stride];
     }
     workgroupBarrier();
   }
@@ -96,7 +94,7 @@ fn fg_inspectCell() {
   let n = fg_sampling.n;
   if (fg_cellConfig.x >= n - 1u || fg_cellConfig.y >= n - 1u || (fg_sampling.projection == FG_PROJECTION_NATIVE
       && fg_sampling.nativeKind != FG_KIND_SCALAR)) {
-    fg_cellResult.header = vec4<u32>(FG_FLAG_NUMERIC_REJECT, 0u, 0u, 0u);
+    fg_cellResult.header = vec4<u32>(0u, 0u, 0u, 0u);
     fg_cellResult.center = 0.0;
     fg_cellResult.corners = vec4<f32>(0.0);
     fg_cellResult.firstStart = vec2<f32>(0.0); fg_cellResult.firstEnd = vec2<f32>(0.0);
@@ -109,14 +107,12 @@ fn fg_inspectCell() {
   let c = fg_lattice_projected(topLeft + n + 1u, fg_sampling);
   let d = fg_lattice_projected(topLeft + n, fg_sampling);
   let samples = array<FieldProgramSample, 4>(a, b, c, d);
-  var rejected = false;
   var available = true;
   for (var i = 0u; i < 4u; i++) {
-    rejected = rejected || (samples[i].flags & FG_FLAG_NUMERIC_REJECT) != 0u;
     available = available && (samples[i].flags & FG_FLAG_NATIVE_VALID) != 0u;
   }
-  if (rejected || !available) {
-    fg_cellResult.header = vec4<u32>(select(0u, FG_FLAG_NUMERIC_REJECT, rejected), 0u, 0u, 0u);
+  if (!available) {
+    fg_cellResult.header = vec4<u32>(0u, 0u, 0u, 0u);
     fg_cellResult.center = 0.0;
     fg_cellResult.corners = vec4<f32>(0.0);
     fg_cellResult.firstStart = vec2<f32>(0.0); fg_cellResult.firstEnd = vec2<f32>(0.0);
@@ -127,7 +123,7 @@ fn fg_inspectCell() {
   let decision = ms_cell(corners, fg_cellConfig.threshold, fg_cellConfig.ambiguity);
   if (!fg_finite(decision.center) || !fg_finite2(decision.first_start) || !fg_finite2(decision.first_end)
       || !fg_finite2(decision.second_start) || !fg_finite2(decision.second_end)) {
-    fg_cellResult.header = vec4<u32>(FG_FLAG_NUMERIC_REJECT, 0u, 0u, 0u);
+    fg_cellResult.header = vec4<u32>(0u, 0u, 0u, 0u);
     fg_cellResult.center = 0.0;
     fg_cellResult.corners = vec4<f32>(0.0);
     fg_cellResult.firstStart = vec2<f32>(0.0); fg_cellResult.firstEnd = vec2<f32>(0.0);
@@ -149,19 +145,16 @@ fn fg_summaryFirst(@builtin(local_invocation_id) local: vec3<u32>, @builtin(work
   var maximum = -FG_MAX_FINITE_F32;
   var validCount = 0u;
   var unavailableCount = 0u;
-  var rejectCount = 0u;
   if (index < fg_sampling.n * fg_sampling.n) {
     let sample = fg_lattice_projected(index, fg_sampling);
-    if ((sample.flags & FG_FLAG_NUMERIC_REJECT) != 0u) { rejectCount = 1u; }
-    else if ((sample.flags & FG_FLAG_NATIVE_VALID) == 0u) { unavailableCount = 1u; }
-    else if (!fg_finite(sample.components.x)) { rejectCount = 1u; }
+    if ((sample.flags & FG_FLAG_NATIVE_VALID) == 0u || !fg_finite(sample.components.x)) { unavailableCount = 1u; }
     else { minimum = sample.components.x; maximum = sample.components.x; validCount = 1u; }
   }
   fg_minimums[lane] = minimum; fg_maximums[lane] = maximum;
-  fg_validCounts[lane] = validCount; fg_unavailableCounts[lane] = unavailableCount; fg_rejectCounts[lane] = rejectCount;
+  fg_validCounts[lane] = validCount; fg_unavailableCounts[lane] = unavailableCount;
   fg_reduceLocal(lane);
   if (lane == 0u) {
-    fg_summaryOutputs[group.x] = FgSummaryPartial(fg_minimums[0], fg_maximums[0], fg_validCounts[0], fg_unavailableCounts[0], fg_rejectCounts[0]);
+    fg_summaryOutputs[group.x] = FgSummaryPartial(fg_minimums[0], fg_maximums[0], fg_validCounts[0], fg_unavailableCounts[0]);
   }
 }
 
@@ -173,23 +166,22 @@ fn fg_summaryReduce(@builtin(local_invocation_id) local: vec3<u32>, @builtin(wor
   var maximum = -FG_MAX_FINITE_F32;
   var validCount = 0u;
   var unavailableCount = 0u;
-  var rejectCount = 0u;
   if (index < fg_summaryControl.count) {
     let partial = fg_summaryInputs[index];
     minimum = partial.minimum; maximum = partial.maximum;
-    validCount = partial.validCount; unavailableCount = partial.unavailableCount; rejectCount = partial.numericRejectCount;
+    validCount = partial.validCount; unavailableCount = partial.unavailableCount;
   }
   fg_minimums[lane] = minimum; fg_maximums[lane] = maximum;
-  fg_validCounts[lane] = validCount; fg_unavailableCounts[lane] = unavailableCount; fg_rejectCounts[lane] = rejectCount;
+  fg_validCounts[lane] = validCount; fg_unavailableCounts[lane] = unavailableCount;
   fg_reduceLocal(lane);
   if (lane == 0u) {
-    fg_summaryOutputs[group.x] = FgSummaryPartial(fg_minimums[0], fg_maximums[0], fg_validCounts[0], fg_unavailableCounts[0], fg_rejectCounts[0]);
+    fg_summaryOutputs[group.x] = FgSummaryPartial(fg_minimums[0], fg_maximums[0], fg_validCounts[0], fg_unavailableCounts[0]);
   }
 }
 
-fn fg_histogram(id: vec3<u32>, continueInvalid: bool) {
+fn fg_histogram(id: vec3<u32>) {
   let range = fg_summaryInputs[0];
-  if ((!continueInvalid && range.numericRejectCount != 0u) || range.validCount == 0u) { return; }
+  if (range.validCount == 0u) { return; }
   let side = min(fg_sampling.n, 64u);
   let endpointCount = side * side;
   if (id.x >= endpointCount) { return; }
@@ -202,7 +194,7 @@ fn fg_histogram(id: vec3<u32>, continueInvalid: bool) {
     latticeY = u32(round(f32(y) * f32(fg_sampling.n - 1u) / f32(side - 1u)));
   }
   let sample = fg_lattice_projected(latticeY * fg_sampling.n + latticeX, fg_sampling);
-  if ((sample.flags & FG_FLAG_NATIVE_VALID) == 0u || (sample.flags & FG_FLAG_NUMERIC_REJECT) != 0u) { return; }
+  if ((sample.flags & FG_FLAG_NATIVE_VALID) == 0u) { return; }
   var bin = 0u;
   if (range.maximum > range.minimum) {
     let fraction = clamp((sample.components.x - range.minimum) / (range.maximum - range.minimum), 0.0, 0.99999994);
@@ -211,9 +203,9 @@ fn fg_histogram(id: vec3<u32>, continueInvalid: bool) {
   atomicAdd(&fg_summaryBins.values[bin], 1u);
 }
 @compute @workgroup_size(64)
-fn fg_summaryHistogram(@builtin(global_invocation_id) id: vec3<u32>) { fg_histogram(id, false); }
+fn fg_summaryHistogram(@builtin(global_invocation_id) id: vec3<u32>) { fg_histogram(id); }
 @compute @workgroup_size(64)
-fn fg_nativeHistogram(@builtin(global_invocation_id) id: vec3<u32>) { fg_histogram(id, true); }
+fn fg_nativeHistogram(@builtin(global_invocation_id) id: vec3<u32>) { fg_histogram(id); }
 @compute @workgroup_size(64)
 fn fg_packSummary(@builtin(local_invocation_id) id: vec3<u32>) {
   if (id.x == 0u) {
@@ -222,7 +214,6 @@ fn fg_packSummary(@builtin(local_invocation_id) id: vec3<u32>) {
     fg_statisticsOut.maximum = select(0.0, partial.maximum, partial.validCount != 0u);
     fg_statisticsOut.validCount = partial.validCount;
     fg_statisticsOut.unavailableCount = partial.unavailableCount;
-    fg_statisticsOut.numericRejectCount = partial.numericRejectCount;
   }
   fg_statisticsOut.histogram[id.x] = atomicLoad(&fg_summaryBins.values[id.x]);
 }
@@ -320,7 +311,7 @@ export type FieldGpuScalarFrameCapture = Readonly<{
   [scalarCaptureBrand]: true;
   identity: FieldGpuScalarFrameIdentity;
   revision: number;
-  byteLength: 36 | 292;
+  byteLength: 32 | 288;
 }>;
 declare const samplesCaptureBrand: unique symbol;
 export type FieldGpuSamplesCapture = Readonly<{ [samplesCaptureBrand]: true }>;
@@ -346,7 +337,6 @@ export type FieldGpuScalarFrameObservation = Readonly<{
     max?: number;
     validCount: number;
     unavailableCount: number;
-    numericRejectCount: number;
     histogram?: Uint32Array<ArrayBuffer>;
   }>;
 }>;
@@ -361,7 +351,6 @@ export type FieldGpuQueryStats = Readonly<{
 }>;
 export type FieldGpuCellObservation = Readonly<{
   available: boolean;
-  numericReject: boolean;
   code?: number;
   center?: number;
   connectHigh?: boolean;
@@ -456,11 +445,8 @@ function decodeCellObservation(bytes: ArrayBuffer): FieldGpuCellObservation {
   }
   const view = new DataView(bytes),
     flags = view.getUint32(0, true);
-  if ((flags & FIELD_GPU_SAMPLE_ABI.numericReject) !== 0) {
-    return Object.freeze({ available: false, numericReject: true });
-  }
   if ((flags & FIELD_GPU_SAMPLE_ABI.nativeValid) === 0) {
-    return Object.freeze({ available: false, numericReject: false });
+    return Object.freeze({ available: false });
   }
   const vector = (offset: number): FieldGpuPoint => [
     view.getFloat32(offset, true),
@@ -475,7 +461,6 @@ function decodeCellObservation(bytes: ArrayBuffer): FieldGpuCellObservation {
           : [[vector(48), vector(56)] as const, [vector(64), vector(72)] as const];
   return Object.freeze({
     available: true,
-    numericReject: false,
     code: view.getUint32(4, true),
     center: view.getFloat32(16, true),
     connectHigh: view.getUint32(8, true) !== 0,
@@ -1054,12 +1039,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       drop(control);
     }
   }
-  function assertNoNumericReject(samples: readonly FieldGpuSample[]) {
-    if (samples.some((sample) => sample.numericReject)) {
-      throw Error('GPU field query rejected a numeric contribution');
-    }
-  }
-
   function sampleChunkCapacity(): number {
     const bytesPerSample = FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
       alignment = device.limits.minStorageBufferOffsetAlignment,
@@ -1581,7 +1560,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
           );
           const bytes = await read(output!, points.length * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes);
           const samples = points.map((_, index) => readFieldGpuSample(bytes, index));
-          assertNoNumericReject(samples);
           if (samples.some((sample) => sample.kind !== prepared.outputKind)) {
             throw Error('GPU field query returned a mismatched projection kind');
           }
@@ -1650,9 +1628,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
               'query.observation',
             );
             const observation = decodeCellObservation(await read(result!, 80));
-            if (observation.numericReject) {
-              throw Error('GPU field cell query rejected a numeric contribution');
-            }
             return observation;
           }),
         );
@@ -1704,12 +1679,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
             const bytes = await read(output, FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
               view = new DataView(bytes);
             const validCount = view.getUint32(8, true),
-              unavailableCount = view.getUint32(12, true),
-              rejects = view.getUint32(16, true);
-            if (rejects !== 0) {
-              throw Error(`GPU field summary rejected ${rejects} numeric contribution(s)`);
-            }
-            const histogram = new Uint32Array(bytes.slice(20));
+              unavailableCount = view.getUint32(12, true);
+            const histogram = new Uint32Array(bytes.slice(FIELD_GPU_SCALAR_FRAME_ABI.statisticsHeaderBytes));
             return Object.freeze({
               available: validCount !== 0,
               ...(validCount ? { min: view.getFloat32(0, true), max: view.getFloat32(4, true) } : {}),
@@ -1942,7 +1913,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
           ...(validCount ? { min: view.getFloat32(16, true), max: view.getFloat32(20, true) } : {}),
           validCount,
           unavailableCount: view.getUint32(28, true),
-          numericRejectCount: view.getUint32(32, true),
           ...(token.byteLength === FIELD_GPU_SCALAR_FRAME_ABI.controlsWithHistogramBytes
             ? { histogram: new Uint32Array(bytes.slice(FIELD_GPU_SCALAR_FRAME_ABI.controlsBytes)) }
             : {}),

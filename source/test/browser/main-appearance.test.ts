@@ -141,6 +141,15 @@ test('Relief and Bloom change the picture, and Relief waits for a shading it can
     expect(controller.error.value).toBe('');
     return image();
   };
+  // The baseline must be the resized frame, not the first one drawn before the measured raster commits.
+  const canvas = host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
+  await expect
+    .poll(() => {
+      const { width, height } = controller.raster.value;
+      return width > 0 && canvas.width === width && canvas.height === height;
+    })
+    .toBe(true);
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const plain = image();
   const relief = await toggle('Relief', 'relief', true);
   expect(relief).not.toBe(plain);

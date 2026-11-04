@@ -118,3 +118,14 @@ test('version dispatch preserves the existing v1 decoder and rejects unsupported
   expect(() => decodeFieldRecipe(JSON.stringify(wire))).toThrow(/outside/);
   expect(() => decodeFieldRecipe('{')).toThrow();
 });
+
+test('a recipe saved with the retired legacy-value unit loads as dimensionless', () => {
+  const { document, workspace } = fixture();
+  const text = encodeFieldRecipe(document, workspace);
+  expect(text).toContain('"units":"dimensionless"');
+  const saved = text.replaceAll('"units":"dimensionless"', '"units":"legacy-value"');
+  expect(saved).not.toBe(text);
+  const decoded = decodeFieldRecipe(saved);
+  expect(encodeFieldRecipe(decoded.document, decoded.workspace)).toBe(text);
+  expect(decodeExplorerRecipe(saved).kind).toBe('field-v2');
+});

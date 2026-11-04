@@ -55,7 +55,7 @@ const group = (
   children,
   memberMotion: { mode: 'still' },
   aggregate:
-    gain === null ? null : { kind: 'scalar', units: 'legacy-value', method: 'sum', gain, offset: 0.5 },
+    gain === null ? null : { kind: 'scalar', units: 'dimensionless', method: 'sum', gain, offset: 0.5 },
 });
 async function setup(custom = false) {
   context = await createWebGpuContext();

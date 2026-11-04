@@ -451,7 +451,7 @@ test('structural history counts unapproved custom source bytes and keeps approve
     motion: { mode: 'still' },
     kind: 'group',
     memberMotion: { mode: 'still' },
-    aggregate: { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
     children: Array.from({ length: 5 }, (_, index) => customField(`custom-${index}`, code)),
   };
   history.record(parameter('Earlier entry'));

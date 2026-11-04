@@ -31,7 +31,7 @@ async function setup() {
   evaluators.push(evaluator);
   return { context, evaluator };
 }
-const scalar = { nativeKind: 'scalar', units: 'legacy-value' } as const;
+const scalar = { nativeKind: 'scalar', units: 'dimensionless' } as const;
 const vector = { nativeKind: 'vector', units: 'world/scene-second' } as const;
 const complex = { nativeKind: 'complex', units: 'dimensionless' } as const;
 const frame = () => ({ ...identityCompositionFrame });
@@ -186,7 +186,7 @@ test('actual mixed program stages scalar/vector/complex odd spans on the parent 
   const metadata = evaluator.candidateMetadata(token);
   expect(metadata.sampleCount).toBe(22);
   expect(metadata.roots.map((root) => root.sampleOffset)).toEqual([0, 9, 13]);
-  expect(metadata.sampleAbi).toMatchObject({ sampleStrideBytes: 16, nativeValid: 1, numericReject: 2 });
+  expect(metadata.sampleAbi).toMatchObject({ sampleStrideBytes: 16, nativeValid: 1 });
   const a = evaluator.candidateOutputSpan(token, 0),
     b = evaluator.candidateOutputSpan(token, 1),
     c = evaluator.candidateOutputSpan(token, 2);
@@ -197,10 +197,9 @@ test('actual mixed program stages scalar/vector/complex odd spans on the parent 
     components: [1, 0],
     kind: 1,
     nativeValid: true,
-    numericReject: false,
   });
   const velocity = await observe(context, b);
-  expect(velocity).toMatchObject({ kind: 2, nativeValid: true, numericReject: false });
+  expect(velocity).toMatchObject({ kind: 2, nativeValid: true });
   expect(velocity.components[0]).toBeCloseTo(0.5, 6);
   expect(velocity.components[1]).toBeCloseTo(0, 6);
   expect(await observe(context, c)).toMatchObject({ components: [2, -1], kind: 3, nativeValid: true });
@@ -238,7 +237,7 @@ test('actual Gaussian native frame stage and stage give the same accepted sample
     strictSamples.push(await observe(context, evaluator.committedOutput(0), index));
   }
   expect(nativeSamples).toEqual(strictSamples);
-  expect(nativeSamples.every((sample) => sample.nativeValid && !sample.numericReject)).toBe(true);
+  expect(nativeSamples.every((sample) => sample.nativeValid)).toBe(true);
 });
 
 test('parameter and small metadata snapshots survive immediate mutation; pose/clock/coefficient/grid edits reuse the exact program pipeline', async () => {
@@ -624,7 +623,6 @@ test('native flags and shared requests stay separate: exact zero complex amplitu
   expect(metadata.outputBufferByteLength).toBe(22 * 16);
   const sample = await observe(context, evaluator.candidateOutputSpan(token, 2));
   expect(sample.nativeValid).toBe(true);
-  expect(sample.numericReject).toBe(false);
   expect(sample.flags).toBe(1);
   expect(sample.components[0]).toBeCloseTo(0, 6);
   expect(sample.components[1]).toBeCloseTo(0, 6);

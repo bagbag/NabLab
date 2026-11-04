@@ -1095,7 +1095,7 @@ test('source strength slider groups focused edits and closes history on blur or 
   expect(controller.canUndo).toBe(false);
 });
 
-test('a gain past the numeric limits shows unavailable pixels and a message, and Undo restores the picture', async () => {
+test('a gain of 2e6 renders without blank patches or a message, Auto adapts, and Undo restores the picture', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -1125,11 +1125,17 @@ test('a gain past the numeric limits shows unavailable pixels and a message, and
     const context = scratch.getContext('2d')!;
     context.drawImage(image, 0, 0);
     const pixels = context.getImageData(340, 200, 520, 480).data;
-    let hash = 2166136261;
+    let hash = 2166136261,
+      blank = 0;
     for (const byte of pixels) {
       hash = Math.imul(hash ^ byte, 16777619);
     }
-    return hash;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === 16 && pixels[i + 1] === 23 && pixels[i + 2] === 37) {
+        blank++;
+      }
+    }
+    return { hash, blank };
   };
   const before = await picture();
   const levelOf = () => controller.effectiveControls.value.values().next().value?.threshold;
@@ -1139,15 +1145,17 @@ test('a gain past the numeric limits shows unavailable pixels and a message, and
   await controller.edit([{ kind: 'patch-scalar-values', targets: [fields[0].id], patch: { gain: 2e6 } }]);
   expect(gainOf()).toBe(2e6);
   expect(controller.error.value).toBe('');
-  await expect.poll(() => controller.statusText).toMatch(/samples past the value limits show as unavailable/);
-  expect(await picture()).not.toBe(before);
+  await expect.poll(levelOf).not.toBe(level);
+  const during = await picture();
+  expect(during.hash).not.toBe(before.hash);
+  expect(during.blank).toBeLessThanOrEqual(before.blank);
+  expect(controller.status.value).toBe('Ready');
 
   namedButton('Undo').click();
   await expect.poll(() => gainOf()).toBe(fields[0].gain);
-  await expect.poll(() => controller.statusText).toBe('Ready');
   // The auto level snaps back with the field instead of staying smoothed toward the huge values.
   await expect.poll(levelOf).toBe(level);
-  expect(await picture()).toBe(before);
+  expect(await picture()).toEqual(before);
 });
 
 test('main Open recipe stages a real file before replacing the accepted document', async () => {

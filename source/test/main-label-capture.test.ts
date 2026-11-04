@@ -34,7 +34,7 @@ function publication(): FieldSessionCommit {
       {
         descriptor: {
           ref: output,
-          units: 'legacy-value',
+          units: 'dimensionless',
           evaluation: 'analytic',
           lattice: { id: 17, samples: 17, frame: identityCompositionFrame },
           reconstruction: { kind: 'component-bilinear', components: 1 },
@@ -106,7 +106,6 @@ vi.mock('../runtime/field-session', () => ({
           flags: 1,
           kind: 'scalar',
           nativeValid: true,
-          numericReject: false,
         })),
       };
       await boundary.hold;

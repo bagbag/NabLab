@@ -1028,9 +1028,7 @@ async function flushRecording(stream: RecordingStream): Promise<void> {
             throw Error('Recording capture returned a non-scalar sample');
           }
           const value =
-            sample.nativeValid && !sample.numericReject && Number.isFinite(sample.components[0])
-              ? sample.components[0]
-              : null;
+            sample.nativeValid && Number.isFinite(sample.components[0]) ? sample.components[0] : null;
           return Object.freeze({
             sequence: entry.sequence,
             generation: Object.freeze({ ...entry.generation }),

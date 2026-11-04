@@ -66,7 +66,6 @@ export type ExperimentReferences = Readonly<{
 }>;
 
 const scalarUnits: readonly ScalarUnit[] = [
-  'legacy-value',
   'dimensionless',
   'a0^-3/2',
   'a0^-3',
@@ -143,7 +142,7 @@ function outputUnits(
   }
   if (node.kind === 'field') {
     if (ref.kind === 'scalar' && ref.output === 'value') {
-      return 'legacy-value';
+      return 'dimensionless';
     }
     throw Error(`Object '${node.id}' exposes scalar value, not '${ref.output}'`);
   }
@@ -263,7 +262,7 @@ export function validateFieldDocument(
           validateScalarAggregate(aggregate);
           if (
             !scalarUnits.includes(aggregate.units) ||
-            (aggregate.method === 'product' && !['legacy-value', 'dimensionless'].includes(aggregate.units))
+            (aggregate.method === 'product' && aggregate.units !== 'dimensionless')
           ) {
             throw Error('Unsupported scalar reduction units');
           }

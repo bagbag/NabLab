@@ -417,7 +417,7 @@ function mixedDocument(): FieldDocument {
   };
   const scalarRoot: FieldGroupDefinition = {
     ...group('scalar-root', [scalar]),
-    aggregate: { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
   };
   const flow: FieldObjectDefinition = {
     ...scalarObjectDefaults('flow'),

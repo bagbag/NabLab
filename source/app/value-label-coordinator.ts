@@ -177,7 +177,7 @@ export class ValueLabelCoordinator {
       }
       this.labels.value = pending.plan.positions.flatMap((position, index) => {
         const sample = capture.samples[index];
-        return sample.nativeValid && !sample.numericReject && Number.isFinite(sample.components[0])
+        return sample.nativeValid && Number.isFinite(sample.components[0])
           ? [{ ...position, value: sample.components[0] }]
           : [];
       });

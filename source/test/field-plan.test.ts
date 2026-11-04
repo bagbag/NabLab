@@ -62,7 +62,7 @@ const scalarAggregate = (
   group(
     '$scalar',
     children,
-    { kind: 'scalar', method, units: 'legacy-value', gain: 0.75, offset: 0.125 },
+    { kind: 'scalar', method, units: 'dimensionless', gain: 0.75, offset: 0.125 },
     enabled,
   );
 const orbital = (id: string, coefficient: readonly [number, number] = [1, 0]): FieldObjectDefinition => ({
@@ -169,8 +169,8 @@ describe('production mixed field plan', () => {
         refs,
       );
       expect(program.roots).toHaveLength(1);
-      expect(program.roots[0].nativeOutput).toEqual({ nativeKind: 'scalar', units: 'legacy-value' });
-      expect(program.requests[0].outputUnits).toBe('legacy-value');
+      expect(program.roots[0].nativeOutput).toEqual({ nativeKind: 'scalar', units: 'dimensionless' });
+      expect(program.requests[0].outputUnits).toBe('dimensionless');
       expect(program.instructions.filter((entry) => entry.kind === 'native-scalar')).toHaveLength(
         leafCount(converted.root),
       );
@@ -219,7 +219,7 @@ describe('production mixed field plan', () => {
       { samples: 64, frame },
     );
     expect(program.roots.map((root) => [root.object, root.samples, root.nativeOutput])).toEqual([
-      ['$scalar', 23, { nativeKind: 'scalar', units: 'legacy-value' }],
+      ['$scalar', 23, { nativeKind: 'scalar', units: 'dimensionless' }],
       ['wind', 17, { nativeKind: 'vector', units: 'world/scene-second' }],
       ['$coherent', 19, { nativeKind: 'complex', units: 'a0^-3/2' }],
       ['$incoherent', 21, { nativeKind: 'scalar', units: 'dimensionless' }],
@@ -314,14 +314,14 @@ describe('production mixed field plan', () => {
         group('negative-parent', [scalar('radial', 'radialWave', true, -3, -11)], {
           kind: 'scalar',
           method: 'sum',
-          units: 'legacy-value',
+          units: 'dimensionless',
           gain: -0.25,
           offset: 23,
         }),
         group(
           'disabled-parent',
           [scalar('hidden', 'reverseWave')],
-          { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+          { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
           false,
         ),
       ]),
@@ -443,7 +443,7 @@ describe('production mixed field plan', () => {
     const zeroIndex = program.instructions.findIndex((item) => item.kind === 'typed-zero');
     expect(program.instructions[zeroIndex]).toMatchObject({
       id: 'off-first',
-      output: { nativeKind: 'scalar', units: 'legacy-value' },
+      output: { nativeKind: 'scalar', units: 'dimensionless' },
       nativeSelection: { kind: 'scalar', output: 'value' },
     });
     expect(program.instructions.some((item) => item.id === 'hidden' || item.id === 'off-group')).toBe(false);
@@ -590,12 +590,12 @@ describe('production mixed field plan', () => {
     const nativeReduction = group(
       'hidden-reduction',
       [scalar('hidden-native', 'blob', true, 2_000_000), scalar('hidden-sibling')],
-      { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+      { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
     );
     const customReduction = group(
       'custom-reduction',
       [scalar('native-next-to-custom'), scalar('unactivated-reduction-input', 'custom')],
-      { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+      { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
     );
     const doc = document([
       scalarAggregate([scalar('visible')]),
@@ -624,7 +624,7 @@ describe('production mixed field plan', () => {
     const hiddenReduction = group('nested-reduction', [scalar('nested-native'), scalar('nested-sibling')], {
       kind: 'scalar',
       method: 'sum',
-      units: 'legacy-value',
+      units: 'dimensionless',
       gain: 1,
       offset: 0,
     });

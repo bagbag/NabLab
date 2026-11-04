@@ -58,7 +58,6 @@ test('Sources structure controls add a nested subtree and remove/restore it thro
   const structureControls = host.querySelector('[aria-label="Source structure"]');
   expect(structureControls).not.toBeNull();
   const beforeSourceIds = new Set(descendants(controller.acceptedView.document.root).map(({ id }) => id));
-  await expect.poll(() => controller.busy.value).toBe(true);
   const addSource = namedButton('Add source');
   expect(addSource.disabled).toBe(false);
   addSource.click();

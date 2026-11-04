@@ -39,7 +39,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
     .map((ref) => ({
       descriptor: {
         ref,
-        units: 'legacy-value',
+        units: 'dimensionless',
         evaluation: 'analytic',
         lattice: { id: samples, samples, frame: identityCompositionFrame },
         outside: 'unavailable',

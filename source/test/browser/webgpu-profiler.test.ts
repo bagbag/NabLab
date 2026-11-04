@@ -15,7 +15,7 @@ const generation: FieldGeneration = { session: 1, document: 1, tick: 1 };
 
 function nativeProgram(): PreparedFieldProgram {
   const frame = { ...identityCompositionFrame },
-    output = { nativeKind: 'scalar', units: 'legacy-value' } as const;
+    output = { nativeKind: 'scalar', units: 'dimensionless' } as const;
   return {
     program: {
       branch: 'living',

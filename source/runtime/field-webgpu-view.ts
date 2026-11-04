@@ -525,7 +525,6 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
 
 const fieldViewPassesWgsl = `
 const VIEW_NATIVE_VALID = ${FIELD_GPU_SAMPLE_ABI.nativeValid}u;
-const VIEW_NUMERIC_REJECT = ${FIELD_GPU_SAMPLE_ABI.numericReject}u;
 const VIEW_VECTOR_KIND = ${FIELD_GPU_SAMPLE_ABI.vectorKind}u;
 ${marchingSquaresWgsl}\n${viewWgsl}\n${flowWgsl}`;
 export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWgsl}`;
@@ -533,7 +532,7 @@ export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWg
 // Source colors and Wave phase read the leaves anyway, so the center value comes from the same evaluation.
 const artValueWgsl = /* wgsl */ `
 fn art_value(pixel:vec2<f32>)->ArtValue {
- let v=fp_art(v_world(pixel)); return ArtValue(v.components,v.valid!=0u&&v.rejected==0u);
+ let v=fp_art(v_world(pixel)); return ArtValue(v.components,v.valid!=0u);
 }`;
 const artScalarWgsl = /* wgsl */ `
 ${artValueWgsl}
@@ -542,8 +541,7 @@ fn art_center(pixel:vec2<f32>)->ArtCenter { return ArtCenter(art_value(pixel),vi
 const artProjectedWgsl = /* wgsl */ `
 fn art_sample(pixel:vec2<f32>)->FieldProgramSample {
  let v=fp_art(v_world(pixel));
- let flags=select(select(0u,VIEW_NATIVE_VALID,v.valid!=0u),VIEW_NUMERIC_REJECT,v.rejected!=0u);
- return FieldProgramSample(v.components,flags,viewSampling.nativeKind);
+ return FieldProgramSample(v.components,select(0u,VIEW_NATIVE_VALID,v.valid!=0u),viewSampling.nativeKind);
 }
 fn art_projected(raw:FieldProgramSample)->ArtValue {
  let p=fg_project(raw,viewNumeric); return ArtValue(p.components,v_valid(p));
@@ -552,8 +550,7 @@ fn art_value(pixel:vec2<f32>)->ArtValue { return art_projected(art_sample(pixel)
 fn art_center(pixel:vec2<f32>)->ArtCenter {
  let raw=art_sample(pixel); let value=fg_project(raw,viewSampling); let numeric=fg_project(raw,viewNumeric);
  var color=view.background;
- if(((raw.flags|value.flags|numeric.flags)&VIEW_NUMERIC_REJECT)!=0u) { color=v_unavailable_sample(); }
- else if(v_valid(raw)) {
+ if(v_valid(raw)) {
   if(view.controls.x==3u && any(raw.components!=vec2<f32>(0.0)) && v_valid(value) && v_valid(numeric)) {
    let strength=clamp((numeric.components.x-view.density.x)/(view.density.y-view.density.x),0.0,1.0);
    color=mix(color,v_cyclic(value.components.x),strength);
@@ -566,7 +563,7 @@ const artCenterFromDisplay = /* wgsl */ `
 ${artValueWgsl}
 fn art_center(pixel:vec2<f32>)->ArtCenter {
  let evaluated=fp_display(v_world(pixel)); let v=evaluated.value;
- return ArtCenter(ArtValue(v.components,v.valid!=0u&&v.rejected==0u),v_source_colors_of(evaluated));
+ return ArtCenter(ArtValue(v.components,v.valid!=0u),v_source_colors_of(evaluated));
 }`;
 
 function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
@@ -637,9 +634,8 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
   const lines = diagnostic.members.flatMap((member, index) => [
     `var contribution${index}=evaluated.leaves[${member.leafIndex}u].value;`,
     ...member.groupGainWords.map(
-      (word) => `contribution${index}=fp_modify(contribution${index},fp_f(${word}u),0.0,false);`,
+      (word) => `contribution${index}=fp_modify(contribution${index},fp_f(${word}u),0.0);`,
     ),
-    `if(contribution${index}.rejected!=0u) { return v_unavailable_sample(); }`,
     `if(contribution${index}.valid==0u) { return view.background; }`,
     `state=sc_add(state,contribution${index}.components.x,viewSourceColors[${index}u].xyz,${index}u,mode);`,
   ]);
@@ -650,7 +646,6 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
 @group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
 ${artCenterFromDisplay}
 fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
- if(evaluated.value.rejected!=0u) { return v_unavailable_sample(); }
  if(evaluated.value.valid==0u) { return view.background; }
  let mode=(view.controls.z>>8u)&7u;
  var state=sc_begin(mode);

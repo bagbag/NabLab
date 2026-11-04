@@ -9,7 +9,6 @@ export const FIELD_GPU_SAMPLE_ABI = Object.freeze({
   flagsByteOffset: 8,
   kindByteOffset: 12,
   nativeValid: 1,
-  numericReject: 2,
   scalarKind: 1,
   vectorKind: 2,
   complexKind: 3,
@@ -21,19 +20,18 @@ export const fieldProgramSampleWgsl =
 /** Query-owned scalar state borrowed by views; EMA targets and elapsed time stay private. */
 export const FIELD_GPU_SCALAR_FRAME_ABI = Object.freeze({
   effectiveBytes: 16,
-  statisticsHeaderBytes: 20,
+  statisticsHeaderBytes: 16,
   histogramBinCount: 64,
-  statisticsBytes: 276,
-  controlsBytes: 36,
-  controlsWithHistogramBytes: 292,
+  statisticsBytes: 272,
+  controlsBytes: 32,
+  controlsWithHistogramBytes: 288,
   effective: Object.freeze({ threshold: 0, minimum: 4, maximum: 8, step: 12 }),
   statistics: Object.freeze({
     minimum: 0,
     maximum: 4,
     validCount: 8,
     unavailableCount: 12,
-    numericRejectCount: 16,
-    histogram: 20,
+    histogram: 16,
   }),
 });
 
@@ -44,7 +42,7 @@ struct FieldScalarEffective {
 }
 struct FieldScalarStatistics {
   minimum: f32, maximum: f32,
-  validCount: u32, unavailableCount: u32, numericRejectCount: u32,
+  validCount: u32, unavailableCount: u32,
   histogram: array<u32, ${FIELD_GPU_SCALAR_FRAME_ABI.histogramBinCount}>,
 }`;
 
@@ -79,7 +77,6 @@ export type FieldGpuSample = Readonly<{
   flags: number;
   kind: FieldGpuSampleKind;
   nativeValid: boolean;
-  numericReject: boolean;
 }>;
 
 /** Decodes one bounded observation from the whole returned buffer, including odd-n root offsets. */
@@ -97,7 +94,7 @@ export function readFieldGpuSample(buffer: ArrayBuffer, sampleIndex = 0): FieldG
     flags = view.getUint32(base + abi.flagsByteOffset, true),
     kind = view.getUint32(base + abi.kindByteOffset, true);
   if (
-    (flags & ~(abi.nativeValid | abi.numericReject)) !== 0 ||
+    (flags & ~abi.nativeValid) !== 0 ||
     (kind !== abi.scalarKind && kind !== abi.vectorKind && kind !== abi.complexKind)
   ) {
     throw Error('Invalid field sample flags/kind');
@@ -106,15 +103,12 @@ export function readFieldGpuSample(buffer: ArrayBuffer, sampleIndex = 0): FieldG
     view.getFloat32(base + abi.componentsByteOffset, true),
     view.getFloat32(base + abi.componentsByteOffset + 4, true),
   ] as const;
-  const nativeValid = (flags & abi.nativeValid) !== 0;
-  if (nativeValid && !components.every(Number.isFinite)) {
-    throw Error('A valid native field sample must have finite components');
-  }
+  // Overflow reaches here as a valid inf or NaN; consumers see it as no value rather than a throw.
+  const nativeValid = (flags & abi.nativeValid) !== 0 && components.every(Number.isFinite);
   return {
     components,
     flags,
     kind: kind as FieldGpuSampleKind,
     nativeValid,
-    numericReject: (flags & abi.numericReject) !== 0,
   };
 }

@@ -97,14 +97,12 @@ vi.mock('../runtime/field-webgpu-queries', async () => {
           return false;
         }
         const index = render.appendCount++,
-          rejected = index > 0 && index % 13 === 0,
-          unavailable = !rejected && index > 0 && index % 11 === 0;
+          unavailable = index > 0 && (index % 13 === 0 || index % 11 === 0);
         ring.pending.push({
-          components: [rejected || unavailable ? 0 : index + 0.25, 0],
-          flags: rejected ? 2 : unavailable ? 0 : 1,
+          components: [unavailable ? 0 : index + 0.25, 0],
+          flags: unavailable ? 0 : 1,
           kind: 1,
-          nativeValid: !rejected && !unavailable,
-          numericReject: rejected,
+          nativeValid: !unavailable,
         });
         return true;
       };

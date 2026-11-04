@@ -37,11 +37,11 @@ code until each step lands.
 - **One update path** (fx-3ol). A playing or edited view never waits on the GPU, because Firefox answers GPU
   completion on a fixed 100 ms timer. The CPU admits what it can know: document validity, compile, descriptor
   limits and custom values it computed itself. Nothing checks numeric values (fx-i9w): a huge value simply
-  renders, and Undo restores the picture; this replaces the unavailable pixels and message until fx-6tq lands.
-  `valid` still marks where a field has no value. GPU validation errors and device loss are the only GPU-side
-  failure boundary. Paused inspection and probes may wait, since a person asked. Stateful grid solvers need
-  their own answer before they ship (fx-0ll). Strict admission below is retired in slices (fx-5ec: edit waits
-  and error scopes gone; fx-6tq: the rest).
+  renders, and Undo restores the picture. `valid` still marks where a field has no value (outside a painted
+  frame, disabled, undefined phase). GPU validation errors and device loss are the only GPU-side failure
+  boundary. Paused inspection and probes may wait, since a person asked. Stateful grid solvers need their own
+  answer before they ship (fx-0ll). Strict admission below is retired in slices (fx-5ec: edit waits and error
+  scopes gone; fx-6tq: the rest).
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
   contours stay put under pan, zoom and resize.
 - **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
@@ -85,14 +85,14 @@ code until each step lands.
   The control lives in the Engine section of X-ray and has one control per scalar side while comparing. X-ray
   always shows real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
-  emission beside `fp_display`: no leaf writes, and it keeps the rejected check and forced unavailable result.
-  `fields/field-art.wgsl` holds the shared sample and shade path in `field_art_fragment`, composed with
-  `art_value(pixel)` and `art_center(pixel)` over device pixels, returning components and validity. Slope is
-  always the fine derivative of the projected value, taken at the top level of the entry before any return,
-  and is unknown where validity changes within the pixel quad. Source colors and Wave phase use the art
-  fragment and keep per-leaf evaluation. Vector and complex roots draw through it too, with lines reading the
-  numeric projection; scalar Direction takes its gradient from the fine slope. The worker builds this display
-  for every root and a view request requires it, so art is the only shading path.
+  emission beside `fp_display`: no leaf writes, and it returns the root value as is. `fields/field-art.wgsl`
+  holds the shared sample and shade path in `field_art_fragment`, composed with `art_value(pixel)` and
+  `art_center(pixel)` over device pixels, returning components and validity. Slope is always the fine
+  derivative of the projected value, taken at the top level of the entry before any return, and is unknown
+  where validity changes within the pixel quad. Source colors and Wave phase use the art fragment and keep
+  per-leaf evaluation. Vector and complex roots draw through it too, with lines reading the numeric
+  projection; scalar Direction takes its gradient from the fine slope. The worker builds this display for
+  every root and a view request requires it, so art is the only shading path.
 - **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope
@@ -302,10 +302,12 @@ numeric status or summary: edits, custom sources and advances alike take residen
 policy into rendering without a wait, including advances that step Flow tracers (fx-ai1). Undo and Redo reset
 the Auto policy's smoothing so the level and range return with the restored picture. Independent captured
 staging supplies controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump.
-The control read is sampled, one in flight per output, so a status note or the dock can show the previous
-frame until the next command. The status line adds the rejected count from those controls ("N samples past the
-value limits show as unavailable"). Strict authored/custom/stateful staging is retired in fx-6tq. Sustained
-presentation and enabled-layer costs remain tracked on the project board.
+The control read is sampled, one in flight per output, so the dock can show the previous frame until the next
+command. After an edit the controller keeps the last controls for display only (dock and value-label width)
+while the lattice and policy revision match, so Threshold and Observed hold their values through a drag
+(`getDisplayControls`); recipe snapshots and the status text read only controls for the exact document. Strict
+authored/custom/stateful staging is retired in fx-6tq. Sustained presentation and enabled-layer costs remain
+tracked on the project board.
 
 The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; the active mixed-field parity
 tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
@@ -334,17 +336,17 @@ changes update numeric inputs without recompiling shaders. Adding or removing a 
 kind changes the generated program, so it compiles anew.
 
 The user's rule, 2026-11-04: we don't need to protect against unrealistic inputs. Code and tests carry no
-guards for them. Field programs check a result for finiteness where they produce a value, not before each
-step: guards on every sum and product made Metal compile for up to tens of seconds, because its compiler
-inlines them at each call site (`fx-re4.22`).
+guards for them. Field programs check nothing numeric (fx-i9w): no finiteness test, no 1e6 limit. Guards on
+every sum and product made Metal compile for up to tens of seconds, because its compiler inlines them at each
+call site (`fx-re4.22`). Overflow arrives as a valid inf or NaN; the query kernels and `readFieldGpuSample`
+read a non-finite sample as no value, so statistics and Auto stay finite.
 
 For admitted built-in stateless animation, the new main submits without a per-frame CPU numeric
-acceptance/readback barrier. Invalid samples remain unavailable and are reported through captured diagnostics;
-they do not roll back or pause the whole native scene. Authored transactions, custom evaluation, evolving
-state, GPU validation errors and device loss retain their failure boundaries. Submission acknowledgements name
-accepted generation/poses and descriptors; captured observations carry their own generation/time and cannot
-advance or rewind the scene clock. This is implemented in the working main candidate, not a full-release or
-presentation-throughput claim.
+acceptance/readback barrier. Invalid samples remain unavailable; they do not roll back or pause the whole
+native scene. Authored transactions, custom evaluation, evolving state, GPU validation errors and device loss
+retain their failure boundaries. Submission acknowledgements name accepted generation/poses and descriptors;
+captured observations carry their own generation/time and cannot advance or rewind the scene clock. This is
+implemented in the working main candidate, not a full-release or presentation-throughput claim.
 
 The execution session is the sole scene publication boundary: definitions, required roots, poses/time, family
 state/serials, effective lattices and generation become visible together. Family adapters prepare candidates

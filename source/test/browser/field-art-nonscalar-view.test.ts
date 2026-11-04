@@ -343,7 +343,7 @@ function blobDocument(): FieldDocument {
       children,
       memberMotion: { mode: 'still' },
       aggregate: aggregate
-        ? { kind: 'scalar', units: 'legacy-value', method: 'sum', gain: 1, offset: 0 }
+        ? { kind: 'scalar', units: 'dimensionless', method: 'sum', gain: 1, offset: 0 }
         : null,
     }) as FieldGroupDefinition;
   const painted: ScalarFieldObject = {

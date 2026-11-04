@@ -22,7 +22,7 @@ import type {
 } from '../runtime/field-plan';
 import { FIELD_WGSL_ABI, prepareFieldWgsl } from '../runtime/field-wgsl';
 
-const scalar = { nativeKind: 'scalar', units: 'legacy-value' } as const;
+const scalar = { nativeKind: 'scalar', units: 'dimensionless' } as const;
 const velocity = { nativeKind: 'vector', units: 'world/scene-second' } as const;
 const amplitude = { nativeKind: 'complex', units: 'a0^-3/2' } as const;
 const producer: OrbitalProducer = {
@@ -174,13 +174,12 @@ test('one mixed program reuses exact libraries and materializes only root-major 
   expect(prepared.code).not.toMatch(/texture_|@fragment|@vertex|flow_integrate|flow_reset/);
   expect(prepared.code.match(/@binding\(/g)).toHaveLength(4);
   expect(prepared.code).toContain('components: vec2<f32>, flags: u32, kind: u32');
-  expect(prepared.code).toContain('(value.valid*1u)|(value.rejected*2u)');
+  expect(prepared.code).toContain('value.valid*1u,');
   expect(prepared.code.indexOf(fieldProgramSampleWgsl)).toBe(
     prepared.code.lastIndexOf(fieldProgramSampleWgsl),
   );
   expect(FIELD_WGSL_ABI).toMatchObject({
     nativeValid: 1,
-    numericReject: 2,
     scalarKind: 1,
     vectorKind: 2,
     complexKind: 3,
@@ -200,17 +199,17 @@ test('shared 16-byte readback decodes odd-n native-root bases and intrinsic vali
     flags: 1,
     kind: 3,
     nativeValid: true,
-    numericReject: false,
   });
-  view.setUint32(base + 16 + 8, FIELD_GPU_SAMPLE_ABI.numericReject, true);
+  view.setUint32(base + 16 + 8, FIELD_GPU_SAMPLE_ABI.nativeValid, true);
   view.setUint32(base + 16 + 12, FIELD_GPU_SAMPLE_ABI.scalarKind, true);
-  expect(readFieldGpuSample(buffer, 10)).toMatchObject({ nativeValid: false, numericReject: true });
+  view.setFloat32(base + 16, Infinity, true);
+  expect(readFieldGpuSample(buffer, 10)).toMatchObject({ nativeValid: false });
   expect(() => readFieldGpuSample(buffer, 11)).toThrow(/outside/);
   view.setUint32(base + 8, 8, true);
   expect(() => readFieldGpuSample(buffer, 9)).toThrow(/flags/);
   view.setUint32(base + 8, 1, true);
   view.setFloat32(base, NaN, true);
-  expect(() => readFieldGpuSample(buffer, 9)).toThrow(/finite/);
+  expect(readFieldGpuSample(buffer, 9).nativeValid).toBe(false);
 });
 
 test('integer seed and orbital headers preserve their word bits and exact accepted 80-byte records', () => {
@@ -430,7 +429,7 @@ test('signed reference phase is numeric and zero-phase semantic missing remains 
   expect(b.code).toBe(a.code);
   expect(b.params).not.toEqual(a.params);
   expect(a.code).toContain('let o2_0=fp_phase(v0)');
-  expect(a.code).toContain('phase.valid, 0u');
+  expect(a.code).toContain('phase.valid)');
 });
 
 test('velocity magnitude retains its units and analytic waves use scene seconds while native waves use the existing wrapped clock', () => {
@@ -478,7 +477,7 @@ test('velocity magnitude retains its units and analytic waves use scene seconds 
   const result = prepareFieldWgsl(source),
     floats = new Float32Array(result.params.buffer);
   expect(result.code).toContain('let o1_0=fp_magnitude(v0)');
-  expect(result.code).toContain('v1=fp_modify(v1,fp_f(13u),fp_f(14u),false)');
+  expect(result.code).toContain('v1=fp_modify(v1,fp_f(13u),fp_f(14u))');
   expect(result.params[2]).toBe(0x12345678);
   expect(floats[17]).toBe(0);
   expect(floats[18]).toBe(7);
@@ -531,8 +530,8 @@ test('ordered subtraction preserves the disabled first zero, all methods emit fi
       expect(prepared.code).toContain('rest3=fp_add(rest3,o3_2)');
       expect(prepared.code).toContain('fp_add(o3_0,FpValue(-rest3.components');
     }
-    expect(prepared.code).toContain('gain * (raw.components.x + offset), legacy');
-    expect(prepared.code).toContain('legacy && !(abs(value) <= 1000000.0)');
+    expect(prepared.code).toContain('gain * (raw.components.x + offset)');
+    expect(prepared.code).not.toContain('1000000.0');
   }
 });
 
@@ -551,7 +550,7 @@ test('validation-only jobs evaluate their own lattice/closure and allocate no fa
   expect(value.workgroupCount).toBe(5);
   const main = value.code.slice(value.code.indexOf('@compute'));
   expect(main).not.toContain('fieldOutputs[');
-  expect(value.code).toContain('atomicOr(&fieldNumericStatus,1u)');
+  expect(main).toContain('fp_job0(world.components,sample)');
   expect(() => prepareFieldWgsl({ ...base, program: { ...program, jobs: [] } })).toThrow();
 });
 
@@ -592,7 +591,6 @@ test('unselected validation instructions reject before cancellation while unrela
   const a = value.code.slice(value.code.indexOf('fn fp_job0'), value.code.indexOf('fn fp_job1'));
   const b = value.code.slice(value.code.indexOf('fn fp_job1'), value.code.indexOf('@compute'));
   expect(a).toContain('fp_product(v2,o2_6)');
-  expect(a).toContain('v2.rejected');
   expect(b).not.toContain('v2');
   expect(value.sampleCount).toBe(13);
 });
@@ -660,9 +658,8 @@ test('resident painted/custom spans remain metadata-only and custom code never e
   const value = prepareFieldWgsl({ ...base, residentInputs });
   expect(value.inputBufferByteLength).toBe(404 * 4);
   expect(value.code).not.toContain('malicious');
-  expect(value.code).toContain('let bits=fieldInputs.data[address]');
-  expect(value.code).toContain('(bits&0x7f800000u)==0x7f800000u');
-  expect(value.code).toContain('return fp_unavailable(0u)');
+  expect(value.code).toContain('fp_scalar(bitcast<f32>(fieldInputs.data[address]))');
+  expect(value.code).toContain('return fp_unavailable()');
   expect(() => prepareFieldWgsl(base)).toThrow(/binding/);
   expect(() =>
     prepareFieldWgsl({ ...base, residentInputs: [{ ...residentInputs[1], samples: 3, dimensions: [3, 3] }] }),

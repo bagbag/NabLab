@@ -25,7 +25,6 @@ function cell(overrides: Partial<FieldSessionCell> = {}): FieldSessionCell {
     ambiguity: 'center',
     observation: {
       available: true,
-      numericReject: false,
       code: 3,
       center: 0.00095,
       connectHigh: false,
@@ -101,7 +100,6 @@ test('uses the observed saddle resolution for center and explicit ambiguity choi
     threshold: 0.5,
     observation: {
       available: true,
-      numericReject: false,
       code: 5,
       center: 0.5,
       connectHigh: true,
@@ -139,7 +137,7 @@ test('uses the observed saddle resolution for center and explicit ambiguity choi
 test('shows an unavailable observation without inventing corner values or segments', () => {
   const view = mount(
     cell({
-      observation: { available: false, numericReject: false },
+      observation: { available: false },
     }),
   );
   expect(view.svg.getAttribute('aria-label')).toBe('Selected cell is unavailable');

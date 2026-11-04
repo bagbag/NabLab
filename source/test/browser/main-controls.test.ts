@@ -214,7 +214,6 @@ test('captured controls display matching GPU values without issuing workspace in
         max: 1.25,
         validCount: 17,
         unavailableCount: 2,
-        numericRejectCount: 0,
       },
     },
     capturedStatistics: FieldGpuSummary = {

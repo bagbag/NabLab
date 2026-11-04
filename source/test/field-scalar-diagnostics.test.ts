@@ -45,7 +45,7 @@ const group = (
   kind: 'group',
   children,
   memberMotion: { mode: 'still' },
-  aggregate: gain === null ? null : { kind: 'scalar', units: 'legacy-value', gain, offset: 0.4, method },
+  aggregate: gain === null ? null : { kind: 'scalar', units: 'dimensionless', gain, offset: 0.4, method },
 });
 function fixture(
   children: readonly FieldObjectDefinition[],

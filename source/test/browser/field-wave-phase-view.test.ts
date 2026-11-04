@@ -74,7 +74,7 @@ const group = (
   kind: 'group',
   children,
   memberMotion: { mode: 'still' },
-  aggregate: gain === null ? null : { kind: 'scalar', units: 'legacy-value', method, gain, offset },
+  aggregate: gain === null ? null : { kind: 'scalar', units: 'dimensionless', method, gain, offset },
 });
 
 test('native wave phase uses shared per-leaf phases, signed ancestor gains, and coherence', async () => {

@@ -17,10 +17,7 @@ struct FieldViewIndirect { vertices: u32, instances: atomic<u32>, firstVertex: u
 @group(2) @binding(0) var<storage, read> viewSegments: array<vec4<f32>>;
 
 fn v_valid(sample: FieldProgramSample) -> bool {
-  return (sample.flags & VIEW_NATIVE_VALID) != 0u && (sample.flags & VIEW_NUMERIC_REJECT) == 0u;
-}
-fn v_unavailable_sample() -> vec4<f32> {
-  return view.background;
+  return (sample.flags & VIEW_NATIVE_VALID) != 0u;
 }
 fn v_css(world: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(view.transform0.y,view.transform2.w)+(world-view.transform0.zw)*view.transform0.x;
@@ -137,8 +134,7 @@ fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @locat
   if(!v_inside(world)) { return color; }
   if(view.controls.x!=5u && view.controls.x!=6u) {
     let raw=fg_bilinear_components(world,viewSampling);
-    let flags=raw.flags|fg_project(raw,viewSampling).flags|fg_project(raw,viewNumeric).flags;
-    if((flags&VIEW_NUMERIC_REJECT)!=0u || !v_valid(raw)) { return color; }
+    if(!v_valid(raw)) { return color; }
   }
   let css=position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
   let lattice=v_lattice_uv(world)*f32(viewNumeric.n-1u);

@@ -45,7 +45,7 @@ export function workerScalarFrameMock(events: string[]) {
     },
     async captureScalarFrame(frame: any) {
       events.push('controls-copy');
-      return { ...frame, byteLength: 36 };
+      return { ...frame, byteLength: 32 };
     },
     async readCapture(capture: any) {
       events.push('controls-read');
@@ -53,7 +53,7 @@ export function workerScalarFrameMock(events: string[]) {
         identity: capture.identity,
         revision: capture.revision,
         effective: { threshold: capture.config.threshold, bounds: capture.config.bounds, step: 0.01 },
-        statistics: { available: false, validCount: 0, unavailableCount: 0, numericRejectCount: 0 },
+        statistics: { available: false, validCount: 0, unavailableCount: 0 },
       };
     },
     dispose() {},

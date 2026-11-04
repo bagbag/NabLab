@@ -34,7 +34,7 @@ prototype.mapAsync = function (mode, offset, size) {
       return samplesGate;
     });
   }
-  if (held && this.size === 36) {
+  if (held && this.size === 32) {
     return result.then(() => {
       host.postMessage({ kind: 'test-controls-held' });
       return gate;

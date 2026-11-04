@@ -66,7 +66,7 @@ export function convertSceneDefinition(scene: SceneDefinition): SceneDocumentCon
       aggregate: {
         kind: 'scalar',
         method: node.method,
-        units: 'legacy-value',
+        units: 'dimensionless',
         gain: node.strength,
         offset: node.offset,
       },

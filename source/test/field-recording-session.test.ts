@@ -75,7 +75,7 @@ test('recording events are immutable and independent from the pending mutation',
     output: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },
     descriptor: {
       ref: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },
-      units: 'legacy-value',
+      units: 'dimensionless',
       evaluation: 'sampled' as const,
       lattice: { id: 4, samples: 17, frame: identityCompositionFrame },
       reconstruction: { kind: 'component-bilinear' as const, components: 1 },

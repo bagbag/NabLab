@@ -26,7 +26,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
     {
       descriptor: {
         ref: output,
-        units: 'legacy-value',
+        units: 'dimensionless',
         evaluation: 'analytic',
         lattice: { id: samples, samples, frame: { x: 0, y: 0, size: 1, rotation: 0 } },
         reconstruction: { kind: 'component-bilinear', components: 1 },

@@ -226,11 +226,26 @@ function parseRecipe(text: string): unknown {
   return JSON.parse(text);
 }
 
+/** Recipes saved before the 'legacy-value' unit was retired (fx-i9w): its groups are plain dimensionless sums. */
+function retireLegacyUnits(node: unknown): void {
+  const object = node as { aggregate?: { units?: unknown } | null; children?: unknown } | null;
+  if (!object || typeof object !== 'object') {
+    return;
+  }
+  if (object.aggregate && object.aggregate.units === 'legacy-value') {
+    object.aggregate.units = 'dimensionless';
+  }
+  if (Array.isArray(object.children)) {
+    object.children.forEach(retireLegacyUnits);
+  }
+}
+
 function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
   const recipe = value as FieldRecipe;
   if (!recipe || recipe.format !== 'field-explorer' || recipe.version !== 2 || !recipe.scene) {
     throw Error('Unsupported field recipe format/version');
   }
+  retireLegacyUnits(recipe.scene.root);
   return admittedRecipe({ format: 'field-explorer', version: 2, root: recipe.scene.root }, recipe.workspace);
 }
 

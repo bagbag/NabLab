@@ -32,7 +32,7 @@ function setup(overrides: Partial<GPUSupportedLimits> = {}) {
   return { context, gpu, evaluator: createFieldWebGpu(context) };
 }
 function fixture(sizes = [3]): PreparedFieldProgram {
-  const scalar = { nativeKind: 'scalar', units: 'legacy-value' } as const;
+  const scalar = { nativeKind: 'scalar', units: 'dimensionless' } as const;
   const instructions: FieldProgramInstruction[] = sizes.map((_, i) => ({
     id: `native-${i}`,
     kind: 'native-scalar',

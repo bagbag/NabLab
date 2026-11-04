@@ -97,10 +97,7 @@ function sameRequest(a: FieldProbeRequest, b: FieldProbeRequest): boolean {
 
 function valueOf(sample: FieldGpuSample): number | null {
   const value = sample.components[0];
-  return sample.kind === FIELD_GPU_SAMPLE_ABI.scalarKind &&
-    sample.nativeValid &&
-    !sample.numericReject &&
-    Number.isFinite(value)
+  return sample.kind === FIELD_GPU_SAMPLE_ABI.scalarKind && sample.nativeValid && Number.isFinite(value)
     ? value
     : null;
 }

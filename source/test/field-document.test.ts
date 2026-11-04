@@ -46,7 +46,7 @@ function document(
   scalarRoot = group('root', [scalar('blob')], {
     kind: 'scalar',
     method: 'sum',
-    units: 'legacy-value',
+    units: 'dimensionless',
     gain: 1,
     offset: 0,
   }),
@@ -77,7 +77,7 @@ test('every existing scene admits through the shared tree without losing the ind
     const refs = { ...references, scalarAggregate: converted.root.id };
     const before = JSON.stringify(candidate);
     const index = validateFieldDocument(candidate, refs);
-    expect(fieldOutputUnits(index, converted.scalarOutput)).toBe('legacy-value');
+    expect(fieldOutputUnits(index, converted.scalarOutput)).toBe('dimensionless');
     expect(index.get('$painted')?.kind).toBe('field');
     expect(JSON.stringify(candidate)).toBe(before);
   }
@@ -91,7 +91,7 @@ test('organization-only Living admits without a designated scalar aggregate', ()
       scalarAggregate: null,
     });
   expect(fieldOutputUnits(index, { object: 'selected-leaf', kind: 'scalar', output: 'value' })).toBe(
-    'legacy-value',
+    'dimensionless',
   );
   expect(index.get('organization')?.kind).toBe('group');
   expect(index.get('$painted')?.kind).toBe('field');
@@ -177,7 +177,7 @@ test('scalar composition uses only direct selected child outputs and cannot rela
     }),
   ).toBe('a0^-3');
   for (const aggregate of [
-    { ...density.aggregate!, units: 'legacy-value' },
+    { ...density.aggregate!, units: 'radian' },
     { ...density.aggregate!, method: 'product' },
     { ...density.aggregate!, childOutputs: { elsewhere: { kind: 'scalar', output: 'value' } } },
   ]) {
@@ -194,7 +194,7 @@ test('retained Painted data does not consume any of the 32 Living leaves or its 
   const root = group(
     'root',
     Array.from({ length: 32 }, (_, i) => scalar(`field-${i}`)),
-    { kind: 'scalar', method: 'sum', units: 'legacy-value', gain: 1, offset: 0 },
+    { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
   );
   expect(validateFieldDocument(document(root), references).size).toBe(36);
   expect(() =>

@@ -278,8 +278,7 @@ function reduction(
   const operands = instruction.operands.map((operand, i) => operandExpression(operand, phases[i]));
   const lines = operands.map((value, i) => `let o${index}_${i}=${value};`),
     names = operands.map((_, i) => `o${index}_${i}`);
-  const name = `v${index}`,
-    legacy = instruction.output.units === 'legacy-value';
+  const name = `v${index}`;
   if (instruction.kind !== 'scalar-reducer') {
     lines.push(`var ${name}=fp_pair(vec2<f32>(0.0));`);
     for (const operand of names) {
@@ -291,21 +290,19 @@ function reduction(
   }
   const method = instruction.method;
   if (method === 'subtract' && names.length) {
-    lines.push(`var rest${index}=fp_scalar(0.0,false);`);
+    lines.push(`var rest${index}=fp_scalar(0.0);`);
     for (const operand of names.slice(1)) {
       lines.push(`rest${index}=fp_add(rest${index},${operand});`);
     }
-    lines.push(
-      `var ${name}=fp_add(${names[0]},FpValue(-rest${index}.components,rest${index}.valid,rest${index}.rejected));`,
-    );
+    lines.push(`var ${name}=fp_add(${names[0]},FpValue(-rest${index}.components,rest${index}.valid));`);
   } else {
     const initial = !names.length
-      ? 'fp_scalar(0.0,false)'
+      ? 'fp_scalar(0.0)'
       : method === 'product'
-        ? 'fp_scalar(1.0,false)'
+        ? 'fp_scalar(1.0)'
         : method === 'min' || method === 'max'
           ? names[0]
-          : 'fp_scalar(0.0,false)';
+          : 'fp_scalar(0.0)';
     lines.push(`var ${name}=${initial};`);
     for (const operand of names) {
       switch (method) {
@@ -313,26 +310,26 @@ function reduction(
           lines.push(`${name}=fp_add(${name},${operand});`);
           break;
         case 'mean':
-          lines.push(`${name}=fp_add(${name},fp_modify(${operand},1.0/${names.length}.0,0.0,false));`);
+          lines.push(`${name}=fp_add(${name},fp_modify(${operand},1.0/${names.length}.0,0.0));`);
           break;
         case 'product':
           lines.push(`${name}=fp_product(${name},${operand});`);
           break;
         case 'rss':
           lines.push(
-            `${name}=fp_magnitude(FpValue(vec2<f32>(${name}.components.x,${operand}.components.x),${name}.valid&${operand}.valid,${name}.rejected|${operand}.rejected));`,
+            `${name}=fp_magnitude(FpValue(vec2<f32>(${name}.components.x,${operand}.components.x),${name}.valid&${operand}.valid));`,
           );
           break;
         case 'min':
         case 'max':
           lines.push(
-            `${name}=FpValue(vec2<f32>(${method}(${name}.components.x,${operand}.components.x),0.0),${name}.valid&${operand}.valid,${name}.rejected|${operand}.rejected);`,
+            `${name}=FpValue(vec2<f32>(${method}(${name}.components.x,${operand}.components.x),0.0),${name}.valid&${operand}.valid);`,
           );
           break;
       }
     }
   }
-  lines.push(`${name}=fp_modify(${name},fp_f(${base}u),fp_f(${base + 1}u),${legacy});`);
+  lines.push(`${name}=fp_modify(${name},fp_f(${base}u),fp_f(${base + 1}u));`);
   return lines;
 }
 
@@ -351,8 +348,7 @@ function emitInstructions(
       return;
     }
     const b = bases[i],
-      name = `v${i}`,
-      legacy = instruction.output.units === 'legacy-value';
+      name = `v${i}`;
     switch (instruction.kind) {
       case 'typed-zero':
         lines.push(`let ${name}=fp_pair(vec2<f32>(0.0));`);
@@ -362,7 +358,7 @@ function emitInstructions(
         lines.push(
           `let p${i}=fp_affine(world,${b + 5}u);`,
           `var ${name}=p${i};`,
-          `if(p${i}.valid!=0u) { ${name}=fp_modify(fp_scalar(ni_${instruction.formula}(p${i}.components,fp_f(${clock}u),fp_f(${b + 2}u)),false),fp_f(${b}u),fp_f(${b + 1}u),${legacy}); }`,
+          `if(p${i}.valid!=0u) { ${name}=fp_modify(fp_scalar(ni_${instruction.formula}(p${i}.components,fp_f(${clock}u),fp_f(${b + 2}u))),fp_f(${b}u),fp_f(${b + 1}u)); }`,
         );
         break;
       }
@@ -375,7 +371,7 @@ function emitInstructions(
           instruction.inputKind === 'painted' || sampling === 'world'
             ? `fp_painted(world,${input}u)`
             : `fp_read(fp_u(${input}u)+sampleIndex)`;
-        lines.push(`let ${name}=fp_modify(${raw},fp_f(${b}u),fp_f(${b + 1}u),${legacy});`);
+        lines.push(`let ${name}=fp_modify(${raw},fp_f(${b}u),fp_f(${b + 1}u));`);
         break;
       }
       case 'vector':
@@ -396,22 +392,6 @@ function emitInstructions(
     }
   });
   return lines;
-}
-
-/** The values a job produces: the native root, and what no other needed instruction reads. */
-function rootInstructions(
-  instructions: readonly FieldProgramInstruction[],
-  needed: ReadonlySet<number>,
-  nativeRoot?: number,
-): number[] {
-  const read = new Set<number>();
-  needed.forEach((index) => {
-    const instruction = instructions[index];
-    if ('operands' in instruction) {
-      instruction.operands.forEach((operand) => read.add(operand.instruction));
-    }
-  });
-  return [...needed].filter((index) => index === nativeRoot || !read.has(index));
 }
 
 function instructionClosure(
@@ -442,20 +422,18 @@ fn fp_affine(p:vec2<f32>,base:u32)->FpValue {
   return fp_pair(vec2<f32>(fp_f(base),fp_f(base+3u))*p.x+vec2<f32>(fp_f(base+1u),fp_f(base+4u))*p.y+vec2<f32>(fp_f(base+2u),fp_f(base+5u)));
 }
 fn fp_read(address:u32)->FpValue {
-  let bits=fieldInputs.data[address];
-  if((bits&0x7f800000u)==0x7f800000u) { return fp_unavailable(1u); }
-  return fp_scalar(bitcast<f32>(bits),false);
+  return fp_scalar(bitcast<f32>(fieldInputs.data[address]));
 }
 fn fp_painted(world:vec2<f32>,base:u32)->FpValue {
   let local=fp_affine(world,base+2u);
   if(local.valid==0u) { return local; }
-  if(any(local.components<vec2<f32>(0.0))||any(local.components>vec2<f32>(1.0))) { return fp_unavailable(0u); }
+  if(any(local.components<vec2<f32>(0.0))||any(local.components>vec2<f32>(1.0))) { return fp_unavailable(); }
   let n=fp_u(base+1u); let p=local.components*f32(n-1u);
   let cell=min(vec2<u32>(floor(p)),vec2<u32>(n-2u)); let t=p-vec2<f32>(cell);
   let address=fp_u(base)+cell.y*n+cell.x;
-  let a=fp_add(fp_modify(fp_read(address),1.0-t.x,0.0,false),fp_modify(fp_read(address+1u),t.x,0.0,false));
-  let b=fp_add(fp_modify(fp_read(address+n),1.0-t.x,0.0,false),fp_modify(fp_read(address+n+1u),t.x,0.0,false));
-  return fp_add(fp_modify(a,1.0-t.y,0.0,false),fp_modify(b,t.y,0.0,false));
+  let a=fp_add(fp_modify(fp_read(address),1.0-t.x,0.0),fp_modify(fp_read(address+1u),t.x,0.0));
+  let b=fp_add(fp_modify(fp_read(address+n),1.0-t.x,0.0),fp_modify(fp_read(address+n+1u),t.x,0.0));
+  return fp_add(fp_modify(a,1.0-t.y,0.0),fp_modify(b,t.y,0.0));
 }
 fn fp_termAt(b:u32)->ComplexTerm {
   return ComplexTerm(fp_u(b),bitcast<i32>(fp_u(b+1u)),bitcast<i32>(fp_u(b+2u)),bitcast<i32>(fp_u(b+3u)),
@@ -612,16 +590,8 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
       jobIndex,
       'sample-index',
     );
-    const roots = rootInstructions(program.instructions, needed, root?.instruction);
-    roots.forEach((index) => lines.push(`let c${index}=fp_checked(v${index});`));
-    const rejected =
-      [
-        ...[...needed].map((index) => `v${index}.rejected`),
-        ...roots.map((index) => `c${index}.rejected`),
-      ].join('|') || '0u';
-    lines.push(`if((${rejected})!=0u) { atomicOr(&fieldNumericStatus,1u); }`);
     if (root) {
-      lines.push(`return c${root.instruction};`);
+      lines.push(`return v${root.instruction};`);
     }
     functions.push(
       `fn fp_job${jobIndex}(world:vec2<f32>,sampleIndex:u32)${root ? '->FpValue' : ''} {\n${lines.join('\n')}\n}`,
@@ -631,12 +601,11 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
       let sample=index-fp_u(${base + 1}u); let n=fp_u(${base}u);
       let q=vec2<f32>(f32(sample%n),f32(sample/n))/f32(n-1u);
       let world=fp_affine(q,${base + 4}u);
-      if(world.rejected!=0u) { atomicOr(&fieldNumericStatus,1u); }
       ${
         root
           ? `var value=world;
       if(world.valid!=0u) { value=fp_job${jobIndex}(world.components,sample); }
-      fieldOutputs[fp_u(${base + 3}u)+sample]=FieldProgramSample(value.components,(value.valid*${FIELD_GPU_SAMPLE_ABI.nativeValid}u)|(value.rejected*${FIELD_GPU_SAMPLE_ABI.numericReject}u),${kind}u);`
+      fieldOutputs[fp_u(${base + 3}u)+sample]=FieldProgramSample(value.components,value.valid*${FIELD_GPU_SAMPLE_ABI.nativeValid}u,${kind}u);`
           : `if(world.valid!=0u) { fp_job${jobIndex}(world.components,sample); }`
       }
       return;
@@ -827,18 +796,12 @@ export function prepareFieldDisplayWgsl(
     'world',
   );
   const lines = [...evaluation];
-  const rejected = [...[...needed].map((index) => `v${index}.rejected`), 'rootChecked.rejected'].join('|');
   leaves.forEach((leaf, slot) => {
     const position = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.components` : 'vec2<f32>(0.0)',
       positionValid = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.valid` : '0u';
     lines.push(`result.leaves[${slot}u]=FpDisplayLeaf(v${leaf.instruction},${position},${positionValid});`);
   });
-  lines.push(
-    `let rootChecked=fp_checked(v${root.instruction});`,
-    `result.value=rootChecked;`,
-    `if((${rejected})!=0u) { result.value=fp_unavailable(1u); }`,
-    'return result;',
-  );
+  lines.push(`result.value=v${root.instruction};`, 'return result;');
   const code = `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
 struct FpDisplayLeaf { value:FpValue, nativePosition:vec2<f32>, nativePositionValid:u32, }
 struct FpDisplayResult { value:FpValue, leaves:array<FpDisplayLeaf,${Math.max(1, leaves.length)}>, }
@@ -848,10 +811,7 @@ ${lines.join('\n')}
 }
 fn fp_art(world:vec2<f32>)->FpValue {
 ${evaluation.join('\n')}
-  let rootChecked=fp_checked(v${root.instruction});
-  // Keeps the rejected OR: a partial sum over a rejected leaf must not show as valid.
-  if((${rejected})!=0u) { return fp_unavailable(1u); }
-  return rootChecked;
+  return v${root.instruction};
 }`;
   return Object.freeze({
     code,
