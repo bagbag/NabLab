@@ -370,3 +370,14 @@ test('bloom keeps one chain until the raster changes, and off allocates none', a
   await draw(lined(request(false, 128), 'field', true));
   expect(allocations()).toBe(2);
 });
+
+test('a new scene frame that keeps the chain size draws from the new frame', async () => {
+  const { request, draw } = await setup();
+  await draw(lined(request(false), 'field', true));
+  // 256 and 255 both halve to a chain of 128.
+  const smaller = lined(request(false, size - 1), 'field', true);
+  const first = await draw(smaller);
+  expect(renderer!.stats.composeSceneAllocations).toBe(2);
+  expect(renderer!.stats.composeBloomAllocations).toBe(1);
+  expect(await draw(smaller)).toEqual(first);
+});
