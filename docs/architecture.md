@@ -33,7 +33,10 @@ code until each step lands.
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
   contours stay put under pan, zoom and resize.
 - **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
-  (lead working choice, told to the user). The drawer floats, so it does not rescale the world.
+  (lead working choice, told to the user). The drawer floats, so it does not rescale the world. While it is
+  open and floating, the view centres the scene in the free area beside it at the same scale, as the prototype
+  does; collapsing moves the scene back. The shift lives in the view, so the saved camera carries no panel
+  state.
 - **Detail** selects the art field: direct fragment evaluation, a scaled texture (Auto, 100, 75, 50) or a
   grid, which reads the analysis grid rather than a second evaluator (lead default awaiting ratification).
   Auto starts at 100% and lowers only art sharpness to hold 60 fps, possibly below 50% (lead call awaiting
@@ -55,11 +58,12 @@ code until each step lands.
 - **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope
-  floor alone never decides. Lines fade where level spacing nears line width. Glow for both contour modes
-  comes from bloom of line emission (lead call awaiting ratification). Lines also fade as the slope nears the
-  Float32 floor, so a field that runs out of range far from its sources ends a line softly. Direct art is
-  built (`fields/field-art.wgsl`); until `fx-z8g` the Contour overlay on art Looks is this field line, and
-  marching squares draws only with the old fragment.
+  floor alone never decides. The threshold fill's soft edge obeys the same check; without a real crossing, a
+  pixel takes the hard value test. Lines fade where level spacing nears line width. Glow for both contour
+  modes comes from bloom of line emission (lead call awaiting ratification). Lines also fade as the slope
+  nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly. Direct
+  art is built (`fields/field-art.wgsl`); until `fx-z8g` the Contour overlay on art Looks is this field line,
+  and marching squares draws only with the old fragment.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
   separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
   per renderer serves every non-native draw. `runtime/field-art.ts` owns the art texture and its fill.
@@ -418,9 +422,10 @@ Scalar measurements use bounded generation-tagged lattice queries and explicitly
 reconstruction. Each point/profile request asks for at most64 world positions and256 deduplicated lattice
 addresses; this small observation reconstruction is not a CPU field evaluator. Profiles are captured on
 request. Optional point recording observes each new committed field, retains at most512 samples and replaces
-the latest value on a same-time edit. View-only redraws do not record. Pending responses must match scene,
-geometry revision and committed generation. Workspace recipes optionally retain normalized point/line geometry
-and recording preference; histories/readings are transient. Legacy recipes without probes remain valid.
+the latest value on a same-time edit. Its plot updates while recording, on a short cadence whose readback cost
+is measured under `fx-69g`. View-only redraws do not record. Pending responses must match scene, geometry
+revision and committed generation. Workspace recipes optionally retain normalized point/line geometry and
+recording preference; histories/readings are transient. Legacy recipes without probes remain valid.
 
 Probe presentation is scalar-valued. Raw complex-amplitude and raw velocity-vector references remain
 unsupported in the probe panel and must show an explicit unsupported status; do not silently choose a
