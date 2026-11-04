@@ -1455,6 +1455,7 @@ function planView(
     look,
     ...(policy ? { scalarPolicy: policy } : {}),
     colorBounds,
+    dither: true,
     ...(numericBounds ? { numericBounds } : {}),
     ...(binding.kind === 'phase-density' ? { phaseDensityBounds: binding.densityBounds } : {}),
     ...(binding.kind === 'velocity'

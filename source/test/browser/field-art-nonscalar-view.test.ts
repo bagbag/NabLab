@@ -93,7 +93,8 @@ async function setup(document: FieldDocument, roles: Roles, output: Ref) {
     const bytes = new Uint8Array(await texture.read({ mipLevel: 0, region: 'all' }));
     const transform = createViewTransform(full.camera, full.raster);
     return {
-      read: (x: number, y: number): Color => Array.from(bytes.slice((y * size + x) * 4, (y * size + x) * 4 + 3)),
+      read: (x: number, y: number): Color =>
+        Array.from(bytes.slice((y * size + x) * 4, (y * size + x) * 4 + 3)),
       world: (x: number, y: number) => viewCssToWorld(transform, { x: x + 0.5, y: y + 0.5 }),
       pixelWorld: 2 / size,
     };
@@ -114,14 +115,21 @@ const look = (shading: 'direction' | 'heatmap' | 'shadingNone', contour = false)
   };
 };
 
-const decode = (encoded: number) => (encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4);
-const encode = (linear: number) => (linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055);
+const decode = (encoded: number) =>
+  encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4;
+const encode = (linear: number) =>
+  linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055;
 const mixColor = (under: Color, over: Color, amount: number): Color =>
   under.map((channel, i) => channel + (over[i] - channel) * amount);
 function cyclic(angle: number): Color {
   const turn = angle / (2 * Math.PI),
-    index = Math.floor((turn - Math.floor(turn)) * 255 + 0.5);
-  return Array.from(fieldPalette('twilight').rgba.slice(index * 4, index * 4 + 3));
+    position = (turn - Math.floor(turn)) * 255,
+    low = Math.min(254, Math.floor(position)),
+    { rgba } = fieldPalette('twilight');
+  return [0, 1, 2].map(
+    (channel) =>
+      rgba[low * 4 + channel] * (low + 1 - position) + rgba[(low + 1) * 4 + channel] * (position - low),
+  );
 }
 function viridis(value: number): Color {
   const position = Math.min(1, Math.max(0, value)) * 255,
@@ -154,7 +162,9 @@ function compareColors(
     for (let x = step; x < size; x += step) {
       const found = picture.read(x, y),
         wanted = expected(x, y);
-      expect(worst(found, wanted), `pixel ${x},${y}: ${found} wanted ${wanted}`).toBeLessThanOrEqual(tolerance);
+      expect(worst(found, wanted), `pixel ${x},${y}: ${found} wanted ${wanted}`).toBeLessThanOrEqual(
+        tolerance,
+      );
       compared++;
       const { x: u, y: v } = picture.world(x, y);
       if (u < 0 || u > 1 || v < 0 || v > 1) {
@@ -329,7 +339,9 @@ function blobDocument(): FieldDocument {
       kind: 'group',
       children,
       memberMotion: { mode: 'still' },
-      aggregate: aggregate ? { kind: 'scalar', units: 'legacy-value', method: 'sum', gain: 1, offset: 0 } : null,
+      aggregate: aggregate
+        ? { kind: 'scalar', units: 'legacy-value', method: 'sum', gain: 1, offset: 0 }
+        : null,
     }) as FieldGroupDefinition;
   const painted: ScalarFieldObject = {
     ...base('painted'),
@@ -355,7 +367,11 @@ function blobDocument(): FieldDocument {
 
 test('scalar direction takes its hue and weight from the CPU gradient, across the window', async () => {
   const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
-  const draw = await setup(blobDocument(), { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' }, ref);
+  const draw = await setup(
+    blobDocument(),
+    { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
+    ref,
+  );
   // Art's slope spans one pixel, so coarse pixels would blur its error into this comparison.
   const size = 801;
   const bounds = { min: 0, max: 1 };

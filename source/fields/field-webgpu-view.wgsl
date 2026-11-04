@@ -67,8 +67,9 @@ fn v_palette(value: f32) -> vec4<f32> {
   return viewPalette[u32(clamp(floor(v_palette_position(value)*255.0+0.5),0.0,255.0))];
 }
 fn v_cyclic(angle: f32) -> vec4<f32> {
-  let fraction=fract(angle/(2.0*3.141592653589793));
-  return viewPalette[256u+u32(clamp(floor(fraction*255.0+0.5),0.0,255.0))];
+  let position=fract(angle/(2.0*3.141592653589793))*255.0;
+  let low=u32(clamp(floor(position),0.0,255.0));
+  return mix(viewPalette[256u+low],viewPalette[256u+min(low+1u,255u)],clamp(position-f32(low),0.0,1.0));
 }
 fn v_cell_samples(cell: vec2<u32>) -> array<FieldProgramSample,4> {
   let n=viewNumeric.n;

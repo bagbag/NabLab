@@ -70,8 +70,10 @@ code until each step lands.
   nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
   separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
-  per renderer serves every non-native draw. `runtime/field-compose.ts` owns the float16 target, effects, tone
-  map, encode, dither and capability message, per surface.
+  per renderer serves every non-native draw. `runtime/field-compose.ts` owns one float16 frame per renderer and
+  encodes it into the output frame during stage, with dither; effects and a tone map join it with `fx-r2n`, canvas
+  format and the capability message with `fx-81d`. Art writes linear; X-ray overlays, arrows and tracers draw over the
+  encoded frame.
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover only the analysis grid's central square until the density grid lands (lead call awaiting
@@ -89,8 +91,10 @@ code until each step lands.
 - **Comparison.** A split view with per-side contour mode, plus a hotkey A/B flip. Sources and
   simulation time stay linked; per-view sample settings affect analysis and rendering only, not separate
   simulations.
-- **Color.** Field values stay Float32; composition is float16 with continuous palettes. Dithering is Off,
-  Auto or On at the output stage only, leaving scalar data, classification and contour geometry unchanged. HDR
+- **Color.** Field values stay Float32; composition is float16 with continuous palettes, mixed in linear:
+  Oklab differs by under half a byte between adjacent entries of every palette, so it adds nothing. Dithering is fixed
+  per pixel at the output stage only, leaving scalar data, classification and contour geometry unchanged; `fx-hp0`
+  adds its Off, Auto and On control. HDR
   brightness and exposure stay distinct from palette interpolation and thresholds, and SDR stays coherent
   (exposure rule from backlog text, awaiting ratification).
 - **Output** is capability-based: maximum quality the browser and display allow. Firefox currently rejects a

@@ -1,5 +1,5 @@
-// Per-pixel art: value, then shade, then encode. Compose after the view passes and a display library that
-// defines art_value and art_center over device pixels.
+// Per-pixel art: value, then shade, in linear color; field-compose encodes it. Compose after the view passes and a
+// display library that defines art_value and art_center over device pixels.
 struct ArtValue { components: vec2<f32>, valid: bool, }
 struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, }
 
@@ -12,15 +12,12 @@ const ART_LOG_SLOPE_FADED_IN = -55.26;
 fn art_decode(encoded: vec3<f32>) -> vec3<f32> {
   return select(pow((encoded+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),encoded/12.92,encoded<=vec3<f32>(0.04045));
 }
-fn art_encode(linear: vec3<f32>) -> vec4<f32> {
-  let clamped=clamp(linear,vec3<f32>(0.0),vec3<f32>(1.0));
-  return vec4<f32>(select(1.055*pow(clamped,vec3<f32>(1.0/2.4))-vec3<f32>(0.055),clamped*12.92,clamped<=vec3<f32>(0.0031308)),1.0);
-}
+fn art_linear(linear: vec3<f32>) -> vec4<f32> { return vec4<f32>(linear,1.0); }
 fn art_palette(value: f32) -> vec3<f32> {
   let position=v_palette_position(value)*255.0;
   let low=u32(clamp(floor(position),0.0,255.0));
   let high=min(low+1u,255u);
-  return mix(art_decode(viewPalette[low].rgb),art_decode(viewPalette[high].rgb),clamp(position-f32(low),0.0,1.0));
+  return mix(viewPalette[512u+low].rgb,viewPalette[512u+high].rgb,clamp(position-f32(low),0.0,1.0));
 }
 fn art_line_coverage(distanceDevice: f32, halfWidthDevice: f32) -> f32 {
   return 1.0-smoothstep(halfWidthDevice-0.5,halfWidthDevice+0.5,distanceDevice);
@@ -55,7 +52,7 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     let gradient=slope*view.transform0.x*view.transform1.y/view.transform1.w;
     color=art_decode(art_direction(view.background,gradient).rgb);
   }
-  if(!center.value.valid) { return art_encode(color); }
+  if(!center.value.valid) { return art_linear(color); }
   // Plain length underflows at low zoom, where slopes per device pixel are tiny.
   let largest=max(abs(slope.x),abs(slope.y));
   let slopeKnown=validEdge==0.0 && largest>=ART_SLOPE_FLOOR && largest<=0x1.fffffep+127;
@@ -71,7 +68,7 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let filled=mode==1u;
   var fillCoverage=select(0.0,select(0.0,1.0,value>=threshold),filled);
   if(mode==2u) { color=art_palette(value); }
-  if(!slopeKnown) { return art_encode(art_threshold_fill(color,fillCoverage)); }
+  if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
   // Far from every source the field runs out of Float32 range and its slope with it: lines fade out there
@@ -101,13 +98,13 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let softFill=clamp((value-threshold)/perDevicePixel+0.5,0.0,1.0);
   let inFillBand=filled && softFill>0.0 && softFill<1.0;
   if(inFillBand) { reachDevice=max(reachDevice,ART_GATE_MARGIN_DEVICE_PX); }
-  if(reachDevice==0.0) { return art_encode(art_threshold_fill(color,fillCoverage)); }
+  if(reachDevice==0.0) { return art_linear(art_threshold_fill(color,fillCoverage)); }
 
   // A soft edge or line needs a real crossing within reach: kinks, plateaus and min/max seams look close by slope alone.
   let offset=direction*reachDevice;
   let below=art_value(position.xy-offset);
   let above=art_value(position.xy+offset);
-  if(!below.valid || !above.valid) { return art_encode(art_threshold_fill(color,fillCoverage)); }
+  if(!below.valid || !above.valid) { return art_linear(art_threshold_fill(color,fillCoverage)); }
   let a=below.components.x;
   let b=above.components.x;
   let crossesThreshold=(a>=threshold)!=(b>=threshold);
@@ -122,5 +119,5 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   if(crossesThreshold) {
     color=mix(color,art_decode(view.contour.rgb),thresholdCoverage*resolvable);
   }
-  return art_encode(color);
+  return art_linear(color);
 }

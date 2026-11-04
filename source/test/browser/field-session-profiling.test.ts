@@ -64,7 +64,7 @@ test('main FieldSession captures stamped GPU passes when enabled before readines
   expect(elapsed.reduce((sum, span) => sum + span.milliseconds, 0)).toEqual(expect.any(Number));
   const viewLabels = elapsed.map((span) => span.label).filter((label) => label.startsWith('view.'));
   expect(
-    viewLabels.every((label) => /^view\.(policy|contours|render)\.(primary|comparison)$/.test(label)),
+    viewLabels.every((label) => /^view\.(policy|contours|render|compose|overlays)\.(primary|comparison)$/.test(label)),
   ).toBe(true);
 
   session.setProfiling(false);

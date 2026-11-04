@@ -17,7 +17,11 @@ import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import { copyFlowAppearance, copyLook, type FlowAppearance, type LookSettings } from '../looks';
 import { validateFieldRef, type FieldRef } from '../model/field-output';
-import { validateWorkspaceLook, type ArtContourMode, type ScalarOutputPolicy } from '../model/field-workspace';
+import {
+  validateWorkspaceLook,
+  type ArtContourMode,
+  type ScalarOutputPolicy,
+} from '../model/field-workspace';
 import {
   createViewTransform,
   packViewTransform,
@@ -25,6 +29,7 @@ import {
   type ViewRaster,
 } from '../model/view-transform';
 import { fieldPalette, paletteIndexer, paletteValidateRange } from '../palettes';
+import { composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import {
   FIELD_GPU_SAMPLE_ABI,
   FIELD_GPU_SCALAR_FRAME_ABI,
@@ -66,6 +71,8 @@ export type FieldViewRequest = Readonly<{
   numericBounds?: Readonly<{ min: number; max: number }>;
   /** Borrowed query-owned scalar policy/statistics for same-frame GPU view normalization. */
   scalarFrame?: FieldGpuScalarFrame;
+  /** Dither the 8-bit output against banding. Fixed per pixel; leaves scalar data and overlays alone. */
+  dither?: boolean;
   /** Optional resident flow presentation; particle storage remains borrowed/read-only. */
   flow?: Readonly<{ appearance: FlowAppearance; particles?: FlowWebGpuParticleSpan }>;
   camera: ViewCamera;
@@ -447,7 +454,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     dx = compositionTransformVector(latticeFrame, 1, 0),
     dy = compositionTransformVector(latticeFrame, 0, 1);
   f.set([dx.x, dy.x, p.x, 0, dx.y, dy.y, p.y, 0].map(float), 36);
-  const lut = new Float32Array(512 * 4);
+  // Encoded palette, encoded cyclic palette, then the palette in linear for art to interpolate.
+  const lut = new Float32Array(768 * 4);
   for (const [offset, source] of [
     [0, palette.rgba],
     [1024, fieldPalette('twilight').rgba],
@@ -455,6 +463,11 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     for (let i = 0; i < source.length; i++) {
       lut[offset + i] = source[i] / 255;
     }
+  }
+  for (let i = 0; i < palette.rgba.length; i++) {
+    const encoded = palette.rgba[i] / 255;
+    lut[2048 + i] =
+      i % 4 === 3 ? encoded : encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4;
   }
   const phaseRef: FieldRef = {
     object: output.object,
@@ -746,6 +759,7 @@ export type FieldViewStats = Readonly<{
   renderCount: number;
   contourComputeCount: number;
   compileCount: number;
+  composeSceneAllocations: number;
   privateFrameAllocations: number;
   presentationCopies: number;
   fieldMaterializeCount: 0;
@@ -876,6 +890,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
     for (const resource of textures.keys()) {
       dropTexture(resource);
     }
+    compose?.dispose();
     geometry = undefined;
     pending = undefined;
     spareFrame = undefined;
@@ -906,6 +921,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
   let scalarPatchLayout: GPUBindGroupLayout, scalarPatch: GPUComputePipeline | undefined;
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
   let emptyGroup: GPUBindGroup, emptySegmentsGroup: GPUBindGroup, emptyFlowGroup: GPUBindGroup;
+  let compose: FieldCompose | undefined;
   let fullscreen: GPURenderPipeline,
     latticeOverlay: GPURenderPipeline,
     contour: GPURenderPipeline,
@@ -922,7 +938,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           entries: [
             bind.readonlyStorage(0, all, { minBindingSize: 16 }),
             bind.uniform(1, all, { minBindingSize: 176 }),
-            bind.readonlyStorage(2, 'fragment', { minBindingSize: 8192 }),
+            bind.readonlyStorage(2, 'fragment', { minBindingSize: 12288 }),
             bind.uniform(3, all, { minBindingSize: 64 }),
             bind.uniform(4, all, { minBindingSize: 64 }),
           ],
@@ -963,6 +979,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         const renderLayout = gpu.createPipelineLayout({
           bindGroupLayouts: [commonLayout, emptyLayout, segmentsLayout, flowLayout],
         });
+        compose = await createFieldCompose(shared, format);
         fullscreen = await gpu.createRenderPipelineAsync({
           layout: renderLayout,
           vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
@@ -1030,7 +1047,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         scalarPatchUniform = buffer(16, ['uniform', 'copy_dst']);
         sampling = buffer(64, ['uniform', 'copy_dst']);
         numeric = buffer(64, ['uniform', 'copy_dst']);
-        palette = buffer(8192, ['storage', 'copy_dst']);
+        palette = buffer(12288, ['storage', 'copy_dst']);
         flowUniform = buffer(64, ['uniform', 'copy_dst']);
         emptyParticles = buffer(16, ['storage', 'copy_dst']);
         emptyFlowGroup = gpu.createBindGroup({
@@ -1055,7 +1072,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
     ): Promise<FieldViewCandidate | void>;
   } = {
     get stats() {
-      return { ...counters };
+      return { ...counters, composeSceneAllocations: compose?.stats.sceneAllocations ?? 0 };
     },
     async render(root, request, acquireTarget) {
       const candidate = await view.stage(root, request);
@@ -1141,7 +1158,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                 entries: [
                   bind.readonlyStorage(0, all, { minBindingSize: 16 }),
                   bind.uniform(1, all, { minBindingSize: 176 }),
-                  bind.readonlyStorage(2, 'fragment', { minBindingSize: 8192 }),
+                  bind.readonlyStorage(2, 'fragment', { minBindingSize: 12288 }),
                   bind.uniform(3, all, { minBindingSize: 64 }),
                   bind.uniform(4, all, { minBindingSize: 64 }),
                   bind.readonlyStorage(5, 'fragment', { minBindingSize: 4 }),
@@ -1155,7 +1172,11 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                   bindGroupLayouts: [analyticLayout, emptyLayout, segmentsLayout, flowLayout],
                 }),
                 vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
-                fragment: { module: shader, entryPoint: 'field_art_fragment', targets: [{ format }] },
+                fragment: {
+                  module: shader,
+                  entryPoint: 'field_art_fragment',
+                  targets: [{ format: composeSceneFormat }],
+                },
                 primitive: { topology: 'triangle-list', cullMode: 'none' },
               });
               counters.compileCount++;
@@ -1356,46 +1377,87 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
               pass.dispatchWorkgroups(prepared.budget.workgroups);
               pass.end();
             }
-            const pass = encoder.beginRenderPass({
-              colorAttachments: [{ view: renderTarget.createView(), loadOp: 'clear', storeOp: 'store' }],
-              timestampWrites: shared.profiling.timestampWrites(
+            const overlayGroups = (pass: GPURenderPassEncoder) => {
+              pass.setBindGroup(1, emptyGroup);
+              pass.setBindGroup(2, emptySegmentsGroup);
+              pass.setBindGroup(3, flowGroup);
+            };
+            const surface = request.surface ?? 'unspecified';
+            if (analyticPipeline) {
+              const art = encoder.beginRenderPass({
+                colorAttachments: [
+                  { view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' },
+                ],
+                timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
+              });
+              art.setPipeline(analyticPipeline);
+              art.setBindGroup(0, analyticCommon!);
+              overlayGroups(art);
+              art.draw(3);
+              art.end();
+              compose!.encode(
                 encoder,
-                `view.render.${request.surface ?? 'unspecified'}`,
-              ),
-            });
-            pass.setPipeline(analyticPipeline ?? fullscreen);
-            pass.setBindGroup(0, analyticCommon ?? common);
-            pass.setBindGroup(1, emptyGroup);
-            pass.setBindGroup(2, emptySegmentsGroup);
-            pass.setBindGroup(3, flowGroup);
-            pass.draw(3);
-            if (prepared.look.overlays.grid || prepared.look.overlays.points) {
-              pass.setPipeline(latticeOverlay);
-              pass.setBindGroup(0, common);
-              pass.draw(3);
+                renderTarget,
+                request.dither === true,
+                shared.profiling.timestampWrites(encoder, `view.compose.${surface}`),
+              );
             }
-            if (prepared.contour) {
-              pass.setPipeline(contour);
-              pass.setBindGroup(0, common);
-              pass.setBindGroup(2, contourGroup!);
-              pass.drawIndirect(candidateGeometry!.indirect, 0);
+            // X-ray overlays, arrows and tracers draw over the encoded frame, so effects and tone mapping leave them.
+            const overlays =
+              prepared.look.overlays.grid ||
+              prepared.look.overlays.points ||
+              prepared.contour ||
+              prepared.gradient ||
+              drawFlowArrows ||
+              drawFlowTracers;
+            if (!analyticPipeline || overlays) {
+              const pass = encoder.beginRenderPass({
+                colorAttachments: [
+                  {
+                    view: renderTarget.createView(),
+                    loadOp: analyticPipeline ? 'load' : 'clear',
+                    storeOp: 'store',
+                  },
+                ],
+                timestampWrites: shared.profiling.timestampWrites(
+                  encoder,
+                  analyticPipeline ? `view.overlays.${surface}` : `view.render.${surface}`,
+                ),
+              });
+              overlayGroups(pass);
+              if (!analyticPipeline) {
+                pass.setPipeline(fullscreen);
+                pass.setBindGroup(0, common);
+                pass.draw(3);
+              }
+              if (prepared.look.overlays.grid || prepared.look.overlays.points) {
+                pass.setPipeline(latticeOverlay);
+                pass.setBindGroup(0, common);
+                pass.draw(3);
+              }
+              if (prepared.contour) {
+                pass.setPipeline(contour);
+                pass.setBindGroup(0, common);
+                pass.setBindGroup(2, contourGroup!);
+                pass.drawIndirect(candidateGeometry!.indirect, 0);
+              }
+              if (prepared.gradient || drawFlowArrows || drawFlowTracers) {
+                pass.setBindGroup(0, common);
+                if (prepared.gradient) {
+                  pass.setPipeline(flowArrows);
+                  pass.draw(6, prepared.gradient.columns * prepared.gradient.rows);
+                }
+                if (drawFlowArrows) {
+                  pass.setPipeline(flowArrows);
+                  pass.draw(6, flow!.columns * flow!.rows);
+                }
+                if (drawFlowTracers) {
+                  pass.setPipeline(flowTracers);
+                  pass.draw(6, flow!.particles!.count);
+                }
+              }
+              pass.end();
             }
-            if (prepared.gradient || drawFlowArrows || drawFlowTracers) {
-              pass.setBindGroup(0, common);
-              if (prepared.gradient) {
-                pass.setPipeline(flowArrows);
-                pass.draw(6, prepared.gradient.columns * prepared.gradient.rows);
-              }
-              if (drawFlowArrows) {
-                pass.setPipeline(flowArrows);
-                pass.draw(6, flow!.columns * flow!.rows);
-              }
-              if (drawFlowTracers) {
-                pass.setPipeline(flowTracers);
-                pass.draw(6, flow!.particles!.count);
-              }
-            }
-            pass.end();
             // Queue order carries the frame dependency into presentation without a CPU fence.
             shared.submit(encoder);
           });
