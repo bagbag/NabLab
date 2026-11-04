@@ -114,7 +114,8 @@ code until each step lands.
   bloom sees only their brightness. Swirl is fixed at the prototype's setting of 0.8, a turn of `atan(0.8)`, until `fx-afw`. Existing tracers keep RK4 and
   the rule that analysis changes never alter tracer integration.
 - **Comparison.** Compare adds a second surface, B, beside the primary, A, each with its own renderer, binding
-  and contour mode (`app/split-view.tsx`). Sources, simulation time, camera and Look stay linked, so a pan or
+  and contour mode (`app/split-view.tsx`); B opens with A's shading and the other contour mode, so
+  the first picture differs by that alone. Sources, simulation time, camera and Look stay linked, so a pan or
   zoom moves both; per-view sample settings affect analysis and rendering only, not separate simulations. The
   layout (Split, A or B) is explorer view state, not in history or the recipe. F flips A and B full window in
   place and takes Split to A; X-ray has the way back to Split. In Split the grid ends at the open panel's left

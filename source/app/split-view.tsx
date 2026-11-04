@@ -75,7 +75,7 @@ function ContourSelect({
   onIntent: (intent: MainControlIntent) => void;
 }) {
   return (
-    <label>
+    <label class='explorer-contour'>
       {label}
       <select
         value={view.kind === 'scalar' ? (view.contourMode ?? 'field') : 'field'}

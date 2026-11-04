@@ -365,6 +365,19 @@
   pointer-events: none;
 }
 
+.main-explorer .explorer-contour {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.88rem;
+}
+
+.main-explorer .explorer-contour select {
+  width: 100%;
+  max-width: 18rem;
+}
+
 .main-explorer .explorer-split-layout {
   display: flex;
   flex-wrap: wrap;

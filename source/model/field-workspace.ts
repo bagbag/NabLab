@@ -296,7 +296,7 @@ export function withDiagram(workspace: MainWorkspace, diagram: boolean): MainWor
 export function withBrushValue(workspace: MainWorkspace, brushValue: number): MainWorkspace {
   return { ...workspace, modes: { ...workspace.modes, painted: { ...workspace.modes.painted, brushValue } } };
 }
-/** Enabling copies the active primary binding, reusing a retained comparison; scalar comparisons start in the other shading. */
+/** Enabling copies the active primary binding, reusing a retained comparison; a scalar B starts with A's shading and the other contour mode. */
 export function withComparison(workspace: MainWorkspace, enabled: boolean): MainWorkspace {
   const active = workspace.experiments.active,
     mode = workspace.modes[active],
@@ -305,8 +305,12 @@ export function withComparison(workspace: MainWorkspace, enabled: boolean): Main
     ? (mode.comparison ??
       (primary.kind === 'scalar'
         ? {
-            ...primary,
-            shadingOverride: mode.look.shading === 'heatmap' ? ('solid' as const) : ('heatmap' as const),
+            kind: 'scalar' as const,
+            output: primary.output,
+            contourMode:
+              (primary.contourMode ?? 'field') === 'field'
+                ? ('marching-squares' as const)
+                : ('field' as const),
           }
         : primary))
     : null;

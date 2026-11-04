@@ -48,12 +48,12 @@ test('scalar settings rewrite only their own field', () => {
   expect(withBrushValue(base, 0.25).modes.living).toBe(base.modes.living);
 });
 
-test('comparison opens with the other shading, keeps a retained one and clears on disable', () => {
+test("comparison opens with A's shading and the other contour mode, keeps a retained one and clears on disable", () => {
   const opened = withComparison(base, true).modes.living.comparison;
-  expect(opened).toMatchObject({
-    kind: 'scalar',
-    shadingOverride: living.look.shading === 'heatmap' ? 'solid' : 'heatmap',
-  });
+  expect(opened).toMatchObject({ kind: 'scalar', contourMode: 'marching-squares' });
+  expect(opened).not.toHaveProperty('shadingOverride');
+  const lined = withArtContourMode(base, 'marching-squares', 'primary');
+  expect(withComparison(lined, true).modes.living.comparison).toMatchObject({ contourMode: 'field' });
   expect(withComparison(withComparison(base, true), true).modes.living.comparison).toEqual(opened);
   expect(withComparison(withComparison(base, true), false).modes.living.comparison).toBeNull();
 });

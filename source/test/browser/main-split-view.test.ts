@@ -68,20 +68,14 @@ function change(select: HTMLSelectElement, value: string) {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-/** Compare on, B drawn with A's shading so a picture differs only by what the test changes. */
-async function compare(controller: MainController, sameShading = true) {
+/** Compare on through the real control. */
+async function compare(controller: MainController) {
   const checkbox = Array.from(host!.querySelectorAll('label'))
     .find((label) => label.textContent?.trim() === 'Compare')!
     .querySelector('input')!;
   checkbox.checked = true;
   checkbox.dispatchEvent(new Event('change', { bubbles: true }));
   await expect.poll(() => controller.workspace.value.modes.living.comparison).not.toBeNull();
-  if (sameShading) {
-    controller.handle({
-      kind: 'comparison-shading',
-      shading: controller.workspace.value.modes.living.look.shading,
-    });
-  }
   await settled(controller);
 }
 
@@ -152,27 +146,24 @@ test('each side draws its own contour mode and keeps it through a recipe save an
   await compare(controller);
   await expect.poll(() => [contourSelect('Contours A'), contourSelect('Contours B')]).not.toContain(null);
 
-  // Same scene, same shading, same contour mode: the two sides are the same picture.
-  const same = differing(await picture(stageA()), await picture(stageB()));
-  expect(same).toBeLessThan(20);
-
-  change(contourSelect('Contours B')!, 'marching-squares');
-  await expect
-    .poll(() => controller.workspace.value.modes.living.comparison)
-    .toMatchObject({ contourMode: 'marching-squares' });
-  expect(controller.workspace.value.modes.living.primary).not.toMatchObject({
-    contourMode: 'marching-squares',
-  });
+  // Compare opens B with A's shading and the other contour mode, and the pictures differ by that alone.
+  const look = controller.workspace.value.modes.living.look;
+  const opened = controller.workspace.value.modes.living;
+  expect(opened.comparison).not.toHaveProperty('shadingOverride');
+  expect(opened.comparison).toMatchObject({ contourMode: 'marching-squares' });
+  expect(opened.primary).not.toMatchObject({ contourMode: 'marching-squares' });
+  expect(contourSelect('Comparison shading')!.value).toBe(look.shading);
   expect(contourSelect('Contours A')!.value).toBe('field');
-  await expect
-    .poll(
-      async () => {
-        await settled(controller);
-        return differing(await picture(stageA()), await picture(stageB()));
-      },
-      { interval: 100 },
-    )
-    .toBeGreaterThan(same + 200);
+  expect(contourSelect('Contours B')!.value).toBe('marching-squares');
+  const different = async () => {
+    await settled(controller);
+    return differing(await picture(stageA()), await picture(stageB()));
+  };
+  await expect.poll(different, { interval: 100 }).toBeGreaterThan(200);
+
+  // Same contour mode on both: the same picture.
+  change(contourSelect('Contours B')!, 'field');
+  await expect.poll(different, { interval: 100 }).toBeLessThan(20);
 
   // The other way round, so neither side's mode can be a default that survives by accident.
   change(contourSelect('Contours A')!, 'marching-squares');
@@ -199,8 +190,8 @@ test('each side draws its own contour mode and keeps it through a recipe save an
 });
 
 test('flip shows the other side in the same place on the same camera, and a pan or zoom moves both', async () => {
-  const controller = await mount();
-  await compare(controller, false);
+  const controller = await mount(1600, contoured());
+  await compare(controller);
   const workspace = controller.workspace.value;
   const recipe = async () => {
     const snapshot = await controller.snapshotForRecipe();
