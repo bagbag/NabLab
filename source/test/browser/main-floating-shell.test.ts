@@ -13,10 +13,14 @@ afterEach(() => {
   host = undefined;
 });
 
-async function mount() {
+async function mount(workspace: Partial<ReturnType<typeof initialMainRecipe>['workspace']> = {}) {
   await page.viewport(1600, 900);
   const initial = initialMainRecipe();
-  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    ...workspace,
+  };
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
@@ -108,4 +112,28 @@ test('tool panels still swap by tool inside the floating panel, with engine inte
   await expect.poll(() => host!.querySelector('[aria-label="Cell inspector"]')).not.toBeNull();
   expect(host!.querySelector('[aria-label="Sources"]')).toBeNull();
   expect(controller.error.value).toBe('');
+});
+
+test('the shell leaves the Cell diagram and Probe panel headings to their own styles', async () => {
+  const { controller } = await mount({ diagram: true });
+  namedButton('Point probe').click();
+  await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
+  namedButton('Inspect').click();
+  await expect
+    .poll(() => host!.querySelector('.cell-diagram-heading') && host!.querySelector('.field-probe-panel h3'))
+    .toBeTruthy();
+  const rootFont = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const diagram = host!.querySelector<HTMLElement>('.cell-diagram-heading');
+  const probe = host!.querySelector<HTMLElement>('.field-probe-panel h3');
+  expect(diagram, 'Cell diagram heading is mounted').not.toBeNull();
+  expect(probe, 'Probe panel heading is mounted').not.toBeNull();
+
+  const diagramStyle = getComputedStyle(diagram!);
+  expect(diagramStyle.color).toBe('rgb(255, 255, 255)');
+  expect(parseFloat(diagramStyle.fontSize) / rootFont).toBeCloseTo(0.85, 2);
+
+  const probeStyle = getComputedStyle(probe!);
+  expect(probeStyle.marginBottom).toBe('0px');
+  expect(parseFloat(probeStyle.fontSize) / rootFont).toBeCloseTo(0.9, 2);
+  expect(probeStyle.color).not.toBe('rgb(170, 184, 202)');
 });

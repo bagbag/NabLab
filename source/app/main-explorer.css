@@ -30,7 +30,7 @@
   font-size: 0.9rem;
 }
 
-.main-explorer h3 {
+.main-explorer .explorer-panel > section[aria-label='Engine'] > h3 {
   margin: 0 0 0.35rem;
   font-size: 0.82rem;
   color: #aab8ca;
@@ -227,7 +227,7 @@
 }
 
 @media (min-width: 901px) {
-  /* Absolute, not fixed: the shell fills its host, so an embedded or test mount keeps its own bounds. */
+  /* Absolute, not fixed, so an embedded or test mount keeps its own bounds: width follows the host, height follows the window (100dvh). */
   .main-explorer {
     position: relative;
     height: 100dvh;
