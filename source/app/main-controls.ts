@@ -8,6 +8,7 @@ import { copyLook, lookPresets, paletteDefaultBounds, type FieldView, type LookS
 import type { FieldRef, ScalarSelection } from '../model/field-output';
 import { fieldScenePresets } from '../model/field-scenes';
 import {
+  type ArtContourMode,
   requestedAnalysisSamples,
   type MainWorkspace,
   type ScalarOutputPolicy,
@@ -60,6 +61,7 @@ export type MainControlIntent =
   | { kind: 'look-settings'; mode: 'painted' | 'living'; look: LookSettings }
   | { kind: 'comparison'; enabled: boolean }
   | { kind: 'comparison-shading'; shading: FieldView }
+  | { kind: 'art-contour-mode'; mode: ArtContourMode }
   | { kind: 'view-appearance'; binding: ViewBinding }
   | { kind: 'fit-colors'; output: FieldRef };
 export type MainControlsCallback = (intent: MainControlIntent) => void;
@@ -896,7 +898,7 @@ export function FieldLookPanel({
                   ),
               ),
               select(
-                'Ambiguous cells',
+                'Ambiguous cells (Marching squares only)',
                 policy.ambiguity,
                 (ambiguity) => changePolicy({ ambiguity: ambiguity as ScalarOutputPolicy['ambiguity'] }),
                 [

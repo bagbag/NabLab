@@ -1452,6 +1452,7 @@ function planView(
     surface: id,
     output: binding.output,
     ...(analyticDisplay ? { analyticDisplay } : {}),
+    ...(binding.kind === 'scalar' && binding.contourMode ? { contourMode: binding.contourMode } : {}),
     ...(scalarFrame ? { scalarFrame } : {}),
     look,
     ...(policy ? { scalarPolicy: policy } : {}),

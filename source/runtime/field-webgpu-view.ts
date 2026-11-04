@@ -17,7 +17,7 @@ import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import { copyFlowAppearance, copyLook, type FlowAppearance, type LookSettings } from '../looks';
 import { validateFieldRef, type FieldRef } from '../model/field-output';
-import { validateWorkspaceLook, type ScalarOutputPolicy } from '../model/field-workspace';
+import { validateWorkspaceLook, type ArtContourMode, type ScalarOutputPolicy } from '../model/field-workspace';
 import {
   createViewTransform,
   packViewTransform,
@@ -55,6 +55,8 @@ export type FieldViewRequest = Readonly<{
   surface?: FieldSurfaceId;
   output: FieldRef;
   analyticDisplay?: FieldAnalyticDisplay;
+  /** How art draws the threshold line; absent means Field contours. */
+  contourMode?: ArtContourMode;
   look: LookSettings;
   scalarPolicy?: Pick<ScalarOutputPolicy, 'output' | 'threshold' | 'bounds' | 'ambiguity'>;
   /** Resolved by the existing policy/summary owner, independently of threshold bounds. */
@@ -418,10 +420,12 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   f.set(packedTransform);
   f[9] = root.n;
   f[10] = root.kind;
+  const marchingSquares = request.contourMode === 'marching-squares',
+    fieldLine = look.overlays.contour && !marchingSquares;
   const bits =
     (look.overlays.grid ? 1 : 0) |
     (look.overlays.points ? 2 : 0) |
-    (look.overlays.contour ? 4 : 0) |
+    (fieldLine ? 4 : 0) |
     (look.coloredLevels ? 8 : 0) |
     (look.shading === 'mix' ? sourceColorMixModes.indexOf(look.mixMode) << 8 : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
@@ -515,8 +519,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     numericOutput,
     sampling: sampleConfig(displayRef),
     numericSampling: sampleConfig(numericRef),
-    // Art draws the threshold line itself, across the whole window.
-    contour: look.overlays.contour && !analytic,
+    // Field contours are drawn by art itself, across the whole window.
+    contour: look.overlays.contour && (!analytic || marchingSquares),
     mode,
     look,
     flow,
@@ -943,12 +947,6 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           fragment: { module: shader, entryPoint: 'field_view_fragment', targets: [{ format }] },
           primitive: { topology: 'triangle-list', cullMode: 'none' },
         });
-        contour = await gpu.createRenderPipelineAsync({
-          layout: renderLayout,
-          vertex: { module: shader, entryPoint: 'field_view_contour_vertex' },
-          fragment: { module: shader, entryPoint: 'field_view_contour_fragment', targets: [{ format }] },
-          primitive: { topology: 'triangle-strip', cullMode: 'none' },
-        });
         const flowBlend = {
           color: {
             srcFactor: 'src-alpha' as const,
@@ -961,6 +959,16 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             operation: 'add' as const,
           },
         };
+        contour = await gpu.createRenderPipelineAsync({
+          layout: renderLayout,
+          vertex: { module: shader, entryPoint: 'field_view_contour_vertex' },
+          fragment: {
+            module: shader,
+            entryPoint: 'field_view_contour_fragment',
+            targets: [{ format, blend: flowBlend }],
+          },
+          primitive: { topology: 'triangle-strip', cullMode: 'none' },
+        });
         latticeOverlay = await gpu.createRenderPipelineAsync({
           layout: renderLayout,
           vertex: { module: shader, entryPoint: 'field_view_fullscreen' },

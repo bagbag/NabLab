@@ -29,8 +29,16 @@ import {
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
 import { viewCenterLimit, viewZoomRange } from './view-transform';
 
+/** How art draws a scalar view's threshold line: per-pixel field lines, or real marching squares segments. */
+export type ArtContourMode = 'field' | 'marching-squares';
+export const artContourModes: readonly ArtContourMode[] = ['field', 'marching-squares'];
 export type ViewBinding =
-  | Readonly<{ kind: 'scalar'; output: FieldRef<ScalarSelection>; shadingOverride?: FieldView }>
+  | Readonly<{
+      kind: 'scalar';
+      output: FieldRef<ScalarSelection>;
+      shadingOverride?: FieldView;
+      contourMode?: ArtContourMode;
+    }>
   | Readonly<{ kind: 'velocity'; output: FieldRef<VelocitySelection>; appearance: FlowAppearance }>
   | (Readonly<{ kind: 'phase-density'; output: FieldRef<AmplitudeSelection> }> & PhaseDensityAppearance);
 export type ScalarOutputPolicy = Readonly<
@@ -90,6 +98,7 @@ export function copyViewBinding(view: ViewBinding): ViewBinding {
         kind: view.kind,
         output: copyRef(view.output),
         ...(view.shadingOverride === undefined ? {} : { shadingOverride: view.shadingOverride }),
+        ...(view.contourMode === undefined ? {} : { contourMode: view.contourMode }),
       };
     case 'velocity':
       return {
@@ -316,6 +325,24 @@ export function withComparisonShading(workspace: MainWorkspace, shadingOverride:
       }
     : workspace;
 }
+/** One setting for both sides until the split view gives each side its own (fx-e9v). */
+export function withArtContourMode(workspace: MainWorkspace, contourMode: ArtContourMode): MainWorkspace {
+  const active = workspace.experiments.active,
+    mode = workspace.modes[active];
+  const bound = <T extends ViewBinding>(view: T): T =>
+    view.kind === 'scalar' ? { ...view, contourMode } : view;
+  return {
+    ...workspace,
+    modes: {
+      ...workspace.modes,
+      [active]: {
+        ...mode,
+        primary: bound(mode.primary),
+        comparison: mode.comparison && bound(mode.comparison),
+      },
+    },
+  };
+}
 export function withLookSettings(
   workspace: MainWorkspace,
   mode: 'painted' | 'living',
@@ -497,6 +524,9 @@ export function validateViewBinding(view: ViewBinding, comparison = false): void
           throw Error('Primary scalar shading belongs to the shared Look');
         }
         shading(view.shadingOverride);
+      }
+      if (view.contourMode !== undefined && !artContourModes.includes(view.contourMode)) {
+        throw Error('Unknown art contour mode');
       }
       return;
     case 'velocity': {

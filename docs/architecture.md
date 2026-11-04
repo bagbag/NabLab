@@ -46,8 +46,12 @@ code until each step lands.
   2.7 ms against 1.0 to 3.0, because rebuilding the picture costs about 1.8 ms at any scale. One Mac; no weak
   GPU was measured, and no fallback remains for a machine too slow for Direct. The code stays in history
   (`f2278bb`).
-- **Art contours** are user-selectable: Field contours (derived per pixel) or antialiased Marching squares.
-  X-ray always shows real marching squares.
+- **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased Marching
+  squares, whose segments come from the analysis grid and draw over every art Look. The mode applies to the
+  threshold line; level lines stay field lines. It belongs to a scalar view and saves with the recipe, because
+  it is a choice about the picture rather than about this machine (lead call awaiting ratification). The control
+  lives in the Engine section of X-ray and sets both sides until the split view splits it (`fx-e9v`). X-ray
+  always shows real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
   emission beside `fp_display`: no leaf writes, and it keeps the rejected check and forced unavailable result.
   `fields/field-art.wgsl` holds the shared sample and shade path in `field_art_fragment`, composed with
@@ -61,8 +65,7 @@ code until each step lands.
   floor alone never decides. The threshold fill's soft edge obeys the same check; without a real crossing, a
   pixel takes the hard value test. Lines fade where level spacing nears line width. Glow for both contour
   modes comes from bloom of line emission (lead call awaiting ratification). Lines also fade as the slope
-  nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly. Direct art is built (`fields/field-art.wgsl`); until `fx-z8g` the Contour overlay on
-  art Looks is this field line, and marching squares draws only with the old fragment.
+  nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
   separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
   per renderer serves every non-native draw. `runtime/field-compose.ts` owns the float16 target, effects, tone

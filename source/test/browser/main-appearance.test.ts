@@ -80,3 +80,48 @@ test('main Wave phase selection renders and advances native waves', async () => 
   expect(controller.error.value).toBe('');
   expect(image()).not.toBe(phase);
 });
+
+test('the Contours control switches the main view between Field contours and Marching squares', async () => {
+  const initial = initialMainRecipe('charge-dance', 17);
+  const living = initial.workspace.modes.living;
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    modes: {
+      ...initial.workspace.modes,
+      living: {
+        ...living,
+        look: { ...living.look, shading: 'heatmap', overlays: { ...living.look.overlays, contour: true } },
+      },
+    },
+  };
+  host = document.createElement('div');
+  host.style.width = '1000px';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  await mounted.controller.ready;
+  await expect.poll(() => mounted!.controller.busy.value).toBe(false);
+  const select = Array.from(host.querySelectorAll('label'))
+    .find((label) => label.textContent?.startsWith('Contours'))!
+    .querySelector('select')!;
+  const shown = async (value: 'field' | 'marching-squares') => {
+    await expect
+      .poll(() => {
+        const primary = mounted!.controller.presentedScene('primary')?.workspace.modes.living.primary;
+        return primary?.kind === 'scalar' ? (primary.contourMode ?? 'field') : undefined;
+      })
+      .toBe(value);
+    // The canvas shows a submitted frame only after the next frame boundary.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    expect(mounted!.controller.error.value).toBe('');
+    return image();
+  };
+  const choose = (value: 'field' | 'marching-squares') => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return shown(value);
+  };
+  const field = await shown('field');
+  expect(await choose('marching-squares')).not.toBe(field);
+  expect(await choose('field')).toBe(field);
+});

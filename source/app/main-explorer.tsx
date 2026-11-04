@@ -7,7 +7,7 @@ import { createLook } from '../looks';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
-import type { ProbeWorkspace, ViewBinding } from '../model/field-workspace';
+import type { ArtContourMode, ProbeWorkspace, ViewBinding } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
 import type { ProbePoint } from '../model/scalar-probes';
 import { clampViewCenter, viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
@@ -1363,6 +1363,7 @@ function MainExplorer({
     return () => window.removeEventListener('hashchange', updateHash);
   }, [locationNavigation, locationHash]);
   const workspace = controller.workspace.value;
+  const primary = workspace.modes[workspace.experiments.active].primary;
   const accepted = controller.acceptedView;
   const acceptedWorkspace = accepted.workspace;
   const document = accepted.document;
@@ -1717,6 +1718,22 @@ function MainExplorer({
         busy={!controller.available.value}
       />
       <XRayEngineSection>
+        <label>
+          Contours
+          <select
+            value={primary.kind === 'scalar' ? (primary.contourMode ?? 'field') : 'field'}
+            disabled={primary.kind !== 'scalar' || !controller.available.value}
+            onChange={(event) =>
+              controller.handle({
+                kind: 'art-contour-mode',
+                mode: event.currentTarget.value as ArtContourMode,
+              })
+            }
+          >
+            <option value='field'>Field contours</option>
+            <option value='marching-squares'>Marching squares</option>
+          </select>
+        </label>
         <RuntimeDiagnostics
           value={commit?.diagnostics}
           readback={controller.lastReadback.value}

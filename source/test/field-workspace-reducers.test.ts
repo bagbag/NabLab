@@ -3,9 +3,11 @@ import { expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../app/main-controller';
 import { fieldRefKey } from '../model/field-output';
 import {
+  copyViewBinding,
   withActiveExperiment,
   withBrushValue,
   withComparison,
+  withArtContourMode,
   withComparisonShading,
   withEditedScalarPolicy,
   withFittedCamera,
@@ -103,4 +105,12 @@ test('fitting a threshold switches the policy to auto and ignores unknown output
     autoThreshold: true,
   });
   expect(withFittedThreshold(workspace, { ...policy.output, object: 'missing' })).toBe(workspace);
+});
+
+test('the art contour mode applies to both scalar sides and survives a copy', () => {
+  const next = withArtContourMode(withComparison(base, true), 'marching-squares');
+  const mode = next.modes[next.experiments.active];
+  expect(mode.primary).toMatchObject({ contourMode: 'marching-squares' });
+  expect(mode.comparison).toMatchObject({ contourMode: 'marching-squares' });
+  expect(copyViewBinding(mode.primary)).toMatchObject({ contourMode: 'marching-squares' });
 });

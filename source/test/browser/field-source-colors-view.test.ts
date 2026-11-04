@@ -12,13 +12,15 @@ import {
   type ScalarFieldObject,
 } from '../../model/field-document';
 import { scalarObjectDefaults } from '../../model/scalar-document';
-import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
+import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
 import {
   createOrderedFieldProgram,
   prepareFieldProgram,
   prepareFieldScalarDiagnostics,
+  prepareFieldWavePhaseDiagnostics,
 } from '../../runtime/field-plan';
 import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
+import { createFieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
 import {
   createFieldWebGpuView,
   type FieldWebGpuView,
@@ -132,6 +134,7 @@ async function setup(custom = false) {
     prepared,
     0,
     prepareFieldScalarDiagnostics(document, index, program, 0),
+    prepareFieldWavePhaseDiagnostics(document, index, program, 0),
   );
   const texture = context.device.createTexture({
     kind: '2d',
@@ -152,6 +155,7 @@ async function setup(custom = false) {
       parameters: evaluator.committedParameters(),
       inputs,
       sources: [a, b],
+      wavePhaseDiagnostics: preparation.wavePhaseDiagnostics,
     },
   };
   const values = (x: number, y: number) => {
@@ -332,4 +336,83 @@ test('analytic custom raw input reconstructs the actual job lattice despite a di
       expected = oracle(s.values(world.x, world.y), s.sources, 'weighted');
     actual.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
   }
+});
+
+async function marchingSquaresSetup() {
+  const s = await setup();
+  const queries = await createFieldWebGpuQueries(s.context);
+  const query = { root: s.root, selection: { kind: 'scalar' as const, output: 'value' as const } };
+  const summary = await queries.summarize(query);
+  expect(summary.available).toBe(true);
+  const threshold = (summary.min! + summary.max!) / 2;
+  const cell = await queries.inspectCell(query, [0, 0], threshold, 'center');
+  expect(cell.segmentCount).toBeGreaterThan(0);
+  queries.dispose();
+  const bounds = { min: summary.min!, max: summary.max! };
+  const contoured = (shading: 'mix' | 'phase' | 'heatmap'): FieldViewRequest => ({
+    ...s.request,
+    numericBounds: bounds,
+    scalarPolicy: {
+      output: s.request.output as Extract<FieldViewRequest['output'], { kind: 'scalar' }>,
+      threshold,
+      bounds,
+      ambiguity: 'center',
+    },
+    look: {
+      ...s.request.look,
+      shading,
+      overlays: { ...s.request.look.overlays, contour: true },
+    },
+  });
+  const segment = cell.segments![0];
+  const midpoint = (input: FieldViewRequest) =>
+    viewWorldToCss(createViewTransform(input.camera, input.raster), {
+      x: (segment[0][0] + segment[1][0]) / 2,
+      y: (segment[0][1] + segment[1][1]) / 2,
+    });
+  return { ...s, contoured, midpoint };
+}
+
+test.each(['mix', 'phase', 'heatmap'] as const)(
+  'Marching squares over %s art draws real segments, and a camera-only redraw reuses them',
+  async (shading) => {
+    const s = await marchingSquaresSetup();
+    const input = { ...s.contoured(shading), contourMode: 'marching-squares' as const };
+    await s.renderer.render(s.root, input, () => s.texture.gpu);
+    const pixel = s.midpoint(input);
+    expect(await sample(s.texture, Math.floor(pixel.x), Math.floor(pixel.y))).toEqual([117, 241, 209, 255]);
+    expect(s.renderer.stats.contourComputeCount).toBe(1);
+    await s.renderer.render(s.root, { ...input, camera: { x: 0.45, y: 0.5, zoom: 1.2 } }, () => s.texture.gpu);
+    expect(s.renderer.stats.contourComputeCount).toBe(1);
+  },
+);
+
+test('Field contours stay the default and compute no segments', async () => {
+  const s = await marchingSquaresSetup();
+  await s.renderer.render(s.root, s.contoured('mix'), () => s.texture.gpu);
+  expect(s.renderer.stats.contourComputeCount).toBe(0);
+  await s.renderer.render(s.root, { ...s.contoured('mix'), contourMode: 'field' }, () => s.texture.gpu);
+  expect(s.renderer.stats.contourComputeCount).toBe(0);
+});
+
+test('a Marching squares line has a soft edge over the art beneath it', async () => {
+  const s = await marchingSquaresSetup();
+  const read = async () => new Uint8Array(await s.texture.read({ mipLevel: 0, region: 'all' }));
+  const lined = { ...s.contoured('mix'), contourMode: 'marching-squares' as const };
+  const plain = { ...lined, look: { ...lined.look, overlays: { ...lined.look.overlays, contour: false } } };
+  await s.renderer.render(s.root, plain, () => s.texture.gpu);
+  const under = await read();
+  await s.renderer.render(s.root, lined, () => s.texture.gpu);
+  const over = await read();
+  let full = 0,
+    soft = 0;
+  for (let i = 0; i < over.length; i += 4) {
+    if (over[i] === 117 && over[i + 1] === 241 && over[i + 2] === 209) {
+      full++;
+    } else if (over[i] !== under[i] || over[i + 1] !== under[i + 1] || over[i + 2] !== under[i + 2]) {
+      soft++;
+    }
+  }
+  expect(full).toBeGreaterThan(0);
+  expect(soft).toBeGreaterThan(0);
 });

@@ -17,6 +17,7 @@ import {
   withActiveExperiment,
   withBrushValue,
   withComparison,
+  withArtContourMode,
   withComparisonShading,
   withDiagram,
   withEditedScalarPolicy,
@@ -2280,6 +2281,9 @@ export class MainController {
         }
         return;
       }
+      case 'art-contour-mode':
+        this.updateWorkspace(withArtContourMode(w, intent.mode));
+        return;
       case 'keep-look':
         this.updateWorkspace(withKeepCurrentLook(w, intent.value));
         return;

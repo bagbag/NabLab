@@ -241,6 +241,8 @@ fn field_view_contour_vertex(@builtin(vertex_index) id: u32, @builtin(instance_i
 @fragment
 fn field_view_contour_fragment(vertex: FieldContourVertex) -> @location(0) vec4<f32> {
   let css=vertex.position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
-  if(v_distance(css,vertex.a,vertex.b)>view.threshold.y*0.5) { discard; }
-  return view.contour;
+  let distanceCss=v_distance(css,vertex.a,vertex.b);
+  // One device pixel of soft edge at any DPR; the derivative comes before any branch.
+  let coverage=clamp(0.5+(view.threshold.y*0.5-distanceCss)/max(fwidth(distanceCss),1e-6),0.0,1.0);
+  return vec4<f32>(view.contour.rgb,view.contour.a*coverage);
 }
