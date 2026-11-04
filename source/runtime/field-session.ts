@@ -61,7 +61,6 @@ export type FieldSessionEvent =
   | Readonly<{ kind: 'error' | 'context-lost'; failure: FieldSessionFailure; generation: FieldGeneration }>;
 export type FieldSessionOptions = Readonly<{
   onEvent?: (event: FieldSessionEvent) => void;
-  customTimeoutMs?: number;
 }>;
 type Result =
   | FieldSessionPublication
@@ -95,6 +94,8 @@ type PendingObservation = {
 const commandSilenceMs = 15000;
 // A command fails this long after it starts, however often the worker reports busy.
 const commandLimitMs = 120000;
+// Below the worker's 12 s custom connection limit.
+const customTimeoutMs = 2000;
 const commandTimeoutFailure = {
   code: 'execution',
   message: 'Field execution stopped responding; reload the surface and explicitly reset the recipe',
@@ -135,13 +136,6 @@ export class FieldSession {
     canvas: HTMLCanvasElement,
     private readonly options: FieldSessionOptions = {},
   ) {
-    const timeout = options.customTimeoutMs ?? 2000;
-    if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 10000) {
-      throw new FieldSessionError(
-        'capability',
-        'Custom timeout must be greater than zero and at most 10000 ms',
-      );
-    }
     if (typeof canvas.transferControlToOffscreen !== 'function') {
       throw new FieldSessionError('capability', 'OffscreenCanvas transfer is required');
     }
@@ -361,7 +355,7 @@ export class FieldSession {
           message: failure.message,
         });
       }
-    }, this.options.customTimeoutMs ?? 2000);
+    }, customTimeoutMs);
   }
   private send(request: FieldSessionRequest, transfer: Transferable[] = []): void {
     this.worker!.postMessage(request, transfer);
