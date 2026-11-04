@@ -21,7 +21,8 @@ User rulings of 2026-11-03 unless marked, ahead of proof in phase 1 of the proje
 below is reviewed design intent, validation-pending until the phase 1 proof; the old path still describes the
 code until each step lands.
 
-- **Separate art from analysis.** Art has its own field, so camera and DPR never change values or simulation. The analysis grid owns marching squares, inspection and probes.
+- **Separate art from analysis.** Art has its own field, so camera and DPR never change values or simulation.
+  The analysis grid owns marching squares, inspection and probes.
 - **Analysis grid.** Defined by a density, not a fixed N by N. Cells sit at fixed world positions, so a cell's
   value never depends on the camera. By default its range follows the view, recomputing on pan and zoom; a
   toggle in the X-ray Engine section sizes it to the window as a fixed rectangle instead. Past a cell budget,
