@@ -51,7 +51,7 @@ test('optional GPU profiling shows captured pass costs separately and keeps comb
   );
   const gpuList = host.querySelector('[aria-label="Latest GPU pass timings"]')!;
   expect(gpuList.textContent).toContain('Field compute0.12 ms');
-  expect(gpuList.textContent).toContain('Render · primary (combined)1.23 ms');
+  expect(gpuList.textContent).toContain('Render · primary1.23 ms');
   expect(gpuList.textContent).not.toContain('Total');
   expect(host.textContent).toContain('3 captures skipped');
   expect(gpuList.querySelectorAll('div')[1].title).toContain('t=2.50');

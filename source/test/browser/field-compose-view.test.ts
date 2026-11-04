@@ -99,8 +99,8 @@ async function setup() {
     index = validateFieldDocument(fields, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
     frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    program = createOrderedFieldProgram(fields, index, roles, 'living', [{ ref, samples: 2, frame }], {
-      samples: 2,
+    program = createOrderedFieldProgram(fields, index, roles, 'living', [{ ref, samples: 9, frame }], {
+      samples: 9,
       frame,
     }),
     prepared = prepareFieldProgram(program, fields, createSpatialState(fields.root), []);
@@ -108,14 +108,14 @@ async function setup() {
   const root = evaluator.committedOutput(0),
     preparation = prepareFieldDisplayWgsl(prepared, 0);
   const look = createLook('color-field');
-  const request = (dither: boolean, raster = size): FieldViewRequest => ({
+  const request = (dither: boolean, raster = size, grid = false): FieldViewRequest => ({
     output: ref,
     look: {
       ...look,
       shading: 'heatmap',
       palette: 'viridis',
       colorBoost: 0,
-      overlays: { ...look.overlays, grid: false, points: false, contour: false },
+      overlays: { ...look.overlays, grid, points: false, contour: false },
     },
     colorBounds: { min: 0, max: 1 },
     numericBounds: { min: 0, max: 1 },
@@ -179,4 +179,39 @@ test('one scene frame serves every draw until the raster changes', async () => {
   expect(allocations()).toBe(1);
   await draw(request(false, 128));
   expect(allocations()).toBe(2);
+});
+
+test('dither leaves a color already on a byte value there', async () => {
+  const { request, draw } = await setup();
+  const { rgba } = fieldPalette('viridis');
+  for (const [colorBounds, entry] of [
+    [{ min: 10, max: 20 }, 0],
+    [{ min: -20, max: -10 }, 255],
+  ] as const) {
+    const bytes = await draw({ ...request(true), colorBounds });
+    for (let i = 0; i < bytes.length; i += 4) {
+      for (let channel = 0; channel < 3; channel++) {
+        if (bytes[i + channel] !== rgba[entry * 4 + channel]) {
+          expect(`pixel ${i / 4} channel ${channel}: ${bytes[i + channel]}`).toBe(
+            `${rgba[entry * 4 + channel]}`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test('overlays draw over the encoded frame, leaving the rest of it alone', async () => {
+  const { request, draw } = await setup();
+  const art = await draw(request(true)),
+    overlaid = await draw(request(true, size, true));
+  let changed = 0;
+  art.forEach((byte, i) => {
+    if (byte !== overlaid[i]) {
+      changed++;
+    }
+  });
+  expect(changed).toBeGreaterThan(100);
+  // Lines of a 9 by 9 grid cover a small part of the frame: a cleared frame would change nearly all of it.
+  expect(changed).toBeLessThan(art.length / 2);
 });

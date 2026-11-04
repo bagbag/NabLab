@@ -52,7 +52,7 @@ test('the mounted main reports optional actual GPU pass captures without advanci
   expect(timings.textContent).toContain('Field compute');
   expect(c.gpuTimingStatus.value?.status).not.toBe('error');
   if (c.gpuPassTimings.value.has('view.render.primary')) {
-    expect(timings.textContent).toContain('Render · primary (combined)');
+    expect(timings.textContent).toContain('Render · primary');
   } else {
     expect(host.textContent).toMatch(/captures skipped|passes unavailable/);
     expect(timings.textContent).not.toContain('Render · primary');

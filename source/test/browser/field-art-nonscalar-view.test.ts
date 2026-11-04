@@ -240,7 +240,7 @@ test('vector direction takes its hue and weight from the CPU velocity, across th
         velocity = vortex(u, v);
       return directionColor(background, velocity.x, velocity.y);
     },
-    3,
+    1,
   );
 });
 
@@ -310,7 +310,7 @@ test('complex phase and density color from the CPU amplitude, and the density li
         Math.min(1, density(u, v) / densityTop),
       );
     },
-    3,
+    1,
   );
   const policyOutput = {
     object: output.object,

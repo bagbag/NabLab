@@ -6,7 +6,7 @@ import {
   type Texture as VgpuTexture,
 } from 'vgpu/core';
 
-import { sourceColorHex, sourceColorMixModes } from '../colors';
+import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colors';
 import { compositionTransformPoint, compositionTransformVector } from '../composition';
 import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
@@ -465,9 +465,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     }
   }
   for (let i = 0; i < palette.rgba.length; i++) {
-    const encoded = palette.rgba[i] / 255;
-    lut[2048 + i] =
-      i % 4 === 3 ? encoded : encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4;
+    lut[2048 + i] = i % 4 === 3 ? palette.rgba[i] / 255 : sourceSrgbToLinear(palette.rgba[i]);
   }
   const phaseRef: FieldRef = {
     object: output.object,
