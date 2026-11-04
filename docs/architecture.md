@@ -41,39 +41,42 @@ code until each step lands.
   which the CPU transform, overlays, pointer input and the WGSL twin (`v_css`, `v_world`, via the packed
   uniform) all use. Stills and exports build rasters without an inset and keep the window-centred framing.
 - **Shell** (`fx-4ck`; prototype lines 29-264). `ExplorerShell` (`app/explorer-shell.tsx`) lays out the stage,
-  a tool strip with a title card at the top left, a dock at the bottom left and the tabbed drawer. Below 901 px
-  the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode, scene, seed, Look
-  preset, recipes), Look, Layers, Motion, Field (analysis, output, threshold policy, and the Sources list under
-  the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then Engine). An inactive tab is
-  hidden, not unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its tab
-  forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock
-  holds Threshold with Auto level and the diagnostics line. Each control has one owner in `app/main-controls.ts`
-  (`ToolStrip`, `ThresholdDock`, `FieldPanel`, `LookPanel`, `LayersPanel`, `MotionPanel`). Hotkeys (one table,
-  `toolShortcuts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and
-  Shift+Ctrl/Cmd+Z undo and redo; they ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast (`useToast`) names
-  Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet (looks, Zen,
-  export, Tilt, Mutate) are absent, not disabled.
+  a tool strip with a title card at the top left, a dock at the bottom left and the tabbed drawer. Below 901
+  px the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode, scene, seed, Look
+  preset, recipes), Look, Layers, Motion, Field (analysis, output, threshold policy, and the Sources list
+  under the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then Engine). An inactive
+  tab is hidden, not unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its
+  tab forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the
+  dock holds Threshold with Auto level and the diagnostics line. Each control has one owner in
+  `app/main-controls.ts` (`ToolStrip`, `ThresholdDock`, `FieldPanel`, `LookPanel`, `LayersPanel`,
+  `MotionPanel`). Hotkeys (one table, `toolShortcuts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe,
+  F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo; they ignore key repeats and
+  typing fields (text and number inputs, selects, textareas); Space also yields to a focused button, tab or
+  checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves to the new
+  tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. Controls for
+  engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
-  setting and Auto scale were built or planned and the user retired them on the evidence, with the planned Grid
-  mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes, 1.8 to
-  2.7 ms against 1.0 to 3.0, because rebuilding the picture costs about 1.8 ms at any scale. One Mac; no weak
-  GPU was measured, and no fallback remains for a machine too slow for Direct. The code stays in history
-  (`f2278bb`).
-- **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased Marching
-  squares, whose segments come from the analysis grid and draw over every art Look. The mode applies to the
-  threshold line; level lines stay field lines. It belongs to a scalar view and saves with the recipe, because
-  it is a choice about the picture rather than about this machine (lead call awaiting ratification). The control
-  lives in the Engine section of X-ray and has one control per scalar side while comparing. X-ray
+  setting and Auto scale were built or planned and the user retired them on the evidence, with the planned
+  Grid mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes,
+  1.8 to 2.7 ms against 1.0 to 3.0, because rebuilding the picture costs about 1.8 ms at any scale. One Mac;
+  no weak GPU was measured, and no fallback remains for a machine too slow for Direct. The code stays in
+  history (`f2278bb`).
+- **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased
+  Marching squares, whose segments come from the analysis grid and draw over every art Look. The mode applies
+  to the threshold line; level lines stay field lines. It belongs to a scalar view and saves with the recipe,
+  because it is a choice about the picture rather than about this machine (lead call awaiting ratification).
+  The control lives in the Engine section of X-ray and has one control per scalar side while comparing. X-ray
   always shows real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
   emission beside `fp_display`: no leaf writes, and it keeps the rejected check and forced unavailable result.
   `fields/field-art.wgsl` holds the shared sample and shade path in `field_art_fragment`, composed with
   `art_value(pixel)` and `art_center(pixel)` over device pixels, returning components and validity. Slope is
-  always the fine derivative of the projected value, taken at the top level of the entry before any return, and
-  is unknown where validity changes within the pixel quad. Source colors and Wave phase use the art fragment and
-  keep per-leaf evaluation. Vector and complex roots draw through it too, with lines reading the numeric
-  projection; scalar Direction takes its gradient from the fine slope. The worker builds this display for
-  every root, so no product path reaches `field_view_fragment` any more: only tests that draw a lattice directly.
+  always the fine derivative of the projected value, taken at the top level of the entry before any return,
+  and is unknown where validity changes within the pixel quad. Source colors and Wave phase use the art
+  fragment and keep per-leaf evaluation. Vector and complex roots draw through it too, with lines reading the
+  numeric projection; scalar Direction takes its gradient from the fine slope. The worker builds this display
+  for every root, so no product path reaches `field_view_fragment` any more: only tests that draw a lattice
+  directly.
 - **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope
@@ -83,17 +86,18 @@ code until each step lands.
   nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
   separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
-  per renderer serves every non-native draw. `runtime/field-compose.ts` owns one float16 frame and one bloom chain per
-  renderer and encodes into the output frame during stage, with dither; canvas format and the capability message join
-  it with `fx-81d`. Art and Marching squares write linear; X-ray overlays, arrows and tracers draw over the encoded
-  frame, so they neither glow nor take the bloom.
-- **Relief and bloom** (design intent, validation-pending). Both are optional Look booleans, absent means off, so saved
-  files stay valid. Relief multiplies color in `field_art_fragment` by a hillshade from the world slope over the color
-  range, so neither zoom nor field scale moves it; `reliefApplies` limits it to Color heatmap and Source colors, where
-  color reads as height. Bloom reads scene alpha as line emission, set by field lines and Marching squares alike, and
-  adds a share of bright color only, since a lift of dark color in linear shows as a veil. Its chain is half resolution
-  with a level count from about 30 CSS px, so the size holds at any device pixel ratio. Compose screens it over the
-  scene, which cannot pass 1, so there is no tone map and color bloom does not reach stays exact.
+  per renderer serves every non-native draw. `runtime/field-compose.ts` owns one float16 frame and one bloom
+  chain per renderer and encodes into the output frame during stage, with dither; canvas format and the
+  capability message join it with `fx-81d`. Art and Marching squares write linear; X-ray overlays, arrows and
+  tracers draw over the encoded frame, so they neither glow nor take the bloom.
+- **Relief and bloom** (design intent, validation-pending). Both are optional Look booleans, absent means off,
+  so saved files stay valid. Relief multiplies color in `field_art_fragment` by a hillshade from the world
+  slope over the color range, so neither zoom nor field scale moves it; `reliefApplies` limits it to Color
+  heatmap and Source colors, where color reads as height. Bloom reads scene alpha as line emission, set by
+  field lines and Marching squares alike, and adds a share of bright color only, since a lift of dark color in
+  linear shows as a veil. Its chain is half resolution with a level count from about 30 CSS px, so the size
+  holds at any device pixel ratio. Compose screens it over the scene, which cannot pass 1, so there is no tone
+  map and color bloom does not reach stays exact.
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover only the analysis grid's central square until the density grid lands (lead call awaiting
@@ -105,31 +109,32 @@ code until each step lands.
   `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even
   an empty submit reads about 105 ms and spans arrive only rarely, so presented frames are its only measure
   until spans prove reliable.
-- **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per renderer as
-  view state: not saved, no undo, outside any candidate, and no GPU readback, so frames stay native. A compute pass
-  samples the art program at four offsets from one call site and moves up the gradient at a fixed rate of simulation
-  time, so trail length follows neither frame rate nor load, and a pause stops them. They spawn in the visible world
-  rectangle. Trails are world-space ribbons from a ring of 40 points, so they stay on their path through pan and zoom;
-  feedback raster was not built, at 236 MB per surface. Ribbons draw in the scene frame without writing emission, so
-  bloom sees only their brightness. Swirl is fixed at the prototype's setting of 0.8, a turn of `atan(0.8)`, until `fx-afw`. Existing tracers keep RK4 and
-  the rule that analysis changes never alter tracer integration.
+- **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per
+  renderer as view state: not saved, no undo, outside any candidate, and no GPU readback, so frames stay
+  native. A compute pass samples the art program at four offsets from one call site and moves up the gradient
+  at a fixed rate of simulation time, so trail length follows neither frame rate nor load, and a pause stops
+  them. They spawn in the visible world rectangle. Trails are world-space ribbons from a ring of 40 points, so
+  they stay on their path through pan and zoom; feedback raster was not built, at 236 MB per surface. Ribbons
+  draw in the scene frame without writing emission, so bloom sees only their brightness. Swirl is fixed at the
+  prototype's setting of 0.8, a turn of `atan(0.8)`, until `fx-afw`. Existing tracers keep RK4 and the rule
+  that analysis changes never alter tracer integration.
 - **Comparison.** Compare adds a second surface, B, beside the primary, A, each with its own renderer, binding
-  and contour mode (`app/split-view.tsx`); B opens with A's shading and the other contour mode, so
-  the first picture differs by that alone. Sources, simulation time, camera and Look stay linked, so a pan or
-  zoom moves both; per-view sample settings affect analysis and rendering only, not separate simulations. The
-  layout (Split, A or B) is explorer view state, not in history or the recipe. F flips A and B full window in
-  place and takes Split to A; X-ray has the way back to Split. In Split the grid ends at the open panel's left
-  edge, so neither surface applies `insetRight`; one full-window side keeps the Zoom 1 rule. Below 901 px
-  Split stacks (up to 800 px) or sits two-up in flow. The side a full-window layout hides keeps its attachment
-  and sits unseen at full-window size, and the worker skips it (`set-view-visible`, checked in `planView`), so
-  it costs no GPU time and a flip needs no resize; showing it draws at once, paused or not. Its last presented
+  and contour mode (`app/split-view.tsx`); B opens with A's shading and the other contour mode, so the first
+  picture differs by that alone. Sources, simulation time, camera and Look stay linked, so a pan or zoom moves
+  both; per-view sample settings affect analysis and rendering only, not separate simulations. The layout
+  (Split, A or B) is explorer view state, not in history or the recipe. F flips A and B full window in place
+  and takes Split to A; X-ray has the way back to Split. In Split the grid ends at the open panel's left edge,
+  so neither surface applies `insetRight`; one full-window side keeps the Zoom 1 rule. Below 901 px Split
+  stacks (up to 800 px) or sits two-up in flow. The side a full-window layout hides keeps its attachment and
+  sits unseen at full-window size, and the worker skips it (`set-view-visible`, checked in `planView`), so it
+  costs no GPU time and a flip needs no resize; showing it draws at once, paused or not. Its last presented
   scene stays stale until then. While GPU profiling is on, each side shows its own GPU total.
 - **Color.** Field values stay Float32; composition is float16 with continuous palettes, mixed in linear:
-  Oklab differs by under half a byte between adjacent entries of every palette, so it adds nothing. Dithering is fixed
-  per pixel at the output stage only, leaving scalar data, classification and contour geometry unchanged; `fx-hp0`
-  adds its Off, Auto and On control. HDR
-  brightness and exposure stay distinct from palette interpolation and thresholds, and SDR stays coherent
-  (exposure rule from backlog text, awaiting ratification).
+  Oklab differs by under half a byte between adjacent entries of every palette, so it adds nothing. Dithering
+  is fixed per pixel at the output stage only, leaving scalar data, classification and contour geometry
+  unchanged; `fx-hp0` adds its Off, Auto and On control. HDR brightness and exposure stay distinct from
+  palette interpolation and thresholds, and SDR stays coherent (exposure rule from backlog text, awaiting
+  ratification).
 - **Output** is capability-based: maximum quality the browser and display allow. Firefox currently rejects a
   float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display.
 - **Retained mechanisms** (from backlog text, awaiting ratification): bounded tick batching, GPU histogram
@@ -303,10 +308,10 @@ instrumentation. Dispose failed/superseded resources after their last use. Pose,
 changes update numeric inputs without recompiling shaders. Adding or removing a source or changing a formula
 kind changes the generated program, so it compiles anew.
 
-The user's rule, 2026-11-04: we don't need to protect against unrealistic inputs. Code and tests carry no guards
-for them. Field programs check a result for finiteness where they produce a value, not before each step: guards
-on every sum and product made Metal compile for up to tens of seconds, because its compiler inlines them at each
-call site (`fx-re4.22`).
+The user's rule, 2026-11-04: we don't need to protect against unrealistic inputs. Code and tests carry no
+guards for them. Field programs check a result for finiteness where they produce a value, not before each
+step: guards on every sum and product made Metal compile for up to tens of seconds, because its compiler
+inlines them at each call site (`fx-re4.22`).
 
 For admitted built-in stateless animation, the new main submits without a per-frame CPU numeric
 acceptance/readback barrier. Invalid samples remain unavailable and are reported through captured diagnostics;
