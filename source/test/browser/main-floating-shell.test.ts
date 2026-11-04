@@ -274,6 +274,49 @@ test('hotkeys leave typing, buttons and modified keys alone', async () => {
   expect(controller.workspace.value.tool).toBe('pan');
 });
 
+test('hotkeys leave a focused select and number input alone', async () => {
+  const { controller } = await mount();
+  namedButton('Pan').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('pan');
+  const select = visiblePanel().querySelector<HTMLSelectElement>('select')!;
+  const number = host!.querySelector<HTMLInputElement>('.mc-strip input[type="number"]')!;
+  for (const field of [select, number]) {
+    field.focus();
+    expect(document.activeElement).toBe(field);
+    await userEvent.keyboard('eipl ');
+    expect(controller.workspace.value.tool).toBe('pan');
+    expect(controller.workspace.value.playback.playing).toBe(false);
+  }
+});
+
+test('a held Space toggles playback once, not on every key repeat', async () => {
+  const { controller } = await mount();
+  (document.activeElement as HTMLElement | null)?.blur();
+  const press = (repeat: boolean) =>
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', repeat, bubbles: true, cancelable: true }),
+    );
+  press(false);
+  await expect.poll(() => controller.workspace.value.playback.playing).toBe(true);
+  press(true);
+  press(true);
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(controller.workspace.value.playback.playing).toBe(true);
+});
+
+test('a tool hotkey with focus inside the drawer keeps that focus', async () => {
+  const { controller } = await mount();
+  const layers = host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-layers"]')!;
+  layers.click();
+  await expect.poll(() => selectedTab()).toBe('Layers');
+  const box = visiblePanel().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  box.focus();
+  await userEvent.keyboard('i');
+  await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
+  expect(selectedTab()).toBe('Layers');
+  expect(document.activeElement).toBe(box);
+});
+
 test('Ctrl+Z and Ctrl+Shift+Z undo and redo an added source, with the toast and buttons in step', async () => {
   const { controller } = await mount();
   const count = () => {

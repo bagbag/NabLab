@@ -502,6 +502,12 @@ test('each control has one owner: Threshold only in the dock, layers only in Lay
   const within = (name: string) => host!.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
   const labels = (name: string) =>
     Array.from(within(name).querySelectorAll('label'), (label) => label.textContent ?? '');
+  expect(
+    Array.from(host!.querySelectorAll('label')).filter((label) =>
+      /^Threshold\s*-?\d/.test(label.textContent ?? ''),
+    ),
+    'one Threshold control across all panels',
+  ).toHaveLength(1);
   expect(host!.querySelectorAll('input[aria-label="Threshold slider"]')).toHaveLength(1);
   expect(within('Threshold').querySelector('input[aria-label="Threshold slider"]')).not.toBeNull();
   expect(labels('Field settings').some((text) => text.startsWith('Threshold range'))).toBe(true);

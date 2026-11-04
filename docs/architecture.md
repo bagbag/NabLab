@@ -50,7 +50,7 @@ code until each step lands.
   holds Threshold with Auto level and the diagnostics line. Each control has one owner in `app/main-controls.ts`
   (`ToolStrip`, `ThresholdDock`, `FieldPanel`, `LookPanel`, `LayersPanel`, `MotionPanel`). Hotkeys (one table,
   `toolShortcuts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, Space Play/Pause, Ctrl/Cmd+Z and
-  Shift+Ctrl/Cmd+Z undo and redo; they ignore typing fields and a focused button. The toast (`useToast`) names
+  Shift+Ctrl/Cmd+Z undo and redo; they ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. With focus inside the drawer, a tool hotkey does not switch tabs. The toast (`useToast`) names
   Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet (particles, looks, Zen,
   export, split, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
