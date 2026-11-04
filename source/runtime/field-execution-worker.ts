@@ -1625,7 +1625,10 @@ function abortStagedCandidates(staged: StagedCandidates) {
     }
   }
 }
+// Must stay well under the session's silence limit.
+const busyIntervalMs = 5000;
 async function execute(id: number, command: FieldSessionCommand): Promise<void> {
+  const busyTimer = setInterval(() => post({ kind: 'busy', session, id }), busyIntervalMs);
   const started = performance.now();
   const timings: MutableWorkerTimings = { basis: 'worker-wall', mode: 'strict' };
   const staged: StagedCandidates = { scalars: [], flows: [] };
@@ -2223,6 +2226,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       failure: failure(error, context?.status === 'failed' ? 'context-lost' : 'execution'),
     });
   } finally {
+    clearInterval(busyTimer);
     recycled = returnedCustom.map(({ id, values }) => ({ id, values }));
     executingCommand = false;
     busy = false;

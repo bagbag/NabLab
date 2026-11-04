@@ -135,6 +135,42 @@ describe('main mixed-field session boundary', () => {
     expect(mocks.customConnections).toBe(0);
     session.dispose();
   });
+  describe('command watchdog', () => {
+    const start = async () => {
+      const { session, worker, id } = await setup();
+      const result = session.advance();
+      const outcome = result.then(
+        () => 'resolved',
+        (error: Error & { code?: string }) => error.code,
+      );
+      await Promise.resolve();
+      return { session, worker, id, result, outcome, request: lastCommand(worker) };
+    };
+    it('keeps a command alive past the silence limit while the worker reports busy', async () => {
+      const { session, worker, id, outcome, request } = await start();
+      for (let second = 0; second < 40; second += 5) {
+        await vi.advanceTimersByTimeAsync(5000);
+        worker.reply({ kind: 'busy', session: id, id: request.id });
+      }
+      worker.reply({ kind: 'result', session: id, id: request.id, result: commit(id, 0, 1) });
+      expect(await outcome).toBe('resolved');
+      session.dispose();
+    });
+    it('fails after the silence limit without a busy report', async () => {
+      const { outcome } = await start();
+      await vi.advanceTimersByTimeAsync(14999);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBe('execution');
+    });
+    it('fails at the overall command limit although the worker keeps reporting busy', async () => {
+      const { worker, id, outcome, request } = await start();
+      for (let second = 0; second < 125; second += 5) {
+        await vi.advanceTimersByTimeAsync(5000);
+        worker.reply({ kind: 'busy', session: id, id: request.id });
+      }
+      expect(await outcome).toBe('execution');
+    });
+  });
   it('accepts native submission only for advancement and keeps strict transactions distinct', async () => {
     const onEvent = vi.fn();
     const { session, worker, id } = await setup({ onEvent });

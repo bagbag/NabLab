@@ -324,6 +324,8 @@ export type FieldSessionReply =
         | FieldSessionWorkspaceResult
         | FieldSessionRecordingResetResult;
     }>
+  // Sent periodically while a command executes so the session can tell a slow await from a hang.
+  | Readonly<{ kind: 'busy'; session: number; id: number }>
   | Readonly<{ kind: 'view-ready'; session: number; id: number; surface: FieldSurfaceId }>
   | Readonly<{ kind: 'view-error'; session: number; surface: FieldSurfaceId; failure: FieldSessionFailure }>
   | Readonly<{

@@ -76,6 +76,7 @@ type Pending = {
   resolve: (result: Result) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  limit: ReturnType<typeof setTimeout>;
 };
 type PendingView = {
   surface: FieldSurfaceId;
@@ -90,6 +91,14 @@ type PendingObservation = {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 };
+// A command fails after this much silence from the worker; `busy` replies re-arm it.
+const commandSilenceMs = 15000;
+// A command fails this long after it starts, however often the worker reports busy.
+const commandLimitMs = 120000;
+const commandTimeoutFailure = {
+  code: 'execution',
+  message: 'Field execution stopped responding; reload the surface and explicitly reset the recipe',
+} as const;
 // The worker owns one full capture map at a time; mutation requests remain independent.
 const maxPendingObservations = 1;
 const finiteFloat32 = (value: number) =>
@@ -417,14 +426,8 @@ export class FieldSession {
       basis = { ...this.generation };
     let pending!: Pending;
     const result = new Promise<Result>((resolve, reject) => {
-      const timer = setTimeout(
-        () =>
-          this.fail({
-            code: 'execution',
-            message: 'Field execution stopped responding; reload the surface and explicitly reset the recipe',
-          }),
-        15000,
-      );
+      const timer = this.armCommandSilence(),
+        limit = setTimeout(() => this.fail(commandTimeoutFailure), commandLimitMs);
       pending = {
         command: snapshot,
         expected: {
@@ -436,6 +439,7 @@ export class FieldSession {
         resolve,
         reject,
         timer,
+        limit,
       };
       this.pending = pending;
     });
@@ -460,6 +464,9 @@ export class FieldSession {
     );
     return result as Promise<T>;
   }
+  private armCommandSilence(): ReturnType<typeof setTimeout> {
+    return setTimeout(() => this.fail(commandTimeoutFailure), commandSilenceMs);
+  }
   resetRecording(): Promise<FieldSessionRecordingResetResult> {
     return this.command({ kind: 'reset-recording' });
   }
@@ -474,6 +481,7 @@ export class FieldSession {
       return;
     }
     clearTimeout(pending.timer);
+    clearTimeout(pending.limit);
     if (error) {
       pending.reject(error);
     } else {
@@ -690,6 +698,14 @@ export class FieldSession {
     }
     if (reply.kind === 'view-error') {
       this.emit({ kind: 'error', generation: this.generation, failure: reply.failure });
+      return;
+    }
+    if (reply.kind === 'busy') {
+      const pending = this.pending;
+      if (pending && pending.id === reply.id) {
+        clearTimeout(pending.timer);
+        pending.timer = this.armCommandSilence();
+      }
       return;
     }
     if (reply.kind === 'view-ready') {
