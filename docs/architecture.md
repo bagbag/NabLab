@@ -155,12 +155,12 @@ can use explicit organization-only groups; incompatible children never silently 
 
 Separate four concerns:
 
-| Concern            | Owner and consumers                                                                          |
-| ------------------ | -------------------------------------------------------------------------------------------- |
-| Authored document  | Main controller, edit history, recipes and validation                                        |
-| Evolving runtime   | Execution session: poses, solver state, particles, clocks and random state                   |
-| Typed field output | Producer identity and numeric meaning shared by rendering, composition, particles and probes |
-| View/workspace     | Selected output, Look, camera, comparison, inspection and presentation                       |
+| Concern            | Owner and consumers                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| Authored document  | Main controller, edit history, recipes and validation                                      |
+| Evolving runtime   | Execution session: poses, solver state, tracers, clocks and random state                   |
+| Typed field output | Producer identity and numeric meaning shared by rendering, composition, tracers and probes |
+| View/workspace     | Selected output, Look, camera, comparison, inspection and presentation                     |
 
 Use plain data and functions for definitions, transforms, reducers and numerical references. Focused runtime
 owners encapsulate resources and disposal. No universal field class hierarchy, ECS, plugin framework or
@@ -251,7 +251,7 @@ remain tests, not another production backend. Report missing required GPU capabi
 WebGPU uses direct WGSL and the approved vgpu public core, selected after matched working vgpu/TypeGPU
 experiments and independent review. Installed0.6.0 requires no dependency patch or compiler-policy relaxation.
 WGSL owns shader layouts; the execution worker owns resources and rendering. The new main candidate runs in
-Chromium and headed Firefox, including scalar/vector/complex fields, Flow particles, source colors and wave
+Chromium and headed Firefox, including scalar/vector/complex fields, Flow tracers, source colors and wave
 phase. Headless Firefox is blocklisted on this host; its adapter absence does not describe the verified headed
 path. Concrete layouts/packing stay with their existing owners. Existing WebGL2 components remain migration
 evidence, not a second permanent backend commitment. The project board owns activation and outstanding
@@ -404,12 +404,6 @@ time continues. For the first unpublished Flow consumer, tracers attach to their
 visibility remains separate from enabled physics. Independently bound particle consumers remain later
 integration work.
 
-The preview's analysis grid uses a transparent main-thread Canvas2D layer below probe guides, sharing lattice
-coordinates with the complete explorer. Its drawing cache depends on committed sample count, visibility and
-physical/CSS size; value and tick changes reuse it. The grid reads no field data and issues no execution
-commands. Its optional workspace flag defaults off and follows the existing per-setting import-intent rules.
-Rejected document edits leave the committed lattice drawing intact.
-
 Sample-value text uses a separate pointer-transparent Canvas2D presenter and the shared legacy integer-index
 selection. The existing execution pump gathers only readable lattice addresses, at most256 per request, and
 publishes the finite observation atomically for one committed generation. Each nonempty batch packs into one
@@ -450,13 +444,13 @@ Bound/coalesce pending gesture targets, retain final pointer-up, reject stale ac
 publish history only after success. This is a targeted protocol extension, not a generic patch language or
 second cache authority.
 
-The scalar preview's Remix prepares an immutable seeded native gain/softness edit in `model/scalar-remix.ts`
-and submits it through that same parameter-edit transaction. Disabled branches, custom/painted producers,
-transforms and motion initialization retain their owners and values. Bounds are relative per invocation, not
-lifetime caps. Existing GPU validation remains authoritative, including intermediate contributions and signed
-cancellation; rejection creates no history entry. Each click uses a fresh seed shown in status, while recipes
-store the resulting authored values. A newer Remix invalidates older pending file reads through the existing
-import revision; staged code must be resolved first.
+Remix prepares an immutable seeded native gain/softness edit in `model/scalar-remix.ts` and submits it through
+that same parameter-edit transaction. Disabled branches, custom/painted producers, transforms and motion
+initialization retain their owners and values. Bounds are relative per invocation, not lifetime caps. Existing
+GPU validation remains authoritative, including intermediate contributions and signed cancellation; rejection
+creates no history entry. Each click uses a fresh seed shown in status, while recipes store the resulting
+authored values. A newer Remix invalidates older pending file reads through the existing import revision;
+staged code must be resolved first.
 
 Save versioned recipes containing definitions/settings/seeds, painted authored samples and relevant workspace.
 Reopen initializes the recipe, not an arbitrary evolved state. Validate imported structure, finite values,
@@ -465,11 +459,11 @@ before compilation/evaluation. Offline files and bounded static URL fragments ne
 validated, seeded, bounded edit transaction. Point/line/time probes have typed outputs, generations, validity
 and bounded histories.
 
-The GPU preview shares the existing versioned recipe through a UTF-8/base64url fragment, capped at64KiB;
-larger recipes use JSON files. Initial navigation and later fragment changes reuse the file-import validator
-and code-activation gate. A newer import/scene choice supersedes a pending file read. Copying a link leaves
-the current page address unchanged and keeps a selectable link when clipboard access is unavailable. These
-links restore authored setup/workspace, not moving poses or evolved state.
+The app shares the versioned recipe through a UTF-8/base64url fragment, capped at64KiB; larger recipes use
+JSON files. Initial navigation and later fragment changes reuse the file-import validator and code-activation
+gate. A newer import/scene choice supersedes a pending file read. Copying a link leaves the current page
+address unchanged and keeps a selectable link when clipboard access is unavailable. These links restore
+authored setup/workspace, not moving poses or evolved state.
 
 Scalar measurements use bounded generation-tagged lattice queries and explicitly named bilinear
 reconstruction. Each point/profile request asks for at most64 world positions and256 deduplicated lattice

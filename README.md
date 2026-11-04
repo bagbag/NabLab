@@ -26,12 +26,16 @@ pnpm test
 pnpm exec playwright install chromium firefox
 pnpm test:browser
 pnpm test:e2e
+pnpm check
 pnpm typecheck
 pnpm format:check
 pnpm lint
 pnpm dev
 pnpm preview
 ```
+
+`pnpm check` runs type checks, unit tests and the format check, and exits non-zero on the first failure. Run
+it before a commit; browser tests stay separate because they need the GPU.
 
 Vite+ (`vp build`) uses Vite to compile TypeScript modules, styles and workers into `dist/`. Worker imports
 use Vite's supported `?worker` form with external worker assets. There is no custom bundler, single-file

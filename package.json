@@ -20,6 +20,7 @@
     "typecheck:app": "tsc -p tsconfig.app.json",
     "typecheck:worker": "tsc -p tsconfig.worker.json",
     "typecheck": "pnpm typecheck:app && pnpm typecheck:worker && pnpm typecheck:tooling",
+    "check": "pnpm typecheck && pnpm test && pnpm format:check",
     "preview": "vp preview --host 127.0.0.1"
   },
   "dependencies": {
