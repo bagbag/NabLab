@@ -74,7 +74,7 @@ export function ExplorerShell({
 }
 
 /**
- * The X-ray section's Engine part: engine internals, and where the fx-re4.9 Detail and fx-z8g contour controls
+ * The X-ray section's Engine part: engine internals, and where the fx-z8g contour controls
  * mount. The X-ray toggle itself belongs to the phase 2 shell.
  */
 export function XRayEngineSection({ children }: { children: ComponentChildren }) {

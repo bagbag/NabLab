@@ -21,8 +21,7 @@ User rulings of 2026-11-03 unless marked, ahead of proof in phase 1 of the proje
 below is reviewed design intent, validation-pending until the phase 1 proof; the old path still describes the
 code until each step lands.
 
-- **Separate art from analysis.** Art has its own field, so camera, DPR and Detail never change values or
-  simulation. The analysis grid owns marching squares, inspection and probes.
+- **Separate art from analysis.** Art has its own field, so camera and DPR never change values or simulation. The analysis grid owns marching squares, inspection and probes.
 - **Analysis grid.** Defined by a density, not a fixed N by N. Cells sit at fixed world positions, so a cell's
   value never depends on the camera. By default its range follows the view, recomputing on pan and zoom; a
   toggle in the X-ray Engine section sizes it to the window as a fixed rectangle instead. Past a cell budget,
@@ -40,33 +39,21 @@ code until each step lands.
   (`ViewRaster.insetRight`, zero when collapsed or below 901 px); `createViewTransform` derives `center`,
   which the CPU transform, overlays, pointer input and the WGSL twin (`v_css`, `v_world`, via the packed
   uniform) all use. Stills and exports build rasters without an inset and keep the window-centred framing.
-- **Detail** selects the art field: direct fragment evaluation, a scaled texture (Auto, 100, 75, 50) or a
-  grid, which reads the analysis grid rather than a second evaluator (lead default awaiting ratification).
-  Auto starts at 100% and lowers only art sharpness to hold 60 fps, possibly below 50% (lead call awaiting
-  ratification), with a lock at 100%; stills and exports use full quality. The modes are compared by
-  experiment, and those with no real benefit are retired by the user on the evidence. Source colors and Wave
-  phase are Direct only for now. Detail and contour modes live in the Engine section of X-ray. Detail is a
-  session setting per view, sent to the worker and never saved in the document, recipes or undo; it defaults
-  to Direct until the A/B is judged (lead call awaiting ratification, `fx-re4.21`).
+- **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
+  setting and Auto scale were built or planned and the user retired them on the evidence, with the planned Grid
+  mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes, 1.8 to
+  2.7 ms against 1.0 to 3.0, because rebuilding the picture costs about 1.8 ms at any scale. One Mac; no weak
+  GPU was measured, and no fallback remains for a machine too slow for Direct. The code stays in history
+  (`f2278bb`).
 - **Art contours** are user-selectable: Field contours (derived per pixel) or antialiased Marching squares.
   X-ray always shows real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
   emission beside `fp_display`: no leaf writes, and it keeps the rejected check and forced unavailable result.
-  `fields/field-art.wgsl` holds the shared sample and shade path in `field_art_fragment`, composed with one
-  Detail-specific `art_value(pixel)` over device pixels, returning components and validity, so shading never
-  knows the Detail. Slope is always the fine derivative of the reconstructed projected value, taken at the top
-  level of the entry before any return, and is unknown where validity changes within the pixel quad or a
-  stencil falls back to nearest. Scaled and Grid share one clamped Catmull-Rom stencil over a composed fetch;
-  Scaled stores raw float bits in `r32uint` or `rg32uint` with one NaN pattern for not valid, which no valid
-  value can hold, and allocates at 100% and renders a sub-rectangle. It keeps a few texels of field past each
-  window edge, so the stencil, gate samples and pixel quads there read real values; a pixel center at 100%
-  reads exactly one texel, so Scaled 100% equals Direct in value and slope at pixel centers. Gate samples go
-  through the stencil, so a line can differ from Direct's where the field bends sharply. The stencil's result
-  stays within its four nearest texels: undershoot on a steep tail would otherwise cross a level no texel
-  crosses, and the gate would confirm it. Scaled is built at the renderer (`FieldViewRequest.scaledArt`);
-  nothing routes to it until the Detail setting lands (`fx-re4.18`). Routing has one owner, the analytic
-  branch of the worker's `planView`. Source colors and Wave phase use the art fragment and keep per-leaf
-  evaluation.
+  `fields/field-art.wgsl` holds the shared sample and shade path in `field_art_fragment`, composed with
+  `art_value(pixel)` and `art_center(pixel)` over device pixels, returning components and validity. Slope is
+  always the fine derivative of the projected value, taken at the top level of the entry before any return, and
+  is unknown where validity changes within the pixel quad. Source colors and Wave phase use the art fragment and
+  keep per-leaf evaluation.
 - **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope
@@ -77,9 +64,8 @@ code until each step lands.
   art Looks is this field line, and marching squares draws only with the old fragment.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
   separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
-  per renderer serves every non-native draw. `runtime/field-art.ts` owns the art texture and its fill.
-  `runtime/field-compose.ts` owns the float16 target, effects, tone map, encode, dither and capability
-  message, per surface. One worker-side owner sets the Auto scale across surfaces.
+  per renderer serves every non-native draw. `runtime/field-compose.ts` owns the float16 target, effects, tone
+  map, encode, dither and capability message, per surface.
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover only the analysis grid's central square until the density grid lands (lead call awaiting
@@ -91,10 +77,10 @@ code until each step lands.
   `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even
   an empty submit reads about 105 ms and spans arrive only rarely, so presented frames are its only measure
   until spans prove reliable.
-- **Particles.** Gradient particles evaluate the field directly with a light integrator, independent of grid,
-  Detail and camera. Existing tracers keep RK4 and the rule that analysis changes never alter tracer
+- **Particles.** Gradient particles evaluate the field directly with a light integrator, independent of grid and
+  camera. Existing tracers keep RK4 and the rule that analysis changes never alter tracer
   integration.
-- **Comparison.** A split view with per-side Detail and contour mode, plus a hotkey A/B flip. Sources and
+- **Comparison.** A split view with per-side contour mode, plus a hotkey A/B flip. Sources and
   simulation time stay linked; per-view sample settings affect analysis and rendering only, not separate
   simulations.
 - **Color.** Field values stay Float32; composition is float16 with continuous palettes. Dithering is Off,

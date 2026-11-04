@@ -34,17 +34,7 @@ let context: WebGpuContext | undefined,
   evaluator: FieldWebGpu | undefined,
   disposeInputs: (() => void) | undefined;
 const owned: (Buffer | Texture)[] = [];
-let scaledArt: number | undefined;
-/** The same expectations hold for every Detail; names stay Direct's so the break table reads the same. */
-const acrossDetails = (name: string, body: () => Promise<void>) => {
-  test(name, body);
-  test(`${name}, Scaled 50%`, async () => {
-    scaledArt = 0.5;
-    await body();
-  });
-};
 afterEach(() => {
-  scaledArt = undefined;
   renderer?.dispose();
   evaluator?.dispose();
   owned.splice(0).forEach((resource) => resource.destroy());
@@ -133,7 +123,6 @@ async function setup(
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth: size, cssHeight: size, width: size, height: size },
     analyticDisplay: { root, preparation, parameters: evaluator!.committedParameters(), sources },
-    ...(scaledArt === undefined ? {} : { scaledArt }),
   });
   return { root, request, texture, renderer };
 }
@@ -186,7 +175,7 @@ test('heatmap art interpolates the palette at the CPU value, also outside the un
   }
 });
 
-acrossDetails('the threshold line follows the field across the window, without a compute pass', async () => {
+test('the threshold line follows the field across the window, without a compute pass', async () => {
   const s = await setup('sum', [0.5]);
   const threshold = 0.5;
   const input = s.request(threshold, {
@@ -219,7 +208,7 @@ acrossDetails('the threshold line follows the field across the window, without a
   expect(s.renderer.stats.contourComputeCount).toBe(0);
 });
 
-acrossDetails('no line where a min seam comes close to the threshold without crossing it', async () => {
+test('no line where a min seam comes close to the threshold without crossing it', async () => {
   const s = await setup('min', [0.3, 0.7]);
   // The ridge along x = 0.5 peaks just below the threshold, so slope alone would read it as near a line.
   const ridge = blobValue(0.3, 0.5, 0.5);
@@ -271,7 +260,7 @@ test('level lines sit at the shared level positions and take the palette when as
 
 const contourOverlay = { overlays: { ...createLook('source-colors').overlays, contour: true } };
 
-acrossDetails('a flat field draws no line even when the threshold equals its value', async () => {
+test('a flat field draws no line even when the threshold equals its value', async () => {
   const s = await setup('sum', [0.5], { ...blobShape, gain: 0 });
   await s.renderer.render(s.root, s.request(0, contourOverlay), () => s.texture.gpu);
   const read = await pixels(s.texture);
@@ -282,45 +271,43 @@ acrossDetails('a flat field draws no line even when the threshold equals its val
   }
 });
 
-for (const [name, shape, zoom] of [
+test.each([
   ['bat at low softness', { formula: 'bat', size: 0.35, softness: 0.02, gain: 1 }, 1],
   ['a small source at low zoom', { formula: 'blob', size: 0.08, softness: 0.12, gain: 1 }, 0.25],
-] as const) {
-  acrossDetails(`every line pixel has a real crossing within reach: ${name}`, async () => {
-    const s = await setup('sum', [0.5], shape);
-    const threshold = 0.5;
-    const evaluate = sourceFormulas.find(({ id }) => id === shape.formula)!.evaluate;
-    const value = (x: number, y: number) =>
-      evaluate((x - 0.5) / shape.size, (y - 0.5) / shape.size, 0, shape.softness);
-    const input = { ...s.request(threshold, contourOverlay), camera: { x: 0.5, y: 0.5, zoom } };
-    await s.renderer.render(s.root, input, () => s.texture.gpu);
-    const read = await pixels(s.texture);
-    const worldPerPixel = 1 / (size * zoom);
-    let lit = 0;
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        if (!isContour(read(x, y))) {
-          continue;
-        }
-        lit++;
-        const world = worldOf(input, x, y);
-        let low = Infinity,
-          high = -Infinity;
-        // Reach is 2.75 device px; the box adds a pixel for the CPU sampling grid.
-        for (let dy = -4; dy <= 4; dy++) {
-          for (let dx = -4; dx <= 4; dx++) {
-            const sample = value(world.x + dx * worldPerPixel, world.y + dy * worldPerPixel);
-            low = Math.min(low, sample);
-            high = Math.max(high, sample);
-          }
-        }
-        expect(low).toBeLessThanOrEqual(threshold);
-        expect(high).toBeGreaterThanOrEqual(threshold);
+])('every line pixel has a real crossing within reach: %s', async (_name, shape, zoom) => {
+  const s = await setup('sum', [0.5], shape);
+  const threshold = 0.5;
+  const evaluate = sourceFormulas.find(({ id }) => id === shape.formula)!.evaluate;
+  const value = (x: number, y: number) =>
+    evaluate((x - 0.5) / shape.size, (y - 0.5) / shape.size, 0, shape.softness);
+  const input = { ...s.request(threshold, contourOverlay), camera: { x: 0.5, y: 0.5, zoom } };
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const worldPerPixel = 1 / (size * zoom);
+  let lit = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (!isContour(read(x, y))) {
+        continue;
       }
+      lit++;
+      const world = worldOf(input, x, y);
+      let low = Infinity,
+        high = -Infinity;
+      // Reach is 2.75 device px; the box adds a pixel for the CPU sampling grid.
+      for (let dy = -4; dy <= 4; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          const sample = value(world.x + dx * worldPerPixel, world.y + dy * worldPerPixel);
+          low = Math.min(low, sample);
+          high = Math.max(high, sample);
+        }
+      }
+      expect(low).toBeLessThanOrEqual(threshold);
+      expect(high).toBeGreaterThanOrEqual(threshold);
     }
-    expect(lit).toBeGreaterThan(0);
-  });
-}
+  }
+  expect(lit).toBeGreaterThan(0);
+});
 
 test('switching between art variants reuses compiled pipelines', async () => {
   const s = await setup('sum', [0.5]);
@@ -340,21 +327,19 @@ const fillCoverage = (color: readonly number[]) =>
   (decode(color[1] / 255) - fillBackground) / (fillFull - fillBackground);
 const ridgeValue = blobValue(0.3, 0.5, 0.5);
 
-for (const gap of [0.008, 0.004]) {
-  acrossDetails(`the fill stays off where a min seam peaks ${gap} under the threshold`, async () => {
-    const s = await setup('min', [0.3, 0.7]);
-    const input = s.request(ridgeValue + gap, { shading: 'solid' });
-    await s.renderer.render(s.root, input, () => s.texture.gpu);
-    const read = await pixels(s.texture);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        expect(fillCoverage(read(x, y))).toBeLessThan(0.02);
-      }
+test.each([0.008, 0.004])('the fill stays off where a min seam peaks %f under the threshold', async (gap) => {
+  const s = await setup('min', [0.3, 0.7]);
+  const input = s.request(ridgeValue + gap, { shading: 'solid' });
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      expect(fillCoverage(read(x, y))).toBeLessThan(0.02);
     }
-  });
-}
+  }
+});
 
-acrossDetails('the fill edge stays soft at a real crossing, and hard away from it', async () => {
+test('the fill edge stays soft at a real crossing, and hard away from it', async () => {
   const s = await setup('sum', [0.5]);
   const threshold = 0.5;
   const input = s.request(threshold, { shading: 'solid' });
@@ -386,7 +371,7 @@ acrossDetails('the fill edge stays soft at a real crossing, and hard away from i
 
 const plainLevels = { levels: true, coloredLevels: false } as const;
 
-acrossDetails('no level line where a min seam peaks just under the level', async () => {
+test('no level line where a min seam peaks just under the level', async () => {
   const s = await setup('min', [0.3, 0.7]);
   const level = ridgeValue + 0.008;
   // Bounds place the two levels at half the level and at the level.
@@ -404,7 +389,7 @@ acrossDetails('no level line where a min seam peaks just under the level', async
   }
 });
 
-acrossDetails('no level line where a plateau beside a slope stays just under the level', async () => {
+test('no level line where a plateau beside a slope stays just under the level', async () => {
   // A blob this wide reads 0.5 over the frame, flat to well under a level gap.
   const flat = blob('flat', 0.5, { ...blobShape, size: 1000, gain: 0.5 });
   const s = await setup('min', [0.5], blobShape, [flat]);
@@ -440,7 +425,7 @@ acrossDetails('no level line where a plateau beside a slope stays just under the
   expect(inspected).toBeGreaterThan(100);
 });
 
-acrossDetails('level lines closer than their own width fade instead of tinting the slope', async () => {
+test('level lines closer than their own width fade instead of tinting the slope', async () => {
   const s = await setup('sum', [0.5]);
   const zoom = 0.25;
   const input = {
@@ -459,8 +444,6 @@ acrossDetails('level lines closer than their own width fade instead of tinting t
   }
 });
 
-// Direct only: on this small raster a few Scaled pixels still reach full coverage (2 of 702 at 50%, none on a
-// 1000 px raster). The steep tail tests below hold Scaled to no false line on such a tail.
 test('a threshold line fades as the slope nears the Float32 floor', async () => {
   const shape = { ...blobShape, size: 0.2 };
   const s = await setup('sum', [0.5], shape);
@@ -481,7 +464,7 @@ test('a threshold line fades as the slope nears the Float32 floor', async () => 
   expect(partial).toBeGreaterThan(0);
 });
 
-acrossDetails('a level line fades as the slope nears the Float32 floor', async () => {
+test('a level line fades as the slope nears the Float32 floor', async () => {
   const shape = { ...blobShape, size: 0.2 };
   const s = await setup('sum', [0.5], shape);
   const level = 1e-29,
@@ -589,7 +572,6 @@ async function setupPainted(values: readonly number[]) {
       ...(fieldInputs.committedBuffer() ? { inputs: fieldInputs.committedBuffer()! } : {}),
       sources: [paint],
     },
-    ...(scaledArt === undefined ? {} : { scaledArt }),
   });
   return { root, request, texture, renderer };
 }
@@ -610,7 +592,7 @@ const withoutOverlay = (input: FieldViewRequest): FieldViewRequest => ({
   look: { ...input.look, overlays: { ...input.look.overlays, contour: false } },
 });
 
-acrossDetails('no line, not even partial, along a paint edge that no value crosses', async () => {
+test('no line, not even partial, along a paint edge that no value crosses', async () => {
   const s = await setupPainted([0.3, 0.3, 0.1, 0.1]);
   const input = s.request(0.1);
   await s.renderer.render(s.root, withoutOverlay(input), () => s.texture.gpu);
@@ -656,7 +638,7 @@ test('a line stops short of a pixel quad that straddles the paint edge, whose sl
   expect(lineBesideStrip).toBeGreaterThan(0);
 });
 
-acrossDetails('a painted saddle draws its threshold lines only on the real crossings', async () => {
+test('a painted saddle draws its threshold lines only on the real crossings', async () => {
   const s = await setupPainted([0, 1, 1, 0]);
   const input = s.request(0.5);
   await s.renderer.render(s.root, input, () => s.texture.gpu);
@@ -674,204 +656,4 @@ acrossDetails('a painted saddle draws its threshold lines only on the real cross
     }
   }
   expect(lit).toBeGreaterThan(20);
-});
-
-const bytesOf = async (texture: Texture) => Array.from(await texture.read({ mipLevel: 0, region: 'all' }));
-const scaledLooks = {
-  heatmap: { shading: 'heatmap', levels: false },
-  'fill and threshold line': { shading: 'solid', ...contourOverlay },
-  'level lines': { ...plainLevels, levelCount: 6 },
-} as const;
-
-for (const name of Object.keys(scaledLooks) as (keyof typeof scaledLooks)[]) {
-  test(`Scaled 100% equals Direct exactly in value and slope: ${name}`, async () => {
-    const s = await setup('sum', [0.35, 0.7]);
-    const direct = s.request(0.5, scaledLooks[name]);
-    await s.renderer.render(s.root, direct, () => s.texture.gpu);
-    const expected = await bytesOf(s.texture);
-    await s.renderer.render(s.root, { ...direct, scaledArt: 1 }, () => s.texture.gpu);
-    expect(await bytesOf(s.texture)).toEqual(expected);
-  });
-}
-
-test('Scaled 100% equals Direct on a painted field, up to the paint edge', async () => {
-  const s = await setupPainted([0, 1, 1, 0]);
-  const direct = withoutOverlay(s.request(0.5));
-  const heatmap = { ...direct, look: { ...direct.look, shading: 'heatmap' as const } };
-  await s.renderer.render(s.root, heatmap, () => s.texture.gpu);
-  const expected = await bytesOf(s.texture);
-  await s.renderer.render(s.root, { ...heatmap, scaledArt: 1 }, () => s.texture.gpu);
-  expect(await bytesOf(s.texture)).toEqual(expected);
-});
-
-test('Scaled 100% keeps the slope and lines of Direct right up to the paint edge', async () => {
-  const s = await setupPainted([-1, -1, 1, 1]);
-  const direct = s.request(0);
-  await s.renderer.render(s.root, direct, () => s.texture.gpu);
-  const expected = await pixels(s.texture);
-  await s.renderer.render(s.root, { ...direct, scaledArt: 1 }, () => s.texture.gpu);
-  const read = await pixels(s.texture);
-  let lines = 0;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      expect(read(x, y)).toEqual(expected(x, y));
-      lines += isContour(read(x, y)) ? 1 : 0;
-    }
-  }
-  expect(lines).toBeGreaterThan(0);
-});
-
-test('Scaled 50% stays close to Direct on a smooth field', async () => {
-  const s = await setup('sum', [0.35, 0.7]);
-  const direct = s.request(0.5, { shading: 'heatmap' });
-  await s.renderer.render(s.root, direct, () => s.texture.gpu);
-  const expected = await bytesOf(s.texture);
-  await s.renderer.render(s.root, { ...direct, scaledArt: 0.5 }, () => s.texture.gpu);
-  const actual = await bytesOf(s.texture);
-  expect(Math.max(...actual.map((byte, index) => Math.abs(byte - expected[index])))).toBeLessThanOrEqual(1);
-});
-
-// Two texels each side of the paint frame edge, at two device pixels per texel.
-const nearPaintEdge = (px: number) => Math.abs(px - 32.25) < 3 || Math.abs(px - 96.75) < 3;
-
-test('a stencil that touches unavailable texels draws no line, and unavailable stays background', async () => {
-  const s = await setupPainted([-1, -1, 1, 1]);
-  const input = { ...s.request(0), scaledArt: 0.5 };
-  await s.renderer.render(s.root, withoutOverlay(input), () => s.texture.gpu);
-  const plain = await pixels(s.texture);
-  await s.renderer.render(s.root, input, () => s.texture.gpu);
-  const read = await pixels(s.texture);
-  let lines = 0;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      if (nearPaintEdge(x + 0.5) || nearPaintEdge(y + 0.5)) {
-        expect(read(x, y)).toEqual(plain(x, y));
-      } else if (isContour(read(x, y))) {
-        lines++;
-      }
-    }
-  }
-  expect(lines).toBeGreaterThan(0);
-  expect(read(4, 4)).toEqual([16, 23, 37]);
-});
-
-test('a scale change neither allocates nor compiles', async () => {
-  const s = await setup('sum', [0.5]);
-  const input = { ...s.request(0.5, { shading: 'heatmap' }), scaledArt: 1 };
-  await s.renderer.render(s.root, input, () => s.texture.gpu);
-  const { compileCount, artFieldAllocations } = s.renderer.stats;
-  expect(artFieldAllocations).toBe(1);
-  await s.renderer.render(s.root, { ...input, scaledArt: 0.5 }, () => s.texture.gpu);
-  await s.renderer.render(s.root, { ...input, scaledArt: 0.75 }, () => s.texture.gpu);
-  expect(s.renderer.stats).toMatchObject({ compileCount, artFieldAllocations });
-});
-
-test.each(['mix', 'phase'] as const)('%s shading refuses Scaled art', async (shading) => {
-  const s = await setup('sum', [0.5]);
-  const input = { ...s.request(0.5, { shading }), scaledArt: 0.5 };
-  await expect(s.renderer.render(s.root, input, () => s.texture.gpu)).rejects.toThrow(/^Scaled art/);
-});
-
-// Texels on a steep tail differ by far more than the 9x at which Catmull-Rom undershoot changes sign.
-const steepTails = [
-  {
-    name: 'a small source at threshold 0',
-    method: 'sum' as const,
-    specs: [{ x: 0.5, y: 0.5, size: 0.08, gain: 1 }],
-    zoom: 0.25,
-    bounds: { min: 0, max: 1 },
-  },
-  {
-    name: 'the Charge dance layout at threshold 0',
-    method: 'sum' as const,
-    specs: [
-      { x: 0.72, y: 0.53, size: 0.14, gain: 1 },
-      { x: 0.27, y: 0.47, size: 0.155, gain: -1 },
-      { x: 0.4, y: 0.75, size: 0.16, gain: 1 },
-      { x: 0.6, y: 0.28, size: 0.175, gain: -1 },
-      { x: 0.33, y: 0.3, size: 0.15, gain: 1 },
-      { x: 0.62, y: 0.7, size: 0.165, gain: -1 },
-    ],
-    zoom: 0.25,
-    bounds: { min: -3, max: 3 },
-  },
-];
-const filled = (color: readonly number[]) => fillCoverage(color) > 0.5;
-for (const tail of steepTails) {
-  for (const scale of [0.5, 0.25]) {
-    test(`no false line or fill on a steep tail, Scaled ${scale * 100}%: ${tail.name}`, async () => {
-      const extras = tail.specs.map((spec, i) => ({
-        ...blob(`tail${i}`, spec.x, { ...blobShape, size: spec.size, gain: spec.gain }),
-        frame: { x: spec.x, y: spec.y, size: spec.size, rotation: 0 },
-      }));
-      const s = await setup(tail.method, [], blobShape, extras);
-      const overlaid = s.request(0, contourOverlay);
-      const direct = {
-        ...overlaid,
-        look: { ...overlaid.look, shading: 'solid' as const },
-        camera: { x: 0.5, y: 0.5, zoom: tail.zoom },
-        scalarPolicy: { ...overlaid.scalarPolicy!, bounds: tail.bounds },
-      };
-      await s.renderer.render(s.root, direct, () => s.texture.gpu);
-      const expected = await pixels(s.texture);
-      await s.renderer.render(s.root, { ...direct, scaledArt: scale }, () => s.texture.gpu);
-      const read = await pixels(s.texture);
-      let falseLines = 0,
-        falseFill = 0;
-      // The clamp keeps a value within the four nearest texels, so a boundary may move by one texel plus the
-      // line's own reach, in device pixels; a line or fill beyond that is false.
-      const radius = Math.ceil(1 / scale) + 2;
-      const within = (x: number, y: number, found: (color: readonly number[]) => boolean) => {
-        for (let dy = -radius; dy <= radius; dy++) {
-          for (let dx = -radius; dx <= radius; dx++) {
-            const nx = x + dx,
-              ny = y + dy;
-            if (nx >= 0 && ny >= 0 && nx < size && ny < size && found(expected(nx, ny))) {
-              return true;
-            }
-          }
-        }
-        return false;
-      };
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          const color = read(x, y);
-          if (isContour(color) && !within(x, y, (other) => filled(other) !== filled(expected(x, y)))) {
-            falseLines++;
-          }
-          if (!isContour(color) && !within(x, y, (other) => filled(other) === filled(color))) {
-            falseFill++;
-          }
-        }
-      }
-      expect({ falseLines, falseFill }).toEqual({ falseLines: 0, falseFill: 0 });
-    });
-  }
-}
-
-test('Scaled keeps the margin a wide gate reach needs at a high device pixel ratio', async () => {
-  const s = await setup('sum', [0.5]);
-  const direct = {
-    ...s.request(0.5, contourOverlay),
-    raster: { cssWidth: 16, cssHeight: 16, width: size, height: size },
-    // Puts the ring about 9 device pixels past the window edge, inside the wide reach of this pixel ratio of 8.
-    camera: { x: 0.5, y: 0.5, zoom: 2.28 },
-  };
-  await s.renderer.render(s.root, direct, () => s.texture.gpu);
-  const expected = await bytesOf(s.texture);
-  await s.renderer.render(s.root, { ...direct, scaledArt: 1 }, () => s.texture.gpu);
-  expect(await bytesOf(s.texture)).toEqual(expected);
-  expect(expected.some((byte, index) => index % 4 === 1 && byte > 33)).toBe(true);
-});
-
-test('going back to Direct frees the art texture, and a later Scaled draw works', async () => {
-  const s = await setup('sum', [0.5]);
-  const direct = s.request(0.5, { shading: 'heatmap' });
-  await s.renderer.render(s.root, { ...direct, scaledArt: 0.5 }, () => s.texture.gpu);
-  const scaled = await bytesOf(s.texture);
-  await s.renderer.render(s.root, direct, () => s.texture.gpu);
-  expect(s.renderer.stats.artFieldAllocations).toBe(1);
-  await s.renderer.render(s.root, { ...direct, scaledArt: 0.5 }, () => s.texture.gpu);
-  expect(s.renderer.stats.artFieldAllocations).toBe(2);
-  expect(await bytesOf(s.texture)).toEqual(scaled);
 });
