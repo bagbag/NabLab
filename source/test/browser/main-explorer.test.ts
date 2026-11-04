@@ -1830,7 +1830,7 @@ test('Cell inspector hosts scalar probes and clears measurements without droppin
   const capture = host.querySelector<HTMLButtonElement>('#field-probe-capture')!;
   expect(capture.disabled).toBe(false);
   capture.click();
-  await expect.poll(() => controller.status.value).toBe('Measurements captured');
+  await expect.poll(() => controller.pointReading.value).not.toBeNull();
   await expect.poll(() => controller.busy.value).toBe(false);
 
   const recording = host.querySelector<HTMLInputElement>('#field-probe-record')!;
