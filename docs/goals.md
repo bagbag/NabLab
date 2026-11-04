@@ -9,6 +9,9 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   browser and display allows. All four nerdy groups are in scope: marching-squares X-ray, field analytics,
   probes and plots, engine internals. They appear through an X-ray toggle over the art, with panels in a
   drawer tab.
+- **Scientific look (user, 2026-11-05):** besides the art, a look that shows the plain math and still looks
+  good. Every effect that departs from the field's values stays off in it: bloom, relief, grain, vignette and
+  the like.
 - **It's a playground (user, 2026-11-04):** nothing of importance depends on this app, so over-engineering is
   the defect to watch for. This outranks older text in these docs.
   - Before adding a layer, abstraction or protocol, ask what the person playing would lose without it. If the
