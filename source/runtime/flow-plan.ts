@@ -93,16 +93,6 @@ export function lowerFlowAdvance(
   const d = copyFlowDefinition(definition);
   validateSamples(samples);
   validatePackedFrame(frame);
-  if (
-    !Number.isInteger(committedSerial) ||
-    committedSerial < 0 ||
-    committedSerial > 0xffffffff ||
-    !Number.isInteger(ticks) ||
-    ticks < 1 ||
-    ticks > 6
-  ) {
-    throw Error('Flow advance requires a uint32 committed serial and 1–6 fixed ticks');
-  }
   if (!d.tracers) {
     return { workgroups: 0, committedSerial, passes: [] as ArrayBuffer[] };
   }

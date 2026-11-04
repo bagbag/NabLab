@@ -88,7 +88,6 @@ describe('production Flow plan', () => {
         Math.fround(0.3),
       ]);
     }
-    expect(() => lowerFlowAdvance(active, 0, frame, 19, 7)).toThrow(/1–6/);
     expect(() => lowerFlowAdvance(active, 0xffffffff, frame, 19, 1)).toThrow(/exhausted/);
   });
 

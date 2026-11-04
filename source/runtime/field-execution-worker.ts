@@ -278,7 +278,7 @@ function validateCustomCodeGrants(
   index: ReadonlyMap<string, FieldObjectDefinition>,
   purpose: 'history' | 'replacement',
   targets?: ReadonlySet<string>,
-): readonly FieldCustomCodeGrant[] {
+): void {
   const label = purpose === 'history' ? 'Custom-code history grant' : 'Custom-code replacement grant';
   for (const grant of grants) {
     const node = index.get(grant.id);
@@ -293,7 +293,6 @@ function validateCustomCodeGrants(
       throw new ExecutionError('capability', `${label} does not match ${subject} '${grant.id}'`);
     }
   }
-  return grants;
 }
 function containsObject(branch: FieldObjectDefinition, id: string): boolean {
   return (
@@ -307,10 +306,7 @@ function assertSpatialTargetsInActiveBranch(
   targets: readonly string[],
 ): void {
   const active = workspace.experiments.active,
-    branch = index.get(workspace.experiments[active]);
-  if (!branch) {
-    throw Error(`Active '${active}' experiment is missing`);
-  }
+    branch = index.get(workspace.experiments[active])!;
   for (const id of targets) {
     if (!containsObject(branch, id)) {
       throw Error(`Spatial target '${id}' is outside active '${active}' branch`);
@@ -1353,10 +1349,7 @@ function planView(
   if (!binding || !surface.visible) {
     return undefined;
   }
-  const output = current.outputs.get(fieldRefKey(binding.output));
-  if (!output) {
-    throw Error('View output is not resident');
-  }
+  const output = current.outputs.get(fieldRefKey(binding.output))!;
   const raster = viewRaster(surface);
   if (Math.max(raster.width, raster.height) > context!.capabilities.limits.maxTextureDimension2D) {
     throw Error('View exceeds actual device texture limits');
@@ -1886,13 +1879,15 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       }
     }
     if (command.kind === 'replace' && command.customCodeGrants !== undefined) {
-      for (const grant of validateCustomCodeGrants(command.customCodeGrants, index, 'replacement')) {
+      validateCustomCodeGrants(command.customCodeGrants, index, 'replacement');
+      for (const grant of command.customCodeGrants) {
         permissions.set(grant.id, grant.code);
       }
     }
     if (command.kind === 'edit' && command.customCodeGrants !== undefined) {
       const targets = new Set(fieldEditCustomCodeTargets(command.operations));
-      for (const grant of validateCustomCodeGrants(command.customCodeGrants, index, 'history', targets)) {
+      validateCustomCodeGrants(command.customCodeGrants, index, 'history', targets);
+      for (const grant of command.customCodeGrants) {
         permissions.set(grant.id, grant.code);
       }
     }
@@ -1921,10 +1916,10 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         definitions: CustomInputDefinition[] = [];
       for (const region of layout.regions) {
         if (region.kind === 'custom' && region.job === jobIndex) {
-          const node = index.get(region.id)!;
-          if (node.kind !== 'field' || node.producer.kind !== 'influence') {
-            throw Error('Custom input family changed');
-          }
+          const node = index.get(region.id) as FieldObjectDefinition & {
+            kind: 'field';
+            producer: { kind: 'influence' };
+          };
           if (permissions.get(node.id) !== node.producer.code) {
             throw new ExecutionError(
               'capability',
