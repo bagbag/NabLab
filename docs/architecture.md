@@ -36,11 +36,12 @@ code until each step lands.
   [review, addendum](history/field-explorer-v2-renderer-review.md).
 - **One update path** (fx-3ol). A playing or edited view never waits on the GPU, because Firefox answers GPU
   completion on a fixed 100 ms timer. The CPU admits what it can know: document validity, compile, descriptor
-  limits and custom values it computed itself. Numeric results return only as observations, so a value past
-  the limits shows as unavailable pixels with a message, and Undo restores the picture. GPU validation errors
-  and device loss are the only GPU-side failure boundary. Paused inspection and probes may wait, since a
-  person asked. Stateful grid solvers need their own answer before they ship (fx-0ll). Strict admission below
-  is retired in slices (fx-5ec: edit waits and error scopes gone; fx-6tq: the rest).
+  limits and custom values it computed itself. Nothing checks numeric values (fx-i9w): a huge value simply
+  renders, and Undo restores the picture; this replaces the unavailable pixels and message until fx-6tq lands.
+  `valid` still marks where a field has no value. GPU validation errors and device loss are the only GPU-side
+  failure boundary. Paused inspection and probes may wait, since a person asked. Stateful grid solvers need
+  their own answer before they ship (fx-0ll). Strict admission below is retired in slices (fx-5ec: edit waits
+  and error scopes gone; fx-6tq: the rest).
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
   contours stay put under pan, zoom and resize.
 - **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
