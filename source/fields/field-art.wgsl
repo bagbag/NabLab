@@ -1,6 +1,7 @@
-// Per-pixel art: value, then shade, then encode. Compose after the view passes and a display library that
-// defines art_center, so shading never knows how the value was reconstructed.
-struct ArtValue { components: vec2<f32>, valid: bool, }
+// Per-pixel art: value, then shade, then encode. Compose after the view passes and a Detail that defines
+// art_value and art_center over device pixels, so shading never knows how the value was reconstructed.
+// stepped: a reconstruction fell back to its nearest texel, so differences across it are no slope.
+struct ArtValue { components: vec2<f32>, valid: bool, stepped: bool, }
 struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, }
 
 const ART_GATE_MARGIN_DEVICE_PX = 1.5;
@@ -31,20 +32,20 @@ fn art_threshold_fill(color: vec3<f32>, coverage: f32) -> vec3<f32> {
 
 @fragment
 fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-  let world=v_world(position.xy);
-  let center=art_center(world);
+  let center=art_center(position.xy);
   let value=center.value.components.x;
   // Derivatives need uniform control flow, so they come before any branch or return. A quad that straddles
   // valid and unavailable pixels differentiates against zeros, so its slope is not known.
   let slope=vec2<f32>(dpdxFine(value),dpdyFine(value));
   let validEdge=fwidthFine(f32(center.value.valid));
+  let steppedEdge=fwidthFine(f32(center.value.stepped));
   let mode=view.controls.x;
   var color=art_decode(view.background.rgb);
   if(mode==5u || mode==6u) { color=art_decode(center.sourceColor.rgb); }
   if(!center.value.valid) { return art_encode(color); }
   // Plain length underflows at low zoom, where slopes per device pixel are tiny.
   let largest=max(abs(slope.x),abs(slope.y));
-  let slopeKnown=validEdge==0.0 && largest>=ART_SLOPE_FLOOR && largest<=0x1.fffffep+127;
+  let slopeKnown=validEdge==0.0 && steppedEdge==0.0 && !center.value.stepped && largest>=ART_SLOPE_FLOOR && largest<=0x1.fffffep+127;
   var perDevicePixel=0.0;
   var direction=vec2<f32>(0.0);
   if(slopeKnown) {
@@ -90,9 +91,9 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   if(reachDevice==0.0) { return art_encode(art_threshold_fill(color,fillCoverage)); }
 
   // A soft edge or line needs a real crossing within reach: kinks, plateaus and min/max seams look close by slope alone.
-  let offset=direction*reachDevice/(view.transform0.x*devicePerCss);
-  let below=art_value(world-offset);
-  let above=art_value(world+offset);
+  let offset=direction*reachDevice;
+  let below=art_value(position.xy-offset);
+  let above=art_value(position.xy+offset);
   if(!below.valid || !above.valid) { return art_encode(art_threshold_fill(color,fillCoverage)); }
   let a=below.components.x;
   let b=above.components.x;

@@ -50,14 +50,18 @@ code until each step lands.
   X-ray always shows real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
   emission beside `fp_display`: no leaf writes, and it keeps the rejected check and forced unavailable result.
-  `fields/field-art.wgsl` holds one Detail-specific `art_value(world)` returning components and validity, plus
-  one shared sample and shade path in `field_art_fragment`, so shading never knows the Detail. Slope is always
-  the fine derivative of the reconstructed projected value, taken at the top level of the entry before any
-  return, and is unknown where validity changes within the pixel quad or a stencil falls back to nearest.
-  Scaled and Grid share one clamped Catmull-Rom stencil over a composed fetch; Scaled stores raw float bits in
-  `r32uint` or `rg32uint` with one reserved pattern for not valid, and allocates at 100% and renders a
-  sub-rectangle. Routing has one owner, the analytic branch of the worker's `planView`. Source colors and Wave
-  phase use the art fragment and keep per-leaf evaluation.
+  `fields/field-art.wgsl` holds the shared sample and shade path in `field_art_fragment`, composed with one
+  Detail-specific `art_value(pixel)` over device pixels, returning components and validity, so shading never
+  knows the Detail. Slope is always the fine derivative of the reconstructed projected value, taken at the top
+  level of the entry before any return, and is unknown where validity changes within the pixel quad or a
+  stencil falls back to nearest. Scaled and Grid share one clamped Catmull-Rom stencil over a composed fetch;
+  Scaled stores raw float bits in `r32uint` or `rg32uint` with one NaN pattern for not valid, which no valid
+  value can hold, and allocates at 100% and renders a sub-rectangle. It keeps a few texels of field past each
+  window edge, so the stencil, gate samples and pixel quads there read real values; a pixel center at 100%
+  reads exactly one texel, so Scaled 100% draws what Direct draws. Scaled is built at the renderer
+  (`FieldViewRequest.scaledArt`); nothing routes to it until the Detail setting lands (`fx-re4.18`). Routing
+  has one owner, the analytic branch of the worker's `planView`. Source colors and Wave phase use the art
+  fragment and keep per-leaf evaluation.
 - **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope

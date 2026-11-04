@@ -26,6 +26,13 @@ import {
 } from '../model/view-transform';
 import { fieldPalette, paletteIndexer, paletteValidateRange } from '../palettes';
 import {
+  createFieldArtField,
+  fieldArtFillWgsl,
+  fieldArtScaledWgsl,
+  fieldArtTargetFormat,
+  type FieldArtField,
+} from './field-art';
+import {
   FIELD_GPU_SAMPLE_ABI,
   FIELD_GPU_SCALAR_FRAME_ABI,
   fieldProgramSampleWgsl,
@@ -55,6 +62,8 @@ export type FieldViewRequest = Readonly<{
   surface?: FieldSurfaceId;
   output: FieldRef;
   analyticDisplay?: FieldAnalyticDisplay;
+  /** Reconstructs the art field from a texture at this fraction of the raster; absent evaluates per pixel. */
+  scaledArt?: number;
   look: LookSettings;
   scalarPolicy?: Pick<ScalarOutputPolicy, 'output' | 'threshold' | 'bounds' | 'ambiguity'>;
   /** Resolved by the existing policy/summary owner, independently of threshold bounds. */
@@ -263,6 +272,14 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
         : request.analyticDisplay && look.shading !== 'direction'
           ? prepareDirectArt(root, request, request.analyticDisplay)
           : undefined;
+  if (request.scaledArt !== undefined) {
+    if (!(request.scaledArt > 0 && request.scaledArt <= 1)) {
+      throw Error('Scaled art needs a scale above 0 and at most 1');
+    }
+    if (!analytic || look.shading === 'mix' || look.shading === 'phase') {
+      throw new FieldViewCapabilityError('Scaled art requires a native scalar root and a shading it admits');
+    }
+  }
   if (look.gradient) {
     if (output.kind !== 'scalar') {
       throw new FieldViewCapabilityError('Gradient arrows require a native scalar output');
@@ -534,28 +551,50 @@ ${marchingSquaresWgsl}\n${viewWgsl}\n${flowWgsl}`;
 export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWgsl}`;
 
 // Source colors and Wave phase read the leaves anyway, so the center value comes from the same evaluation.
+const artValueDirect = /* wgsl */ `
+fn art_value(pixel:vec2<f32>)->ArtValue {
+ let v=fp_art(v_world(pixel)); return ArtValue(v.components,v.valid!=0u&&v.rejected==0u,false);
+}`;
 const artCenterFromDisplay = /* wgsl */ `
-fn art_value(world:vec2<f32>)->ArtValue {
- let v=fp_art(world); return ArtValue(v.components,v.valid!=0u&&v.rejected==0u);
-}
-fn art_center(world:vec2<f32>)->ArtCenter {
- let evaluated=fp_display(world); let v=evaluated.value;
- return ArtCenter(ArtValue(v.components,v.valid!=0u&&v.rejected==0u),v_source_colors_of(evaluated));
+${artValueDirect}
+fn art_center(pixel:vec2<f32>)->ArtCenter {
+ let evaluated=fp_display(v_world(pixel)); let v=evaluated.value;
+ return ArtCenter(ArtValue(v.components,v.valid!=0u&&v.rejected==0u,false),v_source_colors_of(evaluated));
 }`;
 
-function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
+type FieldArtPlan = Readonly<{
+  code: string;
+  colors: Float32Array;
+  parameters: GPUBuffer;
+  inputs: GPUBuffer | undefined;
+  scaled?: Readonly<{ scale: number; fillCode: string }>;
+}>;
+
+function prepareDirectArt(
+  root: FieldViewRoot,
+  request: FieldViewRequest,
+  payload: FieldAnalyticDisplay,
+): FieldArtPlan {
   if (request.output.kind !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind) {
     throw new FieldViewCapabilityError('Direct art requires a native scalar root');
   }
   assertBorrowedDisplay(root, request, payload, 'Direct art');
-  const code = `${payload.preparation.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}
+  const library = `${payload.preparation.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}
 @group(0) @binding(5) var<storage,read> fieldParams:FpWords;
-@group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
-fn art_value(world:vec2<f32>)->ArtValue {
- let v=fp_art(world); return ArtValue(v.components,v.valid!=0u&&v.rejected==0u);
-}
-fn art_center(world:vec2<f32>)->ArtCenter { return ArtCenter(art_value(world),view.background); }`;
-  return { code, colors: new Float32Array(4), parameters: payload.parameters, inputs: payload.inputs };
+@group(0) @binding(6) var<storage,read> fieldInputs:FpWords;`;
+  const loans = { colors: new Float32Array(4), parameters: payload.parameters, inputs: payload.inputs };
+  if (request.scaledArt !== undefined) {
+    return {
+      ...loans,
+      // Reads only the texture, so every scene shares one compiled draw.
+      code: `${fieldWebGpuViewWgsl}\n${artWgsl}\n${fieldArtScaledWgsl}`,
+      scaled: { scale: request.scaledArt, fillCode: `${library}\n${fieldArtFillWgsl}` },
+    };
+  }
+  const code = `${library}\n${artWgsl}
+${artValueDirect}
+fn art_center(pixel:vec2<f32>)->ArtCenter { return ArtCenter(art_value(pixel),view.background); }`;
+  return { ...loans, code };
 }
 
 function assertBorrowedDisplay(
@@ -586,7 +625,7 @@ function assertBorrowedDisplay(
   }
 }
 
-function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) {
+function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest): FieldArtPlan {
   const payload = request.analyticDisplay;
   if (!payload) {
     throw new FieldViewCapabilityError('Source-color contribution hook requires an analytic display payload');
@@ -644,7 +683,7 @@ fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
   return { code, colors, parameters: payload.parameters, inputs: payload.inputs };
 }
 
-function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest) {
+function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest): FieldArtPlan {
   const payload = request.analyticDisplay;
   if (!payload) {
     throw new FieldViewCapabilityError(
@@ -721,6 +760,7 @@ export type FieldViewStats = Readonly<{
   contourComputeCount: number;
   compileCount: number;
   privateFrameAllocations: number;
+  artFieldAllocations: number;
   presentationCopies: number;
   fieldMaterializeCount: 0;
   readbackBytes: 0;
@@ -855,6 +895,8 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
     spareFrame = undefined;
     analyticVariants.clear();
     analyticColors = undefined;
+    artField?.dispose();
+    artField = undefined;
     detach();
   }
   detach = shared.onDispose(cleanup);
@@ -875,7 +917,33 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
   let analyticColors: GPUBuffer | undefined;
   // Looks and scenes alternate between shader variants; one slot would recompile on every switch.
   const analyticVariants = new Map<string, GPURenderPipeline>();
-  let analyticLayout: GPUBindGroupLayout | undefined;
+  let analyticLayout: GPUBindGroupLayout | undefined, artField: FieldArtField | undefined;
+  async function artVariant(
+    code: string,
+    entryPoint: string,
+    layouts: readonly GPUBindGroupLayout[],
+    target: GPUTextureFormat,
+  ) {
+    const key = `${entryPoint}\n${code}`;
+    let pipeline = analyticVariants.get(key);
+    if (!pipeline) {
+      const shader = shared.device.createShader(code).gpu;
+      pipeline = await gpu.createRenderPipelineAsync({
+        layout: gpu.createPipelineLayout({ bindGroupLayouts: [...layouts] }),
+        vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
+        fragment: { module: shader, entryPoint, targets: [{ format: target }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+      });
+      counters.compileCount++;
+    }
+    // Most recently used last; the bound only matters for scenes edited over a long session.
+    analyticVariants.delete(key);
+    analyticVariants.set(key, pipeline);
+    if (analyticVariants.size > maxAnalyticVariants) {
+      analyticVariants.delete(analyticVariants.keys().next().value!);
+    }
+    return pipeline;
+  }
   let commonLayout: GPUBindGroupLayout, computeLayout: GPUBindGroupLayout, segmentsLayout: GPUBindGroupLayout;
   let scalarPatchLayout: GPUBindGroupLayout, scalarPatch: GPUComputePipeline | undefined;
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
@@ -1025,7 +1093,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
     ): Promise<FieldViewCandidate | void>;
   } = {
     get stats() {
-      return { ...counters };
+      return { ...counters, artFieldAllocations: artField?.allocations ?? 0 };
     },
     async render(root, request, acquireTarget) {
       const candidate = await view.stage(root, request);
@@ -1104,8 +1172,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                 'Analytic display storage exceeds the borrowed Device limits',
               );
             }
-            let analyticPipeline = analytic && analyticVariants.get(analytic.code);
-            if (analytic && !analyticPipeline) {
+            if (analytic) {
               const all = 'vertex|fragment|compute';
               analyticLayout ??= createBindGroupLayout(shared.device, {
                 entries: [
@@ -1119,25 +1186,29 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                   bind.readonlyStorage(7, 'fragment', { minBindingSize: 16 }),
                 ],
               });
-              const shader = shared.device.createShader(analytic.code).gpu;
-              analyticPipeline = await gpu.createRenderPipelineAsync({
-                layout: gpu.createPipelineLayout({
-                  bindGroupLayouts: [analyticLayout, emptyLayout, segmentsLayout, flowLayout],
-                }),
-                vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
-                fragment: { module: shader, entryPoint: 'field_art_fragment', targets: [{ format }] },
-                primitive: { topology: 'triangle-list', cullMode: 'none' },
-              });
-              counters.compileCount++;
             }
-            if (analytic) {
-              // Most recently used last; the bound only matters for scenes edited over a long session.
-              analyticVariants.delete(analytic.code);
-              analyticVariants.set(analytic.code, analyticPipeline!);
-              if (analyticVariants.size > maxAnalyticVariants) {
-                analyticVariants.delete(analyticVariants.keys().next().value!);
-              }
+            const scaled = analytic?.scaled;
+            if (scaled) {
+              artField ??= createFieldArtField(shared);
             }
+            const fillPipeline = scaled
+              ? await artVariant(
+                  scaled.fillCode,
+                  'field_art_fill',
+                  [analyticLayout!, artField!.fillLayout],
+                  fieldArtTargetFormat,
+                )
+              : undefined;
+            const analyticPipeline = analytic
+              ? await artVariant(
+                  analytic.code,
+                  'field_art_fragment',
+                  scaled
+                    ? [commonLayout, artField!.drawLayout, segmentsLayout, flowLayout]
+                    : [analyticLayout!, emptyLayout, segmentsLayout, flowLayout],
+                  format,
+                )
+              : undefined;
             if (analytic) {
               if (!analyticColors || analyticColors.size !== analytic.colors.byteLength) {
                 const next = buffer(analytic.colors.byteLength, ['storage', 'copy_dst']);
@@ -1301,6 +1372,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             // The native canvas texture is acquired only after all asynchronous preparation,
             // immediately before synchronous encoding and submission.
             const encoder = gpu.createCommandEncoder();
+            const artPrepared = scaled ? artField!.prepare(width, height, scaled.scale) : undefined;
             if (request.scalarFrame) {
               const patchPass = encoder.beginComputePass({
                 timestampWrites: shared.profiling.timestampWrites(
@@ -1326,6 +1398,18 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
               pass.dispatchWorkgroups(prepared.budget.workgroups);
               pass.end();
             }
+            if (artPrepared) {
+              artField!.encodeFill(
+                encoder,
+                fillPipeline!,
+                analyticCommon!,
+                artPrepared,
+                shared.profiling.timestampWrites(
+                  encoder,
+                  `view.art-fill.${request.surface ?? 'unspecified'}`,
+                ),
+              );
+            }
             const pass = encoder.beginRenderPass({
               colorAttachments: [{ view: renderTarget.createView(), loadOp: 'clear', storeOp: 'store' }],
               timestampWrites: shared.profiling.timestampWrites(
@@ -1334,8 +1418,8 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
               ),
             });
             pass.setPipeline(analyticPipeline ?? fullscreen);
-            pass.setBindGroup(0, analyticCommon ?? common);
-            pass.setBindGroup(1, emptyGroup);
+            pass.setBindGroup(0, artPrepared ? common : (analyticCommon ?? common));
+            pass.setBindGroup(1, artPrepared?.drawGroup ?? emptyGroup);
             pass.setBindGroup(2, emptySegmentsGroup);
             pass.setBindGroup(3, flowGroup);
             pass.draw(3);

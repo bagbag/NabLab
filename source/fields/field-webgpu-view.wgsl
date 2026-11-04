@@ -128,8 +128,8 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
   return vec4<f32>(vec2<f32>(f32((id<<1u)&2u),f32(id&2u))*2.0-1.0,0.0,1.0);
 }
 
-// Transitional: vector and phase-density outputs until the Scaled art item; every other scalar Look uses
-// field_art_fragment. Retires in phase 2.
+// Transitional: vector, phase-density and scalar Direction outputs until they move to field_art_fragment with
+// every other scalar Look (fx-re4.20). Retires in phase 2.
 @fragment
 fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   var color=view.background;
