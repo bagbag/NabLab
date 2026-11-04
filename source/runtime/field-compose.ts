@@ -94,6 +94,13 @@ export async function createFieldCompose(
   const unlitView = unlit.gpu.createView();
   let frame: Texture | undefined, view: GPUTextureView | undefined, chain: Chain | undefined;
   const stats = { sceneAllocations: 0, bloomAllocations: 0 };
+  // Keyed by the views they bind, so both empty when a frame or chain they name is replaced.
+  const stepGroups = new Map<GPUTextureView, GPUBindGroup>(),
+    encodeGroups = new Map<GPUTextureView, GPUBindGroup>();
+  const forgetGroups = () => {
+    stepGroups.clear();
+    encodeGroups.clear();
+  };
   const retire = (texture: Texture | undefined) => {
     if (texture) {
       shared.deferCleanup(() => texture.destroy());
@@ -115,6 +122,7 @@ export async function createFieldCompose(
       chain.levels.length !== levels
     ) {
       retire(chain?.texture);
+      forgetGroups();
       const texture = shared.device.createTexture({
         kind: '2d',
         size: [baseWidth, baseHeight],
@@ -146,16 +154,18 @@ export async function createFieldCompose(
       ...(timestampWrites ? { timestampWrites } : {}),
     });
     pass.setPipeline(pipeline);
-    pass.setBindGroup(
-      0,
-      gpu.createBindGroup({
+    let group = stepGroups.get(source);
+    if (!group) {
+      group = gpu.createBindGroup({
         layout: bloomLayout,
         entries: [
           { binding: 0, resource: source },
           { binding: 1, resource: bilinear },
         ],
-      }),
-    );
+      });
+      stepGroups.set(source, group);
+    }
+    pass.setBindGroup(0, group);
     pass.draw(3);
     pass.end();
   };
@@ -164,6 +174,7 @@ export async function createFieldCompose(
     scene(width, height) {
       if (frame?.gpu.width !== width || frame.gpu.height !== height) {
         retire(frame);
+        forgetGroups();
         frame = shared.device.createTexture({
           kind: '2d',
           size: [width, height],
@@ -208,17 +219,19 @@ export async function createFieldCompose(
         ...(timestamps?.encode ? { timestampWrites: timestamps.encode } : {}),
       });
       pass.setPipeline(bloom ? (dither ? glowingDithered : glowing) : dither ? dithered : plain);
-      pass.setBindGroup(
-        0,
-        gpu.createBindGroup({
+      let group = encodeGroups.get(glow);
+      if (!group) {
+        group = gpu.createBindGroup({
           layout,
           entries: [
             { binding: 0, resource: view! },
             { binding: 1, resource: glow },
             { binding: 2, resource: bilinear },
           ],
-        }),
-      );
+        });
+        encodeGroups.set(glow, group);
+      }
+      pass.setBindGroup(0, group);
       pass.draw(3);
       pass.end();
     },

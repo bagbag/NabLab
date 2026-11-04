@@ -97,6 +97,8 @@ export const fieldViewCapabilities = Object.freeze({
     'direction',
     'levels',
     'coloredLevels',
+    'relief',
+    'bloom',
     'classic-contours',
     'grid',
     'point-classes',

@@ -382,7 +382,11 @@ test.each(['mix', 'phase', 'heatmap'] as const)(
     const pixel = s.midpoint(input);
     expect(await sample(s.texture, Math.floor(pixel.x), Math.floor(pixel.y))).toEqual([117, 241, 209, 255]);
     expect(s.renderer.stats.contourComputeCount).toBe(1);
-    await s.renderer.render(s.root, { ...input, camera: { x: 0.45, y: 0.5, zoom: 1.2 } }, () => s.texture.gpu);
+    await s.renderer.render(
+      s.root,
+      { ...input, camera: { x: 0.45, y: 0.5, zoom: 1.2 } },
+      () => s.texture.gpu,
+    );
     expect(s.renderer.stats.contourComputeCount).toBe(1);
   },
 );
@@ -393,6 +397,38 @@ test('Field contours stay the default and compute no segments', async () => {
   expect(s.renderer.stats.contourComputeCount).toBe(0);
   await s.renderer.render(s.root, { ...s.contoured('mix'), contourMode: 'field' }, () => s.texture.gpu);
   expect(s.renderer.stats.contourComputeCount).toBe(0);
+});
+
+test('relief shades Source colors both ways, and absent or off leaves them alone', async () => {
+  const s = await marchingSquaresSetup();
+  const read = async (relief?: boolean) => {
+    const input = s.contoured('mix');
+    await s.renderer.render(
+      s.root,
+      {
+        ...input,
+        look: {
+          ...input.look,
+          overlays: { ...input.look.overlays, contour: false },
+          ...(relief === undefined ? {} : { relief }),
+        },
+      },
+      () => s.texture.gpu,
+    );
+    return new Uint8Array(await s.texture.read({ mipLevel: 0, region: 'all' }));
+  };
+  const flat = await read();
+  expect(await read(false)).toEqual(flat);
+  const lit = await read(true);
+  let lighter = 0,
+    darker = 0;
+  for (let i = 0; i < lit.length; i += 4) {
+    const change = lit[i] + lit[i + 1] + lit[i + 2] - flat[i] - flat[i + 1] - flat[i + 2];
+    lighter += change > 6 ? 1 : 0;
+    darker += change < -6 ? 1 : 0;
+  }
+  expect(lighter).toBeGreaterThan(100);
+  expect(darker).toBeGreaterThan(100);
 });
 
 test('a Marching squares line has a soft edge over the art beneath it', async () => {

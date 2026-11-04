@@ -311,6 +311,8 @@ test.each(['field', 'marching-squares'] as const)(
     expect(line).toBeGreaterThan(row);
     const glow = (distance: number) =>
       green(on, size, line + distance, row) - green(off, size, line + distance, row);
+    // The line's own emission: from its color's share of field bloom alone, a line this thin barely shows at all.
+    expect(glow(8)).toBeGreaterThan(40);
     expect(glow(4)).toBeGreaterThan(glow(16));
     expect(glow(16)).toBeGreaterThan(0);
     // Bloom only adds.
@@ -333,7 +335,7 @@ test.each(['field', 'marching-squares'] as const)(
 
 test('the glow of a line keeps its size on screen at a higher device pixel ratio', async () => {
   const { request, draw } = await setup();
-  const reach = async (scale: number) => {
+  const tail = async (scale: number) => {
     const raster = { cssWidth: size, cssHeight: size, width: size * scale, height: size * scale };
     const input = { ...request(false), raster };
     const off = await draw(lined(input, 'field')),
@@ -344,18 +346,17 @@ test('the glow of a line keeps its size on screen at a higher device pixel ratio
     while (line > 0 && green(off, width, line, row) < 120) {
       line--;
     }
-    const at = (x: number) => green(on, width, x, row) - green(off, width, x, row);
-    const near = at(line + 4 * scale);
-    let far = line + 4 * scale;
-    while (far < width - 1 && at(far) > near / 2) {
-      far++;
-    }
-    return (far - line) / scale;
+    const at = (css: number) =>
+      green(on, width, line + css * scale, row) - green(off, width, line + css * scale, row);
+    return at(32) / at(8);
   };
-  const one = await reach(1),
-    two = await reach(2);
-  expect(two / one).toBeGreaterThan(0.6);
-  expect(two / one).toBeLessThan(1.6);
+  // The tail, where a chain of fixed depth would run out: its reach is fixed in device pixels, so at four times the
+  // pixels it would stop a quarter of the way out.
+  const one = await tail(1),
+    four = await tail(4);
+  expect(one).toBeGreaterThan(0.1);
+  expect(four / one).toBeGreaterThan(0.5);
+  expect(four / one).toBeLessThan(2);
 });
 
 test('bloom keeps one chain until the raster changes, and off allocates none', async () => {
