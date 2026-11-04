@@ -101,8 +101,9 @@ export async function createFieldParticles(
           format: composeSceneFormat,
           blend: {
             color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-            // Scene alpha is line emission, and a thousand lit trails would turn the frame white in bloom.
-            alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+            // Scene alpha is line emission: a ribbon adds none, and covers what it crosses so white trails do not
+            // bloom into beads on level lines.
+            alpha: { srcFactor: 'zero', dstFactor: 'one-minus-src-alpha', operation: 'add' },
           },
         },
       ],
