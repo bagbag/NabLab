@@ -398,6 +398,22 @@ function emitInstructions(
   return lines;
 }
 
+/** The values a job produces: the native root, and what no other needed instruction reads. */
+function rootInstructions(
+  instructions: readonly FieldProgramInstruction[],
+  needed: ReadonlySet<number>,
+  nativeRoot?: number,
+): number[] {
+  const read = new Set<number>();
+  needed.forEach((index) => {
+    const instruction = instructions[index];
+    if ('operands' in instruction) {
+      instruction.operands.forEach((operand) => read.add(operand.instruction));
+    }
+  });
+  return [...needed].filter((index) => index === nativeRoot || !read.has(index));
+}
+
 function instructionClosure(
   instructions: readonly FieldProgramInstruction[],
   entries: readonly number[],
@@ -423,12 +439,9 @@ struct FpWords { data: array<u32>, }
 fn fp_u(offset:u32)->u32 { return fieldParams.data[offset]; }
 fn fp_f(offset:u32)->f32 { return bitcast<f32>(fp_u(offset)); }
 fn fp_affine(p:vec2<f32>,base:u32)->FpValue {
-  let x=fp_pair(vec2<f32>(fp_f(base),fp_f(base+3u))*p.x);
-  let y=fp_pair(vec2<f32>(fp_f(base+1u),fp_f(base+4u))*p.y);
-  return fp_add(fp_add(x,y),fp_pair(vec2<f32>(fp_f(base+2u),fp_f(base+5u))));
+  return fp_pair(vec2<f32>(fp_f(base),fp_f(base+3u))*p.x+vec2<f32>(fp_f(base+1u),fp_f(base+4u))*p.y+vec2<f32>(fp_f(base+2u),fp_f(base+5u)));
 }
 fn fp_read(address:u32)->FpValue {
-  if(address>=arrayLength(&fieldInputs.data)) { return fp_unavailable(1u); }
   let bits=fieldInputs.data[address];
   if((bits&0x7f800000u)==0x7f800000u) { return fp_unavailable(1u); }
   return fp_scalar(bitcast<f32>(bits),false);
@@ -599,10 +612,16 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
       jobIndex,
       'sample-index',
     );
-    const rejected = [...needed].map((index) => `v${index}.rejected`).join('|') || '0u';
+    const roots = rootInstructions(program.instructions, needed, root?.instruction);
+    roots.forEach((index) => lines.push(`let c${index}=fp_checked(v${index});`));
+    const rejected =
+      [
+        ...[...needed].map((index) => `v${index}.rejected`),
+        ...roots.map((index) => `c${index}.rejected`),
+      ].join('|') || '0u';
     lines.push(`if((${rejected})!=0u) { atomicOr(&fieldNumericStatus,1u); }`);
     if (root) {
-      lines.push(`return v${root.instruction};`);
+      lines.push(`return c${root.instruction};`);
     }
     functions.push(
       `fn fp_job${jobIndex}(world:vec2<f32>,sampleIndex:u32)${root ? '->FpValue' : ''} {\n${lines.join('\n')}\n}`,
@@ -808,14 +827,15 @@ export function prepareFieldDisplayWgsl(
     'world',
   );
   const lines = [...evaluation];
-  const rejected = [...needed].map((index) => `v${index}.rejected`).join('|');
+  const rejected = [...[...needed].map((index) => `v${index}.rejected`), 'rootChecked.rejected'].join('|');
   leaves.forEach((leaf, slot) => {
     const position = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.components` : 'vec2<f32>(0.0)',
       positionValid = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.valid` : '0u';
     lines.push(`result.leaves[${slot}u]=FpDisplayLeaf(v${leaf.instruction},${position},${positionValid});`);
   });
   lines.push(
-    `result.value=v${root.instruction};`,
+    `let rootChecked=fp_checked(v${root.instruction});`,
+    `result.value=rootChecked;`,
     `if((${rejected})!=0u) { result.value=fp_unavailable(1u); }`,
     'return result;',
   );
@@ -824,15 +844,14 @@ struct FpDisplayLeaf { value:FpValue, nativePosition:vec2<f32>, nativePositionVa
 struct FpDisplayResult { value:FpValue, leaves:array<FpDisplayLeaf,${Math.max(1, leaves.length)}>, }
 fn fp_display(world:vec2<f32>)->FpDisplayResult {
   var result:FpDisplayResult;
-  if(fp_pair(world).valid==0u) { result.value=fp_unavailable(1u); return result; }
 ${lines.join('\n')}
 }
 fn fp_art(world:vec2<f32>)->FpValue {
-  if(fp_pair(world).valid==0u) { return fp_unavailable(1u); }
 ${evaluation.join('\n')}
+  let rootChecked=fp_checked(v${root.instruction});
   // Keeps the rejected OR: a partial sum over a rejected leaf must not show as valid.
   if((${rejected})!=0u) { return fp_unavailable(1u); }
-  return v${root.instruction};
+  return rootChecked;
 }`;
   return Object.freeze({
     code,

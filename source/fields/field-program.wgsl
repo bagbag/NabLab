@@ -2,13 +2,16 @@
 struct FpValue { components: vec2<f32>, valid: u32, rejected: u32, }
 
 fn fp_unavailable(rejected: u32) -> FpValue { return FpValue(vec2<f32>(0.0), 0u, rejected); }
-fn fp_pair(value: vec2<f32>) -> FpValue {
-  if (!all(abs(value) <= vec2<f32>(0x1.fffffep+127))) { return fp_unavailable(1u); }
-  return FpValue(value, 1u, 0u);
-}
+fn fp_pair(value: vec2<f32>) -> FpValue { return FpValue(value, 1u, 0u); }
+// Finiteness is checked once per root value (fp_checked); an intermediate overflow is carried to it as inf or NaN.
+// min and max may hide one, which is accepted.
 fn fp_scalar(value: f32, legacy: bool) -> FpValue {
-  if (!(abs(value) <= 0x1.fffffep+127) || (legacy && !(abs(value) <= 1000000.0))) { return fp_unavailable(1u); }
+  if (legacy && !(abs(value) <= 1000000.0)) { return fp_unavailable(1u); }
   return FpValue(vec2<f32>(value, 0.0), 1u, 0u);
+}
+fn fp_checked(value: FpValue) -> FpValue {
+  if (value.valid != 0u && !all(abs(value.components) <= vec2<f32>(0x1.fffffep+127))) { return fp_unavailable(1u); }
+  return value;
 }
 
 fn fp_add(a: FpValue, b: FpValue) -> FpValue {
@@ -49,10 +52,6 @@ fn fp_complexProduct(a: FpValue, b: FpValue) -> FpValue {
   return fp_pair(ho_multiply(a.components,b.components));
 }
 
-// Evaluate the accepted kernel with a unit coefficient, then check the authored
-// coefficient multiply before cancellation with another term.
 fn fp_complexTerm(term: ComplexTerm, world: vec2<f32>, atomicTime: f32, sceneSeconds: f32) -> FpValue {
-  var unit = term;
-  unit.coefficient = vec2<f32>(1.0,0.0);
-  return fp_complexProduct(fp_pair(term.coefficient), fp_pair(cx_term(unit,world,atomicTime,sceneSeconds)));
+  return fp_pair(cx_term(term, world, atomicTime, sceneSeconds));
 }

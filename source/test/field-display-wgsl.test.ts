@@ -138,7 +138,7 @@ test('empty scalar roots have no attributed leaves and a valid WGSL result shape
   const display = prepareFieldDisplayWgsl(prepared, 0);
   expect(display.leaves).toEqual([]);
   expect(display.code).toContain('leaves:array<FpDisplayLeaf,1>');
-  expect(display.code).toContain('result.value=v0;');
+  expect(display.code).toContain('result.value=rootChecked;');
   expect(display.code).not.toContain('result.leaves[');
   expect(display.params).toEqual(prepareFieldWgsl(prepared).params);
 });
