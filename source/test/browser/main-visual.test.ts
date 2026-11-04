@@ -1,3 +1,4 @@
+import { effect } from '@preact/signals';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
@@ -123,9 +124,24 @@ test('mounted main presentation captures its full root at desktop and narrow vie
     option.textContent?.includes('Orbital probability density'),
   );
   expect(densityOption).toBeDefined();
+  const previousOutput = fieldRefKey(orbitalController.workspace.value.modes.living.primary.output);
   preview.value = densityOption!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => orbitalController.busy.value).toBe(false);
+  // Resolves when the worker presents the new output; the test timeout bounds a hung pipeline compile.
+  await new Promise<void>((resolve) => {
+    const stop = effect(() => {
+      const wanted = fieldRefKey(orbitalController.workspace.value.modes.living.primary.output);
+      const presented = orbitalController.presentedScene('primary')?.submitted.output;
+      if (wanted !== previousOutput && presented && fieldRefKey(presented) === wanted) {
+        queueMicrotask(() => {
+          stop();
+          resolve();
+        });
+      }
+    });
+  });
+  // The canvas shows a submitted frame only after the next frame boundary.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const densityRef = orbitalController.workspace.value.modes.living.primary.output;
   expect(densityRef.kind).toBe('scalar');
   const densityStatistics = () => {
