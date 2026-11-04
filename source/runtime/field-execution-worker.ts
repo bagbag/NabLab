@@ -192,6 +192,9 @@ const surfaces = new Map<FieldSurfaceId, Surface>(),
   flows = new Map<string, FlowWebGpu>();
 const submittedViews = new Map<FieldSurfaceId, FieldSubmittedView>();
 const controlsInFlight = new Map<string, FieldGpuScalarFrameCapture>();
+// Keys whose latest frame was skipped because a read was in flight; re-captured when idle, so a
+// paused scene ends with the statistics of its last frame.
+const controlsStale = new Set<string>();
 let activeRecording: RecordingStream | undefined,
   recordingStreamId = 0,
   recordingFaulted = false,
@@ -923,7 +926,11 @@ async function copyAcceptedControls(
 ): Promise<boolean> {
   let attempted = false;
   for (const [key, frame] of current.scalarFrames) {
-    if ((keys && !keys.has(key)) || controlsInFlight.has(key)) {
+    if (keys && !keys.has(key)) {
+      continue;
+    }
+    if (controlsInFlight.has(key)) {
+      controlsStale.add(key);
       continue;
     }
     attempted = true;
@@ -1300,6 +1307,9 @@ function startControlReads(captures: FieldGpuScalarFrameCapture[], failures: Con
         if (controlsInFlight.get(key) === capture) {
           controlsInFlight.delete(key);
         }
+        if (controlsStale.has(key) && !busy) {
+          runNext();
+        }
       });
   }
 }
@@ -1367,14 +1377,8 @@ function planView(
         : undefined;
   const policy = scalar ? scalarPolicy(workspace, scalar) : undefined;
   const scalarFrame = scalar ? current.scalarFrames.get(fieldRefKey(scalar)) : undefined;
-  const summary = scalar ? current.outputs.get(fieldRefKey(scalar))?.value.summary : output.value.summary;
-  const numericBounds = summary?.available ? { min: summary.min!, max: summary.max! } : undefined;
-  const colorBounds =
-    mode.look.colorRange === 'threshold' && policy
-      ? policy.bounds
-      : numericBounds && numericBounds.min < numericBounds.max
-        ? numericBounds
-        : (policy?.bounds ?? { min: 0, max: 1 });
+  // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
+  const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
   const particles =
     binding.kind === 'velocity'
       ? candidateParticles?.has(binding.output.object)
@@ -1415,7 +1419,6 @@ function planView(
     colorBounds,
     dither: true,
     simulationTime: current.state.time,
-    ...(numericBounds ? { numericBounds } : {}),
     ...(binding.kind === 'phase-density' ? { phaseDensityBounds: binding.densityBounds } : {}),
     ...(binding.kind === 'velocity'
       ? { flow: { appearance: binding.appearance, ...(particles ? { particles } : {}) } }
@@ -1910,8 +1913,6 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
     addWorkerTiming(timings, 'planningMs', planningStarted);
     timings.mode = native ? 'native' : 'strict';
     const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
-      // Playing advance never waits on the GPU (fx-3ol); edits and custom sources keep their reads.
-      waitsForGpu = command.kind !== 'advance' || hasCustom,
       customStarted = performance.now();
     for (let jobIndex = 0; jobIndex < program.jobs.length; jobIndex++) {
       const job = program.jobs[jobIndex],
@@ -1984,9 +1985,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
     const fieldStarted = performance.now();
     const fieldCandidate = (staged.field = native
       ? await evaluator!.stageNativeFrame(prepared, inputs!.candidateBuffer(inputCandidate))
-      : await evaluator!.stage(prepared, inputs!.candidateBuffer(inputCandidate), {
-          readStatus: waitsForGpu,
-        }));
+      : await evaluator!.stage(prepared, inputs!.candidateBuffer(inputCandidate)));
     addWorkerTiming(timings, 'fieldMs', fieldStarted);
     const outputs = new Map<string, PublishedOutput>(),
       nativeRoots = new Map<string, number>(),
@@ -2004,14 +2003,12 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         selection: request.selection,
         ...(request.referencePhase === undefined ? {} : { referencePhase: request.referencePhase }),
       };
-      const summary = ref.kind === 'scalar' && waitsForGpu ? await queries!.summarize(query) : undefined;
       const outputDescriptor = descriptor(ref, program, i, command.kind === 'replace' ? undefined : scene),
         analyticDisplay = analyticDisplays.get(request.nativeRoot);
       outputs.set(fieldRefKey(ref), {
         query,
         value: {
           descriptor: outputDescriptor,
-          ...(summary ? { summary } : {}),
           appearanceAvailability: appearanceAvailability(ref, outputDescriptor, analyticDisplay),
         },
       });
@@ -2028,7 +2025,9 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         const reset = scalarReset(
           oldDescriptor ?? retained?.descriptor,
           outputDescriptor,
-          command.kind === 'replace',
+          // Undo and Redo snap the auto policy to the restored field, so they restore the exact
+          // picture instead of leaving the smoothed range or level behind (fx-3ol).
+          command.kind === 'replace' || (command.kind === 'edit' && command.history === true),
         );
         const config = scalarConfig(
           scalarPolicy(workspace, ref),
@@ -2077,11 +2076,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         token = !previous
           ? await adapter.stageReset(setup)
           : command.kind === 'advance'
-            ? await adapter.stageAdvance({
-                ticks: ticks.get(flowId)!,
-                time: state.time,
-                readStatus: waitsForGpu,
-              })
+            ? await adapter.stageAdvance({ ticks: ticks.get(flowId)!, time: state.time })
             : flowResetRequired(previous.committedMetadata().definition, node)
               ? await adapter.stageReset(setup)
               : await adapter.stageEdit(setup);
@@ -2270,8 +2265,33 @@ function runNext() {
   const request = deferredRequests.shift();
   if (request) {
     dispatchRequest(request);
+  } else if (idleControlKeys().length) {
+    void refreshControls();
   } else if (needsDraw) {
     void redraw();
+  }
+}
+function idleControlKeys() {
+  for (const key of controlsStale) {
+    if (!scene?.scalarFrames.has(key)) {
+      controlsStale.delete(key);
+    }
+  }
+  return [...controlsStale].filter((key) => !controlsInFlight.has(key));
+}
+async function refreshControls() {
+  const keys = new Set(idleControlKeys()),
+    captures: FieldGpuScalarFrameCapture[] = [],
+    failures: ControlsFailure[] = [];
+  for (const key of keys) {
+    controlsStale.delete(key);
+  }
+  busy = true;
+  try {
+    await copyAcceptedControls(scene!, captures, failures, keys);
+    startControlReads(captures, failures);
+  } finally {
+    runNext();
   }
 }
 function dispatchCommand(request: Extract<FieldSessionRequest, { kind: 'command' }>) {
@@ -2433,6 +2453,7 @@ function dispose() {
   }
   flows.clear();
   controlsInFlight.clear();
+  controlsStale.clear();
   activeRecording = undefined;
   recordingCleanupPending = undefined;
   inputs?.dispose();
@@ -2464,6 +2485,11 @@ owner.onmessage = (event: MessageEvent<FieldSessionRequest>) => {
         inputs = createFieldWebGpuInputs(context);
         queries = await createFieldWebGpuQueries(context);
         await attach('primary', request.canvas);
+        context.onUncapturedError((error) => {
+          if (!disposed) {
+            post({ kind: 'context-lost', session, generation, failure: failure(error, 'context-lost') });
+          }
+        });
         void context.device.gpu.lost.then((info) => {
           if (!disposed) {
             dropCustom('GPU device lost');

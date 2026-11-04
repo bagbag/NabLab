@@ -1,6 +1,6 @@
 import type { FieldGeneration } from '../model/field-generation';
 
-const STAGING_DEPTH = 3;
+export const STAGING_DEPTH = 16;
 const MAX_PASSES_PER_ENCODER = 32;
 const BYTES_PER_QUERY = 8;
 const MAP_READ = 0x01;

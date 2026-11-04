@@ -27,8 +27,15 @@ export class WebGpuContext {
   private error: Error | undefined;
   private readonly disposers = new Set<() => void>();
   private readonly retired: (() => void)[] = [];
+  private readonly uncapturedListeners = new Set<(error: Error) => void>();
   private readonly uncaptured = (event: GPUUncapturedErrorEvent) => {
-    this.error ??= Error(`WebGPU uncaptured error: ${event.error.message}`);
+    if (this.error) {
+      return;
+    }
+    this.error = Error(`WebGPU uncaptured error: ${event.error.message}`);
+    for (const listener of this.uncapturedListeners) {
+      listener(this.error);
+    }
   };
 
   constructor(
@@ -54,6 +61,11 @@ export class WebGpuContext {
         }
       },
     );
+  }
+
+  /** Reports a GPU validation error when it arrives, even between commands; the context is failed from then on. */
+  onUncapturedError(listener: (error: Error) => void): void {
+    this.uncapturedListeners.add(listener);
   }
 
   get status(): 'alive' | 'failed' | 'disposed' {
@@ -100,39 +112,12 @@ export class WebGpuContext {
       this.assertAlive();
       scopeActive = true;
       const execution = (async () => {
-        let result: U | undefined,
-          caught: unknown,
-          failed = false,
-          pushed = 0;
-        try {
-          for (const filter of ['validation', 'out-of-memory', 'internal'] as const) {
-            this.device.pushErrorScope(filter);
-            pushed++;
-          }
-          result = await work();
-        } catch (error) {
-          caught = error;
-          failed = true;
-        }
-        for (let i = 0; i < pushed; i++) {
-          try {
-            const error = await this.device.popErrorScope();
-            if (error && !failed) {
-              caught = error;
-              failed = true;
-            }
-          } catch (error) {
-            if (!failed) {
-              caught = error;
-              failed = true;
-            }
-          }
-        }
-        if (failed) {
-          throw caught;
-        }
+        // Validation errors and device loss reach the context through the global
+        // 'uncapturederror' handler and gpu.lost; per-run error scopes cost three round trips
+        // per update, about 10 ms in Firefox (fx-3ol).
+        const result = await work();
         this.assertAlive();
-        return result as U;
+        return result;
       })();
       const tracked = execution.finally(() => {
         scopeActive = false;

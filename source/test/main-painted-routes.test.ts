@@ -33,16 +33,6 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
         outside: 'unavailable',
         validity: 'finite',
       },
-      summary: {
-        available: true,
-        min: 0,
-        max: 1,
-        validCount: samples ** 2,
-        unavailableCount: 0,
-        histogram,
-        histogramSampleCount: 8,
-        histogramValidCount: 8,
-      },
     },
   ];
 }

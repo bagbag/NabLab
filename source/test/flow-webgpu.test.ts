@@ -129,7 +129,7 @@ test('disabled state freezes buffer and active serial while parent scene time co
     readbackBytes: before.readbackBytes,
     parameterUploadBytes: before.parameterUploadBytes,
   });
-  expect(read).toHaveBeenCalledTimes(1);
+  expect(read).not.toHaveBeenCalled();
   adapter.accept(await adapter.stageEdit(fixture({ time: 3 + 1 / 60 })));
   adapter.accept(await adapter.stageAdvance(advance(3 + 1 / 60)));
   expect(adapter.committedMetadata().serial).toBe(2);
@@ -188,7 +188,7 @@ test('every RK4 substep binds immutable uniforms and caller pre-tick frame; comm
   expect(adapter.stats).toMatchObject({
     liveBuffers: 3,
     liveBufferBytes: 3 * 2064,
-    readbackBytes: 8,
+    readbackBytes: 0,
     particleReadbackBytes: 0,
     trailBytes: 0,
   });
@@ -209,49 +209,14 @@ test('a later-family failure can abort successful Flow stage without changing co
   expect(adapter.stats.liveBuffers).toBe(3);
 });
 
-test('invalid GPU status rejects candidate, retains accepted buffer and metadata, and releases candidate scratch', async () => {
+test('reset, edit and advance read nothing from the GPU and add no validation pass', async () => {
   const { adapter, read } = setup();
   adapter.accept(await adapter.stageReset(fixture()));
-  const state = adapter.committedMetadata(),
-    buffer = adapter.committedOutput()!.buffer;
-  read.mockResolvedValueOnce(new Uint32Array([1]).buffer);
-  await expect(adapter.stageAdvance(advance())).rejects.toThrow(/invalid GPU particle status/);
-  expect(adapter.committedMetadata()).toBe(state);
-  expect(adapter.committedOutput()!.buffer).toBe(buffer);
-  expect(adapter.stats).toMatchObject({ liveBuffers: 1, liveBufferBytes: 2064, acceptCount: 1 });
+  adapter.accept(await adapter.stageEdit(fixture({ samples: 64 })));
   adapter.accept(await adapter.stageAdvance(advance()));
-  expect(adapter.committedMetadata().serial).toBe(2);
-});
-
-test('advance with readStatus false waits on nothing, adds no validation pass and keeps the state accepted', async () => {
-  const { adapter, read } = setup();
-  adapter.accept(await adapter.stageReset(fixture()));
-  const before = adapter.stats;
-  read.mockClear();
-  const token = await adapter.stageAdvance({ ...advance(), readStatus: false });
   expect(read).not.toHaveBeenCalled();
-  expect(adapter.stats).toMatchObject({
-    readbackBytes: before.readbackBytes,
-    validationPasses: before.validationPasses,
-  });
-  adapter.accept(token);
+  expect(adapter.stats).toMatchObject({ readbackBytes: 0, validationPasses: 0 });
   expect(adapter.committedMetadata().serial).toBe(2);
-  // The default still reads, so edits and custom-source frames keep their refusal.
-  await adapter.stageAdvance(advance(3 + 1 / 60));
-  expect(read).toHaveBeenCalledTimes(1);
-});
-
-test('map failure and GPU validation error both retain accepted state', async () => {
-  const { adapter, read, context } = setup();
-  adapter.accept(await adapter.stageReset(fixture()));
-  const state = adapter.committedMetadata();
-  read.mockRejectedValueOnce(Error('map failed'));
-  await expect(adapter.stageAdvance(advance())).rejects.toThrow(/map failed/);
-  expect(adapter.committedMetadata()).toBe(state);
-  vi.spyOn(context.device, 'popErrorScope').mockRejectedValueOnce(Error('validation failed'));
-  await expect(adapter.stageAdvance(advance())).rejects.toMatchObject({ message: 'validation failed' });
-  expect(adapter.committedMetadata()).toBe(state);
-  expect(adapter.stats.liveBuffers).toBe(1);
 });
 
 test('ordinary producer/frame/analysis edits preserve particles; every tracer setting edit requires explicit reset', async () => {
@@ -363,8 +328,8 @@ test('repeated advances stay at three resident buffers; disposal leaves borrowed
   }
   expect(adapter.stats).toMatchObject({
     liveBuffers: 3,
-    livePipelines: 3,
-    compileCount: 3,
+    livePipelines: 2,
+    compileCount: 2,
     integrationPasses: 20,
   });
   adapter.dispose();

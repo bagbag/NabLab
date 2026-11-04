@@ -10,7 +10,6 @@ import type {
   FieldGpuPoint,
   FieldGpuScalarFrameIdentity,
   FieldGpuScalarFrameObservation,
-  FieldGpuSummary,
 } from './field-webgpu-queries';
 import type { SpatialRuntimeState, WorldCursor } from './spatial-state';
 import type { WebGpuProfilerSample } from './webgpu-profiler';
@@ -66,7 +65,6 @@ export type FieldSessionDiagnostics = Readonly<{
 }>;
 export type FieldSessionOutput = Readonly<{
   descriptor: FieldOutputDescriptor;
-  summary?: FieldGpuSummary;
   appearanceAvailability?: Readonly<{
     /** null means supported; otherwise this is the view's unavailable reason. */
     sourceColors: string | null;
@@ -221,6 +219,8 @@ export type FieldSessionCommand =
       workspace?: MainWorkspace;
       spatialReplay?: 'restart-affected';
       policyUpdates?: readonly FieldScalarPolicyUpdate[];
+      /** Undo or Redo: the Auto policy snaps to the restored field so the picture matches the earlier one. */
+      history?: true;
     }>
   | Readonly<{ kind: 'advance'; ticks: number; cursor?: WorldCursor }>
   | Readonly<{

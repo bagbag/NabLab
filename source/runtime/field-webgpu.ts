@@ -32,11 +32,7 @@ export type FieldWebGpuStats = Readonly<{
 }>;
 export interface FieldWebGpu {
   /** Caller retains an immutable resident buffer from entry until this promise settles. */
-  stage(
-    preparation: FieldWgslPreparation,
-    residentInput?: GPUBuffer,
-    options?: { readStatus?: boolean },
-  ): Promise<FieldWebGpuCandidate>;
+  stage(preparation: FieldWgslPreparation, residentInput?: GPUBuffer): Promise<FieldWebGpuCandidate>;
   /** Native frames retain GPU sample flags and skip CPU numeric-status acceptance. */
   stageNativeFrame(
     preparation: FieldWgslPreparation,
@@ -306,7 +302,6 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
   async function stageCandidate(
     preparation: FieldWgslPreparation,
     residentInput: GPUBuffer | undefined,
-    readStatus: boolean,
   ): Promise<FieldWebGpuCandidate> {
     alive();
     context.assertIdle();
@@ -379,21 +374,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
             pass.end();
           }
           context.submit(encoder);
-          if (readStatus) {
-            stats.liveBuffers++;
-            stats.liveBufferBytes += 4;
-            stats.peakBufferBytes = Math.max(stats.peakBufferBytes, stats.liveBufferBytes);
-            try {
-              const result = await status.read(4);
-              stats.readbackBytes += 4;
-              if (new DataView(result).getUint32(0, true) !== 0) {
-                throw Error('Field candidate rejected by GPU numeric status');
-              }
-            } finally {
-              stats.liveBuffers--;
-              stats.liveBufferBytes -= 4;
-            }
-          }
+          // No status read: a value past the limits shows as unavailable pixels (fx-3ol).
         });
         alive();
         const token = Object.freeze({}) as FieldWebGpuCandidate,
@@ -457,9 +438,8 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     get capabilities() {
       return capabilities;
     },
-    stage: (preparation, residentInput, options) =>
-      stageCandidate(preparation, residentInput, options?.readStatus ?? true),
-    stageNativeFrame: (preparation, residentInput) => stageCandidate(preparation, residentInput, false),
+    stage: stageCandidate,
+    stageNativeFrame: stageCandidate,
     candidateMetadata(token) {
       return copyMetadata(requireCandidate(token).metadata);
     },

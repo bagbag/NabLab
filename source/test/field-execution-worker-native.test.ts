@@ -697,6 +697,14 @@ test('native acknowledgements and same-frame view loans continue while one copie
     throw Error('Missing held observation');
   }
   expect(observation.observation.identity.generation.tick).toBe(0);
+  // Frames skipped while that read was held are not lost: the latest one is captured once it ends.
+  await vi.waitFor(() =>
+    expect(
+      replies.some(
+        (value) => value.kind === 'scalar-controls' && value.observation.identity.generation.tick === 3,
+      ),
+    ).toBe(true),
+  );
   const next = await advance(5, basis);
   expect(next.generation.tick).toBe(4);
 });

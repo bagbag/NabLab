@@ -638,7 +638,7 @@ function MainExplorer({
                       : ''
                   }`
                 : undefined,
-              status: controller.status.value,
+              status: controller.statusText,
             }}
           />
         </>

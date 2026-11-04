@@ -40,7 +40,7 @@ code until each step lands.
   the limits shows as unavailable pixels with a message, and Undo restores the picture. GPU validation errors
   and device loss are the only GPU-side failure boundary. Paused inspection and probes may wait, since a
   person asked. Stateful grid solvers need their own answer before they ship (fx-0ll). Strict admission below
-  is retired in slices.
+  is retired in slices (fx-5ec: edit waits and error scopes gone; fx-6tq: the rest).
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
   contours stay put under pan, zoom and resize.
 - **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
@@ -293,14 +293,18 @@ and parameter words, independently of intrinsic complex phase. Accepted output m
 availability; the UI does not duplicate membership rules. The analysis grid still defines classic
 marching-squares geometry and inspection; custom/painted inputs retain their own data resolution.
 
-GPU queue order carries staging-to-presentation dependencies without CPU completion fences between passes.
-Error scopes retain GPU validation. Authored operations use private staged frames for failed-view recovery;
-admitted native animation renders directly. Resident scalar statistics and Auto policy feed rendering without
-numeric-status/summary maps in the native acknowledgement path, and so does every advance command without a
-custom source, including advances that step Flow tracers (fx-ai1). Independent captured staging supplies
-controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump. Strict
-authored/custom/stateful admission still validates its candidate. Sustained presentation and enabled-layer
-costs remain tracked on the project board.
+GPU queue order carries staging-to-presentation dependencies without CPU completion fences between passes. The
+uncaptured-error handler and device loss are the GPU failure boundary: runs push no error scopes, since three
+scopes cost about 10 ms per update in Firefox. A validation error fails the context. Authored operations use
+private staged frames for failed-view recovery; admitted native animation renders directly. No command maps a
+numeric status or summary: edits, custom sources and advances alike take resident scalar statistics and Auto
+policy into rendering without a wait, including advances that step Flow tracers (fx-ai1). Undo and Redo reset
+the Auto policy's smoothing so the level and range return with the restored picture. Independent captured
+staging supplies controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump.
+The control read is sampled, one in flight per output, so a status note or the dock can show the previous
+frame until the next command. The status line adds the rejected count from those controls ("N samples past the
+value limits show as unavailable"). Strict authored/custom/stateful staging is retired in fx-6tq. Sustained
+presentation and enabled-layer costs remain tracked on the project board.
 
 The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; the active mixed-field parity
 tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain

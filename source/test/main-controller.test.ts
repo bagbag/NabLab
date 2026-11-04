@@ -96,16 +96,6 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
       outside: 'unavailable',
       validity: 'finite',
     },
-    summary: {
-      available: true,
-      min: 0,
-      max: boundary.max,
-      validCount: samples ** 2,
-      unavailableCount: 0,
-      histogram,
-      histogramSampleCount: 31,
-      histogramValidCount: 31,
-    },
   }));
 }
 function committed(): FieldSessionCommit {

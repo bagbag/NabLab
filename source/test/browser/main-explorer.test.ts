@@ -1095,6 +1095,61 @@ test('source strength slider groups focused edits and closes history on blur or 
   expect(controller.canUndo).toBe(false);
 });
 
+test('a gain past the numeric limits shows unavailable pixels and a message, and Undo restores the picture', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe();
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.busy.value).toBe(false);
+  const livingBranch = controller.acceptedView.document.root.children.find(
+    (node) => node.id === controller.acceptedView.workspace.experiments.living,
+  )!;
+  const fields = nodes(livingBranch).filter((node): node is ScalarFieldObject => node.kind === 'field');
+  const gainOf = () => {
+    const current = nodes(controller.acceptedView.document.root).find((node) => node.id === fields[0].id);
+    return current?.kind === 'field' ? current.gain : null;
+  };
+  // The canvas is offscreen, so hash the screenshot pixels between the toolbar, dock and drawer.
+  const picture = async () => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${await page.screenshot({ element: host!.querySelector('canvas')!, base64: true, save: false })}`;
+    await image.decode();
+    const scratch = document.createElement('canvas');
+    scratch.width = image.width;
+    scratch.height = image.height;
+    const context = scratch.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(340, 200, 520, 480).data;
+    let hash = 2166136261;
+    for (const byte of pixels) {
+      hash = Math.imul(hash ^ byte, 16777619);
+    }
+    return hash;
+  };
+  const before = await picture();
+  const levelOf = () => controller.effectiveControls.value.values().next().value?.threshold;
+  await expect.poll(levelOf).toBeDefined();
+  const level = levelOf();
+
+  await controller.edit([{ kind: 'patch-scalar-values', targets: [fields[0].id], patch: { gain: 2e6 } }]);
+  expect(gainOf()).toBe(2e6);
+  expect(controller.error.value).toBe('');
+  await expect.poll(() => controller.statusText).toMatch(/samples past the value limits show as unavailable/);
+  expect(await picture()).not.toBe(before);
+
+  namedButton('Undo').click();
+  await expect.poll(() => gainOf()).toBe(fields[0].gain);
+  await expect.poll(() => controller.statusText).toBe('Ready');
+  // The auto level snaps back with the field instead of staying smoothed toward the huge values.
+  await expect.poll(levelOf).toBe(level);
+  expect(await picture()).toBe(before);
+});
+
 test('main Open recipe stages a real file before replacing the accepted document', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();

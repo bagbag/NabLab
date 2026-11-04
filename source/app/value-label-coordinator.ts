@@ -102,13 +102,7 @@ export class ValueLabelCoordinator {
       this.refresh = undefined;
       return;
     }
-    const statistics =
-      host.effectiveStatistics(mode.primary.output) ??
-      (commit.kind === 'commit'
-        ? commit.outputs.find(
-            (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(mode.primary.output),
-          )?.summary
-        : undefined);
+    const statistics = host.effectiveStatistics(mode.primary.output);
     const numericBounds =
       statistics?.available &&
       statistics.validCount > 0 &&

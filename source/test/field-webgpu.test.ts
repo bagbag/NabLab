@@ -139,7 +139,7 @@ test('mismatched preparation counts and byte requirements reject before any GPU 
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
 });
 
-test('native-frame admission skips numeric-status mapping while strict staging still rejects it', async () => {
+test('staging maps no numeric status: a rejected value is an unavailable pixel, not a refusal', async () => {
   const { evaluator, gpu } = setup(),
     preparation = prepareFieldWgsl(fixture()),
     rejectedStatus = new ArrayBuffer(4);
@@ -151,14 +151,10 @@ test('native-frame admission skips numeric-status mapping while strict staging s
   new DataView(rejectedStatus).setUint32(0, 1, true);
   const read = vi.spyOn(Buffer.prototype, 'read').mockResolvedValue(rejectedStatus);
 
-  const token = await evaluator.stageNativeFrame(preparation);
+  evaluator.accept(await evaluator.stageNativeFrame(preparation));
+  evaluator.accept(await evaluator.stage(preparation));
   expect(read).not.toHaveBeenCalled();
-  expect(evaluator.stats).toMatchObject({ readbackBytes: 0, nativeCpuSamples: 0, stageCount: 1 });
-  evaluator.accept(token);
-
-  await expect(evaluator.stage(preparation)).rejects.toThrow(/numeric status/);
-  expect(read.mock.calls).toEqual([[4]]);
-  expect(evaluator.stats).toMatchObject({ readbackBytes: 4, nativeCpuSamples: 0, stageCount: 1 });
+  expect(evaluator.stats).toMatchObject({ readbackBytes: 0, nativeCpuSamples: 0, stageCount: 2 });
 });
 
 test('unsupported four-storage layout fails explicitly and evaluator disposal leaves the borrowed context alive', () => {

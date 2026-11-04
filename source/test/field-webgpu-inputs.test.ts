@@ -138,8 +138,8 @@ test('custom stages copy retained paint on the GPU and never repack it', async (
   inputs.accept(retry);
   expect(inputs.stats.liveBuffers).toBe(2);
 });
-test('missing custom data and a failed candidate preserve the committed paint without uploads', async () => {
-  const { inputs, context } = setup(),
+test('missing custom data preserves the committed paint without uploads', async () => {
+  const { inputs } = setup(),
     first = fixture(['painted']);
   const token = await inputs.stage(first.layout, []),
     old = inputs.candidateBuffer(token);
@@ -147,9 +147,6 @@ test('missing custom data and a failed candidate preserve the committed paint wi
   const mixed = fixture(['painted', 'custom']);
   expect(inputs.committedBuffer()).toBe(old);
   await expect(inputs.stage(mixed.layout, [])).rejects.toThrow(/Missing/);
-  vi.spyOn(context.device, 'popErrorScope').mockRejectedValueOnce(Error('GPU allocation failed'));
-  const changed = fixture(['painted']);
-  await expect(inputs.stage(changed.layout, [])).rejects.toThrow('GPU allocation failed');
   expect(inputs.committedBuffer()).toBe(old);
   const unchanged = await inputs.stage(first.layout, []);
   expect(inputs.candidateBuffer(unchanged)).toBe(old);

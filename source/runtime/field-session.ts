@@ -195,6 +195,7 @@ export class FieldSession {
     customCodeGrants?: readonly FieldCustomCodeGrant[],
     spatialReplay?: 'restart-affected',
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
+    history?: true,
   ): Promise<FieldSessionCommit> {
     return this.command({
       kind: 'edit',
@@ -204,6 +205,7 @@ export class FieldSession {
       ...(workspace ? { workspace } : {}),
       ...(spatialReplay ? { spatialReplay } : {}),
       ...(policyUpdates?.length ? { policyUpdates } : {}),
+      ...(history ? { history } : {}),
     });
   }
   advance(ticks = 1, cursor?: WorldCursor): Promise<FieldSessionPublication> {

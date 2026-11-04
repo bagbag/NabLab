@@ -158,7 +158,10 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   const first = await session.replace(source.document, source.workspace, false);
   expect(first.kind).toBe('commit');
   expect(first.drawErrors).toEqual([]);
-  expect(first.outputs[0].summary?.validCount).toBe(17 ** 2);
+  await vi.waitFor(() => {
+    const controls = events.find((event) => event.kind === 'scalar-controls');
+    expect(controls?.kind === 'scalar-controls' && controls.observation.statistics.validCount).toBe(17 ** 2);
+  });
   expect(first.diagnostics.inputUploadBytes).toBe(0);
   expect(connects).not.toHaveBeenCalled();
   const moved = await session.advance(2);
@@ -184,8 +187,23 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   ]);
   expect(edited.time).toBe(moved.time);
   expect(edited.poses).toEqual(moved.poses);
-  expect(edited.outputs[0].summary!.max).toBeCloseTo(movedMaximum * 0.5, 6);
   const descriptor = edited.outputs[0].descriptor;
+  const editedCapture = await session.observe({
+    kind: 'samples',
+    coordinates: 'lattice',
+    output: descriptor.ref,
+    latticeId: descriptor.lattice.id,
+    policyRevision: 0,
+    geometryRevision: 1,
+    points: Array.from({ length: 17 ** 2 }, (_, index) => [index % 17, Math.floor(index / 17)] as const),
+  });
+  if (editedCapture.kind !== 'samples') {
+    throw Error('Expected the explicit edited-field sample capture');
+  }
+  expect(Math.max(...editedCapture.samples.map((sample) => sample.components[0]))).toBeCloseTo(
+    movedMaximum * 0.5,
+    6,
+  );
   const observed = await session.gather(descriptor.ref, descriptor.lattice.id, [
     [0.5, 0.5],
     [0.5, 0.5],
@@ -234,19 +252,25 @@ test('mode switch retains authored paint and actual cell decisions without reset
     code: 'stale-basis',
   });
 });
-test('numeric rejection leaves accepted field, time and generation intact', async () => {
-  const session = await setup(),
+test('a value past the numeric limit is accepted, counted as rejected and shown unavailable', async () => {
+  const events: FieldSessionEvent[] = [],
+    session = await setup({ onEvent: (event) => events.push(event) }),
     source = fixture();
   const first = await session.replace(source.document, source.workspace, false),
     output = first.outputs[0].descriptor;
-  const before = await session.gather(output.ref, output.lattice.id, [[0.5, 0.5]]);
-  await expect(
-    session.edit([{ kind: 'patch-scalar-values', targets: ['moving'], patch: { gain: 2e6 } }]),
-  ).rejects.toThrow(/numeric status/);
-  const after = await session.gather(output.ref, output.lattice.id, [[0.5, 0.5]]);
-  expect(after).toEqual(before);
+  const edited = await session.edit([
+    { kind: 'patch-scalar-values', targets: ['moving'], patch: { gain: 2e6 } },
+  ]);
+  expect(edited.generation.document).toBe(first.generation.document + 1);
+  const rejected = () => {
+    const last = events.filter((event) => event.kind === 'scalar-controls').at(-1);
+    return last?.kind === 'scalar-controls' ? last.observation.statistics.numericRejectCount : 0;
+  };
+  await vi.waitFor(() => expect(rejected()).toBeGreaterThan(0));
+  // A probe still reports the rejected sample instead of fabricating a value.
+  await expect(session.gather(output.ref, output.lattice.id, [[0.5, 0.5]])).rejects.toThrow(/numeric/);
   const step = await session.advance();
-  expect(step.generation).toEqual({ ...first.generation, tick: 1 });
+  expect(step.generation).toEqual({ ...edited.generation, tick: 1 });
 });
 test('custom evaluation is isolated, explicitly activated, transformed and recoverable after invalid code', async () => {
   const session = await setup(),

@@ -7,7 +7,7 @@ const gpu = vi.hoisted(() => ({
   idleFailure: false,
   disposed: [] as string[],
   created: 0,
-  // One entry per GPU wait the worker may request: the field status read, the Flow status read, the summary.
+  // Scalar summaries are a GPU wait; no command may ask for one (fx-3ol).
   reads: [] as string[],
 }));
 
@@ -23,8 +23,7 @@ vi.mock('../runtime/webgpu-context', async () =>
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => ({
     stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-    async stage(_preparation: unknown, _input: unknown, options?: { readStatus?: boolean }) {
-      gpu.reads.push(`field:${options?.readStatus ?? true}`);
+    async stage() {
       return {};
     },
     accept() {},
@@ -83,8 +82,7 @@ vi.mock('../runtime/flow-webgpu', () => ({
       async stageEdit() {
         return { span };
       },
-      async stageAdvance(input: { readStatus?: boolean }) {
-        gpu.reads.push(`flow:${input.readStatus ?? true}`);
+      async stageAdvance() {
         return { span };
       },
       candidateOutput(candidate: { span: unknown }) {
@@ -203,7 +201,7 @@ test('a rejected advance aborts the accepted Flow adapter without disposing it',
   expect(gpu.disposed).toEqual([]);
 });
 
-test('advance on a Flow scene takes no GPU reads while the replacement that built it keeps its field read', async () => {
+test('replace and advance on a Flow scene request no scalar summary', async () => {
   await boot();
   send({
     kind: 'command',
@@ -221,8 +219,7 @@ test('advance on a Flow scene takes no GPU reads while the replacement that buil
   if (accepted.kind !== 'result' || accepted.result.kind !== 'commit') {
     throw Error(`Flow fixture replacement failed: ${JSON.stringify(accepted)}`);
   }
-  expect(gpu.reads).toContain('field:true');
-  gpu.reads.length = 0;
+  expect(gpu.reads).toEqual([]);
   send({
     kind: 'command',
     session: 1,
@@ -232,5 +229,5 @@ test('advance on a Flow scene takes no GPU reads while the replacement that buil
   });
   const advanced = await reply(2);
   expect(advanced.kind).toBe('result');
-  expect(gpu.reads).toEqual(['field:false', 'flow:false']);
+  expect(gpu.reads).toEqual([]);
 });

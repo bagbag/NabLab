@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import type { FieldGeneration } from '../model/field-generation';
 import { WebGpuContext } from '../runtime/webgpu-context';
+import { STAGING_DEPTH } from '../runtime/webgpu-profiler';
 
 type Fixture = Readonly<{ context: WebGpuContext; gpu: GPUDevice }>;
 const contexts: WebGpuContext[] = [];
@@ -116,15 +117,15 @@ test('bounded ring drops busy samples and explicit capacity truncation while con
     return buffer;
   }) as GPUDevice['createBuffer'];
   context.profiling.setEnabled(true);
-  for (let index = 0; index < 3; index++) {
+  for (let index = 0; index < STAGING_DEPTH; index++) {
     context.profiling.setStamp({ generation: { ...generation, tick: index }, time: index });
     const command = encoder(gpu);
     expect(context.profiling.timestampWrites(command, 'field.evaluate')).toBeDefined();
     context.submit(command);
   }
-  expect(gates).toHaveLength(3);
+  expect(gates).toHaveLength(STAGING_DEPTH);
 
-  context.profiling.setStamp({ generation: { ...generation, tick: 3 }, time: 3 });
+  context.profiling.setStamp({ generation: { ...generation, tick: STAGING_DEPTH }, time: STAGING_DEPTH });
   const busyCommand = encoder(gpu);
   expect(context.profiling.timestampWrites(busyCommand, 'field.evaluate')).toBeUndefined();
   context.submit(busyCommand);
@@ -136,7 +137,9 @@ test('bounded ring drops busy samples and explicit capacity truncation while con
   for (const gate of gates) {
     gate.resolve();
   }
-  await vi.waitFor(() => expect(samples.filter((sample) => sample.status === 'complete')).toHaveLength(3));
+  await vi.waitFor(() =>
+    expect(samples.filter((sample) => sample.status === 'complete')).toHaveLength(STAGING_DEPTH),
+  );
 
   const encoderForTruncation = encoder(gpu);
   context.profiling.setStamp({ generation: { ...generation, tick: 4 }, time: 4 });
@@ -184,5 +187,5 @@ test('dispose preserves in-flight sample delivery, defers device destruction, an
   await vi.waitFor(() => expect(samples).toHaveLength(1));
   expect(samples[0]).toMatchObject({ status: 'error', error: 'map failed' });
   await vi.waitFor(() => expect(destroyOrder.at(-1)).toBe('device'));
-  expect(destroyOrder.slice(0, -1)).toHaveLength(3);
+  expect(destroyOrder.slice(0, -1)).toHaveLength(STAGING_DEPTH);
 });

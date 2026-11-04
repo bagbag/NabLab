@@ -703,6 +703,16 @@ export class MainController {
       ? workspace
       : { ...workspace, scalarPolicies: policies };
   }
+  /** Status plus a note when samples went past the value limits; the GPU counts them and the view shows them unavailable (fx-3ol). */
+  get statusText(): string {
+    let rejected = 0;
+    for (const { identity } of this.effectiveControls.value.values()) {
+      rejected += this.getEffectiveControls(identity.output)?.statistics.numericRejectCount ?? 0;
+    }
+    return rejected
+      ? `${this.status.value} · ${rejected} samples past the value limits show as unavailable`
+      : this.status.value;
+  }
   getEffectiveControls(output: FieldRef<ScalarSelection>): EffectiveScalarControls | undefined {
     const key = fieldRefKey(output),
       publication = this.committed.value;
@@ -2069,6 +2079,7 @@ export class MainController {
               grants,
               spatialReplay,
               this.scalarPolicyUpdatesForDispatch(),
+              true,
             );
             if (grants?.length) {
               this.activatedCustomCode.value = new Map([

@@ -21,8 +21,6 @@ export type FlowWebGpuAdvance = Readonly<{
   ticks: readonly Readonly<{ frame: CompositionFrame; time: number }>[];
   /** Parent's intended publication time after these ticks. */
   time: number;
-  /** Default true: wait for the GPU particle status. Playing frames pass false and never wait. */
-  readStatus?: boolean;
 }>;
 export type FlowWebGpuMetadata = Readonly<
   FlowWebGpuSetup & {
@@ -76,22 +74,6 @@ export interface FlowWebGpu {
   dispose(): void;
 }
 
-// A bounded observation of stored state, not a replacement integrator. The accepted
-// kernel deliberately respawns nonfinite trajectories; only invalid OUTPUT rejects.
-const particleStatusWgsl = /* wgsl */ `
-@group(0) @binding(0) var<storage, read> particles: array<vec4<f32>>;
-@group(0) @binding(1) var<storage, read_write> status: atomic<u32>;
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) invocation: vec3<u32>) {
-  let id = invocation.x;
-  if (id >= arrayLength(&particles)) { return; }
-  let p = particles[id];
-  if (!all(p.xy >= vec2<f32>(0.0)) || !all(p.xy <= vec2<f32>(1.0))
-      || !(p.z >= 0.0 && p.z <= 30.0)
-      || !(p.w == 0.0 || p.w == 1.0 || p.w == 2.0 || p.w == 3.0)) {
-    atomicOr(&status, 1u);
-  }
-}`;
 type State = { metadata: FlowWebGpuMetadata; particles?: Buffer; span?: FlowWebGpuParticleSpan };
 type Pending = State & { token: FlowWebGpuCandidate };
 type Pass = { parameters: ArrayBuffer; reset: boolean };
@@ -170,10 +152,8 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     staging = false,
     detach = () => {};
   let committed: State | undefined, pending: Pending | undefined;
-  let kernelLayout: GPUBindGroupLayout | undefined, statusLayout: GPUBindGroupLayout | undefined;
-  let resetPipeline: GPUComputePipeline | undefined,
-    integratePipeline: GPUComputePipeline | undefined,
-    statusPipeline: GPUComputePipeline | undefined;
+  let kernelLayout: GPUBindGroupLayout | undefined;
+  let resetPipeline: GPUComputePipeline | undefined, integratePipeline: GPUComputePipeline | undefined;
   function alive() {
     if (disposed) {
       throw Error('Flow GPU adapter disposed');
@@ -208,8 +188,8 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       drop(value);
     }
     committed = pending = undefined;
-    kernelLayout = statusLayout = undefined;
-    resetPipeline = integratePipeline = statusPipeline = undefined;
+    kernelLayout = undefined;
+    resetPipeline = integratePipeline = undefined;
     stats.livePipelines = 0;
     detach();
   }
@@ -246,7 +226,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     }
   }
   async function pipelines() {
-    if (resetPipeline && integratePipeline && statusPipeline) {
+    if (resetPipeline && integratePipeline) {
       return;
     }
     const kLayout = createBindGroupLayout(device, {
@@ -255,12 +235,6 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
         bind.readonlyStorage(1, 'compute', { minBindingSize: 16 }),
         bind.storage(2, 'compute', { minBindingSize: 16 }),
         bind.storage(3, 'compute', { minBindingSize: 8 }),
-      ],
-    });
-    const sLayout = createBindGroupLayout(device, {
-      entries: [
-        bind.readonlyStorage(0, 'compute', { minBindingSize: 16 }),
-        bind.storage(1, 'compute', { minBindingSize: 4 }),
       ],
     });
     const shader = device.createShader(flowComputeWgsl),
@@ -273,17 +247,11 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       layout,
       compute: { module: shader.gpu, entryPoint: 'flow_integrate' },
     });
-    const status = await gpu.createComputePipelineAsync({
-      layout: gpu.createPipelineLayout({ bindGroupLayouts: [sLayout] }),
-      compute: { module: device.createShader(particleStatusWgsl).gpu, entryPoint: 'main' },
-    });
     kernelLayout = kLayout;
-    statusLayout = sLayout;
     resetPipeline = reset;
     integratePipeline = integrate;
-    statusPipeline = status;
-    stats.compileCount += 3;
-    stats.livePipelines = 3;
+    stats.compileCount += 2;
+    stats.livePipelines = 2;
   }
   function dispatch(
     encoder: GPUCommandEncoder,
@@ -311,7 +279,6 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     effect: FlowWebGpuMetadata['particleEffect'],
     passes: readonly Pass[],
     base?: State,
-    readStatus = true,
   ) {
     const count = setup.definition.tracers?.tracerCount ?? 0;
     checkSize(count);
@@ -346,10 +313,8 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
               return value;
             }
             const dummy = transient(16),
-              velocity = transient(8),
-              status = transient(4);
+              velocity = transient(8);
             const encoder = gpu.createCommandEncoder();
-            encoder.clearBuffer(status.gpu);
             for (let index = 0; index < passes.length; index++) {
               const plan = passes[index],
                 uniform = transient(64, true);
@@ -372,34 +337,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
               }
               particles = output;
             }
-            if (readStatus) {
-              dispatch(
-                encoder,
-                statusPipeline!,
-                statusLayout!,
-                [particles!, status],
-                Math.ceil(count / 64),
-                'flow.validate',
-              );
-              stats.validationPasses++;
-            }
             context.submit(encoder);
-            if (readStatus) {
-              // Buffer.read owns one transient four-byte staging allocation.
-              stats.liveBuffers++;
-              stats.liveBufferBytes += 4;
-              stats.peakBufferBytes = Math.max(stats.peakBufferBytes, stats.liveBufferBytes);
-              try {
-                const result = await status.read(4);
-                stats.readbackBytes += 4;
-                if (new DataView(result).getUint32(0, true) !== 0) {
-                  throw Error('Flow candidate rejected: invalid GPU particle status');
-                }
-              } finally {
-                stats.liveBuffers--;
-                stats.liveBufferBytes -= 4;
-              }
-            }
           }),
         );
       }
@@ -491,7 +429,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       ready();
       const base = current(),
         a = base.metadata;
-      keys(input, ['ticks', 'time', 'readStatus']);
+      keys(input, ['ticks', 'time']);
       finiteTime(input.time);
       if (!Array.isArray(input.ticks) || input.ticks.length < 1 || input.ticks.length > 6) {
         throw Error('Flow advance requires 1–6 explicit pre-tick frames/times');
@@ -542,7 +480,6 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
               : 'deferred-reset',
         passes,
         base,
-        input.readStatus,
       );
     },
     candidateMetadata(token) {

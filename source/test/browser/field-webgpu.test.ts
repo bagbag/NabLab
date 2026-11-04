@@ -175,13 +175,13 @@ async function parameterWords(context: WebGpuContext, source: GPUBuffer, bytes: 
   );
 }
 
-test('actual mixed program stages scalar/vector/complex odd spans on the parent Device with only 4-byte evaluator readback', async () => {
+test('actual mixed program stages scalar/vector/complex odd spans on the parent Device with no evaluator readback', async () => {
   const { context, evaluator } = await setup(),
     preparation = prepareFieldWgsl(mixed());
   const reads = vi.spyOn(Buffer.prototype, 'read');
   const token = await evaluator.stage(preparation);
-  expect(reads.mock.calls).toEqual([[4]]);
-  expect(evaluator.stats.readbackBytes).toBe(4);
+  expect(reads).not.toHaveBeenCalled();
+  expect(evaluator.stats.readbackBytes).toBe(0);
   expect(evaluator.stats.parameterUploadBytes).toBe(preparation.params.byteLength);
   const metadata = evaluator.candidateMetadata(token);
   expect(metadata.sampleCount).toBe(22);
@@ -204,7 +204,7 @@ test('actual mixed program stages scalar/vector/complex odd spans on the parent 
   expect(velocity.components[0]).toBeCloseTo(0.5, 6);
   expect(velocity.components[1]).toBeCloseTo(0, 6);
   expect(await observe(context, c)).toMatchObject({ components: [2, -1], kind: 3, nativeValid: true });
-  expect(evaluator.stats.readbackBytes).toBe(4);
+  expect(evaluator.stats.readbackBytes).toBe(0);
   expect(evaluator.stats.inputUploadBytes).toBe(0);
   expect(evaluator.stats.nativeCpuSamples).toBe(0);
   expect(() => evaluator.committedMetadata()).toThrow(/No accepted/);
@@ -214,7 +214,7 @@ test('actual mixed program stages scalar/vector/complex odd spans on the parent 
   expect(() => evaluator.accept(token)).toThrow(/Stale/);
 });
 
-test('actual Gaussian native frame stage skips status mapping and matches strict accepted sample gathers', async () => {
+test('actual Gaussian native frame stage and stage give the same accepted sample gathers, with no status mapping', async () => {
   const { context, evaluator } = await setup(),
     preparation = prepareFieldWgsl(native(17)),
     reads = vi.spyOn(Buffer.prototype, 'read');
@@ -230,8 +230,8 @@ test('actual Gaussian native frame stage skips status mapping and matches strict
 
   reads.mockClear();
   const strictToken = await evaluator.stage(preparation);
-  expect(reads.mock.calls).toEqual([[4]]);
-  expect(evaluator.stats).toMatchObject({ readbackBytes: 4, nativeCpuSamples: 0 });
+  expect(reads).not.toHaveBeenCalled();
+  expect(evaluator.stats).toMatchObject({ readbackBytes: 0, nativeCpuSamples: 0 });
   evaluator.accept(strictToken);
   const strictSamples = [];
   for (const index of indices) {
@@ -329,7 +329,8 @@ test('late real GPU consumer rejection and abort retain old accepted output; wro
   ).rejects.toThrow(/late required consumer/);
   evaluator.abort(token);
   expect(evaluator.committedParameters()).toBe(acceptedParameters);
-  await expect(evaluator.stage(prepareFieldWgsl(native(3, 1, 1_000_001)))).rejects.toThrow(/numeric status/);
+  // A value past the limit is no longer refused: it stages and shows as unavailable pixels.
+  evaluator.abort(await evaluator.stage(prepareFieldWgsl(native(3, 1, 1_000_001))));
   expect(await parameterWords(context, acceptedParameters, acceptedPreparation.params.byteLength)).toEqual(
     acceptedPreparation.params,
   );
@@ -407,7 +408,7 @@ function resident(gain = 1): PreparedFieldProgram {
   };
 }
 
-test('GPU-only resident input loan is reused read-only without scans/uploads/concat; raw nonfinite rejects before zero gain', async () => {
+test('GPU-only resident input loan is reused read-only without scans/uploads/concat; raw nonfinite input stages without refusal', async () => {
   const { context, evaluator } = await setup(),
     input = context.device.createBuffer({ size: 16, usage: ['storage', 'copy_src'] });
   const destroy = vi.spyOn(input.gpu, 'destroy');
@@ -425,7 +426,7 @@ test('GPU-only resident input loan is reused read-only without scans/uploads/con
     evaluator.abort(next);
     const previous = evaluator.committedMetadata();
     await produceInput(context, input.gpu, true);
-    await expect(evaluator.stage(prepareFieldWgsl(resident(0)), input.gpu)).rejects.toThrow(/numeric status/);
+    evaluator.abort(await evaluator.stage(prepareFieldWgsl(resident(0)), input.gpu));
     expect(evaluator.committedMetadata()).toEqual(previous);
     expect((await observe(context, evaluator.committedOutput(0), 4)).components[0]).toBe(2.5);
     expect(uploads.mock.calls.length).toBeGreaterThan(0);
@@ -441,16 +442,13 @@ test('GPU-only resident input loan is reused read-only without scans/uploads/con
   }
 });
 
-test('strict stage with readStatus false takes no read and accepts a value past the numeric limit; the default refuses it', async () => {
+test('stage takes no status read and accepts a value past the numeric limit', async () => {
   const { evaluator } = await setup(),
     reads = vi.spyOn(Buffer.prototype, 'read'),
     past = prepareFieldWgsl(native(3, 1, 1_000_001));
-  const token = await evaluator.stage(past, undefined, { readStatus: false });
+  evaluator.accept(await evaluator.stage(past));
   expect(reads).not.toHaveBeenCalled();
   expect(evaluator.stats.readbackBytes).toBe(0);
-  evaluator.accept(token);
-  await expect(evaluator.stage(past)).rejects.toThrow(/numeric status/);
-  expect(reads).toHaveBeenCalledTimes(1);
 });
 
 test('validation-only jobs have zero logical output, a physical 16-byte sentinel and no fabricated root', async () => {
@@ -485,16 +483,16 @@ test('validation-only jobs have zero logical output, a physical 16-byte sentinel
     throw Error('fixture');
   }
   (failed.descriptors as FieldNumericDescriptor[])[0] = { ...descriptor, offset: 1_000_001 };
-  await expect(evaluator.stage(prepareFieldWgsl(failed))).rejects.toThrow(/numeric status/);
+  evaluator.abort(await evaluator.stage(prepareFieldWgsl(failed)));
   expect(evaluator.committedMetadata().sampleCount).toBe(0);
-  expect(evaluator.stats.readbackBytes).toBe(8);
+  expect(evaluator.stats.readbackBytes).toBe(0);
 });
 
-test('real cap rejection, numeric failure and subsequent success retain accepted root with bounded steady resource ownership', async () => {
+test('real cap rejection, a value past the limit and subsequent success retain accepted root with bounded steady resource ownership', async () => {
   const { context, evaluator } = await setup();
   evaluator.accept(await evaluator.stage(prepareFieldWgsl(native())));
   const previous = evaluator.committedMetadata();
-  await expect(evaluator.stage(prepareFieldWgsl(native(3, 1, 1_000_001)))).rejects.toThrow(/numeric status/);
+  evaluator.abort(await evaluator.stage(prepareFieldWgsl(native(3, 1, 1_000_001))));
   expect(evaluator.committedMetadata()).toEqual(previous);
   const tooMany = native(1024),
     first = tooMany.program.roots[0];
