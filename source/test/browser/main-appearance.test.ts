@@ -125,3 +125,41 @@ test('the Contours control switches the main view between Field contours and Mar
   expect(await choose('marching-squares')).not.toBe(field);
   expect(await choose('field')).toBe(field);
 });
+
+// Scalar projections of a vector or complex root draw through art too, not only the root's own output.
+test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview output', async (scene) => {
+  const initial = initialMainRecipe(scene, 17);
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '1000px';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  await mounted.controller.ready;
+  // The panel rebuilds its controls when the output's kind changes.
+  const select = () =>
+    Array.from(host!.querySelectorAll('label'))
+      .find((label) => label.textContent?.startsWith('Preview output'))!
+      .querySelector('select')!;
+  const others = Array.from(select().options)
+    .map(({ value }) => value)
+    .filter((value) => value !== select().value);
+  expect(others.length).toBeGreaterThan(1);
+  const { controller } = mounted;
+  const chosen = () => JSON.stringify(controller.workspace.value.modes.living.primary.output);
+  const presented = () => JSON.stringify(controller.presentedScene('primary')?.workspace.modes.living.primary.output);
+  for (const value of others) {
+    // The select ignores changes while busy.
+    await expect.poll(() => controller.busy.value).toBe(false);
+    const before = chosen();
+    select().value = value;
+    select().dispatchEvent(new Event('change', { bubbles: true }));
+    await expect.poll(chosen).not.toBe(before);
+    // Pinned here: a refused output rolls the workspace back, and the presented view would match that too.
+    const wanted = chosen();
+    await expect.poll(presented).toBe(wanted);
+    await expect.poll(() => controller.busy.value).toBe(false);
+    expect(chosen()).toBe(wanted);
+    expect(controller.error.value).toBe('');
+    expect(controller.committed.value?.drawErrors).toEqual([]);
+  }
+});

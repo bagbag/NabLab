@@ -4,8 +4,16 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import { identityCompositionFrame } from '../../composition';
 import { createLook } from '../../looks';
-import { validateFieldDocument } from '../../model/field-document';
-import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import {
+  validateFieldDocument,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+  type ScalarFieldObject,
+} from '../../model/field-document';
+import { scalarObjectDefaults } from '../../model/scalar-document';
+import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
+import { fieldPalette } from '../../palettes';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
 import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
 import { createFieldWebGpuInputs, describeFieldInputs } from '../../runtime/field-webgpu-inputs';
@@ -17,124 +25,352 @@ import {
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+import { referenceVelocity } from '../fixtures/flow-reference';
+import { orbitalReference } from '../fixtures/orbital-reference';
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
   evaluator: FieldWebGpu | undefined,
-  texture: Texture | undefined,
   disposeInputs: (() => void) | undefined;
+const owned: Texture[] = [];
 afterEach(() => {
   renderer?.dispose();
   evaluator?.dispose();
-  texture?.destroy();
+  owned.splice(0).forEach((texture) => texture.destroy());
   disposeInputs?.();
   context?.dispose();
-  context = renderer = evaluator = texture = disposeInputs = undefined;
+  context = renderer = evaluator = disposeInputs = undefined;
 });
 
-const size = 201;
+type Color = readonly number[];
+type Ref = FieldViewRequest['output'];
+type Roles = Parameters<typeof validateFieldDocument>[1];
 
-// The grid path reads committed lattice samples, which other tests hold to a CPU evaluation. Art must agree with it
-// at lattice points, and unlike it must carry on past the lattice's edge. Scalar is Direction, from the fine slope.
-test.each([
-  ['field-vortex', 'vector', {}, 1],
-  ['orbital-superposition', 'complex', { phaseDensityBounds: [0, 1e-3] }, 1],
-  // Art's slope spans one pixel and this raster's pixels are wider than a lattice cell, so art is the less exact
-  // here: against a 1024 lattice it is 13 off and the grid 3, falling to 3 at four times the pixels.
-  ['charge-dance', 'scalar', { numericBounds: { min: -4, max: 4 } }, 16],
-] as const)('%s draws its %s output across the window through art', async (scene, kind, extra, tolerance) => {
-  const recipe = initialMainRecipe(scene, 17),
-    workspace = recipe.workspace;
-  const output = workspace.modes.living.primary.output;
-  expect(output.kind).toBe(kind);
+async function setup(document: FieldDocument, roles: Roles, output: Ref) {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
   const fieldInputs = createFieldWebGpuInputs(context);
   disposeInputs = () => fieldInputs.dispose();
-  const index = validateFieldDocument(recipe.document, workspace.experiments);
+  const index = validateFieldDocument(document, roles);
   const program = createOrderedFieldProgram(
-    recipe.document,
+    document,
     index,
-    workspace.experiments,
+    roles,
     'living',
     [{ ref: output, samples: 129, frame: identityCompositionFrame }],
     { samples: 129, frame: identityCompositionFrame },
   );
   const layout = describeFieldInputs(program, index);
   const token = await fieldInputs.stage(layout, []);
-  const prepared = prepareFieldProgram(
-    program,
-    recipe.document,
-    { ...createSpatialState(recipe.document.root), time: 1.3, tick: 78 },
-    layout.bindings,
-  );
+  const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared), fieldInputs.candidateBuffer(token)));
   fieldInputs.accept(token);
   const root = evaluator.committedOutput(0);
   const preparation = prepareFieldDisplayWgsl(prepared, 0);
-  texture = context.device.createTexture({
-    kind: '2d',
-    size: [size, size],
-    format: context.capabilities.canvasFormat,
-    usage: ['copy_dst', 'copy_src', 'render_attachment'],
-  });
-  const look = kind !== 'complex' ? { ...createLook('color-field'), shading: 'direction' as const } : createLook('color-field');
-  const grid: FieldViewRequest = {
-    output,
-    look: { ...look, overlays: { ...look.overlays, grid: false, points: false, contour: false } },
-    colorBounds: { min: 0, max: 1 },
-    camera: { x: 0.5, y: 0.5, zoom: 0.5 },
-    raster: { cssWidth: size, cssHeight: size, width: size, height: size },
-    ...extra,
-  } as FieldViewRequest;
-  const art: FieldViewRequest = {
-    ...grid,
-    analyticDisplay: {
-      root,
-      preparation,
-      parameters: evaluator.committedParameters(),
-      ...(fieldInputs.committedBuffer() ? { inputs: fieldInputs.committedBuffer()! } : {}),
-      sources: [],
-    },
+  const draw = async (size: number, request: Omit<FieldViewRequest, 'output' | 'raster' | 'camera'>) => {
+    const full = {
+      ...request,
+      output,
+      camera: { x: 0.5, y: 0.5, zoom: 0.5 },
+      raster: { cssWidth: size, cssHeight: size, width: size, height: size },
+      analyticDisplay: {
+        root,
+        preparation,
+        parameters: evaluator!.committedParameters(),
+        ...(fieldInputs.committedBuffer() ? { inputs: fieldInputs.committedBuffer()! } : {}),
+        sources: [],
+      },
+    } as FieldViewRequest;
+    const texture = context!.device.createTexture({
+      kind: '2d',
+      size: [size, size],
+      format: context!.capabilities.canvasFormat,
+      usage: ['copy_dst', 'copy_src', 'render_attachment'],
+    });
+    owned.push(texture);
+    await renderer!.render(root, full, () => texture.gpu);
+    const bytes = new Uint8Array(await texture.read({ mipLevel: 0, region: 'all' }));
+    const transform = createViewTransform(full.camera, full.raster);
+    return {
+      read: (x: number, y: number): Color => Array.from(bytes.slice((y * size + x) * 4, (y * size + x) * 4 + 3)),
+      world: (x: number, y: number) => viewCssToWorld(transform, { x: x + 0.5, y: y + 0.5 }),
+      pixelWorld: 2 / size,
+    };
   };
-  const draw = async (request: FieldViewRequest) => {
-    await renderer!.render(root, request, () => texture!.gpu);
-    const bytes = new Uint8Array(await texture!.read({ mipLevel: 0, region: 'all' }));
-    return (x: number, y: number) => [...bytes.slice((y * size + x) * 4, (y * size + x) * 4 + 3)];
+  return draw;
+}
+type Picture = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>>>;
+
+const look = (shading: 'direction' | 'heatmap' | 'shadingNone', contour = false) => {
+  const base = createLook('color-field');
+  return {
+    ...base,
+    shading,
+    palette: 'viridis',
+    colorBoost: 0,
+    cyclicIntensity: 'magnitude' as const,
+    overlays: { ...base.overlays, grid: false, points: false, contour },
   };
-  const fromGrid = await draw(grid),
-    fromArt = await draw(art);
-  const transform = createViewTransform(grid.camera, grid.raster);
+};
+
+const decode = (encoded: number) => (encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4);
+const encode = (linear: number) => (linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055);
+const mixColor = (under: Color, over: Color, amount: number): Color =>
+  under.map((channel, i) => channel + (over[i] - channel) * amount);
+function cyclic(angle: number): Color {
+  const turn = angle / (2 * Math.PI),
+    index = Math.floor((turn - Math.floor(turn)) * 255 + 0.5);
+  return Array.from(fieldPalette('twilight').rgba.slice(index * 4, index * 4 + 3));
+}
+function viridis(value: number): Color {
+  const position = Math.min(1, Math.max(0, value)) * 255,
+    low = Math.min(254, Math.floor(position)),
+    { rgba } = fieldPalette('viridis');
+  return [0, 1, 2].map(
+    (channel) =>
+      255 *
+      encode(
+        decode(rgba[low * 4 + channel] / 255) * (low + 1 - position) +
+          decode(rgba[(low + 1) * 4 + channel] / 255) * (position - low),
+      ),
+  );
+}
+// What art_direction does with a world direction, under a magnitude-weighted Look.
+const directionColor = (background: Color, x: number, y: number) =>
+  mixColor(background, cyclic(Math.atan2(y, x)), Math.tanh(Math.hypot(x, y)));
+const worst = (a: Color, b: Color) => Math.max(...a.map((channel, i) => Math.abs(channel - b[i])));
+
+function compareColors(
+  picture: Picture,
+  size: number,
+  expected: (x: number, y: number) => Color,
+  tolerance: number,
+) {
   let compared = 0,
-    worst = 0;
-  for (let v = 0.2; v <= 0.8; v += 0.15) {
-    for (let u = 0.2; u <= 0.8; u += 0.15) {
-      const css = viewWorldToCss(transform, { x: u, y: v });
-      const x = Math.round(css.x),
-        y = Math.round(css.y);
-      const a = fromArt(x, y),
-        b = fromGrid(x, y);
-      a.forEach((channel, i) => (worst = Math.max(worst, Math.abs(channel - b[i]))));
+    pastLattice = 0;
+  const step = Math.floor(size / 12);
+  for (let y = step; y < size; y += step) {
+    for (let x = step; x < size; x += step) {
+      const found = picture.read(x, y),
+        wanted = expected(x, y);
+      expect(worst(found, wanted), `pixel ${x},${y}: ${found} wanted ${wanted}`).toBeLessThanOrEqual(tolerance);
       compared++;
-    }
-  }
-  expect(compared).toBeGreaterThan(0);
-  expect(worst).toBeLessThanOrEqual(tolerance);
-  // Past the lattice the grid path has nothing to read.
-  const low = viewWorldToCss(transform, { x: 0, y: 0 }),
-    high = viewWorldToCss(transform, { x: 1, y: 1 }),
-    background = fromGrid(1, 1);
-  let beyond = 0;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      if (x >= low.x - 2 && x <= high.x + 2 && y >= low.y - 2 && y <= high.y + 2) {
-        continue;
-      }
-      if (fromArt(x, y).some((channel, c) => Math.abs(channel - background[c]) > 2)) {
-        beyond++;
+      const { x: u, y: v } = picture.world(x, y);
+      if (u < 0 || u > 1 || v < 0 || v > 1) {
+        pastLattice++;
       }
     }
   }
-  expect(beyond).toBeGreaterThan(0);
+  expect(compared).toBeGreaterThan(100);
+  expect(pastLattice).toBeGreaterThan(0);
+}
+
+const contourColor = [117, 241, 209];
+// Line half width is 1.25 device px, with one pixel of smoothstep. The slope is a CPU difference across one pixel.
+function compareLine(
+  picture: Picture,
+  size: number,
+  value: (u: number, v: number) => number,
+  threshold: number,
+) {
+  let onLine = 0,
+    pastLattice = 0;
+  for (let y = 1; y < size - 1; y++) {
+    for (let x = 1; x < size - 1; x++) {
+      const { x: u, y: v } = picture.world(x, y),
+        h = picture.pixelWorld / 2,
+        slope = Math.hypot(value(u + h, v) - value(u - h, v), value(u, v + h) - value(u, v - h)),
+        distance = Math.abs(value(u, v) - threshold) / slope;
+      const isLine = worst(picture.read(x, y), contourColor) <= 1;
+      if (distance < 0.5) {
+        expect(isLine, `pixel ${x},${y} is on the line`).toBe(true);
+        onLine++;
+        if (u < 0 || u > 1 || v < 0 || v > 1) {
+          pastLattice++;
+        }
+      } else if (distance > 2.25) {
+        expect(isLine, `pixel ${x},${y} is off the line`).toBe(false);
+      }
+    }
+  }
+  expect(onLine).toBeGreaterThan(10);
+  return pastLattice;
+}
+
+// World is y-down in [0,1]; the velocity kernels run in a y-up [-1,1] chart.
+const vortex = (u: number, v: number) => {
+  const local = referenceVelocity((u - 0.5) * 2, (0.5 - v) * 2, {
+    kernel: 'vortex',
+    strength: 1.2,
+    scale: 0.9,
+    seed: 17,
+  });
+  return { x: local.x / 2, y: -local.y / 2 };
+};
+
+const speed = (u: number, v: number) => Math.hypot(vortex(u, v).x, vortex(u, v).y);
+
+test('vector direction takes its hue and weight from the CPU velocity, across the window', async () => {
+  const recipe = initialMainRecipe('field-vortex', 17);
+  const draw = await setup(
+    recipe.document,
+    recipe.workspace.experiments,
+    recipe.workspace.modes.living.primary.output,
+  );
+  const size = 201;
+  const colorBounds = { min: 0, max: 1 };
+  const background = (await draw(size, { look: look('shadingNone'), colorBounds })).read(0, 0);
+  const picture = await draw(size, { look: look('direction'), colorBounds });
+  compareColors(
+    picture,
+    size,
+    (x, y) => {
+      const { x: u, y: v } = picture.world(x, y),
+        velocity = vortex(u, v);
+      return directionColor(background, velocity.x, velocity.y);
+    },
+    3,
+  );
+});
+
+const magnitude = {
+  object: 'vortex-flow',
+  kind: 'scalar',
+  output: 'velocity',
+  projection: { kind: 'magnitude' },
+} as const;
+test.each([
+  ['inside the lattice', 0.3],
+  ['past the lattice', 0.593],
+])('a vector magnitude reads CPU values, with its line %s', async (where, threshold) => {
+  const recipe = initialMainRecipe('field-vortex', 17);
+  const draw = await setup(recipe.document, recipe.workspace.experiments, magnitude);
+  const bounds = { min: 0, max: 1 };
+  const shaded = await draw(201, { look: look('heatmap'), colorBounds: bounds, numericBounds: bounds });
+  compareColors(
+    shaded,
+    201,
+    (x, y) => {
+      const { x: u, y: v } = shaded.world(x, y);
+      return viridis(speed(u, v));
+    },
+    2,
+  );
+  const lined = await draw(129, {
+    look: look('heatmap', true),
+    colorBounds: bounds,
+    numericBounds: bounds,
+    scalarPolicy: { output: magnitude, threshold, bounds, ambiguity: 'center' },
+  });
+  const beyond = compareLine(lined, 129, speed, threshold);
+  if (where === 'past the lattice') {
+    expect(beyond).toBeGreaterThan(0);
+  }
+});
+
+// Scene time 0: the 1s + 2p terms at their authored coefficients, in the slice that puts 5 bohr across the world.
+function orbital(u: number, v: number) {
+  const point = [5 * (u - 0.5), 5 * (0.5 - v), 0] as const,
+    [re1] = orbitalReference(point, [1, 0, 0]),
+    [re2, im2] = orbitalReference(point, [2, 1, 1]),
+    b = Math.sqrt(0.96);
+  return { re: 0.2 * re1 - b * im2, im: b * re2 };
+}
+const density = (u: number, v: number) => orbital(u, v).re ** 2 + orbital(u, v).im ** 2;
+
+test('complex phase and density color from the CPU amplitude, and the density line follows it', async () => {
+  const recipe = initialMainRecipe('orbital-superposition', 17);
+  const output = recipe.workspace.modes.living.primary.output;
+  const draw = await setup(recipe.document, recipe.workspace.experiments, output);
+  const size = 201;
+  const densityTop = 1e-3;
+  const request = { colorBounds: { min: 0, max: 1 }, phaseDensityBounds: [0, densityTop] as const };
+  const background = (await draw(size, { ...request, look: look('shadingNone') })).read(0, 0);
+  const picture = await draw(size, { ...request, look: look('heatmap') });
+  compareColors(
+    picture,
+    size,
+    (x, y) => {
+      const { x: u, y: v } = picture.world(x, y),
+        amplitude = orbital(u, v);
+      return mixColor(
+        background,
+        cyclic(Math.atan2(amplitude.im, amplitude.re)),
+        Math.min(1, density(u, v) / densityTop),
+      );
+    },
+    3,
+  );
+  const policyOutput = {
+    object: output.object,
+    kind: 'scalar',
+    output: 'amplitude',
+    projection: { kind: 'density' },
+  } as const;
+  const bounds = { min: 0, max: 0.05 };
+  const threshold = 0.002;
+  const lined = await draw(129, {
+    ...request,
+    look: look('heatmap', true),
+    numericBounds: bounds,
+    scalarPolicy: { output: policyOutput, threshold, bounds, ambiguity: 'center' },
+  });
+  compareLine(lined, 129, density, threshold);
+});
+
+const blobSize = 0.3,
+  blobGain = 0.5;
+const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
+function blobDocument(): FieldDocument {
+  const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
+    ({
+      ...base(id),
+      kind: 'group',
+      children,
+      memberMotion: { mode: 'still' },
+      aggregate: aggregate ? { kind: 'scalar', units: 'legacy-value', method: 'sum', gain: 1, offset: 0 } : null,
+    }) as FieldGroupDefinition;
+  const painted: ScalarFieldObject = {
+    ...base('painted'),
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
+  };
+  const blob = {
+    ...base('blob'),
+    frame: { x: 0.5, y: 0.5, size: blobSize, rotation: 0 },
+    kind: 'field',
+    gain: blobGain,
+    offset: 0,
+    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  } as ScalarFieldObject;
+  return {
+    format: 'field-explorer',
+    version: 2,
+    root: group('document', [painted, group('living', [group('aggregate', [blob], true)], false)], false),
+  };
+}
+
+test('scalar direction takes its hue and weight from the CPU gradient, across the window', async () => {
+  const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
+  const draw = await setup(blobDocument(), { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' }, ref);
+  // Art's slope spans one pixel, so coarse pixels would blur its error into this comparison.
+  const size = 801;
+  const bounds = { min: 0, max: 1 };
+  const request = { colorBounds: bounds, numericBounds: bounds };
+  const background = (await draw(size, { ...request, look: look('shadingNone') })).read(0, 0);
+  const picture = await draw(size, { ...request, look: look('direction') });
+  compareColors(
+    picture,
+    size,
+    (x, y) => {
+      const { x: u, y: v } = picture.world(x, y),
+        value = blobGain * Math.exp(-(((u - 0.5) / blobSize) ** 2 + ((v - 0.5) / blobSize) ** 2)),
+        scale = (-2 * value) / blobSize ** 2;
+      return directionColor(background, scale * (u - 0.5), scale * (v - 0.5));
+    },
+    4,
+  );
 });

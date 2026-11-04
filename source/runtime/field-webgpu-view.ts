@@ -597,7 +597,6 @@ function assertBorrowedDisplay(
     display.root.object !== request.output.object ||
     display.root.sampleOffset !== root.sampleOffset ||
     display.root.samples !== root.n ||
-    JSON.stringify(display.root.nativeSelection) !== JSON.stringify(selection(request.output).selection) ||
     (['x', 'y', 'size', 'rotation'] as const).some((key) => display.root.frame[key] !== root.frame[key])
   ) {
     throw new FieldViewCapabilityError(`${label} must match its exact borrowed numeric root/lattice`);
