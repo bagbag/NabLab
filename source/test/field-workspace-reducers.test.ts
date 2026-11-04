@@ -107,10 +107,15 @@ test('fitting a threshold switches the policy to auto and ignores unknown output
   expect(withFittedThreshold(workspace, { ...policy.output, object: 'missing' })).toBe(workspace);
 });
 
-test('the art contour mode applies to both scalar sides and survives a copy', () => {
-  const next = withArtContourMode(withComparison(base, true), 'marching-squares');
+test('the art contour mode applies to one side and survives a copy', () => {
+  const split = withComparison(base, true);
+  const next = withArtContourMode(split, 'marching-squares', 'comparison');
   const mode = next.modes[next.experiments.active];
-  expect(mode.primary).toMatchObject({ contourMode: 'marching-squares' });
+  expect(mode.primary).not.toHaveProperty('contourMode');
   expect(mode.comparison).toMatchObject({ contourMode: 'marching-squares' });
-  expect(copyViewBinding(mode.primary)).toMatchObject({ contourMode: 'marching-squares' });
+  expect(copyViewBinding(mode.comparison!)).toMatchObject({ contourMode: 'marching-squares' });
+  expect(withArtContourMode(next, 'field', 'primary').modes[next.experiments.active]).toMatchObject({
+    primary: { contourMode: 'field' },
+    comparison: { contourMode: 'marching-squares' },
+  });
 });

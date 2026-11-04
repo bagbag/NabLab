@@ -479,7 +479,7 @@ test('the strip badges each tool hotkey, emits tool and transport intents, and S
       ]),
     ),
   ).toEqual({ Pan: 'H', Edit: 'E', Inspect: 'I', 'Point probe': 'P', 'Line probe': 'L' });
-  expect(toolShortcuts).toEqual({ h: 'pan', e: 'edit', i: 'inspect', p: 'point', l: 'line' });
+  expect(toolShortcuts).toEqual({ h: 'pan', e: 'edit', i: 'inspect', p: 'point', l: 'line', f: 'flip' });
   const play = strip.querySelector<HTMLElement>('[data-key="Space"]')!;
   expect(play.textContent).toMatch(/^(Play|Pause)$/);
   tool('Inspect').click();

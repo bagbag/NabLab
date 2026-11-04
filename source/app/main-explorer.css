@@ -334,6 +334,37 @@
   display: none;
 }
 
+/* One side full window: a hidden side takes no area, so its stage reports no size and keeps its raster. */
+.main-explorer .explorer-view-grid[data-layout='a'],
+.main-explorer .explorer-view-grid[data-layout='b'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.main-explorer .explorer-view-grid[data-layout='a'] > div:not(.explorer-stage),
+.main-explorer .explorer-view-grid[data-layout='b'] > .explorer-stage {
+  display: none;
+}
+
+.main-explorer .explorer-side-tag {
+  position: absolute;
+  z-index: 1;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.4rem;
+  background: rgb(12 18 32 / 80%);
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
+.main-explorer .explorer-split-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .main-explorer .explorer-stage canvas {
   display: block;
   width: 100%;
@@ -470,6 +501,11 @@
     right: auto;
   }
 
+  /* Split ends at the open panel's left edge (its width plus right inset and a gap), so no surface sits under it. */
+  .main-explorer[data-drawer='open'] .explorer-view-grid[data-layout='split'] {
+    margin-right: calc(min(24rem, 100% - 2rem) + 1.75rem);
+  }
+
   .main-explorer[data-drawer='open'] .explorer-strip-slot {
     right: calc(min(24rem, 100% - 2rem) + 1.75rem);
   }
@@ -532,6 +568,7 @@
 
   .main-explorer .explorer-view-grid {
     container-type: size;
+    grid-template-rows: minmax(0, 1fr);
     height: 100%;
     align-items: center;
     justify-items: center;
@@ -545,6 +582,7 @@
 
   .main-explorer .explorer-view-grid--comparison > div:not(.explorer-stage) {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     width: 100%;
     height: 100%;

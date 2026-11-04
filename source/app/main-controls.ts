@@ -69,7 +69,7 @@ export type MainControlIntent =
   | { kind: 'look-settings'; mode: 'painted' | 'living'; look: LookSettings }
   | { kind: 'comparison'; enabled: boolean }
   | { kind: 'comparison-shading'; shading: FieldView }
-  | { kind: 'art-contour-mode'; mode: ArtContourMode }
+  | { kind: 'art-contour-mode'; mode: ArtContourMode; side: 'primary' | 'comparison' }
   | { kind: 'view-appearance'; binding: ViewBinding }
   | { kind: 'fit-colors'; output: FieldRef };
 export type MainControlsCallback = (intent: MainControlIntent) => void;
@@ -508,12 +508,13 @@ export const toolLabels: Readonly<Record<MainWorkspace['tool'], string>> = {
   line: 'Line probe',
 };
 /** One owner for the tool hotkeys: the strip badges them and the shell listens for them. */
-export const toolShortcuts: Readonly<Record<string, MainWorkspace['tool']>> = {
+export const toolShortcuts: Readonly<Record<string, MainWorkspace['tool'] | 'flip'>> = {
   h: 'pan',
   e: 'edit',
   i: 'inspect',
   p: 'point',
   l: 'line',
+  f: 'flip',
 };
 const toolKey = (tool: MainWorkspace['tool']) =>
   Object.entries(toolShortcuts)

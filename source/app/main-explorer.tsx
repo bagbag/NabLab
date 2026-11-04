@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import { render } from 'preact';
+import { render, type ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import { sourceFormulas } from '../field';
@@ -8,7 +8,6 @@ import type { FieldObjectDefinition, ScalarFieldObject } from '../model/field-do
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import type {
-  ArtContourMode,
   MainWorkspace,
   ProbeWorkspace,
   ScalarOutputPolicy,
@@ -61,6 +60,7 @@ import { SourceName } from './source-name';
 import { materializeSpatialDrag, type SpatialDragIntent } from './spatial-drag-plan';
 import { SpatialEditOverlay } from './spatial-edit-overlay';
 import { hitSpatialEditHandle, planSpatialEdit, type SpatialEditPlanRequest } from './spatial-edit-plan';
+import { SideTag, SplitViewControls, useSplitLayout } from './split-view';
 import { WebGpuRequired } from './webgpu-required';
 
 import './main-explorer.css';
@@ -753,6 +753,7 @@ function CanvasStage({
   surface = 'primary',
   binding,
   attachReady,
+  tag,
 }: {
   canvas: HTMLCanvasElement;
   controller: MainController;
@@ -765,6 +766,7 @@ function CanvasStage({
   surface?: 'primary' | 'comparison';
   binding?: ViewBinding;
   attachReady?: Promise<void>;
+  tag?: ComponentChildren;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const panel = useContext(ExplorerPanelContext);
@@ -1301,6 +1303,7 @@ function CanvasStage({
         !replacementPending &&
         surfaceView &&
         spatialPlan && <SpatialEditOverlay plan={spatialPlan} view={surfaceView} />}
+      {tag}
     </div>
   );
 }
@@ -1407,6 +1410,7 @@ function MainExplorer({
       : nodes.find((node) => node.id === acceptedWorkspace.experiments.scalarAggregate);
   const cell = controller.cell.value;
   const comparisonBinding = acceptedWorkspace.modes[activeMode].comparison;
+  const split = useSplitLayout(comparisonBinding !== null);
   const provenance = acceptedWorkspace.modes[activeMode].provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
@@ -1644,7 +1648,11 @@ function MainExplorer({
       return;
     }
     const tool = toolShortcuts[key];
-    if (tool && !busy && !toolReason(tool)) {
+    if (tool === 'flip') {
+      if (!busy && comparisonBinding) {
+        flash(`Showing ${split.flip()}`);
+      }
+    } else if (tool && !busy && !toolReason(tool)) {
       void handleIntent({ kind: 'tool', tool });
     }
   };
@@ -1790,22 +1798,14 @@ function MainExplorer({
             </section>
           )}
           <XRayEngineSection>
-            <label>
-              Contours
-              <select
-                value={primary.kind === 'scalar' ? (primary.contourMode ?? 'field') : 'field'}
-                disabled={primary.kind !== 'scalar' || busy}
-                onChange={(event) =>
-                  controller.handle({
-                    kind: 'art-contour-mode',
-                    mode: event.currentTarget.value as ArtContourMode,
-                  })
-                }
-              >
-                <option value='field'>Field contours</option>
-                <option value='marching-squares'>Marching squares</option>
-              </select>
-            </label>
+            <SplitViewControls
+              primary={primary}
+              comparison={workspace.modes[workspace.experiments.active].comparison}
+              layout={split.layout}
+              onLayout={split.show}
+              busy={busy}
+              onIntent={(intent) => controller.handle(intent)}
+            />
             <RuntimeDiagnostics
               value={commit?.diagnostics}
               readback={controller.lastReadback.value}
@@ -1833,7 +1833,10 @@ function MainExplorer({
   ) : (
     <ExplorerShell
       stage={
-        <div class={`explorer-view-grid${comparisonBinding ? ' explorer-view-grid--comparison' : ''}`}>
+        <div
+          class={`explorer-view-grid${comparisonBinding ? ' explorer-view-grid--comparison' : ''}`}
+          data-layout={comparisonBinding ? split.layout : undefined}
+        >
           <CanvasStage
             canvas={canvas}
             controller={controller}
@@ -1844,6 +1847,7 @@ function MainExplorer({
             view={view}
             onIntent={markRecipeIntent}
             binding={acceptedWorkspace.modes[activeMode].primary}
+            tag={comparisonBinding && <SideTag controller={controller} surface='primary' />}
           />
           {comparisonCanvas.value && (
             <div hidden={comparisonBinding === null}>
@@ -1856,6 +1860,7 @@ function MainExplorer({
                 onIntent={markRecipeIntent}
                 attachReady={comparisonAttach.current}
                 binding={comparisonBinding ?? acceptedWorkspace.modes[activeMode].primary}
+                tag={<SideTag controller={controller} surface='comparison' />}
               />
             </div>
           )}

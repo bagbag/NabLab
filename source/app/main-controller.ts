@@ -2282,7 +2282,7 @@ export class MainController {
         return;
       }
       case 'art-contour-mode':
-        this.updateWorkspace(withArtContourMode(w, intent.mode));
+        this.updateWorkspace(withArtContourMode(w, intent.mode, intent.side));
         return;
       case 'keep-look':
         this.updateWorkspace(withKeepCurrentLook(w, intent.value));

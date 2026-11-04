@@ -325,23 +325,18 @@ export function withComparisonShading(workspace: MainWorkspace, shadingOverride:
       }
     : workspace;
 }
-/** One setting for both sides until the split view gives each side its own (fx-e9v). */
-export function withArtContourMode(workspace: MainWorkspace, contourMode: ArtContourMode): MainWorkspace {
+/** Each side of the split view keeps its own contour mode; a non-scalar side has none. */
+export function withArtContourMode(
+  workspace: MainWorkspace,
+  contourMode: ArtContourMode,
+  side: 'primary' | 'comparison',
+): MainWorkspace {
   const active = workspace.experiments.active,
-    mode = workspace.modes[active];
-  const bound = <T extends ViewBinding>(view: T): T =>
-    view.kind === 'scalar' ? { ...view, contourMode } : view;
-  return {
-    ...workspace,
-    modes: {
-      ...workspace.modes,
-      [active]: {
-        ...mode,
-        primary: bound(mode.primary),
-        comparison: mode.comparison && bound(mode.comparison),
-      },
-    },
-  };
+    mode = workspace.modes[active],
+    view = mode[side];
+  return view?.kind === 'scalar'
+    ? { ...workspace, modes: { ...workspace.modes, [active]: { ...mode, [side]: { ...view, contourMode } } } }
+    : workspace;
 }
 export function withLookSettings(
   workspace: MainWorkspace,

@@ -49,10 +49,10 @@ code until each step lands.
   forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock
   holds Threshold with Auto level and the diagnostics line. Each control has one owner in `app/main-controls.ts`
   (`ToolStrip`, `ThresholdDock`, `FieldPanel`, `LookPanel`, `LayersPanel`, `MotionPanel`). Hotkeys (one table,
-  `toolShortcuts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, Space Play/Pause, Ctrl/Cmd+Z and
+  `toolShortcuts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and
   Shift+Ctrl/Cmd+Z undo and redo; they ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast (`useToast`) names
   Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet (looks, Zen,
-  export, split, Tilt, Mutate) are absent, not disabled.
+  export, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned Grid
   mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes, 1.8 to
@@ -63,7 +63,7 @@ code until each step lands.
   squares, whose segments come from the analysis grid and draw over every art Look. The mode applies to the
   threshold line; level lines stay field lines. It belongs to a scalar view and saves with the recipe, because
   it is a choice about the picture rather than about this machine (lead call awaiting ratification). The control
-  lives in the Engine section of X-ray and sets both sides until the split view splits it (`fx-e9v`). X-ray
+  lives in the Engine section of X-ray and has one control per scalar side while comparing. X-ray
   always shows real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
   emission beside `fp_display`: no leaf writes, and it keeps the rejected check and forced unavailable result.
@@ -113,9 +113,15 @@ code until each step lands.
   feedback raster was not built, at 236 MB per surface. Ribbons draw in the scene frame without writing emission, so
   bloom sees only their brightness. Swirl is fixed at the prototype's setting of 0.8, a turn of `atan(0.8)`, until `fx-afw`. Existing tracers keep RK4 and
   the rule that analysis changes never alter tracer integration.
-- **Comparison.** A split view with per-side contour mode, plus a hotkey A/B flip. Sources and
-  simulation time stay linked; per-view sample settings affect analysis and rendering only, not separate
-  simulations.
+- **Comparison.** Compare adds a second surface, B, beside the primary, A, each with its own renderer, binding
+  and contour mode (`app/split-view.tsx`). Sources, simulation time, camera and Look stay linked, so a pan or
+  zoom moves both; per-view sample settings affect analysis and rendering only, not separate simulations. The
+  layout (Split, A or B) is explorer view state, not in history or the recipe. F flips A and B full window in
+  place and takes Split to A; X-ray has the way back to Split. In Split the grid ends at the open panel's left
+  edge, so neither surface applies `insetRight`; one full-window side keeps the Zoom 1 rule. Below 901 px
+  Split stacks (up to 800 px) or sits two-up in flow. A full-window side only hides the other with CSS: the
+  hidden surface still renders until the worker can skip it (open, `fx-e9v`). While GPU profiling is on, each
+  side shows its own GPU total.
 - **Color.** Field values stay Float32; composition is float16 with continuous palettes, mixed in linear:
   Oklab differs by under half a byte between adjacent entries of every palette, so it adds nothing. Dithering is fixed
   per pixel at the output stage only, leaving scalar data, classification and contour geometry unchanged; `fx-hp0`
