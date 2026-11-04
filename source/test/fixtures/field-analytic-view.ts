@@ -44,13 +44,15 @@ export async function paintedScalar(
   context: WebGpuContext,
   values: readonly number[],
   frame: CompositionFrame = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+  gain = 1,
+  native = false,
 ): Promise<AnalyticField> {
   const evaluator = createFieldWebGpu(context),
     inputs = createFieldWebGpuInputs(context);
   const paint: ScalarFieldObject = {
     ...still('paint'),
     kind: 'field',
-    gain: 1,
+    gain,
     offset: 0,
     frame,
     producer: { kind: 'painted', samples: 2, values: [...values] },
@@ -92,7 +94,9 @@ export async function paintedScalar(
     layout = describeFieldInputs(program, index),
     token = await inputs.stage(layout, []),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
-  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared), inputs.candidateBuffer(token)));
+  // Only a native frame commits a rejected sample; the strict stage refuses the candidate.
+  const stage = native ? evaluator.stageNativeFrame : evaluator.stage;
+  evaluator.accept(await stage.call(evaluator, prepareFieldWgsl(prepared), inputs.candidateBuffer(token)));
   inputs.accept(token);
   const root = evaluator.committedOutput(0);
   return {
@@ -197,7 +201,8 @@ export async function readSamples(context: WebGpuContext, root: FieldViewRoot, c
 
 /**
  * Checks a pixel against the colour art draws at palette `position` (0..255): the entries on either side blended in
- * linear light, then encoded. The scene frame is float16, so each channel may differ by one level.
+ * linear light, then encoded. The scene frame is float16, so a channel may be off by up to 0.6 of a level: finer than the
+ * step between entries at a quarter position, so a nearest-entry snap fails.
  */
 export function expectPaletteBlend(pixel: readonly number[], paletteId: string, position: number) {
   const { rgba } = fieldPalette(paletteId),
@@ -211,7 +216,7 @@ export function expectPaletteBlend(pixel: readonly number[], paletteId: string, 
         decode(rgba[low * 4 + channel] / 255) * (low + 1 - position) +
           decode(rgba[(low + 1) * 4 + channel] / 255) * (position - low),
       );
-    expect(Math.abs(pixel[channel] - expected)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pixel[channel] - expected)).toBeLessThanOrEqual(0.6);
   }
   expect(pixel[3]).toBe(255);
 }

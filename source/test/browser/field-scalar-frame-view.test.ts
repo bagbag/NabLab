@@ -48,8 +48,10 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   buffers.push(effectiveBuffer);
   const statisticsBytes = new ArrayBuffer(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
     statisticsView = new DataView(statisticsBytes);
+  // Puts 0.3 at palette position 100.45, between entries where the nearest one is a visible step off the blend.
+  const statisticsMax = 0.2 + (0.1 * 255) / 100.45;
   statisticsView.setFloat32(0, 0.2, true);
-  statisticsView.setFloat32(4, 0.4, true);
+  statisticsView.setFloat32(4, statisticsMax, true);
   statisticsView.setUint32(8, 4, true);
   statisticsView.setUint32(FIELD_GPU_SCALAR_FRAME_ABI.statistics.histogram, 4, true);
   const statisticsBuffer = context.device.createBuffer({
@@ -76,7 +78,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
     base = {
       output,
       analyticDisplay: field.analyticDisplay,
-      look: { ...createLook('color-field', createScene('droplets', 1)), palette: 'viridis' },
+      look: { ...createLook('color-field', createScene('droplets', 1)), palette: 'inferno' },
       scalarPolicy: { output, threshold: 0, bounds: { min: -1, max: 1 }, ambiguity: 'high' as const },
       colorBounds: { min: -1, max: 1 },
       camera: { x: 0.5, y: 0.5, zoom: 1 },
@@ -96,8 +98,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   };
   await renderer.render(root, base, () => target.gpu);
   const fieldColor = await center();
-  // The statistics put 0.3 mid-range, between entries 127 and 128.
-  expectPaletteBlend(fieldColor, 'viridis', 127.5);
+  expectPaletteBlend(fieldColor, 'inferno', (0.1 / (statisticsMax - 0.2)) * 255);
 
   await renderer.render(
     root,
@@ -153,11 +154,11 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
     ...base.look,
     colorRange: 'fixed' as const,
     fixedColorBounds: { min: -1, max: 1 },
-    colorBoost: 0.5,
+    colorBoost: 0.43,
   };
   await renderer.render(root, { ...base, look: fixedLook }, () => target.gpu);
-  const boost = 10 ** (2 * 0.5) - 1;
-  expectPaletteBlend(await center(), 'viridis', (Math.asinh(boost * 0.65) / Math.asinh(boost)) * 255);
+  const boost = 10 ** (2 * 0.43) - 1;
+  expectPaletteBlend(await center(), 'inferno', (Math.asinh(boost * 0.65) / Math.asinh(boost)) * 255);
   const strictImage = new Uint8Array(await target.read({ mipLevel: 0, region: 'all' })),
     nativeTarget = context.device.createTexture({
       kind: '2d',

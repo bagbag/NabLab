@@ -56,8 +56,8 @@ function target(width = 129, height = width): Texture {
   return texture;
 }
 /** A scalar field that is the bilinear lattice `values` over `frame`, drawn through its analytic display. */
-async function scalar(values: readonly number[], frame?: CompositionFrame) {
-  const field = await paintedScalar(context!, values, frame);
+async function scalar(values: readonly number[], frame?: CompositionFrame, gain?: number, native?: boolean) {
+  const field = await paintedScalar(context!, values, frame, gain, native);
   fields.push(field);
   return field;
 }
@@ -74,21 +74,34 @@ async function craftedVector(
   values: readonly (readonly [number, number])[],
   frame: CompositionFrame = identityCompositionFrame,
   flags: number = FIELD_GPU_SAMPLE_ABI.nativeValid,
+  // Samples ahead of the lattice, all invalid: a reader that ignores the offset finds no arrows.
+  sampleOffset = 0,
 ): Promise<AnalyticField<FieldRef>> {
   const field = await vector(1, frame),
-    data = new ArrayBuffer(4 * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
+    data = new ArrayBuffer((sampleOffset + 4) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
     view = new DataView(data);
   values.forEach((value, i) => {
-    view.setFloat32(i * 16, value[0], true);
-    view.setFloat32(i * 16 + 4, value[1], true);
-    view.setUint32(i * 16 + 8, flags, true);
-    view.setUint32(i * 16 + 12, FIELD_GPU_SAMPLE_ABI.vectorKind, true);
+    view.setFloat32((sampleOffset + i) * 16, value[0], true);
+    view.setFloat32((sampleOffset + i) * 16 + 4, value[1], true);
+    view.setUint32((sampleOffset + i) * 16 + 8, flags, true);
   });
+  for (let i = 0; i < sampleOffset + 4; i++) {
+    view.setUint32(i * 16 + 12, FIELD_GPU_SAMPLE_ABI.vectorKind, true);
+  }
   const buffer = context!.device.createBuffer({ size: data.byteLength, usage: ['storage', 'copy_dst'] });
   buffer.write(data);
   buffers.push(buffer);
-  const crafted: FieldViewRoot = { ...field.root, buffer: buffer.gpu };
-  return { ...field, root: crafted, analyticDisplay: { ...field.analyticDisplay, root: crafted } };
+  const crafted: FieldViewRoot = { ...field.root, buffer: buffer.gpu, sampleOffset },
+    { preparation } = field.analyticDisplay;
+  return {
+    ...field,
+    root: crafted,
+    analyticDisplay: {
+      ...field.analyticDisplay,
+      root: crafted,
+      preparation: { ...preparation, root: { ...preparation.root, sampleOffset } },
+    },
+  };
 }
 function request(field: AnalyticField<FieldRef>, width = 129, cssWidth = width): FieldViewRequest {
   return {
@@ -129,7 +142,10 @@ async function redCount(texture: Texture, width: number, centerX: number, center
 }
 test('native field view reads the exact palette entry and physical/CSS DPR without field writes', async () => {
   const { renderer } = await setup(),
-    field = await scalar([0, 0, 0, 0]),
+    // Palette position 191.45 under the -1..1 range, where the nearest entry is a visible step off the blend.
+    position = 191.45,
+    value = (2 * position) / 255 - 1,
+    field = await scalar([value, value, value, value]),
     span = field.root,
     before = await readSamples(context!, span, 4);
   for (const [size, css] of [
@@ -139,9 +155,9 @@ test('native field view reads the exact palette entry and physical/CSS DPR witho
   ]) {
     const texture = target(size),
       input = request(field, size, css);
-    const look = { ...input.look, palette: 'berlin' };
+    const look = { ...input.look, palette: 'inferno', colorBoost: 0 };
     await renderer.render(span, { ...input, look }, () => texture.gpu);
-    expectPaletteBlend(await pixel(texture, Math.floor(size / 2), Math.floor(size / 2)), 'berlin', 127.5);
+    expectPaletteBlend(await pixel(texture, Math.floor(size / 2), Math.floor(size / 2)), 'inferno', position);
     expect(renderer.stats.fieldMaterializeCount).toBe(0);
     expect(renderer.stats.readbackBytes).toBe(0);
   }
@@ -233,7 +249,8 @@ test('palette-colored levels retain their color without darkening adjacent field
       center = Math.floor(width / 2);
     const look = {
       ...input.look,
-      palette: 'berlin',
+      palette: 'batlow',
+      colorBoost: 0.08,
       gradient: false,
       levels: false,
       coloredLevels: true,
@@ -244,7 +261,13 @@ test('palette-colored levels retain their color without darkening adjacent field
     const left = await pixel(texture, center - dpr, center),
       right = await pixel(texture, center + dpr, center);
     await renderer.render(span, { ...input, look: { ...look, levels: true } }, () => texture.gpu);
-    expectPaletteBlend(await pixel(texture, center, center), 'berlin', 127.5);
+    // The level at the middle of the range, stretched by the boost: position 130.44.
+    const boost = 10 ** (2 * 0.08) - 1;
+    expectPaletteBlend(
+      await pixel(texture, center, center),
+      'batlow',
+      (Math.asinh(boost * 0.5) / Math.asinh(boost)) * 255,
+    );
     expect(await pixel(texture, center - dpr, center)).toEqual(left);
     expect(await pixel(texture, center + dpr, center)).toEqual(right);
   }
@@ -542,4 +565,50 @@ test('actual rotated vector producer presents its already-transformed world velo
   expect(await redCount(frame, 258, 110, 100)).toBeGreaterThan(0);
   expect(await redCount(frame, 258, 108, 92)).toBeGreaterThan(0);
   expect(await redCount(frame, 258, 98, 97)).toBe(0);
+});
+
+test('a lattice beyond the contribution limit draws the unavailable background, not a color', async () => {
+  const { renderer } = await setup(),
+    texture = target(33),
+    field = await scalar([1e6, 1e6, 1e6, 1e6], undefined, 2, true);
+  await renderer.render(field.root, request(field, 33), () => texture.gpu);
+  expect(await pixel(texture, 16, 16)).toEqual([16, 23, 37, 255]);
+});
+
+test('flow arrows read the lattice at its sample offset, not at the start of the buffer', async () => {
+  const { renderer } = await setup(),
+    field = await craftedVector(
+      [
+        [0.8, 0],
+        [0.8, 0],
+        [0.8, 0],
+        [0.8, 0],
+      ],
+      undefined,
+      FIELD_GPU_SAMPLE_ABI.nativeValid,
+      17 ** 2,
+    ),
+    base = request(field, 258, 129),
+    frame = target(258),
+    input: FieldViewRequest = {
+      ...base,
+      scalarPolicy: undefined,
+      look: { ...base.look, shading: 'shadingNone' },
+      camera: { x: 0.48, y: 0.53, zoom: 1.5 },
+      flow: {
+        appearance: {
+          arrows: true,
+          tracers: false,
+          arrowDensity: 3,
+          arrowColor: '#ff0000',
+          tracerColor: '#00ff00',
+          tracerRadiusCss: 2,
+        },
+      },
+    };
+  await renderer.render(field.root, input, () => frame.gpu);
+  // The glyph the sample-offset-zero arrows test finds at the viewport centre.
+  const center = await pixel(frame, 122, 118);
+  expect(center[0]).toBeGreaterThan(center[1] + 80);
+  expect(center[0]).toBeGreaterThan(180);
 });
