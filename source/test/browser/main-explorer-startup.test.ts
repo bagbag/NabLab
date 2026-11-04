@@ -20,6 +20,8 @@ vi.mock('../../runtime/field-session', () => ({
 
     async resizeView() {}
 
+    async setViewVisible() {}
+
     dispose() {
       boundary.disposeCalls++;
     }
