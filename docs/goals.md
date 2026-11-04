@@ -9,6 +9,16 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   browser and display allows. All four nerdy groups are in scope: marching-squares X-ray, field analytics,
   probes and plots, engine internals. They appear through an X-ray toggle over the art, with panels in a
   drawer tab.
+- **It's a playground (user, 2026-11-04):** nothing of importance depends on this app, so over-engineering is
+  the defect to watch for. This outranks older text in these docs.
+  - Before adding a layer, abstraction or protocol, ask what the person playing would lose without it. If the
+    answer is a bad moment that Undo or Reset fixes, leave it out.
+  - No transactions, rollback, ownership tokens or refusal machinery to prevent a bad moment.
+  - No guards or tests for unrealistic inputs. Checks that stop a silently wrong answer stay.
+  - Look and feel are the product: complexity for them must show a gain someone can see or measure.
+  - Delete rather than preserve; git keeps history. Features stay unless removing one saves substantially.
+  - Tests prove what a person would notice, not internal mechanics. Independent review is for shared wiring
+    and silently wrong answers; everything else gets `pnpm check` and a look at the result.
 - **Features:** nothing is cut artificially; remove something only where removal brings a real benefit.
   Prototype additions are welcome.
 - **Canvas:** the field fills the window. Grid-based layers stay fixed in the world and stable under pan and
