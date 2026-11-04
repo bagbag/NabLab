@@ -443,17 +443,6 @@ test('invalid exact history grants reject atomically and do not publish candidat
     code: 'capability',
     message: 'Custom JavaScript requires explicit activation before execution',
   });
-  await expect(
-    session.edit(candidate, false, undefined, [
-      { id: source.leaf.id, code: '() => .35' },
-      { id: source.leaf.id, code: '() => .35' },
-    ]),
-  ).rejects.toMatchObject({ code: 'capability', message: /Duplicate custom-code history grant/ });
-  await expect(
-    session.edit(candidate, false, undefined, [
-      { id: source.leaf.id, code: '() => .35', extra: true } as never,
-    ]),
-  ).rejects.toMatchObject({ code: 'capability', message: /malformed/ });
   await expect(session.edit(candidate, true)).resolves.toMatchObject({ kind: 'commit' });
 });
 

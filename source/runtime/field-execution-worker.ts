@@ -274,36 +274,13 @@ function indexTree(document: FieldDocument): ReadonlyMap<string, FieldObjectDefi
   return index;
 }
 function validateCustomCodeGrants(
-  values: unknown,
+  grants: readonly FieldCustomCodeGrant[],
   index: ReadonlyMap<string, FieldObjectDefinition>,
   purpose: 'history' | 'replacement',
   targets?: ReadonlySet<string>,
 ): readonly FieldCustomCodeGrant[] {
   const label = purpose === 'history' ? 'Custom-code history grant' : 'Custom-code replacement grant';
-  if (!Array.isArray(values)) {
-    throw new ExecutionError('capability', `${label}s must be an array`);
-  }
-  const grants: FieldCustomCodeGrant[] = [],
-    seen = new Set<string>();
-  for (const value of values as readonly unknown[]) {
-    if (
-      !value ||
-      typeof value !== 'object' ||
-      Array.isArray(value) ||
-      Object.keys(value).length !== 2 ||
-      !Object.hasOwn(value, 'id') ||
-      !Object.hasOwn(value, 'code')
-    ) {
-      throw new ExecutionError('capability', `${label} is malformed`);
-    }
-    const grant = value as FieldCustomCodeGrant;
-    if (typeof grant.id !== 'string' || !grant.id || typeof grant.code !== 'string') {
-      throw new ExecutionError('capability', `${label} is malformed`);
-    }
-    if (seen.has(grant.id)) {
-      throw new ExecutionError('capability', `Duplicate ${label.toLowerCase()} for '${grant.id}'`);
-    }
-    seen.add(grant.id);
+  for (const grant of grants) {
     const node = index.get(grant.id);
     if (
       (targets !== undefined && !targets.has(grant.id)) ||
@@ -315,7 +292,6 @@ function validateCustomCodeGrants(
       const subject = purpose === 'history' ? 'edited' : 'candidate';
       throw new ExecutionError('capability', `${label} does not match ${subject} '${grant.id}'`);
     }
-    grants.push({ id: grant.id, code: grant.code });
   }
   return grants;
 }
@@ -977,18 +953,10 @@ function recordingContextFor(
     throw new ExecutionError('capability', 'Point recording requires a scalar output');
   }
   const output = current.outputs.get(fieldRefKey(point.output));
-  if (
-    !output ||
-    fieldRefKey(output.value.descriptor.ref) !== fieldRefKey(point.output) ||
-    !Number.isSafeInteger(output.value.descriptor.lattice.id) ||
-    output.value.descriptor.lattice.id < 0
-  ) {
+  if (!output) {
     throw new ExecutionError('stale-basis', 'Point recording output is not part of the accepted field');
   }
   const outputDescriptor = structuredClone(output.value.descriptor);
-  if (outputDescriptor.ref.kind !== 'scalar' || outputDescriptor.lattice.id < 0) {
-    throw new ExecutionError('capability', 'Point recording requires an accepted scalar lattice');
-  }
   return Object.freeze({
     streamId,
     output: Object.freeze(structuredClone(point.output)),
@@ -1428,29 +1396,25 @@ function planView(
       ? { shading: 'heatmap' as const }
       : {}),
   };
-  let analyticDisplay: FieldAnalyticDisplay | undefined;
-  const rootIndex = current.nativeRoots.get(fieldRefKey(binding.output)),
-    display = rootIndex === undefined ? undefined : current.analyticDisplays.get(rootIndex);
-  if (display) {
-    const loans = fieldLoans ?? {
-      parameters: evaluator!.committedParameters(),
-      inputs: inputs!.committedBuffer(),
-    };
-    analyticDisplay = {
-      root: output.query.root,
-      preparation: display.preparation,
-      parameters: loans.parameters,
-      ...(loans.inputs ? { inputs: loans.inputs } : {}),
-      sources: display.sources,
-      ...(display.preparation.wavePhaseDiagnostics
-        ? { wavePhaseDiagnostics: display.preparation.wavePhaseDiagnostics }
-        : {}),
-    };
-  }
+  const display = current.analyticDisplays.get(current.nativeRoots.get(fieldRefKey(binding.output))!)!;
+  const loans = fieldLoans ?? {
+    parameters: evaluator!.committedParameters(),
+    inputs: inputs!.committedBuffer(),
+  };
+  const analyticDisplay: FieldAnalyticDisplay = {
+    root: output.query.root,
+    preparation: display.preparation,
+    parameters: loans.parameters,
+    ...(loans.inputs ? { inputs: loans.inputs } : {}),
+    sources: display.sources,
+    ...(display.preparation.wavePhaseDiagnostics
+      ? { wavePhaseDiagnostics: display.preparation.wavePhaseDiagnostics }
+      : {}),
+  };
   const request: FieldViewRequest = {
     surface: id,
     output: binding.output,
-    ...(analyticDisplay ? { analyticDisplay } : {}),
+    analyticDisplay,
     ...(binding.kind === 'scalar' && binding.contourMode ? { contourMode: binding.contourMode } : {}),
     ...(scalarFrame ? { scalarFrame } : {}),
     look,
@@ -1661,13 +1625,6 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         throw new ExecutionError('stale-basis', 'Requested output/lattice is no longer committed');
       }
       if (command.kind === 'gather') {
-        if (
-          command.coordinates !== undefined &&
-          command.coordinates !== 'world' &&
-          command.coordinates !== 'lattice'
-        ) {
-          throw Error('Unknown field query coordinates');
-        }
         post({
           kind: 'result',
           session,
@@ -1774,21 +1731,13 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           changed = (changed ?? []).filter((id) => id !== document.root.id);
         }
         validateAdmittedWorkspaceBindings(document, workspace, index);
-      } else if (
-        command.kind === 'advance' &&
-        (!Number.isInteger(command.ticks) || command.ticks < 1 || command.ticks > 6)
-      ) {
-        throw Error('Advance requires 1–6 fixed ticks');
       }
     }
     if (command.kind === 'edit' && (topology.addedIds.length || topology.removedIds.length)) {
       assertSpatialTargetsInActiveBranch(index, workspace, topology.addedIds);
       state = reconcileSpatialTopology(document.root, state, topology);
       const addedChanges = topology.addedIds.map((id) => {
-        const node = index.get(id);
-        if (!node) {
-          throw Error(`Added spatial object '${id}' is missing from the admitted document`);
-        }
+        const node = index.get(id)!;
         return { before: node, after: node };
       });
       assertSpatialTargetMotionGeometry(document.root, state, addedChanges);
@@ -2386,7 +2335,6 @@ async function captureObservation(request: ObservationRequest) {
     if (!current || request.basisDocument !== generation.document) {
       throw new ExecutionError('stale-basis', 'Observation document is no longer committed');
     }
-    validateFieldRef(spec.output);
     const key = fieldRefKey(spec.output),
       output = current.outputs.get(key),
       policyRevision = current.policyRevisions.get(key) ?? 0;
@@ -2396,9 +2344,6 @@ async function captureObservation(request: ObservationRequest) {
       policyRevision !== spec.policyRevision
     ) {
       throw new ExecutionError('stale-basis', 'Observation output, lattice or policy is no longer committed');
-    }
-    if (!Number.isSafeInteger(spec.geometryRevision) || spec.geometryRevision < 0) {
-      throw new ExecutionError('observation', 'Invalid observation geometry revision');
     }
     const stamp: FieldSessionObservationStamp = structuredClone({
       captureId: request.id,
@@ -2424,7 +2369,7 @@ async function captureObservation(request: ObservationRequest) {
           samples,
         };
       };
-    } else if (spec.kind === 'cell') {
+    } else {
       const cell = [...spec.cell] as [number, number],
         ambiguity = spec.ambiguity;
       let policy;
@@ -2434,10 +2379,8 @@ async function captureObservation(request: ObservationRequest) {
           throw new ExecutionError('capability', 'Effective cell capture requires a scalar policy frame');
         }
         policy = { frame, ambiguity };
-      } else if (spec.thresholdPolicy.kind === 'explicit') {
-        policy = { threshold: spec.thresholdPolicy.threshold, ambiguity };
       } else {
-        throw new ExecutionError('observation', 'Unknown cell threshold policy');
+        policy = { threshold: spec.thresholdPolicy.threshold, ambiguity };
       }
       const capture = await query.captureCell(output.query, cell, policy);
       read = async () => {
@@ -2452,8 +2395,6 @@ async function captureObservation(request: ObservationRequest) {
           ...result,
         };
       };
-    } else {
-      throw new ExecutionError('observation', 'Unknown observation kind');
     }
   } catch (error) {
     observationPending = false;
@@ -2501,11 +2442,11 @@ function dispose() {
 }
 owner.onmessage = (event: MessageEvent<FieldSessionRequest>) => {
   const request = event.data;
-  if (disposed || !request) {
+  if (disposed) {
     return;
   }
   if (request.kind === 'init') {
-    if (session !== -1 || !Number.isSafeInteger(request.session) || request.session < 1) {
+    if (session !== -1) {
       return;
     }
     session = request.session;
@@ -2602,10 +2543,8 @@ owner.onmessage = (event: MessageEvent<FieldSessionRequest>) => {
     return;
   }
   if (request.kind === 'request-profiling') {
-    if (typeof request.enabled === 'boolean') {
-      profilingEnabled = request.enabled;
-      context?.profiling.setEnabled(profilingEnabled);
-    }
+    profilingEnabled = request.enabled;
+    context?.profiling.setEnabled(profilingEnabled);
     return;
   }
   if (request.kind === 'set-view-visible') {
@@ -2621,17 +2560,7 @@ owner.onmessage = (event: MessageEvent<FieldSessionRequest>) => {
   }
   if (request.kind === 'resize-view') {
     const surface = surfaces.get(request.surface);
-    if (
-      !surface ||
-      !Number.isSafeInteger(request.revision) ||
-      request.revision <= surface.revision ||
-      ![request.raster?.cssWidth, request.raster?.cssHeight].every(
-        (value) => Number.isFinite(value) && value > 0,
-      ) ||
-      ![request.raster?.width, request.raster?.height].every(
-        (value) => Number.isSafeInteger(value) && value > 0,
-      )
-    ) {
+    if (!surface || request.revision <= surface.revision) {
       return;
     }
     surface.raster = Object.freeze({ ...request.raster });
@@ -2639,7 +2568,7 @@ owner.onmessage = (event: MessageEvent<FieldSessionRequest>) => {
     void redraw();
     return;
   }
-  if (!Number.isSafeInteger(request.id) || request.id <= lastId) {
+  if (request.id <= lastId) {
     return;
   }
   lastId = request.id;

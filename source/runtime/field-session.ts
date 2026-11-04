@@ -1,7 +1,7 @@
 import type { FieldDocument } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
-import { fieldRefKey, validateFieldRef, type FieldRef } from '../model/field-output';
+import { fieldRefKey, type FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
 import { measuredViewRaster, type ViewRaster } from '../model/view-transform';
 import { CustomInputSupervisor } from './custom-supervisor';
@@ -101,8 +101,6 @@ const commandTimeoutFailure = {
 } as const;
 // The worker owns one full capture map at a time; mutation requests remain independent.
 const maxPendingObservations = 1;
-const finiteFloat32 = (value: number) =>
-  Number.isFinite(value) && Number.isFinite(Math.fround(value)) && (value === 0 || Math.fround(value) !== 0);
 
 function freezeRecordingValue<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -254,51 +252,6 @@ export class FieldSession {
     this.alive();
     const snapshot = structuredClone(spec),
       basisDocument = this.generation.document;
-    let validOutput = false;
-    if (snapshot && typeof snapshot === 'object') {
-      try {
-        validateFieldRef(snapshot.output);
-        validOutput = true;
-      } catch {
-        // Rejected below as a request validation error.
-      }
-    }
-    if (
-      !snapshot ||
-      typeof snapshot !== 'object' ||
-      !['samples', 'cell'].includes(snapshot.kind) ||
-      !validOutput ||
-      !Number.isSafeInteger(snapshot.latticeId) ||
-      snapshot.latticeId < 0 ||
-      !Number.isSafeInteger(snapshot.policyRevision) ||
-      snapshot.policyRevision < 0 ||
-      !Number.isSafeInteger(snapshot.geometryRevision) ||
-      snapshot.geometryRevision < 0 ||
-      (snapshot.kind === 'samples' &&
-        (!Array.isArray(snapshot.points) ||
-          !['world', 'lattice'].includes(snapshot.coordinates) ||
-          snapshot.points.some(
-            (point) =>
-              !Array.isArray(point) ||
-              point.length !== 2 ||
-              !point.every((value) =>
-                snapshot.coordinates === 'world'
-                  ? finiteFloat32(value)
-                  : Number.isSafeInteger(value) && value >= 0,
-              ),
-          ))) ||
-      (snapshot.kind === 'cell' &&
-        (!Array.isArray(snapshot.cell) ||
-          snapshot.cell.length !== 2 ||
-          !snapshot.cell.every((value) => Number.isSafeInteger(value) && value >= 0) ||
-          !['center', 'high', 'low'].includes(snapshot.ambiguity) ||
-          !snapshot.thresholdPolicy ||
-          !['effective', 'explicit'].includes(snapshot.thresholdPolicy.kind) ||
-          (snapshot.thresholdPolicy.kind === 'explicit' &&
-            !finiteFloat32(snapshot.thresholdPolicy.threshold))))
-    ) {
-      throw new FieldSessionError('observation', 'Invalid field observation request');
-    }
     await this.ready;
     this.alive();
     if (this.observations.size >= maxPendingObservations) {
@@ -525,45 +478,32 @@ export class FieldSession {
     id: number,
     pending: PendingObservation,
   ): boolean {
-    try {
-      const { spec } = pending;
-      if (
-        observation.captureId !== id ||
-        observation.generation.session !== this.session ||
-        observation.generation.document !== pending.basisDocument ||
-        !Number.isFinite(observation.time) ||
-        observation.time < 0 ||
-        observation.kind !== spec.kind ||
-        observation.latticeId !== spec.latticeId ||
-        observation.policyRevision !== spec.policyRevision ||
-        observation.geometryRevision !== spec.geometryRevision ||
-        fieldRefKey(observation.output) !== fieldRefKey(spec.output) ||
-        fieldRefKey(observation.descriptor.ref) !== fieldRefKey(spec.output) ||
-        observation.descriptor.lattice.id !== spec.latticeId
-      ) {
-        return false;
-      }
-      if (spec.kind === 'samples') {
-        return (
-          observation.kind === 'samples' &&
-          Array.isArray(observation.samples) &&
-          observation.samples.length === spec.points.length
-        );
-      }
-      return (
-        observation.kind === 'cell' &&
-        Array.isArray(observation.cell) &&
-        observation.cell.length === 2 &&
-        observation.cell[0] === spec.cell[0] &&
-        observation.cell[1] === spec.cell[1] &&
-        observation.ambiguity === spec.ambiguity &&
-        finiteFloat32(observation.threshold) &&
-        (spec.thresholdPolicy.kind !== 'explicit' ||
-          observation.threshold === Math.fround(spec.thresholdPolicy.threshold))
-      );
-    } catch {
+    const { spec } = pending;
+    if (
+      observation.captureId !== id ||
+      observation.generation.session !== this.session ||
+      observation.generation.document !== pending.basisDocument ||
+      observation.kind !== spec.kind ||
+      observation.latticeId !== spec.latticeId ||
+      observation.policyRevision !== spec.policyRevision ||
+      observation.geometryRevision !== spec.geometryRevision ||
+      fieldRefKey(observation.output) !== fieldRefKey(spec.output) ||
+      fieldRefKey(observation.descriptor.ref) !== fieldRefKey(spec.output) ||
+      observation.descriptor.lattice.id !== spec.latticeId
+    ) {
       return false;
     }
+    if (spec.kind === 'samples') {
+      return observation.kind === 'samples' && observation.samples.length === spec.points.length;
+    }
+    return (
+      observation.kind === 'cell' &&
+      observation.cell[0] === spec.cell[0] &&
+      observation.cell[1] === spec.cell[1] &&
+      observation.ambiguity === spec.ambiguity &&
+      (spec.thresholdPolicy.kind !== 'explicit' ||
+        observation.threshold === Math.fround(spec.thresholdPolicy.threshold))
+    );
   }
   private matchesResult(result: Result, pending: Pending): boolean {
     if (!sameFieldGeneration(result.generation, pending.expected)) {
@@ -592,16 +532,12 @@ export class FieldSession {
       return result.kind === 'commit' || result.kind === 'frame-submitted';
     }
     if (command.kind === 'reset-recording') {
-      return (
-        result.kind === 'recording-reset' &&
-        Number.isSafeInteger(result.retiredThroughStreamId) &&
-        result.retiredThroughStreamId >= 0
-      );
+      return result.kind === 'recording-reset';
     }
     return result.kind === (command.kind === 'workspace' ? 'workspace' : 'commit');
   }
   private receive(reply: FieldSessionReply): void {
-    if (this.disposed || !reply || reply.session !== this.session) {
+    if (this.disposed || reply.session !== this.session) {
       return;
     }
     if (reply.kind === 'view-submitted') {
@@ -728,7 +664,7 @@ export class FieldSession {
       return;
     }
     if (reply.kind === 'need-custom') {
-      if (!Number.isSafeInteger(reply.connection) || reply.connection <= this.connection) {
+      if (reply.connection <= this.connection) {
         return;
       }
       this.connection = reply.connection;
