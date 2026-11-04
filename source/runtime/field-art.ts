@@ -25,8 +25,13 @@ export type FieldArtField = Readonly<{
   fillLayout: GPUBindGroupLayout;
   drawLayout: GPUBindGroupLayout;
   readonly allocations: number;
-  /** Allocates at 100% of the raster, so a scale change only renders a different sub-rectangle. */
-  prepare(rasterWidth: number, rasterHeight: number, scale: number): FieldArtPrepared;
+  /**
+   * Allocates at 100% of the raster, so a scale change only renders a different sub-rectangle. The margin past
+   * each window edge covers reachDevice in texels at any scale, because a scale is at most 1.
+   */
+  prepare(rasterWidth: number, rasterHeight: number, scale: number, reachDevice: number): FieldArtPrepared;
+  /** Frees the texture: nothing draws Scaled now, or its allocation may have failed. */
+  release(): void;
   encodeFill(
     encoder: GPUCommandEncoder,
     pipeline: GPURenderPipeline,
@@ -38,8 +43,8 @@ export type FieldArtField = Readonly<{
 }>;
 
 const artFormat = 'r32uint' satisfies GPUTextureFormat;
-/** Covers the stencil's two texels plus a gate reach at any scale and device pixel ratio. */
-const artMarginTexels = 8;
+/** The stencil's reach past a sample, in texels. */
+const artStencilTexels = 2;
 export const fieldArtTargetFormat: GPUTextureFormat = artFormat;
 
 /** Owns the Scaled art texture for one renderer. Call inside the renderer's error scope. */
@@ -64,7 +69,8 @@ export function createFieldArtField(shared: WebGpuContext): FieldArtField {
     get allocations() {
       return allocations;
     },
-    prepare(rasterWidth, rasterHeight, scale) {
+    prepare(rasterWidth, rasterHeight, scale, reachDevice) {
+      const artMarginTexels = Math.ceil(reachDevice) + artStencilTexels;
       // A raster at the device limit keeps what margin fits; the stencil's clamp covers the rest.
       const limit = shared.capabilities.limits.maxTextureDimension2D;
       const marginX = Math.min(artMarginTexels, Math.floor((limit - rasterWidth) / 2)),
@@ -120,6 +126,10 @@ export function createFieldArtField(shared: WebGpuContext): FieldArtField {
       pass.setBindGroup(1, prepared.fillGroup);
       pass.draw(3);
       pass.end();
+    },
+    release() {
+      texture?.destroy();
+      texture = drawGroup = undefined;
     },
     dispose() {
       texture?.destroy();

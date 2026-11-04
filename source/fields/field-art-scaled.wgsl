@@ -1,5 +1,6 @@
 // Scaled Detail's art_value: one clamped Catmull-Rom stencil over a composed fetch. Catmull-Rom interpolates,
-// so a pixel center at 100% is exactly its texel and Scaled 100% equals Direct.
+// so a pixel center at 100% is exactly its texel, in value and slope. Gate samples between pixels go through
+// the stencil, so a line can still differ from Direct's where the field bends sharply.
 @group(1) @binding(3) var artTexture: texture_2d<u32>;
 
 fn art_fetch(ij: vec2<i32>) -> ArtValue {
@@ -24,13 +25,21 @@ fn art_value(pixel: vec2<f32>) -> ArtValue {
   let wx=art_weights(t.x);
   let wy=art_weights(t.y);
   var sum=vec2<f32>(0.0);
+  var low=vec2<f32>(0x1.fffffep+127);
+  var high=-low;
   for(var y=0;y<4;y++) {
     for(var x=0;x<4;x++) {
       let sample=art_fetch(ij+vec2<i32>(x-1,y-1));
       if(!sample.valid) { return art_nearest(texel); }
       sum+=sample.components*wx[x]*wy[y];
+      if(x>=1 && x<=2 && y>=1 && y<=2) {
+        low=min(low,sample.components);
+        high=max(high,sample.components);
+      }
     }
   }
-  return ArtValue(sum,true,false);
+  // Undershoot on a steep tail changes sign between same-sign texels, and the gate would confirm that false
+  // crossing. Held to the four nearest texels, a value crosses a level only where the texels themselves do.
+  return ArtValue(clamp(sum,low,high),true,false);
 }
 fn art_center(pixel: vec2<f32>) -> ArtCenter { return ArtCenter(art_value(pixel),view.background); }

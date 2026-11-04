@@ -282,43 +282,45 @@ acrossDetails('a flat field draws no line even when the threshold equals its val
   }
 });
 
-test.each([
+for (const [name, shape, zoom] of [
   ['bat at low softness', { formula: 'bat', size: 0.35, softness: 0.02, gain: 1 }, 1],
   ['a small source at low zoom', { formula: 'blob', size: 0.08, softness: 0.12, gain: 1 }, 0.25],
-])('every line pixel has a real crossing within reach: %s', async (_name, shape, zoom) => {
-  const s = await setup('sum', [0.5], shape);
-  const threshold = 0.5;
-  const evaluate = sourceFormulas.find(({ id }) => id === shape.formula)!.evaluate;
-  const value = (x: number, y: number) =>
-    evaluate((x - 0.5) / shape.size, (y - 0.5) / shape.size, 0, shape.softness);
-  const input = { ...s.request(threshold, contourOverlay), camera: { x: 0.5, y: 0.5, zoom } };
-  await s.renderer.render(s.root, input, () => s.texture.gpu);
-  const read = await pixels(s.texture);
-  const worldPerPixel = 1 / (size * zoom);
-  let lit = 0;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      if (!isContour(read(x, y))) {
-        continue;
-      }
-      lit++;
-      const world = worldOf(input, x, y);
-      let low = Infinity,
-        high = -Infinity;
-      // Reach is 2.75 device px; the box adds a pixel for the CPU sampling grid.
-      for (let dy = -4; dy <= 4; dy++) {
-        for (let dx = -4; dx <= 4; dx++) {
-          const sample = value(world.x + dx * worldPerPixel, world.y + dy * worldPerPixel);
-          low = Math.min(low, sample);
-          high = Math.max(high, sample);
+] as const) {
+  acrossDetails(`every line pixel has a real crossing within reach: ${name}`, async () => {
+    const s = await setup('sum', [0.5], shape);
+    const threshold = 0.5;
+    const evaluate = sourceFormulas.find(({ id }) => id === shape.formula)!.evaluate;
+    const value = (x: number, y: number) =>
+      evaluate((x - 0.5) / shape.size, (y - 0.5) / shape.size, 0, shape.softness);
+    const input = { ...s.request(threshold, contourOverlay), camera: { x: 0.5, y: 0.5, zoom } };
+    await s.renderer.render(s.root, input, () => s.texture.gpu);
+    const read = await pixels(s.texture);
+    const worldPerPixel = 1 / (size * zoom);
+    let lit = 0;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (!isContour(read(x, y))) {
+          continue;
         }
+        lit++;
+        const world = worldOf(input, x, y);
+        let low = Infinity,
+          high = -Infinity;
+        // Reach is 2.75 device px; the box adds a pixel for the CPU sampling grid.
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dx = -4; dx <= 4; dx++) {
+            const sample = value(world.x + dx * worldPerPixel, world.y + dy * worldPerPixel);
+            low = Math.min(low, sample);
+            high = Math.max(high, sample);
+          }
+        }
+        expect(low).toBeLessThanOrEqual(threshold);
+        expect(high).toBeGreaterThanOrEqual(threshold);
       }
-      expect(low).toBeLessThanOrEqual(threshold);
-      expect(high).toBeGreaterThanOrEqual(threshold);
     }
-  }
-  expect(lit).toBeGreaterThan(0);
-});
+    expect(lit).toBeGreaterThan(0);
+  });
+}
 
 test('switching between art variants reuses compiled pipelines', async () => {
   const s = await setup('sum', [0.5]);
@@ -457,8 +459,8 @@ acrossDetails('level lines closer than their own width fade instead of tinting t
   }
 });
 
-// Direct only: Scaled draws this tail at full coverage, because its slope reads the next, far larger texel, so a
-// line there never nears the floor and has no hard stop to soften.
+// Direct only: on this tail Scaled's slope reads the next, far larger texel, so a line stays at full coverage and
+// its reach differs; the steep tail tests below hold Scaled to no false line there.
 test('a threshold line fades as the slope nears the Float32 floor', async () => {
   const shape = { ...blobShape, size: 0.2 };
   const s = await setup('sum', [0.5], shape);
@@ -767,7 +769,108 @@ test('a scale change neither allocates nor compiles', async () => {
 test.each(['mix', 'phase'] as const)('%s shading refuses Scaled art', async (shading) => {
   const s = await setup('sum', [0.5]);
   const input = { ...s.request(0.5, { shading }), scaledArt: 0.5 };
-  await expect(s.renderer.render(s.root, input, () => s.texture.gpu)).rejects.toThrow(
-    /Scaled art|Wave phase/,
-  );
+  await expect(s.renderer.render(s.root, input, () => s.texture.gpu)).rejects.toThrow(/^Scaled art/);
+});
+
+// Texels on a steep tail differ by far more than the 9x at which Catmull-Rom undershoot changes sign.
+const steepTails = [
+  {
+    name: 'a small source at threshold 0',
+    method: 'sum' as const,
+    specs: [{ x: 0.5, y: 0.5, size: 0.08, gain: 1 }],
+    zoom: 0.25,
+    bounds: { min: 0, max: 1 },
+  },
+  {
+    name: 'the Charge dance layout at threshold 0',
+    method: 'sum' as const,
+    specs: [
+      { x: 0.72, y: 0.53, size: 0.14, gain: 1 },
+      { x: 0.27, y: 0.47, size: 0.155, gain: -1 },
+      { x: 0.4, y: 0.75, size: 0.16, gain: 1 },
+      { x: 0.6, y: 0.28, size: 0.175, gain: -1 },
+      { x: 0.33, y: 0.3, size: 0.15, gain: 1 },
+      { x: 0.62, y: 0.7, size: 0.165, gain: -1 },
+    ],
+    zoom: 0.25,
+    bounds: { min: -3, max: 3 },
+  },
+];
+const filled = (color: readonly number[]) => fillCoverage(color) > 0.5;
+for (const tail of steepTails) {
+  for (const scale of [0.5, 0.25]) {
+    test(`no false line or fill on a steep tail, Scaled ${scale * 100}%: ${tail.name}`, async () => {
+      const extras = tail.specs.map((spec, i) => ({
+        ...blob(`tail${i}`, spec.x, { ...blobShape, size: spec.size, gain: spec.gain }),
+        frame: { x: spec.x, y: spec.y, size: spec.size, rotation: 0 },
+      }));
+      const s = await setup(tail.method, [], blobShape, extras);
+      const overlaid = s.request(0, contourOverlay);
+      const direct = {
+        ...overlaid,
+        look: { ...overlaid.look, shading: 'solid' as const },
+        camera: { x: 0.5, y: 0.5, zoom: tail.zoom },
+        scalarPolicy: { ...overlaid.scalarPolicy!, bounds: tail.bounds },
+      };
+      await s.renderer.render(s.root, direct, () => s.texture.gpu);
+      const expected = await pixels(s.texture);
+      await s.renderer.render(s.root, { ...direct, scaledArt: scale }, () => s.texture.gpu);
+      const read = await pixels(s.texture);
+      let falseLines = 0,
+        falseFill = 0;
+      // A boundary may move by the stencil's reach, in device pixels; a line or fill beyond that is false.
+      const radius = Math.ceil(2 / scale) + 2;
+      const within = (x: number, y: number, found: (color: readonly number[]) => boolean) => {
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            const nx = x + dx,
+              ny = y + dy;
+            if (nx >= 0 && ny >= 0 && nx < size && ny < size && found(expected(nx, ny))) {
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const color = read(x, y);
+          if (isContour(color) && !within(x, y, (other) => filled(other) !== filled(expected(x, y)))) {
+            falseLines++;
+          }
+          if (!isContour(color) && !within(x, y, (other) => filled(other) === filled(color))) {
+            falseFill++;
+          }
+        }
+      }
+      expect({ falseLines, falseFill }).toEqual({ falseLines: 0, falseFill: 0 });
+    });
+  }
+}
+
+test('Scaled keeps the margin a wide gate reach needs at a high device pixel ratio', async () => {
+  const s = await setup('sum', [0.5]);
+  const direct = {
+    ...s.request(0.5, contourOverlay),
+    raster: { cssWidth: 16, cssHeight: 16, width: size, height: size },
+    // Puts the ring about 9 device pixels past the window edge, inside the wide reach of this pixel ratio of 8.
+    camera: { x: 0.5, y: 0.5, zoom: 2.28 },
+  };
+  await s.renderer.render(s.root, direct, () => s.texture.gpu);
+  const expected = await bytesOf(s.texture);
+  await s.renderer.render(s.root, { ...direct, scaledArt: 1 }, () => s.texture.gpu);
+  expect(await bytesOf(s.texture)).toEqual(expected);
+  expect(expected.some((byte, index) => index % 4 === 1 && byte > 33)).toBe(true);
+});
+
+test('going back to Direct frees the art texture, and a later Scaled draw works', async () => {
+  const s = await setup('sum', [0.5]);
+  const direct = s.request(0.5, { shading: 'heatmap' });
+  await s.renderer.render(s.root, { ...direct, scaledArt: 0.5 }, () => s.texture.gpu);
+  const scaled = await bytesOf(s.texture);
+  await s.renderer.render(s.root, direct, () => s.texture.gpu);
+  expect(s.renderer.stats.artFieldAllocations).toBe(1);
+  await s.renderer.render(s.root, { ...direct, scaledArt: 0.5 }, () => s.texture.gpu);
+  expect(s.renderer.stats.artFieldAllocations).toBe(2);
+  expect(await bytesOf(s.texture)).toEqual(scaled);
 });

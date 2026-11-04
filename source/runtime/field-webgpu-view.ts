@@ -264,6 +264,14 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   ) {
     throw new FieldViewCapabilityError('Wave phase shading requires a native scalar influence field');
   }
+  if (request.scaledArt !== undefined) {
+    if (!(request.scaledArt > 0 && request.scaledArt <= 1)) {
+      throw Error('Scaled art needs a scale above 0 and at most 1');
+    }
+    if (look.shading === 'mix' || look.shading === 'phase') {
+      throw new FieldViewCapabilityError('Scaled art does not admit Source colors or Wave phase shading');
+    }
+  }
   const analytic =
     look.shading === 'mix'
       ? prepareAnalyticDisplay(root, request)
@@ -272,13 +280,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
         : request.analyticDisplay && look.shading !== 'direction'
           ? prepareDirectArt(root, request, request.analyticDisplay)
           : undefined;
-  if (request.scaledArt !== undefined) {
-    if (!(request.scaledArt > 0 && request.scaledArt <= 1)) {
-      throw Error('Scaled art needs a scale above 0 and at most 1');
-    }
-    if (!analytic || look.shading === 'mix' || look.shading === 'phase') {
-      throw new FieldViewCapabilityError('Scaled art requires a native scalar root and a shading it admits');
-    }
+  if (request.scaledArt !== undefined && !analytic) {
+    throw new FieldViewCapabilityError('Scaled art requires a native scalar root with an analytic display');
   }
   if (look.gradient) {
     if (output.kind !== 'scalar') {
@@ -766,6 +769,10 @@ export type FieldViewStats = Readonly<{
   readbackBytes: 0;
   nativeCpuSamples: 0;
 }>;
+
+/** The widest line's half width, from the view uniform's threshold line width. */
+const artLineHalfWidthCss = 1.25;
+const artGateMarginDevice = 1.5; // ART_GATE_MARGIN_DEVICE_PX in field-art.wgsl
 
 const maxAnalyticVariants = 8;
 
@@ -1372,7 +1379,17 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             // The native canvas texture is acquired only after all asynchronous preparation,
             // immediately before synchronous encoding and submission.
             const encoder = gpu.createCommandEncoder();
-            const artPrepared = scaled ? artField!.prepare(width, height, scaled.scale) : undefined;
+            const artPrepared = scaled
+              ? artField!.prepare(
+                  width,
+                  height,
+                  scaled.scale,
+                  (artLineHalfWidthCss * width) / request.raster.cssWidth + artGateMarginDevice,
+                )
+              : undefined;
+            if (!scaled) {
+              artField?.release();
+            }
             if (request.scalarFrame) {
               const patchPass = encoder.beginComputePass({
                 timestampWrites: shared.profiling.timestampWrites(
@@ -1470,6 +1487,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         });
       } catch (error) {
         shared.deferCleanup(() => {
+          artField?.release();
           if (candidateFrame) {
             dropTexture(candidateFrame);
           }

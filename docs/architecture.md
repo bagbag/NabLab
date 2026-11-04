@@ -60,19 +60,23 @@ code until each step lands.
   Scaled stores raw float bits in `r32uint` or `rg32uint` with one NaN pattern for not valid, which no valid
   value can hold, and allocates at 100% and renders a sub-rectangle. It keeps a few texels of field past each
   window edge, so the stencil, gate samples and pixel quads there read real values; a pixel center at 100%
-  reads exactly one texel, so Scaled 100% draws what Direct draws. Scaled is built at the renderer
-  (`FieldViewRequest.scaledArt`); nothing routes to it until the Detail setting lands (`fx-re4.18`). Routing
-  has one owner, the analytic branch of the worker's `planView`. Source colors and Wave phase use the art
-  fragment and keep per-leaf evaluation.
+  reads exactly one texel, so Scaled 100% equals Direct in value and slope at pixel centers. Gate samples go
+  through the stencil, so a line can differ from Direct's where the field bends sharply. The stencil's result
+  stays within its four nearest texels: undershoot on a steep tail would otherwise cross a level no texel
+  crosses, and the gate would confirm it. Scaled is built at the renderer (`FieldViewRequest.scaledArt`);
+  nothing routes to it until the Detail setting lands (`fx-re4.18`). Routing has one owner, the analytic
+  branch of the worker's `planView`. Source colors and Wave phase use the art fragment and keep per-leaf
+  evaluation.
 - **Field contour lines** (design intent, validation-pending). Coverage comes from the distance estimate
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope
   floor alone never decides. The threshold fill's soft edge obeys the same check; without a real crossing, a
   pixel takes the hard value test. Lines fade where level spacing nears line width. Glow for both contour
   modes comes from bloom of line emission (lead call awaiting ratification). Lines also fade as the slope
-  nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly. Direct
-  art is built (`fields/field-art.wgsl`); until `fx-z8g` the Contour overlay on art Looks is this field line,
-  and marching squares draws only with the old fragment.
+  nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly in
+  Direct; in Scaled the slope on such a tail reads the next, far larger texel, so the line stays until the
+  values stop crossing. Direct art is built (`fields/field-art.wgsl`); until `fx-z8g` the Contour overlay on
+  art Looks is this field line, and marching squares draws only with the old fragment.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
   separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
   per renderer serves every non-native draw. `runtime/field-art.ts` owns the art texture and its fill.
