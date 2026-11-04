@@ -139,9 +139,9 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
   await expect.poll(() => controller.busy.value).toBe(false);
   expect(namedButton('Undo').disabled).toBe(true);
   expect(namedButton('Redo').disabled).toBe(true);
-  expect(host.querySelector('.mc-action-row [aria-label="Recipe actions"]')).not.toBeNull();
-  expect(host.querySelector('.mc-action-row [aria-label="Open recipe"]')).not.toBeNull();
-  expect(host.querySelector('.mc-action-row [aria-label="Edit history"]')).not.toBeNull();
+  expect(host.querySelector('[role="tabpanel"] [aria-label="Recipe actions"]')).not.toBeNull();
+  expect(host.querySelector('[role="tabpanel"] [aria-label="Open recipe"]')).not.toBeNull();
+  expect(host.querySelector('.mc-strip [aria-label="Edit history"]')).not.toBeNull();
   await expect.poll(() => host!.querySelector<HTMLCanvasElement>('canvas')?.width).toBeGreaterThan(320);
   await expect
     .poll(() => host!.querySelector<HTMLCanvasElement>('[aria-hidden="true"]')?.width)

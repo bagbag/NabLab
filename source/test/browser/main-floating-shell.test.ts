@@ -3,6 +3,7 @@ import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import type { FieldObjectDefinition } from '../../model/field-document';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -54,7 +55,7 @@ test('real pointer pans on the uncovered stage and a drag over the panel does no
   const start = controller.workspace.value.camera;
 
   const received = spyOnStage(stage);
-  await userEvent.dragAndDrop(panel.querySelector('h1')!, panel, {
+  await userEvent.dragAndDrop(panel.querySelector('[role="tab"]')!, panel, {
     sourcePosition: { x: 5, y: 5 },
     targetPosition: { x: 40, y: 200 },
   });
@@ -144,18 +145,174 @@ test('below 901 px the panel does not float, so the scene stays window-centred',
   await expect.poll(() => controller.presentedScene('primary')?.view.raster.insetRight).toBeGreaterThan(300);
 });
 
-test('tool panels still swap by tool inside the floating panel, with engine internals in X-ray', async () => {
+function selectedTab() {
+  return host!.querySelector('[role="tab"][aria-selected="true"]')!.textContent;
+}
+function visiblePanel() {
+  return host!.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
+}
+async function press(keys: string) {
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard(keys);
+}
+
+test('tool panels swap by tool and bring their drawer tab forward, with engine internals in X-ray', async () => {
   const { controller } = await mount();
   const engine = host!.querySelector<HTMLElement>('[aria-label="X-ray"] [aria-label="Engine"]')!;
   expect(engine.querySelector('.runtime-diagnostics')).not.toBeNull();
   expect(host!.querySelector('[aria-label="Diagnostics"] .runtime-diagnostics')).toBeNull();
+  expect(host!.querySelector('.explorer-dock-slot [aria-label="Diagnostics"]')).not.toBeNull();
+  expect(selectedTab()).toBe('Look');
 
   namedButton('Edit').click();
   await expect.poll(() => host!.querySelector('[aria-label="Sources"]')).not.toBeNull();
+  expect(selectedTab()).toBe('Field');
+  expect(visiblePanel().contains(host!.querySelector('[aria-label="Sources"]'))).toBe(true);
   namedButton('Inspect').click();
   await expect.poll(() => host!.querySelector('[aria-label="Cell inspector"]')).not.toBeNull();
   expect(host!.querySelector('[aria-label="Sources"]')).toBeNull();
+  expect(selectedTab()).toBe('X-ray');
+  expect(visiblePanel().contains(host!.querySelector('[aria-label="Cell inspector"]'))).toBe(true);
   expect(controller.error.value).toBe('');
+});
+
+test('every drawer tab holds its controls and none is left empty', async () => {
+  await mount();
+  const tabs = Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'));
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['Scene', 'Look', 'Layers', 'Motion', 'Field', 'X-ray']);
+  for (const tab of tabs) {
+    tab.click();
+    await expect.poll(() => selectedTab()).toBe(tab.textContent);
+    expect(visiblePanel().getBoundingClientRect().height, tab.textContent!).toBeGreaterThan(40);
+  }
+  const owned = (name: string) =>
+    Array.from(
+      host!
+        .querySelector(
+          `#${CSS.escape(tabs.find((tab) => tab.textContent === name)!.getAttribute('aria-controls')!)}`,
+        )!
+        .querySelectorAll('label'),
+      (label) => label.textContent ?? '',
+    );
+  for (const [tab, label] of [
+    ['Scene', 'Scene'],
+    ['Scene', 'Look'],
+    ['Look', 'Shading'],
+    ['Layers', 'Relief'],
+    ['Layers', 'Bloom'],
+    ['Layers', 'Sample values'],
+    ['Field', 'Analysis samples'],
+    ['Field', 'Threshold range'],
+  ]) {
+    expect(
+      owned(tab).some((text) => text.startsWith(label)),
+      `${tab}: ${label}`,
+    ).toBe(true);
+  }
+  expect(namedButton('Choose recipe')).toBeDefined();
+  expect(namedButton('Copy link')).toBeDefined();
+});
+
+test('hotkeys pick tools, Space plays and pauses, and the toast names what happened', async () => {
+  const { controller } = await mount();
+  const toast = () => host!.querySelector('.explorer-toast')!.textContent;
+  await press('e');
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+  expect(selectedTab()).toBe('Field');
+  await press('i');
+  await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
+  await press('h');
+  await expect.poll(() => controller.workspace.value.tool).toBe('pan');
+  await press('p');
+  await expect.poll(() => controller.workspace.value.tool).toBe('point');
+  await press('l');
+  await expect.poll(() => controller.workspace.value.tool).toBe('line');
+
+  expect(controller.workspace.value.playback.playing).toBe(false);
+  await press(' ');
+  await expect.poll(() => controller.workspace.value.playback.playing).toBe(true);
+  await expect.poll(toast).toBe('Playing');
+  expect(namedButton('Pause')).toBeDefined();
+  await press(' ');
+  await expect.poll(() => controller.workspace.value.playback.playing).toBe(false);
+  await expect.poll(toast).toBe('Paused');
+  await expect.poll(toast, { timeout: 4000 }).toBe('');
+});
+
+test('hotkeys leave typing, buttons and modified keys alone', async () => {
+  const { controller } = await mount();
+  namedButton('Pan').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('pan');
+  const typing = document.createElement('input');
+  typing.type = 'text';
+  host!.append(typing);
+  typing.focus();
+  await userEvent.keyboard('eip ');
+  expect(controller.workspace.value.tool).toBe('pan');
+  expect(controller.workspace.value.playback.playing).toBe(false);
+  expect(typing.value).toBe('eip ');
+  typing.remove();
+
+  // Space on a focused button is that button's own activation, not Play.
+  const step = namedButton('Step');
+  step.focus();
+  await userEvent.keyboard(' ');
+  expect(controller.workspace.value.playback.playing).toBe(false);
+  // Space on a focused checkbox toggles that box, not playback.
+  const layers = host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-layers"]')!;
+  layers.click();
+  await expect.poll(() => selectedTab()).toBe('Layers');
+  const bloom = Array.from(host!.querySelectorAll('label'))
+    .find((label) => label.textContent?.startsWith('Bloom'))!
+    .querySelector('input')!;
+  const bloomBefore = bloom.checked;
+  bloom.focus();
+  await userEvent.keyboard(' ');
+  await expect.poll(() => bloom.checked).toBe(!bloomBefore);
+  expect(controller.workspace.value.playback.playing).toBe(false);
+  await press('{Control>}e{/Control}');
+  expect(controller.workspace.value.tool).toBe('pan');
+});
+
+test('Ctrl+Z and Ctrl+Shift+Z undo and redo an added source, with the toast and buttons in step', async () => {
+  const { controller } = await mount();
+  const count = () => {
+    const leaves = (node: FieldObjectDefinition): number =>
+      node.kind === 'group' ? node.children.reduce((sum, child) => sum + leaves(child), 0) : 1;
+    return leaves(controller.acceptedView.document.root);
+  };
+  const initialCount = count();
+  namedButton('Edit').click();
+  await expect.poll(() => namedButton('Add source').disabled).toBe(false);
+  namedButton('Add source').click();
+  await expect.poll(count).toBe(initialCount + 1);
+  await expect.poll(() => controller.canUndo).toBe(true);
+  await press('{Control>}z{/Control}');
+  await expect.poll(count).toBe(initialCount);
+  await expect.poll(() => host!.querySelector('.explorer-toast')!.textContent).toBe('Undo');
+  await expect.poll(() => namedButton('Redo').disabled).toBe(false);
+  await press('{Control>}{Shift>}z{/Shift}{/Control}');
+  await expect.poll(count).toBe(initialCount + 1);
+  await expect.poll(() => host!.querySelector('.explorer-toast')!.textContent).toBe('Redo');
+});
+
+test('at 390 px the strip, tabs and Hide panel stay reachable and the page does not scroll sideways', async () => {
+  const { controller } = await mount();
+  await page.viewport(390, 844);
+  await expect.poll(() => controller.presentedScene('primary')?.view.raster.cssWidth).toBeLessThan(400);
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  for (const name of ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe', 'Play', 'Step', 'Fit view']) {
+    const rect = namedButton(name).getBoundingClientRect();
+    expect(rect.left, name).toBeGreaterThanOrEqual(0);
+    expect(rect.right, name).toBeLessThanOrEqual(390);
+  }
+  for (const tab of host!.querySelectorAll<HTMLElement>('[role="tab"]')) {
+    expect(tab.getBoundingClientRect().right, tab.textContent!).toBeLessThanOrEqual(390);
+  }
+  namedButton('Edit').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+  expect(selectedTab()).toBe('Field');
+  expect(namedButton('Add source').getBoundingClientRect().right).toBeLessThanOrEqual(390);
 });
 
 test('the shell leaves the Cell diagram and Probe panel headings to their own styles', async () => {

@@ -40,6 +40,19 @@ code until each step lands.
   (`ViewRaster.insetRight`, zero when collapsed or below 901 px); `createViewTransform` derives `center`,
   which the CPU transform, overlays, pointer input and the WGSL twin (`v_css`, `v_world`, via the packed
   uniform) all use. Stills and exports build rasters without an inset and keep the window-centred framing.
+- **Shell** (`fx-4ck`; prototype lines 29-264). `ExplorerShell` (`app/explorer-shell.tsx`) lays out the stage,
+  a tool strip with a title card at the top left, a dock at the bottom left and the tabbed drawer. Below 901 px
+  the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode, scene, seed, Look
+  preset, recipes), Look, Layers, Motion, Field (analysis, output, threshold policy, and the Sources list under
+  the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then Engine). An inactive tab is
+  hidden, not unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its tab
+  forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock
+  holds Threshold with Auto level and the diagnostics line. Each control has one owner in `app/main-controls.ts`
+  (`ToolStrip`, `ThresholdDock`, `FieldPanel`, `LookPanel`, `LayersPanel`, `MotionPanel`). Hotkeys (one table,
+  `toolShortcuts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, Space Play/Pause, Ctrl/Cmd+Z and
+  Shift+Ctrl/Cmd+Z undo and redo; they ignore typing fields and a focused button. The toast (`useToast`) names
+  Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet (particles, looks, Zen,
+  export, split, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned Grid
   mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes, 1.8 to

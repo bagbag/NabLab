@@ -45,7 +45,6 @@
 }
 .main-controls.mc-scene-row,
 .main-controls .mc-scene-row,
-.main-controls .mc-action-row,
 .main-controls .mc-edit-row,
 .main-controls .mc-buttons,
 .main-controls .mc-parameter-row,
@@ -91,7 +90,6 @@
   gap: 0.25rem;
 }
 .main-controls .mc-scene-row > .mc-number,
-.main-controls .mc-action-row > .mc-number,
 .main-controls .mc-edit-row > .mc-number,
 .main-controls .mc-parameter-row > .mc-number {
   flex: 0 1 8rem;
@@ -101,6 +99,7 @@
   min-width: 0;
 }
 .main-controls .mc-number input.mc-range {
+  margin: 0;
   min-height: 1rem;
   height: 1rem;
   padding: 0;
@@ -125,9 +124,13 @@
   height: 1rem;
   flex: none;
 }
-.main-controls .mc-diagnostics {
+.main-controls.mc-dock-threshold {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.mc-diagnostics {
   display: block;
-  margin-top: 0.6rem;
   font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -135,24 +138,24 @@
 .main-controls .mc-explanation {
   flex-basis: 100%;
 }
-.main-controls.mc-field-panel {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
-}
-.main-controls fieldset {
-  min-width: 0;
-  margin: 0;
-  border: 1px solid var(--mc-border);
-  border-radius: 0.5rem;
-  padding: 0.7rem;
+.main-controls.mc-panel {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 1.1rem;
 }
-.main-controls legend {
-  font-weight: 600;
-  padding: 0 0.25rem;
+.main-controls .mc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.mc-group > h3 {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #7c8aa3;
 }
 .main-controls .mc-field-row {
   align-items: end;
@@ -190,9 +193,45 @@
   border-color: #a42e37 !important;
 }
 .main-controls .mc-layer-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.15rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+/* Switch rows, as in the prototype's Layers tab. The checkbox stays the control. */
+.main-controls .mc-layer-grid .mc-check {
+  gap: 0.75rem;
+  padding: 0 0.5rem;
+  border-radius: 0.5rem;
+  min-height: 2.4rem;
+}
+.main-controls .mc-layer-grid .mc-check:hover {
+  background: rgb(148 163 184 / 8%);
+}
+.main-controls .mc-layer-grid input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  width: 1.75rem;
+  height: 1rem;
+  border-radius: 0.5rem;
+  background: rgb(148 163 184 / 28%);
+  cursor: pointer;
+}
+.main-controls .mc-layer-grid input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 0.125rem;
+  left: 0.125rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: #e2e8f0;
+  transition: transform 0.12s;
+}
+.main-controls .mc-layer-grid input[type='checkbox']:checked {
+  background: var(--mc-accent);
+}
+.main-controls .mc-layer-grid input[type='checkbox']:checked::after {
+  transform: translateX(0.75rem);
 }
 .main-controls p,
 .main-controls small {
@@ -200,23 +239,11 @@
   line-height: 1.4;
 }
 @media (max-width: 700px) {
-  .main-controls.mc-field-panel {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .main-controls .mc-scene-row > .mc-control {
     flex: 1 1 9rem;
   }
-  .main-controls .mc-action-row {
-    align-items: end;
-  }
-  .main-controls .mc-action-row > .mc-buttons {
-    flex-wrap: wrap;
-  }
 }
 @media (max-width: 360px) {
-  .main-controls .mc-layer-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .main-controls .mc-buttons {
     gap: 0.25rem;
   }

@@ -88,16 +88,21 @@ export type SceneLookControlsProps = Readonly<{
   canRemix?: boolean;
   remixStatus?: string | null;
 }>;
-export type TopLevelToolbarProps = SceneLookControlsProps &
-  Readonly<{
-    diagnostics: Readonly<{
-      fps: number | null;
-      timings?: string;
-      status?: string;
-    }>;
-    toolAvailability?: (tool: MainWorkspace['tool']) => string | null;
-    children?: ComponentChildren;
+export type ToolStripProps = Readonly<{
+  workspace: MainWorkspace;
+  onIntent: MainControlsCallback;
+  busy?: boolean;
+  toolAvailability?: (tool: MainWorkspace['tool']) => string | null;
+  /** The history group, rendered last in the strip. */
+  children?: ComponentChildren;
+}>;
+export type DiagnosticsProps = Readonly<{
+  diagnostics: Readonly<{
+    fps: number | null;
+    timings?: string;
+    status?: string;
   }>;
+}>;
 export type FieldLookPanelProps = Readonly<{
   /** Current requested workspace; every emitted intent is based on this state. */
   workspace: MainWorkspace;
@@ -494,48 +499,84 @@ export function SceneLookControls({
     selectedReason && h('small', { class: 'mc-explanation', role: 'status' }, selectedReason),
   );
 }
-export function TopLevelToolbar(props: TopLevelToolbarProps) {
-  const { workspace: w, onIntent: emit, busy = false, diagnostics, toolAvailability } = props;
+export const toolLabels: Readonly<Record<MainWorkspace['tool'], string>> = {
+  pan: 'Pan',
+  edit: 'Edit',
+  inspect: 'Inspect',
+  point: 'Point probe',
+  line: 'Line probe',
+};
+/** One owner for the tool hotkeys: the strip badges them and the shell listens for them. */
+export const toolShortcuts: Readonly<Record<string, MainWorkspace['tool']>> = {
+  h: 'pan',
+  e: 'edit',
+  i: 'inspect',
+  p: 'point',
+  l: 'line',
+};
+const toolKey = (tool: MainWorkspace['tool']) =>
+  Object.entries(toolShortcuts)
+    .find(([, candidate]) => candidate === tool)![0]
+    .toUpperCase();
+
+/** The one pill over the stage: tools, transport, view and history; edit-only settings sit under it. */
+export function ToolStrip({
+  workspace: w,
+  onIntent: emit,
+  busy = false,
+  toolAvailability,
+  children,
+}: ToolStripProps) {
   const mode = w.experiments.active;
+  const keyed = (label: string, key: string, click: () => void, disabled: boolean, pressed?: boolean) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        disabled,
+        onClick: click,
+        'data-key': key,
+        'aria-label': label,
+        'aria-keyshortcuts': key,
+        ...(pressed === undefined ? {} : { 'aria-pressed': pressed }),
+      },
+      label,
+    );
   return h(
     'section',
-    { class: 'main-controls mc-toolbar', 'aria-label': 'Explorer controls' },
-    h(SceneLookControls, props),
+    { class: 'main-controls mc-strip', 'aria-label': 'Explorer controls' },
     h(
       'div',
-      { class: 'mc-action-row' },
+      { class: 'mc-strip-bar' },
       h(
         'div',
         { class: 'mc-buttons', role: 'group', 'aria-label': 'Interaction' },
-        ...(['pan', 'edit', 'inspect', 'point', 'line'] as const).map((tool) =>
-          (() => {
-            const label = {
-              pan: 'Pan',
-              edit: 'Edit',
-              inspect: 'Inspect',
-              point: 'Point probe',
-              line: 'Line probe',
-            }[tool];
-            const reason = toolAvailability?.(tool) ?? null;
-            return h(
-              'button',
-              {
-                type: 'button',
-                disabled: busy || reason !== null,
-                onClick: () => emit({ kind: 'tool', tool }),
-                'aria-pressed': w.tool === tool,
-                ...(reason ? { title: reason, 'aria-label': `${label}: ${reason}` } : {}),
-              },
-              label,
-            );
-          })(),
-        ),
+        ...(Object.keys(toolLabels) as MainWorkspace['tool'][]).map((tool) => {
+          const reason = toolAvailability?.(tool) ?? null;
+          return h(
+            'button',
+            {
+              type: 'button',
+              key: tool,
+              disabled: busy || reason !== null,
+              onClick: () => emit({ kind: 'tool', tool }),
+              'aria-pressed': w.tool === tool,
+              'data-key': toolKey(tool),
+              'aria-keyshortcuts': toolKey(tool),
+              // The badge is generated content, which would otherwise become part of the name.
+              'aria-label': reason ? `${toolLabels[tool]}: ${reason}` : toolLabels[tool],
+              ...(reason ? { title: reason } : {}),
+            },
+            toolLabels[tool],
+          );
+        }),
       ),
       h(
         'div',
         { class: 'mc-buttons', role: 'group', 'aria-label': 'Playback' },
-        button(
+        keyed(
           w.playback.playing ? 'Pause' : 'Play',
+          'Space',
           () => emit({ kind: 'playing', value: !w.playback.playing }),
           busy || mode === 'painted',
         ),
@@ -545,25 +586,29 @@ export function TopLevelToolbar(props: TopLevelToolbarProps) {
           () => emit({ kind: 'reset', mode }),
           busy,
         ),
+        h(Numeric, {
+          label: 'Speed',
+          value: w.playback.speed,
+          min: 0.1,
+          max: 3,
+          disabled: busy || mode === 'painted',
+          change: (value) => emit({ kind: 'speed', value }),
+        }),
       ),
-      h(Numeric, {
-        label: 'Speed',
-        value: w.playback.speed,
-        min: 0.1,
-        max: 3,
-        disabled: busy || mode === 'painted',
-        change: (value) => emit({ kind: 'speed', value }),
-      }),
-      h(Numeric, {
-        label: 'Zoom',
-        value: w.camera.zoom,
-        min: viewZoomRange.min,
-        max: viewZoomRange.max,
-        disabled: busy,
-        change: (value) => emit({ kind: 'zoom', value }),
-      }),
-      button('Fit view', () => emit({ kind: 'fit-camera' }), busy),
-      props.children,
+      h(
+        'div',
+        { class: 'mc-buttons', role: 'group', 'aria-label': 'View' },
+        h(Numeric, {
+          label: 'Zoom',
+          value: w.camera.zoom,
+          min: viewZoomRange.min,
+          max: viewZoomRange.max,
+          disabled: busy,
+          change: (value) => emit({ kind: 'zoom', value }),
+        }),
+        button('Fit view', () => emit({ kind: 'fit-camera' }), busy),
+      ),
+      children,
     ),
     w.tool === 'edit' &&
       h(
@@ -578,15 +623,22 @@ export function TopLevelToolbar(props: TopLevelToolbarProps) {
             change: (value) => emit({ kind: 'brush', value }),
           }),
       ),
-    h(
-      'div',
-      { class: 'mc-diagnostics', role: 'status', 'aria-live': 'off', 'aria-label': 'Diagnostics' },
-      diagnostics.fps === null || !Number.isFinite(diagnostics.fps)
-        ? 'FPS unavailable'
-        : `${formatSampleValue(diagnostics.fps)} FPS`,
-      diagnostics.timings && ` · ${diagnostics.timings}`,
-      diagnostics.status && ` · ${diagnostics.status}`,
-    ),
+  );
+}
+export function DiagnosticsReadout({ diagnostics }: Pick<DiagnosticsProps, 'diagnostics'>) {
+  return h(
+    'div',
+    {
+      class: 'main-controls mc-diagnostics',
+      role: 'status',
+      'aria-live': 'off',
+      'aria-label': 'Diagnostics',
+    },
+    diagnostics.fps === null || !Number.isFinite(diagnostics.fps)
+      ? 'FPS unavailable'
+      : `${formatSampleValue(diagnostics.fps)} FPS`,
+    diagnostics.timings && ` · ${diagnostics.timings}`,
+    diagnostics.status && ` · ${diagnostics.status}`,
   );
 }
 
@@ -676,29 +728,16 @@ function MotionControls({
       ),
   );
 }
-export function FieldLookPanel({
-  workspace: w,
-  displayWorkspace,
-  capturedControls,
-  capturedStatistics,
-  onIntent: emit,
-  outputs,
-  shadingAvailability,
-  rangeAvailability,
-  aggregate,
-  paintDataSamples,
-  busy = false,
-}: FieldLookPanelProps) {
+/** Values every Field/Look piece derives from the same workspace, so the pieces cannot disagree. */
+function panelModel(props: FieldLookPanelProps) {
+  const { workspace: w, displayWorkspace, capturedControls, capturedStatistics } = props;
   const mode = w.experiments.active,
     retained = w.modes[mode],
-    look = retained.look,
-    view = retained.primary,
-    scalarAggregate = w.experiments.scalarAggregate;
+    view = retained.primary;
   const policy = activeScalarPolicy(w);
   const displayPolicy = policy
     ? displayWorkspace.scalarPolicies.find((candidate) => sameOutput(candidate.output, policy.output))
     : undefined;
-  const effectivePolicy = displayPolicy ?? policy;
   const matchingControls =
     policy && capturedControls && sameOutput(capturedControls.identity.output, policy.output)
       ? capturedControls
@@ -715,25 +754,80 @@ export function FieldLookPanel({
         ? `Observed ${formatSampleValue(statistics.min)}–${formatSampleValue(statistics.max)} · ${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(matchingControls.identity.time)}`
         : `No valid samples · t=${formatSampleValue(matchingControls.identity.time)}`
       : '';
-  const changeLook = (changes: Partial<LookSettings>) =>
-    emit({ kind: 'look-settings', mode, look: { ...copyLook(look), ...changes } });
-  const changePolicy = (changes: Partial<ScalarOutputPolicy>) => {
-    if (policy) {
-      emit({ kind: 'scalar-policy', policy: { ...policy, ...changes } });
-    }
+  return {
+    mode,
+    retained,
+    look: retained.look,
+    view,
+    policy,
+    effectivePolicy: displayPolicy ?? policy,
+    capturedRange,
+    busy: props.busy ?? false,
+    scalarDisabled: (props.busy ?? false) || view.kind !== 'scalar',
+    // Numeric drafts belong to this mode/output, including when accepted values happen to match.
+    draftContext: `${mode}:${view.kind}:${JSON.stringify(view.output)}`,
+    changeLook: (changes: Partial<LookSettings>) =>
+      props.onIntent({
+        kind: 'look-settings',
+        mode,
+        look: { ...copyLook(retained.look), ...changes },
+      }),
+    changePolicy: (changes: Partial<ScalarOutputPolicy>) => {
+      if (policy) {
+        props.onIntent({ kind: 'scalar-policy', policy: { ...policy, ...changes } });
+      }
+    },
   };
-  const scalarDisabled = busy || view.kind !== 'scalar';
-  const selectedOutput = outputs.findIndex((choice) => sameOutput(choice.output, view.output));
-  const selectedShadingReason = shadingAvailability(look.shading, view.output);
-  // Numeric drafts belong to this mode/output, including when accepted values happen to match.
-  const draftContext = `${mode}:${view.kind}:${JSON.stringify(view.output)}`;
+}
+const group = (title: string, key: string, ...children: ComponentChildren[]) =>
+  h('section', { class: 'mc-group', key, 'aria-label': title }, h('h3', {}, title), ...children);
+
+/** Threshold and Auto level: the quick controls that live in the dock over the stage. */
+export function ThresholdDock(props: FieldLookPanelProps) {
+  const { onIntent: emit } = props;
+  const m = panelModel(props);
+  const { policy, effectivePolicy, busy } = m;
+  if (m.view.kind !== 'scalar' || !policy) {
+    return null;
+  }
   return h(
     'section',
-    { class: 'main-controls mc-field-panel', 'aria-label': 'Field settings and layers' },
+    { class: 'main-controls mc-dock-threshold', 'aria-label': 'Threshold', key: `dock:${m.draftContext}` },
+    h(Numeric, {
+      label: 'Threshold',
+      value: effectivePolicy!.threshold,
+      min: effectivePolicy!.bounds.min,
+      max: effectivePolicy!.bounds.max,
+      disabled: busy,
+      slider: true,
+      change: (threshold) => emit({ kind: 'scalar-threshold', output: policy.output, threshold }),
+    }),
+    check('Auto level', policy.autoThreshold, (autoThreshold) => m.changePolicy({ autoThreshold }), busy),
     h(
-      'fieldset',
-      { key: `field:${draftContext}` },
-      h('legend', {}, 'Field'),
+      'small',
+      {
+        class: 'mc-explanation',
+        style: { minHeight: '1em' },
+        'aria-label': m.capturedRange ? 'Captured scalar statistics' : undefined,
+      },
+      m.capturedRange || ' ',
+    ),
+  );
+}
+
+/** Field tab: the analysis grid, the combined output and the rest of the threshold policy. */
+export function FieldPanel(props: FieldLookPanelProps) {
+  const { workspace: w, onIntent: emit, outputs, rangeAvailability, aggregate, paintDataSamples } = props;
+  const m = panelModel(props);
+  const { mode, view, policy, effectivePolicy, busy } = m;
+  const scalarAggregate = w.experiments.scalarAggregate;
+  const selectedOutput = outputs.findIndex((choice) => sameOutput(choice.output, view.output));
+  return h(
+    'section',
+    { class: 'main-controls mc-panel', 'aria-label': 'Field settings', key: `field:${m.draftContext}` },
+    group(
+      'Field',
+      'field',
       h(
         'div',
         { class: 'mc-field-row' },
@@ -813,30 +907,19 @@ export function FieldLookPanel({
           disabled: busy,
           change: (samples) => emit({ kind: 'paint-grid-samples', samples }),
         }),
-      view.kind === 'scalar' &&
-        (policy
+    ),
+    view.kind === 'scalar' &&
+      group(
+        'Threshold policy',
+        'policy',
+        policy
           ? h(
               'div',
               { class: 'mc-threshold' },
-              h(Numeric, {
-                label: 'Threshold',
-                value: effectivePolicy!.threshold,
-                min: effectivePolicy!.bounds.min,
-                max: effectivePolicy!.bounds.max,
-                disabled: busy,
-                slider: true,
-                change: (threshold) => emit({ kind: 'scalar-threshold', output: policy.output, threshold }),
-              }),
-              check(
-                'Auto level',
-                policy.autoThreshold,
-                (autoThreshold) => changePolicy({ autoThreshold }),
-                busy,
-              ),
               select(
                 'Threshold range',
                 policy.rangeMode,
-                (rangeMode) => changePolicy({ rangeMode: rangeMode as ScalarOutputPolicy['rangeMode'] }),
+                (rangeMode) => m.changePolicy({ rangeMode: rangeMode as ScalarOutputPolicy['rangeMode'] }),
                 (
                   [
                     ['auto', 'Auto · useful range'],
@@ -853,7 +936,7 @@ export function FieldLookPanel({
               select(
                 'Auto rule',
                 policy.autoRule,
-                (autoRule) => changePolicy({ autoRule: autoRule as ScalarOutputPolicy['autoRule'] }),
+                (autoRule) => m.changePolicy({ autoRule: autoRule as ScalarOutputPolicy['autoRule'] }),
                 ['otsu', 'relative', 'zero'].map((rule) => option(rule, rule)),
                 busy,
               ),
@@ -864,7 +947,7 @@ export function FieldLookPanel({
                   min: 0,
                   max: 1,
                   disabled: busy,
-                  change: (autoFraction) => changePolicy({ autoFraction }),
+                  change: (autoFraction) => m.changePolicy({ autoFraction }),
                 }),
               h(Numeric, {
                 label: 'Averaging seconds',
@@ -872,7 +955,7 @@ export function FieldLookPanel({
                 min: 0,
                 max: 3,
                 disabled: busy,
-                change: (averagingSeconds) => changePolicy({ averagingSeconds }),
+                change: (averagingSeconds) => m.changePolicy({ averagingSeconds }),
               }),
               h(Bounds, {
                 label: 'Threshold bounds',
@@ -880,15 +963,6 @@ export function FieldLookPanel({
                 disabled: busy,
                 change: (bounds) => emit({ kind: 'scalar-bounds', output: policy.output, bounds }),
               }),
-              h(
-                'small',
-                {
-                  class: 'mc-explanation',
-                  style: { minHeight: '1em' },
-                  'aria-label': capturedRange ? 'Captured scalar statistics' : undefined,
-                },
-                capturedRange || '\u00a0',
-              ),
               h(
                 'div',
                 { class: 'mc-buttons' },
@@ -907,7 +981,7 @@ export function FieldLookPanel({
               select(
                 'Ambiguous cells (Marching squares only)',
                 policy.ambiguity,
-                (ambiguity) => changePolicy({ ambiguity: ambiguity as ScalarOutputPolicy['ambiguity'] }),
+                (ambiguity) => m.changePolicy({ ambiguity: ambiguity as ScalarOutputPolicy['ambiguity'] }),
                 [
                   option('center', 'Center value'),
                   option('high', 'Connect high corners'),
@@ -916,23 +990,47 @@ export function FieldLookPanel({
                 busy,
               ),
             )
-          : h('p', { role: 'status' }, 'No accepted scalar policy for this output.')),
-      mode === 'living' &&
-        w.tool === 'edit' &&
-        aggregate &&
-        scalarAggregate !== null &&
-        h(MotionControls, {
-          object: scalarAggregate,
-          motion: aggregate.memberMotion,
-          emit,
-          disabled: busy,
-        }),
-    ),
-    h(
-      'fieldset',
-      { key: `appearance:${draftContext}` },
-      h('legend', {}, 'Appearance and layers'),
-      view.kind !== 'scalar' && h('p', {}, 'Scalar appearance is retained for scalar views.'),
+          : h('p', { role: 'status' }, 'No accepted scalar policy for this output.'),
+      ),
+  );
+}
+
+/** Motion tab: how the members of the combined scene move. Engine-backed motion controls join it here. */
+export function MotionPanel(props: FieldLookPanelProps) {
+  const { workspace: w, onIntent: emit, aggregate } = props;
+  const m = panelModel(props);
+  const scalarAggregate = w.experiments.scalarAggregate;
+  return h(
+    'section',
+    { class: 'main-controls mc-panel', 'aria-label': 'Motion settings', key: `motion:${m.draftContext}` },
+    m.mode === 'living' && aggregate && scalarAggregate !== null
+      ? group(
+          'Members',
+          'members',
+          h(MotionControls, {
+            object: scalarAggregate,
+            motion: aggregate.memberMotion,
+            emit,
+            disabled: m.busy,
+          }),
+        )
+      : h('p', { class: 'mc-explanation' }, 'This scene has no member motion to set.'),
+  );
+}
+
+/** Look tab: how the field is drawn, grouped as in the prototype's Render / Palette / Contours. */
+export function LookPanel(props: FieldLookPanelProps) {
+  const { onIntent: emit, shadingAvailability } = props;
+  const m = panelModel(props);
+  const { look, view, retained, busy, scalarDisabled, changeLook } = m;
+  const selectedShadingReason = shadingAvailability(look.shading, view.output);
+  return h(
+    'section',
+    { class: 'main-controls mc-panel', 'aria-label': 'Look settings', key: `look:${m.draftContext}` },
+    view.kind !== 'scalar' && h('p', {}, 'Scalar appearance is retained for scalar views.'),
+    group(
+      'Render',
+      'render',
       select(
         'Shading',
         look.shading,
@@ -967,18 +1065,22 @@ export function FieldLookPanel({
         [option('validity', 'Color only'), option('magnitude', 'Color × magnitude')],
         scalarDisabled,
       ),
-      select(
-        'Color mixing',
-        look.mixMode,
-        (mixMode) => changeLook({ mixMode: mixMode as LookSettings['mixMode'] }),
-        sourceColorMixModes.map((mode) => option(mode, mode)),
-        scalarDisabled,
-      ),
+    ),
+    group(
+      'Palette',
+      'palette',
       select(
         'Scalar palette',
         look.palette,
         (palette) => changeLook({ palette }),
         grouped(fieldPalettes.map((palette) => ({ ...palette, group: palette.kind }))),
+        scalarDisabled,
+      ),
+      select(
+        'Color mixing',
+        look.mixMode,
+        (mixMode) => changeLook({ mixMode: mixMode as LookSettings['mixMode'] }),
+        sourceColorMixModes.map((mode) => option(mode, mode)),
         scalarDisabled,
       ),
       select(
@@ -1016,74 +1118,32 @@ export function FieldLookPanel({
           scalarDisabled,
         ),
       ),
-      h(
-        'div',
-        { class: 'mc-parameter-row' },
-        h(Numeric, {
-          label: 'Color boost',
-          value: look.colorBoost,
-          min: 0,
-          max: 1,
-          disabled: scalarDisabled,
-          change: (colorBoost) => changeLook({ colorBoost }),
-        }),
-        h(Numeric, {
-          label: 'Contour levels',
-          value: look.levelCount,
-          min: 2,
-          max: 16,
-          integer: true,
-          disabled: scalarDisabled,
-          change: (levelCount) => changeLook({ levelCount }),
-        }),
-        h(Numeric, {
-          label: 'Gradient arrow density',
-          value: look.arrowDensity,
-          min: 1,
-          max: 5,
-          integer: true,
-          disabled: scalarDisabled,
-          change: (arrowDensity) => changeLook({ arrowDensity }),
-        }),
-      ),
-      h(
-        'div',
-        { class: 'mc-layer-grid' },
-        check('Level contours', look.levels, (levels) => changeLook({ levels }), scalarDisabled),
-        check(
-          'Palette-colored levels',
-          look.coloredLevels,
-          (coloredLevels) => changeLook({ coloredLevels }),
-          scalarDisabled,
-        ),
-        check(
-          'Relief',
-          look.relief === true,
-          (relief) => changeLook({ relief }),
-          busy || !reliefApplies(look.shading, view.output),
-        ),
-        check('Bloom', look.bloom === true, (bloom) => changeLook({ bloom }), busy),
-        check('Gradient arrows', look.gradient, (gradient) => changeLook({ gradient }), scalarDisabled),
-        ...(
-          [
-            ['contour', 'Contour'],
-            ['grid', 'Grid'],
-            ['points', 'Point classes'],
-            ['values', 'Sample values'],
-            ['markers', 'Sources'],
-            ['orbitPaths', 'Orbit paths'],
-          ] as const
-        ).map(([key, label]) =>
-          check(
-            label,
-            look.overlays[key],
-            (value) => changeLook({ overlays: { ...look.overlays, [key]: value } }),
-            busy,
-          ),
-        ),
-        check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy),
-      ),
-      view.kind === 'velocity' &&
+      h(Numeric, {
+        label: 'Color boost',
+        value: look.colorBoost,
+        min: 0,
+        max: 1,
+        disabled: scalarDisabled,
+        change: (colorBoost) => changeLook({ colorBoost }),
+      }),
+    ),
+    group(
+      'Contours',
+      'contours',
+      h(Numeric, {
+        label: 'Contour levels',
+        value: look.levelCount,
+        min: 2,
+        max: 16,
+        integer: true,
+        disabled: scalarDisabled,
+        change: (levelCount) => changeLook({ levelCount }),
+      }),
+    ),
+    view.kind === 'velocity' &&
+      group(
+        'Velocity',
+        'velocity',
         h(
           'div',
           { class: 'mc-family', 'aria-label': 'Velocity appearance' },
@@ -1153,15 +1213,72 @@ export function FieldLookPanel({
             ),
           ),
         ),
-      view.kind === 'phase-density' &&
-        h(Bounds, {
-          label: 'Density bounds',
-          value: { min: view.densityBounds[0], max: view.densityBounds[1] },
-          nonnegative: true,
-          disabled: busy,
-          change: (bounds) =>
-            emit({ kind: 'view-appearance', binding: { ...view, densityBounds: [bounds.min, bounds.max] } }),
-        }),
+      ),
+    view.kind === 'phase-density' &&
+      h(Bounds, {
+        label: 'Density bounds',
+        value: { min: view.densityBounds[0], max: view.densityBounds[1] },
+        nonnegative: true,
+        disabled: busy,
+        change: (bounds) =>
+          emit({ kind: 'view-appearance', binding: { ...view, densityBounds: [bounds.min, bounds.max] } }),
+      }),
+  );
+}
+
+/** Layers tab: what is drawn over or with the field, one switch row each. */
+export function LayersPanel(props: FieldLookPanelProps) {
+  const { workspace: w, onIntent: emit } = props;
+  const m = panelModel(props);
+  const { look, view, busy, scalarDisabled, changeLook } = m;
+  return h(
+    'section',
+    { class: 'main-controls mc-panel', 'aria-label': 'Layers', key: `layers:${m.draftContext}` },
+    h(
+      'div',
+      { class: 'mc-layer-grid' },
+      check('Level contours', look.levels, (levels) => changeLook({ levels }), scalarDisabled),
+      check(
+        'Palette-colored levels',
+        look.coloredLevels,
+        (coloredLevels) => changeLook({ coloredLevels }),
+        scalarDisabled,
+      ),
+      check(
+        'Relief',
+        look.relief === true,
+        (relief) => changeLook({ relief }),
+        busy || !reliefApplies(look.shading, view.output),
+      ),
+      check('Bloom', look.bloom === true, (bloom) => changeLook({ bloom }), busy),
+      check('Gradient arrows', look.gradient, (gradient) => changeLook({ gradient }), scalarDisabled),
+      ...(
+        [
+          ['contour', 'Contour'],
+          ['grid', 'Grid'],
+          ['points', 'Point classes'],
+          ['values', 'Sample values'],
+          ['markers', 'Sources'],
+          ['orbitPaths', 'Orbit paths'],
+        ] as const
+      ).map(([key, label]) =>
+        check(
+          label,
+          look.overlays[key],
+          (value) => changeLook({ overlays: { ...look.overlays, [key]: value } }),
+          busy,
+        ),
+      ),
+      check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy),
     ),
+    h(Numeric, {
+      label: 'Gradient arrow density',
+      value: look.arrowDensity,
+      min: 1,
+      max: 5,
+      integer: true,
+      disabled: scalarDisabled,
+      change: (arrowDensity) => changeLook({ arrowDensity }),
+    }),
   );
 }

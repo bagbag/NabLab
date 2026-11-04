@@ -52,6 +52,11 @@ modules remain as references but are not a maintenance or compatibility target. 
 controller, typed session, mixed-field WebGPU worker, and worker-owned GPU rendering. Mounted browser tests
 cover real interactions including custom-code editing, painting/Undo, recording and recipe actions.
 
+The page is a full-window field with a tool strip (top left), a threshold dock (bottom left) and a tabbed
+drawer (Scene, Look, Layers, Motion, Field, X-ray). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line
+probe, Space Play/Pause, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo. Below 901 px the parts stack in page flow.
+The shell is described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
+
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
 

@@ -3,7 +3,19 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
 import type { EffectiveScalarControls } from '../../app/main-controller';
-import { FieldLookPanel, Numeric, TopLevelToolbar, type MainControlIntent } from '../../app/main-controls';
+import {
+  DiagnosticsReadout,
+  FieldPanel,
+  LayersPanel,
+  LookPanel,
+  MotionPanel,
+  Numeric,
+  SceneLookControls,
+  ThresholdDock,
+  ToolStrip,
+  toolShortcuts,
+  type MainControlIntent,
+} from '../../app/main-controls';
 import { copyLook } from '../../looks';
 import { defaultMainWorkspace, type MainWorkspace } from '../../model/field-workspace';
 import type { FieldGpuSummary } from '../../runtime/field-webgpu-queries';
@@ -59,27 +71,31 @@ function mount(
       h(
         'div',
         {},
-        h(TopLevelToolbar, {
+        h(SceneLookControls, {
           workspace: state,
           onIntent,
-          lookAvailability: (id) => (id === 'wave-phase' ? 'No compatible phase channel' : null),
+          lookAvailability: (id: string) => (id === 'wave-phase' ? 'No compatible phase channel' : null),
           paintPatterns: [
             { id: 'islands', name: 'Islands' },
             { id: 'saddle', name: 'Saddle' },
           ],
-          diagnostics: { fps: 59.123456, timings: 'compute 2.34 ms' },
         }),
-        h(FieldLookPanel, {
-          workspace: state,
-          displayWorkspace,
-          capturedControls,
-          capturedStatistics,
-          onIntent,
-          outputs: [{ label: 'Field', output: state.modes.living.primary.output }],
-          shadingAvailability: (shading) => (shading === 'phase' ? 'No compatible phase channel' : null),
-          rangeAvailability: () => null,
-          aggregate: { method: 'sum', memberMotion: { mode: 'still' } },
-        }),
+        h(ToolStrip, { workspace: state, onIntent }),
+        h(DiagnosticsReadout, { diagnostics: { fps: 59.123456, timings: 'compute 2.34 ms' } }),
+        ...[ThresholdDock, FieldPanel, LookPanel, LayersPanel, MotionPanel].map((Panel) =>
+          h(Panel, {
+            workspace: state,
+            displayWorkspace,
+            capturedControls,
+            capturedStatistics,
+            onIntent,
+            outputs: [{ label: 'Field', output: state.modes.living.primary.output }],
+            shadingAvailability: (shading: string) =>
+              shading === 'phase' ? 'No compatible phase channel' : null,
+            rangeAvailability: () => null,
+            aggregate: { method: 'sum', memberMotion: { mode: 'still' } },
+          }),
+        ),
       ),
       host!,
     );
@@ -422,13 +438,15 @@ test('controls update independently of the external canvas and expose edit tools
     expect(host!.querySelector('[aria-label="Diagnostics"]')?.textContent).toBe(
       '59.12 FPS · compute 2.34 ms',
     );
-    expect(host!.querySelector('[aria-label="Field settings and layers"]')).not.toBeNull();
+    for (const name of ['Field settings', 'Look settings', 'Layers', 'Motion settings']) {
+      expect(host!.querySelector(`[aria-label="${name}"]`), name).not.toBeNull();
+    }
   } finally {
     canvas.remove();
   }
 });
 
-test('320px viewport wraps toolbar and stacks visible Field/Look panels without horizontal overflow', () => {
+test('320px viewport wraps the strip and stacks every panel without horizontal overflow', () => {
   frame = document.createElement('iframe');
   frame.style.cssText = 'width:320px;height:1400px;border:0';
   document.body.append(frame);
@@ -437,11 +455,73 @@ test('320px viewport wraps toolbar and stacks visible Field/Look panels without 
   style.textContent = `${controlsCss}\nbody{margin:0;font:14px sans-serif;}`;
   owner.head.append(style);
   mount(initial(), owner);
-  const panel = host!.querySelector<HTMLElement>('.mc-field-panel')!;
-  expect(frame.contentWindow!.getComputedStyle(panel).gridTemplateColumns.split(' ')).toHaveLength(1);
+  const panel = host!.querySelector<HTMLElement>('[aria-label="Field settings"]')!;
+  expect(frame.contentWindow!.getComputedStyle(panel).flexDirection).toBe('column');
+  const beyond = Array.from(owner.body.querySelectorAll('*'))
+    .filter((element) => element.getBoundingClientRect().right > 320.5)
+    .map((element) => `${element.tagName}.${element.className} ${element.textContent?.slice(0, 20)}`);
+  expect(beyond).toEqual([]);
   expect(owner.documentElement.scrollWidth).toBeLessThanOrEqual(320);
   expect(host!.querySelector('[aria-label="Diagnostics"]')).not.toBeNull();
-  expect(panel.querySelectorAll('fieldset')).toHaveLength(2);
+  expect(panel.querySelectorAll('.mc-group').length).toBeGreaterThan(1);
+});
+
+test('the strip badges each tool hotkey, emits tool and transport intents, and Space is Play/Pause', async () => {
+  const { intents, update } = mount();
+  const strip = host!.querySelector<HTMLElement>('[aria-label="Explorer controls"]')!;
+  const tool = (name: string) =>
+    Array.from(strip.querySelectorAll('button')).find((button) => button.textContent === name)!;
+  expect(
+    Object.fromEntries(
+      ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe'].map((name) => [
+        name,
+        tool(name).getAttribute('data-key'),
+      ]),
+    ),
+  ).toEqual({ Pan: 'H', Edit: 'E', Inspect: 'I', 'Point probe': 'P', 'Line probe': 'L' });
+  expect(toolShortcuts).toEqual({ h: 'pan', e: 'edit', i: 'inspect', p: 'point', l: 'line' });
+  const play = strip.querySelector<HTMLElement>('[data-key="Space"]')!;
+  expect(play.textContent).toMatch(/^(Play|Pause)$/);
+  tool('Inspect').click();
+  play.click();
+  tool('Reset scene').click();
+  tool('Fit view').click();
+  expect(intents).toEqual([
+    { kind: 'tool', tool: 'inspect' },
+    { kind: 'playing', value: !initial().playback.playing },
+    { kind: 'reset', mode: 'living' },
+    { kind: 'fit-camera' },
+  ]);
+  update({ ...initial(), tool: 'inspect' });
+  expect(tool('Inspect').getAttribute('aria-pressed')).toBe('true');
+  expect(tool('Pan').getAttribute('aria-pressed')).toBe('false');
+});
+
+test('each control has one owner: Threshold only in the dock, layers only in Layers, Relief not in Look', () => {
+  mount();
+  const within = (name: string) => host!.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
+  const labels = (name: string) =>
+    Array.from(within(name).querySelectorAll('label'), (label) => label.textContent ?? '');
+  expect(host!.querySelectorAll('input[aria-label="Threshold slider"]')).toHaveLength(1);
+  expect(within('Threshold').querySelector('input[aria-label="Threshold slider"]')).not.toBeNull();
+  expect(labels('Field settings').some((text) => text.startsWith('Threshold range'))).toBe(true);
+  expect(labels('Field settings').some((text) => text.startsWith('Auto level'))).toBe(false);
+  for (const name of ['Relief', 'Bloom', 'Grid', 'Sample values', 'Cell diagram', 'Gradient arrows']) {
+    expect(
+      labels('Layers').some((text) => text.startsWith(name)),
+      name,
+    ).toBe(true);
+    expect(
+      labels('Look settings').some((text) => text.startsWith(name)),
+      name,
+    ).toBe(false);
+  }
+  for (const name of ['Shading', 'Scalar palette', 'Color range', 'Contour levels']) {
+    expect(
+      labels('Look settings').some((text) => text.startsWith(name)),
+      name,
+    ).toBe(true);
+  }
 });
 
 test('typing over a focused Numeric value replaces it instead of appending to the old text', async () => {

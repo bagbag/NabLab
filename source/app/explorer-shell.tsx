@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 import { createContext, type ComponentChildren, type RefObject } from 'preact';
-import { useId, useRef } from 'preact/hooks';
+import { useEffect, useId, useMemo, useRef } from 'preact/hooks';
 
 import type { ViewOcclusion } from './observe-view-raster';
 
@@ -23,28 +23,90 @@ export function floatingPanelOcclusion(panel: HTMLElement): ViewOcclusion {
   };
 }
 
+export type DrawerTab = Readonly<{ id: string; label: string; content: ComponentChildren }>;
+
+/** A short-lived message over the stage; `flash` replaces the current one and restarts the timer. */
+export function useToast(milliseconds = 1600) {
+  const message = useSignal<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flash = useMemo(
+    () => (text: string) => {
+      clearTimeout(timer.current);
+      message.value = text;
+      timer.current = setTimeout(() => {
+        message.value = null;
+      }, milliseconds);
+    },
+    [message, milliseconds],
+  );
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return { message: message.value, flash };
+}
+
+/** Title card: product name, scene and seed, as in the prototype. */
+export function SceneTitle({ scene, seed }: { scene: string; seed?: number }) {
+  return (
+    <div class='explorer-title'>
+      <h1>Field Explorer</h1>
+      <div class='explorer-title-scene'>{scene}</div>
+      {seed !== undefined && <div class='explorer-title-seed'>seed {seed}</div>}
+    </div>
+  );
+}
+
 /**
- * The full-window stage with one collapsible floating panel. Collapsing hides the body instead of unmounting
- * it: unmounting would end property gestures and drop the panels' local drafts. Alerts stay outside the body
- * so a collapsed panel cannot hide an error.
+ * The full-window stage with the tool strip and dock floating over it and one collapsible tabbed drawer.
+ * Collapsing hides the body instead of unmounting it, and so does every inactive tab: unmounting would end
+ * property gestures and drop the panels' local drafts. Alerts stay outside the body so a collapsed drawer
+ * cannot hide an error. Below 901 px the parts stack in normal flow (strip, stage, dock, drawer).
  */
 export function ExplorerShell({
   stage,
   alerts,
-  children,
+  strip,
+  dock,
+  tabs,
+  tab,
+  onTab,
+  toast,
 }: {
   stage: ComponentChildren;
   alerts?: ComponentChildren;
-  children: ComponentChildren;
+  strip: ComponentChildren;
+  dock?: ComponentChildren;
+  tabs: readonly DrawerTab[];
+  tab: string;
+  onTab: (id: string) => void;
+  toast?: string | null;
 }) {
   const collapsed = useSignal(false);
   const panel = useRef<HTMLElement>(null);
   const bodyId = useId();
+  const tabId = (id: string) => `${bodyId}-tab-${id}`;
+  const panelId = (id: string) => `${bodyId}-panel-${id}`;
+  const moveTab = (event: KeyboardEvent) => {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step && event.key !== 'Home' && event.key !== 'End') {
+      return;
+    }
+    event.preventDefault();
+    const at = tabs.findIndex((item) => item.id === tab);
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? tabs.length - 1
+          : (at + step + tabs.length) % tabs.length;
+    onTab(tabs[next].id);
+    document.getElementById(tabId(tabs[next].id))?.focus();
+  };
   return (
-    <main class='main-explorer'>
+    <main class='main-explorer' data-drawer={collapsed.value ? 'collapsed' : 'open'}>
       <section class='explorer-render-panel'>
         <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>
       </section>
+      <div class='explorer-strip-slot'>{strip}</div>
+      {dock && <div class='explorer-dock-slot'>{dock}</div>}
       <aside
         ref={panel}
         data-collapsed={collapsed.value}
@@ -52,9 +114,25 @@ export function ExplorerShell({
         aria-label='Field Explorer panel'
       >
         <header class='main-controls explorer-floating-panel-header'>
-          <h1>Field Explorer</h1>
+          <div role='tablist' aria-label='Panel sections' hidden={collapsed.value} onKeyDown={moveTab}>
+            {tabs.map((item) => (
+              <button
+                key={item.id}
+                type='button'
+                role='tab'
+                id={tabId(item.id)}
+                aria-selected={item.id === tab}
+                aria-controls={panelId(item.id)}
+                tabIndex={item.id === tab ? 0 : -1}
+                onClick={() => onTab(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
           <button
             type='button'
+            class='explorer-collapse'
             aria-expanded={!collapsed.value}
             aria-controls={bodyId}
             onClick={() => {
@@ -66,9 +144,23 @@ export function ExplorerShell({
         </header>
         <div class='explorer-floating-panel-alerts'>{alerts}</div>
         <div id={bodyId} class='explorer-floating-panel-body' hidden={collapsed.value}>
-          {children}
+          {tabs.map((item) => (
+            <div
+              key={item.id}
+              role='tabpanel'
+              id={panelId(item.id)}
+              aria-labelledby={tabId(item.id)}
+              class='explorer-tab-panel'
+              hidden={item.id !== tab}
+            >
+              {item.content}
+            </div>
+          ))}
         </div>
       </aside>
+      <div class='explorer-toast' aria-live='polite'>
+        {toast}
+      </div>
     </main>
   );
 }

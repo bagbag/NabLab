@@ -3,11 +3,17 @@ import { render } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import { sourceFormulas } from '../field';
-import { createLook } from '../looks';
+import { createLook, type FieldView } from '../looks';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
-import type { ArtContourMode, ProbeWorkspace, ViewBinding } from '../model/field-workspace';
+import type {
+  ArtContourMode,
+  MainWorkspace,
+  ProbeWorkspace,
+  ScalarOutputPolicy,
+  ViewBinding,
+} from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
 import type { ProbePoint } from '../model/scalar-probes';
 import { clampViewCenter, viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
@@ -19,13 +25,29 @@ import {
   ExplorerPanelContext,
   ExplorerShell,
   floatingPanelOcclusion,
+  SceneTitle,
+  useToast,
   XRayEngineSection,
+  type DrawerTab,
 } from './explorer-shell';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
 import { FieldProbePanel } from './field-probe-panel';
 import { GainProperty, gainRange } from './gain-property';
 import { MainController, initialMainRecipe } from './main-controller';
-import { activeScalarPolicy, FieldLookPanel, TopLevelToolbar, type OutputChoice } from './main-controls';
+import {
+  activeScalarPolicy,
+  DiagnosticsReadout,
+  FieldPanel,
+  LayersPanel,
+  LookPanel,
+  mainSceneCatalog,
+  MotionPanel,
+  SceneLookControls,
+  ThresholdDock,
+  ToolStrip,
+  toolShortcuts,
+  type OutputChoice,
+} from './main-controls';
 import { observeViewRaster } from './observe-view-raster';
 import { OrbitPathOverlay } from './orbit-path-overlay';
 import { planOrbitPaths, type PlannedOrbitPath } from './orbit-path-plan';
@@ -1340,6 +1362,8 @@ function MainExplorer({
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
   const comparisonAttach = useRef<Promise<void> | undefined>(undefined);
   const startupUnavailable = useSignal(false);
+  const tab = useSignal('look');
+  const { message: toast, flash } = useToast();
   useEffect(() => {
     let mounted = true;
     void controller.ready.catch((error: unknown) => {
@@ -1507,7 +1531,25 @@ function MainExplorer({
         return;
       }
     }
+    const before = controller.workspace.value;
     controller.handle(intent);
+    if (intent.kind === 'tool' && intent.tool !== before.tool) {
+      // The tool's own panel lives in a drawer tab; bring that tab forward (a collapsed drawer stays collapsed).
+      if (intent.tool === 'edit') {
+        tab.value = 'field';
+      } else if (intent.tool === 'inspect') {
+        tab.value = 'xray';
+      }
+    }
+    const message = {
+      playing: intent.kind === 'playing' && (intent.value ? 'Playing' : 'Paused'),
+      reset: intent.kind === 'reset' && (intent.mode === 'painted' ? 'Pattern reset' : 'Scene reset'),
+      'random-scene': 'Random scene',
+      scene: 'Scene loaded',
+    }[intent.kind as string];
+    if (message) {
+      flash(message);
+    }
   };
   useEffect(() => {
     if (comparisonBinding !== null && comparisonCanvas.value === null) {
@@ -1526,6 +1568,264 @@ function MainExplorer({
     handle = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(handle);
   }, [controller]);
+
+  const sceneName =
+    activeMode === 'painted'
+      ? `Painted · ${paintedPatterns.find((pattern) => pattern.id === workspace.modes.painted.preset)?.label ?? 'Pattern'}`
+      : provenance.kind === 'preset'
+        ? (mainSceneCatalog.find((scene) => scene.id === provenance.id)?.name ?? provenance.id)
+        : provenance.origin === 'imported'
+          ? 'Imported setup'
+          : 'Authored setup';
+  const busy = !controller.available.value;
+  const toolReason = (tool: MainWorkspace['tool']) => {
+    if (tool !== 'point' && tool !== 'line') {
+      return null;
+    }
+    if (controller.replacementPending.value) {
+      return 'Probe placement is unavailable while a replacement is pending.';
+    }
+    const selected = acceptedWorkspace.modes[activeMode].primary.output;
+    if (selected.kind !== 'scalar') {
+      return 'Choose an explicit scalar projection before placing probes.';
+    }
+    const available = commit?.outputs.some(
+      (candidate) => fieldRefKey(candidate.descriptor.ref) === fieldRefKey(selected),
+    );
+    return available ? null : 'The selected scalar output is not available in the accepted field.';
+  };
+  const undo = () => {
+    if (controller.canUndo) {
+      controller.undo();
+      flash('Undo');
+    }
+  };
+  const redo = () => {
+    if (controller.canRedo) {
+      controller.redo();
+      flash('Redo');
+    }
+  };
+  // The listener is installed once and reads the latest render's closures through this ref.
+  const keydown = useRef<(event: KeyboardEvent) => void>(() => {});
+  keydown.current = (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      target?.closest(
+        'input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]:not([contenteditable=false])',
+      )
+    ) {
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && key === 'z') {
+      event.preventDefault();
+      if (event.shiftKey) {
+        redo();
+      } else {
+        undo();
+      }
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    if (key === ' ') {
+      // On a focused button, tab or checkbox, Space belongs to its own activation.
+      if (!target?.closest('button, a[href], summary, [role=tab], input[type=checkbox], input[type=radio]')) {
+        event.preventDefault();
+        if (!busy && activeMode === 'living') {
+          void handleIntent({ kind: 'playing', value: !workspace.playback.playing });
+        }
+      }
+      return;
+    }
+    const tool = toolShortcuts[key];
+    if (tool && !busy && !toolReason(tool)) {
+      void handleIntent({ kind: 'tool', tool });
+    }
+  };
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => keydown.current(event);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
+
+  const panelProps = {
+    workspace,
+    displayWorkspace,
+    capturedControls,
+    capturedStatistics,
+    onIntent: handleIntent,
+    outputs: outputChoices(nodes),
+    shadingAvailability: (shading: FieldView, output: FieldRef) =>
+      shading === 'mix'
+        ? appearanceAvailability(commit?.outputs ?? [], output, 'sourceColors')
+        : shading === 'phase'
+          ? appearanceAvailability(commit?.outputs ?? [], output, 'wavePhase')
+          : null,
+    rangeAvailability: (range: ScalarOutputPolicy['rangeMode']) =>
+      ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null,
+    aggregate:
+      aggregate?.kind === 'group' && aggregate.aggregate?.kind === 'scalar'
+        ? { method: aggregate.aggregate.method, memberMotion: aggregate.memberMotion }
+        : undefined,
+    paintDataSamples:
+      branch?.kind === 'field' && branch.producer.kind === 'painted' ? branch.producer.samples : undefined,
+    busy,
+  };
+  const tabs: readonly DrawerTab[] = [
+    {
+      id: 'scene',
+      label: 'Scene',
+      content: (
+        <>
+          <SceneLookControls
+            workspace={workspace}
+            onIntent={handleIntent}
+            lookAvailability={lookAvailability}
+            paintPatterns={paintedPatterns.map((pattern) => ({ id: pattern.id, name: pattern.label }))}
+            canRemix={controller.canRemix}
+            remixStatus={controller.remixStatus.value}
+            busy={busy}
+          />
+          <section class='main-controls mc-group' aria-label='Recipes'>
+            <h3>Recipes</h3>
+            <RecipeOpen
+              getSnapshot={() => controller.snapshotForRecipe()}
+              onReplace={(document, nextWorkspace, activateCustomCode) =>
+                controller.replace(document, nextWorkspace, activateCustomCode)
+              }
+              onError={(message) => {
+                recipeError.value = message;
+              }}
+              locationHash={locationNavigation ? locationHash.value : undefined}
+              locationRevision={locationNavigation ? locationRevision.value : undefined}
+              intentRevision={recipeIntentRevision.value}
+              disabled={busy}
+            />
+            <RecipeActions
+              getSnapshot={() => controller.snapshotForRecipe()}
+              onError={(message) => {
+                recipeError.value = message;
+              }}
+              disabled={busy}
+            />
+          </section>
+        </>
+      ),
+    },
+    { id: 'look', label: 'Look', content: <LookPanel {...panelProps} /> },
+    { id: 'layers', label: 'Layers', content: <LayersPanel {...panelProps} /> },
+    { id: 'motion', label: 'Motion', content: <MotionPanel {...panelProps} /> },
+    {
+      id: 'field',
+      label: 'Field',
+      content: (
+        <>
+          <FieldPanel {...panelProps} />
+          {workspace.tool === 'edit' && (
+            <Sources
+              controller={controller}
+              nodes={nodes}
+              replacementPending={controller.replacementPending.value}
+              onIntent={markRecipeIntent}
+            />
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'xray',
+      label: 'X-ray',
+      content: (
+        <>
+          {workspace.tool === 'inspect' && (
+            <section class='explorer-panel' aria-label='Cell inspector'>
+              <h2>Cell inspector</h2>
+              {workspace.diagram && <CellDiagram cell={cell} />}
+              {cell ? (
+                <div>
+                  <p>
+                    {comparisonBinding && fieldRefKey(cell.output) === fieldRefKey(comparisonBinding.output)
+                      ? 'Comparison output'
+                      : 'Primary output'}{' '}
+                    · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
+                  </p>
+                  <p>
+                    Cell {cell.cell.join(', ')} · case {cell.observation.code}
+                    {' · threshold '}
+                    {formatSampleValue(cell.threshold)}
+                  </p>
+                  <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
+                  <p>{cell.observation.segmentCount} contour segments</p>
+                </div>
+              ) : (
+                <p>Select a cell.</p>
+              )}
+              <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
+                <FieldProbePanel
+                  probes={workspace.probes}
+                  pointReading={controller.pointReading.value}
+                  lineReading={controller.lineReading.value}
+                  pointHistory={controller.pointHistory.value}
+                  currentGeneration={commit?.generation ?? null}
+                  canCapture={controller.canCaptureProbes}
+                  onPointChange={(point) =>
+                    controller.setProbes({ ...controller.workspace.value.probes, point })
+                  }
+                  onLineChange={(line) =>
+                    controller.setProbes({ ...controller.workspace.value.probes, line })
+                  }
+                  onRecordingChange={(recording) =>
+                    controller.setProbes({ ...controller.workspace.value.probes, recording })
+                  }
+                  onCapture={() => controller.captureProbes()}
+                  onClear={() => controller.clearProbes()}
+                />
+              </fieldset>
+            </section>
+          )}
+          <XRayEngineSection>
+            <label>
+              Contours
+              <select
+                value={primary.kind === 'scalar' ? (primary.contourMode ?? 'field') : 'field'}
+                disabled={primary.kind !== 'scalar' || busy}
+                onChange={(event) =>
+                  controller.handle({
+                    kind: 'art-contour-mode',
+                    mode: event.currentTarget.value as ArtContourMode,
+                  })
+                }
+              >
+                <option value='field'>Field contours</option>
+                <option value='marching-squares'>Marching squares</option>
+              </select>
+            </label>
+            <RuntimeDiagnostics
+              value={commit?.diagnostics}
+              readback={controller.lastReadback.value}
+              gpu={{
+                supported: controller.gpuTimingSupported.value,
+                enabled: controller.gpuProfiling.value,
+                passes: [...controller.gpuPassTimings.value].map(([label, pass]) => ({
+                  label,
+                  milliseconds: pass.milliseconds,
+                  sequence: pass.sequence,
+                  time: pass.stamp.time,
+                })),
+                status: controller.gpuTimingStatus.value,
+                onToggle: (enabled) => controller.setGpuProfiling(enabled),
+              }}
+            />
+          </XRayEngineSection>
+        </>
+      ),
+    },
+  ];
 
   return startupUnavailable.value ? (
     <WebGpuRequired />
@@ -1574,184 +1874,46 @@ function MainExplorer({
           )}
         </>
       }
-    >
-      <TopLevelToolbar
-        workspace={workspace}
-        onIntent={handleIntent}
-        lookAvailability={lookAvailability}
-        paintPatterns={paintedPatterns.map((pattern) => ({ id: pattern.id, name: pattern.label }))}
-        canRemix={controller.canRemix}
-        remixStatus={controller.remixStatus.value}
-        toolAvailability={(tool) => {
-          if (tool !== 'point' && tool !== 'line') {
-            return null;
-          }
-          if (controller.replacementPending.value) {
-            return 'Probe placement is unavailable while a replacement is pending.';
-          }
-          const selected = acceptedWorkspace.modes[activeMode].primary.output;
-          if (selected.kind !== 'scalar') {
-            return 'Choose an explicit scalar projection before placing probes.';
-          }
-          const available = commit?.outputs.some(
-            (candidate) => fieldRefKey(candidate.descriptor.ref) === fieldRefKey(selected),
-          );
-          return available ? null : 'The selected scalar output is not available in the accepted field.';
-        }}
-        busy={!controller.available.value}
-        diagnostics={{
-          fps: controller.fps.value,
-          timings: commit
-            ? `${formatSampleValue(commit.diagnostics.updateMs)} ms/update${
-                controller.valueLabelCapture.value
-                  ? ` · values t=${formatSampleValue(controller.valueLabelCapture.value.time)}`
-                  : ''
-              }`
-            : undefined,
-          status: controller.status.value,
-        }}
-      >
-        <RecipeOpen
-          getSnapshot={() => controller.snapshotForRecipe()}
-          onReplace={(document, nextWorkspace, activateCustomCode) =>
-            controller.replace(document, nextWorkspace, activateCustomCode)
-          }
-          onError={(message) => {
-            recipeError.value = message;
-          }}
-          locationHash={locationNavigation ? locationHash.value : undefined}
-          locationRevision={locationNavigation ? locationRevision.value : undefined}
-          intentRevision={recipeIntentRevision.value}
-          disabled={!controller.available.value}
-        />
-        <RecipeActions
-          getSnapshot={() => controller.snapshotForRecipe()}
-          onError={(message) => {
-            recipeError.value = message;
-          }}
-          disabled={!controller.available.value}
-        />
-        <div class='mc-buttons' role='group' aria-label='Edit history'>
-          <button type='button' disabled={!controller.canUndo} onClick={() => controller.undo()}>
-            Undo
-          </button>
-          <button type='button' disabled={!controller.canRedo} onClick={() => controller.redo()}>
-            Redo
-          </button>
-        </div>
-      </TopLevelToolbar>
-      {workspace.tool === 'edit' && (
-        <Sources
-          controller={controller}
-          nodes={nodes}
-          replacementPending={controller.replacementPending.value}
-          onIntent={markRecipeIntent}
-        />
-      )}
-      {workspace.tool === 'inspect' && (
-        <section class='explorer-panel' aria-label='Cell inspector'>
-          <h2>Cell inspector</h2>
-          {workspace.diagram && <CellDiagram cell={cell} />}
-          {cell ? (
-            <div>
-              <p>
-                {comparisonBinding && fieldRefKey(cell.output) === fieldRefKey(comparisonBinding.output)
-                  ? 'Comparison output'
-                  : 'Primary output'}{' '}
-                · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
-              </p>
-              <p>
-                Cell {cell.cell.join(', ')} · case {cell.observation.code}
-                {' · threshold '}
-                {formatSampleValue(cell.threshold)}
-              </p>
-              <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
-              <p>{cell.observation.segmentCount} contour segments</p>
+      strip={
+        <>
+          <SceneTitle scene={sceneName} seed={provenance.kind === 'preset' ? provenance.seed : undefined} />
+          <ToolStrip workspace={workspace} onIntent={handleIntent} toolAvailability={toolReason} busy={busy}>
+            <div class='mc-buttons' role='group' aria-label='Edit history'>
+              <button type='button' disabled={!controller.canUndo} onClick={undo}>
+                Undo
+              </button>
+              <button type='button' disabled={!controller.canRedo} onClick={redo}>
+                Redo
+              </button>
             </div>
-          ) : (
-            <p>Select a cell.</p>
-          )}
-          <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
-            <FieldProbePanel
-              probes={workspace.probes}
-              pointReading={controller.pointReading.value}
-              lineReading={controller.lineReading.value}
-              pointHistory={controller.pointHistory.value}
-              currentGeneration={commit?.generation ?? null}
-              canCapture={controller.canCaptureProbes}
-              onPointChange={(point) => controller.setProbes({ ...controller.workspace.value.probes, point })}
-              onLineChange={(line) => controller.setProbes({ ...controller.workspace.value.probes, line })}
-              onRecordingChange={(recording) =>
-                controller.setProbes({ ...controller.workspace.value.probes, recording })
-              }
-              onCapture={() => controller.captureProbes()}
-              onClear={() => controller.clearProbes()}
-            />
-          </fieldset>
-        </section>
-      )}
-      <FieldLookPanel
-        workspace={workspace}
-        displayWorkspace={displayWorkspace}
-        capturedControls={capturedControls}
-        capturedStatistics={capturedStatistics}
-        onIntent={handleIntent}
-        outputs={outputChoices(nodes)}
-        shadingAvailability={(shading, output) =>
-          shading === 'mix'
-            ? appearanceAvailability(commit?.outputs ?? [], output, 'sourceColors')
-            : shading === 'phase'
-              ? appearanceAvailability(commit?.outputs ?? [], output, 'wavePhase')
-              : null
-        }
-        rangeAvailability={(range) =>
-          ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null
-        }
-        aggregate={
-          aggregate?.kind === 'group' && aggregate.aggregate?.kind === 'scalar'
-            ? { method: aggregate.aggregate.method, memberMotion: aggregate.memberMotion }
-            : undefined
-        }
-        paintDataSamples={
-          branch?.kind === 'field' && branch.producer.kind === 'painted' ? branch.producer.samples : undefined
-        }
-        busy={!controller.available.value}
-      />
-      <XRayEngineSection>
-        <label>
-          Contours
-          <select
-            value={primary.kind === 'scalar' ? (primary.contourMode ?? 'field') : 'field'}
-            disabled={primary.kind !== 'scalar' || !controller.available.value}
-            onChange={(event) =>
-              controller.handle({
-                kind: 'art-contour-mode',
-                mode: event.currentTarget.value as ArtContourMode,
-              })
-            }
-          >
-            <option value='field'>Field contours</option>
-            <option value='marching-squares'>Marching squares</option>
-          </select>
-        </label>
-        <RuntimeDiagnostics
-          value={commit?.diagnostics}
-          readback={controller.lastReadback.value}
-          gpu={{
-            supported: controller.gpuTimingSupported.value,
-            enabled: controller.gpuProfiling.value,
-            passes: [...controller.gpuPassTimings.value].map(([label, pass]) => ({
-              label,
-              milliseconds: pass.milliseconds,
-              sequence: pass.sequence,
-              time: pass.stamp.time,
-            })),
-            status: controller.gpuTimingStatus.value,
-            onToggle: (enabled) => controller.setGpuProfiling(enabled),
-          }}
-        />
-      </XRayEngineSection>
-    </ExplorerShell>
+          </ToolStrip>
+        </>
+      }
+      dock={
+        <>
+          <ThresholdDock {...panelProps} />
+          <DiagnosticsReadout
+            diagnostics={{
+              fps: controller.fps.value,
+              timings: commit
+                ? `${formatSampleValue(commit.diagnostics.updateMs)} ms/update${
+                    controller.valueLabelCapture.value
+                      ? ` · values t=${formatSampleValue(controller.valueLabelCapture.value.time)}`
+                      : ''
+                  }`
+                : undefined,
+              status: controller.status.value,
+            }}
+          />
+        </>
+      }
+      tabs={tabs}
+      tab={tab.value}
+      onTab={(id) => {
+        tab.value = id;
+      }}
+      toast={toast}
+    />
   );
 }
 

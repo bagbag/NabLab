@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { FieldLookPanel, TopLevelToolbar } from '../../app/main-controls';
+import { FieldPanel, ThresholdDock, ToolStrip } from '../../app/main-controls';
 import { createLook } from '../../looks';
 import { defaultMainWorkspace } from '../../model/field-workspace';
 import { createScene } from '../../scenes';
@@ -15,7 +15,7 @@ afterEach(() => {
   }
 });
 
-test('numeric fields stay compact in column panels while toolbar inputs retain useful width', () => {
+test('numeric fields stay compact in the dock while strip inputs retain useful width', () => {
   const look = createLook('color-field', createScene('droplets'));
   const workspace = defaultMainWorkspace(
     { painted: 'painted', living: 'living', scalarAggregate: 'field' },
@@ -28,28 +28,24 @@ test('numeric fields stay compact in column panels while toolbar inputs retain u
     h(
       'div',
       {},
-      h(TopLevelToolbar, {
-        workspace,
-        onIntent() {},
-        lookAvailability: () => null,
-        paintPatterns: [],
-        diagnostics: { fps: null },
-      }),
-      h(FieldLookPanel, {
-        workspace,
-        displayWorkspace: workspace,
-        onIntent() {},
-        outputs: [{ label: 'Field', output: workspace.modes.living.primary.output }],
-        shadingAvailability: () => null,
-        rangeAvailability: () => null,
-      }),
+      h(ToolStrip, { workspace, onIntent() {} }),
+      ...[ThresholdDock, FieldPanel].map((Panel) =>
+        h(Panel, {
+          workspace,
+          displayWorkspace: workspace,
+          onIntent() {},
+          outputs: [{ label: 'Field', output: workspace.modes.living.primary.output }],
+          shadingAvailability: () => null,
+          rangeAvailability: () => null,
+        }),
+      ),
     ),
     host,
   );
-  const threshold = host.querySelector<HTMLElement>('.mc-threshold .mc-number');
+  const threshold = host.querySelector<HTMLElement>('.mc-dock-threshold .mc-number');
   expect(threshold).not.toBeNull();
   expect(threshold!.getBoundingClientRect().height).toBeLessThan(80);
-  const toolbarInput = host.querySelector<HTMLElement>('.mc-action-row .mc-number input');
+  const toolbarInput = host.querySelector<HTMLElement>('.mc-strip .mc-number input');
   expect(toolbarInput).not.toBeNull();
   expect(toolbarInput!.getBoundingClientRect().width).toBeGreaterThan(80);
 });
