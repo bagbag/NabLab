@@ -45,7 +45,9 @@ code until each step lands.
   Auto starts at 100% and lowers only art sharpness to hold 60 fps, possibly below 50% (lead call awaiting
   ratification), with a lock at 100%; stills and exports use full quality. The modes are compared by
   experiment, and those with no real benefit are retired by the user on the evidence. Source colors and Wave
-  phase are Direct only for now. Detail and contour modes live in the Engine section of X-ray.
+  phase are Direct only for now. Detail and contour modes live in the Engine section of X-ray. Detail is a
+  session setting per view, sent to the worker and never saved in the document, recipes or undo; it defaults
+  to Direct until the A/B is judged (lead call awaiting ratification, `fx-re4.21`).
 - **Art contours** are user-selectable: Field contours (derived per pixel) or antialiased Marching squares.
   X-ray always shows real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
