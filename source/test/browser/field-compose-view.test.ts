@@ -395,6 +395,9 @@ function particled(
     look: { ...input.look, ...(on === undefined ? {} : { particles: on }) },
   };
 }
+function zoomed(input: FieldViewRequest, zoom: number): FieldViewRequest {
+  return { ...input, camera: { ...input.camera, zoom } };
+}
 async function particleRing() {
   const { ring, count, points, head } = renderer!.inspectParticles()!;
   const device = context!.device.gpu,
@@ -411,36 +414,128 @@ async function particleRing() {
   return { values, count, points, head };
 }
 
-test('a particle step follows the field gradient, turned by the swirl', async () => {
+test('a particle step follows the field gradient, turned by the swirl, at a length that divides by zoom', async () => {
   const { request, draw } = await setup();
-  for (let frame = 0; frame < 12; frame++) {
-    await draw(particled(request(false), frame / 60));
-  }
-  const { values, count, points, head } = await particleRing();
-  const swirl = Math.atan(0.8),
-    probe = 0.002;
-  let compared = 0,
-    moved = 0;
-  for (let id = 0; id < count; id++) {
-    const before = (id * points + ((head + points - 1) % points)) * 4,
-      after = (id * points + head) * 4;
-    if (values[after + 3] !== 2) {
-      continue;
+  for (const zoom of [1, 4]) {
+    for (let frame = 0; frame < 12; frame++) {
+      await draw(zoomed(particled(request(false), frame / 60), zoom));
     }
-    const [x, y] = [values[before], values[before + 1]];
-    const gx = (value(x + probe, y) - value(x - probe, y)) / (2 * probe),
-      gy = (value(x, y + probe) - value(x, y - probe)) / (2 * probe),
-      size = Math.hypot(gx, gy),
-      speed = (Math.min(1, (1.2 * size) / particleSpan) * 0.0065) / size,
-      vx = (gx * Math.cos(swirl) - gy * Math.sin(swirl)) * speed,
-      vy = (gx * Math.sin(swirl) + gy * Math.cos(swirl)) * speed;
-    expect(values[after] - x).toBeCloseTo(vx, 4);
-    expect(values[after + 1] - y).toBeCloseTo(vy, 4);
-    compared++;
-    moved += Math.hypot(vx, vy) > 1e-4 ? 1 : 0;
+    const { values, count, points, head } = await particleRing();
+    const swirl = Math.atan(0.8),
+      probe = 0.002 / zoom;
+    let compared = 0,
+      moved = 0;
+    for (let id = 0; id < count; id++) {
+      const before = (id * points + ((head + points - 1) % points)) * 4,
+        after = (id * points + head) * 4;
+      // Past 1, w counts the steps of the path.
+      if (values[after + 3] < 2) {
+        continue;
+      }
+      const [x, y] = [values[before], values[before + 1]];
+      const gx = (value(x + probe, y) - value(x - probe, y)) / (2 * probe),
+        gy = (value(x, y + probe) - value(x, y - probe)) / (2 * probe),
+        size = Math.hypot(gx, gy),
+        speed = (Math.min(1, (1.2 * size) / particleSpan) * (0.0065 / zoom)) / size,
+        vx = (gx * Math.cos(swirl) - gy * Math.sin(swirl)) * speed,
+        vy = (gx * Math.sin(swirl) + gy * Math.cos(swirl)) * speed;
+      expect(values[after] - x).toBeCloseTo(vx, 5);
+      expect(values[after + 1] - y).toBeCloseTo(vy, 5);
+      compared++;
+      moved += Math.hypot(vx, vy) > 1e-4 / zoom ? 1 : 0;
+    }
+    expect(compared).toBeGreaterThan(count / 2);
+    expect(moved).toBeGreaterThan(count / 4);
   }
-  expect(compared).toBeGreaterThan(count / 2);
-  expect(moved).toBeGreaterThan(count / 4);
+});
+
+test('particles spawn past the view edge, with the density inside the view kept', async () => {
+  const { request, draw } = await setup();
+  await draw(particled(request(false), 0));
+  const { values, count, points, head } = await particleRing();
+  let inside = 0,
+    outside = 0;
+  for (let id = 0; id < count; id++) {
+    const at = (id * points + head) * 4;
+    expect(values[at + 3]).toBe(1);
+    // The view covers 0 to 1 in x and y; 1.24 on each half extent reaches -0.12 to 1.12.
+    for (const axis of [values[at], values[at + 1]]) {
+      expect(axis).toBeGreaterThanOrEqual(-0.12);
+      expect(axis).toBeLessThanOrEqual(1.12);
+    }
+    const seen = [values[at], values[at + 1]].every((axis) => axis >= 0 && axis <= 1);
+    inside += seen ? 1 : 0;
+    outside += seen ? 0 : 1;
+  }
+  // 1400 over 1.54 times the area is about 909 in view, as 900 over the view was.
+  expect(inside).toBeGreaterThan(830);
+  expect(inside).toBeLessThan(990);
+  expect(outside).toBeGreaterThan(300);
+});
+
+// Particle 0 onward each get one newest segment across a grid of the view, so the ring holds only what a test sets.
+async function lightSegments(
+  request: (dither: boolean, raster?: number) => FieldViewRequest,
+  draw: (input: FieldViewRequest) => Promise<Uint8Array>,
+  zoom: number,
+  length: number,
+  w: number,
+) {
+  const raster = 1024,
+    frame = zoomed(particled(request(false, raster), 0), zoom);
+  await draw(frame);
+  const { ring, points, head } = renderer!.inspectParticles()!;
+  const lit = async (segments: boolean) => {
+    const data = new Float32Array(ring.size / 4);
+    for (let row = 0; row < 20 && segments; row++) {
+      for (let column = 0; column < 10; column++) {
+        const id = row * 10 + column,
+          x = 0.4 + column * 0.02 + ((id * 0.37) % 1) * 0.001,
+          y = 0.4 + row * 0.01 + ((id * 0.61) % 1) * 0.001,
+          newest = (id * points + head) * 4,
+          older = (id * points + ((head + points - 1) % points)) * 4;
+        data.set([x, y, 1, w], newest);
+        data.set([x - length, y, 1, w - 1], older);
+      }
+    }
+    context!.device.gpu.queue.writeBuffer(ring, 0, data);
+    return draw(frame);
+  };
+  const empty = await lit(false),
+    drawn = await lit(true);
+  let sum = 0;
+  drawn.forEach((byte, i) => {
+    sum += Math.abs(byte - empty[i]);
+  });
+  return sum;
+}
+
+test('a segment shorter than a full step on screen is dimmer, and a full step is as bright at every zoom', async () => {
+  const { request, draw } = await setup();
+  const wholes: number[] = [];
+  for (const zoom of [1, 4]) {
+    const full = 0.0065 / zoom,
+      whole = await lightSegments(request, draw, zoom, full, 40),
+      half = await lightSegments(request, draw, zoom, full / 2, 40);
+    expect(whole).toBeGreaterThan(0);
+    // Half the length lights half as many pixels, and dims them by half again.
+    expect(half / whole).toBeLessThan(0.35);
+    expect(half / whole).toBeGreaterThan(0.15);
+    wholes.push(whole);
+  }
+  // A full step spans the same CSS pixels at any zoom, so it fades by the same amount, which is not at all.
+  expect(wholes[1] / wholes[0]).toBeGreaterThan(0.8);
+  expect(wholes[1] / wholes[0]).toBeLessThan(1.25);
+});
+
+test('a particle fades in over its first 12 steps', async () => {
+  const { request, draw } = await setup();
+  const full = 0.0065,
+    grown = await lightSegments(request, draw, 1, full, 40),
+    twelve = await lightSegments(request, draw, 1, full, 13),
+    newborn = await lightSegments(request, draw, 1, full, 2);
+  expect(twelve / grown).toBeGreaterThan(0.9);
+  expect(newborn / grown).toBeLessThan(0.2);
 });
 
 test('particles step by simulation time: frame rate leaves trail length alone, and a pause stops them', async () => {

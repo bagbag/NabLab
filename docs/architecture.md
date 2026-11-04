@@ -22,14 +22,25 @@ below is reviewed design intent, validation-pending until the phase 1 proof; the
 code until each step lands.
 
 - **Separate art from analysis.** Art has its own field, so camera and DPR never change values or simulation.
-  The analysis grid owns marching squares, inspection and probes.
+  The analysis grid owns marching squares and inspection.
+- **Probes and recording** evaluate the field directly at their point, so panning never disturbs a measurement
+  and a probe works off-screen. They measure the exact field rather than what the grid sees (fx-re4.5).
+  Inspected cells keep an absolute address.
 - **Analysis grid.** Defined by a density, not a fixed N by N. Cells sit at fixed world positions, so a cell's
   value never depends on the camera. By default its range follows the view, recomputing on pan and zoom; a
-  toggle in the X-ray Engine section sizes it to the window as a fixed rectangle instead. Past a cell budget,
-  cell size doubles in whole steps (lead working choice). The range is runtime state derived in the worker,
-  never saved; only density and mode persist. Edit validation binds to the fixed statistics grid, so
-  acceptance never depends on the camera. Design validation-pending:
+  toggle in the X-ray Engine section fixes the range to the area zoom 1 shows in the current window, so
+  resizing moves only where the grid ends, never a value (fx-re4.7). Past a budget of about 2 million cells,
+  cell size doubles in whole steps (budget fx-re4.6; doubling is a lead working choice). The range is runtime
+  state derived in the worker, never saved; only density and mode persist. Edit validation binds to the fixed
+  statistics grid, so acceptance never depends on the camera. Design validation-pending:
   [review, addendum](history/field-explorer-v2-renderer-review.md).
+- **One update path** (fx-3ol). A playing or edited view never waits on the GPU, because Firefox answers GPU
+  completion on a fixed 100 ms timer. The CPU admits what it can know: document validity, compile, descriptor
+  limits and custom values it computed itself. Numeric results return only as observations, so a value past
+  the limits shows as unavailable pixels with a message, and Undo restores the picture. GPU validation errors
+  and device loss are the only GPU-side failure boundary. Paused inspection and probes may wait, since a
+  person asked. Stateful grid solvers need their own answer before they ship (fx-0ll). Strict admission below
+  is retired in slices.
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
   contours stay put under pan, zoom and resize.
 - **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
@@ -118,11 +129,16 @@ code until each step lands.
   renderer as view state: not saved, no undo, outside any candidate, and no GPU readback, so frames stay
   native. A compute pass samples the art program at four offsets from one call site and moves up the gradient
   at a fixed rate of simulation time, so trail length follows neither frame rate nor load, and a pause stops
-  them. They spawn in the visible world rectangle. Trails are world-space ribbons from a ring of 40 points, so
-  they stay on their path through pan and zoom; feedback raster was not built, at 236 MB per surface. Ribbons
-  draw in the scene frame without writing emission, so bloom sees only their brightness. Swirl is fixed at the
-  prototype's setting of 0.8, a turn of `atan(0.8)`, until `fx-afw`. Existing tracers keep RK4 and the rule
-  that analysis changes never alter tracer integration.
+  them. Direction is field-driven; step length and probe distance divide by camera zoom, so trails look the
+  same at every zoom. They spawn, and are killed, in the visible world rectangle grown by 24% on each half
+  extent (1.54 times the area, hence 1400 to keep the on-screen density of 900), so trails enter from past the
+  edge. A point's `w` is 0 unset, 1 start of a path, 1 + age after; a ribbon segment's alpha is scaled by
+  `min(1, CSS length / nominal CSS step)`, so stalled particles fade, and by `min(1, age / 12)` of its newer
+  point, so births fade in. Trails are world-space ribbons from a ring of 40 points, so they stay on their
+  path through pan and zoom; feedback raster was not built, at 236 MB per surface. Ribbons draw in the scene
+  frame without writing emission, so bloom sees only their brightness. Swirl is fixed at the prototype's
+  setting of 0.8, a turn of `atan(0.8)`, until `fx-afw`. Existing tracers keep RK4 and the rule that analysis
+  changes never alter tracer integration.
 - **Comparison.** Compare adds a second surface, B, beside the primary, A, each with its own renderer, binding
   and contour mode (`app/split-view.tsx`); B opens with A's shading and the other contour mode, so the first
   picture differs by that alone. Sources, simulation time, camera and Look stay linked, so a pan or zoom moves

@@ -5,10 +5,14 @@ import stepWgsl from '../fields/field-particles-step.wgsl?raw';
 import { composeSceneFormat } from './field-compose';
 import type { WebGpuContext } from './webgpu-context';
 
-const particleCount = 900,
+// 1400 is 900 times the 1.54 area the particles now spread over, which keeps the density inside the view.
+const particleCount = 1400,
   particlePoints = 40,
   stepsPerSecond = 60,
-  maxStepsPerDraw = 4;
+  maxStepsPerDraw = 4,
+  // World length of a step and of the gradient probe at zoom 1; both shrink with zoom to stay the same on screen.
+  stepWorld = 0.0065,
+  probeWorld = 0.002;
 
 export type FieldParticleInspection = Readonly<{
   ring: GPUBuffer;
@@ -24,11 +28,15 @@ export type FieldParticleInspection = Readonly<{
 export type FieldParticles = Readonly<{
   /** Compiles the step for this art program; a new program starts the particles over. */
   prepare(artCode: string, artLayout: GPUBindGroupLayout): Promise<void>;
-  /** Steps a fixed rate of simulation time, so trail length follows neither frame rate nor load. */
+  /**
+   * Steps a fixed rate of simulation time, so trail length follows neither frame rate nor load.
+   * `zoom` is the camera zoom, which scales the step and probe distance.
+   */
   advance(
     encoder: GPUCommandEncoder,
     artGroup: GPUBindGroup,
     time: number,
+    zoom: number,
     timestamps: () => GPUComputePassTimestampWrites | undefined,
   ): void;
   draw(pass: GPURenderPassEncoder): void;
@@ -109,6 +117,12 @@ export async function createFieldParticles(
     owed = 0,
     restart = false;
   const stats = { steps: 0, compiles: 0 };
+  const stepData = new ArrayBuffer(32),
+    stepWords = new Uint32Array(stepData),
+    stepFloats = new Float32Array(stepData),
+    ribbonData = new ArrayBuffer(16),
+    ribbonWords = new Uint32Array(ribbonData),
+    ribbonFloats = new Float32Array(ribbonData);
   return {
     stats,
     async prepare(artCode, artLayout) {
@@ -125,7 +139,7 @@ export async function createFieldParticles(
       program = artCode;
       restart = true;
     },
-    advance(encoder, artGroup, time, timestamps) {
+    advance(encoder, artGroup, time, zoom, timestamps) {
       // Time runs backwards only on a reset, whose field has nothing to do with the old trails.
       if (restart || last === undefined || time < last) {
         encoder.clearBuffer(ring.gpu);
@@ -142,11 +156,9 @@ export async function createFieldParticles(
       // A long stall drops its steps rather than running them all in one frame.
       owed -= whole;
       if (steps > 0) {
-        shared.device.gpu.queue.writeBuffer(
-          stepUniform.gpu,
-          0,
-          new Uint32Array([particleCount, particlePoints, head, steps, serial]),
-        );
+        stepWords.set([particleCount, particlePoints, head, steps, serial]);
+        stepFloats.set([stepWorld / zoom, probeWorld / zoom], 5);
+        shared.device.gpu.queue.writeBuffer(stepUniform.gpu, 0, stepData);
         serial = (serial + steps) >>> 0;
         const writes = timestamps();
         const pass = encoder.beginComputePass(writes ? { timestampWrites: writes } : {});
@@ -158,11 +170,9 @@ export async function createFieldParticles(
         head = (head + steps) % particlePoints;
         stats.steps += steps;
       }
-      shared.device.gpu.queue.writeBuffer(
-        ribbonUniform.gpu,
-        0,
-        new Uint32Array([particleCount, particlePoints, head, 0]),
-      );
+      ribbonWords.set([particleCount, particlePoints, head]);
+      ribbonFloats[3] = stepWorld / zoom;
+      shared.device.gpu.queue.writeBuffer(ribbonUniform.gpu, 0, ribbonData);
     },
     draw(pass) {
       pass.setPipeline(ribbon);

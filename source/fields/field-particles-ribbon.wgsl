@@ -1,10 +1,12 @@
 // Draws the particle ring as world-space ribbons, so a trail stays on its path through pan and zoom.
-struct ParticleRibbon { count: u32, points: u32, head: u32, }
+// step: world length of a full step at the current zoom. Point w is 0 unset, 1 start of a path, 1+age after.
+struct ParticleRibbon { count: u32, points: u32, head: u32, step: f32, }
 @group(3) @binding(2) var<uniform> particleRibbon: ParticleRibbon;
 @group(3) @binding(3) var<storage, read> particleRibbonRing: array<vec4<f32>>;
 
 const PARTICLE_FADE_PER_POINT = 0.915;
 const PARTICLE_OPACITY = 0.6;
+const PARTICLE_BIRTH_STEPS = 12.0;
 
 struct ParticleRibbonVertex {
   @builtin(position) position: vec4<f32>,
@@ -31,7 +33,7 @@ fn field_particle_ribbon_vertex(
   let to=v_css(b.xy);
   let delta=to-from_;
   let size=length(delta);
-  if(a.w==0.0 || b.w!=2.0 || !(size>0.0)) {
+  if(a.w==0.0 || b.w<2.0 || !(size>0.0)) {
     return ParticleRibbonVertex(vec4<f32>(2.0,2.0,0.0,1.0),0.0,vec4<f32>(0.0));
   }
   let normal=vec2<f32>(-delta.y,delta.x)/size;
@@ -39,7 +41,10 @@ fn field_particle_ribbon_vertex(
   let css=mix(from_,to,corner.x)+normal*corner.y*1.0;
   let warm=v_decode(vec3<f32>(255.0,236.0,226.0)/255.0);
   let cool=v_decode(vec3<f32>(214.0,232.0,255.0)/255.0);
-  let alpha=PARTICLE_OPACITY*pow(PARTICLE_FADE_PER_POINT,f32(segments-1u-segment));
+  // A stalled particle fades with its shortening steps, and a new one fades in over its first steps.
+  let reach=min(1.0,size/(particleRibbon.step*view.transform0.x));
+  let birth=min(1.0,(b.w-1.0)/PARTICLE_BIRTH_STEPS);
+  let alpha=PARTICLE_OPACITY*pow(PARTICLE_FADE_PER_POINT,f32(segments-1u-segment))*reach*birth;
   return ParticleRibbonVertex(v_ndc(css),corner.y,vec4<f32>(select(cool,warm,b.z>=0.0),alpha));
 }
 @fragment
