@@ -1535,13 +1535,10 @@ function MainExplorer({
     controller.handle(intent);
     if (intent.kind === 'tool' && intent.tool !== before.tool) {
       // The tool's own panel lives in a drawer tab; bring that tab forward (a collapsed drawer stays collapsed).
-      // Not while focus is in the drawer: hiding the focused control's tab would drop focus to the page.
-      if (!globalThis.document.activeElement?.closest('.explorer-floating-panel')) {
-        if (intent.tool === 'edit') {
-          tab.value = 'field';
-        } else if (intent.tool === 'inspect') {
-          tab.value = 'xray';
-        }
+      if (intent.tool === 'edit') {
+        tab.value = 'field';
+      } else if (intent.tool === 'inspect') {
+        tab.value = 'xray';
       }
     }
     const message = {

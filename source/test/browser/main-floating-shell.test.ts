@@ -304,17 +304,37 @@ test('a held Space toggles playback once, not on every key repeat', async () => 
   expect(controller.workspace.value.playback.playing).toBe(true);
 });
 
-test('a tool hotkey with focus inside the drawer keeps that focus', async () => {
+test('a tool hotkey brings its tab forward after a tab click and leaves focus on the clicked tab', async () => {
   const { controller } = await mount();
-  const layers = host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-layers"]')!;
-  layers.click();
+  const tabButton = (name: string) =>
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find((tab) => tab.textContent === name)!;
+  tabButton('Layers').click();
   await expect.poll(() => selectedTab()).toBe('Layers');
-  const box = visiblePanel().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-  box.focus();
+  tabButton('Layers').focus();
+  await userEvent.keyboard('e');
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+  await expect.poll(() => selectedTab()).toBe('Field');
+  expect(visiblePanel().contains(host!.querySelector('[aria-label="Sources"]'))).toBe(true);
+  expect(document.activeElement).toBe(tabButton('Layers'));
+
+  tabButton('Look').click();
+  await expect.poll(() => selectedTab()).toBe('Look');
+  tabButton('Look').focus();
   await userEvent.keyboard('i');
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
-  expect(selectedTab()).toBe('Layers');
-  expect(document.activeElement).toBe(box);
+  await expect.poll(() => selectedTab()).toBe('X-ray');
+  expect(visiblePanel().contains(host!.querySelector('[aria-label="Cell inspector"]'))).toBe(true);
+});
+
+test('a tool hotkey from a control in a tab that it hides moves focus to the new tab button', async () => {
+  const { controller } = await mount();
+  host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-layers"]')!.click();
+  await expect.poll(() => selectedTab()).toBe('Layers');
+  visiblePanel().querySelector<HTMLInputElement>('input[type="checkbox"]')!.focus();
+  await userEvent.keyboard('i');
+  await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
+  await expect.poll(() => selectedTab()).toBe('X-ray');
+  expect(document.activeElement).toBe(host!.querySelector('[role="tab"][aria-selected="true"]'));
 });
 
 test('Ctrl+Z and Ctrl+Shift+Z undo and redo an added source, with the toast and buttons in step', async () => {

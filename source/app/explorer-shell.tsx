@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 import { createContext, type ComponentChildren, type RefObject } from 'preact';
-import { useEffect, useId, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { ViewOcclusion } from './observe-view-raster';
 
@@ -84,6 +84,14 @@ export function ExplorerShell({
   const bodyId = useId();
   const tabId = (id: string) => `${bodyId}-tab-${id}`;
   const panelId = (id: string) => `${bodyId}-panel-${id}`;
+  // A tab switch from outside the drawer (a hotkey) can hide the focused control; focus would fall to the
+  // page, so it moves to the new tab's button instead. Runs before the browser drops focus from hidden content.
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (focused?.closest('[role=tabpanel][hidden]')) {
+      document.getElementById(tabId(tab))?.focus();
+    }
+  }, [tab]);
   const moveTab = (event: KeyboardEvent) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (!step && event.key !== 'Home' && event.key !== 'End') {
