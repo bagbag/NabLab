@@ -390,7 +390,8 @@ test('no level line where a min seam peaks just under the level', async () => {
 });
 
 test('no level line where a plateau beside a slope stays just under the level', async () => {
-  const flat = { ...blob('flat', 0.5, { ...blobShape, gain: 0 }), offset: 0.5 };
+  // A blob this wide reads 0.5 over the frame, flat to well under a level gap.
+  const flat = blob('flat', 0.5, { ...blobShape, size: 1000, gain: 0.5 });
   const s = await setup('min', [0.5], blobShape, [flat]);
   // The blob falls below 0.5 at a kink, so slope is steep right beside a plateau at 0.5. Levels: 0.254 and 0.508.
   const input = {
@@ -401,6 +402,16 @@ test('no level line where a plateau beside a slope stays just under the level', 
   const read = await pixels(s.texture);
   const background = read(0, 0);
   const kink = blobSize * Math.sqrt(Math.LN2);
+  const heat = { ...input, look: { ...input.look, shading: 'heatmap', levels: false } } as FieldViewRequest;
+  await s.renderer.render(s.root, heat, () => s.texture.gpu);
+  const heated = await pixels(s.texture);
+  const { rgba } = fieldPalette(heat.look.palette);
+  const plateauEntry = Math.round((0.5 / 0.762) * 255);
+  // The plateau exists: it reads 0.5, flat across its center, rather than the empty field.
+  expect(heated(64, 64)).toEqual(heated(64 + 20, 64));
+  for (const channel of [0, 1, 2]) {
+    expect(Math.abs(heated(64, 64)[channel] - rgba[plateauEntry * 4 + channel])).toBeLessThanOrEqual(3);
+  }
   let inspected = 0;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -446,6 +457,36 @@ test('a threshold line fades as the slope nears the Float32 floor', async () => 
       const color = read(x, y);
       expect(isContour(color)).toBe(false);
       if (color[1] > background[1] + 10) {
+        partial++;
+      }
+    }
+  }
+  expect(partial).toBeGreaterThan(0);
+});
+
+test('a level line fades as the slope nears the Float32 floor', async () => {
+  const shape = { ...blobShape, size: 0.2 };
+  const s = await setup('sum', [0.5], shape);
+  const level = 1e-29,
+    spacing = 1e-27;
+  // One level on the far tail, and spaced widely enough that the merge fade leaves it alone.
+  const input = {
+    ...s.request(0.5, { ...plainLevels, levelCount: 2 }),
+    camera: { x: 0.5, y: 0.5, zoom: 0.25 },
+    colorBounds: { min: level - spacing, max: level + 2 * spacing },
+  };
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const background = read(0, 0);
+  const fullLine = Math.round(
+    encode(decode(background[1] / 255) + (decode(245 / 255) - decode(background[1] / 255)) * 0.6) * 255,
+  );
+  let partial = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const green = read(x, y)[1];
+      expect(green).toBeLessThan(fullLine - 5);
+      if (green > background[1] + 10) {
         partial++;
       }
     }
@@ -535,15 +576,66 @@ async function setupPainted(values: readonly number[]) {
   return { root, request, texture, renderer };
 }
 
-test('no line along a paint edge whose values stay above the threshold', async () => {
+/** Pixels whose fine-derivative quad holds both inside and outside the paint frame. */
+function inValidityStrip(input: FieldViewRequest, x: number, y: number) {
+  const inside = (px: number, py: number) => {
+    const world = worldOf(input, px, py);
+    return world.x >= 0 && world.x <= 1 && world.y >= 0 && world.y <= 1;
+  };
+  const left = x & ~1,
+    top = y & ~1;
+  const states = [inside(left, top), inside(left + 1, top), inside(left, top + 1), inside(left + 1, top + 1)];
+  return states.includes(true) && states.includes(false);
+}
+const withoutOverlay = (input: FieldViewRequest): FieldViewRequest => ({
+  ...input,
+  look: { ...input.look, overlays: { ...input.look.overlays, contour: false } },
+});
+
+test('no line, not even partial, along a paint edge that no value crosses', async () => {
   const s = await setupPainted([0.3, 0.3, 0.1, 0.1]);
-  await s.renderer.render(s.root, s.request(0.099), () => s.texture.gpu);
+  const input = s.request(0.1);
+  await s.renderer.render(s.root, withoutOverlay(input), () => s.texture.gpu);
+  const plain = await pixels(s.texture);
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
   const read = await pixels(s.texture);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      expect(isContour(read(x, y))).toBe(false);
+      expect(read(x, y)).toEqual(plain(x, y));
     }
   }
+});
+
+test('a line stops short of a pixel quad that straddles the paint edge, whose slope is unknown', async () => {
+  // At threshold 0 the line meets the frame where its values, and so the zeros beyond the frame, match the
+  // threshold: the quad's slope points along the edge and both gate samples stay inside.
+  const s = await setupPainted([-1, -1, 1, 1]);
+  const input = s.request(0);
+  await s.renderer.render(s.root, withoutOverlay(input), () => s.texture.gpu);
+  const plain = await pixels(s.texture);
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  let strip = 0,
+    lineBesideStrip = 0;
+  for (let y = 2; y < size - 3; y++) {
+    for (let x = 2; x < size - 3; x++) {
+      if (!inValidityStrip(input, x, y)) {
+        continue;
+      }
+      strip++;
+      expect(read(x, y)).toEqual(plain(x, y));
+      for (const [nx, ny] of [
+        [x - 2, y],
+        [x, y - 2],
+      ]) {
+        if (!inValidityStrip(input, nx, ny) && isContour(read(nx, ny))) {
+          lineBesideStrip++;
+        }
+      }
+    }
+  }
+  expect(strip).toBeGreaterThan(100);
+  expect(lineBesideStrip).toBeGreaterThan(0);
 });
 
 test('a painted saddle draws its threshold lines only on the real crossings', async () => {
@@ -556,9 +648,9 @@ test('a painted saddle draws its threshold lines only on the real crossings', as
     for (let x = 0; x < size; x++) {
       if (isContour(read(x, y))) {
         const world = worldOf(input, x, y);
-        // Bilinear [0, 1, 1, 0] is 0.5 exactly on x = 0.5 and y = 0.5; reach adds up to 2.75 device px.
+        // Bilinear [0, 1, 1, 0] is 0.5 exactly on x = 0.5 and y = 0.5; a fully covered pixel sits within half a width.
         const nearest = Math.min(Math.abs(world.x - 0.5), Math.abs(world.y - 0.5));
-        expect(nearest * size * 0.5).toBeLessThanOrEqual(4);
+        expect(nearest * size * 0.5).toBeLessThanOrEqual(2);
         lit++;
       }
     }
