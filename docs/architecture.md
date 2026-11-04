@@ -112,7 +112,8 @@ code until each step lands.
   tolerance above the 18 ms measured at low load). Load, Chromium only: the p95 interval between
   `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even
   an empty submit reads about 105 ms and spans arrive only rarely, so presented frames are its only measure
-  until spans prove reliable.
+  until spans prove reliable. Presenting between ticks, so slower speeds stay smooth and 120 Hz gets used, is
+  ruled and follows the proof (`fx-sqi.1`).
 - **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per
   renderer as view state: not saved, no undo, outside any candidate, and no GPU readback, so frames stay
   native. A compute pass samples the art program at four offsets from one call site and moves up the gradient
