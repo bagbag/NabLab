@@ -47,14 +47,19 @@ code until each step lands.
   under the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then Engine). An inactive
   tab is hidden, not unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its
   tab forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the
-  dock holds Threshold with Auto level and the diagnostics line. Each control has one owner in
-  `app/main-controls.ts` (`ToolStrip`, `ThresholdDock`, `FieldPanel`, `LookPanel`, `LayersPanel`,
-  `MotionPanel`). Hotkeys (one table, `toolShortcuts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe,
-  F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo; they ignore key repeats and
-  typing fields (text and number inputs, selects, textareas); Space also yields to a focused button, tab or
-  checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves to the new
-  tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. Controls for
-  engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not disabled.
+  dock holds Threshold with Auto level and the diagnostics line. `MainExplorer` (`app/main-explorer.tsx`)
+  composes it; each control has one owner file in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx`
+  (`ThresholdDock`, `DiagnosticsReadout`), `scene-look-controls.tsx`, `look-panel.tsx`, `layers-panel.tsx`,
+  `motion-panel.tsx`, `field-panel.tsx`, with the shared form fields in `control-fields.tsx`, the intent
+  contract and `panelModel` in `main-controls.ts`, the stage in `canvas-stage.tsx` (`CanvasStage`, gesture
+  state in `spatial-canvas-gesture.ts`) and the Sources list in `sources.tsx`. Hotkeys (one table,
+  `toolShortcuts`, and the listener, `useExplorerHotkeys`, in `app/explorer-hotkeys.ts`): H Pan, E Edit, I
+  Inspect, P Point probe, L Line probe, F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo
+  and redo; they ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also
+  yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused
+  control, focus moves to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads
+  and Undo/Redo. Controls for engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not
+  disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned
   Grid mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes,

@@ -15,7 +15,7 @@ import {
 import type { FieldEditOperation } from '../model/field-edits';
 import type { FlowTracerDefinition } from '../model/flow-field';
 import { formatSampleValue } from '../visuals';
-import { focusedSelectValue, parseControlNumber } from './main-controls';
+import { focusedSelectValue, parseControlNumber } from './control-fields';
 
 import './field-family-editors.css';
 

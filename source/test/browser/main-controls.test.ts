@@ -2,20 +2,17 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
+import { Numeric } from '../../app/control-fields';
+import { toolShortcuts } from '../../app/explorer-hotkeys';
+import { FieldPanel } from '../../app/field-panel';
+import { LayersPanel } from '../../app/layers-panel';
+import { LookPanel } from '../../app/look-panel';
 import type { EffectiveScalarControls } from '../../app/main-controller';
-import {
-  DiagnosticsReadout,
-  FieldPanel,
-  LayersPanel,
-  LookPanel,
-  MotionPanel,
-  Numeric,
-  SceneLookControls,
-  ThresholdDock,
-  ToolStrip,
-  toolShortcuts,
-  type MainControlIntent,
-} from '../../app/main-controls';
+import type { MainControlIntent } from '../../app/main-controls';
+import { MotionPanel } from '../../app/motion-panel';
+import { SceneLookControls } from '../../app/scene-look-controls';
+import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
+import { ToolStrip } from '../../app/tool-strip';
 import { copyLook } from '../../looks';
 import { defaultMainWorkspace, type MainWorkspace } from '../../model/field-workspace';
 import type { FieldGpuSummary } from '../../runtime/field-webgpu-queries';

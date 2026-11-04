@@ -3,7 +3,11 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
 import { ExplorerShell, SceneTitle } from '../../app/explorer-shell';
-import { FieldPanel, LayersPanel, LookPanel, ThresholdDock, ToolStrip } from '../../app/main-controls';
+import { FieldPanel } from '../../app/field-panel';
+import { LayersPanel } from '../../app/layers-panel';
+import { LookPanel } from '../../app/look-panel';
+import { ThresholdDock } from '../../app/threshold-dock';
+import { ToolStrip } from '../../app/tool-strip';
 import { createLook } from '../../looks';
 import { defaultMainWorkspace } from '../../model/field-workspace';
 import { createScene } from '../../scenes';

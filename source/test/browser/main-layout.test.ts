@@ -1,7 +1,9 @@
 import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { FieldPanel, ThresholdDock, ToolStrip } from '../../app/main-controls';
+import { FieldPanel } from '../../app/field-panel';
+import { ThresholdDock } from '../../app/threshold-dock';
+import { ToolStrip } from '../../app/tool-strip';
 import { createLook } from '../../looks';
 import { defaultMainWorkspace } from '../../model/field-workspace';
 import { createScene } from '../../scenes';
