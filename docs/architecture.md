@@ -36,7 +36,10 @@ code until each step lands.
   (lead working choice, told to the user). The drawer floats, so it does not rescale the world. While it is
   open and floating, the view centres the scene in the free area beside it at the same scale, as the prototype
   does; collapsing moves the scene back. The shift lives in the view, so the saved camera carries no panel
-  state.
+  state. Mechanism: the stage observer measures how far the panel's left edge reaches into the stage
+  (`ViewRaster.insetRight`, zero when collapsed or below 901 px); `createViewTransform` derives `center`,
+  which the CPU transform, overlays, pointer input and the WGSL twin (`v_css`, `v_world`, via the packed
+  uniform) all use. Stills and exports build rasters without an inset and keep the window-centred framing.
 - **Detail** selects the art field: direct fragment evaluation, a scaled texture (Auto, 100, 75, 50) or a
   grid, which reads the analysis grid rather than a second evaluator (lead default awaiting ratification).
   Auto starts at 100% and lowers only art sharpness to hold 60 fps, possibly below 50% (lead call awaiting

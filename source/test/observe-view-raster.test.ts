@@ -49,7 +49,22 @@ function setup() {
       ],
       observer as unknown as ResizeObserver,
     );
-  return { deliver, stop, values, observer, queries, resizeListeners, dprChanged: () => change() };
+  const deliverPanel = (target: HTMLElement) =>
+    callback(
+      [{ target, contentRect: { width: 1, height: 1 } } as unknown as ResizeObserverEntry],
+      observer as unknown as ResizeObserver,
+    );
+  return {
+    element,
+    deliverPanel,
+    deliver,
+    stop,
+    values,
+    observer,
+    queries,
+    resizeListeners,
+    dprChanged: () => change(),
+  };
 }
 
 test('device-pixel measurement is immutable and never reconstructed from exposed DPR', () => {
@@ -78,4 +93,24 @@ test('DPR-only fallback changes rearm resolution observation and cleanup prevent
   const count = result.values.length;
   result.deliver(400, { inlineSize: 500, blockSize: 287 });
   expect(result.values).toHaveLength(count);
+});
+
+test('an occluding panel contributes its inset, and its size changes re-emit without a stage resize', () => {
+  const result = setup();
+  let covered = 400;
+  const panel = {} as HTMLElement;
+  const stop = observeViewRaster(result.element, (value) => result.values.push(value), {
+    element: panel,
+    insetRight: () => covered,
+  });
+  result.deliver(1600, { inlineSize: 1600, blockSize: 459 });
+  expect(result.values.at(-1)).toMatchObject({ cssWidth: 1600, insetRight: 400 });
+  expect(result.observer.observe).toHaveBeenCalledWith(panel);
+  const count = result.values.length;
+  covered = 0;
+  result.deliverPanel(panel);
+  expect(result.values).toHaveLength(count + 1);
+  expect(result.values.at(-1)).toEqual({ cssWidth: 1600, cssHeight: 229.6, width: 1600, height: 459 });
+  stop();
+  result.stop();
 });

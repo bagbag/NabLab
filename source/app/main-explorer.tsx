@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 import { render } from 'preact';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import { sourceFormulas } from '../field';
 import { createLook } from '../looks';
@@ -15,7 +15,12 @@ import type { FieldSessionOutput } from '../runtime/field-session-protocol';
 import { formatSampleValue } from '../visuals';
 import { CellDiagram } from './cell-diagram';
 import { CustomSourceEditor } from './custom-source-editor';
-import { ExplorerShell, XRayEngineSection } from './explorer-shell';
+import {
+  ExplorerPanelContext,
+  ExplorerShell,
+  floatingPanelOcclusion,
+  XRayEngineSection,
+} from './explorer-shell';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
 import { FieldProbePanel } from './field-probe-panel';
 import { GainProperty, gainRange } from './gain-property';
@@ -740,6 +745,7 @@ function CanvasStage({
   attachReady?: Promise<void>;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const panel = useContext(ExplorerPanelContext);
   const surfaceReady = useSignal(surface === 'primary');
   const lineStart = useSignal<ProbePoint | null>(null);
   const lineStartKey = useRef<string | undefined>(undefined);
@@ -821,17 +827,21 @@ function CanvasStage({
       if (disposed) {
         return;
       }
-      stopObserving = observeViewRaster(element, (raster) => {
-        if (surface === 'primary') {
-          controller.resize(raster);
-        } else {
-          void controller.resizeComparison(raster).catch((error: unknown) => {
-            if (!disposed) {
-              controller.error.value = error instanceof Error ? error.message : String(error);
-            }
-          });
-        }
-      });
+      stopObserving = observeViewRaster(
+        element,
+        (raster) => {
+          if (surface === 'primary') {
+            controller.resize(raster);
+          } else {
+            void controller.resizeComparison(raster).catch((error: unknown) => {
+              if (!disposed) {
+                controller.error.value = error instanceof Error ? error.message : String(error);
+              }
+            });
+          }
+        },
+        panel?.current ? floatingPanelOcclusion(panel.current) : undefined,
+      );
     };
     if (surface === 'primary') {
       observe();
@@ -856,7 +866,7 @@ function CanvasStage({
       disposed = true;
       stopObserving?.();
     };
-  }, [attachReady, canvas, controller, surface, surfaceReady]);
+  }, [attachReady, canvas, controller, panel, surface, surfaceReady]);
 
   const logicalPoint = (clientX: number, clientY: number, logical = surfaceView) => {
     const bounds = host.current!.getBoundingClientRect();

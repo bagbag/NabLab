@@ -100,6 +100,50 @@ test('real pointer places a probe through the stage after collapse exposes the c
   expect(namedButton('Point probe').getAttribute('aria-pressed')).toBe('true');
 });
 
+test('the scene centres beside the open panel and returns on collapse, with the saved camera unchanged', async () => {
+  const { controller, stage, panel } = await mount();
+  const camera = controller.workspace.value.camera;
+  const raster = () => controller.presentedScene('primary')!.view.raster;
+  const coverage = () => stage.getBoundingClientRect().right - panel.getBoundingClientRect().left;
+  expect(coverage()).toBeGreaterThan(300);
+  await expect.poll(() => raster().insetRight).toBeCloseTo(coverage(), 1);
+  const open = controller.presentedScene('primary')!.view;
+  expect(open.center.x).toBeCloseTo((1600 - coverage()) / 2, 1);
+  expect(open.pixelsPerWorld).toBe(900);
+  expect(controller.workspace.value.camera).toEqual(camera);
+
+  // A real click at the free-area centre lands on the camera centre; the window centre does not.
+  namedButton('Point probe').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('point');
+  await page.elementLocator(stage).click({ position: { x: Math.round(open.center.x), y: 450 } });
+  await expect.poll(() => controller.workspace.value.probes.point?.position).toBeDefined();
+  const picked = controller.workspace.value.probes.point!.position;
+  expect(picked[0]).toBeCloseTo(camera.x, 2);
+  expect(picked[1]).toBeCloseTo(camera.y, 2);
+
+  namedButton('Hide panel').click();
+  await expect.poll(() => raster().insetRight).toBeUndefined();
+  const collapsed = controller.presentedScene('primary')!.view;
+  expect(collapsed.center).toEqual({ x: 800, y: 450 });
+  expect(controller.workspace.value.camera).toEqual(camera);
+  await page.elementLocator(stage).click({ position: { x: 800, y: 450 } });
+  await expect.poll(() => controller.workspace.value.probes.point!.position[0]).toBeCloseTo(camera.x, 2);
+
+  namedButton('Show panel').click();
+  await expect.poll(() => Math.abs((raster().insetRight ?? 0) - coverage())).toBeLessThan(0.1);
+  expect(coverage()).toBeGreaterThan(300);
+  expect(controller.workspace.value.camera).toEqual(camera);
+});
+
+test('below 901 px the panel does not float, so the scene stays window-centred', async () => {
+  const { controller } = await mount();
+  await page.viewport(800, 900);
+  await expect.poll(() => controller.presentedScene('primary')?.view.raster.cssWidth).toBeLessThan(901);
+  expect(controller.presentedScene('primary')!.view.raster.insetRight).toBeUndefined();
+  await page.viewport(1600, 900);
+  await expect.poll(() => controller.presentedScene('primary')?.view.raster.insetRight).toBeGreaterThan(300);
+});
+
 test('tool panels still swap by tool inside the floating panel, with engine internals in X-ray', async () => {
   const { controller } = await mount();
   const engine = host!.querySelector<HTMLElement>('[aria-label="X-ray"] [aria-label="Engine"]')!;

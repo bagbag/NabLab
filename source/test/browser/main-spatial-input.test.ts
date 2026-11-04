@@ -94,6 +94,8 @@ function surfacePlan(ids: readonly string[], surface: 'primary' | 'comparison') 
       cssHeight: bounds.height,
       width: canvas.width,
       height: canvas.height,
+      // The open panel shifts the framing; the plan must use the view the app presents.
+      insetRight: controller.presentedScene(surface)?.view.raster.insetRight,
     });
   return {
     stage,

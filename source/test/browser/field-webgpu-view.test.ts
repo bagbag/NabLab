@@ -287,6 +287,50 @@ test('classic compact MS draws straight ambiguous-cell segments and camera-only 
   expect(renderer.stats.compileCount).toBe(6);
 });
 
+test('a raster inset moves field and contour geometry together, as a pure translation by half the inset', async () => {
+  const { renderer } = await setup(),
+    input = request();
+  const span = root([
+    [1, 0],
+    [-1, 0],
+    [-1, 0],
+    [1, 0],
+  ]);
+  const looks = [
+    input.look,
+    { ...input.look, shading: 'shadingNone' as const, overlays: { ...input.look.overlays, contour: true } },
+  ];
+  const inset = 40,
+    shift = inset / 2;
+  for (const look of looks) {
+    const plain = target(),
+      covered = target();
+    await renderer.render(span, { ...input, look }, () => plain.gpu);
+    await renderer.render(
+      span,
+      { ...input, look, raster: { ...input.raster, insetRight: inset } },
+      () => covered.gpu,
+    );
+    const a = await plain.read({ mipLevel: 0, region: 'all' }),
+      b = await covered.read({ mipLevel: 0, region: 'all' });
+    let differing = 0,
+      compared = 0;
+    for (let y = 0; y < 129; y++) {
+      for (let x = 0; x < 129 - shift; x++) {
+        compared++;
+        const at = (y * 129 + x) * 4,
+          from = (y * 129 + x + shift) * 4;
+        if ([0, 1, 2, 3].some((channel) => b[at + channel] !== a[from + channel])) {
+          differing++;
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(0);
+    expect(differing).toBe(0);
+    expect(Array.from(a).some((value, index) => value !== b[index])).toBe(true);
+  }
+});
+
 test('palette-colored levels retain their color without darkening adjacent field pixels at multiple DPRs', async () => {
   const { renderer } = await setup();
   const span = root([

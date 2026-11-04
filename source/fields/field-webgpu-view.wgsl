@@ -23,11 +23,11 @@ fn v_unavailable_sample() -> vec4<f32> {
   return view.background;
 }
 fn v_css(world: vec2<f32>) -> vec2<f32> {
-  return vec2<f32>(view.transform1.w,view.transform2.x)*0.5+(world-view.transform0.zw)*view.transform0.x;
+  return vec2<f32>(view.transform0.y,view.transform2.w)+(world-view.transform0.zw)*view.transform0.x;
 }
 fn v_world(pixel: vec2<f32>) -> vec2<f32> {
   let size=vec2<f32>(view.transform1.w,view.transform2.x);
-  return view.transform0.zw+(pixel*size/view.transform1.yz-size*0.5)/view.transform0.x;
+  return view.transform0.zw+(pixel*size/view.transform1.yz-vec2<f32>(view.transform0.y,view.transform2.w))/view.transform0.x;
 }
 fn v_ndc(css: vec2<f32>) -> vec4<f32> {
   let normalized = css/vec2<f32>(view.transform1.w,view.transform2.x);
@@ -128,6 +128,8 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
   return vec4<f32>(vec2<f32>(f32((id<<1u)&2u),f32(id&2u))*2.0-1.0,0.0,1.0);
 }
 
+// Transitional: vector and phase-density outputs until the Scaled art item; every other scalar Look uses
+// field_art_fragment. Retires in phase 2.
 @fragment
 fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   var color=view.background;
@@ -138,12 +140,8 @@ fn field_view_fragment(@builtin(position) position: vec4<f32>) -> @location(0) v
   let value=fg_project(raw,viewSampling);
   let numeric=fg_project(raw,viewNumeric);
   let mode=view.controls.x;
-  if(mode!=5u && mode!=6u) {
-    if(((raw.flags|value.flags|numeric.flags)&VIEW_NUMERIC_REJECT)!=0u) { return v_unavailable_sample(); }
-    if(!v_valid(raw)) { return color; }
-  }
-  if(mode==5u) { color=v_source_colors(world); }
-  if(mode==6u) { color=v_source_colors(world); }
+  if(((raw.flags|value.flags|numeric.flags)&VIEW_NUMERIC_REJECT)!=0u) { return v_unavailable_sample(); }
+  if(!v_valid(raw)) { return color; }
   if(mode==1u && v_valid(numeric) && numeric.components.x>=view.threshold.x) {
     color=mix(color,vec4<f32>(57.0/255.0,188.0/255.0,156.0/255.0,1.0),155.0/255.0);
   }

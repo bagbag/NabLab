@@ -1,6 +1,27 @@
 import { useSignal } from '@preact/signals';
-import type { ComponentChildren } from 'preact';
-import { useId } from 'preact/hooks';
+import { createContext, type ComponentChildren, type RefObject } from 'preact';
+import { useId, useRef } from 'preact/hooks';
+
+import type { ViewOcclusion } from './observe-view-raster';
+
+/** The floating panel's element, for the stage to measure how much of its right edge the panel covers. */
+export const ExplorerPanelContext = createContext<RefObject<HTMLElement | null> | undefined>(undefined);
+
+/**
+ * The stage area the open, floating panel covers. Zero while collapsed or not floating (the CSS owns that:
+ * absolutely positioned from 901 px), so the scene returns to the window centre.
+ */
+export function floatingPanelOcclusion(panel: HTMLElement): ViewOcclusion {
+  return {
+    element: panel,
+    insetRight: (stage) => {
+      if (panel.dataset.collapsed === 'true' || getComputedStyle(panel).position !== 'absolute') {
+        return 0;
+      }
+      return Math.max(0, stage.right - panel.getBoundingClientRect().left);
+    },
+  };
+}
 
 /**
  * The full-window stage with one collapsible floating panel. Collapsing hides the body instead of unmounting
@@ -17,11 +38,16 @@ export function ExplorerShell({
   children: ComponentChildren;
 }) {
   const collapsed = useSignal(false);
+  const panel = useRef<HTMLElement>(null);
   const bodyId = useId();
   return (
     <main class='main-explorer'>
-      <section class='explorer-render-panel'>{stage}</section>
+      <section class='explorer-render-panel'>
+        <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>
+      </section>
       <aside
+        ref={panel}
+        data-collapsed={collapsed.value}
         class={`explorer-floating-panel${collapsed.value ? ' explorer-floating-panel--collapsed' : ''}`}
         aria-label='Field Explorer panel'
       >
