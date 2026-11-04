@@ -381,3 +381,100 @@ test('a new scene frame that keeps the chain size draws from the new frame', asy
   expect(renderer!.stats.composeBloomAllocations).toBe(1);
   expect(await draw(smaller)).toEqual(first);
 });
+
+const particleSpan = 0.3;
+function particled(
+  input: FieldViewRequest,
+  simulationTime: number,
+  on: boolean | undefined = true,
+): FieldViewRequest {
+  return {
+    ...input,
+    simulationTime,
+    colorBounds: { min: 0, max: particleSpan },
+    look: { ...input.look, ...(on === undefined ? {} : { particles: on }) },
+  };
+}
+async function particleRing() {
+  const { ring, count, points, head } = renderer!.inspectParticles()!;
+  const device = context!.device.gpu,
+    staging = device.createBuffer({
+      size: ring.size,
+      usage: 8 | 1,
+    }),
+    encoder = device.createCommandEncoder();
+  encoder.copyBufferToBuffer(ring, 0, staging, 0, ring.size);
+  device.queue.submit([encoder.finish()]);
+  await staging.mapAsync(1);
+  const values = new Float32Array(staging.getMappedRange().slice(0));
+  staging.destroy();
+  return { values, count, points, head };
+}
+
+test('a particle step follows the field gradient, turned by the swirl', async () => {
+  const { request, draw } = await setup();
+  for (let frame = 0; frame < 12; frame++) {
+    await draw(particled(request(false), frame / 60));
+  }
+  const { values, count, points, head } = await particleRing();
+  const swirl = 0.8,
+    probe = 0.002;
+  let compared = 0,
+    moved = 0;
+  for (let id = 0; id < count; id++) {
+    const before = (id * points + ((head + points - 1) % points)) * 4,
+      after = (id * points + head) * 4;
+    if (values[after + 3] !== 2) {
+      continue;
+    }
+    const [x, y] = [values[before], values[before + 1]];
+    const gx = (value(x + probe, y) - value(x - probe, y)) / (2 * probe),
+      gy = (value(x, y + probe) - value(x, y - probe)) / (2 * probe),
+      size = Math.hypot(gx, gy),
+      speed = (Math.min(1, (1.2 * size) / particleSpan) * 0.0065) / size,
+      vx = (gx * Math.cos(swirl) - gy * Math.sin(swirl)) * speed,
+      vy = (gx * Math.sin(swirl) + gy * Math.cos(swirl)) * speed;
+    expect(values[after] - x).toBeCloseTo(vx, 3);
+    expect(values[after + 1] - y).toBeCloseTo(vy, 3);
+    compared++;
+    moved += Math.hypot(vx, vy) > 1e-4 ? 1 : 0;
+  }
+  expect(compared).toBeGreaterThan(count / 2);
+  expect(moved).toBeGreaterThan(count / 4);
+});
+
+test('particles step by simulation time: frame rate leaves trail length alone, and a pause stops them', async () => {
+  const { request, draw } = await setup();
+  const steps = () => renderer!.stats.particleSteps;
+  await draw(particled(request(false), 1));
+  const start = steps();
+  for (let frame = 1; frame <= 30; frame++) {
+    await draw(particled(request(false), 1 + frame / 30));
+  }
+  const at30 = steps() - start;
+  for (let frame = 1; frame <= 60; frame++) {
+    await draw(particled(request(false), 2 + frame / 60));
+  }
+  const at60 = steps() - start - at30;
+  expect(Math.abs(at30 - at60)).toBeLessThanOrEqual(1);
+  expect(at60).toBeGreaterThanOrEqual(59);
+  const held = steps();
+  const still = await draw(particled(request(false), 3));
+  expect(await draw(particled(request(false), 3))).toEqual(still);
+  expect(steps()).toBe(held);
+});
+
+test('particles draw trails over art, and absent or off changes nothing', async () => {
+  const { request, draw } = await setup();
+  const plain = await draw(particled(request(false), 0, undefined));
+  expect(await draw(particled(request(false), 0, false))).toEqual(plain);
+  for (let frame = 0; frame < 30; frame++) {
+    await draw(particled(request(false), frame / 60));
+  }
+  const lit = await draw(particled(request(false), 30 / 60));
+  let changed = 0;
+  lit.forEach((byte, i) => {
+    changed += byte !== plain[i] ? 1 : 0;
+  });
+  expect(changed).toBeGreaterThan(500);
+});

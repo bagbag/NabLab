@@ -8,6 +8,7 @@ import {
   copyLook,
   lookPresets,
   paletteDefaultBounds,
+  particlesApply,
   reliefApplies,
   type FieldView,
   type LookSettings,
@@ -1251,6 +1252,12 @@ export function LayersPanel(props: FieldLookPanelProps) {
         busy || !reliefApplies(look.shading, view.output),
       ),
       check('Bloom', look.bloom === true, (bloom) => changeLook({ bloom }), busy),
+      check(
+        'Particles',
+        look.particles === true,
+        (particles) => changeLook({ particles }),
+        busy || !particlesApply(view.output),
+      ),
       check('Gradient arrows', look.gradient, (gradient) => changeLook({ gradient }), scalarDisabled),
       ...(
         [

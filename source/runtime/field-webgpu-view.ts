@@ -18,6 +18,7 @@ import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import {
   copyFlowAppearance,
   copyLook,
+  particlesApply,
   reliefApplies,
   type FlowAppearance,
   type LookSettings,
@@ -44,6 +45,7 @@ import {
   type FieldGpuRootSpan,
 } from './field-gpu-layout';
 import { fieldGpuSamplingWgsl, prepareFieldGpuSampling } from './field-gpu-sampling';
+import { createFieldParticles, type FieldParticleInspection, type FieldParticles } from './field-particles';
 import type { FieldSelectionShape } from './field-plan';
 import type { FieldSurfaceId } from './field-session-protocol';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
@@ -79,6 +81,8 @@ export type FieldViewRequest = Readonly<{
   scalarFrame?: FieldGpuScalarFrame;
   /** Dither the 8-bit output against banding. Fixed per pixel; leaves scalar data and overlays alone. */
   dither?: boolean;
+  /** Scene time of this frame, which paces gradient particles. Absent means they do not advance. */
+  simulationTime?: number;
   /** Optional resident flow presentation; particle storage remains borrowed/read-only. */
   flow?: Readonly<{ appearance: FlowAppearance; particles?: FlowWebGpuParticleSpan }>;
   camera: ViewCamera;
@@ -99,6 +103,7 @@ export const fieldViewCapabilities = Object.freeze({
     'coloredLevels',
     'relief',
     'bloom',
+    'gradient-particles',
     'classic-contours',
     'grid',
     'point-classes',
@@ -768,6 +773,7 @@ export type FieldViewStats = Readonly<{
   compileCount: number;
   composeSceneAllocations: number;
   composeBloomAllocations: number;
+  particleSteps: number;
   privateFrameAllocations: number;
   presentationCopies: number;
   fieldMaterializeCount: 0;
@@ -818,6 +824,8 @@ export type FieldWebGpuView = Readonly<{
     acquireTarget: () => GPUTexture,
   ): Promise<void>;
   readonly stats: FieldViewStats;
+  /** Borrowed until the next stage or disposal; undefined until particles have drawn. */
+  inspectParticles(): FieldParticleInspection | undefined;
   dispose(): void;
 }>;
 
@@ -899,6 +907,8 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       dropTexture(resource);
     }
     compose?.dispose();
+    particles?.dispose();
+    particles = undefined;
     geometry = undefined;
     pending = undefined;
     spareFrame = undefined;
@@ -930,6 +940,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
   let emptyGroup: GPUBindGroup, emptySegmentsGroup: GPUBindGroup, emptyFlowGroup: GPUBindGroup;
   let compose: FieldCompose | undefined;
+  let particles: FieldParticles | undefined;
   let fullscreen: GPURenderPipeline,
     latticeOverlay: GPURenderPipeline,
     contour: GPURenderPipeline,
@@ -1090,11 +1101,15 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       options?: { native: true; acquireTarget: () => GPUTexture },
     ): Promise<FieldViewCandidate | void>;
   } = {
+    inspectParticles() {
+      return particles?.inspect();
+    },
     get stats() {
       return {
         ...counters,
         composeSceneAllocations: compose?.stats.sceneAllocations ?? 0,
         composeBloomAllocations: compose?.stats.bloomAllocations ?? 0,
+        particleSteps: particles?.stats.steps ?? 0,
       };
     },
     async render(root, request, acquireTarget) {
@@ -1184,8 +1199,8 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                   bind.readonlyStorage(2, 'fragment', { minBindingSize: 12288 }),
                   bind.uniform(3, all, { minBindingSize: 64 }),
                   bind.uniform(4, all, { minBindingSize: 64 }),
-                  bind.readonlyStorage(5, 'fragment', { minBindingSize: 4 }),
-                  bind.readonlyStorage(6, 'fragment', { minBindingSize: 4 }),
+                  bind.readonlyStorage(5, all, { minBindingSize: 4 }),
+                  bind.readonlyStorage(6, all, { minBindingSize: 4 }),
                   bind.readonlyStorage(7, 'fragment', { minBindingSize: 16 }),
                 ],
               });
@@ -1221,6 +1236,16 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                 analyticColors = next;
               }
               gpu.queue.writeBuffer(analyticColors, 0, analytic.colors);
+            }
+            const particlesDrawn =
+              analytic !== undefined && prepared.look.particles === true && particlesApply(request.output);
+            if (particlesDrawn) {
+              particles ??= await createFieldParticles(shared, fieldWebGpuViewWgsl, [
+                commonLayout,
+                emptyLayout,
+                segmentsLayout,
+              ]);
+              await particles.prepare(analytic.code, analyticLayout!);
             }
             gpu.queue.writeBuffer(viewUniform, 0, prepared.parameters);
             gpu.queue.writeBuffer(palette, 0, prepared.lut);
@@ -1406,6 +1431,11 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
               pass.setBindGroup(3, flowGroup);
             };
             const surface = request.surface ?? 'unspecified';
+            if (particlesDrawn) {
+              particles!.advance(encoder, analyticCommon!, request.simulationTime ?? 0, () =>
+                shared.profiling.timestampWrites(encoder, `view.particles.${surface}`),
+              );
+            }
             if (analyticPipeline) {
               const art = encoder.beginRenderPass({
                 colorAttachments: [
@@ -1422,6 +1452,10 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
                 art.setBindGroup(0, common);
                 art.setBindGroup(2, contourGroup!);
                 art.drawIndirect(candidateGeometry!.indirect, 0);
+              }
+              if (particlesDrawn) {
+                art.setBindGroup(0, common);
+                particles!.draw(art);
               }
               art.end();
               compose!.encode(

@@ -36,6 +36,8 @@ export type SceneDefinition = {
   relief?: boolean;
   /** Glow around lines and bright color. Absent means off. */
   bloom?: boolean;
+  /** Gradient-following particles with trails. Absent means off. */
+  particles?: boolean;
   mixMode: SourceColorMixMode;
   running: boolean;
   inspect: boolean;
@@ -270,6 +272,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     coloredLevels: true,
     relief: false,
     bloom: false,
+    particles: false,
     mixMode: 'weighted',
     running: true,
     inspect: false,
@@ -657,6 +660,9 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.bounds = { min: -3, max: 3 };
       scene.relief = true;
       scene.bloom = true;
+      scene.particles = true;
+      // The trails show the same slope, and arrows over them read as clutter.
+      scene.gradient = false;
       scene.motion = 'orbit';
       scene.speed = 0.85;
       scene.levelCount = 10;

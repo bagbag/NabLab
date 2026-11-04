@@ -123,13 +123,13 @@ function assertNoSharedObjects(a: unknown, b: unknown): void {
   }
 }
 
-test('defaults preserve all 15 Look properties and overlays independently across two modes', () => {
+test('defaults preserve all 16 Look properties and overlays independently across two modes', () => {
   const input = look();
   const result = defaultMainWorkspace(
     { painted: 'p', living: 'l', scalarAggregate: 's' },
     { painted: input, living: input },
   );
-  expect(lookKeys).toHaveLength(15);
+  expect(lookKeys).toHaveLength(16);
   expect(result.modes.painted.look).toEqual(input);
   expect(result.modes.living.look).toEqual(input);
   assertNoSharedObjects(input, result.modes.painted.look);

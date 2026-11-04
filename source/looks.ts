@@ -15,6 +15,7 @@ export const lookKeys = [
   'coloredLevels',
   'relief',
   'bloom',
+  'particles',
   'mixMode',
   'levels',
   'gradient',
@@ -64,6 +65,10 @@ export function reliefApplies(shading: FieldView, output: FieldRef): boolean {
     (shading === 'heatmap' || shading === 'mix') &&
     !(output.output === 'amplitude' && output.projection.kind === 'phase')
   );
+}
+/** Particles climb a slope, and a wrapped phase has none at its seam. */
+export function particlesApply(output: FieldRef): boolean {
+  return output.kind === 'scalar' && !(output.output === 'amplitude' && output.projection.kind === 'phase');
 }
 export function copyLook(profile: LookSettings): LookSettings {
   return {

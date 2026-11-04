@@ -1,0 +1,179 @@
+import { bind, createBindGroupLayout, type Buffer as VgpuBuffer } from 'vgpu/core';
+
+import ribbonWgsl from '../fields/field-particles-ribbon.wgsl?raw';
+import stepWgsl from '../fields/field-particles-step.wgsl?raw';
+import { composeSceneFormat } from './field-compose';
+import type { WebGpuContext } from './webgpu-context';
+
+const particleCount = 900,
+  particlePoints = 40,
+  stepsPerSecond = 60,
+  maxStepsPerDraw = 4;
+
+export type FieldParticleInspection = Readonly<{
+  ring: GPUBuffer;
+  count: number;
+  points: number;
+  head: number;
+}>;
+
+/**
+ * Gradient particles of one renderer. Their state is view state outside any candidate: an aborted stage can at most
+ * move them one step early, which nothing can observe. They read no GPU results back, so frames stay on the native path.
+ */
+export type FieldParticles = Readonly<{
+  /** Compiles the step for this art program; a new program starts the particles over. */
+  prepare(artCode: string, artLayout: GPUBindGroupLayout): Promise<void>;
+  /** Steps a fixed rate of simulation time, so trail length follows neither frame rate nor load. */
+  advance(
+    encoder: GPUCommandEncoder,
+    artGroup: GPUBindGroup,
+    time: number,
+    timestamps: () => GPUComputePassTimestampWrites | undefined,
+  ): void;
+  draw(pass: GPURenderPassEncoder): void;
+  inspect(): FieldParticleInspection;
+  readonly stats: Readonly<{ steps: number; compiles: number }>;
+  dispose(): void;
+}>;
+
+export async function createFieldParticles(
+  shared: WebGpuContext,
+  viewWgsl: string,
+  viewLayouts: readonly [GPUBindGroupLayout, GPUBindGroupLayout, GPUBindGroupLayout],
+): Promise<FieldParticles> {
+  const gpu = shared.device.gpu;
+  const owned: VgpuBuffer[] = [];
+  const allocate = (size: number, usage: Parameters<typeof shared.device.createBuffer>[0]['usage']) => {
+    const value = shared.device.createBuffer({ size, usage });
+    owned.push(value);
+    return value;
+  };
+  const ring = allocate(particleCount * particlePoints * 16, ['storage', 'copy_dst', 'copy_src']),
+    life = allocate(particleCount * 8, ['storage', 'copy_dst']),
+    stepUniform = allocate(32, ['uniform', 'copy_dst']),
+    ribbonUniform = allocate(16, ['uniform', 'copy_dst']);
+  const stepLayout = createBindGroupLayout(shared.device, {
+    entries: [
+      bind.uniform(2, 'compute', { minBindingSize: 32 }),
+      bind.storage(3, 'compute', { minBindingSize: 16 }),
+      bind.storage(4, 'compute', { minBindingSize: 8 }),
+    ],
+  });
+  const stepGroup = gpu.createBindGroup({
+    layout: stepLayout,
+    entries: [
+      { binding: 2, resource: { buffer: stepUniform.gpu } },
+      { binding: 3, resource: { buffer: ring.gpu } },
+      { binding: 4, resource: { buffer: life.gpu } },
+    ],
+  });
+  const ribbonLayout = createBindGroupLayout(shared.device, {
+    entries: [
+      bind.uniform(2, 'vertex', { minBindingSize: 16 }),
+      bind.readonlyStorage(3, 'vertex', { minBindingSize: 16 }),
+    ],
+  });
+  const ribbonGroup = gpu.createBindGroup({
+    layout: ribbonLayout,
+    entries: [
+      { binding: 2, resource: { buffer: ribbonUniform.gpu } },
+      { binding: 3, resource: { buffer: ring.gpu } },
+    ],
+  });
+  const ribbonModule = shared.device.createShader(`${viewWgsl}\n${ribbonWgsl}`).gpu;
+  const ribbon = await gpu.createRenderPipelineAsync({
+    layout: gpu.createPipelineLayout({ bindGroupLayouts: [...viewLayouts, ribbonLayout] }),
+    vertex: { module: ribbonModule, entryPoint: 'field_particle_ribbon_vertex' },
+    fragment: {
+      module: ribbonModule,
+      entryPoint: 'field_particle_ribbon_fragment',
+      targets: [
+        {
+          format: composeSceneFormat,
+          blend: {
+            color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            // Scene alpha is line emission, and a thousand lit trails would turn the frame white in bloom.
+            alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+          },
+        },
+      ],
+    },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+  });
+  let program: string | undefined,
+    step: GPUComputePipeline | undefined,
+    head = 0,
+    serial = 0,
+    last: number | undefined,
+    owed = 0,
+    restart = false;
+  const stats = { steps: 0, compiles: 0 };
+  return {
+    stats,
+    async prepare(artCode, artLayout) {
+      if (artCode === program) {
+        return;
+      }
+      const module = shared.device.createShader(`${artCode}\n${stepWgsl}`).gpu;
+      const empty = gpu.createBindGroupLayout({ entries: [] });
+      step = await gpu.createComputePipelineAsync({
+        layout: gpu.createPipelineLayout({ bindGroupLayouts: [artLayout, empty, empty, stepLayout] }),
+        compute: { module, entryPoint: 'field_particles_step' },
+      });
+      stats.compiles++;
+      program = artCode;
+      restart = true;
+    },
+    advance(encoder, artGroup, time, timestamps) {
+      // Time runs backwards only on a reset, whose field has nothing to do with the old trails.
+      if (restart || last === undefined || time < last) {
+        encoder.clearBuffer(ring.gpu);
+        encoder.clearBuffer(life.gpu);
+        head = 0;
+        owed = 1;
+        restart = false;
+      } else {
+        owed += (time - last) * stepsPerSecond;
+      }
+      last = time;
+      const whole = Math.floor(owed),
+        steps = Math.min(whole, maxStepsPerDraw);
+      // A long stall drops its steps rather than running them all in one frame.
+      owed -= whole;
+      if (steps > 0) {
+        shared.device.gpu.queue.writeBuffer(
+          stepUniform.gpu,
+          0,
+          new Uint32Array([particleCount, particlePoints, head, steps, serial]),
+        );
+        serial = (serial + steps) >>> 0;
+        const writes = timestamps();
+        const pass = encoder.beginComputePass(writes ? { timestampWrites: writes } : {});
+        pass.setPipeline(step!);
+        pass.setBindGroup(0, artGroup);
+        pass.setBindGroup(3, stepGroup);
+        pass.dispatchWorkgroups(Math.ceil(particleCount / 64));
+        pass.end();
+        head = (head + steps) % particlePoints;
+        stats.steps += steps;
+      }
+      shared.device.gpu.queue.writeBuffer(
+        ribbonUniform.gpu,
+        0,
+        new Uint32Array([particleCount, particlePoints, head, 0]),
+      );
+    },
+    draw(pass) {
+      pass.setPipeline(ribbon);
+      pass.setBindGroup(3, ribbonGroup);
+      pass.draw(6, particleCount * (particlePoints - 1));
+    },
+    inspect() {
+      return { ring: ring.gpu, count: particleCount, points: particlePoints, head };
+    },
+    dispose() {
+      shared.deferCleanup(() => owned.forEach((value) => value.destroy()));
+    },
+  };
+}
