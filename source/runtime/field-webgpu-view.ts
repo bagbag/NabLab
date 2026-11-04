@@ -447,7 +447,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
   const k = 10 ** (2 * look.colorBoost) - 1;
   f.set([min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))], 16);
-  f.set([float(policy?.threshold ?? 0), 2.5, 1.25, 0], 20);
+  f.set([float(policy?.threshold ?? 0), artThresholdLineWidthCss, 1.25, 0], 20);
   f.set(
     [
       densityMin,
@@ -770,8 +770,9 @@ export type FieldViewStats = Readonly<{
   nativeCpuSamples: 0;
 }>;
 
-/** The widest line's half width, from the view uniform's threshold line width. */
-const artLineHalfWidthCss = 1.25;
+const artThresholdLineWidthCss = 2.5;
+/** The widest line's half width. */
+const artLineHalfWidthCss = artThresholdLineWidthCss / 2;
 const artGateMarginDevice = 1.5; // ART_GATE_MARGIN_DEVICE_PX in field-art.wgsl
 
 const maxAnalyticVariants = 8;

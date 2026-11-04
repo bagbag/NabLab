@@ -459,8 +459,8 @@ acrossDetails('level lines closer than their own width fade instead of tinting t
   }
 });
 
-// Direct only: on this tail Scaled's slope reads the next, far larger texel, so a line stays at full coverage and
-// its reach differs; the steep tail tests below hold Scaled to no false line there.
+// Direct only: on this small raster a few Scaled pixels still reach full coverage (2 of 702 at 50%, none on a
+// 1000 px raster). The steep tail tests below hold Scaled to no false line on such a tail.
 test('a threshold line fades as the slope nears the Float32 floor', async () => {
   const shape = { ...blobShape, size: 0.2 };
   const s = await setup('sum', [0.5], shape);
@@ -818,8 +818,9 @@ for (const tail of steepTails) {
       const read = await pixels(s.texture);
       let falseLines = 0,
         falseFill = 0;
-      // A boundary may move by the stencil's reach, in device pixels; a line or fill beyond that is false.
-      const radius = Math.ceil(2 / scale) + 2;
+      // The clamp keeps a value within the four nearest texels, so a boundary may move by one texel plus the
+      // line's own reach, in device pixels; a line or fill beyond that is false.
+      const radius = Math.ceil(1 / scale) + 2;
       const within = (x: number, y: number, found: (color: readonly number[]) => boolean) => {
         for (let dy = -radius; dy <= radius; dy++) {
           for (let dx = -radius; dx <= radius; dx++) {
