@@ -1,15 +1,16 @@
-import { expect, expectTypeOf, test } from 'vite-plus/test';
+import { expect, test } from 'vite-plus/test';
 
 import {
   advanceComposition,
   composeCompositionFrames,
   compositionWorldEntries,
   groupNode,
+  reparentCompositionNode,
   sourceNode,
   type CompositionFrame,
   type GroupNode,
 } from '../composition';
-import { createSources, defaultMotionSettings, type OrbitPath, type WanderRegion } from '../field';
+import { createSources, defaultMotionSettings, orbitalPosition } from '../field';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import {
   validateFieldDocument,
@@ -17,20 +18,8 @@ import {
   type FieldGroupDefinition,
   type FieldObjectDefinition,
 } from '../model/field-document';
-import {
-  createGaussianDocument,
-  scalarObjectDefaults,
-  type ScalarDocument,
-  type ScalarGroupDefinition,
-} from '../model/scalar-document';
+import { createGaussianDocument, scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
-import {
-  createScalarState,
-  advanceScalarState,
-  scalarWorldFrames,
-  type ScalarRuntimeState,
-  type ObjectPose as ScalarObjectPose,
-} from '../runtime/scalar-state';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -46,10 +35,10 @@ import {
 } from '../runtime/spatial-state';
 import { createScene, scenePresets } from '../scenes';
 
-test('scalar facade retains the exact pre-extraction Gaussian and keyed-Wander numeric fixtures', () => {
+test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixtures', () => {
   const document = createGaussianDocument();
-  let state = createScalarState(document);
-  state = advanceScalarState(document, state);
+  let state = createSpatialState(document.root);
+  state = advanceSpatialState(document.root, state);
   expect(state.poses.moving).toMatchInlineSnapshot(`
     {
       "frame": {
@@ -65,7 +54,7 @@ test('scalar facade retains the exact pre-extraction Gaussian and keyed-Wander n
     }
   `);
   for (let tick = 1; tick < 60; tick++) {
-    state = advanceScalarState(document, state);
+    state = advanceSpatialState(document.root, state);
   }
   expect(state.tick).toBe(60);
   expect(state.poses.moving).toMatchInlineSnapshot(`
@@ -93,9 +82,9 @@ test('scalar facade retains the exact pre-extraction Gaussian and keyed-Wander n
     wander: { cx: 0.5, cy: 0.5, inner: 0.04, outer: 0.24, rate: 0.8 },
   };
   const wander = { ...document, root: { ...document.root, children: [{ ...group, children: [leaf] }] } };
-  let wanderState = createScalarState(wander);
+  let wanderState = createSpatialState(wander.root);
   for (let tick = 0; tick < 120; tick++) {
-    wanderState = advanceScalarState(wander, wanderState);
+    wanderState = advanceSpatialState(wander.root, wanderState);
   }
   expect(wanderState.tick).toBe(120);
   expect(wanderState.poses.blob).toMatchInlineSnapshot(`
@@ -121,33 +110,89 @@ test('scalar facade retains the exact pre-extraction Gaussian and keyed-Wander n
   `);
 });
 
-test('scalar facade preserves exact exported types, validation boundary and missing-pose errors', () => {
-  type PreviousPose = Readonly<{
-    frame: CompositionFrame;
-    velocity: Readonly<{ x: number; y: number }>;
-    orbit?: OrbitPath;
-    wander?: WanderRegion;
-    motionEpochTick?: number;
-  }>;
-  type PreviousState = Readonly<{
-    tick: number;
-    time: number;
-    poses: Readonly<Record<string, PreviousPose>>;
-  }>;
-  expectTypeOf<ScalarObjectPose>().toEqualTypeOf<PreviousPose>();
-  expectTypeOf<ScalarRuntimeState>().toEqualTypeOf<PreviousState>();
-  expectTypeOf<SpatialRuntimeState>().toEqualTypeOf<PreviousState>();
-  expectTypeOf<ReturnType<typeof createScalarState>>().toEqualTypeOf<PreviousState>();
-  expectTypeOf<ReturnType<typeof advanceScalarState>>().toEqualTypeOf<PreviousState>();
-  expectTypeOf<ReturnType<typeof scalarWorldFrames>>().toEqualTypeOf<ReadonlyMap<string, CompositionFrame>>();
+test('fixed ticks advance runtime poses without changing authored definitions or double-moving a child', () => {
   const document = createGaussianDocument(),
-    state = createScalarState(document);
-  expect(() => createScalarState({ ...document, samples: 1 })).toThrow();
-  const noPoses = { ...state, poses: {} };
-  expect(() => scalarWorldFrames(document, noPoses)).toThrow("Missing runtime pose 'root'");
-  // Advance/frames never acquired whole-document admission in the old API.
-  expect(advanceScalarState({ ...document, samples: 1 }, state)).toEqual(advanceScalarState(document, state));
-  expect(scalarWorldFrames({ ...document, samples: 1 }, state)).toEqual(scalarWorldFrames(document, state));
+    initial = createSpatialState(document.root),
+    original = JSON.stringify(document);
+  let state = initial;
+  for (let tick = 0; tick < 60; tick++) {
+    state = advanceSpatialState(document.root, state);
+  }
+  expect(state.tick).toBe(60);
+  expect(state.time).toBe(1);
+  expect(JSON.stringify(document)).toBe(original);
+  expect(initial.poses.moving.frame.x).toBe(0.5);
+  expect(state.poses.blob.frame.x).toBe(0.5);
+  expect(state.poses.moving.frame.x).toBeGreaterThan(0.5);
+  expect(spatialWorldFrames(document.root, state).get('blob')!.x).toBe(state.poses.moving.frame.x);
+});
+
+test('disabled subtrees freeze runtime while the shared analytic clock continues', () => {
+  const source = createGaussianDocument(),
+    document = {
+      ...source,
+      root: { ...source.root, children: [{ ...source.root.children[0]!, enabled: false }] },
+    };
+  const before = createSpatialState(document.root),
+    after = advanceSpatialState(document.root, before);
+  expect(after.poses.moving).toBe(before.poses.moving);
+  expect(after.poses.blob).toBe(before.poses.blob);
+  expect(after.time).toBe(1 / 60);
+});
+
+test('data-only runtime preserves tangent orbit domains after scaled and rotated reparenting', () => {
+  const orbit = { cx: 0.5, cy: 0.5, rx: 0.5, ry: 0.5, angle: 0.2, phase: 0.3, speed: 0.7 };
+  const leaf = sourceNode(
+    { ...createSources()[0]!, id: 'a', ...orbitalPosition(orbit), orbit },
+    { motion: { mode: 'orbit' } },
+  );
+  const definition = (node: any): any => {
+    const base = {
+      id: node.id,
+      name: node.name,
+      enabled: node.enabled !== false,
+      frame: {
+        x: node.x,
+        y: node.y,
+        size: node.kind === 'group' ? node.size : node.radius,
+        rotation: node.rotation ?? 0,
+      },
+      initialVelocity: { x: node.vx, y: node.vy },
+      motion: node.motion ?? { mode: 'inherit' },
+      ...(node.domain ? { domain: { ...node.domain } } : {}),
+      ...(node.orbit ? { orbit: { ...node.orbit } } : {}),
+    };
+    return node.kind === 'group'
+      ? {
+          ...base,
+          kind: 'group',
+          memberMotion: node.memberMotion,
+          aggregate: { kind: 'scalar', method: node.method, gain: node.strength, offset: node.offset },
+          children: node.children.map(definition),
+        }
+      : {
+          ...base,
+          kind: 'field',
+          gain: node.strength,
+          offset: node.offset ?? 0,
+          producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+        };
+  };
+  for (let i = 0; i < 40; i++) {
+    const before = groupNode('root', [
+      leaf,
+      groupNode('tiny', [], { x: 0.7, y: 0.6, size: 0.1 + i * 0.013, rotation: i * 0.123 }),
+    ]);
+    const root = reparentCompositionNode(before, 'a', 'tiny');
+    const motionRoot: MotionGroup = definition(root);
+    const state = advanceSpatialState(motionRoot, createSpatialState(motionRoot));
+    const expected = compositionWorldEntries(advanceComposition(root, 1 / 60)).find(
+      (entry) => entry.node.id === 'a',
+    )!.frame;
+    const actual = spatialWorldFrames(motionRoot, state).get('a')!;
+    expect(Math.abs(actual.x - expected.x)).toBeLessThan(1e-12);
+    expect(Math.abs(actual.y - expected.y)).toBeLessThan(1e-12);
+  }
 });
 
 function runtimeLeaf(id: string, overrides: Partial<MotionNode> = {}): MotionNode {
@@ -338,28 +383,15 @@ function checkComposition(state: SpatialRuntimeState, root: MotionGroup, expecte
   }
 }
 
-test('all existing scenes keep scalar facade parity and agree with the actual composition motion path', () => {
+test('all existing scenes agree with the actual composition motion path', () => {
   for (const preset of scenePresets) {
     const scene = createScene(preset.id, 123);
     const converted = convertSceneDefinition(scene);
-    // Conversion of these legacy scenes is scalar-only; its public union also admits other families.
-    const document: ScalarDocument = {
-      format: 'field-explorer',
-      version: 1,
-      samples: 64,
-      root: converted.root as ScalarGroupDefinition,
-      selectedField: converted.scalarOutput,
-    };
-    let scalar = createScalarState(document),
-      spatial = createSpatialState(converted.root),
+    let spatial = createSpatialState(converted.root),
       legacy = scene.root;
-    expect(spatial).toEqual(scalar);
     for (let tick = 0; tick < 4; tick++) {
       legacy = advanceComposition(legacy, 1 / 60, undefined, spatial.time);
-      scalar = advanceScalarState(document, scalar);
       spatial = advanceSpatialState(converted.root, spatial);
-      expect(spatial).toEqual(scalar);
-      expect(spatialWorldFrames(converted.root, spatial)).toEqual(scalarWorldFrames(document, scalar));
       checkComposition(spatial, converted.root, legacy);
     }
   }

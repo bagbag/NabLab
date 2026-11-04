@@ -185,7 +185,7 @@ export function mixSourceColors(
   return pixels;
 }
 
-export type SourcePhaseField = { angles: Float32Array; weights: Float32Array };
+type SourcePhaseField = { angles: Float32Array; weights: Float32Array };
 
 // Row-major radians in [-pi,pi]; weights are supported-source phasor coherence, not scalar amplitude.
 // z = sum(strength * exp(i*phase)), S = sum(abs(strength)); angle = arg(z), weight = abs(z)/S.
@@ -270,7 +270,7 @@ export function sourcePhaseField(sources: FieldSource[], n: number, t = 0): Sour
 }
 
 // Keep ancestor gains as factors: multiplying them first can overflow even when a subtree cancels to zero.
-export function compositionDiagnosticGain(factors: readonly number[]): { log: number; sign: number } {
+function compositionDiagnosticGain(factors: readonly number[]): { log: number; sign: number } {
   let log = 0,
     sign = 1;
   for (const factor of factors) {

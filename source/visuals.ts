@@ -1,5 +1,5 @@
-export type ContourPoint = { x: number; y: number };
-export type ContourCell = {
+type ContourPoint = { x: number; y: number };
+type ContourCell = {
   values: number[];
   high: boolean[];
   code: number;
@@ -179,9 +179,7 @@ export function extractLevelContours(
 }
 
 // Reuse within one rendering pass whose grid dimensions stay fixed.
-export function createGradientSampler(
-  field: number[][],
-): (x: number, y: number) => { dx: number; dy: number } {
+function createGradientSampler(field: number[][]): (x: number, y: number) => { dx: number; dy: number } {
   const width = visualsFieldWidth(field),
     height = field.length;
   return (x, y) => {

@@ -263,16 +263,14 @@ test('F obeys the hotkey guards and does nothing without a comparison', async ()
   expect(toast()).toBe('');
 
   await compare(controller);
-  const typing = [
-    ...['input', 'textarea', 'select'].map((tag) => {
-      const element = document.createElement(tag);
-      if (tag === 'input') {
-        (element as HTMLInputElement).type = 'text';
-      }
-      host!.append(element);
-      return element;
-    }),
-  ];
+  const typing = ['input', 'textarea', 'select'].map((tag) => {
+    const element = document.createElement(tag);
+    if (tag === 'input') {
+      (element as HTMLInputElement).type = 'text';
+    }
+    host!.append(element);
+    return element;
+  });
   const ignored: KeyboardEventInit[] = [
     { key: 'f', repeat: true },
     { key: 'f', ctrlKey: true },

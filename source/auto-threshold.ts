@@ -1,6 +1,6 @@
 import { analyzeThresholdField, thresholdStep } from './ranges.ts';
 export type AutoThresholdRule = 'otsu' | 'relative' | 'zero';
-export type AutoThresholdConfig = { averagingSeconds: number };
+type AutoThresholdConfig = { averagingSeconds: number };
 export const defaultAutoThresholdConfig: Readonly<AutoThresholdConfig> = Object.freeze({
   averagingSeconds: 1,
 });

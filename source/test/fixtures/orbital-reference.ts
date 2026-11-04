@@ -1,4 +1,4 @@
-/** Test-only angular/finite-series oracle, deliberately separate from Cartesian GLSL. */
+/** Test-only angular/finite-series oracle for the Cartesian WGSL orbital. */
 export type OrbitalPoint = readonly [number, number, number];
 export type OrbitalState = readonly [number, number, number];
 export function factorial(n: number): number {

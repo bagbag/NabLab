@@ -16,14 +16,6 @@ export type FlowDefinition = Readonly<{
   tracers?: FlowTracerDefinition;
 }>;
 
-/** Legacy flat execution input. Samples is an effective runtime lattice, not authored family data. */
-export type FlowSampledDefinition = Readonly<
-  FlowTracerDefinition & {
-    velocity: VectorVelocityDefinition;
-    samples: number;
-  }
->;
-
 export function validateFlowTracerDefinition(tracers: FlowTracerDefinition): void {
   if (
     !tracers ||

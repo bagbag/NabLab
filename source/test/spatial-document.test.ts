@@ -9,7 +9,7 @@ import {
   type ScalarFieldDefinition,
 } from '../model/scalar-document';
 import { validateSpatialObjectBase } from '../model/spatial-document';
-import { advanceScalarState, createScalarState } from '../runtime/scalar-state';
+import { advanceSpatialState, createSpatialState } from '../runtime/spatial-state';
 
 test('shared metadata validates motion identity without coercing or rounding authored values', () => {
   const base = {
@@ -55,13 +55,13 @@ test('the actual motion adapter preserves Wander after a topology rename across 
   const original = wanderDocument('painted'),
     renamed = wanderDocument('painted-1', 'painted'),
     different = wanderDocument('painted-1');
-  let a = createScalarState(original),
-    b = createScalarState(renamed),
-    c = createScalarState(different);
+  let a = createSpatialState(original.root),
+    b = createSpatialState(renamed.root),
+    c = createSpatialState(different.root);
   for (let tick = 0; tick < 120; tick++) {
-    a = advanceScalarState(original, a);
-    b = advanceScalarState(renamed, b);
-    c = advanceScalarState(different, c);
+    a = advanceSpatialState(original.root, a);
+    b = advanceSpatialState(renamed.root, b);
+    c = advanceSpatialState(different.root, c);
     expect(b.poses['painted-1']).toEqual(a.poses.painted);
     expect(b.tick).toBe(a.tick);
     expect(b.time).toBe(a.time);

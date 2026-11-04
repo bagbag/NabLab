@@ -8,10 +8,10 @@ retired on 2026-11-03; this paragraph records historical scope only. The project
 outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope;
 [groups.md](groups.md) owns existing spatial/motion behavior.
 
-The user now directs greenfield, evergreen development on `app/main-*` and `runtime/field-*`. Legacy main,
-scalar/WebGL2 and preview runtimes are outside maintenance/review scope. Extract still-consumed shared
-math/data before retiring their obsolete hosts; preserve useful behavior through the new application rather
-than extending old implementations. Archived build files are retired, while their historical evidence remains.
+Development is greenfield and evergreen on `app/main-*` and `runtime/field-*`. The old runtime (legacy main,
+scalar/WebGL2 and the GPU preview, with their pages and tests) is deleted; git history keeps it. Shared
+math/data it consumed lives in its proper owners. Archived build files are retired, while their historical
+evidence remains.
 
 ## Rendering direction (Field Explorer v2)
 
@@ -274,9 +274,8 @@ experiments and independent review. Installed0.6.0 requires no dependency patch 
 WGSL owns shader layouts; the execution worker owns resources and rendering. The new main candidate runs in
 Chromium and headed Firefox, including scalar/vector/complex fields, Flow tracers, source colors and wave
 phase. Headless Firefox is blocklisted on this host; its adapter absence does not describe the verified headed
-path. Concrete layouts/packing stay with their existing owners. Existing WebGL2 components remain migration
-evidence, not a second permanent backend commitment. The project board owns activation and outstanding
-evidence.
+path. Concrete layouts/packing stay with their existing owners. There is no WebGL2 backend. The project board
+owns activation and outstanding evidence.
 
 `runtime/field-plan.ts` owns the new main's mixed scalar/vector/complex instructions, document lowering and
 plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all 21 scalar
@@ -303,10 +302,9 @@ controls, labels, probes and cells asynchronously; those maps do not hold the mu
 authored/custom/stateful admission still validates its candidate. Sustained presentation and enabled-layer
 costs remain tracked on the project board.
 
-`runtime/scalar-plan.ts` still serves the older GL preview during migration. The unused scalar-only WebGPU
-adapter/compiler is retired; the active mixed-field parity tests retain all 21 native formulas and realistic
-wave-clock packing coverage. Shared numeric formulas remain intact; historical release records remain while
-their standalone artifacts are retired.
+The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; the active mixed-field parity
+tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
+intact; historical release records remain while their standalone artifacts are retired.
 
 `model/field-generation.ts` owns the shared session/document/tick identity and equality rule. Probe geometry,
 workspace intent and request identity remain distinct because they can change at the same field generation.

@@ -4,7 +4,7 @@ import type { FieldGeneration } from '../model/field-generation';
 export type { FieldGeneration } from '../model/field-generation';
 
 // x' = a*x + b*y + tx; y' = c*x + d*y + ty, in the source's local units.
-export type QueryTransform = readonly [a: number, b: number, tx: number, c: number, d: number, ty: number];
+type QueryTransform = readonly [a: number, b: number, tx: number, c: number, d: number, ty: number];
 
 export type CustomInputDefinition = Readonly<{
   id: string;

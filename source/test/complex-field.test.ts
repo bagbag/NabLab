@@ -1,6 +1,5 @@
 import { expect, test } from 'vite-plus/test';
 
-import { validateOrbitalQuantumNumbers as shaderOrbitalQuantumNumbers } from '../fields/orbital-glsl';
 import {
   complexUnits,
   defaultOrbitalModelTimeRate,
@@ -34,8 +33,7 @@ const wave: ComplexProducer = {
   angularFrequency: 0.5,
 };
 
-test('orbital quantum-number admission is owned by the pure complex model', () => {
-  expect(shaderOrbitalQuantumNumbers).toBe(validateOrbitalQuantumNumbers);
+test('orbital quantum-number admission', () => {
   for (const state of [
     [1, 0, 0],
     [2, 1, -1],

@@ -1,4 +1,4 @@
-// Candidate scalar influences; direct port of source/fields/native-influence-glsl.ts.
+// Candidate scalar influences (formerly a GLSL library).
 // Local p is already inverse-transformed, x right / y down. Raw output only:
 // caller owns gain/offset, reduction, validation and any post-modifier limits.
 // All entries share (p, clock, softness). Unused arguments intentionally remain.

@@ -11,9 +11,8 @@ Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`,
 another static host. `Field Explorer v2.dc.html` is the reference prototype for the coming UI and render work;
 serve the repository over HTTP to view it. It loads React from a CDN and is not part of the build.
 
-The old Canvas 2D page (`source/legacy-explorer.html`) and GPU preview (`source/gpu-preview.html`) are not
-built or published. They stay reachable through `pnpm dev` as references until their useful capabilities move
-over, then get deleted. Only `source/index.html` is published.
+The old Canvas 2D page, GPU preview and their runtime are gone; git history keeps them. Only
+`source/index.html` is built and published.
 
 ## Build and test
 
@@ -50,8 +49,7 @@ parentheses; linting requires braces and checks correctness. The existing lint b
 board. Application, worker and tooling have separate strict TypeScript checks. Node-only packaging tests use
 JavaScript, so no additional Node typings dependency is needed.
 
-`source/index.html` mounts the new app through `source/app/main-entry.ts`. The earlier `source/main.ts`
-modules remain as references but are not a maintenance or compatibility target. The app lives in
+`source/index.html` mounts the app through `source/app/main-entry.ts`. The app lives in
 `source/app/main-explorer.tsx` and `source/runtime/field-*`: Preact + Signals UI, authored-intent and history
 controller, typed session, mixed-field WebGPU worker, and worker-owned GPU rendering. Mounted browser tests
 cover real interactions including custom-code editing, painting/Undo, recording and recipe actions.

@@ -51,8 +51,8 @@ export type GroupNode = {
 } & Pick<SpatialObjectBase, 'motionKey'>;
 export type CompositionNode = SourceNode | GroupNode;
 export type SerializedSourceNode = Omit<SourceNode, 'evaluate'>;
-export type SerializedGroupNode = Omit<GroupNode, 'children'> & { children: SerializedCompositionNode[] };
-export type SerializedCompositionNode = SerializedSourceNode | SerializedGroupNode;
+type SerializedGroupNode = Omit<GroupNode, 'children'> & { children: SerializedCompositionNode[] };
+type SerializedCompositionNode = SerializedSourceNode | SerializedGroupNode;
 // Factors are deliberately separate: a valid cancelling scalar tree can have overflowing diagnostic products.
 export type CompositionLeaf = { source: FieldSource; gain: readonly number[] };
 export const identityCompositionFrame: Readonly<CompositionFrame> = Object.freeze({
@@ -283,7 +283,7 @@ export function resolveCompositionMotion(
     settings: binding?.settings ?? inherited.settings,
   };
 }
-export type CompositionWorldEntry = {
+type CompositionWorldEntry = {
   node: CompositionNode;
   parentId: string | null;
   frame: CompositionFrame;
@@ -338,7 +338,7 @@ export function transformCompositionWander(region: WanderRegion, frame: Composit
     outer: region.outer * frame.size,
   };
 }
-export function worldCompositionSource(node: SourceNode, parent: CompositionFrame): FieldSource {
+function worldCompositionSource(node: SourceNode, parent: CompositionFrame): FieldSource {
   const position = compositionTransformPoint(parent, node.x, node.y),
     velocity = compositionTransformVector(parent, node.vx, node.vy);
   const source: FieldSource = {
@@ -788,7 +788,7 @@ export function ungroupCompositionNode(root: GroupNode, id: string): GroupNode {
   });
 }
 
-export function compositionActorRadius(node: CompositionNode): number {
+function compositionActorRadius(node: CompositionNode): number {
   if (node.kind === 'source') {
     return node.radius;
   }
@@ -800,7 +800,7 @@ export function compositionActorRadius(node: CompositionNode): number {
   }
   return node.size * extent;
 }
-export const compositionActorEvaluate: Formula = () => 0;
+const compositionActorEvaluate: Formula = () => 0;
 export function compositionActor(node: CompositionNode, frame: CompositionFrame): FieldSource {
   const inverse = inverseCompositionFrame(frame),
     point = compositionTransformPoint(inverse, node.x, node.y),

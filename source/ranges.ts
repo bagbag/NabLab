@@ -9,7 +9,8 @@ import {
   sourceFormulas,
 } from './field.ts';
 import type { CombineMethod, FieldSource, MotionMode, MotionSettings } from './field.ts';
-import type { CompositionEstimateOptions } from './sampler.ts';
+type CompositionEstimateOptions = { mode: 'typical' | 'stress'; speed: number };
+
 // Bounds cover valid scalar samples, whose contributions and final values are limited to ±1e6.
 export function deriveFieldBounds(
   sources: Pick<FieldSource, 'shape' | 'strength' | 'offset' | 'enabled'>[],
@@ -177,7 +178,7 @@ export function estimateFieldBounds(
   return { min, max, snapshots: 100, samples: 100 * 31 * 31 };
 }
 
-export type FieldEstimateOptions = {
+type FieldEstimateOptions = {
   mode: 'typical' | 'stress';
   motion: MotionMode;
   settings: MotionSettings;

@@ -9,20 +9,8 @@ import {
   validateFlowTracerDefinition,
   type FlowDefinition,
   type FlowTracerDefinition,
-  type FlowSampledDefinition,
-  type FlowBoundary,
 } from '../model/flow-field';
-import type { FlowGpuDefinition, FlowBoundary as RuntimeBoundary } from '../runtime/flow-gpu';
 
-type PreviousFlowGpuDefinition = Readonly<{
-  velocity: VectorVelocityDefinition;
-  samples: number;
-  tracerCount: number;
-  seed: number;
-  lifetime: number;
-  boundary: 'respawn' | 'wrap' | 'stop';
-  substeps?: number;
-}>;
 const velocity = (): VectorVelocityDefinition => ({
   kind: 'velocity',
   kernel: 'vortex',
@@ -38,20 +26,6 @@ const tracers = (): FlowTracerDefinition => ({
 });
 const fixture = (): FlowDefinition => ({ producer: velocity(), tracers: tracers() });
 const imported = (value: unknown): FlowDefinition => value as FlowDefinition;
-
-test('legacy runtime payload keeps exact old assignability, readonly/optional shape and boundary exports', () => {
-  expectTypeOf<FlowGpuDefinition>().toEqualTypeOf<PreviousFlowGpuDefinition>();
-  expectTypeOf<PreviousFlowGpuDefinition>().toExtend<FlowGpuDefinition>();
-  expectTypeOf<FlowGpuDefinition>().toExtend<PreviousFlowGpuDefinition>();
-  expectTypeOf<FlowSampledDefinition>().toEqualTypeOf<FlowGpuDefinition>();
-  expectTypeOf<RuntimeBoundary>().toEqualTypeOf<FlowBoundary>();
-  expectTypeOf<FlowTracerDefinition>().toEqualTypeOf<
-    Omit<PreviousFlowGpuDefinition, 'velocity' | 'samples'>
-  >();
-  const old: PreviousFlowGpuDefinition = { velocity: velocity(), samples: 512, ...tracers() };
-  const current: FlowGpuDefinition = old;
-  expect(current).toBe(old);
-});
 
 test('authored family contains only velocity and optional attached tracers, with no sample cap or spatial ownership', () => {
   expectTypeOf<keyof FlowDefinition>().toEqualTypeOf<'producer' | 'tracers'>();

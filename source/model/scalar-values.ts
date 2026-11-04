@@ -1,7 +1,7 @@
 import { sameFieldGeneration, type FieldGeneration } from './field-generation';
 
 export type ScalarValuePoint = readonly [number, number];
-export type ScalarValueRefresh = {
+type ScalarValueRefresh = {
   readonly sceneRevision: number;
   readonly samples: number;
   readonly geometryRevision: number;
@@ -10,7 +10,7 @@ export type ScalarValueRefresh = {
   readonly values: Float32Array;
   cursor: number;
 };
-export type ScalarValueRefreshIdentity = Readonly<{
+type ScalarValueRefreshIdentity = Readonly<{
   sceneRevision: number;
   samples: number;
   geometryRevision: number;

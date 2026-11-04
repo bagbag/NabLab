@@ -66,10 +66,10 @@ realistic use, not runtime/source parity. Production requires WebGPU; when unava
 requirement without a legacy backend or legacy link.
 
 Treat the project as greenfield and evergreen: the new `app/main-*` / `runtime/field-*` application is the
-product target. Do no maintenance, compatibility or review work on retired legacy main, scalar/WebGL2 or
-preview runtimes. Extract shared math/data still used by the new app into their proper owners, then remove
-obsolete implementations. Useful capabilities remain required on the new foundation; legacy feature records
-are references, not a requirement to keep old code or archived builds alive.
+product target. The retired legacy main, scalar/WebGL2 and preview runtimes are deleted (git history keeps
+them); shared math/data the new app uses lives in its proper owners. Useful capabilities remain required on
+the new foundation; legacy feature records are references, not a requirement to keep old code or archived
+builds alive.
 
 The approved simplifications are one standard build, one eventual UI/runtime, plain typed modules instead of a
 generic field/plugin framework, and acceptance focused on realistic use. Retain custom-code isolation and

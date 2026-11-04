@@ -66,8 +66,6 @@ export default defineConfig({
         test: {
           name: 'browser',
           include: ['test/browser/*.test.ts'],
-          // These load the retired pages, which are no longer built; removed along with them.
-          exclude: ['test/browser/explorer.test.ts', 'test/browser/gpu-preview.test.ts'],
           browser: {
             enabled: true,
             headless: true,

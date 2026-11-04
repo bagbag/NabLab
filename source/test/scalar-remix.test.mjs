@@ -11,7 +11,7 @@ import {
   decodeScalarRecipe,
 } from '../model/scalar-document.ts';
 import { hasRemixableScalarFields, remixScalarDocument } from '../model/scalar-remix.ts';
-import { createScalarState, advanceScalarState } from '../runtime/scalar-state.ts';
+import { createSpatialState, advanceSpatialState } from '../runtime/spatial-state.ts';
 
 const leaf = (document) => document.root.children[0].children[0];
 function freeze(value) {
@@ -235,11 +235,11 @@ test('frames, domains, initialization, paths and motion trajectories remain unch
   assert.equal(result.root.children[0].frame, moving.frame);
   assert.equal(result.root.children[0].domain, moving.domain);
   assert.equal(leaf(result).frame, leaf(document).frame);
-  let state = createScalarState(document),
-    remixedState = createScalarState(result);
+  let state = createSpatialState(document.root),
+    remixedState = createSpatialState(result.root);
   for (let tick = 0; tick < 3; tick++) {
-    state = advanceScalarState(document, state);
-    remixedState = advanceScalarState(result, remixedState);
+    state = advanceSpatialState(document.root, state);
+    remixedState = advanceSpatialState(result.root, remixedState);
     assert.deepEqual(remixedState, state);
   }
 });

@@ -1,16 +1,11 @@
 import { expect, test } from 'vite-plus/test';
 
+import { sourceFormulas } from '../field';
 import {
   nativeInfluenceIds as neutralIds,
   nativeWaveInfluenceIds as neutralWaveIds,
   nativeInfluenceWaveTime as neutralWaveTime,
 } from '../fields/native-influence';
-import {
-  nativeInfluenceIds as glslIds,
-  nativeWaveInfluenceIds as glslWaveIds,
-  nativeInfluenceWaveTime as glslWaveTime,
-  nativeInfluenceLibrary,
-} from '../fields/native-influence-glsl';
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
 
 const ids = [
@@ -37,25 +32,25 @@ const ids = [
   'noiseBlob',
 ] as const;
 
-test('neutral metadata is the single source and GLSL keeps compatibility exports', () => {
+test('native registry exactly covers the authoritative scalar registry', () => {
+  expect(new Set(neutralIds)).toEqual(new Set(sourceFormulas.map((formula) => formula.id)));
   expect(neutralIds).toEqual(ids);
-  expect(glslIds).toBe(neutralIds);
-  expect(glslWaveIds).toBe(neutralWaveIds);
+  expect(neutralIds.length).toBe(21);
+  expect(new Set(neutralWaveIds)).toEqual(
+    new Set(sourceFormulas.filter((formula) => formula.supportsPhase).map((formula) => formula.id)),
+  );
   expect(neutralWaveIds).toEqual(['wave', 'radialWave', 'reverseWave', 'verticalWave']);
-  expect(glslWaveTime).toBe(neutralWaveTime);
-  for (const time of [0, 0.25, 2 * Math.PI + 0.25, -0.25, 10_000]) {
-    expect(glslWaveTime(time)).toBe(time % (2 * Math.PI));
-  }
 });
 
-test('GLSL compatibility exports and expressions cover the shared metadata', () => {
-  const all = nativeInfluenceLibrary(glslIds);
-  const waves = nativeInfluenceLibrary(glslWaveIds);
-  expect(all).toContain('float ni_blob(');
-  expect(all).toContain('float ni_verticalWave(');
-  expect(waves).toContain('float ni_wave(');
-  expect(waves).not.toContain('float ni_blob(');
-  expect(nativeInfluenceLibrary([])).toBe('');
+test('one wrapped wave clock leaves scene time authoritative', () => {
+  for (const time of [0, 0.37, 1000, 3600.37, 10800.37, 28800.37, 86400.37, -0.25]) {
+    const prepared = neutralWaveTime(time);
+    expect(prepared).toBe(time % (2 * Math.PI));
+    if (time >= 0) {
+      expect(prepared).toBeGreaterThanOrEqual(0);
+      expect(prepared).toBeLessThan(2 * Math.PI);
+    }
+  }
 });
 
 test('Vite raw WGSL export exposes all ids and keeps wave/noise time inputs distinct', () => {
