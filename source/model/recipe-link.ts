@@ -1,12 +1,7 @@
 import type { FieldDocument } from './field-document';
 import { decodeExplorerRecipe, encodeFieldRecipe } from './field-recipe';
 import type { MainWorkspace } from './field-workspace';
-import {
-  decodeScalarRecipe,
-  encodeScalarRecipe,
-  type ScalarDocument,
-  type ScalarWorkspace,
-} from './scalar-document';
+import { encodeScalarRecipe, type ScalarDocument, type ScalarWorkspace } from './scalar-document';
 
 const prefix = '#field=';
 // Larger authored grids/code remain portable as JSON files rather than unwieldy URLs.
@@ -39,11 +34,6 @@ function createLink(base: string, text: string): string {
   const url = new URL(base);
   url.hash = prefix + encoded;
   return url.href;
-}
-
-export function decodeRecipeFragment(hash: string): ReturnType<typeof decodeScalarRecipe> | null {
-  const text = decodeFragmentText(hash);
-  return text === null ? null : decodeScalarRecipe(text);
 }
 
 export function decodeExplorerRecipeFragment(hash: string): ReturnType<typeof decodeExplorerRecipe> | null {

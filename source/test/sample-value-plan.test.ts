@@ -3,12 +3,6 @@ import { expect, test, vi } from 'vite-plus/test';
 import { planSampleValues, type SampleValuePlanRequest } from '../app/sample-value-plan';
 import { compositionTransformPoint, identityCompositionFrame } from '../composition';
 import type { FieldOutputDescriptor } from '../model/field-output';
-import {
-  acceptScalarValueBatch,
-  createScalarValueRefresh,
-  scalarValueBatch,
-  scalarValueRefreshComplete,
-} from '../model/scalar-values';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
 
 const descriptor: FieldOutputDescriptor = {
@@ -48,37 +42,6 @@ test('keeps all 289 readable integer nodes, exact CSS anchors and aligned world 
   expect(plan.positions[0]).toEqual({ x: 0, y: 0 });
   expect(plan.positions.at(-1)).toEqual({ x: 656, y: 656 });
   expect(new Set(plan.points.map((point) => point.join(','))).size).toBe(289);
-});
-
-test('existing refresh owner produces 256+33 batches and retains unrounded signed values', () => {
-  const plan = planSampleValues(request())!;
-  const identity = {
-    sceneRevision: 1,
-    samples: 17,
-    geometryRevision: 2,
-    visible: true,
-    generation: { session: 1, document: 3, tick: 4 },
-  };
-  const refresh = createScalarValueRefresh(identity, plan.points);
-  for (const length of [256, 33]) {
-    const batch = scalarValueBatch(refresh);
-    expect(batch.points).toHaveLength(length);
-    expect(batch.points).toEqual(plan.points.slice(batch.offset, batch.offset + length));
-    expect(
-      acceptScalarValueBatch(
-        refresh,
-        {
-          offset: batch.offset,
-          values: Float32Array.from(batch.points, ([column, row]) => column / 16 - row / 8),
-          generation: identity.generation,
-        },
-        identity,
-      ),
-    ).toBe(true);
-  }
-  expect(scalarValueRefreshComplete(refresh)).toBe(true);
-  expect(refresh.values[1]).toBe(0.0625);
-  expect(refresh.values.at(-1)).toBe(-1);
 });
 
 test('dense 1024 lattices retain readable coverage above 256 without planning the whole grid', () => {

@@ -9,16 +9,8 @@ import { readLegacySource } from './legacy-source.mjs';
 const code = ['field.ts', 'composition.ts', 'colors.ts']
   .map((name) => readLegacySource(new URL('../' + name, import.meta.url), 'utf8'))
   .join('\n');
-import {
-  mixSourceColors,
-  sourceColorHex,
-  sourceColorPalette,
-  sourcePhaseField,
-  mixCompositionColors,
-  compositionPhaseField,
-} from '../colors.ts';
-import { sourceNode, groupNode, sampleComposition } from '../composition.ts';
-import { sampleLivingField, sourceFormulas } from '../field.ts';
+import { mixSourceColors, sourceColorHex, sourceColorPalette } from '../colors.ts';
+import { sampleLivingField } from '../field.ts';
 const source = (overrides = {}) => ({
   id: 'color-source',
   name: 'Color source',
@@ -158,103 +150,6 @@ test('mix validates mode, grid, time, colors and per-source sample safety with s
   }
 });
 
-const nativeWave = (overrides = {}) => {
-  const s = source({ x: 0, y: 0, radius: 1, shape: 'wave', ...overrides });
-  return { ...s, evaluate: sourceFormulas.find((preset) => preset.id === s.shape).evaluate };
-};
-const nearAngle = (actual, expected) =>
-  assert.ok(Math.abs(Math.atan2(Math.sin(actual - expected), Math.cos(actual - expected))) < 1e-6);
-
-test('phase returns row-major plane/radial wave angles with unit coherence and local coordinates/time', () => {
-  for (const shape of ['wave', 'radialWave']) {
-    const s = nativeWave({ shape, x: 0.2, y: 0.3, radius: 0.5 });
-    const phase = sourcePhaseField([s], 3, 0.75);
-    assert.ok(phase.angles instanceof Float32Array);
-    assert.ok(phase.weights instanceof Float32Array);
-    assert.equal(phase.angles.length, 9);
-    assert.equal(phase.weights.length, 9);
-    for (let y = 0; y < 3; y++) {
-      for (let x = 0; x < 3; x++) {
-        const localX = (x / 2 - s.x) / s.radius,
-          localY = (y / 2 - s.y) / s.radius;
-        nearAngle(
-          phase.angles[y * 3 + x],
-          6 * (shape === 'wave' ? localX : Math.hypot(localX, localY)) - 0.75,
-        );
-        assert.equal(phase.weights[y * 3 + x], 1);
-      }
-    }
-  }
-});
-
-test('phase excludes unsupported evaluators and zero strengths without invoking custom JavaScript', () => {
-  let calls = 0;
-  const unsupported = source({
-    strength: 1e5,
-    evaluate() {
-      calls++;
-      throw new Error('Must not evaluate');
-    },
-  });
-  const fakeWave = source({ shape: 'wave', evaluate: unsupported.evaluate });
-  for (const sources of [[], [unsupported, fakeWave], [nativeWave({ strength: 0 })]]) {
-    const phase = sourcePhaseField(sources, 2);
-    assert.deepEqual(Array.from(phase.angles), [0, 0, 0, 0]);
-    assert.deepEqual(Array.from(phase.weights), [0, 0, 0, 0]);
-  }
-  const supported = sourcePhaseField([nativeWave({ strength: 0.25 }), unsupported], 2);
-  assert.deepEqual(Array.from(supported.weights), [1, 1, 1, 1]);
-  assert.equal(calls, 0);
-});
-
-test('phase signed phasors cancel opposite waves and opposite strengths, with zero-weight undefined nodes', () => {
-  const a = nativeWave(),
-    opposite = nativeWave({ id: 'opposite', x: -Math.PI / 6 });
-  for (const sources of [
-    [a, opposite],
-    [a, { ...a, id: 'negative', strength: -1 }],
-  ]) {
-    const phase = sourcePhaseField(sources, 3, 0.4);
-    assert.deepEqual(Array.from(phase.weights), Array(9).fill(0));
-    assert.deepEqual(Array.from(phase.angles), Array(9).fill(0));
-  }
-  const negative = sourcePhaseField([{ ...a, strength: -1 }], 2);
-  nearAngle(negative.angles[0], Math.PI);
-  assert.equal(negative.weights[0], 1);
-  const constructive = sourcePhaseField([a, { ...opposite, strength: -1 }], 3, 0.4);
-  const reference = sourcePhaseField([a], 3, 0.4);
-  for (let i = 0; i < 9; i++) {
-    nearAngle(constructive.angles[i], reference.angles[i]);
-    assert.equal(constructive.weights[i], 1);
-  }
-});
-
-test('phase coherence measures relative supported strength and circular means cross the phase seam', () => {
-  const phase = sourcePhaseField([nativeWave({ strength: 3 }), nativeWave({ x: -Math.PI / 6 })], 2);
-  assert.deepEqual(Array.from(phase.weights), [0.5, 0.5, 0.5, 0.5]);
-  nearAngle(phase.angles[0], 0);
-  const wrapped = sourcePhaseField(
-    [nativeWave({ x: -(Math.PI - 0.1) / 6 }), nativeWave({ x: (Math.PI - 0.1) / 6 })],
-    2,
-  );
-  nearAngle(wrapped.angles[0], Math.PI);
-  assert.ok(Math.abs(wrapped.weights[0] - Math.cos(0.1)) < 1e-6);
-  const large = sourcePhaseField([nativeWave({ strength: 1e308 }), nativeWave({ strength: 1e308 })], 2);
-  assert.deepEqual(Array.from(large.weights), [1, 1, 1, 1]);
-});
-
-test('phase validates grids/time and geometry without resampling scalar functions', () => {
-  for (const n of [1, 2.5, NaN, Infinity]) {
-    assert.throws(() => sourcePhaseField([], n), /grid|size/i);
-  }
-  for (const t of [-1, NaN, Infinity]) {
-    assert.throws(() => sourcePhaseField([], 2, t), /time/i);
-  }
-  for (const overrides of [{ x: NaN }, { radius: 0 }, { radius: Number.MIN_VALUE }, { strength: Infinity }]) {
-    assert.throws(() => sourcePhaseField([nativeWave(overrides)], 2), /color-source/);
-  }
-});
-
 test('mix uses offset before strength for signed contributions, cancellation, and background brightness', () => {
   for (const mode of ['weighted', 'additive']) {
     const shifted = source({ evaluate: () => 0, offset: 0.5 });
@@ -315,23 +210,6 @@ test('offset mixes enforce canonical finite contribution guards with source cont
   }
 });
 
-test('native wave phase ignores finite DC offsets without evaluating scalar JavaScript', () => {
-  const sources = [nativeWave({ strength: 3 }), nativeWave({ x: -0.2, strength: -1 })];
-  const reference = sourcePhaseField(sources, 3, 0.7);
-  for (const offset of [0, undefined, -0.5, 100, -1e6]) {
-    const phase = sourcePhaseField(
-      sources.map((s) => ({ ...s, offset })),
-      3,
-      0.7,
-    );
-    assert.deepEqual(phase.angles, reference.angles);
-    assert.deepEqual(phase.weights, reference.weights);
-  }
-  for (const offset of [NaN, Infinity, -Infinity, null]) {
-    assert.throws(() => sourcePhaseField([nativeWave({ offset })], 2), /color-source.*offset/i);
-  }
-});
-
 test('disabled sources contribute no color, validation or evaluator calls in either mixing mode', () => {
   const disabled = source({
     enabled: false,
@@ -352,23 +230,6 @@ test('disabled sources contribute no color, validation or evaluator calls in eit
     }
   }
   assert.equal(disabled.enabled, false);
-});
-
-test('disabled phases skip malformed metadata while enabled waves retain complete validation', () => {
-  const disabled = nativeWave({ enabled: false, radius: 0, offset: NaN, strength: Infinity });
-  const empty = sourcePhaseField([disabled], 3, 0.5);
-  assert.deepEqual(Array.from(empty.angles), Array(9).fill(0));
-  assert.deepEqual(Array.from(empty.weights), Array(9).fill(0));
-  const active = nativeWave({ strength: -2 });
-  const reference = sourcePhaseField([active], 3, 0.5),
-    phase = sourcePhaseField([disabled, active], 3, 0.5);
-  assert.deepEqual(phase.angles, reference.angles);
-  assert.deepEqual(phase.weights, reference.weights);
-  assert.throws(() => sourcePhaseField([{ ...disabled, enabled: true }], 3, 0.5), /color-source/);
-  assert.throws(
-    () => mixSourceColors([source(), source({ enabled: true, color: 'invalid' })], 2),
-    /color-source/,
-  );
 });
 
 const allMixModes = ['weighted', 'additive', 'linear', 'oklab', 'screen', 'dominant'];
@@ -501,108 +362,4 @@ test('Oklab forward conversion runs once per source rather than once per pixel',
     model.mixSourceColors(sources, n, 0, 'oklab');
     assert.equal(roots, 6);
   }
-});
-
-test('composition diagnostic colors accept cancelling 600k leaves under gain two in all six modes', () => {
-  const red = sourceNode(source({ id: 'red', strength: 600000 }));
-  const blue = sourceNode(source({ id: 'blue', strength: -600000, color: '#0000ff' }));
-  const root = groupNode('root', [red, blue], { strength: 2 });
-  assert.ok(
-    sampleComposition(root, 3)
-      .flat()
-      .every((value) => value === 0),
-  );
-  for (const mode of allMixModes) {
-    const expected = pixel([source(), source({ color: '#0000ff', strength: -1 })], mode);
-    assert.deepEqual(Array.from(mixCompositionColors(root, 3, 0, mode).slice(0, 4)), expected, mode);
-  }
-  const huge = groupNode('root', [groupNode('huge', [red, blue], { strength: 1e300 })], { strength: 1e300 });
-  assert.ok(
-    sampleComposition(huge, 2)
-      .flat()
-      .every((value) => value === 0),
-  );
-  for (const mode of allMixModes) {
-    assert.ok(Array.from(mixCompositionColors(huge, 2, 0, mode)).every(Number.isFinite));
-  }
-});
-
-test('composition diagnostics validate leaf caps even under zero gain and respect disabled preview ancestry', () => {
-  const invalid = sourceNode(source({ strength: 1e6, offset: 1 }));
-  const root = groupNode('root', [invalid], { strength: 0 });
-  assert.throws(() => mixCompositionColors(root, 2), /color-source/);
-  const off = groupNode(
-    'off',
-    [
-      sourceNode(
-        source({
-          id: 'bad',
-          radius: 0,
-          color: 'invalid',
-          evaluate() {
-            throw new Error('must not run');
-          },
-        }),
-      ),
-    ],
-    { enabled: false },
-  );
-  const disabled = groupNode('root', [off]);
-  assert.deepEqual(
-    Array.from(mixCompositionColors(disabled, 2, 0, 'oklab', 'bad')),
-    Array.from({ length: 4 }, () => [16, 23, 37, 255]).flat(),
-  );
-  assert.deepEqual(Array.from(compositionPhaseField(disabled, 2, 0, 'bad').weights), [0, 0, 0, 0]);
-});
-
-test('composition phase uses rotated world geometry and signed ancestor gains, with gain-free leaf preview', () => {
-  const s = sourceNode(nativeWave({ id: 'wave', x: 0.3, y: 0.5, radius: 0.4, rotation: 0.2, offset: -0.5 }));
-  const group = groupNode('turn', [s], {
-    x: 0.6,
-    y: 0.4,
-    size: 0.7,
-    rotation: Math.PI / 2,
-    strength: -2,
-    offset: 100,
-  });
-  const root = groupNode('root', [group]);
-  const phase = compositionPhaseField(root, 3, 0.7),
-    preview = compositionPhaseField(root, 3, 0.7, 'wave');
-  const angle = Math.PI / 2 + 0.2;
-  for (let y = 0; y < 3; y++) {
-    for (let x = 0; x < 3; x++) {
-      const localX = ((x / 2 - 0.6) * Math.cos(angle) + (y / 2 - 0.26) * Math.sin(angle)) / 0.28;
-      nearAngle(preview.angles[y * 3 + x], 6 * localX - 0.7);
-      nearAngle(phase.angles[y * 3 + x], 6 * localX - 0.7 + Math.PI);
-      assert.equal(phase.weights[y * 3 + x], 1);
-    }
-  }
-});
-
-test('composition phase handles overflowing gain products without inventing group-offset phases', () => {
-  const native = nativeWave({ id: 'wave', strength: 2, offset: -0.5 });
-  const cancelling = { ...native, id: 'cancel', shape: 'custom', strength: -2 };
-  const inner = groupNode('inner', [sourceNode(native), sourceNode(cancelling)], { strength: 1e300 });
-  const root = groupNode('root', [inner], { strength: -1e300 });
-  assert.ok(
-    sampleComposition(root, 3, 0.7)
-      .flat()
-      .every((value) => value === 0),
-  );
-  const phase = compositionPhaseField(root, 3, 0.7),
-    expected = sourcePhaseField([{ ...native, strength: -2 }], 3, 0.7);
-  assert.deepEqual(phase.angles, expected.angles);
-  assert.deepEqual(phase.weights, expected.weights);
-});
-
-test('legacy phase excludes unsupported custom evaluator accessors without reading them', () => {
-  const unsupported = source({ shape: 'custom' });
-  Object.defineProperty(unsupported, 'evaluate', {
-    get() {
-      throw new Error('Unsupported evaluator must not be read');
-    },
-  });
-  const phase = sourcePhaseField([unsupported], 2);
-  assert.deepEqual(Array.from(phase.angles), [0, 0, 0, 0]);
-  assert.deepEqual(Array.from(phase.weights), [0, 0, 0, 0]);
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vite-plus/test';
 
-import { createLook, lookPresets, lookAvailable, paletteDefaultBounds } from '../looks.ts';
+import { createLook, lookPresets, paletteDefaultBounds } from '../looks.ts';
 import { createScene } from '../scenes.ts';
 
 test('looks configure appearance without changing scene sources or threshold policy', () => {
@@ -42,15 +42,7 @@ test('cyclic looks distinguish phase/direction from magnitude encodings', () => 
   assert.equal(createLook('wave-phase', wave).cyclicIntensity, 'validity');
   assert.equal(createLook('phase-amplitude', wave).cyclicIntensity, 'magnitude');
   assert.equal(createLook('slope-magnitude', wave).shading, 'direction');
-  assert.equal(lookAvailable('wave-phase', wave.sources, true), true);
-  assert.equal(lookAvailable('phase-amplitude', createScene('droplets').sources, true), false);
-  assert.equal(lookAvailable('source-colors', wave.sources, false), false);
   assert.deepEqual(paletteDefaultBounds('berlin'), { min: -1, max: 1 });
   assert.deepEqual(paletteDefaultBounds('viridis'), { min: 0, max: 1 });
   assert.throws(() => createLook('missing', wave), /Unknown look/);
-});
-
-test('scene recommendations are scoped to living scenes', () => {
-  assert.equal(lookAvailable('recommended', [], false), false);
-  assert.equal(lookAvailable('recommended', [], true), true);
 });

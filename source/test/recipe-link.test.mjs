@@ -8,7 +8,6 @@ import {
   createFieldRecipeLink,
   createRecipeLink,
   decodeExplorerRecipeFragment,
-  decodeRecipeFragment,
   maxRecipeFragmentLength,
 } from '../model/recipe-link.ts';
 import {
@@ -44,43 +43,14 @@ test('static recipe links preserve subpaths, Unicode and full-precision definiti
       link.origin + link.pathname + link.search,
       'https://example.test/project/gpu-preview.html?view=1',
     );
-    assert.deepEqual(decodeRecipeFragment(link.hash), { document, workspace, customCode: [] });
+    assert.deepEqual(decodeExplorerRecipeFragment(link.hash), {
+      kind: 'scalar-v1',
+      document,
+      workspace,
+      customCode: [],
+    });
     assert.match(link.hash, /^#field=[A-Za-z0-9_-]+$/);
   }
-});
-
-test('shared custom code is inventoried without evaluating it', () => {
-  const document = createGaussianDocument();
-  const code = '(()=>{throw Error("must not execute")})()';
-  document.root.children[0].children[0].producer = {
-    kind: 'influence',
-    formula: 'custom',
-    code,
-    softness: 0.12,
-  };
-  const fragment = new URL(createRecipeLink('https://example.test/project/gpu-preview.html', document)).hash;
-  assert.deepEqual(decodeRecipeFragment(fragment).customCode, [{ id: 'blob', code }]);
-});
-
-test('link decoding ignores unrelated fragments and rejects malformed or unsupported recipes', () => {
-  for (const hash of ['', '#top', '#another=value']) {
-    assert.equal(decodeRecipeFragment(hash), null);
-  }
-  for (const hash of ['#field=', '#field=a', '#field=@@', '#field=eyI=', '#field=_w', '#field=bnVsbA']) {
-    assert.throws(() => decodeRecipeFragment(hash));
-  }
-  const invalid = btoa(JSON.stringify({ format: 'field-explorer', version: 99 })).replace(/=/g, '');
-  assert.throws(() => decodeRecipeFragment(`#field=${invalid}`), /format\/version/);
-});
-
-test('share links have a bounded payload and guide large recipes to JSON files', () => {
-  assert.throws(
-    () => decodeRecipeFragment('#field=' + 'a'.repeat(maxRecipeFragmentLength)),
-    /too large.*JSON/i,
-  );
-  const document = createPaintedSaddleDocument();
-  document.root.children[0].producer = { kind: 'painted', samples: 128, values: Array(128 ** 2).fill(0.125) };
-  assert.throws(() => createRecipeLink('https://example.test/', document), /too large.*JSON/i);
 });
 
 test('field recipe links preserve V2 document, workspace, custom manifest, and precision', () => {
@@ -104,7 +74,7 @@ test('field recipe links preserve V2 document, workspace, custom manifest, and p
   assert.equal(firstField(decoded.document.root.children[1]).producer.softness, 0.12345678901234566);
 });
 
-test('explorer fragment decoder tags legacy V1 recipes while legacy decoder stays compatible', () => {
+test('explorer fragment decoder tags legacy V1 recipes', () => {
   const document = createGaussianDocument(),
     workspace = defaultScalarWorkspace(),
     legacyHash = new URL(createRecipeLink('https://example.test/', document, workspace)).hash,
@@ -112,8 +82,6 @@ test('explorer fragment decoder tags legacy V1 recipes while legacy decoder stay
   assert.equal(decoded.kind, 'scalar-v1');
   assert.deepEqual(decoded.document, document);
   assert.deepEqual(decoded.workspace, workspace);
-  const { kind: _kind, ...legacyRecipe } = decoded;
-  assert.deepEqual(decodeRecipeFragment(legacyHash), legacyRecipe);
 });
 
 test('explorer links share fragment size, encoding, and UTF-8 validation', () => {

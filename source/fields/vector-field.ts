@@ -15,12 +15,6 @@ export type VectorVelocityDefinition = Readonly<{
   scale: number;
   seed: number;
 }>;
-export const vectorVelocityDomain = Object.freeze({
-  min: [0, 0] as const,
-  max: [1, 1] as const,
-  axes: 'x-right-y-down' as const,
-  units: 'normalized-world/scene-second' as const,
-});
 export function validateVectorVelocity(definition: VectorVelocityDefinition): void {
   if (!definition || definition.kind !== 'velocity' || !vectorVelocityKernels.includes(definition.kernel)) {
     throw Error('Unknown prescribed vector velocity');

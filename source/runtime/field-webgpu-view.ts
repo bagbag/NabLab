@@ -92,32 +92,6 @@ export type FieldViewRequest = Readonly<{
 export class FieldViewCapabilityError extends Error {
   override name = 'FieldViewCapabilityError';
 }
-export const fieldViewCapabilities = Object.freeze({
-  supported: [
-    'heatmap',
-    'solid',
-    'shadingNone',
-    'phase-density',
-    'direction',
-    'levels',
-    'coloredLevels',
-    'relief',
-    'bloom',
-    'gradient-particles',
-    'classic-contours',
-    'grid',
-    'point-classes',
-    'gradient-arrow-glyphs',
-    'source-colors/analytic-display',
-    'native-wave-phase/coherence',
-  ],
-  unsupported: [
-    'phase-gradient-direction/wrap-aware-activation',
-    'phase-gradient-arrow-glyphs/wrap-aware-activation',
-  ],
-  externalOverlays: ['sample-labels', 'handles', 'markers', 'orbit-paths'],
-});
-
 export function fieldContourBudget(n: number) {
   if (!Number.isInteger(n) || n < 2 || n > 1024) {
     throw Error('Field view lattice must be 2–1024');

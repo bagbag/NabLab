@@ -263,19 +263,6 @@ export function paletteValidateRange(min: number, max: number): void {
   }
 }
 
-// The half-scale branch handles finite bounds whose difference overflows.
-export function paletteFraction(value: number, min: number, max: number): number {
-  if (value <= min) {
-    return 0;
-  }
-  if (value >= max) {
-    return 1;
-  }
-  return Number.isFinite(max - min)
-    ? (value - min) / (max - min)
-    : (value / 2 - min / 2) / (max / 2 - min / 2);
-}
-
 // Sequential/cyclic ranges clamp to fixed bounds; cyclic endpoints have identical RGB.
 // Berlin always pivots at zero. One-sided bounds extend the normalization domain to
 // zero, using only that half of the LUT; the legend still spans the supplied bounds.
@@ -321,35 +308,6 @@ export function paletteIndexer(min: number, max: number, id: string, boost = 0):
 
 export function paletteIndex(value: number, min: number, max: number, paletteId: string, boost = 0): number {
   return paletteIndexer(min, max, paletteId, boost)(value);
-}
-
-export function paletteColor(value: number, min: number, max: number, id: string, boost = 0): string {
-  const offset = paletteIndex(value, min, max, id, boost) * 4,
-    rgba = fieldPalette(id).rgba;
-  return (
-    '#' +
-    Array.from(rgba.subarray(offset, offset + 3), (channel) => channel.toString(16).padStart(2, '0')).join('')
-  );
-}
-
-// 33 preview stops use paletteColor. Signed Berlin ranges meet at zero's physical
-// offset; one-sided legends show only their interval of the relevant palette half.
-export function paletteGradient(id: string, min: number, max: number, boost = 0): string {
-  const palette = fieldPalette(id);
-  paletteValidateRange(min, max);
-  const stops: string[] = [];
-  for (let i = 0; i <= 32; i++) {
-    const p = i / 32;
-    const value =
-      palette.kind === 'diverging' && min < 0 && max > 0
-        ? i <= 16
-          ? min * (1 - 2 * p)
-          : max * (2 * p - 1)
-        : min * (1 - p) + max * p;
-    const percent = paletteFraction(value, min, max) * 100;
-    stops.push(`${paletteColor(value, min, max, id, boost)} ${percent}%`);
-  }
-  return `linear-gradient(to right, ${stops.join(', ')})`;
 }
 
 // Embed verbatim in the standalone HTML; kept in sync by palettes.test.mjs.

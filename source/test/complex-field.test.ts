@@ -9,7 +9,6 @@ import {
   projectComplexObservation,
   validateOrbitalQuantumNumbers,
   validateComplexProducer,
-  validateComplexReduction,
   xyOrbitalSlice,
   type ComplexProducer,
   type OrbitalProducer,
@@ -167,26 +166,5 @@ test('complex projections retain numeric meaning and mark zero-amplitude phase i
   expect(() => projectComplexObservation([1e308, 1e308], { kind: 'density' })).toThrow(/overflow/);
   expect(() =>
     projectComplexObservation([1, 0], { kind: 'signed-amplitude', referencePhase: Infinity }),
-  ).toThrow(/finite/);
-});
-
-test('complex reductions require matching amplitude units and density-only projection for incoherent output', () => {
-  expect(
-    validateComplexReduction(['a0^-3/2', 'a0^-3/2'], 'coherent-amplitude', { kind: 'phase' }),
-  ).toBeUndefined();
-  expect(
-    validateComplexReduction(['dimensionless', 'dimensionless'], 'incoherent-density', { kind: 'density' }),
-  ).toBeUndefined();
-  expect(() =>
-    validateComplexReduction(['a0^-3/2', 'dimensionless'], 'coherent-amplitude', { kind: 'density' }),
-  ).toThrow(/matching/);
-  expect(() => validateComplexReduction(['dimensionless'], 'incoherent-density', { kind: 'phase' })).toThrow(
-    /no amplitude or phase/,
-  );
-  expect(() =>
-    validateComplexReduction(['dimensionless'], 'coherent-amplitude', {
-      kind: 'signed-amplitude',
-      referencePhase: NaN,
-    }),
   ).toThrow(/finite/);
 });

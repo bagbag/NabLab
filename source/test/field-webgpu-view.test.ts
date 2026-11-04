@@ -20,7 +20,6 @@ import type { FieldGpuScalarFrame } from '../runtime/field-webgpu-queries';
 import {
   fieldContourBudget,
   FieldViewCapabilityError,
-  fieldViewCapabilities,
   prepareFieldView as prepareView,
   type FieldAnalyticDisplay,
   type FieldViewRequest,
@@ -364,15 +363,9 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
   expect(() => prepareFieldView(root, { ...a, look: { ...a.look, shading: 'phase' } })).toThrow(
     /enabled wave source in this scalar field/,
   );
-  expect(fieldViewCapabilities.supported).toContain('native-wave-phase/coherence');
-  expect(fieldViewCapabilities.unsupported).not.toContain('legacy-wave-phasor/compiler-hook');
   const gradient = prepareFieldView(root, { ...a, look: { ...a.look, gradient: true } });
   expect(gradient.gradient).toEqual({ columns: 8, rows: 5 });
   expect(gradient.sampling.uniformWords[0]).toBe(root.sampleOffset);
-  expect(fieldViewCapabilities.supported).toContain('gradient-arrow-glyphs');
-  expect(fieldViewCapabilities.unsupported).not.toContain('gradient-arrow-glyphs/activation');
-  expect(fieldViewCapabilities.unsupported).toContain('phase-gradient-direction/wrap-aware-activation');
-  expect(fieldViewCapabilities.unsupported).toContain('phase-gradient-arrow-glyphs/wrap-aware-activation');
   expect(() =>
     prepareFieldView(root, {
       ...a,

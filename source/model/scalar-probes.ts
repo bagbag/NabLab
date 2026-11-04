@@ -1,14 +1,6 @@
 import type { FieldGeneration } from './field-generation';
 
 export type ProbePoint = readonly [number, number];
-export type ScalarProbePlan = Readonly<{
-  points: readonly ProbePoint[];
-  reconstruction: readonly Readonly<{
-    indices: readonly [number, number, number, number];
-    u: number;
-    v: number;
-  }>[];
-}>;
 export type ScalarObservation = Readonly<{ time: number; value: number | null; generation: FieldGeneration }>;
 export type ScalarProbeWorkspace = Readonly<{
   point: ProbePoint | null;
@@ -40,52 +32,6 @@ export function validateScalarProbeWorkspace(probes: ScalarProbeWorkspace): void
   }
 }
 
-/** Query actual lattice values; reconstruction is a bounded observation, never a CPU field evaluator. */
-export function planScalarProbe(positions: readonly ProbePoint[], samples: number): ScalarProbePlan {
-  if (
-    !Array.isArray(positions) ||
-    positions.length > 64 ||
-    !Number.isInteger(samples) ||
-    samples < 2 ||
-    samples > 1024
-  ) {
-    throw Error('Probe requires at most 64 positions and 2..1024 samples per axis');
-  }
-  const points: ProbePoint[] = [],
-    index = new Map<string, number>();
-  const lattice = (x: number, y: number): number => {
-    const key = `${x},${y}`;
-    let id = index.get(key);
-    if (id === undefined) {
-      id = points.length;
-      index.set(key, id);
-      points.push([x, y]);
-    }
-    return id;
-  };
-  const reconstruction = Array.from(positions, (point) => {
-    validateProbePoint(point);
-    const x = point[0] * (samples - 1),
-      y = point[1] * (samples - 1),
-      ix = Math.min(samples - 2, Math.floor(x)),
-      iy = Math.min(samples - 2, Math.floor(y));
-    return {
-      indices: [lattice(ix, iy), lattice(ix + 1, iy), lattice(ix, iy + 1), lattice(ix + 1, iy + 1)] as const,
-      u: x - ix,
-      v: y - iy,
-    };
-  });
-  return { points, reconstruction };
-}
-export function resolveScalarProbe(plan: ScalarProbePlan, values: Float32Array): number[] {
-  if (values.length !== plan.points.length || !values.every(Number.isFinite)) {
-    throw Error('Probe result must contain every requested finite lattice sample');
-  }
-  return plan.reconstruction.map(
-    ({ indices: [a, b, c, d], u, v }) =>
-      (values[a] * (1 - u) + values[b] * u) * (1 - v) + (values[c] * (1 - u) + values[d] * u) * v,
-  );
-}
 export function scalarLinePoints(start: ProbePoint, end: ProbePoint): ProbePoint[] {
   validateProbePoint(start);
   validateProbePoint(end);

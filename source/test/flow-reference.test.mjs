@@ -1,10 +1,6 @@
 import { test, expect } from 'vite-plus/test';
 
-import {
-  validateVectorVelocity,
-  vectorVelocityDomain,
-  vectorVelocityKernels,
-} from '../fields/vector-field.ts';
+import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field.ts';
 import { referenceVelocity, referenceRk4, referenceNoise } from './fixtures/flow-reference.ts';
 
 const definition = { kind: 'velocity', kernel: 'vortex', strength: 0.8, scale: 1, seed: 2187 };
@@ -34,7 +30,6 @@ test('velocity descriptors admit the prototype controls and reject malformed imp
 });
 
 test('isotropic normalized x-right/y-down vectors preserve equal-radius vortex tangents on both axes', () => {
-  expect(vectorVelocityDomain.axes).toBe('x-right-y-down');
   const horizontal = referenceVelocity(0.4, 0, definition),
     vertical = referenceVelocity(0, 0.4, definition);
   expect(horizontal.x / 2).toBeCloseTo(0, 14);

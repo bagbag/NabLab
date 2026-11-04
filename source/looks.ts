@@ -1,5 +1,3 @@
-import { sourceFormulas } from './field.ts';
-import type { FieldSource } from './field.ts';
 import type { FieldRef } from './model/field-output.ts';
 import type { SceneDefinition } from './scenes.ts';
 export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction';
@@ -151,22 +149,6 @@ export function createLook(id: string, reference?: LookReference): LookSettings 
       break;
   }
   return look;
-}
-export function lookAvailable(id: string, sources: FieldSource[], living: boolean): boolean {
-  if (id === 'recommended' || id === 'source-colors') {
-    return living;
-  }
-  if (id === 'wave-phase' || id === 'phase-amplitude') {
-    return (
-      living &&
-      sources.some(
-        (source) =>
-          source.enabled !== false &&
-          sourceFormulas.some((preset) => preset.id === source.shape && preset.supportsPhase),
-      )
-    );
-  }
-  return true;
 }
 export function paletteDefaultBounds(id: string): { min: number; max: number } {
   return id === 'berlin' ? { min: -1, max: 1 } : { min: 0, max: 1 };

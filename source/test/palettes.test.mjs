@@ -12,15 +12,7 @@ const paletteCode = stripTypeScriptTypes(
   readLegacySource(new URL('../palettes.ts', import.meta.url), 'utf8'),
   { mode: 'strip' },
 );
-import {
-  fieldPalettes,
-  fieldPalette,
-  paletteIndexer,
-  paletteIndex,
-  paletteColor,
-  paletteGradient,
-  paletteNotices,
-} from '../palettes.ts';
+import { fieldPalettes, fieldPalette, paletteIndexer, paletteIndex, paletteNotices } from '../palettes.ts';
 const hex = (id, index) =>
   '#' + Buffer.from(fieldPalette(id).rgba.slice(index * 4, index * 4 + 3)).toString('hex');
 
@@ -134,10 +126,6 @@ test('gray is a linear byte ramp and classic is explicitly artistic blue to ambe
 test('twilight closes the periodic wrap with identical endpoints and smooth neighboring colors', () => {
   assert.equal(hex('twilight', 0), hex('twilight', 255));
   assert.equal(hex('twilight', 254), '#e2d9e1');
-  assert.equal(
-    paletteColor(-Math.PI, -Math.PI, Math.PI, 'twilight'),
-    paletteColor(Math.PI, -Math.PI, Math.PI, 'twilight'),
-  );
   const rgba = fieldPalette('twilight').rgba;
   for (let i = 0; i < 255; i++) {
     for (let c = 0; c < 3; c++) {
@@ -146,7 +134,7 @@ test('twilight closes the periodic wrap with identical endpoints and smooth neig
   }
 });
 
-test('fixed bounds, rounding and clamping produce integer indices and corresponding hex colors', () => {
+test('fixed bounds, rounding and clamping produce integer indices', () => {
   for (const { id } of fieldPalettes) {
     if (id === 'berlin') {
       continue;
@@ -160,7 +148,6 @@ test('fixed bounds, rounding and clamping produce integer indices and correspond
       const value = 2 + i / 64,
         index = paletteIndex(value, 2, 6, id);
       assert.equal(index, Math.round((i / 256) * 255));
-      assert.equal(paletteColor(value, 2, 6, id), hex(id, index));
     }
   }
 });
@@ -195,7 +182,6 @@ test('Berlin keeps zero neutral outside one-sided bounds and uses only the relev
       const value = min * (1 - i / 256) + (max * i) / 256;
       const index = paletteIndex(value, min, max, 'berlin');
       assert.equal(index, Math.round((0.5 + 0.5 * (value / max)) * 255));
-      assert.equal(paletteColor(value, min, max, 'berlin'), hex('berlin', index));
     }
   }
   for (const [min, max] of [
@@ -212,7 +198,6 @@ test('Berlin keeps zero neutral outside one-sided bounds and uses only the relev
       const value = min * (1 - i / 256) + (max * i) / 256;
       const index = paletteIndex(value, min, max, 'berlin');
       assert.equal(index, Math.round(0.5 * (1 - value / min) * 255));
-      assert.equal(paletteColor(value, min, max, 'berlin'), hex('berlin', index));
     }
   }
 });
@@ -289,51 +274,7 @@ test('30,000 cached raster samples do not repeat palette lookup or range validat
   );
 });
 
-test('legend stops use the field mapping, with Berlin neutral at the physical zero offset', () => {
-  for (const { id } of fieldPalettes) {
-    for (const [min, max] of [
-      [-2, 6],
-      [-6, 2],
-      [2, 6],
-      [-6, -2],
-      [0, 6],
-      [-6, 0],
-      [-1e308, 1e308],
-    ]) {
-      const gradient = paletteGradient(id, min, max);
-      assert.match(gradient, /^linear-gradient\(to right, /);
-      const stops = [...gradient.matchAll(/(#[0-9a-f]{6}) ([\d.e+-]+)%/g)];
-      assert.equal(stops.length, 33);
-      assert.equal(Number(stops[0][2]), 0);
-      assert.equal(Number(stops.at(-1)[2]), 100);
-      assert.equal(stops[0][1], paletteColor(min, min, max, id));
-      assert.equal(stops.at(-1)[1], paletteColor(max, min, max, id));
-      let previous = -1;
-      for (const [, color, percent] of stops) {
-        const position = Number(percent) / 100;
-        assert.ok(position >= previous);
-        previous = position;
-        const value = min * (1 - position) + max * position;
-        assert.equal(color, paletteColor(value, min, max, id), `${id} at ${percent}%`);
-      }
-      if (id === 'berlin' && min < 0 && max > 0) {
-        const offset = (min / (min - max)) * 100;
-        // The extreme range overflows min-max; its zero offset is still 50%.
-        const center = stops.find(([, , p]) => Number(p) === (Number.isFinite(min - max) ? offset : 50));
-        assert.ok(center);
-        assert.equal(center[1], paletteColor(0, min, max, id));
-      }
-      if (id === 'berlin' && (min > 0 || max < 0)) {
-        assert.ok(
-          stops.every(([, color]) => color !== hex('berlin', 128)),
-          'zero outside the legend must not appear as its midpoint',
-        );
-      }
-    }
-  }
-});
-
-test('omitted and zero boost preserve baseline indices, colors and legends exactly', () => {
+test('omitted and zero boost preserve baseline indices exactly', () => {
   for (const { id } of fieldPalettes) {
     for (const [min, max] of [
       [-2, 6],
@@ -343,12 +284,10 @@ test('omitted and zero boost preserve baseline indices, colors and legends exact
     ]) {
       const baseline = paletteIndexer(min, max, id),
         identity = paletteIndexer(min, max, id, 0);
-      assert.equal(paletteGradient(id, min, max, 0), paletteGradient(id, min, max));
       for (let i = 0; i <= 32; i++) {
         const value = min * (1 - i / 32) + max * (i / 32);
         assert.equal(identity(value), baseline(value));
         assert.equal(paletteIndex(value, min, max, id, 0), baseline(value));
-        assert.equal(paletteColor(value, min, max, id, 0), paletteColor(value, min, max, id));
       }
     }
   }
@@ -370,7 +309,6 @@ test('sequential boost lifts weak values while keeping fixed bounds and clamped 
           const value = 2 + (4 * i) / 256,
             actual = index(value);
           assert.ok(actual >= previous && actual >= paletteIndex(value, 2, 6, id));
-          assert.equal(paletteColor(value, 2, 6, id, boost), hex(id, actual));
           previous = actual;
         }
       }
@@ -413,54 +351,16 @@ test('Berlin boost stretches each magnitude independently with zero fixed for al
   }
 });
 
-test('boosted legend colors match the cached raster and contour mapping at unchanged value offsets', () => {
-  for (const { id, kind } of fieldPalettes) {
-    if (kind !== 'cyclic') {
-      for (const [min, max] of [
-        [-2, 6],
-        [-6, 2],
-        [2, 6],
-        [-6, -2],
-      ]) {
-        for (const boost of [0.35, 1]) {
-          const index = paletteIndexer(min, max, id, boost);
-          const stops = [...paletteGradient(id, min, max, boost).matchAll(/(#[0-9a-f]{6}) ([\d.e+-]+)%/g)];
-          const baseline = [...paletteGradient(id, min, max).matchAll(/(#[0-9a-f]{6}) ([\d.e+-]+)%/g)];
-          assert.equal(stops.length, 33);
-          assert.deepEqual(
-            stops.map((stop) => stop[2]),
-            baseline.map((stop) => stop[2]),
-          );
-          for (const [, color, percent] of stops) {
-            const p = Number(percent) / 100,
-              value = min * (1 - p) + max * p;
-            assert.equal(color, hex(id, index(value)));
-            assert.equal(color, paletteColor(value, min, max, id, boost));
-          }
-          if (id === 'berlin' && min < 0 && max > 0) {
-            const zero = stops.find((stop) => Number(stop[2]) === (-min / (max - min)) * 100);
-            assert.equal(zero?.[1], hex(id, 128));
-          }
-        }
-      }
-    }
-  }
-});
-
 test('boost validation rejects invalid inputs and nonzero cyclic boosts, retaining per-sample finite guards', () => {
   for (const boost of [NaN, Infinity, -Infinity, -0.01, 1.01, null, '0.5']) {
     for (const id of ['viridis', 'berlin', 'twilight']) {
       assert.throws(() => paletteIndexer(-2, 6, id, boost), /boost/i);
       assert.throws(() => paletteIndex(0, -2, 6, id, boost), /boost/i);
-      assert.throws(() => paletteColor(0, -2, 6, id, boost), /boost/i);
-      assert.throws(() => paletteGradient(id, -2, 6, boost), /boost/i);
     }
   }
   for (const boost of [Number.MIN_VALUE, 0.5, 1]) {
     assert.throws(() => paletteIndexer(0, 1, 'twilight', boost), /cyclic.*boost|boost.*cyclic/i);
     assert.throws(() => paletteIndex(0, 0, 1, 'twilight', boost), /cyclic.*boost|boost.*cyclic/i);
-    assert.throws(() => paletteColor(0, 0, 1, 'twilight', boost), /cyclic.*boost|boost.*cyclic/i);
-    assert.throws(() => paletteGradient('twilight', 0, 1, boost), /cyclic.*boost|boost.*cyclic/i);
   }
   for (const id of ['viridis', 'berlin']) {
     const index = paletteIndexer(-2, 6, id, 1);
@@ -476,20 +376,15 @@ test('unknown palettes and invalid scalar inputs fail explicitly across the API'
     assert.throws(() => fieldPalette(id), /unknown.*palette/i);
     assert.throws(() => paletteIndexer(-1, 1, id), /unknown.*palette/i);
     assert.throws(() => paletteIndex(0, -1, 1, id), /unknown.*palette/i);
-    assert.throws(() => paletteColor(0, -1, 1, id), /unknown.*palette/i);
-    assert.throws(() => paletteGradient(id, -1, 1), /unknown.*palette/i);
   }
   for (const bad of [NaN, Infinity, -Infinity, null, undefined, '1']) {
     assert.throws(() => paletteIndex(bad, -1, 1, 'viridis'), /finite/i);
-    assert.throws(() => paletteColor(bad, -1, 1, 'viridis'), /finite/i);
     for (const [min, max] of [
       [bad, 1],
       [-1, bad],
     ]) {
       assert.throws(() => paletteIndexer(min, max, 'viridis'), /finite|range/i);
       assert.throws(() => paletteIndex(0, min, max, 'viridis'), /finite|range/i);
-      assert.throws(() => paletteColor(0, min, max, 'viridis'), /finite|range/i);
-      assert.throws(() => paletteGradient('viridis', min, max), /finite|range/i);
     }
   }
   for (const [min, max] of [
@@ -498,8 +393,6 @@ test('unknown palettes and invalid scalar inputs fail explicitly across the API'
   ]) {
     assert.throws(() => paletteIndexer(min, max, 'berlin'), /range|min|max/i);
     assert.throws(() => paletteIndex(0, min, max, 'berlin'), /range|min|max/i);
-    assert.throws(() => paletteColor(0, min, max, 'berlin'), /range|min|max/i);
-    assert.throws(() => paletteGradient('berlin', min, max), /range|min|max/i);
   }
 });
 

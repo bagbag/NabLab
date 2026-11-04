@@ -1,21 +1,6 @@
 import { validateCompositionFrame, type CompositionFrame } from '../composition';
-import { vectorVelocityDomain, vectorVelocityKernels } from '../fields/vector-field';
+import { vectorVelocityKernels } from '../fields/vector-field';
 import { copyFlowDefinition, flowResetRequired, type FlowDefinition } from '../model/flow-field';
-
-/** Numeric meaning only; the common output-reference owner attaches producer identity. */
-export const flowOutput = Object.freeze({
-  kind: 'vector',
-  meaning: 'velocity',
-  components: 2,
-  ...vectorVelocityDomain,
-  evaluation: 'analytic-extension',
-  dynamics: 'analytic-rk4',
-  observation: Object.freeze({
-    layout: 'endpoint-lattice',
-    reconstruction: 'bilinear-components',
-    outside: 'unavailable',
-  }),
-} as const);
 
 /** Must match FlowParameters in flow-compute.ts. */
 export const flowParameterBytes = 64;

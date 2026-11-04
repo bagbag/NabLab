@@ -31,7 +31,6 @@ export type WaveProducer = Readonly<{
 }>;
 export type ComplexProducer = OrbitalProducer | WaveProducer;
 export type ComplexUnits = AmplitudeUnit;
-export type ComplexReduction = 'coherent-amplitude' | 'incoherent-density';
 export type OrbitalNormalizationStatus = 'zero' | 'normalized' | 'unnormalized' | 'uncertified';
 
 export const defaultOrbitalModelTimeRate = 1;
@@ -230,32 +229,4 @@ export function projectComplexObservation(
     throw new Error('Signed amplitude overflow');
   }
   return { value: signed, valid: true };
-}
-
-/** Validates resolved operands; tree membership and output references belong to the shared document. */
-export function validateComplexReduction(
-  units: readonly ComplexUnits[],
-  reduction: ComplexReduction,
-  projection: ComplexProjection,
-): void {
-  if (!['coherent-amplitude', 'incoherent-density'].includes(reduction)) {
-    throw new Error('Unknown complex reduction');
-  }
-  if (!projection || !['density', 'phase', 'signed-amplitude'].includes(projection.kind)) {
-    throw new Error('Invalid projection');
-  }
-  if (projection.kind === 'signed-amplitude') {
-    finite(projection.referencePhase, 'Reference phase');
-  }
-  if (!Array.isArray(units)) {
-    throw new Error('Missing operand units');
-  }
-  for (let i = 0; i < units.length; i++) {
-    if (!['a0^-3/2', 'dimensionless'].includes(units[i]) || units[i] !== units[0]) {
-      throw new Error('Complex composition requires matching amplitude units');
-    }
-  }
-  if (reduction === 'incoherent-density' && projection.kind !== 'density') {
-    throw new Error('Incoherent density has no amplitude or phase output');
-  }
 }

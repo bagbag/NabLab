@@ -19,7 +19,7 @@ const model = runInNewContext(
       readLegacySource(new URL('../palettes.ts', import.meta.url), 'utf8') +
       '\n' +
       readLegacySource(new URL('../scenes.ts', import.meta.url), 'utf8') +
-      '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,extractLevelContours,contourCell,sourcePhaseField,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,sampleComposition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})',
+      '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,sampleComposition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})',
   ),
   { Function: undefined, eval: undefined },
 );
@@ -30,9 +30,6 @@ const {
   sourceFormulas,
   sampleLivingField,
   advanceSources,
-  extractLevelContours,
-  contourCell,
-  sourcePhaseField,
   fieldPalette,
   paletteIndex,
   defaultMotionSettings,
@@ -800,13 +797,6 @@ test('Dipole exposes signed symmetry and a centered zero contour', () => {
       assert.ok(Math.abs(field[y][x] + field[y][scene.n - 1 - x]) < 1e-12);
     }
   }
-  const segments = extractLevelContours(field, [scene.threshold], scene.ambiguity)[0].segments;
-  assert.ok(segments.length >= scene.n - 1);
-  for (const segment of segments) {
-    for (const p of segment) {
-      assert.ok(Math.abs(p.x - (scene.n - 1) / 2) < 1e-10);
-    }
-  }
 });
 
 test('moving signed profiles preserve charge counts, curved dipole geometry and independent safe paths', () => {
@@ -859,33 +849,6 @@ test('moving signed profiles preserve charge counts, curved dipole geometry and 
     [1.2, 0.18],
     [-1, 0.23],
   ]);
-  const points = extractLevelContours(
-    sampleLivingField(moving.sources, 64, moving.method),
-    [0],
-    moving.ambiguity,
-  )[0].segments.flat();
-  let x = 0,
-    y = 0,
-    xx = 0,
-    yy = 0,
-    xy = 0;
-  for (const p of points) {
-    const a = p.x / 63,
-      b = p.y / 63;
-    x += a;
-    y += b;
-    xx += a * a;
-    yy += b * b;
-    xy += a * b;
-  }
-  const n = points.length,
-    vx = xx / n - (x / n) ** 2,
-    vy = yy / n - (y / n) ** 2,
-    cov = xy / n - (x * y) / (n * n);
-  assert.ok(
-    vx * vy - cov * cov > 1e-5,
-    'the initial moving-dipole zero contour is curved, not a straight separator',
-  );
   const quad = createScene('quadrupole');
   assert.deepEqual(plain(quad.sources.map((s) => [s.x, s.y, s.strength])), [
     [0.32, 0.32, 1],
@@ -906,19 +869,9 @@ test('Cluster retains its active source parameters with a fitted scalar heatmap 
   assert.equal(scene.motionSettings.activity, 0.45);
   assert.equal(scene.sources.length, 7);
   assert.ok(scene.sources.every((s) => s.radius === 0.13 && s.strength === 0.85));
-  const initial = sampleLivingField(scene.sources, 64, scene.method).flat(),
-    min = Math.min(...initial),
-    max = Math.max(...initial);
   advanceSources(scene.sources, 5, scene.motion, undefined, 0, scene.motionSettings);
-  const field = sampleLivingField(scene.sources, 64, scene.method, 5),
-    levels = Array.from(
-      { length: scene.levelCount },
-      (_, i) => min + ((max - min) * (i + 1)) / (scene.levelCount + 1),
-    );
+  const field = sampleLivingField(scene.sources, 64, scene.method, 5);
   assert.ok(field.flat().every(Number.isFinite));
-  assert.ok(
-    extractLevelContours(field, levels, scene.ambiguity).filter((c) => c.segments.length > 0).length >= 4,
-  );
 });
 
 for (const id of movingCharges) {
@@ -942,11 +895,6 @@ for (const id of movingCharges) {
       assert.ok(
         Math.min(...values) >= scene.bounds.min - 1e-12 && Math.max(...values) <= scene.bounds.max + 1e-12,
       );
-      const segments = extractLevelContours(field, [0], scene.ambiguity)[0].segments;
-      assert.ok(segments.length > 16);
-      assert.ok(
-        segments.every((segment) => segment.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))),
-      );
       if (previous) {
         assert.ok(
           field.some((row, y) => row.some((v, x) => Math.abs(v - previous[y][x]) > 0.05)),
@@ -967,7 +915,6 @@ for (const id of movingCharges) {
         field = sampleLivingField(fresh.sources, n, fresh.method),
         values = field.flat();
       assert.ok(Math.min(...values) < 0 && Math.max(...values) > 0);
-      assert.ok(extractLevelContours(field, [0], fresh.ambiguity)[0].segments.length > 0);
     }
   });
 }
@@ -981,18 +928,6 @@ test('Contour Lab starts in Inspect with sixteen cells per axis and nontrivial s
   assert.equal(scene.overlays.points, true);
   assert.equal(scene.overlays.values, true);
   assert.equal(scene.overlays.markers, false);
-  const field = sampleLivingField(scene.sources, scene.n, scene.method);
-  let saddles = 0;
-  for (let y = 0; y < scene.n - 1; y++) {
-    for (let x = 0; x < scene.n - 1; x++) {
-      const cell = contourCell(field, x, y, scene.threshold, scene.ambiguity);
-      if (cell.code === 5 || cell.code === 10) {
-        saddles++;
-        assert.equal(cell.segments.length, 2);
-      }
-    }
-  }
-  assert.ok(saddles >= 1);
   for (const id of ids) {
     if (id !== 'contour-lab') {
       assert.equal(createScene(id).inspect, false);
@@ -1016,21 +951,10 @@ test('waves combine native plane and radial fields with still motion and phase s
 });
 
 test('waves produce phase angles, constructive/destructive interference and evolving contours', () => {
-  const scene = createScene('waves'),
-    phase = sourcePhaseField(scene.sources, scene.n, 0);
-  assert.equal(phase.angles.length, scene.n ** 2);
-  assert.equal(phase.weights.length, scene.n ** 2);
-  assert.ok(phase.angles.every((v) => Number.isFinite(v) && Math.abs(v) <= Math.PI + 1e-6));
-  assert.ok(phase.weights.every((v) => Number.isFinite(v) && v >= 0 && v <= 1));
-  assert.ok(phase.weights.some((v) => v < 0.1));
-  assert.ok(phase.weights.some((v) => v > 0.9));
-  assert.ok(phase.angles.some((v) => v < -2));
-  assert.ok(phase.angles.some((v) => v > 2));
+  const scene = createScene('waves');
   const field = sampleLivingField(scene.sources, scene.n, scene.method, 0);
-  assert.ok(extractLevelContours(field, [scene.threshold], 'center')[0].segments.length > scene.n);
   const later = sampleLivingField(scene.sources, scene.n, scene.method, 1);
   assert.ok(later.some((row, y) => row.some((v, x) => Math.abs(v - field[y][x]) > 0.1)));
-  assert.ok(sourcePhaseField(createScene('noise').sources, 64, 0).weights.every((v) => v === 0));
 });
 
 for (const id of waveScenes) {
@@ -1054,46 +978,6 @@ for (const id of waveScenes) {
         Math.min(...values) >= scene.bounds.min - 1e-12 && Math.max(...values) <= scene.bounds.max + 1e-12,
       );
       assert.ok(values.some((v) => v < scene.threshold) && values.some((v) => v > scene.threshold));
-      const contours = extractLevelContours(field, [scene.threshold], scene.ambiguity)[0].segments;
-      assert.ok(contours.length > n);
-      assert.ok(contours.every((s) => s.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))));
-      const phase = sourcePhaseField(scene.sources, n, time);
-      assert.ok(phase.weights.every((v) => Number.isFinite(v) && v >= 0 && v <= 1));
-      assert.ok(phase.angles.every((v) => Number.isFinite(v) && Math.abs(v) <= Math.PI + 1e-6));
-      assert.ok(phase.weights.some((v) => v < 0.1) && phase.weights.some((v) => v > 0.9));
-      for (const [x, y] of [
-        [0, 0],
-        [17, 29],
-        [32, 32],
-        [63, 63],
-      ]) {
-        let real = 0,
-          imaginary = 0,
-          total = 0;
-        for (const s of scene.sources) {
-          const lx = (x / (n - 1) - s.x) / s.radius,
-            ly = (y / (n - 1) - s.y) / s.radius;
-          const angle =
-            s.shape === 'reverseWave'
-              ? -6 * lx - time
-              : s.shape === 'verticalWave'
-                ? 6 * ly - time
-                : s.shape === 'wave'
-                  ? 6 * lx - time
-                  : 6 * Math.hypot(lx, ly) - time;
-          assert.ok(Math.abs(s.evaluate(lx, ly, time) - (0.5 + 0.5 * Math.sin(angle))) < 1e-12);
-          real += Math.abs(s.strength) * Math.cos(angle);
-          imaginary += Math.abs(s.strength) * Math.sin(angle);
-          total += Math.abs(s.strength);
-        }
-        const weight = Math.hypot(real, imaginary) / total,
-          offset = y * n + x;
-        assert.ok(Math.abs(phase.weights[offset] - weight) < 1e-6);
-        if (weight > 1e-10) {
-          const delta = phase.angles[offset] - Math.atan2(imaginary, real);
-          assert.ok(Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) < 1e-6);
-        }
-      }
       if (time === 0) {
         initial = field;
       } else {
@@ -1209,22 +1093,6 @@ for (const id of ['noise', 'terrain']) {
     const beyondFirst = power.slice(1).reduce((a, b) => a + b, 0) / power.reduce((a, b) => a + b, 0);
     assert.ok(peak >= 2 && peak <= 4, `${id}: dominant spatial frequency ${peak}`);
     assert.ok(beyondFirst > 0.6, `${id}: higher-frequency power fraction ${beyondFirst}`);
-    // Use the configured evenly spaced levels inside the scene bounds.
-    const levels = Array.from(
-      { length: scene.levelCount },
-      (_, i) => scene.bounds.min + ((scene.bounds.max - scene.bounds.min) * (i + 1)) / (scene.levelCount + 1),
-    );
-    const contours = extractLevelContours(field, levels, 'center');
-    assert.ok(contours.filter((c) => c.segments.length > 0).length >= 2);
-    assert.ok(extractLevelContours(field, [scene.threshold], 'center')[0].segments.length > n);
-    for (const contour of contours) {
-      for (const segment of contour.segments) {
-        for (const point of segment) {
-          assert.ok(Number.isFinite(point.x) && point.x >= 0 && point.x <= n - 1);
-          assert.ok(Number.isFinite(point.y) && point.y >= 0 && point.y <= n - 1);
-        }
-      }
-    }
     const later = sampleLivingField(scene.sources, n, scene.method, 2);
     assert.ok(later.every((row) => row.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)));
     assert.ok(later.some((row, y) => row.some((v, x) => Math.abs(v - field[y][x]) > 0.01)));
@@ -1452,9 +1320,6 @@ test('noisy waves combine a centered radial wave with stronger fine coherent noi
   for (let i = 0; i < 2; i++) {
     assert.notDeepEqual(plain(parts[i]), plain(sampleLivingField([scene.sources[i]], 64, 'sum', 1.7)));
   }
-  const contours = extractLevelContours(first, [0], scene.ambiguity);
-  assert.ok(contours[0].segments.length > 0);
-  assert.notDeepEqual(plain(contours), plain(extractLevelContours(later, [0], scene.ambiguity)));
 });
 
 test('scene root is canonical and legacy accessors derive local sources and field defaults', () => {

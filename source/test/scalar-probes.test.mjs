@@ -8,66 +8,15 @@ import {
   encodeScalarRecipe,
   decodeScalarRecipe,
 } from '../model/scalar-document.ts';
-import {
-  planScalarProbe,
-  resolveScalarProbe,
-  scalarLinePoints,
-  appendScalarObservation,
-} from '../model/scalar-probes.ts';
+import { scalarLinePoints, appendScalarObservation } from '../model/scalar-probes.ts';
 import { sparseArray } from './fixtures/sparse-array.ts';
 
-test('probes reconstruct requested coordinates from bounded actual lattice samples including edges', () => {
-  const positions = [
-    [0, 0],
-    [1, 1],
-    [0.25, 0.75],
-    [1, 0.5],
-    [0, 0.5],
-  ];
-  const plan = planScalarProbe(positions, 2);
-  assert.equal(plan.points.length, 4);
-  const values = Float32Array.from(
-    plan.points,
-    ([x, y]) =>
-      [
-        [1, 0],
-        [0, 1],
-      ][y][x],
-  );
-  assert.deepEqual(resolveScalarProbe(plan, values), [1, 1, 0.375, 0.5, 0.5]);
-});
-
-test('line profiles keep direction, full precision and a single point for zero-length lines', () => {
+test('line profiles keep direction and full precision, with a single point for zero-length lines', () => {
   const line = scalarLinePoints([0.12345678901234566, 0.75], [1, 0.25]);
   assert.equal(line.length, 64);
   assert.deepEqual(line[0], [0.12345678901234566, 0.75]);
   assert.deepEqual(line.at(-1), [1, 0.25]);
-  const plan = planScalarProbe(line, 1024);
-  assert.ok(plan.points.length <= 256);
   assert.deepEqual(scalarLinePoints([0.4, 0.6], [0.4, 0.6]), [[0.4, 0.6]]);
-  const values = Float32Array.from(plan.points, ([x, y]) => x / 1023 + (2 * y) / 1023);
-  resolveScalarProbe(plan, values).forEach((value, i) =>
-    assert.ok(Math.abs(value - line[i][0] - 2 * line[i][1]) < 2e-7),
-  );
-});
-
-test('invalid measurement geometry/data rejects instead of returning partial profiles', () => {
-  for (const points of [
-    [[NaN, 0]],
-    [[-0.1, 0.5]],
-    [[1.1, 0.5]],
-    [[0.5]],
-    sparseArray(1),
-    Array(65).fill([0, 0]),
-  ]) {
-    assert.throws(() => planScalarProbe(points, 64));
-  }
-  for (const n of [1, 4.5, 1025]) {
-    assert.throws(() => planScalarProbe([[0, 0]], n));
-  }
-  const plan = planScalarProbe([[0.5, 0.5]], 2);
-  assert.throws(() => resolveScalarProbe(plan, new Float32Array(3)));
-  assert.throws(() => resolveScalarProbe(plan, new Float32Array([1, NaN, 2, 3])));
 });
 
 test('recording bounds ordered observations including gaps and replaces same-time values in either direction', () => {
