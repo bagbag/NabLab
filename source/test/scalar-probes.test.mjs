@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vite-plus/test';
 
+import { decodeScalarRecipe } from '../model/scalar-document.ts';
+import { scalarLinePoints, appendScalarObservation } from '../model/scalar-probes.ts';
 import {
   createGaussianDocument,
   defaultScalarWorkspace,
   encodeScalarRecipe,
-  decodeScalarRecipe,
-} from '../model/scalar-document.ts';
-import { scalarLinePoints, appendScalarObservation } from '../model/scalar-probes.ts';
+} from './fixtures/scalar-recipe.ts';
 import { sparseArray } from './fixtures/sparse-array.ts';
 
 test('line profiles keep direction and full precision, with a single point for zero-length lines', () => {

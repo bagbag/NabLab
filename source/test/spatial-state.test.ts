@@ -18,7 +18,7 @@ import {
   type FieldGroupDefinition,
   type FieldObjectDefinition,
 } from '../model/field-document';
-import { createGaussianDocument, scalarObjectDefaults } from '../model/scalar-document';
+import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
 import {
   advanceSpatialState,
@@ -34,6 +34,7 @@ import {
   type WorldCursor,
 } from '../runtime/spatial-state';
 import { createScene, scenePresets } from '../scenes';
+import { createGaussianDocument } from './fixtures/scalar-recipe';
 
 test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixtures', () => {
   const document = createGaussianDocument();

@@ -19,7 +19,7 @@ const model = runInNewContext(
       readLegacySource(new URL('../palettes.ts', import.meta.url), 'utf8') +
       '\n' +
       readLegacySource(new URL('../scenes.ts', import.meta.url), 'utf8') +
-      '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSources,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,sampleComposition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})',
+      '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSourceActors,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})',
   ),
   { Function: undefined, eval: undefined },
 );
@@ -29,12 +29,11 @@ const {
   createSources,
   sourceFormulas,
   sampleLivingField,
-  advanceSources,
+  advanceSourceActors,
   fieldPalette,
   paletteIndex,
   defaultMotionSettings,
   orbitalPosition,
-  sampleComposition,
   advanceComposition,
   compositionLeaves,
   compositionSources,
@@ -539,7 +538,7 @@ test('static examples are paused while noise, terrain and waves evolve without m
     assert.equal(scene.running, true);
     assert.equal(scene.motion, 'still');
     const positions = plain(scene.sources.map(({ x, y }) => ({ x, y })));
-    advanceSources(scene.sources, 1, scene.motion, undefined, 0, scene.motionSettings);
+    advanceSourceActors(scene.sources, 1, scene.motion, undefined, 0, scene.motionSettings);
     assert.deepEqual(plain(scene.sources.map(({ x, y }) => ({ x, y }))), positions);
   }
 });
@@ -631,7 +630,7 @@ test('Carbon-12 cores visibly move at 0, 1, 5 and 10 seconds without changing th
     intervals = [];
   for (let tick = 0; tick < 600; tick++) {
     const before = scene.sources.map((s) => ({ x: s.x, y: s.y }));
-    advanceSources(scene.sources, 1 / 60, scene.motion, undefined, tick / 60, scene.motionSettings);
+    advanceSourceActors(scene.sources, 1 / 60, scene.motion, undefined, tick / 60, scene.motionSettings);
     for (let i = 0; i < scene.sources.length; i++) {
       const s = scene.sources[i],
         w = s.wander,
@@ -664,7 +663,7 @@ test('Carbon-12 cores visibly move at 0, 1, 5 and 10 seconds without changing th
   assert.deepEqual(plain(scene.sources.map((s) => s.wander)), metadata);
   const fresh = createScene('nucleus');
   for (let tick = 0; tick < 600; tick++) {
-    advanceSources(fresh.sources, 1 / 60, fresh.motion, undefined, tick / 60, fresh.motionSettings);
+    advanceSourceActors(fresh.sources, 1 / 60, fresh.motion, undefined, tick / 60, fresh.motionSettings);
   }
   for (let i = 0; i < scene.sources.length; i++) {
     assert.ok(
@@ -722,9 +721,9 @@ test('Solar system has the Sun and eight named planets on safe compressed canoni
     );
     assert.deepEqual(plain(orbitalPosition(p)), { x: s.x, y: s.y });
   }
-  advanceSources(scene.sources, 1, scene.motion, undefined, 0, scene.motionSettings);
+  advanceSourceActors(scene.sources, 1, scene.motion, undefined, 0, scene.motionSettings);
   assert.ok(planets.every((s, i) => Math.hypot(s.x - before[i + 1].x, s.y - before[i + 1].y) > 0.01));
-  advanceSources(scene.sources, 9, scene.motion, undefined, 1, scene.motionSettings);
+  advanceSourceActors(scene.sources, 9, scene.motion, undefined, 1, scene.motionSettings);
   assert.deepEqual({ x: sun.x, y: sun.y }, before[0]);
   for (const s of planets) {
     assert.deepEqual(plain(orbitalPosition(s.orbit)), { x: s.x, y: s.y });
@@ -756,7 +755,7 @@ test('Vortex and Flow garden preserve their arrangements, native shapes and actu
   ]);
   for (const scene of [vortex, flow]) {
     const before = scene.sources.map((s) => ({ x: s.x, y: s.y }));
-    advanceSources(scene.sources, 1, scene.motion, undefined, 0, scene.motionSettings);
+    advanceSourceActors(scene.sources, 1, scene.motion, undefined, 0, scene.motionSettings);
     assert.ok(scene.sources.some((s, i) => Math.hypot(s.x - before[i].x, s.y - before[i].y) > 0.001));
     assert.ok(
       scene.sources.every(
@@ -869,7 +868,7 @@ test('Cluster retains its active source parameters with a fitted scalar heatmap 
   assert.equal(scene.motionSettings.activity, 0.45);
   assert.equal(scene.sources.length, 7);
   assert.ok(scene.sources.every((s) => s.radius === 0.13 && s.strength === 0.85));
-  advanceSources(scene.sources, 5, scene.motion, undefined, 0, scene.motionSettings);
+  advanceSourceActors(scene.sources, 5, scene.motion, undefined, 0, scene.motionSettings);
   const field = sampleLivingField(scene.sources, 64, scene.method, 5);
   assert.ok(field.flat().every(Number.isFinite));
 });
@@ -882,7 +881,14 @@ for (const id of movingCharges) {
       previous = null;
     for (const time of [0, 0.75, 2, 4, 6, 8]) {
       if (time > prior) {
-        advanceSources(scene.sources, time - prior, scene.motion, undefined, prior, scene.motionSettings);
+        advanceSourceActors(
+          scene.sources,
+          time - prior,
+          scene.motion,
+          undefined,
+          prior,
+          scene.motionSettings,
+        );
       }
       prior = time;
       const field = sampleLivingField(scene.sources, 64, scene.method, time),
@@ -984,7 +990,7 @@ for (const id of waveScenes) {
         assert.ok(field.some((row, y) => row.some((v, x) => Math.abs(v - initial[y][x]) > 0.1)));
       }
     }
-    advanceSources(scene.sources, 10, scene.motion, undefined, 0, scene.motionSettings);
+    advanceSourceActors(scene.sources, 10, scene.motion, undefined, 0, scene.motionSettings);
     assert.deepEqual(plain(scene.sources.map((s) => ({ x: s.x, y: s.y }))), positions);
     for (const resolution of [16, 17]) {
       const values = sampleLivingField(scene.sources, resolution, scene.method, 0).flat();
@@ -1153,7 +1159,7 @@ test('mutating a scene or simulating it cannot alter a fresh baseline or catalog
         assert.notEqual(source.wander, fresh.sources[i].wander);
       }
     });
-    advanceSources(scene.sources, 1 / 60, scene.motion, undefined, 0, scene.motionSettings);
+    advanceSourceActors(scene.sources, 1 / 60, scene.motion, undefined, 0, scene.motionSettings);
     scene.bounds.min = -999;
     scene.sources[0].x = 0.1;
     scene.sources[0].color = '#000000';
@@ -1240,8 +1246,8 @@ test('new wander and turbulent controls retain Charge Dance canonical orbit beha
     flowInertia: 0,
   };
   for (let i = 0; i < 60; i++) {
-    advanceSources(a.sources, 1 / 60, a.motion, undefined, i / 60, a.motionSettings);
-    advanceSources(b.sources, 1 / 60, b.motion, undefined, i / 60, alternate);
+    advanceSourceActors(a.sources, 1 / 60, a.motion, undefined, i / 60, a.motionSettings);
+    advanceSourceActors(b.sources, 1 / 60, b.motion, undefined, i / 60, alternate);
   }
   assert.deepEqual(plain(a.sources), plain(b.sources));
   assert.equal(a.motion, 'orbit');
@@ -1360,10 +1366,6 @@ test('Atom owns independent Core and Electrons member motion while preserving th
   assert.equal(core.memberMotion.mode, 'wander');
   assert.equal(electrons.memberMotion.mode, 'wander');
   assert.notEqual(core.memberMotion.settings, electrons.memberMotion.settings);
-  assert.deepEqual(
-    plain(sampleComposition(scene.root, 64)),
-    plain(sampleLivingField(scene.sources, 64, 'max')),
-  );
   const initial = compositionLeaves(scene.root).map((e) => e.source),
     snapshots = [];
   let root = scene.root;
@@ -1395,13 +1397,6 @@ test('Holes holds its explicit Still base while grouped cutouts Collapse; Charge
   assert.equal(base.motion.mode, 'still');
   assert.equal(cutouts.memberMotion.mode, 'collapse');
   assert.equal(cutouts.children.length, 3);
-  const treeField = sampleComposition(scene.root, 64),
-    flatField = sampleLivingField(scene.sources, 64, scene.method);
-  for (let y = 0; y < 64; y++) {
-    for (let x = 0; x < 64; x++) {
-      assert.ok(Math.abs(treeField[y][x] - flatField[y][x]) < 1e-14);
-    }
-  }
   const next = advanceComposition(scene.root, 1, undefined, 0);
   assert.equal(next.children[0], base);
   assert.ok(
@@ -1414,7 +1409,7 @@ test('Holes holds its explicit Still base while grouped cutouts Collapse; Charge
   assert.ok(charge.root.children.every((n) => n.kind === 'source' && n.orbit));
   const a = advanceComposition(charge.root, 0.1),
     b = charge.sources.map((s) => ({ ...s }));
-  advanceSources(b, 0.1, 'orbit');
+  advanceSourceActors(b, 0.1, 'orbit');
   for (const e of compositionLeaves(a)) {
     const s = b.find((s) => s.id === e.source.id);
     assert.ok(Math.hypot(s.x - e.source.x, s.y - e.source.y) < 1e-12);

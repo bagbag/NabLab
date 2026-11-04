@@ -7,11 +7,11 @@ import { test } from 'vite-plus/test';
 import {
   sourceFormulas,
   compileJavaScript,
-  combineValues,
+  createCombiner,
+  leafCoordinatesInto,
   createSources,
   sampleLivingField,
   advanceSourceActors,
-  advanceSources,
   sourcePhaseAt,
   defaultMotionSettings,
   orbitalPosition,
@@ -19,12 +19,17 @@ import {
   scaleSourceValue,
   isSourceEnabled,
   prepareLeafKernel,
-  leafLocalCoordinates,
   advanceSourceTargets,
 } from '../field.ts';
 import { readLegacySource } from './legacy-source.mjs';
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
+const combineValues = (values, method) => createCombiner(method)(values);
+const leafLocalCoordinates = (s, x, y) => {
+  const out = { x: 0, y: 0 };
+  leafCoordinatesInto(s, x, y, out);
+  return out;
+};
 const near = (actual, expected, epsilon = 1e-12) =>
   assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} ≈ ${expected}`);
 function source(overrides = {}) {
@@ -430,33 +435,33 @@ test('sampling: supported UI resolution of 256 points preserves endpoints and so
 
 test('motion: drift, bounce, zero time, validation and atomic invalid-state rejection', () => {
   const s = source();
-  advanceSources([s], 0.5, 'drift');
+  advanceSourceActors([s], 0.5, 'drift');
   near(s.x, 0.55);
   near(s.y, 0.5);
   const bounce = source({ x: 0.979, y: 0.021, vx: 0.1, vy: -0.1 });
-  advanceSources([bounce], 0.1, 'drift');
+  advanceSourceActors([bounce], 0.1, 'drift');
   near(bounce.x, 0.971);
   near(bounce.y, 0.029);
   assert.ok(bounce.vx < 0 && bounce.vy > 0);
   const zero = source({ vx: 100 });
   const before = { ...zero };
-  advanceSources([zero], 0, 'attract');
+  advanceSourceActors([zero], 0, 'attract');
   assert.deepEqual(zero, before);
   for (const dt of [-1, Infinity, NaN]) {
-    assert.throws(() => advanceSources([s], dt, 'drift'), /dt|time/i);
+    assert.throws(() => advanceSourceActors([s], dt, 'drift'), /dt|time/i);
   }
-  assert.throws(() => advanceSources([s], Number.MAX_VALUE, 'drift'), /substep|time/i);
-  assert.throws(() => advanceSources([s], 0.1, 'other'), /motion/i);
+  assert.throws(() => advanceSourceActors([s], Number.MAX_VALUE, 'drift'), /substep|time/i);
+  assert.throws(() => advanceSourceActors([s], 0.1, 'other'), /motion/i);
   const valid = source();
   const snapshot = { ...valid };
-  assert.throws(() => advanceSources([valid, source({ vx: NaN })], 0.1, 'drift'), /test-source/);
+  assert.throws(() => advanceSourceActors([valid, source({ vx: NaN })], 0.1, 'drift'), /test-source/);
   assert.deepEqual(valid, snapshot);
 });
 
 test('motion: attraction, repulsion, overlap stability, speed cap, bounds and determinism', () => {
   for (const mode of ['collapse', 'repel']) {
     const pair = [source({ x: 0.4, vx: 0 }), source({ x: 0.6, vx: 0 })];
-    advanceSources(pair, 0.1, mode);
+    advanceSourceActors(pair, 0.1, mode);
     assert.ok(mode === 'collapse' ? pair[0].x > 0.4 : pair[0].x < 0.4);
     near(pair[0].x + pair[1].x, 1);
     near(pair[0].vx + pair[1].vx, 0);
@@ -465,8 +470,8 @@ test('motion: attraction, repulsion, overlap stability, speed cap, bounds and de
     const a = [source({ x: 0, y: 1, vx: 1e300, vy: -1e300 }), source({ x: 0, y: 1 })];
     const b = a.map((s) => ({ ...s }));
     for (let frame = 0; frame < 100; frame++) {
-      advanceSources(a, 0.1, mode);
-      advanceSources(b, 0.1, mode);
+      advanceSourceActors(a, 0.1, mode);
+      advanceSourceActors(b, 0.1, mode);
     }
     assert.deepEqual(a, b);
     for (const s of a) {
@@ -474,15 +479,15 @@ test('motion: attraction, repulsion, overlap stability, speed cap, bounds and de
       assert.ok(Number.isFinite(s.vx) && Number.isFinite(s.vy) && Math.hypot(s.vx, s.vy) <= 0.3 + 1e-12);
     }
     const overlap = [source({ vx: 0 }), source({ vx: 0 })];
-    advanceSources(overlap, 1, mode);
+    advanceSourceActors(overlap, 1, mode);
     assert.ok(overlap.every((s) => Number.isFinite(s.x) && Number.isFinite(s.y)));
   }
   const large = createSources();
   const small = createSources();
   const settling = { ...defaultMotionSettings, activity: 0 };
-  advanceSources(large, 1, 'attract', undefined, 0, settling);
+  advanceSourceActors(large, 1, 'attract', undefined, 0, settling);
   for (let i = 0; i < 30; i++) {
-    advanceSources(small, 1 / 30, 'attract', undefined, 0, settling);
+    advanceSourceActors(small, 1 / 30, 'attract', undefined, 0, settling);
   }
   for (let i = 0; i < large.length; i++) {
     near(large[i].x, small[i].x);
@@ -886,7 +891,7 @@ test('noise: standalone named presets are bounded, deterministic, spatially and 
 test('motion: still preserves all state including boundary positions and stored velocity', () => {
   const sources = [source({ x: 0, y: 1, vx: 9, vy: -3 }), source()];
   const before = sources.map((s) => ({ ...s }));
-  advanceSources(sources, 1, 'still');
+  advanceSourceActors(sources, 1, 'still');
   assert.deepEqual(sources, before);
   const noise = sourceFormulas.find((p) => p.id === 'noise');
   sources[0].evaluate = noise.evaluate;
@@ -898,20 +903,20 @@ test('motion: still preserves all state including boundary positions and stored 
 
 test('motion: orbit rotates analytically, preserves valid radii, and constrains only outside positions', () => {
   const s = source({ x: 0.7, y: 0.5, vx: 0, vy: 0 });
-  advanceSources([s], 1, 'orbit');
+  advanceSourceActors([s], 1, 'orbit');
   near(s.x, 0.5 + 0.2 * Math.cos(0.4));
   near(s.y, 0.5 + 0.2 * Math.sin(0.4));
   near(Math.hypot(s.x - 0.5, s.y - 0.5), 0.2);
   const one = source({ x: 0.85, y: 0.7 }),
     many = { ...one };
-  advanceSources([one], 3, 'orbit');
+  advanceSourceActors([one], 3, 'orbit');
   for (let i = 0; i < 30; i++) {
-    advanceSources([many], 0.1, 'orbit');
+    advanceSourceActors([many], 0.1, 'orbit');
   }
   near(one.x, many.x);
   near(one.y, many.y);
   const corner = source({ x: 1, y: 1 });
-  advanceSources([corner], 0.1, 'orbit');
+  advanceSourceActors([corner], 0.1, 'orbit');
   for (const v of [corner.x, corner.y]) {
     assert.ok(v >= 0 && v <= 1);
   }
@@ -921,14 +926,14 @@ test('motion: orbit rotates analytically, preserves valid radii, and constrains 
   );
   const outsideDisk = source({ x: 0.99, y: 0.85 });
   const r = Math.hypot(0.49, 0.35);
-  advanceSources([outsideDisk], 0.01, 'orbit');
+  advanceSourceActors([outsideDisk], 0.01, 'orbit');
   near(Math.hypot(outsideDisk.x - 0.5, outsideDisk.y - 0.5), r);
   const center = source({ x: 0.5, y: 0.5 });
-  advanceSources([center], 1, 'orbit');
+  advanceSourceActors([center], 1, 'orbit');
   near(center.x, 0.5);
   near(center.y, 0.5);
   for (let i = 0; i < 100; i++) {
-    advanceSources([corner], 0.2, 'orbit');
+    advanceSourceActors([corner], 0.2, 'orbit');
     assert.ok(corner.x >= 0 && corner.x <= 1 && corner.y >= 0 && corner.y <= 1);
   }
 });
@@ -936,15 +941,15 @@ test('motion: orbit rotates analytically, preserves valid radii, and constrains 
 test('motion: cursor attracts toward normalized target or center and rejects atomically', () => {
   const a = source({ x: 0.2, y: 0.2, vx: 0, vy: 0 }),
     b = { ...a };
-  advanceSources([a], 0.2, 'cursor', { x: 0.8, y: 0.7 });
+  advanceSourceActors([a], 0.2, 'cursor', { x: 0.8, y: 0.7 });
   assert.ok(a.x > 0.2 && a.y > 0.2);
-  advanceSources([b], 0.2, 'cursor');
+  advanceSourceActors([b], 0.2, 'cursor');
   assert.ok(b.x > 0.2 && b.y > 0.2);
   const explicit = source({ x: 0.2, y: 0.2, vx: 0, vy: 0 });
-  advanceSources([explicit], 0.2, 'cursor', { x: 0.5, y: 0.5 });
+  advanceSourceActors([explicit], 0.2, 'cursor', { x: 0.5, y: 0.5 });
   assert.deepEqual(plain(explicit), plain(b));
   const same = source({ x: 0.5, y: 0.5, vx: 0, vy: 0 });
-  advanceSources([same], 1, 'cursor', { x: 0.5, y: 0.5 });
+  advanceSourceActors([same], 1, 'cursor', { x: 0.5, y: 0.5 });
   near(same.x, 0.5);
   near(same.y, 0.5);
   const snapshot = { ...a };
@@ -955,13 +960,13 @@ test('motion: cursor attracts toward normalized target or center and rejects ato
     { x: 0.5, y: 1.1 },
     {},
   ]) {
-    assert.throws(() => advanceSources([a], 0.1, 'cursor', target), /target/i);
+    assert.throws(() => advanceSourceActors([a], 0.1, 'cursor', target), /target/i);
   }
   assert.deepEqual(a, snapshot);
   for (const mode of ['orbit', 'cursor', 'still']) {
     const valid = source(),
       before = { ...valid };
-    assert.throws(() => advanceSources([valid, source({ x: NaN })], 0.1, mode), /test-source/);
+    assert.throws(() => advanceSourceActors([valid, source({ x: NaN })], 0.1, mode), /test-source/);
     assert.deepEqual(valid, before);
   }
 });
@@ -1074,7 +1079,7 @@ test('phase: plane direction, radial symmetry, initialization, and unsupported e
 function moveFor(sources, seconds, mode, startTime = 0, settings = defaultMotionSettings) {
   const count = Math.round(seconds * 60);
   for (let i = 0; i < count; i++) {
-    advanceSources(sources, 1 / 60, mode, undefined, startTime + i / 60, settings);
+    advanceSourceActors(sources, 1 / 60, mode, undefined, startTime + i / 60, settings);
   }
   return sources;
 }
@@ -1086,9 +1091,9 @@ test('cluster: cohesion, size-based separation, deterministic overlap escape and
     [-1, 1].map((sign) => source({ x: 0.5 + (sign * distance) / 2, y: 0.5, vx: 0, vy: 0, radius }));
   const far = pair(0.6, 0.1),
     close = pair(0.02, 0.1);
-  advanceSources(far, 0.1, 'attract', undefined, 0, settings);
+  advanceSourceActors(far, 0.1, 'attract', undefined, 0, settings);
   assert.ok(separation(...far) < 0.6);
-  advanceSources(close, 0.1, 'attract', undefined, 0, settings);
+  advanceSourceActors(close, 0.1, 'attract', undefined, 0, settings);
   assert.ok(separation(...close) > 0.02);
   const overlap = pair(0, 0.15),
     again = overlap.map((s) => ({ ...s }));
@@ -1122,13 +1127,13 @@ test('collapse: retains the classic softened-gravity step without cluster dampin
   const dt = 1 / 60,
     softened = 0.4 * 0.4 + 0.05 * 0.05,
     acceleration = (0.4 * 0.002) / (softened * Math.sqrt(softened));
-  advanceSources([a, b], dt, 'collapse');
+  advanceSourceActors([a, b], dt, 'collapse');
   near(a.vx, acceleration * dt);
   near(b.vx, -acceleration * dt);
   near(a.x, 0.3 + acceleration * dt * dt);
   near(b.x, 0.7 - acceleration * dt * dt);
   const overlap = [source({ vx: 0, vy: 0 }), source({ vx: 0, vy: 0 })];
-  advanceSources(overlap, 1, 'collapse');
+  advanceSourceActors(overlap, 1, 'collapse');
   near(separation(...overlap), 0);
 });
 
@@ -1139,7 +1144,7 @@ test('vortex: bounded continuous trajectories change radius, circulate and escap
   let path = 0;
   for (let i = 0; i < 1200; i++) {
     const before = sources.map((s) => ({ ...s }));
-    advanceSources(sources, 1 / 60, 'vortex', undefined, i / 60);
+    advanceSourceActors(sources, 1 / 60, 'vortex', undefined, i / 60);
     radii.push(Math.hypot(sources[1].x - 0.5, sources[1].y - 0.5));
     for (let j = 0; j < sources.length; j++) {
       const s = sources[j];
@@ -1164,10 +1169,10 @@ test('flow: native coherent motion varies smoothly with time and space and is de
     nearTime = make(),
     nearSpace = make();
   nearSpace.x += 1e-4;
-  advanceSources([a], 0.2, 'flow', undefined, 0);
-  advanceSources([later], 0.2, 'flow', undefined, 10);
-  advanceSources([nearTime], 0.2, 'flow', undefined, 1e-4);
-  advanceSources([nearSpace], 0.2, 'flow', undefined, 0);
+  advanceSourceActors([a], 0.2, 'flow', undefined, 0);
+  advanceSourceActors([later], 0.2, 'flow', undefined, 10);
+  advanceSourceActors([nearTime], 0.2, 'flow', undefined, 1e-4);
+  advanceSourceActors([nearSpace], 0.2, 'flow', undefined, 0);
   assert.ok(Math.hypot(a.vx - later.vx, a.vy - later.vy) > 0.001);
   assert.ok(Math.hypot(a.vx - nearTime.vx, a.vy - nearTime.vy) < 1e-4);
   assert.ok(Math.hypot(a.vx - nearSpace.vx, a.vy - nearSpace.vy) < 1e-3);
@@ -1177,9 +1182,9 @@ test('flow: native coherent motion varies smoothly with time and space and is de
   moveFor([y], 5, 'flow');
   assert.deepEqual(plain(x), plain(y));
   const batch = make();
-  advanceSources([batch], 1, 'flow', undefined, 2);
+  advanceSourceActors([batch], 1, 'flow', undefined, 2);
   for (let i = 0; i < 30; i++) {
-    advanceSources([b], 1 / 30, 'flow', undefined, 2 + i / 30);
+    advanceSourceActors([b], 1 / 30, 'flow', undefined, 2 + i / 30);
   }
   near(batch.x, b.x);
   near(batch.y, b.y);
@@ -1202,15 +1207,18 @@ test('motion: new time and cluster-size validation fail atomically; all force mo
     const valid = source(),
       snapshot = { ...valid };
     for (const time of [-1, NaN, Infinity]) {
-      assert.throws(() => advanceSources([valid], 0.1, mode, undefined, time), /time|finite/i);
-      assert.throws(() => advanceSources([valid], 0, mode, undefined, time), /time|finite/i);
+      assert.throws(() => advanceSourceActors([valid], 0.1, mode, undefined, time), /time|finite/i);
+      assert.throws(() => advanceSourceActors([valid], 0, mode, undefined, time), /time|finite/i);
     }
     assert.deepEqual(valid, snapshot);
   }
   for (const radius of [0, -1, NaN, Infinity]) {
     const valid = source(),
       snapshot = { ...valid };
-    assert.throws(() => advanceSources([valid, source({ radius })], 0.1, 'attract'), /test-source.*radius/i);
+    assert.throws(
+      () => advanceSourceActors([valid, source({ radius })], 0.1, 'attract'),
+      /test-source.*radius/i,
+    );
     assert.deepEqual(valid, snapshot);
   }
   for (const mode of ['attract', 'collapse', 'vortex', 'flow']) {
@@ -1234,7 +1242,7 @@ test('flow: only two native-noise calls per source/substep with advancing simula
   };
   try {
     const sources = createSources();
-    advanceSources(sources, 0.1, 'flow', undefined, 5);
+    advanceSourceActors(sources, 0.1, 'flow', undefined, 5);
     assert.equal(calls.length, 2 * sources.length * 3);
     for (let step = 0; step < 3; step++) {
       for (let i = 0; i < 6; i++) {
@@ -1243,8 +1251,8 @@ test('flow: only two native-noise calls per source/substep with advancing simula
     }
     const a = createSources(),
       b = createSources();
-    advanceSources(a, 0.1, 'flow');
-    advanceSources(b, 0.1, 'flow', undefined, 0);
+    advanceSourceActors(a, 0.1, 'flow');
+    advanceSourceActors(b, 0.1, 'flow', undefined, 0);
     assert.deepEqual(plain(a), plain(b));
   } finally {
     preset.evaluate = native;
@@ -1282,7 +1290,7 @@ test('motion settings: full defaults and inclusive limits, invalid configuration
   };
   for (const [key, [low, high]] of Object.entries(limits)) {
     for (const value of [low, high]) {
-      advanceSources(createSources(), 1 / 60, 'attract', undefined, 1, {
+      advanceSourceActors(createSources(), 1 / 60, 'attract', undefined, 1, {
         ...defaultMotionSettings,
         [key]: value,
       });
@@ -1293,7 +1301,10 @@ test('motion settings: full defaults and inclusive limits, invalid configuration
       for (const dt of [0, 1 / 60]) {
         assert.throws(
           () =>
-            advanceSources(sources, dt, 'attract', undefined, 1, { ...defaultMotionSettings, [key]: value }),
+            advanceSourceActors(sources, dt, 'attract', undefined, 1, {
+              ...defaultMotionSettings,
+              [key]: value,
+            }),
           /setting|motion/i,
         );
       }
@@ -1303,7 +1314,7 @@ test('motion settings: full defaults and inclusive limits, invalid configuration
   }
   for (const settings of [null, {}, [], { cohesion: 1 }]) {
     assert.throws(
-      () => advanceSources(createSources(), 0.1, 'flow', undefined, 1, settings),
+      () => advanceSourceActors(createSources(), 0.1, 'flow', undefined, 1, settings),
       /setting|motion/i,
     );
   }
@@ -1320,7 +1331,7 @@ test('cluster activity: default remains deterministic and visibly moving after 3
     minGap = Infinity;
   for (let i = 0; i < 600; i++) {
     const before = a.map((s) => ({ ...s }));
-    advanceSources(a, 1 / 60, 'attract', undefined, 30 + i / 60);
+    advanceSourceActors(a, 1 / 60, 'attract', undefined, 30 + i / 60);
     for (let j = 0; j < a.length; j++) {
       path += separation(a[j], before[j]);
       assert.ok(Math.hypot(a[j].vx, a[j].vy) <= 0.3 + 1e-12);
@@ -1350,8 +1361,8 @@ test('motion knobs: cluster cohesion/spacing, vortex swirl/radius and flow scale
   ];
   const weak = pair(),
     strong = pair();
-  advanceSources(weak, 0.1, 'attract', undefined, 0, config({ activity: 0, cohesion: 0.1 }));
-  advanceSources(strong, 0.1, 'attract', undefined, 0, config({ activity: 0, cohesion: 3 }));
+  advanceSourceActors(weak, 0.1, 'attract', undefined, 0, config({ activity: 0, cohesion: 0.1 }));
+  advanceSourceActors(strong, 0.1, 'attract', undefined, 0, config({ activity: 0, cohesion: 3 }));
   assert.ok(Math.abs(strong[0].vx) > Math.abs(weak[0].vx) * 10);
   const narrow = pair(),
     wide = pair();
@@ -1360,28 +1371,28 @@ test('motion knobs: cluster cohesion/spacing, vortex swirl/radius and flow scale
   assert.ok(separation(...wide) > separation(...narrow) * 2);
   const radial = source({ x: 0.8, y: 0.5, vx: 0, vy: 0 }),
     swirling = { ...radial };
-  advanceSources([radial], 0.1, 'vortex', undefined, 0, config({ swirl: 0 }));
-  advanceSources([swirling], 0.1, 'vortex', undefined, 0, config({ swirl: 3 }));
+  advanceSourceActors([radial], 0.1, 'vortex', undefined, 0, config({ swirl: 0 }));
+  advanceSourceActors([swirling], 0.1, 'vortex', undefined, 0, config({ swirl: 3 }));
   near(radial.vy, 0);
   assert.ok(swirling.vy > 0.01);
   const inner = source({ x: 0.7, y: 0.5, vx: 0, vy: 0 }),
     outer = { ...inner };
-  advanceSources([inner], 0.1, 'vortex', undefined, 0, config({ vortexRadius: 0.05, swirl: 0 }));
-  advanceSources([outer], 0.1, 'vortex', undefined, 0, config({ vortexRadius: 0.45, swirl: 0 }));
+  advanceSourceActors([inner], 0.1, 'vortex', undefined, 0, config({ vortexRadius: 0.05, swirl: 0 }));
+  advanceSourceActors([outer], 0.1, 'vortex', undefined, 0, config({ vortexRadius: 0.45, swirl: 0 }));
   assert.ok(inner.vx < 0 && outer.vx > 0);
   const flow = () => source({ x: 0.37, y: 0.41, vx: 0, vy: 0 });
   const fine = flow(),
     broad = flow();
-  advanceSources([fine], 0.2, 'flow', undefined, 3, config({ flowScale: 8 }));
-  advanceSources([broad], 0.2, 'flow', undefined, 3, config({ flowScale: 0.5 }));
+  advanceSourceActors([fine], 0.2, 'flow', undefined, 3, config({ flowScale: 8 }));
+  advanceSourceActors([broad], 0.2, 'flow', undefined, 3, config({ flowScale: 0.5 }));
   assert.ok(Math.hypot(fine.vx - broad.vx, fine.vy - broad.vy) > 0.001);
   const frozen = flow(),
     later = flow();
-  advanceSources([frozen], 0.2, 'flow', undefined, 0, config({ flowChange: 0 }));
-  advanceSources([later], 0.2, 'flow', undefined, 100, config({ flowChange: 0 }));
+  advanceSourceActors([frozen], 0.2, 'flow', undefined, 0, config({ flowChange: 0 }));
+  advanceSourceActors([later], 0.2, 'flow', undefined, 100, config({ flowChange: 0 }));
   assert.deepEqual(plain(frozen), plain(later));
   const changing = flow();
-  advanceSources([changing], 0.2, 'flow', undefined, 100, config({ flowChange: 3 }));
+  advanceSourceActors([changing], 0.2, 'flow', undefined, 100, config({ flowChange: 3 }));
   assert.ok(Math.hypot(changing.vx - later.vx, changing.vy - later.vy) > 0.001);
 });
 
@@ -1404,17 +1415,17 @@ test('motion settings: unrelated modes ignore valid knobs and settings are never
   for (const mode of ['drift', 'repel', 'collapse', 'orbit', 'cursor', 'still']) {
     const a = createSources(),
       b = createSources();
-    advanceSources(a, 0.1, mode, undefined, 2);
-    advanceSources(b, 0.1, mode, undefined, 2, extreme);
+    advanceSourceActors(a, 0.1, mode, undefined, 2);
+    advanceSourceActors(b, 0.1, mode, undefined, 2, extreme);
     assert.deepEqual(a, b);
   }
   const snapshot = { ...extreme };
   for (const mode of ['attract', 'vortex', 'flow']) {
-    advanceSources(createSources(), 0.1, mode, undefined, 2, extreme);
+    advanceSourceActors(createSources(), 0.1, mode, undefined, 2, extreme);
   }
   assert.deepEqual(extreme, snapshot);
   const huge = createSources();
-  advanceSources(huge, 0.1, 'flow', undefined, Number.MAX_VALUE, extreme);
+  advanceSourceActors(huge, 0.1, 'flow', undefined, Number.MAX_VALUE, extreme);
   assert.ok(huge.every((s) => [s.x, s.y, s.vx, s.vy].every(Number.isFinite)));
 });
 
@@ -1464,7 +1475,7 @@ test('orbitalPosition: canonical rotated ellipse, whole-path bounds, fixed cores
 test('orbit paths: exact phase advance, rotated position and analytic velocity with fixed parameters', () => {
   const path = orbitPath(),
     s = source({ ...orbitalPosition(path), orbit: path });
-  advanceSources([s], 0.25, 'orbit');
+  advanceSourceActors([s], 0.25, 'orbit');
   assert.notEqual(s.orbit, path);
   near(path.phase, 0.2);
   near(s.orbit.phase, 0.2 + 0.7 * 0.25);
@@ -1493,7 +1504,7 @@ test('orbit paths: independent centers, speeds, degenerate axes, stationary part
   ];
   const sources = paths.map((path) => source({ ...orbitalPosition(path), orbit: path })),
     fallback = source({ x: 0.7, y: 0.5, vx: 0, vy: 0 });
-  advanceSources([...sources, fallback], 0.5, 'orbit');
+  advanceSourceActors([...sources, fallback], 0.5, 'orbit');
   sources.forEach((s, i) => {
     near(s.orbit.phase, paths[i].phase + paths[i].speed * 0.5);
     const point = orbitalPosition(s.orbit);
@@ -1519,21 +1530,21 @@ test('orbit paths: invalid paths fail atomically and tentative shallow copies ca
       a = source({ ...orbitalPosition(original), orbit: original }),
       b = source({ orbit: bad === null ? null : orbitPath(bad) });
     const before = [{ ...a }, { ...b }];
-    assert.throws(() => advanceSources([a, b], 0.1, 'orbit'), /test-source.*orbit|ellipse/i);
+    assert.throws(() => advanceSourceActors([a, b], 0.1, 'orbit'), /test-source.*orbit|ellipse/i);
     assert.deepEqual([a, b], before);
     assert.equal(a.orbit, original);
     assert.equal(a.orbit.phase, 0.2);
   }
   const original = source({ orbit: Object.freeze(orbitPath()) }),
     candidate = { ...original };
-  advanceSources([candidate], 0.2, 'orbit');
+  advanceSourceActors([candidate], 0.2, 'orbit');
   assert.notEqual(candidate.orbit, original.orbit);
   near(original.orbit.phase, 0.2);
   near(candidate.orbit.phase, 0.34);
   const unchanged = source({ orbit: orbitPath({ phase: NaN }) }),
     path = unchanged.orbit,
     before = { ...unchanged };
-  advanceSources([unchanged], 0, 'orbit');
+  advanceSourceActors([unchanged], 0, 'orbit');
   assert.deepEqual(unchanged, before);
   assert.equal(unchanged.orbit, path);
 });
@@ -1542,16 +1553,16 @@ test('orbit paths: phase overflow uses finite equivalent angles and batch steppi
   for (const speed of [Number.MAX_VALUE, -Number.MAX_VALUE]) {
     const path = orbitPath({ speed, phase: Number.MAX_VALUE }),
       s = source({ orbit: path });
-    advanceSources([s], 10, 'orbit');
+    advanceSourceActors([s], 10, 'orbit');
     assert.ok([s.x, s.y, s.vx, s.vy, s.orbit.phase].every(Number.isFinite));
     assert.ok(s.x >= 0 && s.x <= 1 && s.y >= 0 && s.y <= 1);
     assert.equal(path.phase, Number.MAX_VALUE);
   }
   const a = source({ orbit: orbitPath() }),
     b = { ...a };
-  advanceSources([a], 1, 'orbit');
+  advanceSourceActors([a], 1, 'orbit');
   for (let i = 0; i < 60; i++) {
-    advanceSources([b], 1 / 60, 'orbit');
+    advanceSourceActors([b], 1 / 60, 'orbit');
   }
   near(a.orbit.phase, b.orbit.phase);
   near(a.x, b.x);
@@ -1703,7 +1714,7 @@ test('noise grid: all reducers match the legacy reference at 512 with signed nat
             ly = (y / (n - 1) - s.y) / s.radius;
           values[i] = s.strength * (i < 2 ? legacyNoise(lx, ly, t, i === 0 ? 1 : 3) : s.evaluate(lx, ly, t));
         }
-        equivalent(actual[y][x], nativeField.combineValues(values, method));
+        equivalent(actual[y][x], nativeField.createCombiner(method)(values));
       }
     }
   }
@@ -1903,7 +1914,7 @@ test('wander: validates complete bounded annuli and rejects invalid batches atom
     const a = source({ id: 'core', wander: Object.freeze(wanderRegion({ outer: 0.025, rate: 0.4 })) }),
       b = source({ id: 'bad', wander: region });
     const before = [{ ...a }, { ...b }];
-    assert.throws(() => advanceSources([a, b], 0.1, 'wander'), /bad.*wander/i);
+    assert.throws(() => advanceSourceActors([a, b], 0.1, 'wander'), /bad.*wander/i);
     assert.deepEqual([a, b], before);
     assert.equal(a.wander, before[0].wander);
   }
@@ -1922,7 +1933,7 @@ test('wander: heterogeneous cores and electrons stay in their regions with conti
     paths = [0, 0, 0];
   for (let i = 0; i < 2400; i++) {
     const before = sources.map((s) => ({ ...s }));
-    advanceSources(sources, 1 / 60, 'wander', undefined, i / 60);
+    advanceSourceActors(sources, 1 / 60, 'wander', undefined, i / 60);
     sources.forEach((s, j) => {
       const r = Math.hypot(s.x - s.wander.cx, s.y - s.wander.cy);
       radii[j].push(r);
@@ -1963,17 +1974,17 @@ test('wander: deterministic time and ID steering, rate control, fallback region 
   assert.ok(separation(fast, make()) > separation(slow, make()) * 2);
   const stopped = make(0),
     snapshot = { ...stopped };
-  advanceSources([stopped], 2, 'wander');
+  advanceSourceActors([stopped], 2, 'wander');
   assert.deepEqual(stopped, snapshot);
   const fallback = source({ x: 1, y: 1, vx: 1e300, vy: -1e300 });
-  advanceSources([fallback], 0.1, 'wander');
+  advanceSourceActors([fallback], 0.1, 'wander');
   assert.ok(Math.hypot(fallback.x - 0.5, fallback.y - 0.5) <= 0.4 + 1e-12);
   assert.equal(fallback.wander, undefined);
   const batch = make(),
     split = make();
-  advanceSources([batch], 1, 'wander', undefined, 5);
+  advanceSourceActors([batch], 1, 'wander', undefined, 5);
   for (let i = 0; i < 30; i++) {
-    advanceSources([split], 1 / 30, 'wander', undefined, 5 + i / 30);
+    advanceSourceActors([split], 1 / 30, 'wander', undefined, 5 + i / 30);
   }
   near(batch.x, split.x);
   near(batch.y, split.y);
@@ -1984,14 +1995,14 @@ test('wander: metadata never leaks through tentative copies; zero time and unrel
     original = source({ x: 0.75, y: 0.5, wander: region }),
     candidate = { ...original },
     before = { ...original };
-  advanceSources([candidate], 0.2, 'wander', undefined, 3);
+  advanceSourceActors([candidate], 0.2, 'wander', undefined, 3);
   assert.deepEqual(original, before);
   assert.equal(original.wander, region);
   assert.equal(candidate.wander, region);
   assert.ok(separation(candidate, original) > 0);
   const invalid = source({ wander: wanderRegion({ outer: NaN }) }),
     invalidBefore = { ...invalid };
-  advanceSources([invalid], 0, 'wander');
+  advanceSourceActors([invalid], 0, 'wander');
   assert.deepEqual(invalid, invalidBefore);
   for (const mode of [
     'drift',
@@ -2006,8 +2017,8 @@ test('wander: metadata never leaks through tentative copies; zero time and unrel
   ]) {
     const a = source({ wander: wanderRegion({ outer: NaN }) }),
       b = source();
-    advanceSources([a], 0.1, mode, undefined, 2);
-    advanceSources([b], 0.1, mode, undefined, 2);
+    advanceSourceActors([a], 0.1, mode, undefined, 2);
+    advanceSourceActors([b], 0.1, mode, undefined, 2);
     for (const key of ['x', 'y', 'vx', 'vy']) {
       assert.equal(a[key], b[key], mode);
     }
@@ -2092,7 +2103,7 @@ test('wander controls: speed, turning and radius affect derived motion without m
     source({ id: 'controlled', x: 0.62, y: 0.5, vx: 0, vy: 0, wander: Object.freeze(wanderRegion()) });
   const stopped = make(),
     before = { ...stopped };
-  advanceSources([stopped], 1, 'wander', undefined, 2, config({ wanderSpeed: 0 }));
+  advanceSourceActors([stopped], 1, 'wander', undefined, 2, config({ wanderSpeed: 0 }));
   assert.deepEqual(stopped, before);
   const slow = make(),
     fast = make();
@@ -2110,7 +2121,7 @@ test('wander controls: speed, turning and radius affect derived motion without m
     const outer = Math.min(0.18 * multiplier, 0.2),
       inner = 0.06 * (outer / 0.18);
     for (let i = 0; i < 600; i++) {
-      advanceSources([s], 1 / 60, 'wander', undefined, i / 60, config({ wanderRadius: multiplier }));
+      advanceSourceActors([s], 1 / 60, 'wander', undefined, i / 60, config({ wanderRadius: multiplier }));
       const r = Math.hypot(s.x - 0.2, s.y - 0.5);
       assert.ok(r >= inner - 1e-12 && r <= outer + 1e-12);
       assert.ok(s.x >= 0 && s.x <= 1 && s.y >= 0 && s.y <= 1);
@@ -2126,18 +2137,18 @@ test('flow controls: strength scales velocity, zero inertia is instant, and posi
   for (const mode of ['flow', 'turbulent']) {
     const weak = make(),
       strong = make();
-    advanceSources([weak], 1 / 60, mode, undefined, 2.3, config({ flowStrength: 0.25, flowInertia: 0 }));
-    advanceSources([strong], 1 / 60, mode, undefined, 2.3, config({ flowStrength: 1, flowInertia: 0 }));
+    advanceSourceActors([weak], 1 / 60, mode, undefined, 2.3, config({ flowStrength: 0.25, flowInertia: 0 }));
+    advanceSourceActors([strong], 1 / 60, mode, undefined, 2.3, config({ flowStrength: 1, flowInertia: 0 }));
     near(strong.vx, weak.vx * 4);
     near(strong.vy, weak.vy * 4);
     const stopped = source({ x: 0.37, y: 0.41, vx: 0.1, vy: -0.1 });
-    advanceSources([stopped], 1 / 60, mode, undefined, 2.3, config({ flowStrength: 0, flowInertia: 0 }));
+    advanceSourceActors([stopped], 1 / 60, mode, undefined, 2.3, config({ flowStrength: 0, flowInertia: 0 }));
     assert.equal(stopped.vx, 0);
     assert.equal(stopped.vy, 0);
     near(stopped.x, 0.37);
     near(stopped.y, 0.41);
     const smooth = source({ x: 0.37, y: 0.41, vx: 0.1, vy: -0.1 });
-    advanceSources([smooth], 1 / 60, mode, undefined, 2.3, config({ flowStrength: 0, flowInertia: 3 }));
+    advanceSourceActors([smooth], 1 / 60, mode, undefined, 2.3, config({ flowStrength: 0, flowInertia: 3 }));
     assert.ok(smooth.vx > 0 && smooth.vx < 0.1 && smooth.vy < 0 && smooth.vy > -0.1);
   }
 });
@@ -2154,12 +2165,12 @@ test('turbulent: instantaneous velocity is the oriented curl of the native noise
     vy = (-0.12 * config.flowStrength * (potential(x + h, y) - potential(x - h, y))) / (2 * h);
   assert.ok(Math.hypot(vx, vy) < 0.3);
   const s = source({ x, y, vx: 0, vy: 0 });
-  advanceSources([s], 1 / 60, 'turbulent', undefined, t, config);
+  advanceSourceActors([s], 1 / 60, 'turbulent', undefined, t, config);
   near(s.vx, vx, 1e-9);
   near(s.vy, vy, 1e-9);
   const velocity = (x, y) => {
     const s = source({ x, y, vx: 0, vy: 0 });
-    advanceSources([s], 1e-4, 'turbulent', undefined, t, { ...config, flowScale: 2 });
+    advanceSourceActors([s], 1e-4, 'turbulent', undefined, t, { ...config, flowScale: 2 });
     return s;
   };
   const spins = [];
@@ -2188,9 +2199,9 @@ test('turbulent: deterministic evolving trajectories remain bounded and independ
     maxRadius = 0;
   for (let i = 0; i < 1200; i++) {
     const before = { ...a[0] };
-    advanceSources(a, 1 / 60, 'turbulent', undefined, i / 60);
-    advanceSources(b, 1 / 60, 'turbulent', undefined, i / 60);
-    advanceSources([solo], 1 / 60, 'turbulent', undefined, i / 60);
+    advanceSourceActors(a, 1 / 60, 'turbulent', undefined, i / 60);
+    advanceSourceActors(b, 1 / 60, 'turbulent', undefined, i / 60);
+    advanceSourceActors([solo], 1 / 60, 'turbulent', undefined, i / 60);
     path += separation(a[0], before);
     const radius = Math.hypot(a[0].x - 0.5, a[0].y - 0.5);
     minRadius = Math.min(minRadius, radius);
@@ -2208,8 +2219,8 @@ test('turbulent: deterministic evolving trajectories remain bounded and independ
   assert.ok(a.some((s, i) => separation(s, initial[i]) > 0.05));
   const early = source({ vx: 0, vy: 0 }),
     late = { ...early };
-  advanceSources([early], 0.2, 'turbulent', undefined, 0);
-  advanceSources([late], 0.2, 'turbulent', undefined, 10);
+  advanceSourceActors([early], 0.2, 'turbulent', undefined, 0);
+  advanceSourceActors([late], 0.2, 'turbulent', undefined, 10);
   assert.ok(Math.hypot(early.vx - late.vx, early.vy - late.vy) > 0.001);
 });
 
@@ -2227,7 +2238,7 @@ test('new motion settings: extremes stay finite, derived annuli have width, and 
   for (const mode of ['wander', 'flow', 'turbulent']) {
     const sources = createSources();
     for (let i = 0; i < 600; i++) {
-      advanceSources(sources, 1 / 60, mode, undefined, i / 60, extremes);
+      advanceSourceActors(sources, 1 / 60, mode, undefined, i / 60, extremes);
     }
     for (const s of sources) {
       assert.ok(
@@ -2239,12 +2250,12 @@ test('new motion settings: extremes stay finite, derived annuli have width, and 
           Math.hypot(s.vx, s.vy) <= 0.3 + 1e-12,
       );
     }
-    advanceSources(sources, 0.1, mode, undefined, Number.MAX_VALUE, extremes);
+    advanceSourceActors(sources, 0.1, mode, undefined, Number.MAX_VALUE, extremes);
     assert.ok(sources.every((s) => [s.x, s.y, s.vx, s.vy].every(Number.isFinite)));
   }
   const original = Object.freeze(wanderRegion({ inner: Number.MIN_VALUE, outer: Number.MIN_VALUE * 2 })),
     tiny = source({ wander: original });
-  advanceSources([tiny], 0.1, 'wander', undefined, 2, { ...defaultMotionSettings, wanderRadius: 0.25 });
+  advanceSourceActors([tiny], 0.1, 'wander', undefined, 2, { ...defaultMotionSettings, wanderRadius: 0.25 });
   assert.ok([tiny.x, tiny.y, tiny.vx, tiny.vy].every(Number.isFinite));
   assert.equal(tiny.wander, original);
   const newOnly = {
@@ -2258,8 +2269,8 @@ test('new motion settings: extremes stay finite, derived annuli have width, and 
   for (const mode of ['drift', 'attract', 'repel', 'collapse', 'orbit', 'cursor', 'still', 'vortex']) {
     const a = createSources(),
       b = createSources();
-    advanceSources(a, 0.1, mode, undefined, 2);
-    advanceSources(b, 0.1, mode, undefined, 2, newOnly);
+    advanceSourceActors(a, 0.1, mode, undefined, 2);
+    advanceSourceActors(b, 0.1, mode, undefined, 2, newOnly);
     assert.deepEqual(a, b);
   }
 });
@@ -2473,13 +2484,13 @@ test('enabled: every motion freezes disabled state and excludes disabled pair fo
     );
     const active = createSources(),
       reference = createSources();
-    advanceSources([active[0], disabled, ...active.slice(1)], 0.2, mode, undefined, 2);
-    advanceSources(reference, 0.2, mode, undefined, 2);
+    advanceSourceActors([active[0], disabled, ...active.slice(1)], 0.2, mode, undefined, 2);
+    advanceSourceActors(reference, 0.2, mode, undefined, 2);
     assert.deepEqual(active, reference, mode);
     assert.ok(Number.isNaN(disabled.x));
     assert.equal(disabled.vx, Infinity);
     assert.ok(Number.isNaN(disabled.orbit.phase));
-    assert.doesNotThrow(() => advanceSources([disabled], 0.2, mode, undefined, 2));
+    assert.doesNotThrow(() => advanceSourceActors([disabled], 0.2, mode, undefined, 2));
   }
 });
 
@@ -2537,7 +2548,6 @@ test('leaf geometry: inverse rotation is canonical and zero rotation retains exa
   for (const rotation of [NaN, Infinity, null]) {
     assert.throws(() => sampleLivingField([source({ rotation })], 2, 'sum'), /rotation/);
   }
-  assert.throws(() => leafLocalCoordinates(s, Infinity, 0), /world coordinates/);
 });
 
 test('motion targets: neighbor snapshots stay unadvanced and out-of-domain stationary neighbors remain observable', () => {
@@ -2566,7 +2576,7 @@ test('motion actors: pure data advances without an evaluator and preserves calle
   });
   for (const advance of [
     (actors) => advanceSourceActors(actors, 0.1, 'drift', undefined, 0, defaultMotionSettings),
-    (actors) => advanceSources(actors, 0.1, 'drift'),
+    (actors) => advanceSourceActors(actors, 0.1, 'drift'),
   ]) {
     const data = actor();
     advance([data]);
@@ -2592,7 +2602,7 @@ test('motion actors: pure data advances without an evaluator and preserves calle
   }
   const path = { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.1, angle: 0.3, phase: 0.4, speed: 0.7 };
   const orbiting = { ...actor(), orbit: path };
-  advanceSources([orbiting], 0.2, 'orbit');
+  advanceSourceActors([orbiting], 0.2, 'orbit');
   near(orbiting.orbit.phase, 0.54);
   const expected = orbitalPosition({ ...path, phase: 0.54 });
   near(orbiting.x, expected.x);

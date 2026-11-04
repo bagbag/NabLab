@@ -4,9 +4,6 @@ import {
   defaultMotionSettings,
   isSourceEnabled,
   motionSettingBounds,
-  prepareLeafKernel,
-  sampleLivingField,
-  scaleSourceValue,
   validateLeafSource,
 } from './field.ts';
 import type {
@@ -17,7 +14,6 @@ import type {
   MotionMode,
   MotionSettings,
   OrbitPath,
-  PreparedLeafKernel,
   WanderRegion,
 } from './field.ts';
 import type { SpatialObjectBase } from './model/spatial-document';
@@ -358,30 +354,9 @@ function worldCompositionSource(node: SourceNode, parent: CompositionFrame): Fie
   }
   return source;
 }
-export type CompositionSelection = { node: CompositionNode; parent: CompositionFrame; active: boolean };
-export function compositionSelection(root: GroupNode, preview?: string): CompositionSelection {
-  let found: CompositionSelection | undefined;
-  const visit = (node: CompositionNode, parent: CompositionFrame, active: boolean): void => {
-    active = active && isSourceEnabled(node);
-    if ((preview === undefined && node === root) || node.id === preview) {
-      found = { node, parent, active };
-    }
-    if (node.kind === 'group') {
-      for (const child of node.children) {
-        visit(child, active ? composeCompositionFrames(parent, compositionNodeFrame(node)) : parent, active);
-      }
-    }
-  };
-  visit(root, identityCompositionFrame, true);
-  if (!found) {
-    throw new Error(`Unknown preview node '${preview}'`);
-  }
-  return found;
-}
-export function compositionLeaves(root: GroupNode, preview?: string): CompositionLeaf[] {
+export function compositionLeaves(root: GroupNode): CompositionLeaf[] {
   validateComposition(root);
-  const selected = compositionSelection(root, preview),
-    leaves: CompositionLeaf[] = [];
+  const leaves: CompositionLeaf[] = [];
   const visit = (node: CompositionNode, parent: CompositionFrame, gain: readonly number[]): void => {
     if (!isSourceEnabled(node)) {
       return;
@@ -396,120 +371,8 @@ export function compositionLeaves(root: GroupNode, preview?: string): Compositio
       visit(child, frame, factors);
     }
   };
-  if (selected.active) {
-    visit(selected.node, selected.parent, []);
-  }
+  visit(root, identityCompositionFrame, []);
   return leaves;
-}
-
-export function sampleComposition(root: GroupNode, n: number, t = 0, preview?: string): number[][] {
-  validateComposition(root);
-  if (!Number.isSafeInteger(n) || n < 2) {
-    throw new Error('Grid size n must be an integer of at least 2');
-  }
-  if (!Number.isFinite(t) || t < 0) {
-    throw new Error('Simulation time t must be finite and nonnegative');
-  }
-  const selected = compositionSelection(root, preview);
-  if (!selected.active) {
-    // oxlint-disable-next-line unicorn/no-new-array -- filled at once.
-    return Array.from({ length: n }, () => new Array<number>(n).fill(0));
-  }
-  const node = selected.node;
-  if (
-    node === root &&
-    node.kind === 'group' &&
-    node.strength === 1 &&
-    node.offset === 0 &&
-    node.children.every((child) => child.kind === 'source')
-  ) {
-    return sampleLivingField(
-      node.children.map((child) =>
-        isSourceEnabled(child) ? (cloneCompositionNode(child) as SourceNode) : (child as SourceNode),
-      ),
-      n,
-      node.method,
-      t,
-    );
-  }
-  type LeafOp = { index: number; kernel: PreparedLeafKernel };
-  type GroupOp = {
-    index: number;
-    node: GroupNode;
-    indices: number[];
-    inputs: number[];
-    combine: (values: number[]) => number;
-  };
-  const leaves: LeafOp[] = [],
-    groups: GroupOp[] = [];
-  let count = 0;
-  const compile = (node: CompositionNode, parent: CompositionFrame): number => {
-    if (node.kind === 'source') {
-      const index = count++;
-      leaves.push({ index, kernel: prepareLeafKernel(worldCompositionSource(node, parent), n, t) });
-      return index;
-    }
-    const frame = composeCompositionFrames(parent, compositionNodeFrame(node)),
-      indices: number[] = [];
-    if (node.method === 'subtract' && node.children.length > 0 && !isSourceEnabled(node.children[0])) {
-      indices.push(-1);
-    }
-    for (const child of node.children) {
-      if (isSourceEnabled(child)) {
-        indices.push(compile(child, frame));
-      }
-    }
-    const index = count++;
-    groups.push({
-      index,
-      node,
-      indices,
-      // oxlint-disable-next-line unicorn/no-new-array -- reused per sample on the hot path; written before each combine.
-      inputs: new Array(indices.length),
-      combine: createCombiner(node.method),
-    });
-    return index;
-  };
-  const outputIndex = compile(node, selected.parent),
-    values = new Float64Array(count),
-    // oxlint-disable-next-line unicorn/no-new-array -- filled row by row below.
-    field = new Array<number[]>(n);
-  for (let row = 0; row < n; row++) {
-    // oxlint-disable-next-line unicorn/no-new-array -- hot sampling path; filled column by column below.
-    const output = (field[row] = new Array<number>(n));
-    for (let column = 0; column < n; column++) {
-      for (const leaf of leaves) {
-        values[leaf.index] = leaf.kernel.sample(column, row);
-      }
-      let corrected = false;
-      for (let i = 0; i < groups.length; i++) {
-        const group = groups[i];
-        for (let j = 0; j < group.indices.length; j++) {
-          group.inputs[j] = group.indices[j] === -1 ? 0 : values[group.indices[j]];
-        }
-        try {
-          const raw = group.combine(group.inputs),
-            candidate = group.node.strength * (raw + group.node.offset);
-          if (!corrected && Math.abs(Math.abs(candidate) - 1e6) < 1e6 * Number.EPSILON * 64) {
-            for (const leaf of leaves) {
-              values[leaf.index] = leaf.kernel.boundary(column, row);
-            }
-            corrected = true;
-            i = -1;
-            continue;
-          }
-          values[group.index] = scaleSourceValue(group.node, raw);
-        } catch (error) {
-          throw new Error(
-            `Group '${group.node.id}' at sample [${column}, ${row}]: ${error instanceof Error ? error.message : String(error)}`,
-            { cause: error },
-          );
-        }
-      }
-      output[column] = values[outputIndex];
-    }
-  }
-  return field;
 }
 
 export function cloneCompositionNode(node: CompositionNode): CompositionNode {

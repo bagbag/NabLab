@@ -10,7 +10,7 @@ import {
   createGaussianDocument,
   defaultScalarWorkspace,
   encodeScalarRecipe,
-} from '../../model/scalar-document';
+} from '../fixtures/scalar-recipe';
 
 let host: HTMLDivElement | undefined;
 afterEach(() => {

@@ -5,9 +5,10 @@ import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-fie
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { defaultMainWorkspace } from '../model/field-workspace';
-import { scalarObjectDefaults, createGaussianDocument, encodeScalarRecipe } from '../model/scalar-document';
+import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
 import { createScene } from '../scenes';
+import { createGaussianDocument, encodeScalarRecipe } from './fixtures/scalar-recipe';
 
 function fixture() {
   const scene = createScene('droplets', 13),

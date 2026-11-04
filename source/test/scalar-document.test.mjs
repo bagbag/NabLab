@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vite-plus/test';
 
+import { validateScalarDocument, decodeScalarRecipe } from '../model/scalar-document.ts';
 import {
   createGaussianDocument,
   createPaintedSaddleDocument,
-  validateScalarDocument,
   encodeScalarRecipe,
-  decodeScalarRecipe,
   defaultScalarWorkspace,
-} from '../model/scalar-document.ts';
+} from './fixtures/scalar-recipe.ts';
 
 test('authored scalar recipes round trip without callables, runtime poses or display rounding', () => {
   for (const document of [createGaussianDocument(), createPaintedSaddleDocument()]) {

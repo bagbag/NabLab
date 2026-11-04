@@ -6,18 +6,16 @@ import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from 
 import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { migrateScalarRecipe } from '../model/field-recipe-migration';
 import { defaultMainWorkspace, validateMainWorkspaceBindings } from '../model/field-workspace';
-import {
-  createGaussianDocument,
-  createPaintedSaddleDocument,
-  decodeScalarRecipe,
-  defaultScalarWorkspace,
-  encodeScalarRecipe,
-  scalarObjectDefaults,
-  type ScalarDocument,
-} from '../model/scalar-document';
+import { decodeScalarRecipe, scalarObjectDefaults, type ScalarDocument } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
 import { advanceSpatialState, createSpatialState } from '../runtime/spatial-state';
 import { createScene } from '../scenes';
+import {
+  createGaussianDocument,
+  createPaintedSaddleDocument,
+  defaultScalarWorkspace,
+  encodeScalarRecipe,
+} from './fixtures/scalar-recipe';
 
 function fixture(samples = 2) {
   const scene = createScene('droplets'),

@@ -3,15 +3,14 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 
 import { sourceFormulas } from '../field.ts';
+import { validateScalarDocument, decodeScalarRecipe } from '../model/scalar-document.ts';
+import { hasRemixableScalarFields, remixScalarDocument } from '../model/scalar-remix.ts';
+import { createSpatialState, advanceSpatialState } from '../runtime/spatial-state.ts';
 import {
   createGaussianDocument,
   createPaintedSaddleDocument,
-  validateScalarDocument,
   encodeScalarRecipe,
-  decodeScalarRecipe,
-} from '../model/scalar-document.ts';
-import { hasRemixableScalarFields, remixScalarDocument } from '../model/scalar-remix.ts';
-import { createSpatialState, advanceSpatialState } from '../runtime/spatial-state.ts';
+} from './fixtures/scalar-recipe.ts';
 
 const leaf = (document) => document.root.children[0].children[0];
 function freeze(value) {

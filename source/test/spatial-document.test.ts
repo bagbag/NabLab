@@ -2,14 +2,13 @@ import { expect, test } from 'vite-plus/test';
 
 import { compositionActor, groupNode, identityCompositionFrame } from '../composition';
 import {
-  createGaussianDocument,
-  encodeScalarRecipe,
   scalarObjectDefaults,
   type ScalarDocument,
   type ScalarFieldDefinition,
 } from '../model/scalar-document';
 import { validateSpatialObjectBase } from '../model/spatial-document';
 import { advanceSpatialState, createSpatialState } from '../runtime/spatial-state';
+import { createGaussianDocument, encodeScalarRecipe } from './fixtures/scalar-recipe';
 
 test('shared metadata validates motion identity without coercing or rounding authored values', () => {
   const base = {

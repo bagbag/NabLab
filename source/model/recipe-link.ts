@@ -1,20 +1,11 @@
 import type { FieldDocument } from './field-document';
 import { decodeExplorerRecipe, encodeFieldRecipe } from './field-recipe';
 import type { MainWorkspace } from './field-workspace';
-import { encodeScalarRecipe, type ScalarDocument, type ScalarWorkspace } from './scalar-document';
 
 const prefix = '#field=';
 // Larger authored grids/code remain portable as JSON files rather than unwieldy URLs.
 export const maxRecipeFragmentLength = 64 * 1024;
 const tooLarge = () => new Error('Recipe is too large for a share link; use Save JSON instead.');
-
-export function createRecipeLink(
-  base: string,
-  document: ScalarDocument,
-  workspace?: ScalarWorkspace,
-): string {
-  return createLink(base, encodeScalarRecipe(document, workspace));
-}
 
 export function createFieldRecipeLink(
   base: string,

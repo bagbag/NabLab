@@ -9,7 +9,6 @@ import {
   validateComposition,
   compositionLeaves,
   compositionWorldEntries,
-  sampleComposition,
   advanceComposition,
   findCompositionNode,
   mapComposition,
@@ -24,10 +23,8 @@ import {
 import {
   createSources,
   sourceFormulas,
-  sampleLivingField,
-  advanceSources,
+  advanceSourceActors,
   advanceSourceTargets,
-  leafLocalCoordinates,
   defaultMotionSettings,
   orbitalPosition,
 } from '../field.ts';
@@ -48,14 +45,6 @@ const constant = (id, value, options = {}) =>
     evaluate: () => value,
     ...options,
   });
-const fieldNear = (a, b, eps = 1e-12) => {
-  assert.equal(a.length, b.length);
-  for (let y = 0; y < a.length; y++) {
-    for (let x = 0; x < a.length; x++) {
-      near(a[y][x], b[y][x], eps);
-    }
-  }
-};
 const leafGeometry = (root) => new Map(compositionLeaves(root).map((e) => [e.source.id, e.source]));
 function geometryNear(a, b) {
   for (const [id, s] of leafGeometry(a)) {
@@ -78,47 +67,6 @@ function geometryNear(a, b) {
   }
 }
 
-test('identity factories preserve flat sampling for every reducer and native kernel', () => {
-  const flat = createSources();
-  for (const method of ['sum', 'mean', 'min', 'max', 'product', 'rss', 'subtract']) {
-    const root = createComposition(flat, method, 'drift');
-    validateComposition(root);
-    fieldNear(sampleComposition(root, 17, 0.7), sampleLivingField(flat, 17, method, 0.7), 0);
-    assert.equal(root.motion.mode, 'still');
-    assert.equal(root.memberMotion.mode, 'drift');
-  }
-  for (const id of ['blob', 'noise', 'fractal']) {
-    const p = sourceFormulas.find((p) => p.id === id),
-      sources = [{ ...flat[0], shape: id, evaluate: p.evaluate }];
-    fieldNear(
-      sampleComposition(createComposition(sources), 64, 2),
-      sampleLivingField(sources, 64, 'sum', 2),
-      0,
-    );
-  }
-});
-
-test('nested reductions apply each group modifier and count enabled empty groups', () => {
-  const nested = groupNode('nested', [constant('b', 2), constant('c', 3)], { strength: 2, offset: -0.5 });
-  const empty = groupNode('empty', [], { strength: 2, offset: 3 });
-  const root = groupNode('root', [constant('a', 1), nested, empty], { method: 'mean' });
-  near(sampleComposition(root, 2)[0][0], 16 / 3);
-  assert.equal(sampleComposition(root, 2, 0, 'nested')[0][0], 9);
-  assert.equal(sampleComposition(root, 2, 0, 'empty')[0][0], 6);
-  assert.equal(sampleComposition(groupNode('root', [], { strength: 2, offset: 3 }), 2)[0][0], 6);
-});
-
-test('nested subtraction preserves disabled first-child base and active mean denominator', () => {
-  const off = constant('off', 100, { enabled: false }),
-    tail = groupNode('tail', [constant('a', 2), constant('b', 3)], { method: 'sum' });
-  const root = groupNode('root', [off, tail, groupNode('empty', [])], { method: 'subtract' });
-  assert.equal(sampleComposition(root, 2)[0][0], -5);
-  root.method = 'mean';
-  assert.equal(sampleComposition(root, 2)[0][0], 2.5);
-  tail.enabled = false;
-  assert.equal(sampleComposition(root, 2)[0][0], 0);
-});
-
 test('nested frames rotate anisotropic leaves and preserve zero-rotation legacy geometry', () => {
   const p = sourceFormulas.find((p) => p.id === 'ellipse'),
     leaf = sourceNode({
@@ -136,65 +84,6 @@ test('nested frames rotate anisotropic leaves and preserve zero-rotation legacy 
   near(derived.x, 0.4 + 0.5 * (0.2 * Math.cos(0.7) + 0.1 * Math.sin(0.7)));
   near(derived.radius, 0.1);
   near(derived.rotation, 1);
-  const field = sampleComposition(root, 17, 0.2);
-  for (let y = 0; y < 17; y++) {
-    for (let x = 0; x < 17; x++) {
-      const local = leafLocalCoordinates(derived, x / 16, y / 16);
-      near(field[y][x], derived.strength * p.evaluate(local.x, local.y, 0.2));
-    }
-  }
-});
-
-test('preview retains ancestral geometry and suppression, excluding ancestral scalar modifiers', () => {
-  const leaf = constant('leaf', 0.2),
-    group = groupNode('g', [leaf], { x: 0.4, y: 0.6, size: 0.5, strength: 5, offset: 1 }),
-    root = groupNode('root', [group], { strength: 3, offset: 2 });
-  near(sampleComposition(root, 2)[0][0], 24);
-  near(sampleComposition(root, 2, 0, 'g')[0][0], 6);
-  near(sampleComposition(root, 2, 0, 'leaf')[0][0], 0.2);
-  assert.deepEqual(plain(compositionLeaves(root, 'leaf')[0].gain), []);
-  assert.deepEqual(plain(compositionLeaves(root, 'g')[0].gain), [5]);
-  near(compositionLeaves(root, 'leaf')[0].source.x, 0.4);
-  group.enabled = false;
-  assert.deepEqual(plain(sampleComposition(root, 2, 0, 'leaf')), [
-    [0, 0],
-    [0, 0],
-  ]);
-  assert.equal(compositionLeaves(root, 'leaf').length, 0);
-});
-
-test('structural validation covers the full tree while controller full sample guards preview evaluator errors', () => {
-  let calls = 0;
-  const bad = constant('bad', 0, {
-      evaluate() {
-        calls++;
-        throw new Error('broken custom');
-      },
-    }),
-    root = groupNode('root', [constant('good', 1), bad]);
-  validateComposition(root);
-  assert.equal(sampleComposition(root, 2, 0, 'good')[0][0], 1);
-  assert.equal(calls, 0);
-  assert.throws(() => sampleComposition(root, 2), /bad.*broken custom/);
-  assert.equal(calls, 1);
-  bad.radius = 0;
-  assert.throws(() => sampleComposition(root, 2, 0, 'good'), /bad.*positive radius/);
-  bad.enabled = false;
-  bad.evaluate = undefined;
-  assert.equal(sampleComposition(root, 2)[0][0], 1);
-});
-
-test('diagnostic factors remain separate from bounded leaf values through cancelling huge gains', () => {
-  const inner = groupNode('inner', [constant('a', 1), constant('b', -1)], { strength: 1e200 }),
-    outer = groupNode('outer', [inner], { strength: 1e200 }),
-    root = groupNode('root', [outer]);
-  assert.equal(sampleComposition(root, 2)[0][0], 0);
-  for (const entry of compositionLeaves(root)) {
-    assert.deepEqual(plain(entry.gain), [1, 1e200, 1e200]);
-    assert.equal(Math.abs(entry.source.strength), 1);
-  }
-  assert.deepEqual(plain(compositionLeaves(root, 'inner')[0].gain), [1e200]);
-  assert.equal(sampleComposition(root, 2, 0, 'a')[0][0], 1);
 });
 
 test('trees reject duplicate ids, sharing, cycles, invalid references and invalid active transforms', () => {
@@ -210,7 +99,6 @@ test('trees reject duplicate ids, sharing, cycles, invalid references and invali
   root.children.push(root);
   assert.throws(() => validateComposition(root), /single-parent/);
   const valid = createComposition(createSources());
-  assert.throws(() => sampleComposition(valid, 2, 0, 'missing'), /Unknown preview/);
   assert.throws(() => updateCompositionNode(valid, 'missing', (n) => n), /Unknown/);
   assert.throws(() => deleteCompositionNodes(valid, ['root']), /Cannot delete/);
 });
@@ -348,7 +236,7 @@ test('flat motion compatibility uses shared kernels for every existing mode', ()
     const flat = createSources(),
       root = createComposition(flat, 'sum', mode),
       next = advanceComposition(root, 1 / 30, undefined, 2);
-    advanceSources(flat, 1 / 30, mode, undefined, 2);
+    advanceSourceActors(flat, 1 / 30, mode, undefined, 2);
     for (const entry of compositionLeaves(next)) {
       const expected = flat.find((s) => s.id === entry.source.id);
       for (const key of ['x', 'y', 'vx', 'vy']) {
@@ -415,17 +303,6 @@ test('all motion proposals fail atomically on invalid enabled metadata', () => {
   assert.throws(() => advanceComposition(root, 0.1, { x: NaN, y: 0 }));
 });
 
-test('group and leaf scalar safety limits remain contextual after nested cancellation', () => {
-  const root = groupNode('root', [groupNode('g', [constant('a', 1)], { strength: 1e6 + 1 })]);
-  assert.throws(() => sampleComposition(root, 2), /Group 'g'.*sample.*1e6/);
-  const huge = groupNode('root', [groupNode('g', [constant('a', 1e6 + 1)], { strength: 0 })]);
-  assert.throws(() => sampleComposition(huge, 2), /a.*sample.*Contribution/);
-  const s = { ...createSources()[0], x: -1 / 37, y: -4 / 41, radius: 1, offset: 0.8 };
-  s.strength = 1e6 / (s.evaluate(-s.x, -s.y, 0) + s.offset);
-  const boundary = groupNode('root', [groupNode('g', [sourceNode(s)])]);
-  assert.equal(sampleComposition(boundary, 2)[0][0], 1e6);
-});
-
 test('mutable edit callbacks work on isolated drafts and preserve rejected nested state', () => {
   const root = editingTree(),
     before = plain(root);
@@ -450,86 +327,6 @@ test('mutable edit callbacks work on isolated drafts and preserve rejected neste
   });
   assert.equal(findCompositionNode(mapped, 'a').offset, 0.3);
   assert.deepEqual(plain(root), before);
-});
-
-test('nested scalar tree agrees with an independent scalar reducer across mixed native leaves and all methods', () => {
-  const methods = ['sum', 'mean', 'min', 'max', 'product', 'rss', 'subtract'];
-  const combine = (v, method) => {
-    if (!v.length) {
-      return 0;
-    }
-    switch (method) {
-      case 'sum':
-        return v.reduce((a, b) => a + b, 0);
-      case 'mean':
-        return v.reduce((a, b) => a + b / v.length, 0);
-      case 'min':
-        return Math.min(...v);
-      case 'max':
-        return Math.max(...v);
-      case 'product':
-        return v.reduce((a, b) => a * b, 1);
-      case 'rss':
-        return Math.hypot(...v);
-      case 'subtract':
-        return v[0] - v.slice(1).reduce((a, b) => a + b, 0);
-    }
-  };
-  for (const method of methods) {
-    const native = ['blob', 'noise', 'fractal', 'wave'].map((id, i) => {
-      const p = sourceFormulas.find((p) => p.id === id);
-      return sourceNode({
-        ...createSources()[0],
-        id,
-        x: 0.3 + i * 0.1,
-        y: 0.4,
-        radius: 0.23,
-        offset: -0.2,
-        strength: i % 2 ? -0.3 : 0.4,
-        rotation: i === 3 ? 0.3 : 0,
-        evaluate: p.evaluate,
-      });
-    });
-    const subgroup = groupNode('g', native.slice(0, 2), {
-      method,
-      x: 0.4,
-      y: 0.6,
-      size: 0.8,
-      rotation: 0.2,
-      strength: 0.7,
-      offset: 0.1,
-    });
-    const root = groupNode('root', [subgroup, ...native.slice(2)], { method, strength: 0.8, offset: -0.1 });
-    const world = leafGeometry(root),
-      reference = Array.from({ length: 17 }, (_, y) =>
-        Array.from({ length: 17 }, (_, x) => {
-          const leaf = (n) => {
-            const s = world.get(n.id),
-              local = leafLocalCoordinates(s, x / 16, y / 16);
-            return s.strength * (s.evaluate(local.x, local.y, 1.4) + (s.offset ?? 0));
-          };
-          return (
-            root.strength *
-            (combine(
-              [
-                subgroup.strength * (combine(subgroup.children.map(leaf), method) + subgroup.offset),
-                ...root.children.slice(1).map(leaf),
-              ],
-              method,
-            ) +
-              root.offset)
-          );
-        }),
-      );
-    fieldNear(sampleComposition(root, 17, 1.4), reference, 2e-14);
-  }
-});
-
-test('grouping is compositional and does not add hidden weights to nonassociative reducers', () => {
-  const root = groupNode('root', [constant('a', 2), constant('b', 8)], { method: 'mean' }),
-    grouped = groupCompositionNodes(root, ['a', 'b'], 'g');
-  assert.equal(sampleComposition(root, 2)[0][0], 5);
-  assert.equal(sampleComposition(grouped, 2)[0][0], 10);
 });
 
 test('mixed moving controllers propose from a common unchanged sibling snapshot in their own domains', () => {
@@ -592,35 +389,4 @@ test('tangent orbit paths survive similarity-frame normalization after reparenti
     const moved = reparentCompositionNode(root, 'a', 'tiny');
     geometryNear(advanceComposition(root, 0.1), advanceComposition(moved, 0.1));
   }
-});
-
-test('sampling custom this-side effects stay in the job snapshot even when evaluation fails', () => {
-  for (const nested of [false, true]) {
-    const leaf = constant('a', 1, { wander: { cx: 0.5, cy: 0.5, inner: 0, outer: 0.2, rate: 1 } });
-    leaf.domain = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
-    leaf.evaluate = function () {
-      this.radius = 0.2;
-      this.wander.outer = 0.3;
-      this.domain.size = 2;
-      throw new Error('job failed');
-    };
-    const root = groupNode('root', [nested ? groupNode('g', [leaf]) : leaf]),
-      before = plain(root);
-    assert.throws(() => sampleComposition(root, 2), /job failed/);
-    assert.deepEqual(plain(root), before);
-  }
-});
-
-test('disabled flat leaves are not inspected while making an isolated sampling snapshot', () => {
-  const leaf = { kind: 'source', id: 'off', name: 'off', enabled: false };
-  for (const key of ['x', 'y', 'radius', 'evaluate']) {
-    Object.defineProperty(leaf, key, {
-      enumerable: true,
-      get() {
-        throw new Error(`disabled ${key}`);
-      },
-    });
-  }
-  const root = groupNode('root', [leaf, constant('active', 2)], { method: 'subtract' });
-  assert.equal(sampleComposition(root, 2)[0][0], -2);
 });

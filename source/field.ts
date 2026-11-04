@@ -726,10 +726,6 @@ export function createCombiner(method: CombineMethod): (values: number[]) => num
   };
 }
 
-export function combineValues(values: number[], method: CombineMethod): number {
-  return createCombiner(method)(values);
-}
-
 export function createSources(): FieldSource[] {
   const blob = sourceFormulas.find((formula) => formula.id === 'blob')!;
   const colors = ['#ef6a8a', '#5ab7f4', '#f7c65c'];
@@ -817,16 +813,6 @@ export function leafCoordinatesInto(
   out.x = (dx * c + dy * s) / source.radius;
   out.y = (-dx * s + dy * c) / source.radius;
 }
-export function leafLocalCoordinates(source: FieldSource, x: number, y: number): { x: number; y: number } {
-  validateLeafSource(source);
-  if (!Number.isFinite(x) || !Number.isFinite(y)) {
-    throw new Error('Leaf world coordinates must be finite');
-  }
-  const out = { x: 0, y: 0 };
-  leafCoordinatesInto(source, x, y, out);
-  return out;
-}
-
 export function prepareLeafKernel(source: FieldSource, n: number, t = 0): PreparedLeafKernel {
   if (!Number.isSafeInteger(n) || n < 2) {
     throw new Error('Grid size n must be an integer of at least 2');
@@ -1077,9 +1063,9 @@ export function advanceSourceActors<T extends MotionActor>(
   sources: T[],
   dt: number,
   motion: MotionMode,
-  target: { x: number; y: number } | undefined,
-  time: number,
-  settings: MotionSettings,
+  target?: { x: number; y: number },
+  time = 0,
+  settings: MotionSettings = defaultMotionSettings,
   targets?: ReadonlySet<T>,
 ): void {
   if (!Number.isFinite(dt) || dt < 0) {
@@ -1565,16 +1551,6 @@ export function advanceSourceActors<T extends MotionActor>(
   }
 }
 
-export function advanceSources<T extends MotionActor>(
-  sources: T[],
-  dt: number,
-  motion: MotionMode,
-  target?: { x: number; y: number },
-  time = 0,
-  settings: MotionSettings = defaultMotionSettings,
-): void {
-  advanceSourceActors(sources, dt, motion, target, time, settings);
-}
 // Propose only selected actors. All forces read the same unadvanced neighbor snapshot.
 export function advanceSourceTargets<T extends MotionActor>(
   actors: T[],

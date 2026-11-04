@@ -6,52 +6,17 @@ import { createLook } from '../looks.ts';
 import { defaultMainWorkspace } from '../model/field-workspace.ts';
 import {
   createFieldRecipeLink,
-  createRecipeLink,
   decodeExplorerRecipeFragment,
   maxRecipeFragmentLength,
 } from '../model/recipe-link.ts';
-import {
-  createGaussianDocument,
-  createPaintedSaddleDocument,
-  defaultScalarWorkspace,
-  scalarObjectDefaults,
-} from '../model/scalar-document.ts';
+import { scalarObjectDefaults } from '../model/scalar-document.ts';
 import { convertSceneDefinition } from '../model/scene-document.ts';
 import { createScene } from '../scenes.ts';
-
-test('static recipe links preserve subpaths, Unicode and full-precision definitions/settings', () => {
-  for (const document of [createGaussianDocument(), createPaintedSaddleDocument()]) {
-    document.root.name = '波 · 🌊';
-    const workspace = {
-      ...defaultScalarWorkspace(),
-      playing: false,
-      grid: true,
-      values: true,
-      palette: 'magma',
-      threshold: {
-        min: -0.12345678901234566,
-        max: 2.1234567890123457,
-        level: 0.5000000001,
-        automatic: false,
-        averagingSeconds: 0.37,
-      },
-    };
-    const link = new URL(
-      createRecipeLink('https://example.test/project/gpu-preview.html?view=1#old', document, workspace),
-    );
-    assert.equal(
-      link.origin + link.pathname + link.search,
-      'https://example.test/project/gpu-preview.html?view=1',
-    );
-    assert.deepEqual(decodeExplorerRecipeFragment(link.hash), {
-      kind: 'scalar-v1',
-      document,
-      workspace,
-      customCode: [],
-    });
-    assert.match(link.hash, /^#field=[A-Za-z0-9_-]+$/);
-  }
-});
+import {
+  createGaussianDocument,
+  defaultScalarWorkspace,
+  encodeScalarRecipe,
+} from './fixtures/scalar-recipe.ts';
 
 test('field recipe links preserve V2 document, workspace, custom manifest, and precision', () => {
   const { document, workspace } = fieldFixture(),
@@ -77,7 +42,13 @@ test('field recipe links preserve V2 document, workspace, custom manifest, and p
 test('explorer fragment decoder tags legacy V1 recipes', () => {
   const document = createGaussianDocument(),
     workspace = defaultScalarWorkspace(),
-    legacyHash = new URL(createRecipeLink('https://example.test/', document, workspace)).hash,
+    legacyHash =
+      '#field=' +
+      Buffer.from(encodeScalarRecipe(document, workspace))
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, ''),
     decoded = decodeExplorerRecipeFragment(legacyHash);
   assert.equal(decoded.kind, 'scalar-v1');
   assert.deepEqual(decoded.document, document);

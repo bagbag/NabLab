@@ -1,4 +1,4 @@
-import { analyzeThresholdField, thresholdStep } from './ranges.ts';
+import { thresholdStep } from './ranges.ts';
 export type AutoThresholdRule = 'otsu' | 'relative' | 'zero';
 type AutoThresholdConfig = { averagingSeconds: number };
 export const defaultAutoThresholdConfig: Readonly<AutoThresholdConfig> = Object.freeze({
@@ -18,24 +18,6 @@ export type AutoThresholdState = {
 
 // Retain the returned state; pass null for immediate scene initialization.
 // nowMs is a monotonic wall clock, independent of simulation time. No inputs are mutated.
-export function updateAutoThreshold(
-  previous: AutoThresholdState | null,
-  field: number[][],
-  nowMs: number,
-  rule: AutoThresholdRule = 'otsu',
-  fraction = 0.5,
-  config: AutoThresholdConfig = defaultAutoThresholdConfig,
-): AutoThresholdState {
-  return updateAutoThresholdObservation(
-    previous,
-    analyzeThresholdField(field),
-    nowMs,
-    rule,
-    fraction,
-    config,
-  );
-}
-
 export function updateAutoThresholdObservation(
   previous: AutoThresholdState | null,
   observed: { min: number; max: number; level: number },
