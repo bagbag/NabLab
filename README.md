@@ -33,8 +33,8 @@ pnpm dev
 pnpm preview
 ```
 
-`pnpm check` runs type checks, unit tests and the format check, and exits non-zero on the first failure. Run
-it before a commit; browser tests stay separate because they need the GPU.
+`pnpm check` runs type checks, unit tests, the format check and lint, and exits non-zero on the first failure.
+Run it before a commit; browser tests stay separate because they need the GPU.
 
 Vite+ (`vp build`) uses Vite to compile TypeScript modules, styles and workers into `dist/`. Worker imports
 use Vite's supported `?worker` form with external worker assets. There is no custom bundler, single-file
@@ -45,9 +45,9 @@ notices remain available in the UI.
 
 The approved toolchain is pinned in `pnpm-lock.yaml`; use pnpm rather than npm. Vite+, Vitest browser
 projects, Oxfmt and Oxlint share `vite.config.ts`. Formatting sorts imports and keeps arrow-parameter
-parentheses; linting requires braces and checks correctness. The existing lint backlog remains tracked on the
-board. Application, worker and tooling have separate strict TypeScript checks. Node-only packaging tests use
-JavaScript, so no additional Node typings dependency is needed.
+parentheses; linting requires braces and checks correctness. Lint warnings do not fail the check. Application,
+worker and tooling have separate strict TypeScript checks. Node-only packaging tests use JavaScript, so no
+additional Node typings dependency is needed.
 
 `source/index.html` mounts the app through `source/app/main-entry.ts`. The app lives in
 `source/app/main-explorer.tsx` and `source/runtime/field-*`: Preact + Signals UI, authored-intent and history
