@@ -19,6 +19,7 @@ import {
   prepareFieldScalarDiagnostics,
 } from '../../runtime/field-plan';
 import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
+import { createFieldWebGpuInputs, describeFieldInputs } from '../../runtime/field-webgpu-inputs';
 import {
   createFieldWebGpuView,
   type FieldViewRequest,
@@ -30,14 +31,16 @@ import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-co
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
-  evaluator: FieldWebGpu | undefined;
+  evaluator: FieldWebGpu | undefined,
+  disposeInputs: (() => void) | undefined;
 const owned: (Buffer | Texture)[] = [];
 afterEach(() => {
   renderer?.dispose();
   evaluator?.dispose();
   owned.splice(0).forEach((resource) => resource.destroy());
+  disposeInputs?.();
   context?.dispose();
-  context = renderer = evaluator = undefined;
+  context = renderer = evaluator = disposeInputs = undefined;
 });
 
 const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
@@ -58,11 +61,16 @@ const blob = (id: string, x: number, shape: Shape): ScalarFieldObject =>
 const blobValue = (cx: number, x: number, y: number) =>
   Math.exp(-(((x - cx) / blobSize) ** 2 + ((y - 0.5) / blobSize) ** 2));
 
-async function setup(method: 'sum' | 'min', centers: readonly number[], shape = blobShape) {
+async function setup(
+  method: 'sum' | 'min',
+  centers: readonly number[],
+  shape = blobShape,
+  extra: readonly ScalarFieldObject[] = [],
+) {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
-  const sources = centers.map((x, i) => blob(`blob${i}`, x, shape));
+  const sources = [...centers.map((x, i) => blob(`blob${i}`, x, shape)), ...extra];
   const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
     ({
       ...base(id),
@@ -311,4 +319,249 @@ test('switching between art variants reuses compiled pipelines', async () => {
   await s.renderer.render(s.root, heatmap, () => s.texture.gpu);
   await s.renderer.render(s.root, mix, () => s.texture.gpu);
   expect(s.renderer.stats.compileCount).toBe(compiled);
+});
+
+const fillBackground = decode(23 / 255);
+const fillFull = fillBackground + (decode(188 / 255) - fillBackground) * (155 / 255);
+const fillCoverage = (color: readonly number[]) =>
+  (decode(color[1] / 255) - fillBackground) / (fillFull - fillBackground);
+const ridgeValue = blobValue(0.3, 0.5, 0.5);
+
+test.each([0.008, 0.004])('the fill stays off where a min seam peaks %f under the threshold', async (gap) => {
+  const s = await setup('min', [0.3, 0.7]);
+  const input = s.request(ridgeValue + gap, { shading: 'solid' });
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      expect(fillCoverage(read(x, y))).toBeLessThan(0.02);
+    }
+  }
+});
+
+test('the fill edge stays soft at a real crossing, and hard away from it', async () => {
+  const s = await setup('sum', [0.5]);
+  const threshold = 0.5;
+  const input = s.request(threshold, { shading: 'solid' });
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const pixelWorld = 1 / size;
+  let soft = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const world = worldOf(input, x, y),
+        value = blobValue(0.5, world.x, world.y),
+        radius = Math.hypot(world.x - 0.5, world.y - 0.5),
+        slope = ((2 * radius) / blobSize ** 2) * value * pixelWorld;
+      if (radius < 0.01) {
+        continue;
+      }
+      const signed = (value - threshold) / slope,
+        coverage = fillCoverage(read(x, y));
+      if (Math.abs(signed) < 0.3) {
+        expect(Math.abs(coverage - (signed + 0.5))).toBeLessThan(0.15);
+        soft++;
+      } else if (Math.abs(signed) > 1) {
+        expect(Math.abs(coverage - (signed > 0 ? 1 : 0))).toBeLessThan(0.02);
+      }
+    }
+  }
+  expect(soft).toBeGreaterThan(20);
+});
+
+const plainLevels = { levels: true, coloredLevels: false } as const;
+
+test('no level line where a min seam peaks just under the level', async () => {
+  const s = await setup('min', [0.3, 0.7]);
+  const level = ridgeValue + 0.008;
+  // Bounds place the two levels at half the level and at the level.
+  const input = {
+    ...s.request(0.5, { ...plainLevels, levelCount: 2 }),
+    colorBounds: { min: 0, max: 1.5 * level },
+  };
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const background = read(0, 0);
+  for (let y = 56; y <= 72; y++) {
+    for (let x = 58; x <= 70; x++) {
+      expect(read(x, y)[1]).toBeLessThanOrEqual(background[1] + 2);
+    }
+  }
+});
+
+test('no level line where a plateau beside a slope stays just under the level', async () => {
+  const flat = { ...blob('flat', 0.5, { ...blobShape, gain: 0 }), offset: 0.5 };
+  const s = await setup('min', [0.5], blobShape, [flat]);
+  // The blob falls below 0.5 at a kink, so slope is steep right beside a plateau at 0.5. Levels: 0.254 and 0.508.
+  const input = {
+    ...s.request(0.5, { ...plainLevels, levelCount: 2 }),
+    colorBounds: { min: 0, max: 0.762 },
+  };
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const background = read(0, 0);
+  const kink = blobSize * Math.sqrt(Math.LN2);
+  let inspected = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const world = worldOf(input, x, y);
+      if (Math.hypot(world.x - 0.5, world.y - 0.5) < kink + 3 / size) {
+        expect(read(x, y)[1]).toBeLessThanOrEqual(background[1] + 2);
+        inspected++;
+      }
+    }
+  }
+  expect(inspected).toBeGreaterThan(100);
+});
+
+test('level lines closer than their own width fade instead of tinting the slope', async () => {
+  const s = await setup('sum', [0.5]);
+  const zoom = 0.25;
+  const input = {
+    ...s.request(0.5, { ...plainLevels, levelCount: 16 }),
+    camera: { x: 0.5, y: 0.5, zoom },
+  };
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const background = read(0, 0);
+  // Steepest ring of the blob, where 16 levels sit under a device pixel apart.
+  const steep = 64 + Math.round((blobSize / Math.SQRT2) * size * zoom);
+  for (const x of [steep - 1, steep, steep + 1]) {
+    for (const y of [63, 64, 65]) {
+      expect(read(x, y)[1]).toBeLessThanOrEqual(background[1] + 2);
+    }
+  }
+});
+
+test('a threshold line fades as the slope nears the Float32 floor', async () => {
+  const shape = { ...blobShape, size: 0.2 };
+  const s = await setup('sum', [0.5], shape);
+  const input = { ...s.request(1e-29, contourOverlay), camera: { x: 0.5, y: 0.5, zoom: 0.25 } };
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const background = read(0, 0);
+  let partial = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const color = read(x, y);
+      expect(isContour(color)).toBe(false);
+      if (color[1] > background[1] + 10) {
+        partial++;
+      }
+    }
+  }
+  expect(partial).toBeGreaterThan(0);
+});
+
+async function setupPainted(values: readonly number[]) {
+  context = await createWebGpuContext();
+  renderer = await createFieldWebGpuView(context);
+  evaluator = createFieldWebGpu(context);
+  const fieldInputs = createFieldWebGpuInputs(context);
+  disposeInputs = () => fieldInputs.dispose();
+  const paint: ScalarFieldObject = {
+    ...base('paint'),
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    producer: { kind: 'painted', samples: 2, values: [...values] },
+  };
+  const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
+    ({
+      ...base(id),
+      kind: 'group',
+      children,
+      memberMotion: { mode: 'still' },
+      aggregate: aggregate
+        ? { kind: 'scalar', units: 'legacy-value', method: 'sum', gain: 1, offset: 0 }
+        : null,
+    }) as FieldGroupDefinition;
+  const document: FieldDocument = {
+    format: 'field-explorer',
+    version: 2,
+    root: group(
+      'document',
+      [
+        { ...paint, id: 'painted', producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] } },
+        group('living', [group('aggregate', [paint], true)], false),
+      ],
+      false,
+    ),
+  };
+  const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
+  const index = validateFieldDocument(document, roles);
+  const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
+  const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }], {
+    samples: 2,
+    frame,
+  });
+  const layout = describeFieldInputs(program, index);
+  const token = await fieldInputs.stage(layout, []);
+  const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
+  const buffer = fieldInputs.candidateBuffer(token);
+  evaluator.accept(await evaluator.stage(prepareFieldWgsl(prepared), buffer));
+  fieldInputs.accept(token);
+  const root = evaluator.committedOutput(0);
+  const preparation = prepareFieldDisplayWgsl(
+    prepared,
+    0,
+    prepareFieldScalarDiagnostics(document, index, program, 0),
+  );
+  const texture = context.device.createTexture({
+    kind: '2d',
+    size: [size, size],
+    format: context.capabilities.canvasFormat,
+    usage: ['copy_dst', 'copy_src', 'render_attachment'],
+  });
+  owned.push(texture);
+  const request = (threshold: number): FieldViewRequest => ({
+    output: ref,
+    look: { ...createLook('source-colors'), shading: 'shadingNone', ...contourOverlay },
+    colorBounds: { min: 0, max: 1 },
+    numericBounds: { min: 0, max: 1 },
+    scalarPolicy: { output: ref, threshold, bounds: { min: 0, max: 1 }, ambiguity: 'center' },
+    camera: { x: 0.5, y: 0.5, zoom: 0.5 },
+    raster: { cssWidth: size, cssHeight: size, width: size, height: size },
+    analyticDisplay: {
+      root,
+      preparation,
+      parameters: evaluator!.committedParameters(),
+      ...(fieldInputs.committedBuffer() ? { inputs: fieldInputs.committedBuffer()! } : {}),
+      sources: [paint],
+    },
+  });
+  return { root, request, texture, renderer };
+}
+
+test('no line along a paint edge whose values stay above the threshold', async () => {
+  const s = await setupPainted([0.3, 0.3, 0.1, 0.1]);
+  await s.renderer.render(s.root, s.request(0.099), () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      expect(isContour(read(x, y))).toBe(false);
+    }
+  }
+});
+
+test('a painted saddle draws its threshold lines only on the real crossings', async () => {
+  const s = await setupPainted([0, 1, 1, 0]);
+  const input = s.request(0.5);
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  let lit = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (isContour(read(x, y))) {
+        const world = worldOf(input, x, y);
+        // Bilinear [0, 1, 1, 0] is 0.5 exactly on x = 0.5 and y = 0.5; reach adds up to 2.75 device px.
+        const nearest = Math.min(Math.abs(world.x - 0.5), Math.abs(world.y - 0.5));
+        expect(nearest * size * 0.5).toBeLessThanOrEqual(4);
+        lit++;
+      }
+    }
+  }
+  expect(lit).toBeGreaterThan(20);
 });

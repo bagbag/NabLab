@@ -278,8 +278,9 @@ diagnostics use two decimals; tiny signed values display 0.00.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, or follow
 their bilinear center. Inspect shows the selected cell's values, case, edge crossings and resulting segments.
-The threshold-fill mask uses bilinear interpolation, so its coarse-grid boundary can differ from straight
-marching-squares segments.
+On native scalar Looks the threshold fill and Contour overlay evaluate the field per pixel, across the whole
+window; until selectable contour modes land, that overlay is a field line and the Ambiguous cells choice does
+not shape it.
 
 ## Painted fields and integrity
 

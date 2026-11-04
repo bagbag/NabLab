@@ -531,8 +531,7 @@ const VIEW_NATIVE_VALID = ${FIELD_GPU_SAMPLE_ABI.nativeValid}u;
 const VIEW_NUMERIC_REJECT = ${FIELD_GPU_SAMPLE_ABI.numericReject}u;
 const VIEW_VECTOR_KIND = ${FIELD_GPU_SAMPLE_ABI.vectorKind}u;
 ${marchingSquaresWgsl}\n${viewWgsl}\n${flowWgsl}`;
-export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWgsl}
-fn v_source_colors(world:vec2<f32>)->vec4<f32> { return view.background; }`;
+export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWgsl}`;
 
 // Source colors and Wave phase read the leaves anyway, so the center value comes from the same evaluation.
 const artCenterFromDisplay = /* wgsl */ `
@@ -542,8 +541,7 @@ fn art_value(world:vec2<f32>)->ArtValue {
 fn art_center(world:vec2<f32>)->ArtCenter {
  let evaluated=fp_display(world); let v=evaluated.value;
  return ArtCenter(ArtValue(v.components,v.valid!=0u&&v.rejected==0u),v_source_colors_of(evaluated));
-}
-fn v_source_colors(world:vec2<f32>)->vec4<f32> { return v_source_colors_of(fp_display(world)); }`;
+}`;
 
 function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
   if (request.output.kind !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind) {
@@ -556,8 +554,7 @@ function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payloa
 fn art_value(world:vec2<f32>)->ArtValue {
  let v=fp_art(world); return ArtValue(v.components,v.valid!=0u&&v.rejected==0u);
 }
-fn art_center(world:vec2<f32>)->ArtCenter { return ArtCenter(art_value(world),view.background); }
-fn v_source_colors(world:vec2<f32>)->vec4<f32> { return view.background; }`;
+fn art_center(world:vec2<f32>)->ArtCenter { return ArtCenter(art_value(world),view.background); }`;
   return { code, colors: new Float32Array(4), parameters: payload.parameters, inputs: payload.inputs };
 }
 

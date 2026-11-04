@@ -25,6 +25,9 @@ fn art_palette(value: f32) -> vec3<f32> {
 fn art_line_coverage(distanceDevice: f32, halfWidthDevice: f32) -> f32 {
   return 1.0-smoothstep(halfWidthDevice-0.5,halfWidthDevice+0.5,distanceDevice);
 }
+fn art_threshold_fill(color: vec3<f32>, coverage: f32) -> vec3<f32> {
+  return mix(color,art_decode(vec3<f32>(57.0/255.0,188.0/255.0,156.0/255.0)),coverage*155.0/255.0);
+}
 
 @fragment
 fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
@@ -51,13 +54,10 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     direction=scaled/size;
   }
   let threshold=view.threshold.x;
-  if(mode==1u) {
-    var coverage=select(0.0,1.0,value>=threshold);
-    if(slopeKnown) { coverage=clamp((value-threshold)/perDevicePixel+0.5,0.0,1.0); }
-    color=mix(color,art_decode(vec3<f32>(57.0/255.0,188.0/255.0,156.0/255.0)),coverage*155.0/255.0);
-  }
+  let filled=mode==1u;
+  var fillCoverage=select(0.0,select(0.0,1.0,value>=threshold),filled);
   if(mode==2u) { color=art_palette(value); }
-  if(!slopeKnown) { return art_encode(color); }
+  if(!slopeKnown) { return art_encode(art_threshold_fill(color,fillCoverage)); }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
   // Far from every source the field runs out of Float32 range and its slope with it: lines fade out there
@@ -84,22 +84,28 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     thresholdCoverage=art_line_coverage(abs(value-threshold)/perDevicePixel,halfWidth);
     if(thresholdCoverage>0.0) { reachDevice=max(reachDevice,halfWidth+ART_GATE_MARGIN_DEVICE_PX); }
   }
-  if(reachDevice==0.0) { return art_encode(color); }
+  let softFill=clamp((value-threshold)/perDevicePixel+0.5,0.0,1.0);
+  let inFillBand=filled && softFill>0.0 && softFill<1.0;
+  if(inFillBand) { reachDevice=max(reachDevice,ART_GATE_MARGIN_DEVICE_PX); }
+  if(reachDevice==0.0) { return art_encode(art_threshold_fill(color,fillCoverage)); }
 
-  // A line needs a real crossing within reach: kinks, plateaus and min/max seams look close by slope alone.
+  // A soft edge or line needs a real crossing within reach: kinks, plateaus and min/max seams look close by slope alone.
   let offset=direction*reachDevice/(view.transform0.x*devicePerCss);
   let below=art_value(world-offset);
   let above=art_value(world+offset);
-  if(!below.valid || !above.valid) { return art_encode(color); }
+  if(!below.valid || !above.valid) { return art_encode(art_threshold_fill(color,fillCoverage)); }
   let a=below.components.x;
   let b=above.components.x;
+  let crossesThreshold=(a>=threshold)!=(b>=threshold);
+  if(inFillBand && crossesThreshold) { fillCoverage=softFill; }
+  color=art_threshold_fill(color,fillCoverage);
   if((a>=level)!=(b>=level)) {
     var lineColor=art_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
     var opacity=0.6;
     if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); opacity=1.0; }
     color=mix(color,lineColor,levelCoverage*opacity*resolvable);
   }
-  if((a>=threshold)!=(b>=threshold)) {
+  if(crossesThreshold) {
     color=mix(color,art_decode(view.contour.rgb),thresholdCoverage*resolvable);
   }
   return art_encode(color);
