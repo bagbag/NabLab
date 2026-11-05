@@ -51,7 +51,6 @@ export function displayFixture(
     const samples = kind === 'painted' ? 2 : 3;
     residentInputs.push({
       instruction,
-      job: 0,
       id,
       kind,
       wordOffset: 5 + residentInputs.length * 9,

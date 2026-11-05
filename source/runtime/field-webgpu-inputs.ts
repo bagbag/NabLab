@@ -7,7 +7,7 @@ import type { WebGpuContext } from './webgpu-context';
 export type FieldInputRegion = Readonly<
   { id: string; wordOffset: number; samples: number } & (
     | { kind: 'painted'; values: readonly number[] }
-    | { kind: 'custom'; job: number }
+    | { kind: 'custom' }
   )
 >;
 export type FieldInputLayout = Readonly<{
@@ -15,59 +15,54 @@ export type FieldInputLayout = Readonly<{
   regions: readonly FieldInputRegion[];
   byteLength: number;
 }>;
-export type FieldRawCustomInput = Readonly<{ id: string; job: number; values: Float32Array<ArrayBuffer> }>;
+export type FieldRawCustomInput = Readonly<{ id: string; values: Float32Array<ArrayBuffer> }>;
 
-/** Metadata only. Paint has one resident region even when several output jobs consume it. */
+/**
+ * Metadata only. Each paint or custom source has one resident region however many roots read it. Custom values are
+ * sampled at the nodes of `customSamples` per side over the scene square.
+ */
 export function describeFieldInputs(
   program: OrderedFieldProgram,
   index: ReadonlyMap<string, FieldObjectDefinition>,
+  customSamples: number,
 ): FieldInputLayout {
   const regions: FieldInputRegion[] = [],
-    bindings: ResidentInputBinding[] = [],
-    paint = new Map<string, FieldInputRegion>();
+    bindings: ResidentInputBinding[] = [];
   let words = 0;
-  program.jobs.forEach((job, jobIndex) => {
-    for (const instructionIndex of job.closure) {
-      const instruction = program.instructions[instructionIndex];
-      if (instruction.kind !== 'resident-input') {
-        continue;
-      }
-      const node = index.get(instruction.id);
-      if (node?.kind !== 'field') {
-        throw Error(`Missing admitted resident input '${instruction.id}'`);
-      }
-      let region: FieldInputRegion;
-      if (instruction.inputKind === 'painted' && node.producer.kind === 'painted') {
-        const previous = paint.get(node.id);
-        region = previous ?? {
-          kind: 'painted',
-          id: node.id,
-          wordOffset: words,
-          samples: node.producer.samples,
-          values: node.producer.values,
-        };
-        if (!previous) {
-          paint.set(node.id, region);
-          regions.push(region);
-          words += region.samples ** 2;
-        }
-      } else if (
-        instruction.inputKind === 'custom' &&
-        node.producer.kind === 'influence' &&
-        node.producer.formula === 'custom'
-      ) {
-        region = { kind: 'custom', id: node.id, job: jobIndex, wordOffset: words, samples: job.lattice.nx };
-        regions.push(region);
-        words += region.samples ** 2;
-      } else {
-        throw Error(`Resident input family changed for '${node.id}'`);
-      }
-      if (!Number.isSafeInteger(words) || words > 0x3fffffff) {
-        throw Error('Resident input layout exceeds uint32 byte addressing');
-      }
-      bindings.push({ id: node.id, job: jobIndex, wordOffset: region.wordOffset, samples: region.samples });
+  for (const instructionIndex of program.closure) {
+    const instruction = program.instructions[instructionIndex];
+    if (instruction.kind !== 'resident-input') {
+      continue;
     }
-  });
+    const node = index.get(instruction.id);
+    if (node?.kind !== 'field') {
+      throw Error(`Missing admitted resident input '${instruction.id}'`);
+    }
+    let region: FieldInputRegion;
+    if (instruction.inputKind === 'painted' && node.producer.kind === 'painted') {
+      region = {
+        kind: 'painted',
+        id: node.id,
+        wordOffset: words,
+        samples: node.producer.samples,
+        values: node.producer.values,
+      };
+    } else if (
+      instruction.inputKind === 'custom' &&
+      node.producer.kind === 'influence' &&
+      node.producer.formula === 'custom'
+    ) {
+      region = { kind: 'custom', id: node.id, wordOffset: words, samples: customSamples };
+    } else {
+      throw Error(`Resident input family changed for '${node.id}'`);
+    }
+    regions.push(region);
+    words += region.samples ** 2;
+    if (!Number.isSafeInteger(words) || words > 0x3fffffff) {
+      throw Error('Resident input layout exceeds uint32 byte addressing');
+    }
+    bindings.push({ id: node.id, wordOffset: region.wordOffset, samples: region.samples });
+  }
   return { bindings, regions, byteLength: Math.max(4, words * 4) };
 }
 
@@ -170,15 +165,14 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
       };
       const raw = new Map<string, FieldRawCustomInput>();
       for (const input of custom) {
-        const key = `${input.job}\0${input.id}`;
         if (
-          raw.has(key) ||
+          raw.has(input.id) ||
           !(input.values instanceof Float32Array) ||
           !(input.values.buffer instanceof ArrayBuffer)
         ) {
           throw Error('Invalid or duplicate raw custom input');
         }
-        raw.set(key, input);
+        raw.set(input.id, input);
       }
       let wordOffset = 0,
         customCount = 0;
@@ -193,7 +187,7 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
         }
         wordOffset += region.samples ** 2;
         if (region.kind === 'custom') {
-          const input = raw.get(`${region.job}\0${region.id}`);
+          const input = raw.get(region.id);
           customCount++;
           if (!input || input.values.length !== region.samples ** 2) {
             throw Error('Missing or incorrectly sized raw custom input');
@@ -215,7 +209,7 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
         for (const region of copied.regions) {
           const bytes = region.samples ** 2 * 4;
           if (region.kind === 'custom') {
-            resident!.write(raw.get(`${region.job}\0${region.id}`)!.values, region.wordOffset * 4);
+            resident!.write(raw.get(region.id)!.values, region.wordOffset * 4);
             stats.inputUploadBytes += bytes;
             stats.customUploadBytes += bytes;
           } else if (

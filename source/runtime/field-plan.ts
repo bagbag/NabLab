@@ -1,4 +1,4 @@
-import { validateCompositionFrame, type CompositionFrame } from '../composition';
+import { identityCompositionFrame, validateCompositionFrame, type CompositionFrame } from '../composition';
 import { createCombiner, type CombineMethod } from '../field';
 import {
   nativeInfluenceIds,
@@ -15,7 +15,7 @@ import {
   type FieldObjectDefinition,
 } from '../model/field-document';
 import type { FieldRef, ScalarUnit, AmplitudeUnit } from '../model/field-output';
-import { latticeUnitFrame, type Lattice } from '../model/lattice';
+import type { Lattice } from '../model/lattice';
 import type { SpatialRuntimeState } from './spatial-state';
 import { spatialWorldFrames } from './spatial-state';
 
@@ -209,10 +209,9 @@ export type FieldNumericDescriptor =
     }>
   | Readonly<{ instruction: number; id: string; kind: 'typed-zero' }>;
 
-export type ResidentInputBinding = Readonly<{ job: number; id: string; wordOffset: number; samples: number }>;
+export type ResidentInputBinding = Readonly<{ id: string; wordOffset: number; samples: number }>;
 export type ResidentInputDescriptor = Readonly<{
   instruction: number;
-  job: number;
   id: string;
   kind: 'painted' | 'custom';
   wordOffset: number;
@@ -1592,12 +1591,9 @@ export function prepareFieldProgram(
   if (!Array.isArray(residentInputs)) {
     throw Error('Resident input bindings must be an array');
   }
-  const bindingByKey = new Map<string, ResidentInputBinding>();
+  const bindingById = new Map<string, ResidentInputBinding>();
   for (const binding of residentInputs) {
     if (
-      !Number.isInteger(binding.job) ||
-      binding.job < 0 ||
-      binding.job >= program.jobs.length ||
       typeof binding.id !== 'string' ||
       !binding.id ||
       !Number.isSafeInteger(binding.wordOffset) ||
@@ -1608,53 +1604,42 @@ export function prepareFieldProgram(
     ) {
       throw Error('Invalid resident input binding');
     }
-    const key = `${binding.job}\u0000${binding.id}\u0000${binding.samples}`;
-    if (bindingByKey.has(key)) {
-      throw Error(`Duplicate resident input binding for '${binding.id}' job ${binding.job}`);
+    if (bindingById.has(binding.id)) {
+      throw Error(`Duplicate resident input binding for '${binding.id}'`);
     }
-    bindingByKey.set(key, binding);
+    bindingById.set(binding.id, binding);
   }
   const preparedInputs: ResidentInputDescriptor[] = [];
   const usedBindings = new Set<string>();
-  for (let jobIndex = 0; jobIndex < program.jobs.length; jobIndex++) {
-    const job = program.jobs[jobIndex];
-    for (const instructionIndex of job.closure) {
-      const instruction = program.instructions[instructionIndex];
-      if (instruction.kind !== 'resident-input') {
-        continue;
-      }
-      const node = nodes.get(instruction.id);
-      if (node?.kind !== 'field') {
-        throw Error(`Resident input '${instruction.id}' is missing from document`);
-      }
-      const samples =
-        instruction.inputKind === 'painted' && node.producer.kind === 'painted'
-          ? node.producer.samples
-          : job.lattice.nx;
-      const key = `${jobIndex}\u0000${instruction.id}\u0000${samples}`,
-        binding = bindingByKey.get(key);
-      if (!binding) {
-        throw Error(
-          `Missing resident ${instruction.inputKind} binding for '${instruction.id}' at ${samples} samples in job ${jobIndex}`,
-        );
-      }
-      usedBindings.add(key);
-      preparedInputs.push({
-        instruction: instructionIndex,
-        job: jobIndex,
-        id: instruction.id,
-        kind: instruction.inputKind,
-        wordOffset: binding.wordOffset,
-        samples,
-        dimensions: [samples, samples],
-        // Custom values already include the producer transform at job-lattice positions.
-        frame: instruction.inputKind === 'custom' ? latticeUnitFrame(job.lattice) : frameFor(instruction.id),
-        reconstruction: 'component-bilinear',
-        outside: 'unavailable',
-      });
+  for (const instructionIndex of program.closure) {
+    const instruction = program.instructions[instructionIndex];
+    if (instruction.kind !== 'resident-input') {
+      continue;
     }
+    const node = nodes.get(instruction.id);
+    if (node?.kind !== 'field') {
+      throw Error(`Resident input '${instruction.id}' is missing from document`);
+    }
+    const painted = instruction.inputKind === 'painted' && node.producer.kind === 'painted',
+      binding = bindingById.get(instruction.id);
+    if (!binding || (painted && binding.samples !== node.producer.samples)) {
+      throw Error(`Missing resident ${instruction.inputKind} binding for '${instruction.id}'`);
+    }
+    usedBindings.add(instruction.id);
+    preparedInputs.push({
+      instruction: instructionIndex,
+      id: instruction.id,
+      kind: instruction.inputKind,
+      wordOffset: binding.wordOffset,
+      samples: binding.samples,
+      dimensions: [binding.samples, binding.samples],
+      // Custom values are sampled at the scene square's nodes, already including the producer transform.
+      frame: instruction.inputKind === 'custom' ? { ...identityCompositionFrame } : frameFor(instruction.id),
+      reconstruction: 'component-bilinear',
+      outside: 'unavailable',
+    });
   }
-  if (usedBindings.size !== bindingByKey.size) {
+  if (usedBindings.size !== bindingById.size) {
     throw Error('Resident input bindings include entries unused by any job closure');
   }
   return Object.freeze({

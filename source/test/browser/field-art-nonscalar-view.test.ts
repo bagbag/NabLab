@@ -56,7 +56,7 @@ async function setup(document: FieldDocument, roles: Roles, output: Ref) {
   const program = createOrderedFieldProgram(document, index, roles, 'living', [
     { ref: output, lattice: squareLattice(129) },
   ]);
-  const layout = describeFieldInputs(program, index);
+  const layout = describeFieldInputs(program, index, 2);
   fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   await evaluator.evaluate(prepareFieldWgsl(prepared), fieldInputs.buffer());

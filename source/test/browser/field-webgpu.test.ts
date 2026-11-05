@@ -282,7 +282,6 @@ function resident(gain = 1): PreparedFieldProgram {
     residentInputs: [
       {
         instruction: 0,
-        job: 0,
         id: 'painted',
         kind: 'painted',
         wordOffset: 0,

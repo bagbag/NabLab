@@ -445,7 +445,7 @@ test('cell observation uses the effective loan or explicit threshold and returns
     kind: 'observation-result',
     observation: { kind: 'cell', cell: [3, 4], threshold: 0.375, ambiguity: 'high' },
   });
-  expect(render.cellCaptures[0].policy.frame.input).toBe(render.cellCaptures[0].input);
+  expect(render.cellCaptures[0].policy.frame.input.selection).toEqual(render.cellCaptures[0].input.selection);
   send({
     kind: 'observe',
     session: 1,
@@ -477,7 +477,9 @@ test('acknowledgements and same-frame view loans continue while one copied contr
   expect(render.events.filter((value) => value === 'field-evaluate')).toHaveLength(3);
   expect(render.events).not.toContain('controls-copy');
   for (const staged of render.stages) {
-    expect(staged.request.scalarFrame.input.root).toBe(staged.root);
+    // Auto is measured on the statistics root (the first), while the view reads its own.
+    expect(staged.request.scalarFrame.input.root).toEqual({ rootIndex: 0, sampleOffset: 0 });
+    expect(staged.root).not.toBe(staged.request.scalarFrame.input.root);
     expect(staged.request.scalarFrame.identity.generation.tick).toBeGreaterThan(0);
   }
   release();

@@ -61,7 +61,7 @@ function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
       closure: kinds.map((_, i) => i),
     })),
   };
-  return { index, program, layout: describeFieldInputs(program, index) };
+  return { index, program, layout: describeFieldInputs(program, index, 3) };
 }
 test('native-only programs allocate/upload no input storage', () => {
   const { inputs, gpu } = setup(),
@@ -76,20 +76,17 @@ test('native-only programs allocate/upload no input storage', () => {
     nativeCpuSamples: 0,
   });
 });
-test('paint is shared across output jobs while each custom lattice gets its own region', () => {
+test('paint and custom each get one region however many output jobs read them', () => {
   const { layout } = fixture(['painted', 'custom'], 2);
   expect(layout.regions.map((region) => [region.kind, region.wordOffset])).toEqual([
     ['painted', 0],
     ['custom', 4],
-    ['custom', 13],
   ]);
-  expect(layout.bindings.map((binding) => [binding.job, binding.wordOffset, binding.samples])).toEqual([
-    [0, 0, 2],
-    [0, 4, 3],
-    [1, 0, 2],
-    [1, 13, 3],
+  expect(layout.bindings.map((binding) => [binding.wordOffset, binding.samples])).toEqual([
+    [0, 2],
+    [4, 3],
   ]);
-  expect(layout.byteLength).toBe(22 * 4);
+  expect(layout.byteLength).toBe(13 * 4);
 });
 test('unchanged paint is not iterated, packed or uploaded on repeated evaluation', () => {
   const { inputs } = setup(),
@@ -145,7 +142,7 @@ test('unneeded paint payloads are never read and dispose releases owned buffers 
       throw Error('inactive paint scanned');
     },
   } as unknown as FieldObjectDefinition);
-  expect(describeFieldInputs(source.program, source.index).regions).toHaveLength(0);
+  expect(describeFieldInputs(source.program, source.index, 3).regions).toHaveLength(0);
   inputs.upload(fixture(['painted']).layout, []);
   inputs.dispose();
   expect(inputs.stats.liveBuffers).toBe(0);

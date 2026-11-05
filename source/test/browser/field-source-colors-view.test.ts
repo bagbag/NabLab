@@ -117,7 +117,7 @@ async function setup(custom = false) {
     program,
     document,
     { ...createSpatialState(document.root), time: 1.3, tick: 78 },
-    custom ? [{ job: 0, id: b.id, wordOffset: 0, samples: 2 }] : [],
+    custom ? [{ id: b.id, wordOffset: 0, samples: 2 }] : [],
   );
   let inputs: GPUBuffer | undefined;
   const raw = [-0.2, 0.7, -0.6, 0.4];

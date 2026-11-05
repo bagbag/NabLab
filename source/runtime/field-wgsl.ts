@@ -337,9 +337,7 @@ function emitInstructions(
   needed: ReadonlySet<number>,
   bases: readonly number[],
   phases: readonly (readonly number[])[],
-  inputBases: ReadonlyMap<string, number>,
-  jobIndex: number,
-  sampling: 'sample-index' | 'world',
+  inputBases: ReadonlyMap<number, number>,
 ): string[] {
   const lines: string[] = [];
   instructions.forEach((instruction, i) => {
@@ -362,15 +360,11 @@ function emitInstructions(
         break;
       }
       case 'resident-input': {
-        const input = inputBases.get(`${jobIndex}/${i}`);
+        const input = inputBases.get(i);
         if (input === undefined) {
           throw Error('Required resident input binding is missing');
         }
-        const raw =
-          instruction.inputKind === 'painted' || sampling === 'world'
-            ? `fp_painted(world,${input}u)`
-            : `fp_read(fp_u(${input}u)+sampleIndex)`;
-        lines.push(`let ${name}=fp_modify(${raw},fp_f(${b}u),fp_f(${b + 1}u));`);
+        lines.push(`let ${name}=fp_modify(fp_painted(world,${input}u),fp_f(${b}u),fp_f(${b + 1}u));`);
         break;
       }
       case 'vector':
@@ -496,15 +490,13 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
       : [],
   );
   let inputBytes = 4;
-  const inputBases = new Map<string, number>();
+  const inputBases = new Map<number, number>();
   for (const input of prepared.residentInputs) {
-    const instruction = program.instructions[input.instruction],
-      job = program.jobs[input.job];
+    const instruction = program.instructions[input.instruction];
     if (
       !instruction ||
       instruction.kind !== 'resident-input' ||
       instruction.id !== input.id ||
-      !job ||
       input.kind !== instruction.inputKind ||
       input.dimensions[0] !== input.samples ||
       input.dimensions[1] !== input.samples ||
@@ -513,12 +505,11 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
       input.samples > 1024 ||
       input.reconstruction !== 'component-bilinear' ||
       input.outside !== 'unavailable' ||
-      (input.kind === 'custom' && input.samples !== job.lattice.nx) ||
-      !jobClosures[input.job].has(input.instruction)
+      !allNeeded.has(input.instruction)
     ) {
       throw Error('Invalid resident field input metadata');
     }
-    const key = `${input.job}/${input.instruction}`;
+    const key = input.instruction;
     if (inputBases.has(key)) {
       throw Error('Duplicate resident input binding');
     }
@@ -573,30 +564,24 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
   } = prepareFieldEmission(prepared);
   const functions: string[] = [],
     branches: string[] = [];
+  // One evaluator per root instruction, shared by every root that reads it.
+  const evaluators = new Set<number>();
   program.jobs.forEach((job, jobIndex) => {
     const root = program.roots[job.nativeRoot];
     const base = jobBases[jobIndex];
-    const needed = jobClosures[jobIndex];
-    const lines = emitInstructions(
-      program.instructions,
-      needed,
-      bases,
-      phases,
-      inputBases,
-      jobIndex,
-      'sample-index',
-    );
-    lines.push(`return v${root.instruction};`);
-    functions.push(
-      `fn fp_job${jobIndex}(world:vec2<f32>,sampleIndex:u32)->FpValue {\n${lines.join('\n')}\n}`,
-    );
+    if (!evaluators.has(root.instruction)) {
+      evaluators.add(root.instruction);
+      const lines = emitInstructions(program.instructions, jobClosures[jobIndex], bases, phases, inputBases);
+      lines.push(`return v${root.instruction};`);
+      functions.push(`fn fp_root${root.instruction}(world:vec2<f32>)->FpValue {\n${lines.join('\n')}\n}`);
+    }
     const kind = fieldGpuKindCode(root.nativeOutput.nativeKind);
     branches.push(`if(index>=fp_u(${base + 1}u)&&index-fp_u(${base + 1}u)<fp_u(${base + 2}u)) {
       let sample=index-fp_u(${base + 1}u); let n=fp_u(${base}u);
       let q=vec2<f32>(f32(sample%n),f32(sample/n))/f32(n-1u);
       let world=fp_affine(q,${base + 4}u);
       var value=world;
-      if(world.valid!=0u) { value=fp_job${jobIndex}(world.components,sample); }
+      if(world.valid!=0u) { value=fp_root${root.instruction}(world.components); }
       fieldOutputs[fp_u(${base + 3}u)+sample]=FieldProgramSample(value.components,value.valid*${FIELD_GPU_SAMPLE_ABI.nativeValid}u,${kind}u);
       return;
     }`);
@@ -774,15 +759,7 @@ export function prepareFieldDisplayWgsl(
       ),
     });
   }
-  const evaluation = emitInstructions(
-    program.instructions,
-    needed,
-    bases,
-    phases,
-    inputBases,
-    jobIndex,
-    'world',
-  );
+  const evaluation = emitInstructions(program.instructions, needed, bases, phases, inputBases);
   const lines = [...evaluation];
   leaves.forEach((leaf, slot) => {
     const position = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.components` : 'vec2<f32>(0.0)',
@@ -824,7 +801,7 @@ ${evaluation.join('\n')}
     leaves,
     residentInputs: Object.freeze(
       prepared.residentInputs
-        .filter((input) => input.job === jobIndex && needed.has(input.instruction))
+        .filter((input) => needed.has(input.instruction))
         .map((input) =>
           Object.freeze({
             ...input,

@@ -1284,13 +1284,11 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     ring.unread = 0;
   }
 
-  function sameSamplingInput(a: FieldGpuQueryInput, b: FieldGpuQueryInput): boolean {
-    if (a.root.buffer !== b.root.buffer) {
-      return false;
-    }
-    const left = validateSpan(a).uniformWords,
-      right = validateSpan(b).uniformWords;
-    return left.length === right.length && left.every((word, index) => word === right[index]);
+  /** The frame measures the statistics grid and the cell reads the view's, so only the selected meaning must agree. */
+  function sameSelection(a: FieldGpuQueryInput, b: FieldGpuQueryInput): boolean {
+    return (
+      JSON.stringify(a.selection) === JSON.stringify(b.selection) && a.referencePhase === b.referencePhase
+    );
   }
 
   async function captureCell(
@@ -1318,8 +1316,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     if (framePolicy) {
       frame = policy.frame;
       frameBundle(frame);
-      if (!sameSamplingInput(frame.input, input)) {
-        throw Error('Scalar frame must match the cell sampling input');
+      if (!sameSelection(frame.input, input)) {
+        throw Error('Scalar frame must match the cell selection');
       }
     } else {
       threshold = policy.threshold;

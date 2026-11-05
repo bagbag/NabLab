@@ -153,9 +153,10 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   const first = await session.replace(source.document, source.workspace, false);
   expect(first.kind).toBe('commit');
   expect(first.drawErrors).toEqual([]);
+  // Auto measures the fixed 64 by 64 statistics grid, whatever the density.
   await vi.waitFor(() => {
     const controls = events.find((event) => event.kind === 'scalar-controls');
-    expect(controls?.kind === 'scalar-controls' && controls.observation.statistics.validCount).toBe(17 ** 2);
+    expect(controls?.kind === 'scalar-controls' && controls.observation.statistics.validCount).toBe(64 ** 2);
   });
   expect(first.diagnostics.inputUploadBytes).toBe(0);
   expect(connects).not.toHaveBeenCalled();

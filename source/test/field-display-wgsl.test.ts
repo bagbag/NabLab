@@ -26,7 +26,7 @@ test('all native formulas and reduction methods use the same instruction body in
     const prepared = displayFixture(nativeInfluenceIds, method);
     const compute = prepareFieldWgsl(prepared),
       display = prepareFieldDisplayWgsl(prepared, 0);
-    const computeBody = compute.code.slice(compute.code.indexOf('fn fp_job0'));
+    const computeBody = compute.code.slice(compute.code.indexOf('fn fp_root'));
     for (const line of display.code
       .split('\n')
       .filter((candidate) =>
@@ -84,7 +84,7 @@ test('numeric validation-only locals never become display leaf membership', () =
   };
   const compute = prepareFieldWgsl({ ...prepared, program });
   const display = prepareFieldDisplayWgsl({ ...prepared, program }, 0);
-  expect(compute.code.slice(compute.code.indexOf('fn fp_job0'))).toMatch(/v2/);
+  expect(compute.code.slice(compute.code.indexOf('fn fp_root'))).toMatch(/v2/);
   expect(display.leaves.map((leaf) => leaf.object)).toEqual(['native-0']);
   expect(display.code.slice(display.code.indexOf('fn fp_display'))).not.toMatch(/v1|v2|atomic/);
   expect(display.code).toContain('result.leaves[0u]=FpDisplayLeaf(v0,p0.components,p0.valid)');

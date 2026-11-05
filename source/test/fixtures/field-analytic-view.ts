@@ -89,7 +89,7 @@ export async function paintedScalar(
     index = validateFieldDocument(document, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
     program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, lattice }]),
-    layout = describeFieldInputs(program, index),
+    layout = describeFieldInputs(program, index, 2),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   inputs.upload(layout, []);
   await evaluator.evaluate(prepareFieldWgsl(prepared), inputs.buffer());

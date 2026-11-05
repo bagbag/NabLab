@@ -382,12 +382,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   const displayRef = mode === 3 ? phaseRef : output;
   const numericRef = mode === 3 ? densityRef : (numericOutput ?? output);
   if (request.scalarFrame) {
-    const frameRoot = request.scalarFrame.input.root;
     if (
-      frameRoot.buffer !== root.buffer ||
-      frameRoot.sampleOffset !== root.sampleOffset ||
-      JSON.stringify(frameRoot.lattice) !== JSON.stringify(root.lattice) ||
-      frameRoot.kind !== root.kind ||
       JSON.stringify(request.scalarFrame.input.selection) !==
         JSON.stringify(selection(numericRef).selection) ||
       request.scalarFrame.input.referencePhase !== selection(numericRef).referencePhase ||

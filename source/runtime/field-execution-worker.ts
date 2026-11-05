@@ -1,7 +1,6 @@
 import {
   compositionTransformPoint,
   compositionTransformVector,
-  composeCompositionFrames,
   identityCompositionFrame,
   inverseCompositionFrame,
   resolveCompositionMotion,
@@ -37,7 +36,7 @@ import {
   type ViewBinding,
 } from '../model/field-workspace';
 import { flowResetRequired } from '../model/flow-field';
-import { latticeUnitFrame, squareLattice } from '../model/lattice';
+import { squareLattice } from '../model/lattice';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import type { ViewRaster } from '../model/view-transform';
 import type {
@@ -127,7 +126,12 @@ type Surface = {
   revision: number;
   visible: boolean;
 };
-type PublishedOutput = { value: FieldSessionOutput; query: FieldGpuQueryInput };
+/** `query` reads the published lattice; `statsQuery` reads the fixed statistics grid that Auto and the histogram use. */
+type PublishedOutput = {
+  value: FieldSessionOutput;
+  query: FieldGpuQueryInput;
+  statsQuery: FieldGpuQueryInput;
+};
 type NativeAnalyticDisplayPreparation = Pick<FieldAnalyticDisplay, 'preparation' | 'sources'>;
 type DormantPolicy = {
   state: FieldGpuScalarPolicyState;
@@ -533,22 +537,25 @@ function evaluateCustom(
     }
   });
 }
-function requestsFor(workspace: MainWorkspace): RequestedFieldRef[] {
+/** Auto and the histogram measure the scene square on this grid whatever the density or view. */
+const statisticsLattice = squareLattice(64);
+type RootRequest = RequestedFieldRef & Readonly<{ statistics?: true }>;
+/** Each scalar ref gets a statistics root first; viewed, inspected and non-scalar refs also get a root on the view. */
+function requestsFor(workspace: MainWorkspace): RootRequest[] {
   const mode = workspace.modes[workspace.experiments.active],
     lattice = squareLattice(requestedAnalysisSamples(workspace));
-  const refs = new Map<string, FieldRef>();
-  const add = (ref: FieldRef) => {
-    refs.set(fieldRefKey(ref), ref);
-  };
+  const viewed = new Map<string, FieldRef>(),
+    probed = new Map<string, FieldRef>();
   const view = (binding: ViewBinding) => {
-    add(binding.output);
+    viewed.set(fieldRefKey(binding.output), binding.output);
     if (binding.kind === 'phase-density') {
-      add({
+      const density: FieldRef = {
         object: binding.output.object,
         kind: 'scalar',
         output: 'amplitude',
         projection: { kind: 'density' },
-      });
+      };
+      viewed.set(fieldRefKey(density), density);
     }
   };
   view(mode.primary);
@@ -556,15 +563,22 @@ function requestsFor(workspace: MainWorkspace): RequestedFieldRef[] {
     view(mode.comparison);
   }
   if (mode.inspectedCell) {
-    add(mode.inspectedCell.output);
+    viewed.set(fieldRefKey(mode.inspectedCell.output), mode.inspectedCell.output);
   }
-  if (workspace.probes.point) {
-    add(workspace.probes.point.output);
+  for (const probe of [workspace.probes.point, workspace.probes.line]) {
+    if (probe) {
+      probed.set(fieldRefKey(probe.output), probe.output);
+    }
   }
-  if (workspace.probes.line) {
-    add(workspace.probes.line.output);
-  }
-  return [...refs.values()].map((ref) => ({ ref, lattice }));
+  const all = new Map([...viewed, ...probed]);
+  return [
+    ...[...all.values()]
+      .filter((ref) => ref.kind === 'scalar')
+      .map((ref) => ({ ref, lattice: statisticsLattice, statistics: true as const })),
+    ...[...all]
+      .filter(([key, ref]) => viewed.has(key) || ref.kind !== 'scalar')
+      .map(([, ref]) => ({ ref, lattice })),
+  ];
 }
 function prepareNativeAnalyticDisplays(
   document: FieldDocument,
@@ -637,7 +651,6 @@ function canReuseAnalyticDisplays(
         input.id === next.id &&
         input.kind === next.kind &&
         input.instruction === next.instruction &&
-        input.job === next.job &&
         input.wordOffset === next.wordOffset &&
         input.samples === next.samples &&
         input.dimensions[0] === next.dimensions[0] &&
@@ -646,10 +659,10 @@ function canReuseAnalyticDisplays(
     })
   );
 }
-function requestSignature(workspace: MainWorkspace, requested: readonly RequestedFieldRef[]) {
+function requestSignature(workspace: MainWorkspace, requested: readonly RootRequest[]) {
   return JSON.stringify([
     workspace.experiments.active,
-    requested.map((item) => [fieldRefKey(item.ref), item.lattice]),
+    requested.map((item) => [fieldRefKey(item.ref), item.lattice, item.statistics === true]),
   ]);
 }
 function descriptor(
@@ -832,7 +845,6 @@ function scalarReset(
     replacement ||
     !previous ||
     previous.units !== next.units ||
-    previous.lattice.id !== next.lattice.id ||
     JSON.stringify(previous.reconstruction) !== JSON.stringify(next.reconstruction)
   );
 }
@@ -1584,7 +1596,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         scalarFrames.set(
           key,
           await queries!.updateScalarFrame(
-            output.query,
+            output.statsQuery,
             scalarConfig(policy, 0, false, updates.get(key)),
             scalarIdentity(
               ref,
@@ -1703,62 +1715,57 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       workspace.experiments.active,
       requested,
     );
-    const layout = describeFieldInputs(program, index),
+    const layout = describeFieldInputs(program, index, requestedAnalysisSamples(workspace)),
       frames = spatialWorldFrames(document.root, state);
     const activeFlows = enabledFlows(document, workspace);
     addWorkerTiming(timings, 'planningMs', planningStarted);
     const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
       customStarted = performance.now();
-    for (let jobIndex = 0; jobIndex < program.jobs.length; jobIndex++) {
-      const job = program.jobs[jobIndex],
-        definitions: CustomInputDefinition[] = [];
-      for (const region of layout.regions) {
-        if (region.kind === 'custom' && region.job === jobIndex) {
-          const node = index.get(region.id) as FieldObjectDefinition & {
-            kind: 'field';
-            producer: { kind: 'influence' };
-          };
-          if (permissions.get(node.id) !== node.producer.code) {
-            throw new ExecutionError(
-              'capability',
-              'Custom JavaScript requires explicit activation before execution',
-            );
-          }
-          permissions.set(node.id, node.producer.code);
-          const transform = composeCompositionFrames(
-            inverseCompositionFrame(frames.get(node.id)!),
-            latticeUnitFrame(job.lattice),
+    const definitions: CustomInputDefinition[] = [];
+    for (const region of layout.regions) {
+      if (region.kind === 'custom') {
+        const node = index.get(region.id) as FieldObjectDefinition & {
+          kind: 'field';
+          producer: { kind: 'influence' };
+        };
+        if (permissions.get(node.id) !== node.producer.code) {
+          throw new ExecutionError(
+            'capability',
+            'Custom JavaScript requires explicit activation before execution',
           );
-          const p = compositionTransformPoint(transform, 0, 0),
-            x = compositionTransformVector(transform, 1, 0),
-            y = compositionTransformVector(transform, 0, 1);
-          definitions.push({
-            id: node.id,
-            code: node.producer.code,
-            softness: node.producer.softness,
-            worldToLocal: [x.x, y.x, p.x - 0.5, x.y, y.y, p.y - 0.5],
-          });
         }
+        permissions.set(node.id, node.producer.code);
+        const transform = inverseCompositionFrame(frames.get(node.id)!);
+        const p = compositionTransformPoint(transform, 0, 0),
+          x = compositionTransformVector(transform, 1, 0),
+          y = compositionTransformVector(transform, 0, 1);
+        definitions.push({
+          id: node.id,
+          code: node.producer.code,
+          softness: node.producer.softness,
+          worldToLocal: [x.x, y.x, p.x - 0.5, x.y, y.y, p.y - 0.5],
+        });
       }
-      const chunkSize = Math.min(32, Math.floor((64 * 1024 ** 2) / (job.lattice.nx * job.lattice.ny * 4)));
-      for (let offset = 0; offset < definitions.length; offset += chunkSize) {
-        const chunk = definitions.slice(offset, offset + chunkSize),
-          result = await evaluateCustom(target, job.lattice.nx, state.time, chunk);
-        if (
-          !Array.isArray(result.inputs) ||
-          result.inputs.length !== chunk.length ||
-          result.inputs.some(
-            (input, i) =>
-              input.id !== chunk[i].id ||
-              !(input.values instanceof Float32Array) ||
-              input.values.length !== job.lattice.nx * job.lattice.ny,
-          )
-        ) {
-          dropCustom('Custom evaluator returned invalid input bindings');
-          throw Error('Custom evaluator returned invalid input bindings');
-        }
-        returnedCustom.push(...result.inputs.map((input) => ({ ...input, job: jobIndex })));
+    }
+    const customSamples = requestedAnalysisSamples(workspace),
+      chunkSize = Math.min(32, Math.floor((64 * 1024 ** 2) / customSamples ** 2 / 4));
+    for (let offset = 0; offset < definitions.length; offset += chunkSize) {
+      const chunk = definitions.slice(offset, offset + chunkSize),
+        result = await evaluateCustom(target, customSamples, state.time, chunk);
+      if (
+        !Array.isArray(result.inputs) ||
+        result.inputs.length !== chunk.length ||
+        result.inputs.some(
+          (input, i) =>
+            input.id !== chunk[i].id ||
+            !(input.values instanceof Float32Array) ||
+            input.values.length !== customSamples ** 2,
+        )
+      ) {
+        dropCustom('Custom evaluator returned invalid input bindings');
+        throw Error('Custom evaluator returned invalid input bindings');
       }
+      returnedCustom.push(...result.inputs);
     }
     if (hasCustom) {
       addWorkerTiming(timings, 'customMs', customStarted);
@@ -1826,19 +1833,34 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       usedDormant = new Set<string>();
     const fieldWallAt = performance.now();
     const analysisStarted = performance.now();
-    for (let i = 0; i < requested.length; i++) {
-      const ref = requested[i].ref,
-        request = program.requests[i];
-      nativeRoots.set(fieldRefKey(ref), request.nativeRoot);
-      const query: FieldGpuQueryInput = {
+    const rootsOf = new Map<string, { view?: number; statistics?: number }>();
+    requested.forEach((item, i) => {
+      const key = fieldRefKey(item.ref),
+        roots = rootsOf.get(key) ?? {};
+      roots[item.statistics ? 'statistics' : 'view'] = i;
+      rootsOf.set(key, roots);
+    });
+    const queryOf = (i: number): FieldGpuQueryInput => {
+      const request = program.requests[i];
+      return {
         root: evaluator!.output(request.nativeRoot),
         selection: request.selection,
         ...(request.referencePhase === undefined ? {} : { referencePhase: request.referencePhase }),
       };
+    };
+    for (const [refKey, roots] of rootsOf) {
+      // A probe-only scalar has just the statistics root, which then also stands in for the view.
+      const i = roots.view ?? roots.statistics!,
+        ref = requested[i].ref,
+        request = program.requests[i];
+      nativeRoots.set(refKey, request.nativeRoot);
+      const query = queryOf(i),
+        statsQuery = roots.statistics === undefined ? query : queryOf(roots.statistics);
       const outputDescriptor = descriptor(ref, program, i, command.kind === 'replace' ? undefined : scene),
         analyticDisplay = analyticDisplays.get(request.nativeRoot);
-      outputs.set(fieldRefKey(ref), {
+      outputs.set(refKey, {
         query,
+        statsQuery,
         value: {
           descriptor: outputDescriptor,
           appearanceAvailability: appearanceAvailability(ref, outputDescriptor, analyticDisplay),
@@ -1874,7 +1896,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           state.time,
           policyRevisions.get(key) ?? 0,
         );
-        scalarFrames.set(key, await queries!.updateScalarFrame(query, config, identity, prior));
+        scalarFrames.set(key, await queries!.updateScalarFrame(statsQuery, config, identity, prior));
         if (active) {
           usedFrames.add(key);
         } else if (retained) {

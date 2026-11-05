@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
+import { identityCompositionFrame } from '../composition';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import {
   validateFieldDocument,
@@ -10,7 +11,7 @@ import {
   type ScalarFieldObject,
 } from '../model/field-document';
 import type { FieldRef } from '../model/field-output';
-import { latticeUnitFrame, squareLattice } from '../model/lattice';
+import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
 import {
@@ -480,15 +481,13 @@ describe('production mixed field plan', () => {
     const program = createOrderedFieldProgram(doc, index, defaultRefs, 'living', [
       { ref: scalarRef('$scalar'), lattice: squareLattice(32) },
     ]);
-    const state = createSpatialState(doc.root),
-      jobIndex = program.jobs.findIndex((job) => job.nativeRoot === 0);
+    const state = createSpatialState(doc.root);
     const prepared = prepareFieldProgram(program, doc, state, [
-      { job: jobIndex, id: 'brush', wordOffset: 4, samples: 2 },
-      { job: jobIndex, id: 'custom', wordOffset: 20, samples: 32 },
+      { id: 'brush', wordOffset: 4, samples: 2 },
+      { id: 'custom', wordOffset: 20, samples: 32 },
     ]);
     expect(
       prepared.residentInputs.map((input) => [
-        input.job,
         input.id,
         input.samples,
         input.wordOffset,
@@ -496,11 +495,11 @@ describe('production mixed field plan', () => {
         input.outside,
       ]),
     ).toEqual([
-      [jobIndex, 'brush', 2, 4, [2, 2], 'unavailable'],
-      [jobIndex, 'custom', 32, 20, [32, 32], 'unavailable'],
+      ['brush', 2, 4, [2, 2], 'unavailable'],
+      ['custom', 32, 20, [32, 32], 'unavailable'],
     ]);
     expect(prepared.residentInputs[0].frame).toEqual(state.poses.brush.frame);
-    expect(prepared.residentInputs[1].frame).toEqual(latticeUnitFrame(program.jobs[jobIndex].lattice));
+    expect(prepared.residentInputs[1].frame).toEqual(identityCompositionFrame);
     expect(prepared.residentInputs[1].frame).not.toEqual(state.poses.custom.frame);
   });
 });

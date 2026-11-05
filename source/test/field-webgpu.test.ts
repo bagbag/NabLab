@@ -216,7 +216,6 @@ test('actual resident preparation requires the borrowed whole storage buffer bef
     residentInputs: [
       {
         instruction: 0,
-        job: 0,
         id: 'native-0',
         kind: 'painted',
         wordOffset: 0,

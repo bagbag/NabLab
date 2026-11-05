@@ -318,7 +318,7 @@ test('density and phase requests reuse the same intrinsically valid complex root
   expect(value.roots).toHaveLength(1);
   expect(value.requests).toHaveLength(2);
   expect(value.sampleCount).toBe(4);
-  const body = value.code.slice(value.code.indexOf('fn fp_job0'));
+  const body = value.code.slice(value.code.indexOf('fn fp_root'));
   expect(body).not.toContain('fp_phase(');
   expect(body).not.toContain('fp_density(');
   expect(body).toContain('let v0=fp_complex(');
@@ -563,8 +563,8 @@ test('unselected validation instructions reject before cancellation while unrela
       [[0, 1, 2], [1]],
     ),
   );
-  const a = value.code.slice(value.code.indexOf('fn fp_job0'), value.code.indexOf('fn fp_job1'));
-  const b = value.code.slice(value.code.indexOf('fn fp_job1'), value.code.indexOf('@compute'));
+  const a = value.code.slice(value.code.indexOf('fn fp_root0'), value.code.indexOf('fn fp_root1'));
+  const b = value.code.slice(value.code.indexOf('fn fp_root1'), value.code.indexOf('@compute'));
   expect(a).toContain('fp_product(v2,o2_6)');
   expect(b).not.toContain('v2');
   expect(value.sampleCount).toBe(13);
@@ -601,7 +601,6 @@ test('resident painted/custom spans remain metadata-only and custom code never e
   );
   const residentInputs: PreparedFieldProgram['residentInputs'] = [
     {
-      job: 0,
       instruction: 0,
       id: 'paint',
       kind: 'painted',
@@ -613,7 +612,6 @@ test('resident painted/custom spans remain metadata-only and custom code never e
       outside: 'unavailable',
     },
     {
-      job: 1,
       instruction: 1,
       id: 'custom',
       kind: 'custom',
