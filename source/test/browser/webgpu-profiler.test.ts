@@ -187,7 +187,7 @@ test('field evaluator publishes a finite field.evaluate GPU span with its accept
   evaluator.dispose();
 });
 
-test('field summary exposes separate finite reduction and histogram spans', async ({ skip }) => {
+test('scalar frame statistics expose separate finite reduction and histogram spans', async ({ skip }) => {
   const context = await createWebGpuContext();
   contexts.push(context);
   if (context.profiling.status === 'unsupported') {
@@ -206,9 +206,32 @@ test('field summary exposes separate finite reduction and histogram spans', asyn
       root: evaluator.output(0),
       selection: { kind: 'scalar', output: 'value' } as const,
     };
-    const summary = await queries.summarize(input);
-    expect(summary.available).toBe(true);
-    await vi.waitFor(() => expect(samples).toHaveLength(4));
+    const frame = await queries.updateScalarFrame(
+      input,
+      {
+        rule: 'relative',
+        fraction: 0.5,
+        autoRange: true,
+        autoLevel: true,
+        wallDeltaMs: 0,
+        averagingSeconds: 0,
+        threshold: 0.5,
+        bounds: { min: 0, max: 1 },
+      },
+      {
+        generation,
+        time: 0.875,
+        output: { object: 'scalar', kind: 'scalar', output: 'value' },
+        latticeId: 1,
+        policyRevision: 0,
+      },
+    );
+    queries.releaseScalarFrame(frame);
+    await vi.waitFor(() =>
+      expect(samples.flatMap((sample) => sample.spans).map((span) => span.label)).toEqual(
+        expect.arrayContaining(['query.reduce', 'query.histogram']),
+      ),
+    );
     expect(samples.every((sample) => sample.stamp?.commandId === stamp.commandId)).toBe(true);
     expect(
       samples.flatMap((sample) => sample.spans).every((span) => Number.isFinite(span.milliseconds)),

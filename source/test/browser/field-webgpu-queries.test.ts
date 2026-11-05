@@ -599,7 +599,7 @@ test('sample capture retires its independent staging buffer after map failure or
   expect(context.status).toBe('alive');
 });
 
-test('actual scalar cell and summary queries return native lattice decisions, finite range and bounded histogram', async () => {
+test('actual scalar cell query returns native lattice decisions', async () => {
   const { evaluator, query } = await setup(nativeProgram(3));
   const input = {
     root: evaluator.output(0),
@@ -609,103 +609,5 @@ test('actual scalar cell and summary queries return native lattice decisions, fi
   expect(cell).toMatchObject({ available: true, code: 15, segmentCount: 0 });
   expect(cell.corners).toHaveLength(4);
   expect(cell.corners!.every((value) => value > 0.5)).toBe(true);
-  const summary = await query.summarize(input);
-  expect(summary).toMatchObject({
-    available: true,
-    validCount: 9,
-    unavailableCount: 0,
-    histogramSampleCount: 9,
-    histogramValidCount: 9,
-  });
-  expect(summary.min).toBeCloseTo(0.60653066, 6);
-  expect(summary.max).toBe(1);
-  expect(summary.histogram).toHaveLength(64);
-  expect(summary.histogram.reduce((sum, value) => sum + value, 0)).toBe(9);
   expect(query.stats.liveBuffers).toBe(0);
-});
-
-test('all-zero complex phase summary is unavailable without classifying missing phase as a rejection', async () => {
-  const { evaluator, query } = await setup(complexProgram([0, 0]));
-  const summary = await query.summarize({
-    root: evaluator.output(0),
-    selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' },
-  });
-  expect(summary).toMatchObject({
-    available: false,
-    validCount: 0,
-    unavailableCount: 9,
-    histogramSampleCount: 0,
-  });
-  expect(summary.min).toBeUndefined();
-  expect(summary.max).toBeUndefined();
-  expect(query.stats.liveBuffers).toBe(0);
-});
-
-test('summary batches final reduction and endpoint histogram into one 272-byte map', async () => {
-  const { context, query } = await setup(nativeProgram());
-  for (const n of [17, 65]) {
-    const values = Array.from({ length: n * n }, (_, i): readonly [number, number] | undefined =>
-      i % 101 === 0 ? undefined : [(i % 64) - 32, 0],
-    );
-    const root = nodeRoot(context, values, 1, n);
-    const maps = vi.spyOn(Object.getPrototypeOf(root.buffer), 'mapAsync');
-    const before = query.stats.readbackBytes;
-    const summary = await query.summarize({ root, selection: { kind: 'scalar', output: 'value' } });
-    expect(maps).toHaveBeenCalledTimes(1);
-    expect(query.stats.readbackBytes - before).toBe(272);
-    const side = Math.min(n, 64),
-      histogram = new Uint32Array(64);
-    for (let y = 0; y < side; y++) {
-      for (let x = 0; x < side; x++) {
-        const value =
-          values[Math.round((y * (n - 1)) / (side - 1)) * n + Math.round((x * (n - 1)) / (side - 1))];
-        if (value) {
-          histogram[value[0] + 32]++;
-        }
-      }
-    }
-    const valid = values.filter((value) => value !== undefined).length;
-    expect(summary).toMatchObject({
-      available: true,
-      min: -32,
-      max: 31,
-      validCount: valid,
-      unavailableCount: n * n - valid,
-      histogramSampleCount: side * side,
-      histogramValidCount: histogram.reduce((a, b) => a + b, 0),
-    });
-    expect(summary.histogram).toEqual(histogram);
-    expect(summary.histogram.byteLength).toBe(256);
-    expect(query.stats.liveBuffers).toBe(0);
-    maps.mockRestore();
-  }
-});
-
-test('batched summary preserves constant bins and missing values with one map each', async () => {
-  const { context, query } = await setup(nativeProgram());
-  const cases = [
-    Array.from({ length: 9 }, (): readonly [number, number] => [0.25, 0]),
-    Array.from({ length: 9 }, () => undefined),
-  ];
-  for (const [index, values] of cases.entries()) {
-    const root = nodeRoot(context, values, 1);
-    const maps = vi.spyOn(Object.getPrototypeOf(root.buffer), 'mapAsync');
-    const before = query.stats.readbackBytes;
-    const summary = await query.summarize({ root, selection: { kind: 'scalar', output: 'value' } });
-    expect(summary.available).toBe(index === 0);
-    expect(summary.validCount).toBe(index === 0 ? 9 : 0);
-    expect(summary.unavailableCount).toBe(index === 0 ? 0 : 9);
-    expect(summary.histogramSampleCount).toBe(index === 0 ? 9 : 0);
-    expect(summary.histogramValidCount).toBe(index === 0 ? 9 : 0);
-    expect(Array.from(summary.histogram)).toEqual(
-      Array.from({ length: 64 }, (_, bin) => (bin === 0 && index === 0 ? 9 : 0)),
-    );
-    expect(summary.min).toBe(index === 0 ? 0.25 : undefined);
-    expect(summary.max).toBe(index === 0 ? 0.25 : undefined);
-    expect(maps).toHaveBeenCalledTimes(1);
-    expect(query.stats.readbackBytes - before).toBe(272);
-    expect(query.stats.liveBuffers).toBe(0);
-    expect(context.status).toBe('alive');
-    maps.mockRestore();
-  }
 });

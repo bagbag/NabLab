@@ -1095,6 +1095,40 @@ test('source strength slider groups focused edits and closes history on blur or 
   expect(controller.canUndo).toBe(false);
 });
 
+test('a flow field Strength slider drag is one Undo step', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe('field-vortex');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.busy.value).toBe(false);
+  namedButton('Edit').click();
+  const flow = nodes(controller.acceptedView.document.root).find((node) => node.kind === 'vector-field')!;
+  controller.selectObject(flow.id);
+  await expect.poll(() => host!.querySelector('input[aria-label="Strength slider"]')).not.toBeNull();
+  const strength = () => {
+    const node = nodes(controller.acceptedView.document.root).find((candidate) => candidate.id === flow.id);
+    return node?.kind === 'vector-field' ? node.producer.strength : null;
+  };
+  const original = strength()!;
+  const slider = host.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
+  slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 92, button: 0 }));
+  for (const value of [original + 0.2, original + 0.4, original + 0.6]) {
+    slider.value = String(value);
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    await expect.poll(() => strength()).toBeCloseTo(value, 5);
+  }
+  slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 92, button: 0 }));
+  await expect.poll(() => controller.busy.value).toBe(false);
+  namedButton('Undo').click();
+  await expect.poll(() => strength()).toBe(original);
+  expect(controller.canUndo).toBe(false);
+});
+
 test('a gain of 2e6 renders without blank patches or a message, Auto adapts, and Undo restores the picture', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();

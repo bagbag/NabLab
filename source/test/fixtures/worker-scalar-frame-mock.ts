@@ -11,10 +11,6 @@ export function workerScalarFrameMock(events: string[]) {
   });
   return {
     stats: { readbackBytes: 0, parameterUploadBytes: 0, liveBuffers: 0 },
-    async summarize() {
-      events.push('query-summary');
-      return { available: false };
-    },
     releaseScalarFrame() {
       events.push('scalar-release');
     },

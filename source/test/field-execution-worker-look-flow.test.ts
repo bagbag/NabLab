@@ -6,8 +6,6 @@ import type { FieldSessionReply, FieldSessionRequest } from '../runtime/field-se
 const flow = vi.hoisted(() => ({
   lifecycle: [] as string[],
   span: { marker: 'flow-span' },
-  // Scalar summaries are a GPU wait; no command may ask for one (fx-3ol).
-  reads: [] as string[],
 }));
 const view = vi.hoisted(() => ({
   presented: [] as { palette: string; particles: unknown }[],
@@ -35,10 +33,6 @@ vi.mock('../runtime/field-webgpu', () => ({
 vi.mock('../runtime/field-webgpu-queries', () => ({
   createFieldWebGpuQueries: async () => ({
     stats: { readbackBytes: 0 },
-    async summarize() {
-      flow.reads.push('summary');
-      return { available: false };
-    },
     dispose() {},
   }),
 }));
@@ -103,7 +97,6 @@ async function boot() {
   vi.resetModules();
   replies.length = 0;
   flow.lifecycle.length = 0;
-  flow.reads.length = 0;
   view.presented.length = 0;
   owner = {
     postMessage(posted) {
@@ -186,7 +179,6 @@ test('replace and advance on a Flow scene request no scalar summary', async () =
   if (accepted.kind !== 'result' || accepted.result.kind !== 'commit') {
     throw Error(`Flow fixture replacement failed: ${JSON.stringify(accepted)}`);
   }
-  expect(flow.reads).toEqual([]);
   send({
     kind: 'command',
     session: 1,
@@ -195,6 +187,5 @@ test('replace and advance on a Flow scene request no scalar summary', async () =
     command: { kind: 'advance', ticks: 1 },
   });
   expect((await reply(2)).kind).toBe('result');
-  expect(flow.reads).toEqual([]);
   expect(flow.lifecycle).toEqual(['reset', 'advance']);
 });

@@ -2074,11 +2074,18 @@ export class MainController {
               continue;
             }
             const switched = request.scope !== this.acceptedWorkspace.experiments.active;
-            const workspace = switched ? request.workspace : this.acceptedWorkspace;
-            const revision = switched ? request.revision : this.acceptedWorkspaceRevision;
-            attemptedRevision = revision;
             const operations = request.direction === 'undo' ? token.entry.inverse : token.entry.forward;
             const applied = applyFieldEdits(this.document.value, operations);
+            // Removing objects (Undo of an add, Redo of a removal) drops selections and bindings to them.
+            const removes = applied.removedIds.length > 0;
+            const sendsWorkspace = switched || removes;
+            const workspace = removes
+              ? this.cleanRemovedWorkspaceReferences(request.workspace, applied.removedIds)
+              : switched
+                ? request.workspace
+                : this.acceptedWorkspace;
+            const revision = sendsWorkspace ? request.revision : this.acceptedWorkspaceRevision;
+            attemptedRevision = revision;
             const grants =
               request.direction === 'undo'
                 ? token.entry.codeGrants?.inverse
@@ -2089,7 +2096,7 @@ export class MainController {
             const result = await this.session.edit(
               operations,
               false,
-              switched ? workspace : undefined,
+              sendsWorkspace ? workspace : undefined,
               grants,
               spatialReplay,
               this.scalarPolicyUpdatesForDispatch(),
@@ -2107,6 +2114,15 @@ export class MainController {
               )
             ) {
               this.reconcileCustomPermissions(applied.document, grants);
+            }
+            if (removes) {
+              this.workspace.value = this.cleanRemovedWorkspaceReferences(
+                this.workspace.value,
+                applied.removedIds,
+              );
+              this.workspaceRevision++;
+              this.labels.reconcile();
+              this.probes.reconcile();
             }
             this.accept(result, applied.document, workspace, revision);
             const accepted =

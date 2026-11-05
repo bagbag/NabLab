@@ -206,6 +206,10 @@ export function Sources({
             target.id === 'explorer-size'
           ) {
             propertyPointer.current = true;
+          } else if (target.classList?.contains('ffe-range') && selectedNode) {
+            // Family editor sliders: one drag is one Undo step.
+            propertyPointer.current = true;
+            controller.beginPropertyGesture(`family:${selectedNode.id}`);
           }
         }}
         onPointerUpCapture={() => {

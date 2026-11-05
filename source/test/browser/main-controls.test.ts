@@ -15,7 +15,7 @@ import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
 import { ToolStrip } from '../../app/tool-strip';
 import { copyLook } from '../../looks';
 import { defaultMainWorkspace, type MainWorkspace } from '../../model/field-workspace';
-import type { FieldGpuSummary } from '../../runtime/field-webgpu-queries';
+import type { FieldGpuScalarFrameObservation } from '../../runtime/field-webgpu-queries';
 import { createScene } from '../../scenes';
 
 import controlsCss from '../../app/main-controls.css?inline';
@@ -48,7 +48,7 @@ function mount(
   owner = document,
   displayWorkspace = state,
   capturedControls?: EffectiveScalarControls,
-  capturedStatistics?: FieldGpuSummary,
+  capturedStatistics?: FieldGpuScalarFrameObservation['statistics'],
 ) {
   host = owner.createElement('div');
   owner.body.append(host);
@@ -216,15 +216,13 @@ test('captured controls display matching GPU values without issuing workspace in
         unavailableCount: 2,
       },
     },
-    capturedStatistics: FieldGpuSummary = {
+    capturedStatistics: FieldGpuScalarFrameObservation['statistics'] = {
       available: true,
       min: -0.5,
       max: 1.25,
       validCount: 17,
       unavailableCount: 2,
       histogram: new Uint32Array(64),
-      histogramSampleCount: 17,
-      histogramValidCount: 17,
     },
     { input, label, select, update, intents } = mount(requested);
 

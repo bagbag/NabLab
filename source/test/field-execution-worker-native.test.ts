@@ -198,13 +198,9 @@ let owner: {
   postMessage: (reply: FieldSessionReply) => void;
   close: () => void;
 };
-const replies: FieldSessionReply[] = [],
-  ports: MessagePort[] = [];
+const replies: FieldSessionReply[] = [];
 afterEach(() => {
   owner?.onmessage?.({ data: { kind: 'dispose', session: 1 } });
-  for (const port of ports.splice(0)) {
-    port.close();
-  }
   vi.unstubAllGlobals();
 });
 const send = (data: FieldSessionRequest) => owner.onmessage!({ data });
@@ -218,7 +214,7 @@ function canvas(): OffscreenCanvas {
     getContext: () => ({ configure() {}, unconfigure() {}, getCurrentTexture: () => ({ ...dimensions }) }),
   }) as unknown as OffscreenCanvas;
 }
-async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFlow = false, custom = false) {
+async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFlow = false) {
   vi.resetModules();
   replies.length = 0;
   render.events.length = 0;
@@ -242,25 +238,6 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFl
       if (value.kind === 'result') {
         render.events.push(`ack:${value.id}`);
       }
-      if (value.kind === 'need-custom') {
-        const channel = new MessageChannel();
-        ports.push(channel.port1, channel.port2);
-        channel.port2.onmessage = (event) => {
-          const request = event.data;
-          const inputs = request.inputs.map((definition: { id: string }) => ({
-            id: definition.id,
-            values: new Float32Array(request.samples ** 2).fill(0.25),
-          }));
-          channel.port2.postMessage(
-            { kind: 'result', id: request.id, generation: request.generation, inputs },
-            inputs.map((item: { values: Float32Array }) => item.values.buffer),
-          );
-        };
-        channel.port2.start();
-        queueMicrotask(() =>
-          send({ kind: 'custom-port', session: 1, connection: value.connection, port: channel.port1 }),
-        );
-      }
     },
     close() {},
   };
@@ -275,7 +252,7 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFl
     session: 1,
     id: 1,
     basis: { session: 1, document: 0, tick: 0 },
-    command: { kind: 'replace', ...initial, activateCustomCode: custom },
+    command: { kind: 'replace', ...initial, activateCustomCode: false },
   });
   const loaded = await reply(1);
   if (loaded.kind !== 'result' || loaded.result.kind !== 'commit') {
@@ -499,7 +476,6 @@ test('acknowledgements and same-frame view loans continue while one copied contr
   }
   expect(basis.tick).toBe(3);
   expect(render.events.filter((value) => value === 'field-evaluate')).toHaveLength(3);
-  expect(render.events).not.toContain('query-summary');
   expect(render.events).not.toContain('controls-copy');
   for (const staged of render.stages) {
     expect(staged.request.scalarFrame.input.root).toBe(staged.root);

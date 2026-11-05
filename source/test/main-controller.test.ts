@@ -2548,6 +2548,39 @@ function objectById(node: FieldObjectDefinition, id: string): FieldObjectDefinit
   return undefined;
 }
 
+test('Undo of an added selected source and Redo of a removal leave no dead selection', async () => {
+  const main = await setup();
+  const collect = (node: FieldObjectDefinition): string[] => [
+    node.id,
+    ...(node.kind === 'group' ? node.children.flatMap(collect) : []),
+  ];
+  const ids = () => new Set(collect(main.document.value.root));
+  const before = ids();
+  await main.addSource();
+  const added = [...ids()].find((id) => !before.has(id))!;
+  expect(main.selectObject(added)).toBe(true);
+  await idle();
+  main.undo();
+  await idle();
+  expect(objectById(main.document.value.root, added)).toBeUndefined();
+  expect(main.workspace.value.selection).toEqual([]);
+  expect(main.canRemix).toBeDefined();
+  const before2 = ids();
+  await main.addSource();
+  const second = [...ids()].find((id) => !before2.has(id))!;
+  expect(main.selectObject(second)).toBe(true);
+  await idle();
+  await main.removeSelection();
+  main.undo();
+  await idle();
+  expect(main.selectObject(second)).toBe(true);
+  await idle();
+  main.redo();
+  await idle();
+  expect(objectById(main.document.value.root, second)).toBeUndefined();
+  expect(main.workspace.value.selection).toEqual([]);
+});
+
 test('accepted structural edits add a source, add a group with a child, and restore exact subtree history', async () => {
   const main = await setup();
   const tick = main.committed.value!.generation.tick;

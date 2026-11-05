@@ -353,16 +353,6 @@ export type FieldGpuCellObservation = Readonly<{
   corners?: readonly [number, number, number, number];
   segments?: readonly (readonly [FieldGpuPoint, FieldGpuPoint])[];
 }>;
-export type FieldGpuSummary = Readonly<{
-  available: boolean;
-  min?: number;
-  max?: number;
-  validCount: number;
-  unavailableCount: number;
-  histogram: Uint32Array<ArrayBuffer>;
-  histogramSampleCount: number;
-  histogramValidCount: number;
-}>;
 export interface FieldWebGpuQueries {
   readonly stats: Readonly<FieldGpuQueryStats>;
   gather(input: FieldGpuQueryInput, points: readonly FieldGpuPoint[]): Promise<readonly FieldGpuSample[]>;
@@ -406,7 +396,6 @@ export interface FieldWebGpuQueries {
   discardScalarRecordingRing(ring: FieldGpuScalarRecordingRing): void;
   /** Requires all unread ring slots to have been captured; captured staging survives retirement. */
   retireScalarRecordingRing(ring: FieldGpuScalarRecordingRing): void;
-  summarize(input: FieldGpuQueryInput): Promise<FieldGpuSummary>;
   /**
    * Analyses the field and advances the policy in place. A prior frame or dormant state carries
    * effective channels and EMA forward and is consumed; without one the frame starts from the config.
@@ -1554,41 +1543,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     },
     discardScalarRecordingRing(ring) {
       discardScalarRecordingRing(ring);
-    },
-    async summarize(input) {
-      alive();
-      const prepared = validateSpan(input);
-      if (!prepared.scalar) {
-        throw Error('GPU field summary requires a scalar projection');
-      }
-      const output = makeBuffer(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes, [
-        'storage',
-        'copy_src',
-        'copy_dst',
-      ]);
-      try {
-        return await context.run(async () => {
-          await enqueueSummary(input, prepared, output);
-          const bytes = await read(output, FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
-            view = new DataView(bytes);
-          const validCount = view.getUint32(8, true),
-            unavailableCount = view.getUint32(12, true);
-          const histogram = new Uint32Array(bytes.slice(FIELD_GPU_SCALAR_FRAME_ABI.statisticsHeaderBytes));
-          return Object.freeze({
-            available: validCount !== 0,
-            ...(validCount ? { min: view.getFloat32(0, true), max: view.getFloat32(4, true) } : {}),
-            validCount,
-            unavailableCount,
-            histogram,
-            histogramSampleCount: validCount
-              ? Math.min(input.root.n, FIELD_GPU_QUERY_LIMITS.histogramSide) ** 2
-              : 0,
-            histogramValidCount: histogram.reduce((sum, value) => sum + value, 0),
-          });
-        });
-      } finally {
-        drop(output);
-      }
     },
     async updateScalarFrame(input, config, identity, prior) {
       alive();

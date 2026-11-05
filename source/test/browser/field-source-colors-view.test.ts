@@ -307,7 +307,28 @@ async function marchingSquaresSetup() {
   const s = await setup();
   const queries = await createFieldWebGpuQueries(s.context);
   const query = { root: s.root, selection: { kind: 'scalar' as const, output: 'value' as const } };
-  const summary = await queries.summarize(query);
+  const frame = await queries.updateScalarFrame(
+    query,
+    {
+      rule: 'relative',
+      fraction: 0.5,
+      autoRange: true,
+      autoLevel: true,
+      wallDeltaMs: 0,
+      averagingSeconds: 0,
+      threshold: 0.5,
+      bounds: { min: 0, max: 1 },
+    },
+    {
+      generation: { session: 1, document: 1, tick: 0 },
+      time: 0,
+      output: { object: 'scalar', kind: 'scalar', output: 'value' },
+      latticeId: 1,
+      policyRevision: 0,
+    },
+  );
+  const { statistics: summary } = await queries.readCapture(await queries.captureScalarFrame(frame));
+  queries.releaseScalarFrame(frame);
   expect(summary.available).toBe(true);
   const threshold = (summary.min! + summary.max!) / 2;
   const cell = await queries.inspectCell(query, [0, 0], threshold, 'center');
