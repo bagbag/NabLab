@@ -2,6 +2,7 @@ import type { Buffer, Texture } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { mixSourceColors, sourceColorHex, sourceColorMixModes } from '../../colors';
+import { identityCompositionFrame } from '../../composition';
 import type { FieldSource } from '../../field';
 import { createLook } from '../../looks';
 import {
@@ -11,7 +12,7 @@ import {
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
-import { latticeUnitFrame, squareLattice } from '../../model/lattice';
+import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
 import {
@@ -286,7 +287,7 @@ test('palette/camera metadata reuses one variant; a rejected draw retains prior 
 
 test('analytic custom raw input reconstructs the actual job lattice despite a different producer frame', async () => {
   const s = await setup(true);
-  expect(s.preparation.residentInputs[0].frame).toEqual(latticeUnitFrame(s.root.lattice));
+  expect(s.preparation.residentInputs[0].frame).toEqual(identityCompositionFrame);
   await s.renderer.render(s.root, s.request, () => s.texture.gpu);
   for (const [x, y] of [
     [18, 22],

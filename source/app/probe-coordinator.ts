@@ -428,13 +428,7 @@ export class ProbeCoordinator {
     const policy =
       request &&
       workspace.scalarPolicies.find(({ output }) => fieldRefKey(output) === fieldRefKey(request.output));
-    if (
-      !commit ||
-      !request ||
-      !requested ||
-      !policy ||
-      request.cell.some((value) => value >= requested.descriptor.lattice.nx - 1)
-    ) {
+    if (!commit || !request || !requested || !policy) {
       this.cell.value = null;
       this.pendingCell = undefined;
       if (this.cellGeometryKey !== undefined) {

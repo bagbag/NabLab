@@ -397,12 +397,9 @@ export function CanvasStage({
             return;
           }
           const world = point(event.clientX, event.clientY),
-            n = output.descriptor.lattice.nx;
+            h = output.descriptor.lattice.h;
           controller.inspectCell(
-            [
-              Math.max(0, Math.min(n - 2, Math.floor(world.x * (n - 1)))),
-              Math.max(0, Math.min(n - 2, Math.floor(world.y * (n - 1)))),
-            ],
+            [Math.floor(world.x / h), Math.floor(world.y / h)],
             surface === 'comparison' ? view.output : undefined,
           );
         } else if (

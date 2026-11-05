@@ -10,6 +10,7 @@ import {
   type CompositionFrame,
 } from '../composition';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
+import { analysisLattice } from '../model/analysis-lattice';
 import {
   fieldOutputUnits,
   type FieldDocument,
@@ -36,7 +37,7 @@ import {
   type ViewBinding,
 } from '../model/field-workspace';
 import { flowResetRequired } from '../model/flow-field';
-import { squareLattice } from '../model/lattice';
+import { squareLattice, type Lattice } from '../model/lattice';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import type { ViewRaster } from '../model/view-transform';
 import type {
@@ -154,6 +155,8 @@ type Scene = {
   dormantPolicies: ReadonlyMap<string, DormantPolicy>;
   policyRevisions: ReadonlyMap<string, number>;
   fieldWallAt: number;
+  /** The range the view roots span; the descriptor does not publish it. */
+  viewLattice: Lattice;
   computeTopology: string;
   packedParameterBytes: number;
   packedInputBytes: number;
@@ -541,9 +544,8 @@ function evaluateCustom(
 const statisticsLattice = squareLattice(64);
 type RootRequest = RequestedFieldRef & Readonly<{ statistics?: true }>;
 /** Each scalar ref gets a statistics root first; viewed, inspected and non-scalar refs also get a root on the view. */
-function requestsFor(workspace: MainWorkspace): RootRequest[] {
-  const mode = workspace.modes[workspace.experiments.active],
-    lattice = squareLattice(requestedAnalysisSamples(workspace));
+function requestsFor(workspace: MainWorkspace, lattice: Lattice): RootRequest[] {
+  const mode = workspace.modes[workspace.experiments.active];
   const viewed = new Map<string, FieldRef>(),
     probed = new Map<string, FieldRef>();
   const view = (binding: ViewBinding) => {
@@ -579,6 +581,36 @@ function requestsFor(workspace: MainWorkspace): RootRequest[] {
       .filter(([key, ref]) => viewed.has(key) || ref.kind !== 'scalar')
       .map(([, ref]) => ({ ref, lattice })),
   ];
+}
+/** The range the view roots should span now: the visible surfaces, or the scene square when none is drawn. */
+function wantedLattice(workspace: MainWorkspace): Lattice {
+  const samples = requestedAnalysisSamples(workspace),
+    rasters = [...surfaces.values()].filter((surface) => surface.visible).map((surface) => surface.raster);
+  return rasters.length
+    ? analysisLattice(samples, workspace.fixedGrid === true, workspace.camera, rasters)
+    : squareLattice(samples);
+}
+function sameLattice(a: Lattice, b: Lattice): boolean {
+  return a.i0 === b.i0 && a.j0 === b.j0 && a.nx === b.nx && a.ny === b.ny && a.h === b.h;
+}
+/** Request indexes by ref: the root on the view and the statistics root. */
+function rootsByRef(requested: readonly RootRequest[]) {
+  const rootsOf = new Map<string, { view?: number; statistics?: number }>();
+  requested.forEach((item, i) => {
+    const key = fieldRefKey(item.ref),
+      roots = rootsOf.get(key) ?? {};
+    roots[item.statistics ? 'statistics' : 'view'] = i;
+    rootsOf.set(key, roots);
+  });
+  return rootsOf;
+}
+function queryAt(program: OrderedFieldProgram, i: number): FieldGpuQueryInput {
+  const request = program.requests[i];
+  return {
+    root: evaluator!.output(request.nativeRoot),
+    selection: request.selection,
+    ...(request.referencePhase === undefined ? {} : { referencePhase: request.referencePhase }),
+  };
 }
 function prepareNativeAnalyticDisplays(
   document: FieldDocument,
@@ -662,30 +694,27 @@ function canReuseAnalyticDisplays(
 function requestSignature(workspace: MainWorkspace, requested: readonly RootRequest[]) {
   return JSON.stringify([
     workspace.experiments.active,
-    requested.map((item) => [fieldRefKey(item.ref), item.lattice, item.statistics === true]),
+    requestedAnalysisSamples(workspace),
+    requested.map((item) => [fieldRefKey(item.ref), item.statistics === true]),
   ]);
 }
 function descriptor(
   ref: FieldRef,
   program: OrderedFieldProgram,
   requestIndex: number,
+  h: number,
   previous?: Scene,
 ): FieldOutputDescriptor {
   const request = program.requests[requestIndex],
     root = program.roots[request.nativeRoot];
   const prior = previous?.outputs.get(fieldRefKey(ref))?.value.descriptor;
-  const { id: priorId, ...priorShape } = prior?.lattice ?? {};
-  const sameLattice = prior !== undefined && JSON.stringify(priorShape) === JSON.stringify(root.lattice);
   const instruction = program.instructions[root.instruction];
   const derived = ref.kind === 'scalar' && (ref.output === 'amplitude' || ref.output === 'velocity');
   return {
     ref,
     units: request.outputUnits,
     evaluation: instruction.kind === 'resident-input' ? 'sampled' : 'analytic',
-    lattice: {
-      id: sameLattice ? priorId! : ++latticeSequence,
-      ...root.lattice,
-    },
+    lattice: { id: prior?.lattice.h === h ? prior.lattice.id : ++latticeSequence, h },
     reconstruction: derived
       ? ref.output === 'amplitude'
         ? {
@@ -814,7 +843,7 @@ function policyRevisionMap(
 ) {
   const keys = new Set([
     ...workspace.scalarPolicies.map((policy) => fieldRefKey(policy.output)),
-    ...requestsFor(workspace)
+    ...requestsFor(workspace, statisticsLattice)
       .filter((request) => request.ref.kind === 'scalar')
       .map((request) => fieldRefKey(request.ref)),
   ]);
@@ -1425,12 +1454,73 @@ function presentationTarget(surface: Surface, raster: ViewRaster) {
   }
   return surface.presentation.getCurrentTexture();
 }
+/**
+ * Pan, zoom and resize move the range the view roots span, never the document or the state. This re-plans the same
+ * ones onto the new range and evaluates it, leaving custom JS, Flow, recording and Auto untouched.
+ */
+async function syncLattice(): Promise<void> {
+  const current = scene!,
+    want = wantedLattice(current.workspace);
+  if (sameLattice(want, current.viewLattice)) {
+    return;
+  }
+  const workspace = current.workspace,
+    requested = requestsFor(workspace, want);
+  const program = createOrderedFieldProgram(
+    current.document,
+    current.index,
+    workspace.experiments,
+    workspace.experiments.active,
+    requested,
+  );
+  const layout = describeFieldInputs(program, current.index, requestedAnalysisSamples(workspace)),
+    preparedProgram = prepareFieldProgram(program, current.document, current.state, layout.bindings),
+    prepared = prepareFieldWgsl(preparedProgram),
+    analyticDisplays = prepareNativeAnalyticDisplays(
+      current.document,
+      current.index,
+      program,
+      preparedProgram,
+    );
+  await evaluator!.evaluate(prepared, inputs!.buffer());
+  const outputs = new Map<string, PublishedOutput>(),
+    nativeRoots = new Map<string, number>();
+  for (const [key, roots] of rootsByRef(requested)) {
+    const i = roots.view ?? roots.statistics!,
+      query = queryAt(program, i);
+    nativeRoots.set(key, program.requests[i].nativeRoot);
+    outputs.set(key, {
+      ...current.outputs.get(key)!,
+      query,
+      statsQuery: roots.statistics === undefined ? query : queryAt(program, roots.statistics),
+    });
+  }
+  scene = {
+    ...current,
+    program,
+    nativeRoots,
+    analyticDisplays,
+    outputs,
+    viewLattice: want,
+    computeTopology: prepared.topologyKey,
+    packedParameterBytes: prepared.params.byteLength,
+    packedInputBytes: prepared.inputBufferByteLength,
+  };
+}
 async function draw(commandId?: number): Promise<FieldSessionCommit['drawErrors']> {
   if (!scene || disposed) {
     return [];
   }
   setGpuTimingStamp(generation, scene.state.time, commandId);
   const errors: { surface: FieldSurfaceId; message: string }[] = [];
+  try {
+    await syncLattice();
+  } catch (error) {
+    errors.push({
+      surface: surfaces.keys().next().value ?? 'primary',
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
   for (const [id, surface] of surfaces) {
     try {
       const plan = planView(scene, id, surface);
@@ -1561,7 +1651,8 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       state = reconcileSpatialEdits(document.root, state, spatialChanges, command.spatialReplay);
       assertSpatialTargetMotionGeometry(document.root, state, spatialChanges);
     }
-    const requested = requestsFor(workspace),
+    const lattice = wantedLattice(workspace),
+      requested = requestsFor(workspace, lattice),
       signature = requestSignature(workspace, requested);
     const updates = policyUpdates(command),
       policyRevisions = policyRevisionMap(workspace, updates, command.kind === 'replace' ? undefined : scene);
@@ -1833,21 +1924,8 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       usedDormant = new Set<string>();
     const fieldWallAt = performance.now();
     const analysisStarted = performance.now();
-    const rootsOf = new Map<string, { view?: number; statistics?: number }>();
-    requested.forEach((item, i) => {
-      const key = fieldRefKey(item.ref),
-        roots = rootsOf.get(key) ?? {};
-      roots[item.statistics ? 'statistics' : 'view'] = i;
-      rootsOf.set(key, roots);
-    });
-    const queryOf = (i: number): FieldGpuQueryInput => {
-      const request = program.requests[i];
-      return {
-        root: evaluator!.output(request.nativeRoot),
-        selection: request.selection,
-        ...(request.referencePhase === undefined ? {} : { referencePhase: request.referencePhase }),
-      };
-    };
+    const rootsOf = rootsByRef(requested);
+    const queryOf = (i: number) => queryAt(program, i);
     for (const [refKey, roots] of rootsOf) {
       // A probe-only scalar has just the statistics root, which then also stands in for the view.
       const i = roots.view ?? roots.statistics!,
@@ -1856,7 +1934,13 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       nativeRoots.set(refKey, request.nativeRoot);
       const query = queryOf(i),
         statsQuery = roots.statistics === undefined ? query : queryOf(roots.statistics);
-      const outputDescriptor = descriptor(ref, program, i, command.kind === 'replace' ? undefined : scene),
+      const outputDescriptor = descriptor(
+          ref,
+          program,
+          i,
+          1 / (requestedAnalysisSamples(workspace) - 1),
+          command.kind === 'replace' ? undefined : scene,
+        ),
         analyticDisplay = analyticDisplays.get(request.nativeRoot);
       outputs.set(refKey, {
         query,
@@ -1920,6 +2004,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       dormantPolicies: new Map(),
       policyRevisions,
       fieldWallAt,
+      viewLattice: lattice,
       computeTopology: prepared.topologyKey,
       packedParameterBytes: prepared.params.byteLength,
       packedInputBytes: prepared.inputBufferByteLength,
@@ -2206,19 +2291,36 @@ async function captureObservation(request: ObservationRequest) {
       } else {
         policy = { threshold: spec.thresholdPolicy.threshold, ambiguity };
       }
-      const capture = await query.captureCell(output.query, cell, policy);
-      read = async () => {
-        const readbackStarted = performance.now();
-        const result = await query.readCellCapture(capture);
-        return {
+      // The cell is named in the density's own step; the grid may have doubled it and starts where the view does.
+      const { i0, j0, nx, ny, h } = output.query.root.lattice,
+        k = Math.round(h / output.value.descriptor.lattice.h),
+        column = Math.floor(cell[0] / k) - i0,
+        row = Math.floor(cell[1] / k) - j0;
+      if (column < 0 || row < 0 || column > nx - 2 || row > ny - 2) {
+        read = async () => ({
           ...stamp,
           kind: 'cell',
           cell,
           ambiguity,
-          readbackMs: performance.now() - readbackStarted,
-          ...result,
+          readbackMs: 0,
+          observation: { available: false, offScreen: true },
+          threshold: 'threshold' in policy ? Math.fround(policy.threshold) : 0,
+        });
+      } else {
+        const capture = await query.captureCell(output.query, [column, row], policy);
+        read = async () => {
+          const readbackStarted = performance.now();
+          const result = await query.readCellCapture(capture);
+          return {
+            ...stamp,
+            kind: 'cell',
+            cell,
+            ambiguity,
+            readbackMs: performance.now() - readbackStarted,
+            ...result,
+          };
         };
-      };
+      }
     }
   } catch (error) {
     observationPending = false;

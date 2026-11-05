@@ -30,11 +30,14 @@ fn v_ndc(css: vec2<f32>) -> vec4<f32> {
   let normalized = css/vec2<f32>(view.transform1.w,view.transform2.x);
   return vec4<f32>(normalized.x*2.0-1.0,1.0-normalized.y*2.0,0.0,1.0);
 }
-fn v_inside(world: vec2<f32>) -> bool { return all(world>=vec2<f32>(0.0)) && all(world<=vec2<f32>(1.0)); }
-fn v_lattice_world(uv: vec2<f32>) -> vec2<f32> {
-  let p=vec3<f32>(uv,1.0); return vec2<f32>(dot(view.latticeX.xyz,p),dot(view.latticeY.xyz,p));
+// Node indices are counted from the lattice's first node; latticeX/latticeY map them to world.
+fn v_inside(index: vec2<f32>) -> bool {
+  return all(index>=vec2<f32>(0.0)) && all(index<=vec2<f32>(f32(viewNumeric.nx-1u),f32(viewNumeric.ny-1u)));
 }
-fn v_lattice_uv(world: vec2<f32>) -> vec2<f32> {
+fn v_lattice_world(index: vec2<f32>) -> vec2<f32> {
+  let p=vec3<f32>(index,1.0); return vec2<f32>(dot(view.latticeX.xyz,p),dot(view.latticeY.xyz,p));
+}
+fn v_lattice_index(world: vec2<f32>) -> vec2<f32> {
   let p=vec3<f32>(world,1.0); return vec2<f32>(dot(viewNumeric.worldToLatticeX.xyz,p),dot(viewNumeric.worldToLatticeY.xyz,p));
 }
 fn v_distance(point: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
@@ -69,7 +72,7 @@ fn v_cyclic(angle: f32) -> vec4<f32> {
   return mix(viewPalette[low],viewPalette[min(low+1u,255u)],clamp(position-f32(low),0.0,1.0));
 }
 fn v_cell_samples(cell: vec2<u32>) -> array<FieldProgramSample,4> {
-  let n=viewNumeric.n;
+  let n=viewNumeric.nx;
   return array<FieldProgramSample,4>(fg_lattice_projected(cell.y*n+cell.x,viewNumeric),
     fg_lattice_projected(cell.y*n+cell.x+1u,viewNumeric),
     fg_lattice_projected((cell.y+1u)*n+cell.x+1u,viewNumeric),
@@ -83,10 +86,10 @@ fn v_values(samples: array<FieldProgramSample,4>) -> vec4<f32> {
 }
 struct FieldScalarGradient { value: vec2<f32>, valid: bool, }
 fn v_scalar_world_gradient(world: vec2<f32>) -> FieldScalarGradient {
-  let h=1.0/f32(viewSampling.n-1u);
-  let uv=v_lattice_uv(world);
-  let low=max(vec2<f32>(0.0),uv-vec2<f32>(h));
-  let high=min(vec2<f32>(1.0),uv+vec2<f32>(h));
+  // One cell either side, in node-index units.
+  let uv=v_lattice_index(world);
+  let low=max(vec2<f32>(0.0),uv-vec2<f32>(1.0));
+  let high=min(vec2<f32>(f32(viewSampling.nx-1u),f32(viewSampling.ny-1u)),uv+vec2<f32>(1.0));
   let left=fg_bilinear_projected(v_lattice_world(vec2<f32>(low.x,uv.y)),viewSampling);
   let right=fg_bilinear_projected(v_lattice_world(vec2<f32>(high.x,uv.y)),viewSampling);
   let top=fg_bilinear_projected(v_lattice_world(vec2<f32>(uv.x,low.y)),viewSampling);
@@ -107,17 +110,17 @@ fn v_scalar_world_gradient(world: vec2<f32>) -> FieldScalarGradient {
 
 @compute @workgroup_size(64)
 fn field_view_contours(@builtin(global_invocation_id) invocation: vec3<u32>) {
-  let side=viewNumeric.n-1u; let id=invocation.x;
-  if(id>=side*side) { return; }
+  let side=viewNumeric.nx-1u; let id=invocation.x;
+  if(id>=side*(viewNumeric.ny-1u)) { return; }
   let cell=vec2<u32>(id%side,id/side); let samples=v_cell_samples(cell);
   if(!v_cell_valid(samples)) { return; }
   let decision=ms_cell(v_values(samples),view.threshold.x,u32(view.density.z));
   if(decision.segment_count==0u) { return; }
   let first=atomicAdd(&viewIndirect.instances,decision.segment_count);
-  let base=vec2<f32>(cell); let scale=f32(side);
-  viewSegmentsOut[first]=vec4<f32>(v_lattice_world((base+decision.first_start)/scale),v_lattice_world((base+decision.first_end)/scale));
+  let base=vec2<f32>(cell);
+  viewSegmentsOut[first]=vec4<f32>(v_lattice_world(base+decision.first_start),v_lattice_world(base+decision.first_end));
   if(decision.segment_count==2u) {
-    viewSegmentsOut[first+1u]=vec4<f32>(v_lattice_world((base+decision.second_start)/scale),v_lattice_world((base+decision.second_end)/scale));
+    viewSegmentsOut[first+1u]=vec4<f32>(v_lattice_world(base+decision.second_start),v_lattice_world(base+decision.second_end));
   }
 }
 
@@ -131,18 +134,18 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
 fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   var color=vec4<f32>(0.0);
   let world=v_world(position.xy);
-  if(!v_inside(world)) { return color; }
+  let lattice=v_lattice_index(world);
+  if(!v_inside(lattice)) { return color; }
   if(view.controls.x!=5u && view.controls.x!=6u) {
     let raw=fg_bilinear_components(world,viewSampling);
     if(!v_valid(raw)) { return color; }
   }
   let css=position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
-  let lattice=v_lattice_uv(world)*f32(viewNumeric.n-1u);
   let nearest=round(lattice);
-  let latticeCss=v_css(v_lattice_world(nearest/f32(viewNumeric.n-1u)));
+  let latticeCss=v_css(v_lattice_world(nearest));
   let latticeOrigin=v_css(v_lattice_world(vec2<f32>(0.0)));
-  let axisU=(v_css(v_lattice_world(vec2<f32>(1.0,0.0)))-latticeOrigin)/f32(viewNumeric.n-1u);
-  let axisV=(v_css(v_lattice_world(vec2<f32>(0.0,1.0)))-latticeOrigin)/f32(viewNumeric.n-1u);
+  let axisU=v_css(v_lattice_world(vec2<f32>(1.0,0.0)))-latticeOrigin;
+  let axisV=v_css(v_lattice_world(vec2<f32>(0.0,1.0)))-latticeOrigin;
   let area=abs(axisU.x*axisV.y-axisU.y*axisV.x);
   let gridDistance=abs(lattice-nearest)*vec2<f32>(area/length(axisV),area/length(axisU));
   if((view.controls.z&1u)!=0u && min(gridDistance.x,gridDistance.y)<=0.5) {
@@ -150,7 +153,7 @@ fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @locat
   }
   if((view.controls.z&2u)!=0u && distance(css,latticeCss)<=3.1) {
     let point=vec2<u32>(nearest);
-    let sample=fg_lattice_projected(point.y*viewNumeric.n+point.x,viewNumeric);
+    let sample=fg_lattice_projected(point.y*viewNumeric.nx+point.x,viewNumeric);
     if(v_valid(sample)) { color=select(vec4<f32>(99.0/255.0,115.0/255.0,141.0/255.0,1.0),vec4<f32>(248.0/255.0,188.0/255.0,112.0/255.0,1.0),sample.components.x>=view.threshold.x); }
   }
   return color;

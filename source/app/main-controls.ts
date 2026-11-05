@@ -36,6 +36,7 @@ export type MainControlIntent =
   | { kind: 'paint-pattern'; id: string }
   | { kind: 'brush'; value: number }
   | { kind: 'analysis-samples'; samples: number }
+  | { kind: 'fixed-grid'; value: boolean }
   | { kind: 'paint-grid-samples'; samples: number }
   | { kind: 'select-output'; output: FieldRef }
   | { kind: 'combine'; object: string; method: CombineMethod }

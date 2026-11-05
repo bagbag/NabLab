@@ -5,7 +5,6 @@ import { ProbeCoordinator, type ProbeHost } from '../app/probe-coordinator';
 import type { FieldGeneration } from '../model/field-generation';
 import type { FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
-import { squareLattice } from '../model/lattice';
 import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session-protocol';
 
 const generation: FieldGeneration = { session: 1, document: 1, tick: 1 };
@@ -14,7 +13,7 @@ const descriptor = {
   ref,
   units: 'dimensionless',
   evaluation: 'analytic',
-  lattice: { id: 5, ...squareLattice(64) },
+  lattice: { id: 5, h: 1 / (64 - 1) },
   reconstruction: { kind: 'component-bilinear', components: 1 },
   outside: 'unavailable',
   validity: 'finite',

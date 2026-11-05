@@ -1,14 +1,7 @@
-import {
-  compositionTransformPoint,
-  compositionTransformVector,
-  inverseCompositionFrame,
-  validateCompositionFrame,
-} from '../composition';
 import complexWgsl from '../fields/complex-field.wgsl?raw';
 import samplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 /// <reference path="../wgsl.d.ts" />
 import orbitalWgsl from '../fields/orbital.wgsl?raw';
-import { latticeUnitFrame } from '../model/lattice';
 import {
   FIELD_GPU_SAMPLE_ABI,
   fieldProgramSampleWgsl,
@@ -95,21 +88,21 @@ function projectionFor(nativeKind: FieldGpuSampleKind, selection: FieldSelection
 export function prepareFieldGpuSampling(input: FieldGpuSamplingInput): FieldGpuSamplingPreparation {
   const { root, selection } = input;
   const { sampleOffset: base, lattice, kind: nativeKind } = root;
-  const n = lattice.nx;
+  const { nx, ny, i0, j0, h } = lattice;
   const stride = FIELD_GPU_SAMPLE_ABI.sampleStrideBytes;
   if (!root.buffer || !Number.isSafeInteger(root.buffer.size) || root.buffer.size % stride !== 0) {
     throw Error('Field sampling root buffer has an invalid sample layout');
   }
   const outputSampleCount = root.buffer.size / stride;
   if (
-    ![base, outputSampleCount, n].every(Number.isSafeInteger) ||
+    ![base, outputSampleCount, nx, ny, i0, j0].every(Number.isSafeInteger) ||
     base < 0 ||
     base > 0xffffffff ||
     outputSampleCount < 0 ||
-    n < 2 ||
-    n > 1024 ||
-    base + n * lattice.ny > outputSampleCount ||
-    base + n * lattice.ny > 0xffffffff
+    nx < 2 ||
+    ny < 2 ||
+    base + nx * ny > outputSampleCount ||
+    base + nx * ny > 0xffffffff
   ) {
     throw Error('Field sampling span is outside the output sample buffer');
   }
@@ -117,8 +110,6 @@ export function prepareFieldGpuSampling(input: FieldGpuSamplingInput): FieldGpuS
   if (![abi.scalarKind, abi.vectorKind, abi.complexKind].includes(nativeKind)) {
     throw Error('Unknown native field sample kind');
   }
-  const frame = latticeUnitFrame(lattice);
-  validateCompositionFrame(frame);
   const projection = projectionFor(nativeKind, selection);
   const signedAmplitude = projection === FIELD_GPU_SAMPLING_PROJECTION.signedAmplitude;
   if (signedAmplitude ? input.referencePhase === undefined : input.referencePhase !== undefined) {
@@ -128,16 +119,13 @@ export function prepareFieldGpuSampling(input: FieldGpuSamplingInput): FieldGpuS
     signedAmplitude ? input.referencePhase! : 0,
     'Field sampling reference phase',
   );
-  const inverse = inverseCompositionFrame(frame);
-  const origin = compositionTransformPoint(inverse, 0, 0);
-  const dx = compositionTransformVector(inverse, 1, 0),
-    dy = compositionTransformVector(inverse, 0, 1);
   const uniformWords = new Uint32Array(16);
   const view = new DataView(uniformWords.buffer);
-  uniformWords.set([base, n, nativeKind, projection], 0);
+  uniformWords.set([base, nx, nativeKind, projection, 0, ny], 0);
   view.setFloat32(16, referencePhase, true);
-  const rows = [dx.x, dy.x, origin.x, 0, dx.y, dy.y, origin.y, 0];
-  rows.forEach((value, index) =>
+  // World to node index counted from the lattice's own first node.
+  const scale = finiteF32(1 / h, 'Lattice step');
+  [scale, 0, -i0, 0, 0, scale, -j0, 0].forEach((value, index) =>
     view.setFloat32(32 + index * 4, finiteF32(value, 'World-to-lattice transform'), true),
   );
   const outputKind = projection === FIELD_GPU_SAMPLING_PROJECTION.native ? nativeKind : abi.scalarKind;

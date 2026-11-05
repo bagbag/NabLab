@@ -75,6 +75,8 @@ export type MainWorkspace = Readonly<{
   }>;
   preferredAnalysisSamples: number;
   analysisPresetOverride?: Readonly<{ preset: 'contour-lab'; samples: 17 }>;
+  /** The grid is the rectangle that fills the window at zoom 1, instead of following the view. */
+  fixedGrid?: true;
   keepCurrentLook: boolean;
   scalarPolicies: readonly ScalarOutputPolicy[];
   camera: Readonly<{ x: number; y: number; zoom: number }>;
@@ -152,6 +154,7 @@ export function copyMainWorkspace(workspace: MainWorkspace): MainWorkspace {
             samples: workspace.analysisPresetOverride.samples,
           },
         }),
+    ...(workspace.fixedGrid === undefined ? {} : { fixedGrid: true as const }),
     keepCurrentLook: workspace.keepCurrentLook,
     scalarPolicies: workspace.scalarPolicies.map((policy) => ({
       output: copyRef(policy.output),
@@ -289,6 +292,10 @@ export function withKeepCurrentLook(workspace: MainWorkspace, keepCurrentLook: b
 }
 export function withEditHandles(workspace: MainWorkspace, editHandles: boolean): MainWorkspace {
   return { ...workspace, editHandles };
+}
+export function withFixedGrid(workspace: MainWorkspace, fixed: boolean): MainWorkspace {
+  const { fixedGrid: _fixed, ...retained } = workspace;
+  return fixed ? { ...retained, fixedGrid: true } : retained;
 }
 export function withDiagram(workspace: MainWorkspace, diagram: boolean): MainWorkspace {
   return { ...workspace, diagram };
@@ -599,11 +606,7 @@ function validateMode(mode: ModeWorkspace): void {
     requireRecord(mode.inspectedCell);
     scalarRef(mode.inspectedCell.output);
     const cell = mode.inspectedCell.cell;
-    if (
-      !Array.isArray(cell) ||
-      cell.length !== 2 ||
-      !Array.from(cell).every((value) => Number.isSafeInteger(value) && value >= 0)
-    ) {
+    if (!Array.isArray(cell) || cell.length !== 2 || !Array.from(cell).every(Number.isSafeInteger)) {
       throw Error('Invalid inspected cell');
     }
   }
@@ -633,6 +636,9 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   finite(workspace.modes.painted.brushValue);
   id(workspace.modes.painted.preset);
   sampleCount(workspace.preferredAnalysisSamples);
+  if (workspace.fixedGrid !== undefined && workspace.fixedGrid !== true) {
+    throw Error('Fixed grid is either absent or true');
+  }
   if (workspace.analysisPresetOverride !== undefined) {
     requireRecord(workspace.analysisPresetOverride);
     if (

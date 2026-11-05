@@ -2,14 +2,13 @@ import { expect, test, vi } from 'vite-plus/test';
 
 import { planSampleValues, type SampleValuePlanRequest } from '../app/sample-value-plan';
 import type { FieldOutputDescriptor } from '../model/field-output';
-import { squareLattice } from '../model/lattice';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
 
 const descriptor: FieldOutputDescriptor = {
   ref: { object: 'field', kind: 'scalar', output: 'value' },
   units: 'dimensionless',
   evaluation: 'analytic',
-  lattice: { id: 7, ...squareLattice(17) },
+  lattice: { id: 7, h: 1 / (17 - 1) },
   reconstruction: { kind: 'component-bilinear', components: 1 },
   outside: 'unavailable',
   validity: 'finite',
@@ -22,6 +21,7 @@ function request(overrides: Partial<SampleValuePlanRequest> = {}): SampleValuePl
       { x: 0.5, y: 0.5, zoom: 1 },
       { cssWidth: 656, cssHeight: 656, width: 1312, height: 1312 },
     ),
+    fixed: false,
     numericBounds: { min: 0, max: 1 },
     measureText: (text) => text.length * 6,
     ...overrides,
@@ -46,18 +46,19 @@ test('keeps all 289 readable integer nodes, exact CSS anchors and aligned world 
 
 test('dense 1024 lattices retain readable coverage above 256 without planning the whole grid', () => {
   const input = request({
-    descriptor: { ...descriptor, lattice: { id: 7, ...squareLattice(1024) } },
+    descriptor: { ...descriptor, lattice: { id: 7, h: 1 / 1023 } },
     view: createViewTransform(
       { x: 0.5, y: 0.5, zoom: 1 },
       { cssWidth: 1024, cssHeight: 1024, width: 2048, height: 2048 },
     ),
   });
   const plan = planSampleValues(input)!;
+  // Multiples of the 40-node stride from 0 to 1000, in both axes.
   expect(plan.points).toHaveLength(676);
   expect(plan.points[0]).toEqual([0, 0]);
-  expect(plan.points.at(-1)).toEqual([1023, 1023]);
+  expect(plan.points.at(-1)).toEqual([1000, 1000]);
   expect(plan.positions[0]).toEqual({ x: 0, y: 0 });
-  expect(plan.positions.at(-1)).toEqual({ x: 1024, y: 1024 });
+  expect(plan.positions.at(-1)!.x).toBeCloseTo((1000 / 1023) * 1024, 6);
 });
 
 test('density uses the actual formatted sign/width and the legacy 40px spacing floor', () => {
@@ -120,43 +121,66 @@ test('panned half-labels near the canvas edges keep their exact anchors without 
   }
 });
 
-test('non-square fractional CSS geometry and shifted/scaled lattices preserve unrounded positions', () => {
-  const base = request();
-  const lattice = { ...squareLattice(17), i0: 4, j0: 8, h: 1 / 32 };
+test("non-square fractional CSS geometry keeps unrounded positions on the density's nodes", () => {
   const view = createViewTransform(
     { x: 0.5, y: 0.5, zoom: 1 },
     { cssWidth: 253.5, cssHeight: 171.25, width: 507, height: 343 },
   );
-  const plan = planSampleValues({
-    ...base,
-    view,
-    descriptor: { ...descriptor, lattice: { ...descriptor.lattice, ...lattice } },
-  })!;
+  const plan = planSampleValues({ ...request(), view })!;
   expect(plan.points.length).toBeGreaterThan(0);
   plan.points.forEach(([column, row], index) => {
-    expect(plan.worldPoints[index][0]).toBeCloseTo((4 + column) / 32, 12);
-    expect(plan.worldPoints[index][1]).toBeCloseTo((8 + row) / 32, 12);
     const [x, y] = plan.worldPoints[index];
+    expect(x).toBeCloseTo(column / 16, 12);
+    expect(y).toBeCloseTo(row / 16, 12);
     expect(plan.positions[index]).toEqual(viewWorldToCss(view, { x, y }));
   });
   expect(plan.positions.some(({ x, y }) => x !== Math.round(x) || y !== Math.round(y))).toBe(true);
 });
 
-test('visible windows omit off-canvas addresses and an offscreen lattice plans no requests', () => {
+test('labels cover the window beyond the old square, on the same absolute nodes as a pan moves them', () => {
   const base = request();
-  const view = createViewTransform({ x: 0.5, y: 0.5, zoom: 2 }, base.view.raster);
+  const wide = planSampleValues({
+    ...base,
+    view: createViewTransform({ x: 0.5, y: 0.5, zoom: 0.5 }, base.view.raster),
+  })!;
+  const columns = new Set(wide.points.map(([column]) => column));
+  expect([...columns].some((column) => column < 0)).toBe(true);
+  expect([...columns].some((column) => column > 16)).toBe(true);
+  const stride = [...columns].sort((a, b) => a - b)[1]! - [...columns].sort((a, b) => a - b)[0]!;
+  expect(wide.points.every(([column, row]) => column % stride === 0 && row % stride === 0)).toBe(true);
+  const panned = planSampleValues({
+    ...base,
+    view: createViewTransform({ x: 0.53, y: 0.5, zoom: 0.5 }, base.view.raster),
+  })!;
+  const shared = panned.points.filter((point) =>
+    wide.points.some((other) => other[0] === point[0] && other[1] === point[1]),
+  );
+  expect(shared.length).toBeGreaterThan(panned.points.length / 2);
+  expect(panned.points.every(([column, row]) => column % stride === 0 && row % stride === 0)).toBe(true);
+});
+
+test('labels stop at the fixed rectangle', () => {
+  const base = request();
   const plan = planSampleValues({
     ...base,
-    view,
-    descriptor: {
-      ...descriptor,
-      lattice: { ...descriptor.lattice, i0: 8 },
-    },
+    fixed: true,
+    view: createViewTransform({ x: 0.5, y: 0.5, zoom: 0.25 }, base.view.raster),
   })!;
+  expect(plan.points.length).toBeGreaterThan(0);
+  expect(plan.points.every(([column, row]) => column >= 0 && column <= 16 && row >= 0 && row <= 16)).toBe(
+    true,
+  );
+});
+
+test('visible windows omit off-canvas addresses and a fixed rectangle off the window plans no requests', () => {
+  const base = request();
+  const view = createViewTransform({ x: 0.5, y: 0.5, zoom: 2 }, base.view.raster);
+  const plan = planSampleValues({ ...base, view })!;
   expect(plan.points.length).toBeGreaterThan(0);
   expect(plan.positions.every(({ x, y }) => x >= 0 && x <= 656 && y >= 0 && y <= 656)).toBe(true);
   const outside = planSampleValues({
     ...base,
+    fixed: true,
     view: createViewTransform({ x: 3, y: 3, zoom: 1 }, base.view.raster),
   })!;
   expect(outside.points).toEqual([]);
@@ -171,14 +195,8 @@ test('geometry identity covers output/projection, lattice, camera, CSS size and 
   const variants: SampleValuePlanRequest[] = [
     { ...base, descriptor: { ...descriptor, ref: { object: 'other', kind: 'scalar', output: 'value' } } },
     { ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, id: 8 } } },
-    { ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, ...squareLattice(33) } } },
-    {
-      ...base,
-      descriptor: {
-        ...descriptor,
-        lattice: { ...descriptor.lattice, i0: 1 },
-      },
-    },
+    { ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, h: 1 / 32 } } },
+    { ...base, fixed: true },
     { ...base, view: createViewTransform({ x: 0.4, y: 0.5, zoom: 2 }, base.view.raster) },
     { ...base, view: createViewTransform(base.view.camera, { ...base.view.raster, cssWidth: 700 }) },
     { ...base, measureText: (text) => text.length * 20 },
@@ -225,12 +243,9 @@ test('raw vector and complex descriptors do not invent a scalar projection', () 
 
 test('model lattice admission and invalid metric/bounds inputs fail without changing metadata', () => {
   const base = request();
-  for (const n of [1, 1025, 2.5]) {
+  for (const h of [NaN, -1, Infinity]) {
     expect(() =>
-      planSampleValues({
-        ...base,
-        descriptor: { ...descriptor, lattice: { ...descriptor.lattice, nx: n, ny: n } },
-      }),
+      planSampleValues({ ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, h } } }),
     ).toThrow();
   }
   for (const width of [NaN, Infinity, -1]) {
@@ -245,6 +260,6 @@ test('model lattice admission and invalid metric/bounds inputs fail without chan
         lattice: { ...descriptor.lattice, h: 0 },
       },
     }),
-  ).toThrow('frame');
-  expect(descriptor.lattice).toEqual({ id: 7, ...squareLattice(17) });
+  ).toThrow('lattice');
+  expect(descriptor.lattice).toEqual({ id: 7, h: 1 / 16 });
 });

@@ -331,10 +331,10 @@ test('bounded threshold slider edits live at full precision while integer sample
   thresholdSlider.value = '0.314159265358979';
   thresholdSlider.dispatchEvent(new Event('input', { bubbles: true }));
   expect(intents[0]).toMatchObject({ kind: 'scalar-threshold', threshold: 0.314159265358979 });
-  expect(label('Analysis samples').querySelector('output')?.textContent).toBe(
+  expect(label('Grid density').querySelector('output')?.textContent).toBe(
     String(state.preferredAnalysisSamples),
   );
-  expect(label('Analysis samples').querySelector('input[type="range"]')).toBeNull();
+  expect(label('Grid density').querySelector('input[type="range"]')).toBeNull();
 });
 
 test('focused threshold slider draft survives accepted external value updates', async () => {

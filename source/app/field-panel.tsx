@@ -17,7 +17,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
         'field',
         <div class='mc-field-row'>
           <Numeric
-            label='Analysis samples'
+            label='Grid density'
             value={w.preferredAnalysisSamples}
             min={2}
             max={1024}
@@ -73,7 +73,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
         </div>,
         w.analysisPresetOverride && (
           <small>
-            {`Scene analysis override: ${requestedAnalysisSamples(w)}. Editing Analysis samples clears it.`}
+            {`Scene analysis override: ${requestedAnalysisSamples(w)}. Editing Grid density clears it.`}
           </small>
         ),
         selectedOutput >= 0 && outputs[selectedOutput].unavailableReason && (

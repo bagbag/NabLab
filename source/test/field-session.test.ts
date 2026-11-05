@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { FieldDocument } from '../model/field-document';
 import type { FieldOutputDescriptor } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
-import { squareLattice } from '../model/lattice';
 import { FieldSession } from '../runtime/field-session';
 import type { FieldSessionReply, FieldSessionRequest } from '../runtime/field-session-protocol';
 import type { FieldGpuPoint } from '../runtime/field-webgpu-queries';
@@ -96,7 +95,7 @@ function descriptor(output: { object: string; kind: 'scalar'; output: 'value' })
     ref: output,
     units: 'dimensionless',
     evaluation: 'sampled',
-    lattice: { id: 7, ...squareLattice(17) },
+    lattice: { id: 7, h: 1 / (17 - 1) },
     reconstruction: { kind: 'component-bilinear', components: 1 },
     outside: 'unavailable',
     validity: 'finite',

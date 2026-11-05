@@ -38,19 +38,10 @@ describe('shared native GPU field sampling contract', () => {
       FIELD_GPU_SAMPLING_PROJECTION.native,
     ]);
 
-    // Independent calculation: the grid spans 7 steps of 0.25 from (-0.75, 1.25), so unit u = (world - origin) / 1.75.
-    const scale = 1 / (7 * 0.25);
+    // World to node index: (world - i0 * h) / h per axis.
     const floats = new Float32Array(prepared.uniformWords.buffer);
-    expect(Array.from(floats.slice(8, 16))).toEqual([
-      Math.fround(scale),
-      0,
-      Math.fround(0.75 * scale),
-      0,
-      0,
-      Math.fround(scale),
-      Math.fround(-1.25 * scale),
-      0,
-    ]);
+    expect(Array.from(floats.slice(8, 16))).toEqual([4, 0, 3, 0, 0, 4, -5, 0]);
+    expect(prepared.uniformWords[5]).toBe(8);
   });
 
   it('maps native, complex projections and vector magnitude without changing native kind semantics', () => {
@@ -113,7 +104,7 @@ describe('shared native GPU field sampling contract', () => {
   });
 
   it('composes bounded query kernels around the shared sampling and accepted marching-squares WGSL', () => {
-    expect(FIELD_GPU_QUERY_LIMITS).toEqual({ points: 256, n: 1024, histogramSide: 64, histogramBins: 64 });
+    expect(FIELD_GPU_QUERY_LIMITS).toEqual({ points: 256, histogramSide: 64, histogramBins: 64 });
     expect(fieldGpuQueryWgsl.match(/struct FieldProgramSample/g)).toHaveLength(1);
     expect(fieldGpuQueryWgsl).toContain('fn ms_cell(');
     for (const entry of ['fg_inspectCell', 'fg_summaryFirst', 'fg_summaryReduce', 'fg_summaryHistogram']) {

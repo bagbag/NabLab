@@ -171,7 +171,7 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
     policyRevision: 0,
     geometryRevision: 1,
     points: Array.from({ length: 17 ** 2 }, (_, index) =>
-      nodeWorld(movedDescriptor.lattice, [index % 17, Math.floor(index / 17)]),
+      nodeWorld({ i0: 0, j0: 0, h: movedDescriptor.lattice.h }, [index % 17, Math.floor(index / 17)]),
     ),
   });
   if (movedCapture.kind !== 'samples') {
@@ -192,7 +192,7 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
     policyRevision: 0,
     geometryRevision: 1,
     points: Array.from({ length: 17 ** 2 }, (_, index) =>
-      nodeWorld(descriptor.lattice, [index % 17, Math.floor(index / 17)]),
+      nodeWorld({ i0: 0, j0: 0, h: descriptor.lattice.h }, [index % 17, Math.floor(index / 17)]),
     ),
   });
   if (editedCapture.kind !== 'samples') {

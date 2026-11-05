@@ -1,6 +1,7 @@
 import complexWgsl from '../../fields/complex-field.wgsl?raw';
 import orbitalWgsl from '../../fields/orbital.wgsl?raw';
-import type { FieldOutputDescriptor, FieldRef } from '../../model/field-output';
+import type { FieldRef } from '../../model/field-output';
+import type { Lattice } from '../../model/lattice';
 import type { FieldSession } from '../../runtime/field-session';
 import type {
   FieldGpuDirectRead,
@@ -68,7 +69,7 @@ export async function gather(
 
 /** World position of lattice node [column, row]. */
 export function nodeWorld(
-  { i0, j0, h }: Pick<FieldOutputDescriptor['lattice'], 'i0' | 'j0' | 'h'>,
+  { i0, j0, h }: Pick<Lattice, 'i0' | 'j0' | 'h'>,
   [column, row]: readonly [number, number],
 ): [number, number] {
   return [Math.fround((i0 + column) * h), Math.fround((j0 + row) * h)];

@@ -10,7 +10,7 @@ import {
   type ScalarFieldObject,
 } from '../../model/field-document';
 import type { FieldRef, ScalarSelection, VelocitySelection } from '../../model/field-output';
-import { latticeUnitFrame, squareLattice, type Lattice } from '../../model/lattice';
+import { squareLattice, type Lattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { fieldPalette } from '../../palettes';
 import {
@@ -47,7 +47,9 @@ export async function paintedScalar(
   lattice: Lattice = squareLattice(2),
   gain = 1,
 ): Promise<AnalyticField> {
-  const frame = latticeUnitFrame(lattice);
+  // The paint covers the lattice's extent.
+  const size = (lattice.nx - 1) * lattice.h,
+    frame = { x: lattice.i0 * lattice.h + size / 2, y: lattice.j0 * lattice.h + size / 2, size, rotation: 0 };
   const evaluator = createFieldWebGpu(context),
     inputs = createFieldWebGpuInputs(context);
   const paint: ScalarFieldObject = {

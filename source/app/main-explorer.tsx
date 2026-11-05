@@ -12,6 +12,7 @@ import type { FieldSessionOutput } from '../runtime/field-session-protocol';
 import { formatSampleValue } from '../visuals';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
+import { check } from './control-fields';
 import { useExplorerHotkeys } from './explorer-hotkeys';
 import { ExplorerShell, SceneTitle, useToast, XRayEngineSection, type DrawerTab } from './explorer-shell';
 import { FieldPanel } from './field-panel';
@@ -489,12 +490,20 @@ function MainExplorer({
                     · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
                   </p>
                   <p>
-                    Cell {cell.cell.join(', ')} · case {cell.observation.code}
-                    {' · threshold '}
-                    {formatSampleValue(cell.threshold)}
+                    {cell.observation.offScreen ? (
+                      `Cell ${cell.cell.join(', ')} is off-screen`
+                    ) : (
+                      <>
+                        Cell {cell.cell.join(', ')} · case {cell.observation.code}
+                        {' · threshold '}
+                        {formatSampleValue(cell.threshold)}
+                      </>
+                    )}
                   </p>
                   <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
-                  <p>{cell.observation.segmentCount} contour segments</p>
+                  <p>
+                    {cell.observation.offScreen ? '' : `${cell.observation.segmentCount} contour segments`}
+                  </p>
                 </div>
               ) : (
                 <p>Select a cell.</p>
@@ -523,6 +532,12 @@ function MainExplorer({
             </section>
           )}
           <XRayEngineSection>
+            {check(
+              'Fix grid to zoom 1 area',
+              workspace.fixedGrid === true,
+              (value) => controller.handle({ kind: 'fixed-grid', value }),
+              busy,
+            )}
             <SplitViewControls
               primary={primary}
               comparison={workspace.modes[workspace.experiments.active].comparison}

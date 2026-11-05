@@ -27,6 +27,7 @@ import {
   withKeepCurrentLook,
   withLookSettings,
   withPlaying,
+  withFixedGrid,
   withPreferredAnalysisSamples,
   withSelectedOutput,
   withSpeed,
@@ -2344,6 +2345,9 @@ export class MainController {
         return;
       case 'analysis-samples':
         this.updateWorkspace(withPreferredAnalysisSamples(w, intent.samples));
+        return;
+      case 'fixed-grid':
+        this.updateWorkspace(withFixedGrid(w, intent.value));
         return;
       case 'edit-handles':
         this.updateWorkspace(withEditHandles(w, intent.value));

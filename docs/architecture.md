@@ -31,8 +31,13 @@ code until each step lands.
   toggle in the X-ray Engine section fixes the range to the area zoom 1 shows in the current window, so
   resizing moves only where the grid ends, never a value (fx-re4.7). Past a budget of about 2 million cells,
   cell size doubles in whole steps (budget fx-re4.6; doubling is a lead working choice). The range is runtime
-  state derived in the worker, never saved; only density and mode persist. Design validation-pending:
-  [review, addendum](history/field-explorer-v2-renderer-review.md).
+  state derived in the worker, never saved; only density and mode (`fixedGrid: true`) persist. Implemented
+  (fx-igw): `model/analysis-lattice.ts` gives `{i0,j0,nx,ny,h}`, a node sits at world `((i0+x)h, (j0+y)h)`,
+  and the worker re-plans at the top of `draw()` when the view moves the range, without re-uploading inputs or
+  re-running custom JS. The published descriptor is `{id,h}` and changes only with the density step. Cells are
+  addressed by signed absolute index in the density's own step; a cell off the grid reads as off-screen.
+  Statistics keep their own fixed 64 by 64 grid. Review:
+  [addendum](history/field-explorer-v2-renderer-review.md).
 - **One update path** (fx-3ol). A playing or edited view never waits on the GPU, because Firefox answers GPU
   completion on a fixed 100 ms timer. The CPU admits what it can know: document validity, compile, descriptor
   limits and custom values it computed itself. Nothing checks numeric values (fx-i9w): a huge value simply
@@ -163,9 +168,10 @@ code until each step lands.
   only when measured, not arbitrary round-trip or allocation limits or new benchmark infrastructure.
 - **Wasm and higher-bit storage** have no active task; reconsider only for a demonstrated visual, memory or
   performance problem.
-- **Superseded:** the N by N analysis lattice and the Painted/Living branch contract below once paint becomes
-  a layer. Both still describe the code until those phases land. The square view and zoom-at-least-1 are gone:
-  zoom runs 0.25 to 32 and the camera center stays within 64 of the origin (`model/view-transform.ts`).
+- **Superseded:** the Painted/Living branch contract below once paint becomes a layer. It still describes the
+  code until that phase lands. The N by N analysis lattice is gone (fx-igw). The square view and
+  zoom-at-least-1 are gone: zoom runs 0.25 to 32 and the camera center stays within 64 of the origin
+  (`model/view-transform.ts`).
 
 ## Ownership
 
@@ -409,7 +415,8 @@ restore saved preference/override subject to later user intent; v1 sample counts
 guessing a scene identity. Analysis changes never alter painted data, solver layout or tracer integration.
 
 Cross-family observations also identify their output/projection and a session-unique lattice id, which changes
-when effective geometry changes even at the same field generation. Pending batches and caches must match all
+when the density step changes, even at the same field generation. A pan, zoom or resize moves the grid's
+origin and extent but not the id, because no node changes its value. Pending batches and caches must match all
 three. Probe histories reset on output/projection, units, reconstruction, relevant geometry or lattice
 changes. Cell inspection borrows threshold/ambiguity only from an accepted scalar view of the same output, or
 receives them explicitly; a phase-density view supplies none. These are integration requirements, not claims
@@ -423,15 +430,15 @@ time continues. For the first unpublished Flow consumer, tracers attach to their
 visibility remains separate from enabled physics. Independently bound particle consumers remain later
 integration work.
 
-Sample-value text uses a separate pointer-transparent Canvas2D presenter and the shared legacy integer-index
-selection. The existing execution pump reads the field directly at the world positions of the readable lattice
-nodes, at most256 per request, and publishes the finite observation atomically for one committed generation.
-Each nonempty batch packs into one small GPU target/readback; empty queries allocate/read nothing. Simulation
-waits until that set finishes; interactive probes and newer edits retain priority between batches. Scene,
-geometry, visibility and generation changes discard partial reads. A paused rejected edit restores a missing
-read of the retained field; failed gathers pause without an automatic retry loop. Recipes keep optional values
-visibility, defaulting old files off. Font spacing and clipped absolute anchors are display rules; returned
-Float32 values are not rounded.
+Sample-value text uses a separate pointer-transparent Canvas2D presenter. Labels sit on absolute multiples of
+a pixel-spaced stride, so a pan moves them and never reassigns them. The existing execution pump reads the
+field directly at the world positions of the labelled nodes, at most256 per request, and publishes the finite
+observation atomically for one committed generation. Each nonempty batch packs into one small GPU
+target/readback; empty queries allocate/read nothing. Simulation waits until that set finishes; interactive
+probes and newer edits retain priority between batches. Scene, geometry, visibility and generation changes
+discard partial reads. A paused rejected edit restores a missing read of the retained field; failed gathers
+pause without an automatic retry loop. Recipes keep optional values visibility, defaulting old files off. Font
+spacing and clipped absolute anchors are display rules; returned Float32 values are not rounded.
 
 Compare views reuse one committed field and execution state. Resize/DPR changes rendering resources rather
 than solver layout. Timings distinguish CPU submission, GPU execution, field commits and actual presentation;

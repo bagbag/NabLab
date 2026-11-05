@@ -201,7 +201,7 @@ test('every drawer tab holds its controls and none is left empty', async () => {
     ['Layers', 'Relief'],
     ['Layers', 'Bloom'],
     ['Layers', 'Sample values'],
-    ['Field', 'Analysis samples'],
+    ['Field', 'Grid density'],
     ['Field', 'Threshold range'],
   ]) {
     expect(

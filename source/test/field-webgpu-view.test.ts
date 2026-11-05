@@ -153,9 +153,9 @@ test('whole-buffer odd root offset is packed in sample records, never rounded to
     prepareFieldView(root, request()).sampling.uniformWords,
   );
   const f = new Float32Array(transformed.parameters);
-  expect(f[36]).toBeCloseTo(0.7, 6);
+  expect(f[36]).toBeCloseTo(0.35, 6);
   expect(f[38]).toBeCloseTo(0.7, 6);
-  expect(f[41]).toBeCloseTo(0.7, 6);
+  expect(f[41]).toBeCloseTo(0.35, 6);
   expect(f[42]).toBeCloseTo(1.05, 6);
   expect(transformed.geometryKey).not.toBe(prepareFieldView(root, request()).geometryKey);
 });

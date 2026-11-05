@@ -1,5 +1,3 @@
-import type { Lattice } from './lattice';
-
 export type ComplexProjection =
   | Readonly<{ kind: 'density' | 'phase' }>
   | Readonly<{ kind: 'signed-amplitude'; referencePhase: number }>;
@@ -14,7 +12,8 @@ export type FieldRef<S extends FieldSelection = FieldSelection> = S & Readonly<{
 export type AmplitudeUnit = 'dimensionless' | 'a0^-3/2';
 export type ScalarUnit = 'dimensionless' | 'a0^-3/2' | 'a0^-3' | 'radian' | 'world/scene-second';
 
-export type FieldLattice = Lattice & Readonly<{ id: number }>;
+/** The density's cell step in world units, and an id that changes only when it does; the grid's range is not published. */
+export type FieldLattice = Readonly<{ id: number; h: number }>;
 export type FieldReconstruction =
   | Readonly<{ kind: 'component-bilinear'; components: 1 | 2 }>
   | Readonly<{

@@ -1,10 +1,10 @@
 struct FieldGpuSamplingConfig {
   base: u32,
-  n: u32,
+  nx: u32,
   nativeKind: u32,
   projection: u32,
   referencePhase: f32,
-  _pad0: u32,
+  ny: u32,
   _pad1: u32,
   _pad2: u32,
   worldToLatticeX: vec4<f32>,
@@ -36,7 +36,7 @@ fn fg_finite2(value: vec2<f32>) -> bool { return all(abs(value) <= vec2<f32>(FG_
 
 fn fg_native_sample(index: u32, config: FieldGpuSamplingConfig) -> FieldProgramSample {
   let kind = fg_output_kind(config);
-  if (index >= config.n * config.n) { return fg_unavailable(kind); }
+  if (index >= config.nx * config.ny) { return fg_unavailable(kind); }
   let sample = fp_samples[config.base + index];
   if (sample.kind != config.nativeKind || (sample.flags & ~FG_FLAG_NATIVE_VALID) != 0u) {
     return fg_unavailable(kind);
@@ -87,16 +87,18 @@ fn fg_lattice_projected(index: u32, config: FieldGpuSamplingConfig) -> FieldProg
 fn fg_bilinear_components(world: vec2<f32>, config: FieldGpuSamplingConfig) -> FieldProgramSample {
   let outputKind = fg_output_kind(config);
   let homogeneous = vec3<f32>(world, 1.0);
-  let uv = vec2<f32>(dot(config.worldToLatticeX.xyz, homogeneous), dot(config.worldToLatticeY.xyz, homogeneous));
-  if (!fg_finite2(uv)) { return fg_unavailable(outputKind); }
-  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return fg_unavailable(outputKind); }
-  let position = uv * f32(config.n - 1u);
-  let cell = min(vec2<u32>(floor(position)), vec2<u32>(config.n - 2u));
+  let raw = vec2<f32>(dot(config.worldToLatticeX.xyz, homogeneous), dot(config.worldToLatticeY.xyz, homogeneous));
+  if (!fg_finite2(raw)) { return fg_unavailable(outputKind); }
+  // A thousandth of a cell of slack keeps the far nodes, whose index the Float32 transform rounds past the edge.
+  let last = vec2<f32>(f32(config.nx - 1u), f32(config.ny - 1u));
+  if (any(raw < vec2<f32>(-0.001)) || any(raw > last + vec2<f32>(0.001))) { return fg_unavailable(outputKind); }
+  let position = clamp(raw, vec2<f32>(0.0), last);
+  let cell = min(vec2<u32>(floor(position)), vec2<u32>(config.nx - 2u, config.ny - 2u));
   let fraction = position - vec2<f32>(cell);
-  let topLeft = fg_native_sample(cell.y * config.n + cell.x, config);
-  let topRight = fg_native_sample(cell.y * config.n + cell.x + 1u, config);
-  let bottomLeft = fg_native_sample((cell.y + 1u) * config.n + cell.x, config);
-  let bottomRight = fg_native_sample((cell.y + 1u) * config.n + cell.x + 1u, config);
+  let topLeft = fg_native_sample(cell.y * config.nx + cell.x, config);
+  let topRight = fg_native_sample(cell.y * config.nx + cell.x + 1u, config);
+  let bottomLeft = fg_native_sample((cell.y + 1u) * config.nx + cell.x, config);
+  let bottomRight = fg_native_sample((cell.y + 1u) * config.nx + cell.x + 1u, config);
   if ((topLeft.flags & FG_FLAG_NATIVE_VALID) == 0u || (topRight.flags & FG_FLAG_NATIVE_VALID) == 0u
       || (bottomLeft.flags & FG_FLAG_NATIVE_VALID) == 0u || (bottomRight.flags & FG_FLAG_NATIVE_VALID) == 0u) {
     return fg_unavailable(outputKind);

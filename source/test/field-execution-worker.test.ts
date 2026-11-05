@@ -770,7 +770,6 @@ test('Source colors draws both views with the field parameter and input loans', 
       kind: 'workspace',
       workspace: {
         ...workspace,
-        camera: { x: 0.4, y: 0.6, zoom: 1.5 },
         modes: { ...workspace.modes, living: { ...workspace.modes.living, look: recoloredLook } },
       },
     },

@@ -34,10 +34,12 @@ vi.mock('../runtime/webgpu-context', async () =>
 vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {
     const spans = new Map<number, unknown>();
+    let roots: any[] = [];
     return {
       stats: { parameterUploadBytes: 0, liveBuffers: 0 },
       async evaluate(preparation: any) {
         render.preparation = preparation;
+        roots = preparation.roots ?? [];
         render.events.push('field-evaluate');
         spans.clear();
       },
@@ -47,7 +49,7 @@ vi.mock('../runtime/field-webgpu', () => ({
       output(rootIndex: number) {
         let span = spans.get(rootIndex);
         if (!span) {
-          span = { rootIndex, sampleOffset: rootIndex * 4 };
+          span = { rootIndex, sampleOffset: rootIndex * 4, lattice: roots[rootIndex]?.lattice };
           spans.set(rootIndex, span);
         }
         return span;
@@ -478,7 +480,7 @@ test('acknowledgements and same-frame view loans continue while one copied contr
   expect(render.events).not.toContain('controls-copy');
   for (const staged of render.stages) {
     // Auto is measured on the statistics root (the first), while the view reads its own.
-    expect(staged.request.scalarFrame.input.root).toEqual({ rootIndex: 0, sampleOffset: 0 });
+    expect(staged.request.scalarFrame.input.root).toMatchObject({ rootIndex: 0, sampleOffset: 0 });
     expect(staged.root).not.toBe(staged.request.scalarFrame.input.root);
     expect(staged.request.scalarFrame.identity.generation.tick).toBeGreaterThan(0);
   }

@@ -26,7 +26,6 @@ import type { WebGpuContext } from './webgpu-context';
 
 export const FIELD_GPU_QUERY_LIMITS = Object.freeze({
   points: 256,
-  n: 1024,
   histogramSide: 64,
   histogramBins: 64,
 });
@@ -80,8 +79,8 @@ fn fg_reduceLocal(lane: u32) {
 
 @compute @workgroup_size(1)
 fn fg_inspectCell() {
-  let n = fg_sampling.n;
-  if (fg_cellConfig.x >= n - 1u || fg_cellConfig.y >= n - 1u || (fg_sampling.projection == FG_PROJECTION_NATIVE
+  let n = fg_sampling.nx;
+  if (fg_cellConfig.x >= n - 1u || fg_cellConfig.y >= fg_sampling.ny - 1u || (fg_sampling.projection == FG_PROJECTION_NATIVE
       && fg_sampling.nativeKind != FG_KIND_SCALAR)) {
     fg_cellResult.header = vec4<u32>(0u, 0u, 0u, 0u);
     fg_cellResult.center = 0.0;
@@ -134,7 +133,7 @@ fn fg_summaryFirst(@builtin(local_invocation_id) local: vec3<u32>, @builtin(work
   var maximum = -FG_MAX_FINITE_F32;
   var validCount = 0u;
   var unavailableCount = 0u;
-  if (index < fg_sampling.n * fg_sampling.n) {
+  if (index < fg_sampling.nx * fg_sampling.ny) {
     let sample = fg_lattice_projected(index, fg_sampling);
     if ((sample.flags & FG_FLAG_NATIVE_VALID) == 0u || !fg_finite(sample.components.x)) { unavailableCount = 1u; }
     else { minimum = sample.components.x; maximum = sample.components.x; validCount = 1u; }
@@ -172,7 +171,7 @@ fn fg_summaryReduce(@builtin(local_invocation_id) local: vec3<u32>, @builtin(wor
 fn fg_summaryHistogram(@builtin(global_invocation_id) id: vec3<u32>) {
   let range = fg_summaryInputs[0];
   if (range.validCount == 0u) { return; }
-  let side = min(fg_sampling.n, 64u);
+  let side = min(fg_sampling.nx, 64u);
   let endpointCount = side * side;
   if (id.x >= endpointCount) { return; }
   let x = id.x % side;
@@ -180,10 +179,10 @@ fn fg_summaryHistogram(@builtin(global_invocation_id) id: vec3<u32>) {
   var latticeX = 0u;
   var latticeY = 0u;
   if (side > 1u) {
-    latticeX = u32(round(f32(x) * f32(fg_sampling.n - 1u) / f32(side - 1u)));
-    latticeY = u32(round(f32(y) * f32(fg_sampling.n - 1u) / f32(side - 1u)));
+    latticeX = u32(round(f32(x) * f32(fg_sampling.nx - 1u) / f32(side - 1u)));
+    latticeY = u32(round(f32(y) * f32(fg_sampling.ny - 1u) / f32(side - 1u)));
   }
-  let sample = fg_lattice_projected(latticeY * fg_sampling.n + latticeX, fg_sampling);
+  let sample = fg_lattice_projected(latticeY * fg_sampling.nx + latticeX, fg_sampling);
   if ((sample.flags & FG_FLAG_NATIVE_VALID) == 0u) { return; }
   var bin = 0u;
   if (range.maximum > range.minimum) {
@@ -358,6 +357,8 @@ export type FieldGpuQueryStats = Readonly<{
 }>;
 export type FieldGpuCellObservation = Readonly<{
   available: boolean;
+  /** The named cell lies outside the grid the view currently spans. */
+  offScreen?: true;
   code?: number;
   center?: number;
   connectHigh?: boolean;
@@ -1304,7 +1305,12 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     if (
       !Array.isArray(cell) ||
       cell.length !== 2 ||
-      !cell.every((value) => Number.isInteger(value) && value >= 0 && value < input.root.lattice.nx - 1) ||
+      !cell.every(
+        (value, axis) =>
+          Number.isInteger(value) &&
+          value >= 0 &&
+          value < (axis ? input.root.lattice.ny : input.root.lattice.nx) - 1,
+      ) ||
       !policy ||
       typeof policy !== 'object' ||
       !['center', 'high', 'low'].includes(policy.ambiguity)

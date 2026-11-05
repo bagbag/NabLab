@@ -15,7 +15,6 @@ import {
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
 import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
-import { latticeUnitFrame } from '../model/lattice';
 import { complexComputeWgsl } from './complex-compute';
 import { packComplexProducer } from './complex-plan';
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, fieldProgramSampleWgsl } from './field-gpu-layout';
@@ -420,8 +419,8 @@ fn fp_read(address:u32)->FpValue {
 fn fp_painted(world:vec2<f32>,base:u32)->FpValue {
   let local=fp_affine(world,base+2u);
   if(local.valid==0u) { return local; }
-  if(any(local.components<vec2<f32>(0.0))||any(local.components>vec2<f32>(1.0))) { return fp_unavailable(); }
-  let n=fp_u(base+1u); let p=local.components*f32(n-1u);
+  if(any(local.components<vec2<f32>(-1e-5))||any(local.components>vec2<f32>(1.00001))) { return fp_unavailable(); }
+  let n=fp_u(base+1u); let p=clamp(local.components,vec2<f32>(0.0),vec2<f32>(1.0))*f32(n-1u);
   let cell=min(vec2<u32>(floor(p)),vec2<u32>(n-2u)); let t=p-vec2<f32>(cell);
   let address=fp_u(base)+cell.y*n+cell.x;
   let a=fp_add(fp_modify(fp_read(address),1.0-t.x,0.0),fp_modify(fp_read(address+1u),t.x,0.0));
@@ -527,11 +526,15 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
   const jobBases = program.jobs.map((job) => {
     const root = program.roots[job.nativeRoot];
     const base = words.length;
-    words.uint(job.lattice.nx);
+    const { nx, ny, i0, j0, h } = job.lattice;
+    words.uint(nx);
     words.uint(job.invocationOffset);
     words.uint(job.invocationCount);
     words.uint(root.sampleOffset);
-    affine(words, latticeUnitFrame(job.lattice), false);
+    words.uint(ny);
+    words.uint(i0 >>> 0);
+    words.uint(j0 >>> 0);
+    words.float(h);
     return base;
   });
   return {
@@ -578,8 +581,8 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
     const kind = fieldGpuKindCode(root.nativeOutput.nativeKind);
     branches.push(`if(index>=fp_u(${base + 1}u)&&index-fp_u(${base + 1}u)<fp_u(${base + 2}u)) {
       let sample=index-fp_u(${base + 1}u); let n=fp_u(${base}u);
-      let q=vec2<f32>(f32(sample%n),f32(sample/n))/f32(n-1u);
-      let world=fp_affine(q,${base + 4}u);
+      let node=vec2<i32>(bitcast<i32>(fp_u(${base + 5}u))+i32(sample%n),bitcast<i32>(fp_u(${base + 6}u))+i32(sample/n));
+      let world=fp_pair(vec2<f32>(node)*fp_f(${base + 7}u));
       var value=world;
       if(world.valid!=0u) { value=fp_root${root.instruction}(world.components); }
       fieldOutputs[fp_u(${base + 3}u)+sample]=FieldProgramSample(value.components,value.valid*${FIELD_GPU_SAMPLE_ABI.nativeValid}u,${kind}u);

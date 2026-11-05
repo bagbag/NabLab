@@ -90,7 +90,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
       ref: output,
       units: 'dimensionless',
       evaluation: 'analytic',
-      lattice: { id: samples, ...squareLattice(samples) },
+      lattice: { id: samples, h: 1 / (samples - 1) },
       reconstruction: { kind: 'component-bilinear', components: 1 },
       outside: 'unavailable',
       validity: 'finite',

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { MainController, initialMainRecipe } from '../app/main-controller';
 import type { MainWorkspace } from '../model/field-workspace';
-import { squareLattice } from '../model/lattice';
 import type { ViewRaster } from '../model/view-transform';
 import type { FieldSessionOptions } from '../runtime/field-session';
 import type { FieldSessionCommit, FieldSubmittedView } from '../runtime/field-session-protocol';
@@ -37,7 +36,7 @@ function publication(): FieldSessionCommit {
           ref,
           units: 'dimensionless',
           evaluation: 'analytic',
-          lattice: { id: 17, ...squareLattice(17) },
+          lattice: { id: 17, h: 1 / (17 - 1) },
           reconstruction: { kind: 'component-bilinear', components: 1 },
           outside: 'unavailable',
           validity: 'finite',

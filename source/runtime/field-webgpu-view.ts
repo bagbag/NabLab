@@ -1,7 +1,6 @@
 import { bind, createBindGroupLayout, type Buffer as VgpuBuffer, type BufferUsageName } from 'vgpu/core';
 
 import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colors';
-import { compositionTransformPoint, compositionTransformVector } from '../composition';
 import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
 import querySamplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
@@ -23,7 +22,6 @@ import {
   type ArtContourMode,
   type ScalarOutputPolicy,
 } from '../model/field-workspace';
-import { latticeUnitFrame } from '../model/lattice';
 import {
   createViewTransform,
   packViewTransform,
@@ -82,11 +80,11 @@ export type FieldViewRequest = Readonly<{
   raster: ViewRaster;
 }>;
 
-export function fieldContourBudget(n: number) {
-  if (!Number.isInteger(n) || n < 2 || n > 1024) {
-    throw Error('Field view lattice must be 2–1024');
+export function fieldContourBudget(nx: number, ny = nx) {
+  if (!Number.isInteger(nx) || !Number.isInteger(ny) || nx < 2 || ny < 2) {
+    throw Error('Field view lattice needs at least 2 nodes per axis');
   }
-  const cells = (n - 1) ** 2,
+  const cells = (nx - 1) * (ny - 1),
     segments = 2 * cells;
   return { cells, segments, bytes: segments * 16, indirectBytes: 16, workgroups: Math.ceil(cells / 64) };
 }
@@ -122,8 +120,7 @@ function selection(ref: FieldRef): { selection: FieldSelectionShape; referencePh
 
 /** Pure planning only; reads metadata and authored controls, never GPU sample data. */
 export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest) {
-  const latticeFrame = latticeUnitFrame(root.lattice);
-  const budget = fieldContourBudget(root.lattice.nx);
+  const budget = fieldContourBudget(root.lattice.nx, root.lattice.ny);
   if (
     !Number.isSafeInteger(root.sampleOffset) ||
     root.sampleOffset < 0 ||
@@ -347,10 +344,9 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   );
   f.set([16 / 255, 23 / 255, 37 / 255, 1], 28);
   f.set([117 / 255, 241 / 255, 209 / 255, 1], 32);
-  const p = compositionTransformPoint(latticeFrame, 0, 0),
-    dx = compositionTransformVector(latticeFrame, 1, 0),
-    dy = compositionTransformVector(latticeFrame, 0, 1);
-  f.set([dx.x, dy.x, p.x, 0, dx.y, dy.y, p.y, 0].map(float), 36);
+  // Node index to world.
+  const { i0, j0, h } = root.lattice;
+  f.set([h, 0, i0 * h, 0, 0, h, j0 * h, 0].map(float), 36);
   // Encoded cyclic palette, then the palette in linear for art to interpolate.
   const lut = new Float32Array(512 * 4),
     cyclic = fieldPalette('twilight').rgba;

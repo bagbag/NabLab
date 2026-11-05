@@ -4,7 +4,6 @@ import { initialMainRecipe, MainController } from '../app/main-controller';
 import type { FieldDocument } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
-import { squareLattice } from '../model/lattice';
 import type { FieldSessionOptions } from '../runtime/field-session';
 import type { FieldSessionCommit, FieldSessionOutput } from '../runtime/field-session-protocol';
 import { createSpatialState } from '../runtime/spatial-state';
@@ -29,7 +28,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
         ref: output,
         units: 'dimensionless',
         evaluation: 'analytic',
-        lattice: { id: samples, ...squareLattice(samples) },
+        lattice: { id: samples, h: 1 / (samples - 1) },
         reconstruction: { kind: 'component-bilinear', components: 1 },
         outside: 'unavailable',
         validity: 'finite',

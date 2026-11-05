@@ -115,6 +115,7 @@ export class ValueLabelCoordinator {
     const plan = planSampleValues({
       descriptor: output.descriptor,
       view: presented.view,
+      fixed: workspace.fixedGrid === true,
       ...(numericBounds ? { numericBounds } : {}),
       measureText: this.measure,
     });

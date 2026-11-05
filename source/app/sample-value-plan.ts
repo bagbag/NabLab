@@ -1,20 +1,21 @@
-import { compositionTransformPoint, inverseCompositionFrame, validateCompositionFrame } from '../composition';
+import { analysisLattice } from '../model/analysis-lattice';
 import { fieldRefKey, validateFieldRef, type FieldOutputDescriptor } from '../model/field-output';
-import { latticeUnitFrame } from '../model/lattice';
-import { planScalarValuePoints, type ScalarValuePoint } from '../model/scalar-values';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
-import { formatSampleValue, scalarValueIndices } from '../visuals';
+import { formatSampleValue } from '../visuals';
 
 export type SampleValuePlanRequest = Readonly<{
   descriptor: FieldOutputDescriptor;
   view: ViewTransform;
+  /** The grid is the fixed rectangle, which ends the labels. */
+  fixed: boolean;
   numericBounds?: Readonly<{ min: number; max: number }>;
   /** CSS-pixel width measured with the overlay's 12px system-ui font. */
   measureText: (text: string) => number;
 }>;
+export type ScalarValuePoint = readonly [number, number];
 export type SampleValuePlan = Readonly<{
   geometryKey: string;
-  /** Integer lattice addresses of the labelled nodes. */
+  /** Absolute node addresses of the labelled nodes, in the density's own step. */
   points: readonly ScalarValuePoint[];
   /** World positions of those nodes, which is where the labels read the field. */
   worldPoints: readonly ScalarValuePoint[];
@@ -25,6 +26,7 @@ export type SampleValuePlan = Readonly<{
 export function planSampleValues({
   descriptor,
   view,
+  fixed,
   numericBounds,
   measureText,
 }: SampleValuePlanRequest): SampleValuePlan | undefined {
@@ -32,11 +34,9 @@ export function planSampleValues({
   if (descriptor.ref.kind !== 'scalar') {
     return undefined;
   }
-  const { id, nx: samples } = descriptor.lattice;
-  const frame = latticeUnitFrame(descriptor.lattice);
-  validateCompositionFrame(frame);
-  if (!Number.isSafeInteger(id) || id < 0) {
-    throw Error('Value labels require a valid lattice id');
+  const { id, h } = descriptor.lattice;
+  if (!Number.isSafeInteger(id) || id < 0 || !(h > 0) || !Number.isFinite(h)) {
+    throw Error('Value labels require a valid lattice id and step');
   }
   if (
     numericBounds &&
@@ -57,51 +57,47 @@ export function planSampleValues({
   }
   const spacing = Math.max(40, measuredWidth + 4);
   const { cssWidth, cssHeight } = view.raster;
-  const step = (frame.size * view.pixelsPerWorld) / (samples - 1);
-  const stride = Math.max(1, Math.ceil(spacing / step));
-  const left = 0,
-    right = cssWidth;
-  const top = 0,
-    bottom = cssHeight;
-  const inverse = inverseCompositionFrame(frame);
-  const corners = [
-    { x: left, y: top },
-    { x: right, y: top },
-    { x: left, y: bottom },
-    { x: right, y: bottom },
-  ].map((css) => {
-    const world = viewCssToWorld(view, css);
-    return compositionTransformPoint(inverse, world.x, world.y);
+  // Labels sit on absolute multiples of the stride, so panning moves them and never reassigns them.
+  const stride = Math.max(1, Math.ceil(spacing / (h * view.pixelsPerWorld)));
+  // Only nodes the analysis grid has: it ends at the fixed rectangle and may have doubled its step.
+  const range = analysisLattice(Math.round(1 / h) + 1, fixed, view.camera, [view.raster]),
+    k = Math.round(range.h / h);
+  const corners = [viewCssToWorld(view, { x: 0, y: 0 }), viewCssToWorld(view, { x: cssWidth, y: cssHeight })];
+  const [columns, rows] = (
+    [
+      ['x', range.i0, range.nx],
+      ['y', range.j0, range.ny],
+    ] as const
+  ).map(([axis, origin, count]) => {
+    const first = Math.max(origin * k, Math.ceil(Math.min(corners[0][axis], corners[1][axis]) / h)),
+      last = Math.min((origin + count - 1) * k, Math.floor(Math.max(corners[0][axis], corners[1][axis]) / h));
+    const indices: number[] = [];
+    for (let i = Math.ceil(first / stride) * stride; i <= last; i += stride) {
+      indices.push(i);
+    }
+    return indices;
   });
-  const [columns, rows] = (['x', 'y'] as const).map((axis) =>
-    scalarValueIndices(
-      Math.max(0, Math.ceil(Math.min(...corners.map((point) => point[axis])) * (samples - 1))),
-      Math.min(samples - 1, Math.floor(Math.max(...corners.map((point) => point[axis])) * (samples - 1))),
-      stride,
-    ),
-  );
   const points: ScalarValuePoint[] = [],
     worldPoints: ScalarValuePoint[] = [],
     positions: ViewPoint[] = [];
-  for (const point of planScalarValuePoints(samples, columns, rows)) {
-    const world = compositionTransformPoint(frame, point[0] / (samples - 1), point[1] / (samples - 1));
-    const css = viewWorldToCss(view, world);
-    if (css.x < left || css.x > right || css.y < top || css.y > bottom) {
-      continue;
+  for (const y of rows) {
+    for (const x of columns) {
+      const world = { x: x * h, y: y * h };
+      const css = viewWorldToCss(view, world);
+      if (css.x < 0 || css.x > cssWidth || css.y < 0 || css.y > cssHeight) {
+        continue;
+      }
+      points.push([x, y]);
+      worldPoints.push([world.x, world.y]);
+      positions.push(css);
     }
-    points.push(point);
-    worldPoints.push([world.x, world.y]);
-    positions.push(css);
   }
   return {
     geometryKey: JSON.stringify([
       fieldRefKey(descriptor.ref),
       id,
-      samples,
-      frame.x,
-      frame.y,
-      frame.size,
-      frame.rotation,
+      h,
+      fixed,
       view.camera.x,
       view.camera.y,
       view.camera.zoom,
