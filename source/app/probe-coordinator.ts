@@ -452,7 +452,8 @@ export class ProbeCoordinator {
       this.cellGeometryRevision++;
       this.cell.value = null;
     }
-    const frame = JSON.stringify([commit.generation, key]);
+    // The grid follows the view, so whether the cell is on it depends on the camera too.
+    const frame = JSON.stringify([commit.generation, key, workspace.camera, workspace.fixedGrid]);
     if (frame !== this.cellFrame) {
       this.cellFrame = frame;
       this.pendingCell = request.cell;

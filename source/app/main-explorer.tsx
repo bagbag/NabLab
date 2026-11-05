@@ -489,21 +489,22 @@ function MainExplorer({
                       : 'Primary output'}{' '}
                     · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
                   </p>
-                  <p>
-                    {cell.observation.offScreen ? (
-                      `Cell ${cell.cell.join(', ')} is off-screen`
-                    ) : (
-                      <>
+                  {cell.observation.available ? (
+                    <>
+                      <p>
                         Cell {cell.cell.join(', ')} · case {cell.observation.code}
                         {' · threshold '}
                         {formatSampleValue(cell.threshold)}
-                      </>
-                    )}
-                  </p>
-                  <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
-                  <p>
-                    {cell.observation.offScreen ? '' : `${cell.observation.segmentCount} contour segments`}
-                  </p>
+                      </p>
+                      <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
+                      <p>{cell.observation.segmentCount} contour segments</p>
+                    </>
+                  ) : (
+                    <p>
+                      Cell {cell.cell.join(', ')}{' '}
+                      {cell.observation.offScreen ? 'is off-screen' : 'has no value here'}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p>Select a cell.</p>

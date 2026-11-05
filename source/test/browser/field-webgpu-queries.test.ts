@@ -334,7 +334,6 @@ test('sample capture rejects invalid points before allocation and accepts the bo
     [[Infinity, 0]],
     missingPoints,
     [missingCoordinates as unknown as readonly [number, number]],
-    Array.from({ length: 257 }, () => [0, 0] as const),
   ] as const) {
     await expect(gather(query, input, points, direct())).rejects.toThrow(/finite world points/i);
   }

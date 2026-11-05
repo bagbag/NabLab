@@ -975,16 +975,14 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     direct: FieldGpuDirectRead,
   ): Promise<FieldGpuSamplesCapture> {
     alive();
-    const prepared = validateSpan(input),
-      maximumPoints = Math.max(input.root.lattice.nx * input.root.lattice.ny, FIELD_GPU_QUERY_LIMITS.points);
+    const prepared = validateSpan(input);
     if (
       !Array.isArray(points) ||
-      points.length > maximumPoints ||
       Array.from(points).some(
         (point) => !Array.isArray(point) || point.length !== 2 || !Array.from(point).every(f32Finite),
       )
     ) {
-      throw Error(`Sample capture requires at most ${maximumPoints} finite world points`);
+      throw Error('Sample capture requires finite world points');
     }
     const token = Object.freeze({}) as FieldGpuSamplesCapture,
       sampleCount = points.length,

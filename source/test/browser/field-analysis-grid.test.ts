@@ -152,17 +152,25 @@ test('Auto statistics are the same after pan, zoom, resize and the mode toggle',
   const events: FieldSessionEvent[] = [],
     session = await setup(events),
     source = fixture();
+  const observations = () =>
+    events.flatMap((event) => (event.kind === 'scalar-controls' ? [event.observation] : []));
   await session.replace(source.document, source.workspace, false);
-  await session.setWorkspace({ ...source.workspace, camera: views[1] });
-  await session.setWorkspace({ ...withFixedGrid(source.workspace, true), camera: views[2] });
-  await session.resizeView('primary', 130.5, 70.25, 2);
-  await session.setWorkspace({ ...source.workspace, camera: views[0] });
-  const observations = events.flatMap((event) =>
-    event.kind === 'scalar-controls' ? [event.observation] : [],
-  );
-  expect(observations.length).toBeGreaterThan(0);
-  for (const observation of observations) {
-    expect(observation).toEqual(observations[0]);
+  await expect.poll(() => observations().length).toBeGreaterThan(0);
+  const first = observations().at(-1)!;
+  expect(first.statistics.validCount).toBe(64 ** 2);
+  // A move alone does not recompute Auto, so each stage steps the still scene to measure it afresh.
+  const stages: (() => Promise<unknown>)[] = [
+    () => session.setWorkspace({ ...source.workspace, camera: views[1] }),
+    () => session.setWorkspace({ ...withFixedGrid(source.workspace, true), camera: views[2] }),
+    () => session.resizeView('primary', 130.5, 70.25, 2),
+    () => session.setWorkspace({ ...source.workspace, camera: views[0] }),
+  ];
+  for (const stage of stages) {
+    await stage();
+    const seen = observations().length;
+    await session.advance(1);
+    await expect.poll(() => observations().length).toBeGreaterThan(seen);
+    expect(observations().at(-1)!.statistics).toEqual(first.statistics);
   }
 });
 
@@ -405,3 +413,46 @@ for (const [cell, camera] of [
     expect(controller.workspace.value.modes.living.inspectedCell?.cell).toEqual(cell);
   });
 }
+
+function inspecting(
+  cell: readonly [number, number],
+  camera: MainWorkspace['camera'],
+  active: 'living' | 'painted',
+) {
+  const base = initialMainRecipe().workspace,
+    mode = base.modes[active],
+    output = mode.primary.output;
+  if (output.kind !== 'scalar') {
+    throw Error('Scalar primary output expected');
+  }
+  return {
+    preferredAnalysisSamples: 64,
+    camera,
+    tool: 'inspect' as const,
+    experiments: { ...base.experiments, active },
+    modes: { ...base.modes, [active]: { ...mode, inspectedCell: { output, cell } } },
+  };
+}
+
+test('a paused inspector follows the camera: a cell panned into view reads, one panned out is off-screen', async () => {
+  const cell = [200, 200] as const;
+  // Cell 200 sits at world 3.17: off the grid at zoom 1 around the centre, on it once the camera moves there.
+  const controller = await mountApp(inspecting(cell, { x: 0.5, y: 0.5, zoom: 1 }, 'living'));
+  await expect.poll(() => controller.cell.value?.observation.offScreen).toBe(true);
+  const move = (x: number) =>
+    controller.setWorkspace({ ...controller.workspace.value, camera: { x, y: x, zoom: 1 } });
+  move(3.17);
+  await expect.poll(() => controller.cell.value?.observation).toMatchObject({ available: true });
+  expect(controller.cell.value!.observation.offScreen).toBeUndefined();
+  move(0.5);
+  await expect.poll(() => controller.cell.value?.observation.offScreen).toBe(true);
+});
+
+test('the inspector says so when the cell has no value, instead of printing undefined', async () => {
+  const controller = await mountApp(inspecting([-5, 3], { x: 0.5, y: 0.5, zoom: 0.25 }, 'painted'));
+  await expect.poll(() => controller.cell.value?.cell).toEqual([-5, 3]);
+  const text = () => host!.querySelector('[aria-label="Cell inspector"]')!.textContent!;
+  await expect.poll(text).toContain('Cell -5, 3');
+  expect(text()).not.toContain('undefined');
+  expect(text()).toContain('no value');
+});

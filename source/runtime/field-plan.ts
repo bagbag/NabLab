@@ -966,11 +966,9 @@ function shapeSelectionKind(selection: FieldSelectionShape): FieldNativeKind {
 function nativeRef(selection: FieldSelectionShape, object: string): FieldRef {
   return admittedRef(selection, object);
 }
-/** Four times the analysis budget; the analysis lattice itself keeps to the budget. */
-const MAX_LATTICE_CELLS = 2 ** 22;
 function validateLattice(lattice: Lattice, label: string): void {
   if (!validLattice(lattice)) {
-    throw Error(`${label} must be a Float32 grid of at least 2 nodes per axis and at most 4M cells`);
+    throw Error(`${label} must be a Float32 grid of at least 2 nodes per axis`);
   }
 }
 function validLattice(lattice: unknown): lattice is Lattice {
@@ -982,7 +980,6 @@ function validLattice(lattice: unknown): lattice is Lattice {
     [i0, j0, nx, ny].every(Number.isSafeInteger) &&
     nx >= 2 &&
     ny >= 2 &&
-    nx * ny <= MAX_LATTICE_CELLS &&
     Number.isFinite(h) &&
     Math.fround(h) > 0 &&
     [i0 * h, j0 * h, (i0 + nx) * h, (j0 + ny) * h].every((value) => Number.isFinite(Math.fround(value)))
