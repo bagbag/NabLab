@@ -161,7 +161,6 @@ test('scalar and aggregate edits preserve precision, only requested properties, 
   expect(group.aggregate.offset).toBe(-0.9876543210987654);
   expect(result.document.root.children[0]).toBe(painted);
   expect(result.document.root.children[1]).not.toBe(living);
-  expect(result.changedIds).toEqual(['scalar-a', 'scalar-b', 'scalar']);
   expect(result.recompileIds).toEqual([]);
   expect(result.revalidateAggregateIds).toEqual(['scalar']);
 });
@@ -229,7 +228,6 @@ test('spatial transform edits assign exact frame and path centers with a deep ex
     wander: { cx: 0.8765432109876543, cy: 0.2222222222222222, inner: 0.05, outer: 0.2, rate: 0.8 },
   });
   expect(result.spatialTargets).toEqual(['scalar-a']);
-  expect(result.changedIds).toEqual(['scalar-a']);
   expect(result.recompileIds).toEqual([]);
   expect(result.inverse).toEqual([
     {
@@ -259,7 +257,6 @@ test('valid spatial no-ops report explicit targets without changing the document
   ]);
   expect(result.document).toBe(document);
   expect(result.spatialTargets).toEqual(['scalar-a']);
-  expect(result.changedIds).toEqual([]);
   expect(result.inverse).toEqual([]);
 });
 
@@ -268,7 +265,6 @@ test('spatial edits can target content groups and protect retained document/expe
   const result = applyFieldEdits(document, [
     { kind: 'patch-spatial-transform', target: 'scalar', patch: { frame: { rotation: 0.25 } } },
   ]);
-  expect(result.changedIds).toEqual(['scalar']);
   expect(result.revalidateAggregateIds).toEqual(['scalar']);
   for (const target of ['root', 'paint', 'living-branch']) {
     expect(() =>
@@ -513,7 +509,6 @@ test('rename changes only display metadata and supports undo/redo without changi
   expect(after.initialVelocity).toBe(before.initialVelocity);
   expect(after.motion).toBe(before.motion);
   expect({ ...after, name: before.name }).toStrictEqual(before);
-  expect(renamed.changedIds).toEqual(['scalar-a']);
   expect(renamed.recompileIds).toEqual([]);
   expect(renamed.revalidateAggregateIds).toEqual([]);
   expect(renamed.customCodeStagedIds).toEqual([]);
@@ -1083,7 +1078,6 @@ test('remove captures subtree ids, authored ordinal, and explicit parent child o
   const removed = applyFieldEdits(withSelection, [{ kind: 'remove-object', target: 'scalar-a' }]);
   expect(removed.addedIds).toEqual([]);
   expect(removed.removedIds).toEqual(['scalar-a']);
-  expect(removed.changedIds).not.toContain('scalar-a');
   expect(removed.inverse).toEqual([
     {
       kind: 'insert-object',
@@ -1172,7 +1166,6 @@ test('an inserted object removed later in the same batch is absent from final to
     ]);
   expect(result.addedIds).toEqual([]);
   expect(result.removedIds).toEqual([]);
-  expect(result.changedIds).not.toContain(object.id);
   expect(result.recompileIds).not.toContain(object.id);
   expect(result.inverse.map(({ kind }) => kind)).toEqual(['insert-object', 'remove-object']);
   expect(applyFieldEdits(result.document, result.inverse).document).toStrictEqual(document);

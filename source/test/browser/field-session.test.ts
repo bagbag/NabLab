@@ -8,7 +8,7 @@ import { convertSceneDefinition } from '../../model/scene-document';
 import { CustomInputSupervisor } from '../../runtime/custom-supervisor';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
 import { createScene } from '../../scenes';
-import { observeCell, observeSamples } from '../fixtures/observe';
+import { nodeWorld, observeCell, observeSamples } from '../fixtures/observe';
 
 const sessions: FieldSession[] = [];
 afterEach(() => {
@@ -124,17 +124,6 @@ test('experiment activation and its first edit publish together without losing t
     expect.closeTo(0.731, 6),
     expect.closeTo(0.731, 6),
   ]);
-  const nodes = await observeSamples(
-    session,
-    output.ref,
-    output.lattice.id,
-    [
-      [0, 0],
-      [output.lattice.samples - 1, 0],
-    ],
-    'lattice',
-  );
-  expect(nodes.samples).toEqual(values.samples);
   await expect(
     session.edit(
       [
@@ -176,12 +165,13 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   const movedDescriptor = moved.outputs[0].descriptor;
   const movedCapture = await session.observe({
     kind: 'samples',
-    coordinates: 'lattice',
     output: movedDescriptor.ref,
     latticeId: movedDescriptor.lattice.id,
     policyRevision: 0,
     geometryRevision: 1,
-    points: Array.from({ length: 17 ** 2 }, (_, index) => [index % 17, Math.floor(index / 17)] as const),
+    points: Array.from({ length: 17 ** 2 }, (_, index) =>
+      nodeWorld(movedDescriptor.lattice, [index % 17, Math.floor(index / 17)]),
+    ),
   });
   if (movedCapture.kind !== 'samples') {
     throw Error('Expected the explicit moved-field sample capture');
@@ -196,12 +186,13 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   const descriptor = edited.outputs[0].descriptor;
   const editedCapture = await session.observe({
     kind: 'samples',
-    coordinates: 'lattice',
     output: descriptor.ref,
     latticeId: descriptor.lattice.id,
     policyRevision: 0,
     geometryRevision: 1,
-    points: Array.from({ length: 17 ** 2 }, (_, index) => [index % 17, Math.floor(index / 17)] as const),
+    points: Array.from({ length: 17 ** 2 }, (_, index) =>
+      nodeWorld(descriptor.lattice, [index % 17, Math.floor(index / 17)]),
+    ),
   });
   if (editedCapture.kind !== 'samples') {
     throw Error('Expected the explicit edited-field sample capture');
@@ -478,6 +469,37 @@ test('invalid exact history grants reject atomically and do not publish candidat
   await expect(session.edit(candidate, true)).resolves.toMatchObject({ kind: 'commit' });
 });
 
+test('a probe read between nodes and far outside the unit square is the true field value', async () => {
+  const session = await setup(),
+    source = fixture(true);
+  const phase = {
+    object: 'wave',
+    kind: 'scalar',
+    output: 'amplitude',
+    projection: { kind: 'phase' },
+  } as const;
+  const workspace: MainWorkspace = {
+    ...source.workspace,
+    probes: {
+      point: { output: phase, position: [0.5, 0.5] },
+      line: null,
+      recording: false,
+    },
+  };
+  const first = await session.replace(source.document, workspace, false);
+  const lattice = first.outputs.find((output) => output.descriptor.ref.object === 'wave')!.descriptor.lattice;
+  // The plane wave has wavenumber 2 along x and no dependence on y, so phase is 2 * (x - 0.5) at time 0.
+  const points = [
+    [0.5 + 0.0131, 0.5],
+    [1.7, -2.3],
+    [-0.9, 4.1],
+  ] as const;
+  const { samples } = await observeSamples(session, phase, lattice.id, points);
+  samples.forEach((sample, index) => {
+    expect(sample.nativeValid).toBe(true);
+    expect(sample.components[0]).toBeCloseTo(2 * (points[index][0] - 0.5), 4);
+  });
+});
 test('Flow state and complex projections share the worker publication clock', async () => {
   const session = await setup(),
     source = fixture(true);

@@ -257,7 +257,6 @@ test('a held whole-plan observation leaves native advances free and retains its 
   expect(c.committed.value?.generation.tick).toBe(2);
   expect(wire.observations[0]).toMatchObject({
     kind: 'samples',
-    coordinates: 'world',
     points: [[0.25, 0.75]],
   });
   expect(wire.maximum).toBe(1);
@@ -420,8 +419,8 @@ test('labels and measurements alternate one read slot while field updates keep c
   await vi.waitFor(() => expect(c.pointReading.value?.generation.tick).toBe(2));
   await vi.waitFor(() => expect(c.valueLabelCapture.value?.generation.tick).toBe(2));
   expect(
-    wire.observations.slice(0, 3).map((spec) => (spec.kind === 'samples' ? spec.coordinates : 'cell')),
-  ).toEqual(['world', 'lattice', 'world']);
+    wire.observations.slice(0, 3).map((spec) => (spec.kind === 'samples' ? spec.points.length > 65 : 'cell')),
+  ).toEqual([false, true, false]);
   expect(wire.maximum).toBe(1);
   expect(c.pointHistory.value).toEqual([]);
 });

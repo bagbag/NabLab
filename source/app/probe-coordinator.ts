@@ -564,7 +564,6 @@ export class ProbeCoordinator {
       } else {
         const captured = await host.observe({
           kind: 'samples',
-          coordinates: 'world',
           points: request!.points,
           output,
           latticeId: outputDescriptor.lattice.id,

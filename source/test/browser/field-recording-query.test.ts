@@ -6,6 +6,7 @@ import { FIELD_GPU_SAMPLE_ABI, type FieldGpuRootSpan } from '../../runtime/field
 import type { FieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
 import { createFieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+import { constantField } from '../fixtures/observe';
 
 const contexts: WebGpuContext[] = [],
   queries: FieldWebGpuQueries[] = [],
@@ -55,20 +56,14 @@ function scalarRoot(context: WebGpuContext): FieldGpuRootSpan {
   };
 }
 
-function writePointSample(context: WebGpuContext, root: FieldGpuRootSpan, sequence: number) {
-  const sample = new ArrayBuffer(FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
-    view = new DataView(sample),
-    offset = (root.sampleOffset + 4) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-    unavailable = sequence % 17 === 0 || sequence % 53 === 0;
-  view.setFloat32(0, sequence + 0.25, true);
-  view.setUint32(8, unavailable ? 0 : FIELD_GPU_SAMPLE_ABI.nativeValid, true);
-  view.setUint32(12, FIELD_GPU_SAMPLE_ABI.scalarKind, true);
-  context.device.gpu.queue.writeBuffer(root.buffer, offset, sample);
+function writePointSample(field: ReturnType<typeof constantField>, sequence: number) {
+  field.set([sequence + 0.25, 0], sequence % 17 !== 0 && sequence % 53 !== 0);
 }
 
 test('ordered scalar ring wraps without drops and keeps mapped captures independent of live writes', async () => {
   const { context, query } = await setup(),
     root = scalarRoot(context),
+    field = constantField(context),
     input = { root, selection: { kind: 'scalar', output: 'value' } as const },
     ring = await query.createScalarRecordingRing(),
     prototype = Object.getPrototypeOf(root.buffer) as GPUBuffer,
@@ -78,8 +73,8 @@ test('ordered scalar ring wraps without drops and keeps mapped captures independ
     secondValues = Array.from({ length: 512 }, (_, index) => index + 300);
 
   for (const sequence of firstValues) {
-    writePointSample(context, root, sequence);
-    expect(await query.appendScalarRecordingPoint(ring, input, [1, 1], 'lattice')).toBe(true);
+    writePointSample(field, sequence);
+    expect(await query.appendScalarRecordingPoint(ring, input, [0.25, -3], field.direct)).toBe(true);
   }
   expect(maps).not.toHaveBeenCalled();
   expect(query.stats.readbackBytes).toBe(0);
@@ -99,11 +94,11 @@ test('ordered scalar ring wraps without drops and keeps mapped captures independ
   const firstRead = query.readScalarRecordingCapture(firstCapture);
   await mapObserved;
   for (const sequence of secondValues) {
-    writePointSample(context, root, sequence);
-    expect(await query.appendScalarRecordingPoint(ring, input, [1, 1], 'lattice')).toBe(true);
+    writePointSample(field, sequence);
+    expect(await query.appendScalarRecordingPoint(ring, input, [0.25, -3], field.direct)).toBe(true);
   }
-  writePointSample(context, root, 812);
-  expect(await query.appendScalarRecordingPoint(ring, input, [1, 1], 'lattice')).toBe(false);
+  writePointSample(field, 812);
+  expect(await query.appendScalarRecordingPoint(ring, input, [0.25, -3], field.direct)).toBe(false);
   releaseMap();
 
   const first = await firstRead;
@@ -133,11 +128,12 @@ test('ordered scalar ring wraps without drops and keeps mapped captures independ
 test('recording capture map failure and adapter disposal release ring and staging resources', async () => {
   const { context, query } = await setup(),
     root = scalarRoot(context),
+    field = constantField(context),
     input = { root, selection: { kind: 'scalar', output: 'value' } as const },
     ring = await query.createScalarRecordingRing(),
     prototype = Object.getPrototypeOf(root.buffer) as GPUBuffer;
-  writePointSample(context, root, 4);
-  await query.appendScalarRecordingPoint(ring, input, [1, 1], 'lattice');
+  writePointSample(field, 4);
+  await query.appendScalarRecordingPoint(ring, input, [0.25, -3], field.direct);
   const capture = await query.captureScalarRecording(ring),
     original = prototype.mapAsync;
   vi.spyOn(prototype, 'mapAsync').mockImplementationOnce(function (this: GPUBuffer) {
@@ -146,8 +142,8 @@ test('recording capture map failure and adapter disposal release ring and stagin
   await expect(query.readScalarRecordingCapture(capture)).rejects.toThrow('injected recording map failure');
   expect(query.stats.liveBuffers).toBe(4);
 
-  writePointSample(context, root, 5);
-  await query.appendScalarRecordingPoint(ring, input, [1, 1], 'lattice');
+  writePointSample(field, 5);
+  await query.appendScalarRecordingPoint(ring, input, [0.25, -3], field.direct);
   const pending = await query.captureScalarRecording(ring);
   query.dispose();
   expect(query.stats.liveBuffers).toBe(0);

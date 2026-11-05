@@ -424,13 +424,14 @@ visibility remains separate from enabled physics. Independently bound particle c
 integration work.
 
 Sample-value text uses a separate pointer-transparent Canvas2D presenter and the shared legacy integer-index
-selection. The existing execution pump gathers only readable lattice addresses, at most256 per request, and
-publishes the finite observation atomically for one committed generation. Each nonempty batch packs into one
-small GPU target/readback; empty queries allocate/read nothing. Simulation waits until that set finishes;
-interactive probes and newer edits retain priority between batches. Scene, geometry, visibility and generation
-changes discard partial reads. A paused rejected edit restores a missing read of the retained field; failed
-gathers pause without an automatic retry loop. Recipes keep optional values visibility, defaulting old files
-off. Font spacing and clipped absolute anchors are display rules; returned Float32 values are not rounded.
+selection. The existing execution pump reads the field directly at the world positions of the readable lattice
+nodes, at most256 per request, and publishes the finite observation atomically for one committed generation.
+Each nonempty batch packs into one small GPU target/readback; empty queries allocate/read nothing. Simulation
+waits until that set finishes; interactive probes and newer edits retain priority between batches. Scene,
+geometry, visibility and generation changes discard partial reads. A paused rejected edit restores a missing
+read of the retained field; failed gathers pause without an automatic retry loop. Recipes keep optional values
+visibility, defaulting old files off. Font spacing and clipped absolute anchors are display rules; returned
+Float32 values are not rounded.
 
 Compare views reuse one committed field and execution state. Resize/DPR changes rendering resources rather
 than solver layout. Timings distinguish CPU submission, GPU execution, field commits and actual presentation;
@@ -482,14 +483,15 @@ gate. A newer import/scene choice supersedes a pending file read. Copying a link
 address unchanged and keeps a selectable link when clipboard access is unavailable. These links restore
 authored setup/workspace, not moving poses or evolved state.
 
-Scalar measurements use bounded generation-tagged lattice queries and explicitly named bilinear
-reconstruction. Each point/profile request asks for at most64 world positions and256 deduplicated lattice
-addresses; this small observation reconstruction is not a CPU field evaluator. Profiles are captured on
-request. Optional point recording observes each new committed field, retains at most512 samples and replaces
-the latest value on a same-time edit. Its plot updates while recording, on a short cadence whose readback cost
-is measured under `fx-69g`. View-only redraws do not record. Pending responses must match scene, geometry
-revision and committed generation. Workspace recipes optionally retain normalized point/line geometry and
-recording preference; histories/readings are transient. Legacy recipes without probes remain valid.
+Scalar measurements use bounded generation-tagged direct reads: one compute entry composed from the output's
+display code evaluates the field at each world position, so a value is exact between nodes and off the grid.
+Each point/profile request asks for at most64 world positions; cell inspection alone reads the grid. Profiles
+are captured on request. Optional point recording observes each new committed field, retains at most512
+samples and replaces the latest value on a same-time edit. Its plot updates while recording, on a short
+cadence whose readback cost is measured under `fx-69g`. View-only redraws do not record. Pending responses
+must match scene, geometry revision and committed generation. Workspace recipes optionally retain point/line
+geometry in world coordinates and recording preference; histories/readings are transient. Legacy recipes
+without probes remain valid.
 
 Probe presentation is scalar-valued. Raw complex-amplitude and raw velocity-vector references remain
 unsupported in the probe panel and must show an explicit unsupported status; do not silently choose a

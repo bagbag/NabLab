@@ -405,7 +405,7 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.scalarPolicies[0].bounds = { min: 1, max: 1 };
     },
     (c) => {
-      c.probes.point.position = [-0.1, 0.5];
+      c.probes.point.position = [NaN, 0.5];
     },
     (c) => {
       c.probes.line.end = [0];

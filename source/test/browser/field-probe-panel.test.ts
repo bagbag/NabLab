@@ -154,17 +154,20 @@ test('formats a captured unavailable point with its capture stamp and distinguis
   expect(ui.element('#field-probe-point-reading').textContent).toContain('No point capture');
 });
 
-test('coordinate edits retain invalid drafts locally and emit only finite normalized positions', () => {
+test('coordinate edits retain unfinished drafts locally and emit finite positions, also outside the unit square', () => {
   const changed: ProbeWorkspace['point'][] = [];
   const ui = mount(baseProps({ onPointChange: (next) => changed.push(next) }));
   const input = ui.element<HTMLInputElement>('#field-probe-point-x');
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(input.value).toBe('');
+  expect(changed).toHaveLength(0);
   input.value = '1.2';
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(input.value).toBe('1.2');
-  expect(changed).toHaveLength(0);
+  expect(changed).toEqual([{ ...probes.point!, position: [1.2, 0.75] }]);
   input.value = '0.6';
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(changed).toEqual([{ ...probes.point!, position: [0.6, 0.75] }]);
+  expect(changed.at(-1)).toEqual({ ...probes.point!, position: [0.6, 0.75] });
   input.dispatchEvent(new Event('blur', { bubbles: true }));
   expect(input.value).toBe('0.6');
 });

@@ -57,7 +57,6 @@ export type AcceptedPaintChange = Readonly<{
 export type FieldEditResult = Readonly<{
   document: FieldDocument;
   inverse: readonly FieldEditOperation[];
-  changedIds: readonly string[];
   addedIds: readonly string[];
   removedIds: readonly string[];
   recompileIds: readonly string[];
@@ -444,8 +443,7 @@ export function applyFieldEdits(
   let workingRoot = document.root,
     { nodes, parents } = originalIndex;
   const replacements = new Map<string, FieldNode>();
-  const changedIds: string[] = [],
-    recompileIds: string[] = [],
+  const recompileIds: string[] = [],
     revalidateAggregateIds: string[] = [];
   const spatialTargets: string[] = [];
   const customCodeStagedIds: string[] = [],
@@ -462,7 +460,6 @@ export function applyFieldEdits(
     }
     return node;
   };
-  const changed = (id: string): void => addUnique(changedIds, id);
   const needsCompile = (id: string): void => {
     addUnique(recompileIds, id);
     let parent = parents.get(id);
@@ -486,7 +483,6 @@ export function applyFieldEdits(
   };
   const update = (id: string, node: FieldNode, validateAggregates = true): void => {
     replacements.set(id, node);
-    changed(id);
     if (validateAggregates) {
       needsAggregateValidation(id);
     }
@@ -580,7 +576,6 @@ export function applyFieldEdits(
       replacements.clear();
       for (const node of inserted) {
         insertedIds.add(node.id);
-        changed(node.id);
         if (
           node.kind === 'field' &&
           node.producer.kind === 'influence' &&
@@ -588,11 +583,6 @@ export function applyFieldEdits(
         ) {
           addUnique(customCodeStagedIds, node.id);
         }
-      }
-      let ancestor: string | undefined = parent.id;
-      while (ancestor !== undefined) {
-        changed(ancestor);
-        ancestor = parents.get(ancestor);
       }
       needsCompile(parent.id);
       needsAggregateValidation(parent.id);
@@ -649,11 +639,6 @@ export function applyFieldEdits(
       nodes = nextIndex.nodes;
       parents = nextIndex.parents;
       replacements.clear();
-      let ancestor: string | undefined = parent.id;
-      while (ancestor !== undefined) {
-        changed(ancestor);
-        ancestor = parents.get(ancestor);
-      }
       needsCompile(parent.id);
       needsAggregateValidation(parent.id);
       inverse.push({
@@ -1180,7 +1165,6 @@ export function applyFieldEdits(
   }
   return {
     document: root === document.root ? document : { ...document, root },
-    changedIds: changedIds.filter((id) => nodes.has(id)),
     addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),
     removedIds: [...originalIds].filter((id) => !nodes.has(id)),
     recompileIds: recompileIds.filter((id) => nodes.has(id)),

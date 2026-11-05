@@ -331,7 +331,6 @@ describe('main mixed-field session boundary', () => {
         latticeId: 7,
         policyRevision: 3,
         geometryRevision: 5,
-        coordinates: 'lattice',
         points,
       });
       await Promise.resolve();
@@ -348,7 +347,6 @@ describe('main mixed-field session boundary', () => {
         latticeId: 7,
         policyRevision: 3,
         geometryRevision: 5,
-        coordinates: 'lattice',
         points,
       });
       await expect(duplicate).rejects.toMatchObject({ code: 'busy' });
@@ -537,7 +535,6 @@ describe('main mixed-field session boundary', () => {
         latticeId: 7,
         policyRevision: 1,
         geometryRevision: 1,
-        coordinates: 'world',
         points: [[0.5, 0.5]],
       });
       await Promise.resolve();
@@ -649,7 +646,6 @@ describe('main mixed-field session boundary', () => {
         latticeId: 7,
         policyRevision: 0,
         geometryRevision: 0,
-        coordinates: 'world',
         points: [[0.5, 0.5]],
       }),
       advancing = session.advance(),

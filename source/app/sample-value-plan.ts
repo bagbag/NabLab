@@ -13,8 +13,9 @@ export type SampleValuePlanRequest = Readonly<{
 }>;
 export type SampleValuePlan = Readonly<{
   geometryKey: string;
-  /** Integer lattice addresses, not inputs to the reconstructed-world gather API. */
+  /** Integer lattice addresses of the labelled nodes. */
   points: readonly ScalarValuePoint[];
+  /** World positions of those nodes, which is where the labels read the field. */
   worldPoints: readonly ScalarValuePoint[];
   positions: readonly ViewPoint[];
 }>;

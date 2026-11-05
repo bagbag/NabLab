@@ -113,7 +113,6 @@ export type FieldSessionObserveSpec = Readonly<{
   (
     | Readonly<{
         kind: 'samples';
-        coordinates: 'world' | 'lattice';
         points: readonly FieldGpuPoint[];
       }>
     | Readonly<{

@@ -1836,6 +1836,13 @@ test('point and line tools create workspace probes through view coordinates and 
   expect(Number(pointMarker()!.getAttribute('cx'))).toBeCloseTo(cssAt(0.23, 0.71).x, 3);
   expect(Number(pointMarker()!.getAttribute('cy'))).toBeCloseTo(cssAt(0.23, 0.71).y, 3);
   await expect.poll(() => controller.busy.value).toBe(false);
+  // A probe is no longer confined to the unit square.
+  clickWorld(1.1, 0.4);
+  await expect.poll(() => controller.workspace.value.probes.point?.position[0]).toBeCloseTo(1.1, 12);
+  expect(controller.workspace.value.probes.point?.position[1]).toBeCloseTo(0.4, 12);
+  clickWorld(0.23, 0.71);
+  await expect.poll(() => controller.workspace.value.probes.point?.position[0]).toBeCloseTo(0.23, 12);
+  await expect.poll(() => controller.busy.value).toBe(false);
 
   namedButton('Line probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('line');

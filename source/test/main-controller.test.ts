@@ -271,7 +271,8 @@ vi.mock('../runtime/field-session', () => ({
           kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
           nativeValid: true,
         }));
-      if (spec.coordinates === 'world') {
+      // A probe plan is at most a point and a 64-sample line; value labels span the view.
+      if (spec.points.length <= 65) {
         const index = boundary.probeGathers.length;
         boundary.probeGathers.push({
           output: spec.output,
@@ -1147,7 +1148,6 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
   expect(boundary.observations).toHaveLength(1);
   expect(boundary.observations[0]).toMatchObject({
     kind: 'samples',
-    coordinates: 'lattice',
     output: controller.workspace.value.modes.living.primary.output,
     latticeId: controller.committed.value!.outputs[0].descriptor.lattice.id,
     policyRevision: 0,

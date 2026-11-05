@@ -78,9 +78,9 @@ vi.mock('../runtime/field-webgpu-queries', async () => {
       };
       return {
         ...query,
-        async captureSamples(input: any, points: any, coordinates: any) {
+        async captureSamples(input: any, points: any, direct: any) {
           render.events.push('samples-copy');
-          const capture = { input, points: structuredClone(points), coordinates };
+          const capture = { input, points: structuredClone(points), direct };
           render.sampleCaptures.push(capture);
           return capture;
         },
@@ -312,7 +312,6 @@ function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessi
     latticeId: descriptor.lattice.id,
     policyRevision: 0,
     geometryRevision: 7,
-    coordinates: 'lattice',
     points: Array.from({ length: 289 }, (_, i) => [i % 17, Math.floor(i / 17)] as const),
   };
 }

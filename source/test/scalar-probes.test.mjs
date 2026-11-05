@@ -65,8 +65,13 @@ test('recipes retain probe geometry and recording preference without runtime his
     decodeScalarRecipe(encodeScalarRecipe(createGaussianDocument(), workspace)).workspace,
     workspace,
   );
+  const outside = { ...workspace, probes: { ...workspace.probes, point: [1.5, -0.25] } };
+  assert.deepEqual(
+    decodeScalarRecipe(encodeScalarRecipe(createGaussianDocument(), outside)).workspace,
+    outside,
+  );
   for (const probes of [
-    { point: [2, 0], line: null, recording: false },
+    { point: [NaN, 0], line: null, recording: false },
     { point: null, line: [[0, 0]], recording: false },
     { point: null, line: sparseArray(2), recording: false },
     { point: null, line: null, recording: 'true' },

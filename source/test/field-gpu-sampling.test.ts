@@ -123,13 +123,7 @@ describe('shared native GPU field sampling contract', () => {
     expect(FIELD_GPU_QUERY_LIMITS).toEqual({ points: 256, n: 1024, histogramSide: 64, histogramBins: 64 });
     expect(fieldGpuQueryWgsl.match(/struct FieldProgramSample/g)).toHaveLength(1);
     expect(fieldGpuQueryWgsl).toContain('fn ms_cell(');
-    for (const entry of [
-      'fg_gatherPoints',
-      'fg_inspectCell',
-      'fg_summaryFirst',
-      'fg_summaryReduce',
-      'fg_summaryHistogram',
-    ]) {
+    for (const entry of ['fg_inspectCell', 'fg_summaryFirst', 'fg_summaryReduce', 'fg_summaryHistogram']) {
       expect(fieldGpuQueryWgsl).toContain(`fn ${entry}(`);
     }
     expect(fieldGpuQueryWgsl).toMatch(

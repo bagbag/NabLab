@@ -348,10 +348,7 @@ export function CanvasStage({
             return;
           }
           const world = point(event.clientX, event.clientY);
-          const probePoint: ProbePoint = [
-            Math.max(0, Math.min(1, world.x)),
-            Math.max(0, Math.min(1, world.y)),
-          ];
+          const probePoint: ProbePoint = [world.x, world.y];
           const probes = workspace.probes;
           if (workspace.tool === 'point') {
             controller.setWorkspace({

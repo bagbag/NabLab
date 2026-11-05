@@ -161,8 +161,7 @@ export class ValueLabelCoordinator {
     try {
       const capture = await host.observe({
         kind: 'samples',
-        coordinates: 'lattice',
-        points: pending.plan.points,
+        points: pending.plan.worldPoints,
         output: pending.output,
         latticeId: pending.latticeId,
         geometryRevision: pending.geometryRevision,

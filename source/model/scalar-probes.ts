@@ -9,12 +9,8 @@ export type ScalarProbeWorkspace = Readonly<{
 }>;
 
 export function validateProbePoint(point: ProbePoint): void {
-  if (
-    !Array.isArray(point) ||
-    point.length !== 2 ||
-    !Array.from(point).every((value) => Number.isFinite(value) && value >= 0 && value <= 1)
-  ) {
-    throw Error('Probe coordinates must be finite values in [0, 1]');
+  if (!Array.isArray(point) || point.length !== 2 || !Array.from(point).every(Number.isFinite)) {
+    throw Error('Probe coordinates must be finite');
   }
 }
 export function validateScalarProbeWorkspace(probes: ScalarProbeWorkspace): void {

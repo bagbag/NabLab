@@ -81,19 +81,12 @@ function Coordinate({
       <input
         id={id}
         type='number'
-        min='0'
-        max='1'
         step='any'
         value={draft.value ?? String(value)}
         onInput={(event) => {
           const input = event.currentTarget as HTMLInputElement;
           draft.value = input.value;
-          if (
-            input.value !== '' &&
-            Number.isFinite(input.valueAsNumber) &&
-            input.valueAsNumber >= 0 &&
-            input.valueAsNumber <= 1
-          ) {
+          if (input.value !== '' && Number.isFinite(input.valueAsNumber)) {
             change(input.valueAsNumber);
           }
         }}

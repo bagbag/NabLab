@@ -82,6 +82,7 @@ import {
   createFieldWebGpuQueries,
   FIELD_GPU_SCALAR_RECORDING_CAPACITY,
   validateScalarFrameConfig,
+  type FieldGpuDirectRead,
   type FieldGpuQueryInput,
   type FieldGpuScalarFrame,
   type FieldGpuScalarFrameCapture,
@@ -1077,7 +1078,7 @@ async function appendRecordingSample(
       stream.ring,
       output.query,
       point.position,
-      'world',
+      directRead(current, point.output),
     );
     if (!appended) {
       await waitForRecordingRoom(stream, true);
@@ -1088,7 +1089,7 @@ async function appendRecordingSample(
         stream.ring,
         output.query,
         point.position,
-        'world',
+        directRead(current, point.output),
       );
     }
     if (!appended) {
@@ -1318,6 +1319,16 @@ function diagnostics(started: number, drawMs?: number, timings?: MutableWorkerTi
       input.liveBuffers +
       query.liveBuffers +
       particleStats.reduce((sum, flow) => sum + flow.liveBuffers, 0),
+  };
+}
+/** The output's display code with the evaluator buffers it reads, for point reads anywhere in the world. */
+function directRead(current: Scene, ref: FieldRef): FieldGpuDirectRead {
+  const display = current.analyticDisplays.get(current.nativeRoots.get(fieldRefKey(ref))!)!;
+  const residentInputs = inputs!.buffer();
+  return {
+    code: display.preparation.code,
+    parameters: evaluator!.parameters(),
+    ...(residentInputs ? { inputs: residentInputs } : {}),
   };
 }
 function planView(current: Scene, id: FieldSurfaceId, surface: Surface) {
@@ -2152,7 +2163,7 @@ async function captureObservation(request: ObservationRequest) {
     setGpuTimingStamp(stamp.generation, stamp.time, request.id);
     const query = queries!;
     if (spec.kind === 'samples') {
-      const capture = await query.captureSamples(output.query, spec.points, spec.coordinates);
+      const capture = await query.captureSamples(output.query, spec.points, directRead(current, spec.output));
       read = async () => {
         const readbackStarted = performance.now();
         const samples = await query.readSamplesCapture(capture);
