@@ -48,6 +48,9 @@ code until each step lands.
   wait, since a person asked. Stateful grid solvers need their own answer before they ship (fx-0ll).
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
   contours stay put under pan, zoom and resize.
+- **Wheel zoom.** The stage (`app/canvas-stage.tsx`) zooms about the cursor on wheel and trackpad pinch (ctrl
+  plus wheel), factor `exp(-deltaY * 0.0015)` clamped to `viewZoomRange`. Panels sit beside the stage, so a
+  wheel over them does nothing. Like the Zoom input it edits the camera only: no Undo step.
 - **Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides and no visible box
   (lead working choice, told to the user). The drawer floats, so it does not rescale the world. While it is
   open and floating, the view centres the scene in the free area beside it at the same scale, as the prototype
@@ -105,11 +108,13 @@ code until each step lands.
   modes comes from bloom of line emission (lead call awaiting ratification). Lines also fade as the slope
   nears the Float32 floor, so a field that runs out of range far from its sources ends a line softly.
 - **Render stage owners** (design intent, validation-pending). X-ray grid lines and sample points are a
-  separate overlay pipeline. Compiled art variants live in a small bounded map per renderer. One private frame
-  per renderer serves every non-native draw. `runtime/field-compose.ts` owns one float16 frame and one bloom
-  chain per renderer and encodes into the output frame during stage, with dither; canvas format and the
-  capability message join it with `fx-81d`. Art and Marching squares write linear; X-ray overlays, arrows and
-  tracers draw over the encoded frame, so they neither glow nor take the bloom.
+  separate overlay pipeline; `field_view_overlay_fragment` fades lines out between 12 and 4 px per cell and
+  drops points below 8 px, so a dense grid never covers the field. Compiled art variants live in a small
+  bounded map per renderer. One private frame per renderer serves every non-native draw.
+  `runtime/field-compose.ts` owns one float16 frame and one bloom chain per renderer and encodes into the
+  output frame during stage, with dither; canvas format and the capability message join it with `fx-81d`. Art
+  and Marching squares write linear; X-ray overlays, arrows and tracers draw over the encoded frame, so they
+  neither glow nor take the bloom.
 - **Relief and bloom** (design intent, validation-pending). Both are optional Look booleans, absent means off,
   so saved files stay valid. Relief multiplies color in `field_art_fragment` by a hillshade from the world
   slope over the color range, so neither zoom nor field scale moves it; `reliefApplies` limits it to Color

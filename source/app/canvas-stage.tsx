@@ -5,7 +5,13 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/
 import { fieldRefKey } from '../model/field-output';
 import type { ViewBinding } from '../model/field-workspace';
 import type { ProbePoint } from '../model/scalar-probes';
-import { clampViewCenter, viewCssToWorld, type ViewTransform } from '../model/view-transform';
+import {
+  clampViewCenter,
+  createViewTransform,
+  viewCssToWorld,
+  viewZoomRange,
+  type ViewTransform,
+} from '../model/view-transform';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import type { MainController } from './main-controller';
 import { observeViewRaster } from './observe-view-raster';
@@ -183,6 +189,39 @@ export function CanvasStage({
   const point = (clientX: number, clientY: number, camera = surfaceView!.camera) => {
     return viewCssToWorld({ ...surfaceView!, camera }, logicalPoint(clientX, clientY));
   };
+  // Wheel and trackpad pinch (ctrl plus wheel) zoom about the cursor. Re-assigned every render so the
+  // listener below, which must be non-passive to stop the page scrolling, sees the latest view.
+  const zoomAtCursor = useRef<(event: WheelEvent) => void>(undefined);
+  zoomAtCursor.current = (event) => {
+    event.preventDefault();
+    if (!surfaceView) {
+      return;
+    }
+    const workspace = controller.workspace.value,
+      camera = workspace.camera,
+      lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1,
+      zoom = Math.max(
+        viewZoomRange.min,
+        Math.min(viewZoomRange.max, camera.zoom * Math.exp(-event.deltaY * lines * 0.0015)),
+      );
+    const css = logicalPoint(event.clientX, event.clientY),
+      under = viewCssToWorld(createViewTransform(camera, surfaceView.raster), css),
+      after = viewCssToWorld(createViewTransform({ ...camera, zoom }, surfaceView.raster), css);
+    controller.setWorkspace({
+      ...workspace,
+      camera: {
+        x: clampViewCenter(camera.x + under.x - after.x),
+        y: clampViewCenter(camera.y + under.y - after.y),
+        zoom,
+      },
+    });
+  };
+  useEffect(() => {
+    const element = host.current!,
+      onWheel = (event: WheelEvent) => zoomAtCursor.current!(event);
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, []);
   const finishSpatialGesture = (active: SpatialCanvasGesture) => {
     if (gesture.current === active) {
       gesture.current = undefined;

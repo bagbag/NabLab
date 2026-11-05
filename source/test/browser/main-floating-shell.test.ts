@@ -4,6 +4,7 @@ import { page, userEvent } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition } from '../../model/field-document';
+import { createViewTransform, viewCssToWorld, viewZoomRange } from '../../model/view-transform';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -67,6 +68,47 @@ test('real pointer pans on the uncovered stage and a drag over the panel does no
     targetPosition: { x: 500, y: 450 },
   });
   await expect.poll(() => controller.workspace.value.camera).not.toEqual(start);
+});
+
+test('wheel and pinch zoom about the cursor and a wheel over the panel does nothing', async () => {
+  const { controller, stage, panel } = await mount();
+  const bounds = stage.getBoundingClientRect(),
+    at = { clientX: 300, clientY: 250 },
+    worldUnder = (camera: typeof controller.workspace.value.camera) =>
+      viewCssToWorld(createViewTransform(camera, controller.presentedScene('primary')!.view.raster), {
+        x: at.clientX - bounds.left,
+        y: at.clientY - bounds.top,
+      });
+  const wheel = (target: HTMLElement, init: WheelEventInit) => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...at, ...init });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const start = controller.workspace.value.camera,
+    anchor = worldUnder(start);
+
+  expect(wheel(stage, { deltaY: -300 }).defaultPrevented).toBe(true);
+  const zoomed = controller.workspace.value.camera;
+  expect(zoomed.zoom).toBeCloseTo(start.zoom * Math.exp(0.45), 6);
+  expect(worldUnder(zoomed).x).toBeCloseTo(anchor.x, 6);
+  expect(worldUnder(zoomed).y).toBeCloseTo(anchor.y, 6);
+
+  // A trackpad pinch arrives as ctrl plus wheel.
+  wheel(stage, { deltaY: 200, ctrlKey: true });
+  const pinched = controller.workspace.value.camera;
+  expect(pinched.zoom).toBeLessThan(zoomed.zoom);
+  expect(worldUnder(pinched).x).toBeCloseTo(anchor.x, 6);
+
+  wheel(stage, { deltaY: -100000 });
+  expect(controller.workspace.value.camera.zoom).toBe(viewZoomRange.max);
+  wheel(stage, { deltaY: 100000 });
+  expect(controller.workspace.value.camera.zoom).toBe(viewZoomRange.min);
+  // Zoom is not a document edit, as with the Zoom input: no Undo step.
+  expect(controller.canUndo).toBe(false);
+
+  const before = controller.workspace.value.camera;
+  wheel(panel, { deltaY: -300, clientX: panel.getBoundingClientRect().left + 40, clientY: 60 });
+  expect(controller.workspace.value.camera).toEqual(before);
 });
 
 test('real pointer places a probe through the stage after collapse exposes the covered area', async () => {

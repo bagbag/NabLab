@@ -129,6 +129,7 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
   return vec4<f32>(vec2<f32>(f32((id<<1u)&2u),f32(id&2u))*2.0-1.0,0.0,1.0);
 }
 
+const LINES_GONE=4.0; const LINES_FULL=12.0; const POINTS_GONE=8.0;
 // Grid lines and sample points of the analysis lattice, drawn over the encoded art frame.
 @fragment
 fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
@@ -148,10 +149,12 @@ fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @locat
   let axisV=v_css(v_lattice_world(vec2<f32>(0.0,1.0)))-latticeOrigin;
   let area=abs(axisU.x*axisV.y-axisU.y*axisV.x);
   let gridDistance=abs(lattice-nearest)*vec2<f32>(area/length(axisV),area/length(axisU));
+  // Cells of a few pixels would turn lines and points into noise that hides the field: fade them out by cell size.
+  let cellPx=sqrt(area);
   if((view.controls.z&1u)!=0u && min(gridDistance.x,gridDistance.y)<=0.5) {
-    color=vec4<f32>(52.0/255.0,65.0/255.0,85.0/255.0,1.0);
+    color=vec4<f32>(52.0/255.0,65.0/255.0,85.0/255.0,smoothstep(LINES_GONE,LINES_FULL,cellPx));
   }
-  if((view.controls.z&2u)!=0u && distance(css,latticeCss)<=3.1) {
+  if((view.controls.z&2u)!=0u && cellPx>=POINTS_GONE && distance(css,latticeCss)<=3.1) {
     let point=vec2<u32>(nearest);
     let sample=fg_lattice_projected(point.y*viewNumeric.nx+point.x,viewNumeric);
     if(v_valid(sample)) { color=select(vec4<f32>(99.0/255.0,115.0/255.0,141.0/255.0,1.0),vec4<f32>(248.0/255.0,188.0/255.0,112.0/255.0,1.0),sample.components.x>=view.threshold.x); }

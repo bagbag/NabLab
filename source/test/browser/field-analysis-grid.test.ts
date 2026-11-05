@@ -1,8 +1,18 @@
 import { afterEach, expect, test } from 'vite-plus/test';
+import { page } from 'vite-plus/test/browser';
 
-import { createLook } from '../../looks';
+import { initialMainRecipe, type MainController } from '../../app/main-controller';
+import { mountMainExplorer } from '../../app/main-explorer';
+import { createLook, type LookSettings } from '../../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
-import { defaultMainWorkspace, withFixedGrid, type MainWorkspace } from '../../model/field-workspace';
+import {
+  defaultMainWorkspace,
+  validateMainWorkspaceBindings,
+  withArtContourMode,
+  withFixedGrid,
+  withLookSettings,
+  type MainWorkspace,
+} from '../../model/field-workspace';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
@@ -10,9 +20,15 @@ import { createScene } from '../../scenes';
 import { observeCell, observeSamples } from '../fixtures/observe';
 
 const sessions: FieldSession[] = [];
-afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
+let host: HTMLDivElement | undefined, mounted: ReturnType<typeof mountMainExplorer> | undefined;
+afterEach(() => {
+  sessions.splice(0).forEach((session) => session.dispose());
+  mounted?.dispose();
+  host?.remove();
+  mounted = host = undefined;
+});
 
-function fixture() {
+function fixture(formula = 'blob', size = 0.2) {
   const preset = createScene('droplets', 17),
     scalar = convertSceneDefinition(preset).root;
   const leaf: FieldObjectDefinition = {
@@ -20,10 +36,10 @@ function fixture() {
     kind: 'field',
     gain: 1,
     offset: 0,
-    frame: { x: 0.5, y: 0.5, size: 0.2, rotation: 0 },
+    frame: { x: 0.5, y: 0.5, size, rotation: 0 },
     initialVelocity: { x: 0, y: 0 },
     motion: { mode: 'still' },
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.2 },
+    producer: { kind: 'influence', formula, code: '', softness: 0.2 },
   };
   const group = (id: string, children: readonly FieldObjectDefinition[]): FieldGroupDefinition => ({
     ...scalarObjectDefaults(id),
@@ -58,14 +74,17 @@ function fixture() {
   };
   return { document, workspace };
 }
-async function setup(events: FieldSessionEvent[] = []) {
+async function setupDrawn(events: FieldSessionEvent[] = [], size = 96) {
   const canvas = document.createElement('canvas');
-  canvas.width = 96;
-  canvas.height = 96;
+  canvas.width = size;
+  canvas.height = size;
   const session = new FieldSession(canvas, { onEvent: (event) => events.push(event) });
   sessions.push(session);
   await session.ready;
-  return session;
+  return { session, canvas };
+}
+async function setup(events: FieldSessionEvent[] = []) {
+  return (await setupDrawn(events)).session;
 }
 
 // Cell 8, 8 sits at the world centre, so every mild pan and zoom below keeps it on the grid.
@@ -175,3 +194,214 @@ test('a pan does not run custom code again, upload inputs, or move a custom valu
     expect((await observeSamples(session, ref, lattice.id, points)).samples).toEqual(before);
   }
 });
+
+function lookOf(workspace: MainWorkspace, patch: Partial<LookSettings>): MainWorkspace {
+  const { look, lookId } = workspace.modes.living;
+  return withLookSettings(workspace, 'living', { ...look, ...patch }, lookId);
+}
+function overlay(workspace: MainWorkspace, overlays: Partial<LookSettings['overlays']>): MainWorkspace {
+  return lookOf(workspace, { overlays: { ...workspace.modes.living.look.overlays, ...overlays } });
+}
+/** The frame as shown. The worker's frame reaches the canvas after it acknowledges, so callers poll. */
+async function frame(canvas: HTMLCanvasElement) {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const image = new Image();
+  image.src = canvas.toDataURL();
+  await image.decode();
+  const copy = document.createElement('canvas');
+  copy.width = canvas.width;
+  copy.height = canvas.height;
+  const context = copy.getContext('2d')!;
+  context.drawImage(image, 0, 0);
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+const rgb = (image: ImageData, i: number) =>
+  (image.data[i * 4] << 16) | (image.data[i * 4 + 1] << 8) | image.data[i * 4 + 2];
+function backgroundOf(image: ImageData) {
+  const counts = new Map<number, number>();
+  for (let i = 0; i < image.width * image.height; i++) {
+    counts.set(rgb(image, i), (counts.get(rgb(image, i)) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0][0];
+}
+/** Pixels that are not the background colour inside the half-open box [x0, x1) by [y0, y1). */
+function painted(image: ImageData, background: number, x0: number, y0: number, x1: number, y1: number) {
+  let count = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      count += rgb(image, y * image.width + x) === background ? 0 : 1;
+    }
+  }
+  return count;
+}
+/** Polls until a frame satisfies `accept`, and returns it. */
+async function presented(canvas: HTMLCanvasElement, accept: (image: ImageData) => boolean) {
+  let latest!: ImageData;
+  await expect.poll(async () => accept((latest = await frame(canvas)))).toBe(true);
+  return latest;
+}
+
+const window160 = 160,
+  band = 4;
+const edges = (image: ImageData, background: number) => ({
+  left: painted(image, background, 0, 0, band, window160),
+  right: painted(image, background, window160 - band, 0, window160, window160),
+  top: painted(image, background, 0, 0, window160, band),
+  bottom: painted(image, background, 0, window160 - band, window160, window160),
+});
+
+// Radial waves fill the plane with rings, so contours and arrows exist wherever the grid does.
+async function waveSession() {
+  const drawn = await setupDrawn([], window160),
+    source = fixture('radialWave', 1);
+  const base = withArtContourMode(
+    overlay(lookOf(source.workspace, { shading: 'shadingNone' }), { contour: true }),
+    'marching-squares',
+    'primary',
+  );
+  return { ...drawn, source, base: { ...base, preferredAnalysisSamples: 33 } };
+}
+
+test('Marching squares reach all four window edges at zoom 0.25 and stop at the rectangle in fixed mode', async () => {
+  const { session, canvas, source, base } = await waveSession();
+  const zoomed = { ...base, camera: { x: 0.5, y: 0.5, zoom: 0.25 } };
+  expect((await session.replace(source.document, zoomed, false)).drawErrors).toEqual([]);
+  let background = 0;
+  const following = await presented(canvas, (image) => {
+    background = backgroundOf(image);
+    const sides = edges(image, background);
+    return Object.values(sides).every((count) => count > 0);
+  });
+  expect(Object.values(edges(following, background)).every((count) => count > 0)).toBe(true);
+
+  await session.setWorkspace(withFixedGrid(zoomed, true));
+  // The fixed rectangle is the unit square, 40 px wide at this zoom, centred in the window.
+  const inside = [60, 100] as const;
+  const fixed = await presented(
+    canvas,
+    (image) =>
+      painted(image, background, inside[0], inside[0], inside[1], inside[1]) > 0 &&
+      painted(image, background, 0, 0, window160, window160) ===
+        painted(image, background, inside[0] - 2, inside[0] - 2, inside[1] + 2, inside[1] + 2),
+  );
+  expect(painted(fixed, background, 0, 0, window160, 55)).toBe(0);
+});
+
+test('gradient arrows reach the window corners at zoom 0.25', async () => {
+  const { session, canvas, source, base } = await waveSession();
+  const arrows = overlay(lookOf(base, { gradient: true }), { contour: false });
+  await session.replace(source.document, { ...arrows, camera: { x: 0.5, y: 0.5, zoom: 0.25 } }, false);
+  const corner = 24;
+  await presented(canvas, (image) => {
+    const background = backgroundOf(image);
+    return [
+      [0, 0],
+      [window160 - corner, 0],
+      [0, window160 - corner],
+      [window160 - corner, window160 - corner],
+    ].every(([x, y]) => painted(image, background, x, y, x + corner, y + corner) > 0);
+  });
+});
+
+test('density 1024 at zoom 0.25 draws and the heatmap stays visible under the grid overlay', async () => {
+  const { session, canvas } = await setupDrawn([], window160),
+    source = fixture();
+  const heat = lookOf(overlay(source.workspace, { grid: true }), { shading: 'heatmap' });
+  const first = await session.replace(
+    source.document,
+    { ...heat, camera: { x: 0.5, y: 0.5, zoom: 1 } },
+    false,
+  );
+  expect(first.drawErrors).toEqual([]);
+  const gridColor = (52 << 16) | (65 << 8) | 85;
+  const start = await presented(canvas, (image) => painted(image, backgroundOf(image), 0, 0, 160, 160) > 20);
+  const drawn = await session.setWorkspace({
+    ...heat,
+    preferredAnalysisSamples: 1024,
+    camera: { x: 0.5, y: 0.5, zoom: 0.25 },
+  });
+  expect(drawn.drawErrors).toEqual([]);
+  const image = await presented(canvas, (candidate) =>
+    candidate.data.some((byte, i) => byte !== start.data[i]),
+  );
+  const background = backgroundOf(image);
+  let lines = 0;
+  for (let i = 0; i < window160 * window160; i++) {
+    lines += rgb(image, i) === gridColor ? 1 : 0;
+  }
+  expect(lines).toBeLessThan(window160 * window160 * 0.01);
+  expect(painted(image, background, 0, 0, window160, window160)).toBeGreaterThan(20);
+});
+
+async function mountApp(workspace: Partial<MainWorkspace>) {
+  await page.viewport(1280, 900);
+  const recipe = initialMainRecipe();
+  recipe.workspace = { ...recipe.workspace, playback: { playing: false, speed: 1 }, ...workspace };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, recipe);
+  await mounted.controller.ready;
+  await expect.poll(() => mounted!.controller.busy.value).toBe(false);
+  return mounted.controller;
+}
+const settled = (controller: MainController) => expect.poll(() => controller.busy.value).toBe(false);
+
+test('recording keeps its samples through a pan: no reset, no extra sample', async () => {
+  const controller = await mountApp({});
+  const button = (name: string) =>
+    Array.from(host!.querySelectorAll('button')).find((candidate) => candidate.textContent === name)!;
+  button('Point probe').click();
+  await expect.poll(() => controller.workspace.value.probes.point !== null).toBe(true);
+  button('Inspect').click();
+  await expect.poll(() => host!.querySelector('#field-probe-record')).not.toBeNull();
+  host!.querySelector<HTMLInputElement>('#field-probe-record')!.click();
+  await expect.poll(() => controller.acceptedView.workspace.probes.recording).toBe(true);
+  const pan = async (dx: number) => {
+    const { camera } = controller.workspace.value;
+    controller.setWorkspace({ ...controller.workspace.value, camera: { ...camera, x: camera.x + dx } });
+    await settled(controller);
+  };
+  for (let tick = 1; tick <= 3; tick++) {
+    button('Step').click();
+    await expect.poll(() => controller.committed.value?.generation.tick).toBe(tick);
+    await pan(0.07);
+    await pan(-0.02);
+  }
+  host!.querySelector<HTMLInputElement>('#field-probe-record')!.click();
+  await expect.poll(() => controller.acceptedView.workspace.probes.recording).toBe(false);
+  await expect.poll(() => controller.pointHistory.value.length).toBe(3);
+  expect(controller.pointHistory.value.map(({ generation }) => generation.tick)).toEqual([1, 2, 3]);
+});
+
+// A recipe saved before the grid followed the view holds Samples and a cell on that square lattice. Its cell
+// index stays the same world cell: node k sits at k / (Samples - 1), and a cell may lie left of or above 0.
+for (const [cell, camera] of [
+  [[8, 8], { x: 0.5, y: 0.5, zoom: 1 }],
+  [[-3, 4], { x: 0.5, y: 0.5, zoom: 0.25 }],
+] as const) {
+  test(`an old recipe with Samples 17 opens on the inspected cell ${cell.join(', ')}`, async () => {
+    const base = initialMainRecipe().workspace,
+      mode = base.modes.living,
+      output = mode.primary.output;
+    if (output.kind !== 'scalar') {
+      throw Error('Scalar primary output expected');
+    }
+    const workspace: MainWorkspace = {
+      ...base,
+      preferredAnalysisSamples: 17,
+      camera,
+      modes: { ...base.modes, living: { ...mode, inspectedCell: { output, cell } } },
+    };
+    validateMainWorkspaceBindings(initialMainRecipe().document, workspace);
+    const controller = await mountApp(workspace);
+    await expect.poll(() => controller.cell.value?.cell).toEqual(cell);
+    const inspected = controller.cell.value!;
+    expect(inspected.observation.available).toBe(true);
+    const lattice = controller.committed.value!.outputs.find(
+      ({ descriptor }) => descriptor.lattice.id === inspected.latticeId,
+    )!.descriptor.lattice;
+    expect(lattice.h).toBe(1 / 16);
+    expect(controller.workspace.value.modes.living.inspectedCell?.cell).toEqual(cell);
+  });
+}
