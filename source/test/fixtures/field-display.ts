@@ -1,6 +1,7 @@
 import { identityCompositionFrame as frame } from '../../composition';
 import type { CombineMethod } from '../../field';
 import type { NativeInfluenceId } from '../../fields/native-influence';
+import { squareLattice } from '../../model/lattice';
 import type {
   FieldNumericDescriptor,
   FieldProgramInstruction,
@@ -87,8 +88,7 @@ export function displayFixture(
     object: 'selected',
     nativeSelection: { kind: 'scalar', output: 'value' } as const,
     nativeOutput: output,
-    samples: 3,
-    frame: { ...frame },
+    lattice: squareLattice(3),
     sampleOffset: 0,
     sampleCount: 9,
     closure,
@@ -104,8 +104,7 @@ export function displayFixture(
       jobs: [
         {
           nativeRoot: 0,
-          samples: 3,
-          frame: root.frame,
+          lattice: root.lattice,
           invocationOffset: 0,
           invocationCount: 9,
           closure,

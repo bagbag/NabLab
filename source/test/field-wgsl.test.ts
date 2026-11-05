@@ -4,6 +4,7 @@ import { identityCompositionFrame as frame } from '../composition';
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
 import { identityOrbitalOrientation, xyOrbitalSlice, type OrbitalProducer } from '../model/complex-field';
+import { squareLattice } from '../model/lattice';
 import { complexComputeWgsl } from '../runtime/complex-compute';
 import { packComplexProducer } from '../runtime/complex-plan';
 import {
@@ -101,8 +102,7 @@ function fixture(
       object: item.id,
       nativeSelection: select(item.output, item.kind === 'incoherent-density-reducer'),
       nativeOutput: item.output,
-      samples: samples[i],
-      frame,
+      lattice: squareLattice(samples[i]),
       sampleOffset: offset,
       sampleCount,
       closure: closure(instruction),
@@ -113,8 +113,7 @@ function fixture(
   const jobs = roots.map((root, nativeRoot) => {
     const job = {
       nativeRoot,
-      samples: root.samples,
-      frame,
+      lattice: root.lattice,
       closure: closures?.[nativeRoot] ?? root.closure,
       invocationOffset: invocation,
       invocationCount: root.sampleCount,
@@ -266,15 +265,13 @@ test('different root resolutions and poses use numeric prefix spans with indepen
   const first = mixed(),
     roots = first.program.roots.map((root, i) => ({
       ...root,
-      samples: i === 1 ? 4 : 2,
+      lattice: { ...squareLattice(i === 1 ? 4 : 2), i0: 1 },
       sampleCount: i === 1 ? 16 : 4,
       sampleOffset: i === 2 ? 20 : i === 1 ? 4 : 0,
-      frame: { ...frame, rotation: 0.2 },
     }));
   const jobs = first.program.jobs.map((job, i) => ({
     ...job,
-    samples: roots[i].samples,
-    frame: roots[i].frame,
+    lattice: roots[i].lattice,
     invocationOffset: roots[i].sampleOffset,
     invocationCount: roots[i].sampleCount,
   }));

@@ -58,7 +58,7 @@ test('display preparation owns immutable metadata and protects its parameter sna
   display.params.fill(0);
   expect(display.params).toEqual(original);
   expect(Object.isFrozen(display)).toBe(true);
-  expect(Object.isFrozen(display.root.frame)).toBe(true);
+  expect(Object.isFrozen(display.root.lattice)).toBe(true);
   expect(Object.isFrozen(display.leaves[0])).toBe(true);
   expect(Object.isFrozen(display.residentInputs[0].frame)).toBe(true);
   const snapshot = structuredClone(prepared);

@@ -37,6 +37,7 @@ import {
   type ViewBinding,
 } from '../model/field-workspace';
 import { flowResetRequired } from '../model/flow-field';
+import { latticeUnitFrame, squareLattice } from '../model/lattice';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import type { ViewRaster } from '../model/view-transform';
 import type {
@@ -534,7 +535,7 @@ function evaluateCustom(
 }
 function requestsFor(workspace: MainWorkspace): RequestedFieldRef[] {
   const mode = workspace.modes[workspace.experiments.active],
-    n = requestedAnalysisSamples(workspace);
+    lattice = squareLattice(requestedAnalysisSamples(workspace));
   const refs = new Map<string, FieldRef>();
   const add = (ref: FieldRef) => {
     refs.set(fieldRefKey(ref), ref);
@@ -563,7 +564,7 @@ function requestsFor(workspace: MainWorkspace): RequestedFieldRef[] {
   if (workspace.probes.line) {
     add(workspace.probes.line.output);
   }
-  return [...refs.values()].map((ref) => ({ ref, samples: n, frame: identityCompositionFrame }));
+  return [...refs.values()].map((ref) => ({ ref, lattice }));
 }
 function prepareNativeAnalyticDisplays(
   document: FieldDocument,
@@ -616,9 +617,8 @@ function canReuseAnalyticDisplays(
         root.object !== next.object ||
         root.instruction !== next.instruction ||
         root.sampleOffset !== next.sampleOffset ||
-        root.samples !== next.samples ||
-        JSON.stringify(root.nativeSelection) !== JSON.stringify(next.nativeSelection) ||
-        JSON.stringify(root.frame) !== JSON.stringify(next.frame)
+        JSON.stringify(root.lattice) !== JSON.stringify(next.lattice) ||
+        JSON.stringify(root.nativeSelection) !== JSON.stringify(next.nativeSelection)
       );
     })
   ) {
@@ -649,7 +649,7 @@ function canReuseAnalyticDisplays(
 function requestSignature(workspace: MainWorkspace, requested: readonly RequestedFieldRef[]) {
   return JSON.stringify([
     workspace.experiments.active,
-    requested.map((item) => [fieldRefKey(item.ref), item.samples, item.frame]),
+    requested.map((item) => [fieldRefKey(item.ref), item.lattice]),
   ]);
 }
 function descriptor(
@@ -661,9 +661,8 @@ function descriptor(
   const request = program.requests[requestIndex],
     root = program.roots[request.nativeRoot];
   const prior = previous?.outputs.get(fieldRefKey(ref))?.value.descriptor;
-  const sameLattice =
-    prior?.lattice.samples === root.samples &&
-    JSON.stringify(prior.lattice.frame) === JSON.stringify(root.frame);
+  const { id: priorId, ...priorShape } = prior?.lattice ?? {};
+  const sameLattice = prior !== undefined && JSON.stringify(priorShape) === JSON.stringify(root.lattice);
   const instruction = program.instructions[root.instruction];
   const derived = ref.kind === 'scalar' && (ref.output === 'amplitude' || ref.output === 'velocity');
   return {
@@ -671,9 +670,8 @@ function descriptor(
     units: request.outputUnits,
     evaluation: instruction.kind === 'resident-input' ? 'sampled' : 'analytic',
     lattice: {
-      id: sameLattice ? prior.lattice.id : ++latticeSequence,
-      samples: root.samples,
-      frame: { ...root.frame },
+      id: sameLattice ? priorId! : ++latticeSequence,
+      ...root.lattice,
     },
     reconstruction: derived
       ? ref.output === 'amplitude'
@@ -834,8 +832,7 @@ function scalarReset(
     replacement ||
     !previous ||
     previous.units !== next.units ||
-    previous.lattice.samples !== next.lattice.samples ||
-    JSON.stringify(previous.lattice.frame) !== JSON.stringify(next.lattice.frame) ||
+    previous.lattice.id !== next.lattice.id ||
     JSON.stringify(previous.reconstruction) !== JSON.stringify(next.reconstruction)
   );
 }
@@ -1730,7 +1727,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           permissions.set(node.id, node.producer.code);
           const transform = composeCompositionFrames(
             inverseCompositionFrame(frames.get(node.id)!),
-            job.frame,
+            latticeUnitFrame(job.lattice),
           );
           const p = compositionTransformPoint(transform, 0, 0),
             x = compositionTransformVector(transform, 1, 0),
@@ -1743,10 +1740,10 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           });
         }
       }
-      const chunkSize = Math.min(32, Math.floor((64 * 1024 ** 2) / (job.samples ** 2 * 4)));
+      const chunkSize = Math.min(32, Math.floor((64 * 1024 ** 2) / (job.lattice.nx * job.lattice.ny * 4)));
       for (let offset = 0; offset < definitions.length; offset += chunkSize) {
         const chunk = definitions.slice(offset, offset + chunkSize),
-          result = await evaluateCustom(target, job.samples, state.time, chunk);
+          result = await evaluateCustom(target, job.lattice.nx, state.time, chunk);
         if (
           !Array.isArray(result.inputs) ||
           result.inputs.length !== chunk.length ||
@@ -1754,7 +1751,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
             (input, i) =>
               input.id !== chunk[i].id ||
               !(input.values instanceof Float32Array) ||
-              input.values.length !== job.samples ** 2,
+              input.values.length !== job.lattice.nx * job.lattice.ny,
           )
         ) {
           dropCustom('Custom evaluator returned invalid input bindings');

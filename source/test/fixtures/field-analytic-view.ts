@@ -10,6 +10,7 @@ import {
   type ScalarFieldObject,
 } from '../../model/field-document';
 import type { FieldRef, ScalarSelection, VelocitySelection } from '../../model/field-output';
+import { latticeUnitFrame, squareLattice, type Lattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { fieldPalette } from '../../palettes';
 import {
@@ -39,13 +40,14 @@ export type AnalyticField<Ref extends FieldRef = FieldRef<ScalarSelection>> = Re
 
 const still = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
 
-/** A scalar field that is the bilinear lattice `values` (row-major, 2 by 2) over `frame`, evaluated analytically. */
+/** A scalar field that is the bilinear lattice `values` (row-major, 2 by 2) painted over `lattice`, evaluated analytically. */
 export async function paintedScalar(
   context: WebGpuContext,
   values: readonly number[],
-  frame: CompositionFrame = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+  lattice: Lattice = squareLattice(2),
   gain = 1,
 ): Promise<AnalyticField> {
+  const frame = latticeUnitFrame(lattice);
   const evaluator = createFieldWebGpu(context),
     inputs = createFieldWebGpuInputs(context);
   const paint: ScalarFieldObject = {
@@ -86,7 +88,7 @@ export async function paintedScalar(
   const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(document, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
-    program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }]),
+    program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, lattice }]),
     layout = describeFieldInputs(program, index),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   inputs.upload(layout, []);
@@ -109,11 +111,12 @@ export async function paintedScalar(
   };
 }
 
-/** A vector field of constant velocity (`strength`, 0) in the chart of `frame`; 2 by 2 lattice. */
+/** A vector field of constant velocity (`strength`, 0) in the chart of `frame`, sampled on a 2 by 2 `lattice`. */
 export async function uniformVector(
   context: WebGpuContext,
   frame: CompositionFrame,
   strength: number,
+  lattice: Lattice = squareLattice(2),
 ): Promise<AnalyticField<FieldRef<VelocitySelection>>> {
   const evaluator = createFieldWebGpu(context),
     selection: FieldSelectionShape = { kind: 'vector', output: 'velocity', meaning: 'velocity' },
@@ -124,8 +127,7 @@ export async function uniformVector(
       object: 'producer',
       nativeSelection: selection,
       nativeOutput: output,
-      samples: 2,
-      frame,
+      lattice,
       sampleOffset: 0,
       sampleCount: 4,
       closure: [0],
@@ -139,8 +141,7 @@ export async function uniformVector(
     job: FieldProgramJob = {
       nativeRoot: 0,
       closure: [0],
-      samples: 2,
-      frame,
+      lattice,
       invocationOffset: 0,
       invocationCount: 4,
     },

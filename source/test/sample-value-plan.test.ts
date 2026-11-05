@@ -1,15 +1,15 @@
 import { expect, test, vi } from 'vite-plus/test';
 
 import { planSampleValues, type SampleValuePlanRequest } from '../app/sample-value-plan';
-import { compositionTransformPoint, identityCompositionFrame } from '../composition';
 import type { FieldOutputDescriptor } from '../model/field-output';
+import { squareLattice } from '../model/lattice';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
 
 const descriptor: FieldOutputDescriptor = {
   ref: { object: 'field', kind: 'scalar', output: 'value' },
   units: 'dimensionless',
   evaluation: 'analytic',
-  lattice: { id: 7, samples: 17, frame: identityCompositionFrame },
+  lattice: { id: 7, ...squareLattice(17) },
   reconstruction: { kind: 'component-bilinear', components: 1 },
   outside: 'unavailable',
   validity: 'finite',
@@ -46,7 +46,7 @@ test('keeps all 289 readable integer nodes, exact CSS anchors and aligned world 
 
 test('dense 1024 lattices retain readable coverage above 256 without planning the whole grid', () => {
   const input = request({
-    descriptor: { ...descriptor, lattice: { ...descriptor.lattice, samples: 1024 } },
+    descriptor: { ...descriptor, lattice: { id: 7, ...squareLattice(1024) } },
     view: createViewTransform(
       { x: 0.5, y: 0.5, zoom: 1 },
       { cssWidth: 1024, cssHeight: 1024, width: 2048, height: 2048 },
@@ -120,9 +120,9 @@ test('panned half-labels near the canvas edges keep their exact anchors without 
   }
 });
 
-test('non-square fractional CSS geometry and rotated/scaled lattices preserve unrounded positions', () => {
+test('non-square fractional CSS geometry and shifted/scaled lattices preserve unrounded positions', () => {
   const base = request();
-  const frame = { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 4 };
+  const lattice = { ...squareLattice(17), i0: 4, j0: 8, h: 1 / 32 };
   const view = createViewTransform(
     { x: 0.5, y: 0.5, zoom: 1 },
     { cssWidth: 253.5, cssHeight: 171.25, width: 507, height: 343 },
@@ -130,18 +130,19 @@ test('non-square fractional CSS geometry and rotated/scaled lattices preserve un
   const plan = planSampleValues({
     ...base,
     view,
-    descriptor: { ...descriptor, lattice: { ...descriptor.lattice, frame } },
+    descriptor: { ...descriptor, lattice: { ...descriptor.lattice, ...lattice } },
   })!;
   expect(plan.points.length).toBeGreaterThan(0);
   plan.points.forEach(([column, row], index) => {
-    const world = compositionTransformPoint(frame, column / 16, row / 16);
-    expect(plan.worldPoints[index]).toEqual([world.x, world.y]);
-    expect(plan.positions[index]).toEqual(viewWorldToCss(view, world));
+    expect(plan.worldPoints[index][0]).toBeCloseTo((4 + column) / 32, 12);
+    expect(plan.worldPoints[index][1]).toBeCloseTo((8 + row) / 32, 12);
+    const [x, y] = plan.worldPoints[index];
+    expect(plan.positions[index]).toEqual(viewWorldToCss(view, { x, y }));
   });
   expect(plan.positions.some(({ x, y }) => x !== Math.round(x) || y !== Math.round(y))).toBe(true);
 });
 
-test('rotated visible windows omit off-canvas addresses and an offscreen lattice plans no requests', () => {
+test('visible windows omit off-canvas addresses and an offscreen lattice plans no requests', () => {
   const base = request();
   const view = createViewTransform({ x: 0.5, y: 0.5, zoom: 2 }, base.view.raster);
   const plan = planSampleValues({
@@ -149,7 +150,7 @@ test('rotated visible windows omit off-canvas addresses and an offscreen lattice
     view,
     descriptor: {
       ...descriptor,
-      lattice: { ...descriptor.lattice, frame: { ...identityCompositionFrame, rotation: Math.PI / 4 } },
+      lattice: { ...descriptor.lattice, i0: 8 },
     },
   })!;
   expect(plan.points.length).toBeGreaterThan(0);
@@ -170,12 +171,12 @@ test('geometry identity covers output/projection, lattice, camera, CSS size and 
   const variants: SampleValuePlanRequest[] = [
     { ...base, descriptor: { ...descriptor, ref: { object: 'other', kind: 'scalar', output: 'value' } } },
     { ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, id: 8 } } },
-    { ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, samples: 33 } } },
+    { ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, ...squareLattice(33) } } },
     {
       ...base,
       descriptor: {
         ...descriptor,
-        lattice: { ...descriptor.lattice, frame: { ...identityCompositionFrame, x: 0.6 } },
+        lattice: { ...descriptor.lattice, i0: 1 },
       },
     },
     { ...base, view: createViewTransform({ x: 0.4, y: 0.5, zoom: 2 }, base.view.raster) },
@@ -224,11 +225,11 @@ test('raw vector and complex descriptors do not invent a scalar projection', () 
 
 test('model lattice admission and invalid metric/bounds inputs fail without changing metadata', () => {
   const base = request();
-  for (const samples of [1, 1025, 2.5]) {
+  for (const n of [1, 1025, 2.5]) {
     expect(() =>
       planSampleValues({
         ...base,
-        descriptor: { ...descriptor, lattice: { ...descriptor.lattice, samples } },
+        descriptor: { ...descriptor, lattice: { ...descriptor.lattice, nx: n, ny: n } },
       }),
     ).toThrow();
   }
@@ -241,10 +242,9 @@ test('model lattice admission and invalid metric/bounds inputs fail without chan
       ...base,
       descriptor: {
         ...descriptor,
-        lattice: { ...descriptor.lattice, frame: { ...identityCompositionFrame, size: 0 } },
+        lattice: { ...descriptor.lattice, h: 0 },
       },
     }),
   ).toThrow('frame');
-  expect(descriptor.lattice.frame).toBe(identityCompositionFrame);
-  expect(descriptor.lattice.samples).toBe(17);
+  expect(descriptor.lattice).toEqual({ id: 7, ...squareLattice(17) });
 });

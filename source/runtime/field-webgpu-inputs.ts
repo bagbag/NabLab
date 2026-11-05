@@ -56,7 +56,7 @@ export function describeFieldInputs(
         node.producer.kind === 'influence' &&
         node.producer.formula === 'custom'
       ) {
-        region = { kind: 'custom', id: node.id, job: jobIndex, wordOffset: words, samples: job.samples };
+        region = { kind: 'custom', id: node.id, job: jobIndex, wordOffset: words, samples: job.lattice.nx };
         regions.push(region);
         words += region.samples ** 2;
       } else {

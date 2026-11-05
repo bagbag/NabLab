@@ -397,7 +397,7 @@ export function CanvasStage({
             return;
           }
           const world = point(event.clientX, event.clientY),
-            n = output.descriptor.lattice.samples;
+            n = output.descriptor.lattice.nx;
           controller.inspectCell(
             [
               Math.max(0, Math.min(n - 2, Math.floor(world.x * (n - 1)))),

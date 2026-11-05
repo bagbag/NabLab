@@ -17,6 +17,7 @@ import {
   type FieldGroupDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { readFieldGpuSample } from '../../runtime/field-gpu-layout';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
@@ -157,8 +158,7 @@ test('four native wave phases are shared and retain their scalar outputs', async
     document = nativeDocument(nativeWaveInfluenceIds),
     requested = nativeWaveInfluenceIds.map((formula) => ({
       ref: { object: `native-${formula}`, kind: 'scalar', output: 'value' } as const,
-      samples: sampleCount,
-      frame,
+      lattice: squareLattice(sampleCount),
     })),
     admitted = validateFieldDocument(document, refs),
     program = createOrderedFieldProgram(document, admitted, refs, 'living', requested),
@@ -225,8 +225,7 @@ test('all native formulas match their scalar oracles through the active field We
   const admitted = validateFieldDocument(document, refs);
   const requested = nativeInfluenceIds.map((formula) => ({
     ref: { object: `native-${formula}`, kind: 'scalar', output: 'value' } as const,
-    samples: sampleCount,
-    frame,
+    lattice: squareLattice(sampleCount),
   }));
   const program = createOrderedFieldProgram(document, admitted, refs, 'living', requested);
   const state = { ...createSpatialState(document.root), time };

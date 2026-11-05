@@ -2,7 +2,7 @@ import type { Buffer } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { updateAutoThresholdObservation, type AutoThresholdState } from '../../auto-threshold';
-import { identityCompositionFrame } from '../../composition';
+import { squareLattice } from '../../model/lattice';
 import { analyzeThresholdHistogram, thresholdStep } from '../../ranges';
 import { FIELD_GPU_SCALAR_FRAME_ABI, type FieldGpuRootSpan } from '../../runtime/field-gpu-layout';
 import {
@@ -51,9 +51,8 @@ async function setup() {
     const root: FieldGpuRootSpan = Object.freeze({
       buffer: buffer.gpu,
       sampleOffset: offset,
-      n,
+      lattice: squareLattice(n),
       kind: 1,
-      frame: Object.freeze({ ...identityCompositionFrame }),
     });
     return { root, selection: { kind: 'scalar', output: 'value' } };
   }

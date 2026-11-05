@@ -433,7 +433,7 @@ export class ProbeCoordinator {
       !request ||
       !requested ||
       !policy ||
-      request.cell.some((value) => value >= requested.descriptor.lattice.samples - 1)
+      request.cell.some((value) => value >= requested.descriptor.lattice.nx - 1)
     ) {
       this.cell.value = null;
       this.pendingCell = undefined;

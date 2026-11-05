@@ -5,6 +5,7 @@ import { identityCompositionFrame } from '../../composition';
 import type { CompositionFrame } from '../../composition';
 import { createLook } from '../../looks';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
+import { squareLattice, type Lattice } from '../../model/lattice';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { FIELD_GPU_SAMPLE_ABI } from '../../runtime/field-gpu-layout';
 import {
@@ -55,9 +56,9 @@ function target(width = 129, height = width): Texture {
   textures.push(texture);
   return texture;
 }
-/** A scalar field that is the bilinear lattice `values` over `frame`, drawn through its analytic display. */
-async function scalar(values: readonly number[], frame?: CompositionFrame, gain?: number) {
-  const field = await paintedScalar(context!, values, frame, gain);
+/** A scalar field that is the bilinear lattice `values` over `lattice`, drawn through its analytic display. */
+async function scalar(values: readonly number[], lattice?: Lattice, gain?: number) {
+  const field = await paintedScalar(context!, values, lattice, gain);
   fields.push(field);
   return field;
 }
@@ -293,10 +294,10 @@ test('unsupported compiler diagnostics reject while preserving old presentation 
   expect(context!.status).toBe('alive');
 });
 
-test('existing translated/rotated lattice frame is shared by native reconstruction and classic geometry at zoom/pan', async () => {
+test('a translated and scaled lattice is shared by native reconstruction and classic geometry at zoom/pan', async () => {
   const { renderer } = await setup(),
     texture = target(129),
-    field = await scalar([1, -1, -1, 1], { x: 0.45, y: 0.55, size: 0.5, rotation: Math.PI / 2 }),
+    field = await scalar([1, -1, -1, 1], { i0: 1, j0: 1, nx: 2, ny: 2, h: 0.5 }),
     input = { ...request(field), contourMode: 'marching-squares' as const };
   const span = field.root;
   const look = {
@@ -304,10 +305,10 @@ test('existing translated/rotated lattice frame is shared by native reconstructi
     shading: 'shadingNone' as const,
     overlays: { ...input.look.overlays, contour: true },
   };
-  const camera = { x: 0.45, y: 0.55, zoom: 2 };
+  const camera = { x: 0.75, y: 0.75, zoom: 2 };
   await renderer.render(span, { ...input, camera, look }, () => texture.gpu);
-  // F(.75,.25) = (.575,.675), on the same straight MS segment as the identity case.
-  const point = viewWorldToCss(createViewTransform(camera, input.raster), { x: 0.575, y: 0.675 });
+  // The lattice spans (0.5, 0.5) to (1, 1), so local (.75,.25) is world (.875,.625): the same straight MS segment as the identity case.
+  const point = viewWorldToCss(createViewTransform(camera, input.raster), { x: 0.875, y: 0.625 });
   expect(await pixel(texture, Math.floor(point.x), Math.floor(point.y))).toEqual([117, 241, 209, 255]);
   expect(renderer.stats.contourComputeCount).toBe(1);
 });
@@ -446,47 +447,6 @@ test('a tracer-enabled flow view without an attached particle span is a valid em
   expect(await pixel(frame, 17, 17)).toEqual([16, 23, 37, 255]);
 });
 
-test('world-space vectors retain their basis while a rotated lattice controls spatial sampling', async () => {
-  const { renderer } = await setup(),
-    field = await craftedVector(
-      [
-        [8, 0],
-        [-8, 0],
-        [-8, 0],
-        [8, 0],
-      ],
-      { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 },
-    ),
-    base = request(field, 258, 129),
-    frame = target(258),
-    input: FieldViewRequest = {
-      ...base,
-      scalarPolicy: undefined,
-      look: { ...base.look, shading: 'shadingNone' },
-      flow: {
-        appearance: {
-          arrows: true,
-          tracers: false,
-          arrowDensity: 1,
-          arrowColor: '#ff0000',
-          tracerColor: '#00ff00',
-          tracerRadiusCss: 2,
-        },
-      },
-    };
-  await renderer.render(field.root, input, () => frame.gpu);
-  // Cell (2, 1) and (2, 2) centers at device (107.5, 96.75) and (107.5, 161.25). Bilinear speed is 4/3 world per
-  // second there, so arrows are 20.64 CSS px long: tips at x 86.86 and 128.14, with wings 12 device px back.
-  expect(await redCount(frame, 258, 112, 97)).toBeGreaterThan(0);
-  expect(await redPixels(frame, 258, 108, 103)).toEqual([]);
-  expect(await redCount(frame, 258, 103, 161)).toBeGreaterThan(0);
-  expect(await redPixels(frame, 258, 108, 169)).toEqual([]);
-  expect(await redCount(frame, 258, 96, 103, 0)).toBeGreaterThan(0);
-  expect(await redPixels(frame, 258, 120, 103, 0)).toEqual([]);
-  expect(await redCount(frame, 258, 117, 168, 0)).toBeGreaterThan(0);
-  expect(await redPixels(frame, 258, 94, 168, 0)).toEqual([]);
-});
-
 test('actual rotated vector producer presents its already-transformed world velocity once', async () => {
   const { renderer } = await setup(),
     producerFrame = { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 },
@@ -509,7 +469,7 @@ test('actual rotated vector producer presents its already-transformed world velo
     };
   const span = field.root;
   await renderer.render(span, input, () => frame.gpu);
-  expect(span.frame).toEqual(producerFrame);
+  expect(span.lattice).toEqual(squareLattice(2));
   expect(await redCount(frame, 258, 108, 96)).toBeGreaterThan(0);
   expect(await redCount(frame, 258, 106, 100)).toBeGreaterThan(0);
   expect(await redCount(frame, 258, 110, 100)).toBeGreaterThan(0);
@@ -520,7 +480,7 @@ test('actual rotated vector producer presents its already-transformed world velo
 test('pixels with no value draw the background, not a color; a huge lattice still draws color', async () => {
   const { renderer } = await setup(),
     texture = target(33),
-    small = await scalar([0, 1, 2, 3], { x: 0.5, y: 0.5, size: 0.25, rotation: 0 }, 1);
+    small = await scalar([0, 1, 2, 3], { i0: 3, j0: 3, nx: 3, ny: 3, h: 0.125 }, 1);
   await renderer.render(small.root, request(small, 33), () => texture.gpu);
   expect(await pixel(texture, 1, 1)).toEqual([16, 23, 37, 255]);
   expect(await pixel(texture, 16, 16)).not.toEqual([16, 23, 37, 255]);

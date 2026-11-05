@@ -1,9 +1,9 @@
 import { expect, test } from 'vite-plus/test';
 
 import { planFieldProbes, type FieldProbeGather, type FieldProbePlanInput } from '../app/field-probe-plan';
-import { identityCompositionFrame } from '../composition';
 import type { FieldGeneration } from '../model/field-generation';
 import type { FieldRef } from '../model/field-output';
+import { squareLattice } from '../model/lattice';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
 import type { FieldSessionOutput } from '../runtime/field-session-protocol';
 
@@ -17,7 +17,7 @@ function output(ref: FieldRef = scalar, latticeId = 11): FieldSessionOutput {
       ref,
       units: 'dimensionless',
       evaluation: 'analytic',
-      lattice: { id: latticeId, samples: 128, frame: identityCompositionFrame },
+      lattice: { id: latticeId, ...squareLattice(128) },
       reconstruction: { kind: 'component-bilinear', components: 1 },
       outside: 'unavailable',
       validity: 'finite',

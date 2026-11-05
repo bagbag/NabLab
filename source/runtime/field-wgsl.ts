@@ -15,6 +15,7 @@ import {
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
 import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
+import { latticeUnitFrame } from '../model/lattice';
 import { complexComputeWgsl } from './complex-compute';
 import { packComplexProducer } from './complex-plan';
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, fieldProgramSampleWgsl } from './field-gpu-layout';
@@ -512,7 +513,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
       input.samples > 1024 ||
       input.reconstruction !== 'component-bilinear' ||
       input.outside !== 'unavailable' ||
-      (input.kind === 'custom' && input.samples !== job.samples) ||
+      (input.kind === 'custom' && input.samples !== job.lattice.nx) ||
       !jobClosures[input.job].has(input.instruction)
     ) {
       throw Error('Invalid resident field input metadata');
@@ -535,11 +536,11 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
   const jobBases = program.jobs.map((job) => {
     const root = program.roots[job.nativeRoot];
     const base = words.length;
-    words.uint(job.samples);
+    words.uint(job.lattice.nx);
     words.uint(job.invocationOffset);
     words.uint(job.invocationCount);
     words.uint(root.sampleOffset);
-    affine(words, job.frame, false);
+    affine(words, latticeUnitFrame(job.lattice), false);
     return base;
   });
   return {
@@ -815,7 +816,7 @@ ${evaluation.join('\n')}
     ...(wavePhaseDiagnostics ? { wavePhaseDiagnostics } : {}),
     root: Object.freeze({
       ...root,
-      frame: Object.freeze({ ...root.frame }),
+      lattice: Object.freeze({ ...root.lattice }),
       nativeSelection: Object.freeze({ ...root.nativeSelection }),
       nativeOutput: Object.freeze({ ...root.nativeOutput }),
       closure: Object.freeze([...root.closure]),

@@ -11,6 +11,7 @@ import {
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import { latticeUnitFrame, squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
 import {
@@ -105,13 +106,12 @@ async function setup(custom = false) {
     scalarAggregate: 'aggregate',
   });
   const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
-  const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
   const program = createOrderedFieldProgram(
     document,
     index,
     { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     'living',
-    [{ ref, samples: 2, frame }],
+    [{ ref, lattice: squareLattice(2) }],
   );
   const prepared = prepareFieldProgram(
     program,
@@ -286,7 +286,7 @@ test('palette/camera metadata reuses one variant; a rejected draw retains prior 
 
 test('analytic custom raw input reconstructs the actual job lattice despite a different producer frame', async () => {
   const s = await setup(true);
-  expect(s.preparation.residentInputs[0].frame).toEqual(s.root.frame);
+  expect(s.preparation.residentInputs[0].frame).toEqual(latticeUnitFrame(s.root.lattice));
   await s.renderer.render(s.root, s.request, () => s.texture.gpu);
   for (const [x, y] of [
     [18, 22],

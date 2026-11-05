@@ -2,6 +2,7 @@ import { Buffer, Device, createMockGPUDevice, getMockGPUDeviceInstrumentation } 
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../composition';
+import { squareLattice } from '../model/lattice';
 import type {
   FieldNumericDescriptor,
   FieldProgramInstruction,
@@ -56,8 +57,7 @@ function fixture(sizes = [3]): PreparedFieldProgram {
       object: `native-${instruction}`,
       nativeSelection: { kind: 'scalar', output: 'value' } as const,
       nativeOutput: scalar,
-      samples,
-      frame: { ...identityCompositionFrame },
+      lattice: squareLattice(samples),
       sampleOffset: offset,
       sampleCount: samples ** 2,
       closure: [instruction],
@@ -78,8 +78,7 @@ function fixture(sizes = [3]): PreparedFieldProgram {
       })),
       jobs: roots.map((root, nativeRoot) => ({
         nativeRoot,
-        samples: root.samples,
-        frame: root.frame,
+        lattice: root.lattice,
         invocationOffset: root.sampleOffset,
         invocationCount: root.sampleCount,
         closure: root.closure,

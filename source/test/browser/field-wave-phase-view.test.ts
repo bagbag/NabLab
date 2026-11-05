@@ -1,11 +1,7 @@
 import type { Buffer, Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import {
-  compositionTransformPoint,
-  identityCompositionFrame,
-  inverseCompositionFrame,
-} from '../../composition';
+import { compositionTransformPoint, inverseCompositionFrame } from '../../composition';
 import { createSources, sourceFormulas, sourcePhaseAt } from '../../field';
 import { createLook } from '../../looks';
 import {
@@ -15,6 +11,7 @@ import {
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
 import { fieldPalette } from '../../palettes';
@@ -111,7 +108,7 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
     admitted = validateFieldDocument(document, experiments),
     output = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
     program = createOrderedFieldProgram(document, admitted, experiments, 'living', [
-      { ref: output, samples: 2, frame: identityCompositionFrame },
+      { ref: output, lattice: squareLattice(2) },
     ]),
     time = 1.37,
     state = { ...createSpatialState(document.root), time, tick: 82 },
@@ -185,11 +182,7 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
   await renderer.render(root, { ...request, look: { ...look, shading: 'heatmap' } }, () => texture.gpu);
   expect(await pixel(texture, x, y)).not.toEqual(phasePixel);
   await expect(
-    renderer.render(
-      { ...root, frame: { ...root.frame, x: root.frame.x + 0.01 } },
-      request,
-      () => texture.gpu,
-    ),
+    renderer.render({ ...root, lattice: { ...root.lattice, i0: 1 } }, request, () => texture.gpu),
   ).rejects.toThrow(/exact borrowed numeric root\/lattice/);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });

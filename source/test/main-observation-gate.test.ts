@@ -1,9 +1,9 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
-import { identityCompositionFrame } from '../composition';
 import type { FieldDocument, FieldGroupDefinition } from '../model/field-document';
 import type { MainWorkspace } from '../model/field-workspace';
+import { squareLattice } from '../model/lattice';
 import type { ViewRaster } from '../model/view-transform';
 import type { FieldSessionOptions } from '../runtime/field-session';
 import type { FieldSessionCommit, FieldSessionObserveSpec } from '../runtime/field-session-protocol';
@@ -37,7 +37,7 @@ function publication(): FieldSessionCommit {
           ref: output,
           units: 'dimensionless',
           evaluation: 'analytic',
-          lattice: { id: 17, samples: 17, frame: identityCompositionFrame },
+          lattice: { id: 17, ...squareLattice(17) },
           reconstruction: { kind: 'component-bilinear', components: 1 },
           outside: 'unavailable',
           validity: 'finite',

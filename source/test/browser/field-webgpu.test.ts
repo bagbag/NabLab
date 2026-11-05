@@ -2,6 +2,7 @@ import { Buffer, bind, createBindGroupLayout } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';
+import { squareLattice } from '../../model/lattice';
 import { readFieldGpuSample, type FieldGpuRootSpan } from '../../runtime/field-gpu-layout';
 import type {
   FieldNumericDescriptor,
@@ -57,8 +58,7 @@ function fixture(
       object: entry.id,
       nativeOutput: entry.output,
       nativeSelection,
-      samples,
-      frame: frame(),
+      lattice: squareLattice(samples),
       sampleOffset,
       sampleCount,
       closure: [instruction],
@@ -79,8 +79,7 @@ function fixture(
       })),
       jobs: roots.map((root, nativeRoot) => ({
         nativeRoot,
-        samples: root.samples,
-        frame: root.frame,
+        lattice: root.lattice,
         invocationOffset: root.sampleOffset,
         invocationCount: root.sampleCount,
         closure: root.closure,
@@ -341,7 +340,7 @@ test('a 2D dispatch beyond the 1D limit evaluates and repeated evaluations hold 
   const roots = Array.from({ length: 4 }, (_, i) => ({
     ...first,
     sampleOffset: i * first.sampleCount,
-    frame: { ...first.frame, x: first.frame.x + i * 0.01 },
+    lattice: { ...first.lattice, i0: i },
   }));
   const large = {
     ...tooMany,
@@ -355,7 +354,7 @@ test('a 2D dispatch beyond the 1D limit evaluates and repeated evaluations hold 
       jobs: roots.map((root, nativeRoot) => ({
         ...tooMany.program.jobs[0],
         nativeRoot,
-        frame: root.frame,
+        lattice: root.lattice,
         invocationOffset: root.sampleOffset,
       })),
     },

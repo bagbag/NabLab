@@ -1,6 +1,6 @@
 import type { Buffer as VgpuBuffer } from 'vgpu/core';
 
-import type { CompositionFrame } from '../composition';
+import type { Lattice } from '../model/lattice';
 
 /** Shared writer/renderer/readback ABI. Root offsets are sample indices, not binding byte offsets. */
 export const FIELD_GPU_SAMPLE_ABI = Object.freeze({
@@ -54,9 +54,8 @@ export type FieldGpuSampleKind =
 export type FieldGpuRootSpan = Readonly<{
   buffer: VgpuBuffer['gpu'];
   sampleOffset: number;
-  n: number;
+  lattice: Lattice;
   kind: FieldGpuSampleKind;
-  frame: CompositionFrame;
 }>;
 
 export function fieldGpuKindCode(kind: 'scalar' | 'vector' | 'complex'): FieldGpuSampleKind {

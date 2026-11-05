@@ -12,6 +12,7 @@ import {
   sceneLookReference,
 } from '../model/field-scenes';
 import { validateMainWorkspaceBindings } from '../model/field-workspace';
+import { squareLattice } from '../model/lattice';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
 import { createScene, scenePresets } from '../scenes';
@@ -137,7 +138,7 @@ test('coherent orbital scene links a normalized moving superposition and its den
     index,
     workspace.experiments,
     'living',
-    refs.map((ref) => ({ ref, samples: 16, frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 } })),
+    refs.map((ref) => ({ ref, lattice: squareLattice(16) })),
   );
   const state = (time: number): SpatialRuntimeState => ({
     tick: Math.round(time * 60),

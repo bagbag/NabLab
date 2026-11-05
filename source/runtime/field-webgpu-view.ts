@@ -23,6 +23,7 @@ import {
   type ArtContourMode,
   type ScalarOutputPolicy,
 } from '../model/field-workspace';
+import { latticeUnitFrame } from '../model/lattice';
 import {
   createViewTransform,
   packViewTransform,
@@ -121,12 +122,12 @@ function selection(ref: FieldRef): { selection: FieldSelectionShape; referencePh
 
 /** Pure planning only; reads metadata and authored controls, never GPU sample data. */
 export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest) {
-  const latticeFrame = root.frame;
-  const budget = fieldContourBudget(root.n);
+  const latticeFrame = latticeUnitFrame(root.lattice);
+  const budget = fieldContourBudget(root.lattice.nx);
   if (
     !Number.isSafeInteger(root.sampleOffset) ||
     root.sampleOffset < 0 ||
-    root.sampleOffset + root.n ** 2 > 0xffffffff
+    root.sampleOffset + root.lattice.nx * root.lattice.ny > 0xffffffff
   ) {
     throw Error('Invalid packed root sample span');
   }
@@ -320,7 +321,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     u = new Uint32Array(parameters),
     f = new Float32Array(parameters);
   f.set(packedTransform);
-  f[9] = root.n;
+  f[9] = root.lattice.nx;
   f[10] = root.kind;
   const marchingSquares = request.contourMode === 'marching-squares',
     fieldLine = look.overlays.contour && !marchingSquares;
@@ -385,9 +386,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     if (
       frameRoot.buffer !== root.buffer ||
       frameRoot.sampleOffset !== root.sampleOffset ||
-      frameRoot.n !== root.n ||
+      JSON.stringify(frameRoot.lattice) !== JSON.stringify(root.lattice) ||
       frameRoot.kind !== root.kind ||
-      JSON.stringify(frameRoot.frame) !== JSON.stringify(root.frame) ||
       JSON.stringify(request.scalarFrame.input.selection) !==
         JSON.stringify(selection(numericRef).selection) ||
       request.scalarFrame.input.referencePhase !== selection(numericRef).referencePhase ||
@@ -402,7 +402,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   }
   const geometryKey = JSON.stringify([
     root.sampleOffset,
-    root.n,
+    root.lattice,
     root.kind,
     Array.from(f.subarray(36)),
     numericRef.object,
@@ -429,7 +429,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     flow,
     gradient,
     analytic,
-    fieldBytesRequired: (root.sampleOffset + root.n ** 2) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+    fieldBytesRequired:
+      (root.sampleOffset + root.lattice.nx * root.lattice.ny) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
   };
 }
 
@@ -496,8 +497,7 @@ function assertBorrowedDisplay(
     payload.root !== root ||
     display.root.object !== request.output.object ||
     display.root.sampleOffset !== root.sampleOffset ||
-    display.root.samples !== root.n ||
-    (['x', 'y', 'size', 'rotation'] as const).some((key) => display.root.frame[key] !== root.frame[key])
+    JSON.stringify(display.root.lattice) !== JSON.stringify(root.lattice)
   ) {
     throw Error(`${label} must match its exact borrowed numeric root/lattice`);
   }

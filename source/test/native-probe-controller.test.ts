@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { MainController, initialMainRecipe } from '../app/main-controller';
-import { identityCompositionFrame } from '../composition';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
+import { squareLattice } from '../model/lattice';
 import type { ViewRaster } from '../model/view-transform';
 import type { FieldSessionEvent } from '../runtime/field-session';
 import type {
@@ -47,7 +47,7 @@ function outputs(): FieldSessionOutput[] {
       ref,
       units: 'dimensionless',
       evaluation: 'analytic',
-      lattice: { id: samples, samples, frame: identityCompositionFrame },
+      lattice: { id: samples, ...squareLattice(samples) },
       outside: 'unavailable',
       reconstruction: { kind: 'component-bilinear', components: 1 },
       validity: 'finite',

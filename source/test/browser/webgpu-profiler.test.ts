@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';
 import type { FieldGeneration } from '../../model/field-generation';
+import { squareLattice } from '../../model/lattice';
 import type { PreparedFieldProgram } from '../../runtime/field-plan';
 import { createFieldWebGpu } from '../../runtime/field-webgpu';
 import { createFieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
@@ -26,8 +27,7 @@ function nativeProgram(): PreparedFieldProgram {
           object: 'native',
           nativeOutput: output,
           nativeSelection: { kind: 'scalar', output: 'value' },
-          samples: 3,
-          frame,
+          lattice: squareLattice(3),
           sampleOffset: 0,
           sampleCount: 9,
           closure: [0],
@@ -44,8 +44,7 @@ function nativeProgram(): PreparedFieldProgram {
       jobs: [
         {
           nativeRoot: 0,
-          samples: 3,
-          frame,
+          lattice: squareLattice(3),
           invocationOffset: 0,
           invocationCount: 9,
           closure: [0],

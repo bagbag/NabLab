@@ -2,8 +2,8 @@ import type { Texture } from 'vgpu/core';
 // Focused scalar-gradient renderer GPU acceptance cases.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import type { CompositionFrame } from '../../composition';
 import { createLook } from '../../looks';
+import type { Lattice } from '../../model/lattice';
 import {
   createFieldWebGpuView,
   fieldWebGpuViewWgsl,
@@ -50,8 +50,8 @@ function target(width: number, height = width): Texture {
   textures.push(texture);
   return texture;
 }
-async function root(values: readonly number[], frame?: CompositionFrame): Promise<AnalyticField> {
-  const field = await paintedScalar(context!, values, frame);
+async function root(values: readonly number[], lattice?: Lattice): Promise<AnalyticField> {
+  const field = await paintedScalar(context!, values, lattice);
   fields.push(field);
   return field;
 }
@@ -97,10 +97,10 @@ async function brightPixels(
   return points;
 }
 
-test('rotated scalar lattice draws resident linear-gradient arrows in the covector world direction', async () => {
+test('translated scalar lattice draws resident linear-gradient arrows in the covector world direction', async () => {
   const view = await setup(),
     texture = target(129),
-    field = await root([0, 0.5, 0, 0.5], { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 }),
+    field = await root([0, 0.5, 0, 0.5], { i0: 1, j0: 1, nx: 3, ny: 3, h: 0.25 }),
     span = field.root,
     before = await readSamples(context!, span, 4);
   await view.render(span, request(field, 129), () => texture.gpu);
@@ -108,7 +108,7 @@ test('rotated scalar lattice draws resident linear-gradient arrows in the covect
     width = Math.max(...points.map((point) => point.x)) - Math.min(...points.map((point) => point.x)),
     height = Math.max(...points.map((point) => point.y)) - Math.min(...points.map((point) => point.y));
   expect(points.length).toBeGreaterThan(0);
-  expect(height).toBeGreaterThan(width);
+  expect(width).toBeGreaterThan(height);
   expect(await readSamples(context!, span, 4)).toEqual(before);
   expect(view.stats.fieldMaterializeCount).toBe(0);
   expect(view.stats.nativeCpuSamples).toBe(0);

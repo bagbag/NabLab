@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
-import { identityCompositionFrame } from '../composition';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
@@ -12,6 +11,7 @@ import {
   validateMainWorkspaceBindings,
   type MainWorkspace,
 } from '../model/field-workspace';
+import { squareLattice } from '../model/lattice';
 import type { ViewRaster } from '../model/view-transform';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
 import { createOrderedFieldProgram } from '../runtime/field-plan';
@@ -90,7 +90,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
       ref: output,
       units: 'dimensionless',
       evaluation: 'analytic',
-      lattice: { id: samples, samples, frame: identityCompositionFrame },
+      lattice: { id: samples, ...squareLattice(samples) },
       reconstruction: { kind: 'component-bilinear', components: 1 },
       outside: 'unavailable',
       validity: 'finite',
@@ -213,8 +213,7 @@ vi.mock('../runtime/field-session', () => ({
         [
           {
             ref: workspace.modes[workspace.experiments.active].primary.output,
-            samples: requestedAnalysisSamples(workspace),
-            frame: identityCompositionFrame,
+            lattice: squareLattice(requestedAnalysisSamples(workspace)),
           },
         ],
       );

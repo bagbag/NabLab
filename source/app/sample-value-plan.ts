@@ -1,5 +1,6 @@
 import { compositionTransformPoint, inverseCompositionFrame, validateCompositionFrame } from '../composition';
 import { fieldRefKey, validateFieldRef, type FieldOutputDescriptor } from '../model/field-output';
+import { latticeUnitFrame } from '../model/lattice';
 import { planScalarValuePoints, type ScalarValuePoint } from '../model/scalar-values';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { formatSampleValue, scalarValueIndices } from '../visuals';
@@ -31,7 +32,8 @@ export function planSampleValues({
   if (descriptor.ref.kind !== 'scalar') {
     return undefined;
   }
-  const { id, samples, frame } = descriptor.lattice;
+  const { id, nx: samples } = descriptor.lattice;
+  const frame = latticeUnitFrame(descriptor.lattice);
   validateCompositionFrame(frame);
   if (!Number.isSafeInteger(id) || id < 0) {
     throw Error('Value labels require a valid lattice id');

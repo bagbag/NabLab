@@ -10,6 +10,7 @@ import {
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
 import { fieldPalette } from '../../palettes';
@@ -94,8 +95,9 @@ async function setup(
   const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
   const index = validateFieldDocument(document, roles);
   const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
-  const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }]);
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [
+    { ref, lattice: squareLattice(2) },
+  ]);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0);
@@ -529,8 +531,9 @@ async function setupPainted(values: readonly number[]) {
   const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
   const index = validateFieldDocument(document, roles);
   const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
-  const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }]);
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [
+    { ref, lattice: squareLattice(2) },
+  ]);
   const layout = describeFieldInputs(program, index);
   fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);

@@ -3,8 +3,8 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { updateAutoThresholdObservation } from '../../auto-threshold';
-import { identityCompositionFrame } from '../../composition';
 import { fieldRefKey } from '../../model/field-output';
+import { squareLattice } from '../../model/lattice';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
 import {
   createFieldWebGpuQueries,
@@ -78,7 +78,7 @@ async function setupQuery() {
     buffers.push(buffer);
     buffer.write(data);
     return {
-      root: { buffer: buffer.gpu, n, sampleOffset: 0, kind: 1, frame: { ...identityCompositionFrame } },
+      root: { buffer: buffer.gpu, lattice: squareLattice(n), sampleOffset: 0, kind: 1 },
       selection: { kind: 'scalar', output: 'value' },
     };
   }

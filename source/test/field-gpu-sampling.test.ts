@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { identityCompositionFrame, type CompositionFrame } from '../composition';
+import { squareLattice, type Lattice } from '../model/lattice';
 import { FIELD_GPU_SAMPLE_ABI } from '../runtime/field-gpu-layout';
 import type { FieldGpuSampleKind } from '../runtime/field-gpu-layout';
 import {
@@ -13,22 +13,21 @@ import { FIELD_GPU_QUERY_LIMITS, fieldGpuQueryWgsl } from '../runtime/field-webg
 const rootSpan = (
   n: number,
   kind: FieldGpuSampleKind,
-  frame: CompositionFrame,
+  lattice: Lattice,
   sampleOffset = 0,
   sampleCount = n * n,
 ) => ({
   buffer: { size: sampleCount * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes } as GPUBuffer,
   sampleOffset,
-  n,
+  lattice,
   kind,
-  frame,
 });
 
 describe('shared native GPU field sampling contract', () => {
-  it('packs root sample indices and inverse rotated/scaled world coordinates into an ArrayBuffer-backed uniform', () => {
-    const frame: CompositionFrame = { x: 0.6, y: 0.4, size: 0.5, rotation: Math.PI / 2 };
+  it('packs root sample indices and inverse offset/scaled world coordinates into an ArrayBuffer-backed uniform', () => {
+    const lattice = { i0: -3, j0: 5, nx: 8, ny: 8, h: 0.25 };
     const prepared = prepareFieldGpuSampling({
-      root: rootSpan(8, FIELD_GPU_SAMPLE_ABI.scalarKind, frame, 19, 83),
+      root: rootSpan(8, FIELD_GPU_SAMPLE_ABI.scalarKind, lattice, 19, 83),
       selection: { kind: 'scalar', output: 'value' },
     });
     expect(prepared.uniformWords.buffer).toBeInstanceOf(ArrayBuffer);
@@ -39,29 +38,23 @@ describe('shared native GPU field sampling contract', () => {
       FIELD_GPU_SAMPLING_PROJECTION.native,
     ]);
 
-    // Independent inverse-frame calculation: inverse rotation is -pi/2 and inverse scale is 2.
-    const c = Math.cos(-frame.rotation),
-      s = Math.sin(-frame.rotation),
-      scale = 1 / frame.size;
-    const inverseOrigin = [
-      0.5 + scale * (c * -frame.x - s * -frame.y),
-      0.5 + scale * (s * -frame.x + c * -frame.y),
-    ];
+    // Independent calculation: the grid spans 7 steps of 0.25 from (-0.75, 1.25), so unit u = (world - origin) / 1.75.
+    const scale = 1 / (7 * 0.25);
     const floats = new Float32Array(prepared.uniformWords.buffer);
     expect(Array.from(floats.slice(8, 16))).toEqual([
-      Math.fround(scale * c),
-      Math.fround(-scale * s),
-      Math.fround(inverseOrigin[0]),
+      Math.fround(scale),
       0,
-      Math.fround(scale * s),
-      Math.fround(scale * c),
-      Math.fround(inverseOrigin[1]),
+      Math.fround(0.75 * scale),
+      0,
+      0,
+      Math.fround(scale),
+      Math.fround(-1.25 * scale),
       0,
     ]);
   });
 
   it('maps native, complex projections and vector magnitude without changing native kind semantics', () => {
-    const root = (kind: FieldGpuSampleKind) => rootSpan(8, kind, identityCompositionFrame);
+    const root = (kind: FieldGpuSampleKind) => rootSpan(8, kind, squareLattice(8));
     const nativeComplex = prepareFieldGpuSampling({
       root: root(FIELD_GPU_SAMPLE_ABI.complexKind),
       selection: { kind: 'complex', output: 'amplitude' },
@@ -90,20 +83,20 @@ describe('shared native GPU field sampling contract', () => {
 
   it('rejects invalid spans and keeps zero-phase semantic holes as unavailable', () => {
     const base = {
-      root: rootSpan(8, FIELD_GPU_SAMPLE_ABI.complexKind, identityCompositionFrame, 7, 71),
+      root: rootSpan(8, FIELD_GPU_SAMPLE_ABI.complexKind, squareLattice(8), 7, 71),
       selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' } as const,
     };
     expect(() => prepareFieldGpuSampling(base)).not.toThrow();
     expect(() =>
       prepareFieldGpuSampling({
         ...base,
-        root: rootSpan(8, FIELD_GPU_SAMPLE_ABI.complexKind, identityCompositionFrame, 8, 71),
+        root: rootSpan(8, FIELD_GPU_SAMPLE_ABI.complexKind, squareLattice(8), 8, 71),
       }),
     ).toThrow(/span/);
     expect(() =>
       prepareFieldGpuSampling({
         ...base,
-        root: rootSpan(1, FIELD_GPU_SAMPLE_ABI.complexKind, identityCompositionFrame, 7, 71),
+        root: rootSpan(1, FIELD_GPU_SAMPLE_ABI.complexKind, squareLattice(1), 7, 71),
       }),
     ).toThrow(/span/);
 

@@ -1,8 +1,8 @@
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 
 import { sourceSrgbToLinear } from '../colors';
-import { identityCompositionFrame } from '../composition';
 import { createLook } from '../looks';
+import { squareLattice } from '../model/lattice';
 import {
   createViewTransform,
   packViewTransform,
@@ -31,9 +31,8 @@ import { createScene } from '../scenes';
 const root = {
   buffer: { size: (289 + 1024 ** 2) * 16 } as GPUBuffer,
   sampleOffset: 3,
-  n: 3,
+  lattice: squareLattice(3),
   kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
-  frame: identityCompositionFrame,
 };
 // Preparation reads only the display's layout and loan sizes, so its metadata stands in for a real one.
 const display = (spanRoot: FieldViewRoot, output: FieldViewRequest['output']) =>
@@ -43,8 +42,7 @@ const display = (spanRoot: FieldViewRoot, output: FieldViewRequest['output']) =>
       root: {
         object: output.object,
         sampleOffset: spanRoot.sampleOffset,
-        samples: spanRoot.n,
-        frame: spanRoot.frame,
+        lattice: spanRoot.lattice,
       },
       params: new Float32Array(4),
       inputBufferByteLength: 4,
@@ -135,7 +133,10 @@ test('whole-buffer odd root offset is packed in sample records, never rounded to
   expectTypeOf<FieldViewRoot>().toEqualTypeOf<FieldGpuRootSpan>();
   expectTypeOf<Extract<keyof FieldViewRequest, 'tick' | 'time' | 'generation'>>().toEqualTypeOf<never>();
   for (const n of [2, 3, 17, 1024]) {
-    const prepared = prepareFieldView({ ...root, n, sampleOffset: 17 ** 2 }, request());
+    const prepared = prepareFieldView(
+      { ...root, lattice: squareLattice(n), sampleOffset: 17 ** 2 },
+      request(),
+    );
     expect(Array.from(prepared.sampling.uniformWords.slice(0, 4))).toEqual([
       289,
       n,
@@ -146,15 +147,16 @@ test('whole-buffer odd root offset is packed in sample records, never rounded to
     expect(prepared.parameters.byteLength).toBe(176);
   }
   expect(() => prepareFieldView({ ...root, sampleOffset: -1 }, request())).toThrow();
-  const frame = { x: 0.4, y: 0.6, size: 0.7, rotation: Math.PI / 2 };
-  const transformed = prepareFieldView({ ...root, frame }, request());
+  const shifted = { i0: 2, j0: 3, nx: 3, ny: 3, h: 0.35 };
+  const transformed = prepareFieldView({ ...root, lattice: shifted }, request());
   expect(transformed.sampling.uniformWords).not.toEqual(
     prepareFieldView(root, request()).sampling.uniformWords,
   );
   const f = new Float32Array(transformed.parameters);
-  expect(f[36]).toBeCloseTo(0, 6);
-  expect(f[37]).toBeCloseTo(-0.7, 6);
-  expect(f[40]).toBeCloseTo(0.7, 6);
+  expect(f[36]).toBeCloseTo(0.7, 6);
+  expect(f[38]).toBeCloseTo(0.7, 6);
+  expect(f[41]).toBeCloseTo(0.7, 6);
+  expect(f[42]).toBeCloseTo(1.05, 6);
   expect(transformed.geometryKey).not.toBe(prepareFieldView(root, request()).geometryKey);
 });
 
@@ -326,7 +328,7 @@ test('full levels/grid/point coverage and bounded compact classic geometry have 
       levelCount: 16,
       overlays: { ...a.look.overlays, contour: true, grid: true, points: true },
     };
-  const p = prepareFieldView({ ...root, n: 1024 }, { ...a, look });
+  const p = prepareFieldView({ ...root, lattice: squareLattice(1024) }, { ...a, look });
   expect([...new Uint32Array(p.parameters).slice(12, 15)]).toEqual([2, 16, 15]);
   expect(fieldContourBudget(1024)).toEqual({
     cells: 1046529,

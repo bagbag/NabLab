@@ -15,6 +15,7 @@ import {
   type FieldObjectDefinition,
 } from '../model/field-document';
 import type { FieldRef, ScalarUnit, AmplitudeUnit } from '../model/field-output';
+import { latticeUnitFrame, type Lattice } from '../model/lattice';
 import type { SpatialRuntimeState } from './spatial-state';
 import { spatialWorldFrames } from './spatial-state';
 
@@ -99,15 +100,14 @@ export type FieldProgramRoot = Readonly<{
   object: string;
   nativeSelection: FieldSelectionShape;
   nativeOutput: FieldInstructionOutput;
-  samples: number;
-  frame: CompositionFrame;
+  lattice: Lattice;
   /** Prefix in the root-major 16-byte component output buffer. */
   sampleOffset: number;
   sampleCount: number;
   /** Native result dependency closure. */
   closure: readonly number[];
 }>;
-export type RequestedFieldRef = Readonly<{ ref: FieldRef; samples: number; frame: CompositionFrame }>;
+export type RequestedFieldRef = Readonly<{ ref: FieldRef; lattice: Lattice }>;
 export type FieldProgramRequest = Readonly<{
   nativeRoot: number;
   object: string;
@@ -119,8 +119,7 @@ export type FieldProgramRequest = Readonly<{
 export type FieldProgramJob = Readonly<{
   nativeRoot: number;
   closure: readonly number[];
-  samples: number;
-  frame: CompositionFrame;
+  lattice: Lattice;
   /** Prefix across job invocations, independent of native-root output spans. */
   invocationOffset: number;
   invocationCount: number;
@@ -476,20 +475,19 @@ export function createOrderedFieldProgram(
     if (!item || !item.ref) {
       throw Error('Requested field root requires a field reference');
     }
-    const { ref, samples, frame } = item;
+    const { ref, lattice } = item;
     const selection = toSelectionShape(ref);
     if (!branchMembers.has(ref.object)) {
       throw Error(`Requested output '${ref.object}' is outside active '${active}' branch`);
     }
     const units = fieldOutputUnits(admittedFieldDocument, ref);
-    validateLattice(samples, frame, `Requested root '${ref.object}' lattice`);
+    validateLattice(lattice, `Requested root '${ref.object}' lattice`);
     return {
       object: ref.object,
       selection: selection.shape,
       ...(selection.referencePhase === undefined ? {} : { referencePhase: selection.referencePhase }),
       outputUnits: units,
-      samples,
-      frame: { ...frame },
+      lattice: { ...lattice },
     };
   });
   const instructions: FieldProgramInstruction[] = [],
@@ -653,10 +651,10 @@ export function createOrderedFieldProgram(
       native = instructions[instruction];
     const selection = nativeSelection(native),
       output = native.output;
-    const key = JSON.stringify([item.object, selection, output, item.samples, item.frame]);
+    const key = JSON.stringify([item.object, selection, output, item.lattice]);
     let rootIndex = rootByKey.get(key);
     if (rootIndex === undefined) {
-      const sampleCount = item.samples ** 2;
+      const sampleCount = item.lattice.nx * item.lattice.ny;
       rootIndex = roots.length;
       rootByKey.set(key, rootIndex);
       roots.push({
@@ -664,8 +662,7 @@ export function createOrderedFieldProgram(
         object: item.object,
         nativeSelection: selection,
         nativeOutput: output,
-        samples: item.samples,
-        frame: item.frame,
+        lattice: item.lattice,
         sampleOffset: outputOffset,
         sampleCount,
         closure: instructionClosure(instruction, instructions),
@@ -684,8 +681,7 @@ export function createOrderedFieldProgram(
   const jobs: FieldProgramJob[] = roots.map((root, nativeRoot) => ({
     nativeRoot,
     closure: [...root.closure],
-    samples: root.samples,
-    frame: { ...root.frame },
+    lattice: { ...root.lattice },
     invocationOffset: 0,
     invocationCount: root.sampleCount,
   }));
@@ -706,7 +702,7 @@ export function createOrderedFieldProgram(
       roots.map((root) =>
         Object.freeze({
           ...root,
-          frame: Object.freeze({ ...root.frame }),
+          lattice: Object.freeze({ ...root.lattice }),
           closure: Object.freeze([...root.closure]),
         }),
       ),
@@ -716,7 +712,7 @@ export function createOrderedFieldProgram(
       jobs.map((job) =>
         Object.freeze({
           ...job,
-          frame: Object.freeze({ ...job.frame }),
+          lattice: Object.freeze({ ...job.lattice }),
           closure: Object.freeze([...job.closure]),
         }),
       ),
@@ -826,15 +822,6 @@ function projectedOutput(
     }
   }
   return undefined;
-}
-function validFrame(frame: unknown): frame is CompositionFrame {
-  return (
-    isRecord(frame) &&
-    [frame.x, frame.y, frame.size, frame.rotation].every(
-      (value) => typeof value === 'number' && Number.isFinite(value),
-    ) &&
-    (frame.size as number) > 0
-  );
 }
 function validateOperands(
   instruction: FieldProgramInstruction & { operands: readonly OrderedOperand[] },
@@ -980,17 +967,26 @@ function shapeSelectionKind(selection: FieldSelectionShape): FieldNativeKind {
 function nativeRef(selection: FieldSelectionShape, object: string): FieldRef {
   return admittedRef(selection, object);
 }
-function validateLattice(samples: number, frame: CompositionFrame, label: string): void {
-  if (!Number.isSafeInteger(samples) || samples < 2 || samples > 1024) {
-    throw Error(`${label} samples must be 2–1024`);
+function validateLattice(lattice: Lattice, label: string): void {
+  if (!validLattice(lattice)) {
+    throw Error(`${label} must be a Float32 grid of 2–1024 nodes per axis`);
   }
-  validateCompositionFrame(frame);
-  if (
-    ![frame.x, frame.y, frame.size, frame.rotation].every((value) => Number.isFinite(Math.fround(value))) ||
-    Math.fround(frame.size) <= 0
-  ) {
-    throw Error(`${label} frame must be representable in Float32`);
+}
+function validLattice(lattice: unknown): lattice is Lattice {
+  if (!isRecord(lattice)) {
+    return false;
   }
+  const { i0, j0, nx, ny, h } = lattice as Lattice;
+  return (
+    [i0, j0, nx, ny].every(Number.isSafeInteger) &&
+    nx >= 2 &&
+    nx <= 1024 &&
+    ny >= 2 &&
+    ny <= 1024 &&
+    Number.isFinite(h) &&
+    Math.fround(h) > 0 &&
+    [i0 * h, j0 * h, (i0 + nx) * h, (j0 + ny) * h].every((value) => Number.isFinite(Math.fround(value)))
+  );
 }
 function assertAdmittedTree(
   document: FieldDocument,
@@ -1038,8 +1034,8 @@ function instructionClosure(index: number, instructions: readonly FieldProgramIn
   visit(index);
   return [...seen].toSorted((a, b) => a - b);
 }
-function sameFrame(a: CompositionFrame, b: CompositionFrame): boolean {
-  return a.x === b.x && a.y === b.y && a.size === b.size && a.rotation === b.rotation;
+function sameLattice(a: Lattice, b: Lattice): boolean {
+  return a.i0 === b.i0 && a.j0 === b.j0 && a.nx === b.nx && a.ny === b.ny && a.h === b.h;
 }
 function copyOrbitalProducer(
   producer: Extract<ComplexProducer, { kind: 'orbital' }>,
@@ -1236,12 +1232,9 @@ export function validateOrderedFieldProgram(
       !root.object ||
       !validSelection(root.nativeSelection) ||
       !validInstructionOutput(root.nativeOutput) ||
-      !Number.isSafeInteger(root.samples) ||
-      root.samples < 2 ||
-      root.samples > 1024 ||
-      !validFrame(root.frame) ||
+      !validLattice(root.lattice) ||
       root.sampleOffset !== sampleOffset ||
-      root.sampleCount !== root.samples ** 2
+      root.sampleCount !== root.lattice.nx * root.lattice.ny
     ) {
       throw Error(`Invalid native root ${i}`);
     }
@@ -1253,13 +1246,7 @@ export function validateOrderedFieldProgram(
     ) {
       throw Error(`Native root ${i} points to mismatched output`);
     }
-    const key = JSON.stringify([
-      root.object,
-      root.nativeSelection,
-      root.nativeOutput,
-      root.samples,
-      root.frame,
-    ]);
+    const key = JSON.stringify([root.object, root.nativeSelection, root.nativeOutput, root.lattice]);
     if (rootKeys.has(key)) {
       throw Error(`Duplicate native root '${root.object}'`);
     }
@@ -1318,12 +1305,9 @@ export function validateOrderedFieldProgram(
     }
     const job = rawJob as unknown as FieldProgramJob;
     if (
-      !Number.isSafeInteger(job.samples) ||
-      job.samples < 2 ||
-      job.samples > 1024 ||
-      !validFrame(job.frame) ||
+      !validLattice(job.lattice) ||
       job.invocationOffset !== invocationOffset ||
-      job.invocationCount !== job.samples ** 2
+      job.invocationCount !== job.lattice.nx * job.lattice.ny
     ) {
       throw Error(`Invalid field job ${i}`);
     }
@@ -1337,8 +1321,7 @@ export function validateOrderedFieldProgram(
     }
     const root = program.roots[job.nativeRoot];
     if (
-      root.samples !== job.samples ||
-      !sameFrame(root.frame, job.frame) ||
+      !sameLattice(root.lattice, job.lattice) ||
       root.closure.some((index: number) => !closure.has(index)) ||
       !closure.has(root.instruction)
     ) {
@@ -1647,7 +1630,7 @@ export function prepareFieldProgram(
       const samples =
         instruction.inputKind === 'painted' && node.producer.kind === 'painted'
           ? node.producer.samples
-          : job.samples;
+          : job.lattice.nx;
       const key = `${jobIndex}\u0000${instruction.id}\u0000${samples}`,
         binding = bindingByKey.get(key);
       if (!binding) {
@@ -1665,7 +1648,7 @@ export function prepareFieldProgram(
         samples,
         dimensions: [samples, samples],
         // Custom values already include the producer transform at job-lattice positions.
-        frame: instruction.inputKind === 'custom' ? { ...job.frame } : frameFor(instruction.id),
+        frame: instruction.inputKind === 'custom' ? latticeUnitFrame(job.lattice) : frameFor(instruction.id),
         reconstruction: 'component-bilinear',
         outside: 'unavailable',
       });

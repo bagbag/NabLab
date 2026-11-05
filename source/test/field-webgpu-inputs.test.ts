@@ -1,8 +1,8 @@
 import { Device, createMockGPUDevice, getMockGPUDeviceInstrumentation } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import { identityCompositionFrame } from '../composition';
 import type { FieldObjectDefinition } from '../model/field-document';
+import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { OrderedFieldProgram } from '../runtime/field-plan';
 import { createFieldWebGpuInputs, describeFieldInputs } from '../runtime/field-webgpu-inputs';
@@ -55,8 +55,7 @@ function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
     closure: kinds.map((_, i) => i),
     jobs: Array.from({ length: jobs }, (_, job) => ({
       nativeRoot: 0,
-      samples: 3,
-      frame: identityCompositionFrame,
+      lattice: squareLattice(3),
       invocationOffset: job * 9,
       invocationCount: 9,
       closure: kinds.map((_, i) => i),

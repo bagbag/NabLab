@@ -1,7 +1,8 @@
 import type { Buffer } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import { compositionTransformPoint, identityCompositionFrame } from '../../composition';
+import { identityCompositionFrame } from '../../composition';
+import { squareLattice } from '../../model/lattice';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuRootSpan } from '../../runtime/field-gpu-layout';
 import type {
   FieldNumericDescriptor,
@@ -18,7 +19,7 @@ import {
 } from '../../runtime/field-webgpu-queries';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
-import { constantField, gather, inspectCell } from '../fixtures/observe';
+import { constantField, gather, inspectCell, nodeWorld } from '../fixtures/observe';
 
 const contexts: WebGpuContext[] = [],
   evaluators: FieldWebGpu[] = [],
@@ -43,6 +44,8 @@ afterEach(() => {
 const scalar = { nativeKind: 'scalar', units: 'dimensionless' } as const;
 const complex = { nativeKind: 'complex', units: 'dimensionless' } as const;
 const frame = () => ({ ...identityCompositionFrame });
+/** A grid that is neither at the origin nor one unit wide, to prove roots are read where they sit. */
+const offsetLattice = { i0: -2, j0: 3, nx: 3, ny: 3, h: 0.37 } as const;
 
 function program(
   instructions: FieldProgramInstruction[],
@@ -60,8 +63,7 @@ function program(
       object: entry.id,
       nativeOutput: entry.output,
       nativeSelection: selection,
-      samples: size,
-      frame: frame(),
+      lattice: squareLattice(size),
       sampleOffset: offset,
       sampleCount,
       closure: [instruction],
@@ -82,8 +84,7 @@ function program(
       })),
       jobs: roots.map((root, nativeRoot) => ({
         nativeRoot,
-        samples: size,
-        frame: root.frame,
+        lattice: root.lattice,
         invocationOffset: root.sampleOffset,
         invocationCount: root.sampleCount,
         closure: root.closure,
@@ -175,9 +176,8 @@ function nodeRoot(
   return {
     buffer: buffer.gpu,
     sampleOffset: prefix,
-    n,
+    lattice: { ...offsetLattice, nx: n, ny: n },
     kind,
-    frame: { x: 0.17, y: -0.23, size: 1.37, rotation: 0.41 },
   };
 }
 
@@ -276,19 +276,18 @@ test('actual coherent evaluator cancellation stays native-valid and phase-unavai
     3,
     Array.from({ length: 3 }, () => ({ kind: 'complex', output: 'amplitude' }) as const),
   );
-  const transformed = { x: 0.17, y: -0.23, size: 1.37, rotation: 0.41 };
   const { evaluator, query, direct } = await setup({
     ...source,
     program: {
       ...source.program,
       roots: source.program.roots.map((root, i) => ({
         ...root,
-        frame: transformed,
+        lattice: offsetLattice,
         closure: i === 2 ? [0, 1, 2] : [i],
       })),
       jobs: source.program.jobs.map((job, i) => ({
         ...job,
-        frame: transformed,
+        lattice: offsetLattice,
         closure: i === 2 ? [0, 1, 2] : [i],
       })),
     },
@@ -375,14 +374,13 @@ test('a point between nodes and far outside the unit square reads the analytic f
 });
 
 test('a direct read at a node of a transformed root matches the grid value there', async () => {
-  const transformed = { x: 0.17, y: -0.23, size: 1.37, rotation: 0.41 };
   const source = nativeProgram(3);
   const { evaluator, query, direct } = await setup({
     ...source,
     program: {
       ...source.program,
-      roots: source.program.roots.map((root) => ({ ...root, frame: transformed })),
-      jobs: source.program.jobs.map((job) => ({ ...job, frame: transformed })),
+      roots: source.program.roots.map((root) => ({ ...root, lattice: offsetLattice })),
+      jobs: source.program.jobs.map((job) => ({ ...job, lattice: offsetLattice })),
     },
   });
   const input = { root: evaluator.output(0), selection: { kind: 'scalar', output: 'value' } as const };
@@ -395,8 +393,7 @@ test('a direct read at a node of a transformed root matches the grid value there
     [1, 1],
   ] as const;
   const worldPoints = nodes.map(([column, row]) => {
-    const { x, y } = compositionTransformPoint(transformed, column / 2, row / 2);
-    return [x, y] as const;
+    return nodeWorld(offsetLattice, [column, row]);
   });
   const values = await gather(query, input, worldPoints, direct());
   values.forEach((value, index) => {

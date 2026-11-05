@@ -1,6 +1,5 @@
 import { expect, test } from 'vite-plus/test';
 
-import { identityCompositionFrame as frame } from '../composition';
 import type { CombineMethod } from '../field';
 import {
   validateFieldDocument,
@@ -10,6 +9,7 @@ import {
   type ScalarFieldObject,
 } from '../model/field-document';
 import type { FieldRef } from '../model/field-output';
+import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import {
   createOrderedFieldProgram,
@@ -61,7 +61,7 @@ function fixture(
   const experiments = { painted: 'painted', living: 'living', scalarAggregate: aggregate };
   const index = validateFieldDocument(document, experiments);
   const program = createOrderedFieldProgram(document, index, experiments, 'living', [
-    { ref, samples: 3, frame },
+    { ref, lattice: squareLattice(3) },
   ]);
   const residentInputs = program.jobs.flatMap((job, jobIndex) =>
     job.closure.flatMap((instruction) => {

@@ -9,6 +9,7 @@ import {
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
 import { fieldPalette } from '../../palettes';
@@ -98,8 +99,7 @@ async function setup() {
     roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(fields, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
-    frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    program = createOrderedFieldProgram(fields, index, roles, 'living', [{ ref, samples: 9, frame }]),
+    program = createOrderedFieldProgram(fields, index, roles, 'living', [{ ref, lattice: squareLattice(9) }]),
     prepared = prepareFieldProgram(program, fields, createSpatialState(fields.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0),

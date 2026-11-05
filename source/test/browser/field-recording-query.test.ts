@@ -1,7 +1,7 @@
 import type { Buffer } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import { identityCompositionFrame } from '../../composition';
+import { squareLattice } from '../../model/lattice';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuRootSpan } from '../../runtime/field-gpu-layout';
 import type { FieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
 import { createFieldWebGpuQueries } from '../../runtime/field-webgpu-queries';
@@ -50,9 +50,8 @@ function scalarRoot(context: WebGpuContext): FieldGpuRootSpan {
   return {
     buffer: buffer.gpu,
     sampleOffset: prefix,
-    n: 3,
+    lattice: squareLattice(3),
     kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
-    frame: { ...identityCompositionFrame },
   };
 }
 

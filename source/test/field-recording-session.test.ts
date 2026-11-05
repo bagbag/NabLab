@@ -1,8 +1,8 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import { identityCompositionFrame } from '../composition';
 import type { FieldDocument } from '../model/field-document';
 import type { MainWorkspace } from '../model/field-workspace';
+import { squareLattice } from '../model/lattice';
 import { FieldSession, type FieldSessionEvent } from '../runtime/field-session';
 import type {
   FieldSessionRecordingContext,
@@ -77,7 +77,7 @@ test('recording events are immutable and independent from the pending mutation',
       ref: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },
       units: 'dimensionless',
       evaluation: 'sampled' as const,
-      lattice: { id: 4, samples: 17, frame: identityCompositionFrame },
+      lattice: { id: 4, ...squareLattice(17) },
       reconstruction: { kind: 'component-bilinear' as const, components: 1 },
       outside: 'unavailable' as const,
       validity: 'finite' as const,

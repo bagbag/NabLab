@@ -1,4 +1,3 @@
-import { compositionTransformPoint } from '../../composition';
 import complexWgsl from '../../fields/complex-field.wgsl?raw';
 import orbitalWgsl from '../../fields/orbital.wgsl?raw';
 import type { FieldOutputDescriptor, FieldRef } from '../../model/field-output';
@@ -69,15 +68,10 @@ export async function gather(
 
 /** World position of lattice node [column, row]. */
 export function nodeWorld(
-  lattice: Pick<FieldOutputDescriptor['lattice'], 'samples' | 'frame'>,
+  { i0, j0, h }: Pick<FieldOutputDescriptor['lattice'], 'i0' | 'j0' | 'h'>,
   [column, row]: readonly [number, number],
 ): [number, number] {
-  const { x, y } = compositionTransformPoint(
-    lattice.frame,
-    column / (lattice.samples - 1),
-    row / (lattice.samples - 1),
-  );
-  return [x, y];
+  return [Math.fround((i0 + column) * h), Math.fround((j0 + row) * h)];
 }
 
 export async function inspectCell(

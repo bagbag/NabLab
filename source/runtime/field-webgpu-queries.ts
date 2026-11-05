@@ -726,7 +726,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     };
     const config = uniform(prepared.uniformWords);
     try {
-      let count = Math.ceil(input.root.n ** 2 / 64),
+      let count = Math.ceil((input.root.lattice.nx * input.root.lattice.ny) / 64),
         partial = temporary(count * 20);
       await dispatch(
         pipelines.get('summary-first')!,
@@ -767,7 +767,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
           { binding: 6, buffer: partial },
           { binding: 8, buffer: bins },
         ],
-        Math.ceil(Math.min(input.root.n, FIELD_GPU_QUERY_LIMITS.histogramSide) ** 2 / 64),
+        Math.ceil(Math.min(input.root.lattice.nx, FIELD_GPU_QUERY_LIMITS.histogramSide) ** 2 / 64),
         'query.histogram',
       );
       if (!pipelines.has('pack-summary')) {
@@ -975,7 +975,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
   ): Promise<FieldGpuSamplesCapture> {
     alive();
     const prepared = validateSpan(input),
-      maximumPoints = Math.max(input.root.n * input.root.n, FIELD_GPU_QUERY_LIMITS.points);
+      maximumPoints = Math.max(input.root.lattice.nx * input.root.lattice.ny, FIELD_GPU_QUERY_LIMITS.points);
     if (
       !Array.isArray(points) ||
       points.length > maximumPoints ||
@@ -1306,7 +1306,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     if (
       !Array.isArray(cell) ||
       cell.length !== 2 ||
-      !cell.every((value) => Number.isInteger(value) && value >= 0 && value < input.root.n - 1) ||
+      !cell.every((value) => Number.isInteger(value) && value >= 0 && value < input.root.lattice.nx - 1) ||
       !policy ||
       typeof policy !== 'object' ||
       !['center', 'high', 'low'].includes(policy.ambiguity)

@@ -2,11 +2,11 @@ import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
-import { identityCompositionFrame } from '../../composition';
 import marchingSquares from '../../fields/marching-squares.wgsl?raw';
 import { createLook } from '../../looks';
 import { validateFieldDocument } from '../../model/field-document';
 import { sceneLookReference } from '../../model/field-scenes';
+import { squareLattice } from '../../model/lattice';
 import { fieldProgramSampleWgsl } from '../../runtime/field-gpu-layout';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
 import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
@@ -57,7 +57,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
   }
   const index = validateFieldDocument(recipe.document, workspace.experiments);
   const program = createOrderedFieldProgram(recipe.document, index, workspace.experiments, 'living', [
-    { ref: output, samples: n, frame: identityCompositionFrame },
+    { ref: output, lattice: squareLattice(n) },
   ]);
   let state = createSpatialState(recipe.document.root);
   for (let tick = 0; tick < 231; tick++) {

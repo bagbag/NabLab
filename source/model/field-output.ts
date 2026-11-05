@@ -1,4 +1,4 @@
-import type { CompositionFrame } from '../composition';
+import type { Lattice } from './lattice';
 
 export type ComplexProjection =
   | Readonly<{ kind: 'density' | 'phase' }>
@@ -14,7 +14,7 @@ export type FieldRef<S extends FieldSelection = FieldSelection> = S & Readonly<{
 export type AmplitudeUnit = 'dimensionless' | 'a0^-3/2';
 export type ScalarUnit = 'dimensionless' | 'a0^-3/2' | 'a0^-3' | 'radian' | 'world/scene-second';
 
-export type FieldLattice = Readonly<{ id: number; samples: number; frame: CompositionFrame }>;
+export type FieldLattice = Lattice & Readonly<{ id: number }>;
 export type FieldReconstruction =
   | Readonly<{ kind: 'component-bilinear'; components: 1 | 2 }>
   | Readonly<{

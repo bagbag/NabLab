@@ -8,6 +8,7 @@ import complexWgsl from '../fields/complex-field.wgsl?raw';
 import samplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 /// <reference path="../wgsl.d.ts" />
 import orbitalWgsl from '../fields/orbital.wgsl?raw';
+import { latticeUnitFrame } from '../model/lattice';
 import {
   FIELD_GPU_SAMPLE_ABI,
   fieldProgramSampleWgsl,
@@ -93,7 +94,8 @@ function projectionFor(nativeKind: FieldGpuSampleKind, selection: FieldSelection
 /** Packs a caller-owned uniform; base is a FieldProgramSample index, never a binding byte offset. */
 export function prepareFieldGpuSampling(input: FieldGpuSamplingInput): FieldGpuSamplingPreparation {
   const { root, selection } = input;
-  const { sampleOffset: base, n, kind: nativeKind, frame } = root;
+  const { sampleOffset: base, lattice, kind: nativeKind } = root;
+  const n = lattice.nx;
   const stride = FIELD_GPU_SAMPLE_ABI.sampleStrideBytes;
   if (!root.buffer || !Number.isSafeInteger(root.buffer.size) || root.buffer.size % stride !== 0) {
     throw Error('Field sampling root buffer has an invalid sample layout');
@@ -106,8 +108,8 @@ export function prepareFieldGpuSampling(input: FieldGpuSamplingInput): FieldGpuS
     outputSampleCount < 0 ||
     n < 2 ||
     n > 1024 ||
-    base + n * n > outputSampleCount ||
-    base + n * n > 0xffffffff
+    base + n * lattice.ny > outputSampleCount ||
+    base + n * lattice.ny > 0xffffffff
   ) {
     throw Error('Field sampling span is outside the output sample buffer');
   }
@@ -115,6 +117,7 @@ export function prepareFieldGpuSampling(input: FieldGpuSamplingInput): FieldGpuS
   if (![abi.scalarKind, abi.vectorKind, abi.complexKind].includes(nativeKind)) {
     throw Error('Unknown native field sample kind');
   }
+  const frame = latticeUnitFrame(lattice);
   validateCompositionFrame(frame);
   const projection = projectionFor(nativeKind, selection);
   const signedAmplitude = projection === FIELD_GPU_SAMPLING_PROJECTION.signedAmplitude;

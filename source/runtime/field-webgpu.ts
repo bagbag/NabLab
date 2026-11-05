@@ -205,9 +205,11 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     let offset = 0;
     for (const root of metadata.roots as FieldWgslPreparation['roots']) {
       if (
-        !integer(root.samples) ||
-        root.samples < 2 ||
-        root.sampleCount !== root.samples ** 2 ||
+        !integer(root.lattice.nx) ||
+        !integer(root.lattice.ny) ||
+        root.lattice.nx < 2 ||
+        root.lattice.ny < 2 ||
+        root.sampleCount !== root.lattice.nx * root.lattice.ny ||
         root.sampleOffset !== offset
       ) {
         throw Error('Inconsistent field native root spans');
@@ -317,9 +319,8 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
             Object.freeze({
               buffer,
               sampleOffset: root.sampleOffset,
-              n: root.samples,
+              lattice: Object.freeze({ ...root.lattice }),
               kind: fieldGpuKindCode(root.nativeOutput.nativeKind),
-              frame: Object.freeze({ ...root.frame }),
             }),
           ),
         );

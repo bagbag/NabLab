@@ -13,6 +13,7 @@ import {
   type FieldGroupDefinition,
   type ScalarFieldObject,
 } from '../model/field-document';
+import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import { createSpatialState } from '../runtime/spatial-state';
@@ -71,8 +72,7 @@ test('active field preparation packs all native formulas and wraps only wave pha
     'living',
     nativeInfluenceIds.map((formula) => ({
       ref: { object: `native-${formula}`, kind: 'scalar', output: 'value' },
-      samples: 17,
-      frame,
+      lattice: squareLattice(17),
     })),
   );
   const state = { ...createSpatialState(document.root), time: 3600.37 };
@@ -98,7 +98,7 @@ test('native formula preparation remains valid through realistic scene-hour cloc
   const document = nativeDocument();
   const admitted = validateFieldDocument(document, refs);
   const request = [
-    { ref: { object: 'native-noise', kind: 'scalar', output: 'value' } as const, samples: 3, frame },
+    { ref: { object: 'native-noise', kind: 'scalar', output: 'value' } as const, lattice: squareLattice(3) },
   ];
   const program = createOrderedFieldProgram(document, admitted, refs, 'living', request);
   for (const time of [0, 0.37, 1000.37, 3600.37, 28800.37]) {

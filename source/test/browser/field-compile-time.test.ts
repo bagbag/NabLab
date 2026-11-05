@@ -8,6 +8,7 @@ import {
   type FieldGroupDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import {
   createOrderedFieldProgram,
@@ -108,8 +109,9 @@ async function scene(count: number) {
   const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
   const index = validateFieldDocument(document, roles);
   const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
-  const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }]);
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [
+    { ref, lattice: squareLattice(2) },
+  ]);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
   const evaluator = createFieldWebGpu(context!);
   evaluators.push(evaluator);

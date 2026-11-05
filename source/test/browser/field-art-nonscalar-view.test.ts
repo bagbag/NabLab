@@ -2,7 +2,6 @@ import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
-import { identityCompositionFrame } from '../../composition';
 import { createLook } from '../../looks';
 import {
   validateFieldDocument,
@@ -11,6 +10,7 @@ import {
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
 import { fieldPalette } from '../../palettes';
@@ -54,7 +54,7 @@ async function setup(document: FieldDocument, roles: Roles, output: Ref) {
   disposeInputs = () => fieldInputs.dispose();
   const index = validateFieldDocument(document, roles);
   const program = createOrderedFieldProgram(document, index, roles, 'living', [
-    { ref: output, samples: 129, frame: identityCompositionFrame },
+    { ref: output, lattice: squareLattice(129) },
   ]);
   const layout = describeFieldInputs(program, index);
   fieldInputs.upload(layout, []);
