@@ -24,7 +24,7 @@ import {
   type FieldViewRequest,
   type FieldViewRoot,
 } from '../runtime/field-webgpu-view';
-import type { FlowWebGpuParticleSpan } from '../runtime/flow-webgpu';
+import type { FlowWebGpuTracerSpan } from '../runtime/flow-webgpu';
 import { createScene } from '../scenes';
 
 // Metadata-only stand-in. Pure preparation can inspect size, never read/map GPU values.
@@ -422,7 +422,7 @@ test('flow view preparation retains appearance, scales the established 18×12 de
     arrowColor: [1, 36 / 255, 0, 1],
     tracerColor: [56 / 255, 200 / 255, 170 / 255, 1],
   });
-  expect(prepared.flow!.particles).toBeUndefined();
+  expect(prepared.flow!.tracers).toBeUndefined();
   expect(() =>
     prepareFieldView(root, {
       ...input,
@@ -431,7 +431,7 @@ test('flow view preparation retains appearance, scales the established 18×12 de
   ).toThrow(/native velocity/);
 });
 
-test('flow view validates density, color, radius and borrowed committed particle span metadata', () => {
+test('flow view validates density, color, radius and borrowed committed tracer span metadata', () => {
   const input = request(),
     appearance = {
       arrows: true,
@@ -472,7 +472,7 @@ test('flow view validates density, color, radius and borrowed committed particle
       flow: { appearance: { ...appearance, tracerRadiusCss: 1e100 } },
     }),
   ).toThrow(/Float32/);
-  const particles = {
+  const tracers = {
     buffer: { size: 16, usage: 0x80 } as GPUBuffer,
     byteOffset: 0,
     byteLength: 16,
@@ -481,17 +481,17 @@ test('flow view validates density, color, radius and borrowed committed particle
     coordinates: 'world-x-right-y-down',
     bounds: 'unit-square',
     layout: 'xy-age-flags',
-  } satisfies FlowWebGpuParticleSpan;
+  } satisfies FlowWebGpuTracerSpan;
   expect(
     prepareFieldView(vectorRoot, {
       ...vectorRequest,
-      flow: { appearance, particles },
-    }).flow!.particles,
-  ).toBe(particles);
+      flow: { appearance, tracers },
+    }).flow!.tracers,
+  ).toBe(tracers);
   expect(() =>
     prepareFieldView(vectorRoot, {
       ...vectorRequest,
-      flow: { appearance, particles: { ...particles, byteLength: 8 } },
+      flow: { appearance, tracers: { ...tracers, byteLength: 8 } },
     }),
-  ).toThrow(/particle span/);
+  ).toThrow(/tracer span/);
 });

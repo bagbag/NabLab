@@ -8,10 +8,10 @@ const flow = vi.hoisted(() => ({
   span: { marker: 'flow-span' },
 }));
 const view = vi.hoisted(() => ({
-  presented: [] as { palette: string; particles: unknown }[],
+  presented: [] as { palette: string; tracers: unknown }[],
 }));
-function recordView(request: { look: { palette: string }; flow?: { particles?: unknown } }) {
-  view.presented.push({ palette: request.look.palette, particles: request.flow?.particles });
+function recordView(request: { look: { palette: string }; flow?: { tracers?: unknown } }) {
+  view.presented.push({ palette: request.look.palette, tracers: request.flow?.tracers });
 }
 
 vi.mock('../runtime/webgpu-context', async () =>
@@ -49,7 +49,7 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
 }));
 vi.mock('../runtime/field-webgpu-view', () => ({
   createFieldWebGpuView: async () => ({
-    async render(_root: unknown, request: { look: { palette: string }; flow?: { particles?: unknown } }) {
+    async render(_root: unknown, request: { look: { palette: string }; flow?: { tracers?: unknown } }) {
       recordView(request);
     },
     dispose() {},
@@ -134,7 +134,7 @@ test('Look-only worker command reuses the Flow span without advancing Flow', asy
     throw Error(`Flow fixture replacement failed: ${JSON.stringify(initial)}`);
   }
   expect(flow.lifecycle).toEqual(['reset']);
-  const span = view.presented.at(-1)?.particles;
+  const span = view.presented.at(-1)?.tracers;
   expect(span).toBe(flow.span);
 
   const changedLook = {
@@ -156,7 +156,7 @@ test('Look-only worker command reuses the Flow span without advancing Flow', asy
     throw Error('Look-only command did not complete as a workspace result');
   }
   expect(result.result.generation).toEqual(initial.result.generation);
-  expect(view.presented.at(-1)).toEqual({ palette: 'magma', particles: span });
+  expect(view.presented.at(-1)).toEqual({ palette: 'magma', tracers: span });
   expect(flow.lifecycle).toEqual(['reset']);
 });
 

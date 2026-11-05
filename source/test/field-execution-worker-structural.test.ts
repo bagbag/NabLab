@@ -90,7 +90,7 @@ vi.mock('../runtime/flow-webgpu', () => ({
         ...setup,
         serial: (metadata?.serial ?? 0) + 1,
         initialized: true,
-        particleEffect: effect,
+        tracerEffect: effect,
       };
     };
     return {
@@ -105,7 +105,7 @@ vi.mock('../runtime/flow-webgpu', () => ({
         peakBufferBytes: 0,
         livePipelines: 0,
         nativeCpuSamples: 0,
-        particleReadbackBytes: 0,
+        tracerReadbackBytes: 0,
         trailBytes: 0,
       },
       async reset(setup: any) {

@@ -14,7 +14,7 @@ import {
   type FieldViewRoot,
   type FieldViewRequest,
 } from '../../runtime/field-webgpu-view';
-import type { FlowWebGpuParticleSpan } from '../../runtime/flow-webgpu';
+import type { FlowWebGpuTracerSpan } from '../../runtime/flow-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
 import {
@@ -350,11 +350,11 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
     field = await vector(0.8),
     base = request(field, 258, 129),
     frame = target(258),
-    particleBuffer = context!.device.createBuffer({ size: 16, usage: ['storage', 'copy_src', 'copy_dst'] });
-  buffers.push(particleBuffer);
-  particleBuffer.write(new Float32Array([0.5, 0.5, 7, 3]));
-  const particles: FlowWebGpuParticleSpan = {
-      buffer: particleBuffer.gpu,
+    tracerBuffer = context!.device.createBuffer({ size: 16, usage: ['storage', 'copy_src', 'copy_dst'] });
+  buffers.push(tracerBuffer);
+  tracerBuffer.write(new Float32Array([0.5, 0.5, 7, 3]));
+  const tracers: FlowWebGpuTracerSpan = {
+      buffer: tracerBuffer.gpu,
       byteOffset: 0,
       byteLength: 16,
       count: 1,
@@ -363,7 +363,7 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
       bounds: 'unit-square',
       layout: 'xy-age-flags',
     },
-    before = await particleBuffer.read(16),
+    before = await tracerBuffer.read(16),
     input: FieldViewRequest = {
       ...base,
       scalarPolicy: undefined,
@@ -377,7 +377,7 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
           tracerColor: '#00ff00',
           tracerRadiusCss: 3,
         },
-        particles,
+        tracers,
       },
     };
   await renderer.render(field.root, input, () => frame.gpu);
@@ -385,7 +385,7 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
     outsideRadius = await pixel(frame, 140, 129);
   expect(center[1]).toBeGreaterThan(center[0] + 80);
   expect(outsideRadius).toEqual([16, 23, 37, 255]);
-  expect(await particleBuffer.read(16)).toEqual(before);
+  expect(await tracerBuffer.read(16)).toEqual(before);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 
@@ -423,7 +423,7 @@ test('invalid vector samples suppress flow arrows without changing the shading-n
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 
-test('a tracer-enabled flow view without an attached particle span is a valid empty presentation', async () => {
+test('a tracer-enabled flow view without an attached tracer span is a valid empty presentation', async () => {
   const { renderer } = await setup(),
     field = await vector(0.8),
     base = request(field, 35, 17.5),

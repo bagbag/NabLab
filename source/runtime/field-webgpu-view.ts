@@ -43,7 +43,7 @@ import type { FieldSelectionShape } from './field-plan';
 import type { FieldSurfaceId } from './field-session-protocol';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import type { FieldDisplayWavePhaseDiagnostics, FieldDisplayWgslPreparation } from './field-wgsl';
-import type { FlowWebGpuParticleSpan } from './flow-webgpu';
+import type { FlowWebGpuTracerSpan } from './flow-webgpu';
 import type { WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
@@ -74,8 +74,8 @@ export type FieldViewRequest = Readonly<{
   dither?: boolean;
   /** Scene time of this frame, which paces gradient particles. Absent means they do not advance. */
   simulationTime?: number;
-  /** Optional resident flow presentation; particle storage remains borrowed/read-only. */
-  flow?: Readonly<{ appearance: FlowAppearance; particles?: FlowWebGpuParticleSpan }>;
+  /** Optional resident flow presentation; tracer storage remains borrowed/read-only. */
+  flow?: Readonly<{ appearance: FlowAppearance; tracers?: FlowWebGpuTracerSpan }>;
   camera: ViewCamera;
   raster: ViewRaster;
 }>;
@@ -144,7 +144,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   let flow:
     | Readonly<{
         appearance: FlowAppearance;
-        particles?: FlowWebGpuParticleSpan;
+        tracers?: FlowWebGpuTracerSpan;
         columns: number;
         rows: number;
         tracerRadius: number;
@@ -184,27 +184,27 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
         1,
       ];
     };
-    const particles = request.flow.particles;
-    if (particles) {
+    const tracers = request.flow.tracers;
+    if (tracers) {
       if (
-        particles.byteOffset !== 0 ||
-        particles.strideBytes !== 16 ||
-        particles.coordinates !== 'world-x-right-y-down' ||
-        particles.bounds !== 'unit-square' ||
-        particles.layout !== 'xy-age-flags' ||
-        !Number.isSafeInteger(particles.count) ||
-        particles.count < 1 ||
-        !Number.isSafeInteger(particles.byteLength) ||
-        particles.byteLength !== particles.count * particles.strideBytes ||
-        particles.byteLength > particles.buffer.size ||
-        (particles.buffer.usage & 0x80) === 0
+        tracers.byteOffset !== 0 ||
+        tracers.strideBytes !== 16 ||
+        tracers.coordinates !== 'world-x-right-y-down' ||
+        tracers.bounds !== 'unit-square' ||
+        tracers.layout !== 'xy-age-flags' ||
+        !Number.isSafeInteger(tracers.count) ||
+        tracers.count < 1 ||
+        !Number.isSafeInteger(tracers.byteLength) ||
+        tracers.byteLength !== tracers.count * tracers.strideBytes ||
+        tracers.byteLength > tracers.buffer.size ||
+        (tracers.buffer.usage & 0x80) === 0
       ) {
-        throw Error('Invalid borrowed Flow particle span');
+        throw Error('Invalid borrowed Flow tracer span');
       }
     }
     flow = {
       appearance,
-      ...(particles ? { particles } : {}),
+      ...(tracers ? { tracers } : {}),
       columns,
       rows,
       tracerRadius: float(appearance.tracerRadiusCss),
@@ -734,7 +734,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
   }
   let viewUniform: GPUBuffer, palette: GPUBuffer, sampling: GPUBuffer, numeric: GPUBuffer;
   let scalarPatchUniform: GPUBuffer;
-  let flowUniform: GPUBuffer, emptyParticles: GPUBuffer;
+  let flowUniform: GPUBuffer, emptyStorage: GPUBuffer;
   let analyticColors: GPUBuffer | undefined;
   // Looks and scenes alternate between shader variants; one slot would recompile on every switch.
   const analyticVariants = new Map<string, GPURenderPipeline>();
@@ -862,12 +862,12 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       numeric = buffer(64, ['uniform', 'copy_dst']);
       palette = buffer(8192, ['storage', 'copy_dst']);
       flowUniform = buffer(64, ['uniform', 'copy_dst']);
-      emptyParticles = buffer(16, ['storage', 'copy_dst']);
+      emptyStorage = buffer(16, ['storage', 'copy_dst']);
       emptyFlowGroup = gpu.createBindGroup({
         layout: flowLayout,
         entries: [
           { binding: 0, resource: { buffer: flowUniform } },
-          { binding: 1, resource: { buffer: emptyParticles } },
+          { binding: 1, resource: { buffer: emptyStorage } },
         ],
       });
     });
@@ -902,11 +902,8 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       ) {
         throw Error('Packed root must fit one whole read-only storage binding');
       }
-      if (
-        prepared.flow?.particles &&
-        prepared.flow.particles.byteLength > limits.maxStorageBufferBindingSize
-      ) {
-        throw Error('Borrowed Flow particles exceed the Device storage binding budget');
+      if (prepared.flow?.tracers && prepared.flow.tracers.byteLength > limits.maxStorageBufferBindingSize) {
+        throw Error('Borrowed Flow tracers exceed the Device storage binding budget');
       }
       if (prepared.budget.workgroups > limits.maxComputeWorkgroupsPerDimension) {
         throw Error('Contour dispatch exceeds Device workgroup budget');
@@ -1009,7 +1006,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         flowU.set([
           flow?.columns ?? gradient?.columns ?? 1,
           flow?.rows ?? gradient?.rows ?? 1,
-          flow?.particles?.count ?? 0,
+          flow?.tracers?.count ?? 0,
           gradient ? 1 : 0,
         ]);
         flowF[4] = gradient ? 16 : 24;
@@ -1038,7 +1035,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             { binding: 3, resource: { buffer: sampling } },
             { binding: 4, resource: { buffer: numeric } },
             { binding: 5, resource: { buffer: analytic.parameters } },
-            { binding: 6, resource: { buffer: analytic.inputs ?? emptyParticles } },
+            { binding: 6, resource: { buffer: analytic.inputs ?? emptyStorage } },
             { binding: 7, resource: { buffer: analyticColors! } },
           ],
         });
@@ -1085,7 +1082,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           : undefined;
         let flowGroup = emptyFlowGroup;
         const drawFlowArrows = flow?.appearance.arrows === true;
-        const drawFlowTracers = flow?.appearance.tracers === true && flow.particles !== undefined;
+        const drawFlowTracers = flow?.appearance.tracers === true && flow.tracers !== undefined;
         if (prepared.gradient || drawFlowArrows || drawFlowTracers) {
           flowGroup = gpu.createBindGroup({
             layout: flowLayout,
@@ -1093,9 +1090,9 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
               { binding: 0, resource: { buffer: flowUniform } },
               {
                 binding: 1,
-                resource: flow?.particles
-                  ? { buffer: flow.particles.buffer, offset: 0, size: flow.particles.byteLength }
-                  : { buffer: emptyParticles },
+                resource: flow?.tracers
+                  ? { buffer: flow.tracers.buffer, offset: 0, size: flow.tracers.byteLength }
+                  : { buffer: emptyStorage },
               },
             ],
           });
@@ -1210,7 +1207,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             }
             if (drawFlowTracers) {
               pass.setPipeline(flowTracers);
-              pass.draw(6, flow!.particles!.count);
+              pass.draw(6, flow!.tracers!.count);
             }
           }
           pass.end();

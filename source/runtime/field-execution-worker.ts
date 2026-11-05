@@ -1341,7 +1341,7 @@ function diagnostics(started: number, drawMs?: number, timings?: MutableWorkerTi
   const field = evaluator!.stats,
     input = inputs!.stats,
     query = queries!.stats;
-  const particleStats = [...flows.values()].map((flow) => flow.stats);
+  const tracerStats = [...flows.values()].map((flow) => flow.stats);
   return {
     updateMs: performance.now() - started,
     ...(drawMs === undefined ? {} : { drawMs }),
@@ -1349,14 +1349,14 @@ function diagnostics(started: number, drawMs?: number, timings?: MutableWorkerTi
     parameterUploadBytes:
       field.parameterUploadBytes +
       query.parameterUploadBytes +
-      particleStats.reduce((sum, flow) => sum + flow.parameterUploadBytes, 0),
+      tracerStats.reduce((sum, flow) => sum + flow.parameterUploadBytes, 0),
     inputUploadBytes: input.inputUploadBytes,
     readbackBytes: query.readbackBytes,
     liveBuffers:
       field.liveBuffers +
       input.liveBuffers +
       query.liveBuffers +
-      particleStats.reduce((sum, flow) => sum + flow.liveBuffers, 0),
+      tracerStats.reduce((sum, flow) => sum + flow.liveBuffers, 0),
   };
 }
 /** The output's display code with the evaluator buffers it reads, for point reads anywhere in the world. */
@@ -1396,7 +1396,7 @@ function planView(current: Scene, id: FieldSurfaceId, surface: Surface) {
   const scalarFrame = scalar ? current.scalarFrames.get(fieldRefKey(scalar)) : undefined;
   // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
   const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
-  const particles = binding.kind === 'velocity' ? flows.get(binding.output.object)?.output() : undefined;
+  const tracers = binding.kind === 'velocity' ? flows.get(binding.output.object)?.output() : undefined;
   const look = {
     ...mode.look,
     ...(binding.kind === 'scalar' && binding.shadingOverride ? { shading: binding.shadingOverride } : {}),
@@ -1438,7 +1438,7 @@ function planView(current: Scene, id: FieldSurfaceId, surface: Surface) {
     simulationTime: current.state.time,
     ...(binding.kind === 'phase-density' ? { phaseDensityBounds: binding.densityBounds } : {}),
     ...(binding.kind === 'velocity'
-      ? { flow: { appearance: binding.appearance, ...(particles ? { particles } : {}) } }
+      ? { flow: { appearance: binding.appearance, ...(tracers ? { tracers } : {}) } }
       : {}),
     camera: workspace.camera,
     raster,

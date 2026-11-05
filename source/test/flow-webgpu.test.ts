@@ -48,12 +48,12 @@ function advance(frames = [{ ...identityCompositionFrame }]) {
   return { ticks: frames.map((frame) => ({ frame })) };
 }
 
-test('reset publishes the initialized particles with an explicit layout', async () => {
+test('reset publishes the initialized tracers with an explicit layout', async () => {
   const { adapter } = setup();
   await adapter.reset(fixture());
   expect(adapter.metadata()).toMatchObject({
     serial: 0,
-    particleEffect: 'reset',
+    tracerEffect: 'reset',
     initialized: true,
   });
   expect(adapter.output()).toMatchObject({
@@ -71,7 +71,7 @@ test('absent tracers allocate, compile, dispatch and read nothing, including all
   await adapter.advance(advance(Array.from({ length: 6 }, () => ({ ...identityCompositionFrame }))));
   expect(adapter.metadata()).toMatchObject({
     serial: 0,
-    particleEffect: 'absent',
+    tracerEffect: 'absent',
     initialized: false,
   });
   expect(adapter.output()).toBeUndefined();
@@ -88,15 +88,15 @@ test('absent tracers allocate, compile, dispatch and read nothing, including all
 test('disabled state freezes buffer and active serial', async () => {
   const { adapter, read } = setup();
   await adapter.reset(fixture());
-  const particles = adapter.output()!.buffer,
+  const tracers = adapter.output()!.buffer,
     before = adapter.stats;
   await adapter.edit(fixture({ enabled: false }));
   await adapter.advance(advance());
-  expect(adapter.output()!.buffer).toBe(particles);
+  expect(adapter.output()!.buffer).toBe(tracers);
   expect(adapter.metadata()).toMatchObject({
     serial: 0,
     enabled: false,
-    particleEffect: 'preserve',
+    tracerEffect: 'preserve',
   });
   expect(adapter.stats).toMatchObject({
     resetPasses: before.resetPasses,
@@ -114,11 +114,11 @@ test('disabled initial reset defers allocation until enabled, using seed serial 
   const writes = vi.spyOn(Buffer.prototype, 'write');
   await adapter.reset(fixture({ enabled: false }));
   expect(adapter.stats.liveBuffers).toBe(0);
-  expect(adapter.metadata().particleEffect).toBe('deferred-reset');
+  expect(adapter.metadata().tracerEffect).toBe('deferred-reset');
   await adapter.edit(fixture());
   expect(adapter.metadata()).toMatchObject({
     serial: 0,
-    particleEffect: 'reset',
+    tracerEffect: 'reset',
     initialized: true,
   });
   const bytes = writes.mock.calls[0][0] as Uint8Array,
@@ -127,7 +127,7 @@ test('disabled initial reset defers allocation until enabled, using seed serial 
   expect(parameters.getUint32(36, true)).toBe(0);
 });
 
-test('every RK4 substep binds immutable uniforms and caller pre-tick frame, alternating two particle buffers', async () => {
+test('every RK4 substep binds immutable uniforms and caller pre-tick frame, alternating two tracer buffers', async () => {
   const { adapter, gpu } = setup();
   await adapter.reset(fixture());
   const previous = adapter.output()!.buffer;
@@ -160,7 +160,7 @@ test('every RK4 substep binds immutable uniforms and caller pre-tick frame, alte
   expect(adapter.stats).toMatchObject({
     liveBuffers: 2,
     liveBufferBytes: 2 * 2064,
-    particleReadbackBytes: 0,
+    tracerReadbackBytes: 0,
     trailBytes: 0,
   });
 });
@@ -174,7 +174,7 @@ test('reset, edit and advance read nothing from the GPU and add no validation pa
   expect(adapter.metadata().serial).toBe(2);
 });
 
-test('ordinary producer/frame/analysis edits preserve particles; every tracer setting edit requires explicit reset', async () => {
+test('ordinary producer/frame/analysis edits preserve tracers; every tracer setting edit requires explicit reset', async () => {
   const { adapter } = setup(),
     source = fixture();
   await adapter.reset(source);
@@ -207,7 +207,7 @@ test('ordinary producer/frame/analysis edits preserve particles; every tracer se
     /explicit Reset/,
   );
   await adapter.reset(source);
-  expect(adapter.metadata()).toMatchObject({ serial: 0, particleEffect: 'reset' });
+  expect(adapter.metadata()).toMatchObject({ serial: 0, tracerEffect: 'reset' });
   expect(adapter.stats.resetPasses).toBe(2);
 });
 

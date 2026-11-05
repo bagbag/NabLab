@@ -20,11 +20,11 @@ export type FlowWebGpuMetadata = Readonly<
   FlowWebGpuSetup & {
     serial: number;
     initialized: boolean;
-    particleEffect: 'absent' | 'reset' | 'deferred-reset' | 'preserve' | 'advance';
+    tracerEffect: 'absent' | 'reset' | 'deferred-reset' | 'preserve' | 'advance';
   }
 >;
 /** Borrowed until the next reset, advance or disposal; never write through this span. */
-export type FlowWebGpuParticleSpan = Readonly<{
+export type FlowWebGpuTracerSpan = Readonly<{
   buffer: GPUBuffer;
   byteOffset: 0;
   byteLength: number;
@@ -45,7 +45,7 @@ export type FlowWebGpuStats = Readonly<{
   peakBufferBytes: number;
   livePipelines: number;
   nativeCpuSamples: 0;
-  particleReadbackBytes: 0;
+  tracerReadbackBytes: 0;
   trailBytes: 0;
 }>;
 export interface FlowWebGpu {
@@ -54,12 +54,12 @@ export interface FlowWebGpu {
   edit(setup: FlowWebGpuSetup): Promise<void>;
   advance(advance: FlowWebGpuAdvance): Promise<void>;
   metadata(): FlowWebGpuMetadata;
-  output(): FlowWebGpuParticleSpan | undefined;
+  output(): FlowWebGpuTracerSpan | undefined;
   readonly stats: FlowWebGpuStats;
   dispose(): void;
 }
 
-type State = { metadata: FlowWebGpuMetadata; particles?: Buffer; span?: FlowWebGpuParticleSpan };
+type State = { metadata: FlowWebGpuMetadata; tracers?: Buffer; span?: FlowWebGpuTracerSpan };
 type Pass = { parameters: ArrayBuffer; reset: boolean };
 function keys(value: object, allowed: readonly string[]) {
   if (!value || Object.keys(value).some((key) => !allowed.includes(key))) {
@@ -114,7 +114,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     peakBufferBytes: 0,
     livePipelines: 0,
     nativeCpuSamples: 0 as const,
-    particleReadbackBytes: 0 as const,
+    tracerReadbackBytes: 0 as const,
     trailBytes: 0 as const,
   };
   const buffers = new Set<Buffer>(),
@@ -184,7 +184,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       count * 16 > Math.min(limits.maxBufferSize, limits.maxStorageBufferBindingSize) ||
       Math.ceil(count / 64) > limits.maxComputeWorkgroupsPerDimension
     ) {
-      throw Error('Flow particles exceed actual WebGPU buffer/binding/dispatch limits');
+      throw Error('Flow tracers exceed actual WebGPU buffer/binding/dispatch limits');
     }
   }
   async function pipelines() {
@@ -238,13 +238,13 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
   async function apply(
     setup: FlowWebGpuSetup,
     serial: number,
-    effect: FlowWebGpuMetadata['particleEffect'],
+    effect: FlowWebGpuMetadata['tracerEffect'],
     passes: readonly Pass[],
     base?: State,
   ) {
     const count = setup.definition.tracers?.tracerCount ?? 0;
     checkSize(count);
-    let particles = base?.particles;
+    let tracers = base?.tracers;
     if (passes.length) {
       const temporary: Buffer[] = [];
       const transient = (size: number, uniform = false) => {
@@ -269,7 +269,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
             uniform.write(new Uint8Array(plan.parameters));
             stats.parameterUploadBytes += 64;
             // A kernel cannot read and write one buffer, so substeps alternate between two.
-            let output = [...pool].find((value) => value !== particles);
+            let output = [...pool].find((value) => value !== tracers);
             if (!output) {
               output = allocate(count * 16);
               pool.add(output);
@@ -278,7 +278,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
               encoder,
               plan.reset ? resetPipeline! : integratePipeline!,
               kernelLayout!,
-              [uniform, particles ?? dummy, output, velocity],
+              [uniform, tracers ?? dummy, output, velocity],
               Math.ceil(count / 64),
               plan.reset ? 'flow.reset' : 'flow.advance',
             );
@@ -287,7 +287,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
             } else {
               stats.integrationPasses++;
             }
-            particles = output;
+            tracers = output;
           }
           context.submit(encoder);
         });
@@ -302,14 +302,14 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       metadata: Object.freeze({
         ...setup,
         serial,
-        initialized: particles !== undefined,
-        particleEffect: effect,
+        initialized: tracers !== undefined,
+        tracerEffect: effect,
       }),
-      particles,
+      tracers,
       span:
-        particles &&
+        tracers &&
         Object.freeze({
-          buffer: particles.gpu,
+          buffer: tracers.gpu,
           byteOffset: 0,
           byteLength: count * 16,
           count,
@@ -342,7 +342,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
         setup = snapshot(input),
         a = base.metadata;
       lowerFlowEdit(a.definition, setup.definition, a.frame, setup.frame, a.samples, setup.samples);
-      const initialize = setup.enabled && setup.definition.tracers !== undefined && !base.particles;
+      const initialize = setup.enabled && setup.definition.tracers !== undefined && !base.tracers;
       return apply(
         setup,
         a.serial,
@@ -350,7 +350,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
           ? 'absent'
           : initialize
             ? 'reset'
-            : base.particles
+            : base.tracers
               ? 'preserve'
               : 'deferred-reset',
         initialize
@@ -404,7 +404,7 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
           ? 'absent'
           : passes.length
             ? 'advance'
-            : base.particles
+            : base.tracers
               ? 'preserve'
               : 'deferred-reset',
         passes,

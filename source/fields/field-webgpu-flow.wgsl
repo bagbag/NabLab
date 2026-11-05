@@ -5,7 +5,7 @@ struct FieldFlowUniform {
   tracerColor: vec4<f32>,
 }
 @group(3) @binding(0) var<uniform> fieldFlow: FieldFlowUniform;
-@group(3) @binding(1) var<storage, read> fieldFlowParticles: array<vec4<f32>>;
+@group(3) @binding(1) var<storage, read> fieldFlowTracers: array<vec4<f32>>;
 
 struct FieldFlowArrowVertex {
   @builtin(position) position: vec4<f32>,
@@ -142,8 +142,8 @@ fn field_flow_tracer_vertex(
     vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
   );
   let local = corners[vertex];
-  let particle = fieldFlowParticles[instance];
-  let center = v_css(particle.xy);
+  let tracer = fieldFlowTracers[instance];
+  let center = v_css(tracer.xy);
   let radius = fieldFlow.sizes.y;
   let css = center + local * (radius + 1.0);
   return FieldFlowTracerVertex(v_ndc(css), local);
