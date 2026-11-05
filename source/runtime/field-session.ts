@@ -1,7 +1,7 @@
 import type { FieldDocument } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
-import { fieldRefKey, type FieldRef } from '../model/field-output';
+import { fieldRefKey } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
 import { measuredViewRaster, type ViewRaster } from '../model/view-transform';
 import { CustomInputSupervisor } from './custom-supervisor';
@@ -9,14 +9,12 @@ import ExecutionWorker from './field-execution-worker.ts?worker';
 import type {
   FieldSessionCapabilities,
   FieldSessionGpuTimingSample,
-  FieldSessionCell,
   FieldSessionCommand,
   FieldSessionCommit,
   FieldSessionRecordingResetResult,
   FieldScalarPolicyUpdate,
   FieldCustomCodeGrant,
   FieldSessionFailure,
-  FieldSessionObservation,
   FieldSessionObserveSpec,
   FieldSessionCapturedObservation,
   FieldSessionRecordingEvent,
@@ -59,12 +57,7 @@ export type FieldSessionEvent =
 export type FieldSessionOptions = Readonly<{
   onEvent?: (event: FieldSessionEvent) => void;
 }>;
-type Result =
-  | FieldSessionCommit
-  | FieldSessionObservation
-  | FieldSessionCell
-  | FieldSessionWorkspaceResult
-  | FieldSessionRecordingResetResult;
+type Result = FieldSessionCommit | FieldSessionWorkspaceResult | FieldSessionRecordingResetResult;
 type Pending = {
   id?: number;
   command: FieldSessionCommand;
@@ -217,29 +210,6 @@ export class FieldSession {
       workspace,
       ...(policyUpdates?.length ? { policyUpdates } : {}),
     });
-  }
-  gather(
-    output: FieldRef,
-    latticeId: number,
-    points: readonly (readonly [number, number])[],
-  ): Promise<FieldSessionObservation> {
-    return this.command({ kind: 'gather', output, latticeId, points });
-  }
-  gatherNodes(
-    output: FieldRef,
-    latticeId: number,
-    points: readonly (readonly [number, number])[],
-  ): Promise<FieldSessionObservation> {
-    return this.command({ kind: 'gather', output, latticeId, points, coordinates: 'lattice' });
-  }
-  inspectCell(
-    output: FieldRef,
-    latticeId: number,
-    cell: readonly [number, number],
-    threshold: number,
-    ambiguity: 'center' | 'high' | 'low',
-  ): Promise<FieldSessionCell> {
-    return this.command({ kind: 'inspect-cell', output, latticeId, cell, threshold, ambiguity });
   }
   async observe(spec: FieldSessionObserveSpec): Promise<FieldSessionCapturedObservation> {
     this.alive();
@@ -503,24 +473,6 @@ export class FieldSession {
       return false;
     }
     const command = pending.command;
-    if (command.kind === 'gather' || command.kind === 'inspect-cell') {
-      if (result.kind !== (command.kind === 'gather' ? 'gather' : 'cell')) {
-        return false;
-      }
-      if (result.kind !== 'gather' && result.kind !== 'cell') {
-        return false;
-      }
-      return (
-        result.latticeId === command.latticeId &&
-        fieldRefKey(result.output) === fieldRefKey(command.output) &&
-        (command.kind !== 'inspect-cell' ||
-          (result.kind === 'cell' &&
-            result.threshold === command.threshold &&
-            result.ambiguity === command.ambiguity &&
-            result.cell[0] === command.cell[0] &&
-            result.cell[1] === command.cell[1]))
-      );
-    }
     if (command.kind === 'reset-recording') {
       return result.kind === 'recording-reset';
     }

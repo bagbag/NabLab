@@ -27,7 +27,7 @@ export function describeFieldInputs(
     paint = new Map<string, FieldInputRegion>();
   let words = 0;
   program.jobs.forEach((job, jobIndex) => {
-    for (const instructionIndex of job.validationEntries) {
+    for (const instructionIndex of job.closure) {
       const instruction = program.instructions[instructionIndex];
       if (instruction.kind !== 'resident-input') {
         continue;

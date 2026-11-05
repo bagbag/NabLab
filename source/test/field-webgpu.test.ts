@@ -60,7 +60,7 @@ function fixture(sizes = [3]): PreparedFieldProgram {
       frame: { ...identityCompositionFrame },
       sampleOffset: offset,
       sampleCount: samples ** 2,
-      validationEntries: [instruction],
+      closure: [instruction],
     };
     offset += root.sampleCount;
     return root;
@@ -82,9 +82,9 @@ function fixture(sizes = [3]): PreparedFieldProgram {
         frame: root.frame,
         invocationOffset: root.sampleOffset,
         invocationCount: root.sampleCount,
-        validationEntries: root.validationEntries,
+        closure: root.closure,
       })),
-      validationEntries: sizes.map((_, i) => i),
+      closure: sizes.map((_, i) => i),
     },
     descriptors,
     residentInputs: [],
@@ -107,7 +107,6 @@ test('actual compiler preparation retains logical groups and maps large workload
   expect(evaluator.stats).toMatchObject({
     liveBuffers: 0,
     parameterUploadBytes: 0,
-    readbackBytes: 0,
   });
 });
 
@@ -151,7 +150,7 @@ test('evaluating maps no numeric status: a rejected value is an unavailable pixe
 
   await evaluator.evaluate(preparation);
   expect(read).not.toHaveBeenCalled();
-  expect(evaluator.stats).toMatchObject({ readbackBytes: 0, nativeCpuSamples: 0 });
+  expect(evaluator.stats).toMatchObject({ nativeCpuSamples: 0 });
 });
 
 test('unsupported four-storage layout fails explicitly and evaluator disposal leaves the borrowed context alive', () => {

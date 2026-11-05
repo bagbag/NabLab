@@ -41,15 +41,11 @@ function fixture(patch: Partial<FlowWebGpuSetup> = {}): FlowWebGpuSetup {
     frame: { ...identityCompositionFrame },
     samples: 32,
     enabled: true,
-    time: 3,
     ...patch,
   };
 }
-function advance(time = 3, frames = [{ ...identityCompositionFrame }]) {
-  return {
-    ticks: frames.map((frame, index) => ({ frame, time: time + index / 60 })),
-    time: time + frames.length / 60,
-  };
+function advance(frames = [{ ...identityCompositionFrame }]) {
+  return { ticks: frames.map((frame) => ({ frame })) };
 }
 
 test('reset publishes the initialized particles with an explicit layout', async () => {
@@ -59,7 +55,6 @@ test('reset publishes the initialized particles with an explicit layout', async 
     serial: 0,
     particleEffect: 'reset',
     initialized: true,
-    time: 3,
   });
   expect(adapter.output()).toMatchObject({
     count: 129,
@@ -73,17 +68,11 @@ test('absent tracers allocate, compile, dispatch and read nothing, including all
   const { adapter, gpu, read } = setup(),
     source = fixture();
   await adapter.reset(fixture({ definition: { producer: source.definition.producer } }));
-  await adapter.advance(
-    advance(
-      3,
-      Array.from({ length: 6 }, () => ({ ...identityCompositionFrame })),
-    ),
-  );
+  await adapter.advance(advance(Array.from({ length: 6 }, () => ({ ...identityCompositionFrame }))));
   expect(adapter.metadata()).toMatchObject({
     serial: 0,
     particleEffect: 'absent',
     initialized: false,
-    time: 3.1,
   });
   expect(adapter.output()).toBeUndefined();
   expect(adapter.stats).toMatchObject({
@@ -91,13 +80,12 @@ test('absent tracers allocate, compile, dispatch and read nothing, including all
     compileCount: 0,
     integrationPasses: 0,
     parameterUploadBytes: 0,
-    readbackBytes: 0,
   });
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
   expect(read).not.toHaveBeenCalled();
 });
 
-test('disabled state freezes buffer and active serial while parent scene time continues', async () => {
+test('disabled state freezes buffer and active serial', async () => {
   const { adapter, read } = setup();
   await adapter.reset(fixture());
   const particles = adapter.output()!.buffer,
@@ -109,17 +97,15 @@ test('disabled state freezes buffer and active serial while parent scene time co
     serial: 0,
     enabled: false,
     particleEffect: 'preserve',
-    time: 3 + 1 / 60,
   });
   expect(adapter.stats).toMatchObject({
     resetPasses: before.resetPasses,
     integrationPasses: 0,
-    readbackBytes: before.readbackBytes,
     parameterUploadBytes: before.parameterUploadBytes,
   });
   expect(read).not.toHaveBeenCalled();
-  await adapter.edit(fixture({ time: 3 + 1 / 60 }));
-  await adapter.advance(advance(3 + 1 / 60));
+  await adapter.edit(fixture());
+  await adapter.advance(advance());
   expect(adapter.metadata().serial).toBe(2);
 });
 
@@ -151,7 +137,7 @@ test('every RK4 substep binds immutable uniforms and caller pre-tick frame, alte
     { ...identityCompositionFrame, x: 0.2, rotation: 0.1 },
     { ...identityCompositionFrame, x: 0.7, size: 0.5 },
   ];
-  const request = advance(3, frames),
+  const request = advance(frames),
     advancing = adapter.advance(request);
   frames[0].x = 0.99; // Parameters must have been copied before the first await.
   await advancing;
@@ -174,7 +160,6 @@ test('every RK4 substep binds immutable uniforms and caller pre-tick frame, alte
   expect(adapter.stats).toMatchObject({
     liveBuffers: 2,
     liveBufferBytes: 2 * 2064,
-    readbackBytes: 0,
     particleReadbackBytes: 0,
     trailBytes: 0,
   });
@@ -186,7 +171,6 @@ test('reset, edit and advance read nothing from the GPU and add no validation pa
   await adapter.edit(fixture({ samples: 64 }));
   await adapter.advance(advance());
   expect(read).not.toHaveBeenCalled();
-  expect(adapter.stats).toMatchObject({ readbackBytes: 0 });
   expect(adapter.metadata().serial).toBe(2);
 });
 
@@ -227,10 +211,9 @@ test('ordinary producer/frame/analysis edits preserve particles; every tracer se
   expect(adapter.stats.resetPasses).toBe(2);
 });
 
-test('invalid frames, times, unsupported options and actual limits reject before allocation', () => {
+test('invalid frames, unsupported options and actual limits reject before allocation', () => {
   const { adapter, gpu } = setup({ maxStorageBufferBindingSize: 1024 });
   expect(() => adapter.reset(fixture({ frame: { ...identityCompositionFrame, size: 0 } }))).toThrow();
-  expect(() => adapter.reset(fixture({ time: NaN }))).toThrow(/time/);
   expect(() => adapter.reset({ ...fixture(), domainResize: true } as FlowWebGpuSetup)).toThrow(/Unsupported/);
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
 });
@@ -243,14 +226,10 @@ test('actual storage and dispatch caps reject before any buffer creation', async
   await expect(limited.adapter.reset(fixture())).rejects.toThrow(/actual WebGPU/);
 });
 
-test('bad tick times/counts reject, while overlapping work is rejected without nested context.run', async () => {
+test('bad tick counts reject, while overlapping work is rejected without nested context.run', async () => {
   const { adapter, context } = setup();
   await adapter.reset(fixture());
-  expect(() => adapter.advance({ ticks: [], time: 3 })).toThrow(/1–6/);
-  expect(() => adapter.advance({ ...advance(), time: 4 })).toThrow(/publication time/);
-  expect(() =>
-    adapter.advance({ ticks: [{ frame: identityCompositionFrame, time: 4 }], time: 4 + 1 / 60 }),
-  ).toThrow(/pre-tick/);
+  expect(() => adapter.advance({ ticks: [] })).toThrow(/1–6/);
   let release!: () => void;
   const barrier = new Promise<void>((resolve) => {
     release = resolve;
@@ -269,7 +248,7 @@ test('repeated advances stay at two resident buffers; disposal leaves borrowed D
   const destroy = vi.spyOn(context.device, 'destroy');
   await adapter.reset(fixture());
   for (let i = 0; i < 10; i++) {
-    await adapter.advance(advance(adapter.metadata().time));
+    await adapter.advance(advance());
   }
   expect(adapter.stats).toMatchObject({
     liveBuffers: 2,

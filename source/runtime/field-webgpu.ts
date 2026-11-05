@@ -19,7 +19,6 @@ export type FieldWebGpuStats = Readonly<{
   compileCount: number;
   parameterUploadBytes: number;
   inputUploadBytes: 0;
-  readbackBytes: number;
   nativeCpuSamples: 0;
   liveBuffers: number;
   liveBufferBytes: number;
@@ -73,7 +72,6 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     compileCount: 0,
     parameterUploadBytes: 0,
     inputUploadBytes: 0 as const,
-    readbackBytes: 0,
     nativeCpuSamples: 0 as const,
     liveBuffers: 0,
     liveBufferBytes: 0,
@@ -331,9 +329,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
       alive();
       const span = spans[rootIndex];
       if (!span) {
-        throw Error(
-          'Native root index outside field GPU output; validation-only programs have no output spans',
-        );
+        throw Error('Native root index outside field GPU output');
       }
       return span;
     },

@@ -81,7 +81,7 @@ export function displayFixture(
     gain: 0.7,
     offset: 0.05,
   });
-  const validationEntries = instructions.map((_, i) => i);
+  const closure = instructions.map((_, i) => i);
   const root = {
     instruction: index,
     object: 'selected',
@@ -91,7 +91,7 @@ export function displayFixture(
     frame: { ...frame },
     sampleOffset: 0,
     sampleCount: 9,
-    validationEntries,
+    closure,
   };
   return {
     program: {
@@ -108,10 +108,10 @@ export function displayFixture(
           frame: root.frame,
           invocationOffset: 0,
           invocationCount: 9,
-          validationEntries,
+          closure,
         },
       ],
-      validationEntries,
+      closure,
     },
     descriptors,
     residentInputs,

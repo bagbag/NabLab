@@ -99,10 +99,7 @@ async function setup() {
     index = validateFieldDocument(fields, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
     frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    program = createOrderedFieldProgram(fields, index, roles, 'living', [{ ref, samples: 9, frame }], {
-      samples: 9,
-      frame,
-    }),
+    program = createOrderedFieldProgram(fields, index, roles, 'living', [{ ref, samples: 9, frame }]),
     prepared = prepareFieldProgram(program, fields, createSpatialState(fields.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0),

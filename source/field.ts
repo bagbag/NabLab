@@ -811,7 +811,6 @@ export function leafCoordinatesInto(
   out.x = (dx * c + dy * s) / source.radius;
   out.y = (-dx * s + dy * c) / source.radius;
 }
-const maxSeparableStrength = 1e6;
 export function prepareLeafKernel(source: FieldSource, n: number, t = 0): PreparedLeafKernel {
   if (!Number.isSafeInteger(n) || n < 2) {
     throw new Error('Grid size n must be an integer of at least 2');
@@ -829,8 +828,7 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
     evaluate = source.evaluate;
   let axes: { x: number[]; y: number[] } | null = null,
     grid: NoiseGrid | null = null;
-  // Past this strength, separable axes lose the tiny Gaussian tails a direct evaluation keeps.
-  if ((source.rotation ?? 0) === 0 && Math.abs(source.strength) <= maxSeparableStrength) {
+  if ((source.rotation ?? 0) === 0) {
     if (evaluate === blob) {
       // oxlint-disable-next-line unicorn/no-new-array -- filled by the loop below.
       const x = new Array<number>(n),
@@ -869,8 +867,7 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
           source.x !== cx ||
           source.y !== cy ||
           source.radius !== radius ||
-          (source.rotation ?? 0) !== 0 ||
-          Math.abs(source.strength) > maxSeparableStrength)
+          (source.rotation ?? 0) !== 0)
       ) {
         axes = null;
         grid = null;

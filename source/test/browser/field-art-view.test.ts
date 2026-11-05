@@ -95,10 +95,7 @@ async function setup(
   const index = validateFieldDocument(document, roles);
   const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
   const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }], {
-    samples: 2,
-    frame,
-  });
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }]);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0);
@@ -533,10 +530,7 @@ async function setupPainted(values: readonly number[]) {
   const index = validateFieldDocument(document, roles);
   const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
   const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }], {
-    samples: 2,
-    frame,
-  });
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }]);
   const layout = describeFieldInputs(program, index);
   fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);

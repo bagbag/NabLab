@@ -105,7 +105,7 @@ function fixture(
       frame,
       sampleOffset: offset,
       sampleCount,
-      validationEntries: closure(instruction),
+      closure: closure(instruction),
     };
     offset += sampleCount;
     return root;
@@ -115,7 +115,7 @@ function fixture(
       nativeRoot,
       samples: root.samples,
       frame,
-      validationEntries: closures?.[nativeRoot] ?? root.validationEntries,
+      closure: closures?.[nativeRoot] ?? root.closure,
       invocationOffset: invocation,
       invocationCount: root.sampleCount,
     };
@@ -134,9 +134,7 @@ function fixture(
         outputUnits: root.nativeOutput.units,
       })),
       jobs,
-      validationEntries: [...new Set(jobs.flatMap((job) => [...job.validationEntries]))].toSorted(
-        (a, b) => a - b,
-      ),
+      closure: [...new Set(jobs.flatMap((job) => [...job.closure]))].toSorted((a, b) => a - b),
     },
     descriptors,
     residentInputs: [],
@@ -532,25 +530,6 @@ test('ordered subtraction preserves the disabled first zero, all methods emit fi
     expect(prepared.code).toContain('gain * (raw.components.x + offset)');
     expect(prepared.code).not.toContain('1000000.0');
   }
-});
-
-test('validation-only jobs evaluate their own lattice/closure and allocate no fake dense field', () => {
-  const base = fixture([native()], [numeric()]);
-  const program = {
-    ...base.program,
-    roots: [],
-    requests: [],
-    jobs: [{ samples: 17, frame, validationEntries: [0], invocationOffset: 0, invocationCount: 289 }],
-  };
-  const value = prepareFieldWgsl({ ...base, program });
-  expect(value.sampleCount).toBe(0);
-  expect(value.outputBufferByteLength).toBe(0);
-  expect(value.invocationCount).toBe(289);
-  expect(value.workgroupCount).toBe(5);
-  const main = value.code.slice(value.code.indexOf('@compute'));
-  expect(main).not.toContain('fieldOutputs[');
-  expect(main).toContain('fp_job0(world.components,sample)');
-  expect(() => prepareFieldWgsl({ ...base, program: { ...program, jobs: [] } })).toThrow();
 });
 
 test('unselected validation instructions reject before cancellation while unrelated jobs do not evaluate them', () => {

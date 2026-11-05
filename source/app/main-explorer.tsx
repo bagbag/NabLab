@@ -49,12 +49,7 @@ function appearanceAvailability(
       ? 'Source colors require an available accepted output.'
       : 'Wave phase shading requires an available accepted output.';
   }
-  if (accepted.appearanceAvailability) {
-    return accepted.appearanceAvailability[appearance];
-  }
-  return appearance === 'sourceColors'
-    ? 'Source-color availability is missing for the accepted output.'
-    : 'Wave-phase availability is missing for the accepted output.';
+  return accepted.appearanceAvailability[appearance];
 }
 
 function isWebGpuUnavailableStartup(error: unknown): boolean {

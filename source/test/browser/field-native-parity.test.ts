@@ -161,10 +161,7 @@ test('four native wave phases are shared and retain their scalar outputs', async
       frame,
     })),
     admitted = validateFieldDocument(document, refs),
-    program = createOrderedFieldProgram(document, admitted, refs, 'living', requested, {
-      samples: sampleCount,
-      frame,
-    }),
+    program = createOrderedFieldProgram(document, admitted, refs, 'living', requested),
     state = { ...createSpatialState(document.root), time },
     prepared = prepareFieldProgram(program, document, state, []),
     evaluator = createFieldWebGpu(context);
@@ -231,10 +228,7 @@ test('all native formulas match their scalar oracles through the active field We
     samples: sampleCount,
     frame,
   }));
-  const program = createOrderedFieldProgram(document, admitted, refs, 'living', requested, {
-    samples: sampleCount,
-    frame,
-  });
+  const program = createOrderedFieldProgram(document, admitted, refs, 'living', requested);
   const state = { ...createSpatialState(document.root), time };
   const prepared = prepareFieldProgram(program, document, state, []);
   const preparation = prepareFieldWgsl(prepared);

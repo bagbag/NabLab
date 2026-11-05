@@ -3,7 +3,6 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe, MainController } from '../app/main-controller';
 import { identityCompositionFrame } from '../composition';
 import type { FieldDocument } from '../model/field-document';
-import type { FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type { FieldSessionOptions } from '../runtime/field-session';
@@ -95,32 +94,24 @@ vi.mock('../runtime/field-session', () => ({
       const value = publication();
       return value;
     }
-    async gatherNodes(output: FieldRef, latticeId: number, points: readonly (readonly [number, number])[]) {
-      boundary.captures++;
-      const result = {
-        kind: 'gather',
-        generation: publication().generation,
-        output,
-        latticeId,
-        samples: points.map(([x, y]) => ({
-          components: [x - y, 0],
-          flags: 1,
-          kind: 'scalar',
-          nativeValid: true,
-        })),
-      };
-      await boundary.hold;
-      return result;
-    }
     async observe(spec: FieldSessionObserveSpec) {
       if (spec.kind !== 'samples') {
         throw Error('This fixture only captures sample labels');
       }
+      boundary.captures++;
       const snapshot = publication();
-      const result = await this.gatherNodes(spec.output, spec.latticeId, spec.points);
+      const samples = spec.points.map(([x, y]) => ({
+        components: [x - y, 0],
+        flags: 1,
+        kind: 'scalar',
+        nativeValid: true,
+      }));
+      await boundary.hold;
       return {
-        ...result,
         kind: 'samples',
+        output: spec.output,
+        latticeId: spec.latticeId,
+        samples,
         captureId: boundary.captures,
         time: snapshot.time,
         generation: snapshot.generation,

@@ -53,14 +53,9 @@ async function setup(document: FieldDocument, roles: Roles, output: Ref) {
   const fieldInputs = createFieldWebGpuInputs(context);
   disposeInputs = () => fieldInputs.dispose();
   const index = validateFieldDocument(document, roles);
-  const program = createOrderedFieldProgram(
-    document,
-    index,
-    roles,
-    'living',
-    [{ ref: output, samples: 129, frame: identityCompositionFrame }],
-    { samples: 129, frame: identityCompositionFrame },
-  );
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [
+    { ref: output, samples: 129, frame: identityCompositionFrame },
+  ]);
   const layout = describeFieldInputs(program, index);
   fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);

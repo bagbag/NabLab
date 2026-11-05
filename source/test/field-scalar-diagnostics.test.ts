@@ -60,16 +60,11 @@ function fixture(
   };
   const experiments = { painted: 'painted', living: 'living', scalarAggregate: aggregate };
   const index = validateFieldDocument(document, experiments);
-  const program = createOrderedFieldProgram(
-    document,
-    index,
-    experiments,
-    'living',
-    [{ ref, samples: 3, frame }],
-    { samples: 3, frame },
-  );
+  const program = createOrderedFieldProgram(document, index, experiments, 'living', [
+    { ref, samples: 3, frame },
+  ]);
   const residentInputs = program.jobs.flatMap((job, jobIndex) =>
-    job.validationEntries.flatMap((instruction) => {
+    job.closure.flatMap((instruction) => {
       const node = program.instructions[instruction];
       return node.kind === 'resident-input'
         ? [{ job: jobIndex, id: node.id, samples: node.inputKind === 'painted' ? 2 : 3, wordOffset: 0 }]
@@ -126,7 +121,7 @@ test('authored order and selected-subtree group paths ignore numeric reduction s
   }
 });
 
-test('preview excludes gains above selection while preserving enablement and numeric validation', () => {
+test('preview excludes gains above selection while preserving enablement', () => {
   const root = {
     ...group('root', [group('selected', [leaf('a')], -2), leaf('hidden')], 0),
     frame: { x: 0.65, y: 0.4, size: 0.8, rotation: 0.2 },
@@ -142,9 +137,6 @@ test('preview excludes gains above selection while preserving enablement and num
   expect(display.leaves.map((item) => item.object)).toEqual(['a']);
   const native = selected.prepared.descriptors.find((descriptor) => descriptor.id === 'a');
   expect(native && 'frame' in native ? native.frame : undefined).toEqual(root.frame);
-  expect(selected.program.jobs[0].validationEntries.length).toBeGreaterThan(
-    selected.program.roots[0].validationEntries.length,
-  );
   const direct = fixture([root], scalarRef('a'), 'root');
   expect(direct.membership.eligible && direct.membership.members[0].groupInstructions).toEqual([]);
   const disabled = fixture([root], scalarRef('a'), null, false);

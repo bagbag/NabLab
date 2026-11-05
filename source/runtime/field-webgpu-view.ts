@@ -81,9 +81,6 @@ export type FieldViewRequest = Readonly<{
   raster: ViewRaster;
 }>;
 
-export class FieldViewCapabilityError extends Error {
-  override name = 'FieldViewCapabilityError';
-}
 export function fieldContourBudget(n: number) {
   if (!Number.isInteger(n) || n < 2 || n > 1024) {
     throw Error('Field view lattice must be 2–1024');
@@ -160,7 +157,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   let gradient: Readonly<{ columns: number; rows: number }> | undefined;
   if (request.flow) {
     if (output.kind !== 'vector' || root.kind !== FIELD_GPU_SAMPLE_ABI.vectorKind) {
-      throw new FieldViewCapabilityError('Flow arrows/tracers require a native velocity output');
+      throw Error('Flow arrows/tracers require a native velocity output');
     }
     const appearance = copyFlowAppearance(request.flow.appearance);
     if (
@@ -178,7 +175,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     const columns = Math.max(1, Math.round((18 * appearance.arrowDensity) / 3));
     const rows = Math.max(1, Math.round((12 * appearance.arrowDensity) / 3));
     if (columns > 64 || rows > 64) {
-      throw new FieldViewCapabilityError('Flow arrow density exceeds the 64×64 glyph budget');
+      throw Error('Flow arrow density exceeds the 64×64 glyph budget');
     }
     const rgba = (color: string): readonly [number, number, number, number] => {
       const hex = sourceColorHex({ id: 'flow-view', color });
@@ -221,7 +218,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     look.shading === 'phase' &&
     (output.kind !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind)
   ) {
-    throw new FieldViewCapabilityError('Wave phase shading requires a native scalar influence field');
+    throw Error('Wave phase shading requires a native scalar influence field');
   }
   const analytic =
     look.shading === 'mix'
@@ -231,12 +228,10 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
         : prepareDirectArt(root, request, request.analyticDisplay);
   if (look.gradient) {
     if (output.kind !== 'scalar') {
-      throw new FieldViewCapabilityError('Gradient arrows require a native scalar output');
+      throw Error('Gradient arrows require a native scalar output');
     }
     if (output.output === 'amplitude' && output.projection.kind === 'phase') {
-      throw new FieldViewCapabilityError(
-        'Phase-gradient arrows require wrap-aware differentiation activation',
-      );
+      throw Error('Phase-gradient arrows require wrap-aware differentiation activation');
     }
     const spacing = [80, 54, 36, 26, 18][look.arrowDensity - 1];
     // Counts only set instances, so a large window widens the spacing to stay near 4096 glyphs.
@@ -255,12 +250,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       throw Error('View scalar policy must reference the same root object');
     }
     paletteValidateRange(policy.bounds.min, policy.bounds.max);
-    if (
-      !['center', 'high', 'low'].includes(policy.ambiguity) ||
-      !Number.isFinite(policy.threshold) ||
-      policy.threshold < policy.bounds.min ||
-      policy.threshold > policy.bounds.max
-    ) {
+    if (!['center', 'high', 'low'].includes(policy.ambiguity) || !Number.isFinite(policy.threshold)) {
       throw Error('Invalid scalar view threshold policy');
     }
     if (
@@ -273,15 +263,15 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   const numericNeeded =
     look.shading === 'solid' || look.gradient || look.levels || look.overlays.contour || look.overlays.points;
   if (numericNeeded && (!policy || !numericOutput)) {
-    throw new FieldViewCapabilityError('Numeric overlays/fill require a matching committed scalar policy');
+    throw Error('Numeric overlays/fill require a matching committed scalar policy');
   }
   let mode = { shadingNone: 0, solid: 1, heatmap: 2, direction: 4, mix: 5, phase: 6 }[look.shading];
   if (output.kind === 'complex') {
     if (look.shading !== 'shadingNone' && !request.phaseDensityBounds) {
-      throw new FieldViewCapabilityError('Native amplitude display requires explicit phase-density bounds');
+      throw Error('Native amplitude display requires explicit phase-density bounds');
     }
     if (look.shading !== 'heatmap' && look.shading !== 'shadingNone') {
-      throw new FieldViewCapabilityError('Amplitude direction/fill requires an explicit scalar projection');
+      throw Error('Amplitude direction/fill requires an explicit scalar projection');
     }
     if (look.shading !== 'shadingNone') {
       mode = 3;
@@ -295,14 +285,10 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     output.output === 'amplitude' &&
     output.projection.kind === 'phase'
   ) {
-    throw new FieldViewCapabilityError(
-      'Phase-gradient direction requires wrap-aware differentiation activation',
-    );
+    throw Error('Phase-gradient direction requires wrap-aware differentiation activation');
   }
   if (output.kind === 'vector' && mode !== 4 && mode !== 0) {
-    throw new FieldViewCapabilityError(
-      'Native velocity display supports direction; select magnitude for scalar shading',
-    );
+    throw Error('Native velocity display supports direction; select magnitude for scalar shading');
   }
   const transform = createViewTransform(request.camera, request.raster),
     packedTransform = packViewTransform(transform);
@@ -312,9 +298,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   paletteValidateRange(min, max);
   const halfSpan = Math.fround(Math.fround(max * 0.5) - Math.fround(min * 0.5));
   if (!Number.isFinite(halfSpan) || halfSpan < 2 ** -126) {
-    throw new FieldViewCapabilityError(
-      'Color normalization interval must retain a normal finite Float32 denominator',
-    );
+    throw Error('Color normalization interval must retain a normal finite Float32 denominator');
   }
   // Existing helper owns palette kind/boost policy and validates every selected LUT.
   const palette = fieldPalette(look.palette);
@@ -327,9 +311,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     !Number.isFinite(Math.fround(densityMax - densityMin)) ||
     Math.fround(densityMax - densityMin) < 2 ** -126
   ) {
-    throw new FieldViewCapabilityError(
-      'Density normalization interval must retain a normal finite Float32 denominator',
-    );
+    throw Error('Density normalization interval must retain a normal finite Float32 denominator');
   }
   if (request.phaseDensityBounds && densityMin < 0) {
     throw Error('Phase-density bounds must be nonnegative');
@@ -415,7 +397,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       request.scalarFrame.statistics.size < FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes ||
       request.scalarFrame.effective.size < FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes
     ) {
-      throw new FieldViewCapabilityError('Scalar frame loan does not match the prepared field selection');
+      throw Error('Scalar frame loan does not match the prepared field selection');
     }
   }
   const geometryKey = JSON.stringify([
@@ -517,7 +499,7 @@ function assertBorrowedDisplay(
     display.root.samples !== root.n ||
     (['x', 'y', 'size', 'rotation'] as const).some((key) => display.root.frame[key] !== root.frame[key])
   ) {
-    throw new FieldViewCapabilityError(`${label} must match its exact borrowed numeric root/lattice`);
+    throw Error(`${label} must match its exact borrowed numeric root/lattice`);
   }
   if (
     (payload.parameters.usage & 0x80) === 0 ||
@@ -526,7 +508,7 @@ function assertBorrowedDisplay(
       ((payload.inputs.usage & 0x80) === 0 || payload.inputs.size < display.inputBufferByteLength)) ||
     (!payload.inputs && display.inputBufferByteLength > 4)
   ) {
-    throw new FieldViewCapabilityError(`${label} requires matching read-only parameter/input storage loans`);
+    throw Error(`${label} requires matching read-only parameter/input storage loans`);
   }
 }
 
@@ -535,23 +517,23 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
   const display = payload.preparation,
     diagnostic = display.scalarDiagnostics;
   if (request.output.kind !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind) {
-    throw new FieldViewCapabilityError('Source colors require an eligible native scalar influence root');
+    throw Error('Source colors require an eligible native scalar influence root');
   }
   if (!diagnostic) {
-    throw new FieldViewCapabilityError('Source colors require authored diagnostic membership');
+    throw Error('Source colors require authored diagnostic membership');
   }
   if (!diagnostic.eligible) {
-    throw new FieldViewCapabilityError(diagnostic.reason);
+    throw Error(diagnostic.reason);
   }
   assertBorrowedDisplay(root, request, payload, 'Analytic display');
   if (payload.sources.length !== diagnostic.members.length) {
-    throw new FieldViewCapabilityError('Source-color metadata must match authored diagnostic membership');
+    throw Error('Source-color metadata must match authored diagnostic membership');
   }
   const colors = new Float32Array(Math.max(1, diagnostic.members.length) * 4);
   diagnostic.members.forEach((member, i) => {
     const source = payload.sources[i];
     if (source.id !== member.object) {
-      throw new FieldViewCapabilityError('Source-color IDs must retain authored member order');
+      throw Error('Source-color IDs must retain authored member order');
     }
     const hex = sourceColorHex(source);
     colors.set(
@@ -588,9 +570,7 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
   const display = payload.preparation,
     diagnostics = payload.wavePhaseDiagnostics ?? display.wavePhaseDiagnostics;
   if (!diagnostics?.eligible || diagnostics.members.length === 0) {
-    throw new FieldViewCapabilityError(
-      'Wave phase shading needs an enabled wave source in this scalar field',
-    );
+    throw Error('Wave phase shading needs an enabled wave source in this scalar field');
   }
   assertBorrowedDisplay(root, request, payload, 'Wave phase display');
   const seen = new Set<number>(),
@@ -606,18 +586,16 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
         !nativeWaveInfluenceIds.some((formula) => formula === leaf.nativeFormula) ||
         seen.has(member.leafIndex)
       ) {
-        throw new FieldViewCapabilityError('Wave phase metadata must match unique native wave leaves');
+        throw Error('Wave phase metadata must match unique native wave leaves');
       }
       seen.add(member.leafIndex);
       const base = leaf.parameterWordOffset;
       if (!Number.isSafeInteger(base) || base < 0 || base + 4 >= display.params.length) {
-        throw new FieldViewCapabilityError(
-          'Wave phase metadata must reference shared native parameter words',
-        );
+        throw Error('Wave phase metadata must reference shared native parameter words');
       }
       for (const word of member.groupGainWords) {
         if (!Number.isSafeInteger(word) || word < 0 || word >= display.params.length) {
-          throw new FieldViewCapabilityError('Wave phase metadata contains an invalid ancestor gain word');
+          throw Error('Wave phase metadata contains an invalid ancestor gain word');
         }
       }
       const phase = `ni_${leaf.nativeFormula}_phase(evaluated.leaves[${member.leafIndex}u].nativePosition,fp_f(${base + 4}u))`;
@@ -658,7 +636,6 @@ export type FieldViewStats = Readonly<{
   composeBloomAllocations: number;
   particleSteps: number;
   fieldMaterializeCount: 0;
-  readbackBytes: 0;
   nativeCpuSamples: 0;
 }>;
 
@@ -712,14 +689,12 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
     contourComputeCount: number;
     compileCount: number;
     fieldMaterializeCount: 0;
-    readbackBytes: 0;
     nativeCpuSamples: 0;
   } = {
     renderCount: 0,
     contourComputeCount: 0,
     compileCount: 0,
     fieldMaterializeCount: 0,
-    readbackBytes: 0,
     nativeCpuSamples: 0,
   };
   let geometry: { root: FieldViewRoot; key: string; segments: GPUBuffer; indirect: GPUBuffer } | undefined;
@@ -760,7 +735,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       size > limits.maxBufferSize ||
       (usage.includes('storage') && size > limits.maxStorageBufferBindingSize)
     ) {
-      throw new FieldViewCapabilityError('View resource exceeds borrowed Device buffer budget');
+      throw Error('View resource exceeds borrowed Device buffer budget');
     }
     const result = shared.device.createBuffer({ size, usage });
     buffers.set(result.gpu, result);
@@ -784,7 +759,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
   try {
     await shared.run(async () => {
       if (limits.maxComputeInvocationsPerWorkgroup < 64 || limits.maxComputeWorkgroupSizeX < 64) {
-        throw new FieldViewCapabilityError('Field view contours require workgroups of 64');
+        throw Error('Field view contours require workgroups of 64');
       }
       const all = 'vertex|fragment|compute';
       commonLayout = createBindGroupLayout(shared.device, {
@@ -928,24 +903,22 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       const width = request.raster.width,
         height = request.raster.height;
       if (width > limits.maxTextureDimension2D || height > limits.maxTextureDimension2D) {
-        throw new FieldViewCapabilityError('View raster exceeds actual texture dimensions');
+        throw Error('View raster exceeds actual texture dimensions');
       }
       if (
         root.buffer.size < prepared.fieldBytesRequired ||
         root.buffer.size > limits.maxStorageBufferBindingSize
       ) {
-        throw new FieldViewCapabilityError('Packed root must fit one whole read-only storage binding');
+        throw Error('Packed root must fit one whole read-only storage binding');
       }
       if (
         prepared.flow?.particles &&
         prepared.flow.particles.byteLength > limits.maxStorageBufferBindingSize
       ) {
-        throw new FieldViewCapabilityError(
-          'Borrowed Flow particles exceed the Device storage binding budget',
-        );
+        throw Error('Borrowed Flow particles exceed the Device storage binding budget');
       }
       if (prepared.budget.workgroups > limits.maxComputeWorkgroupsPerDimension) {
-        throw new FieldViewCapabilityError('Contour dispatch exceeds Device workgroup budget');
+        throw Error('Contour dispatch exceeds Device workgroup budget');
       }
       const retireGeometry = () => {
         if (geometry) {
@@ -978,7 +951,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           analytic.parameters.size > limits.maxStorageBufferBindingSize ||
           (analytic.inputs && analytic.inputs.size > limits.maxStorageBufferBindingSize)
         ) {
-          throw new FieldViewCapabilityError('Analytic display storage exceeds the borrowed Device limits');
+          throw Error('Analytic display storage exceeds the borrowed Device limits');
         }
         let analyticPipeline = analyticVariants.get(analytic.code);
         if (!analyticPipeline) {
@@ -1143,9 +1116,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           renderTarget.format !== format ||
           (renderTarget.usage & 0x10) === 0
         ) {
-          throw new FieldViewCapabilityError(
-            'Render target must match raster/format and permit render attachment usage',
-          );
+          throw Error('Render target must match raster/format and permit render attachment usage');
         }
         const encoder = gpu.createCommandEncoder();
         if (request.scalarFrame) {

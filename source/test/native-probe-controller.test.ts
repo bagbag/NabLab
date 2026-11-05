@@ -160,12 +160,6 @@ vi.mock('../runtime/field-session', () => ({
         wire.active--;
       }
     }
-    async gather() {
-      throw Error('Serialized gather must not run');
-    }
-    async inspectCell() {
-      throw Error('Serialized inspection must not run');
-    }
     async resizeView(surface: 'primary' | 'comparison', raster: ViewRaster) {
       wire.raster = raster;
       wire.rasterRevision++;

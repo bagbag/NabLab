@@ -355,24 +355,12 @@ export type FieldGpuCellObservation = Readonly<{
 }>;
 export interface FieldWebGpuQueries {
   readonly stats: Readonly<FieldGpuQueryStats>;
-  gather(input: FieldGpuQueryInput, points: readonly FieldGpuPoint[]): Promise<readonly FieldGpuSample[]>;
-  /** Exact [column, row] lattice addresses; no world reconstruction or interpolation. */
-  gatherNodes(
-    input: FieldGpuQueryInput,
-    points: readonly FieldGpuPoint[],
-  ): Promise<readonly FieldGpuSample[]>;
   captureSamples(
     input: FieldGpuQueryInput,
     points: readonly FieldGpuPoint[],
     coordinates?: 'world' | 'lattice',
   ): Promise<FieldGpuSamplesCapture>;
   readSamplesCapture(capture: FieldGpuSamplesCapture): Promise<readonly FieldGpuSample[]>;
-  inspectCell(
-    input: FieldGpuQueryInput,
-    cell: readonly [number, number],
-    threshold: number,
-    ambiguity?: FieldGpuCellAmbiguity,
-  ): Promise<FieldGpuCellObservation>;
   captureCell(
     input: FieldGpuQueryInput,
     cell: readonly [number, number],
@@ -559,16 +547,6 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
   function drop(buffer: Buffer | undefined) {
     if (buffer && buffers.delete(buffer)) {
       buffer.destroy();
-      stats.liveBuffers--;
-    }
-  }
-  async function read(buffer: Buffer, byteLength: number): Promise<ArrayBuffer> {
-    stats.liveBuffers++;
-    try {
-      const value = await buffer.read(byteLength, 0);
-      stats.readbackBytes += byteLength;
-      return value;
-    } finally {
       stats.liveBuffers--;
     }
   }
@@ -1392,133 +1370,15 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     return Object.freeze({ observation: decodeCellObservation(bytes.slice(0, 80)), threshold });
   }
 
-  async function gather(
-    input: FieldGpuQueryInput,
-    points: readonly FieldGpuPoint[],
-    coordinates: 'world' | 'lattice',
-  ): Promise<readonly FieldGpuSample[]> {
-    alive();
-    if (
-      !Array.isArray(points) ||
-      points.length > FIELD_GPU_QUERY_LIMITS.points ||
-      (coordinates === 'lattice' ? Array.from(points) : points).some(
-        (point) =>
-          !Array.isArray(point) ||
-          point.length !== 2 ||
-          !(coordinates === 'world'
-            ? point.every(f32Finite)
-            : [point[0], point[1]].every(
-                (value) => Number.isInteger(value) && value >= 0 && value < input.root.n,
-              )),
-      )
-    ) {
-      throw Error(
-        coordinates === 'world'
-          ? 'Gather requires at most 256 finite world points'
-          : 'Gather requires at most 256 finite integer in-range lattice points',
-      );
-    }
-    if (!points.length) {
-      return Object.freeze([]);
-    }
-    const prepared = validateSpan(input);
-    let sampling: Buffer | undefined, pointsBuffer: Buffer | undefined, output: Buffer | undefined;
-    try {
-      sampling = uniform(prepared.uniformWords);
-      const pointWords = new Float32Array(points.length * 4);
-      points.forEach((point, index) => {
-        pointWords[index * 4] = Math.fround(point[0]);
-        pointWords[index * 4 + 1] = Math.fround(point[1]);
-      });
-      pointsBuffer = trackUpload(pointWords.byteLength, ['storage', 'copy_dst'], pointWords);
-      output = makeBuffer(points.length * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes, ['storage', 'copy_src']);
-      return await context.run(async () => {
-        await dispatch(
-          pipelines.get(coordinates === 'world' ? 'gather' : 'gather-nodes')!,
-          [
-            { binding: 0, buffer: input.root.buffer },
-            { binding: 1, buffer: sampling! },
-            { binding: 2, buffer: pointsBuffer! },
-            { binding: 3, buffer: output! },
-          ],
-          Math.ceil(points.length / 64),
-          'query.observation',
-        );
-        const bytes = await read(output!, points.length * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes);
-        const samples = points.map((_, index) => readFieldGpuSample(bytes, index));
-        if (samples.some((sample) => sample.kind !== prepared.outputKind)) {
-          throw Error('GPU field query returned a mismatched projection kind');
-        }
-        return Object.freeze(samples);
-      });
-    } finally {
-      drop(output);
-      drop(pointsBuffer);
-      drop(sampling);
-    }
-  }
-
   return {
     get stats() {
       return Object.freeze({ ...stats });
-    },
-    gather(input, points) {
-      return gather(input, points, 'world');
-    },
-    gatherNodes(input, points) {
-      return gather(input, points, 'lattice');
     },
     captureSamples(input, points, coordinates = 'world') {
       return captureSamples(input, points, coordinates);
     },
     readSamplesCapture(capture) {
       return readSamplesCapture(capture);
-    },
-    async inspectCell(input, cell, threshold, ambiguity = 'center') {
-      alive();
-      const prepared = validateSpan(input);
-      if (!prepared.scalar) {
-        throw Error('Marching-squares cell inspection requires a scalar projection');
-      }
-      if (
-        !Array.isArray(cell) ||
-        cell.length !== 2 ||
-        !cell.every((value) => Number.isInteger(value) && value >= 0 && value < input.root.n - 1) ||
-        !f32Finite(threshold) ||
-        !['center', 'high', 'low'].includes(ambiguity)
-      ) {
-        throw Error('Invalid GPU field cell query');
-      }
-      const configBytes = new ArrayBuffer(32),
-        configWords = new Uint32Array(configBytes),
-        configView = new DataView(configBytes);
-      configWords.set([cell[0], cell[1], ambiguityValue(ambiguity), 0], 0);
-      configView.setFloat32(16, Math.fround(threshold), true);
-      let sampling: Buffer | undefined, config: Buffer | undefined, result: Buffer | undefined;
-      try {
-        sampling = uniform(prepared.uniformWords);
-        config = uniform(configWords);
-        result = makeBuffer(80, ['storage', 'copy_src']);
-        return await context.run(async () => {
-          await dispatch(
-            pipelines.get('cell')!,
-            [
-              { binding: 0, buffer: input.root.buffer },
-              { binding: 1, buffer: sampling! },
-              { binding: 4, buffer: config! },
-              { binding: 5, buffer: result! },
-            ],
-            1,
-            'query.observation',
-          );
-          const observation = decodeCellObservation(await read(result!, 80));
-          return observation;
-        });
-      } finally {
-        drop(result);
-        drop(config);
-        drop(sampling);
-      }
     },
     captureCell(input, cell, policy) {
       return captureCell(input, cell, policy);

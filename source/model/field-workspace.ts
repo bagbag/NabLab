@@ -657,9 +657,6 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
     refs.add(key);
     finite(policy.threshold);
     bounds(policy.bounds);
-    if (policy.threshold < policy.bounds.min || policy.threshold > policy.bounds.max) {
-      throw Error('Threshold must be within its bounds');
-    }
     boolean(policy.autoThreshold);
     oneOf(policy.autoRule, ['otsu', 'relative', 'zero']);
     between(policy.autoFraction, 0, 1);

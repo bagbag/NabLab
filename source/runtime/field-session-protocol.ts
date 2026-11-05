@@ -220,21 +220,6 @@ export type FieldSessionCommand =
       workspace: MainWorkspace;
       policyUpdates?: readonly FieldScalarPolicyUpdate[];
     }>
-  | Readonly<{
-      kind: 'gather';
-      output: FieldRef;
-      latticeId: number;
-      points: readonly (readonly [number, number])[];
-      coordinates?: 'world' | 'lattice';
-    }>
-  | Readonly<{
-      kind: 'inspect-cell';
-      output: FieldRef;
-      latticeId: number;
-      cell: readonly [number, number];
-      threshold: number;
-      ambiguity: 'center' | 'high' | 'low';
-    }>
   | Readonly<{ kind: 'reset-recording' }>;
 
 export type FieldSessionRequest =
@@ -310,12 +295,7 @@ export type FieldSessionReply =
       kind: 'result';
       session: number;
       id: number;
-      result:
-        | FieldSessionCommit
-        | FieldSessionObservation
-        | FieldSessionCell
-        | FieldSessionWorkspaceResult
-        | FieldSessionRecordingResetResult;
+      result: FieldSessionCommit | FieldSessionWorkspaceResult | FieldSessionRecordingResetResult;
     }>
   // Sent periodically while a command executes so the session can tell a slow await from a hang.
   | Readonly<{ kind: 'busy'; session: number; id: number }>

@@ -18,7 +18,6 @@ import { createOrderedFieldProgram } from '../runtime/field-plan';
 import type { FieldSessionOptions } from '../runtime/field-session';
 import type {
   FieldCustomCodeGrant,
-  FieldSessionCell,
   FieldSessionCommit,
   FieldSessionCapturedObservation,
   FieldSessionObserveSpec,
@@ -206,18 +205,6 @@ vi.mock('../runtime/field-session', () => ({
       }
       const candidate = applyFieldEdits(boundary.document!, operations);
       const index = validateMainWorkspaceBindings(candidate.document, workspace);
-      const branchId = workspace.experiments[workspace.experiments.active],
-        branch = candidate.document.root.children.find((node) => node.id === branchId),
-        branchIds = new Set<string>();
-      const collectBranchIds = (node: FieldObjectDefinition): void => {
-        branchIds.add(node.id);
-        if (node.kind === 'group') {
-          node.children.forEach(collectBranchIds);
-        }
-      };
-      if (branch) {
-        collectBranchIds(branch);
-      }
       createOrderedFieldProgram(
         candidate.document,
         index,
@@ -230,93 +217,16 @@ vi.mock('../runtime/field-session', () => ({
             frame: identityCompositionFrame,
           },
         ],
-        { samples: requestedAnalysisSamples(workspace), frame: identityCompositionFrame },
-        candidate.changedIds.filter((id) => branchIds.has(id)),
       );
       boundary.document = candidate.document;
       boundary.workspace = workspace;
       return committed();
-    }
-    async inspectCell(
-      output: FieldRef,
-      latticeId: number,
-      cell: readonly [number, number],
-      threshold: number,
-      ambiguity: 'center' | 'high' | 'low',
-    ): Promise<FieldSessionCell> {
-      boundary.inspections++;
-      const result: FieldSessionCell = {
-        kind: 'cell',
-        generation: committed().generation,
-        output,
-        latticeId,
-        cell,
-        threshold,
-        ambiguity,
-        observation: {
-          available: true,
-          code: 5,
-          corners: [1, 0, 1, 0],
-          segmentCount: 2,
-        },
-      };
-      await boundary.holdInspection;
-      return result;
     }
     async resizeView(_surface: string, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;
       const submitted = committed().submittedViews![0];
       boundary.onEvent?.({ kind: 'view-submitted', view: submitted });
-    }
-    async gather(output: FieldRef, latticeId: number, points: readonly (readonly [number, number])[]) {
-      const index = boundary.probeGathers.length;
-      boundary.probeGathers.push({ output, latticeId, points: structuredClone(points) });
-      const descriptor = outputs(boundary.workspace!).find(
-        ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
-      )?.descriptor;
-      if (!descriptor || descriptor.lattice.id !== latticeId) {
-        throw Error('Probe references a stale output/lattice');
-      }
-      const result = {
-        kind: 'gather',
-        generation: committed().generation,
-        output,
-        latticeId,
-        samples: points.map(([x, y]): FieldGpuSample => ({
-          components: [boundary.probeValues?.[index] ?? x - y, 0],
-          flags: FIELD_GPU_SAMPLE_ABI.nativeValid,
-          kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
-          nativeValid: true,
-        })),
-      };
-      await boundary.holdProbeGather;
-      if (boundary.rejectProbeGather) {
-        boundary.rejectProbeGather = false;
-        throw Error('Probe gather rejected');
-      }
-      return result;
-    }
-    async gatherNodes(output: FieldRef, latticeId: number, points: readonly (readonly [number, number])[]) {
-      boundary.gathers.push(points.length);
-      if (boundary.rejectGather) {
-        boundary.rejectGather = false;
-        throw Error('Gather rejected');
-      }
-      const result = {
-        kind: 'gather',
-        generation: committed().generation,
-        output,
-        latticeId,
-        samples: points.map(([x, y]): FieldGpuSample => ({
-          components: [x - y, 0],
-          flags: FIELD_GPU_SAMPLE_ABI.nativeValid,
-          kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
-          nativeValid: true,
-        })),
-      };
-      await boundary.holdGather;
-      return result;
     }
     async observe(spec: FieldSessionObserveSpec): Promise<FieldSessionCapturedObservation> {
       boundary.observations.push(structuredClone(spec));
@@ -343,20 +253,47 @@ vi.mock('../runtime/field-session', () => ({
         );
         const threshold =
           spec.thresholdPolicy.kind === 'explicit' ? spec.thresholdPolicy.threshold : policy!.threshold;
-        const cell = await this.inspectCell(
-          spec.output,
-          spec.latticeId,
-          spec.cell,
+        boundary.inspections++;
+        await boundary.holdInspection;
+        return {
+          ...stamp,
+          kind: 'cell',
+          cell: spec.cell,
           threshold,
-          spec.ambiguity,
-        );
-        return { ...cell, ...stamp };
+          ambiguity: spec.ambiguity,
+          observation: { available: true, code: 5, corners: [1, 0, 1, 0], segmentCount: 2 },
+        };
       }
-      const samples =
-        spec.coordinates === 'world'
-          ? await this.gather(spec.output, spec.latticeId, spec.points)
-          : await this.gatherNodes(spec.output, spec.latticeId, spec.points);
-      return { kind: 'samples', ...stamp, samples: samples.samples };
+      const makeSamples = (value: (x: number, y: number) => number) =>
+        spec.points.map(([x, y]): FieldGpuSample => ({
+          components: [value(x, y), 0],
+          flags: FIELD_GPU_SAMPLE_ABI.nativeValid,
+          kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+          nativeValid: true,
+        }));
+      if (spec.coordinates === 'world') {
+        const index = boundary.probeGathers.length;
+        boundary.probeGathers.push({
+          output: spec.output,
+          latticeId: spec.latticeId,
+          points: structuredClone(spec.points),
+        });
+        const samples = makeSamples((x, y) => boundary.probeValues?.[index] ?? x - y);
+        await boundary.holdProbeGather;
+        if (boundary.rejectProbeGather) {
+          boundary.rejectProbeGather = false;
+          throw Error('Probe gather rejected');
+        }
+        return { kind: 'samples', ...stamp, samples };
+      }
+      boundary.gathers.push(spec.points.length);
+      if (boundary.rejectGather) {
+        boundary.rejectGather = false;
+        throw Error('Gather rejected');
+      }
+      const samples = makeSamples((x, y) => x - y);
+      await boundary.holdGather;
+      return { kind: 'samples', ...stamp, samples };
     }
     dispose() {}
   },

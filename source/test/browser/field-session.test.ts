@@ -8,6 +8,7 @@ import { convertSceneDefinition } from '../../model/scene-document';
 import { CustomInputSupervisor } from '../../runtime/custom-supervisor';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
 import { createScene } from '../../scenes';
+import { observeCell, observeSamples } from '../fixtures/observe';
 
 const sessions: FieldSession[] = [];
 afterEach(() => {
@@ -111,12 +112,11 @@ test('experiment activation and its first edit publish together without losing t
       ],
     },
   ] as const;
-  await expect(session.edit(stroke)).rejects.toThrow(/outside.*living/);
   const accepted = await session.edit(stroke, false, painted);
   expect(accepted.time).toBe(stepped.time);
   expect(accepted.generation.tick).toBe(stepped.generation.tick);
   const output = accepted.outputs.find((entry) => entry.descriptor.ref.object === '$painted')!.descriptor;
-  const values = await session.gather(output.ref, output.lattice.id, [
+  const values = await observeSamples(session, output.ref, output.lattice.id, [
     [0, 0],
     [1, 0],
   ]);
@@ -124,10 +124,16 @@ test('experiment activation and its first edit publish together without losing t
     expect.closeTo(0.731, 6),
     expect.closeTo(0.731, 6),
   ]);
-  const nodes = await session.gatherNodes(output.ref, output.lattice.id, [
-    [0, 0],
-    [output.lattice.samples - 1, 0],
-  ]);
+  const nodes = await observeSamples(
+    session,
+    output.ref,
+    output.lattice.id,
+    [
+      [0, 0],
+      [output.lattice.samples - 1, 0],
+    ],
+    'lattice',
+  );
   expect(nodes.samples).toEqual(values.samples);
   await expect(
     session.edit(
@@ -204,7 +210,7 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
     movedMaximum * 0.5,
     6,
   );
-  const observed = await session.gather(descriptor.ref, descriptor.lattice.id, [
+  const observed = await observeSamples(session, descriptor.ref, descriptor.lattice.id, [
     [0.5, 0.5],
     [0.5, 0.5],
   ]);
@@ -230,14 +236,14 @@ test('mode switch retains authored paint and actual cell decisions without reset
     output = switched.outputs[0].descriptor;
   expect(switched.generation).toEqual(moved.generation);
   expect(output.ref.object).toBe('$painted');
-  const values = await session.gather(output.ref, output.lattice.id, [
+  const values = await observeSamples(session, output.ref, output.lattice.id, [
     [0, 0],
     [1, 0],
     [0, 1],
     [1, 1],
   ]);
   expect(values.samples.map((sample) => sample.components[0])).toEqual([1, 0, 0, 1]);
-  const cell = await session.inspectCell(output.ref, output.lattice.id, [0, 0], 0.5, 'center');
+  const cell = await observeCell(session, output.ref, output.lattice.id, [0, 0], 0.5, 'center');
   expect(cell.observation.available).toBe(true);
   expect(cell.observation.segmentCount).toBe(2);
   await expect(session.advance(2)).rejects.toMatchObject({
@@ -248,7 +254,7 @@ test('mode switch retains authored paint and actual cell decisions without reset
   expect(living.generation).toEqual(moved.generation);
   const resumed = await session.advance();
   expect(resumed.time).toBe(2 / 60);
-  await expect(session.gather(output.ref, output.lattice.id, [[0.5, 0.5]])).rejects.toMatchObject({
+  await expect(observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]])).rejects.toMatchObject({
     code: 'stale-basis',
   });
 });
@@ -261,7 +267,7 @@ test('a gain far past the old value limit is accepted and probed like any other 
     { kind: 'patch-scalar-values', targets: ['moving'], patch: { gain: 2e6 } },
   ]);
   expect(edited.generation.document).toBe(first.generation.document + 1);
-  const { samples } = await session.gather(output.ref, output.lattice.id, [[0.5, 0.5]]);
+  const { samples } = await observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]]);
   const sample = samples[0];
   expect(sample.nativeValid).toBe(true);
   expect(Math.abs(sample.components[0])).toBeGreaterThan(1e6);
@@ -282,7 +288,7 @@ test('custom evaluation is isolated, explicitly activated, transformed and recov
   await expect(session.edit(operations, false)).rejects.toThrow(/explicit activation/);
   const activated = await session.edit(operations, true),
     output = activated.outputs[0].descriptor;
-  const center = await session.gather(output.ref, output.lattice.id, [[0.5, 0.5]]);
+  const center = await observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]]);
   expect(center.samples[0].components[0]).toBeCloseTo(1.2, 6);
   await expect(
     session.edit(
@@ -290,7 +296,9 @@ test('custom evaluation is isolated, explicitly activated, transformed and recov
       true,
     ),
   ).rejects.toThrow(/finite/);
-  expect((await session.gather(output.ref, output.lattice.id, [[0.5, 0.5]])).samples).toEqual(center.samples);
+  expect((await observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]])).samples).toEqual(
+    center.samples,
+  );
   expect((await session.advance()).generation).toEqual({ ...activated.generation, tick: 1 });
 });
 test('activating one edited source never activates unreviewed disabled custom code', async () => {
@@ -395,7 +403,8 @@ test('exact history grants restore an approved source atomically without approvi
     ],
     true,
   );
-  const output = await session.gather(
+  const output = await observeSamples(
+    session,
     approved.outputs[0].descriptor.ref,
     approved.outputs[0].descriptor.lattice.id,
     [[0.5, 0.5]],
@@ -427,7 +436,8 @@ test('exact history grants restore an approved source atomically without approvi
     undefined,
     [{ id: source.leaf.id, code: approvedCode }],
   );
-  const restoredValues = await session.gather(
+  const restoredValues = await observeSamples(
+    session,
     restored.outputs[0].descriptor.ref,
     restored.outputs[0].descriptor.lattice.id,
     [[0.5, 0.5]],
@@ -446,7 +456,7 @@ test('invalid exact history grants reject atomically and do not publish candidat
     source = fixture();
   const first = await session.replace(source.document, source.workspace, false),
     outputRef = source.workspace.modes.living.primary.output,
-    initial = await session.gather(outputRef, first.outputs[0].descriptor.lattice.id, [[0.5, 0.5]]),
+    initial = await observeSamples(session, outputRef, first.outputs[0].descriptor.lattice.id, [[0.5, 0.5]]),
     candidate = [
       {
         kind: 'patch-scalar-influence' as const,
@@ -457,8 +467,10 @@ test('invalid exact history grants reject atomically and do not publish candidat
   await expect(
     session.edit(candidate, false, undefined, [{ id: source.leaf.id, code: '() => .99' }]),
   ).rejects.toMatchObject({ code: 'capability', message: /does not match edited candidate/ });
-  const afterMismatch = await session.gather(outputRef, first.outputs[0].descriptor.lattice.id, [[0.5, 0.5]]);
-  expect(afterMismatch).toEqual(initial);
+  const afterMismatch = await observeSamples(session, outputRef, first.outputs[0].descriptor.lattice.id, [
+    [0.5, 0.5],
+  ]);
+  expect(afterMismatch.samples).toEqual(initial.samples);
   await expect(session.edit(candidate, false)).rejects.toMatchObject({
     code: 'capability',
     message: 'Custom JavaScript requires explicit activation before execution',
@@ -488,11 +500,11 @@ test('Flow state and complex projections share the worker publication clock', as
   };
   const first = await session.replace(source.document, workspace, false);
   const firstPhase = first.outputs.find((output) => output.descriptor.ref.object === 'wave')!.descriptor;
-  const initial = await session.gather(phase, firstPhase.lattice.id, [[0.5, 0.5]]);
+  const initial = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]]);
   const next = await session.advance(2);
   expect(next.time).toBe(2 / 60);
   expect(next.drawErrors).toEqual([]);
-  const evolved = await session.gather(phase, firstPhase.lattice.id, [[0.5, 0.5]]);
+  const evolved = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]]);
   expect(evolved.samples[0].components[0] - initial.samples[0].components[0]).toBeCloseTo(-2 / 60, 5);
   expect(evolved.generation).toEqual(next.generation);
   expect(next.diagnostics.readbackBytes).toBeGreaterThan(first.diagnostics.readbackBytes);

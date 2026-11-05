@@ -138,7 +138,6 @@ test('coherent orbital scene links a normalized moving superposition and its den
     workspace.experiments,
     'living',
     refs.map((ref) => ({ ref, samples: 16, frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 } })),
-    { samples: 16, frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 } },
   );
   const state = (time: number): SpatialRuntimeState => ({
     tick: Math.round(time * 60),

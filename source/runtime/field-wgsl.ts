@@ -457,10 +457,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
   const invocationCount = program.jobs.reduce((sum, job) => sum + job.invocationCount, 0);
   words.uint(invocationCount);
   const jobClosures = program.jobs.map((job) =>
-    instructionClosure(program.instructions, [
-      ...job.validationEntries,
-      ...(job.nativeRoot === undefined ? [] : [program.roots[job.nativeRoot].instruction]),
-    ]),
+    instructionClosure(program.instructions, [...job.closure, program.roots[job.nativeRoot].instruction]),
   );
   const allNeeded = new Set(jobClosures.flatMap((closure) => [...closure]));
   const descriptors = new Map<number, FieldNumericDescriptor>();
@@ -536,12 +533,12 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
     inputBases.set(key, base);
   }
   const jobBases = program.jobs.map((job) => {
-    const root = job.nativeRoot === undefined ? undefined : program.roots[job.nativeRoot];
+    const root = program.roots[job.nativeRoot];
     const base = words.length;
     words.uint(job.samples);
     words.uint(job.invocationOffset);
     words.uint(job.invocationCount);
-    words.uint(root?.sampleOffset ?? 0);
+    words.uint(root.sampleOffset);
     affine(words, job.frame, false);
     return base;
   });
@@ -576,7 +573,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
   const functions: string[] = [],
     branches: string[] = [];
   program.jobs.forEach((job, jobIndex) => {
-    const root = job.nativeRoot === undefined ? undefined : program.roots[job.nativeRoot];
+    const root = program.roots[job.nativeRoot];
     const base = jobBases[jobIndex];
     const needed = jobClosures[jobIndex];
     const lines = emitInstructions(
@@ -588,24 +585,18 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
       jobIndex,
       'sample-index',
     );
-    if (root) {
-      lines.push(`return v${root.instruction};`);
-    }
+    lines.push(`return v${root.instruction};`);
     functions.push(
-      `fn fp_job${jobIndex}(world:vec2<f32>,sampleIndex:u32)${root ? '->FpValue' : ''} {\n${lines.join('\n')}\n}`,
+      `fn fp_job${jobIndex}(world:vec2<f32>,sampleIndex:u32)->FpValue {\n${lines.join('\n')}\n}`,
     );
-    const kind = root ? fieldGpuKindCode(root.nativeOutput.nativeKind) : 0;
+    const kind = fieldGpuKindCode(root.nativeOutput.nativeKind);
     branches.push(`if(index>=fp_u(${base + 1}u)&&index-fp_u(${base + 1}u)<fp_u(${base + 2}u)) {
       let sample=index-fp_u(${base + 1}u); let n=fp_u(${base}u);
       let q=vec2<f32>(f32(sample%n),f32(sample/n))/f32(n-1u);
       let world=fp_affine(q,${base + 4}u);
-      ${
-        root
-          ? `var value=world;
+      var value=world;
       if(world.valid!=0u) { value=fp_job${jobIndex}(world.components,sample); }
-      fieldOutputs[fp_u(${base + 3}u)+sample]=FieldProgramSample(value.components,value.valid*${FIELD_GPU_SAMPLE_ABI.nativeValid}u,${kind}u);`
-          : `if(world.valid!=0u) { fp_job${jobIndex}(world.components,sample); }`
-      }
+      fieldOutputs[fp_u(${base + 3}u)+sample]=FieldProgramSample(value.components,value.valid*${FIELD_GPU_SAMPLE_ABI.nativeValid}u,${kind}u);
       return;
     }`);
   });
@@ -827,7 +818,7 @@ ${evaluation.join('\n')}
       frame: Object.freeze({ ...root.frame }),
       nativeSelection: Object.freeze({ ...root.nativeSelection }),
       nativeOutput: Object.freeze({ ...root.nativeOutput }),
-      validationEntries: Object.freeze([...root.validationEntries]),
+      closure: Object.freeze([...root.closure]),
     }),
     leaves,
     residentInputs: Object.freeze(

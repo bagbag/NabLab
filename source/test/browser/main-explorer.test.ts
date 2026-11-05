@@ -1239,6 +1239,37 @@ test('an edit refused for out-of-range bounds never reaches the picture', async 
   expect(await picture()).toBe(before);
 });
 
+test('dragging Threshold past the requested bounds with Auto range keeps the picture live, editable and undoable', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe();
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.busy.value).toBe(false);
+  const output = controller.committed
+    .value!.outputs.map(({ descriptor }) => descriptor.ref)
+    .find((ref) => ref.kind === 'scalar')! as FieldRef<ScalarSelection>;
+  const policy = () =>
+    controller.workspace.value.scalarPolicies.find((p) => fieldRefKey(p.output) === fieldRefKey(output))!;
+  expect(policy().rangeMode).toBe('auto');
+  const nodeCount = nodes(controller.document.value.root).length;
+
+  controller.setScalarThreshold(output, policy().bounds.max + 5);
+  await expect.poll(() => controller.busy.value).toBe(false);
+  expect(controller.error.value).toBe('');
+
+  await controller.addSource();
+  expect(nodes(controller.document.value.root)).toHaveLength(nodeCount + 1);
+  await expect.poll(() => namedButton('Undo').disabled).toBe(false);
+  namedButton('Undo').click();
+  await expect.poll(() => nodes(controller.document.value.root).length).toBe(nodeCount);
+  expect(controller.error.value).toBe('');
+});
+
 test('main Open recipe stages a real file before replacing the accepted document', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();

@@ -52,13 +52,14 @@ function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
     })),
     roots: [],
     requests: [],
-    validationEntries: kinds.map((_, i) => i),
+    closure: kinds.map((_, i) => i),
     jobs: Array.from({ length: jobs }, (_, job) => ({
+      nativeRoot: 0,
       samples: 3,
       frame: identityCompositionFrame,
       invocationOffset: job * 9,
       invocationCount: 9,
-      validationEntries: kinds.map((_, i) => i),
+      closure: kinds.map((_, i) => i),
     })),
   };
   return { index, program, layout: describeFieldInputs(program, index) };

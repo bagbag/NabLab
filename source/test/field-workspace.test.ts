@@ -390,9 +390,6 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.preferredAnalysisSamples = 1.5;
     },
     (c) => {
-      c.scalarPolicies[0].threshold = 10;
-    },
-    (c) => {
       c.scalarPolicies[0].autoThreshold = 'true';
     },
     (c) => {

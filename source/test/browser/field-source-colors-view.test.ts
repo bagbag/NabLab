@@ -29,6 +29,7 @@ import {
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+import { inspectCell } from '../fixtures/observe';
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
@@ -111,7 +112,6 @@ async function setup(custom = false) {
     { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     'living',
     [{ ref, samples: 2, frame }],
-    { samples: 2, frame },
   );
   const prepared = prepareFieldProgram(
     program,
@@ -239,7 +239,7 @@ test('all six analytic mixes match existing CPU color semantics; coarse analysis
       ([buffer]) => buffer === s.root.buffer || buffer === s.request.analyticDisplay!.parameters,
     ),
   ).toBe(false);
-  expect(s.renderer.stats).toMatchObject({ fieldMaterializeCount: 0, readbackBytes: 0, nativeCpuSamples: 0 });
+  expect(s.renderer.stats).toMatchObject({ fieldMaterializeCount: 0, nativeCpuSamples: 0 });
 });
 
 test('palette/camera metadata reuses one variant; a rejected draw retains prior pixels', async () => {
@@ -331,7 +331,7 @@ async function marchingSquaresSetup() {
   queries.releaseScalarFrame(frame);
   expect(summary.available).toBe(true);
   const threshold = (summary.min! + summary.max!) / 2;
-  const cell = await queries.inspectCell(query, [0, 0], threshold, 'center');
+  const cell = await inspectCell(queries, query, [0, 0], threshold, 'center');
   expect(cell.segmentCount).toBeGreaterThan(0);
   queries.dispose();
   const bounds = { min: summary.min!, max: summary.max! };

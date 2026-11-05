@@ -158,7 +158,6 @@ test('native field view reads the exact palette entry and physical/CSS DPR witho
     await renderer.render(span, { ...input, look }, () => texture.gpu);
     expectPaletteBlend(await pixel(texture, Math.floor(size / 2), Math.floor(size / 2)), 'inferno', position);
     expect(renderer.stats.fieldMaterializeCount).toBe(0);
-    expect(renderer.stats.readbackBytes).toBe(0);
   }
   expect(await readSamples(context!, span, 4)).toEqual(before);
 });
@@ -342,7 +341,6 @@ test('resident native vector arrows follow camera/DPR in CSS pixels without chan
   expect(center[0]).toBeGreaterThan(center[1] + 80);
   expect(center[0]).toBeGreaterThan(180);
   expect(await readSamples(context!, span, 4)).toEqual(before);
-  expect(renderer.stats.readbackBytes).toBe(0);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 
@@ -387,7 +385,6 @@ test('borrowed committed tracer span draws CSS-radius antialiased quads and rema
   expect(center[1]).toBeGreaterThan(center[0] + 80);
   expect(outsideRadius).toEqual([16, 23, 37, 255]);
   expect(await particleBuffer.read(16)).toEqual(before);
-  expect(renderer.stats.readbackBytes).toBe(0);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 
@@ -423,7 +420,6 @@ test('invalid vector samples suppress flow arrows without changing the shading-n
   await renderer.render(invalid.root, input, () => frame.gpu);
   expect(await pixel(frame, 122, 118)).toEqual([16, 23, 37, 255]);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
-  expect(renderer.stats.readbackBytes).toBe(0);
 });
 
 test('a tracer-enabled flow view without an attached particle span is a valid empty presentation', async () => {

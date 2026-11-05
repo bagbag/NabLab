@@ -69,7 +69,7 @@ test('display preparation owns immutable metadata and protects its parameter sna
 test('numeric validation-only locals never become display leaf membership', () => {
   const prepared = displayFixture(['blob', 'noise']);
   const selected = prepared.program.roots[0];
-  const root = { ...selected, instruction: 0, object: 'native-0', validationEntries: [0] };
+  const root = { ...selected, instruction: 0, object: 'native-0', closure: [0] };
   const program = {
     ...prepared.program,
     roots: [root],

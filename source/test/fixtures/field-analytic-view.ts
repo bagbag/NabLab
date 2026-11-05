@@ -86,10 +86,7 @@ export async function paintedScalar(
   const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(document, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
-    program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }], {
-      samples: 2,
-      frame,
-    }),
+    program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }]),
     layout = describeFieldInputs(program, index),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   inputs.upload(layout, []);
@@ -131,7 +128,7 @@ export async function uniformVector(
       frame,
       sampleOffset: 0,
       sampleCount: 4,
-      validationEntries: [0],
+      closure: [0],
     },
     request: FieldProgramRequest = {
       nativeRoot: 0,
@@ -141,7 +138,7 @@ export async function uniformVector(
     },
     job: FieldProgramJob = {
       nativeRoot: 0,
-      validationEntries: [0],
+      closure: [0],
       samples: 2,
       frame,
       invocationOffset: 0,
@@ -163,7 +160,7 @@ export async function uniformVector(
         roots: [root],
         requests: [request],
         jobs: [job],
-        validationEntries: [0],
+        closure: [0],
       },
       descriptors: [descriptor],
       residentInputs: [],

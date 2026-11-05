@@ -56,14 +56,9 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     throw Error('Scalar Charge dance output required');
   }
   const index = validateFieldDocument(recipe.document, workspace.experiments);
-  const program = createOrderedFieldProgram(
-    recipe.document,
-    index,
-    workspace.experiments,
-    'living',
-    [{ ref: output, samples: n, frame: identityCompositionFrame }],
-    { samples: n, frame: identityCompositionFrame },
-  );
+  const program = createOrderedFieldProgram(recipe.document, index, workspace.experiments, 'living', [
+    { ref: output, samples: n, frame: identityCompositionFrame },
+  ]);
   let state = createSpatialState(recipe.document.root);
   for (let tick = 0; tick < 231; tick++) {
     state = advanceSpatialState(recipe.document.root, state, undefined, workspace.experiments.living);

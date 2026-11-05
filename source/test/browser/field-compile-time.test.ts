@@ -109,10 +109,7 @@ async function scene(count: number) {
   const index = validateFieldDocument(document, roles);
   const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
   const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }], {
-    samples: 2,
-    frame,
-  });
+  const program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, samples: 2, frame }]);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
   const evaluator = createFieldWebGpu(context!);
   evaluators.push(evaluator);

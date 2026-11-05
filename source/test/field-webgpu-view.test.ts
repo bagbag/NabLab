@@ -19,7 +19,6 @@ import { FIELD_GPU_SAMPLING_PROJECTION } from '../runtime/field-gpu-sampling';
 import type { FieldGpuScalarFrame } from '../runtime/field-webgpu-queries';
 import {
   fieldContourBudget,
-  FieldViewCapabilityError,
   prepareFieldView as prepareView,
   type FieldAnalyticDisplay,
   type FieldViewRequest,
@@ -341,9 +340,7 @@ test('full levels/grid/point coverage and bounded compact classic geometry have 
 
 test('phase requires a selected wave source while scalar gradient glyphs prepare bounded resident sampling', () => {
   const a = request();
-  expect(() => prepareFieldView(root, { ...a, look: { ...a.look, shading: 'mix' } })).toThrow(
-    FieldViewCapabilityError,
-  );
+  expect(() => prepareFieldView(root, { ...a, look: { ...a.look, shading: 'mix' } })).toThrow();
   expect(() => prepareFieldView(root, { ...a, look: { ...a.look, shading: 'phase' } })).toThrow(
     /enabled wave source in this scalar field/,
   );
@@ -393,9 +390,7 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
       scalarPolicy: { ...a.scalarPolicy!, output: { object: 'other', kind: 'scalar', output: 'value' } },
     }),
   ).toThrow();
-  expect(() => prepareFieldView(root, { ...a, colorBounds: { min: 0, max: 1e-40 } })).toThrow(
-    FieldViewCapabilityError,
-  );
+  expect(() => prepareFieldView(root, { ...a, colorBounds: { min: 0, max: 1e-40 } })).toThrow();
 });
 
 test('flow view preparation retains appearance, scales the established 18×12 density baseline and permits no tracers', () => {

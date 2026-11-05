@@ -61,7 +61,7 @@ function fixture(
       frame: frame(),
       sampleOffset,
       sampleCount,
-      validationEntries: [instruction],
+      closure: [instruction],
     };
     sampleOffset += sampleCount;
     return root;
@@ -83,9 +83,9 @@ function fixture(
         frame: root.frame,
         invocationOffset: root.sampleOffset,
         invocationCount: root.sampleCount,
-        validationEntries: root.validationEntries,
+        closure: root.closure,
       })),
-      validationEntries: [...new Set(indices)].toSorted((a, b) => a - b),
+      closure: [...new Set(indices)].toSorted((a, b) => a - b),
     },
     descriptors,
     residentInputs: [],
@@ -177,7 +177,6 @@ test('actual mixed program evaluates scalar/vector/complex odd spans on the pare
   const reads = vi.spyOn(Buffer.prototype, 'read');
   await evaluator.evaluate(preparation);
   expect(reads).not.toHaveBeenCalled();
-  expect(evaluator.stats.readbackBytes).toBe(0);
   expect(evaluator.stats.parameterUploadBytes).toBe(preparation.params.byteLength);
   const a = evaluator.output(0),
     b = evaluator.output(1),
@@ -196,7 +195,6 @@ test('actual mixed program evaluates scalar/vector/complex odd spans on the pare
   expect(velocity.components[0]).toBeCloseTo(0.5, 6);
   expect(velocity.components[1]).toBeCloseTo(0, 6);
   expect(await observe(context, c)).toMatchObject({ components: [2, -1], kind: 3, nativeValid: true });
-  expect(evaluator.stats.readbackBytes).toBe(0);
   expect(evaluator.stats.inputUploadBytes).toBe(0);
   expect(evaluator.stats.nativeCpuSamples).toBe(0);
 });
@@ -334,37 +332,6 @@ test('evaluate takes no status read and accepts a value past the numeric limit',
     past = prepareFieldWgsl(native(3, 1, 1_000_001));
   await evaluator.evaluate(past);
   expect(reads).not.toHaveBeenCalled();
-  expect(evaluator.stats.readbackBytes).toBe(0);
-});
-
-test('validation-only jobs have zero logical output and no fabricated root', async () => {
-  const { evaluator } = await setup(),
-    source = native(17),
-    program = source.program;
-  const validation: PreparedFieldProgram = {
-    ...source,
-    program: {
-      ...program,
-      roots: [],
-      requests: [],
-      jobs: program.jobs.map(({ nativeRoot: _root, ...job }) => job),
-    },
-  };
-  const preparation = prepareFieldWgsl(validation);
-  expect(preparation.outputBufferByteLength).toBe(0);
-  await evaluator.evaluate(preparation);
-  expect(preparation.roots).toEqual([]);
-  expect(preparation.invocationCount).toBe(289);
-  expect(() => evaluator.output(0)).toThrow(/validation-only/);
-  const failed = structuredClone(validation);
-  const descriptor = failed.descriptors[0];
-  if (descriptor.kind !== 'native-scalar') {
-    throw Error('fixture');
-  }
-  (failed.descriptors as FieldNumericDescriptor[])[0] = { ...descriptor, offset: 1_000_001 };
-  await evaluator.evaluate(prepareFieldWgsl(failed));
-  expect(() => evaluator.output(0)).toThrow(/validation-only/);
-  expect(evaluator.stats.readbackBytes).toBe(0);
 });
 
 test('a 2D dispatch beyond the 1D limit evaluates and repeated evaluations hold bounded resources', async () => {

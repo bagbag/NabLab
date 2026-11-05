@@ -104,8 +104,8 @@ export type FieldProgramRoot = Readonly<{
   /** Prefix in the root-major 16-byte component output buffer. */
   sampleOffset: number;
   sampleCount: number;
-  /** Native result dependency closure; job closures add any required validation-only work. */
-  validationEntries: readonly number[];
+  /** Native result dependency closure. */
+  closure: readonly number[];
 }>;
 export type RequestedFieldRef = Readonly<{ ref: FieldRef; samples: number; frame: CompositionFrame }>;
 export type FieldProgramRequest = Readonly<{
@@ -117,9 +117,8 @@ export type FieldProgramRequest = Readonly<{
   outputUnits: ScalarUnit | AmplitudeUnit;
 }>;
 export type FieldProgramJob = Readonly<{
-  /** Omitted for validation-only jobs; no dense result is allocated or written. */
-  nativeRoot?: number;
-  validationEntries: readonly number[];
+  nativeRoot: number;
+  closure: readonly number[];
   samples: number;
   frame: CompositionFrame;
   /** Prefix across job invocations, independent of native-root output spans. */
@@ -135,7 +134,7 @@ export type OrderedFieldProgram = Readonly<{
   requests: readonly FieldProgramRequest[];
   jobs: readonly FieldProgramJob[];
   /** Inspection summary only: exactly the union of job closures. The generator executes job closures individually. */
-  validationEntries: readonly number[];
+  closure: readonly number[];
 }>;
 
 export type FieldNumericDescriptor =
@@ -438,10 +437,6 @@ export function createOrderedFieldProgram(
   experiments: ExperimentReferences,
   active: FieldProgramBranch,
   requestedFieldRefs: readonly RequestedFieldRef[],
-  /** Workspace/family/device analysis owner supplies effective n and world sampling frame. */
-  validationLattice?: Readonly<{ samples: number; frame: CompositionFrame }>,
-  /** Include a changed producer's closure or an organization subtree's active native descendants. */
-  changedProducerIds?: readonly string[],
 ): OrderedFieldProgram {
   assertAdmittedTree(document, admittedFieldDocument);
   if (!Array.isArray(requestedFieldRefs)) {
@@ -477,9 +472,6 @@ export function createOrderedFieldProgram(
     fieldOutputUnits(admittedFieldDocument, { object: scalarAggregate.id, kind: 'scalar', output: 'value' });
   }
 
-  if (validationLattice !== undefined) {
-    validateLattice(validationLattice.samples, validationLattice.frame, 'Validation lattice');
-  }
   const requested = requestedFieldRefs.map((item) => {
     if (!item || !item.ref) {
       throw Error('Requested field root requires a field reference');
@@ -500,13 +492,6 @@ export function createOrderedFieldProgram(
       frame: { ...frame },
     };
   });
-  const changed = new Set(changedProducerIds ?? []);
-  for (const id of changed) {
-    if (!branchMembers.has(id)) {
-      throw Error(`Changed producer '${id}' is outside active '${active}' branch`);
-    }
-  }
-
   const instructions: FieldProgramInstruction[] = [],
     instructionById = new Map<string, number>();
   const push = (instruction: FieldProgramInstruction): number => {
@@ -683,7 +668,7 @@ export function createOrderedFieldProgram(
         frame: item.frame,
         sampleOffset: outputOffset,
         sampleCount,
-        validationEntries: instructionClosure(instruction, instructions),
+        closure: instructionClosure(instruction, instructions),
       });
       outputOffset += sampleCount;
     }
@@ -696,110 +681,14 @@ export function createOrderedFieldProgram(
     });
   }
 
-  let requiredValidation = new Set<number>();
-  if (scalarAggregate && enabled.get(scalarAggregate.id)) {
-    const index = instructionById.get(scalarAggregate.id);
-    if (index === undefined) {
-      throw Error('Active scalar aggregate has no lowered instruction');
-    }
-    unionInto(requiredValidation, instructionClosure(index, instructions));
-  }
-  const addValidationClosure = (index: number, allowCustom: boolean): void => {
-    const closure = instructionClosure(index, instructions);
-    if (
-      !allowCustom &&
-      closure.some((entry) => {
-        const instruction = instructions[entry];
-        return instruction.kind === 'resident-input' && instruction.inputKind === 'custom';
-      })
-    ) {
-      return;
-    }
-    unionInto(requiredValidation, closure);
-  };
-  const addNativeDescendants = (node: FieldObjectDefinition): void => {
-    if (!enabled.get(node.id)) {
-      return;
-    }
-    if (node.kind === 'group') {
-      const index = instructionById.get(node.id);
-      if (index !== undefined && isReducer(instructions[index])) {
-        addValidationClosure(index, false);
-      }
-      node.children.forEach(addNativeDescendants);
-      return;
-    }
-    if (node.kind === 'field' && (node.producer.kind === 'painted' || node.producer.formula === 'custom')) {
-      return;
-    }
-    const index = instructionById.get(node.id);
-    if (index === undefined) {
-      return;
-    }
-    addValidationClosure(index, false);
-    for (const parentId of ancestors.get(node.id) ?? []) {
-      const parentIndex = instructionById.get(parentId);
-      if (parentIndex !== undefined && isReducer(instructions[parentIndex])) {
-        addValidationClosure(parentIndex, false);
-      }
-    }
-  };
-  for (const id of changed) {
-    if (!enabled.get(id)) {
-      continue;
-    }
-    const index = instructionById.get(id);
-    if (index === undefined) {
-      const node = admittedFieldDocument.get(id);
-      if (node?.kind !== 'group' || node.aggregate !== null) {
-        throw Error(`Changed producer '${id}' has no active lowered instruction`);
-      }
-      addNativeDescendants(node);
-      continue;
-    }
-    addValidationClosure(index, true);
-    for (const parentId of ancestors.get(id) ?? []) {
-      const parentIndex = instructionById.get(parentId);
-      if (parentIndex !== undefined && isReducer(instructions[parentIndex])) {
-        addValidationClosure(parentIndex, true);
-      }
-    }
-  }
-
-  if (requiredValidation.size > 0 && !validationLattice) {
-    throw Error(
-      'Required field validation needs an explicit analysis lattice (effective samples and world frame)',
-    );
-  }
   const jobs: FieldProgramJob[] = roots.map((root, nativeRoot) => ({
     nativeRoot,
-    validationEntries: [...root.validationEntries],
+    closure: [...root.closure],
     samples: root.samples,
     frame: { ...root.frame },
     invocationOffset: 0,
     invocationCount: root.sampleCount,
   }));
-  if (requiredValidation.size > 0) {
-    const lattice = validationLattice!;
-    const sameLatticeJob = jobs.find(
-      (job) => job.samples === lattice.samples && sameFrame(job.frame, lattice.frame),
-    );
-    if (sameLatticeJob) {
-      const merged = [...new Set([...sameLatticeJob.validationEntries, ...requiredValidation])].toSorted(
-        (a, b) => a - b,
-      );
-      const position = jobs.indexOf(sameLatticeJob);
-      jobs[position] = { ...sameLatticeJob, validationEntries: merged };
-    } else {
-      jobs.push({
-        validationEntries: [...requiredValidation].toSorted((a, b) => a - b),
-        samples: lattice.samples,
-        frame: { ...lattice.frame },
-        invocationOffset: 0,
-        invocationCount: lattice.samples ** 2,
-      });
-    }
-  }
   let invocationOffset = 0;
   for (let i = 0; i < jobs.length; i++) {
     const job = jobs[i];
@@ -809,9 +698,7 @@ export function createOrderedFieldProgram(
       throw Error('Field program invocation span exceeds safe integer range');
     }
   }
-  const validationEntries = [...new Set(jobs.flatMap((job) => job.validationEntries))].toSorted(
-    (a, b) => a - b,
-  );
+  const closure = [...new Set(jobs.flatMap((job) => job.closure))].toSorted((a, b) => a - b);
   const result: OrderedFieldProgram = Object.freeze({
     branch: active,
     instructions: Object.freeze(instructions),
@@ -820,7 +707,7 @@ export function createOrderedFieldProgram(
         Object.freeze({
           ...root,
           frame: Object.freeze({ ...root.frame }),
-          validationEntries: Object.freeze([...root.validationEntries]),
+          closure: Object.freeze([...root.closure]),
         }),
       ),
     ),
@@ -830,11 +717,11 @@ export function createOrderedFieldProgram(
         Object.freeze({
           ...job,
           frame: Object.freeze({ ...job.frame }),
-          validationEntries: Object.freeze([...job.validationEntries]),
+          closure: Object.freeze([...job.closure]),
         }),
       ),
     ),
-    validationEntries: Object.freeze(validationEntries),
+    closure: Object.freeze(closure),
   });
   validateOrderedFieldProgram(result, admittedFieldDocument);
   return result;
@@ -1151,18 +1038,6 @@ function instructionClosure(index: number, instructions: readonly FieldProgramIn
   visit(index);
   return [...seen].toSorted((a, b) => a - b);
 }
-function unionInto(target: Set<number>, values: readonly number[]): void {
-  for (const value of values) {
-    target.add(value);
-  }
-}
-function isReducer(instruction: FieldProgramInstruction): boolean {
-  return (
-    instruction.kind === 'scalar-reducer' ||
-    instruction.kind === 'coherent-amplitude-reducer' ||
-    instruction.kind === 'incoherent-density-reducer'
-  );
-}
 function sameFrame(a: CompositionFrame, b: CompositionFrame): boolean {
   return a.x === b.x && a.y === b.y && a.size === b.size && a.rotation === b.rotation;
 }
@@ -1202,7 +1077,7 @@ export function validateOrderedFieldProgram(
     !Array.isArray(program.roots) ||
     !Array.isArray(program.requests) ||
     !Array.isArray(program.jobs) ||
-    !Array.isArray(program.validationEntries)
+    !Array.isArray(program.closure)
   ) {
     throw Error('Malformed ordered field program');
   }
@@ -1390,7 +1265,7 @@ export function validateOrderedFieldProgram(
     }
     rootKeys.add(key);
     sampleOffset += root.sampleCount;
-    validateIndexList(root.validationEntries, instructions, [root.instruction]);
+    validateIndexList(root.closure, instructions, [root.instruction]);
   }
   for (const rawRequest of program.requests as readonly unknown[]) {
     if (!isRecord(rawRequest)) {
@@ -1452,60 +1327,39 @@ export function validateOrderedFieldProgram(
     ) {
       throw Error(`Invalid field job ${i}`);
     }
-    const closure = validateIndexList(job.validationEntries, instructions);
+    const closure = validateIndexList(job.closure, instructions);
     if (closure.size === 0) {
-      throw Error(`Field job ${i} has no validation closure`);
+      throw Error(`Field job ${i} has no closure`);
     }
     closure.forEach((index) => jobUnion.add(index));
-    if (job.nativeRoot !== undefined) {
-      if (!Number.isInteger(job.nativeRoot) || job.nativeRoot < 0 || job.nativeRoot >= program.roots.length) {
-        throw Error(`Invalid job root ${i}`);
-      }
-      const root = program.roots[job.nativeRoot];
-      if (
-        root.samples !== job.samples ||
-        !sameFrame(root.frame, job.frame) ||
-        root.validationEntries.some((index: number) => !closure.has(index)) ||
-        !closure.has(root.instruction)
-      ) {
-        throw Error(`Field job ${i} omits its root closure`);
-      }
-      if (rootsWithJobs.has(job.nativeRoot)) {
-        throw Error(`Native root ${job.nativeRoot} has duplicate jobs`);
-      }
-      rootsWithJobs.add(job.nativeRoot);
+    if (!Number.isInteger(job.nativeRoot) || job.nativeRoot < 0 || job.nativeRoot >= program.roots.length) {
+      throw Error(`Invalid job root ${i}`);
     }
+    const root = program.roots[job.nativeRoot];
+    if (
+      root.samples !== job.samples ||
+      !sameFrame(root.frame, job.frame) ||
+      root.closure.some((index: number) => !closure.has(index)) ||
+      !closure.has(root.instruction)
+    ) {
+      throw Error(`Field job ${i} omits its root closure`);
+    }
+    if (rootsWithJobs.has(job.nativeRoot)) {
+      throw Error(`Native root ${job.nativeRoot} has duplicate jobs`);
+    }
+    rootsWithJobs.add(job.nativeRoot);
     invocationOffset += job.invocationCount;
-  }
-  for (let i = 0; i < program.jobs.length; i++) {
-    const job = program.jobs[i];
-    if (job.nativeRoot !== undefined) {
-      continue;
-    }
-    const closure = new Set<number>(job.validationEntries);
-    const sameLattice = program.jobs.some(
-      (other, j) => j !== i && other.samples === job.samples && sameFrame(other.frame, job.frame),
-    );
-    if (sameLattice) {
-      throw Error('Validation-only job duplicates a lattice that can be merged into one job');
-    }
-    if ([...closure].some((index) => !program.validationEntries.includes(index))) {
-      throw Error('Validation-only job is outside the program validation union');
-    }
   }
   if (rootsWithJobs.size !== program.roots.length) {
     throw Error('Each native root requires exactly one output job');
   }
-  const globalClosure = new Set(program.validationEntries);
+  const globalClosure = new Set(program.closure);
   if (
-    globalClosure.size !== program.validationEntries.length ||
+    globalClosure.size !== program.closure.length ||
     globalClosure.size !== jobUnion.size ||
     [...globalClosure].some((index) => !jobUnion.has(index))
   ) {
-    throw Error('Program validation entries must equal the union of job closures');
-  }
-  if (program.roots.length === 0 && program.jobs.some((job) => job.nativeRoot !== undefined)) {
-    throw Error('Validation-only program cannot reference a native root');
+    throw Error('Program closure must equal the union of job closures');
   }
 
   if (admittedFieldDocument) {
@@ -1615,7 +1469,7 @@ export function prepareFieldProgram(
     validateCompositionFrame(frame);
     return { ...frame };
   };
-  const usedInstructions = new Set(program.jobs.flatMap((job) => job.validationEntries));
+  const usedInstructions = new Set(program.jobs.flatMap((job) => job.closure));
   const descriptors: FieldNumericDescriptor[] = [];
   for (let instructionIndex = 0; instructionIndex < program.instructions.length; instructionIndex++) {
     if (!usedInstructions.has(instructionIndex)) {
@@ -1781,7 +1635,7 @@ export function prepareFieldProgram(
   const usedBindings = new Set<string>();
   for (let jobIndex = 0; jobIndex < program.jobs.length; jobIndex++) {
     const job = program.jobs[jobIndex];
-    for (const instructionIndex of job.validationEntries) {
+    for (const instructionIndex of job.closure) {
       const instruction = program.instructions[instructionIndex];
       if (instruction.kind !== 'resident-input') {
         continue;

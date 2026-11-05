@@ -159,8 +159,8 @@ code until each step lands.
 - **Output** is capability-based: maximum quality the browser and display allow. Firefox currently rejects a
   float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display.
 - **Retained mechanisms** (from backlog text, awaiting ratification): bounded tick batching, GPU histogram
-  reduction, resident parameters and Paint, and sparse gathers of at most 256 addresses. Add regression
-  budgets only when measured, not arbitrary round-trip or allocation limits or new benchmark infrastructure.
+  reduction, resident parameters and Paint, and sample observations through `observe`. Add regression budgets
+  only when measured, not arbitrary round-trip or allocation limits or new benchmark infrastructure.
 - **Wasm and higher-bit storage** have no active task; reconsider only for a demonstrated visual, memory or
   performance problem.
 - **Superseded:** the N by N analysis lattice and the Painted/Living branch contract below once paint becomes
@@ -298,14 +298,14 @@ submission. The uncaptured-error handler and device loss are the GPU failure bou
 scopes, since three scopes cost about 10 ms per update in Firefox. A validation error fails the context. No
 command maps a numeric status or summary: edits, custom sources and advances alike take resident scalar
 statistics and Auto policy into rendering without a wait. Flow advances on the same frame path as everything
-else, whether or not tracers are enabled (a disabled Flow only follows the clock). Undo and Redo reset the
-Auto policy's smoothing so the level and range return with the restored picture. Independent captured staging
-supplies controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump. The
-control read is sampled, one in flight per output, so the dock can show the previous frame until the next
-command. After an edit the controller keeps the last controls for display only (dock and value-label width)
-while the lattice and policy revision match, so Threshold and Observed hold their values through a drag
-(`getDisplayControls`); recipe snapshots and the status text read only controls for the exact document.
-Sustained presentation and enabled-layer costs remain tracked on the project board.
+else; a disabled Flow does not advance. Undo and Redo reset the Auto policy's smoothing so the level and range
+return with the restored picture. Independent captured staging supplies controls, labels, probes and cells
+asynchronously; those maps do not hold the mutation pump. The control read is sampled, one in flight per
+output, so the dock can show the previous frame until the next command. After an edit the controller keeps the
+last controls for display only (dock and value-label width) while the lattice and policy revision match, so
+Threshold and Observed hold their values through a drag (`getDisplayControls`); recipe snapshots and the
+status text read only controls for the exact document. Sustained presentation and enabled-layer costs remain
+tracked on the project board.
 
 The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; the active mixed-field parity
 tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
@@ -322,18 +322,22 @@ full fields to main.
 Arbitrary custom JavaScript runs in a lazily started disposable worker, isolated from the sole owner of
 committed GPU state. Transfer raw custom inputs directly to execution through a MessagePort, before leaf
 gain/offset and reduction. Main supervises its watchdog. Native-only scenes start no custom worker or CPU
-native grid evaluation. A custom timeout rejects the command and pauses advancement. Custom values are
-computed before the GPU is touched, so the running scene is unchanged. Transferable buffer ownership is not
-evidence of a memory copy or a zero-cost GPU upload; measure and bound handoff/recycling.
+native grid evaluation. Only custom sources that a requested output depends on run; one outside every viewed
+output's closure does not run and needs no activation. A custom timeout rejects the command and pauses
+advancement. Custom values are computed before the GPU is touched, so the running scene is unchanged.
+Transferable buffer ownership is not evidence of a memory copy or a zero-cost GPU upload; measure and bound
+handoff/recycling.
 
 One command runs in one order: plan and check on the CPU, evaluate custom sources, then write Flow, inputs,
 field and Auto in place, publish the scene, and draw. A refusal in the planning part (a bad document, compile
 planning, a limit, scalar bounds with no 32-bit value, a custom failure) leaves the scene as it was and adds
 no history. Past that point nothing is staged and a failure has nothing to restore; Undo or Reset is the
-recovery. A view that cannot draw reports as a draw error on the published scene, and its setting stays. Bound
-pending jobs, buffers, shaders, trails, probes and instrumentation. Pose, gain and ordinary parameter changes
-update numeric inputs without recompiling shaders. Adding or removing a source or changing a formula kind
-changes the generated program, so it compiles anew.
+recovery. A view that cannot draw reports as a draw error on the published scene, and its setting stays. A
+Flow velocity output forces direction shading and ignores contour, point classes, levels and gradient arrows;
+a phase-density output ignores gradient arrows, so neither draws an error for those flags. Bound pending jobs,
+buffers, shaders, trails, probes and instrumentation. Pose, gain and ordinary parameter changes update numeric
+inputs without recompiling shaders. Adding or removing a source or changing a formula kind changes the
+generated program, so it compiles anew.
 
 The user's rule, 2026-11-04: we don't need to protect against unrealistic inputs. Code and tests carry no
 guards for them. Field programs check nothing numeric (fx-i9w): no finiteness test, no 1e6 limit. Guards on
@@ -496,7 +500,8 @@ Workspace restoration respects later user intent per setting. Obsolete scene loa
 workspace; a current import applies only settings the user has not edited since it began, including edits
 changed back to their original value. File selection captures that baseline before reading. Explicit
 activation of staged custom code begins a fresh import intent. Threshold level/bounds/Auto are one setting;
-averaging and individual probe descriptors remain independent.
+averaging and individual probe descriptors remain independent. A threshold outside its requested bounds is
+allowed (Auto range can be wider); the GPU clamps the effective threshold to the effective range.
 
 Fixed scalar color bounds are a separate workspace setting. Their accepted pair drives view-only redraws;
 incomplete drafts and local errors remain editor state and are never serialized. An import restores bounds and

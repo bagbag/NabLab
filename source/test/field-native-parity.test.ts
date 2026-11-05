@@ -74,7 +74,6 @@ test('active field preparation packs all native formulas and wraps only wave pha
       samples: 17,
       frame,
     })),
-    { samples: 17, frame },
   );
   const state = { ...createSpatialState(document.root), time: 3600.37 };
   const prepared = prepareFieldProgram(program, document, state, []);
@@ -101,10 +100,7 @@ test('native formula preparation remains valid through realistic scene-hour cloc
   const request = [
     { ref: { object: 'native-noise', kind: 'scalar', output: 'value' } as const, samples: 3, frame },
   ];
-  const program = createOrderedFieldProgram(document, admitted, refs, 'living', request, {
-    samples: 3,
-    frame,
-  });
+  const program = createOrderedFieldProgram(document, admitted, refs, 'living', request);
   for (const time of [0, 0.37, 1000.37, 3600.37, 28800.37]) {
     const prepared = prepareFieldProgram(
       program,

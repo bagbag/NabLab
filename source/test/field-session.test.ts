@@ -292,7 +292,7 @@ describe('main mixed-field session boundary', () => {
         result: commit(id, 1, 2),
       });
       await advancing;
-      const next = session.gatherNodes(output, 7, []);
+      const next = session.setWorkspace(workspace);
       await Promise.resolve();
       expect(lastCommand(worker).basis).toEqual(generation(id, 1, 2));
       worker.reply({
@@ -300,11 +300,11 @@ describe('main mixed-field session boundary', () => {
         session: id,
         id: lastCommand(worker).id,
         result: {
-          kind: 'gather',
+          kind: 'workspace',
           generation: generation(id, 1, 2),
-          output,
-          latticeId: 7,
-          samples: [],
+          outputs: [],
+          diagnostics: commit(id).diagnostics,
+          drawErrors: [],
         },
       });
       await next;
@@ -638,36 +638,6 @@ describe('main mixed-field session boundary', () => {
     expect(lastCommand(worker).basis).toEqual(generation(id));
     session.dispose();
   });
-  it('requests exact lattice addresses distinctly from reconstructed world points', async () => {
-    const { session, worker, id } = await setup();
-    const output = { object: 'field', kind: 'scalar', output: 'value' } as const;
-    const points: [number, number][] = [
-      [16, 0],
-      [0, 16],
-    ];
-    const result = session.gatherNodes(output, 7, points);
-    points[0][0] = 99;
-    await Promise.resolve();
-    const request = lastCommand(worker);
-    expect(request.command).toEqual({
-      kind: 'gather',
-      coordinates: 'lattice',
-      output,
-      latticeId: 7,
-      points: [
-        [16, 0],
-        [0, 16],
-      ],
-    });
-    worker.reply({
-      kind: 'result',
-      session: id,
-      id: request.id,
-      result: { kind: 'gather', generation: generation(id), output, latticeId: 7, samples: [] },
-    });
-    expect((await result).latticeId).toBe(7);
-    session.dispose();
-  });
   it('assigns observation IDs in post order when requests are queued before readiness', async () => {
     const session = new FieldSession(canvas()),
       worker = mocks.workers.at(-1)!,
@@ -725,39 +695,6 @@ describe('main mixed-field session boundary', () => {
     expect(lastCommand(worker).basis).toEqual(generation(id));
     worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id) });
     await next;
-    session.dispose();
-  });
-  it('matches observations to output and lattice as well as generation', async () => {
-    const { session, worker, id } = await setup();
-    const output = { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' } as const;
-    const query = session.gather(output, 6, [[0.2, 0.3]]);
-    await Promise.resolve();
-    const request = lastCommand(worker);
-    worker.reply({
-      kind: 'result',
-      session: id,
-      id: request.id,
-      result: { kind: 'gather', generation: generation(id), output, latticeId: 5, samples: [] },
-    });
-    let settled = false;
-    void query.then(() => {
-      settled = true;
-    });
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    worker.reply({
-      kind: 'result',
-      session: id,
-      id: request.id,
-      result: {
-        kind: 'gather',
-        generation: generation(id),
-        output: { meaning: 'velocity', output: 'velocity', kind: 'vector', object: 'flow' },
-        latticeId: 6,
-        samples: [],
-      },
-    });
-    expect((await query).latticeId).toBe(6);
     session.dispose();
   });
   it('rejects pending commands on context loss and retires the custom supervisor/worker', async () => {

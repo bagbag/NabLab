@@ -11,14 +11,10 @@ export type FlowWebGpuSetup = Readonly<{
   frame: CompositionFrame;
   samples: number;
   enabled: boolean;
-  /** Parent scene time, including for a local reset. Reset never resets the scene clock. */
-  time: number;
 }>;
 export type FlowWebGpuAdvance = Readonly<{
-  /** One immutable resolved world frame and scene time BEFORE each fixed tick. */
-  ticks: readonly Readonly<{ frame: CompositionFrame; time: number }>[];
-  /** Parent's intended publication time after these ticks. */
-  time: number;
+  /** One immutable resolved world frame BEFORE each fixed tick. */
+  ticks: readonly Readonly<{ frame: CompositionFrame }>[];
 }>;
 export type FlowWebGpuMetadata = Readonly<
   FlowWebGpuSetup & {
@@ -44,7 +40,6 @@ export type FlowWebGpuStats = Readonly<{
   integrationPasses: number;
   compileCount: number;
   parameterUploadBytes: number;
-  readbackBytes: number;
   liveBuffers: number;
   liveBufferBytes: number;
   peakBufferBytes: number;
@@ -66,12 +61,6 @@ export interface FlowWebGpu {
 
 type State = { metadata: FlowWebGpuMetadata; particles?: Buffer; span?: FlowWebGpuParticleSpan };
 type Pass = { parameters: ArrayBuffer; reset: boolean };
-const finiteTime = (time: number) => {
-  if (!Number.isFinite(time) || time < 0) {
-    throw Error('Flow requires finite nonnegative parent scene time');
-  }
-};
-const sameTime = (a: number, b: number) => Math.abs(a - b) <= 8 * Number.EPSILON * Math.max(1, a, b);
 function keys(value: object, allowed: readonly string[]) {
   if (!value || Object.keys(value).some((key) => !allowed.includes(key))) {
     throw Error(
@@ -80,8 +69,7 @@ function keys(value: object, allowed: readonly string[]) {
   }
 }
 function snapshot(setup: FlowWebGpuSetup): FlowWebGpuSetup {
-  keys(setup, ['definition', 'frame', 'samples', 'enabled', 'time']);
-  finiteTime(setup.time);
+  keys(setup, ['definition', 'frame', 'samples', 'enabled']);
   if (typeof setup.enabled !== 'boolean') {
     throw Error('Flow enabled must be explicit');
   }
@@ -99,7 +87,6 @@ function snapshot(setup: FlowWebGpuSetup): FlowWebGpuSetup {
     frame,
     samples: setup.samples,
     enabled: setup.enabled,
-    time: setup.time,
   });
 }
 
@@ -122,7 +109,6 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
     integrationPasses: 0,
     compileCount: 0,
     parameterUploadBytes: 0,
-    readbackBytes: 0,
     liveBuffers: 0,
     liveBufferBytes: 0,
     peakBufferBytes: 0,
@@ -355,9 +341,6 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       const base = current(),
         setup = snapshot(input),
         a = base.metadata;
-      if (setup.time !== a.time) {
-        throw Error('Flow edit must retain parent scene time');
-      }
       lowerFlowEdit(a.definition, setup.definition, a.frame, setup.frame, a.samples, setup.samples);
       const initialize = setup.enabled && setup.definition.tracers !== undefined && !base.particles;
       return apply(
@@ -385,33 +368,23 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       ready();
       const base = current(),
         a = base.metadata;
-      keys(input, ['ticks', 'time']);
-      finiteTime(input.time);
+      keys(input, ['ticks']);
       if (!Array.isArray(input.ticks) || input.ticks.length < 1 || input.ticks.length > 6) {
-        throw Error('Flow advance requires 1–6 explicit pre-tick frames/times');
+        throw Error('Flow advance requires 1–6 explicit pre-tick frames');
       }
-      const ticks = input.ticks.map((tick, index) => {
-        keys(tick, ['frame', 'time']);
-        finiteTime(tick.time);
-        if (!sameTime(tick.time, a.time + index / 60)) {
-          throw Error('Flow pre-tick time does not match parent fixed ticks');
-        }
+      const ticks = input.ticks.map((tick) => {
+        keys(tick, ['frame']);
         return snapshot({
           definition: a.definition,
           frame: tick.frame,
-          time: tick.time,
           samples: a.samples,
           enabled: a.enabled,
         });
       });
-      if (!sameTime(input.time, a.time + ticks.length / 60)) {
-        throw Error('Flow publication time does not match parent fixed ticks');
-      }
       const last = ticks[ticks.length - 1],
         setup = snapshot({
           definition: a.definition,
           frame: last.frame,
-          time: input.time,
           samples: a.samples,
           enabled: a.enabled,
         });

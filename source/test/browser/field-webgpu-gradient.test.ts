@@ -111,7 +111,6 @@ test('rotated scalar lattice draws resident linear-gradient arrows in the covect
   expect(height).toBeGreaterThan(width);
   expect(await readSamples(context!, span, 4)).toEqual(before);
   expect(view.stats.fieldMaterializeCount).toBe(0);
-  expect(view.stats.readbackBytes).toBe(0);
   expect(view.stats.nativeCpuSamples).toBe(0);
 });
 

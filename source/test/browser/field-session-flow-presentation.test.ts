@@ -135,3 +135,37 @@ test('field session presents GPU tracers on first activation and advances their 
     canvas.remove();
   }
 });
+
+test('a Flow velocity output draws under Topographic or Slope flags instead of keeping the old picture', async () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  document.body.append(canvas);
+  const session = new FieldSession(canvas);
+  sessions.push(session);
+  try {
+    await session.ready;
+    const source = createFlowVortexScene(71),
+      living = source.workspace.modes.living;
+    const workspace = {
+      ...source.workspace,
+      modes: {
+        ...source.workspace.modes,
+        living: {
+          ...living,
+          look: {
+            ...living.look,
+            levels: true,
+            gradient: true,
+            overlays: { ...living.look.overlays, contour: true, points: true },
+          },
+        },
+      },
+    };
+    const result = await session.replace(source.document, workspace, false);
+    expect(result.drawErrors).toEqual([]);
+    expect((await session.setWorkspace(workspace)).drawErrors).toEqual([]);
+  } finally {
+    canvas.remove();
+  }
+});

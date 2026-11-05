@@ -1312,10 +1312,7 @@ function diagnostics(started: number, drawMs?: number, timings?: MutableWorkerTi
       query.parameterUploadBytes +
       particleStats.reduce((sum, flow) => sum + flow.parameterUploadBytes, 0),
     inputUploadBytes: input.inputUploadBytes,
-    readbackBytes:
-      field.readbackBytes +
-      query.readbackBytes +
-      particleStats.reduce((sum, flow) => sum + flow.readbackBytes, 0),
+    readbackBytes: query.readbackBytes,
     liveBuffers:
       field.liveBuffers +
       input.liveBuffers +
@@ -1331,7 +1328,7 @@ function planView(current: Scene, id: FieldSurfaceId, surface: Surface) {
     return undefined;
   }
   const output = current.outputs.get(fieldRefKey(binding.output))!;
-  const raster = viewRaster(surface);
+  const raster = surface.raster;
   if (Math.max(raster.width, raster.height) > context!.capabilities.limits.maxTextureDimension2D) {
     throw Error('View exceeds actual device texture limits');
   }
@@ -1354,10 +1351,18 @@ function planView(current: Scene, id: FieldSurfaceId, surface: Surface) {
   const look = {
     ...mode.look,
     ...(binding.kind === 'scalar' && binding.shadingOverride ? { shading: binding.shadingOverride } : {}),
-    ...(binding.kind === 'velocity' ? { shading: 'direction' as const } : {}),
+    ...(binding.kind === 'velocity'
+      ? {
+          shading: 'direction' as const,
+          levels: false,
+          gradient: false,
+          overlays: { ...mode.look.overlays, contour: false, points: false },
+        }
+      : {}),
     ...(binding.kind === 'phase-density' && mode.look.shading !== 'shadingNone'
       ? { shading: 'heatmap' as const }
       : {}),
+    ...(binding.kind === 'phase-density' ? { gradient: false } : {}),
   };
   const display = current.analyticDisplays.get(current.nativeRoots.get(fieldRefKey(binding.output))!)!;
   const residentInputs = inputs!.buffer();
@@ -1390,9 +1395,6 @@ function planView(current: Scene, id: FieldSurfaceId, surface: Surface) {
     raster,
   };
   return { root: output.query.root, request, revision: surface.revision };
-}
-function viewRaster(surface: Surface): ViewRaster {
-  return surface.raster;
 }
 function presentationTarget(surface: Surface, raster: ViewRaster) {
   if (surface.canvas.width !== raster.width) {
@@ -1458,64 +1460,18 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       return;
     }
     setGpuTimingStamp(generation, scene?.state.time ?? 0, id);
-    if (command.kind === 'gather' || command.kind === 'inspect-cell') {
-      const output = scene?.outputs.get(fieldRefKey(command.output));
-      if (!output || output.value.descriptor.lattice.id !== command.latticeId) {
-        throw new ExecutionError('stale-basis', 'Requested output/lattice is no longer committed');
-      }
-      if (command.kind === 'gather') {
-        post({
-          kind: 'result',
-          session,
-          id,
-          result: {
-            kind: 'gather',
-            generation,
-            output: command.output,
-            latticeId: command.latticeId,
-            samples:
-              command.coordinates === 'lattice'
-                ? await queries!.gatherNodes(output.query, command.points)
-                : await queries!.gather(output.query, command.points),
-          },
-        });
-      } else {
-        post({
-          kind: 'result',
-          session,
-          id,
-          result: {
-            kind: 'cell',
-            generation,
-            output: command.output,
-            latticeId: command.latticeId,
-            cell: command.cell,
-            threshold: command.threshold,
-            ambiguity: command.ambiguity,
-            observation: await queries!.inspectCell(
-              output.query,
-              command.cell,
-              command.threshold,
-              command.ambiguity,
-            ),
-          },
-        });
-      }
-      return;
-    }
     if (activeRecording) {
       await waitForRecordingRoom(activeRecording);
     }
     const planningStarted = performance.now();
     let document: FieldDocument, workspace: MainWorkspace, state: SpatialRuntimeState;
-    let index: ReadonlyMap<string, FieldObjectDefinition>, changed: readonly string[] | undefined;
+    let index: ReadonlyMap<string, FieldObjectDefinition>;
     let spatialChanges: readonly SpatialDefinitionChange[] = [];
     if (command.kind === 'replace') {
       document = command.document;
       workspace = copyMainWorkspace(command.workspace);
       index = validateMainWorkspaceBindings(document, workspace);
       state = createSpatialState(document.root);
-      changed = [workspace.experiments[workspace.experiments.active]];
     } else {
       if (!scene) {
         throw Error('Load a recipe before editing, stepping or setting its workspace');
@@ -1527,7 +1483,6 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       if (command.kind === 'edit') {
         const edited = applyFieldEdits(document, command.operations);
         document = edited.document;
-        changed = edited.changedIds;
         topology = { addedIds: edited.addedIds, removedIds: edited.removedIds };
         structuralEdit = command.operations.some(
           (operation) => operation.kind === 'insert-object' || operation.kind === 'remove-object',
@@ -1553,9 +1508,6 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         ) {
           throw Error('Workspace intents cannot replace experiment ownership');
         }
-        if (workspace.experiments.active !== scene.workspace.experiments.active) {
-          changed = [...(changed ?? []), workspace.experiments[workspace.experiments.active]];
-        }
       }
       if (command.kind === 'edit') {
         if (structuralEdit) {
@@ -1567,7 +1519,6 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           if (fieldEditTargets(command.operations).includes(document.root.id)) {
             throw Error(`Structural edits cannot target document root '${document.root.id}'`);
           }
-          changed = (changed ?? []).filter((id) => id !== document.root.id);
         }
         validateAdmittedWorkspaceBindings(document, workspace, index);
       }
@@ -1672,7 +1623,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       });
       return;
     }
-    const ticks = new Map<string, { frame: CompositionFrame; time: number }[]>();
+    const ticks = new Map<string, { frame: CompositionFrame }[]>();
     if (command.kind === 'advance') {
       if (workspace.experiments.active === 'painted') {
         throw new ExecutionError('capability', 'Painted does not advance the simulation clock');
@@ -1682,7 +1633,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         for (const node of index.values()) {
           if (node.kind === 'vector-field') {
             const list = ticks.get(node.id) ?? [];
-            list.push({ frame: frames.get(node.id)!, time: state.time });
+            list.push({ frame: frames.get(node.id)! });
             ticks.set(node.id, list);
           }
         }
@@ -1743,8 +1694,6 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       workspace.experiments,
       workspace.experiments.active,
       requested,
-      { samples: requestedAnalysisSamples(workspace), frame: identityCompositionFrame },
-      changed,
     );
     const layout = describeFieldInputs(program, index),
       frames = spatialWorldFrames(document.root, state);
@@ -1831,12 +1780,14 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           frame: frames.get(flowId)!,
           samples: requestedAnalysisSamples(workspace),
           enabled,
-          time: state.time,
         };
         if (!previous) {
           await adapter.reset(setup);
         } else if (command.kind === 'advance') {
-          await adapter.advance({ ticks: ticks.get(flowId)!, time: state.time });
+          // A disabled Flow holds no moving state; its frame is resupplied by the next edit.
+          if (enabled) {
+            await adapter.advance({ ticks: ticks.get(flowId)! });
+          }
         } else if (flowResetRequired(previous.metadata().definition, node)) {
           await adapter.reset(setup);
         } else {

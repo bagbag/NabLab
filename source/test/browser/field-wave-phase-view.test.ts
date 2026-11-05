@@ -110,14 +110,9 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
     experiments = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     admitted = validateFieldDocument(document, experiments),
     output = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
-    program = createOrderedFieldProgram(
-      document,
-      admitted,
-      experiments,
-      'living',
-      [{ ref: output, samples: 2, frame: identityCompositionFrame }],
-      { samples: 2, frame: identityCompositionFrame },
-    ),
+    program = createOrderedFieldProgram(document, admitted, experiments, 'living', [
+      { ref: output, samples: 2, frame: identityCompositionFrame },
+    ]),
     time = 1.37,
     state = { ...createSpatialState(document.root), time, tick: 82 },
     prepared = prepareFieldProgram(program, document, state, []),
@@ -196,7 +191,6 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
       () => texture.gpu,
     ),
   ).rejects.toThrow(/exact borrowed numeric root\/lattice/);
-  expect(renderer.stats.readbackBytes).toBe(0);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 

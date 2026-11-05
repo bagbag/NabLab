@@ -80,9 +80,6 @@ vi.mock('../runtime/field-session', () => ({
       boundary.document = result.document;
       return committed();
     }
-    async inspectCell() {
-      throw Error('Inspection is outside this test');
-    }
     async resizeView() {}
     dispose() {}
   },

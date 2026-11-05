@@ -121,20 +121,10 @@ function admit(doc: FieldDocument, refs = defaultRefs) {
 function plan(
   doc: FieldDocument,
   requested: readonly Readonly<{ ref: FieldRef; samples: number; frame: CompositionFrame }>[],
-  validationLattice: Readonly<{ samples: number; frame: CompositionFrame }> | undefined,
   active: 'painted' | 'living' = 'living',
   refs = defaultRefs,
-  changedProducerIds?: readonly string[],
 ) {
-  return createOrderedFieldProgram(
-    doc,
-    admit(doc, refs),
-    refs,
-    active,
-    requested,
-    validationLattice,
-    changedProducerIds,
-  );
+  return createOrderedFieldProgram(doc, admit(doc, refs), refs, active, requested);
 }
 const scalarRef = (object: string): FieldRef => ({ object, kind: 'scalar', output: 'value' });
 function leafCount(node: FieldObjectDefinition): number {
@@ -146,12 +136,12 @@ describe('production mixed field plan', () => {
     const refs: ExperimentReferences = { ...defaultRefs, scalarAggregate: null };
     const doc = document([group('organization', [scalar('a'), scalar('b')])]);
     const requested = [{ ref: scalarRef('a'), samples: 17, frame }];
-    const program = plan(doc, requested, { samples: 17, frame }, 'living', refs, ['b']);
+    const program = plan(doc, requested, 'living', refs);
     expect(program.instructions.map((instruction) => instruction.id)).toContain('a');
     expect(program.instructions.map((instruction) => instruction.id)).toContain('b');
     expect(program.instructions.map((instruction) => instruction.id)).not.toContain('organization');
     expect(program.requests[0].object).toBe('a');
-    expect(() => plan(doc, requested, { samples: 17, frame }, 'living', refs, ['$painted'])).toThrow(
+    expect(() => plan(doc, [{ ref: scalarRef('$painted'), samples: 17, frame }], 'living', refs)).toThrow(
       /outside.*living/,
     );
   });
@@ -161,13 +151,7 @@ describe('production mixed field plan', () => {
       const converted = convertSceneDefinition(createScene(scene.id, 123));
       const refs = refsFor(converted.root.id),
         doc = document([converted.root]);
-      const program = plan(
-        doc,
-        [{ ref: converted.scalarOutput, samples: 64, frame }],
-        { samples: 64, frame },
-        'living',
-        refs,
-      );
+      const program = plan(doc, [{ ref: converted.scalarOutput, samples: 64, frame }], 'living', refs);
       expect(program.roots).toHaveLength(1);
       expect(program.roots[0].nativeOutput).toEqual({ nativeKind: 'scalar', units: 'dimensionless' });
       expect(program.requests[0].outputUnits).toBe('dimensionless');
@@ -194,30 +178,26 @@ describe('production mixed field plan', () => {
       coherent,
       incoherent,
     ]);
-    const program = plan(
-      doc,
-      [
-        { ref: scalarRef('$scalar'), samples: 23, frame },
-        {
-          ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
-          samples: 17,
-          frame,
-        },
-        { ref: { object: '$coherent', kind: 'complex', output: 'amplitude' }, samples: 19, frame },
-        {
-          ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
-          samples: 19,
-          frame,
-        },
-        {
-          ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
-          samples: 19,
-          frame,
-        },
-        { ref: { object: '$incoherent', kind: 'scalar', output: 'density' }, samples: 21, frame },
-      ],
-      { samples: 64, frame },
-    );
+    const program = plan(doc, [
+      { ref: scalarRef('$scalar'), samples: 23, frame },
+      {
+        ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        samples: 17,
+        frame,
+      },
+      { ref: { object: '$coherent', kind: 'complex', output: 'amplitude' }, samples: 19, frame },
+      {
+        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+        samples: 19,
+        frame,
+      },
+      {
+        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
+        samples: 19,
+        frame,
+      },
+      { ref: { object: '$incoherent', kind: 'scalar', output: 'density' }, samples: 21, frame },
+    ]);
     expect(program.roots.map((root) => [root.object, root.samples, root.nativeOutput])).toEqual([
       ['$scalar', 23, { nativeKind: 'scalar', units: 'dimensionless' }],
       ['wind', 17, { nativeKind: 'vector', units: 'world/scene-second' }],
@@ -257,7 +237,7 @@ describe('production mixed field plan', () => {
   it('preserves all scalar reducers and typed child projection units', () => {
     for (const method of ['sum', 'subtract', 'mean', 'max', 'min', 'product', 'rss'] as const) {
       const doc = document([scalarAggregate([scalar('a'), scalar('b')], method)]);
-      const program = plan(doc, [{ ref: scalarRef('$scalar'), samples: 8, frame }], { samples: 8, frame });
+      const program = plan(doc, [{ ref: scalarRef('$scalar'), samples: 8, frame }]);
       expect(program.instructions.find((item) => item.id === '$scalar')?.kind).toBe('scalar-reducer');
     }
     const density = group('$scalar', [orbital('orbital-a'), orbital('orbital-b')], {
@@ -274,7 +254,7 @@ describe('production mixed field plan', () => {
       ),
     });
     const doc = document([density]);
-    const program = plan(doc, [{ ref: scalarRef('$scalar'), samples: 8, frame }], { samples: 8, frame });
+    const program = plan(doc, [{ ref: scalarRef('$scalar'), samples: 8, frame }]);
     const densityReducer = program.instructions.find(
       (item): item is Extract<typeof item, { kind: 'scalar-reducer' }> =>
         item.id === '$scalar' && item.kind === 'scalar-reducer',
@@ -293,10 +273,7 @@ describe('production mixed field plan', () => {
       offset: 0,
       childOutputs: { 'phase-wave': { kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } } },
     });
-    const phaseProgram = plan(document([phaseGroup]), [{ ref: scalarRef('$scalar'), samples: 8, frame }], {
-      samples: 8,
-      frame,
-    });
+    const phaseProgram = plan(document([phaseGroup]), [{ ref: scalarRef('$scalar'), samples: 8, frame }]);
     expect(phaseProgram.roots[0].nativeOutput.units).toBe('radian');
     expect(
       phaseProgram.instructions.find(
@@ -327,7 +304,7 @@ describe('production mixed field plan', () => {
       ]),
     ]);
     const admitted = admit(doc),
-      program = plan(doc, [{ ref: scalarRef('$scalar'), samples: 8, frame }], { samples: 8, frame }),
+      program = plan(doc, [{ ref: scalarRef('$scalar'), samples: 8, frame }]),
       diagnostics = prepareFieldWavePhaseDiagnostics(doc, admitted, program, 0),
       groupIds = (indices: readonly number[]) => indices.map((index) => program.instructions[index].id);
     expect(diagnostics.members.map((member) => member.object)).toEqual(['plane', 'radial']);
@@ -342,34 +319,27 @@ describe('production mixed field plan', () => {
     ]);
     const alternateFrame = { ...frame, x: 0.6 };
     const request = { object: '$coherent', kind: 'complex', output: 'amplitude' } as const;
-    const program = plan(
-      doc,
-      [
-        { ref: request, samples: 16, frame },
-        {
-          ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
-          samples: 16,
-          frame,
-        },
-        {
-          ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
-          samples: 16,
-          frame,
-        },
-        { ref: request, samples: 16, frame: alternateFrame },
-      ],
-      { samples: 64, frame },
-    );
+    const program = plan(doc, [
+      { ref: request, samples: 16, frame },
+      {
+        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+        samples: 16,
+        frame,
+      },
+      {
+        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
+        samples: 16,
+        frame,
+      },
+      { ref: request, samples: 16, frame: alternateFrame },
+    ]);
     expect(program.roots.filter((root) => root.object === '$coherent')).toHaveLength(2);
     expect(program.requests.map((item) => item.nativeRoot)).toEqual([0, 0, 0, 1]);
 
     const original = document([scalarAggregate([scalar('stable', 'blob', true, 1, 0)])]);
     const changedNumeric = document([scalarAggregate([scalar('stable', 'blob', true, 2, -0.75)])]);
-    const first = plan(original, [{ ref: scalarRef('$scalar'), samples: 16, frame }], { samples: 16, frame });
-    const second = plan(changedNumeric, [{ ref: scalarRef('$scalar'), samples: 16, frame }], {
-      samples: 16,
-      frame,
-    });
+    const first = plan(original, [{ ref: scalarRef('$scalar'), samples: 16, frame }]);
+    const second = plan(changedNumeric, [{ ref: scalarRef('$scalar'), samples: 16, frame }]);
     expect(second.instructions).toEqual(first.instructions);
     expect(
       prepareFieldProgram(
@@ -385,25 +355,20 @@ describe('production mixed field plan', () => {
     );
     const changedTopology = document([scalarAggregate([scalar('stable', 'ring', true, 1, 0)])]);
     expect(
-      plan(changedTopology, [{ ref: scalarRef('$scalar'), samples: 16, frame }], { samples: 16, frame })
-        .instructions,
+      plan(changedTopology, [{ ref: scalarRef('$scalar'), samples: 16, frame }]).instructions,
     ).not.toEqual(first.instructions);
   });
 
   it('uses job-specific invocation and output prefix spans for different root sample counts', () => {
     const doc = document([scalarAggregate([scalar('density')]), vector('wind')]);
-    const program = plan(
-      doc,
-      [
-        {
-          ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
-          samples: 16,
-          frame,
-        },
-        { ref: scalarRef('$scalar'), samples: 23, frame },
-      ],
-      { samples: 32, frame },
-    );
+    const program = plan(doc, [
+      {
+        ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        samples: 16,
+        frame,
+      },
+      { ref: scalarRef('$scalar'), samples: 23, frame },
+    ]);
     expect(program.roots.map((root) => [root.sampleOffset, root.sampleCount])).toEqual([
       [0, 256],
       [256, 529],
@@ -413,25 +378,9 @@ describe('production mixed field plan', () => {
     ).toEqual([
       [0, 16, 0, 256],
       [1, 23, 256, 529],
-      [undefined, 32, 785, 1024],
     ]);
-    expect(program.jobs[1].validationEntries).toEqual(program.roots[1].validationEntries);
-    expect(program.validationEntries).toContain(
-      program.instructions.findIndex((item) => item.id === 'density'),
-    );
-    expect(program.roots.map((root) => root.samples)).not.toContain(32);
-  });
-
-  it('emits explicit validation-only jobs for empty roots and fails closed without their lattice', () => {
-    const doc = document([scalarAggregate([scalar('native')])]);
-    expect(() => plan(doc, [], undefined)).toThrow(/explicit analysis lattice/);
-    const program = plan(doc, [], { samples: 128, frame });
-    expect(program.roots).toEqual([]);
-    expect(program.requests).toEqual([]);
-    expect(program.jobs).toHaveLength(1);
-    expect(program.jobs[0]).toMatchObject({ samples: 128, invocationOffset: 0, invocationCount: 128 ** 2 });
-    expect(program.jobs[0].nativeRoot).toBeUndefined();
-    expect(program.validationEntries.length).toBeGreaterThan(0);
+    expect(program.jobs[1].closure).toEqual(program.roots[1].closure);
+    expect(program.closure).toContain(program.instructions.findIndex((item) => item.id === 'density'));
   });
 
   it('preserves disabled-first subtraction as a native typed zero and omits disabled descendants', () => {
@@ -439,7 +388,7 @@ describe('production mixed field plan', () => {
       scalarAggregate([scalar('off-first', 'blob', false), scalar('on-second')], 'subtract'),
       group('off-group', [scalar('hidden')], null, false),
     ]);
-    const program = plan(doc, [{ ref: scalarRef('$scalar'), samples: 32, frame }], { samples: 32, frame });
+    const program = plan(doc, [{ ref: scalarRef('$scalar'), samples: 32, frame }]);
     const zeroIndex = program.instructions.findIndex((item) => item.kind === 'typed-zero');
     expect(program.instructions[zeroIndex]).toMatchObject({
       id: 'off-first',
@@ -461,20 +410,16 @@ describe('production mixed field plan', () => {
       vector('wind'),
       orbital('orbital'),
     ]);
-    const program = plan(
-      doc,
-      [
-        { ref: scalarRef('$scalar'), samples: 32, frame },
-        { ref: { object: 'wave', kind: 'complex', output: 'amplitude' }, samples: 32, frame },
-        {
-          ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
-          samples: 32,
-          frame,
-        },
-        { ref: { object: 'orbital', kind: 'complex', output: 'amplitude' }, samples: 32, frame },
-      ],
-      { samples: 32, frame },
-    );
+    const program = plan(doc, [
+      { ref: scalarRef('$scalar'), samples: 32, frame },
+      { ref: { object: 'wave', kind: 'complex', output: 'amplitude' }, samples: 32, frame },
+      {
+        ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        samples: 32,
+        frame,
+      },
+      { ref: { object: 'orbital', kind: 'complex', output: 'amplitude' }, samples: 32, frame },
+    ]);
     const initial = createSpatialState(doc.root);
     const moved: SpatialRuntimeState = {
       ...initial,
@@ -533,14 +478,9 @@ describe('production mixed field plan', () => {
         throw Error('inactive painted values scanned');
       },
     });
-    const program = createOrderedFieldProgram(
-      doc,
-      index,
-      defaultRefs,
-      'living',
-      [{ ref: scalarRef('$scalar'), samples: 32, frame }],
-      { samples: 32, frame },
-    );
+    const program = createOrderedFieldProgram(doc, index, defaultRefs, 'living', [
+      { ref: scalarRef('$scalar'), samples: 32, frame },
+    ]);
     const state = createSpatialState(doc.root),
       jobIndex = program.jobs.findIndex((job) => job.nativeRoot === 0);
     const prepared = prepareFieldProgram(program, doc, state, [
@@ -563,83 +503,5 @@ describe('production mixed field plan', () => {
     expect(prepared.residentInputs[0].frame).toEqual(state.poses.brush.frame);
     expect(prepared.residentInputs[1].frame).toEqual(program.jobs[jobIndex].frame);
     expect(prepared.residentInputs[1].frame).not.toEqual(state.poses.custom.frame);
-  });
-
-  it('maps changed producer closure into a validation job and rejects foreign changed ids', () => {
-    const doc = document([scalarAggregate([scalar('changed'), scalar('sibling')])]);
-    const program = plan(
-      doc,
-      [{ ref: scalarRef('changed'), samples: 16, frame }],
-      { samples: 64, frame },
-      'living',
-      defaultRefs,
-      ['changed'],
-    );
-    const rootJob = program.jobs.find((job) => job.nativeRoot === 0)!;
-    const validationJob = program.jobs.find((job) => job.nativeRoot === undefined)!;
-    expect(rootJob.validationEntries).toEqual(program.roots[0].validationEntries);
-    expect(validationJob.validationEntries).toContain(
-      program.instructions.findIndex((item) => item.id === '$scalar'),
-    );
-    expect(() => plan(doc, [], { samples: 16, frame }, 'living', defaultRefs, ['outside'])).toThrow(
-      /outside active/,
-    );
-  });
-
-  it('validates enabled native replacement descendants and reductions without activating custom code or inactive branches', () => {
-    const nativeReduction = group(
-      'hidden-reduction',
-      [scalar('hidden-native', 'blob', true, 2_000_000), scalar('hidden-sibling')],
-      { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
-    );
-    const customReduction = group(
-      'custom-reduction',
-      [scalar('native-next-to-custom'), scalar('unactivated-reduction-input', 'custom')],
-      { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
-    );
-    const doc = document([
-      scalarAggregate([scalar('visible')]),
-      group('organization', [nativeReduction, customReduction, scalar('unactivated-custom', 'custom')]),
-    ]);
-    const program = plan(
-      doc,
-      [{ ref: scalarRef('$scalar'), samples: 16, frame }],
-      { samples: 64, frame },
-      'living',
-      defaultRefs,
-      ['$living'],
-    );
-    const validationJob = program.jobs.find((job) => job.nativeRoot === undefined)!;
-    const validationIds = validationJob.validationEntries.map((index) => program.instructions[index].id);
-    expect(validationIds).toContain('hidden-native');
-    expect(validationIds).toContain('hidden-reduction');
-    expect(validationIds).toContain('native-next-to-custom');
-    expect(validationIds).not.toContain('unactivated-custom');
-    expect(validationIds).not.toContain('custom-reduction');
-    expect(validationIds).not.toContain('unactivated-reduction-input');
-    expect(validationIds).not.toContain('$painted');
-  });
-
-  it('resolves a changed organization-only group to enabled executable descendants and reductions', () => {
-    const hiddenReduction = group('nested-reduction', [scalar('nested-native'), scalar('nested-sibling')], {
-      kind: 'scalar',
-      method: 'sum',
-      units: 'dimensionless',
-      gain: 1,
-      offset: 0,
-    });
-    const doc = document([
-      scalarAggregate([scalar('inactive-aggregate-child')], 'sum', false),
-      group('organization', [hiddenReduction, vector('organization-vector')]),
-    ]);
-    const program = plan(doc, [], { samples: 32, frame }, 'living', defaultRefs, ['organization']);
-    const validationIds = program.jobs.flatMap((job) =>
-      job.validationEntries.map((index) => program.instructions[index].id),
-    );
-    expect(program.instructions.some((instruction) => instruction.id === 'organization')).toBe(false);
-    expect(validationIds).toContain('nested-native');
-    expect(validationIds).toContain('nested-reduction');
-    expect(validationIds).toContain('organization-vector');
-    expect(validationIds).not.toContain('inactive-aggregate-child');
   });
 });

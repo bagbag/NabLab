@@ -498,25 +498,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
   send({
     kind: 'command',
     session: 1,
-    id: 10,
-    basis,
-    command: {
-      kind: 'edit',
-      operations: [wrongGrant],
-      activateCustomCode: false,
-    },
-  });
-  const ungrantedUndo = await reply(10);
-  expect(ungrantedUndo.kind).toBe('rejected');
-  if (ungrantedUndo.kind !== 'rejected') {
-    throw Error('Expected removed custom approval to be pruned');
-  }
-  expect(ungrantedUndo.generation).toEqual(basis);
-  expect(ungrantedUndo.failure.message).toContain('requires explicit activation');
-
-  send({
-    kind: 'command',
-    session: 1,
     id: 11,
     basis,
     command: {

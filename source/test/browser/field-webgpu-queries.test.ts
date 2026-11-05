@@ -17,6 +17,7 @@ import {
 } from '../../runtime/field-webgpu-queries';
 import { prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+import { gather, gatherNodes, inspectCell } from '../fixtures/observe';
 
 const contexts: WebGpuContext[] = [],
   evaluators: FieldWebGpu[] = [],
@@ -62,7 +63,7 @@ function program(
       frame: frame(),
       sampleOffset: offset,
       sampleCount,
-      validationEntries: [instruction],
+      closure: [instruction],
     };
     offset += sampleCount;
     return root;
@@ -84,9 +85,9 @@ function program(
         frame: root.frame,
         invocationOffset: root.sampleOffset,
         invocationCount: root.sampleCount,
-        validationEntries: root.validationEntries,
+        closure: root.closure,
       })),
-      validationEntries: roots.map((_, i) => i),
+      closure: roots.map((_, i) => i),
     },
     descriptors,
     residentInputs: [],
@@ -206,7 +207,7 @@ test('node gathers address exact transformed-root nodes without sampling unavail
     [[1, 0], [2, 0], [3, 0], [4, 0], [5, 0], undefined, [7, 0], [8, 0], [9, 0]],
     1,
   );
-  const values = await query.gatherNodes({ root, selection: { kind: 'scalar', output: 'value' } }, [
+  const values = await gatherNodes(query, { root, selection: { kind: 'scalar', output: 'value' } }, [
     [1, 1],
     [0, 0],
     [2, 2],
@@ -234,7 +235,8 @@ test('node projections preserve complex phase, signed amplitude and zero cancell
     [2, 0],
     [1, 2],
   ] as const;
-  const native = await query.gatherNodes(
+  const native = await gatherNodes(
+    query,
     { root, selection: { kind: 'complex', output: 'amplitude' } },
     points,
   );
@@ -246,7 +248,8 @@ test('node projections preserve complex phase, signed amplitude and zero cancell
     [0, 0],
   ]);
   expect(native.map((value) => value.nativeValid)).toEqual([true, true, true, true, false]);
-  const phase = await query.gatherNodes(
+  const phase = await gatherNodes(
+    query,
     { root, selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' } },
     points,
   );
@@ -255,7 +258,8 @@ test('node projections preserve complex phase, signed amplitude and zero cancell
   expect(phase[2].components[0]).toBeCloseTo(-Math.PI / 2, 6);
   expect(phase.map((value) => value.nativeValid)).toEqual([true, true, true, false, false]);
   expect(phase.every((value) => value.kind === 1)).toBe(true);
-  const density = await query.gatherNodes(
+  const density = await gatherNodes(
+    query,
     { root, selection: { kind: 'scalar', output: 'amplitude', projection: 'density' } },
     [
       [0, 2],
@@ -264,7 +268,8 @@ test('node projections preserve complex phase, signed amplitude and zero cancell
   );
   expect(density.map((value) => value.components[0])).toEqual([13, 0]);
   expect(density.every((value) => value.nativeValid)).toBe(true);
-  const signed = await query.gatherNodes(
+  const signed = await gatherNodes(
+    query,
     {
       root,
       selection: { kind: 'scalar', output: 'amplitude', projection: 'signed-amplitude' },
@@ -310,12 +315,12 @@ test('actual coherent evaluator cancellation stays native-valid and phase-unavai
       roots: source.program.roots.map((root, i) => ({
         ...root,
         frame: transformed,
-        validationEntries: i === 2 ? [0, 1, 2] : [i],
+        closure: i === 2 ? [0, 1, 2] : [i],
       })),
       jobs: source.program.jobs.map((job, i) => ({
         ...job,
         frame: transformed,
-        validationEntries: i === 2 ? [0, 1, 2] : [i],
+        closure: i === 2 ? [0, 1, 2] : [i],
       })),
     },
   });
@@ -325,14 +330,16 @@ test('actual coherent evaluator cancellation stays native-valid and phase-unavai
       [1, 1],
       [2, 2],
     ] as const;
-  const native = await query.gatherNodes(
+  const native = await gatherNodes(
+    query,
     { root, selection: { kind: 'complex', output: 'amplitude' } },
     points,
   );
   expect(
     native.every((sample) => sample.nativeValid && sample.components.every((value) => value === 0)),
   ).toBe(true);
-  const phase = await query.gatherNodes(
+  const phase = await gatherNodes(
+    query,
     { root, selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' } },
     points,
   );
@@ -340,14 +347,14 @@ test('actual coherent evaluator cancellation stays native-valid and phase-unavai
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('node gather rejects invalid addresses before allocation and accepts the bounded 256-node batch', async () => {
+test('node capture rejects invalid addresses before allocation and accepts the bounded 256-node batch', async () => {
   const { evaluator, query } = await setup(nativeProgram());
   const input = {
     root: evaluator.output(0),
     selection: { kind: 'scalar', output: 'value' } as const,
   };
   const before = query.stats;
-  expect(await query.gatherNodes(input, [])).toEqual([]);
+  expect(await gatherNodes(query, input, [])).toEqual([]);
   const missingPoints: (readonly [number, number])[] = [];
   missingPoints.length = 1;
   const missingCoordinates: number[] = [];
@@ -363,10 +370,11 @@ test('node gather rejects invalid addresses before allocation and accepts the bo
     [missingCoordinates as unknown as readonly [number, number]],
     Array.from({ length: 257 }, () => [0, 0] as const),
   ] as const) {
-    await expect(query.gatherNodes(input, points)).rejects.toThrow(/256.*integer.*lattice/i);
+    await expect(gatherNodes(query, input, points)).rejects.toThrow(/integer in-range lattice/i);
   }
   expect(query.stats).toEqual(before);
-  const values = await query.gatherNodes(
+  const values = await gatherNodes(
+    query,
     input,
     Array.from({ length: 256 }, () => [1, 1] as const),
   );
@@ -406,7 +414,7 @@ test('actual evaluator output supports ordered duplicate point gathers at odd ro
   await evaluator.evaluate(prepareFieldWgsl(source));
   const span = evaluator.output(1);
   expect(span.sampleOffset).toBe(9);
-  const values = await query.gather({ root: span, selection: { kind: 'scalar', output: 'value' } }, [
+  const values = await gather(query, { root: span, selection: { kind: 'scalar', output: 'value' } }, [
     [0.5, 0.5],
     [0.5, 0.5],
     [0, 0],
@@ -422,10 +430,11 @@ test('complex native gathers use actual evaluator output and zero phase stays un
   const { evaluator, query } = await setup(complexProgram([1, 0]));
   const span = evaluator.output(0),
     root = { root: span, selection: { kind: 'complex', output: 'amplitude' } as const };
-  const atCenter = await query.gather(root, [[0.5, 0.5]]);
+  const atCenter = await gather(query, root, [[0.5, 0.5]]);
   expect(atCenter[0]).toMatchObject({ components: [1, 0], kind: 3, nativeValid: true });
   const zero = await setup(complexProgram([0, 0]));
-  const phase = await zero.query.gather(
+  const phase = await gather(
+    zero.query,
     {
       root: zero.evaluator.output(0),
       selection: { kind: 'scalar', output: 'amplitude', projection: 'phase' },
@@ -436,7 +445,7 @@ test('complex native gathers use actual evaluator output and zero phase stays un
   expect(zero.query.stats.liveBuffers).toBe(0);
 });
 
-test('sample capture accepts a complete 289-point analysis grid in one read while gather stays capped', async () => {
+test('sample capture accepts a complete 289-point analysis grid in one read', async () => {
   const { evaluator, query } = await setup(nativeProgram(17));
   const input = {
     root: evaluator.output(0),
@@ -446,7 +455,6 @@ test('sample capture accepts a complete 289-point analysis grid in one read whil
     { length: 17 * 17 },
     (_, index) => [(index % 17) / 16, Math.floor(index / 17) / 16] as const,
   );
-  await expect(query.gather(input, points.slice(0, 257))).rejects.toThrow(/at most 256/);
   const maps = vi.spyOn(Object.getPrototypeOf(input.root.buffer), 'mapAsync');
   const beforeReadback = query.stats.readbackBytes;
   const capture = await query.captureSamples(input, points);
@@ -479,7 +487,7 @@ test('held sample map does not block a scalar update and captured samples surviv
     [8, 8],
     [16, 16],
   ] as const;
-  const expected = await query.gatherNodes(input, points);
+  const expected = await gatherNodes(query, input, points);
   const frame = await query.updateScalarFrame(input, scalarFrameConfig(), scalarIdentity());
   const capture = await query.captureSamples(input, points, 'lattice');
   const prototype = Object.getPrototypeOf(input.root.buffer) as GPUBuffer,
@@ -568,7 +576,7 @@ test('frame-based cell capture copies its actual GPU threshold before a later up
     initial,
   );
   const captured = await query.readCellCapture(capture),
-    expected = await query.inspectCell(input, cell, 0.75, 'center');
+    expected = await inspectCell(query, input, cell, 0.75, 'center');
   expect(captured.threshold).toBe(0.75);
   expect(captured.observation).toEqual(expected);
   expect(updated.revision).toBeGreaterThan(initial.revision);
@@ -605,7 +613,7 @@ test('actual scalar cell query returns native lattice decisions', async () => {
     root: evaluator.output(0),
     selection: { kind: 'scalar', output: 'value' } as const,
   };
-  const cell = await query.inspectCell(input, [1, 1], 0.5);
+  const cell = await inspectCell(query, input, [1, 1], 0.5);
   expect(cell).toMatchObject({ available: true, code: 15, segmentCount: 0 });
   expect(cell.corners).toHaveLength(4);
   expect(cell.corners!.every((value) => value > 0.5)).toBe(true);

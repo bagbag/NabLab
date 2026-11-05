@@ -214,24 +214,6 @@ test('actual native worker advances and renders two GPU views while a real contr
   const output = workspace.modes.living.primary.output,
     descriptor = loaded.outputs.find((entry) => entry.descriptor.ref.object === output.object)!.descriptor,
     points = Array.from({ length: 289 }, (_, i) => [i % 17, Math.floor(i / 17)] as const);
-  const first = await command(8, next.generation, {
-    kind: 'gather',
-    output,
-    latticeId: descriptor.lattice.id,
-    coordinates: 'lattice',
-    points: points.slice(0, 256),
-  });
-  const last = await command(9, next.generation, {
-    kind: 'gather',
-    output,
-    latticeId: descriptor.lattice.id,
-    coordinates: 'lattice',
-    points: points.slice(256),
-  });
-  if (first.kind !== 'gather' || last.kind !== 'gather') {
-    throw Error('Missing paused reference samples');
-  }
-  worker.postMessage({ kind: 'test-hold-samples' });
   const spec = {
     kind: 'samples' as const,
     output,
@@ -241,6 +223,15 @@ test('actual native worker advances and renders two GPU views while a real contr
     coordinates: 'lattice' as const,
     points,
   };
+  post({ kind: 'observe', session: 1, id: 8, basisDocument: next.generation.document, spec });
+  const pausedSamples = await waitReply(
+    (value) => value.kind === 'observation-result' && value.id === 8,
+    'paused pausedSamples observation',
+  );
+  if (pausedSamples.kind !== 'observation-result' || pausedSamples.observation.kind !== 'samples') {
+    throw Error('Missing paused pausedSamples samples');
+  }
+  worker.postMessage({ kind: 'test-hold-samples' });
   post({ kind: 'observe', session: 1, id: 10, basisDocument: next.generation.document, spec });
   await waitReply((value) => value.kind === 'test-samples-held', 'whole-plan staging map');
   const advanced = await command(11, next.generation, { kind: 'advance', ticks: 1 });
@@ -264,7 +255,7 @@ test('actual native worker advances and renders two GPU views while a real contr
   expect(captured.observation.generation).toEqual(next.generation);
   expect(captured.observation.time).toBe(next.time);
   expect(captured.observation.geometryRevision).toBe(4);
-  expect(captured.observation.samples).toEqual([...first.samples, ...last.samples]);
+  expect(captured.observation.samples).toEqual(pausedSamples.observation.samples);
   if (output.kind !== 'scalar') {
     throw Error('Scalar fixture required');
   }

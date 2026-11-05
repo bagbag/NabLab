@@ -30,7 +30,7 @@ function nativeProgram(): PreparedFieldProgram {
           frame,
           sampleOffset: 0,
           sampleCount: 9,
-          validationEntries: [0],
+          closure: [0],
         },
       ],
       requests: [
@@ -48,10 +48,10 @@ function nativeProgram(): PreparedFieldProgram {
           frame,
           invocationOffset: 0,
           invocationCount: 9,
-          validationEntries: [0],
+          closure: [0],
         },
       ],
-      validationEntries: [0],
+      closure: [0],
     },
     descriptors: [
       {
