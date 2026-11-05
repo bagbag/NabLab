@@ -30,6 +30,11 @@ afterEach(() => {
 
 test('actual native view render publishes its own finite surface-stamped GPU span', async ({ skip }) => {
   context = await createWebGpuContext();
+  if (/Firefox\//.test(navigator.userAgent)) {
+    // Firefox reports pass timestamps one submission late; it must offer no per-pass number at all.
+    expect(context.profiling.status).toBe('unsupported');
+    return;
+  }
   if (context.profiling.status === 'unsupported') {
     skip('Adapter does not advertise timestamp-query; no GPU timing result was measured.');
   }

@@ -113,7 +113,9 @@ export function RuntimeDiagnostics({
             GPU profiling
           </label>
           {gpu.supported === false ? (
-            <span>GPU timestamps unavailable</span>
+            <span>
+              GPU timestamps unavailable (Firefox reports them one submission late, so it shows none)
+            </span>
           ) : gpu.enabled ? (
             <>
               <span title='Latest completed measurements per pass; captures can belong to different frames. Combined render includes shading and enabled shader overlays.'>

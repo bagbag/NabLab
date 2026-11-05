@@ -104,6 +104,7 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
     unsupportedGpu = mockDevice(),
     supportedRequest = vi.fn(async () => supportedGpu),
     unsupportedRequest = vi.fn(async () => unsupportedGpu);
+  const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/140.0');
   await withNavigatorGpu(
     {
       requestAdapter: async () => ({
@@ -121,6 +122,22 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
       expect(getMockGPUDeviceInstrumentation(supportedGpu).calls.createBuffer).toBe(0);
     },
   );
+  // Firefox reports pass timestamps one submission late, so it is never asked for them.
+  userAgent.mockReturnValue('Mozilla/5.0 Firefox/140.0');
+  const firefoxRequest = vi.fn(async () => mockDevice());
+  await withNavigatorGpu(
+    {
+      requestAdapter: async () => ({ features: new Set(['timestamp-query']), requestDevice: firefoxRequest }),
+      getPreferredCanvasFormat: () => 'rgba8unorm',
+    },
+    async () => {
+      const context = await createWebGpuContext();
+      contexts.push(context);
+      expect(context.profiling.status).toBe('unsupported');
+      expect(firefoxRequest).toHaveBeenCalledWith();
+    },
+  );
+  userAgent.mockRestore();
   await withNavigatorGpu(
     {
       requestAdapter: async () => ({ features: new Set(), requestDevice: unsupportedRequest }),

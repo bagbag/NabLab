@@ -125,16 +125,16 @@ code until each step lands.
   map and color bloom does not reach stays exact.
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
-  Arrows cover only the analysis grid's central square until the density grid lands (lead call awaiting
-  ratification).
+  Arrows cover the analysis grid, so they reach the window edges when the grid follows the view.
 - **Measuring frame time.** A commit happens only when a whole tick is due, so a scene's speed sets its commit
   rate: Charge dance at 0.85 commits 51 per second at any load. So presented frames are measured at speed 1:
   at least 58 commits per second, one tick per commit at p95, and a p95 commit interval at or under 20 ms (a
   tolerance above the 18 ms measured at low load). Load, Chromium only: the p95 interval between
   `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even
-  an empty submit reads about 105 ms and spans arrive only rarely, so presented frames are its only measure
-  until spans prove reliable. Presenting between ticks, so slower speeds stay smooth and 120 Hz gets used, is
-  ruled and follows the proof (`fx-sqi.1`).
+  an empty submit reads about 105 ms and pass timestamps arrive one submission late, so a pass would read its
+  neighbour's span: Firefox requests no timestamps (fx-4sy) and presented frames are its only measure.
+  Presenting between ticks, so slower speeds stay smooth and 120 Hz gets used, is ruled and follows the proof
+  (`fx-sqi.1`).
 - **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per
   renderer as view state: not saved, no undo, and no GPU readback, so frames never wait. A compute pass
   samples the art program at four offsets from one call site and moves up the gradient at a fixed rate of
