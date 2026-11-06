@@ -234,6 +234,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
     authoredFrame.y,
   ]);
   namedButton('Undo').click();
+  await expect.poll(() => host!.querySelector('.explorer-toast')?.textContent).toBe('Undo: Move');
   await expect.poll(() => controller.canUndo).toBe(false);
   await expect.poll(() => controller.busy.value).toBe(false);
   const undoneMove = currentPlan([leaves[0].id, leaves[1].id]);

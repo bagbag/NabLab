@@ -62,7 +62,7 @@ describe('edit coalescing', () => {
   });
   test('a recorded edit coalesces only inside a gesture', () => {
     const queue = new FieldCommandQueue(),
-      gesture = { label: 'Drag', scope: 'living' as const };
+      gesture = { key: 'drag', label: 'Drag', scope: 'living' as const };
     queue.enqueueEdit(edit({ key: 'k', history: 'record' }));
     queue.enqueueEdit(edit({ key: 'k', history: 'record' }));
     expect(queue.length).toBe(2);
@@ -74,8 +74,8 @@ describe('edit coalescing', () => {
   });
   test('edits of different gestures neither coalesce nor batch together', () => {
     const queue = new FieldCommandQueue(),
-      a = edit({ key: 'k', gesture: { label: 'A', scope: 'living' } }),
-      b = edit({ key: 'k', gesture: { label: 'B', scope: 'living' } });
+      a = edit({ key: 'k', gesture: { key: 'a', label: 'A', scope: 'living' } }),
+      b = edit({ key: 'k', gesture: { key: 'b', label: 'B', scope: 'living' } });
     queue.enqueueEdit(a);
     queue.enqueueEdit(b);
     expect(edits(queue)).toEqual([[a], [b]]);

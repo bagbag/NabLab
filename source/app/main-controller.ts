@@ -1,6 +1,7 @@
 import { batch, signal } from '@preact/signals';
 
 import { compositionTransformPoint, inverseCompositionFrame, type CompositionFrame } from '../composition';
+import { sourceFormulas } from '../field';
 import { createLook, type LookSettings } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, fieldEditCustomCodeTargets, type FieldEditOperation } from '../model/field-edits';
@@ -884,16 +885,17 @@ export class MainController {
     void this.drain();
     return completion;
   }
-  async addSource(): Promise<FieldSessionCommit> {
+  async addSource(formula = 'blob'): Promise<FieldSessionCommit> {
+    const preset = sourceFormulas.find((item) => item.id === formula)!;
     const id = this.allocateStructuralId('source'),
       object: FieldObjectDefinition = {
         ...scalarObjectDefaults(id),
         kind: 'field',
-        name: 'Source',
+        name: formula === 'blob' ? 'Source' : preset.name,
         frame: { x: 0.5, y: 0.5, size: 0.18, rotation: 0 },
         gain: 1,
         offset: 0,
-        producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+        producer: { kind: 'influence', formula, code: preset.expression, softness: 0.12 },
       },
       parent = this.structuralParent();
     return this.queueStructuralEdit([{ kind: 'insert-object', parent, object }], 'Add source');
@@ -1022,13 +1024,13 @@ export class MainController {
     }
     return this.edit(operations, false, 'canvas-spatial-transform', 'living');
   }
-  beginPropertyGesture(label: string) {
+  beginPropertyGesture(key: string, label = key) {
     const scope = this.workspace.value.experiments.active;
-    if (this.propertyGesture?.label === label && this.propertyGesture.scope === scope) {
+    if (this.propertyGesture?.key === key && this.propertyGesture.scope === scope) {
       return;
     }
     this.endPropertyGesture();
-    this.propertyGesture = { label, scope };
+    this.propertyGesture = { key, label, scope };
     this.historyRevision.value++;
   }
   endPropertyGesture() {
@@ -1305,6 +1307,18 @@ export class MainController {
       !this.propertyGesture &&
       !!this.history.peekRedo(this.workspace.value.experiments.active)
     );
+  }
+  /** The name of the step Undo would revert. */
+  get undoLabel(): string | undefined {
+    return this.canUndo
+      ? this.history.peekUndo(this.workspace.value.experiments.active)?.entry.label
+      : undefined;
+  }
+  /** The name of the step Redo would reapply. */
+  get redoLabel(): string | undefined {
+    return this.canRedo
+      ? this.history.peekRedo(this.workspace.value.experiments.active)?.entry.label
+      : undefined;
   }
   undo() {
     if (this.canUndo) {

@@ -182,7 +182,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
 });
 
 test('legacy scene Look references remain sourced from createScene', () => {
-  expect(scenePresets).toHaveLength(23);
+  expect(scenePresets).toHaveLength(26);
   const legacy = createScene('ring', 51),
     reference = sceneLookReference('ring', 51);
   expect(reference.bounds).toEqual(legacy.bounds);

@@ -154,6 +154,25 @@ export const scenePresets: readonly { id: string; name: string; description: str
         description: 'Eight colored droplets circulate around a shared vortex.',
       },
       {
+        id: 'whirlpool',
+        group: 'Sources & motion',
+        name: 'Whirlpool',
+        description: 'A vortex with spiral arms sits between a positive and a negative charge.',
+      },
+      {
+        id: 'walls',
+        group: 'Sources & motion',
+        name: 'Walls',
+        description: 'Two swaying wall segments, a charge and a sink shape the signed field.',
+      },
+      {
+        id: 'nebula',
+        group: 'Sources & motion',
+        name: 'Nebula',
+        description:
+          'Two drifting noise blobs and a sink; the noise slides across each blob as time advances.',
+      },
+      {
         id: 'flow-garden',
         group: 'Sources & motion',
         name: 'Flow garden',
@@ -339,6 +358,17 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     scene.levels = true;
     scene.gradient = true;
     scene.overlays.markers = false;
+  }
+  if (['whirlpool', 'walls', 'nebula'].includes(id)) {
+    scene.n = 128;
+    scene.threshold = 0;
+    scene.autoRule = 'zero';
+    scene.bounds = { min: -1, max: 1.2 };
+    scene.motion = 'still';
+    scene.shading = 'heatmap';
+    scene.palette = 'berlin';
+    scene.colorRange = 'field';
+    scene.levels = true;
   }
   if (['standing-waves', 'crossing-waves', 'ripple-interference'].includes(id)) {
     scene.n = 128;
@@ -580,6 +610,40 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         );
       }
       break;
+    // Prototype scenes: positions map [-1,1] to [0,1] and sizes halve; angles are the source rotation.
+    case 'whirlpool':
+    case 'walls':
+    case 'nebula': {
+      const type = (
+        shape: string,
+        name: string,
+        x: number,
+        y: number,
+        size: number,
+        strength: number,
+        rotation = 0,
+      ) => {
+        const source = add(name, shape, 0.5 + x / 2, 0.5 + y / 2, size / 2, strength);
+        source.rotation = rotation;
+        source.color = strength < 0 ? '#63b8ef' : '#ef6655';
+        return source;
+      };
+      if (id === 'whirlpool') {
+        type('vortex', 'Vortex', 0, 0, 0.5, 1);
+        type('blob', 'Negative charge', 0.6, -0.45, 0.25, -0.8);
+        type('blob', 'Positive charge', -0.55, 0.5, 0.25, 0.8);
+      } else if (id === 'walls') {
+        type('wall', 'Wall 1', -0.3, -0.38, 0.16, 1, 0.3);
+        type('wall', 'Wall 2', 0.3, 0.38, 0.16, -1, -0.4);
+        type('blob', 'Positive charge', 0, 0, 0.25, 0.8);
+        type('sink', 'Sink', 0.62, -0.5, 0.2, -0.6);
+      } else {
+        type('noiseBlob', 'Noise blob 1', -0.3, -0.1, 0.5, 1);
+        type('noiseBlob', 'Noise blob 2', 0.35, 0.2, 0.45, -1);
+        type('sink', 'Sink', 0, 0.62, 0.25, 0.8);
+      }
+      break;
+    }
     case 'flow-garden': {
       scene.n = 128;
       scene.bounds = { min: 0, max: 3 };

@@ -299,7 +299,8 @@ test('gradient arrows reach the window corners at zoom 0.25', async () => {
   const { session, canvas, source, base } = await waveSession();
   const arrows = overlay(lookOf(base, { gradient: true }), { contour: false });
   await session.replace(source.document, { ...arrows, camera: { x: 0.5, y: 0.5, zoom: 0.25 } }, false);
-  const corner = 24;
+  // Arrows sit on world positions, so a corner box must hold a whole stride (32px) of the window beyond the scene square.
+  const corner = 56;
   await presented(canvas, (image) => {
     const background = backgroundOf(image);
     return [

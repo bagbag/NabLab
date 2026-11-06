@@ -367,14 +367,16 @@ function MainExplorer({
   };
   const undo = () => {
     if (controller.canUndo) {
+      const step = controller.undoLabel;
       controller.undo();
-      flash('Undo');
+      flash(step ? `Undo: ${step}` : 'Undo');
     }
   };
   const redo = () => {
     if (controller.canRedo) {
+      const step = controller.redoLabel;
       controller.redo();
-      flash('Redo');
+      flash(step ? `Redo: ${step}` : 'Redo');
     }
   };
   useExplorerHotkeys({

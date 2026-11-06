@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { sourceFormulas } from '../field';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../model/field-document';
@@ -12,6 +12,14 @@ import { SourceName } from './source-name';
 type ScalarInfluenceField = ScalarFieldObject & {
   producer: Extract<ScalarFieldObject['producer'], { kind: 'influence' }>;
 };
+
+const addTypes = [
+  ['blob', 'Charge'],
+  ['sink', 'Sink'],
+  ['vortex', 'Vortex'],
+  ['wall', 'Wall'],
+  ['noiseBlob', 'Noise blob'],
+] as const;
 
 function targetIdentity(targets: readonly string[]) {
   return JSON.stringify(targets);
@@ -161,6 +169,7 @@ export function Sources({
   const importedSource = provenance.kind === 'authored' && provenance.origin === 'imported';
   const selectionKey = workspace.selection.join('\u0000');
   const propertyPointer = useRef(false);
+  const [addType, setAddType] = useState('blob');
   const activeLiving = workspace.experiments.active === 'living';
   const canAddStructure = controller.available.value && activeLiving;
   const selectedSet = new Set(workspace.selection);
@@ -209,7 +218,7 @@ export function Sources({
           } else if (target.classList?.contains('ffe-range') && selectedNode) {
             // Family editor sliders: one drag is one Undo step.
             propertyPointer.current = true;
-            controller.beginPropertyGesture(`family:${selectedNode.id}`);
+            controller.beginPropertyGesture(`family:${selectedNode.id}`, 'Edit source');
           }
         }}
         onPointerUpCapture={() => {
@@ -229,10 +238,22 @@ export function Sources({
           <button
             type='button'
             disabled={!canAddStructure}
-            onClick={() => runStructural(() => controller.addSource())}
+            onClick={() => runStructural(() => controller.addSource(addType))}
           >
             Add source
           </button>
+          <div class='explorer-add-type' role='group' aria-label='Type of new source'>
+            {addTypes.map(([formula, label]) => (
+              <button
+                type='button'
+                key={formula}
+                aria-pressed={addType === formula}
+                onClick={() => setAddType(formula)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button
             type='button'
             disabled={!canAddStructure}
@@ -307,7 +328,7 @@ export function Sources({
                 value={spatialTargets[0].frame.size}
                 typicalMin={Number.MIN_VALUE}
                 typicalMax={4}
-                begin={() => controller.beginPropertyGesture('source-size')}
+                begin={() => controller.beginPropertyGesture('source-size', 'Size')}
                 end={() => {
                   if (propertyPointer.current || document.activeElement?.id === 'explorer-size') {
                     return;
@@ -336,7 +357,7 @@ export function Sources({
                 typicalMin={Number.MIN_VALUE}
                 typicalMax={4}
                 minValue={Number.MIN_VALUE}
-                begin={() => controller.beginPropertyGesture('source-size')}
+                begin={() => controller.beginPropertyGesture('source-size', 'Size')}
                 end={() => {
                   if (propertyPointer.current || document.activeElement?.id === 'explorer-size') {
                     return;
@@ -499,7 +520,7 @@ export function Sources({
               const gestureLabel = strength ? 'source-strength' : 'source-offset';
               const typicalMin = strength ? -3 : -1;
               const typicalMax = strength ? 3 : 1;
-              const begin = () => controller.beginPropertyGesture(gestureLabel);
+              const begin = () => controller.beginPropertyGesture(gestureLabel, label);
               const end = () => {
                 if (propertyPointer.current || document.activeElement?.id === id) {
                   return;

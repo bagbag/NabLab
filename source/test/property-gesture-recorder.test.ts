@@ -85,7 +85,7 @@ function setup(permissions: ReadonlyMap<string, string> = new Map()) {
 
 test('accepted edits of one gesture record a single history entry when it finishes', () => {
   const { history, recorder, gain, recorded } = setup();
-  const gesture: PropertyGesture = { label: 'Gain', scope: 'living' };
+  const gesture: PropertyGesture = { key: 'gain', label: 'Gain', scope: 'living' };
   gain(2, gesture);
   gain(3, gesture);
   expect(recorder.acceptedGesture).toBe(gesture);
@@ -108,8 +108,8 @@ test('an edit outside a gesture records immediately as Edit source', () => {
 
 test('a different gesture closes the previous one into its own entry', () => {
   const { history, recorder, gain, recorded } = setup();
-  gain(2, { label: 'First', scope: 'living' });
-  gain(3, { label: 'Second', scope: 'living' });
+  gain(2, { key: 'first', label: 'First', scope: 'living' });
+  gain(3, { key: 'second', label: 'Second', scope: 'living' });
   expect(recorded()).toBe(1);
   expect(history.peekUndo('living')!.entry.label).toBe('First');
   recorder.finish();

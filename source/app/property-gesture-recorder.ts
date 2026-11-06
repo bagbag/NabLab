@@ -96,7 +96,7 @@ export class PropertyGestureRecorder {
       }
       return;
     }
-    const gesture = edit.gesture ?? { label: 'Edit source', scope: edit.scope };
+    const gesture = edit.gesture ?? { key: 'edit-source', label: 'Edit source', scope: edit.scope };
     let accepted = this.accepted;
     if (
       accepted?.gesture !== gesture ||

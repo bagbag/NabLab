@@ -128,9 +128,9 @@ path still describes the code until each step lands.
   and one bloom chain per renderer and encodes into the canvas frame in the same submission as the draw
   (fx-nvr), with dither; canvas format and the capability message join it with `fx-81d`. Art and Marching
   squares write linear; X-ray overlays, arrows and tracers draw over the encoded frame, so they neither glow
-  nor take the bloom. Gradient and velocity arrows sit on world positions, absolute multiples of a stride as
-  value labels are, so they pan with the field (fx-ppm2, not built: today both arrow shaders place them in CSS
-  space, `fields/field-webgpu-flow.wgsl`).
+  nor take the bloom. Gradient and velocity arrows sit on world positions, absolute multiples of a world
+  stride chosen to keep today's on-screen spacing, so they pan with the field (fx-ppm2, built in fx-xm88: the
+  stride is a whole number of 1/256 world units, `fields/field-webgpu-flow.wgsl`).
 - <a id="relief-and-bloom"></a>**Relief and bloom** (design intent, validation-pending). Both are optional
   Look booleans, absent means off, so saved files stay valid. Bloom's settings are per view in the Look and
   presets set them: line strength, field strength, threshold, spread, tint and level ring strength (fx-re4.14,
@@ -340,13 +340,15 @@ influences without native CPU samples. Shared `fields/native-influence.ts` owns 
 preparation: preserve raw scene time and wrap the four wave phases and the vortex phase (both read the wrapped
 clock; only the waves feed wave-phase views) before Float32 upload. Source types sink, vortex, wall and noise
 blob are native influences with CPU oracles in `field.ts`, selected through the ordinary shape control; vortex
-is signed (output bounds -0.3 to 1) and is not a velocity field. Target (fx-c7gz, not built): a five-way type
-picker beside Add source, defaulting to charge; marker glyphs (↓ sink, ↻ vortex, ~ noise, dashed wall line);
-walls wobble and noise drifts over scene time; the Whirlpool, Walls and Nebula scenes, all as in the
-prototype. Tracers swirling around a vortex wait for the [frame loop](#frame-loop). Pose/time/softness/gain
-edits retain shader topology. Device-specific resource limits remain graphics-owner checks, separate from
-document/plan integrity. A field program's structure is checked once, at creation
-(`validateOrderedFieldProgram`, fx-1sb); later stages trust it.
+is signed (output bounds -0.3 to 1) and is not a velocity field. A five-way type picker beside Add source
+picks the new source's type (default charge, not saved); markers show ↓ sink, ↻ vortex, ~ noise before their
+number and a dashed line along a wall; walls sway by 0.25·sin(0.2t) rad and noise drifts at (0.3, 0.17) cells
+per second of scene time, all walls in phase; the Whirlpool, Walls and Nebula scenes come from the prototype
+(fx-c7gz). The wobble lives in three copies kept in step: `ni_wall`, the wall formula's expression and
+`wallWobble` in `field.ts` for the marker. Tracers swirling around a vortex wait for the
+[frame loop](#frame-loop) (fx-qcke). Pose/time/softness/gain edits retain shader topology. Device-specific
+resource limits remain graphics-owner checks, separate from document/plan integrity. A field program's
+structure is checked once, at creation (`validateOrderedFieldProgram`, fx-1sb); later stages trust it.
 
 Source colors use pixel-level analytic evaluation through the shared compiler, rather than dense native leaf
 planes. Views borrow the current parameters and custom/data inputs from their existing resource owners. Scalar
@@ -542,9 +544,9 @@ tracked on the project board.
 
 Undo covers edits to the scene only. View settings (Threshold and its range, camera and zoom, speed, tool,
 probes) have no Undo step; after a Threshold drag, ticking Auto level is the way back (fx-drh4). The message
-after Undo or Redo names the step it reverted, e.g. "Undo: Paint stroke" (fx-2c44, not built; today it says
-"Undo"). A drag's name is its control's panel label ("Size", "Strength", "Offset"), and a canvas drag reads
-"Move". Names sit beside the gesture keys, which keep deciding which consecutive drags merge into one step.
+after Undo or Redo names the step it reverted, e.g. "Undo: Paint stroke" (fx-2c44). A drag's name is its
+control's panel label ("Size", "Strength", "Offset"), and a canvas drag reads "Move". Names sit beside the
+gesture keys, which keep deciding which consecutive drags merge into one step.
 
 The main integration extends that one journal with experiment/epoch scopes: Undo/Redo targets the active
 experiment's eligible entries. Living load/reset invalidates only Living history; Painted reset/grid resize

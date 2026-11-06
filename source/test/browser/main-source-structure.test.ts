@@ -121,6 +121,7 @@ test('Sources structure controls add a nested subtree and remove/restore it thro
 
   expect(namedButton('Undo').disabled).toBe(false);
   namedButton('Undo').click();
+  await expect.poll(() => host!.querySelector('.explorer-toast')?.textContent).toBe('Undo: Remove objects');
   await expect
     .poll(() => descendants(controller.acceptedView.document.root).some((node) => node.id === child.id))
     .toBe(true);

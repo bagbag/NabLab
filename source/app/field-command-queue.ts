@@ -4,7 +4,8 @@ import type { MainWorkspace } from '../model/field-workspace';
 import type { FieldCustomCodeGrant, FieldSessionCommit } from '../runtime/field-session-protocol';
 import type { FieldHistory, FieldHistoryScope } from './field-history';
 
-export type PropertyGesture = { label: string; scope: FieldHistoryScope };
+/** `key` decides which drags merge into one step; `label` is the name Undo shows. */
+export type PropertyGesture = { key: string; label: string; scope: FieldHistoryScope };
 export type Replacement = {
   document: FieldDocument;
   workspace: MainWorkspace;

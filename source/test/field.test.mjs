@@ -104,6 +104,7 @@ test('catalog: native presets match their displayed JavaScript and remain bounde
           'reverseWave',
           'verticalWave',
           'vortex',
+          'wall',
           'noiseBlob',
         ].includes(preset.id)
       ) {

@@ -55,6 +55,9 @@ const ids = [
   'holes',
   'random',
   'vortex',
+  'whirlpool',
+  'walls',
+  'nebula',
   'flow-garden',
   'dipole',
   'contour-lab',
@@ -103,7 +106,7 @@ function signedRegions(field, high) {
   return count;
 }
 
-test('scene catalog covers twenty-three named presets with explicit baseline settings', () => {
+test('scene catalog covers twenty-six named presets with explicit baseline settings', () => {
   assert.deepEqual(plain(scenePresets.map((p) => p.id)), ids);
   for (const preset of scenePresets) {
     assert.ok(preset.name && preset.description);
@@ -328,6 +331,39 @@ test('every preset supplies its complete curated reset profile', () => {
     },
     random: { bounds: { min: 0, max: 6 }, shading: 'mix' },
     vortex: { bounds: { min: 0, max: 2 }, motion: 'vortex', speed: 0.8, shading: 'mix' },
+    whirlpool: {
+      n: 128,
+      threshold: 0,
+      autoRule: 'zero',
+      bounds: { min: -1, max: 1.2 },
+      motion: 'still',
+      shading: 'heatmap',
+      palette: 'berlin',
+      colorRange: 'field',
+      levels: true,
+    },
+    walls: {
+      n: 128,
+      threshold: 0,
+      autoRule: 'zero',
+      bounds: { min: -1, max: 1.2 },
+      motion: 'still',
+      shading: 'heatmap',
+      palette: 'berlin',
+      colorRange: 'field',
+      levels: true,
+    },
+    nebula: {
+      n: 128,
+      threshold: 0,
+      autoRule: 'zero',
+      bounds: { min: -1, max: 1.2 },
+      motion: 'still',
+      shading: 'heatmap',
+      palette: 'berlin',
+      colorRange: 'field',
+      levels: true,
+    },
     'flow-garden': { n: 128, motion: 'flow', speed: 0.7, shading: 'mix' },
     dipole: {
       threshold: 0,
@@ -473,7 +509,7 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
         ? 'relative'
         : id === 'dipole' ||
             movingCharges.includes(id) ||
-            ['signed-noise', 'signed-terrain', 'noisy-waves'].includes(id)
+            ['signed-noise', 'signed-terrain', 'noisy-waves', 'whirlpool', 'walls', 'nebula'].includes(id)
           ? 'zero'
           : 'otsu',
       id,
@@ -1210,7 +1246,16 @@ test('invalid identifiers and non-uint32 seeds fail cleanly without coercion', (
 
 test('scene catalog owns complete optgroup metadata and factory color ranges have no fixed override', () => {
   const groups = {
-    'Sources & motion': ['droplets', 'cluster', 'random', 'vortex', 'flow-garden'],
+    'Sources & motion': [
+      'droplets',
+      'cluster',
+      'random',
+      'vortex',
+      'whirlpool',
+      'walls',
+      'nebula',
+      'flow-garden',
+    ],
     'Signed fields': ['holes', 'dipole', 'moving-dipole', 'quadrupole', 'charge-dance'],
     Waves: ['waves', 'noisy-waves', 'standing-waves', 'crossing-waves', 'ripple-interference'],
     Landscapes: ['noise', 'signed-noise', 'terrain', 'signed-terrain'],

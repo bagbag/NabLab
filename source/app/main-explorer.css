@@ -667,3 +667,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.main-explorer .explorer-add-type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  width: 100%;
+}

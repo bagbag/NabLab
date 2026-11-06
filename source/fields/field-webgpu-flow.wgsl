@@ -3,6 +3,7 @@ struct FieldFlowUniform {
   sizes: vec4<f32>,
   arrowColor: vec4<f32>,
   tracerColor: vec4<f32>,
+  stride: vec4<f32>,
 }
 @group(3) @binding(0) var<uniform> fieldFlow: FieldFlowUniform;
 @group(3) @binding(1) var<storage, read> fieldFlowTracers: array<vec4<f32>>;
@@ -38,14 +39,18 @@ fn field_arrow_quad(
   let corner = (corners[vertex] + vec2<f32>(1.0)) * 0.5;
   return FieldFlowArrowVertex(v_ndc(mix(low, high, corner)), tail, tip, wingA, wingB, opacity);
 }
+// Arrows sit on absolute multiples of the world stride, so a pan moves them with the field.
+fn field_arrow_world(cell: vec2<u32>) -> vec2<f32> {
+  let a = v_world(vec2<f32>(0.0));
+  let b = v_world(view.transform1.yz);
+  let stride = fieldFlow.stride.xy;
+  return (ceil(min(a, b) / stride) + vec2<f32>(cell)) * stride;
+}
 fn field_gradient_arrow_vertex(vertex: u32, instance: u32) -> FieldFlowArrowVertex {
   let columns = fieldFlow.counts.x;
-  let rows = fieldFlow.counts.y;
   let cell = vec2<u32>(instance % columns, instance / columns);
-  let centerCss = (vec2<f32>(cell) + vec2<f32>(0.5)) *
-    vec2<f32>(view.transform1.w, view.transform2.x) / vec2<f32>(f32(columns), f32(rows));
-  let physical = centerCss * view.transform1.yz / vec2<f32>(view.transform1.w, view.transform2.x);
-  let world = v_world(physical);
+  let world = field_arrow_world(cell);
+  let centerCss = v_css(world);
   let gradient = v_scalar_world_gradient(world);
   let largestGradient = max(abs(gradient.value.x), abs(gradient.value.y));
   var lengthCss = 0.0;
@@ -82,12 +87,9 @@ fn field_flow_arrow_vertex(
 ) -> FieldFlowArrowVertex {
   if (fieldFlow.counts.w == 1u) { return field_gradient_arrow_vertex(vertex, instance); }
   let columns = fieldFlow.counts.x;
-  let rows = fieldFlow.counts.y;
   let cell = vec2<u32>(instance % columns, instance / columns);
-  let centerCss = (vec2<f32>(cell) + vec2<f32>(0.5)) *
-    vec2<f32>(view.transform1.w, view.transform2.x) / vec2<f32>(f32(columns), f32(rows));
-  let physical = centerCss * view.transform1.yz / vec2<f32>(view.transform1.w, view.transform2.x);
-  let world = v_world(physical);
+  let world = field_arrow_world(cell);
+  let centerCss = v_css(world);
   let sample = fg_bilinear_components(world, viewSampling);
   let valid = v_valid(sample) && sample.kind == VIEW_VECTOR_KIND && all(sample.components == sample.components);
   var cssVelocity = vec2<f32>(0.0);

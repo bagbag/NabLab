@@ -539,8 +539,8 @@ const jointOrbital: FieldObjectDefinition = {
   },
 };
 
-test('joint admission accepts all 23 converted scene workspaces without changing retained settings', () => {
-  expect(scenePresets).toHaveLength(23);
+test('joint admission accepts all 26 converted scene workspaces without changing retained settings', () => {
+  expect(scenePresets).toHaveLength(26);
   for (const preset of scenePresets) {
     const scene = createScene(preset.id, 123);
     const converted = convertSceneDefinition(scene);

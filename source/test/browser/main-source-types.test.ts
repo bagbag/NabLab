@@ -163,3 +163,40 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
   }
   expect(distinct.size).toBeGreaterThan(8);
 });
+
+test('Add source adds the chosen type', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, oneSourceRecipe());
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.busy.value).toBe(false);
+  namedButton('Edit').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+
+  const formulas = () => {
+    const found: string[] = [];
+    const visit = (node: FieldObjectDefinition) => {
+      if (node.kind === 'group') {
+        node.children.forEach(visit);
+      } else if (node.producer.kind === 'influence') {
+        found.push(node.producer.formula);
+      }
+    };
+    visit(controller.acceptedView.document.root);
+    return found;
+  };
+  for (const [label, formula] of [
+    ['Wall', 'wall'],
+    ['Sink', 'sink'],
+  ] as const) {
+    const before = formulas().filter((item) => item === formula).length;
+    namedButton(label).click();
+    await expect.poll(() => namedButton(label).getAttribute('aria-pressed')).toBe('true');
+    namedButton('Add source').click();
+    await expect.poll(() => formulas().filter((item) => item === formula).length).toBe(before + 1);
+    await expect.poll(() => controller.busy.value).toBe(false);
+  }
+});

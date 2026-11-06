@@ -271,6 +271,9 @@ export function createNoiseEvaluator(octaves: number): PreparedNoiseFormula {
   return evaluate;
 }
 
+/** Sway of a wall about its aimed angle, in radians at scene time t (ni_wall and the wall formula repeat it; keep all three in step). */
+export const wallWobble = (t: number): number => 0.25 * Math.sin(0.2 * t);
+
 export const sourceFormulas: {
   id: string;
   name: string;
@@ -555,20 +558,25 @@ export const sourceFormulas: {
     {
       id: 'wall',
       name: 'Wall',
-      // Capsule around a horizontal segment of half-length 2.2 and width 0.35; the source rotation aims it.
-      evaluate: (x, y) => {
-        const along = Math.max(-2.2, Math.min(2.2, x));
-        return Math.exp(-((x - along) ** 2 + y * y) / 0.1225);
+      // Capsule around a segment of half-length 2.2 and width 0.35; the source rotation aims it and the
+      // segment sways about that by wallWobble(t). Inlined because the code string must stand alone.
+      evaluate: (x, y, t) => {
+        const angle = 0.25 * Math.sin(0.2 * t),
+          c = Math.cos(angle),
+          s = Math.sin(angle),
+          along = Math.max(-2.2, Math.min(2.2, x * c + y * s));
+        return Math.exp(-((x - along * c) ** 2 + (y - along * s) ** 2) / 0.1225);
       },
     },
     {
       id: 'noiseBlob',
       name: 'Noise blob',
+      // The noise also slides across the blob at (0.3, 0.17) lattice cells per second.
       evaluate: ((noise) => (x: number, y: number, t: number) => {
         const envelope = Math.exp(-(x * x + y * y));
-        return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x, 3 * y, t));
+        return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x + 0.3 * t, 3 * y + 0.17 * t, t));
       })(createNoiseEvaluator(2)),
-      expression: `((noise) => (x, y, t) => { const envelope = Math.exp(-(x * x + y * y)); return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x, 3 * y, t)); })((${createNoiseEvaluator.toString()})(2))`,
+      expression: `((noise) => (x, y, t) => { const envelope = Math.exp(-(x * x + y * y)); return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x + 0.3 * t, 3 * y + 0.17 * t, t)); })((${createNoiseEvaluator.toString()})(2))`,
     },
   ] satisfies {
     id: string;

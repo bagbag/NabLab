@@ -338,7 +338,7 @@ test('resident native vector arrows follow camera/DPR in CSS pixels without chan
   const frame = target(258);
   // The viewport-center glyph is inside the native lattice under this zoom/pan.
   await renderer.render(span, input, () => frame.gpu);
-  const center = await pixel(frame, 122, 118);
+  const center = await pixel(frame, 120, 114);
   expect(center[0]).toBeGreaterThan(center[1] + 80);
   expect(center[0]).toBeGreaterThan(180);
   expect(await readSamples(context!, span, 4)).toEqual(before);
@@ -419,7 +419,7 @@ test('invalid vector samples suppress flow arrows without changing the shading-n
       },
     };
   await renderer.render(invalid.root, input, () => frame.gpu);
-  expect(await pixel(frame, 122, 118)).toEqual([16, 23, 37, 255]);
+  expect(await pixel(frame, 120, 114)).toEqual([16, 23, 37, 255]);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 
@@ -470,11 +470,11 @@ test('actual rotated vector producer presents its already-transformed world velo
   const span = field.root;
   await renderer.render(span, input, () => frame.gpu);
   expect(span.lattice).toEqual(squareLattice(2));
-  expect(await redCount(frame, 258, 108, 96)).toBeGreaterThan(0);
-  expect(await redCount(frame, 258, 106, 100)).toBeGreaterThan(0);
-  expect(await redCount(frame, 258, 110, 100)).toBeGreaterThan(0);
-  expect(await redCount(frame, 258, 108, 92)).toBeGreaterThan(0);
-  expect(await redCount(frame, 258, 98, 97)).toBe(0);
+  expect(await redCount(frame, 258, 130, 128)).toBeGreaterThan(0);
+  expect(await redCount(frame, 258, 128, 132)).toBeGreaterThan(0);
+  expect(await redCount(frame, 258, 132, 132)).toBeGreaterThan(0);
+  expect(await redCount(frame, 258, 130, 124)).toBeGreaterThan(0);
+  expect(await redCount(frame, 258, 120, 129)).toBe(0);
 });
 
 test('pixels with no value draw the background, not a color; a huge lattice still draws color', async () => {
@@ -522,7 +522,7 @@ test('flow arrows read the lattice at its sample offset, not at the start of the
     };
   await renderer.render(field.root, input, () => frame.gpu);
   // The glyph the sample-offset-zero arrows test finds at the viewport centre.
-  const center = await pixel(frame, 122, 118);
+  const center = await pixel(frame, 120, 114);
   expect(center[0]).toBeGreaterThan(center[1] + 80);
   expect(center[0]).toBeGreaterThan(180);
 });

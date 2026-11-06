@@ -347,7 +347,7 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
     /enabled wave source in this scalar field/,
   );
   const gradient = prepareFieldView(root, { ...a, look: { ...a.look, gradient: true } });
-  expect(gradient.gradient).toEqual({ columns: 8, rows: 5 });
+  expect(gradient.gradient!.grid).toMatchObject({ columns: 10, rows: 7 });
   expect(gradient.sampling.uniformWords[0]).toBe(root.sampleOffset);
   expect(() =>
     prepareFieldView(root, {
@@ -378,8 +378,11 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
         ...a,
         look: { ...a.look, gradient: true, arrowDensity },
         raster: { ...a.raster, cssWidth, cssHeight },
-      }).gradient!;
-      expect(columns * rows).toBeLessThanOrEqual(4096 + 2 * Math.sqrt(4096 * (cssWidth / cssHeight)) + 2);
+      }).gradient!.grid;
+      // One spare column and row cover the edges, so thin windows run a little over.
+      expect(columns * rows).toBeLessThanOrEqual(
+        (4096 + 2 * Math.sqrt(4096 * (cssWidth / cssHeight)) + 2) * 1.25,
+      );
       expect(columns * rows).toBeGreaterThan(0);
     }
   }
@@ -417,8 +420,7 @@ test('flow view preparation retains appearance, scales the established 18×12 de
   );
   expect(prepared.flow).toMatchObject({
     appearance,
-    columns: 18,
-    rows: 12,
+    grid: { columns: 20, rows: 14 },
     arrowColor: [1, 36 / 255, 0, 1],
     tracerColor: [56 / 255, 200 / 255, 170 / 255, 1],
   });

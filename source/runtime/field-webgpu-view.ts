@@ -119,6 +119,26 @@ function selection(ref: FieldRef): { selection: FieldSelectionShape; referencePh
   return { selection: { kind: 'complex', output: 'amplitude' } };
 }
 
+type ArrowGrid = Readonly<{ columns: number; rows: number; stride: readonly [number, number] }>;
+/** Arrows sit on absolute multiples of a world stride. A fixed quantum keeps a zoom step from moving them, and is
+ * fine enough that the stride stays within about a pixel of the old on-screen pitch. */
+const ARROW_STRIDE_QUANTUM = 1 / 256;
+function arrowGrid(
+  pitchCss: readonly [number, number],
+  raster: ViewRaster,
+  pixelsPerWorld: number,
+): ArrowGrid {
+  const stride = pitchCss.map(
+    (pitch) =>
+      Math.max(1, Math.round(pitch / (ARROW_STRIDE_QUANTUM * pixelsPerWorld))) * ARROW_STRIDE_QUANTUM,
+  ) as [number, number];
+  return {
+    columns: Math.ceil(raster.cssWidth / (stride[0] * pixelsPerWorld)) + 1,
+    rows: Math.ceil(raster.cssHeight / (stride[1] * pixelsPerWorld)) + 1,
+    stride,
+  };
+}
+
 /** Pure planning only; reads metadata and authored controls, never GPU sample data. */
 export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest) {
   const budget = fieldContourBudget(root.lattice.nx, root.lattice.ny);
@@ -146,14 +166,14 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     | Readonly<{
         appearance: FlowAppearance;
         tracers?: FlowWebGpuTracerSpan;
-        columns: number;
-        rows: number;
+        grid: ArrowGrid;
         tracerRadius: number;
         arrowColor: readonly [number, number, number, number];
         tracerColor: readonly [number, number, number, number];
       }>
     | undefined;
-  let gradient: Readonly<{ columns: number; rows: number }> | undefined;
+  let gradient: Readonly<{ grid: ArrowGrid }> | undefined;
+  const pixelsPerWorld = createViewTransform(request.camera, request.raster).pixelsPerWorld;
   if (request.flow) {
     if (output.kind !== 'vector' || root.kind !== FIELD_GPU_SAMPLE_ABI.vectorKind) {
       throw Error('Flow arrows/tracers require a native velocity output');
@@ -206,8 +226,11 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     flow = {
       appearance,
       ...(tracers ? { tracers } : {}),
-      columns,
-      rows,
+      grid: arrowGrid(
+        [request.raster.cssWidth / columns, request.raster.cssHeight / rows],
+        request.raster,
+        pixelsPerWorld,
+      ),
       tracerRadius: float(appearance.tracerRadiusCss),
       arrowColor: rgba(appearance.arrowColor),
       tracerColor: rgba(appearance.tracerColor),
@@ -236,10 +259,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     // Counts only set instances, so a large window widens the spacing to stay near 4096 glyphs.
     const { cssWidth, cssHeight } = request.raster;
     const fit = Math.max(1, Math.sqrt((cssWidth * cssHeight) / (spacing * spacing * 4096)));
-    gradient = {
-      columns: Math.max(1, Math.ceil(cssWidth / (spacing * fit))),
-      rows: Math.max(1, Math.ceil(cssHeight / (spacing * fit))),
-    };
+    const pitch = (size: number) => size / Math.max(1, Math.ceil(size / (spacing * fit)));
+    gradient = { grid: arrowGrid([pitch(cssWidth), pitch(cssHeight)], request.raster, pixelsPerWorld) };
   }
   const policy = request.scalarPolicy;
   const numericOutput = policy?.output ?? (output.kind === 'scalar' ? output : undefined);
@@ -784,7 +805,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       });
       flowLayout = createBindGroupLayout(shared.device, {
         entries: [
-          bind.uniform(0, 'vertex|fragment', { minBindingSize: 64 }),
+          bind.uniform(0, 'vertex|fragment', { minBindingSize: 80 }),
           bind.readonlyStorage(1, 'vertex', { minBindingSize: 16 }),
         ],
       });
@@ -862,7 +883,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       sampling = buffer(64, ['uniform', 'copy_dst']);
       numeric = buffer(64, ['uniform', 'copy_dst']);
       palette = buffer(8192, ['storage', 'copy_dst']);
-      flowUniform = buffer(64, ['uniform', 'copy_dst']);
+      flowUniform = buffer(80, ['uniform', 'copy_dst']);
       emptyStorage = buffer(16, ['storage', 'copy_dst']);
       emptyFlowGroup = gpu.createBindGroup({
         layout: flowLayout,
@@ -1000,13 +1021,13 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         gpu.queue.writeBuffer(sampling, 0, prepared.sampling.uniformWords);
         gpu.queue.writeBuffer(numeric, 0, prepared.numericSampling.uniformWords);
         const flow = prepared.flow;
-        const flowUniformWords = new ArrayBuffer(64),
+        const flowUniformWords = new ArrayBuffer(80),
           flowU = new Uint32Array(flowUniformWords),
           flowF = new Float32Array(flowUniformWords);
         const gradient = prepared.gradient;
         flowU.set([
-          flow?.columns ?? gradient?.columns ?? 1,
-          flow?.rows ?? gradient?.rows ?? 1,
+          (flow ?? gradient)?.grid.columns ?? 1,
+          (flow ?? gradient)?.grid.rows ?? 1,
           flow?.tracers?.count ?? 0,
           gradient ? 1 : 0,
         ]);
@@ -1015,6 +1036,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         flowF[7] = gradient ? 1.25 : 1.1;
         flowF.set(flow?.arrowColor ?? (gradient ? [245 / 255, 248 / 255, 1, 0.7] : [0, 0, 0, 0]), 8);
         flowF.set(flow?.tracerColor ?? [0, 0, 0, 0], 12);
+        flowF.set((flow ?? gradient)?.grid.stride ?? [1, 1], 16);
         gpu.queue.writeBuffer(flowUniform, 0, flowUniformWords);
         const common = gpu.createBindGroup({
           layout: commonLayout,
@@ -1201,11 +1223,11 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             pass.setBindGroup(0, common);
             if (prepared.gradient) {
               pass.setPipeline(flowArrows);
-              pass.draw(6, prepared.gradient.columns * prepared.gradient.rows);
+              pass.draw(6, prepared.gradient.grid.columns * prepared.gradient.grid.rows);
             }
             if (drawFlowArrows) {
               pass.setPipeline(flowArrows);
-              pass.draw(6, flow!.columns * flow!.rows);
+              pass.draw(6, flow!.grid.columns * flow!.grid.rows);
             }
             if (drawFlowTracers) {
               pass.setPipeline(flowTracers);

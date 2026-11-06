@@ -466,7 +466,7 @@ export function CanvasStage({
               pointerWorld = viewCssToWorld(surfaceView, css),
               initialAngle = Math.atan2(pointerWorld.y - centerWorld.y, pointerWorld.x - centerWorld.x),
               targetSize = spatialPlan.targets[0].authoredFrame.size;
-            controller.beginPropertyGesture('canvas-spatial-transform');
+            controller.beginPropertyGesture('canvas-spatial-transform', 'Move');
             onIntent();
             const active: SpatialCanvasGesture = {
               kind: 'spatial',

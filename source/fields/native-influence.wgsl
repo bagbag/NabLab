@@ -208,11 +208,14 @@ fn ni_vortex(p: vec2<f32>, preparedWavePhase: f32, softness: f32) -> f32 {
   return envelope*(0.35+0.65*ni_cos(3.0*angle+6.0*length(p)-preparedWavePhase));
 }
 fn ni_wall(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
-  let d = vec2<f32>(p.x-clamp(p.x,-2.2,2.2),p.y);
+  // Sways by 0.25*sin(0.2*t) about its aimed angle; keep in step with wallWobble in field.ts.
+  let dir = ni_sincos(0.25*ni_sin(0.2*sceneTime));
+  let axis = vec2<f32>(dir.y,dir.x);
+  let d = p-axis*clamp(dot(p,axis),-2.2,2.2);
   return exp(-dot(d,d)/0.1225);
 }
 fn ni_noiseBlob(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
   let envelope = exp(-dot(p,p));
   if (envelope == 0.0) { return 0.0; }
-  return envelope*(0.2+0.8*ni_coherent(3.0*p,sceneTime,2u));
+  return envelope*(0.2+0.8*ni_coherent(3.0*p+vec2<f32>(0.3,0.17)*sceneTime,sceneTime,2u));
 }

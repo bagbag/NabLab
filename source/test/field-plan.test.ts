@@ -146,8 +146,8 @@ describe('production mixed field plan', () => {
       plan(doc, [{ ref: scalarRef('$painted'), lattice: squareLattice(17) }], 'living', refs),
     ).toThrow(/outside.*living/);
   });
-  it('lowers all 23 existing converted scenes into one validated scalar program shape', () => {
-    expect(scenePresets).toHaveLength(23);
+  it('lowers all 26 existing converted scenes into one validated scalar program shape', () => {
+    expect(scenePresets).toHaveLength(26);
     for (const scene of scenePresets) {
       const converted = convertSceneDefinition(createScene(scene.id, 123));
       const refs = refsFor(converted.root.id),

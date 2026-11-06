@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
-import { measuredViewRaster } from '../model/view-transform';
+import { measuredViewRaster, type ViewPoint } from '../model/view-transform';
 
 export type SourceMarker = Readonly<{
   id: string;
@@ -9,6 +9,10 @@ export type SourceMarker = Readonly<{
   color: string;
   selected: boolean;
   label: string;
+  /** Source type mark drawn before the number; charges and walls have none. */
+  glyph?: string;
+  /** A wall's two ends in CSS pixels, drawn as a dashed segment. */
+  wall?: readonly [ViewPoint, ViewPoint];
 }>;
 export type SourceMarkerOverlayProps = Readonly<{
   markers: readonly SourceMarker[];
@@ -54,6 +58,16 @@ export function SourceMarkerOverlay({
       if (!Number.isFinite(marker.x) || !Number.isFinite(marker.y)) {
         continue;
       }
+      if (marker.wall) {
+        context.beginPath();
+        context.setLineDash([4, 4]);
+        context.moveTo(marker.wall[0].x, marker.wall[0].y);
+        context.lineTo(marker.wall[1].x, marker.wall[1].y);
+        context.strokeStyle = marker.color;
+        context.lineWidth = 2;
+        context.stroke();
+        context.setLineDash([]);
+      }
       context.beginPath();
       context.arc(marker.x, marker.y, 11, 0, Math.PI * 2);
       context.fillStyle = marker.color;
@@ -64,7 +78,7 @@ export function SourceMarkerOverlay({
       const rgb = parseInt(marker.color.slice(1), 16);
       context.fillStyle =
         (rgb >> 16) * 0.299 + ((rgb >> 8) & 255) * 0.587 + (rgb & 255) * 0.114 > 145 ? '#101725' : '#fff';
-      context.fillText(marker.label, marker.x, marker.y + 4);
+      context.fillText((marker.glyph ?? '') + marker.label, marker.x, marker.y + 4);
     }
     context.restore();
   }, [markers, cssWidth, cssHeight, dpr, raster.width, raster.height]);

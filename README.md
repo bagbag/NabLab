@@ -231,10 +231,11 @@ scene and pauses playback. Correct the code, then resume.
 
 ## Scenes, motion and field composition
 
-Twenty-three curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
-experiments, holes, seeded random shapes, vortex, flow garden, four signed-charge experiments, Contour Lab and
-a compressed solar system. Only the Soft shapes scene was removed; all its native shape functions remain
-available.
+Twenty-six curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
+experiments, holes, seeded random shapes, vortex, Whirlpool, Walls, Nebula, flow garden, four signed-charge
+experiments, Contour Lab and a compressed solar system. Whirlpool, Walls and Nebula show the sink, vortex,
+wall and noise blob source types. Only the Soft shapes scene was removed; all its native shape functions
+remain available.
 
 Loading/resetting a scene restores its sources, time, combination, threshold policy, motion settings, palette,
 shading, layers, playback, selection and camera together. Most scenes preserve the user's sample preference.
@@ -282,8 +283,12 @@ they stand for, scaled by Brightness like the picture but without Bloom's glow (
 phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette with
 Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom
 JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to
--0.3), Wall (a rotatable capsule ridge) and Noise blob (a Gaussian envelope modulating coherent noise) sit
-under Shapes.
+-0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and
+Noise blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time)
+sit under Shapes. Both stand still when paused. In Edit, a row of five buttons beside Add source (Charge,
+Sink, Vortex, Wall, Noise blob) chooses the type the next source is added as. Markers show ↓ for a sink, ↻ for
+a vortex and ~ for a noise blob before the number, and a wall gets a dashed line along its length. Tracers do
+not yet swirl around vortex sources.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope
@@ -310,9 +315,9 @@ not shape it.
 
 Mode switching retains painted values, sample count, threshold, selected cell and undo history, and retains
 the living scene. Paint grid points with the chosen brush value. Undo restores a whole stroke via the button
-or Ctrl/⌘ Z outside inputs; up to 100 strokes are retained. Changing painted resolution interpolates values
-and clears history. Reset/pattern changes replace the field and clear history. State is held in memory and is
-not saved across reloads.
+or Ctrl/⌘ Z outside inputs, and the message names the step ("Undo: Paint stroke"); up to 100 strokes are
+retained. Changing painted resolution interpolates values and clears history. Reset/pattern changes replace
+the field and clear history. State is held in memory and is not saved across reloads.
 
 Overlapping live edits compose in one desired scene. Sampling and scene metadata commit atomically; stale
 responses cannot overwrite newer edits. Failed requests preserve the last valid scene. Dragging coalesces

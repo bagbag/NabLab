@@ -1,8 +1,11 @@
 import { sourceColorHex } from '../colors';
+import { wallWobble } from '../field';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { SourceMarker } from './source-marker-overlay';
+
+const sourceGlyphs: Readonly<Record<string, string>> = { sink: '↓', vortex: '↻', noiseBlob: '~' };
 
 /** Parent owns active mode and layer visibility; geometry uses accepted runtime poses. */
 export function planSourceMarkers(
@@ -27,13 +30,28 @@ export function planSourceMarkers(
       ordinal++;
       if (enabled) {
         const frame = frames.get(node.id)!;
-        markers.push({
+        const formula = node.producer.kind === 'influence' ? node.producer.formula : undefined;
+        const marker: SourceMarker = {
           id: node.id,
           ...viewWorldToCss(view, { x: frame.x, y: frame.y }),
           color: sourceColorHex(node),
           selected: covered,
           label: String(ordinal),
-        });
+          ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
+        };
+        if (formula === 'wall') {
+          // Same segment as the field: half-length 2.2 sizes, aimed by the frame plus the wobble.
+          const angle = frame.rotation + wallWobble(state.time),
+            reach = 2.2 * frame.size;
+          const end = (sign: number) =>
+            viewWorldToCss(view, {
+              x: frame.x + sign * reach * Math.cos(angle),
+              y: frame.y + sign * reach * Math.sin(angle),
+            });
+          markers.push({ ...marker, wall: [end(-1), end(1)] });
+        } else {
+          markers.push(marker);
+        }
       }
     }
   };
