@@ -8,7 +8,7 @@ const descriptor: FieldOutputDescriptor = {
   ref: { object: 'field', kind: 'scalar', output: 'value' },
   units: 'dimensionless',
   evaluation: 'analytic',
-  lattice: { id: 7, h: 1 / (17 - 1) },
+  lattice: { id: 7, h: 1 / 16 },
   reconstruction: { kind: 'component-bilinear', components: 1 },
   outside: 'unavailable',
   validity: 'finite',

@@ -4,6 +4,7 @@ import { initialMainRecipe, MainController } from '../app/main-controller';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
+import { decodeExplorerRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { remixFieldDocument } from '../model/field-remix';
 import {
   defaultScalarOutputPolicy,
@@ -58,6 +59,7 @@ const boundary = vi.hoisted(() => ({
   editPolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
   holdEdit: undefined as Promise<void> | undefined,
   holdAdvance: undefined as Promise<void> | undefined,
+  updateMs: 1,
   rejectReplacement: false,
   holdReplacement: undefined as Promise<void> | undefined,
   rejectEdit: false,
@@ -106,7 +108,7 @@ function committed(): FieldSessionCommit {
     poses: boundary.poses,
     outputs: outputs(boundary.workspace!),
     diagnostics: {
-      updateMs: 1,
+      updateMs: boundary.updateMs,
       inputUploadBytes: 0,
       parameterUploadBytes: 0,
       readbackBytes: 16,
@@ -324,6 +326,7 @@ beforeEach(() => {
   boundary.editPolicyUpdates.length = 0;
   boundary.holdEdit = undefined;
   boundary.holdAdvance = undefined;
+  boundary.updateMs = 1;
   boundary.rejectReplacement = false;
   boundary.holdReplacement = undefined;
   boundary.rejectEdit = false;
@@ -359,19 +362,6 @@ function primaryScalarOutput(controller: MainController): FieldRef<ScalarSelecti
     throw Error('Expected a scalar primary output in this policy test');
   }
   return primary.output;
-}
-async function setupRecipeSnapshot() {
-  const controller = await setup();
-  const output = primaryScalarOutput(controller),
-    key = fieldRefKey(output);
-  controller.setWorkspace({
-    ...controller.workspace.value,
-    scalarPolicies: controller.workspace.value.scalarPolicies.map((policy) =>
-      fieldRefKey(policy.output) === key ? policy : { ...policy, autoThreshold: true, rangeMode: 'auto' },
-    ),
-  });
-  await idle();
-  return controller;
 }
 function scalarControls(
   output: FieldRef,
@@ -411,6 +401,63 @@ test('view-only acknowledgements retain the field update timing', async () => {
   expect(boundary.workspaceCalls).toBeGreaterThan(0);
   expect(controller.committed.value?.generation).toEqual(field.generation);
   expect(controller.committed.value?.diagnostics.updateMs).toBe(field.diagnostics.updateMs);
+});
+
+test('FPS and update time average the last 2 seconds of commits', async () => {
+  const controller = await setup();
+  let clock = 100_000;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  const run = async (commits: number, stepMs: number, updateMs: (commit: number) => number) => {
+    for (let commit = 0; commit < commits; commit++) {
+      clock += stepMs;
+      boundary.updateMs = updateMs(commit);
+      controller.handle({ kind: 'step' });
+      await idle();
+    }
+  };
+  try {
+    await run(25, 100, () => 5);
+    expect(controller.fps.value).toBeCloseTo(10);
+    expect(controller.updateMs.value).toBeCloseTo(5);
+    // A clock moving in whole milliseconds reads 0 or 1 per update; the average reads what's true. The earlier
+    // faster commits have left the window.
+    await run(13, 200, (commit) => commit % 2);
+    expect(controller.fps.value).toBeCloseTo(5);
+    expect(controller.updateMs.value).toBeCloseTo(0.5, 1);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test('a frame clock at the tick rate advances one tick per frame, and speed still sets the rate', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'playing', value: true });
+  controller.handle({ kind: 'speed', value: 1 });
+  await idle();
+  // Firefox's frame times at 60 Hz, which sit just under 1/60 s and used to land 0, 2, 1 ticks per frame.
+  const frameMs = [16.66, 16.66, 16.68];
+  let now = 1000;
+  controller.pulse(now);
+  await idle();
+  const perFrame: number[] = [];
+  for (let frame = 0; frame < 30; frame++) {
+    const before = boundary.tick;
+    now += frameMs[frame % 3];
+    controller.pulse(now);
+    await idle();
+    perFrame.push(boundary.tick - before);
+  }
+  expect(perFrame).toEqual(Array.from({ length: 30 }, () => 1));
+
+  controller.handle({ kind: 'speed', value: 0.5 });
+  await idle();
+  const before = boundary.tick;
+  for (let frame = 0; frame < 120; frame++) {
+    now += frameMs[frame % 3];
+    controller.pulse(now);
+    await idle();
+  }
+  expect(Math.abs(boundary.tick - before - 60)).toBeLessThanOrEqual(1);
 });
 
 test('retained inspected cell refreshes after a field step', async () => {
@@ -533,210 +580,219 @@ test('fatal session notification disables further commands while keeping the acc
   expect(controller.error.value).toBe('Worker crashed');
 });
 
-test('scalar policy revisions distinguish Auto freeze from explicit same-value threshold intent', async () => {
-  const controller = await setup();
+function policyOf(controller: MainController, output: FieldRef<ScalarSelection>) {
+  return controller.workspace.value.scalarPolicies.find(
+    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+  )!;
+}
+
+test('dragging Threshold under Auto freezes level and range at what is shown, and sends both', async () => {
+  const controller = await setup(true);
   const output = primaryScalarOutput(controller);
-  const policy = () =>
-    controller.workspace.value.scalarPolicies.find(
-      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-    )!;
-  controller.handle({ kind: 'scalar-policy', policy: { ...policy(), autoThreshold: true } });
+  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold(output, 0.8);
   await idle();
-  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 1 }]);
+  expect(policyOf(controller, output)).toMatchObject({
+    threshold: 0.8,
+    bounds: { min: -2, max: 2 },
+    rangeMode: 'manual',
+    autoThreshold: false,
+  });
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
+    { output, revision: 1, threshold: 0.8, bounds: { min: -2, max: 2 } },
+  ]);
 
-  controller.setScalarThreshold(output, policy().threshold);
+  // Once the GPU has it, later moves of the frozen range send the level alone.
+  scalarControls(output, 2, 1, { threshold: 0.8, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold(output, 0.9);
   await idle();
-  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 2, threshold: 0.5 }]);
-  expect(policy().threshold).toBe(0.5);
-  expect(policy().autoThreshold).toBe(false);
-
-  controller.setScalarThreshold(output, policy().threshold);
-  await idle();
-  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 3, threshold: 0.5 }]);
-
-  scalarControls(output, 7, 3, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  expect(
-    controller.displayWorkspace.scalarPolicies.find((candidate) => candidate.output.object === output.object)
-      ?.threshold,
-  ).toBe(0.73);
-  expect(policy().threshold).toBe(0.5);
-  controller.handle({ kind: 'zoom', value: 1.5 });
-  await idle();
-  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([]);
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 2, threshold: 0.9 }]);
 });
 
-test('freezing a captured Auto value sends only a revision and keeps recipe settings requested', async () => {
+test('typing a bound keeps Auto level, so the level is not sent', async () => {
+  const controller = await setup(true);
+  const output = primaryScalarOutput(controller);
+  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarBounds(output, { min: -1, max: 0.5 });
+  await idle();
+  expect(policyOf(controller, output)).toMatchObject({
+    threshold: 0.5,
+    bounds: { min: -1, max: 0.5 },
+    rangeMode: 'manual',
+    autoThreshold: true,
+  });
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
+    { output, revision: 1, bounds: { min: -1, max: 0.5 } },
+  ]);
+});
+
+test('unticking Auto level holds the shown value and ticking resumes level and range', async () => {
   const controller = await setup(true);
   const output = primaryScalarOutput(controller);
   scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   const shown = controller.displayWorkspace.scalarPolicies.find(
     (candidate) => candidate.output.object === output.object,
   )!;
-  controller.handle({ kind: 'scalar-policy', policy: { ...shown, autoThreshold: false } });
-  await idle();
-  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 1 }]);
-  expect(
-    controller.workspace.value.scalarPolicies.find((candidate) => candidate.output.object === output.object)
-      ?.threshold,
-  ).toBe(0.5);
-});
-
-test('recipe snapshots wait for matching frozen controls and serialize only captured channels', async () => {
-  const controller = await setupRecipeSnapshot();
-  const output = primaryScalarOutput(controller);
-  const requested = controller.workspace.value.scalarPolicies.find(
-    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-  )!;
-  let settled = false;
-  const snapshot = controller.snapshotForRecipe().then((value) => {
-    settled = true;
-    return value;
-  });
-  await Promise.resolve();
-  expect(settled).toBe(false);
-
-  scalarControls(output, 20, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  const captured = await snapshot;
-  const serialized = captured.workspace.scalarPolicies.find(
-    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-  )!;
-  expect(serialized).toMatchObject({ threshold: 0.73, bounds: { min: -2, max: 2 }, autoThreshold: false });
-  expect(
-    controller.workspace.value.scalarPolicies.find(
-      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-    ),
-  ).toEqual(requested);
-});
-
-test('recipe snapshots keep authored controls for frozen inactive outputs that never ran', async () => {
-  const controller = await setup(),
-    living = primaryScalarOutput(controller);
-  const painted = controller.workspace.value.scalarPolicies.find(
-    (policy) => policy.output.object === '$painted',
-  )!;
-  const snapshot = controller.snapshotForRecipe();
-  scalarControls(living, 1, 0);
-  const captured = await snapshot;
-  expect(captured.workspace.scalarPolicies.find((policy) => policy.output.object === '$painted')).toEqual(
-    painted,
-  );
-});
-
-test('recipe snapshots use retained captured controls after a frozen output goes inactive', async () => {
-  const controller = await setup(),
-    living = primaryScalarOutput(controller);
-  const painted = controller.workspace.value.scalarPolicies.find(
-    (policy) => policy.output.object === '$painted',
-  )!;
-  scalarControls(living, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  controller.setWorkspace({
-    ...controller.workspace.value,
-    experiments: { ...controller.workspace.value.experiments, active: 'painted' },
+  controller.handle({
+    kind: 'scalar-policy',
+    policy: { ...shown, autoThreshold: false, rangeMode: 'manual' },
   });
   await idle();
-  const paintedOutput = controller.workspace.value.modes.painted.primary;
-  if (paintedOutput.kind !== 'scalar') {
-    throw Error('Expected Paint scalar output');
-  }
-  scalarControls(paintedOutput.output, 1, 0, { threshold: 0.41, bounds: { min: -3, max: 3 }, step: 0.01 });
-  controller.setWorkspace({
-    ...controller.workspace.value,
-    experiments: { ...controller.workspace.value.experiments, active: 'living' },
+  expect(policyOf(controller, output)).toMatchObject({ threshold: 0.73, bounds: { min: -2, max: 2 } });
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
+    { output, revision: 1, threshold: 0.73, bounds: { min: -2, max: 2 } },
+  ]);
+
+  scalarControls(output, 2, 1, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.handle({
+    kind: 'scalar-policy',
+    policy: { ...policyOf(controller, output), autoThreshold: true, rangeMode: 'auto' },
   });
   await idle();
-
-  const snapshot = await controller.snapshotForRecipe();
-  expect(
-    snapshot.workspace.scalarPolicies.find((policy) => policy.output.object === painted.output.object),
-  ).toMatchObject({
-    threshold: 0.41,
-    bounds: { min: -3, max: 3 },
-  });
+  expect(policyOf(controller, output)).toMatchObject({ autoThreshold: true, rangeMode: 'auto' });
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 2 }]);
 });
 
-test('a pending frozen-control receipt remains usable after its output becomes inactive', async () => {
-  const controller = await setup(),
-    living = primaryScalarOutput(controller);
-  scalarControls(living, 1, 0);
-  controller.setWorkspace({
-    ...controller.workspace.value,
-    experiments: { ...controller.workspace.value.experiments, active: 'painted' },
-  });
-  await idle();
-  const paintedOutput = controller.workspace.value.modes.painted.primary;
-  if (paintedOutput.kind !== 'scalar') {
-    throw Error('Expected Paint scalar output');
-  }
-  const generation = controller.committed.value!.generation,
-    latticeId = controller.committed.value!.outputs.find(
-      ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(paintedOutput.output),
-    )!.descriptor.lattice.id;
-  controller.setWorkspace({
-    ...controller.workspace.value,
-    experiments: { ...controller.workspace.value.experiments, active: 'living' },
-  });
-  await idle();
-  const snapshot = controller.snapshotForRecipe();
-  scalarControls(
-    paintedOutput.output,
-    1,
-    0,
-    { threshold: 0.41, bounds: { min: -3, max: 3 }, step: 0.01 },
-    generation,
-    latticeId,
-  );
-  const captured = await snapshot;
-  expect(
-    captured.workspace.scalarPolicies.find((policy) => policy.output.object === paintedOutput.output.object),
-  ).toMatchObject({
-    threshold: 0.41,
-    bounds: { min: -3, max: 3 },
-  });
-});
-
-test('recipe snapshots preserve requested controls for policies that remain Auto', async () => {
+test('ticking Auto level before the GPU has read a drag leaves no stale level to draw', async () => {
   const controller = await setup(true);
-  const requested = structuredClone(controller.workspace.value);
-  const snapshot = await controller.snapshotForRecipe();
-  expect(snapshot.workspace).toEqual(requested);
+  const output = primaryScalarOutput(controller);
+  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold(output, 0.8);
+  controller.handle({
+    kind: 'scalar-policy',
+    policy: { ...policyOf(controller, output), autoThreshold: true, rangeMode: 'auto' },
+  });
+  await idle();
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 2 }]);
 });
 
-test('recipe snapshot barrier rejects when document or workspace intent changes', async () => {
-  const controller = await setupRecipeSnapshot();
-  const pending = controller.snapshotForRecipe();
-  await Promise.resolve();
-  controller.handle({ kind: 'zoom', value: 2 });
-  await expect(pending).rejects.toThrow('Recipe changed while waiting for captured scalar controls');
+test('a recipe saved after unticking at a read holds the shown level and range', async () => {
+  const controller = await setup(true);
+  const output = primaryScalarOutput(controller);
+  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  const shown = controller.displayWorkspace.scalarPolicies.find(
+    (candidate) => fieldRefKey(candidate.output) === fieldRefKey(output),
+  )!;
+  controller.handle({
+    kind: 'scalar-policy',
+    policy: { ...shown, autoThreshold: false, rangeMode: 'manual' },
+  });
+  const snapshot = controller.snapshotForRecipe();
+  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+  if (decoded.kind !== 'field-v2') {
+    throw Error('Expected a field-v2 recipe');
+  }
+  expect(
+    decoded.workspace.scalarPolicies.find((policy) => fieldRefKey(policy.output) === fieldRefKey(output)),
+  ).toMatchObject({
+    threshold: 0.73,
+    bounds: { min: -2, max: 2 },
+    autoThreshold: false,
+    rangeMode: 'manual',
+  });
 });
 
-test('Save after a known controls-read failure rejects and a fresh receipt permits export again', async () => {
-  const controller = await setup(),
-    output = primaryScalarOutput(controller);
-  const commit = controller.committed.value!;
-  const descriptor = commit.outputs.find(
-    (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
-  )!.descriptor;
-  boundary.onEvent?.({
-    kind: 'scalar-controls-error',
-    identity: {
-      generation: commit.generation,
-      time: commit.time,
-      output,
-      latticeId: descriptor.lattice.id,
-      policyRevision: 0,
-    },
-    revision: 1,
-    failure: { code: 'observation', message: 'Controls map failed' },
+test('a typed bound keeps its exact value through a later drag', async () => {
+  const controller = await setup(true);
+  const output = primaryScalarOutput(controller);
+  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarBounds(output, { min: -2, max: 2.1 });
+  await idle();
+  scalarControls(output, 2, 1, { threshold: 0.73, bounds: { min: -2, max: 2.0999999046325684 }, step: 0.01 });
+  controller.setScalarThreshold(output, 0.5);
+  expect(policyOf(controller, output).bounds).toEqual({ min: -2, max: 2.1 });
+});
+
+test('the Observed statistics hold through a Threshold drag', async () => {
+  const controller = await setup(true);
+  const output = primaryScalarOutput(controller);
+  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold(output, 0.8);
+  expect(controller.getDisplayControls(output)?.statistics.available).toBe(true);
+  // The read from before the drag is still held, and the dock shows the dragged value, not its level.
+  expect(
+    controller.displayWorkspace.scalarPolicies.find(
+      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+    )!.threshold,
+  ).toBe(0.8);
+});
+
+test('an old recipe with Auto range and a fixed level shows the level the range clamped', async () => {
+  const controller = await setup(true);
+  const output = primaryScalarOutput(controller);
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    scalarPolicies: controller.workspace.value.scalarPolicies.map((policy) => ({
+      ...policy,
+      rangeMode: 'auto' as const,
+      autoThreshold: false,
+      threshold: 2,
+    })),
   });
-  let failure: string | undefined;
-  void controller.snapshotForRecipe().catch((error: Error) => {
-    failure = error.message;
+  await idle();
+  scalarControls(output, 2, 1, { threshold: 1.2, bounds: { min: 0, max: 1.2 }, step: 0.01 });
+  expect(
+    controller.displayWorkspace.scalarPolicies.find(
+      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
+    )!.threshold,
+  ).toBe(1.2);
+});
+
+test('saving during a scene load writes the scene being loaded, whole', async () => {
+  const controller = await setup(true);
+  let release!: () => void;
+  boundary.holdReplacement = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  await vi.waitFor(() => expect(failure).toContain('Controls map failed'));
-  scalarControls(output, 2, 0);
-  await expect(controller.snapshotForRecipe()).resolves.toMatchObject({
-    document: controller.document.value,
+  controller.handle({ kind: 'scene', id: 'contour-lab' });
+  const snapshot = controller.snapshotForRecipe();
+  expect(snapshot.workspace.modes.living.provenance).toMatchObject({ id: 'contour-lab' });
+  expect(snapshot.document).not.toBe(controller.document.value);
+  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+  expect(decoded.kind).toBe('field-v2');
+  release();
+  await idle();
+  expect(controller.document.value).toBe(snapshot.document);
+});
+
+test('a Threshold edit made during a scene load is sent once it lands', async () => {
+  const controller = await setup(true);
+  const output = primaryScalarOutput(controller);
+  let release!: () => void;
+  boundary.holdReplacement = new Promise<void>((resolve) => {
+    release = resolve;
   });
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  controller.setScalarThreshold(output, 0.8123);
+  release();
+  await idle();
+  expect(boundary.workspacePolicyUpdates.flat()).toContainEqual(
+    expect.objectContaining({ threshold: 0.8123 }),
+  );
+});
+
+test('Contour Lab starts with a fixed range, not Auto range beside a fixed level', () => {
+  const lab = initialMainRecipe('contour-lab', 1).workspace.scalarPolicies.find(
+    (policy) => policy.bounds.max === 2.6,
+  );
+  expect(lab).toMatchObject({ autoThreshold: false, rangeMode: 'manual', bounds: { min: 0, max: 2.6 } });
+});
+
+test('an old Auto range with a fixed level still loads and saves unchanged', async () => {
+  const controller = await setup(true);
+  const output = primaryScalarOutput(controller);
+  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold(output, 0.8);
+  const old = { ...policyOf(controller, output), rangeMode: 'auto' as const, autoThreshold: false };
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    scalarPolicies: controller.workspace.value.scalarPolicies.map((policy) =>
+      fieldRefKey(policy.output) === fieldRefKey(output) ? old : policy,
+    ),
+  });
+  await idle();
+  expect(policyOf(controller, output)).toEqual(old);
+  expect(controller.snapshotForRecipe().workspace.scalarPolicies).toContainEqual(old);
 });
 
 test('an unacknowledged scalar policy snapshot also accompanies field edit commands', async () => {
@@ -815,7 +871,7 @@ test('late scalar-control captures cannot replace a newer policy or camera inten
   await idle();
   expect(boundary.workspacePolicyUpdates.slice(-2)).toEqual([
     [{ output, revision: 1, threshold: 0.9 }],
-    [{ output, revision: 2, threshold: 0.9 }],
+    [{ output, revision: 2 }],
   ]);
   const generation = controller.committed.value!.generation;
   scalarControls(output, 9, 1, undefined, { ...generation, document: generation.document - 1 });
@@ -833,7 +889,7 @@ test('late scalar-control captures cannot replace a newer policy or camera inten
 });
 
 test('a delayed scalar-control capture from an earlier accepted tick remains eligible', async () => {
-  const controller = await setup();
+  const controller = await setup(true);
   const output = primaryScalarOutput(controller);
   const capturedGeneration = controller.committed.value!.generation;
   controller.handle({ kind: 'step' });
@@ -849,7 +905,7 @@ test('a delayed scalar-control capture from an earlier accepted tick remains eli
   );
 
   expect(controller.effectiveControls.value.has(fieldRefKey(output))).toBe(true);
-  expect(controller.getEffectiveControls(output)?.identity.generation).toEqual(capturedGeneration);
+  expect(controller.getDisplayControls(output)?.identity.generation).toEqual(capturedGeneration);
   expect(
     controller.displayWorkspace.scalarPolicies.find(
       (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
@@ -870,8 +926,8 @@ test('scalar-control query revisions are monotonic per output when captures comp
   scalarControls(first, 100, 0);
   scalarControls(second, 99, 0);
 
-  expect(controller.getEffectiveControls(first)?.queryRevision).toBe(100);
-  expect(controller.getEffectiveControls(second)?.queryRevision).toBe(99);
+  expect(controller.getDisplayControls(first)?.queryRevision).toBe(100);
+  expect(controller.getDisplayControls(second)?.queryRevision).toBe(99);
 });
 
 test('painted pointer edits apply live and one scoped Undo restores the complete stroke without clock movement', async () => {
@@ -1536,11 +1592,7 @@ function gainEdit(value: number): readonly FieldEditOperation[] {
 }
 function spatialSizeEdit(value: number): readonly FieldEditOperation[] {
   return [
-    {
-      kind: 'patch-spatial-transform',
-      target: firstLivingSource().id,
-      patch: { frame: { size: value } },
-    },
+    { kind: 'patch-spatial-transform', target: firstLivingSource().id, patch: { frame: { size: value } } },
   ];
 }
 
@@ -2534,10 +2586,7 @@ test('accepted structural edits add a source, add a group with a child, and rest
   expect(sourceCommit.generation.tick).toBe(tick);
   const source = objectById(main.document.value.root, 'source-1');
   expect(objectById(main.document.value.root, 'source-2')).toBeDefined();
-  expect(source).toMatchObject({
-    kind: 'field',
-    producer: { kind: 'influence', formula: 'blob' },
-  });
+  expect(source).toMatchObject({ kind: 'field', producer: { kind: 'influence', formula: 'blob' } });
 
   await main.addGroup();
   const group = objectById(main.document.value.root, 'group-1');
@@ -2669,7 +2718,5 @@ test('structural acceptance retains a newer camera intent and dormant Painted hi
   await idle();
   expect(
     main.document.value.root.children.find((node) => node.id === main.workspace.value.experiments.painted),
-  ).toMatchObject({
-    producer: { kind: 'painted', values: [1, 0, 0, 1] },
-  });
+  ).toMatchObject({ producer: { kind: 'painted', values: [1, 0, 0, 1] } });
 });

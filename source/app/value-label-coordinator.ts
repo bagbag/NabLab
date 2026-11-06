@@ -42,13 +42,18 @@ export class ValueLabelCoordinator {
   readonly captureStamp = signal<FieldSessionObservationStamp | null>(null);
   private measure: ((text: string) => number) | undefined;
   private key: string | undefined;
+  /** Session, mode and output: what a held reading belongs to. A view change keeps it. */
+  private identity: string | undefined;
+  /** Last read values by world node; labels show the ones the current plan still has. */
+  private held = new Map<string, number>();
+  private plan: SampleValuePlan | undefined;
   private geometryRevision = 0;
   private frameKey: string | undefined;
   private inFlight: object | undefined;
   private refresh:
     | {
         plan: SampleValuePlan;
-        key: string;
+        identity: string;
         geometryRevision: number;
         policyRevision: number;
         output: FieldRef;
@@ -66,7 +71,18 @@ export class ValueLabelCoordinator {
     this.key = undefined;
     this.reconcile();
   }
+  private show() {
+    const { plan, held } = this;
+    this.labels.value =
+      plan?.positions.flatMap((position, index) => {
+        const value = held.get(String(plan.worldPoints[index]));
+        return value === undefined ? [] : [{ ...position, value }];
+      }) ?? [];
+  }
   private clear() {
+    this.identity = undefined;
+    this.held = new Map();
+    this.plan = undefined;
     this.key = undefined;
     this.frameKey = undefined;
     this.refresh = undefined;
@@ -129,12 +145,22 @@ export class ValueLabelCoordinator {
       output.descriptor,
       plan.geometryKey,
     ]);
+    const identity = JSON.stringify([
+      commit.generation.session,
+      workspace.experiments.active,
+      output.descriptor,
+    ]);
+    if (identity !== this.identity) {
+      this.identity = identity;
+      this.held = new Map();
+      this.captureStamp.value = null;
+    }
+    this.plan = plan;
     if (key !== this.key) {
       this.key = key;
       this.frameKey = undefined;
       this.geometryRevision++;
-      this.labels.value = [];
-      this.captureStamp.value = null;
+      this.show();
     }
     const policyRevision = host.policyRevision(output.descriptor.ref);
     const frameKey = JSON.stringify([commit.generation, key, policyRevision]);
@@ -143,7 +169,7 @@ export class ValueLabelCoordinator {
     }
     this.frameKey = frameKey;
     this.refresh = {
-      key,
+      identity,
       plan,
       output: output.descriptor.ref,
       latticeId: output.descriptor.lattice.id,
@@ -169,26 +195,25 @@ export class ValueLabelCoordinator {
         policyRevision: pending.policyRevision,
       });
       host.recordReadback('values', capture.readbackMs, capture.time);
-      if (host.disposed() || this.key !== pending.key || this.geometryRevision !== pending.geometryRevision) {
+      if (host.disposed() || this.identity !== pending.identity) {
         return;
       }
       if (capture.kind !== 'samples' || capture.samples.length !== pending.plan.points.length) {
         throw Error('Sample labels require one complete captured plan');
       }
-      this.labels.value = pending.plan.positions.flatMap((position, index) => {
-        const sample = capture.samples[index];
-        return sample.nativeValid && Number.isFinite(sample.components[0])
-          ? [{ ...position, value: sample.components[0] }]
-          : [];
-      });
+      this.held = new Map(
+        pending.plan.worldPoints.flatMap((point, index) => {
+          const sample = capture.samples[index];
+          return sample.nativeValid && Number.isFinite(sample.components[0])
+            ? [[String(point), sample.components[0]] as const]
+            : [];
+        }),
+      );
+      this.show();
       const { samples: _samples, ...stamp } = capture;
       this.captureStamp.value = stamp;
     } catch (error) {
-      if (
-        !host.disposed() &&
-        this.key === pending.key &&
-        this.geometryRevision === pending.geometryRevision
-      ) {
+      if (!host.disposed() && this.identity === pending.identity) {
         host.reportFailure(
           error instanceof Error ? error.message : String(error),
           'Sample values unavailable',

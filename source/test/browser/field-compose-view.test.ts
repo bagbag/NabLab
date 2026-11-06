@@ -165,6 +165,40 @@ test('dither brings a slow ramp close to its true value on average, and repeats 
   plain.forEach((byte, i) => expect(Math.abs(byte - dithered[i])).toBeLessThanOrEqual(1));
 });
 
+test('a plain look shows the palette at the field value within its dither, and Bloom on would not', async () => {
+  const { request, draw } = await setup();
+  const span = 0.3,
+    plain = (bloom?: boolean): FieldViewRequest => {
+      const input = request(true);
+      return {
+        ...input,
+        colorBounds: { min: 0, max: span },
+        look: { ...createLook('color-field'), ...(bloom === undefined ? {} : { bloom }) },
+      };
+    };
+  const transform = createViewTransform(plain().camera, plain().raster);
+  // The largest gap, over every pixel and channel, between the frame and the palette at the field's value.
+  const worst = (bytes: Uint8Array) => {
+    let gap = 0;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const world = viewCssToWorld(transform, { x: x + 0.5, y: y + 0.5 });
+        for (let channel = 0; channel < 3; channel++) {
+          gap = Math.max(
+            gap,
+            Math.abs(bytes[(y * size + x) * 4 + channel] - viridis(value(world.x, world.y) / span, channel)),
+          );
+        }
+      }
+    }
+    return gap;
+  };
+  // Dither moves a pixel by under one colour step; the rest of the allowance is the byte it rounds to.
+  expect(worst(await draw(plain()))).toBeLessThan(1.5);
+  expect(worst(await draw(plain(false)))).toBeLessThan(1.5);
+  expect(worst(await draw(plain(true)))).toBeGreaterThan(3);
+});
+
 test('one scene frame serves every draw until the raster changes', async () => {
   const { request, draw } = await setup();
   const allocations = () => renderer!.stats.composeSceneAllocations;
@@ -327,6 +361,98 @@ test.each(['field', 'marching-squares'] as const)(
     }
   },
 );
+
+// A heatmap with level rings and a threshold line, so every bloom setting has something to act on.
+const glowing = (input: FieldViewRequest, look: Partial<FieldViewRequest['look']>): FieldViewRequest => {
+  const base = lined(input, 'field', true);
+  return {
+    ...base,
+    // The blob reads 0.27 to 0.3 on screen: colors and rings go there.
+    colorBounds: { min: 0.26, max: 0.3 },
+    scalarPolicy: { ...base.scalarPolicy!, bounds: { min: 0.26, max: 0.3 } },
+    look: { ...base.look, shading: 'heatmap', levels: true, levelCount: 4, ...look },
+  };
+};
+const differing = (a: Uint8Array, b: Uint8Array) => a.reduce((n, byte, i) => n + (byte === b[i] ? 0 : 1), 0);
+
+test('each bloom setting changes the picture, and the defaults written out change nothing', async () => {
+  const { request, draw } = await setup();
+  const input = request(false);
+  const base = await draw(glowing(input, {}));
+  expect(
+    await draw(
+      glowing(input, {
+        bloomLine: 10,
+        bloomField: 0.3,
+        bloomThreshold: 0.1,
+        bloomSpread: 30,
+        bloomTint: '#ffffff',
+        bloomRings: 1,
+        brightness: 1,
+        brightnessAt: 'after',
+      }),
+    ),
+  ).toEqual(base);
+  const changes: Record<string, Partial<FieldViewRequest['look']>> = {
+    'line strength': { bloomLine: 0 },
+    'field strength': { bloomField: 1.5 },
+    threshold: { bloomThreshold: 0.6 },
+    spread: { bloomSpread: 6 },
+    tint: { bloomTint: '#ff0000' },
+    'level ring strength': { bloomRings: 0 },
+    'brightness after': { brightness: 0.5 },
+    'brightness before': { brightness: 0.5, brightnessAt: 'before' },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    expect(differing(await draw(glowing(input, change)), base), name).toBeGreaterThan(500);
+  }
+});
+
+test('a tinted glow adds only its own color, and brightness scales the picture', async () => {
+  const { request, draw } = await setup();
+  const input = request(false);
+  const base = await draw(glowing(input, {})),
+    off = await draw({ ...glowing(input, {}), look: { ...glowing(input, {}).look, bloom: false } }),
+    red = await draw(glowing(input, { bloomTint: '#ff0000' }));
+  let redGlow = 0;
+  for (let i = 0; i < base.length; i += 4) {
+    expect(red[i + 1]).toBe(off[i + 1]);
+    expect(red[i + 2]).toBe(off[i + 2]);
+    redGlow += red[i] - off[i];
+  }
+  expect(redGlow).toBeGreaterThan(1000);
+  const dim = await draw(glowing(input, { bloomLine: 0, bloomField: 0, brightness: 0.5 }));
+  const flat = await draw(glowing(input, { bloomLine: 0, bloomField: 0 }));
+  // Brightness still acts with Bloom off.
+  const dimOff = await draw(glowing(input, { bloom: false, brightness: 0.5 }));
+  expect(differing(dimOff, off)).toBeGreaterThan(1000);
+  const at = (y: number) => (y * size + size / 2) * 4 + 1;
+  for (const y of [40, 100, 160]) {
+    const expected = 255 * encode(decode(flat[at(y)] / 255) * 0.5);
+    expect(Math.abs(dim[at(y)] - expected)).toBeLessThan(2);
+  }
+});
+
+test('dragging a bloom setting compiles no pipeline', async () => {
+  const { request, draw } = await setup();
+  const input = request(false);
+  await draw(glowing(input, {}));
+  const gpu = context!.device.gpu;
+  let compiled = 0;
+  const create = gpu.createRenderPipelineAsync.bind(gpu);
+  gpu.createRenderPipelineAsync = ((...args: Parameters<typeof create>) => {
+    compiled++;
+    return create(...args);
+  }) as typeof create;
+  try {
+    for (const bloomLine of [2, 5, 8, 20]) {
+      await draw(glowing(input, { bloomLine, bloomSpread: 10 + bloomLine, brightness: 1 + bloomLine / 20 }));
+    }
+  } finally {
+    gpu.createRenderPipelineAsync = create;
+  }
+  expect(compiled).toBe(0);
+});
 
 test('the glow of a line keeps its size on screen at a higher device pixel ratio', async () => {
   const { request, draw } = await setup();

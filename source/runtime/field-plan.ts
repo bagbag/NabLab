@@ -256,7 +256,6 @@ export function prepareFieldScalarDiagnostics(
   rootIndex: number,
 ): FieldScalarDiagnosticMembership {
   assertAdmittedTree(document, admitted);
-  validateOrderedFieldProgram(program, admitted);
   if (!Number.isInteger(rootIndex) || rootIndex < 0 || rootIndex >= program.roots.length) {
     throw Error('Invalid scalar diagnostic root');
   }
@@ -349,7 +348,6 @@ export function prepareFieldWavePhaseDiagnostics(
   rootIndex: number,
 ): FieldWavePhaseDiagnosticMembership {
   assertAdmittedTree(document, admitted);
-  validateOrderedFieldProgram(program, admitted);
   if (!Number.isInteger(rootIndex) || rootIndex < 0 || rootIndex >= program.roots.length) {
     throw Error('Invalid wave phase diagnostic root');
   }
@@ -1439,7 +1437,6 @@ export function prepareFieldProgram(
     throw Error('Field document root is required');
   }
   document.root.children.forEach(visit);
-  validateOrderedFieldProgram(program, nodes);
   const frames = spatialWorldFrames(document.root, state);
   const frameFor = (id: string): CompositionFrame => {
     const frame = frames.get(id);
@@ -1598,7 +1595,7 @@ export function prepareFieldProgram(
       binding.wordOffset < 0 ||
       !Number.isSafeInteger(binding.samples) ||
       binding.samples < 2 ||
-      binding.samples > 1024
+      binding.samples > 1025
     ) {
       throw Error('Invalid resident input binding');
     }

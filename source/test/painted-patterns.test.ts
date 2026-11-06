@@ -44,14 +44,18 @@ test('bilinear resampling preserves endpoints, interpolates interiors and retain
 
 test('invalid pattern ids, sample counts and producer grids fail without mutating inputs', () => {
   expect(() => createPaintedPattern('unknown', 2)).toThrow(/pattern/i);
-  for (const samples of [1, 1025, 2.5, NaN]) {
+  for (const samples of [1, 1026, 2.5, NaN]) {
     expect(() => createPaintedPattern('empty', samples)).toThrow(/sample|count/i);
   }
   const values = [1, 2, 3, 4],
     invalid = { kind: 'painted', samples: 3, values } as const;
   expect(() => resamplePaintedProducer(invalid, 2)).toThrow(/painted sample layout/i);
   expect(values).toEqual([1, 2, 3, 4]);
-  expect(() => resamplePaintedProducer({ kind: 'painted', samples: 2, values }, 1025)).toThrow(
+  expect(() => resamplePaintedProducer({ kind: 'painted', samples: 2, values }, 1026)).toThrow(
     /sample|count/i,
   );
+});
+
+test('size 1024 is reachable: the grid holds 1025 samples per side (fx-5zkl)', () => {
+  expect(createPaintedPattern('empty', 1025).values).toHaveLength(1025 ** 2);
 });

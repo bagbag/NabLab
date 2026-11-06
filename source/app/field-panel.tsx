@@ -82,12 +82,12 @@ export function FieldPanel(props: FieldLookPanelProps) {
         mode === 'painted' && paintDataSamples !== undefined && (
           <Numeric
             label='Paint grid size'
-            value={paintDataSamples}
-            min={2}
+            value={paintDataSamples - 1}
+            min={1}
             max={1024}
             integer
             disabled={busy}
-            change={(samples) => emit({ kind: 'paint-grid-samples', samples })}
+            change={(size) => emit({ kind: 'paint-grid-samples', samples: size + 1 })}
           />
         ),
       )}

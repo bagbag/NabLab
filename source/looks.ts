@@ -13,6 +13,15 @@ export const lookKeys = [
   'coloredLevels',
   'relief',
   'bloom',
+  'colorScale',
+  'bloomLine',
+  'bloomField',
+  'bloomThreshold',
+  'bloomSpread',
+  'bloomTint',
+  'bloomRings',
+  'brightness',
+  'brightnessAt',
   'particles',
   'mixMode',
   'levels',
@@ -21,6 +30,18 @@ export const lookKeys = [
 ] as const;
 export type LookSettings = Pick<SceneDefinition, (typeof lookKeys)[number]>;
 export type LookReference = LookSettings & Readonly<{ bounds: SceneDefinition['bounds'] }>;
+/** What an absent bloom or brightness setting means, and the range each may take. */
+export const bloomSettings = {
+  line: { value: 10, min: 0, max: 30 },
+  field: { value: 0.3, min: 0, max: 2 },
+  threshold: { value: 0.1, min: 0, max: 1 },
+  /** Blur radius in CSS pixels. */
+  spread: { value: 30, min: 4, max: 120 },
+  /** Multiplies the glow of level rings. */
+  rings: { value: 1, min: 0, max: 4 },
+  brightness: { value: 1, min: 0, max: 3 },
+} as const;
+export const bloomTintDefault = '#ffffff';
 export type FlowAppearance = Readonly<{
   arrows: boolean;
   tracers: boolean;
@@ -55,6 +76,10 @@ export const lookPresets = [
   { id: 'wave-phase', name: 'Wave phase', group: 'Cyclic' },
   { id: 'phase-amplitude', name: 'Phase × amplitude', group: 'Cyclic' },
   { id: 'samples', name: 'Sample study', group: 'Study' },
+  { id: 'art-neon', name: 'Neon lines', group: 'Art' },
+  { id: 'art-ember', name: 'Ember field', group: 'Art' },
+  { id: 'art-glass', name: 'Soft glass', group: 'Art' },
+  { id: 'art-flow', name: 'Source flow', group: 'Art' },
 ] as const;
 /** Relief lights a height. Colors that encode an angle would lose it, and a wrapped phase has no slope to light. */
 export function reliefApplies(shading: FieldView, output: FieldRef): boolean {
@@ -63,6 +88,18 @@ export function reliefApplies(shading: FieldView, output: FieldRef): boolean {
     (shading === 'heatmap' || shading === 'mix') &&
     !(output.output === 'amplitude' && output.projection.kind === 'phase')
   );
+}
+/** The scale shows a palette's range, or the cycle of an angle. Solid and Source colors have none. */
+export function colorScaleKind(shading: FieldView, output: FieldRef): 'range' | 'cyclic' | undefined {
+  // Vectors are drawn by direction and complex outputs by phase, whatever the shading.
+  if (output.kind === 'vector' || output.kind === 'complex') {
+    return 'cyclic';
+  }
+  return shading === 'heatmap'
+    ? 'range'
+    : shading === 'direction' || shading === 'phase'
+      ? 'cyclic'
+      : undefined;
 }
 /** Particles climb a slope, and a wrapped phase has none at its seam. */
 export function particlesApply(output: FieldRef): boolean {
@@ -146,6 +183,60 @@ export function createLook(id: string, reference?: LookReference): LookSettings 
       break;
     case 'samples':
       look.overlays = { ...look.overlays, contour: true, grid: true, points: true, values: true };
+      break;
+    // Art looks add effects that depart from the field's values; the others above stay plain. The settings are
+    // first guesses for the user to judge (fx-re4.38).
+    case 'art-neon':
+      look.shading = 'heatmap';
+      look.palette = signed ? 'berlin' : 'magma';
+      look.levels = true;
+      look.overlays.contour = true;
+      look.bloom = true;
+      look.bloomLine = 22;
+      look.bloomField = 0.15;
+      look.bloomSpread = 24;
+      look.bloomRings = 2;
+      look.brightness = 0.85;
+      look.brightnessAt = 'before';
+      break;
+    case 'art-ember':
+      look.shading = 'heatmap';
+      look.palette = signed ? 'berlin' : 'inferno';
+      look.relief = true;
+      look.bloom = true;
+      look.bloomLine = 6;
+      look.bloomField = 1.2;
+      look.bloomThreshold = 0.05;
+      look.bloomSpread = 60;
+      look.bloomTint = '#ffb070';
+      look.brightness = 1.15;
+      look.brightnessAt = 'before';
+      look.overlays.contour = true;
+      break;
+    case 'art-glass':
+      look.shading = 'heatmap';
+      look.palette = signed ? 'berlin' : 'cividis';
+      look.levels = true;
+      look.relief = true;
+      look.bloom = true;
+      look.bloomLine = 4;
+      look.bloomField = 0.5;
+      look.bloomThreshold = 0.3;
+      look.bloomSpread = 120;
+      look.bloomRings = 3;
+      look.bloomTint = '#a8d4ff';
+      break;
+    case 'art-flow':
+      look.shading = 'mix';
+      look.relief = true;
+      look.particles = true;
+      look.bloom = true;
+      look.bloomLine = 10;
+      look.bloomField = 0.15;
+      look.bloomThreshold = 0.5;
+      look.bloomSpread = 40;
+      look.brightness = 0.8;
+      look.overlays.contour = true;
       break;
   }
   return look;

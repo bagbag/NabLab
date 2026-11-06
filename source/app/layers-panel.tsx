@@ -1,5 +1,5 @@
-import { particlesApply, reliefApplies } from '../looks';
-import { check, Numeric } from './control-fields';
+import { bloomSettings, bloomTintDefault, colorScaleKind, particlesApply, reliefApplies } from '../looks';
+import { check, Numeric, option, select } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
 /** Layers tab: what is drawn over or with the field, one switch row each. */
@@ -30,6 +30,12 @@ export function LayersPanel(props: FieldLookPanelProps) {
           (particles) => changeLook({ particles }),
           busy || !particlesApply(view.output),
         )}
+        {check(
+          'Color scale',
+          look.colorScale === true,
+          (colorScale) => changeLook({ colorScale }),
+          busy || !colorScaleKind(look.shading, view.output),
+        )}
         {check('Gradient arrows', look.gradient, (gradient) => changeLook({ gradient }), scalarDisabled)}
         {(
           [
@@ -50,6 +56,55 @@ export function LayersPanel(props: FieldLookPanelProps) {
         )}
         {check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy)}
       </div>
+      <Numeric
+        label='Brightness'
+        value={look.brightness ?? bloomSettings.brightness.value}
+        min={bloomSettings.brightness.min}
+        max={bloomSettings.brightness.max}
+        slider
+        disabled={busy}
+        change={(brightness) => changeLook({ brightness })}
+      />
+      {look.bloom === true && (
+        <div class='mc-bloom' role='group' aria-label='Bloom settings'>
+          {(
+            [
+              ['Bloom line strength', 'bloomLine', 'line'],
+              ['Bloom field strength', 'bloomField', 'field'],
+              ['Bloom threshold', 'bloomThreshold', 'threshold'],
+              ['Bloom spread CSS pixels', 'bloomSpread', 'spread'],
+              ['Bloom level ring strength', 'bloomRings', 'rings'],
+            ] as const
+          ).map(([label, key, setting]) => (
+            <Numeric
+              key={key}
+              label={label}
+              value={look[key] ?? bloomSettings[setting].value}
+              min={bloomSettings[setting].min}
+              max={bloomSettings[setting].max}
+              slider
+              disabled={busy}
+              change={(value) => changeLook({ [key]: value })}
+            />
+          ))}
+          {select(
+            'Brightness applies',
+            look.brightnessAt ?? 'after',
+            (brightnessAt) => changeLook({ brightnessAt: brightnessAt as 'before' | 'after' }),
+            [option('after', 'After bloom'), option('before', 'Before bloom')],
+            busy,
+          )}
+          <label class='mc-control'>
+            Bloom tint
+            <input
+              type='color'
+              value={look.bloomTint ?? bloomTintDefault}
+              disabled={busy}
+              onInput={(event) => changeLook({ bloomTint: (event.currentTarget as HTMLInputElement).value })}
+            />
+          </label>
+        </div>
+      )}
       <Numeric
         label='Gradient arrow density'
         value={look.arrowDensity}

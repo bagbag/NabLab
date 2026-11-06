@@ -19,12 +19,12 @@ export type FieldRawCustomInput = Readonly<{ id: string; values: Float32Array<Ar
 
 /**
  * Metadata only. Each paint or custom source has one resident region however many roots read it. Custom values are
- * sampled at the nodes of `customSamples` per side over the scene square.
+ * sampled at the nodes of the analysis density over the scene square: density + 1 samples per side (fx-5zkl).
  */
 export function describeFieldInputs(
   program: OrderedFieldProgram,
   index: ReadonlyMap<string, FieldObjectDefinition>,
-  customSamples: number,
+  density: number,
 ): FieldInputLayout {
   const regions: FieldInputRegion[] = [],
     bindings: ResidentInputBinding[] = [];
@@ -52,7 +52,7 @@ export function describeFieldInputs(
       node.producer.kind === 'influence' &&
       node.producer.formula === 'custom'
     ) {
-      region = { kind: 'custom', id: node.id, wordOffset: words, samples: customSamples };
+      region = { kind: 'custom', id: node.id, wordOffset: words, samples: density + 1 };
     } else {
       throw Error(`Resident input family changed for '${node.id}'`);
     }
@@ -180,7 +180,7 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
         if (
           !Number.isSafeInteger(region.samples) ||
           region.samples < 2 ||
-          region.samples > 1024 ||
+          region.samples > 1025 ||
           region.wordOffset !== wordOffset
         ) {
           throw Error('Invalid resident input region layout');

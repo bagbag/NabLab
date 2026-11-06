@@ -10,7 +10,7 @@ import { decodeExplorerRecipeFragment } from '../model/recipe-link';
 
 export type RecipeOpenSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
 export type RecipeOpenProps = Readonly<{
-  getSnapshot: () => RecipeOpenSnapshot | Promise<RecipeOpenSnapshot>;
+  getSnapshot: () => RecipeOpenSnapshot;
   onReplace: (document: FieldDocument, workspace: MainWorkspace, activateCustomCode: boolean) => void;
   onError: (message: string | null) => void;
   locationHash?: string | null;
@@ -31,7 +31,6 @@ export function RecipeOpen({
   const input = useRef<HTMLInputElement>(null);
   const staged = useSignal<DecodedExplorerRecipe | null>(null);
   const reviewed = useSignal(false);
-  const opening = useSignal(false);
   const name = useSignal('');
   const importRevision = useRef(0);
   const mounted = useRef(true);
@@ -128,9 +127,9 @@ export function RecipeOpen({
     }
   };
 
-  const open = async () => {
+  const open = () => {
     const recipe = staged.value;
-    if (!recipe || opening.value) {
+    if (!recipe) {
       return;
     }
     if (stagedOrigin.current === 'location' && stagedLocationRevision.current !== intentRevision) {
@@ -141,24 +140,8 @@ export function RecipeOpen({
       reviewed.value = false;
       return;
     }
-    const request = importRevision.current;
-    opening.value = true;
     try {
-      const current = await getSnapshot();
-      if (!mounted.current || request !== importRevision.current || staged.value !== recipe) {
-        return;
-      }
-      if (
-        stagedOrigin.current === 'location' &&
-        stagedLocationRevision.current !== latestIntentRevision.current
-      ) {
-        importRevision.current++;
-        stagedOrigin.current = null;
-        stagedLocationRevision.current = null;
-        staged.value = null;
-        reviewed.value = false;
-        return;
-      }
+      const current = getSnapshot();
       const decoded =
         recipe.kind === 'scalar-v1'
           ? migrateScalarRecipe(recipe, current.document, current.workspace)
@@ -177,11 +160,7 @@ export function RecipeOpen({
       }
       onError(null);
     } catch (cause) {
-      if (request === importRevision.current && staged.value === recipe) {
-        onError(cause instanceof Error ? cause.message : String(cause));
-      }
-    } finally {
-      opening.value = false;
+      onError(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
@@ -229,7 +208,7 @@ export function RecipeOpen({
           )}
           <button
             type='button'
-            disabled={disabled || opening.value || (stagedCustom.length > 0 && !reviewed.value)}
+            disabled={disabled || (stagedCustom.length > 0 && !reviewed.value)}
             onClick={() => void open()}
           >
             {stagedCustom.length > 0 ? 'Activate and open' : 'Open recipe'}

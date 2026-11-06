@@ -1239,7 +1239,7 @@ test('an edit refused for out-of-range bounds never reaches the picture', async 
   expect(await picture()).toBe(before);
 });
 
-test('dragging Threshold past the requested bounds with Auto range keeps the picture live, editable and undoable', async () => {
+test('dragging Threshold past the bounds keeps the picture live, editable and undoable', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -1525,7 +1525,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   }
   const densityControlsAtCurrentFrame = () => {
     const publication = controller.committed.value;
-    const controls = controller.getEffectiveControls(densityRef);
+    const controls = controller.getDisplayControls(densityRef);
     return publication &&
       controls &&
       controls.identity.generation.session === publication.generation.session &&

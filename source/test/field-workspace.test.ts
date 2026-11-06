@@ -123,13 +123,15 @@ function assertNoSharedObjects(a: unknown, b: unknown): void {
   }
 }
 
-test('defaults preserve all 16 Look properties and overlays independently across two modes', () => {
+test('defaults preserve every Look property and overlays independently across two modes', () => {
   const input = look();
   const result = defaultMainWorkspace(
     { painted: 'p', living: 'l', scalarAggregate: 's' },
     { painted: input, living: input },
   );
-  expect(lookKeys).toHaveLength(16);
+  for (const key of lookKeys) {
+    expect(result.modes.painted.look[key]).toEqual(input[key]);
+  }
   expect(result.modes.painted.look).toEqual(input);
   expect(result.modes.living.look).toEqual(input);
   assertNoSharedObjects(input, result.modes.painted.look);
@@ -384,7 +386,7 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.tool = 'paint';
     },
     (c) => {
-      c.analysisPresetOverride.samples = 18;
+      c.analysisPresetOverride.samples = 1.5;
     },
     (c) => {
       c.preferredAnalysisSamples = 1.5;

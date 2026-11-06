@@ -11,6 +11,10 @@ struct MsCell {
   second_end: vec2f,
 }
 
+// Values this close to the level are float underflow, not a measured crossing (a Float32 field that runs
+// out of range reads -9e-31 beside an exact 0). Same floor as ART_SLOPE_FLOOR in field-art.wgsl.
+const MS_LEVEL_FLOOR = 1e-30;
+
 fn ms_cell(values: vec4f, threshold: f32, ambiguity: u32) -> MsCell {
   let high = vec4<bool>(
     values.x >= threshold,
@@ -28,6 +32,8 @@ fn ms_cell(values: vec4f, threshold: f32, ambiguity: u32) -> MsCell {
   let connect_high = ambiguity == 1u || (ambiguity == 0u && center >= threshold);
   var result = MsCell(code, center, select(0u, 1u, connect_high), 0u,
     vec2f(0.0), vec2f(0.0), vec2f(0.0), vec2f(0.0));
+
+  if (all(abs(values - vec4f(threshold)) < vec4f(MS_LEVEL_FLOOR))) { return result; }
 
   let corners = array<vec2f, 4>(
     vec2f(0.0, 0.0), vec2f(1.0, 0.0),

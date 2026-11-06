@@ -1,6 +1,7 @@
 import { defaultAutoThresholdConfig } from '../auto-threshold';
 import { isSourceColorMixMode, sourceColorHex } from '../colors';
 import {
+  bloomSettings,
   copyFlowAppearance,
   copyLook,
   copyPhaseDensityAppearance,
@@ -74,7 +75,7 @@ export type MainWorkspace = Readonly<{
     living: ModeWorkspace;
   }>;
   preferredAnalysisSamples: number;
-  analysisPresetOverride?: Readonly<{ preset: 'contour-lab'; samples: 17 }>;
+  analysisPresetOverride?: Readonly<{ preset: 'contour-lab'; samples: number }>;
   /** The grid is the rectangle that fills the window at zoom 1, instead of following the view. */
   fixedGrid?: true;
   keepCurrentLook: boolean;
@@ -357,35 +358,17 @@ export function withLookSettings(
 ): MainWorkspace {
   return { ...workspace, modes: { ...workspace.modes, [mode]: { ...workspace.modes[mode], look, lookId } } };
 }
-/**
- * Applies a policy edited in the UI. The UI carries displayed (effective) values; a channel keeps the
- * requested recipe value unless the numeric channel itself differs from what was shown.
- */
-export function withEditedScalarPolicy(
-  workspace: MainWorkspace,
-  shown: readonly ScalarOutputPolicy[],
-  edited: ScalarOutputPolicy,
-): MainWorkspace {
-  const key = fieldRefKey(edited.output),
-    requested = workspace.scalarPolicies.find((policy) => fieldRefKey(policy.output) === key),
-    displayed = shown.find((policy) => fieldRefKey(policy.output) === key);
-  if (!requested || !displayed) {
-    return workspace;
-  }
-  const policy = {
-    ...edited,
-    threshold: edited.threshold !== displayed.threshold ? edited.threshold : requested.threshold,
-    bounds:
-      edited.bounds.min !== displayed.bounds.min || edited.bounds.max !== displayed.bounds.max
-        ? edited.bounds
-        : requested.bounds,
-  };
-  return {
-    ...workspace,
-    scalarPolicies: workspace.scalarPolicies.map((candidate) =>
-      fieldRefKey(candidate.output) === key ? policy : candidate,
-    ),
-  };
+/** Replaces the output's policy with an edit built from the values shown, so the workspace stores what's shown. */
+export function withEditedScalarPolicy(workspace: MainWorkspace, edited: ScalarOutputPolicy): MainWorkspace {
+  const key = fieldRefKey(edited.output);
+  return workspace.scalarPolicies.some((policy) => fieldRefKey(policy.output) === key)
+    ? {
+        ...workspace,
+        scalarPolicies: workspace.scalarPolicies.map((policy) =>
+          fieldRefKey(policy.output) === key ? edited : policy,
+        ),
+      }
+    : workspace;
 }
 /** Binds the active mode to an output with that family's default view, and adds a scalar's default policy. */
 export function withSelectedOutput(workspace: MainWorkspace, output: FieldRef): MainWorkspace {
@@ -512,10 +495,28 @@ export function validateWorkspaceLook(look: LookSettings): void {
     throw Error('Invalid color mixing');
   }
   boolean(look.coloredLevels);
-  for (const effect of [look.relief, look.bloom, look.particles]) {
+  for (const effect of [look.relief, look.bloom, look.colorScale, look.particles]) {
     if (effect !== undefined) {
       boolean(effect);
     }
+  }
+  for (const [key, range] of [
+    ['bloomLine', bloomSettings.line],
+    ['bloomField', bloomSettings.field],
+    ['bloomThreshold', bloomSettings.threshold],
+    ['bloomSpread', bloomSettings.spread],
+    ['bloomRings', bloomSettings.rings],
+    ['brightness', bloomSettings.brightness],
+  ] as const) {
+    if (look[key] !== undefined) {
+      between(look[key], range.min, range.max);
+    }
+  }
+  if (look.bloomTint !== undefined) {
+    sourceColorHex({ id: 'bloom-tint', color: look.bloomTint });
+  }
+  if (look.brightnessAt !== undefined) {
+    oneOf(look.brightnessAt, ['before', 'after']);
   }
   boolean(look.levels);
   boolean(look.gradient);
@@ -641,12 +642,10 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   }
   if (workspace.analysisPresetOverride !== undefined) {
     requireRecord(workspace.analysisPresetOverride);
-    if (
-      workspace.analysisPresetOverride.preset !== 'contour-lab' ||
-      workspace.analysisPresetOverride.samples !== 17
-    ) {
+    if (workspace.analysisPresetOverride.preset !== 'contour-lab') {
       throw Error('Invalid analysis preset override');
     }
+    sampleCount(workspace.analysisPresetOverride.samples);
   }
   boolean(workspace.keepCurrentLook);
   if (!Array.isArray(workspace.scalarPolicies)) {

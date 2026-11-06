@@ -12,6 +12,7 @@ import type { FieldSessionOutput } from '../runtime/field-session-protocol';
 import { formatSampleValue } from '../visuals';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
+import { ColorScale } from './color-scale';
 import { check } from './control-fields';
 import { useExplorerHotkeys } from './explorer-hotkeys';
 import { ExplorerShell, SceneTitle, useToast, XRayEngineSection, type DrawerTab } from './explorer-shell';
@@ -639,16 +640,18 @@ function MainExplorer({
       dock={
         <>
           <ThresholdDock {...panelProps} />
+          <ColorScale {...panelProps} />
           <DiagnosticsReadout
             diagnostics={{
               fps: controller.fps.value,
-              timings: commit
-                ? `${formatSampleValue(commit.diagnostics.updateMs)} ms/update${
-                    controller.valueLabelCapture.value
-                      ? ` · values t=${formatSampleValue(controller.valueLabelCapture.value.time)}`
-                      : ''
-                  }`
-                : undefined,
+              timings:
+                controller.updateMs.value !== null
+                  ? `${formatSampleValue(controller.updateMs.value)} ms/update${
+                      controller.valueLabelCapture.value
+                        ? ` · values t=${formatSampleValue(controller.valueLabelCapture.value.time)}`
+                        : ''
+                    }`
+                  : undefined,
               status: controller.status.value,
             }}
           />

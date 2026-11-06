@@ -139,7 +139,7 @@ export function validateScalarProducer(producer: ScalarProducer): void {
     if (
       !Number.isSafeInteger(producer.samples) ||
       producer.samples < 2 ||
-      producer.samples > 1024 ||
+      producer.samples > 1025 ||
       !Array.isArray(producer.values) ||
       producer.values.length !== producer.samples ** 2
     ) {
@@ -216,7 +216,7 @@ export function validateScalarDocument(document: ScalarDocument): void {
       const producer = node.producer;
       if (producer?.kind === 'painted' && Array.isArray(producer.values)) {
         paintedSamples += producer.values.length;
-        if (paintedSamples > 1024 ** 2) {
+        if (paintedSamples > 1025 ** 2) {
           throw new Error('Painted data exceeds the sample budget');
         }
       }

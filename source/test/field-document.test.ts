@@ -200,14 +200,14 @@ test('retained Painted data does not consume any of the 32 Living leaves or its 
   expect(() =>
     validateFieldDocument(document({ ...root, children: [...root.children, scalar('extra')] }), references),
   ).toThrow(/32 field/);
-  const values = Array<number>(1024 ** 2).fill(0);
-  const large = document(group('root', [painted('living-paint', 1024, values)], root.aggregate));
+  const values = Array<number>(1025 ** 2).fill(0);
+  const large = document(group('root', [painted('living-paint', 1025, values)], root.aggregate));
   const both: FieldDocument = {
     ...large,
-    root: { ...large.root, children: [painted('$painted', 1024, values), large.root.children[1]] },
+    root: { ...large.root, children: [painted('$painted', 1025, values), large.root.children[1]] },
   };
   expect(() => validateFieldDocument(both, references)).not.toThrow();
-  const overflow = group('root', [painted('living-paint', 1024, values), painted('excess')], root.aggregate);
+  const overflow = group('root', [painted('living-paint', 1025, values), painted('excess')], root.aggregate);
   expect(() => validateFieldDocument(document(overflow), references)).toThrow(/living budget/);
 });
 

@@ -19,7 +19,6 @@ import { complexComputeWgsl } from './complex-compute';
 import { packComplexProducer } from './complex-plan';
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, fieldProgramSampleWgsl } from './field-gpu-layout';
 import {
-  validateOrderedFieldProgram,
   type FieldScalarDiagnosticMembership,
   type FieldWavePhaseDiagnosticMembership,
   type FieldNumericDescriptor,
@@ -445,7 +444,6 @@ fn fp_complex(world:vec2<f32>,base:u32)->FpValue {
 
 function prepareFieldEmission(prepared: PreparedFieldProgram) {
   const { program } = prepared;
-  validateOrderedFieldProgram(program);
   const words = parameterWords(),
     count = program.roots.reduce((sum, root) => sum + root.sampleCount, 0);
   const invocationCount = program.jobs.reduce((sum, job) => sum + job.invocationCount, 0);
@@ -501,7 +499,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
       input.dimensions[1] !== input.samples ||
       !Number.isInteger(input.samples) ||
       input.samples < 2 ||
-      input.samples > 1024 ||
+      input.samples > 1025 ||
       input.reconstruction !== 'component-bilinear' ||
       input.outside !== 'unavailable' ||
       !allNeeded.has(input.instruction)

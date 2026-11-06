@@ -1,7 +1,9 @@
 import { bind, createBindGroupLayout, createSampler, type Texture } from 'vgpu/core';
 
+import { sourceSrgbToLinear } from '../colors';
 import bloomWgsl from '../fields/field-bloom.wgsl?raw';
 import composeWgsl from '../fields/field-compose.wgsl?raw';
+import { bloomSettings, bloomTintDefault, type LookSettings } from '../looks';
 import type { WebGpuContext } from './webgpu-context';
 
 export const composeSceneFormat = 'rgba16float' satisfies GPUTextureFormat;
@@ -11,7 +13,36 @@ export type FieldComposeOptions = Readonly<{
   bloom: boolean;
   /** Sets the bloom radius, which is a fixed size on screen at any device pixel ratio. */
   devicePerCss: number;
+  /** Bloom and brightness, resolved: they go to the shaders as uniforms, so a change never recompiles. */
+  glow: Readonly<{
+    line: number;
+    field: number;
+    threshold: number;
+    spreadCss: number;
+    /** Linear color the glow is multiplied by. */
+    tint: readonly [number, number, number];
+    brightness: number;
+    brightnessBeforeBloom: boolean;
+  }>;
 }>;
+
+/** The Look's bloom and brightness settings, with absent ones at their defaults. */
+export function composeGlow(look: LookSettings): FieldComposeOptions['glow'] {
+  const tint = look.bloomTint ?? bloomTintDefault;
+  return {
+    line: look.bloomLine ?? bloomSettings.line.value,
+    field: look.bloomField ?? bloomSettings.field.value,
+    threshold: look.bloomThreshold ?? bloomSettings.threshold.value,
+    spreadCss: look.bloomSpread ?? bloomSettings.spread.value,
+    tint: [1, 3, 5].map((at) => sourceSrgbToLinear(parseInt(tint.slice(at, at + 2), 16))) as [
+      number,
+      number,
+      number,
+    ],
+    brightness: look.brightness ?? bloomSettings.brightness.value,
+    brightnessBeforeBloom: look.brightnessAt === 'before',
+  };
+}
 
 export type FieldCompose = Readonly<{
   /** The linear frame art draws into. Its contents last until the encode of the same submission. */
@@ -27,7 +58,8 @@ export type FieldCompose = Readonly<{
   dispose(): void;
 }>;
 
-const bloomRadiusCss = 30;
+/** The field-strength ramp from threshold to full. */
+const fieldRamp = 0.5;
 type Chain = Readonly<{ texture: Texture; whole: GPUTextureView; levels: readonly GPUTextureView[] }>;
 
 /** One per renderer: a frame encodes within its own submission, so one scene frame and chain serve them all. */
@@ -43,12 +75,14 @@ export async function createFieldCompose(
       bind.texture(0, 'fragment', { sampleType: 'float' }),
       bind.texture(1, 'fragment', { sampleType: 'float' }),
       bind.sampler(2, 'fragment', { type: 'filtering' }),
+      bind.uniform(3, 'fragment', { minBindingSize: 48 }),
     ],
   });
   const bloomLayout = createBindGroupLayout(shared.device, {
     entries: [
       bind.texture(0, 'fragment', { sampleType: 'float' }),
       bind.sampler(1, 'fragment', { type: 'filtering' }),
+      bind.uniform(2, 'fragment', { minBindingSize: 48 }),
     ],
   });
   const bilinear = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
@@ -85,6 +119,8 @@ export async function createFieldCompose(
     bloomStep('bloom_down'),
     bloomStep('bloom_up', { color: add, alpha: add }),
   ]);
+  const paramsBuffer = shared.device.createBuffer({ size: 48, usage: ['uniform', 'copy_dst'] }),
+    params = paramsBuffer.gpu;
   const unlit = shared.device.createTexture({
     kind: '2d',
     size: [1, 1],
@@ -106,15 +142,12 @@ export async function createFieldCompose(
       shared.deferCleanup(() => texture.destroy());
     }
   };
-  const bloomChain = (width: number, height: number, devicePerCss: number): Chain => {
+  const bloomChain = (width: number, height: number, radius: number): Chain => {
     const baseWidth = Math.max(1, Math.ceil(width / 2)),
       baseHeight = Math.max(1, Math.ceil(height / 2));
     const levels = Math.max(
       1,
-      Math.min(
-        Math.round(Math.log2(bloomRadiusCss * devicePerCss)),
-        Math.floor(Math.log2(Math.min(baseWidth, baseHeight))) + 1,
-      ),
+      Math.min(Math.round(Math.log2(radius)), Math.floor(Math.log2(Math.min(baseWidth, baseHeight))) + 1),
     );
     if (
       chain?.texture.gpu.width !== baseWidth ||
@@ -161,6 +194,7 @@ export async function createFieldCompose(
         entries: [
           { binding: 0, resource: source },
           { binding: 1, resource: bilinear },
+          { binding: 2, resource: { buffer: params } },
         ],
       });
       stepGroups.set(source, group);
@@ -186,10 +220,31 @@ export async function createFieldCompose(
       }
       return view!;
     },
-    encode(encoder, target, { dither, bloom, devicePerCss }, timestamps) {
+    encode(encoder, target, { dither, bloom, devicePerCss, glow: look }, timestamps) {
+      const after = look.brightnessBeforeBloom ? 1 : look.brightness;
+      gpu.queue.writeBuffer(
+        params,
+        0,
+        new Float32Array([
+          look.line,
+          look.field,
+          look.threshold,
+          look.threshold + fieldRamp,
+          ...look.tint,
+          after,
+          look.brightnessBeforeBloom ? look.brightness : 1,
+          0,
+          0,
+          0,
+        ]),
+      );
       let glow = unlitView;
       if (bloom) {
-        const { whole, levels } = bloomChain(frame!.gpu.width, frame!.gpu.height, devicePerCss);
+        const { whole, levels } = bloomChain(
+          frame!.gpu.width,
+          frame!.gpu.height,
+          look.spreadCss * devicePerCss,
+        );
         // One span over the chain: the first pass opens it and the last closes it.
         const writes = timestamps?.bloom,
           steps = levels.length * 2 - 1;
@@ -227,6 +282,7 @@ export async function createFieldCompose(
             { binding: 0, resource: view! },
             { binding: 1, resource: glow },
             { binding: 2, resource: bilinear },
+            { binding: 3, resource: { buffer: params } },
           ],
         });
         encodeGroups.set(glow, group);
@@ -239,6 +295,7 @@ export async function createFieldCompose(
       retire(frame);
       retire(chain?.texture);
       retire(unlit);
+      paramsBuffer.destroy();
       frame = view = chain = undefined;
     },
   };

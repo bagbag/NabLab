@@ -3,6 +3,7 @@
   color-scheme: dark;
   --mc-border: #354258;
   --mc-accent: #71dccb;
+  --drawer-width: 20rem;
   background: #0e1420;
   color: #e8edf6;
   padding: 0.75rem;
@@ -473,15 +474,26 @@
   overflow-wrap: anywhere;
 }
 
-.main-explorer .mc-panel .mc-group > .mc-control,
-.main-explorer .mc-panel .mc-threshold > .mc-control,
-.main-explorer .mc-panel .mc-bounds {
-  width: 100%;
-  max-width: 18rem;
+/* Label and field on one line, in the drawer and dock as in the strip; the field already shows the number. */
+.main-explorer .mc-panel label.mc-control,
+.main-explorer .mc-panel .mc-number-label,
+.main-explorer .mc-dock-threshold .mc-number-label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
-.main-explorer .mc-panel select {
-  max-width: 18rem;
+.main-explorer .mc-panel label.mc-control > select,
+.main-explorer .mc-panel .mc-number-label > input,
+.main-explorer .mc-dock-threshold .mc-number-label > input {
+  flex: 0 0 58%;
+  width: 58%;
+}
+
+.main-explorer .mc-panel .mc-number-label output,
+.main-explorer .mc-dock-threshold .mc-number-label output {
+  display: none;
 }
 
 @media (min-width: 901px) {
@@ -517,17 +529,17 @@
 
   .main-explorer .explorer-dock-slot {
     bottom: 1rem;
-    width: 19rem;
+    width: 17rem;
     right: auto;
   }
 
   /* Split ends at the open panel's left edge (its width plus right inset and a gap), so no surface sits under it. */
   .main-explorer[data-drawer='open'] .explorer-view-grid[data-layout='split'] {
-    margin-right: calc(min(24rem, 100% - 2rem) + 1.75rem);
+    margin-right: calc(min(var(--drawer-width), 100% - 2rem) + 1.75rem);
   }
 
   .main-explorer[data-drawer='open'] .explorer-strip-slot {
-    right: calc(min(24rem, 100% - 2rem) + 1.75rem);
+    right: calc(min(var(--drawer-width), 100% - 2rem) + 1.75rem);
   }
 
   .main-explorer .explorer-strip-slot > *,
@@ -553,7 +565,7 @@
     right: 1rem;
     display: flex;
     flex-direction: column;
-    width: min(24rem, calc(100% - 2rem));
+    width: min(var(--drawer-width), calc(100% - 2rem));
     max-height: calc(100% - 2rem);
     margin: 0;
     padding: 0.65rem;
@@ -565,7 +577,7 @@
 
   .main-explorer .explorer-floating-panel--collapsed {
     width: auto;
-    max-width: min(24rem, calc(100% - 2rem));
+    max-width: min(var(--drawer-width), calc(100% - 2rem));
   }
 
   .main-explorer .explorer-floating-panel-header {

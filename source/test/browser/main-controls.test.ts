@@ -233,7 +233,7 @@ test('captured controls display matching GPU values without issuing workspace in
   expect(label('Auto level').querySelector<HTMLInputElement>('input')?.checked).toBe(true);
   expect(select('Auto rule').value).toBe('relative');
   expect(input('Averaging seconds').value).toBe('0.85');
-  expect(host!.textContent).toContain('Observed -0.50–1.25 · 17 samples · t=1.23');
+  expect(host!.textContent).toContain('Observed -0.50–1.25\n17 samples · t=1.23');
   expect(intents).toEqual([]);
 
   input('Threshold').focus();
@@ -265,7 +265,62 @@ test('captured controls display matching GPU values without issuing workspace in
   expect(intents).toHaveLength(1);
 });
 
-test('same-value threshold and bounds edits carry explicit numeric channels', () => {
+test('unticking Auto level freezes the range as shown, and ticking it or picking Auto range resumes both', () => {
+  const state = initial(),
+    auto = state.scalarPolicies.find((policy) => policy.output.object === 'field')!,
+    requested = {
+      ...state,
+      scalarPolicies: state.scalarPolicies.map((policy) =>
+        policy === auto ? { ...policy, autoThreshold: true, rangeMode: 'auto' as const } : policy,
+      ),
+    },
+    shown = {
+      ...requested,
+      scalarPolicies: requested.scalarPolicies.map((policy) =>
+        policy.output.object === 'field'
+          ? { ...policy, threshold: 0.375, bounds: { min: -2.25, max: 3.5 } }
+          : policy,
+      ),
+    };
+  const { label, select, update, intents } = mount(requested);
+  update(requested, shown);
+  const box = () => label('Auto level').querySelector<HTMLInputElement>('input')!;
+  box().click();
+  expect(intents.at(-1)).toMatchObject({
+    kind: 'scalar-policy',
+    policy: {
+      autoThreshold: false,
+      rangeMode: 'manual',
+      threshold: 0.375,
+      bounds: { min: -2.25, max: 3.5 },
+    },
+  });
+
+  const frozen = {
+    ...requested,
+    scalarPolicies: requested.scalarPolicies.map((policy) =>
+      policy.output.object === 'field'
+        ? { ...policy, autoThreshold: false, rangeMode: 'manual' as const, threshold: 0.375 }
+        : policy,
+    ),
+  };
+  update(frozen);
+  box().click();
+  expect(intents.at(-1)).toMatchObject({
+    kind: 'scalar-policy',
+    policy: { autoThreshold: true, rangeMode: 'auto' },
+  });
+
+  const range = select('Threshold range');
+  range.value = 'auto';
+  range.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(intents.at(-1)).toMatchObject({
+    kind: 'scalar-policy',
+    policy: { autoThreshold: true, rangeMode: 'auto' },
+  });
+});
+
+test('same-value threshold and bounds edits still emit their intents', () => {
   const state = initial(),
     policy = state.scalarPolicies.find((candidate) => candidate.output.object === 'field')!;
   const { input, intents } = mount(state);
@@ -429,9 +484,7 @@ test('controls update independently of the external canvas and expose edit tools
     await expect.poll(() => host!.querySelector('[aria-label="Edit tools"]')).toBeNull();
     expect(canvas.isConnected).toBe(true);
     expect(host!.querySelector('canvas')).toBeNull();
-    expect(host!.querySelector('[aria-label="Diagnostics"]')?.textContent).toBe(
-      '59.12 FPS · compute 2.34 ms',
-    );
+    expect(host!.querySelector('[aria-label="Diagnostics"]')?.textContent).toBe('59.1 FPS\ncompute 2.34 ms');
     for (const name of ['Field settings', 'Look settings', 'Layers', 'Motion settings']) {
       expect(host!.querySelector(`[aria-label="${name}"]`), name).not.toBeNull();
     }
@@ -524,6 +577,43 @@ test('each control has one owner: Threshold only in the dock, layers only in Lay
   }
 });
 
+test('bloom settings show under the Bloom checkbox only while it is on, and a change sends the whole Look', () => {
+  const state = initial();
+  const withBloom = (bloom: boolean): MainWorkspace => ({
+    ...state,
+    modes: {
+      ...state.modes,
+      living: { ...state.modes.living, look: { ...state.modes.living.look, bloom } },
+    },
+  });
+  const { intents, update } = mount(withBloom(false));
+  const layers = () => host!.querySelector<HTMLElement>('[aria-label="Layers"]')!;
+  expect(layers().querySelector('[aria-label="Bloom settings"]')).toBeNull();
+  // Brightness acts with Bloom off, so its control stays.
+  const brightness = layers().querySelector<HTMLInputElement>('input[aria-label="Brightness slider"]')!;
+  brightness.value = '0.5';
+  brightness.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents).toEqual([
+    expect.objectContaining({ kind: 'look-settings', look: expect.objectContaining({ brightness: 0.5 }) }),
+  ]);
+  intents.length = 0;
+  update(withBloom(true));
+  const settings = layers().querySelector<HTMLElement>('[aria-label="Bloom settings"]')!;
+  const line = settings.querySelector<HTMLInputElement>('input[aria-label="Bloom line strength slider"]')!;
+  expect(Number(line.value)).toBe(10);
+  line.value = '4';
+  line.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents).toEqual([
+    expect.objectContaining({
+      kind: 'look-settings',
+      look: expect.objectContaining({ bloom: true, bloomLine: 4 }),
+    }),
+  ]);
+  for (const name of ['Bloom tint', 'Brightness applies']) {
+    expect(Array.from(settings.querySelectorAll('label'), (l) => l.textContent).join('|')).toContain(name);
+  }
+});
+
 test('typing over a focused Numeric value replaces it instead of appending to the old text', async () => {
   host = document.createElement('div');
   document.body.append(host);
@@ -552,4 +642,40 @@ test('typing over a focused Numeric value replaces it instead of appending to th
   await page.getByRole('spinbutton').fill('0.25');
   expect(input.value).toBe('0.25');
   expect(accepted.at(-1)).toBe(0.25);
+});
+
+test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 samples read as size 1 (fx-5zkl)', () => {
+  const base = initial(),
+    state = { ...base, experiments: { ...base.experiments, active: 'painted' as const } };
+  host = document.createElement('div');
+  document.body.append(host);
+  const intents: MainControlIntent[] = [];
+  const draw = (paintDataSamples: number) =>
+    render(
+      h(FieldPanel, {
+        workspace: state,
+        displayWorkspace: state,
+        onIntent: (intent: MainControlIntent) => intents.push(intent),
+        outputs: [],
+        shadingAvailability: () => null,
+        rangeAvailability: () => null,
+        paintDataSamples,
+      }),
+      host!,
+    );
+  const size = () => {
+    const label = Array.from(host!.querySelectorAll('label')).find((item) =>
+      item.textContent?.startsWith('Paint grid size'),
+    )!;
+    return label.querySelector('input')!;
+  };
+  draw(2);
+  expect(size().value).toBe('1');
+  expect(size().min).toBe('1');
+  expect(size().max).toBe('1024');
+  draw(17);
+  expect(size().value).toBe('16');
+  size().value = '1024';
+  size().dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents).toEqual([{ kind: 'paint-grid-samples', samples: 1025 }]);
 });

@@ -132,7 +132,7 @@ export function panelModel(props: FieldLookPanelProps) {
         statistics.max !== undefined &&
         Number.isFinite(statistics.min) &&
         Number.isFinite(statistics.max)
-        ? `Observed ${formatSampleValue(statistics.min)}–${formatSampleValue(statistics.max)} · ${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(matchingControls.identity.time)}`
+        ? `Observed ${formatSampleValue(statistics.min)}–${formatSampleValue(statistics.max)}\n${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(matchingControls.identity.time)}`
         : `No valid samples · t=${formatSampleValue(matchingControls.identity.time)}`
       : '';
   return {
@@ -143,6 +143,7 @@ export function panelModel(props: FieldLookPanelProps) {
     policy,
     effectivePolicy: displayPolicy ?? policy,
     capturedRange,
+    statistics,
     busy: props.busy ?? false,
     scalarDisabled: (props.busy ?? false) || view.kind !== 'scalar',
     // Numeric drafts belong to this mode/output, including when accepted values happen to match.
@@ -153,10 +154,23 @@ export function panelModel(props: FieldLookPanelProps) {
         mode,
         look: { ...copyLook(retained.look), ...changes },
       }),
+    /** Edits what's shown. Auto level and Auto range resume together; unticking freezes the range as shown. */
     changePolicy: (changes: Partial<ScalarOutputPolicy>) => {
-      if (policy) {
-        props.onIntent({ kind: 'scalar-policy', policy: { ...policy, ...changes } });
+      const shown = displayPolicy ?? policy;
+      if (!shown) {
+        return;
       }
+      const edited = { ...shown, ...changes };
+      if (changes.autoThreshold !== undefined) {
+        edited.rangeMode = changes.autoThreshold
+          ? 'auto'
+          : shown.rangeMode === 'auto'
+            ? 'manual'
+            : shown.rangeMode;
+      } else if (changes.rangeMode === 'auto') {
+        edited.autoThreshold = true;
+      }
+      props.onIntent({ kind: 'scalar-policy', policy: edited });
     },
   };
 }

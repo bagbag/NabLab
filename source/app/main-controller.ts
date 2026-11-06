@@ -132,6 +132,7 @@ export function initialMainRecipe(
               ...policy,
               threshold: scene.threshold,
               autoThreshold: scene.autoThreshold,
+              rangeMode: scene.autoThreshold ? ('auto' as const) : ('manual' as const),
               autoRule: scene.autoRule,
               autoFraction: scene.autoFraction,
               bounds: { ...scene.bounds },
@@ -141,7 +142,7 @@ export function initialMainRecipe(
       ),
       ...(sceneId === 'contour-lab'
         ? {
-            analysisPresetOverride: { preset: 'contour-lab' as const, samples: 17 as const },
+            analysisPresetOverride: { preset: 'contour-lab' as const, samples: 16 as const },
             tool: 'inspect' as const,
           }
         : {}),
@@ -209,25 +210,12 @@ type PendingScalarPolicy = {
   threshold?: { revision: number; value: number };
   bounds?: { revision: number; value: Readonly<{ min: number; max: number }> };
 };
-type SentScalarPolicy = {
-  revision: number;
-  thresholdRevision?: number;
-  boundsRevision?: number;
-};
+type SentScalarPolicy = { revision: number; thresholdRevision?: number; boundsRevision?: number };
 type RecipeSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
-type PendingRecipeSnapshot = {
-  document: FieldDocument;
-  workspace: MainWorkspace;
-  workspaceRevision: number;
-  intentRevision: number;
-  resolve: (snapshot: RecipeSnapshot) => void;
-  reject: (error: Error) => void;
-};
 type ExecutedScalarOutput = Readonly<{
   session: number;
   document: number;
   latticeId: number;
-  policyRevision: number;
 }>;
 export type PresentedFieldScene = Readonly<{
   document: FieldDocument;
@@ -238,6 +226,13 @@ export type PresentedFieldScene = Readonly<{
 }>;
 
 /** One bounded intent pump, separate from the worker's sole simulation clock/publication. */
+const READOUT_WINDOW_MS = 2000;
+/**
+ * A tick falling due this close to a frame counts on that frame. At 60 Hz the clock sits on the tick boundary, and
+ * Firefox's 16.66, 16.66, 16.68 ms otherwise land 0, 2, 1 ticks per frame in a steady cycle: 40 FPS, uneven motion.
+ */
+const TICK_SNAP = 0.05;
+
 export class MainController {
   readonly document;
   readonly workspace;
@@ -266,19 +261,13 @@ export class MainController {
   readonly available = signal(false);
   readonly busy = signal(false);
   readonly fps = signal<number | null>(null);
+  readonly updateMs = signal<number | null>(null);
   readonly lastReadback = signal<Readonly<{ kind: string; milliseconds: number; time: number }> | null>(null);
   readonly gpuTimingSupported = signal<boolean | null>(null);
   readonly gpuProfiling = signal(false);
   readonly gpuTimingStatus = signal<WebGpuProfilerSample | null>(null);
   readonly gpuPassTimings = signal<
-    ReadonlyMap<
-      string,
-      Readonly<{
-        milliseconds: number;
-        sequence: number;
-        stamp: WebGpuProfilerStamp;
-      }>
-    >
+    ReadonlyMap<string, Readonly<{ milliseconds: number; sequence: number; stamp: WebGpuProfilerStamp }>>
   >(new Map());
   readonly activatedCustomCode = signal<ReadonlyMap<string, string>>(new Map());
   readonly painting = signal(false);
@@ -326,20 +315,12 @@ export class MainController {
   private terminalError: Error | undefined;
   private lastPulse: number | undefined;
   private accumulatedSeconds = 0;
-  private readonly frameTimes: number[] = [];
+  private readonly recentCommits: { at: number; updateMs: number }[] = [];
   private readonly scalarPolicyRevisions = new Map<string, number>();
   private readonly pendingScalarPolicies = new Map<string, PendingScalarPolicy>();
   private readonly sentScalarPolicies = new Map<string, SentScalarPolicy[]>();
-  private readonly pendingRecipeSnapshots = new Set<PendingRecipeSnapshot>();
-  private readonly scalarControlOutcomes = new Map<
-    string,
-    {
-      revision: number;
-      failure?: { identity: FieldGpuScalarFrameIdentity; message: string };
-    }
-  >();
+  private readonly scalarControlRevisions = new Map<string, number>();
   private readonly executedScalarOutputs = new Map<string, ExecutedScalarOutput>();
-  private intentRevision = 0;
 
   constructor(canvas: HTMLCanvasElement, initial = initialMainRecipe()) {
     this.document = signal(initial.document);
@@ -481,23 +462,18 @@ export class MainController {
     this.reportError(this.terminalError);
     this.status.value = 'Execution unavailable';
   }
-  private updateWorkspace(
-    next: MainWorkspace,
-    explicitPolicyChannels: ReadonlyMap<string, readonly ('threshold' | 'bounds')[]> = new Map(),
-  ) {
+  private updateWorkspace(next: MainWorkspace) {
     const previous = this.workspace.value;
     if (this.probes.recordedPointMoved(previous.probes, next.probes)) {
       this.queueRecordingReset();
     }
-    this.intentRevision++;
-    this.captureScalarPolicyChanges(this.workspace.value, next, explicitPolicyChannels);
+    this.captureScalarPolicyChanges(this.workspace.value, next);
     if (this.propertyGesture && this.propertyGesture.scope !== next.experiments.active) {
       this.endPropertyGesture();
     }
     this.probes.noteInspectionIntent(this.workspace.value, next);
     this.workspace.value = next;
     this.workspaceRevision++;
-    this.reevaluateRecipeSnapshots();
     this.labels.reconcile();
     this.probes.reconcile();
     void this.drain();
@@ -505,187 +481,48 @@ export class MainController {
   setWorkspace(next: MainWorkspace) {
     this.updateWorkspace(next);
   }
+  /** Dragging freezes level and range at what's shown. */
   setScalarThreshold(output: FieldRef<ScalarSelection>, threshold: number) {
     const key = fieldRefKey(output),
-      workspace = this.workspace.value;
-    if (!workspace.scalarPolicies.some((candidate) => fieldRefKey(candidate.output) === key)) {
+      shown = this.displayWorkspace.scalarPolicies.find((candidate) => fieldRefKey(candidate.output) === key);
+    if (!shown) {
       return;
     }
-    const next = {
-      ...workspace,
-      scalarPolicies: workspace.scalarPolicies.map((candidate) =>
-        fieldRefKey(candidate.output) === key ? { ...candidate, threshold, autoThreshold: false } : candidate,
-      ),
-    };
-    this.updateWorkspace(next, new Map([[key, ['threshold']]]));
+    this.updateWorkspace(
+      withEditedScalarPolicy(this.workspace.value, {
+        ...shown,
+        threshold,
+        bounds: { ...shown.bounds },
+        rangeMode: 'manual',
+        autoThreshold: false,
+      }),
+    );
   }
+  /** A typed range keeps Auto level; the GPU clamps the level into it. */
   setScalarBounds(output: FieldRef<ScalarSelection>, bounds: Readonly<{ min: number; max: number }>) {
     const key = fieldRefKey(output),
-      workspace = this.workspace.value;
-    if (!workspace.scalarPolicies.some((candidate) => fieldRefKey(candidate.output) === key)) {
+      shown = this.displayWorkspace.scalarPolicies.find((candidate) => fieldRefKey(candidate.output) === key);
+    if (!shown) {
       return;
     }
-    const current = workspace.scalarPolicies.find((candidate) => fieldRefKey(candidate.output) === key)!;
-    const threshold = Math.max(bounds.min, Math.min(bounds.max, current.threshold));
-    const next = {
-      ...workspace,
-      scalarPolicies: workspace.scalarPolicies.map((candidate) =>
-        fieldRefKey(candidate.output) === key
-          ? {
-              ...candidate,
-              bounds: { ...bounds },
-              threshold,
-              rangeMode: 'manual' as const,
-              autoThreshold: false,
-            }
-          : candidate,
-      ),
+    this.updateWorkspace(
+      withEditedScalarPolicy(this.workspace.value, {
+        ...shown,
+        bounds: { ...bounds },
+        threshold: Math.max(bounds.min, Math.min(bounds.max, shown.threshold)),
+        rangeMode: 'manual',
+      }),
+    );
+  }
+  /**
+   * What the workspace holds: every Threshold edit stores the values shown, so nothing waits on the GPU. A
+   * scene load sets the workspace at once but the document at commit, so the newest replacement's wins.
+   */
+  snapshotForRecipe(): RecipeSnapshot {
+    return {
+      document: this.commands.latestReplacement?.document ?? this.document.value,
+      workspace: this.workspace.value,
     };
-    this.updateWorkspace(next, new Map([[key, ['bounds', 'threshold']]]));
-  }
-  async snapshotForRecipe(): Promise<RecipeSnapshot> {
-    await this.ready;
-    if (this.disposed || this.terminalError) {
-      throw this.terminalError ?? new Error('Controller is disposed');
-    }
-    return new Promise((resolve, reject) => {
-      const pending: PendingRecipeSnapshot = {
-        document: this.document.value,
-        workspace: this.workspace.value,
-        workspaceRevision: this.workspaceRevision,
-        intentRevision: this.intentRevision,
-        resolve,
-        reject,
-      };
-      this.pendingRecipeSnapshots.add(pending);
-      this.reevaluateRecipeSnapshot(pending);
-    });
-  }
-  private reevaluateRecipeSnapshots() {
-    for (const pending of this.pendingRecipeSnapshots) {
-      this.reevaluateRecipeSnapshot(pending);
-    }
-  }
-  private reevaluateRecipeSnapshot(pending: PendingRecipeSnapshot) {
-    if (!this.pendingRecipeSnapshots.has(pending)) {
-      return;
-    }
-    if (
-      this.document.value !== pending.document ||
-      this.workspace.value !== pending.workspace ||
-      this.workspaceRevision !== pending.workspaceRevision ||
-      this.intentRevision !== pending.intentRevision
-    ) {
-      this.pendingRecipeSnapshots.delete(pending);
-      pending.reject(new Error('Recipe changed while waiting for captured scalar controls; try again.'));
-      return;
-    }
-    if (this.acceptedWorkspaceRevision !== pending.workspaceRevision) {
-      return;
-    }
-    const publication = this.committed.value;
-    if (!publication) {
-      return;
-    }
-    for (const policy of pending.workspace.scalarPolicies) {
-      if (
-        (policy.autoThreshold && policy.rangeMode === 'auto') ||
-        this.getRetainedEffectiveControls(policy.output)
-      ) {
-        continue;
-      }
-      const key = fieldRefKey(policy.output),
-        failed = this.scalarControlOutcomes.get(key)?.failure;
-      const executed = this.executedScalarOutputs.get(key);
-      if (
-        failed &&
-        executed &&
-        failed.identity.generation.session === publication.generation.session &&
-        failed.identity.generation.document === publication.generation.document &&
-        failed.identity.latticeId === executed.latticeId &&
-        failed.identity.policyRevision === (this.scalarPolicyRevisions.get(key) ?? 0)
-      ) {
-        this.pendingRecipeSnapshots.delete(pending);
-        pending.reject(
-          new Error(`Could not capture frozen controls for '${policy.output.object}': ${failed.message}`),
-        );
-        return;
-      }
-    }
-    const scalarPolicies = pending.workspace.scalarPolicies.map((policy) => {
-      const frozenThreshold = !policy.autoThreshold;
-      const frozenBounds = policy.rangeMode !== 'auto';
-      if (!frozenThreshold && !frozenBounds) {
-        return policy;
-      }
-      const key = fieldRefKey(policy.output);
-      const output = publication.outputs.find(({ descriptor }) => fieldRefKey(descriptor.ref) === key);
-      if (!output) {
-        const execution = this.executedScalarOutputs.get(key);
-        if (
-          !execution ||
-          execution.session !== publication.generation.session ||
-          execution.document !== publication.generation.document ||
-          execution.policyRevision !== (this.scalarPolicyRevisions.get(key) ?? 0)
-        ) {
-          // An inactive policy that has never run at this revision is still authored input.
-          return policy;
-        }
-        const effective = this.getRetainedEffectiveControls(policy.output);
-        if (!effective) {
-          return policy;
-        }
-        return {
-          ...policy,
-          ...(frozenThreshold ? { threshold: effective.threshold } : {}),
-          ...(frozenBounds ? { bounds: effective.bounds } : {}),
-        };
-      }
-      const effective = this.getEffectiveControls(policy.output);
-      if (!effective) {
-        return policy;
-      }
-      return {
-        ...policy,
-        ...(frozenThreshold ? { threshold: effective.threshold } : {}),
-        ...(frozenBounds ? { bounds: effective.bounds } : {}),
-      };
-    });
-    if (!this.pendingRecipeSnapshots.has(pending)) {
-      return;
-    }
-    const ready = pending.workspace.scalarPolicies.every((policy) => {
-      if (policy.autoThreshold && policy.rangeMode === 'auto') {
-        return true;
-      }
-      const key = fieldRefKey(policy.output);
-      const output = publication.outputs.find(({ descriptor }) => fieldRefKey(descriptor.ref) === key);
-      if (output) {
-        return !!this.getEffectiveControls(policy.output);
-      }
-      const execution = this.executedScalarOutputs.get(key);
-      return (
-        !execution ||
-        execution.session !== publication.generation.session ||
-        execution.document !== publication.generation.document ||
-        execution.policyRevision !== (this.scalarPolicyRevisions.get(key) ?? 0) ||
-        !!this.getRetainedEffectiveControls(policy.output)
-      );
-    });
-    if (!ready) {
-      return;
-    }
-    this.pendingRecipeSnapshots.delete(pending);
-    pending.resolve({
-      document: pending.document,
-      workspace: { ...pending.workspace, scalarPolicies },
-    });
-  }
-  private rejectRecipeSnapshots(error: Error) {
-    for (const pending of this.pendingRecipeSnapshots) {
-      this.pendingRecipeSnapshots.delete(pending);
-      pending.reject(error);
-    }
   }
   get displayWorkspace(): MainWorkspace {
     const workspace = this.workspace.value;
@@ -697,30 +534,25 @@ export class MainController {
       if (!effective) {
         return policy;
       }
-      return { ...policy, threshold: effective.threshold, bounds: effective.bounds };
+      // Only what Auto owns comes from the GPU; a typed or dragged value shows as stored. An Auto range also
+      // clamps a fixed level, which old recipes can still hold.
+      return {
+        ...policy,
+        ...(policy.autoThreshold || policy.rangeMode === 'auto' ? { threshold: effective.threshold } : {}),
+        ...(policy.rangeMode === 'auto' ? { bounds: effective.bounds } : {}),
+      };
     });
     return policies.every((policy, index) => policy === workspace.scalarPolicies[index])
       ? workspace
       : { ...workspace, scalarPolicies: policies };
   }
-  getEffectiveControls(output: FieldRef<ScalarSelection>): EffectiveScalarControls | undefined {
-    const key = fieldRefKey(output),
-      publication = this.committed.value;
-    if (!publication?.outputs.some(({ descriptor }) => fieldRefKey(descriptor.ref) === key)) {
-      return undefined;
-    }
-    return this.getRetainedEffectiveControls(output);
-  }
   /**
-   * The dock and value labels only: the last controls for this output, kept across document edits while the
-   * lattice and policy revision match. Reads take a GPU round trip (about 107 ms in Firefox), so during a
-   * drag every edit would otherwise drop the display back to authored values. Never feeds recipe snapshots.
+   * What the dock, Observed line and value labels show: the last controls for this output, kept across edits
+   * while the lattice matches. A read takes a GPU round trip (about 107 ms in Firefox), so without this each
+   * edit would blank the Observed line and drop the display back to the stored values. Only what Auto owns is
+   * taken for the policy (`displayWorkspace`), so a stale read of a frozen value is never shown.
    */
   getDisplayControls(output: FieldRef<ScalarSelection>): EffectiveScalarControls | undefined {
-    const strict = this.getEffectiveControls(output);
-    if (strict) {
-      return strict;
-    }
     const key = fieldRefKey(output),
       publication = this.committed.value,
       effective = this.effectiveControls.value.get(key),
@@ -731,45 +563,11 @@ export class MainController {
       publication &&
       descriptor &&
       effective.identity.generation.session === publication.generation.session &&
-      effective.identity.latticeId === descriptor.lattice.id &&
-      effective.identity.policyRevision === (this.scalarPolicyRevisions.get(key) ?? 0)
+      effective.identity.latticeId === descriptor.lattice.id
       ? effective
       : undefined;
   }
-  private getRetainedEffectiveControls(
-    output: FieldRef<ScalarSelection>,
-  ): EffectiveScalarControls | undefined {
-    const key = fieldRefKey(output),
-      publication = this.committed.value;
-    const effective = this.effectiveControls.value.get(key);
-    const descriptor = publication?.outputs.find(
-        ({ descriptor }) => fieldRefKey(descriptor.ref) === key,
-      )?.descriptor,
-      executed = this.executedScalarOutputs.get(key),
-      latticeId = descriptor?.lattice.id ?? executed?.latticeId;
-    if (
-      !publication ||
-      !effective ||
-      latticeId === undefined ||
-      !executed ||
-      executed.session !== publication.generation.session ||
-      executed.document !== publication.generation.document ||
-      fieldRefKey(effective.identity.output) !== key ||
-      effective.identity.generation.session !== publication.generation.session ||
-      effective.identity.generation.document !== publication.generation.document ||
-      effective.identity.generation.tick > publication.generation.tick ||
-      effective.identity.latticeId !== latticeId ||
-      effective.identity.policyRevision !== (this.scalarPolicyRevisions.get(key) ?? 0)
-    ) {
-      return undefined;
-    }
-    return effective;
-  }
-  private captureScalarPolicyChanges(
-    previous: MainWorkspace,
-    next: MainWorkspace,
-    explicitChannels: ReadonlyMap<string, readonly ('threshold' | 'bounds')[]>,
-  ) {
+  private captureScalarPolicyChanges(previous: MainWorkspace, next: MainWorkspace) {
     const prior = new Map(previous.scalarPolicies.map((policy) => [fieldRefKey(policy.output), policy]));
     const retained = new Set(next.scalarPolicies.map((policy) => fieldRefKey(policy.output)));
     for (const key of this.pendingScalarPolicies.keys()) {
@@ -781,20 +579,34 @@ export class MainController {
     for (const policy of next.scalarPolicies) {
       const key = fieldRefKey(policy.output),
         before = prior.get(key);
-      const explicit = explicitChannels.get(key) ?? [];
-      if (before && JSON.stringify(before) === JSON.stringify(policy) && !explicit.length) {
+      if (before && JSON.stringify(before) === JSON.stringify(policy)) {
         continue;
       }
       const revision = (this.scalarPolicyRevisions.get(key) ?? 0) + 1;
       this.scalarPolicyRevisions.set(key, revision);
       const pending = this.pendingScalarPolicies.get(key) ?? { revision };
       pending.revision = revision;
-      if (before && (policy.threshold !== before.threshold || explicit.includes('threshold'))) {
+      // Auto owns a channel again: a value still waiting to be sent would pin it.
+      if (policy.autoThreshold) {
+        delete pending.threshold;
+      }
+      if (policy.rangeMode === 'auto') {
+        delete pending.bounds;
+      }
+      // A value goes to the GPU only when Auto doesn't own it, and then when it is new or Auto just let go.
+      if (
+        before &&
+        !policy.autoThreshold &&
+        (before.autoThreshold || policy.threshold !== before.threshold)
+      ) {
         pending.threshold = { revision, value: policy.threshold };
       }
       if (
-        (before && (policy.bounds.min !== before.bounds.min || policy.bounds.max !== before.bounds.max)) ||
-        explicit.includes('bounds')
+        before &&
+        policy.rangeMode !== 'auto' &&
+        (before.rangeMode === 'auto' ||
+          policy.bounds.min !== before.bounds.min ||
+          policy.bounds.max !== before.bounds.max)
       ) {
         pending.bounds = { revision, value: { ...policy.bounds } };
       }
@@ -845,11 +657,11 @@ export class MainController {
       identity.generation.tick > publication.generation.tick ||
       latticeId !== identity.latticeId ||
       identity.policyRevision !== (this.scalarPolicyRevisions.get(key) ?? 0) ||
-      observation.revision <= (this.scalarControlOutcomes.get(key)?.revision ?? 0)
+      observation.revision <= (this.scalarControlRevisions.get(key) ?? 0)
     ) {
       return;
     }
-    this.scalarControlOutcomes.set(key, { revision: observation.revision });
+    this.scalarControlRevisions.set(key, observation.revision);
     const effective: EffectiveScalarControls = {
       identity,
       queryRevision: observation.revision,
@@ -878,7 +690,6 @@ export class MainController {
       }
       this.sentScalarPolicies.delete(key);
     }
-    this.reevaluateRecipeSnapshots();
     this.labels.reconcile();
     void this.labels.captureLabels();
   }
@@ -903,24 +714,13 @@ export class MainController {
       identity.generation.tick > publication.generation.tick ||
       latticeId !== identity.latticeId ||
       identity.policyRevision !== (this.scalarPolicyRevisions.get(key) ?? 0) ||
-      revision <= (this.scalarControlOutcomes.get(key)?.revision ?? 0)
+      revision <= (this.scalarControlRevisions.get(key) ?? 0)
     ) {
       return;
     }
-    this.scalarControlOutcomes.set(key, { revision, failure: { identity, message } });
+    this.scalarControlRevisions.set(key, revision);
     this.error.value = message;
     this.status.value = 'Field accepted; scalar controls unavailable';
-    for (const pending of this.pendingRecipeSnapshots) {
-      const policy = pending.workspace.scalarPolicies.find(
-        (candidate) => fieldRefKey(candidate.output) === key,
-      );
-      if (policy && (!policy.autoThreshold || policy.rangeMode !== 'auto')) {
-        this.pendingRecipeSnapshots.delete(pending);
-        pending.reject(
-          new Error(`Could not capture frozen controls for '${policy.output.object}': ${message}`),
-        );
-      }
-    }
   }
   setProbes(probes: ProbeWorkspace) {
     this.probes.noteProbesIntent(this.workspace.value.probes, probes);
@@ -1062,8 +862,6 @@ export class MainController {
       reject(this.terminalError ?? new Error('Controller is disposed'));
       return completion;
     }
-    this.intentRevision++;
-    this.reevaluateRecipeSnapshots();
     const entry: PendingEdit = {
       kind: 'edit',
       operations,
@@ -1523,8 +1321,6 @@ export class MainController {
       this.error.value = 'Too many pending edits; wait for the current edit to finish';
       return;
     }
-    this.intentRevision++;
-    this.reevaluateRecipeSnapshots();
     this.commands.enqueueHistory({
       scope: this.workspace.value.experiments.active,
       direction,
@@ -1571,10 +1367,7 @@ export class MainController {
         const current = this.workspace.value;
         this.updateWorkspace({
           ...current,
-          modes: {
-            ...current.modes,
-            painted: { ...current.modes.painted, preset },
-          },
+          modes: { ...current.modes, painted: { ...current.modes.painted, preset } },
         });
       },
       () => undefined,
@@ -1720,10 +1513,7 @@ export class MainController {
     this.probes.inspect(cell);
     this.updateWorkspace({
       ...workspace,
-      modes: {
-        ...workspace.modes,
-        [active]: { ...mode, inspectedCell: { output: selected, cell } },
-      },
+      modes: { ...workspace.modes, [active]: { ...mode, inspectedCell: { output: selected, cell } } },
     });
   }
   resize(size: ViewRaster | number, height?: number, dpr?: number) {
@@ -1771,7 +1561,7 @@ export class MainController {
     const workspace = this.workspace.value;
     if (workspace.playback.playing && workspace.experiments.active === 'living' && this.available.value) {
       this.accumulatedSeconds = Math.min(0.1, this.accumulatedSeconds + elapsed * workspace.playback.speed);
-      const ticks = Math.min(6 - this.pendingTicks, Math.floor(this.accumulatedSeconds * 60));
+      const ticks = Math.min(6 - this.pendingTicks, Math.floor(this.accumulatedSeconds * 60 + TICK_SNAP));
       this.pendingTicks += ticks;
       this.accumulatedSeconds -= ticks / 60;
     } else {
@@ -1787,8 +1577,8 @@ export class MainController {
   ) {
     batch(() => {
       if (this.committed.value && this.committed.value.generation.document !== result.generation.document) {
-        // effectiveControls survives for display; the strict getters compare the document themselves.
-        this.scalarControlOutcomes.clear();
+        // effectiveControls survives for display; getDisplayControls matches session and lattice.
+        this.scalarControlRevisions.clear();
         this.executedScalarOutputs.clear();
       }
       this.recordExecutedScalarOutputs(result.outputs, result.generation.session, result.generation.document);
@@ -1797,22 +1587,27 @@ export class MainController {
       this.acceptedWorkspaceRevision = revision;
       this.committed.value = result;
       this.acceptSubmittedViews(result.submittedViews);
-      this.reevaluateRecipeSnapshots();
       this.rejectionPending = false;
       this.error.value = result.drawErrors.map((error) => error.message).join('; ');
       this.status.value = result.drawErrors.length ? 'Field accepted; view needs attention' : 'Ready';
-      const now = performance.now();
-      this.frameTimes.push(now);
-      while (this.frameTimes.length > 60 || (this.frameTimes.length > 1 && this.frameTimes[0] < now - 1000)) {
-        this.frameTimes.shift();
-      }
-      if (this.frameTimes.length > 1) {
-        this.fps.value = ((this.frameTimes.length - 1) * 1000) / (now - this.frameTimes[0]);
-      }
+      this.updateReadouts(result.diagnostics.updateMs);
       this.probes.reconcileInspection();
       this.labels.reconcile();
       this.probes.reconcile();
     });
+  }
+  /** Averaged because Firefox's clock moves in whole milliseconds: one update reads 0 or 1, many read true. */
+  private updateReadouts(updateMs: number) {
+    const now = performance.now();
+    this.recentCommits.push({ at: now, updateMs });
+    while (this.recentCommits[0].at < now - READOUT_WINDOW_MS) {
+      this.recentCommits.shift();
+    }
+    const count = this.recentCommits.length;
+    this.updateMs.value = this.recentCommits.reduce((sum, commit) => sum + commit.updateMs, 0) / count;
+    if (count > 1) {
+      this.fps.value = ((count - 1) * 1000) / (now - this.recentCommits[0].at);
+    }
   }
   private acceptWorkspace(result: FieldSessionWorkspaceResult, workspace: MainWorkspace, revision: number) {
     batch(() => {
@@ -1824,14 +1619,9 @@ export class MainController {
       this.acceptedWorkspaceRevision = revision;
       const current = this.committed.value;
       if (current) {
-        this.committed.value = {
-          ...current,
-          outputs: result.outputs,
-          drawErrors: result.drawErrors,
-        };
+        this.committed.value = { ...current, outputs: result.outputs, drawErrors: result.drawErrors };
       }
       this.acceptSubmittedViews(result.submittedViews);
-      this.reevaluateRecipeSnapshots();
       // Accepting the pause that follows a rejected intent must not erase that intent's message.
       if (!this.rejectionPending || result.drawErrors.length) {
         this.error.value = result.drawErrors.map((error) => error.message).join('; ');
@@ -1857,7 +1647,6 @@ export class MainController {
         session,
         document,
         latticeId: descriptor.lattice.id,
-        policyRevision: this.scalarPolicyRevisions.get(key) ?? 0,
       });
     }
   }
@@ -1908,8 +1697,10 @@ export class MainController {
     this.sentScalarPolicies.clear();
     this.effectiveControls.value = new Map();
     this.probes.cell.value = null;
-    this.frameTimes.length = 0;
+    this.recentCommits.length = 0;
     this.accept(result, document, workspace, revision);
+    // An edit made while the scene loaded is stored but was never sent; send it with the follow-up workspace.
+    this.captureScalarPolicyChanges(workspace, this.workspace.value);
     this.captureAuthoredLivingBaseline(document, workspace);
   }
   private planEditBatch(edits: readonly PendingEdit[]) {
@@ -2393,7 +2184,7 @@ export class MainController {
         this.updateWorkspace(withLookSettings(w, intent.mode, intent.look, 'custom'));
         return;
       case 'scalar-policy': {
-        const next = withEditedScalarPolicy(w, this.displayWorkspace.scalarPolicies, intent.policy);
+        const next = withEditedScalarPolicy(w, intent.policy);
         if (next !== w) {
           this.updateWorkspace(next);
         }
@@ -2446,7 +2237,6 @@ export class MainController {
     }
     this.disposed = true;
     this.rejectPendingEdits(new Error('Controller is disposed'));
-    this.rejectRecipeSnapshots(new Error('Controller is disposed'));
     this.available.value = false;
     this.session.dispose();
   }

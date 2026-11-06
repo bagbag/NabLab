@@ -84,6 +84,29 @@ test('V1 recipes are decoded and migrated as an inert staged document', async ()
   expect((replacements[0][0] as { version: number }).version).toBe(2);
 });
 
+test('Cancel drops a staged recipe without opening it', async () => {
+  const replacements: unknown[][] = [];
+  host = documentHost();
+  render(
+    h(RecipeOpen, {
+      getSnapshot: () => initialMainRecipe(),
+      onReplace: (...args) => replacements.push(args),
+      onError: () => {},
+    }),
+    host,
+  );
+  const json = encodeScalarRecipe(createGaussianDocument(), defaultScalarWorkspace());
+  await chooseFile(new File([json], 'legacy.json', { type: 'application/json' }));
+  expect(button('Open recipe').disabled).toBe(false);
+  button('Cancel').click();
+  await expect
+    .poll(() =>
+      Array.from(host!.querySelectorAll('button')).some((item) => item.textContent === 'Open recipe'),
+    )
+    .toBe(false);
+  expect(replacements).toHaveLength(0);
+});
+
 test('the latest file read wins when earlier recipe reads finish out of order', async () => {
   const initial = initialMainRecipe();
   const errors: (string | null)[] = [];
@@ -198,31 +221,6 @@ test('a newer document edit invalidates a staged URL recipe', async () => {
   renderOpen(1);
   await expect.poll(() => host!.textContent).not.toContain('Shared link ready to open');
   expect(replacements).toHaveLength(0);
-});
-
-test('cancel invalidates an asynchronous snapshot before it can replace the document', async () => {
-  const initial = initialMainRecipe();
-  const document = { ...initial.document, root: { ...initial.document.root, name: 'Deferred recipe' } };
-  const json = encodeFieldRecipe(document, initial.workspace);
-  let resolveSnapshot!: (snapshot: typeof initial) => void;
-  const replacements: unknown[][] = [];
-  host = documentHost();
-  render(
-    h(RecipeOpen, {
-      getSnapshot: () => new Promise<typeof initial>((resolve) => (resolveSnapshot = resolve)),
-      onReplace: (...args) => replacements.push(args),
-      onError: () => {},
-    }),
-    host,
-  );
-  await chooseFile(new File([json], 'deferred.json', { type: 'application/json' }));
-  button('Open recipe').click();
-  await expect.poll(() => button('Open recipe').disabled).toBe(true);
-  button('Cancel').click();
-  resolveSnapshot(initial);
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  expect(replacements).toHaveLength(0);
-  expect(host.querySelector('.recipe-open-review')).toBeNull();
 });
 
 function documentHost() {

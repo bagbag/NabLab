@@ -76,6 +76,8 @@ export class ProbeCoordinator {
   private cellGeometryKey: string | undefined;
   private cellGeometryRevision = 0;
   private cellFrame: string | undefined;
+  private heldCell: string | undefined;
+  private heldProbes: Partial<Record<'point' | 'line', string>> = {};
 
   constructor(private readonly host: ProbeHost) {}
 
@@ -349,6 +351,17 @@ export class ProbeCoordinator {
         this.probeKeys[role] = key ?? undefined;
         this.probeRevision[role]++;
         this.pendingProbes[role] = probe?.output.kind === 'scalar';
+        // A source edit re-reads and keeps the last reading; a moved probe or another output or scene drops it.
+        const held = JSON.stringify([
+          workspace.experiments.active,
+          commit?.generation.session,
+          probe && fieldRefKey(probe.output),
+          probe && ('position' in probe ? probe.position : [probe.start, probe.end]),
+        ]);
+        if (held === this.heldProbes[role]) {
+          continue;
+        }
+        this.heldProbes[role] = held;
         if (role === 'point') {
           this.pointReading.value = null;
         } else {
@@ -390,12 +403,25 @@ export class ProbeCoordinator {
     }
   }
 
-  /** Clears the shown cell and re-reads the requested one when inspection settings change. */
+  /** Re-reads the requested cell when inspection settings change; the shown cell clears only if the request moved. */
   noteInspectionIntent(previous: MainWorkspace, next: MainWorkspace) {
-    if (this.inspectionSettings(previous) !== this.inspectionSettings(next)) {
+    const requested = (workspace: MainWorkspace) =>
+      JSON.stringify([
+        workspace.experiments.active,
+        workspace.modes[workspace.experiments.active].inspectedCell,
+      ]);
+    if (requested(previous) !== requested(next)) {
       this.cell.value = null;
+    }
+    if (this.inspectionSettings(previous) !== this.inspectionSettings(next)) {
       this.pendingCell = next.modes[next.experiments.active].inspectedCell?.cell;
     }
+  }
+  private requestedCell(workspace: MainWorkspace): string {
+    return JSON.stringify([
+      workspace.experiments.active,
+      workspace.modes[workspace.experiments.active].inspectedCell,
+    ]);
   }
   inspect(cell: readonly [number, number]) {
     this.cell.value = null;
@@ -430,6 +456,7 @@ export class ProbeCoordinator {
       workspace.scalarPolicies.find(({ output }) => fieldRefKey(output) === fieldRefKey(request.output));
     if (!commit || !request || !requested || !policy) {
       this.cell.value = null;
+      this.heldCell = undefined;
       this.pendingCell = undefined;
       if (this.cellGeometryKey !== undefined) {
         this.cellGeometryRevision++;
@@ -450,7 +477,12 @@ export class ProbeCoordinator {
     if (key !== this.cellGeometryKey) {
       this.cellGeometryKey = key;
       this.cellGeometryRevision++;
-      this.cell.value = null;
+      // The held cell is dropped only when it is no longer the requested one, in this session and output.
+      const held = JSON.stringify([commit.generation.session, workspace.experiments.active, request]);
+      if (held !== this.heldCell) {
+        this.heldCell = held;
+        this.cell.value = null;
+      }
     }
     // The grid follows the view, so whether the cell is on it depends on the camera too.
     const frame = JSON.stringify([commit.generation, key, workspace.camera, workspace.fixedGrid]);

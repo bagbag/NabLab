@@ -9,6 +9,7 @@ import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import {
+  bloomSettings,
   copyFlowAppearance,
   copyLook,
   particlesApply,
@@ -29,7 +30,7 @@ import {
   type ViewRaster,
 } from '../model/view-transform';
 import { fieldPalette, paletteIndexer, paletteValidateRange } from '../palettes';
-import { composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
+import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import {
   FIELD_GPU_SAMPLE_ABI,
   FIELD_GPU_SCALAR_FRAME_ABI,
@@ -332,7 +333,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
   const k = 10 ** (2 * look.colorBoost) - 1;
   f.set([min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))], 16);
-  f.set([float(policy?.threshold ?? 0), 2.5, 1.25, 0], 20);
+  f.set([float(policy?.threshold ?? 0), 2.5, 1.25, look.bloomRings ?? bloomSettings.rings.value], 20);
   f.set(
     [
       densityMin,
@@ -1169,6 +1170,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
             dither: request.dither === true,
             bloom: prepared.look.bloom === true,
             devicePerCss: request.raster.width / request.raster.cssWidth,
+            glow: composeGlow(prepared.look),
           },
           {
             bloom: prepared.look.bloom

@@ -138,6 +138,12 @@
 .main-controls .mc-explanation {
   flex-basis: 100%;
 }
+/* Two fixed lines: a reading that changes never changes the dock's height. */
+.main-controls .mc-two-lines {
+  min-height: 2lh;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
 .main-controls.mc-panel {
   display: flex;
   flex-direction: column;
@@ -247,4 +253,20 @@
   .main-controls .mc-buttons {
     gap: 0.25rem;
   }
+}
+.main-controls.mc-color-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.mc-scale-bar {
+  height: 0.7rem;
+  border-radius: 0.2rem;
+  border: 1px solid #354258;
+}
+.mc-scale-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
 }

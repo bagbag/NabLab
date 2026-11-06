@@ -383,7 +383,7 @@ test('recording keeps its samples through a pan: no reset, no extra sample', asy
 });
 
 // A recipe saved before the grid followed the view holds Samples and a cell on that square lattice. Its cell
-// index stays the same world cell: node k sits at k / (Samples - 1), and a cell may lie left of or above 0.
+// index keeps its number and takes the new step: node k sits at k / Samples, and a cell may lie left of or above 0.
 for (const [cell, camera] of [
   [[8, 8], { x: 0.5, y: 0.5, zoom: 1 }],
   [[-3, 4], { x: 0.5, y: 0.5, zoom: 0.25 }],
@@ -409,7 +409,7 @@ for (const [cell, camera] of [
     const lattice = controller.committed.value!.outputs.find(
       ({ descriptor }) => descriptor.lattice.id === inspected.latticeId,
     )!.descriptor.lattice;
-    expect(lattice.h).toBe(1 / 16);
+    expect(lattice.h).toBe(1 / 17);
     expect(controller.workspace.value.modes.living.inspectedCell?.cell).toEqual(cell);
   });
 }

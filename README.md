@@ -36,6 +36,11 @@ pnpm preview
 `pnpm check` runs type checks, unit tests, the format check and lint, and exits non-zero on the first failure.
 Run it before a commit; browser tests stay separate because they need the GPU.
 
+Every browser test run takes the GPU lock `/tmp/fx-gpu-lock` (a directory holding the holder's pid) in its
+global setup, so concurrent runs queue, print a waiting line, and give up after 25 minutes. A lock whose
+process is dead is cleared. `compare/run.sh` and by-hand GPU probes take the same lock by hand; while holding
+it by hand, do not run tests.
+
 Vite+ (`vp build`) uses Vite to compile TypeScript modules, styles and workers into `dist/`. Worker imports
 use Vite's supported `?worker` form with external worker assets. There is no custom bundler, single-file
 packager, worker-source loader or dependency patch. Publish the entire contents of `dist/`; relative assets
@@ -138,10 +143,12 @@ right side shows the contextual editor and expanded Field settings/Layers; narro
 plot. Inspect shows the selected cell, classifications, case number and optional enlarged diagram. Only
 Inspect highlights that cell.
 
-Choose 16, 17, 32, 64, 128, 256 or 512 samples per axis. There are one fewer cells per axis: 16 samples put a
-cell at the center, while 17 put a sample at the center and give 16 cells. Most scene changes preserve your
-chosen sample count. Contour Lab temporarily uses 17 for cell inspection; leaving it restores your preference.
-Painted mode starts with 16 samples.
+Set the grid density to a whole number from 2 to 1024: cells per world unit, a step of 1/n, so the nodes of a
+density include those of any density that divides it. 16 puts a sample at the center, while 17 puts a cell
+there. Most scene changes preserve your chosen density. Contour Lab temporarily uses 16 for cell inspection;
+leaving it restores your preference. Grid size n means a step of 1/n everywhere: a custom source or Paint grid
+of size n holds n+1 samples, and its nodes coincide with density n. Painted mode starts at Paint grid size 1
+(2 samples); the size runs from 1 to 1024, and patterns and reset keep it.
 
 Zoom with the slider or wheel; pan with Pan or Shift-drag; Fit view restores the whole field. The plot
 normally has an 8 CSS pixel inset. Sample labels stay centered at their true coordinates and are clipped at
@@ -156,8 +163,8 @@ motion bounds permit it, while retaining local member frames. A status message i
 transforms. Multiple selections share a centered Move grip. These guides appear only in Edit.
 
 Diagnostics show FPS, worker computation, delivery/queue/unpacking overhead, drawing time and simulation time.
-FPS uses a rolling redraw window reset on scene changes and playback changes. Timings are observations of the
-current browser, not guaranteed frame rates.
+FPS and ms/update average the last 2 seconds of commits and reset on a scene change. Timings are observations
+of the current browser, not guaranteed frame rates.
 
 ## Threshold and color ranges
 
@@ -168,13 +175,14 @@ Analysis visits at most 4096 values once for every new committed field frame. Th
 update-rate control. Bounds and level changes use configurable wall-clock exponential averaging (0–3 seconds,
 default 1 second), with the same response at different frame rates. The active threshold range is displayed.
 
-Dragging the threshold disables Auto and freezes its range. Turn Auto back on to resume adaptation. Field
-settings also retain Full source bounds, Estimated sampled layouts, manual bounds, and Fit current range. Full
-bounds derive conservative native-function intervals; unknown custom functions use the estimator. Estimates
-examine reproducible layouts and are not guarantees about every future field. Fit current range includes
-padding and then stays fixed. Each field mode retains its own threshold/range. Thresholds and bounds keep full
-JavaScript numeric precision; the slider does not snap computed values to a decimal step. Only displayed
-labels round.
+Dragging the threshold, or unticking Auto level, fixes level and range at what the dock shows. Typing a bound
+keeps Auto level, which stays inside the typed range. Ticking Auto level or picking Auto range resumes both. A
+saved recipe holds the values shown at the last edit; Auto replaces them on its first frame. Field settings
+also retain Full source bounds, Estimated sampled layouts, manual bounds, and Fit current range. Full bounds
+derive conservative native-function intervals; unknown custom functions use the estimator. Estimates examine
+reproducible layouts and are not guarantees about every future field. Fit current range includes padding and
+then stays fixed. Each field mode retains its own threshold/range. Thresholds and bounds keep full JavaScript
+numeric precision; the slider does not snap computed values to a decimal step. Only displayed labels round.
 
 Heatmap and level-contour colors share one value mapping. Fitted colors can use a separate range from the
 threshold control; Fit colors refreshes it, and Threshold range restores the shared domain. Color boost
@@ -264,11 +272,18 @@ only when a visible view needs them. Comparison choice survives scene/Look chang
 painted/living state.
 
 Scenes and Looks are independently selectable. Scenes initialize the field and recommend a Look; Keep current
-look retains appearance across scene changes. Looks configure shading, palette, color ranges and overlays
-without changing sources or threshold policy. Source functions are grouped into Shapes, Noise, Waves and
-Custom JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time,
-down to -0.3), Wall (a rotatable capsule ridge) and Noise blob (a Gaussian envelope modulating coherent noise)
-sit under Shapes.
+look retains appearance across scene changes. Looks configure shading, palette, color ranges, overlays and the
+Layers effects without changing sources or threshold policy. The Art group of Looks (Ember field, Soft glass,
+Source flow and others) shows off the effects; the plain Looks keep effects that depart from the field's
+values off. Layers has checkboxes for Relief, Bloom, Particles and Color scale, plus Brightness. With Bloom
+on, its line, field, threshold, spread and level ring strengths, tint and whether Brightness applies before or
+after bloom are settings of the Look. Color scale draws a bar under the dock with the colors and the numbers
+they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π cycle for
+phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette with
+Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom
+JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to
+-0.3), Wall (a rotatable capsule ridge) and Noise blob (a Gaussian envelope modulating coherent noise) sit
+under Shapes.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope

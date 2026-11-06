@@ -222,7 +222,8 @@ test('mode switch retains authored paint and actual cell decisions without reset
   const painted: MainWorkspace = {
     ...source.workspace,
     experiments: { ...source.workspace.experiments, active: 'painted' },
-    preferredAnalysisSamples: 2,
+    // Density 3 has one cell around the checkerboard's center, which keeps both of its saddle segments.
+    preferredAnalysisSamples: 3,
   };
   const switched = await session.setWorkspace(painted),
     output = switched.outputs[0].descriptor;
@@ -235,7 +236,7 @@ test('mode switch retains authored paint and actual cell decisions without reset
     [1, 1],
   ]);
   expect(values.samples.map((sample) => sample.components[0])).toEqual([1, 0, 0, 1]);
-  const cell = await observeCell(session, output.ref, output.lattice.id, [0, 0], 0.5, 'center');
+  const cell = await observeCell(session, output.ref, output.lattice.id, [1, 1], 0.5, 'center');
   expect(cell.observation.available).toBe(true);
   expect(cell.observation.segmentCount).toBe(2);
   await expect(session.advance(2)).rejects.toMatchObject({
@@ -269,7 +270,8 @@ test('a gain far past the old value limit is accepted and probed like any other 
 test('custom evaluation is isolated, explicitly activated, transformed and recoverable after invalid code', async () => {
   const session = await setup(),
     source = fixture();
-  await session.replace(source.document, source.workspace, false);
+  // Density 16 puts a node at the center; 17 puts a cell there (fx-5zkl).
+  await session.replace(source.document, { ...source.workspace, preferredAnalysisSamples: 16 }, false);
   const operations = [
     {
       kind: 'patch-scalar-influence' as const,

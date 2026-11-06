@@ -588,7 +588,7 @@ function wantedLattice(workspace: MainWorkspace): Lattice {
     rasters = [...surfaces.values()].filter((surface) => surface.visible).map((surface) => surface.raster);
   return rasters.length
     ? analysisLattice(samples, workspace.fixedGrid === true, workspace.camera, rasters)
-    : squareLattice(samples);
+    : squareLattice(samples + 1);
 }
 function sameLattice(a: Lattice, b: Lattice): boolean {
   return a.i0 === b.i0 && a.j0 === b.j0 && a.nx === b.nx && a.ny === b.ny && a.h === b.h;
@@ -1543,10 +1543,7 @@ async function draw(commandId?: number): Promise<FieldSessionCommit['drawErrors'
   }
   return errors;
 }
-// Must stay well under the session's silence limit.
-const busyIntervalMs = 5000;
 async function execute(id: number, command: FieldSessionCommand): Promise<void> {
-  const busyTimer = setInterval(() => post({ kind: 'busy', session, id }), busyIntervalMs);
   const started = performance.now();
   const timings: MutableWorkerTimings = { basis: 'worker-wall' };
   const returnedCustom: FieldRawCustomInput[] = [];
@@ -1813,6 +1810,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
     const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
       customStarted = performance.now();
     const definitions: CustomInputDefinition[] = [];
+    let customSamples = 0;
     for (const region of layout.regions) {
       if (region.kind === 'custom') {
         const node = index.get(region.id) as FieldObjectDefinition & {
@@ -1830,6 +1828,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         const p = compositionTransformPoint(transform, 0, 0),
           x = compositionTransformVector(transform, 1, 0),
           y = compositionTransformVector(transform, 0, 1);
+        customSamples = region.samples;
         definitions.push({
           id: node.id,
           code: node.producer.code,
@@ -1838,8 +1837,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
         });
       }
     }
-    const customSamples = requestedAnalysisSamples(workspace),
-      chunkSize = Math.min(32, Math.floor((64 * 1024 ** 2) / customSamples ** 2 / 4));
+    const chunkSize = Math.min(32, Math.floor((64 * 1024 ** 2) / customSamples ** 2 / 4));
     for (let offset = 0; offset < definitions.length; offset += chunkSize) {
       const chunk = definitions.slice(offset, offset + chunkSize),
         result = await evaluateCustom(target, customSamples, state.time, chunk);
@@ -1938,7 +1936,7 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
           ref,
           program,
           i,
-          1 / (requestedAnalysisSamples(workspace) - 1),
+          1 / requestedAnalysisSamples(workspace),
           command.kind === 'replace' ? undefined : scene,
         ),
         analyticDisplay = analyticDisplays.get(request.nativeRoot);
@@ -2061,7 +2059,6 @@ async function execute(id: number, command: FieldSessionCommand): Promise<void> 
       failure: failure(error, context?.status === 'failed' ? 'context-lost' : 'execution'),
     });
   } finally {
-    clearInterval(busyTimer);
     recycled = returnedCustom.map(({ id, values }) => ({ id, values }));
     executingCommand = false;
     busy = false;

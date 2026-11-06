@@ -36,6 +36,19 @@ export type SceneDefinition = {
   relief?: boolean;
   /** Glow around lines and bright color. Absent means off. */
   bloom?: boolean;
+  /** A legend of the colors and their values. Absent means off. */
+  colorScale?: boolean;
+  /** Bloom and brightness settings. Absent means the value in `bloomSettings`. */
+  bloomLine?: number;
+  bloomField?: number;
+  bloomThreshold?: number;
+  bloomSpread?: number;
+  /** A #rrggbb color the glow is multiplied by. */
+  bloomTint?: string;
+  bloomRings?: number;
+  /** Scales the whole picture, before or after bloom. Absent means 1, after. */
+  brightness?: number;
+  brightnessAt?: 'before' | 'after';
   /** Gradient-following particles with trails. Absent means off. */
   particles?: boolean;
   mixMode: SourceColorMixMode;

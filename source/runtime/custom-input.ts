@@ -48,8 +48,8 @@ function validateRequest(request: CustomInputRequest): void {
   ) {
     throw new Error('Invalid custom field generation');
   }
-  if (!Number.isSafeInteger(request.samples) || request.samples < 2 || request.samples > 1024) {
-    throw new Error('Custom input requires 2–1024 samples per axis');
+  if (!Number.isSafeInteger(request.samples) || request.samples < 2 || request.samples > 1025) {
+    throw new Error('Custom input requires 2–1025 samples per axis');
   }
   if (!Number.isFinite(request.time) || request.time < 0) {
     throw new Error('Custom input time must be finite and nonnegative');

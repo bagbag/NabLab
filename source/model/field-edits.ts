@@ -1091,7 +1091,7 @@ export function applyFieldEdits(
       if (
         !Number.isSafeInteger(samples) ||
         samples < 2 ||
-        samples > 1024 ||
+        samples > 1025 ||
         !Array.isArray(values) ||
         values.length !== samples ** 2
       ) {

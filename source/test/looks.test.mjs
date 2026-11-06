@@ -46,3 +46,17 @@ test('cyclic looks distinguish phase/direction from magnitude encodings', () => 
   assert.deepEqual(paletteDefaultBounds('viridis'), { min: 0, max: 1 });
   assert.throws(() => createLook('missing', wave), /Unknown look/);
 });
+test('Art looks add effects, and every other look stays plain', () => {
+  const art = lookPresets.filter((item) => item.group === 'Art');
+  assert.ok(art.length >= 3);
+  const effects = ['relief', 'bloom', 'particles', 'bloomLine', 'brightness'];
+  for (const preset of art) {
+    assert.equal(createLook(preset.id).bloom, true, preset.id);
+  }
+  for (const preset of lookPresets.filter((item) => item.group !== 'Art' && item.id !== 'recommended')) {
+    const look = createLook(preset.id);
+    for (const key of effects) {
+      assert.equal(look[key], undefined, `${preset.id} ${key}`);
+    }
+  }
+});

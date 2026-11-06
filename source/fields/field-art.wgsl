@@ -122,7 +122,7 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     var opacity=0.6;
     if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); opacity=1.0; }
     color=mix(color,lineColor,levelCoverage*opacity*resolvable);
-    emission=max(emission,levelCoverage*resolvable);
+    emission=max(emission,levelCoverage*resolvable*view.threshold.w);
   }
   if(crossesThreshold) {
     color=mix(color,v_decode(view.contour.rgb),thresholdCoverage*resolvable);

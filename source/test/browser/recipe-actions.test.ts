@@ -130,65 +130,6 @@ test('Copy link uses the canonical field recipe link and confirms clipboard succ
   expect(onError).toHaveBeenCalledWith(null);
 });
 
-test('Save JSON waits for an asynchronous receipt-backed snapshot before encoding', async () => {
-  const snapshot = initialMainRecipe();
-  let resolveSnapshot!: (value: RecipeSnapshot) => void;
-  const getSnapshot = vi.fn(
-    () =>
-      new Promise<RecipeSnapshot>((resolve) => {
-        resolveSnapshot = resolve;
-      }),
-  );
-  const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:async-recipe');
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-  mount({ getSnapshot, onError: () => {} });
-
-  button('Save JSON').click();
-  expect(createUrl).not.toHaveBeenCalled();
-  await expect.poll(() => host!.querySelector('[role="status"]')?.textContent).toBe('Preparing recipe…');
-  resolveSnapshot(snapshot);
-
-  await expect.poll(() => createUrl).toHaveBeenCalledTimes(1);
-  expect(await (createUrl.mock.calls[0][0] as Blob).text()).toBe(
-    encodeFieldRecipe(snapshot.document, snapshot.workspace),
-  );
-});
-
-test('Copy link waits for an asynchronous receipt-backed snapshot before clipboard access', async () => {
-  const snapshot = initialMainRecipe();
-  let resolveSnapshot!: (value: RecipeSnapshot) => void;
-  const getSnapshot = vi.fn(
-    () =>
-      new Promise<RecipeSnapshot>((resolve) => {
-        resolveSnapshot = resolve;
-      }),
-  );
-  const writeText = vi.fn(async (_text: string) => {});
-  clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-  mount({ getSnapshot, onError: () => {} });
-
-  button('Copy link').click();
-  expect(writeText).not.toHaveBeenCalled();
-  resolveSnapshot(snapshot);
-
-  await expect.poll(() => writeText).toHaveBeenCalledTimes(1);
-  expect(writeText.mock.calls[0][0]).toBe(
-    createFieldRecipeLink(window.location.href, snapshot.document, snapshot.workspace),
-  );
-});
-
-test('a rejected snapshot barrier does not export or share a stale recipe', async () => {
-  const onError = vi.fn();
-  const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:must-not-export');
-  mount({ getSnapshot: async () => Promise.reject(new Error('Recipe changed while waiting')), onError });
-
-  button('Save JSON').click();
-
-  await expect.poll(() => onError).toHaveBeenCalledWith('Recipe changed while waiting');
-  expect(createUrl).not.toHaveBeenCalled();
-});
-
 test('oversized share links report the canonical size error to the parent', async () => {
   const snapshot = largeRecipe(initialMainRecipe());
   const writeText = vi.fn(async (_text: string) => {});

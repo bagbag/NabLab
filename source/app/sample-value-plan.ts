@@ -60,7 +60,7 @@ export function planSampleValues({
   // Labels sit on absolute multiples of the stride, so panning moves them and never reassigns them.
   const stride = Math.max(1, Math.ceil(spacing / (h * view.pixelsPerWorld)));
   // Only nodes the analysis grid has: it ends at the fixed rectangle and may have doubled its step.
-  const range = analysisLattice(Math.round(1 / h) + 1, fixed, view.camera, [view.raster]),
+  const range = analysisLattice(Math.round(1 / h), fixed, view.camera, [view.raster]),
     k = Math.round(range.h / h);
   const corners = [viewCssToWorld(view, { x: 0, y: 0 }), viewCssToWorld(view, { x: cssWidth, y: cssHeight })];
   const [columns, rows] = (

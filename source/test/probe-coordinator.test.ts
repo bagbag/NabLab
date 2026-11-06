@@ -103,3 +103,37 @@ describe('dropped recording resets', () => {
     expect(probes.pointHistory.value).toEqual([]);
   });
 });
+
+describe('readings hold between reads', () => {
+  const shown = { value: 1 } as never;
+  function held() {
+    let current = workspace;
+    let committed = commit;
+    const { probes } = setup({ workspace: () => current, commit: () => committed });
+    probes.reconcile();
+    probes.pointReading.value = shown;
+    return {
+      probes,
+      edit: (document: number) => {
+        committed = { ...commit, generation: { ...generation, document } } as FieldSessionCommit;
+        probes.reconcile();
+      },
+      move: (position: [number, number]) => {
+        current = { ...workspace, probes: { ...workspace.probes, point: { output: ref, position } } };
+        probes.reconcile();
+      },
+    };
+  }
+
+  test('a source edit keeps the probe reading', () => {
+    const { probes, edit } = held();
+    edit(2);
+    expect(probes.pointReading.value).toBe(shown);
+  });
+
+  test('moving the probe clears its reading at once', () => {
+    const { probes, move } = held();
+    move([0.3, 0.5]);
+    expect(probes.pointReading.value).toBeNull();
+  });
+});

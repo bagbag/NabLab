@@ -9,9 +9,17 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   browser and display allows. All four nerdy groups are in scope: marching-squares X-ray, field analytics,
   probes and plots, engine internals. They appear through an X-ray toggle over the art, with panels in a
   drawer tab.
-- **Scientific look (user, 2026-11-05):** besides the art, a look that shows the plain math and still looks
-  good. Every effect that departs from the field's values stays off in it: bloom, relief, grain, vignette and
-  the like.
+- <a id="configuration-rule"></a>**Configuration (user, 2026-11-05):** "users should be able to configure
+  everything exactly as they want, we ship presets", and "the whole render pipeline should be configurable
+  where it makes sense". So swirl, ribbon and bloom values are settings in the Look, and presets set them.
+- <a id="scientific-look"></a>**Scientific look (user, 2026-11-05):** besides the art, the plain math, and it
+  still looks good. There is no Plain switch and no single preset: every effect (bloom, relief, grain,
+  vignette, particles and the like) is a layer toggled per Look, and presets show off both styles. The look
+  list gets an Art group; the existing plain looks stay as they are, with effects that depart from the field's
+  values off. Dithering stays on in them: it changes a pixel by under one colour step and prevents banding,
+  and the exactness test allows for it. Any Look can show a colour scale through a Layers checkbox: min and
+  max values, cyclic for phase and direction, none for Solid and Source colors. The bar follows Brightness, so
+  it matches the picture (fx-4ffa).
 - **It's a playground (user, 2026-11-04):** nothing of importance depends on this app, so over-engineering is
   the defect to watch for. This outranks older text in these docs.
   - Before adding a layer, abstraction or protocol, ask what the person playing would lose without it. If the
@@ -25,9 +33,10 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
 - **Features:** nothing is cut artificially; remove something only where removal brings a real benefit.
   Prototype additions are welcome.
 - **Canvas:** the field fills the window. Grid-based layers stay fixed in the world and stable under pan and
-  zoom.
-- **Paint:** a data layer on any scene, replacing the Painted/Living switch. Patterns and empty-scene starts
-  remain.
+  zoom. Value labels stay on their grid nodes while you move and refresh when a read lands (fx-e2ww).
+- <a id="paint"></a>**Paint:** a data layer on any scene, replacing the Painted/Living switch. Patterns and
+  empty-scene starts remain. One scene, no experiments (fx-mmj): a second piece of work is a second saved
+  recipe.
 - **Momentary effects:** click ripples and cursor-as-source are runtime-only: no undo, not saved, and not
   counted against the source limit.
 - **Browsers:** Chromium and Firefox are automated. Safari is best effort: nothing is built to exclude it, and
@@ -35,7 +44,8 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
 - **Name:** Field Explorer.
 - **Tests:** engine, model and GPU tests keep running. UI tests are rewritten as each shell area replaces the
   old one. Held tests are fixed if their code stays and retired with it if it goes.
-- **Execution:** workers are allowed; GPU runs and performance benchmarks run one at a time.
+- **Execution:** workers are allowed. Performance benchmarks and by-hand timing run alone on the GPU. A test
+  run holds the GPU lock, and its workers share the GPU inside it (fx-utra).
 - **First release adds:** relief, bloom, contour styles, ink wash, grain, vignette, line art; gradient
   particles and trails, streamlines, swirl, speed color, bounce; cursor source, click ripples; live
   thumbnails, Mutate with 4 previews, Export PNG, Zen, scene morphing; sink, vortex, wall and noise-blob
@@ -89,8 +99,7 @@ assets. Matched native-Gaussian label observations improve materially (about6–
 versus38–73ms before), without a1024/60FPS guarantee. Earlier Firefox startup failures remain an unresolved
 investigation. Native GPU execution/rendering is integrated in the greenfield source; broader field
 integration, whole-main acceptance and performance measurement remain active. Approved vgpu0.6.0 is now
-installed for the unpatched public-core production port; the declaration patch stays held. Main-page
-activation remains pending.
+installed for the unpatched public-core production port. Main-page activation remains pending.
 
 ## Preview 13 — main-page integration
 
@@ -99,14 +108,14 @@ usable main interface that preserves the committed useful capabilities of the ea
 production GPU architecture. The feature commitments—source functions, Scenes/Looks, nested groups/motion,
 painting, editing, overlays, inspection, comparison and exploration tools—remain. They are product acceptance
 criteria, not a requirement to maintain, rebuild or compare against the retired runtime. The next
-broader-family target is interactive Flow/tracers and orbital/complex-wave objects in that same interface and
+broader-family target is interactive Flow ribbons and orbital/complex-wave objects in that same interface and
 object model; do not publish another disconnected viewer.
 
-The walking skeleton is a scalar scene, a Flow field with resident tracers and a coherent orbital/wave object
-using the same controller, clock, selection/editor and worker; save/reopen restores authored settings/seeds,
-and ordinary edits apply live. Before promoting this as the main release, finish the existing-feature
-migration and real scene/interaction acceptance. Numeric kernel checks alone are infrastructure evidence, not
-this product milestone.
+The walking skeleton is a scalar scene, a Flow field with ribbons and a coherent orbital/wave object using the
+same controller, clock, selection/editor and worker; save/reopen restores authored settings/seeds, and
+ordinary edits apply live. Before promoting this as the main release, finish the existing-feature migration
+and real scene/interaction acceptance. Numeric kernel checks alone are infrastructure evidence, not this
+product milestone.
 
 Acceptance includes the standard static project-subpath build, independent integration review, real main-page
 desktop/narrow interactions, initial/evolved scene review, editing/inspection/history/recipe tests, actual GPU
@@ -169,15 +178,14 @@ different patterns, including a saddle, and describe the resulting changes.
 
 ## Living field milestone (ratified)
 
-Extend exploration to moving, formula-defined sources whose combined field produces changing contours.
-Preserve separate painted and living experiments when switching modes. Sources can be added, removed, dragged,
-and edited through their shape/influence function, size, and strength. Ship predefined shapes as TypeScript
-functions and also allow a live custom JavaScript `(x, y, t) => value` function after a short typing debounce.
-Here x and y are local coordinates and t is simulation time in seconds: pausing freezes it, stepping advances
-it, restarting resets it. No mathematical expression parser is required. Custom JavaScript is a trusted-code
-feature; evaluate it in a terminable worker with a timeout so invalid or hanging code preserves the last valid
-scene and leaves the controls responsive. Motion initially supports drift/bounce, attraction, and repulsion,
-with pause, single-step, and speed controls.
+Extend exploration to moving, formula-defined sources whose combined field produces changing contours. Sources
+can be added, removed, dragged, and edited through their shape/influence function, size, and strength. Ship
+predefined shapes as TypeScript functions and also allow a live custom JavaScript `(x, y, t) => value`
+function after a short typing debounce. Here x and y are local coordinates and t is simulation time in
+seconds: pausing freezes it, stepping advances it, restarting resets it. No mathematical expression parser is
+required. Custom JavaScript is a trusted-code feature; evaluate it in a terminable worker with a timeout so
+invalid or hanging code preserves the last valid scene and leaves the controls responsive. Motion initially
+supports drift/bounce, attraction, and repulsion, with pause, single-step, and speed controls.
 
 Offer sum, mean, maximum, minimum, product, and root-sum-square combination, defaulting to sum. Explain their
 meanings and accommodate their output ranges in threshold and heatmap controls. Resolution is configurable
@@ -187,10 +195,10 @@ choices, enlarged cell inspection, and the offline HTML output built from TypeSc
 
 Acceptance: watch sources merge and separate; pause and inspect a cell; compare all six combination methods
 and multiple resolutions with stationary objects; edit a formula and observe its field; recover from invalid
-formulas without corrupting the scene. Verify painted experiments survive a living-mode visit. Use a simple
-moving two-source scene as the earliest executable proof. Measure performance on larger grids before claiming
-supported animation rates. The value hypothesis is that controllable movement and formula-defined influence
-expose contour changes that are cumbersome to construct manually.
+formulas without corrupting the scene. Use a simple moving two-source scene as the earliest executable proof.
+Measure performance on larger grids before claiming supported animation rates. The value hypothesis is that
+controllable movement and formula-defined influence expose contour changes that are cumbersome to construct
+manually.
 
 Motion formulas, collisions, flocking, and 3D are deferred. Desktop mouse and emulated mobile touch browser
 acceptance has executable Chromium evidence.
@@ -233,9 +241,8 @@ opening keys.
 
 Acceptance covers composition of overlapping edits, stable slider bounds during motion, per-property group
 editing, mixed states, weak-source access, rejection of distant tails, shared input/drawing transforms,
-debounce cancellation, stale response protection, and preservation of painted/living experiments. Desktop and
-emulated mobile touch layout acceptance is checked with Playwright; performance observations are engine- and
-machine-specific.
+debounce cancellation and stale response protection. Desktop and emulated mobile touch layout acceptance is
+checked with Playwright; performance observations are engine- and machine-specific.
 
 ## Other deferrals
 
@@ -271,7 +278,7 @@ rendering path.
 
 Every scene is a full starting configuration, including threshold policy, view, palette, overlays, level
 count, mixing, motion, speed, playback, combined preview and fit view. The user sample-count preference
-survives ordinary scene changes. Contour Lab temporarily uses 17 samples for 16 cells, then the preference is
+survives ordinary scene changes. Contour Lab temporarily uses density 16 for 16 cells, then the preference is
 restored. Offer 16 and 17 for their distinct central cell/sample alignment; omit redundant 15. Subsequent
 edits compose with an in-flight load; scene data and its metadata commit together. Reset restores the current
 preset, not the original droplets unconditionally. Newer selection, inspection and camera actions remain
@@ -299,10 +306,10 @@ than making rare total source overlap define the default slider. Use histogram a
 scene-selected relative levels for waves/ring/atom and zero for signed charge scenes. Analyze a bounded sample
 once for every new field frame; do not impose a separate updates-per-second setting. Smooth level and both
 bounds continuously with configurable exponential averaging, default one second. Avoid decimal quantization
-and hold/jump deadbands. Threshold interaction disables Auto and freezes its range; reenabling Auto resumes
-it. Retain explicit Full source bounds, Estimated sampled layouts, manual bounds and padded Fit current range.
-Color contrast remains independently configurable. Do not advertise estimates as guarantees or add redundant
-estimation hints.
+and hold/jump deadbands. Dragging the threshold or unticking Auto level disables Auto and freezes its range;
+reenabling Auto resumes both. Typing a bound keeps Auto level (fx-yihx, fx-cecu). Retain explicit Full source
+bounds, Estimated sampled layouts, manual bounds and padded Fit current range. Color contrast remains
+independently configurable. Do not advertise estimates as guarantees or add redundant estimation hints.
 
 ## Version 3 checkpoint (completed)
 
@@ -392,9 +399,9 @@ coherent, artifact-free visuals. The parallel rendering experiment now includes 
 custom-JavaScript contributions uploaded only when needed.
 
 The user authorized parallel isolated [2D field experiments](field-experiments.md):
-shape/distance/warping/hillshade, vector flow/tracers/particles, and stateful
-reaction–diffusion/waves/continuous cellular automata. They do not block the next V4 intermediate; production
-integration follows demonstrated value and review.
+shape/distance/warping/hillshade, vector flow/tracers/particles (ribbons have since replaced tracers), and
+stateful reaction–diffusion/waves/continuous cellular automata. They do not block the next V4 intermediate;
+production integration follows demonstrated value and review.
 
 The user inspected the parallel experiments, especially Flow, and requested integrating all viable
 capabilities into the explorer. The model, interfaces, ownership, execution and rendering foundation were
@@ -460,11 +467,11 @@ Integrated current-source playback/presentation performance and full product acc
 timing transport is implemented; held capture verification remains open; no sustained-FPS claim is made.
 
 The accepted technical integration direction is owned by [architecture.md](architecture.md): one spatial
-document, typed field outputs, separate evolving state, worker-owned GPU execution/rendering and isolated
-custom execution. The independent review supports those boundaries; moving-object Undo follows the ratified
-authored-setup/restart rule above, with implementation still due. Remaining choices and per-family activation
-gates are tracked on the project board. Tooling preparation is separate from product acceptance; it does not
-establish whole-main release readiness.
+document, typed field outputs, separate evolving state, GPU execution/rendering on the main thread (moving
+there from a worker, fx-xp38) and isolated custom execution. The independent review supports those boundaries;
+moving-object Undo follows the ratified authored-setup/restart rule above, with implementation still due.
+Remaining choices and per-family activation gates are tracked on the project board. Tooling preparation is
+separate from product acceptance; it does not establish whole-main release readiness.
 
 The user approved dprint and its web-language plugins, then requested a stronger maintenance/adoption bar and
 reconsidered formatter selection. Oxlint is approved for safety/correctness checks, without style rules.

@@ -297,7 +297,7 @@ export function validateFieldDocument(
         sourceColorHex(node);
         if (node.producer?.kind === 'painted' && Array.isArray(node.producer.values)) {
           paintCounts[scope] += node.producer.values.length;
-          if (paintCounts[scope] > 1024 ** 2) {
+          if (paintCounts[scope] > 1025 ** 2) {
             throw Error(`Painted data exceeds the ${scope} budget`);
           }
         }

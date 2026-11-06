@@ -61,7 +61,7 @@ function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
       closure: kinds.map((_, i) => i),
     })),
   };
-  return { index, program, layout: describeFieldInputs(program, index, 3) };
+  return { index, program, layout: describeFieldInputs(program, index, 2) };
 }
 test('native-only programs allocate/upload no input storage', () => {
   const { inputs, gpu } = setup(),
@@ -87,6 +87,9 @@ test('paint and custom each get one region however many output jobs read them', 
     [4, 3],
   ]);
   expect(layout.byteLength).toBe(13 * 4);
+});
+test('a custom region holds density + 1 samples per side, so its nodes sit on the density grid', () => {
+  expect(fixture(['custom']).layout.regions[0]).toMatchObject({ kind: 'custom', samples: 3 });
 });
 test('unchanged paint is not iterated, packed or uploaded on repeated evaluation', () => {
   const { inputs } = setup(),

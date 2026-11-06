@@ -71,19 +71,10 @@ test('look settings replace the mode look and id', () => {
   expect(next.modes.painted).toBe(base.modes.painted);
 });
 
-test('an edited scalar policy keeps requested values for channels the UI only echoed', () => {
-  const requested = { ...base.scalarPolicies[0], threshold: 0.2, bounds: { min: 0, max: 2 } };
-  const workspace = { ...base, scalarPolicies: [requested] };
-  const shown = [{ ...requested, threshold: 0.7, bounds: { min: 1, max: 3 } }];
-  const echoed = withEditedScalarPolicy(workspace, shown, { ...shown[0], rangeMode: 'manual' });
-  expect(echoed.scalarPolicies[0]).toMatchObject({
-    rangeMode: 'manual',
-    threshold: 0.2,
-    bounds: { min: 0, max: 2 },
-  });
-  const edited = withEditedScalarPolicy(workspace, shown, { ...shown[0], threshold: 0.9 });
-  expect(edited.scalarPolicies[0]).toMatchObject({ threshold: 0.9, bounds: { min: 0, max: 2 } });
-  expect(withEditedScalarPolicy(workspace, [], shown[0])).toBe(workspace);
+test('an edited scalar policy replaces the output policy with what was shown', () => {
+  const edited = { ...base.scalarPolicies[0], threshold: 0.9, bounds: { min: 1, max: 3 } };
+  expect(withEditedScalarPolicy(base, edited).scalarPolicies[0]).toBe(edited);
+  expect(withEditedScalarPolicy({ ...base, scalarPolicies: [] }, edited).scalarPolicies).toEqual([]);
 });
 
 test('selecting a scalar output binds it and adds its default policy once', () => {

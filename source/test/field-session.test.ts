@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   workers: [] as {
     posts: FieldSessionRequest[];
     reply: (reply: FieldSessionReply) => void;
+    onerror: ((event: { message: string; preventDefault(): void }) => void) | null;
     terminated: boolean;
   }[],
   customConnections: 0,
@@ -19,7 +20,7 @@ class TestWorker {
   posts: FieldSessionRequest[] = [];
   terminated = false;
   onmessage: ((event: { data: FieldSessionReply }) => void) | null = null;
-  onerror = null;
+  onerror: ((event: { message: string; preventDefault(): void }) => void) | null = null;
   onmessageerror = null;
   constructor() {
     mocks.workers.push(this);
@@ -135,7 +136,7 @@ describe('main mixed-field session boundary', () => {
     expect(mocks.customConnections).toBe(0);
     session.dispose();
   });
-  describe('command watchdog', () => {
+  describe('command deadline', () => {
     const start = async () => {
       const { session, worker, id } = await setup();
       const result = session.advance();
@@ -146,29 +147,23 @@ describe('main mixed-field session boundary', () => {
       await Promise.resolve();
       return { session, worker, id, result, outcome, request: lastCommand(worker) };
     };
-    it('keeps a command alive past the silence limit while the worker reports busy', async () => {
-      const { session, worker, id, outcome, request } = await start();
-      for (let second = 0; second < 40; second += 5) {
-        await vi.advanceTimersByTimeAsync(5000);
-        worker.reply({ kind: 'busy', session: id, id: request.id });
-      }
-      worker.reply({ kind: 'result', session: id, id: request.id, result: commit(id, 0, 1) });
-      expect(await outcome).toBe('resolved');
-      session.dispose();
-    });
-    it('fails after the silence limit without a busy report', async () => {
+    it('keeps a slow command alive until the one deadline, then fails', async () => {
       const { outcome } = await start();
-      await vi.advanceTimersByTimeAsync(14999);
+      await vi.advanceTimersByTimeAsync(119999);
       await vi.advanceTimersByTimeAsync(1);
       expect(await outcome).toBe('execution');
     });
-    it('fails at the overall command limit although the worker keeps reporting busy', async () => {
-      const { worker, id, outcome, request } = await start();
-      for (let second = 0; second < 125; second += 5) {
-        await vi.advanceTimersByTimeAsync(5000);
-        worker.reply({ kind: 'busy', session: id, id: request.id });
-      }
+    it('fails a command at once when the worker crashes', async () => {
+      const { worker, outcome } = await start();
+      worker.onerror?.({ message: 'crashed', preventDefault() {} });
       expect(await outcome).toBe('execution');
+    });
+    it('resolves a command that answers after a slow compile', async () => {
+      const { session, worker, id, outcome, request } = await start();
+      await vi.advanceTimersByTimeAsync(60000);
+      worker.reply({ kind: 'result', session: id, id: request.id, result: commit(id, 0, 1) });
+      expect(await outcome).toBe('resolved');
+      session.dispose();
     });
   });
   it('sends profiling toggles before readiness and forwards samples without joining command acknowledgements', async () => {

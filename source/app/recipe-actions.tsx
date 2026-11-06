@@ -9,7 +9,7 @@ import { createFieldRecipeLink } from '../model/recipe-link';
 
 export type RecipeSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
 export type RecipeActionsProps = Readonly<{
-  getSnapshot: () => RecipeSnapshot | Promise<RecipeSnapshot>;
+  getSnapshot: () => RecipeSnapshot;
   onError: (message: string | null) => void;
   disabled?: boolean;
 }>;
@@ -40,17 +40,9 @@ export function RecipeActions({ getSnapshot, onError, disabled = false }: Recipe
     };
   }, []);
 
-  const saveJson = async () => {
-    if (preparing.value) {
-      return;
-    }
-    preparing.value = true;
-    shareStatus.value = 'Preparing recipe…';
+  const saveJson = () => {
     try {
-      const snapshot = await getSnapshot();
-      if (!mounted.current) {
-        return;
-      }
+      const snapshot = getSnapshot();
       const json = encodeFieldRecipe(snapshot.document, snapshot.workspace);
       revokeDownload();
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
@@ -70,18 +62,9 @@ export function RecipeActions({ getSnapshot, onError, disabled = false }: Recipe
       } finally {
         anchor.remove();
       }
-      shareStatus.value = '';
       onError(null);
     } catch (cause) {
-      if (!mounted.current) {
-        return;
-      }
-      shareStatus.value = '';
       onError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (mounted.current) {
-        preparing.value = false;
-      }
     }
   };
 
@@ -93,10 +76,7 @@ export function RecipeActions({ getSnapshot, onError, disabled = false }: Recipe
     shareLink.value = '';
     shareStatus.value = 'Preparing recipe…';
     try {
-      const snapshot = await getSnapshot();
-      if (!mounted.current) {
-        return;
-      }
+      const snapshot = getSnapshot();
       const link = createFieldRecipeLink(window.location.href, snapshot.document, snapshot.workspace);
       shareLink.value = link;
       await navigator.clipboard.writeText(link);
@@ -120,7 +100,7 @@ export function RecipeActions({ getSnapshot, onError, disabled = false }: Recipe
 
   return (
     <div class='mc-buttons recipe-actions' role='group' aria-label='Recipe actions'>
-      <button type='button' disabled={disabled || preparing.value} onClick={() => void saveJson()}>
+      <button type='button' disabled={disabled || preparing.value} onClick={saveJson}>
         Save JSON
       </button>
       <button type='button' disabled={disabled || preparing.value} onClick={() => void copyLink()}>

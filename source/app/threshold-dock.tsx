@@ -1,4 +1,3 @@
-import { formatSampleValue } from '../visuals';
 import { check, Numeric } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
@@ -31,8 +30,7 @@ export function ThresholdDock(props: FieldLookPanelProps) {
       />
       {check('Auto level', policy.autoThreshold, (autoThreshold) => m.changePolicy({ autoThreshold }), busy)}
       <small
-        class='mc-explanation'
-        style={{ minHeight: '1em' }}
+        class='mc-explanation mc-two-lines'
         aria-label={m.capturedRange ? 'Captured scalar statistics' : undefined}
       >
         {m.capturedRange || ' '}
@@ -43,12 +41,17 @@ export function ThresholdDock(props: FieldLookPanelProps) {
 
 export function DiagnosticsReadout({ diagnostics }: Pick<DiagnosticsProps, 'diagnostics'>) {
   return (
-    <div class='main-controls mc-diagnostics' role='status' aria-live='off' aria-label='Diagnostics'>
+    <div
+      class='main-controls mc-diagnostics mc-two-lines'
+      role='status'
+      aria-live='off'
+      aria-label='Diagnostics'
+    >
       {diagnostics.fps === null || !Number.isFinite(diagnostics.fps)
         ? 'FPS unavailable'
-        : `${formatSampleValue(diagnostics.fps)} FPS`}
-      {diagnostics.timings && ` · ${diagnostics.timings}`}
+        : `${diagnostics.fps.toFixed(1)} FPS`}
       {diagnostics.status && ` · ${diagnostics.status}`}
+      {diagnostics.timings && `\n${diagnostics.timings}`}
     </div>
   );
 }

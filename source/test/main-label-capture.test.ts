@@ -208,3 +208,19 @@ test('hiding labels retires a held whole-plan capture without resurrecting its v
   expect(current.valueLabelCapture.value).toBeNull();
   expect(current.valueLabels.value.length).toBe(0);
 });
+
+test('a pan keeps labels on their nodes while the next read is out', async () => {
+  const current = await setup();
+  const before = current.valueLabels.value;
+  const count = boundary.captures;
+  boundary.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const workspace = current.workspace.value;
+  current.setWorkspace({ ...workspace, camera: { ...workspace.camera, x: workspace.camera.x + 0.01 } });
+  await vi.waitFor(() => expect(boundary.captures).toBeGreaterThan(count));
+  const during = current.valueLabels.value;
+  expect(during).not.toBe(before);
+  expect(during.length).toBeGreaterThan(before.length / 2);
+  expect(during[0].x).not.toBe(before[0].x);
+});

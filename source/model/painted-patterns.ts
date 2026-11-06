@@ -10,7 +10,8 @@ export const paintedPatterns = [
   { id: 'empty', label: 'Empty' },
 ] as const satisfies readonly PaintedPattern[];
 
-const maximumSamples = 1024;
+// Paint's grid size n holds n + 1 samples (fx-5zkl), so size 1024 needs 1025.
+const maximumSamples = 1025;
 
 function validateSampleCount(samples: number): void {
   if (!Number.isSafeInteger(samples) || samples < 2 || samples > maximumSamples) {
@@ -27,7 +28,7 @@ export function createPaintedPattern(id: string, samples: number): PaintedProduc
   if (!paintedPatterns.some((pattern) => pattern.id === id)) {
     throw Error(`Unknown painted pattern '${id}'`);
   }
-  // oxlint-disable-next-line unicorn/no-new-array -- samples is validated to 2-1024 and the loops below fill every slot.
+  // oxlint-disable-next-line unicorn/no-new-array -- samples is validated to 2-1025 and the loops below fill every slot.
   const values = new Array<number>(samples * samples);
   for (let row = 0; row < samples; row++) {
     for (let column = 0; column < samples; column++) {

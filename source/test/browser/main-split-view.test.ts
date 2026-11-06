@@ -170,12 +170,10 @@ test('each side draws its own contour mode and keeps it through a recipe save an
   change(contourSelect('Contours B')!, 'field');
   await expect
     .poll(() => controller.workspace.value.modes.living.primary)
-    .toMatchObject({
-      contourMode: 'marching-squares',
-    });
+    .toMatchObject({ contourMode: 'marching-squares' });
   expect(controller.workspace.value.modes.living.comparison).toMatchObject({ contourMode: 'field' });
 
-  const snapshot = await controller.snapshotForRecipe();
+  const snapshot = controller.snapshotForRecipe();
   const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   expect(decoded.kind).toBe('field-v2');
   closeMount();
@@ -193,11 +191,11 @@ test('flip shows the other side in the same place on the same camera, and a pan 
   const controller = await mount(1600, contoured());
   await compare(controller);
   const workspace = controller.workspace.value;
-  const recipe = async () => {
-    const snapshot = await controller.snapshotForRecipe();
+  const recipe = () => {
+    const snapshot = controller.snapshotForRecipe();
     return encodeFieldRecipe(snapshot.document, snapshot.workspace);
   };
-  const before = await recipe();
+  const before = recipe();
   const undoable = controller.canUndo;
   expect(grid().dataset.layout).toBe('split');
 
@@ -230,7 +228,7 @@ test('flip shows the other side in the same place on the same camera, and a pan 
   // Flip is view state: no workspace change, no history entry, nothing in the saved recipe.
   expect(controller.workspace.value).toBe(workspace);
   expect(controller.canUndo).toBe(undoable);
-  expect(await recipe()).toBe(before);
+  expect(recipe()).toBe(before);
 
   // A real pan on the visible side and a zoom move the one camera both sides draw.
   press({ key: 'f' });

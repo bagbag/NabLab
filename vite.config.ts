@@ -66,6 +66,7 @@ export default defineConfig({
         test: {
           name: 'browser',
           include: ['test/browser/*.test.ts'],
+          globalSetup: ['test/browser/gpu-lock.setup.mjs'],
           browser: {
             enabled: true,
             headless: true,
