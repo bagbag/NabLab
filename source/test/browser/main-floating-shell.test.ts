@@ -394,11 +394,12 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo an added source, with the toast and 
   await expect.poll(() => controller.canUndo).toBe(true);
   await press('{Control>}z{/Control}');
   await expect.poll(count).toBe(initialCount);
-  await expect.poll(() => host!.querySelector('.explorer-toast')!.textContent).toBe('Undo');
+  // The message names the step it reverses (fx-2c44).
+  await expect.poll(() => host!.querySelector('.explorer-toast')!.textContent).toBe('Undo: Add source');
   await expect.poll(() => namedButton('Redo').disabled).toBe(false);
   await press('{Control>}{Shift>}z{/Shift}{/Control}');
   await expect.poll(count).toBe(initialCount + 1);
-  await expect.poll(() => host!.querySelector('.explorer-toast')!.textContent).toBe('Redo');
+  await expect.poll(() => host!.querySelector('.explorer-toast')!.textContent).toBe('Redo: Add source');
 });
 
 test('at 390 px the strip, tabs and Hide panel stay reachable and the page does not scroll sideways', async () => {

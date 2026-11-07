@@ -2,13 +2,8 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import type { FieldObjectDefinition } from '../model/field-document';
-import type { FieldGeneration } from '../model/field-generation';
-import type {
-  FieldSessionCommit,
-  FieldSessionObserveSpec,
-  FieldSessionReply,
-  FieldSessionRequest,
-} from '../runtime/field-session-protocol';
+import { FieldSession, type FieldSessionEvent, type FieldSessionObserveSpec } from '../runtime/field-session';
+import { presentationCanvas } from './fixtures/session-host';
 
 const render = vi.hoisted(() => ({
   gate: undefined as Promise<void> | undefined,
@@ -28,6 +23,9 @@ const render = vi.hoisted(() => ({
   preparation: undefined as any,
   queryCalls: [] as { input: any; config: any; identity: any; prior?: any }[],
 }));
+vi.mock('../runtime/custom-supervisor', async () =>
+  (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
+);
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
@@ -195,30 +193,11 @@ vi.mock('../runtime/flow-webgpu', () => ({
   },
 }));
 
-let owner: {
-  onmessage?: (event: { data: FieldSessionRequest }) => void;
-  postMessage: (reply: FieldSessionReply) => void;
-  close: () => void;
-};
-const replies: FieldSessionReply[] = [];
-afterEach(() => {
-  owner?.onmessage?.({ data: { kind: 'dispose', session: 1 } });
-  vi.unstubAllGlobals();
-});
-const send = (data: FieldSessionRequest) => owner.onmessage!({ data });
-async function reply(id: number) {
-  await vi.waitFor(() => expect(replies.some((value) => 'id' in value && value.id === id)).toBe(true));
-  return replies.find((value) => 'id' in value && value.id === id)!;
-}
-function canvas(): OffscreenCanvas {
-  const dimensions = { width: 96, height: 96 };
-  return Object.assign(dimensions, {
-    getContext: () => ({ configure() {}, unconfigure() {}, getCurrentTexture: () => ({ ...dimensions }) }),
-  }) as unknown as OffscreenCanvas;
-}
+const events: FieldSessionEvent[] = [];
+const sessions: FieldSession[] = [];
+afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFlow = false) {
-  vi.resetModules();
-  replies.length = 0;
+  events.length = 0;
   render.events.length = 0;
   render.stages.length = 0;
   render.queryCalls.length = 0;
@@ -234,42 +213,14 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFl
   render.sampleCaptures.length = 0;
   render.cellCaptures.length = 0;
   render.allowFlow = allowFlow;
-  owner = {
-    postMessage(value) {
-      replies.push(value);
-      if (value.kind === 'result') {
-        render.events.push(`ack:${value.id}`);
-      }
-    },
-    close() {},
-  };
-  vi.stubGlobal('self', owner);
-  const entry = '../runtime/field-execution-worker';
-  await import(entry);
-  send({ kind: 'init', session: 1, canvas: canvas() });
-  await vi.waitFor(() => expect(replies.some((value) => value.kind === 'ready')).toBe(true));
+  const session = new FieldSession(presentationCanvas(), { onEvent: (event) => events.push(event) });
+  sessions.push(session);
+  await session.ready;
   const initial = { ...recipe, workspace: { ...recipe.workspace, preferredAnalysisSamples: 17 } };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 1,
-    basis: { session: 1, document: 0, tick: 0 },
-    command: { kind: 'replace', ...initial, activateCustomCode: false },
-  });
-  const loaded = await reply(1);
-  if (loaded.kind !== 'result' || loaded.result.kind !== 'commit') {
-    throw Error(`Fixture replacement failed: ${JSON.stringify(loaded)}`);
-  }
-  return { ...initial, generation: loaded.result.generation };
+  const loaded = await session.replace(initial.document, initial.workspace, false);
+  return { ...initial, session, loaded, generation: loaded.generation };
 }
-async function advance(id: number, basis: FieldGeneration): Promise<FieldSessionCommit> {
-  send({ kind: 'command', session: 1, id, basis, command: { kind: 'advance', ticks: 1 } });
-  const value = await reply(id);
-  if (value.kind !== 'result' || value.result.kind !== 'commit') {
-    throw Error(`Missing frame: ${JSON.stringify(value)}`);
-  }
-  return value.result;
-}
+
 function find(
   node: FieldObjectDefinition,
   kind: FieldObjectDefinition['kind'],
@@ -301,11 +252,7 @@ function withFlow(enabled: boolean) {
 }
 function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessionObserveSpec {
   const output = initial.workspace.modes.living.primary.output;
-  const loaded = replies.find((value) => value.kind === 'result' && value.id === 1);
-  if (loaded?.kind !== 'result' || loaded.result.kind !== 'commit') {
-    throw Error('Missing initial commit');
-  }
-  const descriptor = loaded.result.outputs.find(
+  const descriptor = initial.loaded.outputs.find(
     (entry) => entry.descriptor.ref.object === output.object,
   )!.descriptor;
   return {
@@ -317,6 +264,7 @@ function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessi
     points: Array.from({ length: 289 }, (_, i) => [i % 17, Math.floor(i / 17)] as const),
   };
 }
+const observed = (kind: FieldSessionEvent['kind']) => events.filter((event) => event.kind === kind);
 
 test('whole replacement releases dormant policy ownership and initializes fresh state', async () => {
   const initial = await setup();
@@ -324,28 +272,10 @@ test('whole replacement releases dormant policy ownership and initializes fresh 
     ...initial.workspace,
     experiments: { ...initial.workspace.experiments, active: 'painted' as const },
   };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 2,
-    basis: initial.generation,
-    command: { kind: 'workspace', workspace: inactive },
-  });
-  expect(await reply(2)).toMatchObject({ kind: 'result' });
+  await initial.session.setWorkspace(inactive);
   render.events.length = 0;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 3,
-    basis: initial.generation,
-    command: {
-      kind: 'replace',
-      document: initial.document,
-      workspace: initial.workspace,
-      activateCustomCode: false,
-    },
-  });
-  expect(await reply(3)).toMatchObject({ kind: 'result', result: { kind: 'commit' } });
+  const replaced = await initial.session.replace(initial.document, initial.workspace, false);
+  expect(replaced.kind).toBe('commit');
   expect(render.events).toContain('scalar-policy-release');
   expect(render.queryCalls.at(-1)!.prior).toBeUndefined();
   expect(render.queryCalls.at(-1)!.config.reset).toBe(true);
@@ -358,32 +288,30 @@ test('whole-plan observation maps independently while advances continue, retaini
     release = resolve;
   });
   const spec = observationSpec(initial);
-  send({ kind: 'observe', session: 1, id: 2, basisDocument: initial.generation.document, spec });
+  const observing = initial.session.observe(spec, initial.generation.document);
   await vi.waitFor(() => expect(render.events).toContain('samples-read'));
-  const frame = await advance(3, initial.generation);
+  const frame = await initial.session.advance(1);
   expect(frame.generation.tick).toBe(1);
-  send({ kind: 'observe', session: 1, id: 4, basisDocument: initial.generation.document, spec });
-  expect(await reply(4)).toMatchObject({ kind: 'observation-error', failure: { code: 'busy' } });
+  await expect(initial.session.observe(spec, initial.generation.document)).rejects.toMatchObject({
+    code: 'busy',
+  });
   expect(render.sampleCaptures).toHaveLength(1);
   release();
-  const result = await reply(2);
+  const result = await observing;
   expect(result).toMatchObject({
-    kind: 'observation-result',
-    observation: {
-      kind: 'samples',
-      captureId: 2,
-      generation: initial.generation,
-      geometryRevision: 7,
-      latticeId: spec.latticeId,
-      policyRevision: 0,
-      time: 0,
-    },
+    kind: 'samples',
+    captureId: 2,
+    generation: initial.generation,
+    geometryRevision: 7,
+    latticeId: spec.latticeId,
+    policyRevision: 0,
+    time: 0,
   });
-  if (result.kind !== 'observation-result' || result.observation.kind !== 'samples') {
+  if (result.kind !== 'samples') {
     throw Error('Missing samples');
   }
-  expect(result.observation.samples).toHaveLength(289);
-  expect((await advance(5, frame.generation)).generation.tick).toBe(2);
+  expect(result.samples).toHaveLength(289);
+  expect((await initial.session.advance(1)).generation.tick).toBe(2);
 });
 
 test('queued observation captures the ordered turn and map errors only reject that observation', async () => {
@@ -393,40 +321,33 @@ test('queued observation captures the ordered turn and map errors only reject th
     release = resolve;
   });
   const spec = observationSpec(initial);
-  const frame = advance(2, initial.generation);
-  send({ kind: 'observe', session: 1, id: 3, basisDocument: initial.generation.document, spec });
+  const frame = initial.session.advance(1);
+  const observing = initial.session.observe(spec, initial.generation.document);
+  await new Promise((resolve) => setTimeout(resolve, 20));
   expect(render.sampleCaptures).toHaveLength(0);
   release();
   const accepted = await frame;
-  const captured = await reply(3);
-  expect(captured).toMatchObject({
-    kind: 'observation-result',
-    observation: { generation: accepted.generation, time: accepted.time },
-  });
+  expect(await observing).toMatchObject({ generation: accepted.generation, time: accepted.time });
   render.observationError = Error('Injected sample map failure');
-  send({ kind: 'observe', session: 1, id: 4, basisDocument: initial.generation.document, spec });
-  expect(await reply(4)).toMatchObject({ kind: 'observation-error', failure: { code: 'observation' } });
-  expect((await advance(5, accepted.generation)).generation.tick).toBe(2);
+  await expect(initial.session.observe(spec, initial.generation.document)).rejects.toMatchObject({
+    code: 'observation',
+  });
+  expect((await initial.session.advance(1)).generation.tick).toBe(2);
 });
 
 test('stale document/lattice/policy observations fail before copying and release observation capacity', async () => {
   const initial = await setup(),
     spec = observationSpec(initial);
   const requests = [
-    { basisDocument: initial.generation.document + 1, spec },
-    { basisDocument: initial.generation.document, spec: { ...spec, latticeId: spec.latticeId + 1 } },
-    { basisDocument: initial.generation.document, spec: { ...spec, policyRevision: 1 } },
-  ];
-  for (const [index, request] of requests.entries()) {
-    send({ kind: 'observe', session: 1, id: index + 2, ...request });
-    expect(await reply(index + 2)).toMatchObject({
-      kind: 'observation-error',
-      failure: { code: 'stale-basis' },
-    });
+    [spec, initial.generation.document + 1],
+    [{ ...spec, latticeId: spec.latticeId + 1 }, initial.generation.document],
+    [{ ...spec, policyRevision: 1 }, initial.generation.document],
+  ] as const;
+  for (const [stale, document] of requests) {
+    await expect(initial.session.observe(stale, document)).rejects.toMatchObject({ code: 'stale-basis' });
   }
   expect(render.sampleCaptures).toHaveLength(0);
-  send({ kind: 'observe', session: 1, id: 5, basisDocument: initial.generation.document, spec });
-  expect(await reply(5)).toMatchObject({ kind: 'observation-result' });
+  expect(await initial.session.observe(spec, initial.generation.document)).toMatchObject({ kind: 'samples' });
 });
 
 test('cell observation uses the effective loan or explicit threshold and returns the captured value', async () => {
@@ -442,40 +363,40 @@ test('cell observation uses the effective loan or explicit threshold and returns
     ambiguity: 'high',
     thresholdPolicy: { kind: 'effective' },
   };
-  send({ kind: 'observe', session: 1, id: 2, basisDocument: initial.generation.document, spec });
-  expect(await reply(2)).toMatchObject({
-    kind: 'observation-result',
-    observation: { kind: 'cell', cell: [3, 4], threshold: 0.375, ambiguity: 'high' },
+  expect(await initial.session.observe(spec, initial.generation.document)).toMatchObject({
+    kind: 'cell',
+    cell: [3, 4],
+    threshold: 0.375,
+    ambiguity: 'high',
   });
   expect(render.cellCaptures[0].policy.frame.input.selection).toEqual(render.cellCaptures[0].input.selection);
-  send({
-    kind: 'observe',
-    session: 1,
-    id: 3,
-    basisDocument: initial.generation.document,
-    spec: { ...spec, thresholdPolicy: { kind: 'explicit', threshold: 0.625 } },
-  });
-  expect(await reply(3)).toMatchObject({ kind: 'observation-result', observation: { threshold: 0.625 } });
+  expect(
+    await initial.session.observe(
+      { ...spec, thresholdPolicy: { kind: 'explicit', threshold: 0.625 } },
+      initial.generation.document,
+    ),
+  ).toMatchObject({ threshold: 0.625 });
 });
 
-test('acknowledgements and same-frame view loans continue while one copied controls read remains held', async () => {
+test('commands and same-frame view loans continue while one copied controls read remains held', async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   const initial = await setup(initialMainRecipe(), gate);
-  expect(render.events.indexOf('ack:1')).toBeLessThan(render.events.indexOf('controls-read-start'));
+  // The replacement was accepted although its controls read is held.
+  expect(render.events).toContain('controls-read-start');
   render.events.length = 0;
   render.stages.length = 0;
-  let basis = initial.generation;
-  for (let id = 2; id <= 4; id++) {
-    const frame = await advance(id, basis);
+  let last = initial.loaded;
+  for (let step = 0; step < 3; step++) {
+    const frame = await initial.session.advance(1);
     expect(frame.kind).toBe('commit');
     expect(frame.outputs.every((output) => !('summary' in output))).toBe(true);
     expect(frame.drawErrors).toEqual([]);
-    basis = frame.generation;
+    last = frame;
   }
-  expect(basis.tick).toBe(3);
+  expect(last.generation.tick).toBe(3);
   expect(render.events.filter((value) => value === 'field-evaluate')).toHaveLength(3);
   expect(render.events).not.toContain('controls-copy');
   for (const staged of render.stages) {
@@ -485,59 +406,75 @@ test('acknowledgements and same-frame view loans continue while one copied contr
     expect(staged.request.scalarFrame.identity.generation.tick).toBeGreaterThan(0);
   }
   release();
-  await vi.waitFor(() => expect(replies.some((value) => value.kind === 'scalar-controls')).toBe(true));
-  const observation = replies.find((value) => value.kind === 'scalar-controls');
-  if (observation?.kind !== 'scalar-controls') {
+  await vi.waitFor(() => expect(observed('scalar-controls').length).toBeGreaterThan(0));
+  const held = observed('scalar-controls')[0];
+  if (held.kind !== 'scalar-controls') {
     throw Error('Missing held observation');
   }
-  expect(observation.observation.identity.generation.tick).toBe(0);
+  expect(held.observation.identity.generation.tick).toBe(0);
   // Frames skipped while that read was held are not lost: the latest one is captured once it ends.
   await vi.waitFor(() =>
     expect(
-      replies.some(
-        (value) => value.kind === 'scalar-controls' && value.observation.identity.generation.tick === 3,
+      events.some(
+        (event) => event.kind === 'scalar-controls' && event.observation.identity.generation.tick === 3,
       ),
     ).toBe(true),
   );
-  const next = await advance(5, basis);
-  expect(next.generation.tick).toBe(4);
+  expect((await initial.session.advance(1)).generation.tick).toBe(4);
 });
 
-test('controls map failure follows its ACK and never rejects or rolls back an accepted field', async () => {
+test('captured controls are delivered without settling or rewinding a pending advance', async () => {
+  let releaseControls!: () => void;
+  const controls = new Promise<void>((resolve) => {
+    releaseControls = resolve;
+  });
+  const initial = await setup(initialMainRecipe(), controls);
+  let releaseDraw!: () => void;
+  render.gate = new Promise<void>((resolve) => {
+    releaseDraw = resolve;
+  });
+  let settled = false;
+  const advancing = initial.session.advance(1).then((frame) => {
+    settled = true;
+    return frame;
+  });
+  releaseControls();
+  await vi.waitFor(() => expect(observed('scalar-controls')).toHaveLength(1));
+  const delivered = observed('scalar-controls')[0];
+  if (delivered.kind !== 'scalar-controls') {
+    throw Error('Missing controls');
+  }
+  expect(delivered.observation.identity.generation.tick).toBe(0);
+  expect(settled).toBe(false);
+  releaseDraw();
+  const frame = await advancing;
+  expect(frame.generation.tick).toBe(1);
+  expect((await initial.session.setWorkspace(initial.workspace)).generation).toEqual(frame.generation);
+});
+
+test('controls map failure never rejects or rolls back an accepted field', async () => {
   const initial = await setup();
-  await vi.waitFor(() => expect(replies.some((value) => value.kind === 'scalar-controls')).toBe(true));
+  await vi.waitFor(() => expect(observed('scalar-controls').length).toBeGreaterThan(0));
   render.controlsError = Error('Injected observation mapping error');
-  const frame = await advance(2, initial.generation);
+  const frame = await initial.session.advance(1);
   expect(frame.kind).toBe('commit');
-  await vi.waitFor(() => expect(replies.some((value) => value.kind === 'scalar-controls-error')).toBe(true));
-  const error = replies.find((value) => value.kind === 'scalar-controls-error');
-  if (error?.kind !== 'scalar-controls-error') {
+  await vi.waitFor(() => expect(observed('scalar-controls-error').length).toBeGreaterThan(0));
+  const error = observed('scalar-controls-error')[0];
+  if (error.kind !== 'scalar-controls-error') {
     throw Error('Missing controls failure');
   }
   expect(error.failure.code).toBe('observation');
   expect(error.identity.generation).toEqual(frame.generation);
-  expect(replies.findIndex((value) => value === error)).toBeGreaterThan(
-    replies.findIndex((value) => value.kind === 'result' && value.id === 2),
-  );
-  expect(replies.some((value) => value.kind === 'rejected' && value.id === 2)).toBe(false);
   render.controlsError = undefined;
-  const next = await advance(3, frame.generation);
-  expect(next.generation.tick).toBe(2);
+  expect((await initial.session.advance(1)).generation.tick).toBe(2);
 });
 
 test('camera and Look reuse resident policy; revision-only freeze and unchanged explicit numbers remain distinct', async () => {
   const initial = await setup();
-  const frame = await advance(2, initial.generation);
+  await initial.session.advance(1);
   render.queryCalls.length = 0;
   const workspace = { ...initial.workspace, camera: { x: 0.4, y: 0.5, zoom: 1.2 } };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 3,
-    basis: frame.generation,
-    command: { kind: 'workspace', workspace },
-  });
-  expect((await reply(3)).kind).toBe('result');
+  await initial.session.setWorkspace(workspace);
   expect(render.queryCalls).toEqual([]);
   const output = workspace.modes.living.primary.output;
   if (output.kind !== 'scalar') {
@@ -551,14 +488,7 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
       rangeMode: 'manual' as const,
     })),
   };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 4,
-    basis: frame.generation,
-    command: { kind: 'workspace', workspace: frozen, policyUpdates: [{ output, revision: 7 }] },
-  });
-  expect((await reply(4)).kind).toBe('result');
+  await initial.session.setWorkspace(frozen, [{ output, revision: 7 }]);
   expect(render.queryCalls.at(-1)!.config).toMatchObject({
     autoRange: false,
     autoLevel: false,
@@ -568,32 +498,20 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
     applyManualBounds: false,
   });
   expect(render.queryCalls.at(-1)!.identity.policyRevision).toBe(7);
-  send({
-    kind: 'command',
-    session: 1,
-    id: 5,
-    basis: frame.generation,
-    command: {
-      kind: 'workspace',
-      workspace: frozen,
-      policyUpdates: [
-        {
-          output,
-          revision: 8,
-          threshold: frozen.scalarPolicies.find((policy) => policy.output.object === output.object)!
-            .threshold,
-        },
-      ],
+  await initial.session.setWorkspace(frozen, [
+    {
+      output,
+      revision: 8,
+      threshold: frozen.scalarPolicies.find((policy) => policy.output.object === output.object)!.threshold,
     },
-  });
-  expect((await reply(5)).kind).toBe('result');
+  ]);
   expect(render.queryCalls.at(-1)!.config.applyManualThreshold).toBe(true);
   expect(render.queryCalls.at(-1)!.identity.policyRevision).toBe(8);
 });
 
 test('disabled hidden Flow does not block advancing the frozen family state', async () => {
   const initial = await setup(withFlow(false), undefined, true);
-  const next = await advance(2, initial.generation);
+  const next = await initial.session.advance(1);
   expect(next.generation.tick).toBe(1);
   expect(next.time).toBeCloseTo(1 / 60, 9);
   expect(next.drawErrors).toEqual([]);
@@ -628,13 +546,13 @@ test('cached analytic preparation follows the actual packed topology when valida
   };
   const initial = await setup(recipe);
   render.stages.length = 0;
-  const first = await advance(2, initial.generation);
+  const first = await initial.session.advance(1);
   expect(first.kind).toBe('commit');
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation.params.byteLength).toBe(
     render.preparation.params.byteLength,
   );
   const preparation = render.stages.at(-1)!.request.analyticDisplay.preparation;
-  await advance(3, first.generation);
+  await initial.session.advance(1);
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation).toBe(preparation);
 });
 
@@ -669,7 +587,7 @@ test('an executing immutable Painted input is uploaded on advance', async () => 
     },
   };
   const initial = await setup(recipe);
-  const next = await advance(2, initial.generation);
+  const next = await initial.session.advance(1);
   expect(next.kind).toBe('commit');
   expect(render.layouts.at(-1)).toMatchObject({
     regions: [expect.objectContaining({ id: retained.id, kind: 'painted' })],

@@ -11,9 +11,5 @@
     "skipLibCheck": false,
     "allowImportingTsExtensions": true
   },
-  "files": [
-    "source/wgsl.d.ts",
-    "source/runtime/custom-input-worker.ts",
-    "source/runtime/field-execution-worker.ts"
-  ]
+  "files": ["source/wgsl.d.ts", "source/runtime/custom-input-worker.ts"]
 }

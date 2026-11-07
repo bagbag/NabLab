@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { createFlowVortexScene } from '../model/field-scenes';
-import type { FieldSessionReply, FieldSessionRequest } from '../runtime/field-session-protocol';
+import { FieldSession } from '../runtime/field-session';
+import { presentationCanvas } from './fixtures/session-host';
 
 const flow = vi.hoisted(() => ({
   lifecycle: [] as string[],
@@ -14,6 +15,9 @@ function recordView(request: { look: { palette: string }; flow?: { tracers?: unk
   view.presented.push({ palette: request.look.palette, tracers: request.flow?.tracers });
 }
 
+vi.mock('../runtime/custom-supervisor', async () =>
+  (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
+);
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
@@ -77,62 +81,23 @@ vi.mock('../runtime/flow-webgpu', () => ({
   }),
 }));
 
-let owner: {
-  onmessage?: (event: { data: FieldSessionRequest }) => void;
-  postMessage: (reply: FieldSessionReply) => void;
-  close: () => void;
-};
-const replies: FieldSessionReply[] = [];
-afterEach(() => {
-  owner?.onmessage?.({ data: { kind: 'dispose', session: 1 } });
-  vi.unstubAllGlobals();
-});
-const send = (data: FieldSessionRequest) => owner.onmessage!({ data });
-async function reply(id: number) {
-  await vi.waitFor(() => expect(replies.some((item) => 'id' in item && item.id === id)).toBe(true));
-  return replies.find((item) => 'id' in item && item.id === id)!;
-}
+const sessions: FieldSession[] = [];
+afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 async function boot() {
-  vi.resetModules();
-  replies.length = 0;
   flow.lifecycle.length = 0;
   view.presented.length = 0;
-  owner = {
-    postMessage(posted) {
-      replies.push(posted);
-    },
-    close() {},
-  };
-  vi.stubGlobal('self', owner);
-  const workerEntry = '../runtime/field-execution-worker';
-  await import(workerEntry);
-  const canvas = {
-    width: 96,
-    height: 96,
-    getContext() {
-      return { configure() {}, unconfigure() {} };
-    },
-  } as unknown as OffscreenCanvas;
-  send({ kind: 'init', session: 1, canvas });
-  await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('ready'));
+  const session = new FieldSession(presentationCanvas());
+  sessions.push(session);
+  await session.ready;
+  return session;
 }
 
-test('Look-only worker command reuses the Flow span without advancing Flow', async () => {
-  await boot();
+test('Look-only command reuses the Flow span without advancing Flow', async () => {
+  const session = await boot();
   const recipe = createFlowVortexScene(71),
     workspace = { ...recipe.workspace, preferredAnalysisSamples: 17 };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 1,
-    basis: { session: 1, document: 0, tick: 0 },
-    command: { kind: 'replace', document: recipe.document, workspace, activateCustomCode: false },
-  });
-  const initial = await reply(1);
-  if (initial.kind !== 'result' || initial.result.kind !== 'commit') {
-    throw Error(`Flow fixture replacement failed: ${JSON.stringify(initial)}`);
-  }
+  const initial = await session.replace(recipe.document, workspace, false);
   expect(flow.lifecycle).toEqual(['reset']);
   const span = view.presented.at(-1)?.tracers;
   expect(span).toBe(flow.span);
@@ -144,48 +109,16 @@ test('Look-only worker command reuses the Flow span without advancing Flow', asy
       living: { ...workspace.modes.living, look: { ...workspace.modes.living.look, palette: 'magma' } },
     },
   };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 2,
-    basis: initial.result.generation,
-    command: { kind: 'workspace', workspace: changedLook },
-  });
-  const result = await reply(2);
-  if (result.kind !== 'result' || result.result.kind !== 'workspace') {
-    throw Error('Look-only command did not complete as a workspace result');
-  }
-  expect(result.result.generation).toEqual(initial.result.generation);
+  const result = await session.setWorkspace(changedLook);
+  expect(result.generation).toEqual(initial.generation);
   expect(view.presented.at(-1)).toEqual({ palette: 'magma', tracers: span });
   expect(flow.lifecycle).toEqual(['reset']);
 });
 
 test('replace and advance on a Flow scene request no scalar summary', async () => {
-  await boot();
+  const session = await boot();
   const recipe = createFlowVortexScene(71);
-  send({
-    kind: 'command',
-    session: 1,
-    id: 1,
-    basis: { session: 1, document: 0, tick: 0 },
-    command: {
-      kind: 'replace',
-      document: recipe.document,
-      workspace: recipe.workspace,
-      activateCustomCode: false,
-    },
-  });
-  const accepted = await reply(1);
-  if (accepted.kind !== 'result' || accepted.result.kind !== 'commit') {
-    throw Error(`Flow fixture replacement failed: ${JSON.stringify(accepted)}`);
-  }
-  send({
-    kind: 'command',
-    session: 1,
-    id: 2,
-    basis: accepted.result.generation,
-    command: { kind: 'advance', ticks: 1 },
-  });
-  expect((await reply(2)).kind).toBe('result');
+  await session.replace(recipe.document, recipe.workspace, false);
+  await session.advance(1);
   expect(flow.lifecycle).toEqual(['reset', 'advance']);
 });

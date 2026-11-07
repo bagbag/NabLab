@@ -41,12 +41,12 @@ global setup, so concurrent runs queue, print a waiting line, and give up after 
 process is dead is cleared. `compare/run.sh` and by-hand GPU probes take the same lock by hand; while holding
 it by hand, do not run tests.
 
-Vite+ (`vp build`) uses Vite to compile TypeScript modules, styles and workers into `dist/`. Worker imports
-use Vite's supported `?worker` form with external worker assets. There is no custom bundler, single-file
-packager, worker-source loader or dependency patch. Publish the entire contents of `dist/`; relative assets
-support project subpaths. `pnpm dev` serves source modules and `pnpm preview` serves the built site. Use HTTP
-rather than opening the new pages with `file://`. Runtime licenses ship in `RUNTIME-LICENSES.txt`; palette
-notices remain available in the UI.
+Vite+ (`vp build`) uses Vite to compile TypeScript modules, styles and the custom-input worker into `dist/`.
+The worker import uses Vite's supported `?worker` form with an external worker asset. There is no custom
+bundler, single-file packager, worker-source loader or dependency patch. Publish the entire contents of
+`dist/`; relative assets support project subpaths. `pnpm dev` serves source modules and `pnpm preview` serves
+the built site. Use HTTP rather than opening the new pages with `file://`. Runtime licenses ship in
+`RUNTIME-LICENSES.txt`; palette notices remain available in the UI.
 
 The approved toolchain is pinned in `pnpm-lock.yaml`; use pnpm rather than npm. Vite+, Vitest browser
 projects, Oxfmt and Oxlint share `vite.config.ts`. Formatting sorts imports and keeps arrow-parameter
@@ -56,8 +56,9 @@ additional Node typings dependency is needed.
 
 `source/index.html` mounts the app through `source/app/main-entry.ts`. The app lives in
 `source/app/main-explorer.tsx` and `source/runtime/field-*`: Preact + Signals UI, authored-intent and history
-controller, typed session, mixed-field WebGPU worker, and worker-owned GPU rendering. Mounted browser tests
-cover real interactions including custom-code editing, painting/Undo, recording and recipe actions.
+controller, and the typed execution session that owns the mixed-field WebGPU evaluation and rendering on the
+main thread. Mounted browser tests cover real interactions including custom-code editing, painting/Undo,
+recording and recipe actions.
 
 The page is a full-window field with a tool strip (top left), a threshold dock (bottom left) and a tabbed
 drawer (Scene, Look, Layers, Motion, Field, X-ray). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line
@@ -69,10 +70,10 @@ sustained-FPS or release acceptance claim is made.
 
 Vitest runs model, simulated UI/canvas and real Node-worker tests. Its Playwright browser project imports
 numerical/runtime modules and loads the built pages for GUI integration in Chromium and Firefox; browser/all
-scripts build first. `test:e2e` checks both static pages and worker assets under a project subpath, blocking
-requests outside that subpath. Release acceptance also covers desktop and emulated touch layouts.
-Installations and browser launch require elevated sandbox permissions in this development environment.
-Temporary screenshots, profiling scripts and logs live in ignored `.scratch/`.
+scripts build first. `test:e2e` checks both static pages under a project subpath, blocking requests outside
+that subpath. Release acceptance also covers desktop and emulated touch layouts. Installations and browser
+launch require elevated sandbox permissions in this development environment. Temporary screenshots, profiling
+scripts and logs live in ignored `.scratch/`.
 
 Chromium tests select Playwright's `chromium` channel (full Chromium in new headless mode). The default
 headless shell used SwiftShader on this host and stalled unrelated checks behind dense contour draws; the full
@@ -93,7 +94,7 @@ greenfield main.
 The retired GPU preview supported moving Gaussian/group fields, custom JavaScript, a painted saddle, up to
 1024 display samples, heatmap/fill/classic contours, actual GPU cell inspection, scalar point/profile/time
 probes, per-frame Auto, property undo/redo and versioned recipe save/open/share. Native fields and rendering
-stay in an OffscreenCanvas worker; custom code runs in a separate terminable worker. It does not yet include
+stayed in an OffscreenCanvas worker; custom code ran in a separate terminable worker. It does not yet include
 the complete explorer's scene/Look catalog, canvas gestures or comparison. Those were limitations of that
 retired preview, not a current migration plan.
 
@@ -162,9 +163,9 @@ highlight their members; resizing and rotation keep the visible group center fix
 motion bounds permit it, while retaining local member frames. A status message identifies constrained
 transforms. Multiple selections share a centered Move grip. These guides appear only in Edit.
 
-Diagnostics show FPS, worker computation, delivery/queue/unpacking overhead, drawing time and simulation time.
-FPS and ms/update average the last 2 seconds of commits and reset on a scene change. Timings are observations
-of the current browser, not guaranteed frame rates.
+Diagnostics show FPS, the field computation's elapsed time (labelled Worker wall), readback timing, drawing
+time and simulation time. FPS and ms/update average the last 2 seconds of commits and reset on a scene change.
+Timings are observations of the current browser, not guaranteed frame rates.
 
 ## Threshold and color ranges
 
@@ -337,8 +338,8 @@ On this machine, Chromium Terrain at 512 samples reduced worker sampling from ab
 round-trip time from 32.9 to 17 ms after native-grid reuse and packed transfers. These measurements exclude
 drawing; terrain levels still add substantial rendering cost. Firefox Canvas paths remain substantially slower
 in several dense scenes. Cold Waves startup and high-resolution animation remain performance investigation
-targets; no fixed FPS promise is made. The production target is GPU-native Float32 sampling with worker-owned
-OffscreenCanvas and isolated CPU custom-JavaScript inputs, now integrated in the greenfield source. The old
+targets; no fixed FPS promise is made. The production target is GPU-native Float32 sampling with a main-thread
+WebGPU canvas and isolated CPU custom-JavaScript inputs, now integrated in the greenfield source. The old
 Canvas 2D implementation remains only in the current standard entry pending product acceptance and activation.
 Its measured Terrain regression remains an accepted intermediate, not a repaired result. Further CPU
 optimization targets only work retained on the CPU. The parallel

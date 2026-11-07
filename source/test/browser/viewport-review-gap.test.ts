@@ -62,12 +62,10 @@ test('fractional resize keeps overlay raster aligned with the currently presente
   const resize = vi.spyOn(FieldSession.prototype, 'resizeView').mockImplementation(async function (
     this: FieldSession,
     surface,
-    width,
-    height,
-    dpr,
+    raster,
   ) {
     await gate;
-    return original.call(this, surface, width, height, dpr);
+    return original.call(this, surface, raster);
   });
   stage.style.width = '307.4px';
   stage.style.height = '229.6px';

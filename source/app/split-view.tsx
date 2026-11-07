@@ -2,7 +2,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 
 import type { ArtContourMode, ViewBinding } from '../model/field-workspace';
-import type { FieldSurfaceId } from '../runtime/field-session-protocol';
+import type { FieldSurfaceId } from '../runtime/field-session';
 import type { MainController } from './main-controller';
 import type { MainControlIntent } from './main-controls';
 

@@ -16,15 +16,15 @@ import { squareLattice } from '../model/lattice';
 import type { ViewRaster } from '../model/view-transform';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
 import { createOrderedFieldProgram } from '../runtime/field-plan';
-import type { FieldSessionOptions } from '../runtime/field-session';
 import type {
+  FieldSessionOptions,
   FieldCustomCodeGrant,
   FieldSessionCommit,
   FieldSessionCapturedObservation,
   FieldSessionObserveSpec,
   FieldSessionOutput,
   FieldScalarPolicyUpdate,
-} from '../runtime/field-session-protocol';
+} from '../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
 

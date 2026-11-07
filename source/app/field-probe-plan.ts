@@ -9,7 +9,7 @@ import {
   type ScalarObservation,
 } from '../model/scalar-probes';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
-import type { FieldSessionObservation, FieldSessionOutput } from '../runtime/field-session-protocol';
+import type { FieldSessionObservation, FieldSessionOutput } from '../runtime/field-session';
 
 export type FieldProbeRequest = Readonly<{
   id: string;

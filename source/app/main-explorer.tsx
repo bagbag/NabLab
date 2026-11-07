@@ -8,7 +8,7 @@ import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import type { MainWorkspace, ScalarOutputPolicy } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
-import type { FieldSessionOutput } from '../runtime/field-session-protocol';
+import type { FieldSessionOutput } from '../runtime/field-session';
 import { formatSampleValue } from '../visuals';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
@@ -682,8 +682,9 @@ export function mountMainExplorer(element: HTMLElement, initial?: ReturnType<typ
   return {
     controller,
     dispose() {
-      render(null, element);
+      // Stop the session first: it unconfigures the canvas, which must still be in the document then.
       controller.dispose();
+      render(null, element);
     },
   };
 }

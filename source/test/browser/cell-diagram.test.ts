@@ -2,7 +2,7 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { CellDiagram } from '../../app/cell-diagram';
-import type { FieldSessionCell } from '../../runtime/field-session-protocol';
+import type { FieldSessionCell } from '../../runtime/field-session';
 
 let host: HTMLDivElement | undefined;
 

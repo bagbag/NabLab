@@ -15,9 +15,10 @@ import {
 } from '../../model/field-workspace';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
-import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
+import { measuredViewRaster } from '../../model/view-transform';
+import type { FieldSession, FieldSessionEvent } from '../../runtime/field-session';
 import { createScene } from '../../scenes';
-import { observeCell, observeSamples } from '../fixtures/observe';
+import { observeCell, observeSamples, TrackedSession } from '../fixtures/observe';
 
 const sessions: FieldSession[] = [];
 let host: HTMLDivElement | undefined, mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -78,7 +79,7 @@ async function setupDrawn(events: FieldSessionEvent[] = [], size = 96) {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const session = new FieldSession(canvas, { onEvent: (event) => events.push(event) });
+  const session = new TrackedSession(canvas, { onEvent: (event) => events.push(event) });
   sessions.push(session);
   await session.ready;
   return { session, canvas };
@@ -116,7 +117,7 @@ for (const fixed of [false, true]) {
         sample.samples,
       );
     }
-    await session.resizeView('primary', 130.5, 70.25, 2);
+    session.resizeView('primary', measuredViewRaster(130.5, 70.25, 2));
     const resized = await session.setWorkspace({ ...base, camera: views[0] });
     expect(resized.outputs[0].descriptor.lattice).toEqual(lattice);
     expect((await observeCell(session, ref, lattice.id, cell, 0.5)).observation.corners).toEqual(
@@ -162,7 +163,7 @@ test('Auto statistics are the same after pan, zoom, resize and the mode toggle',
   const stages: (() => Promise<unknown>)[] = [
     () => session.setWorkspace({ ...source.workspace, camera: views[1] }),
     () => session.setWorkspace({ ...withFixedGrid(source.workspace, true), camera: views[2] }),
-    () => session.resizeView('primary', 130.5, 70.25, 2),
+    async () => session.resizeView('primary', measuredViewRaster(130.5, 70.25, 2)),
     () => session.setWorkspace({ ...source.workspace, camera: views[0] }),
   ];
   for (const stage of stages) {

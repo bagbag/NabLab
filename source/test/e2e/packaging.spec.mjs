@@ -6,18 +6,11 @@ const siteRoot = 'http://127.0.0.1:4173/field-explorer/';
 
 function observeAssets(page) {
   const errors = [],
-    unexpectedRequests = [],
-    scripts = [];
+    unexpectedRequests = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  page.on('request', (request) => {
-    if (request.url().endsWith('.js')) {
-      scripts.push(request.url());
-    }
-  });
   return {
     errors,
     unexpectedRequests,
-    scripts,
     async route() {
       await page.route(/^https?:/, (route) => {
         if (route.request().url().startsWith(siteRoot)) {
@@ -30,9 +23,7 @@ function observeAssets(page) {
   };
 }
 
-test('static project-subpath serves Field Explorer with a real GPU worker at desktop and narrow widths', async ({
-  page,
-}) => {
+test('static project-subpath serves Field Explorer at desktop and narrow widths', async ({ page }) => {
   const observed = observeAssets(page);
   await observed.route();
   await page.goto('./');
@@ -65,7 +56,6 @@ test('static project-subpath serves Field Explorer with a real GPU worker at des
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(field).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
-  expect(observed.scripts.some((url) => url.includes('field-execution-worker'))).toBe(true);
   expect(observed.errors).toEqual([]);
   expect(observed.unexpectedRequests).toEqual([]);
 });

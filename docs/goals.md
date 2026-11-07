@@ -467,7 +467,7 @@ Integrated current-source playback/presentation performance and full product acc
 timing transport is implemented; held capture verification remains open; no sustained-FPS claim is made.
 
 The accepted technical integration direction is owned by [architecture.md](architecture.md): one spatial
-document, typed field outputs, separate evolving state, GPU execution/rendering on the main thread (moving
+document, typed field outputs, separate evolving state, GPU execution/rendering on the main thread (moved
 there from a worker, fx-xp38) and isolated custom execution. The independent review supports those boundaries;
 moving-object Undo follows the ratified authored-setup/restart rule above, with implementation still due.
 Remaining choices and per-family activation gates are tracked on the project board. Tooling preparation is

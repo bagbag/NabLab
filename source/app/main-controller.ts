@@ -48,17 +48,17 @@ import {
   type ViewTransform,
   type ViewRaster,
 } from '../model/view-transform';
-import { FieldSession } from '../runtime/field-session';
-import type {
-  FieldCustomCodeGrant,
-  FieldSessionCommit,
-  FieldSessionObserveSpec,
-  FieldSubmittedView,
-  FieldSurfaceId,
-  FieldSessionOutput,
-  FieldSessionWorkspaceResult,
-  FieldScalarPolicyUpdate,
-} from '../runtime/field-session-protocol';
+import {
+  FieldSession,
+  type FieldCustomCodeGrant,
+  type FieldSessionCommit,
+  type FieldSessionObserveSpec,
+  type FieldSubmittedView,
+  type FieldSurfaceId,
+  type FieldSessionOutput,
+  type FieldSessionWorkspaceResult,
+  type FieldScalarPolicyUpdate,
+} from '../runtime/field-session';
 import type {
   FieldGpuScalarFrameIdentity,
   FieldGpuScalarFrameObservation,
@@ -402,7 +402,8 @@ export class MainController {
       observationsAdmitted: () => this.observationsAdmitted(),
       disposed: () => this.disposed,
       policyRevision: (output: FieldRef) => this.scalarPolicyRevisions.get(fieldRefKey(output)) ?? 0,
-      observe: (spec: FieldSessionObserveSpec) => this.session.observe(spec),
+      observe: (spec: FieldSessionObserveSpec) =>
+        this.session.observe(spec, this.committed.value?.generation.document ?? -1),
       recordReadback: (kind: string, milliseconds: number | undefined, time: number) =>
         this.recordReadback(kind, milliseconds, time),
       reportFailure: (message: string, status: string) => this.reportFailure(message, status),
@@ -1532,11 +1533,13 @@ export class MainController {
   }
   resize(size: ViewRaster | number, height?: number, dpr?: number) {
     const raster = typeof size === 'number' ? measuredViewRaster(size, height!, dpr!) : size;
-    void this.session.resizeView('primary', raster).catch((error) => {
+    try {
+      this.session.resizeView('primary', raster);
+    } catch (error) {
       if (!this.disposed) {
         this.reportError(error);
       }
-    });
+    }
   }
   async attachComparison(canvas: HTMLCanvasElement): Promise<void> {
     await this.ready;
@@ -1549,14 +1552,10 @@ export class MainController {
     this.presentedScenes.value = next;
   }
   setViewVisible(surface: FieldSurfaceId, visible: boolean): void {
-    void this.session.setViewVisible(surface, visible).catch((error) => {
-      if (!this.disposed) {
-        this.reportError(error);
-      }
-    });
+    this.session.setViewVisible(surface, visible);
   }
-  resizeComparison(size: ViewRaster | number, height?: number, dpr?: number): Promise<void> {
-    return this.session.resizeView(
+  async resizeComparison(size: ViewRaster | number, height?: number, dpr?: number): Promise<void> {
+    this.session.resizeView(
       'comparison',
       typeof size === 'number' ? measuredViewRaster(size, height!, dpr!) : size,
     );

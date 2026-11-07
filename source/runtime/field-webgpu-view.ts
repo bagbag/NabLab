@@ -41,7 +41,7 @@ import {
 import { fieldGpuSamplingWgsl, prepareFieldGpuSampling } from './field-gpu-sampling';
 import { createFieldParticles, type FieldParticleInspection, type FieldParticles } from './field-particles';
 import type { FieldSelectionShape } from './field-plan';
-import type { FieldSurfaceId } from './field-session-protocol';
+import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import type { FieldDisplayWavePhaseDiagnostics, FieldDisplayWgslPreparation } from './field-wgsl';
 import type { FlowWebGpuTracerSpan } from './flow-webgpu';

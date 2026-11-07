@@ -5,7 +5,7 @@ import { ProbeCoordinator, type ProbeHost } from '../app/probe-coordinator';
 import type { FieldGeneration } from '../model/field-generation';
 import type { FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
-import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session-protocol';
+import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session';
 
 const generation: FieldGeneration = { session: 1, document: 1, tick: 1 };
 const ref: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };

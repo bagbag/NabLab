@@ -1,6 +1,6 @@
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import { fieldEditCustomCodeTargets, type FieldEditOperation } from '../model/field-edits';
-import type { FieldCustomCodeGrant } from '../runtime/field-session-protocol';
+import type { FieldCustomCodeGrant } from '../runtime/field-session';
 import type { PendingEdit, PropertyGesture } from './field-command-queue';
 import { FieldEditGesture } from './field-edit-gesture';
 import type { FieldHistory } from './field-history';

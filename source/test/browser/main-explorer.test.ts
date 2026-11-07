@@ -216,8 +216,6 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
     const currentRaster = controller.raster.value;
     const transform = createViewTransform(accepted.workspace.camera, {
       ...currentRaster,
-      width: canvas.width,
-      height: canvas.height,
     });
     const positions = planSourceMarkers(
       accepted.document,
@@ -264,8 +262,6 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
     controller.acceptedView.workspace.selection,
     createViewTransform(controller.acceptedView.workspace.camera, {
       ...controller.raster.value,
-      width: canvas.width,
-      height: canvas.height,
     }),
   ).find((marker) => marker.id !== leaf.id)!;
   const posesBeforeMarkerClicks = JSON.stringify(controller.acceptedView.commit!.poses);
@@ -443,8 +439,6 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
     ...controller.raster.value,
     cssWidth: paintBounds.width,
     cssHeight: paintBounds.height,
-    width: canvas.width,
-    height: canvas.height,
   });
   const pointerAt = (x: number, y: number) => {
     const css = viewWorldToCss(transform, { x, y });
@@ -1424,13 +1418,24 @@ test('recipe actions stay available during a busy playback pump', async () => {
   const controller = mounted.controller;
   await controller.ready;
   expect(controller.workspace.value.playback.playing).toBe(true);
-  await expect.poll(() => controller.busy.value, { interval: 5, timeout: 5000 }).toBe(true);
-  namedButton('Edit').click();
-  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  await expect.poll(() => controller.busy.value).toBe(true);
-  expect(host.querySelector<HTMLFieldSetElement>('.explorer-source-controls')?.disabled).toBe(false);
-  expect(namedButton('Choose recipe').disabled).toBe(false);
-  expect(namedButton('Save JSON').disabled).toBe(false);
+  // Main-thread ticks settle in microtasks, so hold the pump open to observe the busy state.
+  const session = (controller as unknown as { session: { advance(ticks: number): Promise<unknown> } })
+      .session,
+    advance = session.advance.bind(session);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  session.advance = async (ticks) => (await gate, advance(ticks));
+  try {
+    await expect.poll(() => controller.busy.value, { interval: 5, timeout: 5000 }).toBe(true);
+    namedButton('Edit').click();
+    await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+    await expect.poll(() => controller.busy.value).toBe(true);
+    expect(host.querySelector<HTMLFieldSetElement>('.explorer-source-controls')?.disabled).toBe(false);
+    expect(namedButton('Choose recipe').disabled).toBe(false);
+    expect(namedButton('Save JSON').disabled).toBe(false);
+  } finally {
+    release();
+  }
 });
 
 test('typed orbital scene loads through the GUI, advances amplitude and density, and retains its selected editor', async () => {
@@ -1804,14 +1809,15 @@ test('point and line tools create workspace probes through view coordinates and 
   await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
   expect(controller.workspace.value.probes.point).toEqual({ output, position: [0.5, 0.5] });
   const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
-  const canvas = stage.querySelector('canvas')!;
+  // The resize redraw is idle work, outside busy: wait for the presented raster to match the stage.
+  await expect
+    .poll(() => Math.abs(controller.raster.value.cssWidth - stage.getBoundingClientRect().width))
+    .toBeLessThan(1);
   const cssAt = (x: number, y: number) => {
     const accepted = controller.acceptedView;
     const raster = controller.raster.value;
     const transform = createViewTransform(accepted.workspace.camera, {
       ...raster,
-      width: canvas.width,
-      height: canvas.height,
     });
     return viewWorldToCss(transform, { x, y });
   };
@@ -2174,4 +2180,22 @@ test('Sources Size edits a leaf, group, and mixed selection through spatial tran
   namedButton('Redo').click();
   await expect.poll(() => sizeTargets.map(({ id }) => sizeOf(id))).toEqual([commonSize, commonSize]);
   expect(controller.error.value).toBe('');
+});
+
+// Firefox's GPU process crashed (fx-8w45) after explorers were unmounted while their canvas was still configured.
+test('dispose unconfigures the WebGPU canvas while it is still in the document', async () => {
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host);
+  await mounted.controller.ready;
+  const connected: boolean[] = [];
+  const unconfigure = GPUCanvasContext.prototype.unconfigure;
+  vi.spyOn(GPUCanvasContext.prototype, 'unconfigure').mockImplementation(function (this: GPUCanvasContext) {
+    connected.push((this.canvas as HTMLCanvasElement).isConnected);
+    unconfigure.call(this);
+  });
+  mounted.dispose();
+  mounted = undefined;
+  vi.restoreAllMocks();
+  expect(connected).toEqual([true]);
 });

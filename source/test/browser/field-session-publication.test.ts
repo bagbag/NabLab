@@ -1,0 +1,327 @@
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+
+import { initialMainRecipe } from '../../app/main-controller';
+import { updateAutoThresholdObservation } from '../../auto-threshold';
+import { createLook } from '../../looks';
+import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
+import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
+
+const sessions: FieldSession[] = [],
+  canvases: HTMLCanvasElement[] = [],
+  restores: (() => void)[] = [];
+afterEach(() => {
+  for (const restore of restores.splice(0)) {
+    restore();
+  }
+  for (const session of sessions.splice(0)) {
+    session.dispose();
+  }
+  for (const canvas of canvases.splice(0)) {
+    canvas.remove();
+  }
+});
+function canvas() {
+  const result = document.createElement('canvas');
+  result.width = result.height = 64;
+  document.body.append(result);
+  canvases.push(result);
+  return result;
+}
+/**
+ * Holds real staging maps on the actual GPU: the one-word controls read of a scalar frame (32 bytes) from the
+ * start, and the whole 289-sample plan (4624 bytes) once asked. Everything else maps as usual.
+ */
+function holdMaps() {
+  const prototype = GPUBuffer.prototype,
+    original = prototype.mapAsync;
+  let controlsGate: Promise<void> | undefined,
+    releaseControls!: () => void,
+    samplesGate: Promise<void> | undefined,
+    releaseSamples!: () => void;
+  const hooks = {
+    maps: 0,
+    controlsHeld: false,
+    samplesHeld: false,
+    holdControls() {
+      controlsGate = new Promise<void>((resolve) => (releaseControls = resolve));
+    },
+    holdSamples() {
+      samplesGate = new Promise<void>((resolve) => (releaseSamples = resolve));
+    },
+    releaseControls() {
+      releaseControls();
+    },
+    releaseSamples() {
+      samplesGate = undefined;
+      releaseSamples();
+    },
+  };
+  prototype.mapAsync = function (mode, offset, size) {
+    hooks.maps++;
+    const result = original.call(this, mode, offset, size);
+    if (samplesGate && this.size === 289 * 16) {
+      const gate = samplesGate;
+      return result.then(() => {
+        hooks.samplesHeld = true;
+        return gate;
+      });
+    }
+    if (controlsGate && this.size === 32) {
+      const gate = controlsGate;
+      return result.then(() => {
+        hooks.controlsHeld = true;
+        return gate;
+      });
+    }
+    return result;
+  };
+  restores.push(() => {
+    prototype.mapAsync = original;
+    releaseControls?.();
+    releaseSamples?.();
+  });
+  return hooks;
+}
+function recipe() {
+  const initial = initialMainRecipe();
+  initial.workspace = {
+    ...initial.workspace,
+    preferredAnalysisSamples: 17,
+    scalarPolicies: initial.workspace.scalarPolicies.map((policy) => ({
+      ...policy,
+      autoRule: 'relative',
+      autoFraction: 0.5,
+      averagingSeconds: 0,
+    })),
+    modes: {
+      ...initial.workspace.modes,
+      living: { ...initial.workspace.modes.living, look: createLook('source-colors') },
+    },
+  };
+  return initial;
+}
+
+test('the actual native session advances and renders two GPU views while a real controls map remains unresolved', async () => {
+  const hooks = holdMaps();
+  hooks.holdControls();
+  const events: FieldSessionEvent[] = [];
+  const session = new FieldSession(canvas(), { onEvent: (event) => events.push(event) });
+  sessions.push(session);
+  await session.ready;
+  const controls = () =>
+    events.flatMap((event) => (event.kind === 'scalar-controls' ? [event.observation] : []));
+  const initial = recipe();
+  const loaded = await session.replace(initial.document, initial.workspace, false);
+  expect(loaded.drawErrors).toEqual([]);
+  await vi.waitFor(() => expect(hooks.controlsHeld).toBe(true));
+  await session.attachView('comparison', canvas());
+  const workspace = {
+    ...initial.workspace,
+    modes: {
+      ...initial.workspace.modes,
+      living: { ...initial.workspace.modes.living, comparison: initial.workspace.modes.living.primary },
+    },
+  };
+  const compared = await session.setWorkspace(workspace);
+  expect(compared.drawErrors).toEqual([]);
+  const mapsBefore = hooks.maps;
+  let frame = loaded;
+  for (let step = 0; step < 3; step++) {
+    frame = await session.advance(1);
+    expect(frame.drawErrors).toEqual([]);
+    expect(frame.outputs.every((output) => !('summary' in output))).toBe(true);
+    expect(frame.diagnostics.readbackBytes).toBe(loaded.diagnostics.readbackBytes);
+  }
+  expect(frame.generation.tick).toBe(3);
+  expect(hooks.maps).toBe(mapsBefore);
+  expect(controls()).toEqual([]);
+  hooks.releaseControls();
+  await vi.waitFor(() => expect(controls().length).toBeGreaterThan(0));
+  expect(controls()[0].identity.generation.tick).toBe(0);
+  const next = await session.advance(1);
+  expect(next.generation.tick).toBe(4);
+  await vi.waitFor(() => expect(controls().some((value) => value.identity.generation.tick === 4)).toBe(true));
+  const observation = controls().find((value) => value.identity.generation.tick === 4)!,
+    stats = observation.statistics;
+  expect(stats.available).toBe(true);
+  const reference = updateAutoThresholdObservation(
+    null,
+    { min: stats.min!, max: stats.max!, level: (stats.min! + stats.max!) / 2 },
+    0,
+    'relative',
+    0.5,
+    { averagingSeconds: 0 },
+  );
+  for (const [actual, expected] of [
+    [observation.effective.threshold, reference.level],
+    [observation.effective.bounds.min, reference.bounds.min],
+    [observation.effective.bounds.max, reference.bounds.max],
+  ]) {
+    expect(Math.abs(actual - expected)).toBeLessThanOrEqual(3e-6 * Math.max(1, Math.abs(expected)));
+  }
+  const output = workspace.modes.living.primary.output,
+    descriptor = loaded.outputs.find((entry) => entry.descriptor.ref.object === output.object)!.descriptor,
+    points = Array.from({ length: 289 }, (_, i) => [i % 17, Math.floor(i / 17)] as const);
+  const spec = {
+    kind: 'samples' as const,
+    output,
+    latticeId: descriptor.lattice.id,
+    policyRevision: 0,
+    geometryRevision: 4,
+    coordinates: 'lattice' as const,
+    points,
+  };
+  const pausedSamples = await session.observe(spec, next.generation.document);
+  if (pausedSamples.kind !== 'samples') {
+    throw Error('Missing paused samples');
+  }
+  hooks.holdSamples();
+  const holding = session.observe(spec, next.generation.document);
+  await vi.waitFor(() => expect(hooks.samplesHeld).toBe(true));
+  const advanced = await session.advance(1);
+  const advancedAgain = await session.advance(1);
+  expect(advancedAgain.generation.tick).toBe(6);
+  await expect(session.observe(spec, next.generation.document)).rejects.toMatchObject({ code: 'busy' });
+  hooks.releaseSamples();
+  const captured = await holding;
+  if (captured.kind !== 'samples') {
+    throw Error('Missing captured samples');
+  }
+  expect(advanced.generation.tick).toBe(5);
+  expect(captured.generation).toEqual(next.generation);
+  expect(captured.time).toBe(next.time);
+  expect(captured.geometryRevision).toBe(4);
+  expect(captured.samples).toEqual(pausedSamples.samples);
+  if (output.kind !== 'scalar') {
+    throw Error('Scalar fixture required');
+  }
+  const manual = {
+    ...workspace,
+    scalarPolicies: workspace.scalarPolicies.map((policy) => ({ ...policy, autoThreshold: false })),
+  };
+  await session.setWorkspace(manual, [{ output, revision: 1, threshold: 0.42 }]);
+  const cell = {
+    kind: 'cell' as const,
+    output,
+    latticeId: descriptor.lattice.id,
+    policyRevision: 1,
+    geometryRevision: 5,
+    cell: [7, 7] as const,
+    ambiguity: 'center' as const,
+    thresholdPolicy: { kind: 'effective' as const },
+  };
+  expect(await session.observe(cell, next.generation.document)).toMatchObject({
+    kind: 'cell',
+    generation: advancedAgain.generation,
+    threshold: Math.fround(0.42),
+    policyRevision: 1,
+    geometryRevision: 5,
+  });
+  expect(
+    await session.observe(
+      { ...cell, thresholdPolicy: { kind: 'explicit', threshold: 0.31 } },
+      next.generation.document,
+    ),
+  ).toMatchObject({ threshold: Math.fround(0.31) });
+  expect(events.some((event) => event.kind === 'error' || event.kind === 'context-lost')).toBe(false);
+});
+
+test('actual GPU policy controls threshold pixels, camera reuse and explicit unchanged-number updates', async () => {
+  const initial = recipe(),
+    aggregateId = initial.workspace.experiments.scalarAggregate!;
+  let sourceFound = false;
+  const visit = (node: FieldObjectDefinition): FieldObjectDefinition => {
+    if (node.id === aggregateId && node.kind === 'group') {
+      const source = node.children.find((child) => child.kind === 'field');
+      if (!source || source.kind !== 'field') {
+        throw Error('Missing scalar source fixture');
+      }
+      sourceFound = true;
+      return {
+        ...node,
+        memberMotion: { mode: 'still' },
+        motion: { mode: 'still' },
+        children: [
+          {
+            ...source,
+            frame: { x: 0.5, y: 0.5, size: 0.2, rotation: 0 },
+            gain: 1,
+            offset: 0,
+            motion: { mode: 'still' },
+            initialVelocity: { x: 0, y: 0 },
+          },
+        ],
+      };
+    }
+    return node.kind === 'group' ? { ...node, children: node.children.map(visit) } : node;
+  };
+  initial.document = { ...initial.document, root: visit(initial.document.root) as FieldGroupDefinition };
+  expect(sourceFound).toBe(true);
+  const mode = initial.workspace.modes.living;
+  initial.workspace = {
+    ...initial.workspace,
+    modes: {
+      ...initial.workspace.modes,
+      living: {
+        ...mode,
+        look: {
+          ...mode.look,
+          shading: 'solid',
+          levels: false,
+          overlays: { ...mode.look.overlays, contour: false, grid: false, points: false },
+        },
+      },
+    },
+  };
+  const target = canvas(),
+    events: FieldSessionEvent[] = [];
+  const session = new FieldSession(target, {
+    onEvent: (event) => {
+      events.push(event);
+    },
+  });
+  sessions.push(session);
+  await session.ready;
+  await session.replace(initial.document, initial.workspace, false);
+  const frame = await session.advance(1);
+  expect(frame.kind).toBe('commit');
+  expect(frame.drawErrors).toEqual([]);
+  const scratch = document.createElement('canvas');
+  scratch.width = scratch.height = 64;
+  const context = scratch.getContext('2d')!;
+  const pixel = () => {
+    context.drawImage(target, 0, 0);
+    return Array.from(context.getImageData(32, 32, 1, 1).data);
+  };
+  const background = [16, 23, 37, 255];
+  await expect.poll(pixel).not.toEqual(background);
+  const output = initial.workspace.modes.living.primary.output;
+  if (output.kind !== 'scalar') {
+    throw Error('Scalar fixture required');
+  }
+  const manual = {
+    ...initial.workspace,
+    scalarPolicies: initial.workspace.scalarPolicies.map((policy) => ({
+      ...policy,
+      autoThreshold: false,
+      rangeMode: 'manual' as const,
+    })),
+  };
+  const changed = await session.setWorkspace(manual, [
+    { output, revision: 1, threshold: 1.1, bounds: { min: 0, max: 2 } },
+  ]);
+  expect(changed.drawErrors).toEqual([]);
+  await expect.poll(pixel).toEqual(background);
+  const staleNumbers = {
+    ...manual,
+    camera: { ...manual.camera, x: 0.49 },
+    scalarPolicies: manual.scalarPolicies.map((policy) => ({ ...policy, threshold: 0.1 })),
+  };
+  const moved = await session.setWorkspace(staleNumbers);
+  expect(moved.drawErrors).toEqual([]);
+  await expect.poll(pixel).toEqual(background);
+  const explicit = await session.setWorkspace(staleNumbers, [{ output, revision: 2, threshold: 0.1 }]);
+  expect(explicit.drawErrors).toEqual([]);
+  await expect.poll(pixel).not.toEqual(background);
+  expect(events.some((event) => event.kind === 'scalar-controls-error')).toBe(false);
+});

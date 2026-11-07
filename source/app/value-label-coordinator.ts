@@ -9,7 +9,7 @@ import type {
   FieldSessionObservationStamp,
   FieldSessionObserveSpec,
   FieldSessionCommit,
-} from '../runtime/field-session-protocol';
+} from '../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import type { SampleValueLabel } from './sample-value-overlay';
 import { planSampleValues, type SampleValuePlan } from './sample-value-plan';

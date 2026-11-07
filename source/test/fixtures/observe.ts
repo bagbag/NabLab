@@ -2,7 +2,7 @@ import complexWgsl from '../../fields/complex-field.wgsl?raw';
 import orbitalWgsl from '../../fields/orbital.wgsl?raw';
 import type { FieldRef } from '../../model/field-output';
 import type { Lattice } from '../../model/lattice';
-import type { FieldSession } from '../../runtime/field-session';
+import { FieldSession } from '../../runtime/field-session';
 import type {
   FieldGpuDirectRead,
   FieldGpuPoint,
@@ -11,21 +11,39 @@ import type {
 } from '../../runtime/field-webgpu-queries';
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 
+/** A session that remembers the document its last replace or edit committed, the basis `observe` takes. */
+export class TrackedSession extends FieldSession {
+  document = 0;
+  override async replace(...args: Parameters<FieldSession['replace']>) {
+    const result = await super.replace(...args);
+    this.document = result.generation.document;
+    return result;
+  }
+  override async edit(...args: Parameters<FieldSession['edit']>) {
+    const result = await super.edit(...args);
+    this.document = result.generation.document;
+    return result;
+  }
+}
+
 /** Reads sample points of a committed output through `observe`, as the app does. */
 export async function observeSamples(
-  session: FieldSession,
+  session: TrackedSession,
   output: FieldRef,
   latticeId: number,
   points: readonly (readonly [number, number])[],
 ) {
-  const captured = await session.observe({
-    output,
-    latticeId,
-    policyRevision: 0,
-    geometryRevision: 0,
-    kind: 'samples',
-    points,
-  });
+  const captured = await session.observe(
+    {
+      output,
+      latticeId,
+      policyRevision: 0,
+      geometryRevision: 0,
+      kind: 'samples',
+      points,
+    },
+    session.document,
+  );
   if (captured.kind !== 'samples') {
     throw Error('Expected a samples observation');
   }
@@ -34,23 +52,26 @@ export async function observeSamples(
 
 /** Reads one marching-squares cell at an explicit threshold through `observe`. */
 export async function observeCell(
-  session: FieldSession,
+  session: TrackedSession,
   output: FieldRef,
   latticeId: number,
   cell: readonly [number, number],
   threshold: number,
   ambiguity: 'center' | 'high' | 'low' = 'center',
 ) {
-  const captured = await session.observe({
-    output,
-    latticeId,
-    policyRevision: 0,
-    geometryRevision: 0,
-    kind: 'cell',
-    cell,
-    ambiguity,
-    thresholdPolicy: { kind: 'explicit', threshold },
-  });
+  const captured = await session.observe(
+    {
+      output,
+      latticeId,
+      policyRevision: 0,
+      geometryRevision: 0,
+      kind: 'cell',
+      cell,
+      ambiguity,
+      thresholdPolicy: { kind: 'explicit', threshold },
+    },
+    session.document,
+  );
   if (captured.kind !== 'cell') {
     throw Error('Expected a cell observation');
   }

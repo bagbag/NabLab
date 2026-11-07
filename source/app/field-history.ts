@@ -1,7 +1,7 @@
 import { sameCompositionValue } from '../composition.ts';
 import type { FieldObjectDefinition } from '../model/field-document.ts';
 import type { FieldEditOperation } from '../model/field-edits.ts';
-import type { FieldCustomCodeGrant } from '../runtime/field-session-protocol.ts';
+import type { FieldCustomCodeGrant } from '../runtime/field-session.ts';
 
 export type FieldHistoryScope = 'painted' | 'living';
 export type FieldHistoryEntry = Readonly<{

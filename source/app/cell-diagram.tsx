@@ -1,4 +1,4 @@
-import type { FieldSessionCell } from '../runtime/field-session-protocol';
+import type { FieldSessionCell } from '../runtime/field-session';
 import { formatSampleValue } from '../visuals';
 
 import './cell-diagram.css';

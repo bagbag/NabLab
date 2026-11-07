@@ -2,7 +2,7 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { RuntimeDiagnostics } from '../../app/runtime-diagnostics';
-import type { FieldSessionDiagnostics } from '../../runtime/field-session-protocol';
+import type { FieldSessionDiagnostics } from '../../runtime/field-session';
 
 let host: HTMLDivElement | undefined;
 afterEach(() => host?.remove());

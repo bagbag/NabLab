@@ -4,14 +4,14 @@ import { MainController, initialMainRecipe } from '../app/main-controller';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
-import type { FieldSessionEvent } from '../runtime/field-session';
 import type {
+  FieldSessionEvent,
   FieldSessionCapturedObservation,
   FieldSessionObserveSpec,
   FieldSessionCommit,
   FieldSessionOutput,
   FieldSessionRecordingEvent,
-} from '../runtime/field-session-protocol';
+} from '../runtime/field-session';
 
 const wire = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,

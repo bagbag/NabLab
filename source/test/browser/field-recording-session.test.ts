@@ -1,8 +1,7 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
-import type { FieldSessionEvent } from '../../runtime/field-session';
-import { FieldSession } from '../../runtime/field-session';
+import { type FieldSessionEvent, FieldSession } from '../../runtime/field-session';
 
 const sessions: FieldSession[] = [],
   canvases: HTMLCanvasElement[] = [];

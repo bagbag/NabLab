@@ -1,715 +1,760 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import type { FieldDocument } from '../model/field-document';
-import type { FieldOutputDescriptor } from '../model/field-output';
-import type { MainWorkspace } from '../model/field-workspace';
+import { initialMainRecipe } from '../app/main-controller';
+import { nativeWaveInfluenceIds } from '../fields/native-influence';
+import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import { applyFieldEdits } from '../model/field-edits';
 import { FieldSession } from '../runtime/field-session';
-import type { FieldSessionReply, FieldSessionRequest } from '../runtime/field-session-protocol';
-import type { FieldGpuPoint } from '../runtime/field-webgpu-queries';
+import { advanceSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
+import { customSupervisors, presentationCanvas } from './fixtures/session-host';
 
-const mocks = vi.hoisted(() => ({
-  workers: [] as {
-    posts: FieldSessionRequest[];
-    reply: (reply: FieldSessionReply) => void;
-    onerror: ((event: { message: string; preventDefault(): void }) => void) | null;
-    terminated: boolean;
-  }[],
-  customConnections: 0,
-}));
-class TestWorker {
-  posts: FieldSessionRequest[] = [];
-  terminated = false;
-  onmessage: ((event: { data: FieldSessionReply }) => void) | null = null;
-  onerror: ((event: { message: string; preventDefault(): void }) => void) | null = null;
-  onmessageerror = null;
-  constructor() {
-    mocks.workers.push(this);
-  }
-  postMessage(request: FieldSessionRequest) {
-    this.posts.push(request);
-  }
-  terminate() {
-    this.terminated = true;
-  }
-  reply(reply: FieldSessionReply) {
-    this.onmessage?.({ data: reply });
-  }
-}
-vi.mock('../runtime/custom-supervisor', () => ({
-  CustomInputSupervisor: class {
-    connect() {
-      mocks.customConnections++;
-      return new MessageChannel().port1;
-    }
-    dispose() {}
+const render = vi.hoisted(() => ({
+  gate: undefined as Promise<void> | undefined,
+  layouts: [] as unknown[],
+  presented: [] as string[],
+  stages: [] as { surface: number; root: unknown; request: any }[],
+  events: [] as string[],
+  viewsCreated: 0,
+  failMix: false,
+  allowFlow: false,
+  parameters: { kind: 'parameters' },
+  input: { kind: 'input' },
+  lost: undefined as unknown as {
+    promise: Promise<{ message: string }>;
+    resolve: (info: { message: string }) => void;
   },
 }));
-const canvas = () => ({ transferControlToOffscreen: () => ({}) }) as unknown as HTMLCanvasElement;
-const document = { root: { id: 'input-snapshot' } } as unknown as FieldDocument;
-const workspace = {} as MainWorkspace;
-const generation = (session: number, document = 0, tick = 0) => ({ session, document, tick });
-const commit = (session: number, document = 1, tick = 0) => ({
-  kind: 'commit' as const,
-  generation: generation(session, document, tick),
-  time: tick / 60,
-  poses: {},
-  outputs: [],
-  diagnostics: {
-    updateMs: 1,
-    parameterUploadBytes: 0,
-    inputUploadBytes: 0,
-    readbackBytes: 4,
-    liveBuffers: 1,
-  },
-  drawErrors: [],
-});
-async function setup(options: ConstructorParameters<typeof FieldSession>[1] = {}) {
-  const session = new FieldSession(canvas(), options);
-  const worker = mocks.workers.at(-1)!;
-  if (!worker) {
-    await session.ready;
-  }
-  const id = worker.posts[0].session;
-  worker.reply({
-    kind: 'ready',
-    session: id,
-    capabilities: {
-      backend: 'webgpu',
-      gpuTimingSupported: false,
-      maxAnalysisSamples: 1024,
-      maxOutputBytes: 1e8,
-      maxInputBytes: 1e8,
-    },
+function lostDevice() {
+  let resolve!: (info: { message: string }) => void;
+  const promise = new Promise<{ message: string }>((done) => {
+    resolve = done;
   });
-  await session.ready;
-  return { session, worker, id };
+  return { promise, resolve };
 }
-function lastCommand(worker: (typeof mocks.workers)[number]) {
-  const command = worker.posts.at(-1)!;
-  if (command.kind !== 'command') {
-    throw Error('Expected worker command');
-  }
-  return command;
-}
-function descriptor(output: { object: string; kind: 'scalar'; output: 'value' }): FieldOutputDescriptor {
+render.lost = lostDevice();
+vi.mock('../runtime/custom-supervisor', async () =>
+  (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
+);
+vi.mock('../runtime/webgpu-context', async () =>
+  (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule({
+    // A getter, so each session's context reads the current test's device-lost promise.
+    get device() {
+      return { gpu: { lost: render.lost.promise } } as never;
+    },
+  }),
+);
+vi.mock('../runtime/field-webgpu', () => ({
+  createFieldWebGpu: () => {
+    const spans = new Map<number, unknown>();
+    return {
+      stats: { parameterUploadBytes: 0, liveBuffers: 0 },
+      async evaluate() {
+        render.events.push('field-evaluate');
+        spans.clear();
+      },
+      parameters() {
+        return render.parameters;
+      },
+      output(rootIndex: number) {
+        let span = spans.get(rootIndex);
+        if (!span) {
+          span = { rootIndex, sampleOffset: rootIndex * 4 };
+          spans.set(rootIndex, span);
+        }
+        return span;
+      },
+      dispose() {},
+    };
+  },
+}));
+vi.mock('../runtime/field-webgpu-queries', async () => {
+  const { workerScalarFrameMock } = await import('./fixtures/worker-scalar-frame-mock');
   return {
-    ref: output,
-    units: 'dimensionless',
-    evaluation: 'sampled',
-    lattice: { id: 7, h: 1 / (17 - 1) },
-    reconstruction: { kind: 'component-bilinear', components: 1 },
-    outside: 'unavailable',
-    validity: 'finite',
+    validateScalarFrameConfig: () => undefined,
+    createFieldWebGpuQueries: async () => workerScalarFrameMock(render.events),
+  };
+});
+
+vi.mock('../runtime/field-webgpu-view', () => ({
+  createFieldWebGpuView: async () => {
+    const surface = render.viewsCreated++;
+    return {
+      async render(root: unknown, request: any) {
+        await render.gate;
+        if (request.look.shading === 'mix' && render.failMix) {
+          throw Error('Injected Source colors view failure');
+        }
+        if (request.look.shading === 'mix' && !request.analyticDisplay) {
+          throw Error('Source colors are not materialized');
+        }
+        if (
+          request.look.shading === 'mix' &&
+          request.analyticDisplay?.preparation.scalarDiagnostics?.eligible === false
+        ) {
+          throw Error(request.analyticDisplay.preparation.scalarDiagnostics.reason);
+        }
+        render.stages.push({ surface, root, request });
+        render.events.push('view-render');
+        render.presented.push(request.look.shading);
+      },
+      dispose() {},
+    };
+  },
+}));
+vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../runtime/field-webgpu-inputs')>()),
+  createFieldWebGpuInputs: () => ({
+    stats: { inputUploadBytes: 0, liveBuffers: 0 },
+    upload(layout: unknown) {
+      render.layouts.push(layout);
+      render.events.push('input-upload');
+    },
+    buffer() {
+      return render.input;
+    },
+    dispose() {},
+  }),
+}));
+vi.mock('../runtime/flow-webgpu', () => ({
+  createFlowWebGpu: () => {
+    if (!render.allowFlow) {
+      throw Error('No Flow in this scheduling fixture');
+    }
+    const metadata = {
+      definition: {},
+      frame: {},
+      samples: 17,
+      enabled: true,
+      time: 0,
+      serial: 1,
+      initialized: true,
+      tracerEffect: 'reset',
+    };
+    return {
+      stats: {
+        resetPasses: 0,
+        integrationPasses: 0,
+        compileCount: 0,
+        parameterUploadBytes: 0,
+        readbackBytes: 0,
+        liveBuffers: 0,
+        liveBufferBytes: 0,
+        peakBufferBytes: 0,
+        livePipelines: 0,
+        nativeCpuSamples: 0,
+        tracerReadbackBytes: 0,
+        trailBytes: 0,
+      },
+      async reset() {},
+      async edit() {},
+      async advance() {},
+      metadata() {
+        return metadata;
+      },
+      output() {
+        return undefined;
+      },
+      dispose() {},
+    };
+  },
+}));
+
+const sessions: FieldSession[] = [];
+afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
+function open(canvas = presentationCanvas()) {
+  const session = new FieldSession(canvas);
+  sessions.push(session);
+  return session;
+}
+async function setup(recipe = initialMainRecipe(), allowFlow = false) {
+  render.gate = undefined;
+  render.layouts.length = 0;
+  render.presented.length = 0;
+  render.stages.length = 0;
+  render.events.length = 0;
+  render.viewsCreated = 0;
+  render.failMix = false;
+  render.allowFlow = allowFlow;
+  render.lost = lostDevice();
+  const session = open();
+  await session.ready;
+  const initial = {
+    ...recipe,
+    workspace: { ...recipe.workspace, preferredAnalysisSamples: 17 },
+  };
+  const loaded = await session.replace(initial.document, initial.workspace, false);
+  return { ...initial, session, loaded, generation: loaded.generation };
+}
+
+function findObject(root: FieldObjectDefinition, id: string): FieldObjectDefinition {
+  if (root.id === id) {
+    return root;
+  }
+  if (root.kind === 'group') {
+    for (const child of root.children) {
+      try {
+        return findObject(child, id);
+      } catch {
+        // Continue searching this ordered branch.
+      }
+    }
+  }
+  throw Error(`Missing session fixture object '${id}'`);
+}
+
+function movingRecipe(): {
+  document: FieldDocument;
+  workspace: ReturnType<typeof initialMainRecipe>['workspace'];
+} {
+  const initial = initialMainRecipe(),
+    id = initial.workspace.experiments.scalarAggregate;
+  if (!id) {
+    throw Error('Worker fixture requires a scalar aggregate');
+  }
+  const replace = (node: FieldObjectDefinition): FieldObjectDefinition => {
+    if (node.id === id) {
+      return {
+        ...node,
+        motion: { mode: 'wander' },
+        initialVelocity: { x: 0.02, y: -0.01 },
+        wander: { cx: 0.5, cy: 0.5, inner: 0.04, outer: 0.22, rate: 0.8 },
+      };
+    }
+    return node.kind === 'group' ? { ...node, children: node.children.map(replace) } : node;
+  };
+  return {
+    ...initial,
+    document: { ...initial.document, root: replace(initial.document.root) as FieldGroupDefinition },
   };
 }
-describe('main mixed-field session boundary', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.stubGlobal('Worker', TestWorker);
-    mocks.workers.length = 0;
-    mocks.customConnections = 0;
+
+test('a command arriving during asynchronous resize drawing is retained and runs once', async () => {
+  const { session } = await setup();
+  let release!: () => void;
+  render.gate = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  afterEach(() => {
-    vi.clearAllTimers();
+  session.resizeView('primary', { cssWidth: 200, cssHeight: 200, width: 200, height: 200 });
+  const advancing = session.advance(1);
+  let settled = false;
+  void advancing.then(() => (settled = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(settled).toBe(false);
+  release();
+  const result = await advancing;
+  expect(result.time).toBe(1 / 60);
+  expect(result.generation.tick).toBe(1);
+});
+
+test('an explicit no-op spatial target is rejected against the edit command workspace before replay', async () => {
+  const initial = await setup(),
+    targetId = initial.workspace.experiments.scalarAggregate!;
+  const target = findObject(initial.document.root, targetId);
+  const paintedWorkspace = {
+    ...initial.workspace,
+    experiments: { ...initial.workspace.experiments, active: 'painted' as const },
+    selection: [],
+  };
+  await expect(
+    initial.session.edit(
+      [{ kind: 'patch-spatial-transform', target: targetId, patch: { frame: { x: target.frame.x } } }],
+      false,
+      paintedWorkspace,
+      undefined,
+      'restart-affected',
+    ),
+  ).rejects.toThrow(`Spatial target '${targetId}' is outside active 'painted'`);
+
+  const advanced = await initial.session.advance(1);
+  expect(advanced.generation).toMatchObject({ document: initial.generation.document, tick: 1 });
+  expect(advanced.time).toBe(1 / 60);
+});
+
+test('replacement grants accept exact custom bytes and reject mismatches', async () => {
+  const initial = await setup();
+  const fields: FieldObjectDefinition[] = [];
+  const collectFields = (node: FieldObjectDefinition): void => {
+    if (node.kind === 'field') {
+      fields.push(node);
+      return;
+    }
+    if (node.kind === 'group') {
+      node.children.forEach(collectFields);
+    }
+  };
+  collectFields(findObject(initial.document.root, initial.workspace.experiments.living));
+  const [approvedId, unreviewedId] = fields.map(({ id }) => id);
+  if (!approvedId || !unreviewedId) {
+    throw Error('Session fixture needs two Living fields');
+  }
+  const reviewed = applyFieldEdits(initial.document, [
+    {
+      kind: 'patch-scalar-influence',
+      targets: [approvedId],
+      patch: { formula: 'custom', customCode: '(x, y, t) => 0.25' },
+    },
+    {
+      kind: 'patch-scalar-influence',
+      targets: [unreviewedId],
+      patch: { formula: 'custom', customCode: '(x, y, t) => 0.75' },
+    },
+  ]).document;
+  const paintedWorkspace = {
+    ...initial.workspace,
+    experiments: { ...initial.workspace.experiments, active: 'painted' as const },
+  };
+  const accepted = await initial.session.replace(reviewed, paintedWorkspace, false, [
+    { id: approvedId, code: '(x, y, t) => 0.25' },
+  ]);
+
+  await expect(initial.session.setWorkspace(initial.workspace)).rejects.toThrow(
+    'requires explicit activation',
+  );
+
+  const changed = applyFieldEdits(reviewed, [
+    {
+      kind: 'patch-scalar-influence',
+      targets: [approvedId],
+      patch: { customCode: '(x, y, t) => 0.75' },
+    },
+  ]).document;
+  await expect(
+    initial.session.replace(changed, paintedWorkspace, false, [
+      { id: approvedId, code: '(x, y, t) => 0.25' },
+    ]),
+  ).rejects.toThrow(`does not match replacement '${approvedId}'`);
+  // Both refusals left the accepted scene in place.
+  expect((await initial.session.setWorkspace(paintedWorkspace)).generation).toEqual(accepted.generation);
+});
+
+test('spatial edit continues motion, replays at the retained tick, and rejects an invalid edit', async () => {
+  const initial = await setup(movingRecipe()),
+    targetId = initial.workspace.experiments.scalarAggregate!,
+    authored = findObject(initial.document.root, targetId),
+    { session } = initial;
+  let evolved = initial.loaded;
+  for (let step = 0; step < 15; step++) {
+    evolved = await session.advance(6);
+  }
+  expect(evolved.time).toBe(1.5);
+  const endpoint = authored.frame.x + 0.04;
+  const wanderEndpoint = authored.wander!.cx + 0.04;
+  const moved = await session.edit([
+    {
+      kind: 'patch-spatial-transform',
+      target: targetId,
+      patch: { frame: { x: endpoint }, wanderCenter: { cx: wanderEndpoint, cy: authored.wander!.cy } },
+    },
+  ]);
+  expect(moved.generation.tick).toBe(90);
+  expect(moved.time).toBe(evolved.time);
+  expect(moved.poses[targetId].frame.x).toBe(evolved.poses[targetId].frame.x + (endpoint - authored.frame.x));
+  expect(moved.poses[targetId].velocity).toEqual(evolved.poses[targetId].velocity);
+
+  const replayed = await session.edit(
+    [
+      {
+        kind: 'patch-spatial-transform',
+        target: targetId,
+        patch: {
+          frame: { x: authored.frame.x },
+          wanderCenter: { cx: authored.wander!.cx, cy: authored.wander!.cy },
+        },
+      },
+    ],
+    false,
+    undefined,
+    undefined,
+    'restart-affected',
+  );
+  expect(replayed.generation.tick).toBe(90);
+  expect(replayed.time).toBe(1.5);
+  expect(replayed.poses[targetId].frame).toEqual(authored.frame);
+  expect(replayed.poses[targetId].velocity).toEqual(authored.initialVelocity);
+  expect(replayed.poses[targetId].motionEpochTick).toBe(90);
+
+  const replayState: SpatialRuntimeState = {
+    tick: replayed.generation.tick,
+    time: replayed.time,
+    poses: replayed.poses,
+  };
+  const expectedNext = advanceSpatialState(
+    initial.document.root as never,
+    replayState,
+    undefined,
+    initial.workspace.experiments.living,
+  );
+  await expect(
+    session.edit([
+      {
+        kind: 'patch-spatial-transform',
+        target: targetId,
+        patch: { wanderCenter: { cx: 0.95, cy: authored.wander!.cy } },
+      },
+    ]),
+  ).rejects.toThrow();
+
+  const advanced = await session.advance(1);
+  expect(advanced.generation.document).toBe(replayed.generation.document);
+  expect(advanced.generation.tick).toBe(91);
+  expect(advanced.time).toBe(91 / 60);
+  expect(advanced.poses).toEqual(expectedNext.poses);
+});
+
+test('comparison attachment waits for active field execution rather than rejecting the canvas', async () => {
+  const { session } = await setup();
+  let release!: () => void;
+  render.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const advancing = session.advance(1);
+  const attaching = session.attachView('comparison', presentationCanvas());
+  let attached = false;
+  void attaching.then(() => (attached = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(attached).toBe(false);
+  release();
+  await advancing;
+  await attaching;
+  expect(render.viewsCreated).toBe(2);
+});
+
+test('a failed Source colors draw is a draw error on the accepted workspace, not a rejection', async () => {
+  const initial = await setup();
+  render.failMix = true;
+  const workspace = {
+    ...initial.workspace,
+    modes: {
+      ...initial.workspace.modes,
+      living: {
+        ...initial.workspace.modes.living,
+        look: { ...initial.workspace.modes.living.look, shading: 'mix' as const },
+      },
+    },
+  };
+  const failed = await initial.session.setWorkspace(workspace);
+  expect(failed.generation).toEqual(initial.generation);
+  expect(failed.drawErrors).toEqual([
+    expect.objectContaining({ message: expect.stringContaining('Injected Source colors view failure') }),
+  ]);
+  render.failMix = false;
+  const advanced = await initial.session.advance(1);
+  expect(advanced.drawErrors).toEqual([]);
+  expect(advanced.time).toBe(1 / 60);
+});
+
+test('Painted cannot advance the shared simulation clock', async () => {
+  const initial = await setup();
+  const workspace = {
+    ...initial.workspace,
+    experiments: { ...initial.workspace.experiments, active: 'painted' as const },
+  };
+  await initial.session.setWorkspace(workspace);
+  expect(render.layouts[0]).toMatchObject({ bindings: [], regions: [], byteLength: 4 });
+  expect(render.layouts.at(-1)).toMatchObject({
+    byteLength: 16,
+    regions: [expect.objectContaining({ id: '$painted', kind: 'painted', samples: 2, values: [1, 0, 0, 1] })],
+  });
+  await expect(initial.session.advance(1)).rejects.toThrow(/Painted.*clock/);
+});
+
+test('every scalar Look routes through art with the parameter loan', async () => {
+  const initial = await setup();
+  const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
+  const visit = (node: FieldObjectDefinition): void => {
+    if (node.kind === 'field') {
+      fields.push(node);
+    } else if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(findObject(initial.document.root, initial.workspace.experiments.living));
+  const living = initial.workspace.modes.living;
+  const primary = {
+    kind: 'scalar' as const,
+    output: { object: fields[0].id, kind: 'scalar' as const, output: 'value' as const },
+  };
+  for (const shading of ['heatmap', 'solid', 'shadingNone', 'direction'] as const) {
+    render.stages.length = 0;
+    const workspace = {
+      ...initial.workspace,
+      modes: {
+        ...initial.workspace.modes,
+        living: { ...living, primary, look: { ...living.look, shading } },
+      },
+    };
+    await initial.session.setWorkspace(workspace);
+    expect(render.stages.length).toBeGreaterThan(0);
+    for (const { request } of render.stages) {
+      expect(request.look.shading).toBe(shading);
+      expect(request.analyticDisplay).toBeDefined();
+    }
+  }
+});
+
+test.each(['field-vortex', 'orbital-superposition'])('%s routes its view through art', async (scene) => {
+  await setup(initialMainRecipe(scene), true);
+  expect(render.stages.length).toBeGreaterThan(0);
+  for (const { request } of render.stages) {
+    expect(request.analyticDisplay).toBeDefined();
+  }
+});
+
+test('Source colors draws both views with the field parameter and input loans', async () => {
+  const initial = await setup();
+  const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
+  const visit = (node: FieldObjectDefinition): void => {
+    if (node.kind === 'field') {
+      fields.push(node);
+    } else if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(findObject(initial.document.root, initial.workspace.experiments.living));
+  const [primarySource, comparisonSource] = fields;
+  if (!primarySource || !comparisonSource) {
+    throw Error('Source-color fixture needs two scalar sources');
+  }
+  await initial.session.attachView('comparison', presentationCanvas());
+  expect(render.viewsCreated).toBe(2);
+  // Attaching queues a redraw ahead of this barrier; let it finish before counting renders.
+  await initial.session.setWorkspace(initial.workspace);
+  render.stages.length = 0;
+  render.events.length = 0;
+
+  const primary = {
+      kind: 'scalar' as const,
+      output: { object: primarySource.id, kind: 'scalar' as const, output: 'value' as const },
+    },
+    comparison = {
+      kind: 'scalar' as const,
+      output: { object: comparisonSource.id, kind: 'scalar' as const, output: 'value' as const },
+    },
+    workspace = {
+      ...initial.workspace,
+      modes: {
+        ...initial.workspace.modes,
+        living: {
+          ...initial.workspace.modes.living,
+          primary,
+          comparison,
+          look: { ...initial.workspace.modes.living.look, shading: 'mix' as const },
+        },
+      },
+    };
+  const first = await initial.session.setWorkspace(workspace);
+  expect(first.drawErrors).toEqual([]);
+  expect(first.generation).toEqual(initial.generation);
+  const availability = first.outputs.map(({ descriptor, appearanceAvailability }) => [
+    descriptor.ref.object,
+    appearanceAvailability,
+  ]);
+  expect(availability).toEqual([
+    [primary.output.object, { sourceColors: null, wavePhase: expect.any(String) }],
+    [comparison.output.object, { sourceColors: null, wavePhase: expect.any(String) }],
+  ]);
+  const views = [...render.stages];
+  expect(views.map(({ surface }) => surface)).toEqual([0, 1]);
+  for (const { root, request } of views) {
+    const analytic = request.analyticDisplay;
+    expect(analytic.root).toBe(root);
+    expect(analytic.parameters).toBe(render.parameters);
+    expect(analytic.inputs).toBe(render.input);
+    expect(analytic.sources).toHaveLength(1);
+    expect(analytic.sources[0].id).toBe(request.output.object);
+  }
+  expect(views.map(({ request }) => request.analyticDisplay.sources[0].id)).toEqual([
+    primarySource.id,
+    comparisonSource.id,
+  ]);
+
+  render.stages.length = 0;
+  render.events.length = 0;
+  const recoloredLook = { ...workspace.modes.living.look, mixMode: 'screen' as const };
+  const accepted = await initial.session.setWorkspace({
+    ...workspace,
+    modes: { ...workspace.modes, living: { ...workspace.modes.living, look: recoloredLook } },
+  });
+  expect(accepted.generation).toEqual(initial.generation);
+  expect(
+    accepted.outputs.map(({ descriptor, appearanceAvailability }) => [
+      descriptor.ref.object,
+      appearanceAvailability,
+    ]),
+  ).toEqual(availability);
+  expect(render.events).not.toContain('field-evaluate');
+  expect(render.events).not.toContain('input-upload');
+  for (const { root, request } of render.stages) {
+    expect(request.analyticDisplay.root).toBe(root);
+    expect(request.analyticDisplay.parameters).toBe(render.parameters);
+    expect(request.analyticDisplay.inputs).toBe(render.input);
+  }
+
+  render.stages.length = 0;
+  render.events.length = 0;
+  const phase = await initial.session.setWorkspace({
+    ...workspace,
+    modes: {
+      ...workspace.modes,
+      living: {
+        ...workspace.modes.living,
+        look: { ...workspace.modes.living.look, shading: 'phase' as const },
+      },
+    },
+  });
+  expect(phase.generation).toEqual(initial.generation);
+  expect(phase.drawErrors).toEqual([]);
+  expect(render.events).not.toContain('field-evaluate');
+  expect(render.stages).toHaveLength(2);
+  for (const { root, request } of render.stages) {
+    expect(request.look.shading).toBe('phase');
+    expect(request.analyticDisplay.root).toBe(root);
+    expect(request.analyticDisplay.parameters).toBe(render.parameters);
+    expect(request.analyticDisplay.inputs).toBe(render.input);
+  }
+});
+
+test('phase analytic payload maps selected native wave leaves and ancestor gain words', async () => {
+  const initial = await setup(initialMainRecipe('standing-waves')),
+    workspace = {
+      ...initial.workspace,
+      modes: {
+        ...initial.workspace.modes,
+        living: {
+          ...initial.workspace.modes.living,
+          look: { ...initial.workspace.modes.living.look, shading: 'phase' as const },
+        },
+      },
+    };
+  const response = await initial.session.setWorkspace(workspace);
+  expect(response.outputs[0].appearanceAvailability).toEqual({ sourceColors: null, wavePhase: null });
+  const phaseView = render.stages.find(({ request }) => request.look.shading === 'phase');
+  expect(phaseView).toBeDefined();
+  const analytic = phaseView?.request.analyticDisplay,
+    diagnostics = analytic?.wavePhaseDiagnostics;
+  expect(diagnostics?.eligible).toBe(true);
+  expect(diagnostics?.members.length).toBeGreaterThan(0);
+  for (const member of diagnostics?.members ?? []) {
+    const leaf = analytic.preparation.leaves[member.leafIndex];
+    expect(leaf).toMatchObject({ object: member.object, kind: 'native-scalar' });
+    expect(nativeWaveInfluenceIds).toContain(leaf.nativeFormula);
+    for (const word of member.groupGainWords) {
+      expect(Number.isInteger(word)).toBe(true);
+      expect(word).toBeGreaterThanOrEqual(0);
+      expect(word).toBeLessThan(analytic.preparation.params.length);
+    }
+  }
+});
+
+test('appearance availability gives explicit projected complex rejection reasons', async () => {
+  const initial = await setup(initialMainRecipe('orbital-superposition'));
+  const outputs = initial.loaded.outputs,
+    complex = outputs.find(({ descriptor }) => descriptor.ref.kind === 'complex'),
+    projected = outputs.find(
+      ({ descriptor }) =>
+        descriptor.ref.kind === 'scalar' && descriptor.reconstruction.kind === 'after-reconstruction',
+    );
+  expect(complex?.appearanceAvailability).toEqual({
+    sourceColors: 'Source colors require an eligible native scalar influence root.',
+    wavePhase: 'Wave phase shading requires a native scalar influence field.',
+  });
+  expect(projected?.appearanceAvailability).toEqual({
+    sourceColors: 'Source colors require an eligible native scalar influence root.',
+    wavePhase: 'Wave phase shading requires a native scalar influence field.',
+  });
+
+  const aggregate = initial.workspace.experiments.scalarAggregate;
+  if (!aggregate) {
+    throw Error('Orbital fixture needs a scalar aggregate');
+  }
+  const aggregateWorkspace = {
+    ...initial.workspace,
+    modes: {
+      ...initial.workspace.modes,
+      living: {
+        ...initial.workspace.modes.living,
+        primary: {
+          kind: 'scalar' as const,
+          output: { object: aggregate, kind: 'scalar' as const, output: 'value' as const },
+        },
+      },
+    },
+  };
+  const aggregateResult = await initial.session.setWorkspace(aggregateWorkspace);
+  const aggregateOutput = aggregateResult.outputs.find(
+    ({ descriptor }) => descriptor.ref.object === aggregate,
+  );
+  expect(aggregateOutput?.appearanceAvailability?.sourceColors).toMatch(
+    /Source-color attribution is undefined.*coherent-amplitude/,
+  );
+});
+
+test('appearance availability gives explicit vector rejection reasons', async () => {
+  const initial = await setup(initialMainRecipe('field-vortex'), true);
+  const vector = initial.loaded.outputs.find(({ descriptor }) => descriptor.ref.kind === 'vector');
+  expect(vector?.appearanceAvailability).toEqual({
+    sourceColors: 'Source colors require an eligible native scalar influence root.',
+    wavePhase: 'Wave phase shading requires a native scalar influence field.',
+  });
+});
+
+// Ported from the retired facade tests: the one 120 s deadline and the two failure paths that outlive the worker.
+test('a GPU promise that never settles fails the session at the one 120 s deadline', async () => {
+  const { session } = await setup();
+  vi.useFakeTimers();
+  try {
+    render.gate = new Promise<void>(() => undefined);
+    const outcome = session.advance(1).then(
+      () => 'resolved',
+      (error: Error & { code?: string }) => error.code,
+    );
+    await vi.advanceTimersByTimeAsync(119999);
+    const queued = session.advance(1).catch((error: Error & { code?: string }) => error.code);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await outcome).toBe('execution');
+    expect(await queued).toBe('execution');
+    await expect(session.advance(1)).rejects.toMatchObject({ code: 'execution' });
+  } finally {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-  it('snapshots commands, reserves synchronously and advances only on a matching result', async () => {
-    const { session, worker, id } = await setup();
-    const input = structuredClone(document);
-    const result = session.replace(input, workspace, false);
-    await expect(session.advance()).rejects.toMatchObject({ code: 'busy' });
-    (input.root as { id: string }).id = 'later mutation';
-    await Promise.resolve();
-    const request = lastCommand(worker);
-    expect(request.basis).toEqual(generation(id));
-    expect(request.command.kind === 'replace' && request.command.document.root.id).toBe('input-snapshot');
-    worker.reply({ kind: 'result', session: id, id: request.id, result: commit(id, 8) });
-    worker.reply({ kind: 'result', session: id + 1, id: request.id, result: commit(id) });
-    worker.reply({ kind: 'result', session: id, id: request.id, result: commit(id) });
-    expect((await result).generation).toEqual(generation(id, 1));
-    const next = session.advance(2);
-    await Promise.resolve();
-    expect(lastCommand(worker).basis).toEqual(generation(id, 1));
-    worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id, 1, 2) });
-    expect((await next).time).toBe(2 / 60);
-    expect(mocks.customConnections).toBe(0);
-    session.dispose();
-  });
-  describe('command deadline', () => {
-    const start = async () => {
-      const { session, worker, id } = await setup();
-      const result = session.advance();
-      const outcome = result.then(
-        () => 'resolved',
-        (error: Error & { code?: string }) => error.code,
-      );
-      await Promise.resolve();
-      return { session, worker, id, result, outcome, request: lastCommand(worker) };
-    };
-    it('keeps a slow command alive until the one deadline, then fails', async () => {
-      const { outcome } = await start();
-      await vi.advanceTimersByTimeAsync(119999);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(await outcome).toBe('execution');
-    });
-    it('fails a command at once when the worker crashes', async () => {
-      const { worker, outcome } = await start();
-      worker.onerror?.({ message: 'crashed', preventDefault() {} });
-      expect(await outcome).toBe('execution');
-    });
-    it('resolves a command that answers after a slow compile', async () => {
-      const { session, worker, id, outcome, request } = await start();
-      await vi.advanceTimersByTimeAsync(60000);
-      worker.reply({ kind: 'result', session: id, id: request.id, result: commit(id, 0, 1) });
-      expect(await outcome).toBe('resolved');
-      session.dispose();
-    });
-  });
-  it('sends profiling toggles before readiness and forwards samples without joining command acknowledgements', async () => {
-    const onEvent = vi.fn(),
-      session = new FieldSession(canvas(), { onEvent }),
-      worker = mocks.workers.at(-1)!,
-      init = worker.posts[0];
-    if (init.kind !== 'init') {
-      throw Error('Expected worker initialization');
-    }
-    session.setProfiling(true);
-    expect(worker.posts[1]).toEqual({ kind: 'request-profiling', session: init.session, enabled: true });
-    worker.reply({
-      kind: 'ready',
-      session: init.session,
-      capabilities: {
-        backend: 'webgpu',
-        gpuTimingSupported: false,
-        maxAnalysisSamples: 1024,
-        maxOutputBytes: 1e8,
-        maxInputBytes: 1e8,
-      },
-    });
-    await expect(session.ready).resolves.toMatchObject({ gpuTimingSupported: false });
+  }
+});
 
-    const result = session.replace(document, workspace, false);
-    await Promise.resolve();
-    const request = lastCommand(worker);
-    worker.reply({ kind: 'result', session: init.session, id: request.id, result: commit(init.session) });
-    await expect(result).resolves.toMatchObject({ generation: generation(init.session, 1) });
-    expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'gpu-timing' }));
-    onEvent.mockClear();
-
-    const sample = {
-      sequence: 1,
-      stamp: { generation: generation(init.session, 1), time: 0, commandId: request.id },
-      spans: [{ label: 'field.evaluate', milliseconds: 0.125 }],
-      droppedPasses: 0,
-      droppedSamples: 0,
-      status: 'complete' as const,
-    };
-    worker.reply({ kind: 'gpu-timing', session: init.session, sample });
-    expect(onEvent).toHaveBeenCalledExactlyOnceWith({ kind: 'gpu-timing', sample });
-    session.setProfiling(false);
-    expect(worker.posts.at(-1)).toEqual({ kind: 'request-profiling', session: init.session, enabled: false });
-    session.dispose();
-  });
-  it('delivers captured controls without settling or rewinding a pending field advance', async () => {
-    const onEvent = vi.fn();
-    const { session, worker, id } = await setup({ onEvent });
-    try {
-      const replacing = session.replace(document, workspace, false);
-      await Promise.resolve();
-      worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id) });
-      await replacing;
-      onEvent.mockClear();
-      const advancing = session.advance(2);
-      await Promise.resolve();
-      const output = { object: 'field', kind: 'scalar', output: 'value' } as const;
-      const observation = {
-        identity: { generation: generation(id, 1), time: 0, output, latticeId: 7, policyRevision: 2 },
-        revision: 4,
-        effective: { threshold: 0.4, bounds: { min: 0, max: 1 }, step: 0.01 },
-        statistics: {
-          available: true,
-          min: 0,
-          max: 1,
-          validCount: 4,
-          unavailableCount: 0,
-        },
-      };
-      worker.reply({ kind: 'scalar-controls', session: id + 1, observation });
-      expect(onEvent).not.toHaveBeenCalled();
-      worker.reply({ kind: 'scalar-controls', session: id, observation, readbackMs: 1.25 });
-      expect(onEvent).toHaveBeenCalledExactlyOnceWith({
-        kind: 'scalar-controls',
-        observation,
-        readbackMs: 1.25,
-      });
-      const stream = {
-        streamId: 2,
-        output,
-        descriptor: descriptor(output),
-        latticeId: 7,
-        point: [0.25, 0.75] as const,
-      };
-      worker.reply({
-        kind: 'recording-batch',
-        session: id,
-        readbackMs: 2.5,
-        stream,
-        observations: [],
-        closed: false,
-      });
-      expect(onEvent).toHaveBeenLastCalledWith({
-        kind: 'recording-batch',
-        readbackMs: 2.5,
-        stream,
-        observations: [],
-        closed: false,
-      });
-      const failure = { code: 'observation' as const, message: 'Captured controls could not be mapped' };
-      worker.reply({
-        kind: 'scalar-controls-error',
-        session: id,
-        identity: observation.identity,
-        revision: 4,
-        failure,
-      });
-      expect(onEvent).toHaveBeenLastCalledWith({
-        kind: 'scalar-controls-error',
-        identity: observation.identity,
-        revision: 4,
-        failure,
-      });
-      await expect(session.advance()).rejects.toMatchObject({ code: 'busy' });
-      worker.reply({
-        kind: 'result',
-        session: id,
-        id: lastCommand(worker).id,
-        result: commit(id, 1, 2),
-      });
-      await advancing;
-      const next = session.setWorkspace(workspace);
-      await Promise.resolve();
-      expect(lastCommand(worker).basis).toEqual(generation(id, 1, 2));
-      worker.reply({
-        kind: 'result',
-        session: id,
-        id: lastCommand(worker).id,
-        result: {
-          kind: 'workspace',
-          generation: generation(id, 1, 2),
-          outputs: [],
-          diagnostics: commit(id).diagnostics,
-          drawErrors: [],
-        },
-      });
-      await next;
-    } finally {
-      session.dispose();
-    }
-  });
-  it('posts a whole sample plan independently and returns its actual stamp after a later frame submission', async () => {
-    const { session, worker, id } = await setup();
-    try {
-      const replacing = session.replace(document, workspace, false);
-      await Promise.resolve();
-      worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id) });
-      await replacing;
-
-      const output = { object: 'field', kind: 'scalar', output: 'value' } as const;
-      const points: FieldGpuPoint[] = Array.from({ length: 17 * 17 }, (_, index) => [
-        index % 17,
-        Math.floor(index / 17),
-      ]);
-      const requested = session.observe({
-        kind: 'samples',
-        output,
-        latticeId: 7,
-        policyRevision: 3,
-        geometryRevision: 5,
-        points,
-      });
-      await Promise.resolve();
-      const request = worker.posts.at(-1)!;
-      expect(request.kind).toBe('observe');
-      if (request.kind !== 'observe') {
-        throw Error('Expected an observation request');
-      }
-      expect(request.spec).toMatchObject({ kind: 'samples', output, latticeId: 7, points });
-      expect(request.spec.kind === 'samples' && request.spec.points).toHaveLength(289);
-      const duplicate = session.observe({
-        kind: 'samples',
-        output,
-        latticeId: 7,
-        policyRevision: 3,
-        geometryRevision: 5,
-        points,
-      });
-      await expect(duplicate).rejects.toMatchObject({ code: 'busy' });
-      expect(worker.posts.filter((posted) => posted.kind === 'observe')).toHaveLength(1);
-
-      const advancing = session.advance(1);
-      await Promise.resolve();
-      const command = worker.posts.at(-1)!;
-      expect(command.kind).toBe('command');
-      if (command.kind !== 'command') {
-        throw Error('Expected the field advance request');
-      }
-      expect(command.id).toBeGreaterThan(request.id);
-      worker.reply({
-        kind: 'result',
-        session: id,
-        id: command.id,
-        result: commit(id, 1, 1),
-      });
-      await advancing;
-      const capturedGeneration = generation(id, 1, 0),
-        stamp = {
-          captureId: request.id,
-          generation: capturedGeneration,
-          time: 0,
-          readbackMs: 0.75,
-          output,
-          latticeId: 7,
-          policyRevision: 3,
-          geometryRevision: 5,
-          descriptor: descriptor(output),
-        },
-        sample = {
-          components: [2, 0] as const,
-          flags: 1,
-          kind: 1 as const,
-          nativeValid: true,
-        };
-      worker.reply({
-        kind: 'observation-result',
-        session: id,
-        id: request.id,
-        observation: { ...stamp, kind: 'samples', samples: Array.from({ length: 289 }, () => sample) },
-      });
-      const result = await requested;
-      expect(result.generation).toEqual(capturedGeneration);
-      expect(result.time).toBe(0);
-      expect(result.readbackMs).toBe(0.75);
-      expect(result.descriptor).toEqual(stamp.descriptor);
-      expect(result.kind === 'samples' && result.samples).toHaveLength(289);
-      const next = session.advance(1);
-      await Promise.resolve();
-      expect(lastCommand(worker).basis).toEqual(generation(id, 1, 1));
-      worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id, 1, 2) });
-      await next;
-    } finally {
-      session.dispose();
-    }
-  });
-  it('returns the actual captured cell threshold from an effective threshold policy', async () => {
-    const { session, worker, id } = await setup();
-    try {
-      const replacing = session.replace(document, workspace, false);
-      await Promise.resolve();
-      worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id) });
-      await replacing;
-
-      const output = { object: 'field', kind: 'scalar', output: 'value' } as const;
-      const requested = session.observe({
-        kind: 'cell',
-        output,
-        latticeId: 7,
-        policyRevision: 4,
-        geometryRevision: 6,
-        cell: [2, 3],
-        ambiguity: 'center',
-        thresholdPolicy: { kind: 'effective' },
-      });
-      await Promise.resolve();
-      const request = worker.posts.at(-1)!;
-      expect(request.kind).toBe('observe');
-      if (request.kind !== 'observe') {
-        throw Error('Expected an observation request');
-      }
-      expect(request.spec).toMatchObject({ kind: 'cell', thresholdPolicy: { kind: 'effective' } });
-      const advancing = session.advance(1);
-      let advanceSettled = false;
-      void advancing.then(() => {
-        advanceSettled = true;
-      });
-      await Promise.resolve();
-      const command = lastCommand(worker);
-      worker.reply({
-        kind: 'observation-result',
-        session: id,
-        id: request.id,
-        observation: {
-          captureId: request.id,
-          kind: 'cell',
-          generation: generation(id, 1, 0),
-          time: 0,
-          output,
-          latticeId: 7,
-          policyRevision: 4,
-          geometryRevision: 6,
-          descriptor: descriptor(output),
-          cell: [2, 3],
-          ambiguity: 'center',
-          threshold: 0.625,
-          observation: {
-            available: true,
-            code: 0,
-            center: 0.5,
-            connectHigh: false,
-            segmentCount: 0,
-          },
-        },
-      });
-      await expect(requested).resolves.toMatchObject({ kind: 'cell', threshold: 0.625 });
-      await Promise.resolve();
-      expect(advanceSettled).toBe(false);
-      worker.reply({
-        kind: 'result',
-        session: id,
-        id: command.id,
-        result: commit(id, 1, 1),
-      });
-      await advancing;
-
-      const explicit = session.observe({
-        kind: 'cell',
-        output,
-        latticeId: 7,
-        policyRevision: 5,
-        geometryRevision: 6,
-        cell: [1, 2],
-        ambiguity: 'high',
-        thresholdPolicy: { kind: 'explicit', threshold: 0.2 },
-      });
-      await Promise.resolve();
-      const explicitRequest = worker.posts.at(-1)!;
-      if (explicitRequest.kind !== 'observe') {
-        throw Error('Expected the explicit-threshold observation request');
-      }
-      expect(explicitRequest.spec).toMatchObject({
-        kind: 'cell',
-        thresholdPolicy: { kind: 'explicit', threshold: 0.2 },
-      });
-      worker.reply({
-        kind: 'observation-result',
-        session: id,
-        id: explicitRequest.id,
-        observation: {
-          captureId: explicitRequest.id,
-          kind: 'cell',
-          generation: generation(id, 1, 1),
-          time: 1 / 60,
-          output,
-          latticeId: 7,
-          policyRevision: 5,
-          geometryRevision: 6,
-          descriptor: descriptor(output),
-          cell: [1, 2],
-          ambiguity: 'high',
-          threshold: Math.fround(0.2),
-          observation: { available: false },
-        },
-      });
-      await expect(explicit).resolves.toMatchObject({ kind: 'cell', threshold: Math.fround(0.2) });
-    } finally {
-      session.dispose();
-    }
-  });
-  it('settles a correlated observation error without failing the pending field advance', async () => {
-    const { session, worker, id } = await setup();
-    try {
-      const replacing = session.replace(document, workspace, false);
-      await Promise.resolve();
-      worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id) });
-      await replacing;
-
-      const output = { object: 'field', kind: 'scalar', output: 'value' } as const;
-      const observation = session.observe({
-        kind: 'samples',
-        output,
-        latticeId: 7,
-        policyRevision: 1,
-        geometryRevision: 1,
-        points: [[0.5, 0.5]],
-      });
-      await Promise.resolve();
-      const request = worker.posts.at(-1)!;
-      if (request.kind !== 'observe') {
-        throw Error('Expected an observation request');
-      }
-      const advancing = session.advance(1);
-      await Promise.resolve();
-      const command = lastCommand(worker);
-      worker.reply({
-        kind: 'observation-error',
-        session: id,
-        id: request.id,
-        failure: { code: 'observation', message: 'Captured staging map failed' },
-      });
-      await expect(observation).rejects.toMatchObject({ code: 'observation' });
-      worker.reply({
-        kind: 'result',
-        session: id,
-        id: command.id,
-        result: commit(id, 1, 1),
-      });
-      await expect(advancing).resolves.toMatchObject({
-        kind: 'commit',
-        generation: generation(id, 1, 1),
-      });
-    } finally {
-      session.dispose();
-    }
-  });
-  it('snapshots explicit policy intent separately from an automatic-channel freeze', async () => {
-    const { session, worker, id } = await setup();
-    const output = { object: 'field', kind: 'scalar', output: 'value' } as const;
-    const updates = [{ output, revision: 1, threshold: 0.5, bounds: { min: 0, max: 1 } }];
-    const pending = session.setWorkspace(workspace, updates);
-    updates[0].threshold = 0.9;
-    updates[0].bounds.max = 2;
-    await Promise.resolve();
-    expect(lastCommand(worker).command).toMatchObject({
-      kind: 'workspace',
-      policyUpdates: [{ output, revision: 1, threshold: 0.5, bounds: { min: 0, max: 1 } }],
+test('a slow operation that finishes before the deadline resolves, and one queued behind it gets its own', async () => {
+  const { session } = await setup();
+  vi.useFakeTimers();
+  try {
+    let release!: () => void;
+    render.gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
-    worker.reply({
-      kind: 'result',
-      session: id,
-      id: lastCommand(worker).id,
-      result: {
-        kind: 'workspace',
-        generation: generation(id),
-        outputs: [],
-        diagnostics: commit(id).diagnostics,
-        drawErrors: [],
-      },
-    });
-    await pending;
-    session.dispose();
-  });
-  it('allocates request IDs in posting order across concurrent view and field operations', async () => {
-    const { session, worker, id } = await setup();
-    const attaching = session.attachView('comparison', canvas());
-    const replacing = session.replace(document, workspace, false);
-    void attaching.catch(() => undefined);
-    void replacing.catch(() => undefined);
-    try {
-      await Promise.resolve();
-      const ids = worker.posts.flatMap((request) => ('id' in request ? [request.id] : []));
-      expect(ids).toEqual([...ids].toSorted((a, b) => a - b));
-      const view = worker.posts.find((request) => request.kind === 'attach-view')!;
-      if (view.kind !== 'attach-view') {
-        throw Error('Expected comparison attachment');
-      }
-      worker.reply({ kind: 'view-ready', session: id, id: view.id, surface: 'comparison' });
-      worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id) });
-      await Promise.all([attaching, replacing]);
-    } finally {
-      session.dispose();
-    }
-  });
-  it('view-only acknowledgements never emit a field commit', async () => {
-    const { session, worker, id } = await setup();
-    const result = session.setWorkspace(workspace);
-    await Promise.resolve();
-    const request = lastCommand(worker);
-    worker.reply({
-      kind: 'result',
-      session: id,
-      id: request.id,
-      result: {
-        kind: 'workspace',
-        generation: generation(id),
-        outputs: [],
-        diagnostics: commit(id).diagnostics,
-        drawErrors: [],
-      },
-    });
-    expect((await result).kind).toBe('workspace');
-    expect(lastCommand(worker).basis).toEqual(generation(id));
-    session.dispose();
-  });
-  it('assigns observation IDs in post order when requests are queued before readiness', async () => {
-    const session = new FieldSession(canvas()),
-      worker = mocks.workers.at(-1)!,
-      id = worker.posts[0].session,
-      output = { object: 'field', kind: 'scalar', output: 'value' } as const;
-    const observing = session.observe({
-        kind: 'samples',
-        output,
-        latticeId: 7,
-        policyRevision: 0,
-        geometryRevision: 0,
-        points: [[0.5, 0.5]],
-      }),
-      advancing = session.advance(),
-      attaching = session.attachView('comparison', canvas());
-    void observing.catch(() => undefined);
-    void advancing.catch(() => undefined);
-    void attaching.catch(() => undefined);
-    worker.reply({
-      kind: 'ready',
-      session: id,
-      capabilities: {
-        backend: 'webgpu',
-        gpuTimingSupported: false,
-        maxAnalysisSamples: 1024,
-        maxOutputBytes: 1e8,
-        maxInputBytes: 1e8,
-      },
-    });
-    await session.ready;
-    const posted = worker.posts.filter((request) => 'id' in request),
-      ids = posted.map((request) => ('id' in request ? request.id : -1));
-    expect(posted.map((request) => request.kind)).toEqual(['observe', 'command', 'attach-view']);
-    expect(ids).toEqual(ids.toSorted((a, b) => a - b));
-    session.dispose();
-    await Promise.allSettled([observing, advancing, attaching]);
-  });
-  it('rejection retains the accepted basis and allows a later request', async () => {
-    const onEvent = vi.fn();
-    const { session, worker, id } = await setup({ onEvent });
-    const rejected = session.replace(document, workspace, false);
-    await Promise.resolve();
-    worker.reply({
-      kind: 'rejected',
-      session: id,
-      id: lastCommand(worker).id,
-      generation: generation(id),
-      failure: { code: 'execution', message: 'bad input' },
-    });
-    await expect(rejected).rejects.toThrow('bad input');
-    expect(onEvent).not.toHaveBeenCalled();
-    const next = session.replace(document, workspace, false);
-    await Promise.resolve();
-    expect(lastCommand(worker).basis).toEqual(generation(id));
-    worker.reply({ kind: 'result', session: id, id: lastCommand(worker).id, result: commit(id) });
-    await next;
-    session.dispose();
-  });
-  it('rejects pending commands on context loss and retires the custom supervisor/worker', async () => {
-    const { session, worker, id } = await setup();
-    const pending = session.advance();
-    worker.reply({
-      kind: 'context-lost',
-      session: id,
-      generation: generation(id),
-      failure: { code: 'context-lost', message: 'device lost' },
-    });
-    await expect(pending).rejects.toMatchObject({ code: 'context-lost' });
-    await expect(session.advance()).rejects.toMatchObject({ code: 'disposed' });
-    worker.reply({ kind: 'disposed', session: id });
-    expect(worker.terminated).toBe(true);
-  });
-  it('disposes while initialization is pending without posting a later command', async () => {
-    const session = new FieldSession(canvas());
-    const worker = mocks.workers[0];
-    const pending = session.replace(document, workspace, false);
-    session.dispose();
-    await expect(pending).rejects.toMatchObject({ code: 'disposed' });
-    await vi.advanceTimersByTimeAsync(250);
-    expect(worker.terminated).toBe(true);
-    expect(worker.posts.filter((request) => request.kind === 'command')).toHaveLength(0);
-  });
+    const slow = session.advance(1),
+      behind = session.advance(1);
+    await vi.advanceTimersByTimeAsync(100000);
+    release();
+    expect((await slow).generation.tick).toBe(1);
+    expect((await behind).generation.tick).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('context loss rejects pending work and retires the custom supervisor', async () => {
+  const events: string[] = [];
+  const recipe = initialMainRecipe();
+  render.lost = lostDevice();
+  const session = new FieldSession(presentationCanvas(), { onEvent: (event) => events.push(event.kind) });
+  sessions.push(session);
+  await session.ready;
+  await session.replace(recipe.document, { ...recipe.workspace, preferredAnalysisSamples: 17 }, false);
+  const supervisor = customSupervisors.at(-1)!;
+  render.gate = new Promise<void>(() => undefined);
+  const pending = session.advance(1).catch((error: Error & { code?: string }) => error.code);
+  const queued = session.advance(1).catch((error: Error & { code?: string }) => error.code);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  render.lost.resolve({ message: 'device lost' });
+  expect(await pending).toBe('context-lost');
+  expect(await queued).toBe('context-lost');
+  await expect(session.advance(1)).rejects.toMatchObject({ code: 'context-lost' });
+  expect(events.slice(-2)).toEqual(['context-lost', 'error']);
+  expect(supervisor.disposed).toBe(true);
 });

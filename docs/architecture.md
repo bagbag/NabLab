@@ -328,11 +328,11 @@ explicitly.
 
 WebGPU uses direct WGSL and the approved vgpu public core, selected after matched working vgpu/TypeGPU
 experiments and independent review. Installed0.6.0 requires no dependency patch or compiler-policy relaxation.
-WGSL owns shader layouts; the execution owner (today a worker, on the main thread after fx-xp38) owns
-resources and rendering. The app runs in Chromium and headed Firefox, including scalar/vector/complex fields,
-Flow tracers, source colors and wave phase. Headless Firefox is blocklisted on this host; its adapter absence
-does not describe the verified headed path. Concrete layouts/packing stay with their existing owners. There is
-no WebGL2 backend. The project board owns activation and outstanding evidence.
+WGSL owns shader layouts; the execution owner (an instance on the main thread, fx-xp38) owns resources and
+rendering. The app runs in Chromium and headed Firefox, including scalar/vector/complex fields, Flow tracers,
+source colors and wave phase. Headless Firefox is blocklisted on this host; its adapter absence does not
+describe the verified headed path. Concrete layouts/packing stay with their existing owners. There is no
+WebGL2 backend. The project board owns activation and outstanding evidence.
 
 `runtime/field-plan.ts` owns the new main's mixed scalar/vector/complex instructions, document lowering and
 plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all 21 scalar
@@ -364,21 +364,21 @@ view passes write their buffers in place and draw straight to the canvas texture
 submission. <a id="gpu-failure-boundary"></a>The uncaptured-error handler and device loss are the GPU failure
 boundary: runs push no error scopes, since three scopes cost about 10 ms per update in Firefox. A validation
 error fails the context. After GPU out-of-memory or an internal error a reload is the way back: no recovery
-machinery, and a real occurrence gets a root-cause search (fx-dhu). A command has one deadline, 120 s, and a
-crashed worker fails at once (fx-qofk). No command maps a numeric status or summary: edits, custom sources and
-advances alike take resident scalar statistics and Auto policy into rendering without a wait. Flow advances on
-the same frame path as everything else; a disabled Flow does not advance. Undo and Redo reset the Auto
-policy's smoothing so the level and range return with the restored picture. Independent captured staging
-supplies controls, labels, probes and cells asynchronously; those maps do not hold the mutation pump. The
-control read is sampled, one in flight per output, so the dock can show the previous frame until the next
-command. After an edit the controller keeps the last controls for display only (dock and value-label width)
-while the lattice matches, so Threshold and Observed hold their values through a drag (`getDisplayControls`).
-Every Threshold edit saves what's shown, so a recipe saves from the workspace with no wait on controls, and a
-saved value under Auto is only the first frame's start. A threshold or bound goes to the GPU only when Auto
-doesn't own it (fx-cecu). Readings hold between reads: value labels stay on their nodes through pan and zoom
-(fx-e2ww), and the cell diagram and probes keep the last reading until its replacement lands, clearing only
-when position, output or cell changes (fx-20jg). Sustained presentation and enabled-layer costs remain tracked
-on the project board.
+machinery, and a real occurrence gets a root-cause search (fx-dhu). An operation has one deadline, 120 s
+(fx-qofk): the instance runs them one at a time, and a GPU promise that never settles fails it. No command
+maps a numeric status or summary: edits, custom sources and advances alike take resident scalar statistics and
+Auto policy into rendering without a wait. Flow advances on the same frame path as everything else; a disabled
+Flow does not advance. Undo and Redo reset the Auto policy's smoothing so the level and range return with the
+restored picture. Independent captured staging supplies controls, labels, probes and cells asynchronously;
+those maps do not hold the mutation pump. The control read is sampled, one in flight per output, so the dock
+can show the previous frame until the next command. After an edit the controller keeps the last controls for
+display only (dock and value-label width) while the lattice matches, so Threshold and Observed hold their
+values through a drag (`getDisplayControls`). Every Threshold edit saves what's shown, so a recipe saves from
+the workspace with no wait on controls, and a saved value under Auto is only the first frame's start. A
+threshold or bound goes to the GPU only when Auto doesn't own it (fx-cecu). Readings hold between reads: value
+labels stay on their nodes through pan and zoom (fx-e2ww), and the cell diagram and probes keep the last
+reading until its replacement lands, clearing only when position, output or cell changes (fx-20jg). Sustained
+presentation and enabled-layer costs remain tracked on the project board.
 
 The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; the active mixed-field parity
 tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
@@ -388,23 +388,24 @@ intact; historical release records remain while their standalone artifacts are r
 workspace intent and request identity remain distinct because they can change at the same field generation.
 `model/complex-field.ts` owns orbital quantum admission; shader compatibility exports reference that rule.
 
-<a id="execution-owner"></a>Rendering runs on the main thread (fx-xp38, ruled 2026-11-06, not built): the
-execution module becomes an instance there owning GPU fields, solver/particle state, composition and canvas
-rendering, and the rendering worker and its session protocol go. The move comes first; the
+<a id="execution-owner"></a>Rendering runs on the main thread (fx-xp38, ruled 2026-11-06, built in fx-8w45):
+the execution module is an instance there (`FieldSession`, `runtime/field-session.ts`) owning GPU fields,
+solver/particle state, composition and canvas rendering, and the rendering worker and its session protocol are
+gone. One FIFO chain inside it runs every operation that touches the GPU or the scene, since the GPU context
+refuses concurrent calls; events reach the controller through a callback that catches a throwing handler. The
 [frame loop](#frame-loop) is built on it. Measured at 120 Hz, the main thread matched or beat the worker, and
 Firefox's worker canvas lags without bound when the GPU falls behind while its main thread paces itself
-(`.scratch/ui-v2/phase-1/pan-probe/root-causes.md`). Until the move, one execution worker owns that state and
-OffscreenCanvas rendering, and main receives generation-tagged summaries, poses and requested small sample
-sets.
+(`.scratch/ui-v2/phase-1/pan-probe/root-causes.md`).
 
 Arbitrary custom JavaScript runs in a lazily started disposable worker, isolated from the sole owner of
-committed GPU state. Transfer raw custom inputs directly to execution through a MessagePort, before leaf
-gain/offset and reduction. Main supervises its watchdog. Native-only scenes start no custom worker or CPU
-native grid evaluation. Only custom sources that a requested output depends on run; one outside every viewed
-output's closure does not run and needs no activation, so a broken formula there stays silent until shown
-(fx-socz). A custom timeout rejects the command and pauses advancement. Custom values are computed before the
-GPU is touched, so the running scene is unchanged. Transferable buffer ownership is not evidence of a memory
-copy or a zero-cost GPU upload; measure and bound handoff/recycling.
+committed GPU state. Raw custom inputs reach the execution instance through a MessagePort, before leaf
+gain/offset and reduction. The instance owns the watchdog and ends the worker when a custom run drops.
+Native-only scenes start no custom worker or CPU native grid evaluation. Only custom sources that a requested
+output depends on run; one outside every viewed output's closure does not run and needs no activation, so a
+broken formula there stays silent until shown (fx-socz). A custom timeout rejects the command and pauses
+advancement. Custom values are computed before the GPU is touched, so the running scene is unchanged.
+Transferable buffer ownership is not evidence of a memory copy or a zero-cost GPU upload; measure and bound
+handoff/recycling.
 
 One command runs in one order: plan and check on the CPU, evaluate custom sources, then write Flow, inputs,
 field and Auto in place, publish the scene, and draw. A refusal in the planning part (a bad document, compile
@@ -461,9 +462,10 @@ frames from 3, goes in only if play shows lag growing (fx-5du6). Values read bac
 text, probes and cells, show the latest finished read, and nothing waits for them (fx-js2f). Pan comes first
 in the build and the user plays it in Firefox before the rest.
 
-Solvers own stable numerical substeps/model-time mapping. Bound catch-up and report dropped wall-time debt;
-never advance scene time while silently omitting required solver steps. Disable freezes local evolving state,
-while global analytic time continues. Views never double-step shared producers.
+Solvers own stable numerical substeps/model-time mapping. Catch-up is bounded, not reported: wall time per
+frame clamps at 0.1 s and simulated time per frame at 0.1 s, so a stalled or hidden tab resumes without
+catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable freezes local
+evolving state, while global analytic time continues. Views never double-step shared producers.
 
 Solver resolution and physical domain size are separate. Offer explicit Refine (fixed domain, finer cells;
 default) and Expand (fixed cell size, larger domain) operations; neither changes the meaning of display/

@@ -4,8 +4,11 @@ import { initialMainRecipe, MainController } from '../app/main-controller';
 import type { FieldDocument, FieldGroupDefinition } from '../model/field-document';
 import type { MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
-import type { FieldSessionOptions } from '../runtime/field-session';
-import type { FieldSessionCommit, FieldSessionObserveSpec } from '../runtime/field-session-protocol';
+import type {
+  FieldSessionOptions,
+  FieldSessionCommit,
+  FieldSessionObserveSpec,
+} from '../runtime/field-session';
 import { createSpatialState } from '../runtime/spatial-state';
 
 const boundary = vi.hoisted(() => ({

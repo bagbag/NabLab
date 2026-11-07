@@ -1,4 +1,4 @@
-import type { FieldSessionDiagnostics, FieldSessionWorkerTimings } from '../runtime/field-session-protocol';
+import type { FieldSessionDiagnostics, FieldSessionWorkerTimings } from '../runtime/field-session';
 import type { WebGpuProfilerSample } from '../runtime/webgpu-profiler';
 import { formatSampleValue } from '../visuals';
 

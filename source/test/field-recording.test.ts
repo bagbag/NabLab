@@ -2,13 +2,13 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import type { FieldObjectDefinition } from '../model/field-document';
-import type { FieldGeneration } from '../model/field-generation';
-import type { FieldSessionReply, FieldSessionRequest } from '../runtime/field-session-protocol';
+import { FieldSession, type FieldSessionEvent } from '../runtime/field-session';
 import type {
   FieldGpuScalarRecordingCapture,
   FieldGpuScalarRecordingRing,
   FieldWebGpuQueries,
 } from '../runtime/field-webgpu-queries';
+import { presentationCanvas } from './fixtures/session-host';
 
 const render = vi.hoisted(() => ({
   appendCount: 0,
@@ -20,9 +20,11 @@ const render = vi.hoisted(() => ({
   readStarted: undefined as (() => void) | undefined,
   readFailure: undefined as Error | undefined,
   rings: [] as any[],
-  events: [] as FieldSessionReply[],
 }));
 
+vi.mock('../runtime/custom-supervisor', async () =>
+  (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
+);
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
@@ -142,41 +144,10 @@ vi.mock('../runtime/field-webgpu-view', () => ({
   }),
 }));
 
-let owner: {
-  onmessage?: (event: { data: FieldSessionRequest }) => void;
-  postMessage: (reply: FieldSessionReply) => void;
-  close: () => void;
-};
-const replies: FieldSessionReply[] = [];
-afterEach(() => {
-  owner?.onmessage?.({ data: { kind: 'dispose', session: 1 } });
-  vi.unstubAllGlobals();
-});
+const events: FieldSessionEvent[] = [];
+const sessions: FieldSession[] = [];
+afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
-const send = (data: FieldSessionRequest) => owner.onmessage!({ data });
-async function reply(id: number) {
-  const deadline = Date.now() + 10000;
-  while (Date.now() < deadline) {
-    const found = replies.find((value) => 'id' in value && value.id === id);
-    if (found) {
-      return found;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-  throw Error(`Timed out waiting for worker reply ${id}`);
-}
-function canvas(): OffscreenCanvas {
-  return Object.assign(
-    { width: 96, height: 96 },
-    {
-      getContext: () => ({
-        configure() {},
-        unconfigure() {},
-        getCurrentTexture: () => ({ width: 96, height: 96 }),
-      }),
-    },
-  ) as unknown as OffscreenCanvas;
-}
 function recordingWorkspace(recipe = initialMainRecipe()) {
   const output = recipe.workspace.modes.living.primary.output;
   if (output.kind !== 'scalar') {
@@ -189,8 +160,7 @@ function recordingWorkspace(recipe = initialMainRecipe()) {
   };
 }
 async function setup(workspace = recordingWorkspace()) {
-  vi.resetModules();
-  replies.length = 0;
+  events.length = 0;
   render.appendCount = 0;
   render.captureCount = 0;
   render.readCount = 0;
@@ -200,92 +170,52 @@ async function setup(workspace = recordingWorkspace()) {
   render.readStarted = undefined;
   render.readFailure = undefined;
   render.rings.length = 0;
-  render.events.length = 0;
-  owner = {
-    postMessage(message) {
-      replies.push(message);
-      render.events.push(message);
-    },
-    close() {},
-  };
-  vi.stubGlobal('self', owner);
-  await import('../runtime/field-execution-worker');
-  send({ kind: 'init', session: 1, canvas: canvas() });
-  await vi.waitFor(() => expect(replies.some((value) => value.kind === 'ready')).toBe(true));
+  const session = new FieldSession(presentationCanvas(), { onEvent: (event) => events.push(event) });
+  sessions.push(session);
+  await session.ready;
   const recipe = initialMainRecipe();
   recipe.workspace = workspace;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 1,
-    basis: { session: 1, document: 0, tick: 0 },
-    command: { kind: 'replace', ...recipe, activateCustomCode: false },
-  });
-  const loaded = await reply(1);
-  if (loaded.kind !== 'result' || loaded.result.kind !== 'commit') {
-    throw Error(`Recording fixture replacement failed: ${JSON.stringify(loaded)}`);
-  }
-  return { workspace, generation: loaded.result.generation };
-}
-async function advance(id: number, basis: FieldGeneration) {
-  send({ kind: 'command', session: 1, id, basis, command: { kind: 'advance', ticks: 1 } });
-  return reply(id);
+  const loaded = await session.replace(recipe.document, recipe.workspace, false);
+  return { session, workspace, generation: loaded.generation };
 }
 function recordingEvents() {
-  return replies.filter((value) => value.kind === 'recording-batch' || value.kind === 'recording-error');
+  return events.filter((value) => value.kind === 'recording-batch' || value.kind === 'recording-error');
 }
 
-test('worker batches more than512 accepted publications in order and waits only at saturated held-map capacity', async () => {
-  const initial = await setup();
+test('batches more than 512 accepted publications in order and waits only at saturated held-map capacity', async () => {
+  const { session, ...initial } = await setup();
   let releaseRead!: () => void, readStarted!: () => void;
   const firstReadStarted = new Promise<void>((resolve) => (readStarted = resolve));
   render.readGate = new Promise<void>((resolve) => (releaseRead = resolve));
   render.readStarted = readStarted;
   const start = render.evaluateCount;
-  let basis = initial.generation;
-  for (let id = 2; id <= 512; id++) {
-    const result = await advance(id, basis);
-    if (result.kind !== 'result') {
-      throw Error(`Unexpected worker response ${result.kind}`);
-    }
-    basis = result.result.generation;
+  for (let step = 2; step <= 512; step++) {
+    await session.advance(1);
   }
   expect(render.appendCount).toBe(512);
-  advance(513, basis);
+  const filling = session.advance(1);
   await vi.waitFor(() => expect(render.readCount).toBe(1));
-  expect(await reply(513)).toMatchObject({ kind: 'result' });
-  basis = ((await reply(513)) as Extract<FieldSessionReply, { kind: 'result' }>).result.generation;
-  for (let id = 514; id <= 1024; id++) {
-    const result = await advance(id, basis);
-    if (result.kind !== 'result') {
-      throw Error(`Unexpected worker response ${result.kind}`);
-    }
-    basis = result.result.generation;
+  await filling;
+  for (let step = 514; step <= 1024; step++) {
+    await session.advance(1);
   }
   const stagesBeforeBoundedWait = render.evaluateCount,
-    saturated = advance(1025, basis);
+    saturated = session.advance(1);
+  let settled = false;
+  void saturated.then(() => (settled = true));
   await firstReadStarted;
   await vi.waitFor(() => expect(render.captureCount).toBe(1));
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(render.evaluateCount).toBe(stagesBeforeBoundedWait);
-  expect(replies.some((value) => 'id' in value && value.id === 1025)).toBe(false);
+  expect(settled).toBe(false);
   releaseRead();
-  const accepted = await saturated;
-  expect(accepted.kind).toBe('result');
-  basis = accepted.kind === 'result' ? accepted.result.generation : basis;
+  await saturated;
 
   const stopped = {
     ...initial.workspace,
     probes: { ...initial.workspace.probes, recording: false },
   };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 1026,
-    basis,
-    command: { kind: 'workspace', workspace: stopped },
-  });
-  expect(await reply(1026)).toMatchObject({ kind: 'result', result: { kind: 'workspace' } });
+  expect(await session.setWorkspace(stopped)).toMatchObject({ kind: 'workspace' });
   const batches = recordingEvents().filter((value) => value.kind === 'recording-batch');
   const observations = batches.flatMap((batch) =>
     batch.kind === 'recording-batch' ? batch.observations : [],
@@ -302,7 +232,7 @@ test('worker batches more than512 accepted publications in order and waits only 
 }, 30000);
 
 test('same-time accepted edits retain one stream; point changes and stop close streams', async () => {
-  const initial = await setup(),
+  const { session, ...initial } = await setup(),
     recipe = initialMainRecipe(),
     living = recipe.document.root.children.find((node) => node.id === initial.workspace.experiments.living);
   const findScalar = (node: FieldObjectDefinition): FieldObjectDefinition | undefined => {
@@ -316,21 +246,7 @@ test('same-time accepted edits retain one stream; point changes and stop close s
     throw Error('Expected an editable scalar source');
   }
 
-  send({
-    kind: 'command',
-    session: 1,
-    id: 3,
-    basis: initial.generation,
-    command: {
-      kind: 'edit',
-      operations: [{ kind: 'patch-scalar-values', targets: [target.id], patch: { gain: 1.2 } }],
-      activateCustomCode: false,
-    },
-  });
-  const edited = await reply(3);
-  if (edited.kind !== 'result' || edited.result.kind !== 'commit') {
-    throw Error('Expected accepted same-time edit');
-  }
+  await session.edit([{ kind: 'patch-scalar-values', targets: [target.id], patch: { gain: 1.2 } }]);
   expect(render.appendCount).toBe(2);
 
   const moved = {
@@ -340,27 +256,10 @@ test('same-time accepted edits retain one stream; point changes and stop close s
       point: { ...initial.workspace.probes.point!, position: [0.75, 0.25] as const },
     },
   };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 4,
-    basis: edited.result.generation,
-    command: { kind: 'workspace', workspace: moved },
-  });
-  expect(await reply(4)).toMatchObject({ kind: 'result', result: { kind: 'workspace' } });
-  const next = await advance(5, edited.result.generation);
-  if (next.kind !== 'result') {
-    throw Error('Expected accepted frame after point change');
-  }
+  expect(await session.setWorkspace(moved)).toMatchObject({ kind: 'workspace' });
+  await session.advance(1);
   const stopped = { ...moved, probes: { ...moved.probes, recording: false } };
-  send({
-    kind: 'command',
-    session: 1,
-    id: 6,
-    basis: next.result.generation,
-    command: { kind: 'workspace', workspace: stopped },
-  });
-  expect(await reply(6)).toMatchObject({ kind: 'result' });
+  await session.setWorkspace(stopped);
 
   const batches = recordingEvents().filter((value) => value.kind === 'recording-batch');
   const contexts = [...new Map(batches.map((batch) => [batch.stream.streamId, batch.stream])).values()];
@@ -386,36 +285,12 @@ test('same-time accepted edits retain one stream; point changes and stop close s
 });
 
 test('map failure emits one recording error and stops successful delivery without rejecting the accepted field', async () => {
-  const initial = await setup();
-  for (let id = 2; id <= 512; id++) {
-    const result = await advance(
-      id,
-      id === 2
-        ? initial.generation
-        : (
-            replies.find((value) => value.kind === 'result' && value.id === id - 1) as Extract<
-              FieldSessionReply,
-              { kind: 'result' }
-            >
-          ).result.generation,
-    );
-    if (result.kind !== 'result') {
-      throw Error('Expected accepted field frame');
-    }
+  const { session } = await setup();
+  for (let step = 2; step <= 512; step++) {
+    await session.advance(1);
   }
   render.readFailure = Error('Injected recording map failure');
-  const previous = replies.find((value) => value.kind === 'result' && value.id === 512) as Extract<
-    FieldSessionReply,
-    { kind: 'result' }
-  >;
-  send({
-    kind: 'command',
-    session: 1,
-    id: 513,
-    basis: previous.result.generation,
-    command: { kind: 'advance', ticks: 1 },
-  });
-  expect(await reply(513)).toMatchObject({ kind: 'result' });
+  expect(await session.advance(1)).toMatchObject({ kind: 'commit' });
   await vi.waitFor(() =>
     expect(recordingEvents().some((value) => value.kind === 'recording-error')).toBe(true),
   );

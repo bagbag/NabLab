@@ -11,7 +11,7 @@ import type {
   FieldSessionObserveSpec,
   FieldSessionCommit,
   FieldSessionRecordingEvent,
-} from '../runtime/field-session-protocol';
+} from '../runtime/field-session';
 import { planFieldProbes, type FieldProbePlan, type FieldProbeRequest } from './field-probe-plan';
 
 export type ProbeHost = Readonly<{

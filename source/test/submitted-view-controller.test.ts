@@ -3,8 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { MainController, initialMainRecipe } from '../app/main-controller';
 import type { MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
-import type { FieldSessionOptions } from '../runtime/field-session';
-import type { FieldSessionCommit, FieldSubmittedView } from '../runtime/field-session-protocol';
+import type { FieldSessionOptions, FieldSessionCommit, FieldSubmittedView } from '../runtime/field-session';
 
 const wire = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,

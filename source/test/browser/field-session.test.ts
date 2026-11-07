@@ -8,7 +8,7 @@ import { convertSceneDefinition } from '../../model/scene-document';
 import { CustomInputSupervisor } from '../../runtime/custom-supervisor';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
 import { createScene } from '../../scenes';
-import { nodeWorld, observeCell, observeSamples } from '../fixtures/observe';
+import { nodeWorld, observeCell, observeSamples, TrackedSession } from '../fixtures/observe';
 
 const sessions: FieldSession[] = [];
 afterEach(() => {
@@ -88,7 +88,7 @@ async function setup(options: ConstructorParameters<typeof FieldSession>[1] = {}
   const canvas = document.createElement('canvas');
   canvas.width = 96;
   canvas.height = 96;
-  const session = new FieldSession(canvas, options);
+  const session = new TrackedSession(canvas, options);
   sessions.push(session);
   await session.ready;
   return session;
@@ -164,16 +164,19 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   expect(moved.time).toBe(2 / 60);
   expect(moved.poses.moving.frame.x).toBeGreaterThan(first.poses.moving.frame.x);
   const movedDescriptor = moved.outputs[0].descriptor;
-  const movedCapture = await session.observe({
-    kind: 'samples',
-    output: movedDescriptor.ref,
-    latticeId: movedDescriptor.lattice.id,
-    policyRevision: 0,
-    geometryRevision: 1,
-    points: Array.from({ length: 17 ** 2 }, (_, index) =>
-      nodeWorld({ i0: 0, j0: 0, h: movedDescriptor.lattice.h }, [index % 17, Math.floor(index / 17)]),
-    ),
-  });
+  const movedCapture = await session.observe(
+    {
+      kind: 'samples',
+      output: movedDescriptor.ref,
+      latticeId: movedDescriptor.lattice.id,
+      policyRevision: 0,
+      geometryRevision: 1,
+      points: Array.from({ length: 17 ** 2 }, (_, index) =>
+        nodeWorld({ i0: 0, j0: 0, h: movedDescriptor.lattice.h }, [index % 17, Math.floor(index / 17)]),
+      ),
+    },
+    session.document,
+  );
   if (movedCapture.kind !== 'samples') {
     throw Error('Expected the explicit moved-field sample capture');
   }
@@ -185,16 +188,19 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   expect(edited.time).toBe(moved.time);
   expect(edited.poses).toEqual(moved.poses);
   const descriptor = edited.outputs[0].descriptor;
-  const editedCapture = await session.observe({
-    kind: 'samples',
-    output: descriptor.ref,
-    latticeId: descriptor.lattice.id,
-    policyRevision: 0,
-    geometryRevision: 1,
-    points: Array.from({ length: 17 ** 2 }, (_, index) =>
-      nodeWorld({ i0: 0, j0: 0, h: descriptor.lattice.h }, [index % 17, Math.floor(index / 17)]),
-    ),
-  });
+  const editedCapture = await session.observe(
+    {
+      kind: 'samples',
+      output: descriptor.ref,
+      latticeId: descriptor.lattice.id,
+      policyRevision: 0,
+      geometryRevision: 1,
+      points: Array.from({ length: 17 ** 2 }, (_, index) =>
+        nodeWorld({ i0: 0, j0: 0, h: descriptor.lattice.h }, [index % 17, Math.floor(index / 17)]),
+      ),
+    },
+    session.document,
+  );
   if (editedCapture.kind !== 'samples') {
     throw Error('Expected the explicit edited-field sample capture');
   }
@@ -212,7 +218,6 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   const viewOnly = await session.setWorkspace({ ...source.workspace, camera: { x: 0.4, y: 0.5, zoom: 2 } });
   expect(viewOnly.generation).toEqual(edited.generation);
   expect(viewOnly.drawErrors).toEqual([]);
-  expect(events.filter((event) => event.kind === 'commit')).toHaveLength(3);
 });
 test('mode switch retains authored paint and actual cell decisions without resetting scene time', async () => {
   const session = await setup(),
@@ -533,4 +538,46 @@ test('Flow state and complex projections share the worker publication clock', as
   expect(evolved.samples[0].components[0] - initial.samples[0].components[0]).toBeCloseTo(-2 / 60, 5);
   expect(evolved.generation).toEqual(next.generation);
   expect(next.diagnostics.readbackBytes).toBeGreaterThan(first.diagnostics.readbackBytes);
+});
+
+/** Counts devices this page holds: one a disposed session leaves behind outlives the test on the shared GPU. */
+function trackDevices(onRequest?: () => void) {
+  const live = new Set<GPUDevice>();
+  let created = 0;
+  const request = GPUAdapter.prototype.requestDevice,
+    destroy = GPUDevice.prototype.destroy;
+  vi.spyOn(GPUAdapter.prototype, 'requestDevice').mockImplementation(async function (
+    this: GPUAdapter,
+    ...args
+  ) {
+    const pending = request.apply(this, args);
+    onRequest?.();
+    const device = await pending;
+    created++;
+    live.add(device);
+    return device;
+  });
+  vi.spyOn(GPUDevice.prototype, 'destroy').mockImplementation(function (this: GPUDevice) {
+    live.delete(this);
+    destroy.call(this);
+  });
+  return { live: () => live.size, created: () => created };
+}
+test('a session disposed before it is ready destroys the device it was still creating', async () => {
+  let session: FieldSession | undefined;
+  const devices = trackDevices(() => session!.dispose());
+  session = new FieldSession(document.createElement('canvas'));
+  await expect(session.ready).rejects.toThrow(/disposed/);
+  await expect.poll(() => devices.created()).toBe(1);
+  await expect.poll(() => devices.live()).toBe(0);
+});
+test('a session disposed during an operation destroys its device once the operation ends', async () => {
+  const devices = trackDevices();
+  const session = await setup(),
+    source = fixture();
+  await session.replace(source.document, source.workspace, false);
+  const advancing = session.advance(4);
+  session.dispose();
+  await expect(advancing).rejects.toThrow(/disposed/);
+  await expect.poll(() => devices.live()).toBe(0);
 });

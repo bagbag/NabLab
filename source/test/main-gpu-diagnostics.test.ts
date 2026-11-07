@@ -2,8 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
 import type { MainWorkspace } from '../model/field-workspace';
-import type { FieldSessionOptions } from '../runtime/field-session';
-import type { FieldSessionCommit } from '../runtime/field-session-protocol';
+import type { FieldSessionOptions, FieldSessionCommit } from '../runtime/field-session';
 import type { WebGpuProfilerSample } from '../runtime/webgpu-profiler';
 
 const wire = vi.hoisted(() => ({

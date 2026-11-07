@@ -1,7 +1,7 @@
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
 import type { MainWorkspace } from '../model/field-workspace';
-import type { FieldCustomCodeGrant, FieldSessionCommit } from '../runtime/field-session-protocol';
+import type { FieldCustomCodeGrant, FieldSessionCommit } from '../runtime/field-session';
 import type { FieldHistory, FieldHistoryScope } from './field-history';
 
 /** `key` decides which drags merge into one step; `label` is the name Undo shows. */

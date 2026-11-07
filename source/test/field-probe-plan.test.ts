@@ -4,7 +4,7 @@ import { planFieldProbes, type FieldProbeGather, type FieldProbePlanInput } from
 import type { FieldGeneration } from '../model/field-generation';
 import type { FieldRef } from '../model/field-output';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
-import type { FieldSessionOutput } from '../runtime/field-session-protocol';
+import type { FieldSessionOutput } from '../runtime/field-session';
 
 const generation: FieldGeneration = { session: 4, document: 2, tick: 7 };
 const scalar: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };

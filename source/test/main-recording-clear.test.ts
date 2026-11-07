@@ -4,8 +4,8 @@ import { initialMainRecipe, MainController } from '../app/main-controller';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
 import type { ScalarObservation } from '../model/scalar-probes';
-import type { FieldSessionOptions } from '../runtime/field-session';
 import type {
+  FieldSessionOptions,
   FieldSessionCommit,
   FieldSessionOutput,
   FieldSessionRecordingBatchEvent,
@@ -13,7 +13,7 @@ import type {
   FieldSessionRecordingErrorEvent,
   FieldSessionRecordingResetResult,
   FieldSessionWorkspaceResult,
-} from '../runtime/field-session-protocol';
+} from '../runtime/field-session';
 
 const fixture = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
