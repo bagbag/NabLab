@@ -48,7 +48,7 @@ import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import type { FieldDisplayWavePhaseDiagnostics, FieldDisplayWgslPreparation } from './field-wgsl';
 import type { FlowWebGpuTracerSpan } from './flow-webgpu';
-import type { WebGpuContext } from './webgpu-context';
+import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
 export type FieldViewRoot = FieldGpuRootSpan;
@@ -76,6 +76,8 @@ export type FieldViewRequest = Readonly<{
   scalarFrame?: FieldGpuScalarFrame;
   /** Dither the 8-bit output against banding. Fixed per pixel; leaves scalar data and overlays alone. */
   dither?: boolean;
+  /** HDR canvas only: how far over SDR white color may go, as a multiple of white. */
+  headroom?: number;
   /** Scene time of this frame, which paces gradient particles. Absent means they do not advance. */
   simulationTime?: number;
   /** Optional resident flow presentation; tracer storage remains borrowed/read-only. */
@@ -359,8 +361,15 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
   const k = 10 ** (2 * look.colorBoost) - 1;
   f.set([min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))], 16);
-  // z is free: level line width now comes from the level style.
-  f.set([float(policy?.threshold ?? 0), 2.5, 0, look.bloomRings ?? bloomSettings.rings.value], 20);
+  f.set(
+    [
+      float(policy?.threshold ?? 0),
+      2.5,
+      look.reliefStrength ?? bloomSettings.relief.value,
+      look.bloomRings ?? bloomSettings.rings.value,
+    ],
+    20,
+  );
   f.set(
     [
       densityMin,
@@ -695,11 +704,18 @@ export type FieldWebGpuView = Readonly<{
 }>;
 
 /** Borrows Kant's context. Owns only view uniforms/LUTs and geometry. */
-export async function createFieldWebGpuView(shared: WebGpuContext): Promise<FieldWebGpuView> {
+export async function createFieldWebGpuView(
+  shared: WebGpuContext,
+  output: OutputConfig = {
+    format: shared.capabilities.canvasFormat,
+    colorSpace: 'srgb',
+    toneMapping: 'standard',
+  },
+): Promise<FieldWebGpuView> {
   shared.assertIdle();
   const gpu = shared.device.gpu,
     limits = shared.capabilities.limits,
-    format = shared.capabilities.canvasFormat;
+    format = output.format;
   let disposed = false,
     cleaned = false;
   const buffers = new Map<GPUBuffer, VgpuBuffer>();
@@ -826,7 +842,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
       const renderLayout = gpu.createPipelineLayout({
         bindGroupLayouts: [commonLayout, emptyLayout, segmentsLayout, flowLayout],
       });
-      compose = await createFieldCompose(shared, format);
+      compose = await createFieldCompose(shared, output);
       const flowBlend = {
         color: {
           srcFactor: 'src-alpha' as const,
@@ -855,6 +871,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         fragment: {
           module: shader,
           entryPoint: 'field_view_overlay_fragment',
+          constants: { p3: output.colorSpace === 'display-p3' ? 1 : 0 },
           targets: [{ format, blend: flowBlend }],
         },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
@@ -865,6 +882,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         fragment: {
           module: shader,
           entryPoint: 'field_flow_arrow_fragment',
+          constants: { p3: output.colorSpace === 'display-p3' ? 1 : 0 },
           targets: [{ format, blend: flowBlend }],
         },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
@@ -875,6 +893,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
         fragment: {
           module: shader,
           entryPoint: 'field_flow_tracer_fragment',
+          constants: { p3: output.colorSpace === 'display-p3' ? 1 : 0 },
           targets: [{ format, blend: flowBlend }],
         },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
@@ -1196,6 +1215,7 @@ export async function createFieldWebGpuView(shared: WebGpuContext): Promise<Fiel
           renderTarget,
           {
             dither: request.dither === true,
+            headroom: request.headroom ?? 1,
             bloom: prepared.look.bloom === true,
             devicePerCss: request.raster.width / request.raster.cssWidth,
             glow: composeGlow(prepared.look),

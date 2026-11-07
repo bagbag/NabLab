@@ -4,13 +4,15 @@ import { sourceSrgbToLinear } from '../colors';
 import bloomWgsl from '../fields/field-bloom.wgsl?raw';
 import composeWgsl from '../fields/field-compose.wgsl?raw';
 import { bloomSettings, bloomTintDefault, type LookSettings } from '../looks';
-import type { WebGpuContext } from './webgpu-context';
+import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 export const composeSceneFormat = 'rgba16float' satisfies GPUTextureFormat;
 
 export type FieldComposeOptions = Readonly<{
   dither: boolean;
   bloom: boolean;
+  /** HDR canvas only: how far over white color may go, as a multiple of white. */
+  headroom: number;
   /** Sets the bloom radius, which is a fixed size on screen at any device pixel ratio. */
   devicePerCss: number;
   /** Bloom and brightness, resolved: they go to the shaders as uniforms, so a change never recompiles. */
@@ -63,10 +65,8 @@ const fieldRamp = 0.5;
 type Chain = Readonly<{ texture: Texture; whole: GPUTextureView; levels: readonly GPUTextureView[] }>;
 
 /** One per renderer: a frame encodes within its own submission, so one scene frame and chain serve them all. */
-export async function createFieldCompose(
-  shared: WebGpuContext,
-  format: GPUTextureFormat,
-): Promise<FieldCompose> {
+export async function createFieldCompose(shared: WebGpuContext, output: OutputConfig): Promise<FieldCompose> {
+  const format = output.format;
   const gpu = shared.device.gpu;
   const module = shared.device.createShader(composeWgsl).gpu,
     bloomModule = shared.device.createShader(bloomWgsl).gpu;
@@ -94,7 +94,12 @@ export async function createFieldCompose(
         module,
         entryPoint: 'compose_fragment',
         targets: [{ format }],
-        constants: { dither: dither ? 1 : 0, bloom: bloom ? 1 : 0 },
+        constants: {
+          dither: dither ? 1 : 0,
+          bloom: bloom ? 1 : 0,
+          p3: output.colorSpace === 'display-p3' ? 1 : 0,
+          hdr: format === 'rgba16float' ? 1 : 0,
+        },
       },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
     });
@@ -220,7 +225,7 @@ export async function createFieldCompose(
       }
       return view!;
     },
-    encode(encoder, target, { dither, bloom, devicePerCss, glow: look }, timestamps) {
+    encode(encoder, target, { dither, bloom, devicePerCss, headroom, glow: look }, timestamps) {
       const after = look.brightnessBeforeBloom ? 1 : look.brightness;
       gpu.queue.writeBuffer(
         params,
@@ -233,7 +238,7 @@ export async function createFieldCompose(
           ...look.tint,
           after,
           look.brightnessBeforeBloom ? look.brightness : 1,
-          0,
+          headroom,
           0,
           0,
         ]),

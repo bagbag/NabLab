@@ -70,14 +70,14 @@ test('main FieldSession captures stamped GPU passes when enabled before readines
   ).toBe(true);
 
   session.setProfiling(false);
-  const stepped = await session.advance();
-  expect(stepped.generation.tick).toBe(accepted.generation.tick + 1);
+  const stepped = await session.advance(1 / 60);
+  expect(stepped.generation.update).toBe(accepted.generation.update + 1);
   expect(
     events.some(
       (event) =>
         event.kind === 'gpu-timing' &&
         event.sample.stamp?.generation.document === stepped.generation.document &&
-        event.sample.stamp.generation.tick === stepped.generation.tick,
+        event.sample.stamp.generation.update === stepped.generation.update,
     ),
   ).toBe(false);
 });

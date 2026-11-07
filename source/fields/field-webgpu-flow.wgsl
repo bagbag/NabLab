@@ -127,7 +127,7 @@ fn field_flow_arrow_fragment(input: FieldFlowArrowVertex) -> @location(0) vec4<f
   let halfWidth = fieldFlow.sizes.w * 0.5;
   let coverage = 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, distanceToArrow);
   if (coverage <= 0.0) { discard; }
-  return vec4<f32>(fieldFlow.arrowColor.rgb, fieldFlow.arrowColor.a * input.opacity * coverage);
+  return v_to_canvas(vec4<f32>(fieldFlow.arrowColor.rgb, fieldFlow.arrowColor.a * input.opacity * coverage));
 }
 
 struct FieldFlowTracerVertex {
@@ -156,5 +156,5 @@ fn field_flow_tracer_fragment(input: FieldFlowTracerVertex) -> @location(0) vec4
   let aa = max(fwidth(distanceFromCenter), 0.001);
   let coverage = 1.0 - smoothstep(-aa, aa, distanceFromCenter);
   if (coverage <= 0.0) { discard; }
-  return vec4<f32>(fieldFlow.tracerColor.rgb, fieldFlow.tracerColor.a * coverage);
+  return v_to_canvas(vec4<f32>(fieldFlow.tracerColor.rgb, fieldFlow.tracerColor.a * coverage));
 }

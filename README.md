@@ -106,7 +106,7 @@ limited to64KiB. No sharing service is required.
 The retired preview also had **Point probe** and **Line probe** canvas tools with editable coordinates.
 Measurements reconstruct the committed sample lattice bilinearly. Capture a line profile on request, or enable
 **Record point** to plot observations over simulation time; recording is off by default. Captures show their
-time/tick and identify an earlier field after changes. Recipes preserve probe positions and recording
+time/update and identify an earlier field after changes. Recipes preserve probe positions and recording
 preference; opening starts a fresh history. The complete explorer's existing cell inspector remains separate.
 
 The retired preview exposed **Color minimum/maximum** independently of the threshold and Auto controls.
@@ -115,7 +115,7 @@ last valid colors while retaining the draft and its local error. Recipes preserv
 bounds; older recipes retain the original 0…1 appearance.
 
 **Analysis grid** marks the committed sample lattice independently of shading and contours. It starts off and
-saves with the workspace. The grid reuses its drawing across simulation ticks; toggling it requires no field
+saves with the workspace. The grid reuses its drawing across simulation updates; toggling it requires no field
 computation or sample readback.
 
 In the retired preview, **Sample values** labelled the actual committed lattice nodes. It kept the complete
@@ -255,7 +255,8 @@ activity; Vortex exposes circulation and radius; Flow exposes frequency and chan
 a cluster to settle. Wander exposes speed, turning and confinement size. Turbulent flow uses a curling noise
 field; Flow and Turbulent flow expose strength and inertia as well as scale and evolution. Stationary source
 positions do not freeze time-dependent functions. Pause freezes time; Step advances 1/60 second independently
-of playback speed. Hidden tabs and Painted mode do not advance the living simulation.
+of playback speed. Playing steps each display frame by its elapsed time, so motion follows the refresh rate.
+Hidden tabs and Painted mode do not advance the living simulation.
 
 Combine sources with sum, mean, maximum, minimum, product, root-sum-square or subtraction. Each group reduces
 its ordered direct children. Subtraction uses the original first child minus the rest; a disabled base remains
@@ -274,23 +275,30 @@ support editing/inspection and zoom/pan; mobile layouts stack them. Optional pha
 only when a visible view needs them. Comparison choice survives scene/Look changes, with independent
 painted/living state.
 
+The Look tab ends with the app's Display setting: Output is SDR, the 8-bit canvas, unless set to HDR, which
+draws on a float16 canvas where the browser accepts one, in Display P3 and with extended tone mapping when the
+display reports them. In HDR, bloom and brightness may pass white, up to the HDR headroom (1 to 4 times white,
+default 2). The setting is kept in this browser, and Looks, scenes and recipes do not hold it. Firefox rejects
+a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics line says HDR is unavailable. That line
+shows how the canvas is configured; it does not show that the display is HDR.
+
 Scenes and Looks are independently selectable. Scenes initialize the field and recommend a Look; Keep current
 look retains appearance across scene changes. Looks configure shading, palette, color ranges, overlays and the
 Layers effects without changing sources or threshold policy. The Art group of Looks (Ember field, Soft glass,
 Source flow and others) shows off the effects; the plain Looks keep effects that depart from the field's
-values off. Layers has checkboxes for Relief, Bloom, Particles and Color scale, plus Brightness. With Bloom
-on, its line, field, threshold, spread and level ring strengths, tint and whether Brightness applies before or
-after bloom are settings of the Look. Color scale draws a bar under the dock with the colors and the numbers
-they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π cycle for
-phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette with
-Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom
-JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to
--0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and
-Noise blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time)
-sit under Shapes. Both stand still when paused. In Edit, a row of five buttons beside Add source (Charge,
-Sink, Vortex, Wall, Noise blob) chooses the type the next source is added as. Markers show ↓ for a sink, ↻ for
-a vortex and ~ for a noise blob before the number, and a wall gets a dashed line along its length. Tracers do
-not yet swirl around vortex sources.
+values off. Layers has checkboxes for Relief, Bloom, Particles and Color scale, plus Brightness and, while
+Relief is on, Relief strength (0 to 2, default 0.25). With Bloom on, its line, field, threshold, spread and
+level ring strengths, tint and whether Brightness applies before or after bloom are settings of the Look.
+Color scale draws a bar under the dock with the colors and the numbers they stand for, scaled by Brightness
+like the picture but without Bloom's glow (a closed 0 to 2π cycle for phase, direction and complex outputs);
+it has no bar for Solid or Source colors, or for a cyclic palette with Color boost, which the view rejects.
+Source functions are grouped into Shapes, Noise, Waves and Custom JavaScript families. Sink (a heavy-tailed
+peak), Vortex (signed spiral arms that turn with scene time, down to -0.3), Wall (a rotatable capsule ridge
+that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and Noise blob (a Gaussian envelope
+modulating coherent noise that also drifts across the blob with scene time) sit under Shapes. Both stand still
+when paused. In Edit, a row of five buttons beside Add source (Charge, Sink, Vortex, Wall, Noise blob) chooses
+the type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex and ~ for a noise blob before
+the number, and a wall gets a dashed line along its length. Tracers do not yet swirl around vortex sources.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope

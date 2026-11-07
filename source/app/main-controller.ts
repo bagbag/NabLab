@@ -1,6 +1,14 @@
-import { batch, signal } from '@preact/signals';
+import { batch, signal, type Signal } from '@preact/signals';
 
 import { compositionTransformPoint, inverseCompositionFrame, type CompositionFrame } from '../composition';
+import {
+  browserStorage,
+  clampDisplay,
+  loadDisplay,
+  saveDisplay,
+  type DisplaySettings,
+  type DisplayStorage,
+} from '../display';
 import { sourceFormulas } from '../field';
 import { createLook, type LookSettings } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
@@ -63,7 +71,9 @@ import type {
   FieldGpuScalarFrameIdentity,
   FieldGpuScalarFrameObservation,
 } from '../runtime/field-webgpu-queries';
+import { fixedStepsPerSecond } from '../runtime/fixed-steps';
 import { spatialWorldFrames } from '../runtime/spatial-state';
+import type { OutputReport } from '../runtime/webgpu-context';
 import type { WebGpuProfilerSample, WebGpuProfilerStamp } from '../runtime/webgpu-profiler';
 import { createScene } from '../scenes';
 import {
@@ -228,11 +238,8 @@ export type PresentedFieldScene = Readonly<{
 
 /** One bounded intent pump, separate from the worker's sole simulation clock/publication. */
 const READOUT_WINDOW_MS = 2000;
-/**
- * A tick falling due this close to a frame counts on that frame. At 60 Hz the clock sits on the tick boundary, and
- * Firefox's 16.66, 16.66, 16.68 ms otherwise land 0, 2, 1 ticks per frame in a steady cycle: 40 FPS, uneven motion.
- */
-const TICK_SNAP = 0.05;
+/** Simulated time one frame may carry, which is also the wall time it may measure: a stall slips instead of catching up. */
+const MAX_FRAME_SECONDS = 0.1;
 
 export class MainController {
   readonly document;
@@ -268,6 +275,11 @@ export class MainController {
   readonly lastReadback = signal<Readonly<{ kind: string; milliseconds: number; time: number }> | null>(null);
   readonly gpuTimingSupported = signal<boolean | null>(null);
   readonly gpuProfiling = signal(false);
+  /** How this browser shows the picture: kept in its storage, never in a Look, scene or recipe. */
+  readonly display: Signal<DisplaySettings>;
+  /** How the canvas is configured now; undefined until the session first says. */
+  readonly output = signal<OutputReport | undefined>(undefined);
+  private readonly displayStorage: DisplayStorage | undefined;
   readonly gpuTimingStatus = signal<WebGpuProfilerSample | null>(null);
   readonly gpuPassTimings = signal<
     ReadonlyMap<string, Readonly<{ milliseconds: number; sequence: number; stamp: WebGpuProfilerStamp }>>
@@ -312,12 +324,12 @@ export class MainController {
   private acceptedWorkspaceRevision = 0;
   private nextStructuralId = { source: 1, group: 1 };
   private readonly commands = new FieldCommandQueue();
-  private pendingTicks = 0;
+  /** Simulated time owed to the scene: playing adds each frame's share, Step adds 1/60 s, and an advance takes all of it. */
+  private pendingSeconds = 0;
   private draining = false;
   private disposed = false;
   private terminalError: Error | undefined;
   private lastFrame: number | undefined;
-  private accumulatedSeconds = 0;
   private readonly recentCommits: { at: number; updateMs: number }[] = [];
   private readonly recentFrames: number[] = [];
   /** The draw-error text acceptFrame last showed; commits leave it alone and a clean frame clears it. */
@@ -328,13 +340,21 @@ export class MainController {
   private readonly scalarControlRevisions = new Map<string, number>();
   private readonly executedScalarOutputs = new Map<string, ExecutedScalarOutput>();
 
-  constructor(canvas: HTMLCanvasElement, initial = initialMainRecipe()) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    initial = initialMainRecipe(),
+    displayStorage: DisplayStorage | undefined = browserStorage(),
+  ) {
+    this.displayStorage = displayStorage;
+    this.display = signal(loadDisplay(displayStorage));
     this.document = signal(initial.document);
     this.workspace = signal(initial.workspace);
     this.acceptedWorkspace = initial.workspace;
     const session = (this.session = new FieldSession(canvas, {
       onEvent: (event) => {
-        if (event.kind === 'gpu-timing') {
+        if (event.kind === 'output') {
+          this.output.value = event.output;
+        } else if (event.kind === 'gpu-timing') {
           this.acceptGpuTiming(event.sample);
         } else if (event.kind === 'recording-batch' || event.kind === 'recording-error') {
           if (event.kind === 'recording-batch' && event.observations.length) {
@@ -358,6 +378,7 @@ export class MainController {
         }
       },
     }));
+    session.setDisplay(this.display.value);
     const initialRevision = this.workspaceRevision;
     this.ready = (async () => {
       try {
@@ -387,8 +408,7 @@ export class MainController {
       playback: { ...this.workspace.value.playback, playing: false },
     };
     this.workspaceRevision++;
-    this.pendingTicks = 0;
-    this.accumulatedSeconds = 0;
+    this.pendingSeconds = 0;
     this.labels.reconcile();
   }
   private observationHost() {
@@ -414,6 +434,15 @@ export class MainController {
     if (milliseconds !== undefined) {
       this.lastReadback.value = { kind, milliseconds, time };
     }
+  }
+  setDisplay(next: DisplaySettings): void {
+    if (this.disposed || this.terminalError) {
+      return;
+    }
+    const display = clampDisplay(next);
+    saveDisplay(this.displayStorage, display);
+    this.session.setDisplay(display);
+    this.display.value = display;
   }
   setGpuProfiling(enabled: boolean): void {
     if (this.disposed || this.terminalError || this.gpuTimingSupported.value !== true) {
@@ -652,7 +681,7 @@ export class MainController {
       executed.document !== publication.generation.document ||
       identity.generation.session !== publication.generation.session ||
       identity.generation.document !== publication.generation.document ||
-      identity.generation.tick > publication.generation.tick ||
+      identity.generation.update > publication.generation.update ||
       latticeId !== identity.latticeId ||
       identity.policyRevision !== (this.scalarPolicyRevisions.get(key) ?? 0) ||
       observation.revision <= (this.scalarControlRevisions.get(key) ?? 0)
@@ -709,7 +738,7 @@ export class MainController {
       executed.document !== publication.generation.document ||
       identity.generation.session !== publication.generation.session ||
       identity.generation.document !== publication.generation.document ||
-      identity.generation.tick > publication.generation.tick ||
+      identity.generation.update > publication.generation.update ||
       latticeId !== identity.latticeId ||
       identity.policyRevision !== (this.scalarPolicyRevisions.get(key) ?? 0) ||
       revision <= (this.scalarControlRevisions.get(key) ?? 0)
@@ -1167,7 +1196,7 @@ export class MainController {
       scope,
     });
     this.rejectPendingEdits(new Error('Edit superseded by scene replacement'));
-    this.pendingTicks = 0;
+    this.pendingSeconds = 0;
     this.probes.dropPendingCell();
     this.updateWorkspace(workspace);
   }
@@ -1354,7 +1383,7 @@ export class MainController {
     const committed = this.committed.value!;
     const frames = spatialWorldFrames(this.document.value.root, {
       poses: committed.poses,
-      tick: committed.generation.tick,
+      update: committed.generation.update,
       time: committed.time,
     });
     const frame = inverseCompositionFrame(frames.get(target)!);
@@ -1521,16 +1550,16 @@ export class MainController {
       return Promise.resolve();
     }
     const elapsed =
-      this.lastFrame === undefined ? 0 : Math.max(0, Math.min(0.1, (now - this.lastFrame) / 1000));
+      this.lastFrame === undefined
+        ? 0
+        : Math.max(0, Math.min(MAX_FRAME_SECONDS, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
     const workspace = this.workspace.value;
     if (workspace.playback.playing && workspace.experiments.active === 'living' && this.available.value) {
-      this.accumulatedSeconds = Math.min(0.1, this.accumulatedSeconds + elapsed * workspace.playback.speed);
-      const ticks = Math.min(6 - this.pendingTicks, Math.floor(this.accumulatedSeconds * 60 + TICK_SNAP));
-      this.pendingTicks += ticks;
-      this.accumulatedSeconds -= ticks / 60;
-    } else {
-      this.accumulatedSeconds = 0;
+      this.pendingSeconds = Math.min(
+        MAX_FRAME_SECONDS,
+        this.pendingSeconds + elapsed * workspace.playback.speed,
+      );
     }
     if (
       this.recentFrames.length &&
@@ -1961,10 +1990,10 @@ export class MainController {
           revision,
         );
       }
-      if (this.pendingTicks) {
-        const ticks = this.pendingTicks;
-        this.pendingTicks = 0;
-        const result = await this.session.advance(ticks);
+      if (this.pendingSeconds > 0) {
+        const seconds = this.pendingSeconds;
+        this.pendingSeconds = 0;
+        const result = await this.session.advance(seconds);
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
       this.acceptFrame(await this.session.draw());
@@ -1973,7 +2002,7 @@ export class MainController {
       if (this.disposed || this.terminalError) {
         return;
       }
-      this.pendingTicks = 0;
+      this.pendingSeconds = 0;
       this.probes.dropPendingCell();
       if (this.workspaceRevision <= attemptedRevision) {
         this.workspace.value = this.acceptedWorkspace;
@@ -2088,7 +2117,7 @@ export class MainController {
         this.remix();
         return;
       case 'experiment':
-        this.pendingTicks = 0;
+        this.pendingSeconds = 0;
         this.updateWorkspace(withActiveExperiment(w, intent.mode));
         return;
       case 'scene':
@@ -2105,11 +2134,11 @@ export class MainController {
         }
         return;
       case 'playing':
-        this.pendingTicks = 0;
+        this.pendingSeconds = 0;
         this.updateWorkspace(withPlaying(w, intent.value));
         return;
       case 'step':
-        this.pendingTicks = Math.min(6, this.pendingTicks + 1);
+        this.pendingSeconds = Math.min(MAX_FRAME_SECONDS, this.pendingSeconds + 1 / fixedStepsPerSecond);
         return;
       case 'speed':
         this.updateWorkspace(withSpeed(w, intent.value));

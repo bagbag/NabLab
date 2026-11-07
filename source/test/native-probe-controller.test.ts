@@ -18,14 +18,15 @@ import { frames as framesOf, pumped as pumpedOf, settle as settleOf } from './fi
 const wire = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
   document: 1,
-  tick: 0,
+  update: 0,
+  time: 0,
   observations: [] as FieldSessionObserveSpec[],
   gate: undefined as Promise<void> | undefined,
   workspaceGate: undefined as Promise<void> | undefined,
   reject: false,
   active: 0,
   maximum: 0,
-  nextCaptureTick: undefined as number | undefined,
+  nextCaptureUpdate: undefined as number | undefined,
   threshold: 0.8125,
   eventSink: undefined as ((event: FieldSessionEvent) => void) | undefined,
   raster: { cssWidth: 320, cssHeight: 320, width: 320, height: 320 } as ViewRaster,
@@ -59,8 +60,8 @@ function outputs(): FieldSessionOutput[] {
 function publication(): FieldSessionCommit {
   return {
     kind: 'commit',
-    generation: { session: 1, document: wire.document, tick: wire.tick },
-    time: wire.tick / 60,
+    generation: { session: 1, document: wire.document, update: wire.update },
+    time: wire.time,
     outputs: outputs(),
     poses: {},
     diagnostics: {
@@ -80,7 +81,7 @@ function frame(surface: 'primary' | 'comparison' = 'primary'): FieldFrame {
         revision: wire.rasterRevision,
         raster: wire.raster,
         camera: wire.workspace!.camera,
-        generation: { session: 1, document: wire.document, tick: wire.tick },
+        generation: { session: 1, document: wire.document, update: wire.update },
         output: wire.workspace!.modes[wire.workspace!.experiments.active].primary.output,
       },
     ],
@@ -90,6 +91,7 @@ function frame(surface: 'primary' | 'comparison' = 'primary'): FieldFrame {
 }
 vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
+    setDisplay() {}
     constructor(_canvas: HTMLCanvasElement, options: { onEvent?: (event: FieldSessionEvent) => void }) {
       wire.eventSink = options.onEvent;
     }
@@ -106,12 +108,13 @@ vi.mock('../runtime/field-session', () => ({
     async resetRecording() {
       return {
         kind: 'recording-reset' as const,
-        generation: { session: 1, document: 1, tick: 0 },
+        generation: { session: 1, document: 1, update: 0 },
         retiredThroughStreamId: 0,
       };
     }
-    async advance(ticks: number) {
-      wire.tick += ticks;
+    async advance(seconds: number) {
+      wire.update++;
+      wire.time += seconds;
       return publication();
     }
     async edit() {
@@ -122,12 +125,12 @@ vi.mock('../runtime/field-session', () => ({
       wire.observations.push(structuredClone(spec));
       wire.active++;
       wire.maximum = Math.max(wire.maximum, wire.active);
-      const tick = wire.nextCaptureTick ?? wire.tick;
-      wire.nextCaptureTick = undefined;
+      const update = wire.nextCaptureUpdate ?? wire.update;
+      wire.nextCaptureUpdate = undefined;
       const stamp = {
         captureId: wire.observations.length,
-        generation: { session: 1, document: wire.document, tick },
-        time: tick / 60,
+        generation: { session: 1, document: wire.document, update },
+        time: update / 60,
         output: spec.output,
         latticeId: spec.latticeId,
         policyRevision: spec.policyRevision,
@@ -149,7 +152,7 @@ vi.mock('../runtime/field-session', () => ({
               ...stamp,
               kind: 'samples',
               samples: spec.points.map(([x, y], i) => ({
-                components: [x - y + tick, 0],
+                components: [x - y + update, 0],
                 flags: 1,
                 kind: 1,
                 nativeValid: i !== 2,
@@ -184,14 +187,14 @@ const pumped = <T>(work: Promise<T>) => pumpedOf(controller!, work);
 beforeEach(() => {
   wire.workspace = undefined;
   wire.document = 1;
-  wire.tick = 0;
+  wire.update = wire.time = 0;
   wire.observations.length = 0;
   wire.gate = undefined;
   wire.workspaceGate = undefined;
   wire.reject = false;
   wire.active = 0;
   wire.maximum = 0;
-  wire.nextCaptureTick = undefined;
+  wire.nextCaptureUpdate = undefined;
   wire.threshold = 0.8125;
   wire.eventSink = undefined;
   wire.raster = { cssWidth: 320, cssHeight: 320, width: 320, height: 320 };
@@ -243,9 +246,9 @@ function recordingEvent(event: FieldSessionRecordingEvent) {
 async function captured(count: number) {
   await frames(() => expect(wire.observations).toHaveLength(count));
 }
-async function step(c: MainController, tick: number) {
+async function step(c: MainController, update: number) {
   c.handle({ kind: 'step' });
-  await frames(() => expect(c.committed.value?.generation.tick).toBe(tick));
+  await frames(() => expect(c.committed.value?.generation.update).toBe(update));
 }
 
 test('a held whole-plan observation leaves native advances free and retains its actual older clock', async () => {
@@ -259,12 +262,12 @@ test('a held whole-plan observation leaves native advances free and retains its 
   release();
   await frames(() =>
     expect(c.pointReading.value).toEqual({
-      generation: { session: 1, document: 1, tick: 0 },
+      generation: { session: 1, document: 1, update: 0 },
       time: 0,
       value: -0.5,
     }),
   );
-  expect(c.committed.value?.generation.tick).toBe(2);
+  expect(c.committed.value?.generation.update).toBe(2);
   expect(wire.observations[0]).toMatchObject({
     kind: 'samples',
     points: [[0.25, 0.75]],
@@ -274,7 +277,7 @@ test('a held whole-plan observation leaves native advances free and retains its 
 
 test('point and line share a whole plan, use capture time rather than request time, and preserve null gaps', async () => {
   const c = await setup();
-  wire.nextCaptureTick = 2;
+  wire.nextCaptureUpdate = 2;
   const output = point(c).output;
   c.setProbes({ point: point(c), line: { output, start: [0, 0.5], end: [1, 0.5] }, recording: false });
   await frames(() => expect(c.lineReading.value?.values).toHaveLength(64));
@@ -284,8 +287,8 @@ test('point and line share a whole plan, use capture time rather than request ti
     throw Error('Expected samples');
   }
   expect(spec.points).toHaveLength(65);
-  expect(c.pointReading.value).toMatchObject({ time: 2 / 60, generation: { tick: 2 }, value: 1.5 });
-  expect(c.lineReading.value).toMatchObject({ time: 2 / 60, generation: { tick: 2 } });
+  expect(c.pointReading.value).toMatchObject({ time: 2 / 60, generation: { update: 2 }, value: 1.5 });
+  expect(c.lineReading.value).toMatchObject({ time: 2 / 60, generation: { update: 2 } });
   expect(c.lineReading.value!.values[1]).toBeNull();
 });
 
@@ -296,7 +299,7 @@ test('paused probes refresh an obsolete held receipt to the exact latest frame',
   await captured(1);
   await step(c, 1);
   release();
-  await frames(() => expect(c.pointReading.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.pointReading.value?.generation.update).toBe(1));
   expect(c.pointReading.value?.time).toBe(1 / 60);
   expect(wire.observations).toHaveLength(2);
   expect(wire.maximum).toBe(1);
@@ -336,7 +339,7 @@ test('observation map failure is contextual and explicit retry works without pau
   await step(c, 1);
   expect(wire.observations).toHaveLength(1);
   c.captureProbes();
-  await frames(() => expect(c.pointReading.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.pointReading.value?.generation.update).toBe(1));
 });
 
 test('cell observation borrows effective policy and retains captured threshold/clock during playback', async () => {
@@ -349,11 +352,11 @@ test('cell observation borrows effective policy and retains captured threshold/c
   const seen: number[] = [];
   const unsubscribe = c.cell.subscribe((value) => {
     if (value) {
-      seen.push(value.generation.tick);
+      seen.push(value.generation.update);
     }
   });
   release();
-  await frames(() => expect(c.cell.value?.generation.tick).toBe(2));
+  await frames(() => expect(c.cell.value?.generation.update).toBe(2));
   expect(seen[0]).toBe(0);
   expect(c.cell.value).toMatchObject({ threshold: 0.8125, time: 2 / 60, cell: [2, 3] });
   expect(
@@ -379,7 +382,7 @@ test('paused cell receipts become exact and changed cells never publish an old l
   });
   release();
   await frames(() => expect(c.cell.value?.cell).toEqual([4, 5]));
-  expect(c.cell.value?.generation.tick).toBe(1);
+  expect(c.cell.value?.generation.update).toBe(1);
   expect(seen).toEqual([[4, 5]]);
   unsubscribe();
 });
@@ -390,7 +393,7 @@ test('geometry away and back rejects the first receipt and captures the current 
   const seen: number[] = [];
   const unsubscribe = c.pointReading.subscribe((value) => {
     if (value) {
-      seen.push(value.generation.tick);
+      seen.push(value.generation.update);
     }
   });
   c.setProbes({ point: point(c), line: null, recording: false });
@@ -400,7 +403,7 @@ test('geometry away and back rejects the first receipt and captures the current 
   c.setProbes({ point: point(c), line: null, recording: false });
   await idle();
   release();
-  await frames(() => expect(c.pointReading.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.pointReading.value?.generation.update).toBe(1));
   expect(seen).toEqual([1]);
   expect(wire.observations).toHaveLength(2);
   unsubscribe();
@@ -426,8 +429,8 @@ test('labels and measurements alternate one read slot while field updates keep c
   await step(c, 2);
   c.captureProbes();
   release();
-  await frames(() => expect(c.pointReading.value?.generation.tick).toBe(2));
-  await frames(() => expect(c.valueLabelCapture.value?.generation.tick).toBe(2));
+  await frames(() => expect(c.pointReading.value?.generation.update).toBe(2));
+  await frames(() => expect(c.valueLabelCapture.value?.generation.update).toBe(2));
   expect(
     wire.observations.slice(0, 3).map((spec) => (spec.kind === 'samples' ? spec.points.length > 65 : 'cell')),
   ).toEqual([false, true, false]);
@@ -475,8 +478,20 @@ test('native recording consumes ordered values and gaps without per-frame maps a
     kind: 'recording-batch',
     stream,
     observations: [
-      { sequence: 1, generation: { session: 1, document: 1, tick: 0 }, time: 0, value: 0.25 },
-      { sequence: 2, generation: { session: 1, document: 1, tick: 1 }, time: 1 / 60, value: null },
+      {
+        sequence: 1,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 0 },
+        time: 0,
+        value: 0.25,
+      },
+      {
+        sequence: 2,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 1 },
+        time: 1 / 60,
+        value: null,
+      },
     ],
     closed: false,
   });
@@ -502,13 +517,19 @@ test('native recording consumes ordered values and gaps without per-frame maps a
     kind: 'recording-batch',
     stream,
     observations: [
-      { sequence: 3, generation: { session: 1, document: 2, tick: 1 }, time: 1 / 60, value: 0.5 },
+      {
+        sequence: 3,
+        fixedStep: false,
+        generation: { session: 1, document: 2, update: 1 },
+        time: 1 / 60,
+        value: 0.5,
+      },
     ],
     closed: false,
   });
   expect(c.pointHistory.value).toEqual([
-    { generation: { session: 1, document: 1, tick: 0 }, time: 0, value: 0.25 },
-    { generation: { session: 1, document: 2, tick: 1 }, time: 1 / 60, value: 0.5 },
+    { generation: { session: 1, document: 1, update: 0 }, time: 0, value: 0.25 },
+    { generation: { session: 1, document: 2, update: 1 }, time: 1 / 60, value: 0.5 },
   ]);
 });
 
@@ -520,7 +541,9 @@ test('recording context changes clear old history, close preserves it, and error
   recordingEvent({
     kind: 'recording-batch',
     stream: first,
-    observations: [{ sequence: 1, generation: { session: 1, document: 1, tick: 0 }, time: 0, value: 3 }],
+    observations: [
+      { sequence: 1, fixedStep: true, generation: { session: 1, document: 1, update: 0 }, time: 0, value: 3 },
+    ],
     closed: false,
   });
   recordingEvent({ kind: 'recording-batch', stream: first, observations: [], closed: true });
@@ -536,7 +559,15 @@ test('recording context changes clear old history, close preserves it, and error
   recordingEvent({
     kind: 'recording-batch',
     stream: second,
-    observations: [{ sequence: 1, generation: { session: 1, document: 1, tick: 0 }, time: 0, value: null }],
+    observations: [
+      {
+        sequence: 1,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 0 },
+        time: 0,
+        value: null,
+      },
+    ],
     closed: false,
   });
   recordingEvent({
@@ -559,8 +590,20 @@ test('a skipped recording sequence closes the stream without appending later obs
     kind: 'recording-batch',
     stream,
     observations: [
-      { sequence: 1, generation: { session: 1, document: 1, tick: 0 }, time: 0, value: 0.25 },
-      { sequence: 3, generation: { session: 1, document: 1, tick: 2 }, time: 2 / 60, value: 0.75 },
+      {
+        sequence: 1,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 0 },
+        time: 0,
+        value: 0.25,
+      },
+      {
+        sequence: 3,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 2 },
+        time: 2 / 60,
+        value: 0.75,
+      },
     ],
     closed: false,
   });
@@ -571,7 +614,15 @@ test('a skipped recording sequence closes the stream without appending later obs
   recordingEvent({
     kind: 'recording-batch',
     stream,
-    observations: [{ sequence: 4, generation: { session: 1, document: 1, tick: 3 }, time: 3 / 60, value: 1 }],
+    observations: [
+      {
+        sequence: 4,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 3 },
+        time: 3 / 60,
+        value: 1,
+      },
+    ],
     closed: false,
   });
   expect(c.pointHistory.value.map(({ value }) => value)).toEqual([0.25]);
@@ -622,11 +673,11 @@ test('paused unchanged cell refresh rejects an older receipt and displays the ex
   const ticks: number[] = [];
   const unsubscribe = c.cell.subscribe((value) => {
     if (value) {
-      ticks.push(value.generation.tick);
+      ticks.push(value.generation.update);
     }
   });
   release();
-  await frames(() => expect(c.cell.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.cell.value?.generation.update).toBe(1));
   expect(ticks).toEqual([1]);
   expect(wire.observations).toHaveLength(2);
   unsubscribe();

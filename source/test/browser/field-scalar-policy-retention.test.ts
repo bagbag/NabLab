@@ -54,7 +54,7 @@ function config(patch: Partial<FieldGpuScalarFrameConfig> = {}): FieldGpuScalarF
 }
 function identity(tick = 0, latticeId = 1) {
   return {
-    generation: { session: 1, document: 1, tick },
+    generation: { session: 1, document: 1, update: tick },
     time: tick / 60,
     output: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },
     latticeId,

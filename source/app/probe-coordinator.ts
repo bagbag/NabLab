@@ -301,7 +301,11 @@ export class ProbeCoordinator {
         time: observation.time,
         value: observation.value,
       };
-      this.pointHistory.value = appendScalarObservation(this.pointHistory.value, captured);
+      this.pointHistory.value = appendScalarObservation(
+        this.pointHistory.value,
+        captured,
+        !observation.fixedStep,
+      );
       const current = this.pointReading.value;
       if (
         selectionMatches &&
@@ -310,7 +314,7 @@ export class ProbeCoordinator {
           (observation.generation.session === current.generation.session &&
             (observation.generation.document > current.generation.document ||
               (observation.generation.document === current.generation.document &&
-                observation.generation.tick >= current.generation.tick))))
+                observation.generation.update >= current.generation.update))))
       ) {
         this.pointReading.value = captured;
       }

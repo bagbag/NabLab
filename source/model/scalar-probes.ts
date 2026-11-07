@@ -42,13 +42,15 @@ export function scalarLinePoints(start: ProbePoint, end: ProbePoint): ProbePoint
         : [start[0] + ((end[0] - start[0]) * index) / 63, start[1] + ((end[1] - start[1]) * index) / 63],
   );
 }
+/** `replaceLatest` says the sample replaces the latest point whatever its time; unset, only a same-time one does. */
 export function appendScalarObservation(
   history: readonly ScalarObservation[],
   next: ScalarObservation,
+  replaceLatest = history.at(-1)?.time === next.time,
 ): readonly ScalarObservation[] {
   const last = history.at(-1);
   if (last && next.time < last.time) {
     return [next];
   }
-  return [...(last?.time === next.time ? history.slice(0, -1) : history).slice(-511), next];
+  return [...(replaceLatest ? history.slice(0, -1) : history).slice(-511), next];
 }

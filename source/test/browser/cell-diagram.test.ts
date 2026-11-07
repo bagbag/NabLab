@@ -17,7 +17,7 @@ afterEach(() => {
 function cell(overrides: Partial<FieldSessionCell> = {}): FieldSessionCell {
   return {
     kind: 'cell',
-    generation: { session: 1, document: 1, tick: 1 },
+    generation: { session: 1, document: 1, update: 1 },
     output: { object: 'field', kind: 'scalar', output: 'value' },
     latticeId: 1,
     cell: [3, 4],

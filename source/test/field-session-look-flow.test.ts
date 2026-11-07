@@ -121,6 +121,6 @@ test('replace and advance on a Flow scene request no scalar summary', async () =
   const session = await boot();
   const recipe = createFlowVortexScene(71);
   await session.replace(recipe.document, recipe.workspace, false);
-  await session.advance(1);
+  await session.advance(1 / 60);
   expect(flow.lifecycle).toEqual(['reset', 'advance']);
 });

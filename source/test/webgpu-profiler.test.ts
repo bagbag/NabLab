@@ -8,7 +8,7 @@ import { STAGING_DEPTH } from '../runtime/webgpu-profiler';
 type Fixture = Readonly<{ context: WebGpuContext; gpu: GPUDevice }>;
 const contexts: WebGpuContext[] = [];
 const NEVER_LOST = new Promise<GPUDeviceLostInfo>(() => undefined);
-const generation: FieldGeneration = { session: 4, document: 2, tick: 7 };
+const generation: FieldGeneration = { session: 4, document: 2, update: 7 };
 
 function setup(features: readonly GPUFeatureName[] = ['timestamp-query']): Fixture {
   const gpu = createMockGPUDevice({ features });
@@ -83,7 +83,7 @@ test('submitted pass stamps resolve asynchronously and disabling preserves an en
   expect(viewWrites?.endOfPassWriteIndex).toBe(3);
 
   context.profiling.setEnabled(false);
-  stamp.generation.tick = 99;
+  stamp.generation.update = 99;
   context.submit(command);
   expect(submitted).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(samples).toHaveLength(1));
@@ -118,14 +118,14 @@ test('bounded ring drops busy samples and explicit capacity truncation while con
   }) as GPUDevice['createBuffer'];
   context.profiling.setEnabled(true);
   for (let index = 0; index < STAGING_DEPTH; index++) {
-    context.profiling.setStamp({ generation: { ...generation, tick: index }, time: index });
+    context.profiling.setStamp({ generation: { ...generation, update: index }, time: index });
     const command = encoder(gpu);
     expect(context.profiling.timestampWrites(command, 'field.evaluate')).toBeDefined();
     context.submit(command);
   }
   expect(gates).toHaveLength(STAGING_DEPTH);
 
-  context.profiling.setStamp({ generation: { ...generation, tick: STAGING_DEPTH }, time: STAGING_DEPTH });
+  context.profiling.setStamp({ generation: { ...generation, update: STAGING_DEPTH }, time: STAGING_DEPTH });
   const busyCommand = encoder(gpu);
   expect(context.profiling.timestampWrites(busyCommand, 'field.evaluate')).toBeUndefined();
   context.submit(busyCommand);
@@ -140,7 +140,7 @@ test('bounded ring drops busy samples and explicit capacity truncation while con
   );
 
   const encoderForTruncation = encoder(gpu);
-  context.profiling.setStamp({ generation: { ...generation, tick: 4 }, time: 4 });
+  context.profiling.setStamp({ generation: { ...generation, update: 4 }, time: 4 });
   for (let index = 0; index < 33; index++) {
     context.profiling.timestampWrites(encoderForTruncation, `pass-${index}`);
   }

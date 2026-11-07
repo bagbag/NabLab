@@ -393,9 +393,9 @@ test('a hidden side stops rendering and draws at once on show, paused, at the ca
     controller.gpuPassTimings.value.get(`view.render.${surface}`)?.sequence ?? 0;
   const advance = async (ticks: number) => {
     for (let i = 0; i < ticks; i++) {
-      const tick = controller.committed.value!.generation.tick;
+      const tick = controller.committed.value!.generation.update;
       controller.handle({ kind: 'step' });
-      await expect.poll(() => controller.committed.value!.generation.tick).toBe(tick + 1);
+      await expect.poll(() => controller.committed.value!.generation.update).toBe(tick + 1);
     }
     await frames(4);
   };
@@ -425,12 +425,12 @@ test('a hidden side stops rendering and draws at once on show, paused, at the ca
   await frames(4);
   expect(controller.presentedScene('comparison')!.submitted.camera).toEqual(hiddenCamera);
 
-  const tick = controller.committed.value!.generation.tick;
+  const tick = controller.committed.value!.generation.update;
   const before = sequence('comparison');
   press({ key: 'f' });
   await expect.poll(() => grid().dataset.layout).toBe('b');
   await expect.poll(() => controller.presentedScene('comparison')!.submitted.camera.zoom).toBe(2);
-  expect(controller.committed.value!.generation.tick).toBe(tick);
+  expect(controller.committed.value!.generation.update).toBe(tick);
   // The stage was already full window while hidden: showing it asks for no resize.
   expect(resizes.length).toBe(resized);
   expect(controller.presentedScene('comparison')!.submitted.raster).toEqual(

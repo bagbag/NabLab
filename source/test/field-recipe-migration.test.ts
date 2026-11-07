@@ -369,8 +369,8 @@ test('materializes original colors and motion identity before collision rename a
   let before = createSpatialState(document.root),
     after = createSpatialState(result.document.root);
   for (let i = 0; i < 8; i++) {
-    before = advanceSpatialState(document.root, before);
-    after = advanceSpatialState(result.document.root, after, undefined, '$live');
+    before = advanceSpatialState(document.root, before, 1 / 60);
+    after = advanceSpatialState(result.document.root, after, 1 / 60, undefined, '$live');
   }
   expect(after.poses['$paint~import-1']).toEqual(before.poses.$paint);
 });

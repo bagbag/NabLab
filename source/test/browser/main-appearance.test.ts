@@ -75,9 +75,9 @@ test('main Wave phase selection renders and advances native waves', async () => 
   await chooseShading('phase');
   const phase = image();
   expect(phase).not.toBe(heatmap);
-  const tick = controller.acceptedView.commit!.generation.tick;
+  const tick = controller.acceptedView.commit!.generation.update;
   controller.handle({ kind: 'step' });
-  await expect.poll(() => controller.acceptedView.commit!.generation.tick).toBe(tick + 1);
+  await expect.poll(() => controller.acceptedView.commit!.generation.update).toBe(tick + 1);
   expect(controller.error.value).toBe('');
   expect(image()).not.toBe(phase);
 });

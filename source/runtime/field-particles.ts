@@ -3,12 +3,12 @@ import { bind, createBindGroupLayout, type Buffer as VgpuBuffer } from 'vgpu/cor
 import ribbonWgsl from '../fields/field-particles-ribbon.wgsl?raw';
 import stepWgsl from '../fields/field-particles-step.wgsl?raw';
 import { composeSceneFormat } from './field-compose';
+import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import type { WebGpuContext } from './webgpu-context';
 
 // 1400 is 900 times the 1.54 area the particles now spread over, which keeps the density inside the view.
 const particleCount = 1400,
   particlePoints = 40,
-  stepsPerSecond = 60,
   maxStepsPerDraw = 4,
   // World length of a step and of the gradient probe at zoom 1; both shrink with zoom to stay the same on screen.
   stepWorld = 0.0065,
@@ -148,10 +148,10 @@ export async function createFieldParticles(
         owed = 1;
         restart = false;
       } else {
-        owed += (time - last) * stepsPerSecond;
+        owed += (time - last) * fixedStepsPerSecond;
       }
       last = time;
-      const whole = Math.floor(owed),
+      const whole = takeFixedSteps(owed),
         steps = Math.min(whole, maxStepsPerDraw);
       // A long stall drops its steps rather than running them all in one frame.
       owed -= whole;

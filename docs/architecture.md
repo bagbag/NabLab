@@ -129,26 +129,29 @@ path still describes the code until each step lands.
   zeros beside tiny values draw no ring, while a real crossing still does.
 - <a id="render-stage-owners"></a>**Render stage owners** (design intent, validation-pending). X-ray grid
   lines and sample points are a separate overlay pipeline; `field_view_overlay_fragment` fades lines out
-  between 12 and 4 px per cell and drops points below 8 px, so a dense grid never covers the field (values
-  kept, fx-3hf; judged under fx-re4.34). Compiled art variants live in a small bounded map per renderer. One
-  private frame per renderer serves every non-native draw. `runtime/field-compose.ts` owns one float16 frame
-  and one bloom chain per renderer and encodes into the canvas frame in the same submission as the draw
-  (fx-nvr), with dither; canvas format and the capability message join it with `fx-81d`. Art and Marching
-  squares write linear; X-ray overlays, arrows and tracers draw over the encoded frame, so they neither glow
-  nor take the bloom. Gradient and velocity arrows sit on world positions, absolute multiples of a world
-  stride chosen to keep today's on-screen spacing, so they pan with the field (fx-ppm2, built in fx-xm88: the
-  stride is a whole number of 1/256 world units, `fields/field-webgpu-flow.wgsl`).
+  between 12 and 4 px per cell; points are 0.12 of the cell (1.2 to 6 CSS px) and fade over the same span, so
+  a dense grid never covers the field (values kept, fx-3hf; judged under fx-re4.34). Compiled art variants
+  live in a small bounded map per renderer. One private frame per renderer serves every non-native draw.
+  `runtime/field-compose.ts` owns one float16 frame and one bloom chain per renderer and encodes into the
+  canvas frame in the same submission as the draw (fx-nvr), with dither; canvas format and the capability
+  message join it with `fx-81d`. Art and Marching squares write linear; X-ray overlays, arrows and tracers
+  draw over the encoded frame, so they neither glow nor take the bloom. Gradient and velocity arrows sit on
+  world positions, absolute multiples of a world stride chosen to keep today's on-screen spacing, so they pan
+  with the field (fx-ppm2, built in fx-xm88: the stride is a whole number of 1/256 world units,
+  `fields/field-webgpu-flow.wgsl`).
 - <a id="relief-and-bloom"></a>**Relief and bloom** (design intent, validation-pending). Both are optional
   Look booleans, absent means off, so saved files stay valid. Bloom's settings are per view in the Look and
   presets set them: line strength, field strength, threshold, spread, tint and level ring strength (fx-re4.14,
   fx-urk4). They start at today's values and the user judges them under fx-re4.35. Relief multiplies color in
-  `field_art_fragment` by a hillshade from the world slope over the color range, so neither zoom nor field
-  scale moves it; `reliefApplies` limits it to Color heatmap and Source colors, where color reads as height.
-  Bloom reads scene alpha as line emission, set by field lines and Marching squares alike, and adds a share of
-  bright color only, since a lift of dark color in linear shows as a veil. Its chain is half resolution with a
-  level count from the Bloom spread setting in CSS px (default 30), so the size holds at any device pixel
-  ratio. Compose screens it over the scene, which cannot pass 1, so there is no tone map and color bloom does
-  not reach stays exact.
+  `field_art_fragment` by the angle between the surface and a light at the upper left (shade 0.35 to 1.5, not
+  squared, so steep fields change smoothly around a disc), the surface height being the value over the color
+  range times the Look's `reliefStrength` (0 to 2, absent 0.25), so neither zoom nor field scale moves it;
+  `reliefApplies` limits it to Color heatmap and Source colors, where color reads as height. Bloom reads scene
+  alpha as line emission, set by field lines and Marching squares alike, and adds a share of bright color
+  only, since a lift of dark color in linear shows as a veil. Its chain is half resolution with a level count
+  from the Bloom spread setting in CSS px (default 30), so the size holds at any device pixel ratio. Compose
+  screens it over the scene, which cannot pass 1, so there is no tone map and color bloom does not reach stays
+  exact.
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover the analysis grid, so they reach the window edges when the grid follows the view.
@@ -157,20 +160,20 @@ path still describes the code until each step lands.
   after 2 seconds without a draw; ms/update averages the updates in that window and keeps its last value while
   idle (fx-5b7h); the Render row is the latest drawn frame's draw time. Smoothness passes on frames drawn at
   the display rate, read at full window; heavy Looks that can't hold it there are reported, not failed
-  (fx-wsrh). Until stepping by elapsed time lands (fx-sqi.1), a commit happens only when a whole tick is due,
-  so a scene's speed sets its commit rate: Charge dance at 0.85 commits 51 per second at any load. Load,
-  Chromium only: the p95 interval between `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU
-  timestamp spans for headroom. In Firefox even an empty submit reads about 100 ms and pass timestamps are
-  unreliable (small passes read zero, values arrive a submission late on a neighbouring pass, render spans
-  don't follow the work): Firefox requests no timestamps (fx-4sy) and presented frames are its only measure.
-  Firefox 160 behaves the same (fx-6i5.13); a later one gets rechecked (fx-6i5.14). CPU stage times rest on
-  `performance.now()`, which the dev and preview servers sharpen by cross-origin isolation (Firefox 1 ms to
-  0.02 ms, Chromium 0.1 ms to 0.005 ms); a host without those headers falls back to the coarse clock. Firefox
-  frame timing is read by hand, never through Playwright: driven by it the frame callback read 60 Hz and
-  Vortex flipped between 40 and 60 FPS, while run by hand it read 120 Hz and held 60 (fx-c9ab). The flip was
-  the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz clock, fixed by `TICK_SNAP`, which goes with the
-  per-frame loop. The pref `layout.frame_rate: 120` runs Playwright's Firefox at 120 Hz on a timer, not the
-  display's clock, with 60 pointer moves a second against 30 by default. Images stay automated.
+  (fx-wsrh). Every frame advances the simulation by its elapsed time, so playing draws at the display rate at
+  any speed. Load, Chromium only: the p95 interval between `onSubmittedWorkDone` resolutions at or under 18
+  ms, plus GPU timestamp spans for headroom. In Firefox even an empty submit reads about 100 ms and pass
+  timestamps are unreliable (small passes read zero, values arrive a submission late on a neighbouring pass,
+  render spans don't follow the work): Firefox requests no timestamps (fx-4sy) and presented frames are its
+  only measure. Firefox 160 behaves the same (fx-6i5.13); a later one gets rechecked (fx-6i5.14). CPU stage
+  times rest on `performance.now()`, which the dev and preview servers sharpen by cross-origin isolation
+  (Firefox 1 ms to 0.02 ms, Chromium 0.1 ms to 0.005 ms); a host without those headers falls back to the
+  coarse clock. Firefox frame timing is read by hand, never through Playwright: driven by it the frame
+  callback read 60 Hz and Vortex flipped between 40 and 60 FPS, while run by hand it read 120 Hz and held 60
+  (fx-c9ab). The flip was the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz clock; `takeFixedSteps`
+  (`runtime/fixed-steps.ts`) counts a step falling due within 0.05 of a frame on that frame, and Flow,
+  particles and recording use it. The pref `layout.frame_rate: 120` runs Playwright's Firefox at 120 Hz on a
+  timer, not the display's clock, with 60 pointer moves a second against 30 by default. Images stay automated.
 - **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per
   renderer as view state: not saved, no undo, and no GPU readback, so frames never wait. A compute pass
   samples the art program at four offsets from one call site and moves up the gradient at a fixed rate of
@@ -224,7 +227,21 @@ path still describes the code until each step lands.
   proof, with a plain SDR/HDR switch defaulting to SDR so judging stays on normal output (user, 2026-11-07);
   it stays in the first release and gains glow above white, because compose clamps to 1 today. Any difference
   the HDR work causes in normal mode comes to the user, who accepts or rejects it (fx-76pe). Firefox currently
-  rejects a float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display.
+  rejects a float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display. Built
+  (fx-81d): the SDR/HDR switch and the HDR headroom are an app display setting (`display.ts`; Look panel tab,
+  Display group), kept in this browser's localStorage and in no Look, scene or recipe, so presets leave it
+  alone. It picks each canvas's `OutputConfig` in `resolveOutput` (`runtime/webgpu-context.ts`). SDR
+  configures the 8-bit canvas exactly as before. HDR is `rgba16float` wherever the browser accepts it (probed
+  once per context; Firefox throws on `configure`, so it keeps the 8-bit canvas and the diagnostics line says
+  HDR is unavailable), with `display-p3` if `(color-gamut: p3)` matches and `extended` tone mapping if
+  `(dynamic-range: high)` matches. The session reads them each frame, and a change reconfigures the canvas and
+  recreates that surface's view, which resets its particles. A float16 canvas takes the same sRGB-encoded
+  values as the 8-bit one (swatch, Chromium compositor screenshot), so compose keeps its encode, and on a P3
+  canvas compose and the overlays (grid, points, arrows, tracers) convert sRGB to Display P3 first. On a
+  float16 canvas compose clamps nothing at 1: bloom adds, brightness and scene color run over white, and the
+  headroom setting (1 to 4 times white, default 2) caps the result by scaling the whole color, so its hue
+  holds. SDR compose is the code it always was, and a test draws SDR frames before and after HDR was toggled
+  and compares them. The diagnostics line states the configuration, never that the display shows HDR.
 - <a id="retained-mechanisms"></a>**Retained mechanisms**, under review for removal (fx-tpp): bounded tick
   batching, GPU histogram reduction, resident parameters and Paint, and sample observations through `observe`.
   What each gives was reasoned, not measured, so they get measured and removals proposed. Add regression
@@ -395,9 +412,10 @@ The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; th
 tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
 intact; historical release records remain while their standalone artifacts are retired.
 
-`model/field-generation.ts` owns the shared session/document/tick identity and equality rule. Probe geometry,
-workspace intent and request identity remain distinct because they can change at the same field generation.
-`model/complex-field.ts` owns orbital quantum admission; shader compatibility exports reference that rule.
+`model/field-generation.ts` owns the shared session/document/update identity and equality rule. Probe
+geometry, workspace intent and request identity remain distinct because they can change at the same field
+generation. `model/complex-field.ts` owns orbital quantum admission; shader compatibility exports reference
+that rule.
 
 <a id="execution-owner"></a>Rendering runs on the main thread (fx-xp38, ruled 2026-11-06, built in fx-8w45):
 the execution module is an instance there (`FieldSession`, `runtime/field-session.ts`) owning GPU fields,
@@ -464,15 +482,18 @@ A custom-code failure must not replace the execution owner or canvas.
 <a id="frame-loop"></a>**Frame loop** (rulings of 2026-11-06). Built (fx-6b9b): the display callback on the
 main thread is the frame. It runs one bounded pass (each stage of the command queue at most once, so a slow
 custom source cannot starve the draw), then draws once and only if something changed; commands no longer draw
-(fx-a7ev). Not built (fx-sqi.1): today one scene clock still steps fixed 1/60 ticks; the target is that the
-simulation steps by each frame's elapsed simulated time, Step remains 1/60 simulation second, and an update
-count replaces the tick number. Flow tracers, particles and recording count owed fixed steps of simulated
-time, so trails and recording history don't follow the refresh rate (fx-1nyb; how slowed-down particles move
-is open, fx-fzds). Every layer, handle and orbit path shows the frame's own state, and Pause freezes the
-picture where it is (fx-5cby). No limit on unfinished frames: both browsers pace the main thread's callback
-when the GPU falls behind; a limit, counting frames from 3, goes in only if play shows lag growing (fx-5du6).
-Values read back from the GPU, sample-value text, probes and cells, show the latest finished read, and nothing
-waits for them (fx-js2f). Pan comes first in the build and the user plays it in Firefox before the rest.
+(fx-a7ev). Built (fx-sqi.1): the simulation steps once per frame by the elapsed simulated time that frame owes
+(wall time times speed, at most 0.1 s), Step adds 1/60 simulation second, and an update count replaces the
+tick number. Flow tracers, particles and recording count owed fixed steps of simulated time through
+`runtime/fixed-steps.ts`, so trails and recording history don't follow the refresh rate (fx-1nyb; how
+slowed-down particles move is open, fx-fzds). Recording appends a sample only when an advance takes a fixed
+step; an edit, replacement or workspace change that alters the field records a sample flagged
+`fixedStep: false`, which replaces the latest point with its own true time. Every layer, handle and orbit path
+shows the frame's own state, and Pause freezes the picture where it is (fx-5cby). No limit on unfinished
+frames: both browsers pace the main thread's callback when the GPU falls behind; a limit, counting frames from
+3, goes in only if play shows lag growing (fx-5du6). Values read back from the GPU, sample-value text, probes
+and cells, show the latest finished read, and nothing waits for them (fx-js2f). Pan comes first in the build
+and the user plays it in Firefox before the rest.
 
 Solvers own stable numerical substeps/model-time mapping. Catch-up is bounded, not reported: wall time per
 frame clamps at 0.1 s and simulated time per frame at 0.1 s, so a stalled or hidden tab resumes without
@@ -597,12 +618,12 @@ authored setup/workspace, not moving poses or evolved state.
 Scalar measurements use bounded generation-tagged direct reads: one compute entry composed from the output's
 display code evaluates the field at each world position, so a value is exact between nodes and off the grid.
 Each point/profile request asks for at most64 world positions; cell inspection alone reads the grid. Profiles
-are captured on request. Optional point recording observes each new committed field, retains at most512
-samples and replaces the latest value on a same-time edit. Its plot updates while recording, on a short
-cadence whose readback cost is measured under `fx-69g`. View-only redraws do not record. Pending responses
-must match scene, geometry revision and committed generation. Workspace recipes optionally retain point/line
-geometry in world coordinates and recording preference; histories/readings are transient. Legacy recipes
-without probes remain valid.
+are captured on request. Optional point recording observes each advance that takes a fixed 1/60 s step (60
+samples per simulated second up to speed 1), retains at most512 samples, and replaces the latest value on a
+same-time edit. Its plot updates while recording, on a short cadence whose readback cost is measured under
+`fx-69g`. View-only redraws do not record. Pending responses must match scene, geometry revision and committed
+generation. Workspace recipes optionally retain point/line geometry in world coordinates and recording
+preference; histories/readings are transient. Legacy recipes without probes remain valid.
 
 Probe presentation is scalar-valued. Raw complex-amplitude and raw velocity-vector references remain
 unsupported in the probe panel and must show an explicit unsupported status; do not silently choose a

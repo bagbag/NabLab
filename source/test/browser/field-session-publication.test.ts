@@ -127,21 +127,23 @@ test('the actual native session advances and renders two GPU views while a real 
   const mapsBefore = hooks.maps;
   let frame = loaded;
   for (let step = 0; step < 3; step++) {
-    frame = await session.advance(1);
+    frame = await session.advance(1 / 60);
     expect((await session.draw())?.drawErrors).toEqual([]);
     expect(frame.outputs.every((output) => !('summary' in output))).toBe(true);
     expect(frame.diagnostics.readbackBytes).toBe(loaded.diagnostics.readbackBytes);
   }
-  expect(frame.generation.tick).toBe(3);
+  expect(frame.generation.update).toBe(3);
   expect(hooks.maps).toBe(mapsBefore);
   expect(controls()).toEqual([]);
   hooks.releaseControls();
   await vi.waitFor(() => expect(controls().length).toBeGreaterThan(0));
-  expect(controls()[0].identity.generation.tick).toBe(0);
-  const next = await session.advance(1);
-  expect(next.generation.tick).toBe(4);
-  await vi.waitFor(() => expect(controls().some((value) => value.identity.generation.tick === 4)).toBe(true));
-  const observation = controls().find((value) => value.identity.generation.tick === 4)!,
+  expect(controls()[0].identity.generation.update).toBe(0);
+  const next = await session.advance(1 / 60);
+  expect(next.generation.update).toBe(4);
+  await vi.waitFor(() =>
+    expect(controls().some((value) => value.identity.generation.update === 4)).toBe(true),
+  );
+  const observation = controls().find((value) => value.identity.generation.update === 4)!,
     stats = observation.statistics;
   expect(stats.available).toBe(true);
   const reference = updateAutoThresholdObservation(
@@ -178,16 +180,16 @@ test('the actual native session advances and renders two GPU views while a real 
   hooks.holdSamples();
   const holding = session.observe(spec, next.generation.document);
   await vi.waitFor(() => expect(hooks.samplesHeld).toBe(true));
-  const advanced = await session.advance(1);
-  const advancedAgain = await session.advance(1);
-  expect(advancedAgain.generation.tick).toBe(6);
+  const advanced = await session.advance(1 / 60);
+  const advancedAgain = await session.advance(1 / 60);
+  expect(advancedAgain.generation.update).toBe(6);
   await expect(session.observe(spec, next.generation.document)).rejects.toMatchObject({ code: 'busy' });
   hooks.releaseSamples();
   const captured = await holding;
   if (captured.kind !== 'samples') {
     throw Error('Missing captured samples');
   }
-  expect(advanced.generation.tick).toBe(5);
+  expect(advanced.generation.update).toBe(5);
   expect(captured.generation).toEqual(next.generation);
   expect(captured.time).toBe(next.time);
   expect(captured.geometryRevision).toBe(4);
@@ -283,7 +285,7 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   sessions.push(session);
   await session.ready;
   await session.replace(initial.document, initial.workspace, false);
-  const frame = await session.advance(1);
+  const frame = await session.advance(1 / 60);
   expect(frame.kind).toBe('commit');
   expect((await session.draw())?.drawErrors).toEqual([]);
   const scratch = document.createElement('canvas');

@@ -237,7 +237,7 @@ test('a command arriving during asynchronous drawing is retained and runs once',
   });
   session.resizeView('primary', { cssWidth: 200, cssHeight: 200, width: 200, height: 200 });
   const drawing = session.draw();
-  const advancing = session.advance(1);
+  const advancing = session.advance(1 / 60);
   let settled = false;
   void advancing.then(() => (settled = true));
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -246,7 +246,7 @@ test('a command arriving during asynchronous drawing is retained and runs once',
   await drawing;
   const result = await advancing;
   expect(result.time).toBe(1 / 60);
-  expect(result.generation.tick).toBe(1);
+  expect(result.generation.update).toBe(1);
 });
 
 test('an explicit no-op spatial target is rejected against the edit command workspace before replay', async () => {
@@ -268,8 +268,8 @@ test('an explicit no-op spatial target is rejected against the edit command work
     ),
   ).rejects.toThrow(`Spatial target '${targetId}' is outside active 'painted'`);
 
-  const advanced = await initial.session.advance(1);
-  expect(advanced.generation).toMatchObject({ document: initial.generation.document, tick: 1 });
+  const advanced = await initial.session.advance(1 / 60);
+  expect(advanced.generation).toMatchObject({ document: initial.generation.document, update: 1 });
   expect(advanced.time).toBe(1 / 60);
 });
 
@@ -336,10 +336,10 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
     authored = findObject(initial.document.root, targetId),
     { session } = initial;
   let evolved = initial.loaded;
-  for (let step = 0; step < 15; step++) {
-    evolved = await session.advance(6);
+  for (let step = 0; step < 90; step++) {
+    evolved = await session.advance(1 / 60);
   }
-  expect(evolved.time).toBe(1.5);
+  expect(evolved.time).toBeCloseTo(1.5, 9);
   const endpoint = authored.frame.x + 0.04;
   const wanderEndpoint = authored.wander!.cx + 0.04;
   const moved = await session.edit([
@@ -349,7 +349,7 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
       patch: { frame: { x: endpoint }, wanderCenter: { cx: wanderEndpoint, cy: authored.wander!.cy } },
     },
   ]);
-  expect(moved.generation.tick).toBe(90);
+  expect(moved.generation.update).toBe(90);
   expect(moved.time).toBe(evolved.time);
   expect(moved.poses[targetId].frame.x).toBe(evolved.poses[targetId].frame.x + (endpoint - authored.frame.x));
   expect(moved.poses[targetId].velocity).toEqual(evolved.poses[targetId].velocity);
@@ -370,20 +370,21 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
     undefined,
     'restart-affected',
   );
-  expect(replayed.generation.tick).toBe(90);
-  expect(replayed.time).toBe(1.5);
+  expect(replayed.generation.update).toBe(90);
+  expect(replayed.time).toBe(evolved.time);
   expect(replayed.poses[targetId].frame).toEqual(authored.frame);
   expect(replayed.poses[targetId].velocity).toEqual(authored.initialVelocity);
-  expect(replayed.poses[targetId].motionEpochTick).toBe(90);
+  expect(replayed.poses[targetId].motionEpochTime).toBeCloseTo(1.5, 9);
 
   const replayState: SpatialRuntimeState = {
-    tick: replayed.generation.tick,
+    update: replayed.generation.update,
     time: replayed.time,
     poses: replayed.poses,
   };
   const expectedNext = advanceSpatialState(
     initial.document.root as never,
     replayState,
+    1 / 60,
     undefined,
     initial.workspace.experiments.living,
   );
@@ -397,16 +398,16 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
     ]),
   ).rejects.toThrow();
 
-  const advanced = await session.advance(1);
+  const advanced = await session.advance(1 / 60);
   expect(advanced.generation.document).toBe(replayed.generation.document);
-  expect(advanced.generation.tick).toBe(91);
-  expect(advanced.time).toBe(91 / 60);
+  expect(advanced.generation.update).toBe(91);
+  expect(advanced.time).toBeCloseTo(91 / 60, 9);
   expect(advanced.poses).toEqual(expectedNext.poses);
 });
 
 test('comparison attachment waits for the frame being drawn rather than rejecting the canvas', async () => {
   const { session } = await setup();
-  await session.advance(1);
+  await session.advance(1 / 60);
   let release!: () => void;
   render.gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -421,6 +422,25 @@ test('comparison attachment waits for the frame being drawn rather than rejectin
   await advancing;
   await attaching;
   expect(render.viewsCreated).toBe(2);
+});
+
+test('HDR in a browser without a float16 canvas keeps the 8-bit views and reports it unavailable', async () => {
+  render.viewsCreated = 0;
+  render.lost = lostDevice();
+  const events: unknown[] = [];
+  const session = new FieldSession(presentationCanvas(), {
+    onEvent: (event) => event.kind === 'output' && events.push(event.output),
+  });
+  sessions.push(session);
+  await session.ready;
+  session.setDisplay({ hdr: true, headroom: 2 });
+  await session.draw();
+  const sdr = { format: 'rgba8unorm', colorSpace: 'srgb', toneMapping: 'standard' };
+  expect(events).toEqual([
+    { requested: 'sdr', ...sdr },
+    { requested: 'hdr', unavailable: 'float16-canvas', ...sdr },
+  ]);
+  expect(render.viewsCreated).toBe(1);
 });
 
 test('a failed Source colors draw is a draw error on the accepted workspace, not a rejection', async () => {
@@ -442,7 +462,7 @@ test('a failed Source colors draw is a draw error on the accepted workspace, not
     expect.objectContaining({ message: expect.stringContaining('Injected Source colors view failure') }),
   ]);
   render.failMix = false;
-  const advanced = await initial.session.advance(1);
+  const advanced = await initial.session.advance(1 / 60);
   expect((await initial.session.draw())?.drawErrors).toEqual([]);
   expect(advanced.time).toBe(1 / 60);
 });
@@ -459,7 +479,7 @@ test('Painted cannot advance the shared simulation clock', async () => {
     byteLength: 16,
     regions: [expect.objectContaining({ id: '$painted', kind: 'painted', samples: 2, values: [1, 0, 0, 1] })],
   });
-  await expect(initial.session.advance(1)).rejects.toThrow(/Painted.*clock/);
+  await expect(initial.session.advance(1 / 60)).rejects.toThrow(/Painted.*clock/);
 });
 
 test('every scalar Look routes through art with the parameter loan', async () => {
@@ -707,7 +727,7 @@ test('appearance availability gives explicit vector rejection reasons', async ()
 // Ported from the retired facade tests: the one 120 s deadline and the two failure paths that outlive the worker.
 test('a GPU promise that never settles fails the session at the one 120 s deadline', async () => {
   const { session } = await setup();
-  await session.advance(1);
+  await session.advance(1 / 60);
   vi.useFakeTimers();
   try {
     render.gate = new Promise<void>(() => undefined);
@@ -716,11 +736,11 @@ test('a GPU promise that never settles fails the session at the one 120 s deadli
       (error: Error & { code?: string }) => error.code,
     );
     await vi.advanceTimersByTimeAsync(119999);
-    const queued = session.advance(1).catch((error: Error & { code?: string }) => error.code);
+    const queued = session.advance(1 / 60).catch((error: Error & { code?: string }) => error.code);
     await vi.advanceTimersByTimeAsync(1);
     expect(await outcome).toBe('execution');
     expect(await queued).toBe('execution');
-    await expect(session.advance(1)).rejects.toMatchObject({ code: 'execution' });
+    await expect(session.advance(1 / 60)).rejects.toMatchObject({ code: 'execution' });
   } finally {
     vi.useRealTimers();
   }
@@ -728,7 +748,7 @@ test('a GPU promise that never settles fails the session at the one 120 s deadli
 
 test('a slow operation that finishes before the deadline resolves, and one queued behind it gets its own', async () => {
   const { session } = await setup();
-  await session.advance(1);
+  await session.advance(1 / 60);
   vi.useFakeTimers();
   try {
     let release!: () => void;
@@ -736,11 +756,11 @@ test('a slow operation that finishes before the deadline resolves, and one queue
       release = resolve;
     });
     const slow = session.draw(),
-      behind = session.advance(1);
+      behind = session.advance(1 / 60);
     await vi.advanceTimersByTimeAsync(100000);
     release();
     expect((await slow)?.drawErrors).toEqual([]);
-    expect((await behind).generation.tick).toBe(2);
+    expect((await behind).generation.update).toBe(2);
   } finally {
     vi.useRealTimers();
   }
@@ -755,15 +775,15 @@ test('context loss rejects pending work and retires the custom supervisor', asyn
   await session.ready;
   await session.replace(recipe.document, { ...recipe.workspace, preferredAnalysisSamples: 17 }, false);
   const supervisor = customSupervisors.at(-1)!;
-  await session.advance(1);
+  await session.advance(1 / 60);
   render.gate = new Promise<void>(() => undefined);
   const pending = session.draw().catch((error: Error & { code?: string }) => error.code);
-  const queued = session.advance(1).catch((error: Error & { code?: string }) => error.code);
+  const queued = session.advance(1 / 60).catch((error: Error & { code?: string }) => error.code);
   await new Promise((resolve) => setTimeout(resolve, 20));
   render.lost.resolve({ message: 'device lost' });
   expect(await pending).toBe('context-lost');
   expect(await queued).toBe('context-lost');
-  await expect(session.advance(1)).rejects.toMatchObject({ code: 'context-lost' });
+  await expect(session.advance(1 / 60)).rejects.toMatchObject({ code: 'context-lost' });
   expect(events.slice(-2)).toEqual(['context-lost', 'error']);
   expect(supervisor.disposed).toBe(true);
 });

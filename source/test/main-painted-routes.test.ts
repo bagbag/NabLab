@@ -11,7 +11,8 @@ import { frames as framesOf, pumped as pumpedOf, settle as settleOf } from './fi
 const boundary = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
   document: undefined as FieldDocument | undefined,
-  tick: 0,
+  update: 0,
+  time: 0,
   replaceCalls: 0,
   operations: [] as (readonly FieldEditOperation[])[],
 }));
@@ -41,8 +42,8 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
 function committed(): FieldSessionCommit {
   return {
     kind: 'commit',
-    generation: { session: 1, document: 1, tick: boundary.tick },
-    time: boundary.tick / 60,
+    generation: { session: 1, document: 1, update: boundary.update },
+    time: boundary.time,
     poses: createSpatialState(boundary.document!.root).poses,
     outputs: outputs(boundary.workspace!),
     diagnostics: {
@@ -57,6 +58,7 @@ function committed(): FieldSessionCommit {
 
 vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
+    setDisplay() {}
     ready = Promise.resolve({});
     constructor(_canvas: HTMLCanvasElement, _options: FieldSessionOptions) {}
     async replace(document: FieldDocument, workspace: MainWorkspace) {
@@ -69,8 +71,9 @@ vi.mock('../runtime/field-session', () => ({
       boundary.workspace = workspace;
       return { ...committed(), kind: 'workspace' };
     }
-    async advance(ticks: number) {
-      boundary.tick += ticks;
+    async advance(seconds: number) {
+      boundary.update++;
+      boundary.time += seconds;
       return committed();
     }
     async edit(operations: readonly FieldEditOperation[]) {
@@ -93,7 +96,7 @@ const settle = () => settleOf(controller!);
 const pumped = <T>(work: Promise<T>) => pumpedOf(controller!, work);
 
 beforeEach(() => {
-  boundary.tick = 0;
+  boundary.update = boundary.time = 0;
   boundary.replaceCalls = 0;
   boundary.operations.length = 0;
 });

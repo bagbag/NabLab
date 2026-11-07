@@ -16,7 +16,7 @@ afterEach(() => {
 
 const request = (id: number, code: string): CustomInputRequest => ({
   id,
-  generation: { session: 1, document: id, tick: 0 },
+  generation: { session: 1, document: id, update: 0 },
   samples: 3,
   time: 0.25,
   inputs: [{ id: 'source', code, softness: 0.12, worldToLocal: [2, 0, -1, 0, 2, -1] }],

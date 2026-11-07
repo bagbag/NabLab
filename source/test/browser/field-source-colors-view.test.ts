@@ -117,7 +117,7 @@ async function setup(custom = false) {
   const prepared = prepareFieldProgram(
     program,
     document,
-    { ...createSpatialState(document.root), time: 1.3, tick: 78 },
+    { ...createSpatialState(document.root), time: 1.3, update: 78 },
     custom ? [{ id: b.id, wordOffset: 0, samples: 2 }] : [],
   );
   let inputs: GPUBuffer | undefined;
@@ -321,7 +321,7 @@ async function marchingSquaresSetup() {
       bounds: { min: 0, max: 1 },
     },
     {
-      generation: { session: 1, document: 1, tick: 0 },
+      generation: { session: 1, document: 1, update: 0 },
       time: 0,
       output: { object: 'scalar', kind: 'scalar', output: 'value' },
       latticeId: 1,

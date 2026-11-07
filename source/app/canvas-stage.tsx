@@ -94,7 +94,7 @@ export function CanvasStage({
           document: presented.document,
           spatial: {
             poses: presented.commit.poses,
-            tick: presented.commit.generation.tick,
+            update: presented.commit.generation.update,
             time: presented.commit.time,
           },
           livingRootId: presented.workspace.experiments.living,
@@ -260,7 +260,7 @@ export function CanvasStage({
         }
         const request: SpatialEditPlanRequest = {
           document: accepted.document,
-          spatial: { poses: commit.poses, tick: commit.generation.tick, time: commit.time },
+          spatial: { poses: commit.poses, update: commit.generation.update, time: commit.time },
           livingRootId: rootId,
           active: 'living',
           selection: active.targets,

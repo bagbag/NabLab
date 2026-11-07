@@ -23,7 +23,7 @@ test('recording bounds ordered observations including gaps and replaces same-tim
   const observation = (time, value = 0.12345678901234566 + time) => ({
     time,
     value,
-    generation: { session: 1, document: 1, tick: Math.round(time * 60) },
+    generation: { session: 1, document: 1, update: Math.round(time * 60) },
   });
   let history = [];
   for (let i = 0; i < 600; i++) {

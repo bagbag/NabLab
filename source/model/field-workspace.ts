@@ -521,6 +521,7 @@ export function validateWorkspaceLook(look: LookSettings): void {
     ['bloomSpread', bloomSettings.spread],
     ['bloomRings', bloomSettings.rings],
     ['brightness', bloomSettings.brightness],
+    ['reliefStrength', bloomSettings.relief],
   ] as const) {
     if (look[key] !== undefined) {
       between(look[key], range.min, range.max);

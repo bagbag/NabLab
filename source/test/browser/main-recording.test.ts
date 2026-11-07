@@ -52,7 +52,7 @@ test('mounted app records accepted GPU fields and drains ordered samples on stop
 
   for (let tick = 1; tick <= 3; tick++) {
     namedButton('Step').click();
-    await waitForAccepted(controller, () => controller.committed.value?.generation.tick === tick);
+    await waitForAccepted(controller, () => controller.committed.value?.generation.update === tick);
   }
   controller.captureProbes();
   const finalGeneration = controller.committed.value!.generation;
@@ -68,7 +68,7 @@ test('mounted app records accepted GPU fields and drains ordered samples on stop
   await expect.poll(() => controller.pointHistory.value.length).toBe(3);
   const history = controller.pointHistory.value;
   expect(history.map(({ time }) => time)).toEqual([1 / 60, 2 / 60, 3 / 60]);
-  expect(history.map(({ generation }) => generation.tick)).toEqual([1, 2, 3]);
+  expect(history.map(({ generation }) => generation.update)).toEqual([1, 2, 3]);
   expect(history.at(-1)?.generation).toEqual(finalGeneration);
   expect(history.at(-1)?.time).toBe(controller.pointReading.value!.time);
   expect(history.at(-1)?.value).toBeCloseTo(actualGpuValue, 5);

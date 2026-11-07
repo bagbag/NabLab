@@ -12,8 +12,81 @@ export class WebGpuUnavailableError extends Error {
 export type WebGpuContextCapabilities = Readonly<{
   backend: 'webgpu';
   limits: GPUSupportedLimits;
+  /** The 8-bit canvas format, which SDR output uses. */
   canvasFormat: GPUTextureFormat;
+  /** Whether this browser takes a float16 canvas, which HDR output needs. Firefox rejects it (bug 1834395). */
+  float16Canvas: boolean;
 }>;
+
+/** How a canvas is configured. SDR is the 8-bit sRGB canvas; HDR is float16, with what the display reports. */
+export type OutputConfig = Readonly<{
+  format: GPUTextureFormat;
+  colorSpace: 'srgb' | 'display-p3';
+  toneMapping: 'standard' | 'extended';
+}>;
+/** What the display reports through media queries. A configured HDR canvas does not prove the display shows HDR. */
+export type DisplayCapabilities = Readonly<{ wideGamut: boolean; highDynamicRange: boolean }>;
+/** The effective output: the configuration, whether HDR was asked for, and why it is not delivered. */
+export type OutputReport = OutputConfig &
+  Readonly<{ requested: 'sdr' | 'hdr'; unavailable?: 'float16-canvas' }>;
+
+/** The configuration for a request, given whether this browser accepts a float16 canvas. */
+export function resolveOutput(
+  hdr: boolean,
+  sdrFormat: GPUTextureFormat,
+  float16Canvas: boolean,
+  display: DisplayCapabilities,
+): OutputReport {
+  if (!hdr) {
+    return { requested: 'sdr', format: sdrFormat, colorSpace: 'srgb', toneMapping: 'standard' };
+  }
+  if (!float16Canvas) {
+    return {
+      requested: 'hdr',
+      unavailable: 'float16-canvas',
+      format: sdrFormat,
+      colorSpace: 'srgb',
+      toneMapping: 'standard',
+    };
+  }
+  return {
+    requested: 'hdr',
+    format: 'rgba16float',
+    colorSpace: display.wideGamut ? 'display-p3' : 'srgb',
+    toneMapping: display.highDynamicRange ? 'extended' : 'standard',
+  };
+}
+
+function acceptsFloat16Canvas(device: GPUDevice): boolean {
+  const probe = new OffscreenCanvas(1, 1).getContext('webgpu') as GPUCanvasContext;
+  try {
+    probe.configure({ device, format: 'rgba16float' });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    // A configured context left for the garbage collector holds a swap chain on the device.
+    probe.unconfigure();
+  }
+}
+
+export function readDisplay(): DisplayCapabilities {
+  const reports = (query: string) => typeof matchMedia === 'function' && matchMedia(query).matches;
+  return { wideGamut: reports('(color-gamut: p3)'), highDynamicRange: reports('(dynamic-range: high)') };
+}
+
+/** SDR configures exactly as the 8-bit canvas always has; colour space and tone mapping apply to float16 only. */
+export function configureOutput(canvas: GPUCanvasContext, device: GPUDevice, output: OutputConfig): void {
+  canvas.configure({
+    device,
+    format: output.format,
+    alphaMode: 'opaque',
+    usage: 0x10,
+    ...(output.format === 'rgba16float'
+      ? { colorSpace: output.colorSpace, toneMapping: { mode: output.toneMapping } }
+      : {}),
+  });
+}
 
 /** Owns the supplied Device. Family adapters borrow it and retire only their resources. */
 export class WebGpuContext {
@@ -40,8 +113,14 @@ export class WebGpuContext {
   constructor(
     readonly device: Device,
     canvasFormat: GPUTextureFormat,
+    float16Canvas = false,
   ) {
-    this.capabilities = Object.freeze({ backend: 'webgpu', limits: device.limits, canvasFormat });
+    this.capabilities = Object.freeze({
+      backend: 'webgpu',
+      limits: device.limits,
+      canvasFormat,
+      float16Canvas,
+    });
     this.profiling = new WebGpuProfiler(device.gpu, () => {
       if (!this.busy) {
         this.flushRetired();
@@ -187,7 +266,7 @@ export async function createWebGpuContext(): Promise<WebGpuContext> {
       : await adapter.requestDevice();
   const device = new Device(gpu, adapter.info);
   try {
-    return new WebGpuContext(device, navigator.gpu.getPreferredCanvasFormat());
+    return new WebGpuContext(device, navigator.gpu.getPreferredCanvasFormat(), acceptsFloat16Canvas(gpu));
   } catch (error) {
     device.destroy();
     throw error;

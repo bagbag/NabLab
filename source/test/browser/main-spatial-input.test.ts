@@ -72,7 +72,7 @@ function currentPlan(ids: readonly string[]) {
       document: accepted.document,
       spatial: {
         poses: accepted.commit!.poses,
-        tick: accepted.commit!.generation.tick,
+        update: accepted.commit!.generation.update,
         time: accepted.commit!.time,
       },
       livingRootId: accepted.workspace.experiments.living,
@@ -105,7 +105,7 @@ function surfacePlan(ids: readonly string[], surface: 'primary' | 'comparison') 
       document: controller.acceptedView.document,
       spatial: {
         poses: controller.acceptedView.commit!.poses,
-        tick: controller.acceptedView.commit!.generation.tick,
+        update: controller.acceptedView.commit!.generation.update,
         time: controller.acceptedView.commit!.time,
       },
       livingRootId: controller.acceptedView.workspace.experiments.living,
@@ -280,7 +280,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
           document: beforeCancel.document,
           spatial: {
             poses: beforeCancel.commit!.poses,
-            tick: beforeCancel.commit!.generation.tick,
+            update: beforeCancel.commit!.generation.update,
             time: beforeCancel.commit!.time,
           },
           livingRootId: beforeCancel.workspace.experiments.living,

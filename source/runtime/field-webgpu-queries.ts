@@ -873,7 +873,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       ![
         identity.generation.session,
         identity.generation.document,
-        identity.generation.tick,
+        identity.generation.update,
         identity.latticeId,
         identity.policyRevision,
       ].every((value) => Number.isSafeInteger(value) && value >= 0) ||

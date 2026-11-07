@@ -34,12 +34,16 @@ import {
   type WorldCursor,
 } from '../runtime/spatial-state';
 import { createScene, scenePresets } from '../scenes';
+import { framePaces } from './fixtures/frame-paces';
 import { createGaussianDocument } from './fixtures/scalar-recipe';
+
+/** Euler substeps differ by pace, so poses agree to about a thousandth of the view, not to rounding. */
+const TOLERANCE = 2e-3;
 
 test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixtures', () => {
   const document = createGaussianDocument();
   let state = createSpatialState(document.root);
-  state = advanceSpatialState(document.root, state);
+  state = advanceSpatialState(document.root, state, 1 / 60);
   expect(state.poses.moving).toMatchInlineSnapshot(`
     {
       "frame": {
@@ -55,9 +59,9 @@ test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixture
     }
   `);
   for (let tick = 1; tick < 60; tick++) {
-    state = advanceSpatialState(document.root, state);
+    state = advanceSpatialState(document.root, state, 1 / 60);
   }
-  expect(state.tick).toBe(60);
+  expect(state.update).toBe(60);
   expect(state.poses.moving).toMatchInlineSnapshot(`
     {
       "frame": {
@@ -85,9 +89,9 @@ test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixture
   const wander = { ...document, root: { ...document.root, children: [{ ...group, children: [leaf] }] } };
   let wanderState = createSpatialState(wander.root);
   for (let tick = 0; tick < 120; tick++) {
-    wanderState = advanceSpatialState(wander.root, wanderState);
+    wanderState = advanceSpatialState(wander.root, wanderState, 1 / 60);
   }
-  expect(wanderState.tick).toBe(120);
+  expect(wanderState.update).toBe(120);
   expect(wanderState.poses.blob).toMatchInlineSnapshot(`
     {
       "frame": {
@@ -97,7 +101,7 @@ test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixture
         "y": 0.4453117278261551,
       },
       "velocity": {
-        "x": -0.00761291511627002,
+        "x": -0.007612915116270015,
         "y": -0.017753851239127563,
       },
       "wander": {
@@ -117,10 +121,10 @@ test('fixed ticks advance runtime poses without changing authored definitions or
     original = JSON.stringify(document);
   let state = initial;
   for (let tick = 0; tick < 60; tick++) {
-    state = advanceSpatialState(document.root, state);
+    state = advanceSpatialState(document.root, state, 1 / 60);
   }
-  expect(state.tick).toBe(60);
-  expect(state.time).toBe(1);
+  expect(state.update).toBe(60);
+  expect(state.time).toBeCloseTo(1, 9);
   expect(JSON.stringify(document)).toBe(original);
   expect(initial.poses.moving.frame.x).toBe(0.5);
   expect(state.poses.blob.frame.x).toBe(0.5);
@@ -135,7 +139,7 @@ test('disabled subtrees freeze runtime while the shared analytic clock continues
       root: { ...source.root, children: [{ ...source.root.children[0]!, enabled: false }] },
     };
   const before = createSpatialState(document.root),
-    after = advanceSpatialState(document.root, before);
+    after = advanceSpatialState(document.root, before, 1 / 60);
   expect(after.poses.moving).toBe(before.poses.moving);
   expect(after.poses.blob).toBe(before.poses.blob);
   expect(after.time).toBe(1 / 60);
@@ -186,7 +190,7 @@ test('data-only runtime preserves tangent orbit domains after scaled and rotated
     ]);
     const root = reparentCompositionNode(before, 'a', 'tiny');
     const motionRoot: MotionGroup = definition(root);
-    const state = advanceSpatialState(motionRoot, createSpatialState(motionRoot));
+    const state = advanceSpatialState(motionRoot, createSpatialState(motionRoot), 1 / 60);
     const expected = compositionWorldEntries(advanceComposition(root, 1 / 60)).find(
       (entry) => entry.node.id === 'a',
     )!.frame;
@@ -224,7 +228,7 @@ test('a forward spatial edit applies authored deltas to the evolved pose and kee
     root = runtimeGroup('root', [leaf, sibling], { memberMotion: { mode: 'still' } });
   let state = createSpatialState(root);
   for (let tick = 0; tick < 90; tick++) {
-    state = advanceSpatialState(root, state);
+    state = advanceSpatialState(root, state, 1 / 60);
   }
   const pose = state.poses.leaf,
     siblingPose = state.poses.sibling;
@@ -241,7 +245,7 @@ test('a forward spatial edit applies authored deltas to the evolved pose and kee
     wander: { ...leaf.wander!, cx: leaf.wander!.cx + 0.08, cy: leaf.wander!.cy - 0.03 },
   };
   const result = reconcileSpatialEdits(root, state, [{ before: leaf, after }]);
-  expect(result.tick).toBe(state.tick);
+  expect(result.update).toBe(state.update);
   expect(result.time).toBe(state.time);
   expect(result.poses.leaf.frame).toEqual({
     x: pose.frame.x + (after.frame.x - leaf.frame.x),
@@ -262,9 +266,9 @@ test('a forward spatial edit applies authored deltas to the evolved pose and kee
     cy: pose.wander!.cy + (after.wander!.cy - leaf.wander!.cy),
   });
   expect(result.poses.sibling).toBe(siblingPose);
-  const continued = advanceSpatialState(root, result);
+  const continued = advanceSpatialState(root, result, 1 / 60);
   expect(continued.poses.leaf.orbit?.phase).not.toBe(result.poses.leaf.orbit?.phase);
-  expect(continued.poses.leaf.motionEpochTick).toBeUndefined();
+  expect(continued.poses.leaf.motionEpochTime).toBeUndefined();
 });
 
 test('group restart initializes only that group while retaining descendants and siblings at the current clock', () => {
@@ -278,7 +282,7 @@ test('group restart initializes only that group while retaining descendants and 
     root = runtimeGroup('root', [mover, sibling], { memberMotion: { mode: 'still' } });
   let state = createSpatialState(root);
   for (let tick = 0; tick < 90; tick++) {
-    state = advanceSpatialState(root, state);
+    state = advanceSpatialState(root, state, 1 / 60);
   }
   const childPose = state.poses.child,
     siblingPose = state.poses.sibling,
@@ -289,18 +293,18 @@ test('group restart initializes only that group while retaining descendants and 
   };
   const change: SpatialDefinitionChange = { before: mover, after };
   const restarted = reconcileSpatialEdits(root, state, [change], 'restart-affected');
-  expect(restarted.tick).toBe(90);
-  expect(restarted.time).toBe(1.5);
+  expect(restarted.update).toBe(90);
+  expect(restarted.time).toBeCloseTo(1.5, 9);
   expect(restarted.poses.mover.frame).toEqual(after.frame);
   expect(restarted.poses.mover.velocity).toEqual(after.initialVelocity);
-  expect(restarted.poses.mover.motionEpochTick).toBe(90);
+  expect(restarted.poses.mover.motionEpochTime).toBe(restarted.time);
   expect(restarted.poses.child).toBe(childPose);
   expect(restarted.poses.sibling).toBe(siblingPose);
   const worldAfter = spatialWorldFrames(root, restarted).get('child')!;
   expect(worldAfter.x).not.toBe(worldBefore.x);
   expect(worldAfter.size).not.toBe(worldBefore.size);
-  const advanced = advanceSpatialState(root, restarted);
-  expect(advanced.poses.mover.motionEpochTick).toBe(90);
+  const advanced = advanceSpatialState(root, restarted, 1 / 60);
+  expect(advanced.poses.mover.motionEpochTime).toBe(restarted.time);
   expect(advanced.poses.mover.frame.x).toBeCloseTo(after.frame.x + after.initialVelocity.x / 60, 12);
 });
 
@@ -314,9 +318,9 @@ test('history restart restores authored forcing at a late scene time and leaves 
     sibling = runtimeLeaf('still-sibling'),
     root = runtimeGroup('root', [target, sibling], { memberMotion: { mode: 'still' } });
   let late = createSpatialState(root);
-  expect(late.poses.wanderer.motionEpochTick).toBeUndefined();
+  expect(late.poses.wanderer.motionEpochTime).toBeUndefined();
   for (let tick = 0; tick < 120; tick++) {
-    late = advanceSpatialState(root, late);
+    late = advanceSpatialState(root, late, 1 / 60);
   }
   const siblingPose = late.poses['still-sibling'];
   const restoredTarget: MotionNode = {
@@ -331,24 +335,24 @@ test('history restart restores authored forcing at a late scene time and leaves 
     [{ before: target, after: restoredTarget }],
     'restart-affected',
   );
-  expect(restarted.tick).toBe(120);
-  expect(restarted.time).toBe(2);
+  expect(restarted.update).toBe(120);
+  expect(restarted.time).toBeCloseTo(2, 9);
   expect(restarted.poses.wanderer).toMatchObject({
     frame: restoredTarget.frame,
     velocity: restoredTarget.initialVelocity,
     wander: restoredTarget.wander,
-    motionEpochTick: 120,
+    motionEpochTime: restarted.time,
   });
   expect(restarted.poses['still-sibling']).toBe(siblingPose);
 
   const freshRoot = runtimeGroup('root', [restoredTarget, sibling], { memberMotion: { mode: 'still' } });
-  const freshOne = advanceSpatialState(freshRoot, createSpatialState(freshRoot));
-  const lateOne = advanceSpatialState(root, restarted);
+  const freshOne = advanceSpatialState(freshRoot, createSpatialState(freshRoot), 1 / 60);
+  const lateOne = advanceSpatialState(root, restarted, 1 / 60);
   expect(lateOne.poses.wanderer.frame).toEqual(freshOne.poses.wanderer.frame);
   expect(lateOne.poses.wanderer.velocity).toEqual(freshOne.poses.wanderer.velocity);
   expect(lateOne.poses.wanderer.wander).toEqual(freshOne.poses.wanderer.wander);
-  expect(lateOne.time).toBe(121 / 60);
-  expect(lateOne.poses.wanderer.motionEpochTick).toBe(120);
+  expect(lateOne.time).toBeCloseTo(121 / 60, 9);
+  expect(lateOne.poses.wanderer.motionEpochTime).toBe(restarted.time);
 });
 
 test('continuing exact no-ops preserve state and pose identities; replay can restart an explicit no-op target', () => {
@@ -361,15 +365,15 @@ test('continuing exact no-ops preserve state and pose identities; replay can res
 
   const late: SpatialRuntimeState = {
     ...initial,
-    tick: 120,
+    update: 120,
     time: 2,
   };
   const restarted = reconcileSpatialEdits(root, late, [{ before: leaf, after: leaf }], 'restart-affected');
   expect(restarted).not.toBe(late);
-  expect(restarted.tick).toBe(120);
-  expect(restarted.time).toBe(2);
+  expect(restarted.update).toBe(120);
+  expect(restarted.time).toBeCloseTo(2, 9);
   expect(restarted.poses.leaf).not.toBe(late.poses.leaf);
-  expect(restarted.poses.leaf.motionEpochTick).toBe(120);
+  expect(restarted.poses.leaf.motionEpochTime).toBe(2);
 });
 
 function checkComposition(state: SpatialRuntimeState, root: MotionGroup, expected: GroupNode): void {
@@ -392,7 +396,7 @@ test('all existing scenes agree with the actual composition motion path', () => 
       legacy = scene.root;
     for (let tick = 0; tick < 4; tick++) {
       legacy = advanceComposition(legacy, 1 / 60, undefined, spatial.time);
-      spatial = advanceSpatialState(converted.root, spatial);
+      spatial = advanceSpatialState(converted.root, spatial, 1 / 60);
       checkComposition(spatial, converted.root, legacy);
     }
   }
@@ -464,7 +468,7 @@ test('mixed-family payloads/kind/evaluators cannot participate in structural pos
   const document = mixedDocument(),
     root = document.root,
     initial = createSpatialState(root);
-  const expected = advanceSpatialState(root, initial);
+  const expected = advanceSpatialState(root, initial, 1 / 60);
   const living = root.children[1] as FieldGroupDefinition,
     scalarRoot = living.children[0] as FieldGroupDefinition;
   for (const leaf of [scalarRoot.children[0], ...living.children.slice(1)]) {
@@ -477,7 +481,7 @@ test('mixed-family payloads/kind/evaluators cannot participate in structural pos
     }
   }
   expect(createSpatialState(root)).toEqual(initial);
-  expect(advanceSpatialState(root, initial)).toEqual(expected);
+  expect(advanceSpatialState(root, initial, 1 / 60)).toEqual(expected);
   expect(expected.poses.scalar.frame.x).not.toBe(initial.poses.scalar.frame.x);
   expect(expected.poses.flow.frame.x).not.toBe(initial.poses.flow.frame.x);
   expect(expected.poses.complex.frame.x).not.toBe(initial.poses.complex.frame.x);
@@ -493,23 +497,23 @@ test('Living-only advancement retains Painted/outside poses and ancestor inherit
   };
   const before: SpatialRuntimeState = {
     ...initial,
-    tick: 17,
+    update: 17,
     time: 17 / 60,
     poses: { ...initial.poses, painted: cachedPaint },
   };
   const saved = structuredClone(before),
-    after = advanceSpatialState(document.root, before, undefined, 'living');
-  expect(after.tick).toBe(18);
+    after = advanceSpatialState(document.root, before, 1 / 60, undefined, 'living');
+  expect(after.update).toBe(18);
   expect(after.time).toBe(18 / 60);
   expect(after.poses.painted).toBe(cachedPaint);
   expect(after.poses.document).toBe(before.poses.document);
   expect(after.poses.living).toBe(before.poses.living);
   expect(after.poses.flow.frame.x).toBeCloseTo(0.6 - 0.03 / 60, 15);
   expect(before).toEqual(saved);
-  expect(() => advanceSpatialState(document.root, before, undefined, 'missing')).toThrow(
+  expect(() => advanceSpatialState(document.root, before, 1 / 60, undefined, 'missing')).toThrow(
     /Unknown active motion group/,
   );
-  expect(() => advanceSpatialState(document.root, before, undefined, 'flow')).toThrow(
+  expect(() => advanceSpatialState(document.root, before, 1 / 60, undefined, 'flow')).toThrow(
     /Unknown active motion group/,
   );
 });
@@ -522,8 +526,8 @@ test('disabled ancestors/subtrees freeze all member poses even under branch sele
     { ...document.root, children: [document.root.children[0], { ...living, enabled: false }] },
   ]) {
     const before = createSpatialState(root),
-      after = advanceSpatialState(root, before, undefined, 'living');
-    expect(after.tick).toBe(1);
+      after = advanceSpatialState(root, before, 1 / 60, undefined, 'living');
+    expect(after.update).toBe(1);
     expect(after.time).toBe(1 / 60);
     for (const id of Object.keys(before.poses)) {
       expect(after.poses[id]).toBe(before.poses[id]);
@@ -569,7 +573,7 @@ test('world cursor matches actual advanceComposition through pre-tick moving rot
     const initial = structuredClone(state);
     for (let tick = 0; tick < 20; tick++) {
       oracle = advanceComposition(oracle, 1 / 60, cursor, state.time);
-      state = advanceSpatialState(root, state, cursor);
+      state = advanceSpatialState(root, state, 1 / 60, cursor);
       checkComposition(state, root, oracle);
     }
     expect(initial.poses.outer.frame.x).toBe(0.4);
@@ -600,8 +604,8 @@ test('every controller sees unadvanced peers and nested group bounds, independen
     oracle = scene.root;
   for (let tick = 0; tick < 30; tick++) {
     oracle = advanceComposition(oracle, 1 / 60, undefined, a.time);
-    a = advanceSpatialState(root, a);
-    b = advanceSpatialState(reversed, b);
+    a = advanceSpatialState(root, a, 1 / 60);
+    b = advanceSpatialState(reversed, b, 1 / 60);
     expect(a).toEqual(b);
     checkComposition(a, root, oracle);
   }
@@ -655,7 +659,7 @@ test('invalid cursor rejects atomically before any pose/time publication', () =>
     { x: -0.1, y: 0.5 },
     { x: 0.5, y: 1.1 },
   ]) {
-    expect(() => advanceSpatialState(root, before, cursor as WorldCursor)).toThrow(/Motion target/);
+    expect(() => advanceSpatialState(root, before, 1 / 60, cursor as WorldCursor)).toThrow(/Motion target/);
     expect(before).toEqual(saved);
   }
 });
@@ -682,9 +686,11 @@ test('a controller failure after an earlier proposal leaves the committed pose s
   const before = createSpatialState(root),
     saved = structuredClone(before);
   // Both controllers are structurally admitted; b's runtime point is outside its own domain.
-  expect(() => advanceSpatialState(root, before)).toThrow(/requires finite motion state and coordinates/);
+  expect(() => advanceSpatialState(root, before, 1 / 60)).toThrow(
+    /requires finite motion state and coordinates/,
+  );
   expect(before).toEqual(saved);
-  expect(before.tick).toBe(0);
+  expect(before.update).toBe(0);
   expect(before.poses.a.frame.x).toBe(0.3);
 });
 
@@ -709,12 +715,12 @@ test('motionKey preserves actual Wander under topology rename while pose keys re
     b = createSpatialState(renamed),
     c = createSpatialState(different);
   for (let tick = 0; tick < 120; tick++) {
-    a = advanceSpatialState(original, a);
-    b = advanceSpatialState(renamed, b);
-    c = advanceSpatialState(different, c);
+    a = advanceSpatialState(original, a, 1 / 60);
+    b = advanceSpatialState(renamed, b, 1 / 60);
+    c = advanceSpatialState(different, c, 1 / 60);
     expect(a.poses.painted).toEqual(b.poses['painted-1']);
     expect(b.poses).not.toHaveProperty('painted');
-    expect(b.tick).toBe(a.tick);
+    expect(b.update).toBe(a.update);
     expect(b.time).toBe(a.time);
   }
   expect(c.poses['painted-1']).not.toEqual(a.poses.painted);
@@ -746,7 +752,7 @@ test('structural topology reconciliation prunes removed poses and restarts resto
     root = group('root', { x: 0.5, y: 0.5, size: 1, rotation: 0 }, [living]);
   let state = createSpatialState(root);
   for (let tick = 0; tick < 8; tick++) {
-    state = advanceSpatialState(root, state, undefined, living.id);
+    state = advanceSpatialState(root, state, 1 / 60, undefined, living.id);
   }
   const residentSurvivor = state.poses.survivor,
     movedLivingPose: ObjectPose = {
@@ -762,14 +768,14 @@ test('structural topology reconciliation prunes removed poses and restarts resto
     addedIds: ['added-group', 'added-disabled'],
     removedIds: ['removed-group', 'removed-leaf'],
   });
-  expect(edited.tick).toBe(state.tick);
+  expect(edited.update).toBe(state.update);
   expect(edited.time).toBe(state.time);
   expect(edited.poses.survivor).toBe(residentSurvivor);
   expect(edited.poses.living).toBe(movedLivingPose);
   expect(edited.poses).not.toHaveProperty('removed-group');
   expect(edited.poses).not.toHaveProperty('removed-leaf');
-  expect(edited.poses['added-group'].motionEpochTick).toBe(state.tick);
-  expect(edited.poses['added-disabled'].motionEpochTick).toBe(state.tick);
+  expect(edited.poses['added-group'].motionEpochTime).toBe(state.time);
+  expect(edited.poses['added-disabled'].motionEpochTime).toBe(state.time);
   expect(edited.poses['added-disabled'].frame).toEqual(addedLeaf.frame);
   expect(spatialWorldFrames(candidateRoot, edited).get('added-disabled')).toEqual(
     composeCompositionFrames(
@@ -784,14 +790,14 @@ test('structural topology reconciliation prunes removed poses and restarts resto
       addedIds: ['removed-group', 'removed-leaf'],
       removedIds: ['added-group', 'added-disabled'],
     });
-  expect(undone.tick).toBe(state.tick);
+  expect(undone.update).toBe(state.update);
   expect(undone.time).toBe(state.time);
   expect(undone.poses.survivor).toBe(residentSurvivor);
   expect(undone.poses.living).toBe(movedLivingPose);
   expect(undone.poses['removed-group'].frame).toEqual(removedGroup.frame);
   expect(undone.poses['removed-leaf'].frame).toEqual(removedLeaf.frame);
-  expect(undone.poses['removed-group'].motionEpochTick).toBe(state.tick);
-  expect(undone.poses['removed-leaf'].motionEpochTick).toBe(state.tick);
+  expect(undone.poses['removed-group'].motionEpochTime).toBe(state.time);
+  expect(undone.poses['removed-leaf'].motionEpochTime).toBe(state.time);
   expect(undone.poses).not.toHaveProperty('added-group');
   expect(undone.poses).not.toHaveProperty('added-disabled');
   expect(spatialWorldFrames(restoredRoot, undone).get('removed-leaf')).toEqual(
@@ -800,4 +806,54 @@ test('structural topology reconciliation prunes removed poses and restarts resto
       removedLeaf.frame,
     ),
   );
+});
+
+const pacedModes = [
+  'drift',
+  'attract',
+  'repel',
+  'orbit',
+  'collapse',
+  'vortex',
+  'flow',
+  'wander',
+  'turbulent',
+] as const;
+
+/** One simulated second at a pace, stopping on the frame that reaches it. */
+function playOneSecond(root: MotionGroup, paces: readonly number[]) {
+  let state = createSpatialState(root),
+    elapsed = 0;
+  for (const seconds of paces) {
+    if (elapsed >= 1 - 1e-9) {
+      break;
+    }
+    state = advanceSpatialState(root, state, seconds);
+    elapsed += seconds;
+  }
+  return state;
+}
+
+test.each(pacedModes)('%s motion lands in the same place at any frame pace', (mode) => {
+  const leaf = runtimeLeaf('leaf', {
+      frame: { x: 0.43, y: 0.58, size: 0.2, rotation: 0 },
+      motion: { mode },
+      initialVelocity: { x: 0.03, y: -0.02 },
+      orbit: { cx: 0.5, cy: 0.5, rx: 0.12, ry: 0.08, angle: 0.2, phase: 0.4, speed: 1.1 },
+      wander: { cx: 0.5, cy: 0.5, inner: 0.04, outer: 0.2, rate: 0.7 },
+    }),
+    sibling = runtimeLeaf('sibling', { motion: { mode: 'drift' }, initialVelocity: { x: 0.01, y: -0.02 } }),
+    root = runtimeGroup('root', [leaf, sibling], { memberMotion: { mode: 'still' } });
+  const reference = playOneSecond(root, framePaces['60 Hz']);
+  for (const [name, paces] of Object.entries(framePaces)) {
+    const state = playOneSecond(root, paces);
+    expect(state.time, name).toBeCloseTo(1, 6);
+    for (const id of ['leaf', 'sibling']) {
+      const error = Math.hypot(
+        state.poses[id].frame.x - reference.poses[id].frame.x,
+        state.poses[id].frame.y - reference.poses[id].frame.y,
+      );
+      expect(error, `${name} ${id}`).toBeLessThan(TOLERANCE);
+    }
+  }
 });

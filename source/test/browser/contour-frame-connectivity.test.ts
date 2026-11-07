@@ -61,7 +61,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
   ]);
   let state = createSpatialState(recipe.document.root);
   for (let tick = 0; tick < 231; tick++) {
-    state = advanceSpatialState(recipe.document.root, state, undefined, workspace.experiments.living);
+    state = advanceSpatialState(recipe.document.root, state, 1 / 60, undefined, workspace.experiments.living);
   }
   context = await createWebGpuContext();
   const gpu = context.device.gpu,
@@ -104,14 +104,20 @@ test('Charge dance native contour draw range contains only final same-frame MS s
   let root: ReturnType<FieldWebGpu['output']> | undefined;
   for (let iteration = 0; iteration < 16; iteration++) {
     if (iteration) {
-      state = advanceSpatialState(recipe.document.root, state, undefined, workspace.experiments.living);
+      state = advanceSpatialState(
+        recipe.document.root,
+        state,
+        1 / 60,
+        undefined,
+        workspace.experiments.living,
+      );
     }
     const prepared = prepareFieldProgram(program, recipe.document, state, []);
     await evaluator.evaluate(prepareFieldWgsl(prepared));
     root = evaluator.output(program.requests[0].nativeRoot);
     const input = { root, selection: program.requests[0].selection };
     const identity = {
-      generation: { session: 1, document: 1, tick: state.tick },
+      generation: { session: 1, document: 1, update: state.update },
       time: state.time,
       output,
       latticeId: 1,
@@ -212,7 +218,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     JSON.stringify({
       n,
       seed: 2288764886,
-      tick: state.tick,
+      update: state.update,
       time: state.time,
       header: Array.from(args),
       expectedCount: expected.length,

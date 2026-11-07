@@ -7,7 +7,7 @@ import type { FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
 import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session';
 
-const generation: FieldGeneration = { session: 1, document: 1, tick: 1 };
+const generation: FieldGeneration = { session: 1, document: 1, update: 1 };
 const ref: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };
 const descriptor = {
   ref,
@@ -56,7 +56,7 @@ function batch(streamId: number, sequence = 1): FieldSessionRecordingEvent {
   return {
     kind: 'recording-batch',
     stream: { streamId, output: ref, descriptor, latticeId: 5, point: [0.25, 0.5] },
-    observations: [{ sequence, generation, time: sequence, value: sequence }],
+    observations: [{ sequence, fixedStep: true, generation, time: sequence, value: sequence }],
     closed: false,
   };
 }

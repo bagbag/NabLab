@@ -37,6 +37,7 @@ export type SceneDefinition = {
   levelStyle?: 'contrast' | 'strength' | 'thicker';
   /** Hill shading from the field's slope. Absent means off. */
   relief?: boolean;
+  reliefStrength?: number;
   /** Glow around lines and bright color. Absent means off. */
   bloom?: boolean;
   /** A legend of the colors and their values. Absent means off. */

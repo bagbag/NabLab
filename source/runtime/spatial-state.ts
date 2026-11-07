@@ -39,10 +39,11 @@ export type ObjectPose = Readonly<{
   velocity: Readonly<{ x: number; y: number }>;
   orbit?: OrbitPath;
   wander?: WanderRegion;
-  motionEpochTick?: number;
+  motionEpochTime?: number;
 }>;
 export type SpatialRuntimeState = Readonly<{
-  tick: number;
+  /** Advances taken since the scene loaded; identifies a state, where `time` says how far simulated time has run. */
+  update: number;
   time: number;
   poses: Readonly<Record<string, ObjectPose>>;
 }>;
@@ -56,13 +57,13 @@ export type SpatialTopologyChange = Readonly<{
   removedIds: readonly string[];
 }>;
 
-function createObjectPose(node: SpatialObjectBase, motionEpochTick?: number): ObjectPose {
+function createObjectPose(node: SpatialObjectBase, motionEpochTime?: number): ObjectPose {
   return {
     frame: { ...node.frame },
     velocity: { ...node.initialVelocity },
     ...(node.orbit ? { orbit: { ...node.orbit } } : {}),
     ...(node.wander ? { wander: { ...node.wander } } : {}),
-    ...(motionEpochTick === undefined ? {} : { motionEpochTick }),
+    ...(motionEpochTime === undefined ? {} : { motionEpochTime }),
   };
 }
 
@@ -75,7 +76,7 @@ export function createSpatialState(root: MotionGroup): SpatialRuntimeState {
     }
   };
   visit(root);
-  return { tick: 0, time: 0, poses };
+  return { update: 0, time: 0, poses };
 }
 
 function hasSpatialDifference(before: SpatialObjectBase, after: SpatialObjectBase): boolean {
@@ -133,7 +134,7 @@ export function reconcileSpatialEdits(
       throw new Error(`Missing runtime pose '${after.id}'`);
     }
     if (replay === 'restart-affected') {
-      poses[after.id] = createObjectPose(after, state.tick);
+      poses[after.id] = createObjectPose(after, state.time);
       changed = true;
       continue;
     }
@@ -260,7 +261,7 @@ export function reconcileSpatialTopology(
     delete poses[id];
   }
   for (const id of added) {
-    poses[id] = createObjectPose(nodes.get(id)!, state.tick);
+    poses[id] = createObjectPose(nodes.get(id)!, state.time);
   }
   return { ...state, poses };
 }
@@ -285,16 +286,20 @@ export function spatialWorldFrames(
   return result;
 }
 
-/** One fixed scene tick. Select a branch's member controllers by id while retaining
+/** One scene step of `seconds`. Select a branch's member controllers by id while retaining
  * ancestor enablement, inherited motion and pre-tick world frames from the full root.
  * The selected wrapper and outside poses retain identity (e.g. retained Painted).
  */
 export function advanceSpatialState(
   root: MotionGroup,
   state: SpatialRuntimeState,
+  seconds: number,
   cursor?: WorldCursor,
   activeRootId = root.id,
 ): SpatialRuntimeState {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw Error('A scene step must advance a positive, finite time');
+  }
   if (
     cursor !== undefined &&
     (!cursor ||
@@ -378,10 +383,10 @@ export function advanceSpatialState(
         const next = advanceSourceTargets(
           actors,
           [index],
-          1 / 60,
+          seconds,
           motion.mode,
           target,
-          (state.tick - (pose.motionEpochTick ?? 0)) / 60,
+          state.time - (pose.motionEpochTime ?? 0),
           motion.settings,
         )[index];
         const point = compositionTransformPoint(domain, next.x, next.y),
@@ -391,7 +396,7 @@ export function advanceSpatialState(
           velocity,
           ...(next.orbit ? { orbit: transformCompositionOrbit(next.orbit, domain) } : {}),
           ...(next.wander ? { wander: transformCompositionWander(next.wander, domain) } : {}),
-          ...(pose.motionEpochTick === undefined ? {} : { motionEpochTick: pose.motionEpochTick }),
+          ...(pose.motionEpochTime === undefined ? {} : { motionEpochTime: pose.motionEpochTime }),
         };
       }
       if (isGroup(node)) {
@@ -400,5 +405,5 @@ export function advanceSpatialState(
     }
   };
   visit(root, { mode: 'still', settings: defaultMotionSettings }, activeRootId === root.id);
-  return { tick: state.tick + 1, time: (state.tick + 1) / 60, poses };
+  return { update: state.update + 1, time: state.time + seconds, poses };
 }

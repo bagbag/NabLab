@@ -2,12 +2,14 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import type { FieldObjectDefinition } from '../model/field-document';
+import { appendScalarObservation, type ScalarObservation } from '../model/scalar-probes';
 import { FieldSession, type FieldSessionEvent } from '../runtime/field-session';
 import type {
   FieldGpuScalarRecordingCapture,
   FieldGpuScalarRecordingRing,
   FieldWebGpuQueries,
 } from '../runtime/field-webgpu-queries';
+import { framePaces } from './fixtures/frame-paces';
 import { presentationCanvas } from './fixtures/session-host';
 
 const render = vi.hoisted(() => ({
@@ -190,17 +192,17 @@ test('batches more than 512 accepted publications in order and waits only at sat
   render.readStarted = readStarted;
   const start = render.evaluateCount;
   for (let step = 2; step <= 512; step++) {
-    await session.advance(1);
+    await session.advance(1 / 60);
   }
   expect(render.appendCount).toBe(512);
-  const filling = session.advance(1);
+  const filling = session.advance(1 / 60);
   await vi.waitFor(() => expect(render.readCount).toBe(1));
   await filling;
   for (let step = 514; step <= 1024; step++) {
-    await session.advance(1);
+    await session.advance(1 / 60);
   }
   const stagesBeforeBoundedWait = render.evaluateCount,
-    saturated = session.advance(1);
+    saturated = session.advance(1 / 60);
   let settled = false;
   void saturated.then(() => (settled = true));
   await firstReadStarted;
@@ -257,7 +259,7 @@ test('same-time accepted edits retain one stream; point changes and stop close s
     },
   };
   expect(await session.setWorkspace(moved)).toMatchObject({ kind: 'workspace' });
-  await session.advance(1);
+  await session.advance(1 / 60);
   const stopped = { ...moved, probes: { ...moved.probes, recording: false } };
   await session.setWorkspace(stopped);
 
@@ -287,10 +289,10 @@ test('same-time accepted edits retain one stream; point changes and stop close s
 test('map failure emits one recording error and stops successful delivery without rejecting the accepted field', async () => {
   const { session } = await setup();
   for (let step = 2; step <= 512; step++) {
-    await session.advance(1);
+    await session.advance(1 / 60);
   }
   render.readFailure = Error('Injected recording map failure');
-  expect(await session.advance(1)).toMatchObject({ kind: 'commit' });
+  expect(await session.advance(1 / 60)).toMatchObject({ kind: 'commit' });
   await vi.waitFor(() =>
     expect(recordingEvents().some((value) => value.kind === 'recording-error')).toBe(true),
   );
@@ -298,3 +300,71 @@ test('map failure emits one recording error and stops successful delivery withou
   expect(recordingEvents().filter((value) => value.kind === 'recording-batch')).toHaveLength(0);
   expect(render.retireCount).toBe(1);
 }, 30000);
+
+test.each(Object.entries(framePaces))(
+  '%s records 60 samples per simulated second, one per fixed step',
+  async (_name, paces) => {
+    const { session } = await setup();
+    expect(render.appendCount).toBe(1);
+    for (const seconds of paces) {
+      await session.advance(seconds);
+    }
+    expect(Math.abs(render.appendCount - 1 - 120)).toBeLessThanOrEqual(1);
+  },
+);
+
+test('an advance that takes no fixed step records nothing', async () => {
+  const { session } = await setup();
+  await session.advance(1 / 120);
+  expect(render.appendCount).toBe(1);
+  await session.advance(1 / 120);
+  expect(render.appendCount).toBe(2);
+  await session.advance(1 / 120);
+  expect(render.appendCount).toBe(2);
+});
+
+/** The plot's points: what the main side keeps of the recorded samples, in order. */
+async function recordedHistory(session: FieldSession, workspace: ReturnType<typeof recordingWorkspace>) {
+  await session.setWorkspace({ ...workspace, probes: { ...workspace.probes, recording: false } });
+  let history: readonly ScalarObservation[] = [];
+  for (const event of recordingEvents()) {
+    if (event.kind === 'recording-batch') {
+      for (const entry of event.observations) {
+        history = appendScalarObservation(history, entry, !entry.fixedStep);
+      }
+    }
+  }
+  return history;
+}
+function scalarEdit(workspace: ReturnType<typeof recordingWorkspace>, gain: number) {
+  const living = initialMainRecipe().document.root.children.find(
+    (node) => node.id === workspace.experiments.living,
+  );
+  const findScalar = (node: FieldObjectDefinition): FieldObjectDefinition | undefined => {
+    if (node.kind === 'field' && node.producer.kind !== 'painted') {
+      return node;
+    }
+    return node.kind === 'group' ? node.children.map(findScalar).find(Boolean) : undefined;
+  };
+  const target = living?.kind === 'group' ? findScalar(living) : undefined;
+  return [{ kind: 'patch-scalar-values' as const, targets: [target!.id], patch: { gain } }];
+}
+
+test('a paused edit after a zero-step advance replaces the latest point with its own time', async () => {
+  const { session, workspace } = await setup();
+  await session.advance(1 / 60);
+  await session.advance(1 / 120);
+  await session.edit(scalarEdit(workspace, 1.2));
+  const history = await recordedHistory(session, workspace);
+  expect(history.map((entry) => entry.time)).toEqual([0, 0.025]);
+});
+
+test('editing every frame while playing at 120 Hz still records one point per fixed step', async () => {
+  const { session, workspace } = await setup();
+  for (let frame = 0; frame < 240; frame++) {
+    await session.edit(scalarEdit(workspace, 1 + frame / 1000));
+    await session.advance(1 / 120);
+  }
+  const history = await recordedHistory(session, workspace);
+  expect(Math.abs(history.length - 121)).toBeLessThanOrEqual(1);
+});

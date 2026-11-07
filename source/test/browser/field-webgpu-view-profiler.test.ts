@@ -48,7 +48,7 @@ test('actual native view render publishes its own finite surface-stamped GPU spa
   });
   view = await createFieldWebGpuView(context);
   context.profiling.setEnabled(true);
-  const stamp = { generation: { session: 1, document: 1, tick: 1 }, time: 0.5, commandId: 1 },
+  const stamp = { generation: { session: 1, document: 1, update: 1 }, time: 0.5, commandId: 1 },
     result = new Promise<WebGpuProfilerSample>((resolve) => context!.profiling.onSample(resolve));
   context.profiling.setStamp(stamp);
 

@@ -141,7 +141,7 @@ test('coherent orbital scene links a normalized moving superposition and its den
     refs.map((ref) => ({ ref, lattice: squareLattice(16) })),
   );
   const state = (time: number): SpatialRuntimeState => ({
-    tick: Math.round(time * 60),
+    update: Math.round(time * 60),
     time,
     poses: poses(document),
   });

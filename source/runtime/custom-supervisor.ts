@@ -14,7 +14,7 @@ function validTicket(ticket: CustomTicket): boolean {
     Number.isSafeInteger(ticket.id) &&
     ticket.id >= 0 &&
     !!ticket.generation &&
-    [ticket.generation.session, ticket.generation.document, ticket.generation.tick].every(
+    [ticket.generation.session, ticket.generation.document, ticket.generation.update].every(
       (value) => Number.isSafeInteger(value) && value >= 0,
     )
   );
@@ -25,7 +25,7 @@ function sameTicket(a: CustomTicket, b: CustomTicket): boolean {
     a.id === b.id &&
     a.generation.session === b.generation.session &&
     a.generation.document === b.generation.document &&
-    a.generation.tick === b.generation.tick
+    a.generation.update === b.generation.update
   );
 }
 

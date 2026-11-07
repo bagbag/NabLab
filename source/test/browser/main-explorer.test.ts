@@ -222,7 +222,7 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
       accepted.document,
       {
         poses: accepted.commit!.poses,
-        tick: accepted.commit!.generation.tick,
+        update: accepted.commit!.generation.update,
         time: accepted.commit!.time,
       },
       accepted.workspace.experiments.living,
@@ -256,7 +256,7 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
     controller.acceptedView.document,
     {
       poses: controller.acceptedView.commit!.poses,
-      tick: controller.acceptedView.commit!.generation.tick,
+      update: controller.acceptedView.commit!.generation.update,
       time: controller.acceptedView.commit!.time,
     },
     controller.acceptedView.workspace.experiments.living,
@@ -1535,7 +1535,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
       controls &&
       controls.identity.generation.session === publication.generation.session &&
       controls.identity.generation.document === publication.generation.document &&
-      controls.identity.generation.tick === publication.generation.tick
+      controls.identity.generation.update === publication.generation.update
       ? controls
       : undefined;
   };
@@ -1557,7 +1557,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     await expect.poll(() => controller.committed.value?.time).toBeCloseTo(t0 + steppedTicks / 60, 7);
     await applied(controller);
   }
-  expect(controller.committed.value?.time).toBeCloseTo(2, 7);
+  expect(controller.committed.value?.time).toBeCloseTo(t0 + targetTicks / 60, 7);
   expect(controller.error.value).toBe('');
   await expect.poll(() => densityControlsAtCurrentFrame()?.statistics.available).toBe(true);
   const densityStatisticsAtT2 = densityControlsAtCurrentFrame()!.statistics;
@@ -1764,7 +1764,7 @@ test('Living orbit paths follow the Look toggle and accepted committed poses', a
     document: accepted.document,
     spatial: {
       poses: accepted.commit!.poses,
-      tick: accepted.commit!.generation.tick,
+      update: accepted.commit!.generation.update,
       time: accepted.commit!.time,
     },
     experiments: {
@@ -1916,9 +1916,9 @@ test('point and line tools create workspace probes through view coordinates and 
   const recording = host.querySelector<HTMLInputElement>('#field-probe-record')!;
   recording.click();
   await expect.poll(() => controller.acceptedView.workspace.probes.recording).toBe(true);
-  const tickBeforeRecording = controller.committed.value!.generation.tick;
+  const tickBeforeRecording = controller.committed.value!.generation.update;
   namedButton('Step').click();
-  await expect.poll(() => controller.committed.value?.generation.tick).toBeGreaterThan(tickBeforeRecording);
+  await expect.poll(() => controller.committed.value?.generation.update).toBeGreaterThan(tickBeforeRecording);
   // Samples stay in the GPU ring until it fills or the stream closes, so stopping the recording publishes them.
   recording.click();
   await expect.poll(() => controller.acceptedView.workspace.probes.recording).toBe(false);

@@ -172,7 +172,7 @@ test('Auto statistics are the same after pan, zoom, resize and the mode toggle',
   for (const stage of stages) {
     await stage();
     const seen = observations().length;
-    await session.advance(1);
+    await session.advance(1 / 60);
     await expect.poll(() => observations().length).toBeGreaterThan(seen);
     expect(observations().at(-1)!.statistics).toEqual(first.statistics);
   }
@@ -376,14 +376,14 @@ test('recording keeps its samples through a pan: no reset, no extra sample', asy
   };
   for (let tick = 1; tick <= 3; tick++) {
     button('Step').click();
-    await expect.poll(() => controller.committed.value?.generation.tick).toBe(tick);
+    await expect.poll(() => controller.committed.value?.generation.update).toBe(tick);
     await pan(0.07);
     await pan(-0.02);
   }
   host!.querySelector<HTMLInputElement>('#field-probe-record')!.click();
   await expect.poll(() => controller.acceptedView.workspace.probes.recording).toBe(false);
   await expect.poll(() => controller.pointHistory.value.length).toBe(3);
-  expect(controller.pointHistory.value.map(({ generation }) => generation.tick)).toEqual([1, 2, 3]);
+  expect(controller.pointHistory.value.map(({ generation }) => generation.update)).toEqual([1, 2, 3]);
 });
 
 // A recipe saved before the grid followed the view holds Samples and a cell on that square lattice. Its cell

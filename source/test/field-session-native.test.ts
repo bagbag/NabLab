@@ -290,8 +290,8 @@ test('whole-plan observation maps independently while advances continue, retaini
   const spec = observationSpec(initial);
   const observing = initial.session.observe(spec, initial.generation.document);
   await vi.waitFor(() => expect(render.events).toContain('samples-read'));
-  const frame = await initial.session.advance(1);
-  expect(frame.generation.tick).toBe(1);
+  const frame = await initial.session.advance(1 / 60);
+  expect(frame.generation.update).toBe(1);
   await expect(initial.session.observe(spec, initial.generation.document)).rejects.toMatchObject({
     code: 'busy',
   });
@@ -311,7 +311,7 @@ test('whole-plan observation maps independently while advances continue, retaini
     throw Error('Missing samples');
   }
   expect(result.samples).toHaveLength(289);
-  expect((await initial.session.advance(1)).generation.tick).toBe(2);
+  expect((await initial.session.advance(1 / 60)).generation.update).toBe(2);
 });
 
 test('queued observation captures the ordered turn and map errors only reject that observation', async () => {
@@ -321,7 +321,7 @@ test('queued observation captures the ordered turn and map errors only reject th
     release = resolve;
   });
   const spec = observationSpec(initial);
-  const accepted = await initial.session.advance(1);
+  const accepted = await initial.session.advance(1 / 60);
   const frame = initial.session.draw();
   const observing = initial.session.observe(spec, initial.generation.document);
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -333,7 +333,7 @@ test('queued observation captures the ordered turn and map errors only reject th
   await expect(initial.session.observe(spec, initial.generation.document)).rejects.toMatchObject({
     code: 'observation',
   });
-  expect((await initial.session.advance(1)).generation.tick).toBe(2);
+  expect((await initial.session.advance(1 / 60)).generation.update).toBe(2);
 });
 
 test('stale document/lattice/policy observations fail before copying and release observation capacity', async () => {
@@ -391,20 +391,20 @@ test('commands and same-frame view loans continue while one copied controls read
   render.stages.length = 0;
   let last = initial.loaded;
   for (let step = 0; step < 3; step++) {
-    const frame = await initial.session.advance(1);
+    const frame = await initial.session.advance(1 / 60);
     expect(frame.kind).toBe('commit');
     expect(frame.outputs.every((output) => !('summary' in output))).toBe(true);
     expect((await initial.session.draw())?.drawErrors).toEqual([]);
     last = frame;
   }
-  expect(last.generation.tick).toBe(3);
+  expect(last.generation.update).toBe(3);
   expect(render.events.filter((value) => value === 'field-evaluate')).toHaveLength(3);
   expect(render.events).not.toContain('controls-copy');
   for (const staged of render.stages) {
     // Auto is measured on the statistics root (the first), while the view reads its own.
     expect(staged.request.scalarFrame.input.root).toMatchObject({ rootIndex: 0, sampleOffset: 0 });
     expect(staged.root).not.toBe(staged.request.scalarFrame.input.root);
-    expect(staged.request.scalarFrame.identity.generation.tick).toBeGreaterThan(0);
+    expect(staged.request.scalarFrame.identity.generation.update).toBeGreaterThan(0);
   }
   release();
   await vi.waitFor(() => expect(observed('scalar-controls').length).toBeGreaterThan(0));
@@ -412,16 +412,16 @@ test('commands and same-frame view loans continue while one copied controls read
   if (held.kind !== 'scalar-controls') {
     throw Error('Missing held observation');
   }
-  expect(held.observation.identity.generation.tick).toBe(0);
+  expect(held.observation.identity.generation.update).toBe(0);
   // Frames skipped while that read was held are not lost: the latest one is captured once it ends.
   await vi.waitFor(() =>
     expect(
       events.some(
-        (event) => event.kind === 'scalar-controls' && event.observation.identity.generation.tick === 3,
+        (event) => event.kind === 'scalar-controls' && event.observation.identity.generation.update === 3,
       ),
     ).toBe(true),
   );
-  expect((await initial.session.advance(1)).generation.tick).toBe(4);
+  expect((await initial.session.advance(1 / 60)).generation.update).toBe(4);
 });
 
 test('captured controls are delivered without settling or rewinding a pending advance', async () => {
@@ -434,7 +434,7 @@ test('captured controls are delivered without settling or rewinding a pending ad
   render.gate = new Promise<void>((resolve) => {
     releaseDraw = resolve;
   });
-  const frame = await initial.session.advance(1);
+  const frame = await initial.session.advance(1 / 60);
   let settled = false;
   const drawing = initial.session.draw().then((drawn) => {
     settled = true;
@@ -446,11 +446,11 @@ test('captured controls are delivered without settling or rewinding a pending ad
   if (delivered.kind !== 'scalar-controls') {
     throw Error('Missing controls');
   }
-  expect(delivered.observation.identity.generation.tick).toBe(0);
+  expect(delivered.observation.identity.generation.update).toBe(0);
   expect(settled).toBe(false);
   releaseDraw();
   await drawing;
-  expect(frame.generation.tick).toBe(1);
+  expect(frame.generation.update).toBe(1);
   expect((await initial.session.setWorkspace(initial.workspace)).generation).toEqual(frame.generation);
 });
 
@@ -458,7 +458,7 @@ test('controls map failure never rejects or rolls back an accepted field', async
   const initial = await setup();
   await vi.waitFor(() => expect(observed('scalar-controls').length).toBeGreaterThan(0));
   render.controlsError = Error('Injected observation mapping error');
-  const frame = await initial.session.advance(1);
+  const frame = await initial.session.advance(1 / 60);
   expect(frame.kind).toBe('commit');
   await vi.waitFor(() => expect(observed('scalar-controls-error').length).toBeGreaterThan(0));
   const error = observed('scalar-controls-error')[0];
@@ -468,12 +468,12 @@ test('controls map failure never rejects or rolls back an accepted field', async
   expect(error.failure.code).toBe('observation');
   expect(error.identity.generation).toEqual(frame.generation);
   render.controlsError = undefined;
-  expect((await initial.session.advance(1)).generation.tick).toBe(2);
+  expect((await initial.session.advance(1 / 60)).generation.update).toBe(2);
 });
 
 test('camera and Look reuse resident policy; revision-only freeze and unchanged explicit numbers remain distinct', async () => {
   const initial = await setup();
-  await initial.session.advance(1);
+  await initial.session.advance(1 / 60);
   render.queryCalls.length = 0;
   const workspace = { ...initial.workspace, camera: { x: 0.4, y: 0.5, zoom: 1.2 } };
   await initial.session.setWorkspace(workspace);
@@ -513,8 +513,8 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
 
 test('disabled hidden Flow does not block advancing the frozen family state', async () => {
   const initial = await setup(withFlow(false), undefined, true);
-  const next = await initial.session.advance(1);
-  expect(next.generation.tick).toBe(1);
+  const next = await initial.session.advance(1 / 60);
+  expect(next.generation.update).toBe(1);
   expect(next.time).toBeCloseTo(1 / 60, 9);
   expect((await initial.session.draw())?.drawErrors).toEqual([]);
 });
@@ -548,14 +548,14 @@ test('cached analytic preparation follows the actual packed topology when valida
   };
   const initial = await setup(recipe);
   render.stages.length = 0;
-  const first = await initial.session.advance(1);
+  const first = await initial.session.advance(1 / 60);
   await initial.session.draw();
   expect(first.kind).toBe('commit');
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation.params.byteLength).toBe(
     render.preparation.params.byteLength,
   );
   const preparation = render.stages.at(-1)!.request.analyticDisplay.preparation;
-  await initial.session.advance(1);
+  await initial.session.advance(1 / 60);
   await initial.session.draw();
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation).toBe(preparation);
 });
@@ -591,7 +591,7 @@ test('an executing immutable Painted input is uploaded on advance', async () => 
     },
   };
   const initial = await setup(recipe);
-  const next = await initial.session.advance(1);
+  const next = await initial.session.advance(1 / 60);
   expect(next.kind).toBe('commit');
   expect(render.layouts.at(-1)).toMatchObject({
     regions: [expect.objectContaining({ id: retained.id, kind: 'painted' })],

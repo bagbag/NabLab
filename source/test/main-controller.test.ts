@@ -34,7 +34,8 @@ const boundary = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
   document: undefined as FieldDocument | undefined,
   onEvent: undefined as FieldSessionOptions['onEvent'],
-  tick: 0,
+  update: 0,
+  time: 0,
   raster: undefined as ViewRaster | undefined,
   rasterRevision: 0,
   replacements: 0,
@@ -108,8 +109,8 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
 function committed(): FieldSessionCommit {
   return {
     kind: 'commit',
-    generation: { session: 1, document: 1, tick: boundary.tick },
-    time: boundary.tick / 60,
+    generation: { session: 1, document: 1, update: boundary.update },
+    time: boundary.time,
     poses: boundary.poses,
     outputs: outputs(boundary.workspace!),
     diagnostics: {
@@ -130,7 +131,7 @@ function frame(): FieldFrame {
             revision: boundary.rasterRevision,
             raster: boundary.raster,
             camera: boundary.workspace!.camera,
-            generation: { session: 1, document: 1, tick: boundary.tick },
+            generation: { session: 1, document: 1, update: boundary.update },
             output: boundary.workspace!.modes[boundary.workspace!.experiments.active].primary.output,
           },
         ]
@@ -142,6 +143,7 @@ function frame(): FieldFrame {
 
 vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
+    setDisplay() {}
     ready = Promise.resolve({});
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
       boundary.onEvent = options.onEvent;
@@ -184,12 +186,13 @@ vi.mock('../runtime/field-session', () => ({
     async resetRecording() {
       return {
         kind: 'recording-reset' as const,
-        generation: { session: 1, document: 1, tick: 0 },
+        generation: { session: 1, document: 1, update: 0 },
         retiredThroughStreamId: 0,
       };
     }
-    async advance(ticks: number) {
-      boundary.tick += ticks;
+    async advance(seconds: number) {
+      boundary.update++;
+      boundary.time += seconds;
       await boundary.holdAdvance;
       boundary.needsDraw = true;
       return committed();
@@ -325,7 +328,7 @@ let controller: MainController | undefined;
 const frames = (check: () => void) => framesOf(controller!, check);
 const settle = () => settleOf(controller!);
 beforeEach(() => {
-  boundary.tick = 0;
+  boundary.update = boundary.time = 0;
   boundary.needsDraw = false;
   boundary.draws = 0;
   boundary.drawErrors = [];
@@ -409,7 +412,7 @@ function scalarControls(
   const observation: FieldGpuScalarFrameObservation = {
     identity: {
       generation,
-      time: generation.tick / 60,
+      time: generation.update / 60,
       output: output as FieldRef<ScalarSelection>,
       latticeId,
       policyRevision,
@@ -476,38 +479,66 @@ test('FPS counts frames drawn over 2 seconds and reads idle when still; ms/updat
   }
 });
 
-test('a frame clock at the tick rate advances one tick per frame, and speed still sets the rate', async () => {
+test('playing steps by elapsed time: each frame advances its share at any frame pace, and speed scales it', async () => {
   const controller = await setup();
-  // Firefox's frame times at 60 Hz, which sit just under 1/60 s and used to land 0, 2, 1 ticks per frame.
-  const frameMs = [16.66, 16.66, 16.68];
+  // Firefox's frame times at 60 Hz sit just under 1/60 s; a 120 Hz display halves them.
+  const paces = [
+    [16.66, 16.66, 16.68],
+    [8.33, 8.33, 8.34],
+  ];
   let now = 1000;
   await tick(now);
   controller.handle({ kind: 'playing', value: true });
   controller.handle({ kind: 'speed', value: 1 });
   await tick(now);
-  const perFrame: number[] = [];
-  for (let frame = 0; frame < 30; frame++) {
-    const before = boundary.tick;
-    now += frameMs[frame % 3];
-    await tick(now);
-    perFrame.push(boundary.tick - before);
+  for (const frameMs of paces) {
+    const start = boundary.time,
+      updates = boundary.update;
+    let wall = 0;
+    for (let frame = 0; frame < 120; frame++) {
+      now += frameMs[frame % 3];
+      wall += frameMs[frame % 3];
+      await tick(now);
+    }
+    expect(boundary.update - updates).toBe(120);
+    expect(boundary.time - start).toBeCloseTo(wall / 1000, 9);
   }
-  expect(perFrame).toEqual(Array.from({ length: 30 }, () => 1));
 
   controller.handle({ kind: 'speed', value: 0.5 });
-  const before = boundary.tick;
+  const start = boundary.time;
   for (let frame = 0; frame < 120; frame++) {
-    now += frameMs[frame % 3];
+    now += 16.67;
     await tick(now);
   }
-  expect(Math.abs(boundary.tick - before - 60)).toBeLessThanOrEqual(1);
+  expect(boundary.time - start).toBeCloseTo((120 * 16.67) / 2000, 9);
+});
+
+test('a stalled frame slips: playing owes at most 0.1 s, and Step owes 1/60 s while paused', async () => {
+  const controller = await setup();
+  await tick(1000);
+  controller.handle({ kind: 'playing', value: true });
+  await tick(1000);
+  const start = boundary.time;
+  await tick(6000);
+  expect(boundary.time - start).toBeCloseTo(0.1, 9);
+  controller.handle({ kind: 'playing', value: false });
+  const paused = boundary.time,
+    updates = boundary.update;
+  await tick(7000);
+  expect(boundary.update).toBe(updates);
+  controller.handle({ kind: 'step' });
+  await tick(7016);
+  expect(boundary.update).toBe(updates + 1);
+  expect(boundary.time - paused).toBeCloseTo(1 / 60, 9);
+  await tick(7033);
+  expect(boundary.update).toBe(updates + 1);
 });
 
 test('retained inspected cell refreshes after a field step', async () => {
   const controller = await setup();
   controller.inspectCell([0, 0]);
   await idle();
-  expect(controller.cell.value?.generation.tick).toBe(0);
+  expect(controller.cell.value?.generation.update).toBe(0);
   controller.handle({ kind: 'step' });
   await idle();
   expect(controller.cell.value?.generation).toEqual(controller.committed.value?.generation);
@@ -946,7 +977,7 @@ test('a delayed scalar-control capture from an earlier accepted tick remains eli
   const capturedGeneration = controller.committed.value!.generation;
   controller.handle({ kind: 'step' });
   await idle();
-  expect(controller.committed.value!.generation.tick).toBeGreaterThan(capturedGeneration.tick);
+  expect(controller.committed.value!.generation.update).toBeGreaterThan(capturedGeneration.update);
 
   scalarControls(
     output,
@@ -2652,7 +2683,7 @@ test('Undo of an added selected source and Redo of a removal leave no dead selec
 
 test('accepted structural edits add a source, add a group with a child, and restore exact subtree history', async () => {
   const main = await setup();
-  const tick = main.committed.value!.generation.tick;
+  const tick = main.committed.value!.generation.update;
   let release!: () => void;
   boundary.holdEdit = new Promise<void>((resolve) => {
     release = resolve;
@@ -2664,7 +2695,7 @@ test('accepted structural edits add a source, add a group with a child, and rest
   const sourceCommit = await firstSource;
   await secondSource;
   boundary.holdEdit = undefined;
-  expect(sourceCommit.generation.tick).toBe(tick);
+  expect(sourceCommit.generation.update).toBe(tick);
   const source = objectById(main.document.value.root, 'source-1');
   expect(objectById(main.document.value.root, 'source-2')).toBeDefined();
   expect(source).toMatchObject({ kind: 'field', producer: { kind: 'influence', formula: 'blob' } });
@@ -2688,11 +2719,11 @@ test('accepted structural edits add a source, add a group with a child, and rest
   await main.removeSelection();
   expect(objectById(main.document.value.root, group!.id)).toBeUndefined();
   expect(main.workspace.value.selection).toEqual([]);
-  expect(main.committed.value!.generation.tick).toBe(tick);
+  expect(main.committed.value!.generation.update).toBe(tick);
   main.undo();
   await idle();
   expect(objectById(main.document.value.root, group!.id)).toEqual(originalSubtree);
-  expect(main.committed.value!.generation.tick).toBe(tick);
+  expect(main.committed.value!.generation.update).toBe(tick);
   main.redo();
   await idle();
   expect(objectById(main.document.value.root, group!.id)).toBeUndefined();

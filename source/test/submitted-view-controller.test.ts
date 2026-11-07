@@ -13,7 +13,8 @@ import { frames as framesOf, settle as settleOf } from './fixtures/frame-pump';
 
 const wire = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
-  tick: 0,
+  update: 0,
+  time: 0,
   submit: true,
   onEvent: undefined as FieldSessionOptions['onEvent'],
   raster: { cssWidth: 240.5, cssHeight: 160.25, width: 301, height: 200 } as ViewRaster,
@@ -29,7 +30,7 @@ function view(
     revision: 0,
     raster,
     camera: workspace.camera,
-    generation: { session: 1, document: 1, tick: wire.tick },
+    generation: { session: 1, document: 1, update: wire.update },
     output: workspace.modes[workspace.experiments.active].primary.output,
   };
 }
@@ -37,8 +38,8 @@ function publication(): FieldSessionCommit {
   const ref = wire.workspace!.modes[wire.workspace!.experiments.active].primary.output;
   return {
     kind: 'commit',
-    generation: { session: 1, document: 1, tick: wire.tick },
-    time: wire.tick / 60,
+    generation: { session: 1, document: 1, update: wire.update },
+    time: wire.time,
     outputs: [
       {
         descriptor: {
@@ -65,6 +66,7 @@ function publication(): FieldSessionCommit {
 }
 vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
+    setDisplay() {}
     ready = Promise.resolve({});
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
       wire.onEvent = options.onEvent;
@@ -77,8 +79,9 @@ vi.mock('../runtime/field-session', () => ({
       wire.workspace = workspace;
       return { ...publication(), kind: 'workspace' };
     }
-    async advance(ticks: number) {
-      wire.tick += ticks;
+    async advance(seconds: number) {
+      wire.update++;
+      wire.time += seconds;
       return publication();
     }
     resizeView() {}
@@ -104,7 +107,7 @@ const frames = (check: () => void) => framesOf(controller!, check);
 const settle = () => settleOf(controller!);
 beforeEach(() => {
   wire.workspace = undefined;
-  wire.tick = 0;
+  wire.update = wire.time = 0;
   wire.submit = true;
   wire.onEvent = undefined;
   wire.comparison = undefined;
@@ -141,8 +144,8 @@ test('the presented scene follows the committed field within the pass that accep
   const prior = c.presentedScene('primary')!;
   c.handle({ kind: 'step' });
   await settle();
-  expect(c.committed.value?.generation.tick).toBe(1);
-  expect(prior.commit.generation.tick).toBe(0);
+  expect(c.committed.value?.generation.update).toBe(1);
+  expect(prior.commit.generation.update).toBe(0);
   expect(c.presentedScene('primary')!.commit.generation).toEqual(c.committed.value!.generation);
   expect(c.presentedScene('primary')!.submitted.generation).toEqual(c.committed.value!.generation);
 });
@@ -155,7 +158,7 @@ test('a failed draw keeps the old presented scene and camera until a frame draws
   c.setWorkspace({ ...c.workspace.value, camera: { ...c.workspace.value.camera, x: 0.7 } });
   await settle();
   c.handle({ kind: 'step' });
-  await frames(() => expect(c.committed.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.committed.value?.generation.update).toBe(1));
   await settle();
   expect(c.presentedScene('primary')).toBe(prior);
   expect(c.presentedScene('primary')!.view.camera.x).toBe(0.5);

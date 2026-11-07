@@ -5,7 +5,7 @@ import { test } from 'vite-plus/test';
 import { createCustomInputProcessor } from '../runtime/custom-input.ts';
 import { sparseArray } from './fixtures/sparse-array.ts';
 
-const generation = { session: 1, document: 2, tick: 3 };
+const generation = { session: 1, document: 2, update: 3 };
 const input = (overrides = {}) => ({
   id: 'custom',
   code: '(x,y,t,s)=>x+2*y+t+s',

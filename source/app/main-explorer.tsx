@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 
+import type { DisplayStorage } from '../display';
 import { createLook, type FieldView } from '../looks';
 import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
@@ -14,6 +15,7 @@ import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
 import { ColorScale } from './color-scale';
 import { check } from './control-fields';
+import { DisplayControls } from './display-controls';
 import { useExplorerHotkeys } from './explorer-hotkeys';
 import { ExplorerShell, SceneTitle, useToast, XRayEngineSection, type DrawerTab } from './explorer-shell';
 import { FieldPanel } from './field-panel';
@@ -194,7 +196,7 @@ function MainExplorer({
     const displayedLook = displayedWorkspace.modes.living.look;
     const spatial = {
       poses: displayedCommit.poses,
-      tick: displayedCommit.generation.tick,
+      update: displayedCommit.generation.update,
       time: displayedCommit.time,
     };
     if (workspace.tool === 'edit') {
@@ -455,7 +457,19 @@ function MainExplorer({
         </>
       ),
     },
-    { id: 'look', label: 'Look', content: <LookPanel {...panelProps} /> },
+    {
+      id: 'look',
+      label: 'Look',
+      content: (
+        <>
+          <LookPanel {...panelProps} />
+          <DisplayControls
+            display={controller.display.value}
+            onChange={(display) => controller.setDisplay(display)}
+          />
+        </>
+      ),
+    },
     { id: 'layers', label: 'Layers', content: <LayersPanel {...panelProps} /> },
     { id: 'motion', label: 'Motion', content: <MotionPanel {...panelProps} /> },
     {
@@ -552,6 +566,7 @@ function MainExplorer({
             />
             <RuntimeDiagnostics
               value={commit?.diagnostics}
+              output={controller.output.value}
               drawMs={controller.drawMs.value}
               readback={controller.lastReadback.value}
               gpu={{
@@ -671,11 +686,15 @@ function MainExplorer({
 }
 
 /** The eventual index entry uses this mount; integration tests exercise the same controller and UI. */
-export function mountMainExplorer(element: HTMLElement, initial?: ReturnType<typeof initialMainRecipe>) {
+export function mountMainExplorer(
+  element: HTMLElement,
+  initial?: ReturnType<typeof initialMainRecipe>,
+  displayStorage?: DisplayStorage,
+) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 320;
   canvas.setAttribute('aria-label', 'Rendered field');
-  const controller = new MainController(canvas, initial ?? initialMainRecipe());
+  const controller = new MainController(canvas, initial ?? initialMainRecipe(), displayStorage);
   render(
     <MainExplorer controller={controller} canvas={canvas} locationNavigation={initial === undefined} />,
     element,

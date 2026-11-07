@@ -285,7 +285,7 @@ test('resident scalar frame admits classic geometry without CPU extrema and keys
       statistics: { size: FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes } as GPUBuffer,
       revision: 7,
       identity: {
-        generation: { session: 1, document: 1, tick: 2 },
+        generation: { session: 1, document: 1, update: 2 },
         time: 1 / 30,
         output,
         latticeId: 1,

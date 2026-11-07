@@ -41,8 +41,8 @@ test('actual session records accepted GPU publications and drains them when stop
   const loaded = await session.replace(recipe.document, recipe.workspace, false);
   expect(loaded.kind).toBe('commit');
 
-  const first = await session.advance(),
-    second = await session.advance();
+  const first = await session.advance(1 / 60),
+    second = await session.advance(1 / 60);
   expect(first.kind).toBe('commit');
   expect(second.kind).toBe('commit');
   if (first.kind !== 'commit' || second.kind !== 'commit') {
@@ -59,7 +59,7 @@ test('actual session records accepted GPU publications and drains them when stop
     event.kind === 'recording-batch' ? event.observations : [],
   );
   expect(observations.map((entry) => entry.sequence)).toEqual([1, 2, 3]);
-  expect(observations.map((entry) => entry.generation.tick)).toEqual([0, 1, 2]);
+  expect(observations.map((entry) => entry.generation.update)).toEqual([0, 1, 2]);
   expect(observations.map((entry) => entry.time)).toEqual([0, first.time, second.time]);
   expect(streamEvents.some((event) => event.closed && event.observations.length === 0)).toBe(true);
   expect(observations.every((entry) => entry.value === null || Number.isFinite(entry.value))).toBe(true);

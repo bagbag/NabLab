@@ -69,7 +69,7 @@ test('projects committed nested rotated/scaled leaf centers through the canonica
   ]);
   const committed = {
     ...state,
-    tick: 30,
+    update: 30,
     time: 0.5,
     poses: {
       ...state.poses,

@@ -14,7 +14,7 @@ afterEach(() => {
   }
 });
 
-const generation = { session: 2, document: 3, tick: 8 } as const;
+const generation = { session: 2, document: 3, update: 8 } as const;
 const probes: ProbeWorkspace = {
   point: {
     output: {
@@ -40,8 +40,8 @@ function baseProps(overrides: Partial<FieldProbePanelProps> = {}): FieldProbePan
     pointReading: point,
     lineReading: { time: 4, generation, values: [0, 0.5, null, 1, 0.25] },
     pointHistory: [
-      { time: 1, value: 0, generation: { ...generation, tick: 1 } },
-      { time: 2, value: null, generation: { ...generation, tick: 2 } },
+      { time: 1, value: 0, generation: { ...generation, update: 1 } },
+      { time: 2, value: null, generation: { ...generation, update: 2 } },
       { time: 4, value: 1, generation },
     ],
     currentGeneration: generation,
@@ -73,8 +73,8 @@ test('shows explicit typed projections, current and stale committed readings, an
   const ui = mount(baseProps());
   expect(host!.textContent).toContain('amplitude projected at 1.25 rad');
   expect(host!.textContent).toContain('velocity magnitude');
-  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value 0.00 · 4.00 s · tick 8');
-  expect(ui.element('#field-probe-line-reading').textContent).toContain('4.00 s · tick 8');
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value 0.00 · 4.00 s');
+  expect(ui.element('#field-probe-line-reading').textContent).toContain('4.00 s');
   const line = ui.element<SVGSVGElement>('#field-probe-line-profile');
   expect(line.dataset.gaps).toBe('1');
   expect(line.querySelectorAll('polyline')).toHaveLength(2);
@@ -84,7 +84,7 @@ test('shows explicit typed projections, current and stale committed readings, an
   expect(ui.element<HTMLInputElement>('#field-probe-record').checked).toBe(true);
   expect(ui.element('#field-probe-point-reading').textContent).not.toContain('earlier field');
 
-  ui.update(baseProps({ currentGeneration: { ...generation, tick: 9 } }));
+  ui.update(baseProps({ currentGeneration: { ...generation, update: 9 } }));
   expect(ui.element('#field-probe-point-reading').textContent).toContain('earlier field');
 });
 
@@ -143,10 +143,10 @@ test('marks the current field unavailable when a reading cannot be compared to a
 test('formats a captured unavailable point with its capture stamp and distinguishes no capture', () => {
   const ui = mount(
     baseProps({
-      pointReading: { time: 5, value: null, generation: { ...generation, tick: 9 } },
+      pointReading: { time: 5, value: null, generation: { ...generation, update: 9 } },
     }),
   );
-  expect(ui.element('#field-probe-point-reading').textContent).toContain('Unavailable · 5.00 s · tick 9');
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('Unavailable · 5.00 s');
   expect(ui.element<HTMLOutputElement>('#field-probe-point-reading').dataset.value).toBeUndefined();
   expect(ui.element('#field-probe-point-reading').textContent).not.toContain('Value ');
 
@@ -211,7 +211,7 @@ test('labels unconfigured scalar types without inventing readings and exposes al
     }),
   );
   expect(host!.textContent).toContain('density');
-  expect(ui.element('#field-probe-line-reading').textContent).toContain('2.00 s · tick 8');
+  expect(ui.element('#field-probe-line-reading').textContent).toContain('2.00 s');
   expect(ui.element<SVGSVGElement>('#field-probe-line-profile').dataset.gaps).toBe('2');
   expect(host!.textContent).toContain('No valid samples');
   ui.update(baseProps({ probes: noPoint, pointReading: null, lineReading: null, pointHistory: [] }));

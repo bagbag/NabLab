@@ -160,6 +160,19 @@ test('level spacing and line style are optional, and every choice validates and 
   }
 });
 
+test('relief strength is optional, and its range ends validate and survive a copy', () => {
+  expect(look().reliefStrength).toBeUndefined();
+  for (const reliefStrength of [0, 0.25, 2]) {
+    const chosen = { ...look(), reliefStrength };
+    const state = defaultMainWorkspace(
+      { painted: 'p', living: 'l', scalarAggregate: 's' },
+      { painted: chosen, living: chosen },
+    );
+    expect(() => validateMainWorkspace(state)).not.toThrow();
+    expect(copyMainWorkspace(state).modes.living.look.reliefStrength).toBe(reliefStrength);
+  }
+});
+
 test('nullable scalar aggregate requires an explicit Living binding and only scalar outputs get policies', () => {
   const looks = { painted: look(), living: look() },
     experiments = { painted: 'p', living: 'l', scalarAggregate: null } as const;
@@ -447,6 +460,12 @@ test('reject malformed port shapes, mismatched presentations and malformed works
     },
     (c) => {
       c.modes.painted.look.levelStyle = 'bold';
+    },
+    (c) => {
+      c.modes.painted.look.reliefStrength = 2.5;
+    },
+    (c) => {
+      c.modes.painted.look.reliefStrength = -0.1;
     },
     (c) => {
       c.modes.painted.look.fixedColorBounds = { min: 0, max: 0 };

@@ -1,4 +1,5 @@
 import type { FieldSessionDiagnostics, FieldSessionWorkerTimings } from '../runtime/field-session';
+import type { OutputReport } from '../runtime/webgpu-context';
 import type { WebGpuProfilerSample } from '../runtime/webgpu-profiler';
 import { formatSampleValue } from '../visuals';
 
@@ -47,13 +48,26 @@ function passName(label: string): string {
   return label;
 }
 
+/** What the canvas is configured as. It does not claim the display shows HDR; only a person on one can judge that. */
+export function describeOutput(output: OutputReport): string {
+  const config = `${output.format} · ${output.colorSpace === 'srgb' ? 'sRGB' : 'display-p3'} · ${output.toneMapping} tone mapping`;
+  return output.requested === 'sdr'
+    ? `Output SDR · ${config}`
+    : output.unavailable
+      ? `Output HDR unavailable, this browser rejects a float16 canvas · ${config}`
+      : `Output HDR configured · ${config}`;
+}
+
 export function RuntimeDiagnostics({
   value,
   drawMs,
   readback,
   gpu,
+  output,
 }: {
   value: FieldSessionDiagnostics | undefined;
+  /** How the canvas is configured, from the session's output events. */
+  output?: OutputReport;
   /** The latest drawn frame's draw time; frames, not updates, carry it. */
   drawMs?: number | null;
   readback?: Readonly<{ kind: string; milliseconds: number; time: number }> | null;
@@ -94,6 +108,11 @@ export function RuntimeDiagnostics({
             ))}
           </dl>
         </>
+      )}
+      {output && (
+        <span class='runtime-diagnostics-gpu' role='status' aria-label='Output configuration'>
+          {describeOutput(output)}
+        </span>
       )}
       {!gpu && value?.gpuMs === undefined ? (
         <span class='runtime-diagnostics-gpu'>GPU time not captured</span>

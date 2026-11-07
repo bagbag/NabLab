@@ -9,6 +9,7 @@ import {
   transformCompositionWander,
   type CompositionFrame,
 } from '../composition';
+import { displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
 import { analysisLattice } from '../model/analysis-lattice';
 import {
@@ -91,6 +92,7 @@ import {
   type FieldWebGpuView,
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
+import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import { createFlowWebGpu, type FlowWebGpu } from './flow-webgpu';
 import {
   advanceSpatialState,
@@ -103,7 +105,15 @@ import {
   type MotionGroup,
   type WorldCursor,
 } from './spatial-state';
-import { createWebGpuContext, WebGpuUnavailableError, type WebGpuContext } from './webgpu-context';
+import {
+  configureOutput,
+  createWebGpuContext,
+  readDisplay,
+  resolveOutput,
+  WebGpuUnavailableError,
+  type OutputReport,
+  type WebGpuContext,
+} from './webgpu-context';
 import type { WebGpuProfilerSample } from './webgpu-profiler';
 
 /** Exact code-version capability used only to replay an accepted history entry. */
@@ -240,6 +250,8 @@ export type FieldSessionRecordingObservation = Readonly<{
   sequence: number;
   generation: FieldGeneration;
   time: number;
+  /** A fixed step adds a point; any other sample replaces the latest one. */
+  fixedStep: boolean;
   value: number | null;
 }>;
 export type FieldSessionRecordingBatchEvent = Readonly<{
@@ -308,7 +320,7 @@ type FieldSessionCommand =
       /** Undo or Redo: the Auto policy snaps to the restored field so the picture matches the earlier one. */
       history?: true;
     }>
-  | Readonly<{ kind: 'advance'; ticks: number; cursor?: WorldCursor }>
+  | Readonly<{ kind: 'advance'; seconds: number; cursor?: WorldCursor }>
   | Readonly<{
       kind: 'workspace';
       workspace: MainWorkspace;
@@ -318,6 +330,8 @@ type FieldSessionCommand =
 type CommandResult = FieldSessionCommit | FieldSessionWorkspaceResult | FieldSessionRecordingResetResult;
 
 export type FieldSessionEvent =
+  /** The canvas configuration the views draw into. Configured HDR does not prove the display shows HDR. */
+  | Readonly<{ kind: 'output'; output: OutputReport }>
   | Readonly<{ kind: 'gpu-timing'; sample: FieldSessionGpuTimingSample }>
   | FieldSessionRecordingEvent
   | Readonly<{
@@ -349,6 +363,7 @@ export class FieldSessionError extends Error {
 type Surface = {
   canvas: HTMLCanvasElement;
   presentation: GPUCanvasContext;
+  output: OutputReport;
   renderer: FieldWebGpuView;
   raster: ViewRaster;
   revision: number;
@@ -367,11 +382,15 @@ type DormantPolicy = {
   wallAt: number;
   update?: FieldScalarPolicyUpdate;
 };
+/** The most fixed steps one Flow advance takes, which flow-webgpu admits. */
+const maxFlowSteps = 6;
 type Scene = {
   document: FieldDocument;
   index: ReadonlyMap<string, FieldObjectDefinition>;
   workspace: MainWorkspace;
   state: SpatialRuntimeState;
+  /** Fixed steps of simulated time owed to Flow and recording; the whole ones were taken. */
+  owedSteps: number;
   program: OrderedFieldProgram;
   nativeRoots: ReadonlyMap<string, number>;
   analyticDisplays: ReadonlyMap<number, NativeAnalyticDisplayPreparation>;
@@ -948,6 +967,7 @@ type MutableWorkerTimings = {
 function addWorkerTiming(timings: MutableWorkerTimings, phase: WorkerTimingPhase, started: number) {
   timings[phase] = (timings[phase] ?? 0) + performance.now() - started;
 }
+const outputKey = (output: OutputReport) => `${output.format}/${output.colorSpace}/${output.toneMapping}`;
 function presentationTarget(surface: Surface, raster: ViewRaster) {
   if (surface.canvas.width !== raster.width) {
     surface.canvas.width = raster.width;
@@ -999,7 +1019,7 @@ export type FieldSessionApi = {
     workspace: MainWorkspace,
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
   ): Promise<FieldSessionWorkspaceResult>;
-  advance(ticks?: number, cursor?: WorldCursor): Promise<FieldSessionCommit>;
+  advance(seconds: number, cursor?: WorldCursor): Promise<FieldSessionCommit>;
   resetRecording(): Promise<FieldSessionRecordingResetResult>;
   /** Draws every visible surface if anything changed since the last draw; undefined when nothing did. */
   draw(): Promise<FieldFrame | undefined>;
@@ -1011,6 +1031,8 @@ export type FieldSessionApi = {
   /** A hidden surface keeps its attachment and raster but is not planned, so it costs no GPU time. */
   setViewVisible(surface: FieldSurfaceId, visible: boolean): void;
   setProfiling(enabled: boolean): void;
+  /** The app's display setting. HDR output follows it; SDR output ignores the headroom. */
+  setDisplay(display: DisplaySettings): void;
   dispose(): void;
 };
 /**
@@ -1060,6 +1082,9 @@ export class FieldSession implements FieldSessionApi {
   setProfiling(...args: Parameters<FieldSessionApi['setProfiling']>) {
     this.instance.setProfiling(...args);
   }
+  setDisplay(...args: Parameters<FieldSessionApi['setDisplay']>) {
+    this.instance.setDisplay(...args);
+  }
   dispose() {
     this.instance.dispose();
   }
@@ -1070,6 +1095,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let disposed = false,
     shutdownError: Error | undefined,
     profilingEnabled = false,
+    appDisplay: DisplaySettings = displayDefaults,
+    announced: OutputReport | undefined,
     needsDraw = false,
     sequence = 0,
     latticeSequence = 0,
@@ -1078,7 +1105,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     evaluator: FieldWebGpu | undefined,
     queries: FieldWebGpuQueries | undefined;
   let inputs: ReturnType<typeof createFieldWebGpuInputs> | undefined, scene: Scene | undefined;
-  let generation: FieldGeneration = { session, document: 0, tick: 0 };
+  let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>(),
     flows = new Map<string, FlowWebGpu>();
   /** Raster, revision and visibility asked for a surface, kept so an ask made before it attaches still applies. */
@@ -1508,6 +1535,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               sequence: entry.sequence,
               generation: Object.freeze({ ...entry.generation }),
               time: entry.time,
+              fixedStep: entry.fixedStep,
               value,
             });
           });
@@ -1548,7 +1576,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   async function appendRecordingSample(
     current: Scene,
     sampleGeneration: FieldGeneration,
-    commandId?: number,
+    commandId: number | undefined,
+    fixedStep: boolean,
   ): Promise<void> {
     const stream = activeRecording;
     if (!stream || stream.failed || stream.closed) {
@@ -1567,6 +1596,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       sequence: ++stream.sequence,
       generation: Object.freeze({ ...sampleGeneration }),
       time: current.state.time,
+      fixedStep,
     });
     try {
       setGpuTimingStamp(sampleGeneration, current.state.time, commandId);
@@ -1862,6 +1892,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(policy ? { scalarPolicy: policy } : {}),
       colorBounds,
       dither: true,
+      headroom: appDisplay.headroom,
       simulationTime: current.state.time,
       ...(binding.kind === 'phase-density' ? { phaseDensityBounds: binding.densityBounds } : {}),
       ...(binding.kind === 'velocity'
@@ -1925,6 +1956,38 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       packedInputBytes: prepared.inputBufferByteLength,
     };
   }
+  /** What the canvases should be, from the app's display setting, this browser and what the display reports now. */
+  function wantedOutput(): OutputReport {
+    return resolveOutput(
+      appDisplay.hdr,
+      context!.capabilities.canvasFormat,
+      context!.capabilities.float16Canvas,
+      readDisplay(),
+    );
+  }
+  /** Says what the canvases are, once per change, so a paused scene shows it too. */
+  function announce(output: OutputReport) {
+    if (JSON.stringify(output) !== JSON.stringify(announced)) {
+      announced = output;
+      emit({ kind: 'output', output });
+    }
+  }
+  /** Reconfigures the canvas and swaps the view's pipelines when the wanted output changed (switch or display). */
+  async function followOutput(surface: Surface) {
+    const wanted = wantedOutput();
+    announce(wanted);
+    if (outputKey(wanted) !== outputKey(surface.output)) {
+      const renderer = await createFieldWebGpuView(context!, wanted);
+      if (disposed) {
+        renderer.dispose();
+        return;
+      }
+      configureOutput(surface.presentation, context!.device.gpu, wanted);
+      surface.renderer.dispose();
+      surface.renderer = renderer;
+    }
+    surface.output = wanted;
+  }
   async function renderViews(): Promise<FieldDrawError[]> {
     if (!scene || disposed) {
       return [];
@@ -1941,6 +2004,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     for (const [id, surface] of surfaces) {
       try {
+        await followOutput(surface);
         const plan = planView(scene, id, surface);
         if (plan) {
           await surface.renderer.render(plan.root, plan.request, () =>
@@ -2137,27 +2201,40 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           diagnostics: diagnostics(started, timings),
         };
       }
-      const ticks = new Map<string, { frame: CompositionFrame }[]>();
+      // One scene step covers the elapsed time. Flow and recording step in fixed slices of it, so an advance
+      // owes zero, one or several of them, each Flow step holding the pre-update frame (the only pose there is).
+      const flowSteps = new Map<string, { frame: CompositionFrame }[]>();
+      let owedSteps = command.kind === 'replace' ? 0 : scene!.owedSteps,
+        stepsTaken = 0;
       if (command.kind === 'advance') {
         if (workspace.experiments.active === 'painted') {
           throw new FieldSessionError('capability', 'Painted does not advance the simulation clock');
         }
-        for (let tick = 0; tick < command.ticks; tick++) {
-          const frames = spatialWorldFrames(document.root, state);
-          for (const node of index.values()) {
-            if (node.kind === 'vector-field') {
-              const list = ticks.get(node.id) ?? [];
-              list.push({ frame: frames.get(node.id)! });
-              ticks.set(node.id, list);
-            }
+        const owed = owedSteps + command.seconds * fixedStepsPerSecond;
+        stepsTaken = Math.min(maxFlowSteps, takeFixedSteps(owed));
+        // A stall past the cap drops its steps rather than running them all in one frame.
+        owedSteps = Math.min(owed - stepsTaken, 1);
+        const frames = spatialWorldFrames(document.root, state);
+        for (const node of index.values()) {
+          if (node.kind === 'vector-field') {
+            flowSteps.set(
+              node.id,
+              Array.from({ length: stepsTaken }, () => ({ frame: frames.get(node.id)! })),
+            );
           }
-          state = advanceSpatialState(document.root, state, command.cursor, workspace.experiments.living);
         }
+        state = advanceSpatialState(
+          document.root,
+          state,
+          command.seconds,
+          command.cursor,
+          workspace.experiments.living,
+        );
       }
       const target: FieldGeneration = {
         session,
         document: generation.document + (command.kind === 'edit' || command.kind === 'replace' ? 1 : 0),
-        tick: state.tick,
+        update: state.update,
       };
       setGpuTimingStamp(target, state.time, id);
       const permissions = new Map(command.kind === 'replace' ? [] : scene!.customPermissions);
@@ -2295,8 +2372,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             await adapter.reset(setup);
           } else if (command.kind === 'advance') {
             // A disabled Flow holds no moving state; its frame is resupplied by the next edit.
-            if (enabled) {
-              await adapter.advance({ ticks: ticks.get(flowId)! });
+            if (enabled && stepsTaken > 0) {
+              await adapter.advance({ ticks: flowSteps.get(flowId)! });
             }
           } else if (flowResetRequired(previous.metadata().definition, node)) {
             await adapter.reset(setup);
@@ -2398,6 +2475,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         index,
         workspace,
         state,
+        owedSteps,
         program,
         nativeRoots,
         analyticDisplays,
@@ -2425,7 +2503,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       scene = nextScene;
       generation = target;
       await reconcileRecording(scene, command.kind === 'replace');
-      await appendRecordingSample(scene, generation, id);
+      // Only a fixed step adds a point. An advance without one records nothing; any other command records the field it
+      // changed, flagged so the main side replaces the latest point with it.
+      if (command.kind !== 'advance' || stepsTaken > 0) {
+        await appendRecordingSample(scene, generation, id, stepsTaken > 0);
+      }
       for (const adapter of retiredFlows) {
         adapter.dispose();
       }
@@ -2466,13 +2548,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (!presentation) {
       throw Error('WebGPU presentation is unavailable');
     }
-    presentation.configure({
-      device: context!.device.gpu,
-      format: context!.capabilities.canvasFormat,
-      alphaMode: 'opaque',
-      usage: 0x10,
-    });
-    const renderer = await createFieldWebGpuView(context!);
+    const output = wantedOutput();
+    announce(output);
+    configureOutput(presentation, context!.device.gpu, output);
+    const renderer = await createFieldWebGpuView(context!, output);
     if (disposed) {
       renderer.dispose();
       presentation.unconfigure();
@@ -2482,6 +2561,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     surfaces.set(id, {
       canvas: target,
       presentation,
+      output,
       renderer,
       raster: intent?.raster ?? {
         cssWidth: Math.max(1, target.width),
@@ -2785,7 +2865,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         workspace,
         ...(policyUpdates?.length ? { policyUpdates } : {}),
       }),
-    advance: (ticks = 1, cursor) => submit({ kind: 'advance', ticks, ...(cursor ? { cursor } : {}) }),
+    advance: (seconds, cursor) => submit({ kind: 'advance', seconds, ...(cursor ? { cursor } : {}) }),
     resetRecording: () => submit({ kind: 'reset-recording' }),
     draw: () => link(drawFrame),
     observe,
@@ -2841,6 +2921,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     setProfiling(enabled) {
       profilingEnabled = enabled;
       context?.profiling.setEnabled(enabled);
+    },
+    setDisplay(next) {
+      appDisplay = next;
+      if (context) {
+        announce(wantedOutput());
+      }
+      needsDraw = true;
     },
     dispose: () => shutdown(new FieldSessionError('disposed', 'Field session is disposed')),
   };

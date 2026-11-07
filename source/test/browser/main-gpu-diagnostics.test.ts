@@ -33,9 +33,9 @@ test('the mounted main reports optional actual GPU pass captures without advanci
   expect(toggle.disabled).toBe(false);
   toggle.click();
   expect(c.gpuProfiling.value).toBe(true);
-  const tick = c.committed.value!.generation.tick;
+  const tick = c.committed.value!.generation.update;
   c.handle({ kind: 'step' });
-  await expect.poll(() => c.committed.value!.generation.tick).toBe(tick + 1);
+  await expect.poll(() => c.committed.value!.generation.update).toBe(tick + 1);
   await expect
     .poll(
       () =>
@@ -57,7 +57,7 @@ test('the mounted main reports optional actual GPU pass captures without advanci
     expect(host.textContent).toMatch(/captures skipped|passes unavailable/);
     expect(timings.textContent).not.toContain('Render · primary');
   }
-  expect(c.committed.value!.generation.tick).toBe(tick + 1);
+  expect(c.committed.value!.generation.update).toBe(tick + 1);
   expect(c.workspace.value.playback.playing).toBe(false);
   toggle.click();
   expect(c.gpuProfiling.value).toBe(false);

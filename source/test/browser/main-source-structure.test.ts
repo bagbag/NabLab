@@ -53,7 +53,7 @@ test('Sources structure controls add a nested subtree and remove/restore it thro
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   namedButton('Play').click();
   await expect.poll(() => controller.workspace.value.playback.playing).toBe(true);
-  await expect.poll(() => controller.acceptedView.commit?.generation.tick ?? 0).toBeGreaterThan(0);
+  await expect.poll(() => controller.acceptedView.commit?.generation.update ?? 0).toBeGreaterThan(0);
 
   const structureControls = host.querySelector('[aria-label="Source structure"]');
   expect(structureControls).not.toBeNull();

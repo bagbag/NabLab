@@ -65,7 +65,7 @@ test('single leaf handles use accepted nested poses and fixed CSS lengths across
   const initial = createSpatialState(document.root),
     spatial: SpatialRuntimeState = {
       ...initial,
-      tick: 90,
+      update: 90,
       time: 1.5,
       poses: {
         ...initial.poses,

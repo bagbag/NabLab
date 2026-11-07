@@ -72,7 +72,7 @@ function scalarRef(ref: FieldRef): ref is FieldRef<ScalarSelection> {
 }
 
 function generationKey(generation: FieldGeneration): readonly [number, number, number] {
-  return [generation.session, generation.document, generation.tick];
+  return [generation.session, generation.document, generation.update];
 }
 
 function pointKey(point: ProbePoint): string {

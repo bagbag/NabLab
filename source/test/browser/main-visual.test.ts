@@ -151,7 +151,7 @@ test('mounted main presentation captures its full root at desktop and narrow vie
     return capture &&
       capture.identity.generation.session === current.generation.session &&
       capture.identity.generation.document === current.generation.document &&
-      capture.identity.generation.tick === current.generation.tick
+      capture.identity.generation.update === current.generation.update
       ? capture.statistics
       : undefined;
   };

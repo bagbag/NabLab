@@ -198,7 +198,7 @@ test('captured controls display matching GPU values without issuing workspace in
     },
     capturedControls: EffectiveScalarControls = {
       identity: {
-        generation: { session: 1, document: 2, tick: 3 },
+        generation: { session: 1, document: 2, update: 3 },
         time: 1.234,
         output: policy.output,
         latticeId: 7,
@@ -612,6 +612,34 @@ test('bloom settings show under the Bloom checkbox only while it is on, and a ch
   for (const name of ['Bloom tint', 'Brightness applies']) {
     expect(Array.from(settings.querySelectorAll('label'), (l) => l.textContent).join('|')).toContain(name);
   }
+});
+
+test('Relief strength waits for Relief, shows the default when absent, and a change sends the whole Look', () => {
+  const state = initial();
+  const withRelief = (relief: boolean): MainWorkspace => ({
+    ...state,
+    modes: {
+      ...state.modes,
+      living: { ...state.modes.living, look: { ...state.modes.living.look, shading: 'heatmap', relief } },
+    },
+  });
+  const { intents, update } = mount(withRelief(false));
+  const slider = () =>
+    host!.querySelector<HTMLInputElement>(
+      '[aria-label="Layers"] input[aria-label="Relief strength slider"]',
+    )!;
+  expect(slider().disabled).toBe(true);
+  update(withRelief(true));
+  expect(slider().disabled).toBe(false);
+  expect(Number(slider().value)).toBe(0.25);
+  slider().value = '1.5';
+  slider().dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents).toEqual([
+    expect.objectContaining({
+      kind: 'look-settings',
+      look: expect.objectContaining({ relief: true, reliefStrength: 1.5 }),
+    }),
+  ]);
 });
 
 test('Palette-colored levels is disabled with a reason on Color heatmap, and keeps its saved value', () => {

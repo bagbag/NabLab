@@ -106,9 +106,9 @@ function stamp(
     current !== null &&
     (current.session !== reading.generation.session ||
       current.document !== reading.generation.document ||
-      current.tick !== reading.generation.tick);
+      current.update !== reading.generation.update);
   const status = current === null ? ' · current field unavailable' : earlier ? ' · earlier field' : '';
-  return `${reading.time.toFixed(2)} s · tick ${reading.generation.tick}${status}`;
+  return `${reading.time.toFixed(2)} s${status}`;
 }
 
 function Plot({
@@ -261,7 +261,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
           <output
             id='field-probe-point-reading'
             data-value={pointProjection!.supported ? pointReading?.value : undefined}
-            data-tick={pointProjection!.supported ? pointReading?.generation.tick : undefined}
+            data-update={pointProjection!.supported ? pointReading?.generation.update : undefined}
           >
             {!pointProjection!.supported
               ? pointProjection!.label

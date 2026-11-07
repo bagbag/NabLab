@@ -3,10 +3,20 @@
 @group(0) @binding(1) var bloomChain: texture_2d<f32>;
 @group(0) @binding(2) var bilinear: sampler;
 // glow.rgb: tint in linear. glow.w: brightness applied after bloom. gain.x: brightness applied before it.
+// gain.y: HDR only, the most color may go over white, as a multiple of white.
 struct ComposeParams { emission: vec4<f32>, glow: vec4<f32>, gain: vec4<f32>, }
 @group(0) @binding(3) var<uniform> params: ComposeParams;
 override dither = false;
 override bloom = false;
+// The canvas is Display P3: the scene's sRGB primaries are converted, or they would show oversaturated.
+override p3 = false;
+// The canvas is float16 and may show over white: nothing clamps at 1, bloom adds, and gain.y caps the result.
+override hdr = false;
+const srgbToP3 = mat3x3<f32>(
+  vec3<f32>(0.8224621, 0.0331941, 0.0170827),
+  vec3<f32>(0.1775380, 0.9668058, 0.0723974),
+  vec3<f32>(0.0, 0.0, 0.9105199),
+);
 
 @vertex
 fn compose_vertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
@@ -14,6 +24,18 @@ fn compose_vertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32
 }
 @fragment
 fn compose_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  if(hdr) {
+    var over=max(textureLoad(scene,vec2<i32>(position.xy),0).rgb*params.gain.x,vec3<f32>(0.0));
+    if(bloom) {
+      let uv=position.xy/vec2<f32>(textureDimensions(scene));
+      let glow=textureSampleLevel(bloomChain,bilinear,uv,0.0).rgb/f32(textureNumLevels(bloomChain));
+      over+=max(glow*params.glow.rgb,vec3<f32>(0.0));
+    }
+    over=max(over*params.glow.w,vec3<f32>(0.0));
+    // Over the cap the whole color is scaled down, so its hue holds.
+    let peak=max(over.r,max(over.g,over.b));
+    return finish(over*min(1.0,max(params.gain.y,1.0)/max(peak,1e-6)),position);
+  }
   var linear=clamp(textureLoad(scene,vec2<i32>(position.xy),0).rgb*params.gain.x,vec3<f32>(0.0),vec3<f32>(1.0));
   if(bloom) {
     // Screen, not add: it cannot pass 1, so no tone map is needed, and a color bloom does not reach stays exact.
@@ -22,6 +44,11 @@ fn compose_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4
     linear+=clamp(glow*params.glow.rgb,vec3<f32>(0.0),vec3<f32>(1.0))*(vec3<f32>(1.0)-linear);
   }
   linear=clamp(linear*params.glow.w,vec3<f32>(0.0),vec3<f32>(1.0));
+  return finish(linear,position);
+}
+fn finish(color: vec3<f32>, position: vec4<f32>) -> vec4<f32> {
+  var linear=color;
+  if(p3) { linear=srgbToP3*linear; }
   let encoded=select(1.055*pow(linear,vec3<f32>(1.0/2.4))-vec3<f32>(0.055),linear*12.92,linear<=vec3<f32>(0.0031308));
   if(!dither) { return vec4<f32>(encoded,1.0); }
   // Interleaved gradient noise: fixed per pixel, so a still frame stays still and repeats exactly. Far enough under

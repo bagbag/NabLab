@@ -6,7 +6,7 @@ import type { FieldRef } from '../model/field-output';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
 import type { FieldSessionOutput } from '../runtime/field-session';
 
-const generation: FieldGeneration = { session: 4, document: 2, tick: 7 };
+const generation: FieldGeneration = { session: 4, document: 2, update: 7 };
 const scalar: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };
 const otherScalar: FieldRef = { object: 'other', kind: 'scalar', output: 'value' };
 
@@ -176,7 +176,7 @@ test('rejects changed requests and mismatched output, lattice, or generation wit
     ['request', gathered({ ...request, points: [[0.9, 0.1]] }, [sample(1)])],
     ['output', gathered(request, [sample(1)], { output: otherScalar })],
     ['lattice', gathered(request, [sample(1)], { latticeId: 99 })],
-    ['generation', gathered(request, [sample(1)], { generation: { ...generation, tick: 99 } })],
+    ['generation', gathered(request, [sample(1)], { generation: { ...generation, update: 99 } })],
   ];
   for (const [reason, result] of variants) {
     const actual = planFieldProbes(input({ gathered: result }));

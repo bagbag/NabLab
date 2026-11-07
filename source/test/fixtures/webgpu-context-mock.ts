@@ -1,4 +1,5 @@
 import type { Device } from 'vgpu/core';
+import { vi } from 'vite-plus/test';
 
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 import type { WebGpuProfiler } from '../../runtime/webgpu-profiler';
@@ -27,6 +28,7 @@ export function mockWebGpuContext(overrides: Partial<ContextSurface> = {}): Cont
     capabilities: {
       backend: 'webgpu',
       canvasFormat: 'rgba8unorm',
+      float16Canvas: false,
       limits: {
         maxBufferSize: 1e8,
         maxStorageBufferBindingSize: 1e8,
@@ -49,8 +51,15 @@ export function mockWebGpuContext(overrides: Partial<ContextSurface> = {}): Cont
 }
 
 /** Module factory for `vi.mock('../runtime/webgpu-context', ...)`. */
-export function mockWebGpuContextModule(overrides: Partial<ContextSurface> = {}) {
+export async function mockWebGpuContextModule(overrides: Partial<ContextSurface> = {}) {
+  // The output helpers are pure, so the real ones run.
+  const { configureOutput, readDisplay, resolveOutput } = await vi.importActual<
+    typeof import('../../runtime/webgpu-context')
+  >('../../runtime/webgpu-context');
   return {
+    configureOutput,
+    readDisplay,
+    resolveOutput,
     WebGpuUnavailableError: class WebGpuUnavailableError extends Error {},
     createWebGpuContext: async () => mockWebGpuContext(overrides),
   };

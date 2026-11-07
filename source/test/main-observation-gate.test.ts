@@ -16,7 +16,8 @@ import { frames as framesOf } from './fixtures/frame-pump';
 const boundary = vi.hoisted(() => ({
   document: undefined as FieldDocument | undefined,
   workspace: undefined as MainWorkspace | undefined,
-  tick: 0,
+  update: 0,
+  time: 0,
   raster: undefined as ViewRaster | undefined,
   rasterRevision: 0,
   onEvent: undefined as FieldSessionOptions['onEvent'],
@@ -32,8 +33,8 @@ function publication(): FieldSessionCommit {
   const output = workspace.modes[workspace.experiments.active].primary.output;
   return {
     kind: 'commit',
-    generation: { session: 1, document: 1, tick: boundary.tick },
-    time: boundary.tick / 60,
+    generation: { session: 1, document: 1, update: boundary.update },
+    time: boundary.time,
     poses: createSpatialState(boundary.document!.root).poses,
     outputs: [
       {
@@ -68,7 +69,7 @@ function frame(): FieldFrame {
             revision: boundary.rasterRevision,
             raster: boundary.raster,
             camera: workspace.camera,
-            generation: { session: 1, document: 1, tick: boundary.tick },
+            generation: { session: 1, document: 1, update: boundary.update },
             output: workspace.modes[workspace.experiments.active].primary.output,
           },
         ]
@@ -80,6 +81,7 @@ function frame(): FieldFrame {
 
 vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
+    setDisplay() {}
     ready = Promise.resolve({});
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
       boundary.onEvent = options.onEvent;
@@ -105,9 +107,10 @@ vi.mock('../runtime/field-session', () => ({
     async draw() {
       return frame();
     }
-    async advance(ticks: number) {
+    async advance(seconds: number) {
       boundary.advances++;
-      boundary.tick += ticks;
+      boundary.update++;
+      boundary.time += seconds;
       const value = publication();
       return value;
     }
@@ -155,7 +158,7 @@ afterEach(() => {
   boundary.hold = boundary.holdWorkspace = boundary.holdEdit = undefined;
   boundary.raster = undefined;
   boundary.rasterRevision = 0;
-  boundary.tick = boundary.advances = boundary.captures = 0;
+  boundary.update = boundary.time = boundary.advances = boundary.captures = 0;
 });
 
 async function setup() {

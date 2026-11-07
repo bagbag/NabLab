@@ -113,7 +113,7 @@ test('field session presents GPU tracers on first activation and advances their 
 
     let advanced: Awaited<ReturnType<typeof session.advance>> | undefined;
     for (let tickGroup = 0; tickGroup < 5; tickGroup++) {
-      advanced = await session.advance(6);
+      advanced = await session.advance(6 / 60);
       expect((await session.draw())?.drawErrors).toEqual([]);
     }
     if (!advanced) {
@@ -128,7 +128,7 @@ test('field session presents GPU tracers on first activation and advances their 
         (mask) => tracerPixels(mask) > 0 && mask.some((pixel, index) => pixel !== before.mask[index]),
       ),
     };
-    expect(moved.generation.tick).toBe(before.generation.tick + 30);
+    expect(moved.generation.update).toBe(before.generation.update + 5);
     expect(tracerPixels(moved.mask)).toBeGreaterThan(0);
     expect(moved.mask).not.toEqual(before.mask);
   } finally {

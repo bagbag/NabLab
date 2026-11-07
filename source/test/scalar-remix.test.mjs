@@ -237,8 +237,8 @@ test('frames, domains, initialization, paths and motion trajectories remain unch
   let state = createSpatialState(document.root),
     remixedState = createSpatialState(result.root);
   for (let tick = 0; tick < 3; tick++) {
-    state = advanceSpatialState(document.root, state);
-    remixedState = advanceSpatialState(result.root, remixedState);
+    state = advanceSpatialState(document.root, state, 1 / 60);
+    remixedState = advanceSpatialState(result.root, remixedState, 1 / 60);
     assert.deepEqual(remixedState, state);
   }
 });

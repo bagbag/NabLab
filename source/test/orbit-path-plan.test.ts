@@ -64,7 +64,7 @@ test('uses committed paths and nested committed parent frames, not authored orbi
   const committedOrbit = { ...orbit, cx: 0.75, cy: 0.25 };
   const spatial = {
     ...input.spatial,
-    tick: 90,
+    update: 90,
     time: 1.5,
     poses: {
       ...input.spatial.poses,

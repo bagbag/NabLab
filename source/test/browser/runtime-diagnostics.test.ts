@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { RuntimeDiagnostics } from '../../app/runtime-diagnostics';
 import type { FieldSessionDiagnostics } from '../../runtime/field-session';
+import type { OutputReport } from '../../runtime/webgpu-context';
 
 let host: HTMLDivElement | undefined;
 afterEach(() => host?.remove());
@@ -85,4 +86,36 @@ test('unsupported GPU timers do not offer an enabled control or fabricate zero t
   expect(host.textContent).toContain("Firefox's are unreliable");
   expect(host.querySelector('[aria-label="Latest GPU pass timings"]')).toBeNull();
   expect(host.textContent).not.toContain('0.00 ms');
+});
+
+test('the output line says what the canvas is configured as, and that HDR is unavailable where it is rejected', () => {
+  host = document.createElement('div');
+  document.body.append(host);
+  const base: FieldSessionDiagnostics = {
+    updateMs: 1,
+    parameterUploadBytes: 0,
+    inputUploadBytes: 0,
+    readbackBytes: 0,
+    liveBuffers: 0,
+  };
+  const line = (output: OutputReport | undefined) => {
+    render(h(RuntimeDiagnostics, { value: base, output }), host!);
+    return host!.querySelector('[aria-label="Output configuration"]')?.textContent;
+  };
+  expect(line({ requested: 'sdr', format: 'bgra8unorm', colorSpace: 'srgb', toneMapping: 'standard' })).toBe(
+    'Output SDR · bgra8unorm · sRGB · standard tone mapping',
+  );
+  expect(
+    line({ requested: 'hdr', format: 'rgba16float', colorSpace: 'display-p3', toneMapping: 'extended' }),
+  ).toBe('Output HDR configured · rgba16float · display-p3 · extended tone mapping');
+  expect(
+    line({
+      requested: 'hdr',
+      unavailable: 'float16-canvas',
+      format: 'bgra8unorm',
+      colorSpace: 'srgb',
+      toneMapping: 'standard',
+    }),
+  ).toContain('Output HDR unavailable, this browser rejects a float16 canvas');
+  expect(line(undefined)).toBeUndefined();
 });

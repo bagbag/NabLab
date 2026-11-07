@@ -4,6 +4,7 @@ import { initialMainRecipe } from '../app/main-controller';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { FieldSession } from '../runtime/field-session';
+import { framePaces } from './fixtures/frame-paces';
 import { presentationCanvas } from './fixtures/session-host';
 
 const observed = vi.hoisted(() => ({
@@ -12,6 +13,7 @@ const observed = vi.hoisted(() => ({
   flowInstances: [] as {
     id: number;
     resets: number[];
+    steps: number[];
     disposed: boolean;
   }[],
   nextFlowId: 0,
@@ -85,7 +87,7 @@ vi.mock('../runtime/field-webgpu-view', () => ({
 vi.mock('../runtime/flow-webgpu', () => ({
   createFlowWebGpu: () => {
     const id = observed.nextFlowId++,
-      instance = { id, resets: [] as number[], disposed: false };
+      instance = { id, resets: [] as number[], steps: [] as number[], disposed: false };
     observed.flowInstances.push(instance);
     let metadata: any;
     const output = { instance: id };
@@ -122,6 +124,7 @@ vi.mock('../runtime/flow-webgpu', () => ({
         publish(setup, 'preserve');
       },
       async advance(advance: any) {
+        instance.steps.push(advance.ticks.length);
         observed.events.push(`flow-${id}-advance`);
         publish({ ...metadata, time: advance.time }, 'advance');
       },
@@ -221,7 +224,7 @@ test('structural edits retain current motion, protect consumers, clean workspace
   expect(observed.flowInstances).toHaveLength(1);
   expect(observed.flowInstances[0].resets).toEqual([37]);
 
-  const advanced = await session.advance(3);
+  const advanced = await session.advance(3 / 60);
   expect(advanced.time).toBe(3 / 60);
   const survivorId = initial.workspace.experiments.scalarAggregate!;
   const survivorPose = advanced.poses[survivorId];
@@ -310,7 +313,7 @@ test('structural edits retain current motion, protect consumers, clean workspace
   const removed = await session.edit([{ kind: 'remove-object', target: bundleId }], false, cleanupWorkspace);
   await session.draw();
   expect(removed.generation.document).toBe(basis.document + 1);
-  expect(removed.generation.tick).toBe(3);
+  expect(removed.generation.update).toBe(1);
   expect(removed.time).toBe(advanced.time);
   expect(removed.poses[survivorId]).toEqual(survivorPose);
   expect(removed.poses).not.toHaveProperty(flowId);
@@ -335,9 +338,32 @@ test('structural edits retain current motion, protect consumers, clean workspace
 
   const restored = await session.edit([wrongGrant], false, undefined, [{ id: customId, code }]);
   expect(restored.generation.document).toBe(removed.generation.document + 1);
-  expect(restored.generation.tick).toBe(3);
+  expect(restored.generation.update).toBe(1);
   expect(restored.poses[flowId].frame).toEqual(findObject(bundle, flowId).frame);
-  expect(restored.poses[flowId].motionEpochTick).toBe(3);
+  expect(restored.poses[flowId].motionEpochTime).toBe(advanced.time);
   expect(observed.flowInstances).toHaveLength(2);
   expect(observed.flowInstances[1].resets).toEqual([37]);
 });
+
+test.each(Object.entries(framePaces))(
+  '%s steps Flow 60 times per simulated second and never advances it by nothing',
+  async (_name, paces) => {
+    const { session, ...initial } = await setup();
+    const flow: FieldObjectDefinition = {
+      ...scalarObjectDefaults('paced-flow'),
+      kind: 'vector-field',
+      producer: { kind: 'velocity', kernel: 'vortex', strength: 1.1, scale: 0.8, seed: 37 },
+      tracers: { tracerCount: 48, seed: 73, lifetime: 5, boundary: 'respawn', substeps: 4 },
+    };
+    await session.edit(
+      [{ kind: 'insert-object', parent: initial.workspace.experiments.living, index: 1, object: flow }],
+      true,
+    );
+    for (const seconds of paces) {
+      await session.advance(seconds);
+    }
+    const steps = observed.flowInstances[0].steps;
+    expect(steps.every((count) => count >= 1)).toBe(true);
+    expect(Math.abs(steps.reduce((sum, count) => sum + count, 0) - 120)).toBeLessThanOrEqual(1);
+  },
+);

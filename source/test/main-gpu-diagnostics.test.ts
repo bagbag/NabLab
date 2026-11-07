@@ -12,6 +12,7 @@ const wire = vi.hoisted(() => ({
 }));
 vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
+    setDisplay() {}
     ready = Promise.resolve({ gpuTimingSupported: wire.supported });
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
       wire.event = options.onEvent;
@@ -19,7 +20,7 @@ vi.mock('../runtime/field-session', () => ({
     async replace(_document: unknown, _workspace: MainWorkspace): Promise<FieldSessionCommit> {
       return {
         kind: 'commit',
-        generation: { session: 1, document: 1, tick: 0 },
+        generation: { session: 1, document: 1, update: 0 },
         time: 0,
         poses: {},
         outputs: [],
@@ -56,7 +57,7 @@ async function setup() {
 function sample(sequence: number, label: string, milliseconds: number): WebGpuProfilerSample {
   return {
     sequence,
-    stamp: { generation: { session: 1, document: 1, tick: sequence }, time: sequence / 60 },
+    stamp: { generation: { session: 1, document: 1, update: sequence }, time: sequence / 60 },
     spans: [{ label, milliseconds }],
     droppedPasses: 0,
     droppedSamples: 0,

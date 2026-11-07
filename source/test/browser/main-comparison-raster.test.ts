@@ -34,7 +34,7 @@ test('comparison measures its raster while playback continues', async () => {
   mounted = mountMainExplorer(host, initialMainRecipe('droplets', 17));
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.acceptedView.commit!.generation.tick).toBeGreaterThanOrEqual(7);
+  await expect.poll(() => controller.acceptedView.commit!.generation.update).toBeGreaterThanOrEqual(7);
   const resize = vi.spyOn(controller, 'resizeComparison');
   const checkbox = Array.from(host.querySelectorAll('label'))
     .find((label) => label.textContent?.trim() === 'Compare')!
@@ -63,7 +63,7 @@ test('pre-enabled comparison measures its raster without requiring UI idleness',
   mounted = mountMainExplorer(host, initialMainRecipe('droplets', 17));
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.acceptedView.commit!.generation.tick).toBeGreaterThanOrEqual(7);
+  await expect.poll(() => controller.acceptedView.commit!.generation.update).toBeGreaterThanOrEqual(7);
 
   // Isolate the UI idle predicate while actual session commands and rendering continue.
   const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(controller.busy), 'value')!;

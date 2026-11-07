@@ -66,6 +66,20 @@ fn v_palette_position(value: f32) -> f32 {
 fn v_decode(encoded: vec3<f32>) -> vec3<f32> {
   return select(pow((encoded+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),encoded/12.92,encoded<=vec3<f32>(0.04045));
 }
+// The canvas is Display P3: overlay colors are written already encoded, so they are converted from sRGB or they
+// would show oversaturated. The matrix is the one in field-compose.wgsl.
+override p3 = false;
+fn v_to_canvas(color: vec4<f32>) -> vec4<f32> {
+  if(!p3) { return color; }
+  let toP3=mat3x3<f32>(
+    vec3<f32>(0.8224621, 0.0331941, 0.0170827),
+    vec3<f32>(0.1775380, 0.9668058, 0.0723974),
+    vec3<f32>(0.0, 0.0, 0.9105199),
+  );
+  let linear=toP3*v_decode(color.rgb);
+  let encoded=select(1.055*pow(linear,vec3<f32>(1.0/2.4))-vec3<f32>(0.055),linear*12.92,linear<=vec3<f32>(0.0031308));
+  return vec4<f32>(encoded,color.a);
+}
 fn v_cyclic(angle: f32) -> vec4<f32> {
   let position=fract(angle/(2.0*3.141592653589793))*255.0;
   let low=u32(clamp(floor(position),0.0,255.0));
@@ -129,7 +143,9 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
   return vec4<f32>(vec2<f32>(f32((id<<1u)&2u),f32(id&2u))*2.0-1.0,0.0,1.0);
 }
 
-const LINES_GONE=4.0; const LINES_FULL=12.0; const POINTS_GONE=8.0;
+// Cell sizes in CSS pixels. Points are a fraction of the cell, between a floor and a ceiling, and fade with the lines.
+const LINES_GONE=4.0; const LINES_FULL=12.0;
+const POINT_PER_CELL=0.12; const POINT_MIN=1.2; const POINT_MAX=6.0;
 // Grid lines and sample points of the analysis lattice, drawn over the encoded art frame.
 @fragment
 fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
@@ -154,12 +170,22 @@ fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @locat
   if((view.controls.z&1u)!=0u && min(gridDistance.x,gridDistance.y)<=0.5) {
     color=vec4<f32>(52.0/255.0,65.0/255.0,85.0/255.0,smoothstep(LINES_GONE,LINES_FULL,cellPx));
   }
-  if((view.controls.z&2u)!=0u && cellPx>=POINTS_GONE && distance(css,latticeCss)<=3.1) {
+  if((view.controls.z&2u)!=0u) {
+    let radius=clamp(cellPx*POINT_PER_CELL,POINT_MIN,POINT_MAX);
+    // One device pixel of soft edge, and no derivative: this branch is not uniform.
+    let edge=view.transform1.w/view.transform1.y;
+    let alpha=smoothstep(LINES_GONE,LINES_FULL,cellPx)*clamp(0.5+(radius-distance(css,latticeCss))/edge,0.0,1.0);
     let point=vec2<u32>(nearest);
-    let sample=fg_lattice_projected(point.y*viewNumeric.nx+point.x,viewNumeric);
-    if(v_valid(sample)) { color=select(vec4<f32>(99.0/255.0,115.0/255.0,141.0/255.0,1.0),vec4<f32>(248.0/255.0,188.0/255.0,112.0/255.0,1.0),sample.components.x>=view.threshold.x); }
+    if(alpha>0.0) {
+      let sample=fg_lattice_projected(point.y*viewNumeric.nx+point.x,viewNumeric);
+      if(v_valid(sample)) {
+        let rgb=select(vec3<f32>(99.0/255.0,115.0/255.0,141.0/255.0),vec3<f32>(248.0/255.0,188.0/255.0,112.0/255.0),sample.components.x>=view.threshold.x);
+        let under=color.a*(1.0-alpha);
+        color=vec4<f32>((rgb*alpha+color.rgb*under)/(alpha+under),alpha+under);
+      }
+    }
   }
-  return color;
+  return v_to_canvas(color);
 }
 
 struct FieldContourVertex {

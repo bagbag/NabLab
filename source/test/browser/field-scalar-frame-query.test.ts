@@ -60,7 +60,7 @@ async function setup() {
 }
 function identity(tick = 0, policyRevision = 0) {
   return {
-    generation: { session: 1, document: 1, tick },
+    generation: { session: 1, document: 1, update: tick },
     time: tick / 60,
     output: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },
     latticeId: 1,
@@ -139,7 +139,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   expect(maps).toHaveBeenCalledTimes(1);
   expect(query.stats.readbackBytes).toBe(288);
   expect(result.revision).toBe(capturedRevision);
-  expect(result.identity.generation.tick).toBe(1);
+  expect(result.identity.generation.update).toBe(1);
   expect(result.statistics.histogram).toEqual(h.bins);
   expect(result.statistics).toMatchObject({
     available: true,
@@ -292,7 +292,7 @@ test('detached maps do not block a scalar update and map failure/disposal releas
   expect(query.stats.liveBuffers).toBe(4);
   release();
   const old = await pending;
-  expect(old.identity.generation.tick).toBe(0);
+  expect(old.identity.generation.update).toBe(0);
   expect(query.stats.liveBuffers).toBe(3);
   expect(query.stats.readbackBytes).toBe(32);
   await expect(query.readCapture(capture)).rejects.toThrow(/Stale/);
@@ -310,11 +310,11 @@ test('scalar frame snapshots CPU identity and config when the update starts', as
     stamp = identity();
   const controls = { ...config(), bounds: { min: -2, max: 3 } };
   const pending = query.updateScalarFrame(selected, controls, stamp);
-  stamp.generation.tick = 99;
+  stamp.generation.update = 99;
   stamp.output.object = 'mutated';
   controls.bounds.min = -99;
   const frame = await pending;
-  expect(frame.identity.generation.tick).toBe(0);
+  expect(frame.identity.generation.update).toBe(0);
   expect(frame.identity.output.object).toBe('scalar');
   expect(query.stats.liveBuffers).toBe(3);
   const reset = await query.updateScalarFrame(

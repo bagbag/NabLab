@@ -67,6 +67,15 @@ export function LayersPanel(props: FieldLookPanelProps) {
         )}
         {check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy)}
       </div>
+      <Numeric
+        label='Relief strength'
+        value={look.reliefStrength ?? bloomSettings.relief.value}
+        min={bloomSettings.relief.min}
+        max={bloomSettings.relief.max}
+        slider
+        disabled={busy || look.relief !== true || !reliefApplies(look.shading, view.output)}
+        change={(reliefStrength) => changeLook({ reliefStrength })}
+      />
       {!coloredLevelsApply(look.shading) && <p role='status'>{coloredLevelsReason}</p>}
       <Numeric
         label='Brightness'

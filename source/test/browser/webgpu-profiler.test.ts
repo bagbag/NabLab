@@ -12,7 +12,7 @@ import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-co
 import type { WebGpuProfilerSample } from '../../runtime/webgpu-profiler';
 
 const contexts: WebGpuContext[] = [];
-const generation: FieldGeneration = { session: 1, document: 1, tick: 1 };
+const generation: FieldGeneration = { session: 1, document: 1, update: 1 };
 
 function nativeProgram(): PreparedFieldProgram {
   const frame = { ...identityCompositionFrame },

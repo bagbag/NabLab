@@ -111,7 +111,7 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
       { ref: output, lattice: squareLattice(2) },
     ]),
     time = 1.37,
-    state = { ...createSpatialState(document.root), time, tick: 82 },
+    state = { ...createSpatialState(document.root), time, update: 82 },
     prepared = prepareFieldProgram(program, document, state, []),
     membership = prepareFieldScalarDiagnostics(document, admitted, program, 0),
     waveMembership = prepareFieldWavePhaseDiagnostics(document, admitted, program, 0),

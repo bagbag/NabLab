@@ -44,7 +44,7 @@ function validateRequest(request: CustomInputRequest): void {
   if (
     !request.generation ||
     !Object.values(request.generation).every((value) => Number.isSafeInteger(value) && value >= 0) ||
-    !['session', 'document', 'tick'].every((key) => Object.hasOwn(request.generation, key))
+    !['session', 'document', 'update'].every((key) => Object.hasOwn(request.generation, key))
   ) {
     throw new Error('Invalid custom field generation');
   }

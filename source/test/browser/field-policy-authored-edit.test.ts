@@ -63,7 +63,7 @@ test.each([false, true])(
     sessions.push(session);
     await session.ready;
     await session.replace(initial.document, initial.workspace, false);
-    const advanced = await session.advance(1);
+    const advanced = await session.advance(1 / 60);
     const edited = await session.edit([
       { kind: 'patch-scalar-values', targets: [leaf], patch: { gain: 1.1 } },
     ]);
@@ -93,9 +93,9 @@ test.each([false, true])(
     if (!automatic) {
       expect(controls.observation.effective.bounds).toEqual({ min: -1, max: 2 });
     }
-    const next = await session.advance(1);
+    const next = await session.advance(1 / 60);
     expect(next.kind).toBe('commit');
-    expect(next.generation.tick).toBe(2);
+    expect(next.generation.update).toBe(2);
     await session.setWorkspace({
       ...initial.workspace,
       probes: { ...initial.workspace.probes, recording: false },

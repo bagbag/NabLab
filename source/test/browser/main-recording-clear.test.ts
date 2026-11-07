@@ -52,10 +52,10 @@ test('Clear discards unread GPU recording samples and the new stream records fro
   await waitForAccepted(controller, () => true);
 
   namedButton('Step').click();
-  await waitForAccepted(controller, () => controller.committed.value?.generation.tick === 1);
+  await waitForAccepted(controller, () => controller.committed.value?.generation.update === 1);
   controller.setProbes({ ...controller.workspace.value.probes, recording: false });
   await waitForAccepted(controller, () => !controller.acceptedView.workspace.probes.recording);
   await expect.poll(() => controller.pointHistory.value.length, { timeout: 20000 }).toBe(1);
 
-  expect(controller.pointHistory.value).toMatchObject([{ generation: { tick: 1 }, time: 1 / 60 }]);
+  expect(controller.pointHistory.value).toMatchObject([{ generation: { update: 1 }, time: 1 / 60 }]);
 });

@@ -97,7 +97,7 @@ test('experiment activation and its first edit publish together without losing t
   const session = await setup(),
     source = fixture();
   await session.replace(source.document, source.workspace, false);
-  const stepped = await session.advance(2);
+  const stepped = await session.advance(2 / 60);
   const painted: MainWorkspace = {
     ...source.workspace,
     experiments: { ...source.workspace.experiments, active: 'painted' },
@@ -114,7 +114,7 @@ test('experiment activation and its first edit publish together without losing t
   ] as const;
   const accepted = await session.edit(stroke, false, painted);
   expect(accepted.time).toBe(stepped.time);
-  expect(accepted.generation.tick).toBe(stepped.generation.tick);
+  expect(accepted.generation.update).toBe(stepped.generation.update);
   const output = accepted.outputs.find((entry) => entry.descriptor.ref.object === '$painted')!.descriptor;
   const values = await observeSamples(session, output.ref, output.lattice.id, [
     [0, 0],
@@ -160,7 +160,7 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   });
   expect(first.diagnostics.inputUploadBytes).toBe(0);
   expect(connects).not.toHaveBeenCalled();
-  const moved = await session.advance(2);
+  const moved = await session.advance(2 / 60);
   expect(moved.time).toBe(2 / 60);
   expect(moved.poses.moving.frame.x).toBeGreaterThan(first.poses.moving.frame.x);
   const movedDescriptor = moved.outputs[0].descriptor;
@@ -223,7 +223,7 @@ test('mode switch retains authored paint and actual cell decisions without reset
   const session = await setup(),
     source = fixture();
   await session.replace(source.document, source.workspace, false);
-  const moved = await session.advance();
+  const moved = await session.advance(1 / 60);
   const painted: MainWorkspace = {
     ...source.workspace,
     experiments: { ...source.workspace.experiments, active: 'painted' },
@@ -244,13 +244,13 @@ test('mode switch retains authored paint and actual cell decisions without reset
   const cell = await observeCell(session, output.ref, output.lattice.id, [1, 1], 0.5, 'center');
   expect(cell.observation.available).toBe(true);
   expect(cell.observation.segmentCount).toBe(2);
-  await expect(session.advance(2)).rejects.toMatchObject({
+  await expect(session.advance(2 / 60)).rejects.toMatchObject({
     code: 'capability',
     message: 'Painted does not advance the simulation clock',
   });
   const living = await session.setWorkspace(source.workspace);
   expect(living.generation).toEqual(moved.generation);
-  const resumed = await session.advance();
+  const resumed = await session.advance(1 / 60);
   expect(resumed.time).toBe(2 / 60);
   await expect(observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]])).rejects.toMatchObject({
     code: 'stale-basis',
@@ -269,8 +269,8 @@ test('a gain far past the old value limit is accepted and probed like any other 
   const sample = samples[0];
   expect(sample.nativeValid).toBe(true);
   expect(Math.abs(sample.components[0])).toBeGreaterThan(1e6);
-  const step = await session.advance();
-  expect(step.generation).toEqual({ ...edited.generation, tick: 1 });
+  const step = await session.advance(1 / 60);
+  expect(step.generation).toEqual({ ...edited.generation, update: 1 });
 });
 test('custom evaluation is isolated, explicitly activated, transformed and recoverable after invalid code', async () => {
   const session = await setup(),
@@ -298,7 +298,7 @@ test('custom evaluation is isolated, explicitly activated, transformed and recov
   expect((await observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]])).samples).toEqual(
     center.samples,
   );
-  expect((await session.advance()).generation).toEqual({ ...activated.generation, tick: 1 });
+  expect((await session.advance(1 / 60)).generation).toEqual({ ...activated.generation, update: 1 });
 });
 test('activating one edited source never activates unreviewed disabled custom code', async () => {
   const session = await setup();
@@ -531,7 +531,7 @@ test('Flow state and complex projections share the worker publication clock', as
   const first = await session.replace(source.document, workspace, false);
   const firstPhase = first.outputs.find((output) => output.descriptor.ref.object === 'wave')!.descriptor;
   const initial = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]]);
-  const next = await session.advance(2);
+  const next = await session.advance(2 / 60);
   expect(next.time).toBe(2 / 60);
   expect((await session.draw())?.drawErrors).toEqual([]);
   const evolved = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]]);
@@ -576,7 +576,7 @@ test('a session disposed during an operation destroys its device once the operat
   const session = await setup(),
     source = fixture();
   await session.replace(source.document, source.workspace, false);
-  const advancing = session.advance(4);
+  const advancing = session.advance(4 / 60);
   session.dispose();
   await expect(advancing).rejects.toThrow(/disposed/);
   await expect.poll(() => devices.live()).toBe(0);

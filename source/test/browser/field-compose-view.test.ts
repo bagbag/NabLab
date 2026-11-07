@@ -91,7 +91,7 @@ function viridis(at: number, channel: number) {
 }
 
 const size = 256;
-async function setup() {
+async function setup(nodes = 9) {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
@@ -99,7 +99,9 @@ async function setup() {
     roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(fields, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
-    program = createOrderedFieldProgram(fields, index, roles, 'living', [{ ref, lattice: squareLattice(9) }]),
+    program = createOrderedFieldProgram(fields, index, roles, 'living', [
+      { ref, lattice: squareLattice(nodes) },
+    ]),
     prepared = prepareFieldProgram(program, fields, createSpatialState(fields.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0),
@@ -131,7 +133,7 @@ async function setup() {
     await renderer!.render(root, input, () => texture.gpu);
     return new Uint8Array(await texture.read({ mipLevel: 0, region: 'all' }));
   };
-  return { request, draw };
+  return { request, draw, ref };
 }
 
 test('dither brings a slow ramp close to its true value on average, and repeats exactly', async () => {
@@ -246,25 +248,42 @@ test('overlays draw over the encoded frame, leaving the rest of it alone', async
   expect(changed).toBeLessThan(art.length / 2);
 });
 
-test('relief shades color by the world slope against the color range, and leaves it alone when off', async () => {
+test('relief shades color by the angle of the surface to a light at the upper left, and leaves it alone when off', async () => {
   const { request, draw } = await setup();
   const span = 0.3;
-  const lit = (camera: FieldViewRequest['camera'], relief?: boolean): FieldViewRequest => {
+  const lit = (
+    camera: FieldViewRequest['camera'],
+    relief?: boolean,
+    reliefStrength?: number,
+    max = span,
+  ): FieldViewRequest => {
     const input = request(false);
     return {
       ...input,
       camera,
-      colorBounds: { min: 0, max: span },
-      look: { ...input.look, ...(relief === undefined ? {} : { relief }) },
+      colorBounds: { min: 0, max },
+      look: {
+        ...input.look,
+        ...(relief === undefined ? {} : { relief }),
+        ...(reliefStrength === undefined ? {} : { reliefStrength }),
+      },
     };
   };
   const camera = { x: 0.5, y: 0.5, zoom: 1 };
   const flat = await draw(lit(camera));
   expect(await draw(lit(camera, false))).toEqual(flat);
-  for (const view of [camera, { x: 0.45, y: 0.55, zoom: 2 }]) {
-    const input = lit(view, true),
+  // Strength 0 is a flat surface: shade 1 everywhere.
+  expect(await draw(lit(camera, true, 0))).toEqual(flat);
+  const light = [-1, -1, 1.4].map((c) => c / Math.hypot(-1, -1, 1.4));
+  for (const [view, strength] of [
+    [camera, undefined],
+    [{ x: 0.45, y: 0.55, zoom: 2 }, undefined],
+    [camera, 1.5],
+  ] as const) {
+    const input = lit(view, true, strength),
       bytes = await draw(input),
-      transform = createViewTransform(input.camera, input.raster);
+      transform = createViewTransform(input.camera, input.raster),
+      scale = (strength ?? 0.25) / span;
     let worst = 0,
       lighter = 0,
       darker = 0;
@@ -272,21 +291,131 @@ test('relief shades color by the world slope against the color range, and leaves
       for (let x = 8; x < size - 8; x += 3) {
         const world = viewCssToWorld(transform, { x: x + 0.5, y: y + 0.5 }),
           field = value(world.x, world.y),
-          slope = ((-2 * field) / blobSize ** 2) * (world.x - 0.5 + (world.y - 0.5)),
-          shade = Math.min(1.55, Math.max(0.5, 1 + (0.25 * slope) / span));
+          slope = (-2 * field) / blobSize ** 2,
+          gx = slope * (world.x - 0.5) * scale,
+          gy = slope * (world.y - 0.5) * scale,
+          length = Math.hypot(gx, gy, 1),
+          lambert = (-gx * light[0] - gy * light[1] + light[2]) / length,
+          shade = Math.min(1.5, Math.max(0.35, 0.35 + (0.65 * Math.max(lambert, 0)) / light[2]));
         for (let channel = 0; channel < 3; channel++) {
-          const color = decode(viridis(field / span, channel) / 255) * shade ** 2,
+          const color = decode(viridis(field / span, channel) / 255) * shade,
             expected = 255 * encode(Math.min(1, color));
           worst = Math.max(worst, Math.abs(bytes[(y * size + x) * 4 + channel] - expected));
         }
-        lighter += shade > 1.05 ? 1 : 0;
-        darker += shade < 0.95 ? 1 : 0;
+        lighter += shade > 1.02 ? 1 : 0;
+        darker += shade < 0.98 ? 1 : 0;
       }
     }
     expect(worst).toBeLessThan(2);
     expect(lighter).toBeGreaterThan(100);
     expect(darker).toBeGreaterThan(100);
   }
+});
+
+test('relief on a steep blob changes smoothly around the disc, with no hard split along the diagonal', async () => {
+  const { request, draw } = await setup();
+  // A color range 100 times narrower than the blob's height makes its flank steep at every strength.
+  const input = request(false),
+    bytes = await draw({
+      ...input,
+      colorBounds: { min: 0, max: 0.003 },
+      look: { ...input.look, relief: true, reliefStrength: 2 },
+    });
+  const radius = 60,
+    steps = 720,
+    sum = (index: number) => bytes[index] + bytes[index + 1] + bytes[index + 2];
+  const ring = Array.from({ length: steps }, (_, i) => {
+    const angle = (2 * Math.PI * i) / steps;
+    return sum(
+      (Math.round(size / 2 + radius * Math.sin(angle)) * size +
+        Math.round(size / 2 + radius * Math.cos(angle))) *
+        4,
+    );
+  });
+  let jump = 0;
+  ring.forEach((brightness, i) => {
+    jump = Math.max(jump, Math.abs(brightness - ring[(i + 1) % steps]));
+  });
+  // Lit and dark sides differ a lot, yet neighbouring pixels differ little.
+  expect(Math.max(...ring) - Math.min(...ring)).toBeGreaterThan(150);
+  expect(jump).toBeLessThan(40);
+});
+
+// The center node sits at the camera, so its pixel is the same world point at every zoom.
+test('sample points grow and shrink with the cell between bounds, and fade out smoothly below them', async () => {
+  const nodes = 33,
+    { request, draw, ref } = await setup(nodes);
+  const centre = size / 2,
+    atZoom = (zoom: number, points: boolean): FieldViewRequest => {
+      const input = request(false);
+      return {
+        ...input,
+        camera: { x: 0.5, y: 0.5, zoom },
+        scalarPolicy: {
+          output: ref,
+          threshold: 0.1,
+          bounds: { min: 0, max: 1 },
+          ambiguity: 'center',
+        },
+        look: { ...input.look, overlays: { ...input.look.overlays, points } },
+      };
+    };
+  const oneCell = (zoom: number) => {
+    const t = createViewTransform(atZoom(zoom, false).camera, atZoom(zoom, false).raster);
+    return (
+      1 /
+      (nodes - 1) /
+      (viewCssToWorld(t, { x: centre + 1, y: centre }).x - viewCssToWorld(t, { x: centre, y: centre }).x)
+    );
+  };
+  // Zoom for a cell of this many CSS pixels.
+  const zoomFor = (cell: number) => cell / oneCell(1);
+  const measure = async (cell: number) => {
+    const zoom = zoomFor(cell),
+      [plain, dotted] = [await draw(atZoom(zoom, false)), await draw(atZoom(zoom, true))];
+    let area = 0;
+    const reach = 7;
+    for (let y = centre - reach; y <= centre + reach; y++) {
+      for (let x = centre - reach; x <= centre + reach; x++) {
+        const at = (y * size + x) * 4;
+        area +=
+          plain[at] !== dotted[at] || plain[at + 1] !== dotted[at + 1] || plain[at + 2] !== dotted[at + 2]
+            ? 1
+            : 0;
+      }
+    }
+    const at = (Math.floor(centre) * size + Math.floor(centre)) * 4;
+    let change = 0;
+    for (let channel = 0; channel < 3; channel++) {
+      change += Math.abs(plain[at + channel] - dotted[at + channel]);
+    }
+    return { cell: oneCell(zoom), radius: Math.sqrt(area / Math.PI), change };
+  };
+  // Radius follows the cell between its floor and ceiling.
+  const small = await measure(12),
+    mid = await measure(25),
+    large = await measure(60),
+    huge = await measure(120);
+  expect(small.radius).toBeGreaterThan(0.8);
+  expect(mid.radius).toBeGreaterThan(small.radius + 0.5);
+  expect(large.radius).toBeGreaterThan(mid.radius + 0.5);
+  expect(huge.radius).toBeLessThan(large.radius + 1);
+  expect(Math.abs(mid.radius - 3.1)).toBeLessThan(1);
+  // Opacity falls to nothing with no step: neighbouring cell sizes differ by a small part of the full change.
+  const full = (await measure(40)).change,
+    fade: number[] = [];
+  for (let cell = 3; cell <= 12.5; cell += 0.5) {
+    fade.push((await measure(cell)).change / full);
+  }
+  expect(fade[0]).toBe(0);
+  expect(fade.at(-1)!).toBeGreaterThan(0.9);
+  expect(fade.some((alpha) => alpha > 0.1 && alpha < 0.9)).toBe(true);
+  fade.forEach((alpha, i) => {
+    if (i > 0) {
+      expect(alpha - fade[i - 1]).toBeGreaterThanOrEqual(-0.05);
+      expect(alpha - fade[i - 1]).toBeLessThan(0.25);
+    }
+  });
 });
 
 test('relief leaves colors that encode an angle alone', async () => {
@@ -678,6 +807,21 @@ test('particles step by simulation time: frame rate leaves trail length alone, a
   const still = await draw(particled(request(false), 3));
   expect(await draw(particled(request(false), 3))).toEqual(still);
   expect(steps()).toBe(held);
+});
+
+test('particles take one step per frame on a jittered 60 Hz clock, with no 0, 2, 1 cycle', async () => {
+  const { request, draw } = await setup();
+  const steps = () => renderer!.stats.particleSteps;
+  let time = 1;
+  await draw(particled(request(false), time));
+  const perFrame: number[] = [];
+  for (let frame = 0; frame < 120; frame++) {
+    const before = steps();
+    time += [0.01666, 0.01666, 0.01668][frame % 3];
+    await draw(particled(request(false), time));
+    perFrame.push(steps() - before);
+  }
+  expect(perFrame.every((count) => count === 1)).toBe(true);
 });
 
 test('particles draw trails over art, and absent or off changes nothing', async () => {

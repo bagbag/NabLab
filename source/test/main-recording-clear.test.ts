@@ -53,7 +53,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
 function commit(workspace: MainWorkspace): FieldSessionCommit {
   return {
     kind: 'commit',
-    generation: { session: 1, document: 1, tick: 0 },
+    generation: { session: 1, document: 1, update: 0 },
     time: 0,
     poses: {},
     outputs: outputs(workspace),
@@ -69,6 +69,7 @@ function commit(workspace: MainWorkspace): FieldSessionCommit {
 
 vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
+    setDisplay() {}
     ready = Promise.resolve({});
 
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
@@ -193,7 +194,15 @@ test('Clear retires an in-flight recording batch while later samples continue in
   deliver({
     kind: 'recording-batch',
     stream: oldStream,
-    observations: [{ sequence: 1, generation: { session: 1, document: 1, tick: 0 }, time: 0, value: 0.25 }],
+    observations: [
+      {
+        sequence: 1,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 0 },
+        time: 0,
+        value: 0.25,
+      },
+    ],
     closed: false,
   });
   expect(c.pointHistory.value).toEqual([]);
@@ -205,13 +214,19 @@ test('Clear retires an in-flight recording batch while later samples continue in
     kind: 'recording-batch',
     stream: { ...oldStream, streamId: 2 },
     observations: [
-      { sequence: 1, generation: { session: 1, document: 1, tick: 1 }, time: 1 / 60, value: 0.75 },
+      {
+        sequence: 1,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 1 },
+        time: 1 / 60,
+        value: 0.75,
+      },
     ],
     closed: false,
   });
 
   expect(c.pointHistory.value).toEqual([
-    { generation: { session: 1, document: 1, tick: 1 }, time: 1 / 60, value: 0.75 },
+    { generation: { session: 1, document: 1, update: 1 }, time: 1 / 60, value: 0.75 },
   ]);
 });
 
@@ -234,14 +249,14 @@ test('point geometry away-and-back queues ordered resets and excludes the retire
   deliver({
     kind: 'recording-batch',
     stream: original,
-    observations: [{ sequence: 1, generation, time: 0, value: 0.25 }],
+    observations: [{ sequence: 1, fixedStep: true, generation, time: 0, value: 0.25 }],
     closed: false,
   });
   expect(c.pointHistory.value).toEqual([]);
   deliver({
     kind: 'recording-batch',
     stream: { ...original, streamId: 3 },
-    observations: [{ sequence: 1, generation, time: 1 / 60, value: 0.75 }],
+    observations: [{ sequence: 1, fixedStep: true, generation, time: 1 / 60, value: 0.75 }],
     closed: false,
   });
   expect(c.pointHistory.value.map(({ value }) => value)).toEqual([0.75]);

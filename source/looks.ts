@@ -14,6 +14,7 @@ export const lookKeys = [
   'levelSpacing',
   'levelStyle',
   'relief',
+  'reliefStrength',
   'bloom',
   'colorScale',
   'bloomLine',
@@ -47,7 +48,7 @@ export const levelDefaults = { spacing: 'threshold', style: 'contrast' } as cons
 export function coloredLevelsApply(shading: FieldView): boolean {
   return shading !== 'heatmap';
 }
-/** What an absent bloom or brightness setting means, and the range each may take. */
+/** What an absent bloom, brightness or relief strength setting means, and the range each may take. */
 export const bloomSettings = {
   line: { value: 10, min: 0, max: 30 },
   field: { value: 0.3, min: 0, max: 2 },
@@ -57,6 +58,8 @@ export const bloomSettings = {
   /** Multiplies the glow of level rings. */
   rings: { value: 1, min: 0, max: 4 },
   brightness: { value: 1, min: 0, max: 3 },
+  /** How steep relief makes the field look: 0 is flat. */
+  relief: { value: 0.25, min: 0, max: 2 },
 } as const;
 export const bloomTintDefault = '#ffffff';
 export type FlowAppearance = Readonly<{

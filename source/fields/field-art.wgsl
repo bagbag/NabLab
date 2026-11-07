@@ -8,7 +8,8 @@ const ART_GATE_MARGIN_DEVICE_PX = 1.5;
 const ART_SLOPE_FLOOR = 1e-30;
 const ART_LOG_SLOPE_FLOOR = -69.08;
 const ART_LOG_SLOPE_FADED_IN = -55.26;
-const ART_RELIEF = 0.25;
+// Light from the upper left, a little above the surface.
+const ART_LIGHT = vec3<f32>(-1.0,-1.0,1.4);
 // Logarithmic levels: the outermost ring sits at this fraction of a side's extreme, each next at half the last.
 const ART_LOG_FIRST_RING = 0.8;
 
@@ -103,11 +104,14 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   if(mode==2u) { color=art_palette(value); }
   if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
   if((view.controls.z&16u)!=0u) {
-    // Light from the upper left, on a slope measured against the color range, so neither zoom nor field scale moves it.
+    // Shade by the angle between surface and light. The height is the value against the color range, so neither zoom
+    // nor field scale moves it; threshold.z (relief strength) is how steep that makes the surface.
     let span=view.colors.y-view.colors.x;
-    let sloped=(slope.x+slope.y)*view.transform0.x*view.transform1.y/view.transform1.w/span;
-    let shade=clamp(1.0+ART_RELIEF*sloped,0.5,1.55);
-    color*=shade*shade;
+    // Clamped so that squaring it in normalize stays finite.
+    let gradient=clamp(slope*view.transform0.x*view.transform1.y/view.transform1.w/span*view.threshold.z,vec2<f32>(-1e18),vec2<f32>(1e18));
+    let normal=normalize(vec3<f32>(-gradient,1.0));
+    let light=normalize(ART_LIGHT);
+    color*=clamp(0.35+0.65*max(dot(normal,light),0.0)/light.z,0.35,1.5);
   }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
