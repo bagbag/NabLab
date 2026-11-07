@@ -95,10 +95,12 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     autoRange: true,
     autoLevel: true,
     fraction: scalarPolicy.autoFraction,
-    averagingSeconds: 1,
+    attackSeconds: 1,
+    holdSeconds: 0,
+    memorySeconds: 0,
     threshold: 0,
     bounds: scalarPolicy.bounds,
-    wallDeltaMs: 1000 / 60,
+    sceneSeconds: 1 / 60,
   };
   let frame: FieldGpuScalarFrame | undefined;
   let root: ReturnType<FieldWebGpu['output']> | undefined;

@@ -17,6 +17,7 @@ import type { ViewRaster } from '../model/view-transform';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
 import { createOrderedFieldProgram } from '../runtime/field-plan';
 import type {
+  AutoSnap,
   FieldSessionOptions,
   FieldCustomCodeGrant,
   FieldFrame,
@@ -59,6 +60,7 @@ const boundary = vi.hoisted(() => ({
   holdWorkspace: undefined as Promise<void> | undefined,
   workspaceCalls: 0,
   workspacePolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
+  workspaceSnaps: [] as (AutoSnap | undefined)[],
   editPolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
   holdEdit: undefined as Promise<void> | undefined,
   holdAdvance: undefined as Promise<void> | undefined,
@@ -169,8 +171,13 @@ vi.mock('../runtime/field-session', () => ({
       boundary.needsDraw = true;
       return committed();
     }
-    async setWorkspace(workspace: MainWorkspace, policyUpdates?: readonly FieldScalarPolicyUpdate[]) {
+    async setWorkspace(
+      workspace: MainWorkspace,
+      policyUpdates?: readonly FieldScalarPolicyUpdate[],
+      snap?: AutoSnap,
+    ) {
       boundary.workspaceCalls++;
+      boundary.workspaceSnaps.push(snap);
       boundary.workspacePolicyUpdates.push(policyUpdates);
       boundary.workspace = workspace;
       const current = committed();
@@ -351,6 +358,7 @@ beforeEach(() => {
   boundary.holdWorkspace = undefined;
   boundary.workspaceCalls = 0;
   boundary.workspacePolicyUpdates.length = 0;
+  boundary.workspaceSnaps.length = 0;
   boundary.editPolicyUpdates.length = 0;
   boundary.holdEdit = undefined;
   boundary.holdAdvance = undefined;
@@ -2831,4 +2839,57 @@ test('structural acceptance retains a newer camera intent and dormant Painted hi
   expect(
     main.document.value.root.children.find((node) => node.id === main.workspace.value.experiments.painted),
   ).toMatchObject({ producer: { kind: 'painted', values: [1, 0, 0, 1] } });
+});
+
+// Auto remembers (fx-ziiy): it re-fits to the field once an edit is finished, never mid-gesture.
+const snaps = () => boundary.workspaceSnaps.filter((snap) => snap !== undefined);
+test('Auto re-fits after a finished edit, once, and never while a gesture is open', async () => {
+  const controller = await setup(true);
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
+  const gain = (value: number) => [
+    { kind: 'patch-scalar-values' as const, targets: [target], patch: { gain: value } },
+  ];
+  await idle();
+  expect(snaps()).toEqual([]);
+  controller.beginPropertyGesture('gain', 'Gain');
+  await controller.edit(gain(1.1));
+  await controller.edit(gain(1.2));
+  await idle();
+  expect(snaps()).toEqual([]);
+  controller.endPropertyGesture();
+  await idle();
+  expect(snaps()).toEqual(['all']);
+  await idle();
+  expect(snaps()).toEqual(['all']);
+  // An edit outside a gesture is finished when it lands.
+  await controller.edit(gain(1.3));
+  await idle();
+  expect(snaps()).toEqual(['all', 'all']);
+});
+
+test('Auto re-fits after an added source and after Fit colors now, for the named output only', async () => {
+  const controller = await setup(true);
+  await idle();
+  const added = controller.addSource();
+  await idle();
+  await added;
+  await idle();
+  expect(boundary.workspaceSnaps.filter((snap) => snap !== undefined)).toEqual(['all']);
+  const output = primaryScalarOutput(controller);
+  controller.handle({ kind: 'fit-colors', output });
+  await idle();
+  expect(boundary.workspaceSnaps.at(-1)).toEqual([output]);
+  await idle();
+  expect(boundary.workspaceSnaps.filter((snap) => snap !== undefined)).toHaveLength(2);
+});
+
+test('a scene load re-fits through its replacement alone, with no extra snap', async () => {
+  const controller = await setup(true);
+  controller.handle({ kind: 'scene', id: 'standing-waves' });
+  await idle();
+  await idle();
+  expect(boundary.workspaceSnaps.filter((snap) => snap !== undefined)).toEqual([]);
 });

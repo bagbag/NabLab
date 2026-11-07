@@ -429,7 +429,16 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.scalarPolicies[0].autoFraction = -1;
     },
     (c) => {
-      c.scalarPolicies[0].averagingSeconds = Infinity;
+      c.scalarPolicies[0].attackSeconds = Infinity;
+    },
+    (c) => {
+      c.scalarPolicies[0].attackSeconds = 4;
+    },
+    (c) => {
+      c.scalarPolicies[0].holdSeconds = -1;
+    },
+    (c) => {
+      c.scalarPolicies[0].memorySeconds = 61;
     },
     (c) => {
       c.scalarPolicies[0].rangeMode = 'typical';

@@ -49,7 +49,8 @@ test.each([false, true])(
               autoThreshold: automatic,
               rangeMode: automatic ? 'auto' : 'manual',
               autoRule: 'zero',
-              averagingSeconds: 0,
+              attackSeconds: 0,
+              memorySeconds: 0,
             }
           : policy,
       ),

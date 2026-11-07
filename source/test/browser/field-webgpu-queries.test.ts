@@ -187,8 +187,10 @@ function scalarFrameConfig(patch: Partial<FieldGpuScalarFrameConfig> = {}): Fiel
     fraction: 0.5,
     autoRange: false,
     autoLevel: false,
-    wallDeltaMs: 0,
-    averagingSeconds: 0,
+    sceneSeconds: 0,
+    attackSeconds: 0,
+    holdSeconds: 0,
+    memorySeconds: 0,
     threshold: 0.75,
     bounds: { min: 0, max: 1 },
     applyManualBounds: true,
@@ -544,7 +546,7 @@ test('held sample map does not block a scalar update and captured samples surviv
   field.set([3, 0]);
   const updated = await query.updateScalarFrame(
     input,
-    scalarFrameConfig({ autoRange: true, wallDeltaMs: 16 }),
+    scalarFrameConfig({ autoRange: true, sceneSeconds: 0.016 }),
     scalarIdentity(1),
     frame,
   );
@@ -599,7 +601,7 @@ test('frame-based cell capture copies its actual GPU threshold before a later up
   const capture = await query.captureCell(input, cell, { frame: initial, ambiguity: 'center' });
   const updated = await query.updateScalarFrame(
     input,
-    scalarFrameConfig({ threshold: 0.25, wallDeltaMs: 16 }),
+    scalarFrameConfig({ threshold: 0.25, sceneSeconds: 0.016 }),
     scalarIdentity(1),
     initial,
   );

@@ -1,9 +1,8 @@
 import type { Buffer } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import { updateAutoThresholdObservation, type AutoThresholdState } from '../../auto-threshold';
 import { squareLattice } from '../../model/lattice';
-import { analyzeThresholdHistogram, thresholdStep } from '../../ranges';
+import { thresholdStep } from '../../ranges';
 import { FIELD_GPU_SCALAR_FRAME_ABI, type FieldGpuRootSpan } from '../../runtime/field-gpu-layout';
 import {
   createFieldWebGpuQueries,
@@ -13,6 +12,7 @@ import {
   type FieldGpuScalarFrameObservation,
 } from '../../runtime/field-webgpu-queries';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+import { stepAuto, type AutoOracleState } from '../fixtures/auto-threshold';
 
 const contexts: WebGpuContext[] = [],
   queries: FieldWebGpuQueries[] = [],
@@ -73,8 +73,10 @@ function config(patch: Partial<FieldGpuScalarFrameConfig> = {}): FieldGpuScalarF
     fraction: 0.5,
     autoRange: true,
     autoLevel: true,
-    wallDeltaMs: 0,
-    averagingSeconds: 1,
+    sceneSeconds: 0,
+    attackSeconds: 1,
+    holdSeconds: 0,
+    memorySeconds: 0,
     threshold: 0.5,
     bounds: { min: -2, max: 3 },
     ...patch,
@@ -97,11 +99,7 @@ function histogram(values: readonly (number | undefined)[], n = 3) {
   }
   return { min, max, bins };
 }
-function observation(values: readonly (number | undefined)[]) {
-  const h = histogram(values);
-  return analyzeThresholdHistogram(h.min, h.max, h.bins);
-}
-function effective(actual: FieldGpuScalarFrameObservation, expected: AutoThresholdState) {
+function effective(actual: FieldGpuScalarFrameObservation, expected: AutoOracleState) {
   for (const [value, target] of [
     [actual.effective.threshold, expected.level],
     [actual.effective.bounds.min, expected.bounds.min],
@@ -120,15 +118,15 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   const clean = Array.from({ length: n * n }, (_, i) => (i % 64) - 32);
   const firstInput = input(clean, n);
   const maps = vi.spyOn(Object.getPrototypeOf(firstInput.root.buffer), 'mapAsync');
-  let frame = await query.updateScalarFrame(firstInput, config({ averagingSeconds: 0 }), identity());
+  let frame = await query.updateScalarFrame(firstInput, config({ attackSeconds: 0 }), identity());
   const mixed = clean.map((value, i) => (i % 101 === 0 ? undefined : i % 103 === 0 ? NaN : value));
   const selected = input(mixed, n);
-  frame = await query.updateScalarFrame(selected, config({ averagingSeconds: 0 }), identity(1), frame);
+  frame = await query.updateScalarFrame(selected, config({ attackSeconds: 0 }), identity(1), frame);
   expect(frame.input.root).toBe(selected.root);
   expect(frame.effective.size).toBe(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes);
   expect(frame.statistics.size).toBe(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes);
   const capture = await query.captureScalarFrame(frame, true);
-  expect(capture.byteLength).toBe(288);
+  expect(capture.byteLength).toBe(296);
   expect(maps).not.toHaveBeenCalled();
   expect(query.stats.readbackBytes).toBe(0);
   expect(query.stats.liveBuffers).toBe(4);
@@ -137,7 +135,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   const result = await query.readCapture(capture),
     h = histogram(mixed, n);
   expect(maps).toHaveBeenCalledTimes(1);
-  expect(query.stats.readbackBytes).toBe(288);
+  expect(query.stats.readbackBytes).toBe(296);
   expect(result.revision).toBe(capturedRevision);
   expect(result.identity.generation.update).toBe(1);
   expect(result.statistics.histogram).toEqual(h.bins);
@@ -151,7 +149,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   expect('input' in result).toBe(false);
   const steady = query.stats.liveBuffers;
   for (let tick = 3; tick < 15; tick++) {
-    frame = await query.updateScalarFrame(firstInput, config({ wallDeltaMs: 16 }), identity(tick), frame);
+    frame = await query.updateScalarFrame(firstInput, config({ sceneSeconds: 0.016 }), identity(tick), frame);
     expect(query.stats.liveBuffers).toBe(steady);
   }
   expect(steady).toBe(3);
@@ -162,11 +160,15 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
 test('resident Auto holds unusable frames and resumes with the entire interval and current config', async () => {
   const { query, input } = await setup();
   let frame = await query.updateScalarFrame(input(oldValues), config(), identity());
-  let cpu = updateAutoThresholdObservation(null, observation(oldValues), 0, 'relative');
+  let cpu = stepAuto(null, histogram(oldValues), 0, 'relative', 0.5, {
+    attackSeconds: 1,
+    holdSeconds: 0,
+    memorySeconds: 0,
+  });
   for (const tick of [1, 2]) {
     frame = await query.updateScalarFrame(
       input(Array.from({ length: 9 }, () => NaN)),
-      config({ wallDeltaMs: 100, averagingSeconds: tick === 1 ? 1 : 3 }),
+      config({ sceneSeconds: 0.1, attackSeconds: tick === 1 ? 1 : 3 }),
       identity(tick, tick),
       frame,
     );
@@ -176,26 +178,32 @@ test('resident Auto holds unusable frames and resumes with the entire interval a
     expect(result.statistics.histogram).toEqual(new Uint32Array(64));
     expect(result.statistics.min).toBeUndefined();
   }
-  const resumed = config({ wallDeltaMs: 100, fraction: 0.8, averagingSeconds: 0.5 });
+  const resumed = config({ sceneSeconds: 0.1, fraction: 0.8, attackSeconds: 0.5 });
   frame = await query.updateScalarFrame(input(nextValues), resumed, identity(3, 3), frame);
-  cpu = updateAutoThresholdObservation(cpu, observation(nextValues), 300, 'relative', 0.8, {
-    averagingSeconds: 0.5,
+  cpu = stepAuto(cpu, histogram(nextValues), 0.3, 'relative', 0.8, {
+    attackSeconds: 0.5,
+    holdSeconds: 0,
+    memorySeconds: 0,
   });
   effective(await query.readCapture(await query.captureScalarFrame(frame)), cpu);
-  const changed = config({ wallDeltaMs: 100, fraction: 0.2, averagingSeconds: 3 });
+  const changed = config({ sceneSeconds: 0.1, fraction: 0.2, attackSeconds: 3 });
   frame = await query.updateScalarFrame(input(nextValues), changed, identity(4, 4), frame);
-  cpu = updateAutoThresholdObservation(cpu, observation(nextValues), 400, 'relative', 0.2, {
-    averagingSeconds: 3,
+  cpu = stepAuto(cpu, histogram(nextValues), 0.1, 'relative', 0.2, {
+    attackSeconds: 3,
+    holdSeconds: 0,
+    memorySeconds: 0,
   });
   effective(await query.readCapture(await query.captureScalarFrame(frame)), cpu);
   frame = await query.updateScalarFrame(
     input(nextValues),
-    config({ rule: 'zero', averagingSeconds: 0 }),
+    config({ rule: 'zero', attackSeconds: 0 }),
     identity(5, 5),
     frame,
   );
-  cpu = updateAutoThresholdObservation(cpu, observation(nextValues), 400, 'zero', 0.5, {
-    averagingSeconds: 0,
+  cpu = stepAuto(cpu, histogram(nextValues), 0, 'zero', 0.5, {
+    attackSeconds: 0,
+    holdSeconds: 0,
+    memorySeconds: 0,
   });
   effective(await query.readCapture(await query.captureScalarFrame(frame)), cpu);
 });
@@ -212,7 +220,7 @@ test('effective channels freeze independently, explicit manual values win, and u
   });
   frame = await query.updateScalarFrame(
     input(Array.from({ length: 9 }, () => 2)),
-    config({ averagingSeconds: 0 }),
+    config({ attackSeconds: 0 }),
     identity(1),
     frame,
   );
@@ -220,7 +228,7 @@ test('effective channels freeze independently, explicit manual values win, and u
   const frozenBounds = result.effective.bounds;
   frame = await query.updateScalarFrame(
     input(nextValues),
-    config({ autoRange: false, averagingSeconds: 0 }),
+    config({ autoRange: false, attackSeconds: 0 }),
     identity(2),
     frame,
   );
@@ -274,7 +282,7 @@ test('detached maps do not block a scalar update and map failure/disposal releas
   const { query, input } = await setup();
   let frame = await query.updateScalarFrame(input(oldValues), config(), identity());
   const capture = await query.captureScalarFrame(frame);
-  expect(capture.byteLength).toBe(32);
+  expect(capture.byteLength).toBe(40);
   const prototype = Object.getPrototypeOf(frame.effective) as GPUBuffer,
     original = prototype.mapAsync;
   let release!: () => void;
@@ -288,13 +296,13 @@ test('detached maps do not block a scalar update and map failure/disposal releas
     return original.call(this, mode).then(() => gate);
   });
   const pending = query.readCapture(capture);
-  frame = await query.updateScalarFrame(input(nextValues), config({ wallDeltaMs: 100 }), identity(1), frame);
+  frame = await query.updateScalarFrame(input(nextValues), config({ sceneSeconds: 0.1 }), identity(1), frame);
   expect(query.stats.liveBuffers).toBe(4);
   release();
   const old = await pending;
   expect(old.identity.generation.update).toBe(0);
   expect(query.stats.liveBuffers).toBe(3);
-  expect(query.stats.readbackBytes).toBe(32);
+  expect(query.stats.readbackBytes).toBe(40);
   await expect(query.readCapture(capture)).rejects.toThrow(/Stale/);
   maps.mockRejectedValueOnce(Error('Injected mapping failure'));
   await expect(query.readCapture(await query.captureScalarFrame(frame))).rejects.toThrow(/mapping failure/);

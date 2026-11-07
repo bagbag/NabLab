@@ -20,6 +20,8 @@ export type PropertyGestureHost = Readonly<{
   permissions: () => ReadonlyMap<string, string>;
   /** A history entry was recorded. */
   recorded: () => void;
+  /** A gesture's accepted edits were closed, whether or not they recorded anything: the edit is finished. */
+  finished: () => void;
 }>;
 
 /** Owns authored-history recording: coalesces accepted property edits into one entry per gesture. */
@@ -68,6 +70,7 @@ export class PropertyGestureRecorder {
       return;
     }
     this.accepted = undefined;
+    this.host.finished();
     const entry = accepted.collector.finish();
     if (entry) {
       this.host.history.record({

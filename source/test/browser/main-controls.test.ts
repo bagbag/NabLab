@@ -174,7 +174,9 @@ test('captured controls display matching GPU values without issuing workspace in
               autoThreshold: true,
               autoRule: 'relative' as const,
               autoFraction: 0.31,
-              averagingSeconds: 0.85,
+              attackSeconds: 0.85,
+              holdSeconds: 2,
+              memorySeconds: 7,
             }
           : policy,
       ),
@@ -191,7 +193,9 @@ test('captured controls display matching GPU values without issuing workspace in
               autoThreshold: false,
               autoRule: 'zero' as const,
               autoFraction: 0,
-              averagingSeconds: 0.1,
+              attackSeconds: 0.1,
+              holdSeconds: 0,
+              memorySeconds: 0,
             }
           : candidate,
       ),
@@ -232,7 +236,9 @@ test('captured controls display matching GPU values without issuing workspace in
   expect(input('Threshold bounds maximum').value).toBe('3.50');
   expect(label('Auto level').querySelector<HTMLInputElement>('input')?.checked).toBe(true);
   expect(select('Auto rule').value).toBe('relative');
-  expect(input('Averaging seconds').value).toBe('0.85');
+  expect(input('Attack seconds').value).toBe('0.85');
+  expect(input('Hold seconds').value).toBe('2.00');
+  expect(input('Memory seconds').value).toBe('7.00');
   expect(host!.textContent).toContain('Observed -0.50–1.25\n17 samples · t=1.23');
   expect(intents).toEqual([]);
 

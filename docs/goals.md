@@ -304,12 +304,19 @@ These are visual dynamics, not physical simulations.
 Range policy is now ratified: Auto chooses both a useful actual threshold and useful observed range, rather
 than making rare total source overlap define the default slider. Use histogram analysis for ordinary fields,
 scene-selected relative levels for waves/ring/atom and zero for signed charge scenes. Analyze a bounded sample
-once for every new field frame; do not impose a separate updates-per-second setting. Smooth level and both
-bounds continuously with configurable exponential averaging, default one second. Avoid decimal quantization
-and hold/jump deadbands. Dragging the threshold or unticking Auto level disables Auto and freezes its range;
-reenabling Auto resumes both. Typing a bound keeps Auto level (fx-yihx, fx-cecu). Retain explicit Full source
-bounds, Estimated sampled layouts, manual bounds and padded Fit current range. Color contrast remains
-independently configurable. Do not advertise estimates as guarantees or add redundant estimation hints.
+once for every new field frame; do not impose a separate updates-per-second setting. Auto remembers (fx-ziiy,
+2026-11-07): the user judged fitting each moment wrong, since Droplets looked the same whether drops touched
+or not and Standing waves jumped on Color heatmap. Level and both ranges ease over Attack, a new extreme of
+the range is kept for Hold, then lets go over Memory, and the level reads a histogram weighted by age over
+Memory, all in scene time (default 0.5, 3 and 10 seconds): Speed stretches them and a pause freezes them.
+Memory 0 with Attack 0 is the old moment-by-moment fit; Memory 0 alone still eases over Attack (fx-dgrz). Fit
+field and Follow threshold use the remembered range. Auto re-fits at once (snaps) on load or reset, Undo and
+Redo, every finished edit, an Auto rule change, ticking Auto level and Fit colors now, never mid-gesture.
+Avoid decimal quantization and hold/jump deadbands. Dragging the threshold or unticking Auto level disables
+Auto and freezes its range; reenabling Auto resumes both. Typing a bound keeps Auto level (fx-yihx, fx-cecu).
+Retain explicit Full source bounds, Estimated sampled layouts, manual bounds and padded Fit current range.
+Color contrast remains independently configurable. Do not advertise estimates as guarantees or add redundant
+estimation hints.
 
 ## Version 3 checkpoint (completed)
 
@@ -355,9 +362,10 @@ needed for that scene and make the nucleus larger on screen, with visible jostli
 electron movement. Preserve the current Li-7 checkpoint first.
 
 Continuous Auto remains desired; the user declined setup-once as its replacement. Analyze each new field frame
-and keep configurable wall-clock averaging for smooth threshold/range changes. Display active bounds next to
-the policy selector, distinct from sampled extrema. The current forced-coincidence estimator is too broad for
-Droplets: refine a typical-motion estimate while keeping explicit conservative Full source bounds.
+and ease threshold/range changes (this was configurable wall-clock averaging; fx-ziiy replaced it with Attack,
+Hold and Memory on scene time). Display active bounds next to the policy selector, distinct from sampled
+extrema. The current forced-coincidence estimator is too broad for Droplets: refine a typical-motion estimate
+while keeping explicit conservative Full source bounds.
 
 The following V4 approval and publication record is historical; the useful capability commitments are carried
 forward in the current-main backlog. Approved additions included Scenes/Looks with Keep current look; grouped
@@ -423,7 +431,7 @@ After integrating the field mechanics, curate the predefined scenes to showcase 
 attractive dynamic behavior. The user explicitly permits consolidating duplicate scenes during this pass. Fun
 is a goal: assess engaging pointer/brush/force/emitter interactions and useful appearance options, then finish
 the cross-feature GUI refinement. Auto analysis should follow every new field frame rather than a separate
-updates-per-second setting; retain configurable wall-clock averaging, default one second.
+updates-per-second setting; smoothing is Attack, Hold and Memory on scene time (fx-ziiy).
 
 The user approved all four exploration tools: Undo/redo for object/parameter edits, save/reopen/share scenes,
 seeded bounded Remix, and interactive point/line/time probes. This supersedes the earlier saving/import/export

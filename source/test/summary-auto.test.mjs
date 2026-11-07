@@ -2,8 +2,16 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vite-plus/test';
 
-import { updateAutoThresholdObservation } from '../auto-threshold.ts';
 import { analyzeThresholdHistogram } from '../ranges.ts';
+import { stepAuto, weightedOtsu } from './fixtures/auto-threshold.ts';
+
+const peaks = (pairs) => {
+  const bins = Array.from({ length: 64 }, () => 0);
+  for (const [bin, count] of pairs) {
+    bins[bin] = count;
+  }
+  return bins;
+};
 
 test('GPU summaries and CPU analysis share the same histogram plateau interpretation', () => {
   for (const bins of [64, 256]) {
@@ -15,30 +23,45 @@ test('GPU summaries and CPU analysis share the same histogram plateau interpreta
   }
 });
 
-test('per-frame observations retain precision and one-second wall-time averaging at different frame rates', () => {
-  const first = { min: 0, max: 1, level: 0.12345678901234566 };
-  const next = { min: -0.4, max: 2.4, level: 0.9876543210123456 };
-  const initial = updateAutoThresholdObservation(null, first, 0);
-  assert.equal(initial.level, first.level);
-  const results = [];
-  for (const fps of [30, 60, 144]) {
-    let state = initial;
-    for (let frame = 1; frame <= fps; frame++) {
-      state = updateAutoThresholdObservation(state, next, (frame / fps) * 1000);
-    }
-    results.push(state);
-    assert.ok(Math.abs(state.level - (next.level + (first.level - next.level) / Math.E)) < 1e-14);
-  }
-  assert.ok(Math.abs(results[0].bounds.max - results[2].bounds.max) < 1e-14);
-  assert.equal(initial.level, first.level);
+test('the weighted oracle picks the same level as the integer analysis', () => {
+  const bins = peaks([
+    [3, 40],
+    [4, 10],
+    [50, 30],
+    [60, 7],
+  ]);
+  assert.equal(weightedOtsu(bins, -1, 2), analyzeThresholdHistogram(-1, 2, bins).level);
 });
 
-test('malformed GPU summaries and invalid observation times cannot contaminate Auto state', () => {
-  for (const histogram of [[], [0, 0], [1, -0.1], [5000, 0], [1, NaN]]) {
-    assert.throws(() => analyzeThresholdHistogram(0, 1, histogram));
+test('attack and memory run on scene time: one scene second gives one state at any frame rate', () => {
+  const first = { min: 0, max: 1, bins: peaks([[10, 100]]) };
+  const next = { min: 0.2, max: 0.8, bins: peaks([[30, 100]]) };
+  const attack = { attackSeconds: 1, holdSeconds: 0, memorySeconds: 0 };
+  const remembering = { attackSeconds: 0.5, holdSeconds: 1, memorySeconds: 5 };
+  for (const times of [attack, remembering]) {
+    const results = [];
+    for (const fps of [30, 60, 144]) {
+      let state = stepAuto(null, first, 0, 'relative', 0.5, times);
+      for (let frame = 1; frame <= 4 * fps; frame++) {
+        state = stepAuto(state, next, 1 / fps, 'relative', 0.5, times);
+      }
+      results.push(state);
+    }
+    for (const state of results) {
+      assert.ok(Math.abs(state.level - results[0].level) < 5e-3);
+      assert.ok(Math.abs(state.field.max - results[0].field.max) < 5e-3);
+    }
   }
-  const initial = updateAutoThresholdObservation(null, { min: 0, max: 1, level: 0.5 }, 100);
-  assert.throws(() => updateAutoThresholdObservation(initial, { min: 0, max: 1, level: 2 }, 101));
-  assert.throws(() => updateAutoThresholdObservation(initial, { min: 0, max: 1, level: 0.5 }, 99));
-  assert.equal(initial.updatedAt, 100);
+});
+
+test('a snap (no previous state) takes the field as it is; a pause (no scene time) changes nothing', () => {
+  const frame = { min: 0, max: 1, bins: peaks([[10, 100]]) };
+  const times = { attackSeconds: 0.5, holdSeconds: 3, memorySeconds: 10 };
+  const wide = stepAuto(null, { min: -5, max: 5, bins: peaks([[10, 100]]) }, 0, 'relative', 0.5, times);
+  const paused = stepAuto(wide, frame, 0, 'relative', 0.5, times);
+  assert.deepEqual(paused.field, wide.field);
+  assert.equal(paused.level, wide.level);
+  const snapped = stepAuto(null, frame, 0, 'relative', 0.5, times);
+  assert.deepEqual(snapped.field, { min: 0, max: 1 });
+  assert.equal(snapped.level, 0.5);
 });

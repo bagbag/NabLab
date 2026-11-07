@@ -1,3 +1,4 @@
+import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-threshold';
 import { sourceFormulas, type CombineMethod } from '../field';
 import { requestedAnalysisSamples, type ScalarOutputPolicy } from '../model/field-workspace';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
@@ -133,12 +134,28 @@ export function FieldPanel(props: FieldLookPanelProps) {
                 />
               )}
               <Numeric
-                label='Averaging seconds'
-                value={policy.averagingSeconds}
+                label='Attack seconds'
+                value={policy.attackSeconds}
                 min={0}
-                max={3}
+                max={maxAttackSeconds}
                 disabled={busy}
-                change={(averagingSeconds) => m.changePolicy({ averagingSeconds })}
+                change={(attackSeconds) => m.changePolicy({ attackSeconds })}
+              />
+              <Numeric
+                label='Hold seconds'
+                value={policy.holdSeconds}
+                min={0}
+                max={maxHoldSeconds}
+                disabled={busy}
+                change={(holdSeconds) => m.changePolicy({ holdSeconds })}
+              />
+              <Numeric
+                label='Memory seconds'
+                value={policy.memorySeconds}
+                min={0}
+                max={maxMemorySeconds}
+                disabled={busy}
+                change={(memorySeconds) => m.changePolicy({ memorySeconds })}
               />
               <Bounds
                 label='Threshold bounds'

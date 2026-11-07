@@ -300,6 +300,11 @@ export type FieldSubmittedView = Readonly<{
   output: FieldRef;
 }>;
 
+/** Outputs whose Auto state is re-fitted to the field as it is now: all of them, or the named ones. */
+export type AutoSnap = 'all' | readonly FieldRef<ScalarSelection>[];
+const autoSnapped = (snap: AutoSnap | undefined, key: string) =>
+  snap === 'all' || (snap?.some((ref) => fieldRefKey(ref) === key) ?? false);
+
 /** One command, as the instance executes it. */
 type FieldSessionCommand =
   | Readonly<{
@@ -325,6 +330,7 @@ type FieldSessionCommand =
       kind: 'workspace';
       workspace: MainWorkspace;
       policyUpdates?: readonly FieldScalarPolicyUpdate[];
+      snap?: AutoSnap;
     }>
   | Readonly<{ kind: 'reset-recording' }>;
 type CommandResult = FieldSessionCommit | FieldSessionWorkspaceResult | FieldSessionRecordingResetResult;
@@ -379,7 +385,8 @@ type NativeAnalyticDisplayPreparation = Pick<FieldAnalyticDisplay, 'preparation'
 type DormantPolicy = {
   state: FieldGpuScalarPolicyState;
   descriptor: FieldOutputDescriptor;
-  wallAt: number;
+  /** Scene time its Auto state last advanced to. */
+  sceneAt: number;
   update?: FieldScalarPolicyUpdate;
 };
 /** The most fixed steps one Flow advance takes, which flow-webgpu admits. */
@@ -400,7 +407,6 @@ type Scene = {
   scalarFrames: ReadonlyMap<string, FieldGpuScalarFrame>;
   dormantPolicies: ReadonlyMap<string, DormantPolicy>;
   policyRevisions: ReadonlyMap<string, number>;
-  fieldWallAt: number;
   /** The range the view roots span; the descriptor does not publish it. */
   viewLattice: Lattice;
   computeTopology: string;
@@ -811,8 +817,14 @@ function sameAutoSettings(a: ScalarOutputPolicy, b: ScalarOutputPolicy) {
     a.rangeMode === b.rangeMode &&
     a.autoRule === b.autoRule &&
     a.autoFraction === b.autoFraction &&
-    a.averagingSeconds === b.averagingSeconds
+    a.attackSeconds === b.attackSeconds &&
+    a.holdSeconds === b.holdSeconds &&
+    a.memorySeconds === b.memorySeconds
   );
+}
+/** A rule change or ticking Auto level re-fits at once, since the memory would otherwise belong to the old rule. */
+function autoRefit(before: ScalarOutputPolicy, after: ScalarOutputPolicy) {
+  return before.autoRule !== after.autoRule || (!before.autoThreshold && after.autoThreshold);
 }
 function policyUpdates(command: FieldSessionCommand): ReadonlyMap<string, FieldScalarPolicyUpdate> {
   const result = new Map<string, FieldScalarPolicyUpdate>();
@@ -841,17 +853,19 @@ function policyUpdates(command: FieldSessionCommand): ReadonlyMap<string, FieldS
 }
 function scalarConfig(
   policy: ScalarOutputPolicy,
-  wallDeltaMs: number,
+  sceneSeconds: number,
   reset: boolean,
   update?: FieldScalarPolicyUpdate,
 ): FieldGpuScalarFrameConfig {
   return {
     rule: policy.autoRule,
     fraction: policy.autoFraction,
-    averagingSeconds: policy.averagingSeconds,
+    attackSeconds: policy.attackSeconds,
+    holdSeconds: policy.holdSeconds,
+    memorySeconds: policy.memorySeconds,
     autoRange: policy.rangeMode === 'auto',
     autoLevel: policy.autoThreshold,
-    wallDeltaMs,
+    sceneSeconds,
     reset,
     threshold: update?.threshold ?? policy.threshold,
     bounds: update?.bounds ?? policy.bounds,
@@ -1015,9 +1029,11 @@ export type FieldSessionApi = {
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
     history?: true,
   ): Promise<FieldSessionCommit>;
+  /** `snap` re-fits Auto to the field as it is now: after a finished edit, and for Fit colors now. */
   setWorkspace(
     workspace: MainWorkspace,
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
+    snap?: AutoSnap,
   ): Promise<FieldSessionWorkspaceResult>;
   advance(seconds: number, cursor?: WorldCursor): Promise<FieldSessionCommit>;
   resetRecording(): Promise<FieldSessionRecordingResetResult>;
@@ -1443,7 +1459,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         dormant.set(key, {
           state: queries!.detachScalarPolicy(frame),
           descriptor,
-          wallAt: previous!.fieldWallAt,
+          sceneAt: previous!.state.time,
           update: updates.get(key),
         });
       } else {
@@ -2160,15 +2176,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           if (ref.kind !== 'scalar') {
             continue;
           }
-          const policy = scalarPolicy(workspace, ref);
-          if (!updates.has(key) && sameAutoSettings(policy, scalarPolicy(scene!.workspace, ref))) {
+          const policy = scalarPolicy(workspace, ref),
+            before = scalarPolicy(scene!.workspace, ref),
+            snapping =
+              autoSnapped(command.kind === 'workspace' ? command.snap : undefined, key) ||
+              autoRefit(before, policy);
+          if (!updates.has(key) && sameAutoSettings(policy, before) && !snapping) {
             continue;
           }
           scalarFrames.set(
             key,
             await queries!.updateScalarFrame(
               output.statsQuery,
-              scalarConfig(policy, 0, false, updates.get(key)),
+              scalarConfig(policy, 0, snapping, updates.get(key)),
               scalarIdentity(
                 ref,
                 output.value.descriptor,
@@ -2405,7 +2425,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         scalarFrames = new Map<string, FieldGpuScalarFrame>();
       const usedFrames = new Set<string>(),
         usedDormant = new Set<string>();
-      const fieldWallAt = performance.now();
       const analysisStarted = performance.now();
       const rootsOf = rootsByRef(requested);
       const queryOf = (i: number) => queryAt(program, i);
@@ -2443,16 +2462,23 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 : undefined,
             retained = dormant?.descriptor.units === outputDescriptor.units ? dormant : undefined,
             prior = active ?? retained?.state;
-          const reset = scalarReset(
-            oldDescriptor ?? retained?.descriptor,
-            outputDescriptor,
-            // Undo and Redo snap the auto policy to the restored field, so they restore the exact
-            // picture instead of leaving the smoothed range or level behind (fx-3ol).
-            command.kind === 'replace' || (command.kind === 'edit' && command.history === true),
-          );
+          const policy = scalarPolicy(workspace, ref),
+            sceneAt = retained?.sceneAt ?? scene?.state.time ?? 0;
+          const reset =
+            scalarReset(
+              oldDescriptor ?? retained?.descriptor,
+              outputDescriptor,
+              // A load or reset, and Undo and Redo, re-fit Auto to the restored field so the picture matches the
+              // earlier one instead of leaving the remembered range behind (fx-3ol).
+              command.kind === 'replace' || (command.kind === 'edit' && command.history === true),
+            ) ||
+            // A scene time that runs backwards (a replayed motion) is a new run.
+            state.time < sceneAt ||
+            (command.kind === 'workspace' && autoSnapped(command.snap, key)) ||
+            (command.kind !== 'replace' && autoRefit(scalarPolicy(scene!.workspace, ref), policy));
           const config = scalarConfig(
-            scalarPolicy(workspace, ref),
-            reset ? 0 : Math.max(0, fieldWallAt - (retained?.wallAt ?? scene!.fieldWallAt)),
+            policy,
+            reset ? 0 : state.time - sceneAt,
             reset,
             mergePolicyUpdate(retained?.update, updates.get(key)),
           );
@@ -2487,7 +2513,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         scalarFrames,
         dormantPolicies: new Map(),
         policyRevisions,
-        fieldWallAt,
         viewLattice: lattice,
         computeTopology: prepared.topologyKey,
         packedParameterBytes: prepared.params.byteLength,
@@ -2874,11 +2899,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ...(policyUpdates?.length ? { policyUpdates } : {}),
         ...(history ? { history } : {}),
       }),
-    setWorkspace: (workspace, policyUpdates) =>
+    setWorkspace: (workspace, policyUpdates, snap) =>
       submit({
         kind: 'workspace',
         workspace,
         ...(policyUpdates?.length ? { policyUpdates } : {}),
+        ...(snap ? { snap } : {}),
       }),
     advance: (seconds, cursor) => submit({ kind: 'advance', seconds, ...(cursor ? { cursor } : {}) }),
     resetRecording: () => submit({ kind: 'reset-recording' }),

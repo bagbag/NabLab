@@ -57,6 +57,7 @@ import {
 } from '../model/view-transform';
 import {
   FieldSession,
+  type AutoSnap,
   type FieldCustomCodeGrant,
   type FieldFrame,
   type FieldSessionCommit,
@@ -214,6 +215,7 @@ export type EffectiveScalarControls = Readonly<{
   threshold: number;
   bounds: Readonly<{ min: number; max: number }>;
   step: number;
+  fieldRange?: Readonly<{ min: number; max: number }>;
   statistics: FieldGpuScalarFrameObservation['statistics'];
 }>;
 type PendingScalarPolicy = {
@@ -303,7 +305,12 @@ export class MainController {
     history: this.history,
     permissions: () => this.activatedCustomCode.value,
     recorded: () => this.historyRevision.value++,
+    finished: () => (this.autoSnapDue = true),
   });
+  /** A finished edit is waiting to re-fit Auto's memory to the field; it runs once no gesture is open. */
+  private autoSnapDue = false;
+  /** Outputs Fit colors now asked to re-fit. */
+  private readonly autoSnapOutputs = new Map<string, FieldRef<ScalarSelection>>();
   private paint:
     | {
         controller?: PaintController;
@@ -695,6 +702,7 @@ export class MainController {
       threshold: observation.effective.threshold,
       bounds: { ...observation.effective.bounds },
       step: observation.effective.step,
+      ...(observation.effective.fieldRange ? { fieldRange: { ...observation.effective.fieldRange } } : {}),
       statistics: {
         ...observation.statistics,
         ...(observation.statistics.histogram ? { histogram: observation.statistics.histogram.slice() } : {}),
@@ -1494,6 +1502,7 @@ export class MainController {
       if (this.paint === paint) {
         this.paint = undefined;
         this.painting.value = false;
+        this.autoSnapDue = true;
       }
     }
   }
@@ -1741,6 +1750,8 @@ export class MainController {
       this.painting.value = false;
     }
     this.historyRevision.value++;
+    this.autoSnapDue = false;
+    this.autoSnapOutputs.clear();
     this.scalarPolicyRevisions.clear();
     this.pendingScalarPolicies.clear();
     this.sentScalarPolicies.clear();
@@ -1829,6 +1840,9 @@ export class MainController {
       this.gestures.finish();
       this.history.clear(scope);
       this.historyRevision.value++;
+    }
+    if (history === 'structural' || history === 'baseline') {
+      this.autoSnapDue = true;
     }
     resolveEdits(edits, result);
   }
@@ -1976,16 +1990,18 @@ export class MainController {
         }
       }
       // A replacement queued during an earlier stage carries its own workspace: wait for the next pass.
+      const snap = this.takeAutoSnap();
       if (
         !this.commands.replacementQueued &&
-        (this.acceptedWorkspaceRevision !== this.workspaceRevision ||
+        (snap ||
+          this.acceptedWorkspaceRevision !== this.workspaceRevision ||
           this.acceptedWorkspace.experiments.active !== this.workspace.value.experiments.active)
       ) {
         const target = this.workspace.value,
           revision = this.workspaceRevision;
         attemptedRevision = revision;
         this.acceptWorkspace(
-          await this.session.setWorkspace(target, this.scalarPolicyUpdatesForDispatch()),
+          await this.session.setWorkspace(target, this.scalarPolicyUpdatesForDispatch(), snap),
           target,
           revision,
         );
@@ -2022,6 +2038,16 @@ export class MainController {
       void this.probes.capture();
       void this.labels.captureLabels();
     }
+  }
+  /** What to re-fit now: everything after a finished edit with no gesture open, plus what Fit colors now named. */
+  private takeAutoSnap(): AutoSnap | undefined {
+    const all = this.autoSnapDue && !this.gestures.acceptedGesture;
+    const named = [...this.autoSnapOutputs.values()];
+    if (all) {
+      this.autoSnapDue = false;
+    }
+    this.autoSnapOutputs.clear();
+    return all ? 'all' : named.length ? named : undefined;
   }
   private setLook(look: LookSettings, lookId: string) {
     const w = this.workspace.value;
@@ -2235,6 +2261,11 @@ export class MainController {
       }
       case 'select-output':
         this.updateWorkspace(withSelectedOutput(w, intent.output));
+        return;
+      case 'fit-colors':
+        if (intent.output.kind === 'scalar') {
+          this.autoSnapOutputs.set(fieldRefKey(intent.output), intent.output);
+        }
         return;
       case 'fit-threshold': {
         const next = withFittedThreshold(w, intent.output);

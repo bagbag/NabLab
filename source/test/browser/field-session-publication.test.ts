@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
-import { updateAutoThresholdObservation } from '../../auto-threshold';
 import { createLook } from '../../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
+import { instantAutoTimes, stepAuto } from '../fixtures/auto-threshold';
 
 const sessions: FieldSession[] = [],
   canvases: HTMLCanvasElement[] = [],
@@ -28,7 +28,7 @@ function canvas() {
   return result;
 }
 /**
- * Holds real staging maps on the actual GPU: the one-word controls read of a scalar frame (32 bytes) from the
+ * Holds real staging maps on the actual GPU: the one-word controls read of a scalar frame (40 bytes) from the
  * start, and the whole 289-sample plan (4624 bytes) once asked. Everything else maps as usual.
  */
 function holdMaps() {
@@ -66,7 +66,7 @@ function holdMaps() {
         return gate;
       });
     }
-    if (controlsGate && this.size === 32) {
+    if (controlsGate && this.size === 40) {
       const gate = controlsGate;
       return result.then(() => {
         hooks.controlsHeld = true;
@@ -91,7 +91,8 @@ function recipe() {
       ...policy,
       autoRule: 'relative',
       autoFraction: 0.5,
-      averagingSeconds: 0,
+      attackSeconds: 0,
+      memorySeconds: 0,
     })),
     modes: {
       ...initial.workspace.modes,
@@ -146,13 +147,14 @@ test('the actual native session advances and renders two GPU views while a real 
   const observation = controls().find((value) => value.identity.generation.update === 4)!,
     stats = observation.statistics;
   expect(stats.available).toBe(true);
-  const reference = updateAutoThresholdObservation(
+  // The relative rule reads the range alone, so any one-bin histogram stands for the frame.
+  const reference = stepAuto(
     null,
-    { min: stats.min!, max: stats.max!, level: (stats.min! + stats.max!) / 2 },
+    { min: stats.min!, max: stats.max!, bins: [1, ...Array.from({ length: 63 }, () => 0)] },
     0,
     'relative',
     0.5,
-    { averagingSeconds: 0 },
+    instantAutoTimes,
   );
   for (const [actual, expected] of [
     [observation.effective.threshold, reference.level],

@@ -96,11 +96,13 @@ path still describes the code until each step lands.
   history (`f2278bb`).
 - **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased
   Marching squares, whose segments come from the analysis grid and draw over every art Look. The mode applies
-  to the threshold line; level lines stay field lines. It belongs to a scalar view and saves with the recipe,
-  because it is a choice about the picture rather than about this machine (fx-7h8). The control lives in the
-  Engine section of X-ray. Target: it follows the selected view while comparing. Built today: while comparing,
-  one control per scalar side, Contours A and Contours B (`app/split-view.tsx`). X-ray always shows real
-  marching squares.
+  to the threshold line; level lines stay field lines. Target (fx-roy6, fx-wz2y): the mode governs every
+  contour, so in Marching squares the level lines and Solid shading's fill follow marching squares too, from
+  the same corners and saddle rule, with the level styles kept. It belongs to a scalar view and saves with the
+  recipe, because it is a choice about the picture rather than about this machine (fx-7h8). The control lives
+  in the Engine section of X-ray. Target: it follows the selected view while comparing. Built today: while
+  comparing, one control per scalar side, Contours A and Contours B (`app/split-view.tsx`). X-ray always shows
+  real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
   emission beside `fp_display`: no leaf writes, and it returns the root value as is. `fields/field-art.wgsl`
   holds the shared sample and shade path in `field_art_fragment`, composed with `art_value(pixel)` and
@@ -165,15 +167,18 @@ path still describes the code until each step lands.
   ms, plus GPU timestamp spans for headroom. In Firefox even an empty submit reads about 100 ms and pass
   timestamps are unreliable (small passes read zero, values arrive a submission late on a neighbouring pass,
   render spans don't follow the work): Firefox requests no timestamps (fx-4sy) and presented frames are its
-  only measure. Firefox 160 behaves the same (fx-6i5.13); a later one gets rechecked (fx-6i5.14). CPU stage
-  times rest on `performance.now()`, which the dev and preview servers sharpen by cross-origin isolation
-  (Firefox 1 ms to 0.02 ms, Chromium 0.1 ms to 0.005 ms); a host without those headers falls back to the
-  coarse clock. Firefox frame timing is read by hand, never through Playwright: driven by it the frame
-  callback read 60 Hz and Vortex flipped between 40 and 60 FPS, while run by hand it read 120 Hz and held 60
-  (fx-c9ab). The flip was the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz clock; `takeFixedSteps`
-  (`runtime/fixed-steps.ts`) counts a step falling due within 0.05 of a frame on that frame, and Flow,
-  particles and recording use it. The pref `layout.frame_rate: 120` runs Playwright's Firefox at 120 Hz on a
-  timer, not the display's clock, with 60 pointer moves a second against 30 by default. Images stay automated.
+  only measure. Firefox 160 behaves the same (fx-6i5.13); a later one gets rechecked (fx-6i5.14). Target
+  (fx-tiv0): the context reports why timing is off (Firefox's are unreliable, or the adapter lacks
+  `timestamp-query`), and X-ray shows that reason. Target (fx-3qpd): X-ray heads Total and the update stages
+  'Update time' and Render 'Frame'. CPU stage times rest on `performance.now()`, which the dev and preview
+  servers sharpen by cross-origin isolation (Firefox 1 ms to 0.02 ms, Chromium 0.1 ms to 0.005 ms); a host
+  without those headers falls back to the coarse clock. Firefox frame timing is read by hand, never through
+  Playwright: driven by it the frame callback read 60 Hz and Vortex flipped between 40 and 60 FPS, while run
+  by hand it read 120 Hz and held 60 (fx-c9ab). The flip was the tick counter landing 0, 2, 1 ticks per frame
+  on a 60 Hz clock; `takeFixedSteps` (`runtime/fixed-steps.ts`) counts a step falling due within 0.05 of a
+  frame on that frame, and Flow, particles and recording use it. The pref `layout.frame_rate: 120` runs
+  Playwright's Firefox at 120 Hz on a timer, not the display's clock, with 60 pointer moves a second against
+  30 by default. Images stay automated.
 - **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per
   renderer as view state: not saved, no undo, and no GPU readback, so frames never wait. A compute pass
   samples the art program at four offsets from one call site and moves up the gradient at a fixed rate of
@@ -234,14 +239,16 @@ path still describes the code until each step lands.
   configures the 8-bit canvas exactly as before. HDR is `rgba16float` wherever the browser accepts it (probed
   once per context; Firefox throws on `configure`, so it keeps the 8-bit canvas and the diagnostics line says
   HDR is unavailable), with `display-p3` if `(color-gamut: p3)` matches and `extended` tone mapping if
-  `(dynamic-range: high)` matches. The session reads them each frame, and a change reconfigures the canvas and
-  recreates that surface's view, which resets its particles. A float16 canvas takes the same sRGB-encoded
-  values as the 8-bit one (swatch, Chromium compositor screenshot), so compose keeps its encode, and on a P3
-  canvas compose and the overlays (grid, points, arrows, tracers) convert sRGB to Display P3 first. On a
-  float16 canvas compose clamps nothing at 1: bloom adds, brightness and scene color run over white, and the
-  headroom setting (1 to 4 times white, default 2) caps the result by scaling the whole color, so its hue
-  holds. SDR compose is the code it always was, and a test draws SDR frames before and after HDR was toggled
-  and compares them. The diagnostics line states the configuration, never that the display shows HDR.
+  `(dynamic-range: high)` matches. The session reads them on each drawn frame (target, fx-bnyl: change
+  listeners on both queries also request a draw, so a paused scene follows a screen move), and a change
+  reconfigures the canvas and recreates that surface's view, which resets its particles. A float16 canvas
+  takes the same sRGB-encoded values as the 8-bit one (swatch, Chromium compositor screenshot), so compose
+  keeps its encode, and on a P3 canvas compose and the overlays (grid, points, arrows, tracers) convert sRGB
+  to Display P3 first. On a float16 canvas compose clamps nothing at 1: bloom adds, brightness and scene color
+  run over white, and the headroom setting (1 to 4 times white, default 2; target fx-bfyn: 1 to 16 in powers
+  of two) caps the result by scaling the whole color, so its hue holds. SDR compose is the code it always was,
+  and a test draws SDR frames before and after HDR was toggled and compares them. The diagnostics line states
+  the configuration, never that the display shows HDR.
 - <a id="retained-mechanisms"></a>**Retained mechanisms**, under review for removal (fx-tpp): bounded tick
   batching, GPU histogram reduction, resident parameters and Paint, and sample observations through `observe`.
   What each gives was reasoned, not measured, so they get measured and removals proposed. Add regression
@@ -396,17 +403,22 @@ machinery, and a real occurrence gets a root-cause search (fx-dhu). An operation
 (fx-qofk): the instance runs them one at a time, and a GPU promise that never settles fails it. No command
 maps a numeric status or summary: edits, custom sources and advances alike take resident scalar statistics and
 Auto policy into rendering without a wait. Flow advances on the same frame path as everything else; a disabled
-Flow does not advance. Undo and Redo reset the Auto policy's smoothing so the level and range return with the
-restored picture. Independent captured staging supplies controls, labels, probes and cells asynchronously;
-those maps do not hold the mutation pump. The control read is sampled, one in flight per output, so the dock
-can show the previous frame until the next command. After an edit the controller keeps the last controls for
-display only (dock and value-label width) while the lattice matches, so Threshold and Observed hold their
-values through a drag (`getDisplayControls`). Every Threshold edit saves what's shown, so a recipe saves from
-the workspace with no wait on controls, and a saved value under Auto is only the first frame's start. A
-threshold or bound goes to the GPU only when Auto doesn't own it (fx-cecu). Readings hold between reads: value
-labels stay on their nodes through pan and zoom (fx-e2ww), and the cell diagram and probes keep the last
-reading until its replacement lands, clearing only when position, output or cell changes (fx-20jg). Sustained
-presentation and enabled-layer costs remain tracked on the project board.
+Flow does not advance. Auto keeps, per scalar output, a remembered range and a 64-bin histogram weighted by
+age, and both advance by the update's scene seconds (zero when paused, longer at Speed 0.25), never by wall
+time (fx-ziiy). The session snaps them to the current field, clearing the memory, on a replacement, Undo and
+Redo (so the level and range return with the restored picture), a scene time that runs backwards, an Auto rule
+change, ticking Auto level and `setWorkspace(…, snap)`; the controller asks for that last one after every
+finished edit (a gesture's end, an edit outside a gesture, a structural edit, a paint stroke) and for Fit
+colors now, never while a gesture is open. Independent captured staging supplies controls, labels, probes and
+cells asynchronously; those maps do not hold the mutation pump. The control read is sampled, one in flight per
+output, so the dock can show the previous frame until the next command. After an edit the controller keeps the
+last controls for display only (dock and value-label width) while the lattice matches, so Threshold and
+Observed hold their values through a drag (`getDisplayControls`). Every Threshold edit saves what's shown, so
+a recipe saves from the workspace with no wait on controls, and a saved value under Auto is only the first
+frame's start. A threshold or bound goes to the GPU only when Auto doesn't own it (fx-cecu). Readings hold
+between reads: value labels stay on their nodes through pan and zoom (fx-e2ww), and the cell diagram and
+probes keep the last reading until its replacement lands, clearing only when position, output or cell changes
+(fx-20jg). Sustained presentation and enabled-layer costs remain tracked on the project board.
 
 The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; the active mixed-field parity
 tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
@@ -505,12 +517,17 @@ default) and Expand (fixed cell size, larger domain) operations; neither changes
 analysis Samples. This is a ratified integration target, not implemented solver-resize acceptance.
 
 Analyze every new committed field frame for Auto using bounded GPU/worker summaries. Camera-only redraws reuse
-the summary. The current main applies configurable wall-time averaging, default one second; no independent
-analysis-Hz setting. Rendering consumes this policy in GPU state, with generation-tagged asynchronous
-observations for controls. Capture observations before source buffers are reused; do not relabel them as a
-newer frame. Preserve each committed point-recording sample through bounded batching rather than dropping
-frames during readback. Paused inspection may await its requested observation. Keep observed Auto,
-conservative bounds, estimates and manual policy distinct.
+the summary. Auto's math is `fields/field-auto-policy.wgsl`: an envelope on the range that follows a new
+extreme at once, keeps it for Hold seconds, then lets go over Memory seconds, and an age-weighted histogram
+(Otsu) that is re-binned onto the range as it moves; the result eases over Attack seconds (defaults 0.5, 3 and
+10 in `auto-threshold.ts`, all scene time). Memory 0 still eases over Attack; Memory 0 with Attack 0 is the
+moment-by-moment fit (fx-dgrz). The effective record also carries the eased remembered range, which Fit field
+colors read; Follow threshold keeps its padded Auto bounds. The CPU oracle for this lives in
+`test/fixtures/auto-threshold.ts`. No independent analysis-Hz setting. Rendering consumes this policy in GPU
+state, with generation-tagged asynchronous observations for controls. Capture observations before source
+buffers are reused; do not relabel them as a newer frame. Preserve each committed point-recording sample
+through bounded batching rather than dropping frames during readback. Paused inspection may await its
+requested observation. Keep observed Auto, conservative bounds, estimates and manual policy distinct.
 
 GPU renders numeric field reconstruction, shading and heavy overlays. Canvas 2D presents text, handles and
 cell diagrams from bounded observations using shared coordinate transforms. Classic marching-squares straight

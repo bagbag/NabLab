@@ -130,3 +130,22 @@ test('a recipe saved with the retired legacy-value unit loads as dimensionless',
   expect(encodeFieldRecipe(decoded.document, decoded.workspace)).toBe(text);
   expect(decodeExplorerRecipe(saved).kind).toBe('field-v2');
 });
+
+test('a recipe saved before Auto remembered loads its averaging as attack, with hold and memory defaulted', () => {
+  const { document, workspace } = fixture();
+  const wire = JSON.parse(encodeFieldRecipe(document, workspace));
+  expect(wire.workspace.scalarPolicies.length).toBeGreaterThan(0);
+  expect(wire.workspace.scalarPolicies[0]).not.toHaveProperty('averagingSeconds');
+  for (const policy of wire.workspace.scalarPolicies) {
+    policy.averagingSeconds = 0.75;
+    delete policy.attackSeconds;
+    delete policy.holdSeconds;
+    delete policy.memorySeconds;
+  }
+  const decoded = decodeFieldRecipe(JSON.stringify(wire));
+  for (const policy of decoded.workspace.scalarPolicies) {
+    expect(policy).toMatchObject({ attackSeconds: 0.75, holdSeconds: 3, memorySeconds: 10 });
+    expect(policy).not.toHaveProperty('averagingSeconds');
+  }
+  expect(decodeExplorerRecipe(JSON.stringify(wire)).kind).toBe('field-v2');
+});

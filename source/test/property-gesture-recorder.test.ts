@@ -54,11 +54,13 @@ const initial: FieldDocument = {
 
 function setup(permissions: ReadonlyMap<string, string> = new Map()) {
   const history = new FieldHistory();
-  let recorded = 0;
+  let recorded = 0,
+    finished = 0;
   const recorder = new PropertyGestureRecorder({
     history,
     permissions: () => permissions,
     recorded: () => recorded++,
+    finished: () => finished++,
   });
   let document = initial;
   const gain = (value: number, gesture?: PropertyGesture) => {
@@ -80,7 +82,7 @@ function setup(permissions: ReadonlyMap<string, string> = new Map()) {
     recorder.record(edit, document, result.document, result.inverse, permissions);
     document = result.document;
   };
-  return { history, recorder, gain, recorded: () => recorded };
+  return { history, recorder, gain, recorded: () => recorded, finished: () => finished };
 }
 
 test('accepted edits of one gesture record a single history entry when it finishes', () => {
@@ -96,6 +98,20 @@ test('accepted edits of one gesture record a single history entry when it finish
   const entry = history.peekUndo('living')!.entry;
   expect(entry).toMatchObject({ label: 'Gain', scope: 'living' });
   expect(entry.forward).toEqual([{ kind: 'patch-scalar-values', targets: ['a'], patch: { gain: 3 } }]);
+});
+
+test('a gesture is finished only when it closes, so Auto re-fits to the field once and never mid-drag', () => {
+  const { recorder, gain, finished } = setup();
+  const gesture: PropertyGesture = { key: 'gain', label: 'Gain', scope: 'living' };
+  gain(2, gesture);
+  gain(3, gesture);
+  expect(finished()).toBe(0);
+  recorder.finish();
+  expect(finished()).toBe(1);
+  recorder.finish();
+  expect(finished()).toBe(1);
+  gain(4);
+  expect(finished()).toBe(2);
 });
 
 test('an edit outside a gesture records immediately as Edit source', () => {

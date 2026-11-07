@@ -144,6 +144,8 @@ export function panelModel(props: FieldLookPanelProps) {
     effectivePolicy: displayPolicy ?? policy,
     capturedRange,
     statistics,
+    /** The remembered field range Fit field colors use. */
+    fieldRange: matchingControls?.fieldRange,
     busy: props.busy ?? false,
     scalarDisabled: (props.busy ?? false) || view.kind !== 'scalar',
     // Numeric drafts belong to this mode/output, including when accepted values happen to match.

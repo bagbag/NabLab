@@ -1,4 +1,4 @@
-import { defaultAutoThresholdConfig } from '../auto-threshold';
+import { defaultAutoTimes, maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-threshold';
 import { isSourceColorMixMode, sourceColorHex } from '../colors';
 import {
   bloomSettings,
@@ -51,7 +51,10 @@ export type ScalarOutputPolicy = Readonly<
   > & {
     output: FieldRef<ScalarSelection>;
     rangeMode: 'auto' | 'full' | 'estimated' | 'stress' | 'manual';
-    averagingSeconds: number;
+    /** Auto's times in scene seconds: see defaultAutoTimes. */
+    attackSeconds: number;
+    holdSeconds: number;
+    memorySeconds: number;
   }
 >;
 export type SceneProvenance =
@@ -168,7 +171,9 @@ export function copyMainWorkspace(workspace: MainWorkspace): MainWorkspace {
       bounds: { ...policy.bounds },
       ambiguity: policy.ambiguity,
       rangeMode: policy.rangeMode,
-      averagingSeconds: policy.averagingSeconds,
+      attackSeconds: policy.attackSeconds,
+      holdSeconds: policy.holdSeconds,
+      memorySeconds: policy.memorySeconds,
     })),
     camera: { x: workspace.camera.x, y: workspace.camera.y, zoom: workspace.camera.zoom },
     playback: { playing: workspace.playback.playing, speed: workspace.playback.speed },
@@ -200,7 +205,7 @@ export function defaultScalarOutputPolicy(output: FieldRef<ScalarSelection>): Sc
     bounds: { min: 0, max: 1 },
     ambiguity: 'center',
     rangeMode: 'auto',
-    averagingSeconds: defaultAutoThresholdConfig.averagingSeconds,
+    ...defaultAutoTimes,
   };
 }
 export function defaultModeWorkspace(
@@ -682,7 +687,9 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
     between(policy.autoFraction, 0, 1);
     oneOf(policy.ambiguity, ['center', 'high', 'low']);
     oneOf(policy.rangeMode, ['auto', 'full', 'estimated', 'stress', 'manual']);
-    between(policy.averagingSeconds, 0, 3);
+    between(policy.attackSeconds, 0, maxAttackSeconds);
+    between(policy.holdSeconds, 0, maxHoldSeconds);
+    between(policy.memorySeconds, 0, maxMemorySeconds);
   }
   requireRecord(workspace.camera);
   between(workspace.camera.x, -viewCenterLimit, viewCenterLimit);

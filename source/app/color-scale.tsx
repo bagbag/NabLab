@@ -33,7 +33,7 @@ export function colorScale(
   >,
   output: FieldRef,
   effective: Range | undefined,
-  observed: Range | undefined,
+  fitted: Range | undefined,
 ): ColorScaleModel | undefined {
   const brightness = look.brightness ?? bloomSettings.brightness.value;
   const kind = look.colorScale === true ? colorScaleKind(look.shading, output) : undefined;
@@ -44,12 +44,12 @@ export function colorScale(
     );
     return { gradient: colors.join(), labels: ['0', 'π', '2π'] };
   }
-  // The picture takes Fit field from the observed range when it has width, else from the effective one.
+  // The picture takes Fit field from the remembered field range when it has width, else from the effective one.
   const range =
     look.colorRange === 'fixed'
       ? look.fixedColorBounds
-      : look.colorRange === 'field' && observed && observed.min < observed.max
-        ? observed
+      : look.colorRange === 'field' && fitted && fitted.min < fitted.max
+        ? fitted
         : effective;
   if (kind !== 'range' || !range || !(range.min < range.max)) {
     return undefined;
@@ -69,12 +69,7 @@ export function colorScale(
 /** Layers > Color scale: a bar under the dock whose ends read as the numbers the colors mean. */
 export function ColorScale(props: FieldLookPanelProps) {
   const m = panelModel(props);
-  const s = m.statistics;
-  const observed =
-    s?.available && s.validCount > 0 && s.min !== undefined && s.max !== undefined
-      ? { min: s.min, max: s.max }
-      : undefined;
-  const scale = colorScale(m.look, m.view.output, m.effectivePolicy?.bounds, observed);
+  const scale = colorScale(m.look, m.view.output, m.effectivePolicy?.bounds, m.fieldRange);
   if (!scale) {
     return null;
   }

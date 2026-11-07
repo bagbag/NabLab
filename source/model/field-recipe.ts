@@ -1,3 +1,4 @@
+import { defaultAutoTimes } from '../auto-threshold';
 import type { CompositionFrame, CompositionMotion } from '../composition';
 import type { ComplexProducer, Vec3 } from './complex-field';
 import type { FieldDocument, FieldObjectDefinition, FieldAggregate } from './field-document';
@@ -240,12 +241,31 @@ function retireLegacyUnits(node: unknown): void {
   }
 }
 
+/** Recipes saved before Auto remembered (fx-ziiy): `averagingSeconds` is now `attackSeconds`; hold and memory take their defaults. */
+function migrateAutoTimes(workspace: unknown): void {
+  const policies = (workspace as { scalarPolicies?: unknown } | null)?.scalarPolicies;
+  if (!Array.isArray(policies)) {
+    return;
+  }
+  for (const policy of policies as Record<string, unknown>[]) {
+    if (policy && typeof policy === 'object') {
+      if ('averagingSeconds' in policy) {
+        policy.attackSeconds ??= policy.averagingSeconds;
+        delete policy.averagingSeconds;
+      }
+      policy.holdSeconds ??= defaultAutoTimes.holdSeconds;
+      policy.memorySeconds ??= defaultAutoTimes.memorySeconds;
+    }
+  }
+}
+
 function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
   const recipe = value as FieldRecipe;
   if (!recipe || recipe.format !== 'field-explorer' || recipe.version !== 2 || !recipe.scene) {
     throw Error('Unsupported field recipe format/version');
   }
   retireLegacyUnits(recipe.scene.root);
+  migrateAutoTimes(recipe.workspace);
   return admittedRecipe({ format: 'field-explorer', version: 2, root: recipe.scene.root }, recipe.workspace);
 }
 

@@ -682,7 +682,10 @@ fn field_scalar_frame_patch() {
     view[16] = bitcast<u32>(effective.minimum);
     view[17] = bitcast<u32>(effective.maximum);
   } else if (config.colorSource == 0u) {
-    if (statistics.validCount > 0u && statistics.minimum < statistics.maximum) {
+    if (effective.fieldMaximum > effective.fieldMinimum) {
+      view[16] = bitcast<u32>(effective.fieldMinimum);
+      view[17] = bitcast<u32>(effective.fieldMaximum);
+    } else if (statistics.validCount > 0u && statistics.minimum < statistics.maximum) {
       view[16] = bitcast<u32>(statistics.minimum);
       view[17] = bitcast<u32>(statistics.maximum);
     } else {

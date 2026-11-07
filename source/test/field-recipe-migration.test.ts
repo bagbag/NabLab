@@ -187,7 +187,9 @@ test('preserves all V1 workspace precision and maps bindings, with imported prov
     threshold: incoming.workspace.threshold.level,
     bounds: { min: incoming.workspace.threshold.min, max: incoming.workspace.threshold.max },
     autoThreshold: false,
-    averagingSeconds: incoming.workspace.threshold.averagingSeconds,
+    attackSeconds: incoming.workspace.threshold.averagingSeconds,
+    holdSeconds: 3,
+    memorySeconds: 10,
     ambiguity: 'low',
   });
   expect(result.workspace.playback).toEqual({ playing: false, speed: incoming.workspace.speed });

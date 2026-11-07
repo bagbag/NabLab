@@ -100,6 +100,21 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   const fieldColor = await center();
   expectPaletteBlend(fieldColor, 'inferno', (0.1 / (statisticsMax - 0.2)) * 255);
 
+  // Fit field takes the remembered field range the policy keeps, not this frame's own range.
+  const remembered = new ArrayBuffer(effectiveBytes.byteLength),
+    rememberedView = new DataView(remembered);
+  new Uint8Array(remembered).set(new Uint8Array(effectiveBytes));
+  rememberedView.setFloat32(FIELD_GPU_SCALAR_FRAME_ABI.effective.fieldMinimum, 0.2, true);
+  rememberedView.setFloat32(
+    FIELD_GPU_SCALAR_FRAME_ABI.effective.fieldMaximum,
+    0.2 + (statisticsMax - 0.2) * 2,
+    true,
+  );
+  effectiveBuffer.write(remembered);
+  await renderer.render(root, { ...base, scalarFrame: { ...scalarFrame, revision: 9 } }, () => target.gpu);
+  expectPaletteBlend(await center(), 'inferno', (0.1 / ((statisticsMax - 0.2) * 2)) * 255);
+  effectiveBuffer.write(effectiveBytes);
+
   await renderer.render(
     root,
     {

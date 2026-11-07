@@ -143,7 +143,7 @@ export function migrateScalarRecipe(
     ...defaultScalarOutputPolicy(output),
     threshold: threshold.level,
     autoThreshold: threshold.automatic,
-    averagingSeconds: threshold.averagingSeconds,
+    attackSeconds: threshold.averagingSeconds,
     bounds: { min: threshold.min, max: threshold.max },
     ambiguity: saved.ambiguity,
   };

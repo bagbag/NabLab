@@ -174,8 +174,13 @@ Living scenes start with useful Auto settings. Auto chooses the actual threshold
 than using the maximum possible overlap as the default slider domain. Most scenes use a stratified histogram
 threshold; wave/ring/atom scenes use an explicit relative level, and signed charge scenes preserve zero.
 Analysis visits at most 4096 values once for every new committed field frame. There is no independent
-update-rate control. Bounds and level changes use configurable wall-clock exponential averaging (0–3 seconds,
-default 1 second), with the same response at different frame rates. The active threshold range is displayed.
+update-rate control. Auto remembers: the range follows a new peak over Attack (0.5 s), keeps it for Hold (3
+s), then lets go over Memory (10 s), and the level comes from a histogram of recent frames weighted by age, so
+Droplets shows whether drops touch and Standing waves do not jump. All three are Field > Threshold policy
+settings in scene time, so Speed stretches them and a pause freezes them, with the same response at different
+frame rates; Memory 0 with Attack 0 follows each moment. Fit field colors and Follow threshold use the
+remembered range. Auto starts afresh (snaps) on a scene load or reset, Undo and Redo, each finished edit, a
+rule change, ticking Auto level and Fit colors now, never mid-drag. The active threshold range is displayed.
 
 Dragging the threshold, or unticking Auto level, fixes level and range at what the dock shows. Typing a bound
 keeps Auto level, which stays inside the typed range. Ticking Auto level or picking Auto range resumes both. A
@@ -187,12 +192,13 @@ then stays fixed. Each field mode retains its own threshold/range. Thresholds an
 numeric precision; the slider does not snap computed values to a decimal step. Only displayed labels round.
 
 Heatmap and level-contour colors share one value mapping. Fitted colors can use a separate range from the
-threshold control; Fit colors refreshes it, and Threshold range restores the shared domain. Color boost
-optionally increases low-value contrast. Color range choices are Fit field, Follow threshold and Fixed bounds.
-Palette default sets Berlin to −1 … +1 and other scalar palettes to 0 … 1; fixed bounds remain independent of
-source and threshold edits. Scalar palettes include Viridis, Magma, Inferno, Plasma, Cividis, Batlow, Berlin,
-grayscale and Classic blue–amber. Berlin keeps its neutral pivot at zero. Cyclic phase and field-slope
-direction use Twilight. Attribution is embedded in the HTML and in `THIRD-PARTY-NOTICES.txt`.
+threshold control; Fit colors now re-fits Auto to the field as it is now, and Threshold range restores the
+shared domain. Color boost optionally increases low-value contrast. Color range choices are Fit field, Follow
+threshold and Fixed bounds. Palette default sets Berlin to −1 … +1 and other scalar palettes to 0 … 1; fixed
+bounds remain independent of source and threshold edits. Scalar palettes include Viridis, Magma, Inferno,
+Plasma, Cividis, Batlow, Berlin, grayscale and Classic blue–amber. Berlin keeps its neutral pivot at zero.
+Cyclic phase and field-slope direction use Twilight. Attribution is embedded in the HTML and in
+`THIRD-PARTY-NOTICES.txt`.
 
 ## Sources and formulas
 

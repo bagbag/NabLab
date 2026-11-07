@@ -495,7 +495,7 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
     autoRange: false,
     autoLevel: false,
     reset: false,
-    wallDeltaMs: 0,
+    sceneSeconds: 0,
     applyManualThreshold: false,
     applyManualBounds: false,
   });
