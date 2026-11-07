@@ -21,7 +21,18 @@ test('worker stages retain their measured values without claiming GPU time or ad
   };
   render(h(RuntimeDiagnostics, { value: diagnostics }), host);
   const items = Array.from(host.querySelectorAll('dl > div'), (item) => item.textContent);
-  expect(items).toEqual(['Total4.12 ms', 'Field compute0.31 ms', 'Auto / analysis0.40 ms', 'Render1.13 ms']);
+  // Every stage keeps its row, a skipped one reading —, so an update that skips a stage moves nothing.
+  expect(items).toEqual([
+    'Total4.12 ms',
+    'Prepare—',
+    'Custom JS—',
+    'Inputs—',
+    'Field compute0.31 ms',
+    'Auto / analysis0.40 ms',
+    'Flow—',
+    'Render1.13 ms',
+    'Capture copies—',
+  ]);
   expect(host.textContent).toContain('Worker wall');
   expect(host.textContent).toContain('GPU time not captured');
   expect(diagnostics.timings?.fieldMs).toBe(0.312345);
@@ -72,7 +83,7 @@ test('unsupported GPU timers do not offer an enabled control or fabricate zero t
     host,
   );
   expect(host.querySelector('input')?.disabled).toBe(true);
-  expect(host.textContent).toContain('GPU timestamps unavailable');
+  expect(host.textContent).toContain("Firefox's are unreliable");
   expect(host.querySelector('[aria-label="Latest GPU pass timings"]')).toBeNull();
   expect(host.textContent).not.toContain('0.00 ms');
 });

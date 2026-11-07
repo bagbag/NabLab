@@ -67,10 +67,12 @@ export function RuntimeDiagnostics({
     return null;
   }
   const timings = value?.timings;
-  const measured = stages.flatMap(([key, label]) => {
-    const ms = timings?.[key] ?? (key === 'drawMs' ? value?.drawMs : undefined);
-    return ms === undefined ? [] : [{ label, ms }];
-  });
+  // Every stage keeps its row (— when it didn't run in this update): stages come and go per update, and a
+  // row appearing for one update shook the panel.
+  const measured = stages.map(([key, label]) => ({
+    label,
+    ms: timings?.[key] ?? (key === 'drawMs' ? value?.drawMs : undefined),
+  }));
   return (
     <div class='runtime-diagnostics'>
       {value && (
@@ -85,7 +87,7 @@ export function RuntimeDiagnostics({
             {[{ label: 'Total', ms: value.updateMs }, ...measured].map(({ label, ms }) => (
               <div key={label}>
                 <dt>{label}</dt>
-                <dd>{formatSampleValue(ms)} ms</dd>
+                <dd>{ms === undefined ? '—' : `${formatSampleValue(ms)} ms`}</dd>
               </div>
             ))}
           </dl>
@@ -114,7 +116,8 @@ export function RuntimeDiagnostics({
           </label>
           {gpu.supported === false ? (
             <span>
-              GPU timestamps unavailable (Firefox reports them one submission late, so it shows none)
+              GPU timestamps unavailable here (Firefox's are unreliable: zeros, stale or neighbouring values,
+              so it gets none)
             </span>
           ) : gpu.enabled ? (
             <>

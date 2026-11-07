@@ -178,8 +178,9 @@ export async function createWebGpuContext(): Promise<WebGpuContext> {
   if (!adapter) {
     throw new WebGpuUnavailableError();
   }
-  // Firefox resolves pass timestamps one submission late (a pass reads the previous pass's span, or zero), so
-  // it gets no timing rather than a wrong per-pass number. Frame intervals are unaffected.
+  // Firefox pass timestamps are unreliable: small passes read zero, values arrive a submission late and land on
+  // a neighbouring pass, render spans don't follow the work (fx-4sy, fx-6i5.13). It gets no timing rather than
+  // wrong per-pass numbers. Frame intervals are unaffected.
   const gpu =
     adapter.features.has('timestamp-query') && !/Firefox\//.test(navigator.userAgent)
       ? await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] })

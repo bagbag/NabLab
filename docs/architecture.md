@@ -160,14 +160,17 @@ path still describes the code until each step lands.
   happens only when a whole tick is due, so a scene's speed sets its commit rate: Charge dance at 0.85 commits
   51 per second at any load. Load, Chromium only: the p95 interval between `onSubmittedWorkDone` resolutions
   at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even an empty submit reads about 100 ms
-  and pass timestamps arrive one submission late, so a pass would read its neighbour's span: Firefox requests
-  no timestamps (fx-4sy) and presented frames are its only measure. Those readings came from Firefox 157 and
-  get rechecked on a later Firefox (fx-lkba). Firefox frame timing is read by hand, never through Playwright:
-  driven by it the frame callback read 60 Hz and Vortex flipped between 40 and 60 FPS, while run by hand it
-  read 120 Hz and held 60 (fx-c9ab). The flip was the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz
-  clock, fixed by `TICK_SNAP`, which goes with the per-frame loop. The pref `layout.frame_rate: 120` runs
-  Playwright's Firefox at 120 Hz on a timer, not the display's clock, with 60 pointer moves a second against
-  30 by default. Images stay automated.
+  and pass timestamps are unreliable (small passes read zero, values arrive a submission late on a
+  neighbouring pass, render spans don't follow the work): Firefox requests no timestamps (fx-4sy) and
+  presented frames are its only measure. Firefox 160 behaves the same (fx-6i5.13); a later one gets rechecked
+  (fx-6i5.14). CPU stage times rest on `performance.now()`, which the dev and preview servers sharpen by
+  cross-origin isolation (Firefox 1 ms to 0.02 ms, Chromium 0.1 ms to 0.005 ms); a host without those headers
+  falls back to the coarse clock. Firefox frame timing is read by hand, never through Playwright: driven by it
+  the frame callback read 60 Hz and Vortex flipped between 40 and 60 FPS, while run by hand it read 120 Hz and
+  held 60 (fx-c9ab). The flip was the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz clock, fixed by
+  `TICK_SNAP`, which goes with the per-frame loop. The pref `layout.frame_rate: 120` runs Playwright's Firefox
+  at 120 Hz on a timer, not the display's clock, with 60 pointer moves a second against 30 by default. Images
+  stay automated.
 - **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per
   renderer as view state: not saved, no undo, and no GPU readback, so frames never wait. A compute pass
   samples the art program at four offsets from one call site and moves up the gradient at a fixed rate of

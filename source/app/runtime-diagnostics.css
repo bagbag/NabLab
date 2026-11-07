@@ -22,6 +22,8 @@
 
 .runtime-diagnostics dd {
   margin: 0;
+  /* A value turning into — (or back) keeps its width, so wrapped rows stay put. */
+  min-inline-size: 7ch;
   color: var(--mc-accent);
   font-variant-numeric: tabular-nums;
 }

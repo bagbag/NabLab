@@ -2,12 +2,19 @@ import { defineConfig } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
 
 const preactJsx = { runtime: 'automatic', importSource: 'preact' } as const;
+// Cross-origin isolation sharpens performance.now(): Firefox 1 ms to 0.02 ms, Chromium 0.1 ms to 0.005 ms.
+// It holds because the page loads nothing from another origin.
+const isolation = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+};
 
 export default defineConfig({
   oxc: { jsx: preactJsx },
   root: 'source',
   base: './',
-  server: { host: '127.0.0.1' },
+  server: { host: '127.0.0.1', headers: isolation },
+  preview: { headers: isolation },
   optimizeDeps: { rolldownOptions: { transform: { jsx: preactJsx } } },
   build: {
     outDir: '../dist',

@@ -30,6 +30,8 @@ test('static project-subpath serves Field Explorer at desktop and narrow widths'
   await expect(page).toHaveTitle('Field Explorer');
   await expect(page.getByRole('heading', { name: 'Field Explorer', exact: true })).toBeVisible();
   await expect(page.getByLabel('Diagnostics')).toContainText('Ready');
+  // The preview's isolation headers give the timing panel sub-millisecond clocks.
+  expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
   const field = page.getByLabel('Rendered field', { exact: true });
   const colors = await field.evaluate(async (canvas) => {
     const image = new Image();

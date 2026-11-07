@@ -27,7 +27,7 @@ test('the mounted main reports optional actual GPU pass captures without advanci
   expect(toggle.checked).toBe(false);
   if (!c.gpuTimingSupported.value) {
     expect(toggle.disabled).toBe(true);
-    expect(host.textContent).toContain('GPU timestamps unavailable');
+    expect(host.textContent).toContain("Firefox's are unreliable");
     return;
   }
   expect(toggle.disabled).toBe(false);
