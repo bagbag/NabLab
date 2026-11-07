@@ -30,6 +30,7 @@ export function DisplayControls({
             min={headroomRange.min}
             max={headroomRange.max}
             slider
+            powersOfTwo
             disabled={disabled}
             change={(headroom) => onChange({ ...display, headroom })}
           />

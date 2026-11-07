@@ -75,7 +75,7 @@ function validateAcceptedChanges(
   }
 }
 
-/** Painted gesture owner. The worker accepts edits; the journal owns history. */
+/** Painted gesture owner. The session accepts edits; the journal owns history. */
 export class PaintController {
   private acceptedProducer: PaintedProducer;
   private readonly target: string;

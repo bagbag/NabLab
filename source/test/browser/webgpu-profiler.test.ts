@@ -117,6 +117,7 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
       const context = await createWebGpuContext();
       contexts.push(context);
       expect(context.profiling.status).toBe('disabled');
+      expect(context.capabilities.timestampsWithheld).toBe(false);
       expect(supportedRequest).toHaveBeenCalledWith({ requiredFeatures: ['timestamp-query'] });
       expect(getMockGPUDeviceInstrumentation(supportedGpu).calls.createQuerySet).toBe(0);
       expect(getMockGPUDeviceInstrumentation(supportedGpu).calls.createBuffer).toBe(0);
@@ -134,6 +135,7 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
       const context = await createWebGpuContext();
       contexts.push(context);
       expect(context.profiling.status).toBe('unsupported');
+      expect(context.capabilities.timestampsWithheld).toBe(true);
       expect(firefoxRequest).toHaveBeenCalledWith();
     },
   );
@@ -147,6 +149,7 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
       const context = await createWebGpuContext();
       contexts.push(context);
       expect(context.profiling.status).toBe('unsupported');
+      expect(context.capabilities.timestampsWithheld).toBe(false);
       expect(unsupportedRequest).toHaveBeenCalledWith();
       expect(getMockGPUDeviceInstrumentation(unsupportedGpu).calls.createQuerySet).toBe(0);
       expect(getMockGPUDeviceInstrumentation(unsupportedGpu).calls.createBuffer).toBe(0);

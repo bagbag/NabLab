@@ -357,7 +357,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.relief === true && reliefApplies(look.shading, output) ? 16 : 0) |
     ((look.levelSpacing ?? levelDefaults.spacing) === 'log' ? 32 : 0) |
     (levelStyles.findIndex((style) => style.id === (look.levelStyle ?? levelDefaults.style)) << 6) |
-    (look.shading === 'mix' ? sourceColorMixModes.indexOf(look.mixMode) << 8 : 0);
+    (look.shading === 'mix' ? sourceColorMixModes.indexOf(look.mixMode) << 8 : 0) |
+    (marchingSquares ? 2048 : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
   const k = 10 ** (2 * look.colorBoost) - 1;
   f.set([min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))], 16);

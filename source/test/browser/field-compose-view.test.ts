@@ -39,7 +39,9 @@ afterEach(() => {
 const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
 const blobSize = 1.5,
   blobGain = 0.3;
-function document(): FieldDocument {
+const vortexSize = 0.3,
+  vortexGain = 0.3;
+function document(vortex = false): FieldDocument {
   const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
     ({
       ...base(id),
@@ -65,10 +67,22 @@ function document(): FieldDocument {
     offset: 0,
     producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
   } as ScalarFieldObject;
+  const swirler = {
+    ...base('vortex'),
+    frame: { x: 0.5, y: 0.5, size: vortexSize, rotation: 0 },
+    kind: 'field',
+    gain: vortexGain,
+    offset: 0,
+    producer: { kind: 'influence', formula: 'vortex', code: '', softness: 0.12 },
+  } as ScalarFieldObject;
   return {
     format: 'field-explorer',
     version: 2,
-    root: group('document', [painted, group('living', [group('aggregate', [blob], true)], false)], false),
+    root: group(
+      'document',
+      [painted, group('living', [group('aggregate', vortex ? [blob, swirler] : [blob], true)], false)],
+      false,
+    ),
   };
 }
 const value = (u: number, v: number) =>
@@ -91,11 +105,11 @@ function viridis(at: number, channel: number) {
 }
 
 const size = 256;
-async function setup(nodes = 9) {
+async function setup(nodes = 9, vortex = false) {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
-  const fields = document(),
+  const fields = document(vortex),
     roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(fields, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
@@ -697,6 +711,51 @@ test('a particle step follows the field gradient, turned by the swirl, at a leng
     expect(compared).toBeGreaterThan(count / 2);
     expect(moved).toBeGreaterThan(count / 4);
   }
+});
+
+test('particles swirl around a vortex source on top of the gradient step', async () => {
+  const { request, draw } = await setup(9, true);
+  for (let frame = 0; frame < 12; frame++) {
+    await draw(particled(request(false), frame / 60));
+  }
+  const { values, count, points, head } = await particleRing();
+  // The vortex has no wave phase here: prepared time is 0.
+  const field = (u: number, v: number) => {
+    const x = (u - 0.5) / vortexSize,
+      y = (v - 0.5) / vortexSize,
+      r = Math.hypot(x, y);
+    return (
+      value(u, v) + vortexGain * Math.exp(-r * r) * (0.35 + 0.65 * Math.cos(3 * Math.atan2(y, x) + 6 * r))
+    );
+  };
+  const turn = Math.atan(0.8),
+    probe = 0.002;
+  let compared = 0,
+    swirled = 0;
+  for (let id = 0; id < count; id++) {
+    const before = (id * points + ((head + points - 1) % points)) * 4,
+      after = (id * points + head) * 4;
+    if (values[after + 3] < 2) {
+      continue;
+    }
+    const [x, y] = [values[before], values[before + 1]],
+      gx = (field(x + probe, y) - field(x - probe, y)) / (2 * probe),
+      gy = (field(x, y + probe) - field(x, y - probe)) / (2 * probe),
+      size = Math.hypot(gx, gy),
+      speed = Math.min(1, (1.2 * size) / particleSpan) / size,
+      dx = x - 0.5,
+      dy = y - 0.5,
+      ring =
+        (vortexGain * Math.exp(-(dx * dx + dy * dy) / vortexSize ** 2) * 1.4) / (Math.hypot(dx, dy) + 0.015),
+      vx = (gx * Math.cos(turn) - gy * Math.sin(turn)) * speed - dy * ring,
+      vy = (gx * Math.sin(turn) + gy * Math.cos(turn)) * speed + dx * ring;
+    expect(values[after] - x).toBeCloseTo(vx * 0.0065, 5);
+    expect(values[after + 1] - y).toBeCloseTo(vy * 0.0065, 5);
+    compared++;
+    swirled += Math.hypot(dy * ring, dx * ring) * 0.0065 > 5e-4 ? 1 : 0;
+  }
+  expect(compared).toBeGreaterThan(count / 2);
+  expect(swirled).toBeGreaterThan(50);
 });
 
 test('particles spawn past the view edge, with the density inside the view kept', async () => {

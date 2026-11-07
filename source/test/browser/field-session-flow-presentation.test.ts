@@ -38,7 +38,7 @@ function tracerMask(pixels: Uint8ClampedArray): Uint8Array {
   return mask;
 }
 
-// The worker acknowledges after submit; the OffscreenCanvas frame reaches the main canvas through the
+// The session acknowledges after submit; the OffscreenCanvas frame reaches the main canvas through the
 // compositor later, so a readback can still show the previous frame. Poll until the presented frame matches.
 async function presentedMask(
   canvas: HTMLCanvasElement,

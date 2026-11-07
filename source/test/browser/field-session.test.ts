@@ -145,7 +145,7 @@ test('experiment activation and its first edit publish together without losing t
   expect(resumed.time).toBe(stepped.time);
   expect(resumed.generation.document).toBe(accepted.generation.document + 1);
 });
-test('real mixed worker loads, draws, steps, edits and observes without native CPU inputs', async () => {
+test('real mixed session loads, draws, steps, edits and observes without native CPU inputs', async () => {
   const connects = vi.spyOn(CustomInputSupervisor.prototype, 'connect'),
     events: FieldSessionEvent[] = [];
   const session = await setup({ onEvent: (event) => events.push(event) }),
@@ -508,7 +508,7 @@ test('a probe read between nodes and far outside the unit square is the true fie
     expect(sample.components[0]).toBeCloseTo(2 * (points[index][0] - 0.5), 4);
   });
 });
-test('Flow state and complex projections share the worker publication clock', async () => {
+test('Flow state and complex projections share the session publication clock', async () => {
   const session = await setup(),
     source = fixture(true);
   const phase = {

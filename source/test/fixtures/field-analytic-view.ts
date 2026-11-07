@@ -1,6 +1,6 @@
 import { expect } from 'vite-plus/test';
 
-// Evaluated fields with the analytic display that the view requires, for tests that draw without a worker.
+// Evaluated fields with the analytic display that the view requires, for tests that draw without a session.
 import type { CompositionFrame } from '../../composition';
 import {
   validateFieldDocument,
@@ -40,7 +40,7 @@ export type AnalyticField<Ref extends FieldRef = FieldRef<ScalarSelection>> = Re
 
 const still = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
 
-/** A scalar field that is the bilinear lattice `values` (row-major, 2 by 2) painted over `lattice`, evaluated analytically. */
+/** A scalar field that is the bilinear lattice `values` (row-major, n by n) painted over `lattice`, evaluated analytically. */
 export async function paintedScalar(
   context: WebGpuContext,
   values: readonly number[],
@@ -58,7 +58,7 @@ export async function paintedScalar(
     gain,
     offset: 0,
     frame,
-    producer: { kind: 'painted', samples: 2, values: [...values] },
+    producer: { kind: 'painted', samples: Math.round(Math.sqrt(values.length)), values: [...values] },
   };
   const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
     ({

@@ -572,7 +572,7 @@ test('an inspection superseded by a policy intent cannot present its old policy'
   expect(boundary.inspections).toBe(2);
 });
 
-test('Auto settings remain worker-owned when analysis materializes a new lattice', async () => {
+test('Auto settings remain session-owned when analysis materializes a new lattice', async () => {
   const controller = await setup(true);
   const output = controller.workspace.value.modes.living.primary.output;
   const policy = () =>
@@ -662,11 +662,11 @@ test('fatal session notification disables further commands while keeping the acc
   boundary.onEvent?.({
     kind: 'error',
     generation: accepted!.generation,
-    failure: { code: 'execution', message: 'Worker crashed' },
+    failure: { code: 'execution', message: 'Session crashed' },
   });
   expect(controller.available.value).toBe(false);
   expect(controller.committed.value).toBe(accepted);
-  expect(controller.error.value).toBe('Worker crashed');
+  expect(controller.error.value).toBe('Session crashed');
 });
 
 function policyOf(controller: MainController, output: FieldRef<ScalarSelection>) {
@@ -1115,9 +1115,9 @@ test('fatal session failure settles active, queued and future edit completions',
   boundary.onEvent?.({
     kind: 'error',
     generation: accepted!.generation,
-    failure: { code: 'execution', message: 'Worker crashed' },
+    failure: { code: 'execution', message: 'Session crashed' },
   });
-  reject(new Error('Worker crashed'));
+  reject(new Error('Session crashed'));
   const later = controller.edit(gain(1.3));
   const outcomes: string[] = [];
   for (const promise of [first, queued, later]) {
@@ -2362,8 +2362,8 @@ test('manual scalar probes gather world coordinates and camera/field redraws do 
   await frames(() => expect(controller.pointReading.value?.time).toBe(1 / 60));
 });
 
-// Point history itself comes from the worker recording stream; native-probe-controller.test.ts owns that path.
-test('point recording shares a bounded manual profile capture and leaves history to the worker stream', async () => {
+// Point history itself comes from the session recording stream; native-probe-controller.test.ts owns that path.
+test('point recording shares a bounded manual profile capture and leaves history to the session stream', async () => {
   const controller = await setup();
   const output = primaryProbeRef();
   controller.setProbes({

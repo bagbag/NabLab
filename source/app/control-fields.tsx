@@ -137,6 +137,8 @@ export type NumericProps = Readonly<{
   integer?: boolean;
   disabled?: boolean;
   slider?: boolean;
+  /** The slider steps through powers of two (min and max are powers of two); typing still takes any value. */
+  powersOfTwo?: boolean;
 }>;
 export function Numeric({
   label,
@@ -147,11 +149,13 @@ export function Numeric({
   integer = false,
   disabled = false,
   slider = false,
+  powersOfTwo = false,
 }: NumericProps) {
   const activeDraft = useSignal<string | null>(null);
   const activeSliderDraft = useSignal<number | null>(null);
   const draft = activeDraft.value ?? (integer ? String(value) : formatSampleValue(value));
   const parsed = parseControlNumber(draft, min, max, integer);
+  const scale = powersOfTwo ? Math.log2 : (x: number) => x;
   const showSlider = slider && !integer && Number.isFinite(min) && Number.isFinite(max) && max! > min!;
   return (
     <div class='mc-control mc-number'>
@@ -200,18 +204,19 @@ export function Numeric({
           class='mc-range'
           type='range'
           aria-label={`${label} slider`}
-          min={min}
-          max={max}
-          step='any'
-          value={activeSliderDraft.value ?? value}
+          min={scale(min!)}
+          max={scale(max!)}
+          step={powersOfTwo ? '1' : 'any'}
+          value={scale(activeSliderDraft.value ?? value)}
           disabled={disabled}
           onFocus={() => {
             activeSliderDraft.value ??= value;
           }}
           onInput={(event) => {
             const text = (event.currentTarget as HTMLInputElement).value;
-            const next = parseControlNumber(text, min, max);
-            if (next !== null) {
+            const parsed = parseControlNumber(text, scale(min!), scale(max!));
+            if (parsed !== null) {
+              const next = powersOfTwo ? 2 ** parsed : parsed;
               activeSliderDraft.value = next;
               change(next);
             }

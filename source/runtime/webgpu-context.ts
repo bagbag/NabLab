@@ -16,6 +16,8 @@ export type WebGpuContextCapabilities = Readonly<{
   canvasFormat: GPUTextureFormat;
   /** Whether this browser takes a float16 canvas, which HDR output needs. Firefox rejects it (bug 1834395). */
   float16Canvas: boolean;
+  /** Whether the adapter has timestamp-query but this context did not request it: Firefox's timestamps are unreliable (fx-4sy). */
+  timestampsWithheld: boolean;
 }>;
 
 /** How a canvas is configured. SDR is the 8-bit sRGB canvas; HDR is float16, with what the display reports. */
@@ -70,9 +72,21 @@ function acceptsFloat16Canvas(device: GPUDevice): boolean {
   }
 }
 
+const displayQueries = ['(color-gamut: p3)', '(dynamic-range: high)'] as const;
+
 export function readDisplay(): DisplayCapabilities {
   const reports = (query: string) => typeof matchMedia === 'function' && matchMedia(query).matches;
-  return { wideGamut: reports('(color-gamut: p3)'), highDynamicRange: reports('(dynamic-range: high)') };
+  return { wideGamut: reports(displayQueries[0]), highDynamicRange: reports(displayQueries[1]) };
+}
+
+/** Calls back when the browser says the display's gamut or dynamic range changed (a window moved screens). */
+export function watchDisplay(changed: () => void): () => void {
+  if (typeof matchMedia !== 'function') {
+    return () => undefined;
+  }
+  const lists = displayQueries.map((query) => matchMedia(query));
+  lists.forEach((list) => list.addEventListener('change', changed));
+  return () => lists.forEach((list) => list.removeEventListener('change', changed));
 }
 
 /** SDR configures exactly as the 8-bit canvas always has; colour space and tone mapping apply to float16 only. */
@@ -114,12 +128,14 @@ export class WebGpuContext {
     readonly device: Device,
     canvasFormat: GPUTextureFormat,
     float16Canvas = false,
+    timestampsWithheld = false,
   ) {
     this.capabilities = Object.freeze({
       backend: 'webgpu',
       limits: device.limits,
       canvasFormat,
       float16Canvas,
+      timestampsWithheld,
     });
     this.profiling = new WebGpuProfiler(device.gpu, () => {
       if (!this.busy) {
@@ -260,13 +276,19 @@ export async function createWebGpuContext(): Promise<WebGpuContext> {
   // Firefox pass timestamps are unreliable: small passes read zero, values arrive a submission late and land on
   // a neighbouring pass, render spans don't follow the work (fx-4sy, fx-6i5.13). It gets no timing rather than
   // wrong per-pass numbers. Frame intervals are unaffected.
+  const withheld = adapter.features.has('timestamp-query') && /Firefox\//.test(navigator.userAgent);
   const gpu =
-    adapter.features.has('timestamp-query') && !/Firefox\//.test(navigator.userAgent)
+    adapter.features.has('timestamp-query') && !withheld
       ? await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] })
       : await adapter.requestDevice();
   const device = new Device(gpu, adapter.info);
   try {
-    return new WebGpuContext(device, navigator.gpu.getPreferredCanvasFormat(), acceptsFloat16Canvas(gpu));
+    return new WebGpuContext(
+      device,
+      navigator.gpu.getPreferredCanvasFormat(),
+      acceptsFloat16Canvas(gpu),
+      withheld,
+    );
   } catch (error) {
     device.destroy();
     throw error;

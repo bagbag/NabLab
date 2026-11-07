@@ -68,7 +68,7 @@ The shell is described in [docs/architecture.md](docs/architecture.md#rendering-
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
 
-Vitest runs model, simulated UI/canvas and real Node-worker tests. Its Playwright browser project imports
+Vitest runs model, simulated UI/canvas and Node tests. Its Playwright browser project imports
 numerical/runtime modules and loads the built pages for GUI integration in Chromium and Firefox; browser/all
 scripts build first. `test:e2e` checks both static pages under a project subpath, blocking requests outside
 that subpath. Release acceptance also covers desktop and emulated touch layouts. Installations and browser
@@ -163,9 +163,9 @@ highlight their members; resizing and rotation keep the visible group center fix
 motion bounds permit it, while retaining local member frames. A status message identifies constrained
 transforms. Multiple selections share a centered Move grip. These guides appear only in Edit.
 
-Diagnostics show FPS, the field computation's elapsed time (labelled Worker wall), readback timing, drawing
-time and simulation time. FPS counts frames drawn over the last 2 seconds and reads idle when none was;
-ms/update averages the updates in that window and keeps its last value while none arrives; Render is the
+Diagnostics show FPS, the update's elapsed time (labelled Update time), readback timing, drawing time and
+simulation time. FPS counts frames drawn over the last 2 seconds and reads idle when none was; ms/update
+averages the updates in that window and keeps its last value while none arrives; Render, under Frame, is the
 latest drawn frame. Timings are observations of the current browser, not guaranteed frame rates.
 
 ## Threshold and color ranges
@@ -283,10 +283,11 @@ painted/living state.
 
 The Look tab ends with the app's Display setting: Output is SDR, the 8-bit canvas, unless set to HDR, which
 draws on a float16 canvas where the browser accepts one, in Display P3 and with extended tone mapping when the
-display reports them. In HDR, bloom and brightness may pass white, up to the HDR headroom (1 to 4 times white,
-default 2). The setting is kept in this browser, and Looks, scenes and recipes do not hold it. Firefox rejects
-a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics line says HDR is unavailable. That line
-shows how the canvas is configured; it does not show that the display is HDR.
+display reports them. In HDR, bloom and brightness may pass white, up to the HDR headroom (1 to 16 times
+white, in powers of two on the slider, default 2). The setting is kept in this browser, and Looks, scenes and
+recipes do not hold it. Firefox rejects a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics
+line says HDR is unavailable. That line shows how the canvas is configured; it does not show that the display
+is HDR.
 
 Scenes and Looks are independently selectable. Scenes initialize the field and recommend a Look; Keep current
 look retains appearance across scene changes. Looks configure shading, palette, color ranges, overlays and the
@@ -325,9 +326,11 @@ field edges. Sample values and sampled-range diagnostics use two decimals; tiny 
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, or follow
 their bilinear center. Inspect shows the selected cell's values, case, edge crossings and resulting segments.
-On native scalar Looks the threshold fill and Contour overlay evaluate the field per pixel, across the whole
-window; until selectable contour modes land, that overlay is a field line and the Ambiguous cells choice does
-not shape it.
+Contours (in X-ray's Engine section) picks how every contour draws. Field contours, the default, evaluate the
+field per pixel across the whole window for the threshold fill, the Contour overlay and level lines; the
+Ambiguous cells choice does not shape them. Marching squares draws all three from the analysis grid's cells
+with the same corners and Ambiguous cells rule: straight segments for the threshold line and each level, with
+the level styles kept, and the threshold fill bounded by those segments cell by cell.
 
 ## Painted fields and integrity
 

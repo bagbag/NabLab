@@ -50,7 +50,7 @@ gain/offset. An empty group is still a logical motion actor with a small fallbac
 explicit compositional operation: Mean/Subtract/nonlinear group modifiers may change the field. Preserve world
 poses when grouping/reparenting/ungrouping; do not invent hidden weights to make all reducers associative.
 
-All scene worker requests use one serialized tree contract; legacy flat public sampler methods can wrap an
+All scene session requests use one serialized tree contract; legacy flat public sampler methods can wrap an
 identity root. Numeric results remain transferred buffers and public scalar matrices remain ordinary rows.
 Full sampling still validates every enabled node before an isolated preview commits. Disabled ancestors
 suppress preview. Isolated preview retains ancestor geometry but evaluates the chosen subtree independently of
@@ -108,7 +108,7 @@ follows [architecture.md](architecture.md).
 Tests cover nested scalar reduction, parent transforms, first-child subtraction, disabled invalid code,
 inheritance/overrides, immutability, membership edits and preview atomicity. Real browser checks exercise
 grouping/ungrouping, per-group dynamics, canvas handles, Source/Group editor, and linked comparison. Capture
-Holes and Atom at several times. Compare flat Terrain 512 worker/draw costs against V3 and label actual
+Holes and Atom at several times. Compare flat Terrain 512 update/draw costs against V3 and label actual
 remaining regressions. Keep tested working intermediates available and make a coherent reviewed commit.
 
 ## Review resolution

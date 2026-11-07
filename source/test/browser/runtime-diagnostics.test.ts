@@ -8,12 +8,12 @@ import type { OutputReport } from '../../runtime/webgpu-context';
 let host: HTMLDivElement | undefined;
 afterEach(() => host?.remove());
 
-test('worker stages retain their measured values without claiming GPU time or adding nested totals', () => {
+test('update stages retain their measured values without claiming GPU time or adding nested totals', () => {
   host = document.createElement('div');
   document.body.append(host);
   const diagnostics: FieldSessionDiagnostics = {
     updateMs: 4.123456,
-    timings: { basis: 'worker-wall', fieldMs: 0.312345, analysisMs: 0.4 },
+    timings: { basis: 'update-wall', fieldMs: 0.312345, analysisMs: 0.4 },
     parameterUploadBytes: 0,
     inputUploadBytes: 0,
     readbackBytes: 0,
@@ -33,7 +33,10 @@ test('worker stages retain their measured values without claiming GPU time or ad
     'Capture copies—',
     'Render1.13 ms',
   ]);
-  expect(host.textContent).toContain('Worker wall');
+  expect(host.textContent).toContain('Update time');
+  expect(host.textContent).toContain('Frame');
+  expect(host.querySelector('[aria-label="Update time breakdown"]')?.textContent).toContain('Total');
+  expect(host.querySelector('[aria-label="Frame timing"]')?.textContent).toBe('Render1.13 ms');
   expect(host.textContent).toContain('GPU time not captured');
   expect(diagnostics.timings?.fieldMs).toBe(0.312345);
 });
@@ -83,9 +86,26 @@ test('unsupported GPU timers do not offer an enabled control or fabricate zero t
     host,
   );
   expect(host.querySelector('input')?.disabled).toBe(true);
-  expect(host.textContent).toContain("Firefox's are unreliable");
+  expect(host.textContent).toContain('GPU timestamps unavailable here');
+  expect(host.textContent).not.toContain('Firefox');
   expect(host.querySelector('[aria-label="Latest GPU pass timings"]')).toBeNull();
   expect(host.textContent).not.toContain('0.00 ms');
+});
+
+test('a context that withholds Firefox timestamps says why, in the approved wording', () => {
+  host = document.createElement('div');
+  document.body.append(host);
+  render(
+    h(RuntimeDiagnostics, {
+      value: undefined,
+      gpu: { supported: false, withheld: true, enabled: false, passes: [], status: null, onToggle() {} },
+    }),
+    host,
+  );
+  expect(host.textContent).toContain(
+    'GPU timestamps unreliable in Firefox (zeros, stale or neighbouring values), so none are shown',
+  );
+  expect(host.textContent).not.toContain('unavailable here');
 });
 
 test('the output line says what the canvas is configured as, and that HDR is unavailable where it is rejected', () => {

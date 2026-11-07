@@ -79,16 +79,16 @@ test('the display setting is remembered, and Look presets, scenes and recipes le
   const slider = () => host!.querySelector<HTMLInputElement>('input[aria-label="HDR headroom slider"]');
   await expect.poll(slider).not.toBeNull();
   const headroom = slider()!;
-  expect(Number(headroom.value)).toBe(2);
+  expect(Number(headroom.value)).toBe(1);
   headroom.value = '3';
   headroom.dispatchEvent(new Event('input', { bubbles: true }));
-  await expect.poll(() => c.display.value).toEqual({ hdr: true, headroom: 3 });
-  expect(JSON.parse(storage.value!)).toEqual({ hdr: true, headroom: 3 });
+  await expect.poll(() => c.display.value).toEqual({ hdr: true, headroom: 8 });
+  expect(JSON.parse(storage.value!)).toEqual({ hdr: true, headroom: 8 });
   // A preset replaces the whole Look: the display setting is not part of it.
   const before = c.workspace.value.modes.living.look;
   c.handle({ kind: 'look', id: before.shading === 'solid' ? 'outline' : 'filled' });
   await expect.poll(() => c.workspace.value.modes.living.look.shading).not.toBe(before.shading);
-  expect(c.display.value).toEqual({ hdr: true, headroom: 3 });
+  expect(c.display.value).toEqual({ hdr: true, headroom: 8 });
   expect(JSON.stringify(c.workspace.value)).not.toMatch(/hdr|headroom/i);
   expect(JSON.stringify(c.snapshotForRecipe())).not.toMatch(/hdr|headroom/i);
   expect(line()).toMatch(/^Output HDR /);
@@ -96,6 +96,6 @@ test('the display setting is remembered, and Look presets, scenes and recipes le
   mounted!.dispose();
   host!.remove();
   const again = await mount(storage);
-  expect(again.c.display.value).toEqual({ hdr: true, headroom: 3 });
+  expect(again.c.display.value).toEqual({ hdr: true, headroom: 8 });
   expect(again.output().value).toBe('hdr');
 });

@@ -214,7 +214,7 @@ function lookOf(workspace: MainWorkspace, patch: Partial<LookSettings>): MainWor
 function overlay(workspace: MainWorkspace, overlays: Partial<LookSettings['overlays']>): MainWorkspace {
   return lookOf(workspace, { overlays: { ...workspace.modes.living.look.overlays, ...overlays } });
 }
-/** The frame as shown. The worker's frame reaches the canvas after it acknowledges, so callers poll. */
+/** The frame as shown. The session's frame reaches the canvas after it acknowledges, so callers poll. */
 async function frame(canvas: HTMLCanvasElement) {
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const image = new Image();

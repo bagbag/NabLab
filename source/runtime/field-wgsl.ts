@@ -768,6 +768,22 @@ export function prepareFieldDisplayWgsl(
     lines.push(`result.leaves[${slot}u]=FpDisplayLeaf(v${leaf.instruction},${position},${positionValid});`);
   });
   lines.push(`result.value=v${root.instruction};`, 'return result;');
+  // Gradient particles swirl around vortex leaves as in the prototype: tangent to the circle about the center,
+  // gain times the Gaussian envelope times 1.4. The local frame maps world to the leaf's unit circle, so inverting
+  // it gives the world offset; 0.015 is the prototype's 0.03 smoothing in the halved scene world.
+  const swirl = program.instructions.flatMap((instruction, index) => {
+    if (!needed.has(index) || instruction.kind !== 'native-scalar' || instruction.formula !== 'vortex') {
+      return [];
+    }
+    const b = bases[index],
+      a = (k: number) => `fp_f(${b + 5 + k}u)`;
+    return [
+      `{ let l=fp_affine(world,${b + 5}u); let det=${a(0)}*${a(4)}-${a(1)}*${a(3)};`,
+      `  if(l.valid!=0u && det!=0.0) {`,
+      `    let p=l.components; let d=vec2<f32>(${a(4)}*p.x-${a(1)}*p.y,${a(0)}*p.y-${a(3)}*p.x)/det;`,
+      `    swirl+=vec2<f32>(-d.y,d.x)/(length(d)+0.015)*fp_f(${b}u)*exp(-dot(p,p))*1.4; } }`,
+    ];
+  });
   const code = `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
 struct FpDisplayLeaf { value:FpValue, nativePosition:vec2<f32>, nativePositionValid:u32, }
 struct FpDisplayResult { value:FpValue, leaves:array<FpDisplayLeaf,${Math.max(1, leaves.length)}>, }
@@ -778,6 +794,11 @@ ${lines.join('\n')}
 fn fp_art(world:vec2<f32>)->FpValue {
 ${evaluation.join('\n')}
   return v${root.instruction};
+}
+fn fp_swirl(world:vec2<f32>)->vec2<f32> {
+  var swirl=vec2<f32>(0.0);
+${swirl.join('\n')}
+  return swirl;
 }`;
   return Object.freeze({
     code,

@@ -111,7 +111,7 @@ export class ProbeCoordinator {
     this.pendingProbes.point ||= probes.point?.output.kind === 'scalar';
     this.pendingProbes.line ||= probes.line?.output.kind === 'scalar';
   }
-  /** Forgets readings and history. The controller queues the worker-side recording reset. */
+  /** Forgets readings and history. The controller queues the session-side recording reset. */
   clear() {
     this.probeRevision.point++;
     this.probeRevision.line++;
@@ -128,7 +128,7 @@ export class ProbeCoordinator {
     this.recordingConsumerStream = undefined;
     this.recordingHistoryContextKey = undefined;
   }
-  /** True when moving the recorded point must retire the worker's current recording stream. */
+  /** True when moving the recorded point must retire the session's current recording stream. */
   recordedPointMoved(previous: ProbeWorkspace, next: ProbeWorkspace): boolean {
     return next.recording && this.pointProbeKey(previous.point) !== this.pointProbeKey(next.point);
   }

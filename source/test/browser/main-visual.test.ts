@@ -128,7 +128,7 @@ test('mounted main presentation captures its full root at desktop and narrow vie
   const previousOutput = fieldRefKey(orbitalController.workspace.value.modes.living.primary.output);
   preview.value = densityOption!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
-  // Resolves when the worker presents the new output; the test timeout bounds a hung pipeline compile.
+  // Resolves when the session presents the new output; the test timeout bounds a hung pipeline compile.
   await new Promise<void>((resolve) => {
     const stop = effect(() => {
       const wanted = fieldRefKey(orbitalController.workspace.value.modes.living.primary.output);

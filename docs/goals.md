@@ -112,7 +112,7 @@ broader-family target is interactive Flow ribbons and orbital/complex-wave objec
 object model; do not publish another disconnected viewer.
 
 The walking skeleton is a scalar scene, a Flow field with ribbons and a coherent orbital/wave object using the
-same controller, clock, selection/editor and worker; save/reopen restores authored settings/seeds, and
+same controller, clock, selection/editor and session; save/reopen restores authored settings/seeds, and
 ordinary edits apply live. Before promoting this as the main release, finish the existing-feature migration
 and real scene/interaction acceptance. Numeric kernel checks alone are infrastructure evidence, not this
 product milestone.
@@ -231,13 +231,13 @@ selects useful observed bounds and a useful level; manual interaction freezes th
 bounds, sampled estimates and snapshot fitting as explicit alternatives. Include FPS in the always-visible
 header diagnostics without a separate canvas counter or disclosure button. Keep source checkbox rows compact.
 
-Provide a distinct Threshold fill overview layer as a cached raster mask of the bilinear field. Keep
-individual classified samples for zoomed inspection; explain the coarse-grid boundary difference from straight
-marching-squares segments in optional layer help. Batch points, cache contours, and coalesce redraws. Render
-text using readable CSS-pixel fonts. Show a spaced subset of sample-value labels at overview scale, with more
-labels as zoom permits; zoom hints overlay the canvas without resizing it. Place the cell-diagram visibility
-control in Inspect beside the diagram. Arrow keys change focused dropdowns directly while preserving normal
-opening keys.
+Provide a distinct Threshold fill layer. In Marching squares mode it fills cell by cell from the same corners
+and saddle rule as the outline, so fill and outline agree; Compare shows the smooth field region beside it
+(fx-wz2y). Keep individual classified samples for zoomed inspection. Batch points, cache contours, and
+coalesce redraws. Render text using readable CSS-pixel fonts. Show a spaced subset of sample-value labels at
+overview scale, with more labels as zoom permits; zoom hints overlay the canvas without resizing it. Place the
+cell-diagram visibility control in Inspect beside the diagram. Arrow keys change focused dropdowns directly
+while preserving normal opening keys.
 
 Acceptance covers composition of overlapping edits, stable slider bounds during motion, per-property group
 editing, mixed states, weak-source access, rejection of distant tails, shared input/drawing transforms,
@@ -258,7 +258,7 @@ presets use continuous falloff around their preserved 0.5 outline. Softness is e
 silhouettes and custom functions. Gaussian defaults remain unchanged. Heart and radial silhouette distances
 are approximations, not uniformly Euclidean distances.
 
-Acceptance: unit and worker tests, actual Playwright desktop/touch checks, visible label/overlay inspection,
+Acceptance: unit and session tests, actual Playwright desktop/touch checks, visible label/overlay inspection,
 and browser measurements compared with the previous output. Completed: 106 Node tests pass, independent
 preview/render review passed, and Playwright desktop/emulated-touch plus new layer checks pass. The V2
 standalone checkpoint artifact is retired; this document preserves its feature and acceptance record.
@@ -338,7 +338,7 @@ timings, omitting redundant sample/cell counts. Profile Terrain at 512 and Waves
 browsers; transfer typed results and optimize repeated native calculations before selecting another backend.
 Preserve the standalone file contract; no Rust/Wasm or GPU migration has been ratified.
 
-Acceptance requires all model/worker/UI tests, independent integration review, real Playwright desktop and
+Acceptance requires all model/session/UI tests, independent integration review, real Playwright desktop and
 emulated-touch acceptance, screenshots of each preset at initial and later states, and scoped performance
 measurements with honest remaining limitations. Completed on 2026-11-02: 307 tests pass; independent
 integration findings are closed; all 20 scenes have desktop/touch browser and initial/later screenshot

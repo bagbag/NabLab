@@ -1,6 +1,7 @@
 // Advances gradient particles by evaluating the field itself, so no grid changes where they go. Direction stays
 // field-driven; the camera sets the step length and probe distance (passed in, already divided by zoom) and the
 // spawn and kill area. Compose after the art passes, which define art_value.
+// fp_swirl, from the art program, adds the vortex leaves' tangential flow.
 // Point w: 0 unset, 1 start of a path, 1+n the n-th step of it, which the ribbon reads as age.
 struct ParticleStep { count: u32, points: u32, head: u32, steps: u32, serial: u32, step: f32, probe: f32, }
 @group(3) @binding(2) var<uniform> particleStep: ParticleStep;
@@ -67,6 +68,7 @@ fn field_particles_step(@builtin(global_invocation_id) invocation: vec3<u32>) {
         );
         velocity=turned/size*min(1.0,1.2*size/span);
       }
+      velocity+=fp_swirl(point.xy);
       let center=(samples[0]+samples[1]+samples[2]+samples[3])*0.25;
       point=vec4<f32>(point.xy+velocity*particleStep.step,select(-1.0,1.0,center>=0.0),point.w+1.0);
       life.x+=1.0;

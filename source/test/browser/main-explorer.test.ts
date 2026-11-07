@@ -127,7 +127,7 @@ function runtimeSnapshot(controller: ReturnType<typeof mountMainExplorer>['contr
   };
 }
 
-test('main TSX controls and canvas use the real mixed worker for Step, live edits, zoom and inspection', async () => {
+test('main TSX controls and canvas use the real mixed session for Step, live edits, zoom and inspection', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };

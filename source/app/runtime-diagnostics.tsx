@@ -1,11 +1,11 @@
-import type { FieldSessionDiagnostics, FieldSessionWorkerTimings } from '../runtime/field-session';
+import type { FieldSessionDiagnostics, FieldSessionUpdateTimings } from '../runtime/field-session';
 import type { OutputReport } from '../runtime/webgpu-context';
 import type { WebGpuProfilerSample } from '../runtime/webgpu-profiler';
 import { formatSampleValue } from '../visuals';
 
 import './runtime-diagnostics.css';
 
-const stages: readonly [keyof Omit<FieldSessionWorkerTimings, 'basis' | 'mode'>, string][] = [
+const stages: readonly [keyof Omit<FieldSessionUpdateTimings, 'basis' | 'mode'>, string][] = [
   ['planningMs', 'Prepare'],
   ['customMs', 'Custom JS'],
   ['inputMs', 'Inputs'],
@@ -73,6 +73,8 @@ export function RuntimeDiagnostics({
   readback?: Readonly<{ kind: string; milliseconds: number; time: number }> | null;
   gpu?: Readonly<{
     supported: boolean | null;
+    /** The context holds timestamps back because this browser's are unreliable (Firefox); otherwise the adapter lacks them. */
+    withheld?: boolean;
     enabled: boolean;
     passes: readonly Readonly<{ label: string; milliseconds: number; sequence: number; time: number }>[];
     status: WebGpuProfilerSample | null;
@@ -84,29 +86,36 @@ export function RuntimeDiagnostics({
   }
   const timings = value?.timings;
   // Every stage keeps its row (— when it didn't run in this update): stages come and go per update, and a
-  // row appearing for one update shook the panel. Render is the latest drawn frame, so it comes last.
-  const measured = [
+  // row appearing for one update shook the panel. Render is the latest drawn frame, not part of the update.
+  const updateRows = [
+    { label: 'Total', ms: value?.updateMs },
     ...stages.map(([key, label]) => ({ label, ms: timings?.[key] })),
-    { label: 'Render', ms: drawMs ?? undefined },
   ];
+  const rows = (items: readonly { label: string; ms: number | undefined }[]) =>
+    items.map(({ label, ms }) => (
+      <div key={label}>
+        <dt>{label}</dt>
+        <dd>{ms === undefined ? '—' : `${formatSampleValue(ms)} ms`}</dd>
+      </div>
+    ));
   return (
     <div class='runtime-diagnostics'>
       {value && (
         <>
           <span
             class='runtime-diagnostics-basis'
-            title='Elapsed time of the update, including submission and validation waits. Render is the latest drawn frame and is not in Total.'
+            title='Elapsed time of the update, including submission and validation waits.'
           >
-            Worker wall
+            Update time
           </span>
-          <dl aria-label='Worker timing breakdown'>
-            {[{ label: 'Total', ms: value.updateMs }, ...measured].map(({ label, ms }) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{ms === undefined ? '—' : `${formatSampleValue(ms)} ms`}</dd>
-              </div>
-            ))}
-          </dl>
+          <dl aria-label='Update time breakdown'>{rows(updateRows)}</dl>
+          <span
+            class='runtime-diagnostics-basis'
+            title='The latest drawn frame; not part of the update time.'
+          >
+            Frame
+          </span>
+          <dl aria-label='Frame timing'>{rows([{ label: 'Render', ms: drawMs ?? undefined }])}</dl>
         </>
       )}
       {output && (
@@ -137,8 +146,9 @@ export function RuntimeDiagnostics({
           </label>
           {gpu.supported === false ? (
             <span>
-              GPU timestamps unavailable here (Firefox's are unreliable: zeros, stale or neighbouring values,
-              so it gets none)
+              {gpu.withheld
+                ? 'GPU timestamps unreliable in Firefox (zeros, stale or neighbouring values), so none are shown'
+                : 'GPU timestamps unavailable here'}
             </span>
           ) : gpu.enabled ? (
             <>

@@ -8,12 +8,13 @@ import type { WebGpuProfilerSample } from '../runtime/webgpu-profiler';
 const wire = vi.hoisted(() => ({
   event: undefined as FieldSessionOptions['onEvent'],
   supported: true,
+  withheld: false,
   toggles: [] as boolean[],
 }));
 vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
     setDisplay() {}
-    ready = Promise.resolve({ gpuTimingSupported: wire.supported });
+    ready = Promise.resolve({ gpuTimingSupported: wire.supported, gpuTimingWithheld: wire.withheld });
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
       wire.event = options.onEvent;
     }
@@ -45,6 +46,7 @@ afterEach(() => {
   controller = undefined;
   wire.event = undefined;
   wire.supported = true;
+  wire.withheld = false;
   wire.toggles = [];
 });
 async function setup() {
@@ -90,9 +92,11 @@ test('profiling is opt-in and late captures never advance the scene or overwrite
 
 test('an unsupported device cannot enable profiling', async () => {
   wire.supported = false;
+  wire.withheld = true;
   const c = await setup();
   c.setGpuProfiling(true);
   expect(c.gpuTimingSupported.value).toBe(false);
+  expect(c.gpuTimingWithheld.value).toBe(true);
   expect(c.gpuProfiling.value).toBe(false);
   expect(wire.toggles).toEqual([]);
 });

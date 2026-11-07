@@ -1,5 +1,5 @@
 /** Host wiring stub only; actual numeric buffers/Auto/retention are exercised on WebGPU. */
-export function workerScalarFrameMock(events: string[]) {
+export function scalarFrameMock(events: string[]) {
   let revision = 0;
   const loan = (input: any, config: any, identity: any, previous?: any) => ({
     input,

@@ -6,7 +6,8 @@ export type DisplaySettings = Readonly<{
   headroom: number;
 }>;
 export const displayDefaults: DisplaySettings = { hdr: false, headroom: 2 };
-export const headroomRange = { min: 1, max: 4 } as const;
+/** Powers of two: the control steps through 1, 2, 4, 8, 16. */
+export const headroomRange = { min: 1, max: 16 } as const;
 export type DisplayStorage = Pick<Storage, 'getItem' | 'setItem'>;
 const storageKey = 'field-explorer:display';
 

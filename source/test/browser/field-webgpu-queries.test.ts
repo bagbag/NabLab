@@ -144,7 +144,7 @@ async function setup(source: PreparedFieldProgram) {
   const query = await createFieldWebGpuQueries(context);
   queries.push(query);
   await evaluator.evaluate(prepareFieldWgsl(source));
-  // The point read of one native root, as the worker composes it from the output's display code.
+  // The point read of one native root, as the session composes it from the output's display code.
   const direct = (root = 0): FieldGpuDirectRead => ({
     code: prepareFieldDisplayWgsl(source, root).code,
     parameters: evaluator.parameters(),

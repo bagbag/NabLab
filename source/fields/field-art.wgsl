@@ -38,6 +38,14 @@ fn art_direction(under: vec4<f32>, direction: vec2<f32>) -> vec4<f32> {
   return mix(under,v_cyclic(atan2(direction.y,direction.x)),strength);
 }
 
+// Level placement, in closed form from the colour range: the gap of From threshold spacing, and the rings per side
+// and the ring positions of Logarithmic spacing.
+fn art_even_gap() -> f32 { return (view.colors.y-view.colors.x)/f32(view.controls.y+1u); }
+fn art_log_rings() -> f32 {
+  let sides=select(0.0,1.0,view.colors.x<0.0)+select(0.0,1.0,view.colors.y>0.0);
+  return ceil(f32(view.controls.y)/sides);
+}
+fn art_log_level(extreme: f32, ring: f32) -> f32 { return extreme*ART_LOG_FIRST_RING*exp2(-ring); }
 // The level nearest `value` and its gap to the neighbouring levels; a gap of zero means no level here. A level
 // within half its gap of the threshold is dropped, since the threshold line owns that spot.
 fn art_nearest_level(value: f32, threshold: f32) -> vec2<f32> {
@@ -48,18 +56,35 @@ fn art_nearest_level(value: f32, threshold: f32) -> vec2<f32> {
   if((view.controls.z&32u)!=0u) {
     let extreme=select(low,high,value>=0.0);
     if(value!=0.0 && extreme*value>0.0) {
-      let sides=select(0.0,1.0,low<0.0)+select(0.0,1.0,high>0.0);
-      let rings=ceil(f32(view.controls.y)/sides);
+      let rings=art_log_rings();
       let ring=clamp(round(-log2(abs(value/extreme)/ART_LOG_FIRST_RING)),0.0,rings-1.0);
-      level=extreme*ART_LOG_FIRST_RING*exp2(-ring);
+      level=art_log_level(extreme,ring);
       gap=abs(level)*0.5;
     }
   } else {
-    gap=(high-low)/f32(view.controls.y+1u);
+    gap=art_even_gap();
     level=threshold+round((value-threshold)/gap)*gap;
   }
   if(!(level>low && level<high) || abs(level-threshold)<0.5*gap) { return vec2<f32>(level,0.0); }
   return vec2<f32>(level,gap);
+}
+// The `index`th level that may lie between `lowest` and `highest`, as art_nearest_level places and keeps it; a gap of zero
+// means none. Indices run below 2*levels+2.
+fn art_level_between(index: u32, lowest: f32, highest: f32, threshold: f32) -> vec2<f32> {
+  var position=0.0;
+  if((view.controls.z&32u)!=0u) {
+    let rings=art_log_rings();
+    let side=f32(index)>=rings;
+    let extreme=select(view.colors.x,view.colors.y,side);
+    if(f32(index)>=2.0*rings || select(extreme>=0.0,extreme<=0.0,side)) { return vec2<f32>(0.0); }
+    position=art_log_level(extreme,f32(index)-select(0.0,rings,side));
+  } else {
+    let gap=art_even_gap();
+    // From the colour range's low end at the lowest: a corner far below it would spend every index out of range.
+    position=threshold+(ceil((max(lowest,view.colors.x)-threshold)/gap)+f32(index))*gap;
+  }
+  if(!(position>=lowest && position<=highest)) { return vec2<f32>(0.0); }
+  return art_nearest_level(position,threshold);
 }
 // Opacity and width in CSS pixels. `side` is the level against its side's extreme: 0 at zero, 1 at the peak.
 fn art_level_style(side: f32, luminance: f32) -> vec2<f32> {
@@ -68,6 +93,81 @@ fn art_level_style(side: f32, luminance: f32) -> vec2<f32> {
     case 2u: { return vec2<f32>(0.6,0.6+1.8*side); }
     default: { return vec2<f32>(0.4+0.45*min(1.0,luminance/0.35),1.25); }
   }
+}
+
+fn art_ms_distance(cell: MsCell, point: vec2<f32>) -> f32 {
+  var distance=1e6;
+  if(cell.segment_count>0u) { distance=v_distance(point,cell.first_start,cell.first_end); }
+  if(cell.segment_count>1u) { distance=min(distance,v_distance(point,cell.second_start,cell.second_end)); }
+  return distance;
+}
+// Marching squares contours: the fill and level lines come from the analysis cells by ms_cell, the rule the contour
+// pass draws the threshold line with, so all three agree cell by cell. Outside the grid there are no cells to draw.
+// No derivatives here: callers reach this after per-pixel returns.
+fn art_marching_squares(pixel: vec2<f32>, under: vec3<f32>, filled: bool) -> vec4<f32> {
+  var color=under;
+  if(!filled && view.controls.y==0u) { return art_linear(color); }
+  let lattice=v_lattice_index(v_world(pixel));
+  if(!v_inside(lattice)) { return art_linear(color); }
+  let last=vec2<f32>(f32(viewNumeric.nx-2u),f32(viewNumeric.ny-2u));
+  // The four cells around the nearest node hold every segment within half a cell of the pixel.
+  let first=round(lattice)-vec2<f32>(1.0);
+  var values: array<vec4<f32>,4>;
+  var valid=array<bool,4>(false,false,false,false);
+  var low=0x1.fffffep+127;
+  var high=-0x1.fffffep+127;
+  for(var i=0u; i<4u; i++) {
+    let around=first+vec2<f32>(f32(i&1u),f32(i>>1u));
+    if(any(around<vec2<f32>(0.0)) || any(around>last)) { continue; }
+    let corners=v_cell_samples(vec2<u32>(around));
+    if(!v_cell_valid(corners)) { continue; }
+    values[i]=v_values(corners);
+    valid[i]=true;
+    low=min(low,min(min(values[i].x,values[i].y),min(values[i].z,values[i].w)));
+    high=max(high,max(max(values[i].x,values[i].y),max(values[i].z,values[i].w)));
+  }
+  let cell=min(floor(lattice),last);
+  let own=u32(cell.x-first.x)+2u*u32(cell.y-first.y);
+  if(!valid[own]) { return art_linear(color); }
+  let local=lattice-cell;
+  let threshold=view.threshold.x;
+  let ambiguity=u32(view.density.z);
+  let devicePerCss=view.transform1.y/view.transform1.w;
+  // Lattice cells are square in world space.
+  let devicePerCell=view.latticeX.x*view.transform0.x*devicePerCss;
+  if(filled) {
+    let inside=ms_high_distance(ms_cell(values[own],threshold,ambiguity),threshold,local)*devicePerCell;
+    color=art_threshold_fill(color,clamp(inside+0.5,0.0,1.0));
+  }
+  if(view.controls.y==0u) { return art_linear(color); }
+  // The nearest level segment among every level crossing these cells: on a coarse grid a segment can lie far
+  // from where the pixel's own value would put its level.
+  var distance=1e6;
+  var nearest=vec2<f32>(0.0);
+  for(var index=0u; index<2u*view.controls.y+2u; index++) {
+    let candidate=art_level_between(index,low,high,threshold);
+    if(candidate.y==0.0) { continue; }
+    for(var i=0u; i<4u; i++) {
+      if(!valid[i]) { continue; }
+      let around=first+vec2<f32>(f32(i&1u),f32(i>>1u));
+      let reach=art_ms_distance(ms_cell(values[i],candidate.x,ambiguity),lattice-around);
+      if(reach<distance) { distance=reach; nearest=candidate; }
+    }
+  }
+  if(nearest.y==0.0) { return art_linear(color); }
+  let level=nearest.x;
+  let side=clamp(level/select(view.colors.x,view.colors.y,level>=0.0),0.0,1.0);
+  let style=art_level_style(side,dot(under,vec3<f32>(0.2126,0.7152,0.0722)));
+  let halfWidth=style.y*0.5*devicePerCss;
+  // Lines closer than their own width merge into a flat tint, as for field lines; the slope is the cell's own.
+  let corners=values[own];
+  let slope=length(vec2<f32>(mix(corners.y-corners.x,corners.z-corners.w,local.y),
+    mix(corners.w-corners.x,corners.z-corners.y,local.x)))/devicePerCell;
+  let fade=smoothstep(2.0*(halfWidth+0.5),4.0*(halfWidth+0.5),nearest.y/slope);
+  let coverage=art_line_coverage(distance*devicePerCell,halfWidth)*fade;
+  var lineColor=v_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
+  if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); }
+  return vec4<f32>(mix(color,lineColor,coverage*style.x),coverage*view.threshold.w);
 }
 
 @fragment
@@ -102,8 +202,7 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let filled=mode==1u;
   var fillCoverage=select(0.0,select(0.0,1.0,value>=threshold),filled);
   if(mode==2u) { color=art_palette(value); }
-  if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
-  if((view.controls.z&16u)!=0u) {
+  if(slopeKnown && (view.controls.z&16u)!=0u) {
     // Shade by the angle between surface and light. The height is the value against the color range, so neither zoom
     // nor field scale moves it; threshold.z (relief strength) is how steep that makes the surface.
     let span=view.colors.y-view.colors.x;
@@ -113,6 +212,8 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     let light=normalize(ART_LIGHT);
     color*=clamp(0.35+0.65*max(dot(normal,light),0.0)/light.z,0.35,1.5);
   }
+  if((view.controls.z&2048u)!=0u) { return art_marching_squares(position.xy,color,filled); }
+  if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
   // Far from every source the field runs out of Float32 range and its slope with it: lines fade out there

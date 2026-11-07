@@ -72,3 +72,47 @@ fn ms_cell(values: vec4f, threshold: f32, ambiguity: u32) -> MsCell {
   }
   return result;
 }
+
+// Distance from `point` to the line through a and b, signed positive on the side of `toward`.
+fn ms_side(point: vec2f, a: vec2f, b: vec2f, toward: vec2f) -> f32 {
+  let delta = b - a;
+  let normal = vec2f(-delta.y, delta.x) / length(delta);
+  return dot(point - a, normal) * sign(dot(toward - a, normal));
+}
+
+// Signed distance in cell units from a local `point` to the cell's outline, positive in its high region: the
+// region ms_cell's segments bound, so a fill follows the same corners and saddle rule as the line.
+fn ms_high_distance(cell: MsCell, threshold: f32, point: vec2f) -> f32 {
+  let far = 1e6;
+  let corners = array<vec2f, 4>(vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(1.0, 1.0), vec2f(0.0, 1.0));
+  if (cell.segment_count == 0u) {
+    // All corners on one side, or all within MS_LEVEL_FLOOR of the level, where the center decides.
+    return select(-far, far, cell.code == 15u || (cell.code != 0u && cell.center >= threshold));
+  }
+  let first = cell.first_end - cell.first_start;
+  if (cell.segment_count == 1u) {
+    // A lone high corner exactly on the level makes a point segment: the high piece has no area.
+    if (all(first == vec2f(0.0))) { return -far; }
+    // The corner farthest from the line is never on it, so it tells which side is high.
+    var farthest = 0u;
+    var reach = -1.0;
+    for (var i = 0u; i < 4u; i++) {
+      let distance = abs(first.x * (corners[i].y - cell.first_start.y) - first.y * (corners[i].x - cell.first_start.x));
+      if (distance > reach) { reach = distance; farthest = i; }
+    }
+    let side = ms_side(point, cell.first_start, cell.first_end, corners[farthest]);
+    return select(-side, side, ((cell.code >> farthest) & 1u) != 0u);
+  }
+  // A saddle: each segment cuts off one corner, by ms_cell's pairing TR and BL when it connects TL's class, else TL
+  // and BR. The middle lies away from those corners and is high exactly when the saddle connects high corners.
+  let keep = (cell.connect_high == 1u) == ((cell.code & 1u) != 0u);
+  let second = cell.second_end - cell.second_start;
+  var middle = far;
+  if (any(first != vec2f(0.0))) {
+    middle = min(middle, -ms_side(point, cell.first_start, cell.first_end, corners[select(0u, 1u, keep)]));
+  }
+  if (any(second != vec2f(0.0))) {
+    middle = min(middle, -ms_side(point, cell.second_start, cell.second_end, corners[select(2u, 3u, keep)]));
+  }
+  return select(-middle, middle, cell.connect_high == 1u);
+}

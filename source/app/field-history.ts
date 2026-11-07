@@ -87,7 +87,7 @@ export class FieldHistory {
     },
   };
 
-  /** Call only after acceptance. False means no retained entry, not a rejected worker edit. */
+  /** Call only after acceptance. False means no retained entry, not a rejected session edit. */
   record(entry: FieldHistoryEntry): boolean {
     const [forward, inverse] = [entry.forward, entry.inverse].map((operations) =>
       operations.flatMap((operation): FieldEditOperation[] => {

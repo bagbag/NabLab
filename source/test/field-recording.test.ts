@@ -64,12 +64,12 @@ vi.mock('../runtime/field-webgpu', () => ({
 }));
 
 vi.mock('../runtime/field-webgpu-queries', async () => {
-  const { workerScalarFrameMock } = await import('./fixtures/worker-scalar-frame-mock');
+  const { scalarFrameMock } = await import('./fixtures/scalar-frame-mock');
   return {
     FIELD_GPU_SCALAR_RECORDING_CAPACITY: 512,
     validateScalarFrameConfig: () => undefined,
     createFieldWebGpuQueries: async () => {
-      const query = workerScalarFrameMock([]) as unknown as FieldWebGpuQueries;
+      const query = scalarFrameMock([]) as unknown as FieldWebGpuQueries;
       query.createScalarRecordingRing = async () => {
         const ring = {
           pending: [] as any[],

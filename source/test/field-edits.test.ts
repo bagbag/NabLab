@@ -319,7 +319,7 @@ test('softness-only edits preserve native display text while native formula edit
   expect(formula.recompileIds).toEqual(['scalar-a', 'scalar']);
 });
 
-test('enable, native formula and custom-code edits return worker flags without compiling code', () => {
+test('enable, native formula and custom-code edits return session flags without compiling code', () => {
   const document = fixture();
   const result = applyFieldEdits(document, [
     { kind: 'set-enabled', targets: ['scalar-a'], enabled: false },

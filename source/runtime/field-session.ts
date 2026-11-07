@@ -109,6 +109,7 @@ import {
   configureOutput,
   createWebGpuContext,
   readDisplay,
+  watchDisplay,
   resolveOutput,
   WebGpuUnavailableError,
   type OutputReport,
@@ -137,13 +138,15 @@ export type FieldSessionFailure = Readonly<{
 export type FieldSessionCapabilities = Readonly<{
   backend: 'webgpu';
   gpuTimingSupported: boolean;
+  /** The context withholds timestamps the adapter has (Firefox); see WebGpuContextCapabilities. */
+  gpuTimingWithheld: boolean;
   maxAnalysisSamples: number;
   maxOutputBytes: number;
   maxInputBytes: number;
 }>;
-export type FieldSessionWorkerTimings = Readonly<{
-  /** These are worker elapsed intervals, not GPU execution durations. */
-  basis: 'worker-wall';
+export type FieldSessionUpdateTimings = Readonly<{
+  /** These are elapsed intervals of the update, not GPU execution durations. */
+  basis: 'update-wall';
   planningMs?: number;
   customMs?: number;
   inputMs?: number;
@@ -153,10 +156,10 @@ export type FieldSessionWorkerTimings = Readonly<{
   observationCopyMs?: number;
 }>;
 export type FieldSessionDiagnostics = Readonly<{
-  /** Worker wall time includes custom waits and readback; GPU execution is reported only when measured. */
+  /** Elapsed update time includes custom waits and readback; GPU execution is reported only when measured. */
   updateMs: number;
   gpuMs?: number;
-  timings?: FieldSessionWorkerTimings;
+  timings?: FieldSessionUpdateTimings;
   parameterUploadBytes: number;
   inputUploadBytes: number;
   readbackBytes: number;
@@ -974,11 +977,11 @@ function recordingContextForError(
     point: Object.freeze([...point.position]) as readonly [number, number],
   });
 }
-type WorkerTimingPhase = Exclude<keyof FieldSessionWorkerTimings, 'basis'>;
-type MutableWorkerTimings = {
-  basis: 'worker-wall';
-} & { -readonly [K in WorkerTimingPhase]?: number };
-function addWorkerTiming(timings: MutableWorkerTimings, phase: WorkerTimingPhase, started: number) {
+type UpdateTimingPhase = Exclude<keyof FieldSessionUpdateTimings, 'basis'>;
+type MutableUpdateTimings = {
+  basis: 'update-wall';
+} & { -readonly [K in UpdateTimingPhase]?: number };
+function addUpdateTiming(timings: MutableUpdateTimings, phase: UpdateTimingPhase, started: number) {
   timings[phase] = (timings[phase] ?? 0) + performance.now() - started;
 }
 const outputKey = (output: OutputReport) => `${output.format}/${output.colorSpace}/${output.toneMapping}`;
@@ -1813,7 +1816,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         });
     }
   }
-  function diagnostics(started: number, timings?: MutableWorkerTimings) {
+  function diagnostics(started: number, timings?: MutableUpdateTimings) {
     const field = evaluator!.stats,
       input = inputs!.stats,
       query = queries!.stats;
@@ -2046,7 +2049,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   async function execute(command: FieldSessionCommand): Promise<CommandResult> {
     const id = ++sequence;
     const started = performance.now();
-    const timings: MutableWorkerTimings = { basis: 'worker-wall' };
+    const timings: MutableUpdateTimings = { basis: 'update-wall' };
     const returnedCustom: FieldRawCustomInput[] = [];
     const controlCaptures: FieldGpuScalarFrameCapture[] = [],
       controlsErrors: ControlsFailure[] = [];
@@ -2167,7 +2170,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         }
       }
       if (command.kind === 'workspace' && signature === scene!.requestedSignature) {
-        addWorkerTiming(timings, 'planningMs', planningStarted);
+        addUpdateTiming(timings, 'planningMs', planningStarted);
         const scalarFrames = new Map(scene!.scalarFrames),
           changedPolicies = new Set<string>();
         const analysisStarted = performance.now();
@@ -2201,7 +2204,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           );
           changedPolicies.add(key);
         }
-        addWorkerTiming(timings, 'analysisMs', analysisStarted);
+        addUpdateTiming(timings, 'analysisMs', analysisStarted);
         const dormantPolicies = new Map(
           [...scene!.dormantPolicies].map(
             ([key, policy]) =>
@@ -2213,7 +2216,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const observationCopyStarted = performance.now();
         const copiedControls = await copyControls(scene, controlCaptures, controlsErrors, changedPolicies);
         if (copiedControls) {
-          addWorkerTiming(timings, 'observationCopyMs', observationCopyStarted);
+          addUpdateTiming(timings, 'observationCopyMs', observationCopyStarted);
         }
         needsDraw = true;
         return {
@@ -2311,7 +2314,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const layout = describeFieldInputs(program, index, requestedAnalysisSamples(workspace)),
         frames = spatialWorldFrames(document.root, state);
       const activeFlows = enabledFlows(document, workspace);
-      addWorkerTiming(timings, 'planningMs', planningStarted);
+      addUpdateTiming(timings, 'planningMs', planningStarted);
       const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
         customStarted = performance.now();
       const definitions: CustomInputDefinition[] = [];
@@ -2362,7 +2365,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         returnedCustom.push(...result.inputs);
       }
       if (hasCustom) {
-        addWorkerTiming(timings, 'customMs', customStarted);
+        addUpdateTiming(timings, 'customMs', customStarted);
       }
       if (!layout.regions.some((region) => region.kind === 'custom') && customPort) {
         dropCustom('Custom input no longer enabled');
@@ -2374,7 +2377,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           command.kind === 'advance' && canReuseAnalyticDisplays(scene!, preparedProgram, prepared)
             ? scene!.analyticDisplays
             : prepareNativeAnalyticDisplays(document, index, program, preparedProgram);
-      addWorkerTiming(timings, 'planningMs', fieldPlanningStarted);
+      addUpdateTiming(timings, 'planningMs', fieldPlanningStarted);
       // Everything above only plans, so a refusal so far leaves the running scene untouched. From here
       // on the GPU is written in place, and Flow goes first because its plan owner can still refuse.
       const flowStarted = performance.now(),
@@ -2412,14 +2415,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         throw error;
       }
       if (activeFlows.size) {
-        addWorkerTiming(timings, 'flowMs', flowStarted);
+        addUpdateTiming(timings, 'flowMs', flowStarted);
       }
       const inputStarted = performance.now();
       inputs!.upload(layout, returnedCustom);
-      addWorkerTiming(timings, 'inputMs', inputStarted);
+      addUpdateTiming(timings, 'inputMs', inputStarted);
       const fieldStarted = performance.now();
       await evaluator!.evaluate(prepared, inputs!.buffer());
-      addWorkerTiming(timings, 'fieldMs', fieldStarted);
+      addUpdateTiming(timings, 'fieldMs', fieldStarted);
       const outputs = new Map<string, PublishedOutput>(),
         nativeRoots = new Map<string, number>(),
         scalarFrames = new Map<string, FieldGpuScalarFrame>();
@@ -2497,7 +2500,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           }
         }
       }
-      addWorkerTiming(timings, 'analysisMs', analysisStarted);
+      addUpdateTiming(timings, 'analysisMs', analysisStarted);
       const nextScene: Scene = {
         document,
         index,
@@ -2541,7 +2544,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const observationCopyStarted = performance.now();
       const copiedControls = await copyControls(scene, controlCaptures, controlsErrors);
       if (copiedControls) {
-        addWorkerTiming(timings, 'observationCopyMs', observationCopyStarted);
+        addUpdateTiming(timings, 'observationCopyMs', observationCopyStarted);
       }
       needsDraw = true;
       return command.kind === 'workspace'
@@ -2780,6 +2783,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   /** Everything a closed instance holds: the owner of each resource releases it here. */
   function teardown() {
+    stopWatchingDisplay();
     dropCustom('Field session disposed', false);
     for (const surface of surfaces.values()) {
       surface.renderer.dispose();
@@ -2854,6 +2858,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       readyResolve({
         backend: 'webgpu',
         gpuTimingSupported: context.profiling.status !== 'unsupported',
+        gpuTimingWithheld: context.capabilities.timestampsWithheld,
         maxAnalysisSamples: 1024,
         maxOutputBytes: limit,
         maxInputBytes: limit,
@@ -2867,6 +2872,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       throw new FieldSessionError(initFailure.code, initFailure.message);
     }
   }
+  // A screen move changes what the display reports; a paused scene draws once to follow it.
+  const stopWatchingDisplay = watchDisplay(() => {
+    needsDraw = true;
+  });
   // Initialisation is the first link, so every other operation waits for it.
   void link(initialize).catch(() => undefined);
 

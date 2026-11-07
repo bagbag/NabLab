@@ -197,6 +197,164 @@ test('classic compact MS draws straight ambiguous-cell segments and camera-only 
   expect(renderer.stats.compileCount).toBe(5);
 });
 
+/** Pixels at world points under one look, contour mode and Ambiguous cells choice, with the Contour overlay off. */
+async function viewPixels(
+  field: AnalyticField<FieldRef>,
+  look: Partial<FieldViewRequest['look']>,
+  contourMode: 'field' | 'marching-squares',
+  ambiguity: 'high' | 'low',
+  points: readonly (readonly [number, number])[],
+) {
+  const texture = target(),
+    input = request(field);
+  await renderer!.render(
+    field.root,
+    {
+      ...input,
+      contourMode,
+      scalarPolicy: { ...input.scalarPolicy!, ambiguity },
+      look: { ...input.look, ...look, overlays: { ...input.look.overlays, contour: false } },
+    },
+    () => texture.gpu,
+  );
+  const view = createViewTransform(input.camera, input.raster);
+  return Promise.all(
+    points.map(([x, y]) => {
+      const css = viewWorldToCss(view, { x, y });
+      return pixel(texture, Math.floor(css.x), Math.floor(css.y));
+    }),
+  );
+}
+
+test('the threshold fill follows marching squares cell by cell with the Ambiguous cells rule', async () => {
+  await setup();
+  const field = await scalar([1, -1, -1, 1]),
+    look = { shading: 'solid' as const, levels: false };
+  // (.6,.3) lies between the bilinear zero cross and the straight segment cutting off the TR corner; (.1,.1) is
+  // inside the fill in every mode, (.9,.1) outside it.
+  const points = [
+    [0.6, 0.3],
+    [0.1, 0.1],
+    [0.9, 0.1],
+  ] as const;
+  const [smooth, filled, empty] = await viewPixels(field, look, 'field', 'high', points);
+  expect(filled).not.toEqual(empty);
+  expect(smooth).toEqual(empty);
+  // Connecting high corners keeps the saddle's middle high; connecting low corners cuts it.
+  const high = await viewPixels(field, look, 'marching-squares', 'high', points);
+  expect(high).toEqual([filled, filled, empty]);
+  const low = await viewPixels(field, look, 'marching-squares', 'low', points);
+  expect(low).toEqual([empty, filled, empty]);
+});
+
+test('level lines follow marching squares segments in that mode and keep their styles', async () => {
+  await setup();
+  const field = await scalar([1, -1, -1, 1]),
+    // Levels at ±0.5. The 0.5 segment cutting off TR runs (.25,0)–(1,.75) through (.625,.375), where the bilinear
+    // value is near zero; the bilinear 0.5 curve crosses the diagonal at (.146,.146), far from any segment.
+    segment = [0.625, 0.375] as const,
+    curve = [0.1464, 0.1464] as const,
+    look = { shading: 'shadingNone' as const, levels: true, levelCount: 3, coloredLevels: false },
+    points = [segment, curve];
+  const plain = (mode: 'field' | 'marching-squares') =>
+    viewPixels(field, { ...look, levels: false }, mode, 'high', points);
+  const [fieldBare, msBare] = [await plain('field'), await plain('marching-squares')];
+  const fieldLines = await viewPixels(field, look, 'field', 'high', points);
+  expect(fieldLines[0]).toEqual(fieldBare[0]);
+  expect(fieldLines[1]).not.toEqual(fieldBare[1]);
+  const msLines = await viewPixels(field, look, 'marching-squares', 'high', points);
+  expect(msLines[0]).not.toEqual(msBare[0]);
+  expect(msLines[1]).toEqual(msBare[1]);
+  // Style and colour reach marching-squares lines: Strength by size and palette colours each change the pixel.
+  const strength = await viewPixels(field, { ...look, levelStyle: 'strength' }, 'marching-squares', 'high', [
+    segment,
+  ]);
+  expect(strength[0]).not.toEqual(msLines[0]);
+  const colored = await viewPixels(field, { ...look, coloredLevels: true }, 'marching-squares', 'high', [
+    segment,
+  ]);
+  expect(colored[0]).not.toEqual(msLines[0]);
+});
+
+test('marching-squares fill takes the high side of a single segment and nothing of a zero-area saddle', async () => {
+  await setup();
+  const look = { shading: 'solid' as const, levels: false };
+  // The segment cutting off TL runs (.5,0)–(0,.5); (.27,.27) lies past it but inside the bilinear curve.
+  const points = [
+    [0.1, 0.1],
+    [0.27, 0.27],
+    [0.8, 0.8],
+  ] as const;
+  const [filled, , empty] = await viewPixels(await scalar([1, -1, -1, 1]), look, 'field', 'high', [
+    [0.1, 0.1],
+    [0.5, 0.5],
+    [0.9, 0.1],
+  ]);
+  expect(await viewPixels(await scalar([1, -1, -1, -1]), look, 'marching-squares', 'high', points)).toEqual([
+    filled,
+    empty,
+    empty,
+  ]);
+  expect(await viewPixels(await scalar([-1, 1, 1, 1]), look, 'marching-squares', 'high', points)).toEqual([
+    empty,
+    filled,
+    filled,
+  ]);
+  // TL and BR exactly at the threshold, TR and BL below: connecting high corners leaves only the diagonal.
+  for (const ambiguity of ['high', 'low'] as const) {
+    expect(
+      await viewPixels(await scalar([0, -1, -1, 0]), look, 'marching-squares', ambiguity, [
+        [0.2, 0.7],
+        [0.7, 0.2],
+      ]),
+    ).toEqual([empty, empty]);
+  }
+});
+
+test('a marching-squares level line reaches into the neighbouring cell and log spacing places its levels', async () => {
+  await setup();
+  const look = { shading: 'shadingNone' as const, levels: true, levelCount: 3, coloredLevels: false };
+  // Two columns of cells; the 0.5 segment runs just right of x = .5, inside the right cells only.
+  const field = await scalar([0, 0.4999, 1.45, 0, 0.4999, 1.45, 0, 0.4999, 1.45], squareLattice(3)),
+    texture = target(258),
+    input = request(field, 258, 129);
+  const render = async (levels: boolean) => {
+    await renderer!.render(
+      field.root,
+      {
+        ...input,
+        contourMode: 'marching-squares',
+        look: { ...input.look, ...look, levels, overlays: { ...input.look.overlays, contour: false } },
+      },
+      () => texture.gpu,
+    );
+    // Device pixel 128 of 258 sits at world .498, in the left cells, half a device pixel from the line.
+    return pixel(texture, 128, 129);
+  };
+  const bare = await render(false);
+  expect(await render(true)).not.toEqual(bare);
+
+  // v = 2x - 1: Logarithmic places a level at 0.4 (x = .7), From threshold at 0.5 (x = .75).
+  const ramp = await scalar([-1, 1, -1, 1]),
+    at = [[0.7, 0.5]] as const;
+  const [plain] = await viewPixels(ramp, { ...look, levels: false }, 'marching-squares', 'high', at);
+  const [even] = await viewPixels(ramp, look, 'marching-squares', 'high', at);
+  const [log] = await viewPixels(ramp, { ...look, levelSpacing: 'log' }, 'marching-squares', 'high', at);
+  expect(even).toEqual(plain);
+  expect(log).not.toEqual(plain);
+});
+
+test('marching-squares level lines still draw beside a corner far below the colour range', async () => {
+  await setup();
+  // TL at -10 against bounds -1..1: the 0.5 segment runs about (.954,0)–(0,.954) through (.477,.477).
+  const field = await scalar([-10, 1, 1, 1]),
+    look = { shading: 'shadingNone' as const, levels: true, levelCount: 3, coloredLevels: false },
+    points = [[0.477, 0.477]] as const;
+  const [bare] = await viewPixels(field, { ...look, levels: false }, 'marching-squares', 'high', points);
+  const [lined] = await viewPixels(field, look, 'marching-squares', 'high', points);
+  expect(lined).not.toEqual(bare);
+});
+
 test('a raster inset moves field and contour geometry together, as a pure translation by half the inset', async () => {
   const { renderer } = await setup(),
     field = await scalar([1, -1, -1, 1]),

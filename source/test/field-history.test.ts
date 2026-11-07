@@ -359,7 +359,7 @@ test('the paint budget counts before/after pairs once and evicts only the oldest
   const history = new FieldHistory();
   history.record(parameter('Dormant Living'));
   const living = history.peekUndo('living')!;
-  // Shared payloads keep this metadata-boundary test small; worker edit admission is separate.
+  // Shared payloads keep this metadata-boundary test small; session edit admission is separate.
   const forward: PaintValuePatch = { address: { row: 0, column: 0 }, before: 0, after: 1 };
   const inverse: PaintValuePatch = { address: forward.address, before: 1, after: 0 };
   const batch = (patch: PaintValuePatch): FieldEditOperation[] => [

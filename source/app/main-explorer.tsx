@@ -571,6 +571,7 @@ function MainExplorer({
               readback={controller.lastReadback.value}
               gpu={{
                 supported: controller.gpuTimingSupported.value,
+                withheld: controller.gpuTimingWithheld.value,
                 enabled: controller.gpuProfiling.value,
                 passes: [...controller.gpuPassTimings.value].map(([label, pass]) => ({
                   label,

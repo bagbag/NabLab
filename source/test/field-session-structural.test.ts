@@ -53,10 +53,10 @@ vi.mock('../runtime/field-webgpu', () => ({
 }));
 
 vi.mock('../runtime/field-webgpu-queries', async () => {
-  const { workerScalarFrameMock } = await import('./fixtures/worker-scalar-frame-mock');
+  const { scalarFrameMock } = await import('./fixtures/scalar-frame-mock');
   return {
     validateScalarFrameConfig: () => undefined,
-    createFieldWebGpuQueries: async () => workerScalarFrameMock(observed.events),
+    createFieldWebGpuQueries: async () => scalarFrameMock(observed.events),
   };
 });
 

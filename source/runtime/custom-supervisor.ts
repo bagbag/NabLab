@@ -29,7 +29,7 @@ function sameTicket(a: CustomTicket, b: CustomTicket): boolean {
   );
 }
 
-/** Main owns termination; the returned port goes directly to the GPU execution worker. */
+/** Main owns termination; the returned port goes directly to the field session. */
 export class CustomInputSupervisor {
   private worker: Worker | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;

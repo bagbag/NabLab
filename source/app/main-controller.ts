@@ -238,7 +238,7 @@ export type PresentedFieldScene = Readonly<{
   submitted: FieldSubmittedView;
 }>;
 
-/** One bounded intent pump, separate from the worker's sole simulation clock/publication. */
+/** One bounded intent pump, separate from the session's sole simulation clock/publication. */
 const READOUT_WINDOW_MS = 2000;
 /** Simulated time one frame may carry, which is also the wall time it may measure: a stall slips instead of catching up. */
 const MAX_FRAME_SECONDS = 0.1;
@@ -276,6 +276,7 @@ export class MainController {
   readonly updateMs = signal<number | null>(null);
   readonly lastReadback = signal<Readonly<{ kind: string; milliseconds: number; time: number }> | null>(null);
   readonly gpuTimingSupported = signal<boolean | null>(null);
+  readonly gpuTimingWithheld = signal(false);
   readonly gpuProfiling = signal(false);
   /** How this browser shows the picture: kept in its storage, never in a Look, scene or recipe. */
   readonly display: Signal<DisplaySettings>;
@@ -391,6 +392,7 @@ export class MainController {
       try {
         const capabilities = await session.ready;
         this.gpuTimingSupported.value = capabilities.gpuTimingSupported === true;
+        this.gpuTimingWithheld.value = capabilities.gpuTimingWithheld === true;
         const result = await session.replace(initial.document, initial.workspace, false);
         if (this.disposed) {
           return;
@@ -491,6 +493,7 @@ export class MainController {
     }
     this.terminalError = error instanceof Error ? error : new Error(String(error));
     this.gpuTimingSupported.value = false;
+    this.gpuTimingWithheld.value = false;
     this.gpuProfiling.value = false;
     this.available.value = false;
     this.rejectPendingEdits(this.terminalError);

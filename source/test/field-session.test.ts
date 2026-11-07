@@ -68,10 +68,10 @@ vi.mock('../runtime/field-webgpu', () => ({
   },
 }));
 vi.mock('../runtime/field-webgpu-queries', async () => {
-  const { workerScalarFrameMock } = await import('./fixtures/worker-scalar-frame-mock');
+  const { scalarFrameMock } = await import('./fixtures/scalar-frame-mock');
   return {
     validateScalarFrameConfig: () => undefined,
-    createFieldWebGpuQueries: async () => workerScalarFrameMock(render.events),
+    createFieldWebGpuQueries: async () => scalarFrameMock(render.events),
   };
 });
 
@@ -210,7 +210,7 @@ function movingRecipe(): {
   const initial = initialMainRecipe(),
     id = initial.workspace.experiments.scalarAggregate;
   if (!id) {
-    throw Error('Worker fixture requires a scalar aggregate');
+    throw Error('Session fixture requires a scalar aggregate');
   }
   const replace = (node: FieldObjectDefinition): FieldObjectDefinition => {
     if (node.id === id) {
@@ -403,6 +403,34 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
   expect(advanced.generation.update).toBe(91);
   expect(advanced.time).toBeCloseTo(91 / 60, 9);
   expect(advanced.poses).toEqual(expectedNext.poses);
+});
+
+test('a display media-query change draws a paused scene once, and dispose removes the listeners', async () => {
+  const byQuery = new Map<string, Set<() => void>>();
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const listeners = byQuery.get(query) ?? new Set<() => void>();
+    byQuery.set(query, listeners);
+    return {
+      matches: false,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    };
+  });
+  try {
+    const { session } = await setup();
+    expect([...byQuery.keys()].sort()).toEqual(['(color-gamut: p3)', '(dynamic-range: high)']);
+    expect([...byQuery.values()].map((listeners) => listeners.size)).toEqual([1, 1]);
+    expect(await session.draw()).toBeUndefined();
+    for (const listeners of byQuery.values()) {
+      [...listeners].forEach((listener) => listener());
+      expect((await session.draw())?.views).toHaveLength(1);
+      expect(await session.draw()).toBeUndefined();
+    }
+    session.dispose();
+    expect([...byQuery.values()].map((listeners) => listeners.size)).toEqual([0, 0]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('comparison attachment waits for the frame being drawn rather than rejecting the canvas', async () => {
@@ -724,7 +752,7 @@ test('appearance availability gives explicit vector rejection reasons', async ()
   });
 });
 
-// Ported from the retired facade tests: the one 120 s deadline and the two failure paths that outlive the worker.
+// Ported from the retired facade tests: the one 120 s deadline and the two failure paths that outlive the session.
 test('a GPU promise that never settles fails the session at the one 120 s deadline', async () => {
   const { session } = await setup();
   await session.advance(1 / 60);

@@ -42,7 +42,7 @@ async function chooseShading(value: 'mix' | 'phase' | 'direction') {
   expect(option.disabled).toBe(false);
   select.value = value;
   select.dispatchEvent(new Event('change', { bubbles: true }));
-  // Resolves when the worker presents the selected shading; the test timeout bounds a hung pipeline compile.
+  // Resolves when the session presents the selected shading; the test timeout bounds a hung pipeline compile.
   await new Promise<void>((resolve) => {
     const stop = effect(() => {
       if (mounted!.controller.presentedScene('primary')?.workspace.modes.living.look.shading === value) {

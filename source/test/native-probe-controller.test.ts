@@ -552,7 +552,7 @@ test('recording context changes clear old history, close preserves it, and error
   expect(c.pointHistory.value).toEqual([]);
   recordingEvent({ kind: 'recording-batch', stream: first, observations: [], closed: true });
   expect(c.pointHistory.value).toEqual([]);
-  // The new position queues a recording reset; the worker opens the next stream only after it completes.
+  // The new position queues a recording reset; the session opens the next stream only after it completes.
   await idle();
 
   const second = recordingContext(c, 11, [0.8, 0.75]);

@@ -26,6 +26,6 @@ test('unusable saved settings fall back to the defaults, and out-of-range headro
   expect(loadDisplay(memory('not json'))).toEqual(displayDefaults);
   expect(loadDisplay(memory('7'))).toEqual(displayDefaults);
   expect(loadDisplay(memory('{"hdr":"yes","headroom":"x"}'))).toEqual(displayDefaults);
-  expect(clampDisplay({ hdr: true, headroom: 99 }).headroom).toBe(4);
+  expect(clampDisplay({ hdr: true, headroom: 99 }).headroom).toBe(16);
   expect(clampDisplay({ hdr: true, headroom: 0.2 }).headroom).toBe(1);
 });
