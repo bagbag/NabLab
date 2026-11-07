@@ -140,13 +140,11 @@ export type FieldSessionWorkerTimings = Readonly<{
   fieldMs?: number;
   analysisMs?: number;
   flowMs?: number;
-  drawMs?: number;
   observationCopyMs?: number;
 }>;
 export type FieldSessionDiagnostics = Readonly<{
   /** Worker wall time includes custom waits and readback; GPU execution is reported only when measured. */
   updateMs: number;
-  drawMs?: number;
   gpuMs?: number;
   timings?: FieldSessionWorkerTimings;
   parameterUploadBytes: number;
@@ -169,8 +167,14 @@ export type FieldSessionCommit = Readonly<{
   poses: SpatialRuntimeState['poses'];
   outputs: readonly FieldSessionOutput[];
   diagnostics: FieldSessionDiagnostics;
-  drawErrors: readonly Readonly<{ surface: FieldSurfaceId; message: string }>[];
-  submittedViews?: readonly FieldSubmittedView[];
+}>;
+/** A surface whose draw failed; the frame still presents the others. */
+export type FieldDrawError = Readonly<{ surface: FieldSurfaceId; message: string }>;
+/** What one display frame drew: the views it submitted, their errors, and the draw's own wall time. */
+export type FieldFrame = Readonly<{
+  views: readonly FieldSubmittedView[];
+  drawErrors: readonly FieldDrawError[];
+  drawMs: number;
 }>;
 /** Explicit numeric intent remains distinct from freezing the GPU's effective Auto channel. */
 export type FieldScalarPolicyUpdate = Readonly<{
@@ -267,8 +271,6 @@ export type FieldSessionWorkspaceResult = Readonly<{
   generation: FieldGeneration;
   outputs: readonly FieldSessionOutput[];
   diagnostics: FieldSessionDiagnostics;
-  drawErrors: FieldSessionCommit['drawErrors'];
-  submittedViews?: readonly FieldSubmittedView[];
 }>;
 export type FieldSessionRecordingResetResult = Readonly<{
   kind: 'recording-reset';
@@ -316,7 +318,6 @@ type FieldSessionCommand =
 type CommandResult = FieldSessionCommit | FieldSessionWorkspaceResult | FieldSessionRecordingResetResult;
 
 export type FieldSessionEvent =
-  | Readonly<{ kind: 'view-submitted'; view: FieldSubmittedView }>
   | Readonly<{ kind: 'gpu-timing'; sample: FieldSessionGpuTimingSample }>
   | FieldSessionRecordingEvent
   | Readonly<{
@@ -1000,6 +1001,8 @@ export type FieldSessionApi = {
   ): Promise<FieldSessionWorkspaceResult>;
   advance(ticks?: number, cursor?: WorldCursor): Promise<FieldSessionCommit>;
   resetRecording(): Promise<FieldSessionRecordingResetResult>;
+  /** Draws every visible surface if anything changed since the last draw; undefined when nothing did. */
+  draw(): Promise<FieldFrame | undefined>;
   /** The capture is serialised with every other operation; the read after it is not. */
   observe(spec: FieldSessionObserveSpec, basisDocument: number): Promise<FieldSessionCapturedObservation>;
   attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement): Promise<void>;
@@ -1035,6 +1038,9 @@ export class FieldSession implements FieldSessionApi {
   }
   resetRecording() {
     return this.instance.resetRecording();
+  }
+  draw() {
+    return this.instance.draw();
   }
   observe(...args: Parameters<FieldSessionApi['observe']>) {
     return this.instance.observe(...args);
@@ -1167,9 +1173,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         });
     });
   }
-  /** Work nobody asked for: retire a failed recording, read stale controls, redraw after a resize. */
+  /** Work nobody asked for: retire a failed recording, read stale controls. */
   function idleNeeded() {
-    return !!recordingCleanupPending || idleControlKeys().length > 0 || (needsDraw && !!scene);
+    return !!recordingCleanupPending || idleControlKeys().length > 0;
   }
   function scheduleIdle() {
     if (disposed || idleQueued || !idleNeeded()) {
@@ -1182,8 +1188,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         await retireFailedRecording(recordingCleanupPending);
       } else if (idleControlKeys().length) {
         await refreshControls();
-      } else if (needsDraw && scene) {
-        await redraw();
       }
     }).catch(() => undefined);
   }
@@ -1761,14 +1765,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         });
     }
   }
-  function diagnostics(started: number, drawMs?: number, timings?: MutableWorkerTimings) {
+  function diagnostics(started: number, timings?: MutableWorkerTimings) {
     const field = evaluator!.stats,
       input = inputs!.stats,
       query = queries!.stats;
     const tracerStats = [...flows.values()].map((flow) => flow.stats);
     return {
       updateMs: performance.now() - started,
-      ...(drawMs === undefined ? {} : { drawMs }),
       ...(timings ? { timings: { ...timings } } : {}),
       parameterUploadBytes:
         field.parameterUploadBytes +
@@ -1922,12 +1925,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       packedInputBytes: prepared.inputBufferByteLength,
     };
   }
-  async function draw(commandId?: number): Promise<FieldSessionCommit['drawErrors']> {
+  async function renderViews(): Promise<FieldDrawError[]> {
     if (!scene || disposed) {
       return [];
     }
-    setGpuTimingStamp(generation, scene.state.time, commandId);
-    const errors: { surface: FieldSurfaceId; message: string }[] = [];
+    setGpuTimingStamp(generation, scene.state.time);
+    const errors: FieldDrawError[] = [];
     try {
       await syncLattice();
     } catch (error) {
@@ -2126,18 +2129,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         if (copiedControls) {
           addWorkerTiming(timings, 'observationCopyMs', observationCopyStarted);
         }
-        const drawStarted = performance.now(),
-          drawErrors = await draw(id);
-        if (surfaces.size) {
-          addWorkerTiming(timings, 'drawMs', drawStarted);
-        }
+        needsDraw = true;
         return {
           kind: 'workspace',
           generation,
           outputs: [...scene.outputs.values()].map((output) => output.value),
-          diagnostics: diagnostics(started, performance.now() - drawStarted, timings),
-          drawErrors,
-          submittedViews: takeSubmittedViews(),
+          diagnostics: diagnostics(started, timings),
         };
       }
       const ticks = new Map<string, { frame: CompositionFrame }[]>();
@@ -2437,20 +2434,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (copiedControls) {
         addWorkerTiming(timings, 'observationCopyMs', observationCopyStarted);
       }
-      const drawStarted = performance.now(),
-        drawErrors = await draw(id);
-      if (surfaces.size > 0) {
-        addWorkerTiming(timings, 'drawMs', drawStarted);
-      }
-      const submitted = takeSubmittedViews();
+      needsDraw = true;
       return command.kind === 'workspace'
         ? {
             kind: 'workspace',
             generation,
             outputs: [...outputs.values()].map((output) => output.value),
-            diagnostics: diagnostics(started, performance.now() - drawStarted, timings),
-            drawErrors,
-            submittedViews: submitted,
+            diagnostics: diagnostics(started, timings),
           }
         : {
             kind: 'commit',
@@ -2458,9 +2448,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             time: state.time,
             poses: state.poses,
             outputs: [...outputs.values()].map((output) => output.value),
-            diagnostics: diagnostics(started, performance.now() - drawStarted, timings),
-            drawErrors,
-            submittedViews: submitted,
+            diagnostics: diagnostics(started, timings),
           };
     } catch (error) {
       throw toError(error, 'execution');
@@ -2510,17 +2498,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     submittedViews.clear();
     return views;
   }
-  async function redraw() {
-    needsDraw = false;
-    try {
-      for (const error of await draw()) {
-        emit({ kind: 'error', generation, failure: { code: 'view', message: error.message } });
-      }
-    } finally {
-      for (const view of takeSubmittedViews()) {
-        emit({ kind: 'view-submitted', view });
-      }
+  /** The display frame's draw: nothing unless a command, resize or attach changed the picture since the last one. */
+  async function drawFrame(): Promise<FieldFrame | undefined> {
+    if (!needsDraw || !scene) {
+      return undefined;
     }
+    needsDraw = false;
+    const started = performance.now(),
+      drawErrors = await renderViews();
+    return { views: takeSubmittedViews(), drawErrors, drawMs: performance.now() - started };
   }
   function idleControlKeys() {
     for (const key of controlsStale) {
@@ -2801,6 +2787,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }),
     advance: (ticks = 1, cursor) => submit({ kind: 'advance', ticks, ...(cursor ? { cursor } : {}) }),
     resetRecording: () => submit({ kind: 'reset-recording' }),
+    draw: () => link(drawFrame),
     observe,
     attachView: (surface, target) =>
       link(async () => {
@@ -2836,7 +2823,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         attached.revision = intent.revision;
       }
       needsDraw = true;
-      scheduleIdle();
     },
     setViewVisible(surface, visible) {
       if (disposed) {
@@ -2849,7 +2835,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         if (visible) {
           // Draws at once, paused or not, at the camera and field reached meanwhile.
           needsDraw = true;
-          scheduleIdle();
         }
       }
     },

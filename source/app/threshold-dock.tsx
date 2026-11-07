@@ -3,7 +3,7 @@ import { panelModel, type FieldLookPanelProps } from './main-controls';
 
 export type DiagnosticsProps = Readonly<{
   diagnostics: Readonly<{
-    fps: number | null;
+    fps: number | 'idle' | null;
     timings?: string;
     status?: string;
   }>;
@@ -47,9 +47,11 @@ export function DiagnosticsReadout({ diagnostics }: Pick<DiagnosticsProps, 'diag
       aria-live='off'
       aria-label='Diagnostics'
     >
-      {diagnostics.fps === null || !Number.isFinite(diagnostics.fps)
-        ? 'FPS unavailable'
-        : `${diagnostics.fps.toFixed(1)} FPS`}
+      {diagnostics.fps === 'idle'
+        ? 'FPS idle'
+        : diagnostics.fps === null || !Number.isFinite(diagnostics.fps)
+          ? 'FPS unavailable'
+          : `${diagnostics.fps.toFixed(1)} FPS`}
       {diagnostics.status && ` · ${diagnostics.status}`}
       {diagnostics.timings && `\n${diagnostics.timings}`}
     </div>

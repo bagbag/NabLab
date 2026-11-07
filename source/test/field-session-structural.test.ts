@@ -308,6 +308,7 @@ test('structural edits retain current motion, protect consumers, clean workspace
     },
   };
   const removed = await session.edit([{ kind: 'remove-object', target: bundleId }], false, cleanupWorkspace);
+  await session.draw();
   expect(removed.generation.document).toBe(basis.document + 1);
   expect(removed.generation.tick).toBe(3);
   expect(removed.time).toBe(advanced.time);

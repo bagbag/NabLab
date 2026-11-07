@@ -11,6 +11,7 @@ import type {
   ScalarFieldObject,
 } from '../../model/field-document';
 import { scalarObjectDefaults } from '../../model/scalar-document';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -100,7 +101,7 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
   mounted = mountMainExplorer(host, oneSourceRecipe());
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   controller.setWorkspace({ ...controller.workspace.value, selection: [leafId] });
   await expect.poll(() => controller.workspace.value.selection).toEqual([leafId]);
 
@@ -114,12 +115,12 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
   const choose = async (formula: string) => {
     namedButton('Edit').click();
     await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
     const select = labelSelect('Shape function');
     select.value = formula;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     await expect.poll(() => accepted().formula).toBe(formula);
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
   };
 
   const output = controller.acceptedView.workspace.modes.living.primary.output;
@@ -152,14 +153,14 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
 
     controller.undo();
     await expect.poll(() => accepted().formula).toBe('blob');
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
     controller.redo();
     await expect.poll(() => accepted().formula).toBe(formula);
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
     // Each source type changes the picture, not only the label.
     controller.undo();
     await expect.poll(() => accepted().formula).toBe('blob');
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
   }
   expect(distinct.size).toBeGreaterThan(8);
 });
@@ -172,7 +173,7 @@ test('Add source adds the chosen type', async () => {
   mounted = mountMainExplorer(host, oneSourceRecipe());
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
@@ -197,6 +198,6 @@ test('Add source adds the chosen type', async () => {
     await expect.poll(() => namedButton(label).getAttribute('aria-pressed')).toBe('true');
     namedButton('Add source').click();
     await expect.poll(() => formulas().filter((item) => item === formula).length).toBe(before + 1);
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
   }
 });

@@ -18,6 +18,7 @@ import { convertSceneDefinition } from '../../model/scene-document';
 import { measuredViewRaster } from '../../model/view-transform';
 import type { FieldSession, FieldSessionEvent } from '../../runtime/field-session';
 import { createScene } from '../../scenes';
+import { applied } from '../fixtures/frame-pump';
 import { observeCell, observeSamples, TrackedSession } from '../fixtures/observe';
 
 const sessions: FieldSession[] = [];
@@ -102,14 +103,14 @@ for (const fixed of [false, true]) {
       source = fixture(),
       base = withFixedGrid(source.workspace, fixed);
     const first = await session.replace(source.document, base, false);
-    expect(first.drawErrors).toEqual([]);
+    expect((await session.draw())?.drawErrors).toEqual([]);
     const { ref, lattice } = first.outputs[0].descriptor;
     const before = await observeCell(session, ref, lattice.id, cell, 0.5),
       sample = await observeSamples(session, ref, lattice.id, [[0.43, 0.61]]);
     expect(before.observation.available).toBe(true);
     for (const camera of views) {
       const moved = await session.setWorkspace({ ...base, camera });
-      expect(moved.drawErrors).toEqual([]);
+      expect((await session.draw())?.drawErrors).toEqual([]);
       expect(moved.outputs[0].descriptor.lattice).toEqual(lattice);
       const cellAfter = await observeCell(session, ref, lattice.id, cell, 0.5);
       expect(cellAfter.observation.corners).toEqual(before.observation.corners);
@@ -132,6 +133,7 @@ test('the following grid reaches past the unit square at zoom 0.25 and the fixed
   const first = await session.replace(source.document, source.workspace, false);
   const { ref, lattice } = first.outputs[0].descriptor;
   await session.setWorkspace({ ...source.workspace, camera: { x: 0.5, y: 0.5, zoom: 0.25 } });
+  await session.draw();
   const outside = [-3, 4] as const;
   expect((await observeCell(session, ref, lattice.id, outside, 0.5)).observation.available).toBe(true);
   expect((await observeCell(session, ref, lattice.id, [-3000, 4], 0.5)).observation).toMatchObject({
@@ -142,6 +144,7 @@ test('the following grid reaches past the unit square at zoom 0.25 and the fixed
     ...withFixedGrid(source.workspace, true),
     camera: { x: 0.5, y: 0.5, zoom: 0.25 },
   });
+  await session.draw();
   expect((await observeCell(session, ref, lattice.id, outside, 0.5)).observation).toMatchObject({
     available: false,
     offScreen: true,
@@ -274,7 +277,8 @@ async function waveSession() {
 test('Marching squares reach all four window edges at zoom 0.25 and stop at the rectangle in fixed mode', async () => {
   const { session, canvas, source, base } = await waveSession();
   const zoomed = { ...base, camera: { x: 0.5, y: 0.5, zoom: 0.25 } };
-  expect((await session.replace(source.document, zoomed, false)).drawErrors).toEqual([]);
+  await session.replace(source.document, zoomed, false);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   let background = 0;
   const following = await presented(canvas, (image) => {
     background = backgroundOf(image);
@@ -284,6 +288,7 @@ test('Marching squares reach all four window edges at zoom 0.25 and stop at the 
   expect(Object.values(edges(following, background)).every((count) => count > 0)).toBe(true);
 
   await session.setWorkspace(withFixedGrid(zoomed, true));
+  await session.draw();
   // The fixed rectangle is the unit square, 40 px wide at this zoom, centred in the window.
   const inside = [60, 100] as const;
   const fixed = await presented(
@@ -300,6 +305,7 @@ test('gradient arrows reach the window corners at zoom 0.25', async () => {
   const { session, canvas, source, base } = await waveSession();
   const arrows = overlay(lookOf(base, { gradient: true }), { contour: false });
   await session.replace(source.document, { ...arrows, camera: { x: 0.5, y: 0.5, zoom: 0.25 } }, false);
+  await session.draw();
   // Arrows sit on world positions, so a corner box must hold a whole stride (32px) of the window beyond the scene square.
   const corner = 56;
   await presented(canvas, (image) => {
@@ -317,20 +323,16 @@ test('density 1024 at zoom 0.25 draws and the heatmap stays visible under the gr
   const { session, canvas } = await setupDrawn([], window160),
     source = fixture();
   const heat = lookOf(overlay(source.workspace, { grid: true }), { shading: 'heatmap' });
-  const first = await session.replace(
-    source.document,
-    { ...heat, camera: { x: 0.5, y: 0.5, zoom: 1 } },
-    false,
-  );
-  expect(first.drawErrors).toEqual([]);
+  await session.replace(source.document, { ...heat, camera: { x: 0.5, y: 0.5, zoom: 1 } }, false);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   const gridColor = (52 << 16) | (65 << 8) | 85;
   const start = await presented(canvas, (image) => painted(image, backgroundOf(image), 0, 0, 160, 160) > 20);
-  const drawn = await session.setWorkspace({
+  await session.setWorkspace({
     ...heat,
     preferredAnalysisSamples: 1024,
     camera: { x: 0.5, y: 0.5, zoom: 0.25 },
   });
-  expect(drawn.drawErrors).toEqual([]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   const image = await presented(canvas, (candidate) =>
     candidate.data.some((byte, i) => byte !== start.data[i]),
   );
@@ -352,10 +354,10 @@ async function mountApp(workspace: Partial<MainWorkspace>) {
   document.body.append(host);
   mounted = mountMainExplorer(host, recipe);
   await mounted.controller.ready;
-  await expect.poll(() => mounted!.controller.busy.value).toBe(false);
+  await applied(mounted!.controller);
   return mounted.controller;
 }
-const settled = (controller: MainController) => expect.poll(() => controller.busy.value).toBe(false);
+const settled = (controller: MainController) => applied(controller);
 
 test('recording keeps its samples through a pan: no reset, no extra sample', async () => {
   const controller = await mountApp({});

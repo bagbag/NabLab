@@ -183,6 +183,7 @@ async function setup(recipe = initialMainRecipe(), allowFlow = false) {
     workspace: { ...recipe.workspace, preferredAnalysisSamples: 17 },
   };
   const loaded = await session.replace(initial.document, initial.workspace, false);
+  await session.draw();
   return { ...initial, session, loaded, generation: loaded.generation };
 }
 
@@ -228,19 +229,21 @@ function movingRecipe(): {
   };
 }
 
-test('a command arriving during asynchronous resize drawing is retained and runs once', async () => {
+test('a command arriving during asynchronous drawing is retained and runs once', async () => {
   const { session } = await setup();
   let release!: () => void;
   render.gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   session.resizeView('primary', { cssWidth: 200, cssHeight: 200, width: 200, height: 200 });
+  const drawing = session.draw();
   const advancing = session.advance(1);
   let settled = false;
   void advancing.then(() => (settled = true));
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(settled).toBe(false);
   release();
+  await drawing;
   const result = await advancing;
   expect(result.time).toBe(1 / 60);
   expect(result.generation.tick).toBe(1);
@@ -401,13 +404,14 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
   expect(advanced.poses).toEqual(expectedNext.poses);
 });
 
-test('comparison attachment waits for active field execution rather than rejecting the canvas', async () => {
+test('comparison attachment waits for the frame being drawn rather than rejecting the canvas', async () => {
   const { session } = await setup();
+  await session.advance(1);
   let release!: () => void;
   render.gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const advancing = session.advance(1);
+  const advancing = session.draw();
   const attaching = session.attachView('comparison', presentationCanvas());
   let attached = false;
   void attaching.then(() => (attached = true));
@@ -434,12 +438,12 @@ test('a failed Source colors draw is a draw error on the accepted workspace, not
   };
   const failed = await initial.session.setWorkspace(workspace);
   expect(failed.generation).toEqual(initial.generation);
-  expect(failed.drawErrors).toEqual([
+  expect((await initial.session.draw())?.drawErrors).toEqual([
     expect.objectContaining({ message: expect.stringContaining('Injected Source colors view failure') }),
   ]);
   render.failMix = false;
   const advanced = await initial.session.advance(1);
-  expect(advanced.drawErrors).toEqual([]);
+  expect((await initial.session.draw())?.drawErrors).toEqual([]);
   expect(advanced.time).toBe(1 / 60);
 });
 
@@ -484,6 +488,7 @@ test('every scalar Look routes through art with the parameter loan', async () =>
       },
     };
     await initial.session.setWorkspace(workspace);
+    await initial.session.draw();
     expect(render.stages.length).toBeGreaterThan(0);
     for (const { request } of render.stages) {
       expect(request.look.shading).toBe(shading);
@@ -543,7 +548,7 @@ test('Source colors draws both views with the field parameter and input loans', 
       },
     };
   const first = await initial.session.setWorkspace(workspace);
-  expect(first.drawErrors).toEqual([]);
+  expect((await initial.session.draw())?.drawErrors).toEqual([]);
   expect(first.generation).toEqual(initial.generation);
   const availability = first.outputs.map(({ descriptor, appearanceAvailability }) => [
     descriptor.ref.object,
@@ -603,7 +608,7 @@ test('Source colors draws both views with the field parameter and input loans', 
     },
   });
   expect(phase.generation).toEqual(initial.generation);
-  expect(phase.drawErrors).toEqual([]);
+  expect((await initial.session.draw())?.drawErrors).toEqual([]);
   expect(render.events).not.toContain('field-evaluate');
   expect(render.stages).toHaveLength(2);
   for (const { root, request } of render.stages) {
@@ -627,6 +632,7 @@ test('phase analytic payload maps selected native wave leaves and ancestor gain 
       },
     };
   const response = await initial.session.setWorkspace(workspace);
+  await initial.session.draw();
   expect(response.outputs[0].appearanceAvailability).toEqual({ sourceColors: null, wavePhase: null });
   const phaseView = render.stages.find(({ request }) => request.look.shading === 'phase');
   expect(phaseView).toBeDefined();
@@ -701,10 +707,11 @@ test('appearance availability gives explicit vector rejection reasons', async ()
 // Ported from the retired facade tests: the one 120 s deadline and the two failure paths that outlive the worker.
 test('a GPU promise that never settles fails the session at the one 120 s deadline', async () => {
   const { session } = await setup();
+  await session.advance(1);
   vi.useFakeTimers();
   try {
     render.gate = new Promise<void>(() => undefined);
-    const outcome = session.advance(1).then(
+    const outcome = session.draw().then(
       () => 'resolved',
       (error: Error & { code?: string }) => error.code,
     );
@@ -721,17 +728,18 @@ test('a GPU promise that never settles fails the session at the one 120 s deadli
 
 test('a slow operation that finishes before the deadline resolves, and one queued behind it gets its own', async () => {
   const { session } = await setup();
+  await session.advance(1);
   vi.useFakeTimers();
   try {
     let release!: () => void;
     render.gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const slow = session.advance(1),
+    const slow = session.draw(),
       behind = session.advance(1);
     await vi.advanceTimersByTimeAsync(100000);
     release();
-    expect((await slow).generation.tick).toBe(1);
+    expect((await slow)?.drawErrors).toEqual([]);
     expect((await behind).generation.tick).toBe(2);
   } finally {
     vi.useRealTimers();
@@ -747,8 +755,9 @@ test('context loss rejects pending work and retires the custom supervisor', asyn
   await session.ready;
   await session.replace(recipe.document, { ...recipe.workspace, preferredAnalysisSamples: 17 }, false);
   const supervisor = customSupervisors.at(-1)!;
+  await session.advance(1);
   render.gate = new Promise<void>(() => undefined);
-  const pending = session.advance(1).catch((error: Error & { code?: string }) => error.code);
+  const pending = session.draw().catch((error: Error & { code?: string }) => error.code);
   const queued = session.advance(1).catch((error: Error & { code?: string }) => error.code);
   await new Promise((resolve) => setTimeout(resolve, 20));
   render.lost.resolve({ message: 'device lost' });

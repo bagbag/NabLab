@@ -69,7 +69,7 @@ test.each([false, true])(
     ]);
     expect(edited.generation).toEqual({ ...advanced.generation, document: advanced.generation.document + 1 });
     expect(edited.time).toBe(advanced.time);
-    expect(edited.drawErrors).toEqual([]);
+    expect((await session.draw())?.drawErrors).toEqual([]);
     await expect
       .poll(() =>
         events.some(

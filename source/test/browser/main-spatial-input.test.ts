@@ -9,6 +9,7 @@ import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/fi
 import { applyFieldEdits } from '../../model/field-edits';
 import { fieldRefKey } from '../../model/field-output';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -149,7 +150,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   const accepted = controller.acceptedView,
@@ -193,7 +194,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   controller.selectObject(leaves[0].id);
   controller.selectObject(leaves[1].id, { extend: true, selected: true });
   await expect.poll(() => controller.acceptedView.workspace.selection).toEqual([leaves[0].id, leaves[1].id]);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(host.querySelector('.spatial-edit-overlay [data-handle-grip="move"]')).not.toBeNull();
   const beforeMove = currentPlan([leaves[0].id, leaves[1].id]),
     move = beforeMove.plan.handles.find((handle) => handle.kind === 'move')!;
@@ -206,7 +207,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   pointer(stage, 'pointerdown', 40, moveStart.x, moveStart.y);
   pointer(stage, 'pointermove', 40, moveEnd.x, moveEnd.y);
   pointer(stage, 'pointerup', 40, moveEnd.x, moveEnd.y);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   if (!controller.canUndo) {
     throw Error(
       `Move did not enter history: ${JSON.stringify({
@@ -236,7 +237,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   namedButton('Undo').click();
   await expect.poll(() => host!.querySelector('.explorer-toast')?.textContent).toBe('Undo: Move');
   await expect.poll(() => controller.canUndo).toBe(false);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const undoneMove = currentPlan([leaves[0].id, leaves[1].id]);
   expect(
     undoneMove.plan.targets.map(({ id, authoredFrame }) => [id, authoredFrame.x, authoredFrame.y]),
@@ -244,7 +245,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   expect(controller.acceptedView.commit!.time).toBe(timeBefore);
   namedButton('Redo').click();
   await expect.poll(() => controller.canRedo).toBe(false);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(
     currentPlan([leaves[0].id, leaves[1].id]).plan.targets.map(({ id, authoredFrame }) => [
       id,
@@ -300,7 +301,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   pointer(stage, 'pointermove', 43, acceptedSample.x, acceptedSample.y);
   pointer(stage, 'pointermove', 43, droppedSample.x, droppedSample.y);
   pointer(stage, 'pointercancel', 43, droppedSample.x, droppedSample.y);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   await expect.poll(() => controller.canUndo).toBe(true);
   for (const id of [leaves[0].id, leaves[1].id]) {
     const expected = nodes(expectedPrefix.root).find((node) => node.id === id)!,
@@ -309,7 +310,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   }
   expect(controller.acceptedView.commit!.time).toBe(timeBefore);
   namedButton('Undo').click();
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(
     currentPlan([leaves[0].id, leaves[1].id]).plan.targets.map(({ id, authoredFrame }) => [
       id,
@@ -320,7 +321,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
 
   controller.selectObject(leaves[0].id);
   await expect.poll(() => controller.acceptedView.workspace.selection).toEqual([leaves[0].id]);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const beforeSize = currentPlan([leaves[0].id]),
     sizeHandle = beforeSize.plan.handles.find((handle) => handle.kind === 'size')!,
     center = beforeSize.plan.centerCss!,
@@ -335,7 +336,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   pointer(stage, 'pointermove', 41, sizeEnd.x, sizeEnd.y);
   pointer(stage, 'pointerup', 41, sizeEnd.x, sizeEnd.y);
   await expect.poll(() => controller.acceptedView.document.root).not.toEqual(initial.document.root);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const sized = nodes(controller.acceptedView.document.root).find((node) => node.id === leaves[0].id)!;
   expect(sized.frame.size).toBeGreaterThan(oldSize);
   const sizedValue = sized.frame.size,
@@ -346,7 +347,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
       () => nodes(controller.acceptedView.document.root).find((node) => node.id === leaves[0].id)?.frame.size,
     )
     .toBe(oldSize);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(controller.acceptedView.commit!.time).toBe(sizeTime);
   namedButton('Redo').click();
   await expect
@@ -354,11 +355,11 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
       () => nodes(controller.acceptedView.document.root).find((node) => node.id === leaves[0].id)?.frame.size,
     )
     .toBe(sizedValue);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   controller.selectObject(nested.id);
   await expect.poll(() => controller.acceptedView.workspace.selection).toEqual([nested.id]);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const nestedBeforeRotate = nodes(controller.acceptedView.document.root).find(
     (node) => node.id === nested.id,
   );
@@ -394,7 +395,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
         nodes(controller.acceptedView.document.root).find((node) => node.id === nested.id)?.frame.rotation,
     )
     .not.toBe(beforeRotate.plan.targets[0].authoredFrame.rotation);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(
     nodes(controller.acceptedView.document.root)
       .filter((node) => childFrames.some(([id]) => id === node.id))
@@ -410,7 +411,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
         nodes(controller.acceptedView.document.root).find((node) => node.id === nested.id)?.frame.rotation,
     )
     .toBe(beforeRotate.plan.targets[0].authoredFrame.rotation);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(controller.acceptedView.commit!.time).toBe(rotateTime);
   namedButton('Redo').click();
   await expect
@@ -419,7 +420,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
         nodes(controller.acceptedView.document.root).find((node) => node.id === nested.id)?.frame.rotation,
     )
     .toBe(rotatedValue);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(controller.error.value).toBe('');
 });
 
@@ -437,7 +438,7 @@ test('comparison canvas edits shared spatial history through its own raster plan
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   labelInput('Compare').click();
@@ -515,7 +516,7 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   labelInput('Compare').click();
@@ -563,7 +564,7 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   await expect.poll(() => authoredFrame(source.id).x).not.toBe(firstAcceptedX);
   pointer(firstPrimary.stage, 'pointerup', 101, primaryStart.x + 24, primaryStart.y);
   pointer(secondComparison.stage, 'pointermove', 202, comparisonStart.x + 32, comparisonStart.y);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const finalX = authoredFrame(source.id).x;
   pointer(secondComparison.stage, 'pointerup', 202, comparisonStart.x + 32, comparisonStart.y);
   expect(controller.canUndo).toBe(true);

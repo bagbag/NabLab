@@ -5,6 +5,7 @@ import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type {
+  FieldFrame,
   FieldSessionEvent,
   FieldSessionCapturedObservation,
   FieldSessionObserveSpec,
@@ -12,6 +13,7 @@ import type {
   FieldSessionOutput,
   FieldSessionRecordingEvent,
 } from '../runtime/field-session';
+import { frames as framesOf, pumped as pumpedOf, settle as settleOf } from './fixtures/frame-pump';
 
 const wire = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
@@ -68,10 +70,13 @@ function publication(): FieldSessionCommit {
       readbackBytes: 0,
       liveBuffers: 1,
     },
-    drawErrors: [],
-    submittedViews: [
+  };
+}
+function frame(surface: 'primary' | 'comparison' = 'primary'): FieldFrame {
+  return {
+    views: [
       {
-        surface: 'primary',
+        surface,
         revision: wire.rasterRevision,
         raster: wire.raster,
         camera: wire.workspace!.camera,
@@ -79,6 +84,8 @@ function publication(): FieldSessionCommit {
         output: wire.workspace!.modes[wire.workspace!.experiments.active].primary.output,
       },
     ],
+    drawErrors: [],
+    drawMs: 1,
   };
 }
 vi.mock('../runtime/field-session', () => ({
@@ -119,7 +126,7 @@ vi.mock('../runtime/field-session', () => ({
       wire.nextCaptureTick = undefined;
       const stamp = {
         captureId: wire.observations.length,
-        generation: { session: 1, document: 1, tick },
+        generation: { session: 1, document: wire.document, tick },
         time: tick / 60,
         output: spec.output,
         latticeId: spec.latticeId,
@@ -159,15 +166,21 @@ vi.mock('../runtime/field-session', () => ({
         wire.active--;
       }
     }
-    async resizeView(surface: 'primary' | 'comparison', raster: ViewRaster) {
+    resizeView(_surface: 'primary' | 'comparison', raster: ViewRaster) {
       wire.raster = raster;
       wire.rasterRevision++;
-      wire.eventSink?.({ kind: 'view-submitted', view: { ...publication().submittedViews![0], surface } });
+    }
+    async draw() {
+      return frame();
     }
     dispose() {}
   },
 }));
 let controller: MainController | undefined;
+/** Display frames until the check holds; see fixtures/frame-pump. */
+const frames = (check: () => void) => framesOf(controller!, check);
+const settle = () => settleOf(controller!);
+const pumped = <T>(work: Promise<T>) => pumpedOf(controller!, work);
 beforeEach(() => {
   wire.workspace = undefined;
   wire.document = 1;
@@ -196,9 +209,7 @@ async function setup(playing = true) {
   await idle();
   return controller;
 }
-async function idle() {
-  await vi.waitFor(() => expect(controller!.busy.value).toBe(false));
-}
+const idle = settle;
 function hold() {
   let release!: () => void;
   wire.gate = new Promise<void>((resolve) => {
@@ -230,11 +241,11 @@ function recordingEvent(event: FieldSessionRecordingEvent) {
   wire.eventSink(event);
 }
 async function captured(count: number) {
-  await vi.waitFor(() => expect(wire.observations).toHaveLength(count));
+  await frames(() => expect(wire.observations).toHaveLength(count));
 }
 async function step(c: MainController, tick: number) {
   c.handle({ kind: 'step' });
-  await vi.waitFor(() => expect(c.committed.value?.generation.tick).toBe(tick));
+  await frames(() => expect(c.committed.value?.generation.tick).toBe(tick));
 }
 
 test('a held whole-plan observation leaves native advances free and retains its actual older clock', async () => {
@@ -246,7 +257,7 @@ test('a held whole-plan observation leaves native advances free and retains its 
   await step(c, 2);
   expect(c.busy.value).toBe(false);
   release();
-  await vi.waitFor(() =>
+  await frames(() =>
     expect(c.pointReading.value).toEqual({
       generation: { session: 1, document: 1, tick: 0 },
       time: 0,
@@ -266,7 +277,7 @@ test('point and line share a whole plan, use capture time rather than request ti
   wire.nextCaptureTick = 2;
   const output = point(c).output;
   c.setProbes({ point: point(c), line: { output, start: [0, 0.5], end: [1, 0.5] }, recording: false });
-  await vi.waitFor(() => expect(c.lineReading.value?.values).toHaveLength(64));
+  await frames(() => expect(c.lineReading.value?.values).toHaveLength(64));
   expect(wire.observations).toHaveLength(1);
   const spec = wire.observations[0];
   if (spec.kind !== 'samples') {
@@ -285,7 +296,7 @@ test('paused probes refresh an obsolete held receipt to the exact latest frame',
   await captured(1);
   await step(c, 1);
   release();
-  await vi.waitFor(() => expect(c.pointReading.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.pointReading.value?.generation.tick).toBe(1));
   expect(c.pointReading.value?.time).toBe(1 / 60);
   expect(wire.observations).toHaveLength(2);
   expect(wire.maximum).toBe(1);
@@ -307,7 +318,7 @@ test('geometry away and back, then Clear, invalidate receipts without removing p
   await idle();
   c.clearProbes();
   release();
-  await vi.waitFor(() => expect(wire.active).toBe(0));
+  await frames(() => expect(wire.active).toBe(0));
   expect(c.pointReading.value).toBeNull();
   expect(seen).toEqual([]);
   expect(c.workspace.value.probes.point).not.toBeNull();
@@ -319,13 +330,13 @@ test('observation map failure is contextual and explicit retry works without pau
   const c = await setup();
   wire.reject = true;
   c.setProbes({ point: point(c), line: null, recording: false });
-  await vi.waitFor(() => expect(c.error.value).toBe('Captured map failed'));
+  await frames(() => expect(c.error.value).toBe('Captured map failed'));
   expect(c.workspace.value.playback.playing).toBe(true);
   expect(c.available.value).toBe(true);
   await step(c, 1);
   expect(wire.observations).toHaveLength(1);
   c.captureProbes();
-  await vi.waitFor(() => expect(c.pointReading.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.pointReading.value?.generation.tick).toBe(1));
 });
 
 test('cell observation borrows effective policy and retains captured threshold/clock during playback', async () => {
@@ -342,7 +353,7 @@ test('cell observation borrows effective policy and retains captured threshold/c
     }
   });
   release();
-  await vi.waitFor(() => expect(c.cell.value?.generation.tick).toBe(2));
+  await frames(() => expect(c.cell.value?.generation.tick).toBe(2));
   expect(seen[0]).toBe(0);
   expect(c.cell.value).toMatchObject({ threshold: 0.8125, time: 2 / 60, cell: [2, 3] });
   expect(
@@ -367,7 +378,7 @@ test('paused cell receipts become exact and changed cells never publish an old l
     }
   });
   release();
-  await vi.waitFor(() => expect(c.cell.value?.cell).toEqual([4, 5]));
+  await frames(() => expect(c.cell.value?.cell).toEqual([4, 5]));
   expect(c.cell.value?.generation.tick).toBe(1);
   expect(seen).toEqual([[4, 5]]);
   unsubscribe();
@@ -389,7 +400,7 @@ test('geometry away and back rejects the first receipt and captures the current 
   c.setProbes({ point: point(c), line: null, recording: false });
   await idle();
   release();
-  await vi.waitFor(() => expect(c.pointReading.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.pointReading.value?.generation.tick).toBe(1));
   expect(seen).toEqual([1]);
   expect(wire.observations).toHaveLength(2);
   unsubscribe();
@@ -415,8 +426,8 @@ test('labels and measurements alternate one read slot while field updates keep c
   await step(c, 2);
   c.captureProbes();
   release();
-  await vi.waitFor(() => expect(c.pointReading.value?.generation.tick).toBe(2));
-  await vi.waitFor(() => expect(c.valueLabelCapture.value?.generation.tick).toBe(2));
+  await frames(() => expect(c.pointReading.value?.generation.tick).toBe(2));
+  await frames(() => expect(c.valueLabelCapture.value?.generation.tick).toBe(2));
   expect(
     wire.observations.slice(0, 3).map((spec) => (spec.kind === 'samples' ? spec.points.length > 65 : 'cell')),
   ).toEqual([false, true, false]);
@@ -433,7 +444,7 @@ test('continuous cell refresh yields to pending probes before taking its next ca
   await step(c, 1);
   await step(c, 2);
   release();
-  await vi.waitFor(() => expect(c.pointReading.value).not.toBeNull());
+  await frames(() => expect(c.pointReading.value).not.toBeNull());
   expect(wire.observations.slice(0, 2).map((spec) => spec.kind)).toEqual(['cell', 'samples']);
   expect(wire.maximum).toBe(1);
 });
@@ -447,17 +458,17 @@ test('removing the queued second output retires its plan and permits a later exp
   c.setProbes({ point: point(c), line: null, recording: false });
   await idle();
   release();
-  await vi.waitFor(() => expect(wire.active).toBe(0));
+  await frames(() => expect(wire.active).toBe(0));
   c.captureProbes();
-  await vi.waitFor(() => expect(wire.observations).toHaveLength(2));
+  await frames(() => expect(wire.observations).toHaveLength(2));
   expect(c.lineReading.value).toBeNull();
 });
 
 test('native recording consumes ordered values and gaps without per-frame maps and survives document edits', async () => {
   const c = await setup(false);
   c.setProbes({ point: point(c), line: null, recording: true });
-  await vi.waitFor(() => expect(wire.observations).toHaveLength(1));
-  await vi.waitFor(() => expect(wire.active).toBe(0));
+  await frames(() => expect(wire.observations).toHaveLength(1));
+  await frames(() => expect(wire.active).toBe(0));
   const captureCount = wire.observations.length,
     stream = recordingContext(c, 4);
   recordingEvent({
@@ -485,7 +496,7 @@ test('native recording consumes ordered values and gaps without per-frame maps a
   if (target?.kind !== 'field') {
     throw Error('Expected scalar field target');
   }
-  await c.edit([{ kind: 'patch-scalar-values', targets: [target.id], patch: { gain: 1.1 } }]);
+  await pumped(c.edit([{ kind: 'patch-scalar-values', targets: [target.id], patch: { gain: 1.1 } }]));
   expect(c.committed.value?.generation.document).toBe(2);
   recordingEvent({
     kind: 'recording-batch',
@@ -595,11 +606,11 @@ test('a changed cell intent hides the old receipt even before its workspace ACK'
   });
   c.inspectCell([4, 5]);
   release();
-  await vi.waitFor(() => expect(wire.active).toBe(0));
+  await frames(() => expect(wire.active).toBe(0));
   expect(c.cell.value).toBeNull();
   wire.workspaceGate = undefined;
   accept();
-  await vi.waitFor(() => expect(c.cell.value?.cell).toEqual([4, 5]));
+  await frames(() => expect(c.cell.value?.cell).toEqual([4, 5]));
 });
 
 test('paused unchanged cell refresh rejects an older receipt and displays the exact new frame', async () => {
@@ -615,7 +626,7 @@ test('paused unchanged cell refresh rejects an older receipt and displays the ex
     }
   });
   release();
-  await vi.waitFor(() => expect(c.cell.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.cell.value?.generation.tick).toBe(1));
   expect(ticks).toEqual([1]);
   expect(wire.observations).toHaveLength(2);
   unsubscribe();

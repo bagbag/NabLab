@@ -12,14 +12,13 @@ test('worker stages retain their measured values without claiming GPU time or ad
   document.body.append(host);
   const diagnostics: FieldSessionDiagnostics = {
     updateMs: 4.123456,
-    drawMs: 1.125,
     timings: { basis: 'worker-wall', fieldMs: 0.312345, analysisMs: 0.4 },
     parameterUploadBytes: 0,
     inputUploadBytes: 0,
     readbackBytes: 0,
     liveBuffers: 3,
   };
-  render(h(RuntimeDiagnostics, { value: diagnostics }), host);
+  render(h(RuntimeDiagnostics, { value: diagnostics, drawMs: 1.125 }), host);
   const items = Array.from(host.querySelectorAll('dl > div'), (item) => item.textContent);
   // Every stage keeps its row, a skipped one reading —, so an update that skips a stage moves nothing.
   expect(items).toEqual([
@@ -30,8 +29,8 @@ test('worker stages retain their measured values without claiming GPU time or ad
     'Field compute0.31 ms',
     'Auto / analysis0.40 ms',
     'Flow—',
-    'Render1.13 ms',
     'Capture copies—',
+    'Render1.13 ms',
   ]);
   expect(host.textContent).toContain('Worker wall');
   expect(host.textContent).toContain('GPU time not captured');

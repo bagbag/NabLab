@@ -5,11 +5,13 @@ import type { FieldDocument } from '../model/field-document';
 import type { MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type {
+  FieldFrame,
   FieldSessionOptions,
   FieldSessionCommit,
   FieldSessionObserveSpec,
 } from '../runtime/field-session';
 import { createSpatialState } from '../runtime/spatial-state';
+import { frames as framesOf, settle as settleOf } from './fixtures/frame-pump';
 
 const boundary = vi.hoisted(() => ({
   document: undefined as FieldDocument | undefined,
@@ -52,21 +54,25 @@ function publication(): FieldSessionCommit {
       readbackBytes: 0,
       liveBuffers: 1,
     },
+  };
+}
+function frame(): FieldFrame {
+  const workspace = boundary.workspace!;
+  return {
+    views: boundary.raster
+      ? [
+          {
+            surface: 'primary',
+            revision: boundary.rasterRevision,
+            raster: boundary.raster,
+            camera: workspace.camera,
+            generation: { session: 1, document: 1, tick: boundary.tick },
+            output: workspace.modes[workspace.experiments.active].primary.output,
+          },
+        ]
+      : [],
     drawErrors: [],
-    ...(boundary.raster
-      ? {
-          submittedViews: [
-            {
-              surface: 'primary' as const,
-              revision: boundary.rasterRevision,
-              raster: boundary.raster,
-              camera: workspace.camera,
-              generation: { session: 1, document: 1, tick: boundary.tick },
-              output,
-            },
-          ],
-        }
-      : {}),
+    drawMs: 1,
   };
 }
 
@@ -85,10 +91,12 @@ vi.mock('../runtime/field-session', () => ({
       boundary.workspace = workspace;
       return { ...publication(), kind: 'workspace' };
     }
-    async resizeView(_surface: string, raster: ViewRaster) {
+    resizeView(_surface: string, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;
-      boundary.onEvent?.({ kind: 'view-submitted', view: publication().submittedViews![0] });
+    }
+    async draw() {
+      return frame();
     }
     async advance(ticks: number) {
       boundary.advances++;
@@ -127,6 +135,9 @@ vi.mock('../runtime/field-session', () => ({
 }));
 
 let controller: MainController | undefined;
+/** Display frames until the check holds; see fixtures/frame-pump. */
+const frames = (check: () => void) => framesOf(controller!, check);
+const settle = () => settleOf(controller!);
 let release: (() => void) | undefined;
 afterEach(() => {
   release?.();
@@ -160,7 +171,7 @@ async function setup() {
       },
     },
   });
-  await vi.waitFor(() => expect(controller!.valueLabels.value.length).toBeGreaterThan(256));
+  await frames(() => expect(controller!.valueLabels.value.length).toBeGreaterThan(256));
   return controller;
 }
 
@@ -172,15 +183,30 @@ test('complete labels remain displayed and a held next capture does not block na
     release = resolve;
   });
   current.handle({ kind: 'step' });
-  await vi.waitFor(() => expect(boundary.captures).toBeGreaterThan(count));
+  await frames(() => expect(boundary.captures).toBeGreaterThan(count));
   expect(current.valueLabels.value).toBe(previous);
   current.handle({ kind: 'step' });
-  await vi.waitFor(() => expect(boundary.advances).toBe(2));
+  await frames(() => expect(boundary.advances).toBe(2));
   expect(current.valueLabels.value).toBe(previous);
   expect(current.valueLabelCapture.value?.generation.tick).toBe(0);
   release!();
-  await vi.waitFor(() => expect(current.valueLabelCapture.value?.generation.tick).toBe(2));
+  await frames(() => expect(current.valueLabelCapture.value?.generation.tick).toBe(2));
   expect(current.committed.value?.generation.tick).toBe(2);
+});
+
+test('labels keep refreshing to the drawn frame while the scene plays', async () => {
+  const current = await setup();
+  current.handle({ kind: 'playing', value: true });
+  let now = 1000;
+  await current.frame(now);
+  for (let frame = 0; frame < 10; frame++) {
+    now += 1000 / 60;
+    await current.frame(now);
+    await settle();
+  }
+  expect(boundary.tick).toBeGreaterThan(5);
+  await frames(() => expect(current.valueLabelCapture.value?.generation.tick).toBe(boundary.tick));
+  expect(current.valueLabels.value.length).toBeGreaterThan(256);
 });
 
 test('hiding labels retires a held whole-plan capture without resurrecting its values', async () => {
@@ -190,7 +216,7 @@ test('hiding labels retires a held whole-plan capture without resurrecting its v
     release = resolve;
   });
   current.handle({ kind: 'step' });
-  await vi.waitFor(() => expect(boundary.captures).toBeGreaterThan(count));
+  await frames(() => expect(boundary.captures).toBeGreaterThan(count));
   const workspace = current.workspace.value;
   current.setWorkspace({
     ...workspace,
@@ -207,7 +233,7 @@ test('hiding labels retires a held whole-plan capture without resurrecting its v
   });
   expect(current.valueLabels.value.length).toBe(0);
   release!();
-  await vi.waitFor(() => expect(current.busy.value).toBe(false));
+  await settle();
   expect(current.valueLabelCapture.value).toBeNull();
   expect(current.valueLabels.value.length).toBe(0);
 });
@@ -221,7 +247,7 @@ test('a pan keeps labels on their nodes while the next read is out', async () =>
   });
   const workspace = current.workspace.value;
   current.setWorkspace({ ...workspace, camera: { ...workspace.camera, x: workspace.camera.x + 0.01 } });
-  await vi.waitFor(() => expect(boundary.captures).toBeGreaterThan(count));
+  await frames(() => expect(boundary.captures).toBeGreaterThan(count));
   const during = current.valueLabels.value;
   expect(during).not.toBe(before);
   expect(during.length).toBeGreaterThan(before.length / 2);

@@ -333,7 +333,7 @@ function MainExplorer({
   useEffect(() => {
     let handle: number;
     const frame = (now: number) => {
-      controller.pulse(now);
+      controller.frame(now);
       handle = requestAnimationFrame(frame);
     };
     handle = requestAnimationFrame(frame);
@@ -552,6 +552,7 @@ function MainExplorer({
             />
             <RuntimeDiagnostics
               value={commit?.diagnostics}
+              drawMs={controller.drawMs.value}
               readback={controller.lastReadback.value}
               gpu={{
                 supported: controller.gpuTimingSupported.value,

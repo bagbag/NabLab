@@ -3,7 +3,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { MainController, initialMainRecipe } from '../app/main-controller';
 import type { MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
-import type { FieldSessionOptions, FieldSessionCommit, FieldSubmittedView } from '../runtime/field-session';
+import type {
+  FieldFrame,
+  FieldSessionOptions,
+  FieldSessionCommit,
+  FieldSubmittedView,
+} from '../runtime/field-session';
+import { frames as framesOf, settle as settleOf } from './fixtures/frame-pump';
 
 const wire = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
@@ -11,13 +17,17 @@ const wire = vi.hoisted(() => ({
   submit: true,
   onEvent: undefined as FieldSessionOptions['onEvent'],
   raster: { cssWidth: 240.5, cssHeight: 160.25, width: 301, height: 200 } as ViewRaster,
+  comparison: undefined as ViewRaster | undefined,
 }));
-function view(surface: 'primary' | 'comparison' = 'primary', revision = 0): FieldSubmittedView {
+function view(
+  surface: 'primary' | 'comparison' = 'primary',
+  raster: ViewRaster = wire.raster,
+): FieldSubmittedView {
   const workspace = wire.workspace!;
   return {
     surface,
-    revision,
-    raster: wire.raster,
+    revision: 0,
+    raster,
     camera: workspace.camera,
     generation: { session: 1, document: 1, tick: wire.tick },
     output: workspace.modes[workspace.experiments.active].primary.output,
@@ -44,7 +54,6 @@ function publication(): FieldSessionCommit {
       },
     ],
     poses: {},
-    drawErrors: wire.submit ? [] : [{ surface: 'primary', message: 'Injected preparation failure' }],
     diagnostics: {
       updateMs: 0,
       parameterUploadBytes: 0,
@@ -52,7 +61,6 @@ function publication(): FieldSessionCommit {
       readbackBytes: 0,
       liveBuffers: 0,
     },
-    submittedViews: wire.submit ? [view()] : [],
   };
 }
 vi.mock('../runtime/field-session', () => ({
@@ -73,17 +81,33 @@ vi.mock('../runtime/field-session', () => ({
       wire.tick += ticks;
       return publication();
     }
-    async resizeView() {}
+    resizeView() {}
+    async draw(): Promise<FieldFrame> {
+      return wire.submit
+        ? {
+            views: [view(), ...(wire.comparison ? [view('comparison', wire.comparison)] : [])],
+            drawErrors: [],
+            drawMs: 1,
+          }
+        : {
+            views: [],
+            drawErrors: [{ surface: 'primary', message: 'Injected preparation failure' }],
+            drawMs: 1,
+          };
+    }
     async detachView() {}
     dispose() {}
   },
 }));
 let controller: MainController | undefined;
+const frames = (check: () => void) => framesOf(controller!, check);
+const settle = () => settleOf(controller!);
 beforeEach(() => {
   wire.workspace = undefined;
   wire.tick = 0;
   wire.submit = true;
   wire.onEvent = undefined;
+  wire.comparison = undefined;
   wire.raster = { cssWidth: 240.5, cssHeight: 160.25, width: 301, height: 200 };
 });
 afterEach(() => {
@@ -98,66 +122,75 @@ async function setup() {
   return controller;
 }
 
-test('requested resize is not a confirmed viewport and there is no fallback before first submission', async () => {
+test('requested resize is not a confirmed viewport and there is no fallback before the first drawn frame', async () => {
   wire.submit = false;
   const c = await setup();
   c.resize(wire.raster);
+  await settle();
   expect(c.presentedScene('primary')).toBeUndefined();
   expect(c.raster.value.width).toBe(0);
-  wire.onEvent!({ kind: 'view-submitted', view: view('primary', 1) });
+  wire.submit = true;
+  await settle();
   expect(c.presentedScene('primary')!.view.raster).toEqual(wire.raster);
   expect(c.raster.value).toMatchObject(wire.raster);
 });
 
-test('field metadata and submitted view are consumed in one acceptance batch', async () => {
-  const c = await setup(),
-    mismatches: number[] = [];
-  const unsubscribe = c.committed.subscribe((commit) => {
-    if (commit && c.presentedScene('primary')?.commit.generation.tick !== commit.generation.tick) {
-      mismatches.push(commit.generation.tick);
-    }
-  });
+test('the presented scene follows the committed field within the pass that accepted it', async () => {
+  const c = await setup();
+  await settle();
   const prior = c.presentedScene('primary')!;
   c.handle({ kind: 'step' });
-  await vi.waitFor(() => expect(c.committed.value?.generation.tick).toBe(1));
-  expect(mismatches).toEqual([]);
+  await settle();
+  expect(c.committed.value?.generation.tick).toBe(1);
   expect(prior.commit.generation.tick).toBe(0);
+  expect(c.presentedScene('primary')!.commit.generation).toEqual(c.committed.value!.generation);
   expect(c.presentedScene('primary')!.submitted.generation).toEqual(c.committed.value!.generation);
-  unsubscribe();
 });
 
-test('a failed new-field view does not relabel the old submitted scene or camera', async () => {
-  const c = await setup(),
-    prior = c.presentedScene('primary')!;
+test('a failed draw keeps the old presented scene and camera until a frame draws the new one', async () => {
+  const c = await setup();
+  await settle();
+  const prior = c.presentedScene('primary')!;
   wire.submit = false;
   c.setWorkspace({ ...c.workspace.value, camera: { ...c.workspace.value.camera, x: 0.7 } });
-  await vi.waitFor(() => expect(c.busy.value).toBe(false));
+  await settle();
   c.handle({ kind: 'step' });
-  await vi.waitFor(() => expect(c.committed.value?.generation.tick).toBe(1));
+  await frames(() => expect(c.committed.value?.generation.tick).toBe(1));
+  await settle();
   expect(c.presentedScene('primary')).toBe(prior);
   expect(c.presentedScene('primary')!.view.camera.x).toBe(0.5);
   expect(c.acceptedView.workspace.camera.x).toBe(0.7);
-  wire.onEvent!({ kind: 'view-submitted', view: view('primary', 2) });
+  wire.submit = true;
+  await settle();
   expect(c.presentedScene('primary')!.view.camera.x).toBe(0.7);
-  const latest = c.presentedScene('primary');
-  wire.onEvent!({
-    kind: 'view-submitted',
-    view: { ...view('primary', 3), generation: prior.commit.generation },
-  });
-  expect(c.presentedScene('primary')).toBe(latest);
+});
+
+test('a draw error shows, survives commits, and clears when a frame draws clean', async () => {
+  const c = await setup();
+  await settle();
+  wire.submit = false;
+  c.handle({ kind: 'step' });
+  await settle();
+  expect(c.error.value).toBe('Injected preparation failure');
+  expect(c.status.value).toBe('Field accepted; view needs attention');
+  c.handle({ kind: 'step' });
+  await settle();
+  expect(c.error.value).toBe('Injected preparation failure');
+  wire.submit = true;
+  await settle();
+  expect(c.error.value).toBe('');
+  expect(c.status.value).toBe('Ready');
 });
 
 test('comparison confirmation is independent and cannot mutate primary logical/physical raster', async () => {
-  const c = await setup(),
-    primary = c.presentedScene('primary');
+  const c = await setup();
+  await settle();
+  const primary = c.presentedScene('primary');
   c.resizeComparison({ cssWidth: 307.4, cssHeight: 229.6, width: 615, height: 459 });
   expect(c.presentedScene('comparison')).toBeUndefined();
-  const comparison = {
-    ...view('comparison', 1),
-    raster: { cssWidth: 307.4, cssHeight: 229.6, width: 615, height: 459 },
-  };
-  wire.onEvent!({ kind: 'view-submitted', view: comparison });
-  expect(c.presentedScene('comparison')!.view.raster).toEqual(comparison.raster);
-  expect(c.presentedScene('primary')).toBe(primary);
+  wire.comparison = { cssWidth: 307.4, cssHeight: 229.6, width: 615, height: 459 };
+  await settle();
+  expect(c.presentedScene('comparison')!.view.raster).toEqual(wire.comparison);
+  expect(c.presentedScene('primary')!.view.raster).toEqual(primary!.view.raster);
   expect(c.raster.value).toMatchObject(wire.raster);
 });

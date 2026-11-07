@@ -6,6 +6,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -50,8 +51,8 @@ async function mount(sceneId = 'droplets') {
   document.body.append(host);
   mounted = mountMainExplorer(host, initial);
   await mounted.controller.ready;
-  await expect.poll(() => mounted!.controller.busy.value).toBe(false);
-  expect(mounted.controller.committed.value?.drawErrors).toEqual([]);
+  await applied(mounted.controller);
+  expect(mounted.controller.error.value).toBe('');
   return mounted.controller;
 }
 
@@ -158,7 +159,7 @@ test('mounted main presentation captures its full root at desktop and narrow vie
   const densityAtStart = densityStatistics()!;
   const startTime = orbitalController.committed.value!.time;
   expect(densityAtStart.validCount).toBeGreaterThan(0);
-  expect(orbitalController.committed.value?.drawErrors).toEqual([]);
+  expect(orbitalController.error.value).toBe('');
   await expect
     .poll(() => host!.querySelector<HTMLCanvasElement>('.explorer-stage canvas')?.width)
     .toBeGreaterThan(0);
@@ -175,10 +176,10 @@ test('mounted main presentation captures its full root at desktop and narrow vie
     await expect
       .poll(() => orbitalController.committed.value?.time)
       .toBeCloseTo(startTime + steppedTicks / 60, 7);
-    await expect.poll(() => orbitalController.busy.value).toBe(false);
+    await applied(orbitalController);
   }
   expect(orbitalController.committed.value?.time).toBeCloseTo(2, 7);
-  expect(orbitalController.committed.value?.drawErrors).toEqual([]);
+  expect(orbitalController.error.value).toBe('');
   await expect.poll(() => densityStatistics()?.available).toBe(true);
   expect(densityStatistics()!.validCount).toBeGreaterThan(0);
   expect([densityStatistics()!.min, densityStatistics()!.max]).not.toEqual([

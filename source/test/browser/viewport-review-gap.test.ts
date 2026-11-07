@@ -4,6 +4,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { viewWorldToCss } from '../../model/view-transform';
 import { FieldSession } from '../../runtime/field-session';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -54,7 +55,7 @@ test('fractional resize keeps overlay raster aligned with the currently presente
   const { stage, field, marker, controller } = await setup();
   const old = { width: field.width, height: field.height };
   controller.handle({ kind: 'tool', tool: 'point' });
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const original = FieldSession.prototype.resizeView;
   const gate = new Promise<void>((resolve) => {
     release = resolve;

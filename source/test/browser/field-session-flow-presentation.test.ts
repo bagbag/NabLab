@@ -101,10 +101,10 @@ test('field session presents GPU tracers on first activation and advances their 
       experiments: { ...workspace.experiments, active: 'painted' as const },
       selection: [],
     };
-    const initial = await session.replace(source.document, paintedWorkspace, false);
-    expect(initial.drawErrors).toEqual([]);
+    await session.replace(source.document, paintedWorkspace, false);
+    expect((await session.draw())?.drawErrors).toEqual([]);
     const activated = await session.setWorkspace(workspace);
-    expect(activated.drawErrors).toEqual([]);
+    expect((await session.draw())?.drawErrors).toEqual([]);
     const before = {
       generation: activated.generation,
       mask: await presentedMask(canvas, width, height, (mask) => tracerPixels(mask) > 0),
@@ -114,7 +114,7 @@ test('field session presents GPU tracers on first activation and advances their 
     let advanced: Awaited<ReturnType<typeof session.advance>> | undefined;
     for (let tickGroup = 0; tickGroup < 5; tickGroup++) {
       advanced = await session.advance(6);
-      expect(advanced.drawErrors).toEqual([]);
+      expect((await session.draw())?.drawErrors).toEqual([]);
     }
     if (!advanced) {
       throw Error('Flow fixture did not advance');
@@ -162,9 +162,10 @@ test('a Flow velocity output draws under Topographic or Slope flags instead of k
         },
       },
     };
-    const result = await session.replace(source.document, workspace, false);
-    expect(result.drawErrors).toEqual([]);
-    expect((await session.setWorkspace(workspace)).drawErrors).toEqual([]);
+    await session.replace(source.document, workspace, false);
+    expect((await session.draw())?.drawErrors).toEqual([]);
+    await session.setWorkspace(workspace);
+    expect((await session.draw())?.drawErrors).toEqual([]);
   } finally {
     canvas.remove();
   }

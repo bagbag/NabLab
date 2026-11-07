@@ -164,8 +164,9 @@ motion bounds permit it, while retaining local member frames. A status message i
 transforms. Multiple selections share a centered Move grip. These guides appear only in Edit.
 
 Diagnostics show FPS, the field computation's elapsed time (labelled Worker wall), readback timing, drawing
-time and simulation time. FPS and ms/update average the last 2 seconds of commits and reset on a scene change.
-Timings are observations of the current browser, not guaranteed frame rates.
+time and simulation time. FPS counts frames drawn over the last 2 seconds and reads idle when none was;
+ms/update averages the updates in that window and keeps its last value while none arrives; Render is the
+latest drawn frame. Timings are observations of the current browser, not guaranteed frame rates.
 
 ## Threshold and color ranges
 

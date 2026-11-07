@@ -321,12 +321,13 @@ test('queued observation captures the ordered turn and map errors only reject th
     release = resolve;
   });
   const spec = observationSpec(initial);
-  const frame = initial.session.advance(1);
+  const accepted = await initial.session.advance(1);
+  const frame = initial.session.draw();
   const observing = initial.session.observe(spec, initial.generation.document);
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(render.sampleCaptures).toHaveLength(0);
   release();
-  const accepted = await frame;
+  await frame;
   expect(await observing).toMatchObject({ generation: accepted.generation, time: accepted.time });
   render.observationError = Error('Injected sample map failure');
   await expect(initial.session.observe(spec, initial.generation.document)).rejects.toMatchObject({
@@ -393,7 +394,7 @@ test('commands and same-frame view loans continue while one copied controls read
     const frame = await initial.session.advance(1);
     expect(frame.kind).toBe('commit');
     expect(frame.outputs.every((output) => !('summary' in output))).toBe(true);
-    expect(frame.drawErrors).toEqual([]);
+    expect((await initial.session.draw())?.drawErrors).toEqual([]);
     last = frame;
   }
   expect(last.generation.tick).toBe(3);
@@ -433,10 +434,11 @@ test('captured controls are delivered without settling or rewinding a pending ad
   render.gate = new Promise<void>((resolve) => {
     releaseDraw = resolve;
   });
+  const frame = await initial.session.advance(1);
   let settled = false;
-  const advancing = initial.session.advance(1).then((frame) => {
+  const drawing = initial.session.draw().then((drawn) => {
     settled = true;
-    return frame;
+    return drawn;
   });
   releaseControls();
   await vi.waitFor(() => expect(observed('scalar-controls')).toHaveLength(1));
@@ -447,7 +449,7 @@ test('captured controls are delivered without settling or rewinding a pending ad
   expect(delivered.observation.identity.generation.tick).toBe(0);
   expect(settled).toBe(false);
   releaseDraw();
-  const frame = await advancing;
+  await drawing;
   expect(frame.generation.tick).toBe(1);
   expect((await initial.session.setWorkspace(initial.workspace)).generation).toEqual(frame.generation);
 });
@@ -514,7 +516,7 @@ test('disabled hidden Flow does not block advancing the frozen family state', as
   const next = await initial.session.advance(1);
   expect(next.generation.tick).toBe(1);
   expect(next.time).toBeCloseTo(1 / 60, 9);
-  expect(next.drawErrors).toEqual([]);
+  expect((await initial.session.draw())?.drawErrors).toEqual([]);
 });
 
 test('cached analytic preparation follows the actual packed topology when validation-only dependencies disappear', async () => {
@@ -547,12 +549,14 @@ test('cached analytic preparation follows the actual packed topology when valida
   const initial = await setup(recipe);
   render.stages.length = 0;
   const first = await initial.session.advance(1);
+  await initial.session.draw();
   expect(first.kind).toBe('commit');
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation.params.byteLength).toBe(
     render.preparation.params.byteLength,
   );
   const preparation = render.stages.at(-1)!.request.analyticDisplay.preparation;
   await initial.session.advance(1);
+  await initial.session.draw();
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation).toBe(preparation);
 });
 

@@ -11,7 +11,6 @@ const stages: readonly [keyof Omit<FieldSessionWorkerTimings, 'basis' | 'mode'>,
   ['fieldMs', 'Field compute'],
   ['analysisMs', 'Auto / analysis'],
   ['flowMs', 'Flow'],
-  ['drawMs', 'Render'],
   ['observationCopyMs', 'Capture copies'],
 ];
 
@@ -50,10 +49,13 @@ function passName(label: string): string {
 
 export function RuntimeDiagnostics({
   value,
+  drawMs,
   readback,
   gpu,
 }: {
   value: FieldSessionDiagnostics | undefined;
+  /** The latest drawn frame's draw time; frames, not updates, carry it. */
+  drawMs?: number | null;
   readback?: Readonly<{ kind: string; milliseconds: number; time: number }> | null;
   gpu?: Readonly<{
     supported: boolean | null;
@@ -68,18 +70,18 @@ export function RuntimeDiagnostics({
   }
   const timings = value?.timings;
   // Every stage keeps its row (— when it didn't run in this update): stages come and go per update, and a
-  // row appearing for one update shook the panel.
-  const measured = stages.map(([key, label]) => ({
-    label,
-    ms: timings?.[key] ?? (key === 'drawMs' ? value?.drawMs : undefined),
-  }));
+  // row appearing for one update shook the panel. Render is the latest drawn frame, so it comes last.
+  const measured = [
+    ...stages.map(([key, label]) => ({ label, ms: timings?.[key] })),
+    { label: 'Render', ms: drawMs ?? undefined },
+  ];
   return (
     <div class='runtime-diagnostics'>
       {value && (
         <>
           <span
             class='runtime-diagnostics-basis'
-            title='Elapsed worker time, including submission and validation waits. Render is included in Total.'
+            title='Elapsed time of the update, including submission and validation waits. Render is the latest drawn frame and is not in Total.'
           >
             Worker wall
           </span>

@@ -23,7 +23,7 @@ test('native default scene Source colors renders all mixes on primary and compar
   await session.ready;
   const initial = initialMainRecipe(),
     first = await session.replace(initial.document, initial.workspace, false);
-  expect(first.drawErrors).toEqual([]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
 
   await session.attachView('comparison', canvas());
   const living = initial.workspace.modes.living,
@@ -37,7 +37,7 @@ test('native default scene Source colors renders all mixes on primary and compar
     };
   const enabled = await session.setWorkspace(baseWorkspace);
   expect(enabled.generation).toEqual(first.generation);
-  expect(enabled.drawErrors).toEqual([]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
 
   for (const mixMode of sourceColorMixModes) {
     const result = await session.setWorkspace({
@@ -48,6 +48,6 @@ test('native default scene Source colors renders all mixes on primary and compar
       },
     });
     expect(result.generation).toEqual(first.generation);
-    expect(result.drawErrors).toEqual([]);
+    expect((await session.draw())?.drawErrors).toEqual([]);
   }
 });

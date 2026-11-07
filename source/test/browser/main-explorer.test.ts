@@ -12,6 +12,7 @@ import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/fi
 import { encodeFieldRecipe } from '../../model/field-recipe';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -136,7 +137,7 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(namedButton('Undo').disabled).toBe(true);
   expect(namedButton('Redo').disabled).toBe(true);
   expect(host.querySelector('[role="tabpanel"] [aria-label="Recipe actions"]')).not.toBeNull();
@@ -146,12 +147,12 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
   await expect
     .poll(() => host!.querySelector<HTMLCanvasElement>('[aria-hidden="true"]')?.width)
     .toBeGreaterThan(0);
-  expect(controller.committed.value?.drawErrors).toEqual([]);
+  expect(controller.error.value).toBe('');
   const canvas = host.querySelector('canvas')!;
 
   namedButton('Step').click();
   await expect.poll(() => controller.committed.value?.time).toBe(1 / 60);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   const paintedBranchId = controller.workspace.value.experiments.painted;
@@ -185,7 +186,7 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
       return node.kind === 'field' ? node.gain : null;
     })
     .toBeCloseTo(0.73, 12);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   const sourceName = labelInput('Name');
   sourceName.value = 'Renamed living source';
@@ -249,7 +250,7 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
         clientY: markerStageBounds.top + point.y + 40,
       }),
     );
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
   };
   const unselectedMarker = planSourceMarkers(
     controller.acceptedView.document,
@@ -292,7 +293,7 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
   }
   shape.value = 'custom';
   shape.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   await expect
     .poll(() => {
       const node = nodes(controller.document.value.root).find((node) => node.id === leaf.id);
@@ -314,13 +315,13 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
     })
     .toBe(customCode);
   await expect.poll(() => controller.activatedCustomCode.value.get(leaf.id)).toBe(customCode);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   const invalidCode = '(x, y, t, softness) => {';
   codeEditor!.value = invalidCode;
   codeEditor!.dispatchEvent(new Event('input', { bubbles: true }));
   await expect.poll(() => controller.error.value).not.toBe('');
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const acceptedAfterError = nodes(controller.document.value.root).find((node) => node.id === leaf.id)!;
   expect(
     acceptedAfterError.kind === 'field' && acceptedAfterError.producer.kind === 'influence'
@@ -339,18 +340,18 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
     })
     .toBe(recoveredCode);
   await expect.poll(() => controller.activatedCustomCode.value.get(leaf.id)).toBe(recoveredCode);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(controller.error.value).toBe('');
 
   const zoom = labelInput('Zoom');
   zoom.value = '2';
   zoom.dispatchEvent(new Event('input', { bubbles: true }));
   await expect.poll(() => controller.workspace.value.camera.zoom).toBe(2);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(host.querySelector('canvas')).toBe(canvas);
   namedButton('Inspect').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const diagramToggle = labelInput('Cell diagram');
   if (!diagramToggle.checked) {
     diagramToggle.click();
@@ -384,7 +385,7 @@ test('main TSX controls and canvas use the real mixed worker for Step, live edit
   field.value = 'painted';
   field.dispatchEvent(new Event('change', { bubbles: true }));
   await expect.poll(() => controller.workspace.value.experiments.active).toBe('painted');
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(livingSourceNames()).not.toContain(leaf.name);
   expect(outputNames().some((name) => name.startsWith(leaf.name))).toBe(false);
   expect(Array.from(labelSelect('Starting pattern').options).map((option) => option.textContent)).toEqual([
@@ -745,28 +746,28 @@ test('custom editor target identity distinguishes colon-containing target lists 
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   const shape = labelSelect('Shape function');
   shape.value = 'custom';
   shape.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
   await expect
     .poll(() =>
       targetIds.slice(0, 2).every((id) => controller.activatedCustomCode.value.get(id) === starterCode),
     )
     .toBe(true);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   controller.setWorkspace({ ...controller.workspace.value, selection: targetIds.slice(2) });
   await expect.poll(() => controller.workspace.value.selection).toEqual(targetIds.slice(2));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const secondShape = labelSelect('Shape function');
   secondShape.value = 'custom';
   secondShape.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   await expect
     .poll(() =>
       targetIds.slice(2).every((id) => controller.activatedCustomCode.value.get(id) === starterCode),
@@ -775,7 +776,7 @@ test('custom editor target identity distinguishes colon-containing target lists 
 
   controller.setWorkspace({ ...controller.workspace.value, selection: targetIds.slice(0, 2) });
   await expect.poll(() => controller.workspace.value.selection).toEqual(targetIds.slice(0, 2));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
 
   const editedCode = '(x, y, t, softness) => 0.7 + x * 0';
@@ -785,7 +786,7 @@ test('custom editor target identity distinguishes colon-containing target lists 
   controller.setWorkspace({ ...controller.workspace.value, selection: targetIds.slice(2) });
   await expect.poll(() => controller.workspace.value.selection).toEqual(targetIds.slice(2));
   await new Promise((resolve) => setTimeout(resolve, 450));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   const currentEditor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
   expect(currentEditor.value).toBe(starterCode);
@@ -843,7 +844,7 @@ test('custom editor remains available for its compatible source in a mixed-famil
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   const row = (name: string) =>
@@ -855,7 +856,7 @@ test('custom editor remains available for its compatible source in a mixed-famil
   const shape = labelSelect('Shape function');
   shape.value = 'custom';
   shape.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
 
   row(incompatible.name)?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
@@ -874,7 +875,7 @@ test('custom editor remains available for its compatible source in a mixed-famil
       return node?.kind === 'field' && node.producer.kind === 'influence' ? node.producer.code : null;
     })
     .toBe(nextCode);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const accepted = nodes(controller.acceptedView.document.root);
   const changed = accepted.find((node) => node.id === influence.id);
   const untouched = accepted.find((node) => node.id === incompatible.id);
@@ -885,11 +886,11 @@ test('custom editor remains available for its compatible source in a mixed-famil
 
   controller.setWorkspace({ ...controller.workspace.value, selection: [otherInfluence.id] });
   await expect.poll(() => controller.workspace.value.selection).toEqual([otherInfluence.id]);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const otherShape = labelSelect('Shape function');
   otherShape.value = 'custom';
   otherShape.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const differentCode = '(x, y, t, softness) => -0.25 + y * 0';
   const otherEditor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
   otherEditor.value = differentCode;
@@ -953,7 +954,7 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
@@ -964,7 +965,7 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
     row?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
     await expect.poll(() => controller.workspace.value.selection).toContain(target.id);
   }
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const shape = labelSelect('Shape function');
   expect(shape.value).toBe('');
   expect(shape.selectedOptions[0].textContent).toContain('Multiple values');
@@ -974,7 +975,7 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
 
   shape.value = 'ring';
   shape.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   for (const target of targets) {
     const node = nodes(controller.acceptedView.document.root).find((candidate) => candidate.id === target.id);
     expect(node?.kind === 'field' && node.producer.kind === 'influence' ? node.producer.formula : null).toBe(
@@ -986,7 +987,7 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   strength.value = '1.6';
   strength.dispatchEvent(new Event('input', { bubbles: true }));
   strength.blur();
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   for (const target of targets) {
     const node = nodes(controller.acceptedView.document.root).find((candidate) => candidate.id === target.id);
     expect(node?.kind === 'field' ? node.gain : null).toBe(1.6);
@@ -996,7 +997,7 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   offset.value = '0.45';
   offset.dispatchEvent(new Event('input', { bubbles: true }));
   offset.blur();
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   for (const target of targets) {
     const node = nodes(controller.acceptedView.document.root).find((candidate) => candidate.id === target.id);
     expect(node?.kind === 'field' ? node.offset : null).toBe(0.45);
@@ -1014,7 +1015,7 @@ test('source strength slider groups focused edits and closes history on blur or 
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
@@ -1031,7 +1032,7 @@ test('source strength slider groups focused edits and closes history on blur or 
   };
   selectSource(fields[0].name);
   await expect.poll(() => controller.workspace.value.selection).toEqual([fields[0].id]);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const originalGain = fields[0].gain;
   const strength = host.querySelector<HTMLInputElement>('#explorer-strength')!;
   const changeStrength = async (value: number) => {
@@ -1054,7 +1055,7 @@ test('source strength slider groups focused edits and closes history on blur or 
   expect(controller.canUndo).toBe(false);
   await changeStrength(originalGain + 0.4);
   strength.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 91, button: 0 }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(controller.canUndo).toBe(true);
   namedButton('Undo').click();
   await expect
@@ -1074,7 +1075,7 @@ test('source strength slider groups focused edits and closes history on blur or 
   expect(document.activeElement).toBe(currentStrength);
   controller.selectObject(second.id, { extend: true, selected: true });
   await expect.poll(() => controller.workspace.value.selection).toEqual([fields[0].id, second.id]);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(controller.canUndo).toBe(true);
   namedButton('Undo').click();
   await expect
@@ -1099,7 +1100,7 @@ test('a flow field Strength slider drag is one Undo step', async () => {
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Edit').click();
   const flow = nodes(controller.acceptedView.document.root).find((node) => node.kind === 'vector-field')!;
   controller.selectObject(flow.id);
@@ -1117,7 +1118,7 @@ test('a flow field Strength slider drag is one Undo step', async () => {
     await expect.poll(() => strength()).toBeCloseTo(value, 5);
   }
   slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 92, button: 0 }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Undo').click();
   await expect.poll(() => strength()).toBe(original);
   expect(controller.canUndo).toBe(false);
@@ -1133,7 +1134,7 @@ test('a gain of 2e6 renders without blank patches or a message, Auto adapts, and
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const livingBranch = controller.acceptedView.document.root.children.find(
     (node) => node.id === controller.acceptedView.workspace.experiments.living,
   )!;
@@ -1196,7 +1197,7 @@ test('an edit refused for out-of-range bounds never reaches the picture', async 
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const picture = async () => {
     const image = new Image();
     image.src = `data:image/png;base64,${await page.screenshot({ element: host!.querySelector('canvas')!, base64: true, save: false })}`;
@@ -1224,12 +1225,12 @@ test('an edit refused for out-of-range bounds never reaches the picture', async 
   // 1e39 is a finite number the Bounds field accepts, but it has no 32-bit value on the GPU.
   controller.setScalarBounds(output, { min: bounds.min, max: 1e39 });
   await expect(controller.addSource()).rejects.toThrow('Invalid scalar frame policy controls');
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(nodes(controller.document.value.root)).toHaveLength(nodeCount);
 
   // Any redraw of the kept scene shows the kept field, not the refused one.
   controller.setScalarBounds(output, bounds);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(await picture()).toBe(before);
 });
 
@@ -1243,7 +1244,7 @@ test('dragging Threshold past the bounds keeps the picture live, editable and un
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const output = controller.committed
     .value!.outputs.map(({ descriptor }) => descriptor.ref)
     .find((ref) => ref.kind === 'scalar')! as FieldRef<ScalarSelection>;
@@ -1253,7 +1254,7 @@ test('dragging Threshold past the bounds keeps the picture live, editable and un
   const nodeCount = nodes(controller.document.value.root).length;
 
   controller.setScalarThreshold(output, policy().bounds.max + 5);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(controller.error.value).toBe('');
 
   await controller.addSource();
@@ -1274,7 +1275,7 @@ test('main Open recipe stages a real file before replacing the accepted document
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const sourceDocument = structuredClone(controller.document.value);
   const imported: FieldDocument = {
     ...sourceDocument,
@@ -1299,7 +1300,7 @@ test('main Open recipe stages a real file before replacing the accepted document
   expect(controller.document.value.root.children[1].name).not.toBe('Imported living field');
   namedButton('Open recipe').click();
   await expect.poll(() => controller.document.value.root.children[1].name).toBe('Imported living field');
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 });
 
 test('import replacement keeps accepted source bindings valid when a scene is selected immediately', async () => {
@@ -1334,7 +1335,7 @@ test('import replacement keeps accepted source bindings valid when a scene is se
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   const originalWrappers = new Set([
     controller.acceptedView.workspace.experiments.painted,
@@ -1448,7 +1449,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   const scene = labelSelect('Scene');
   scene.value = 'orbital-superposition';
@@ -1477,7 +1478,6 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
         .toBe(true),
   );
   expect(controller.error.value).toBe('');
-  expect(controller.committed.value?.drawErrors).toEqual([]);
 
   if (controller.workspace.value.playback.playing) {
     namedButton('Pause').click();
@@ -1521,7 +1521,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   const preview = labelSelect('Preview output');
   preview.value = densityChoice!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const densityRef = controller.workspace.value.modes.living.primary.output;
   const densityOutput = () =>
     outputs().find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(densityRef));
@@ -1555,10 +1555,10 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     }
     steppedTicks += batch;
     await expect.poll(() => controller.committed.value?.time).toBeCloseTo(t0 + steppedTicks / 60, 7);
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
   }
   expect(controller.committed.value?.time).toBeCloseTo(2, 7);
-  expect(controller.committed.value?.drawErrors).toEqual([]);
+  expect(controller.error.value).toBe('');
   await expect.poll(() => densityControlsAtCurrentFrame()?.statistics.available).toBe(true);
   const densityStatisticsAtT2 = densityControlsAtCurrentFrame()!.statistics;
   expect(densityStatisticsAtT2.validCount).toBeGreaterThan(0);
@@ -1585,7 +1585,7 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   const primaryCanvas = host.querySelector<HTMLCanvasElement>('canvas[aria-label="Rendered field"]')!;
   labelInput('Compare').click();
@@ -1633,8 +1633,8 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
       return binding?.kind === 'scalar' ? binding.shadingOverride : null;
     })
     .toBe('solid');
-  await expect.poll(() => controller.busy.value).toBe(false);
-  expect(controller.committed.value?.drawErrors).toEqual([]);
+  await applied(controller);
+  expect(controller.error.value).toBe('');
 
   const comparisonRef = controller.workspace.value.modes.living.comparison!.output;
   const preview = labelSelect('Preview output');
@@ -1698,7 +1698,7 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
       await expect
         .poll(() => controller.acceptedView.workspace.modes.living.inspectedCell?.output)
         .toEqual(comparisonRef);
-      await expect.poll(() => controller.busy.value).toBe(false);
+      await applied(controller);
     },
   );
   expect(controller.error.value).toBe('');
@@ -1715,7 +1715,7 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
   const t0 = controller.committed.value!.time;
   namedButton('Step').click();
   await expect.poll(() => controller.committed.value?.time).toBeCloseTo(t0 + 1 / 60, 8);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(host.querySelector('canvas[aria-label="Rendered field"]')).toBe(primaryCanvas);
   expect(host.querySelector('canvas[aria-label="Rendered comparison field"]')).toBe(comparisonCanvas);
 
@@ -1752,13 +1752,13 @@ test('Living orbit paths follow the Look toggle and accepted committed poses', a
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(controller.workspace.value.tool).toBe('pan');
   expect(host.querySelectorAll('svg [data-orbit-id]')).toHaveLength(0);
 
   labelInput('Orbit paths').click();
   await expect.poll(() => controller.acceptedView.workspace.modes.living.look.overlays.orbitPaths).toBe(true);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const accepted = controller.acceptedView;
   const expected = planOrbitPaths({
     document: accepted.document,
@@ -1798,7 +1798,7 @@ test('point and line tools create workspace probes through view coordinates and 
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   const output =
     controller.acceptedView.workspace.modes[controller.acceptedView.workspace.experiments.active].primary
       .output;
@@ -1841,14 +1841,14 @@ test('point and line tools create workspace probes through view coordinates and 
   await expect.poll(() => pointMarker()).not.toBeNull();
   expect(Number(pointMarker()!.getAttribute('cx'))).toBeCloseTo(cssAt(0.23, 0.71).x, 3);
   expect(Number(pointMarker()!.getAttribute('cy'))).toBeCloseTo(cssAt(0.23, 0.71).y, 3);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   // A probe is no longer confined to the unit square.
   clickWorld(1.1, 0.4);
   await expect.poll(() => controller.workspace.value.probes.point?.position[0]).toBeCloseTo(1.1, 12);
   expect(controller.workspace.value.probes.point?.position[1]).toBeCloseTo(0.4, 12);
   clickWorld(0.23, 0.71);
   await expect.poll(() => controller.workspace.value.probes.point?.position[0]).toBeCloseTo(0.23, 12);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   namedButton('Line probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('line');
@@ -1951,11 +1951,11 @@ test('Cell inspector hosts scalar probes and clears measurements without droppin
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   namedButton('Point probe').click();
   await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   namedButton('Inspect').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
   const inspector = host.querySelector('[aria-label="Cell inspector"]');
@@ -1964,7 +1964,7 @@ test('Cell inspector hosts scalar probes and clears measurements without droppin
   expect(capture.disabled).toBe(false);
   capture.click();
   await expect.poll(() => controller.pointReading.value).not.toBeNull();
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
 
   const recording = host.querySelector<HTMLInputElement>('#field-probe-record')!;
   recording.click();

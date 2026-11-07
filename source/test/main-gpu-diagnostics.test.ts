@@ -23,7 +23,6 @@ vi.mock('../runtime/field-session', () => ({
         time: 0,
         poses: {},
         outputs: [],
-        drawErrors: [],
         diagnostics: {
           updateMs: 1,
           parameterUploadBytes: 0,

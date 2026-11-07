@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import { createViewTransform, viewCssToWorld, viewZoomRange } from '../../model/view-transform';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -28,7 +29,7 @@ async function mount(workspace: Partial<ReturnType<typeof initialMainRecipe>['wo
   document.body.append(host);
   mounted = mountMainExplorer(host, initial);
   await mounted.controller.ready;
-  await expect.poll(() => mounted!.controller.busy.value).toBe(false);
+  await applied(mounted!.controller);
   await expect.poll(() => mounted!.controller.presentedScene('primary')?.view.raster.cssWidth).toBe(1600);
   return {
     controller: mounted.controller,

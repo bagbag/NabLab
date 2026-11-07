@@ -6,6 +6,7 @@ import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
 import type { FieldSessionOptions, FieldSessionCommit, FieldSessionOutput } from '../runtime/field-session';
 import { createSpatialState } from '../runtime/spatial-state';
+import { frames as framesOf, pumped as pumpedOf, settle as settleOf } from './fixtures/frame-pump';
 
 const boundary = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
@@ -51,7 +52,6 @@ function committed(): FieldSessionCommit {
       readbackBytes: 0,
       liveBuffers: 0,
     },
-    drawErrors: [],
   };
 }
 
@@ -79,12 +79,18 @@ vi.mock('../runtime/field-session', () => ({
       boundary.document = result.document;
       return committed();
     }
-    async resizeView() {}
+    resizeView() {}
+    async draw() {
+      return undefined;
+    }
     dispose() {}
   },
 }));
 
 let controller: MainController | undefined;
+const frames = (check: () => void) => framesOf(controller!, check);
+const settle = () => settleOf(controller!);
+const pumped = <T>(work: Promise<T>) => pumpedOf(controller!, work);
 
 beforeEach(() => {
   boundary.tick = 0;
@@ -103,9 +109,7 @@ async function setup(): Promise<MainController> {
   return controller;
 }
 
-async function idle(): Promise<void> {
-  await vi.waitFor(() => expect(controller!.busy.value).toBe(false));
-}
+const idle = settle;
 
 function painted(document: FieldDocument) {
   const node = document.root.children.find((child) => child.id === '$painted');
@@ -126,7 +130,7 @@ test('pattern and reset routes edit only Painted data and preserve Living state 
   const editSpy = vi.spyOn(main, 'edit');
 
   main.handle({ kind: 'paint-pattern', id: 'gradient' });
-  await vi.waitFor(() => expect(main.workspace.value.modes.painted.preset).toBe('gradient'));
+  await frames(() => expect(main.workspace.value.modes.painted.preset).toBe('gradient'));
   await idle();
   expect(editSpy.mock.calls.at(-1)?.[3]).toBe('painted');
   expect(painted(main.document.value)).toEqual({
@@ -135,18 +139,20 @@ test('pattern and reset routes edit only Painted data and preserve Living state 
     values: [0, 1, 0, 1],
   });
 
-  await main.edit(
-    [
-      {
-        kind: 'replace-scalar-producer',
-        target: '$painted',
-        producer: { kind: 'painted', samples: 2, values: [0.9, 0.8, 0.7, 0.6] },
-      },
-    ],
-    false,
-    undefined,
-    'painted',
-    'baseline',
+  await pumped(
+    main.edit(
+      [
+        {
+          kind: 'replace-scalar-producer',
+          target: '$painted',
+          producer: { kind: 'painted', samples: 2, values: [0.9, 0.8, 0.7, 0.6] },
+        },
+      ],
+      false,
+      undefined,
+      'painted',
+      'baseline',
+    ),
   );
   await idle();
   main.handle({ kind: 'reset', mode: 'painted' });

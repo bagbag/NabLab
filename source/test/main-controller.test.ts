@@ -19,6 +19,7 @@ import { createOrderedFieldProgram } from '../runtime/field-plan';
 import type {
   FieldSessionOptions,
   FieldCustomCodeGrant,
+  FieldFrame,
   FieldSessionCommit,
   FieldSessionCapturedObservation,
   FieldSessionObserveSpec,
@@ -27,6 +28,7 @@ import type {
 } from '../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
+import { frames as framesOf, settle as settleOf, withDisplay } from './fixtures/frame-pump';
 
 const boundary = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
@@ -69,6 +71,9 @@ const boundary = vi.hoisted(() => ({
   editSpatialReplay: [] as ('restart-affected' | undefined)[],
   editSpatialTargets: [] as string[][],
   poses: {} as SpatialRuntimeState['poses'],
+  needsDraw: false,
+  draws: 0,
+  drawErrors: [] as FieldFrame['drawErrors'],
 }));
 
 function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
@@ -114,21 +119,24 @@ function committed(): FieldSessionCommit {
       readbackBytes: 16,
       liveBuffers: 1,
     },
-    drawErrors: [],
-    ...(boundary.raster
-      ? {
-          submittedViews: [
-            {
-              surface: 'primary' as const,
-              revision: boundary.rasterRevision,
-              raster: boundary.raster,
-              camera: boundary.workspace!.camera,
-              generation: { session: 1, document: 1, tick: boundary.tick },
-              output: boundary.workspace!.modes[boundary.workspace!.experiments.active].primary.output,
-            },
-          ],
-        }
-      : {}),
+  };
+}
+function frame(): FieldFrame {
+  return {
+    views: boundary.raster
+      ? [
+          {
+            surface: 'primary' as const,
+            revision: boundary.rasterRevision,
+            raster: boundary.raster,
+            camera: boundary.workspace!.camera,
+            generation: { session: 1, document: 1, tick: boundary.tick },
+            output: boundary.workspace!.modes[boundary.workspace!.experiments.active].primary.output,
+          },
+        ]
+      : [],
+    drawErrors: boundary.drawErrors,
+    drawMs: 1,
   };
 }
 
@@ -156,6 +164,7 @@ vi.mock('../runtime/field-session', () => ({
       boundary.document = document;
       boundary.workspace = workspace;
       boundary.poses = createSpatialState(document.root).poses;
+      boundary.needsDraw = true;
       return committed();
     }
     async setWorkspace(workspace: MainWorkspace, policyUpdates?: readonly FieldScalarPolicyUpdate[]) {
@@ -169,6 +178,7 @@ vi.mock('../runtime/field-session', () => ({
         diagnostics: { ...current.diagnostics, updateMs: 0.25 },
       };
       await boundary.holdWorkspace;
+      boundary.needsDraw = true;
       return result;
     }
     async resetRecording() {
@@ -181,6 +191,7 @@ vi.mock('../runtime/field-session', () => ({
     async advance(ticks: number) {
       boundary.tick += ticks;
       await boundary.holdAdvance;
+      boundary.needsDraw = true;
       return committed();
     }
     async edit(
@@ -221,13 +232,21 @@ vi.mock('../runtime/field-session', () => ({
       );
       boundary.document = candidate.document;
       boundary.workspace = workspace;
+      boundary.needsDraw = true;
       return committed();
     }
-    async resizeView(_surface: string, raster: ViewRaster) {
+    resizeView(_surface: string, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;
-      const submitted = committed().submittedViews![0];
-      boundary.onEvent?.({ kind: 'view-submitted', view: submitted });
+      boundary.needsDraw = true;
+    }
+    async draw() {
+      if (!boundary.needsDraw) {
+        return undefined;
+      }
+      boundary.needsDraw = false;
+      boundary.draws++;
+      return frame();
     }
     async observe(spec: FieldSessionObserveSpec): Promise<FieldSessionCapturedObservation> {
       boundary.observations.push(structuredClone(spec));
@@ -302,8 +321,14 @@ vi.mock('../runtime/field-session', () => ({
 }));
 
 let controller: MainController | undefined;
+/** Display frames until the check holds; see fixtures/frame-pump. */
+const frames = (check: () => void) => framesOf(controller!, check);
+const settle = () => settleOf(controller!);
 beforeEach(() => {
   boundary.tick = 0;
+  boundary.needsDraw = false;
+  boundary.draws = 0;
+  boundary.drawErrors = [];
   boundary.raster = undefined;
   boundary.rasterRevision = 0;
   boundary.replacements = 0;
@@ -348,13 +373,16 @@ async function setup(automatic = false) {
       autoThreshold: automatic,
     })),
   };
-  controller = new MainController({} as HTMLCanvasElement, initial);
+  controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
   await controller.ready;
   await idle();
   return controller;
 }
-async function idle() {
-  await vi.waitFor(() => expect(controller!.busy.value).toBe(false));
+/** Runs display frames until nothing is pending: each pass applies what each stage finds queued, then draws. */
+const idle = settle;
+/** One display frame at a given time, then its pass. */
+async function tick(now: number) {
+  await controller!.frame(now);
 }
 function primaryScalarOutput(controller: MainController): FieldRef<ScalarSelection> {
   const primary = controller.workspace.value.modes[controller.workspace.value.experiments.active].primary;
@@ -403,27 +431,46 @@ test('view-only acknowledgements retain the field update timing', async () => {
   expect(controller.committed.value?.diagnostics.updateMs).toBe(field.diagnostics.updateMs);
 });
 
-test('FPS and update time average the last 2 seconds of commits', async () => {
+test('FPS counts frames drawn over 2 seconds and reads idle when still; ms/update averages updates', async () => {
   const controller = await setup();
   let clock = 100_000;
   const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
-  const run = async (commits: number, stepMs: number, updateMs: (commit: number) => number) => {
-    for (let commit = 0; commit < commits; commit++) {
+  const run = async (frames: number, stepMs: number, updateMs: (frame: number) => number) => {
+    for (let frame = 0; frame < frames; frame++) {
       clock += stepMs;
-      boundary.updateMs = updateMs(commit);
+      boundary.updateMs = updateMs(frame);
       controller.handle({ kind: 'step' });
-      await idle();
+      await tick(clock);
     }
   };
   try {
+    expect(controller.fps.value).toBeNull();
     await run(25, 100, () => 5);
     expect(controller.fps.value).toBeCloseTo(10);
     expect(controller.updateMs.value).toBeCloseTo(5);
     // A clock moving in whole milliseconds reads 0 or 1 per update; the average reads what's true. The earlier
-    // faster commits have left the window.
-    await run(13, 200, (commit) => commit % 2);
+    // faster frames have left the window.
+    await run(13, 200, (frame) => frame % 2);
     expect(controller.fps.value).toBeCloseTo(5);
     expect(controller.updateMs.value).toBeCloseTo(0.5, 1);
+    // A pan draws without updating: FPS counts the frame and ms/update holds.
+    const held = controller.updateMs.value;
+    for (let frame = 0; frame < 50; frame++) {
+      clock += 50;
+      const camera = controller.workspace.value.camera;
+      controller.setWorkspace({ ...controller.workspace.value, camera: { ...camera, x: camera.x + 0.001 } });
+      await tick(clock);
+    }
+    expect(controller.fps.value).toBeCloseTo(20);
+    expect(controller.updateMs.value).toBe(held);
+    // Nothing changes, so nothing draws: the readout reads idle after 2 seconds and the next draw restarts it.
+    clock += 1900;
+    await tick(clock);
+    expect(controller.fps.value).not.toBe('idle');
+    clock += 200;
+    await tick(clock);
+    expect(controller.fps.value).toBe('idle');
+    expect(controller.updateMs.value).toBe(held);
   } finally {
     now.mockRestore();
   }
@@ -431,31 +478,27 @@ test('FPS and update time average the last 2 seconds of commits', async () => {
 
 test('a frame clock at the tick rate advances one tick per frame, and speed still sets the rate', async () => {
   const controller = await setup();
-  controller.handle({ kind: 'playing', value: true });
-  controller.handle({ kind: 'speed', value: 1 });
-  await idle();
   // Firefox's frame times at 60 Hz, which sit just under 1/60 s and used to land 0, 2, 1 ticks per frame.
   const frameMs = [16.66, 16.66, 16.68];
   let now = 1000;
-  controller.pulse(now);
-  await idle();
+  await tick(now);
+  controller.handle({ kind: 'playing', value: true });
+  controller.handle({ kind: 'speed', value: 1 });
+  await tick(now);
   const perFrame: number[] = [];
   for (let frame = 0; frame < 30; frame++) {
     const before = boundary.tick;
     now += frameMs[frame % 3];
-    controller.pulse(now);
-    await idle();
+    await tick(now);
     perFrame.push(boundary.tick - before);
   }
   expect(perFrame).toEqual(Array.from({ length: 30 }, () => 1));
 
   controller.handle({ kind: 'speed', value: 0.5 });
-  await idle();
   const before = boundary.tick;
   for (let frame = 0; frame < 120; frame++) {
     now += frameMs[frame % 3];
-    controller.pulse(now);
-    await idle();
+    await tick(now);
   }
   expect(Math.abs(boundary.tick - before - 60)).toBeLessThanOrEqual(1);
 });
@@ -478,7 +521,7 @@ test('an inspection superseded by a policy intent cannot present its old policy'
     release = resolve;
   });
   controller.inspectCell([0, 0]);
-  await vi.waitFor(() => expect(boundary.inspections).toBe(1));
+  await frames(() => expect(boundary.inspections).toBe(1));
   const output = controller.workspace.value.modes.living.primary.output;
   const policy = controller.workspace.value.scalarPolicies.find(
     (policy) => policy.output.object === output.object,
@@ -503,18 +546,25 @@ test('Auto settings remain worker-owned when analysis materializes a new lattice
   expect(controller.workspace.value.playback.playing).toBe(false);
 });
 
-test('standalone view errors remain visible without discarding an accepted field', async () => {
+test('a draw error shows without discarding the accepted field, survives commits, and clears on a clean frame', async () => {
   const controller = await setup();
   const accepted = controller.committed.value;
-  boundary.onEvent?.({
-    kind: 'error',
-    generation: accepted!.generation,
-    failure: { code: 'view', message: 'Resize draw failed' },
-  });
+  boundary.drawErrors = [{ surface: 'primary', message: 'Resize draw failed' }];
+  boundary.needsDraw = true;
+  await idle();
   expect(controller.error.value).toBe('Resize draw failed');
   expect(controller.status.value).toBe('Field accepted; view needs attention');
   expect(controller.available.value).toBe(true);
   expect(controller.committed.value).toBe(accepted);
+  controller.handle({ kind: 'step' });
+  await idle();
+  expect(controller.committed.value).not.toBe(accepted);
+  expect(controller.error.value).toBe('Resize draw failed');
+  boundary.drawErrors = [];
+  boundary.needsDraw = true;
+  await idle();
+  expect(controller.error.value).toBe('');
+  expect(controller.status.value).toBe('Ready');
 });
 
 test('Auto workspace acknowledgements preserve a newer camera intent without CPU feedback', async () => {
@@ -530,7 +580,7 @@ test('Auto workspace acknowledgements preserve a newer camera intent without CPU
   const before = boundary.workspaceCalls;
   boundary.max = 10;
   controller.handle({ kind: 'analysis-samples', samples: 128 });
-  await vi.waitFor(() => expect(boundary.workspaceCalls).toBe(before + 1));
+  await frames(() => expect(boundary.workspaceCalls).toBe(before + 1));
   controller.handle({ kind: 'zoom', value: 2 });
   release();
   await idle();
@@ -745,6 +795,7 @@ test('saving during a scene load writes the scene being loaded, whole', async ()
     release = resolve;
   });
   controller.handle({ kind: 'scene', id: 'contour-lab' });
+  void controller.frame(0);
   const snapshot = controller.snapshotForRecipe();
   expect(snapshot.workspace.modes.living.provenance).toMatchObject({ id: 'contour-lab' });
   expect(snapshot.document).not.toBe(controller.document.value);
@@ -803,7 +854,7 @@ test('an unacknowledged scalar policy snapshot also accompanies field edit comma
     release = resolve;
   });
   controller.setScalarThreshold(output, 0.8);
-  await vi.waitFor(() => expect(boundary.workspaceCalls).toBe(1));
+  await frames(() => expect(boundary.workspaceCalls).toBe(1));
   const living = controller.document.value.root.children.find(
     (node) => node.id === '$living',
   ) as FieldGroupDefinition;
@@ -864,6 +915,7 @@ test('late scalar-control captures cannot replace a newer policy or camera inten
     release = resolve;
   });
   controller.setScalarThreshold(output, 0.9);
+  void controller.frame(0);
   expect(boundary.workspaceCalls).toBe(before + 1);
   controller.handle({ kind: 'scalar-policy', policy: { ...policy(), autoThreshold: true } });
   controller.handle({ kind: 'zoom', value: 2 });
@@ -1019,6 +1071,7 @@ test('fatal session failure settles active, queued and future edit completions',
   });
   const first = controller.edit(gain(1.1));
   const queued = controller.edit(gain(1.2));
+  void controller.frame(0);
   const accepted = controller.committed.value;
   boundary.onEvent?.({
     kind: 'error',
@@ -1034,7 +1087,7 @@ test('fatal session failure settles active, queued and future edit completions',
       () => outcomes.push('rejected'),
     );
   }
-  await vi.waitFor(() => expect(outcomes).toEqual(['rejected', 'rejected', 'rejected']));
+  await frames(() => expect(outcomes).toEqual(['rejected', 'rejected', 'rejected']));
   expect(controller.available.value).toBe(false);
   expect(controller.committed.value).toBe(accepted);
 });
@@ -1292,7 +1345,7 @@ test('a held sample batch cannot resurrect labels after the layer is hidden', as
       },
     },
   });
-  await vi.waitFor(() => expect(boundary.gathers.length).toBe(1));
+  await frames(() => expect(boundary.gathers.length).toBe(1));
   expect(controller.valueLabels.value).toEqual([]);
   controller.setWorkspace(workspace);
   release();
@@ -1323,7 +1376,7 @@ test('a rejected edit preserves the complete label capture for the retained paus
       },
     },
   });
-  await vi.waitFor(() => expect(boundary.gathers.length).toBe(1));
+  await frames(() => expect(boundary.gathers.length).toBe(1));
   const living = controller.document.value.root.children.find(
     (node) => node.id === '$living',
   ) as FieldGroupDefinition;
@@ -1334,7 +1387,7 @@ test('a rejected edit preserves the complete label capture for the retained paus
   ).rejects.toThrow('Field candidate rejected');
   release();
   await rejected;
-  await vi.waitFor(() => expect(controller.valueLabels.value.length).toBeGreaterThan(256));
+  await frames(() => expect(controller.valueLabels.value.length).toBeGreaterThan(256));
   expect(boundary.gathers).toHaveLength(1);
   expect(boundary.gathers[0]).toBe(controller.valueLabels.value.length);
   expect(controller.valueLabelCapture.value?.generation).toEqual(controller.committed.value!.generation);
@@ -1364,15 +1417,14 @@ test('a failed label gather does not retry automatically and can recover after a
   await idle();
   expect(boundary.gathers.length).toBe(1);
   for (let index = 0; index < 5; index++) {
-    controller.pulse(index * 16);
-    await idle();
+    await tick(index * 16);
   }
   expect(boundary.gathers.length).toBe(1);
   expect(controller.valueLabels.value).toEqual([]);
   controller.setWorkspace(workspace);
   await idle();
   controller.setWorkspace(visible);
-  await vi.waitFor(() => expect(controller.valueLabels.value.length).toBeGreaterThan(0));
+  await frames(() => expect(controller.valueLabels.value.length).toBeGreaterThan(0));
 });
 
 test('typed orbital scenes load through the main route while retaining Painted data and preferred samples', async () => {
@@ -1431,7 +1483,7 @@ test('scene load remaps IDs and output references that collide with retained Pai
         : policy,
     ),
   };
-  const main = (controller = new MainController({} as HTMLCanvasElement, initial));
+  const main = (controller = withDisplay(new MainController({} as HTMLCanvasElement, initial)));
   await main.ready;
   await idle();
   const painted = main.document.value.root.children.find((node) => node.id === paintedId);
@@ -1595,6 +1647,32 @@ function spatialSizeEdit(value: number): readonly FieldEditOperation[] {
     { kind: 'patch-spatial-transform', target: firstLivingSource().id, patch: { frame: { size: value } } },
   ];
 }
+
+test('a pass runs each stage once and draws even when more work arrives during an await', async () => {
+  const controller = await setup();
+  await idle();
+  const calls = boundary.editFlags.length,
+    draws = boundary.draws;
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = controller.edit(gainEdit(1.2));
+  const pass = controller.frame(0);
+  const second = controller.edit(gainEdit(1.3));
+  controller.handle({ kind: 'step' });
+  boundary.holdEdit = undefined;
+  release();
+  await pass;
+  // Edits queued while the first one ran wait for the next frame; this one still drew.
+  await first;
+  expect(boundary.editFlags.length).toBe(calls + 1);
+  expect(boundary.draws).toBe(draws + 1);
+  await controller.frame(0);
+  await second;
+  expect(boundary.editFlags.length).toBe(calls + 2);
+  expect(boundary.draws).toBe(draws + 2);
+});
 
 test('accepted ordinary property edits undo and redo without rewinding simulation time', async () => {
   const controller = await setup();
@@ -2005,11 +2083,13 @@ test.each([false, true])(
     const original = sourceGain();
     controller.beginPropertyGesture('Strength');
     await controller.edit(gainEdit(1.2), false, 'strength');
+    await idle();
     let release!: () => void;
     boundary.holdEdit = new Promise<void>((resolve) => {
       release = resolve;
     });
     const suffix = controller.edit(gainEdit(1.4), false, 'strength');
+    void controller.frame(0);
     boundary.rejectReplacement = rejected;
     controller.handle({ kind: 'scene', id: 'orbital-superposition' });
     release();
@@ -2192,7 +2272,7 @@ test('discarding a later Undo preserves the earlier in-flight Painted barrier fo
   });
   const calls = boundary.editFlags.length;
   controller.undo();
-  await vi.waitFor(() => expect(boundary.editFlags.length).toBe(calls + 1));
+  await frames(() => expect(boundary.editFlags.length).toBe(calls + 1));
   controller.undo();
   controller.handle({ kind: 'experiment', mode: 'living' });
   controller.handle({ kind: 'scene', id: 'droplets' });
@@ -2240,7 +2320,7 @@ test('manual scalar probes gather world coordinates and camera/field redraws do 
   controller.captureProbes();
   await idle();
   expect(boundary.probeGathers).toHaveLength(2);
-  await vi.waitFor(() => expect(controller.pointReading.value?.time).toBe(1 / 60));
+  await frames(() => expect(controller.pointReading.value?.time).toBe(1 / 60));
 });
 
 // Point history itself comes from the worker recording stream; native-probe-controller.test.ts owns that path.
@@ -2309,7 +2389,7 @@ test('probe geometry changed away and back rejects the earlier in-flight result'
     }
   });
   controller.setProbes(at(0.2));
-  await vi.waitFor(() => expect(boundary.probeGathers).toHaveLength(1));
+  await frames(() => expect(boundary.probeGathers).toHaveLength(1));
   controller.setProbes(at(0.8));
   controller.setProbes(at(0.2));
   release();
@@ -2331,7 +2411,7 @@ test('Clear ignores an in-flight probe result without removing geometry or retry
     line: null,
     recording: false,
   });
-  await vi.waitFor(() => expect(boundary.probeGathers).toHaveLength(1));
+  await frames(() => expect(boundary.probeGathers).toHaveLength(1));
   controller.clearProbes();
   release();
   await idle();
@@ -2353,13 +2433,12 @@ test('a failed probe query preserves the field, stops retrying, and allows expli
   await idle();
   expect(controller.document.value).toBe(field);
   expect(controller.error.value).toContain('Probe gather rejected');
-  controller.pulse(1000);
-  await idle();
+  await tick(1000);
   expect(boundary.probeGathers).toHaveLength(1);
   controller.captureProbes();
   await idle();
   expect(boundary.probeGathers).toHaveLength(2);
-  await vi.waitFor(() => expect(controller.pointReading.value?.value).toBe(-0.3));
+  await frames(() => expect(controller.pointReading.value?.value).toBe(-0.3));
 });
 
 test.each(['resize', 'remove'] as const)(
@@ -2379,7 +2458,7 @@ test.each(['resize', 'remove'] as const)(
       end: [1, 0.5] as const,
     };
     controller.setProbes({ point, line, recording: false });
-    await vi.waitFor(() => expect(boundary.probeGathers).toHaveLength(1));
+    await frames(() => expect(boundary.probeGathers).toHaveLength(1));
     if (change === 'resize') {
       controller.handle({ kind: 'analysis-samples', samples: 128 });
     } else {
@@ -2436,7 +2515,7 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
     controller.handle({ kind: 'remix' });
     expect(controller.remixStatus.value).toBe('Applying Remix · Seed 1000');
     expect(controller.canRemix).toBe(false);
-    await vi.waitFor(() => expect(controller.remixStatus.value).toBe('Applied Remix · Seed 1000'));
+    await frames(() => expect(controller.remixStatus.value).toBe('Applied Remix · Seed 1000'));
     expect(random).toHaveBeenCalledTimes(1);
     expect(controller.document.value).toEqual(expected);
     expect(controller.document.value).not.toEqual(before);
@@ -2473,7 +2552,7 @@ test('rejected Remix retains the accepted document and journal and reports its s
   try {
     boundary.rejectEdit = true;
     controller.handle({ kind: 'remix' });
-    await vi.waitFor(() => expect(controller.remixStatus.value).toBe('Remix rejected · Seed 4294967295'));
+    await frames(() => expect(controller.remixStatus.value).toBe('Remix rejected · Seed 4294967295'));
     expect(controller.document.value).toBe(before);
     expect(controller.canUndo).toBe(false);
     expect(controller.canRedo).toBe(false);
@@ -2498,11 +2577,13 @@ test.each([
   if (timing === 'queued') {
     boundary.holdAdvance = held;
     controller.handle({ kind: 'step' });
+    void controller.frame(0);
   } else {
     boundary.holdEdit = held;
   }
   const calls = boundary.editFlags.length;
   controller.handle({ kind: 'remix' });
+  void controller.frame(0);
   expect(controller.remixStatus.value).toMatch(/^Applying Remix · Seed \d+$/);
   if (replacement === 'scene') {
     controller.handle({ kind: 'scene', id: 'orbital-superposition' });
@@ -2577,7 +2658,7 @@ test('accepted structural edits add a source, add a group with a child, and rest
     release = resolve;
   });
   const firstSource = main.addSource();
-  await vi.waitFor(() => expect(boundary.editFlags).toHaveLength(1));
+  await frames(() => expect(boundary.editFlags).toHaveLength(1));
   const secondSource = main.addSource();
   release();
   const sourceCommit = await firstSource;
@@ -2676,7 +2757,7 @@ test('successful structural deletion prunes a grant and Undo restores only its e
 test('structural additions reject scenes with no compatible scalar output instead of creating ignored sources', async () => {
   const initial = initialMainRecipe('orbital-superposition');
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
-  controller = new MainController({} as HTMLCanvasElement, initial);
+  controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
   await controller.ready;
   await idle();
   const before = controller.document.value;
@@ -2703,7 +2784,7 @@ test('structural acceptance retains a newer camera intent and dormant Painted hi
     release = resolve;
   });
   const addition = main.addSource();
-  await vi.waitFor(() => expect(boundary.editFlags.length).toBeGreaterThan(0));
+  await frames(() => expect(boundary.editFlags.length).toBeGreaterThan(0));
   main.handle({ kind: 'zoom', value: 1.7 });
   release();
   await addition;

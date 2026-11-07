@@ -152,25 +152,25 @@ path still describes the code until each step lands.
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover the analysis grid, so they reach the window edges when the grid follows the view.
-- <a id="measuring-frame-time"></a>**Measuring frame time.** Target (rulings of 2026-11-06, with the
-  [frame loop](#frame-loop), not built): FPS counts frames drawn over the last 2 seconds, one decimal, and
-  reads idle after 2 seconds without a draw; ms/update averages the updates in that window and keeps its last
-  value while idle (fx-5b7h). Smoothness passes on frames drawn at the display rate, read at full window;
-  heavy Looks that can't hold it there are reported, not failed (fx-wsrh). Until the loop lands, a commit
-  happens only when a whole tick is due, so a scene's speed sets its commit rate: Charge dance at 0.85 commits
-  51 per second at any load. Load, Chromium only: the p95 interval between `onSubmittedWorkDone` resolutions
-  at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even an empty submit reads about 100 ms
-  and pass timestamps are unreliable (small passes read zero, values arrive a submission late on a
-  neighbouring pass, render spans don't follow the work): Firefox requests no timestamps (fx-4sy) and
-  presented frames are its only measure. Firefox 160 behaves the same (fx-6i5.13); a later one gets rechecked
-  (fx-6i5.14). CPU stage times rest on `performance.now()`, which the dev and preview servers sharpen by
-  cross-origin isolation (Firefox 1 ms to 0.02 ms, Chromium 0.1 ms to 0.005 ms); a host without those headers
-  falls back to the coarse clock. Firefox frame timing is read by hand, never through Playwright: driven by it
-  the frame callback read 60 Hz and Vortex flipped between 40 and 60 FPS, while run by hand it read 120 Hz and
-  held 60 (fx-c9ab). The flip was the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz clock, fixed by
-  `TICK_SNAP`, which goes with the per-frame loop. The pref `layout.frame_rate: 120` runs Playwright's Firefox
-  at 120 Hz on a timer, not the display's clock, with 60 pointer moves a second against 30 by default. Images
-  stay automated.
+- <a id="measuring-frame-time"></a>**Measuring frame time.** Built (rulings of 2026-11-06, fx-6b9b, with the
+  [frame loop](#frame-loop)): FPS counts frames drawn over the last 2 seconds, one decimal, and reads idle
+  after 2 seconds without a draw; ms/update averages the updates in that window and keeps its last value while
+  idle (fx-5b7h); the Render row is the latest drawn frame's draw time. Smoothness passes on frames drawn at
+  the display rate, read at full window; heavy Looks that can't hold it there are reported, not failed
+  (fx-wsrh). Until stepping by elapsed time lands (fx-sqi.1), a commit happens only when a whole tick is due,
+  so a scene's speed sets its commit rate: Charge dance at 0.85 commits 51 per second at any load. Load,
+  Chromium only: the p95 interval between `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU
+  timestamp spans for headroom. In Firefox even an empty submit reads about 100 ms and pass timestamps are
+  unreliable (small passes read zero, values arrive a submission late on a neighbouring pass, render spans
+  don't follow the work): Firefox requests no timestamps (fx-4sy) and presented frames are its only measure.
+  Firefox 160 behaves the same (fx-6i5.13); a later one gets rechecked (fx-6i5.14). CPU stage times rest on
+  `performance.now()`, which the dev and preview servers sharpen by cross-origin isolation (Firefox 1 ms to
+  0.02 ms, Chromium 0.1 ms to 0.005 ms); a host without those headers falls back to the coarse clock. Firefox
+  frame timing is read by hand, never through Playwright: driven by it the frame callback read 60 Hz and
+  Vortex flipped between 40 and 60 FPS, while run by hand it read 120 Hz and held 60 (fx-c9ab). The flip was
+  the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz clock, fixed by `TICK_SNAP`, which goes with the
+  per-frame loop. The pref `layout.frame_rate: 120` runs Playwright's Firefox at 120 Hz on a timer, not the
+  display's clock, with 60 pointer moves a second against 30 by default. Images stay automated.
 - **Particles** (design intent, validation-pending). `runtime/field-particles.ts` owns 900 particles per
   renderer as view state: not saved, no undo, and no GPU readback, so frames never wait. A compute pass
   samples the art program at four offsets from one call site and moves up the gradient at a fixed rate of
@@ -220,10 +220,11 @@ path still describes the code until each step lands.
   (fx-id17). Whether palettes keep their hue in HDR is open: hue-keeping palettes are compared with tuned HDR
   versions on a real display under `fx-re4.39`, which decides (fx-v2dn).
 - <a id="output"></a>**Output** is capability-based: maximum quality the browser and display allow. SDR and
-  HDR are both supported and selectable, after the proof (fx-16o); `fx-81d` stays in the first release and
-  gains glow above white, because compose clamps to 1 today. Any difference the HDR work causes in normal mode
-  comes to the user, who accepts or rejects it (fx-76pe). Firefox currently rejects a float16 canvas (bug
-  1834395). Physical HDR needs human judgement on an HDR display.
+  HDR are both supported and selectable (fx-16o). `fx-81d` starts once the frame loop lands, ahead of the
+  proof, with a plain SDR/HDR switch defaulting to SDR so judging stays on normal output (user, 2026-11-07);
+  it stays in the first release and gains glow above white, because compose clamps to 1 today. Any difference
+  the HDR work causes in normal mode comes to the user, who accepts or rejects it (fx-76pe). Firefox currently
+  rejects a float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display.
 - <a id="retained-mechanisms"></a>**Retained mechanisms**, under review for removal (fx-tpp): bounded tick
   batching, GPU histogram reduction, resident parameters and Paint, and sample observations through `observe`.
   What each gives was reasoned, not measured, so they get measured and removals proposed. Add regression
@@ -460,17 +461,18 @@ A custom-code failure must not replace the execution owner or canvas.
 
 ## Time, observation and rendering
 
-<a id="frame-loop"></a>**Frame loop** (rulings of 2026-11-06, not built; today one scene clock owns fixed 1/60
-ticks). The display callback on the main thread is the frame: it pulls the latest state and draws only when
-something changed, so messages no longer draw (fx-a7ev). The simulation steps by each frame's elapsed
-simulated time; Step remains 1/60 simulation second, and an update count replaces the tick number. Flow
-tracers, particles and recording count owed fixed steps of simulated time, so trails and recording history
-don't follow the refresh rate (fx-1nyb; how slowed-down particles move is open, fx-fzds). Every layer, handle
-and orbit path shows the frame's own state, and Pause freezes the picture where it is (fx-5cby). No limit on
-unfinished frames: both browsers pace the main thread's callback when the GPU falls behind; a limit, counting
-frames from 3, goes in only if play shows lag growing (fx-5du6). Values read back from the GPU, sample-value
-text, probes and cells, show the latest finished read, and nothing waits for them (fx-js2f). Pan comes first
-in the build and the user plays it in Firefox before the rest.
+<a id="frame-loop"></a>**Frame loop** (rulings of 2026-11-06). Built (fx-6b9b): the display callback on the
+main thread is the frame. It runs one bounded pass (each stage of the command queue at most once, so a slow
+custom source cannot starve the draw), then draws once and only if something changed; commands no longer draw
+(fx-a7ev). Not built (fx-sqi.1): today one scene clock still steps fixed 1/60 ticks; the target is that the
+simulation steps by each frame's elapsed simulated time, Step remains 1/60 simulation second, and an update
+count replaces the tick number. Flow tracers, particles and recording count owed fixed steps of simulated
+time, so trails and recording history don't follow the refresh rate (fx-1nyb; how slowed-down particles move
+is open, fx-fzds). Every layer, handle and orbit path shows the frame's own state, and Pause freezes the
+picture where it is (fx-5cby). No limit on unfinished frames: both browsers pace the main thread's callback
+when the GPU falls behind; a limit, counting frames from 3, goes in only if play shows lag growing (fx-5du6).
+Values read back from the GPU, sample-value text, probes and cells, show the latest finished read, and nothing
+waits for them (fx-js2f). Pan comes first in the build and the user plays it in Firefox before the rest.
 
 Solvers own stable numerical substeps/model-time mapping. Catch-up is bounded, not reported: wall time per
 frame clamps at 0.1 s and simulated time per frame at 0.1 s, so a stalled or hidden tab resumes without

@@ -14,6 +14,7 @@ import type {
   FieldSessionRecordingResetResult,
   FieldSessionWorkspaceResult,
 } from '../runtime/field-session';
+import { frames as framesOf, settle as settleOf } from './fixtures/frame-pump';
 
 const fixture = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
@@ -63,7 +64,6 @@ function commit(workspace: MainWorkspace): FieldSessionCommit {
       readbackBytes: 0,
       liveBuffers: 1,
     },
-    drawErrors: [],
   };
 }
 
@@ -88,7 +88,6 @@ vi.mock('../runtime/field-session', () => ({
         generation: accepted.generation,
         outputs: accepted.outputs,
         diagnostics: accepted.diagnostics,
-        drawErrors: accepted.drawErrors,
       };
     }
 
@@ -101,6 +100,10 @@ vi.mock('../runtime/field-session', () => ({
       return promise;
     }
 
+    async draw() {
+      return undefined;
+    }
+
     async observe() {
       throw new Error('This test does not need a manual probe observation');
     }
@@ -110,6 +113,8 @@ vi.mock('../runtime/field-session', () => ({
 }));
 
 let controller: MainController | undefined;
+const frames = (check: () => void) => framesOf(controller!, check);
+const settle = () => settleOf(controller!);
 
 beforeEach(() => {
   fixture.workspace = undefined;
@@ -132,7 +137,7 @@ async function setup() {
   initial.workspace = { ...initial.workspace, playback: { ...initial.workspace.playback, playing: false } };
   controller = new MainController({} as HTMLCanvasElement, initial);
   await controller.ready;
-  await vi.waitFor(() => expect(controller!.busy.value).toBe(false));
+  await settle();
   return controller;
 }
 
@@ -182,8 +187,8 @@ test('Clear retires an in-flight recording batch while later samples continue in
   expect(c.workspace.value.probes.recording).toBe(true);
   expect(c.pointHistory.value).toEqual([]);
   expect(c.pointReading.value).toBeNull();
+  await frames(() => expect(fixture.recordingResets).toHaveLength(1));
   const clear = fixture.recordingResets[0]!;
-  expect(fixture.recordingResets).toHaveLength(1);
 
   deliver({
     kind: 'recording-batch',
@@ -195,7 +200,7 @@ test('Clear retires an in-flight recording batch while later samples continue in
   const generation = c.committed.value!.generation;
   clear.resolve({ kind: 'recording-reset', generation, retiredThroughStreamId: 1 });
   await clear.promise;
-  await vi.waitFor(() => expect(c.busy.value).toBe(false));
+  await settle();
   deliver({
     kind: 'recording-batch',
     stream: { ...oldStream, streamId: 2 },
@@ -216,15 +221,15 @@ test('point geometry away-and-back queues ordered resets and excludes the retire
   const original = recordingContext(c, 1);
   c.setProbes({ ...c.workspace.value.probes, point: { ...point, position: [0.5, 0.5] } });
   c.setProbes({ ...c.workspace.value.probes, point });
-  expect(fixture.recordingResets).toHaveLength(1);
+  await frames(() => expect(fixture.recordingResets).toHaveLength(1));
 
   const generation = c.committed.value!.generation;
   fixture.recordingResets[0]!.resolve({ kind: 'recording-reset', generation, retiredThroughStreamId: 1 });
   await fixture.recordingResets[0]!.promise;
-  await vi.waitFor(() => expect(fixture.recordingResets).toHaveLength(2));
+  await frames(() => expect(fixture.recordingResets).toHaveLength(2));
   fixture.recordingResets[1]!.resolve({ kind: 'recording-reset', generation, retiredThroughStreamId: 2 });
   await fixture.recordingResets[1]!.promise;
-  await vi.waitFor(() => expect(c.busy.value).toBe(false));
+  await settle();
 
   deliver({
     kind: 'recording-batch',
@@ -247,6 +252,7 @@ test('a fresh-stream failure delivered before reset result remains visible after
   const existingError = c.error.value;
   const oldStream = recordingContext(c, 1);
   c.clearProbes();
+  await frames(() => expect(fixture.recordingResets).toHaveLength(1));
   deliverError({
     kind: 'recording-error',
     stream: { ...oldStream, streamId: 2 },
@@ -258,6 +264,6 @@ test('a fresh-stream failure delivered before reset result remains visible after
   const generation = c.committed.value!.generation;
   fixture.recordingResets[0]!.resolve({ kind: 'recording-reset', generation, retiredThroughStreamId: 1 });
   await fixture.recordingResets[0]!.promise;
-  await vi.waitFor(() => expect(c.busy.value).toBe(false));
+  await settle();
   expect(c.error.value).toBe('Fresh recording ring unavailable');
 });

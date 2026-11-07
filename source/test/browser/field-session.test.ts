@@ -152,7 +152,7 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
     source = fixture();
   const first = await session.replace(source.document, source.workspace, false);
   expect(first.kind).toBe('commit');
-  expect(first.drawErrors).toEqual([]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   // Auto measures the fixed 64 by 64 statistics grid, whatever the density.
   await vi.waitFor(() => {
     const controls = events.find((event) => event.kind === 'scalar-controls');
@@ -217,7 +217,7 @@ test('real mixed worker loads, draws, steps, edits and observes without native C
   expect(observed.generation).toEqual(edited.generation);
   const viewOnly = await session.setWorkspace({ ...source.workspace, camera: { x: 0.4, y: 0.5, zoom: 2 } });
   expect(viewOnly.generation).toEqual(edited.generation);
-  expect(viewOnly.drawErrors).toEqual([]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
 });
 test('mode switch retains authored paint and actual cell decisions without resetting scene time', async () => {
   const session = await setup(),
@@ -533,7 +533,7 @@ test('Flow state and complex projections share the worker publication clock', as
   const initial = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]]);
   const next = await session.advance(2);
   expect(next.time).toBe(2 / 60);
-  expect(next.drawErrors).toEqual([]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   const evolved = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]]);
   expect(evolved.samples[0].components[0] - initial.samples[0].components[0]).toBeCloseTo(-2 / 60, 5);
   expect(evolved.generation).toEqual(next.generation);

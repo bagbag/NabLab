@@ -5,11 +5,13 @@ import type { FieldDocument, FieldGroupDefinition } from '../model/field-documen
 import type { MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type {
+  FieldFrame,
   FieldSessionOptions,
   FieldSessionCommit,
   FieldSessionObserveSpec,
 } from '../runtime/field-session';
 import { createSpatialState } from '../runtime/spatial-state';
+import { frames as framesOf } from './fixtures/frame-pump';
 
 const boundary = vi.hoisted(() => ({
   document: undefined as FieldDocument | undefined,
@@ -54,21 +56,25 @@ function publication(): FieldSessionCommit {
       readbackBytes: 0,
       liveBuffers: 1,
     },
+  };
+}
+function frame(): FieldFrame {
+  const workspace = boundary.workspace!;
+  return {
+    views: boundary.raster
+      ? [
+          {
+            surface: 'primary',
+            revision: boundary.rasterRevision,
+            raster: boundary.raster,
+            camera: workspace.camera,
+            generation: { session: 1, document: 1, tick: boundary.tick },
+            output: workspace.modes[workspace.experiments.active].primary.output,
+          },
+        ]
+      : [],
     drawErrors: [],
-    ...(boundary.raster
-      ? {
-          submittedViews: [
-            {
-              surface: 'primary' as const,
-              revision: boundary.rasterRevision,
-              raster: boundary.raster,
-              camera: workspace.camera,
-              generation: { session: 1, document: 1, tick: boundary.tick },
-              output,
-            },
-          ],
-        }
-      : {}),
+    drawMs: 1,
   };
 }
 
@@ -92,10 +98,12 @@ vi.mock('../runtime/field-session', () => ({
       await boundary.holdEdit;
       return publication();
     }
-    async resizeView(_surface: string, raster: ViewRaster) {
+    resizeView(_surface: string, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;
-      boundary.onEvent?.({ kind: 'view-submitted', view: publication().submittedViews![0] });
+    }
+    async draw() {
+      return frame();
     }
     async advance(ticks: number) {
       boundary.advances++;
@@ -134,6 +142,8 @@ vi.mock('../runtime/field-session', () => ({
 }));
 
 let controller: MainController | undefined;
+/** Display frames until the check holds; see fixtures/frame-pump. */
+const frames = (check: () => void) => framesOf(controller!, check);
 let release: (() => void) | undefined;
 const releases: (() => void)[] = [];
 afterEach(() => {
@@ -169,7 +179,7 @@ async function setup() {
       },
     },
   });
-  await vi.waitFor(() => expect(controller!.valueLabels.value.length).toBeGreaterThan(256));
+  await frames(() => expect(controller!.valueLabels.value.length).toBeGreaterThan(256));
   return controller;
 }
 
@@ -184,11 +194,11 @@ function hold(key: 'holdWorkspace' | 'holdEdit') {
   };
 }
 
-// A changed view raster re-plans the labels and attempts a capture through the view-submitted event.
+// A changed view raster re-plans the labels; the capture is attempted after the next pass that draws it.
 async function requestCaptureDuringPump(current: MainController) {
   const count = boundary.captures;
   current.resize(1100, 1100, 1);
-  await vi.waitFor(() => expect(boundary.rasterRevision).toBeGreaterThan(1));
+  await frames(() => expect(boundary.rasterRevision).toBeGreaterThan(1));
   await Promise.resolve();
   return count;
 }
@@ -198,11 +208,11 @@ test('a capture waits while a workspace revision is not yet accepted', async () 
   const free = hold('holdWorkspace');
   const workspace = current.workspace.value;
   current.setWorkspace({ ...workspace, playback: { ...workspace.playback, speed: 2 } });
-  await vi.waitFor(() => expect(current.busy.value).toBe(true));
+  await frames(() => expect(current.busy.value).toBe(true));
   const count = await requestCaptureDuringPump(current);
   expect(boundary.captures).toBe(count);
   free();
-  await vi.waitFor(() => expect(boundary.captures).toBeGreaterThan(count));
+  await frames(() => expect(boundary.captures).toBeGreaterThan(count));
 });
 
 test('a capture waits while a command is queued behind the running one', async () => {
@@ -217,10 +227,12 @@ test('a capture waits while a command is queued behind the running one', async (
   const free = hold('holdEdit');
   const first = current.edit(gain(1.1));
   const second = current.edit(gain(1.2), true);
-  await vi.waitFor(() => expect(current.busy.value).toBe(true));
+  await frames(() => expect(current.busy.value).toBe(true));
   const count = await requestCaptureDuringPump(current);
   expect(boundary.captures).toBe(count);
   free();
-  await Promise.all([first, second]);
-  await vi.waitFor(() => expect(boundary.captures).toBeGreaterThan(count));
+  let finished = false;
+  void Promise.all([first, second]).then(() => (finished = true));
+  await frames(() => expect(finished).toBe(true));
+  await frames(() => expect(boundary.captures).toBeGreaterThan(count));
 });

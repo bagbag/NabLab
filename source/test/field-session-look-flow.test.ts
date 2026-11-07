@@ -98,6 +98,7 @@ test('Look-only command reuses the Flow span without advancing Flow', async () =
   const recipe = createFlowVortexScene(71),
     workspace = { ...recipe.workspace, preferredAnalysisSamples: 17 };
   const initial = await session.replace(recipe.document, workspace, false);
+  await session.draw();
   expect(flow.lifecycle).toEqual(['reset']);
   const span = view.presented.at(-1)?.tracers;
   expect(span).toBe(flow.span);
@@ -110,6 +111,7 @@ test('Look-only command reuses the Flow span without advancing Flow', async () =
     },
   };
   const result = await session.setWorkspace(changedLook);
+  await session.draw();
   expect(result.generation).toEqual(initial.generation);
   expect(view.presented.at(-1)).toEqual({ palette: 'magma', tracers: span });
   expect(flow.lifecycle).toEqual(['reset']);

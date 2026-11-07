@@ -112,7 +112,7 @@ test('the actual native session advances and renders two GPU views while a real 
     events.flatMap((event) => (event.kind === 'scalar-controls' ? [event.observation] : []));
   const initial = recipe();
   const loaded = await session.replace(initial.document, initial.workspace, false);
-  expect(loaded.drawErrors).toEqual([]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   await vi.waitFor(() => expect(hooks.controlsHeld).toBe(true));
   await session.attachView('comparison', canvas());
   const workspace = {
@@ -122,13 +122,13 @@ test('the actual native session advances and renders two GPU views while a real 
       living: { ...initial.workspace.modes.living, comparison: initial.workspace.modes.living.primary },
     },
   };
-  const compared = await session.setWorkspace(workspace);
-  expect(compared.drawErrors).toEqual([]);
+  await session.setWorkspace(workspace);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   const mapsBefore = hooks.maps;
   let frame = loaded;
   for (let step = 0; step < 3; step++) {
     frame = await session.advance(1);
-    expect(frame.drawErrors).toEqual([]);
+    expect((await session.draw())?.drawErrors).toEqual([]);
     expect(frame.outputs.every((output) => !('summary' in output))).toBe(true);
     expect(frame.diagnostics.readbackBytes).toBe(loaded.diagnostics.readbackBytes);
   }
@@ -285,7 +285,7 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   await session.replace(initial.document, initial.workspace, false);
   const frame = await session.advance(1);
   expect(frame.kind).toBe('commit');
-  expect(frame.drawErrors).toEqual([]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   const scratch = document.createElement('canvas');
   scratch.width = scratch.height = 64;
   const context = scratch.getContext('2d')!;
@@ -307,21 +307,19 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
       rangeMode: 'manual' as const,
     })),
   };
-  const changed = await session.setWorkspace(manual, [
-    { output, revision: 1, threshold: 1.1, bounds: { min: 0, max: 2 } },
-  ]);
-  expect(changed.drawErrors).toEqual([]);
+  await session.setWorkspace(manual, [{ output, revision: 1, threshold: 1.1, bounds: { min: 0, max: 2 } }]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   await expect.poll(pixel).toEqual(background);
   const staleNumbers = {
     ...manual,
     camera: { ...manual.camera, x: 0.49 },
     scalarPolicies: manual.scalarPolicies.map((policy) => ({ ...policy, threshold: 0.1 })),
   };
-  const moved = await session.setWorkspace(staleNumbers);
-  expect(moved.drawErrors).toEqual([]);
+  await session.setWorkspace(staleNumbers);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   await expect.poll(pixel).toEqual(background);
-  const explicit = await session.setWorkspace(staleNumbers, [{ output, revision: 2, threshold: 0.1 }]);
-  expect(explicit.drawErrors).toEqual([]);
+  await session.setWorkspace(staleNumbers, [{ output, revision: 2, threshold: 0.1 }]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
   await expect.poll(pixel).not.toEqual(background);
   expect(events.some((event) => event.kind === 'scalar-controls-error')).toBe(false);
 });

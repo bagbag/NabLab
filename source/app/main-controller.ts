@@ -5,7 +5,6 @@ import { sourceFormulas } from '../field';
 import { createLook, type LookSettings } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, fieldEditCustomCodeTargets, type FieldEditOperation } from '../model/field-edits';
-import { sameFieldGeneration } from '../model/field-generation';
 import { allocateFieldIds, remapFieldRef, remapFieldSubtree } from '../model/field-ids';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
 import { hasRemixableFieldScalars, remixFieldDocument } from '../model/field-remix';
@@ -51,6 +50,7 @@ import {
 import {
   FieldSession,
   type FieldCustomCodeGrant,
+  type FieldFrame,
   type FieldSessionCommit,
   type FieldSessionObserveSpec,
   type FieldSubmittedView,
@@ -261,7 +261,9 @@ export class MainController {
   readonly status = signal('Starting GPU…');
   readonly available = signal(false);
   readonly busy = signal(false);
-  readonly fps = signal<number | null>(null);
+  /** Frames drawn per second over the last 2 s; 'idle' when none was drawn in that time. */
+  readonly fps = signal<number | 'idle' | null>(null);
+  readonly drawMs = signal<number | null>(null);
   readonly updateMs = signal<number | null>(null);
   readonly lastReadback = signal<Readonly<{ kind: string; milliseconds: number; time: number }> | null>(null);
   readonly gpuTimingSupported = signal<boolean | null>(null);
@@ -314,9 +316,12 @@ export class MainController {
   private draining = false;
   private disposed = false;
   private terminalError: Error | undefined;
-  private lastPulse: number | undefined;
+  private lastFrame: number | undefined;
   private accumulatedSeconds = 0;
   private readonly recentCommits: { at: number; updateMs: number }[] = [];
+  private readonly recentFrames: number[] = [];
+  /** The draw-error text acceptFrame last showed; commits leave it alone and a clean frame clears it. */
+  private shownDrawError = '';
   private readonly scalarPolicyRevisions = new Map<string, number>();
   private readonly pendingScalarPolicies = new Map<string, PendingScalarPolicy>();
   private readonly sentScalarPolicies = new Map<string, SentScalarPolicy[]>();
@@ -331,8 +336,6 @@ export class MainController {
       onEvent: (event) => {
         if (event.kind === 'gpu-timing') {
           this.acceptGpuTiming(event.sample);
-        } else if (event.kind === 'view-submitted') {
-          this.acceptSubmittedViews([event.view]);
         } else if (event.kind === 'recording-batch' || event.kind === 'recording-error') {
           if (event.kind === 'recording-batch' && event.observations.length) {
             this.recordReadback(
@@ -351,12 +354,7 @@ export class MainController {
           this.retireGateway(new Error(event.failure.message));
           this.status.value = 'GPU unavailable';
         } else if (event.kind === 'error') {
-          if (event.failure.code === 'view') {
-            this.error.value = event.failure.message;
-            this.status.value = 'Field accepted; view needs attention';
-          } else {
-            this.retireGateway(new Error(event.failure.message));
-          }
+          this.retireGateway(new Error(event.failure.message));
         }
       },
     }));
@@ -372,7 +370,6 @@ export class MainController {
         this.accept(result, initial.document, initial.workspace, initialRevision);
         this.captureAuthoredLivingBaseline(initial.document, initial.workspace);
         this.available.value = true;
-        void this.drain();
       } catch (error) {
         this.retireGateway(error);
         throw error;
@@ -478,7 +475,6 @@ export class MainController {
     this.workspaceRevision++;
     this.labels.reconcile();
     this.probes.reconcile();
-    void this.drain();
   }
   setWorkspace(next: MainWorkspace) {
     this.updateWorkspace(next);
@@ -736,7 +732,6 @@ export class MainController {
       return;
     }
     this.probes.requestCapture();
-    void this.drain();
   }
   clearProbes() {
     this.probes.clear();
@@ -749,7 +744,6 @@ export class MainController {
     }
     this.probes.recordingResetQueued();
     this.commands.push({ kind: 'recording-reset' });
-    void this.drain();
   }
   private resetProbeContext() {
     this.clearProbes();
@@ -760,43 +754,6 @@ export class MainController {
   }
   presentedScene(surface: FieldSurfaceId): PresentedFieldScene | undefined {
     return this.presentedScenes.value.get(surface);
-  }
-  acceptSubmittedViews(views: readonly FieldSubmittedView[] = []) {
-    const commit = this.committed.value;
-    if (this.disposed || !commit) {
-      return;
-    }
-    batch(() => {
-      const next = new Map(this.presentedScenes.value);
-      for (const submitted of views) {
-        if (
-          !sameFieldGeneration(submitted.generation, commit.generation) ||
-          submitted.revision < (next.get(submitted.surface)?.submitted.revision ?? 0) ||
-          !commit.outputs.some(
-            ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(submitted.output),
-          )
-        ) {
-          continue;
-        }
-        const view = createViewTransform(submitted.camera, submitted.raster);
-        next.set(submitted.surface, {
-          document: this.document.value,
-          workspace: this.acceptedWorkspace,
-          commit,
-          view,
-          submitted,
-        });
-        if (submitted.surface === 'primary') {
-          this.raster.value = {
-            ...submitted.raster,
-            dpr: submitted.raster.width / submitted.raster.cssWidth,
-          };
-        }
-      }
-      this.presentedScenes.value = next;
-      this.labels.reconcile();
-    });
-    void this.labels.captureLabels();
   }
   selectObject(id: string, options: { extend?: boolean; selected?: boolean } = {}): boolean {
     const workspace = this.workspace.value;
@@ -883,7 +840,6 @@ export class MainController {
       reject(new Error(this.error.value));
       return completion;
     }
-    void this.drain();
     return completion;
   }
   async addSource(formula = 'blob'): Promise<FieldSessionCommit> {
@@ -1016,7 +972,6 @@ export class MainController {
         waiters: [{ resolve: () => {}, reject, acceptResult: resolve }],
       };
       this.commands.push(entry);
-      void this.drain();
     });
   }
   editSpatialTransform(operations: readonly FieldEditOperation[]): Promise<void> {
@@ -1040,7 +995,6 @@ export class MainController {
       this.gestures.finish();
     }
     this.historyRevision.value++;
-    void this.drain();
   }
   private reconcileCustomPermissions(document: FieldDocument, grants: readonly FieldCustomCodeGrant[] = []) {
     const active = new Map(this.activatedCustomCode.value),
@@ -1342,7 +1296,6 @@ export class MainController {
       workspace: this.workspace.value,
       revision: this.workspaceRevision,
     });
-    void this.drain();
   }
   private paintedProducer(): PaintedProducer {
     const target = this.document.value.root.children.find(
@@ -1513,7 +1466,6 @@ export class MainController {
         this.paint = undefined;
         this.painting.value = false;
       }
-      void this.drain();
     }
   }
   inspectCell(cell: readonly [number, number], output?: FieldRef) {
@@ -1562,15 +1514,15 @@ export class MainController {
   }
   setValueLabelMeasure(measureText: (text: string) => number) {
     this.labels.setMeasure(measureText);
-    void this.drain();
   }
-  pulse(now: number) {
+  /** The display frame: counts the time owed, reads FPS as idle when nothing was drawn, and runs one pass. */
+  frame(now: number): Promise<void> {
     if (this.disposed) {
-      return;
+      return Promise.resolve();
     }
     const elapsed =
-      this.lastPulse === undefined ? 0 : Math.max(0, Math.min(0.1, (now - this.lastPulse) / 1000));
-    this.lastPulse = now;
+      this.lastFrame === undefined ? 0 : Math.max(0, Math.min(0.1, (now - this.lastFrame) / 1000));
+    this.lastFrame = now;
     const workspace = this.workspace.value;
     if (workspace.playback.playing && workspace.experiments.active === 'living' && this.available.value) {
       this.accumulatedSeconds = Math.min(0.1, this.accumulatedSeconds + elapsed * workspace.playback.speed);
@@ -1580,7 +1532,14 @@ export class MainController {
     } else {
       this.accumulatedSeconds = 0;
     }
-    void this.drain();
+    if (
+      this.recentFrames.length &&
+      performance.now() - this.recentFrames[this.recentFrames.length - 1] > READOUT_WINDOW_MS
+    ) {
+      this.recentFrames.length = 0;
+      this.fps.value = 'idle';
+    }
+    return this.drain();
   }
   private accept(
     result: FieldSessionCommit,
@@ -1599,13 +1558,10 @@ export class MainController {
       this.acceptedWorkspace = workspace;
       this.acceptedWorkspaceRevision = revision;
       this.committed.value = result;
-      this.acceptSubmittedViews(result.submittedViews);
       this.rejectionPending = false;
-      this.error.value = result.drawErrors.map((error) => error.message).join('; ');
-      this.status.value = result.drawErrors.length ? 'Field accepted; view needs attention' : 'Ready';
+      this.clearRefusal();
       this.updateReadouts(result.diagnostics.updateMs);
       this.probes.reconcileInspection();
-      this.labels.reconcile();
       this.probes.reconcile();
     });
   }
@@ -1616,11 +1572,65 @@ export class MainController {
     while (this.recentCommits[0].at < now - READOUT_WINDOW_MS) {
       this.recentCommits.shift();
     }
-    const count = this.recentCommits.length;
-    this.updateMs.value = this.recentCommits.reduce((sum, commit) => sum + commit.updateMs, 0) / count;
-    if (count > 1) {
-      this.fps.value = ((count - 1) * 1000) / (now - this.recentCommits[0].at);
+    this.updateMs.value =
+      this.recentCommits.reduce((sum, commit) => sum + commit.updateMs, 0) / this.recentCommits.length;
+  }
+  /** A success clears a shown refusal; a draw error stays until a frame draws clean (`acceptFrame` owns it). */
+  private clearRefusal() {
+    if (!this.drawErrorShown()) {
+      this.error.value = '';
+      this.status.value = 'Ready';
     }
+  }
+  private drawErrorShown() {
+    return this.shownDrawError !== '' && this.error.value === this.shownDrawError;
+  }
+  /** The single owner of what a drawn frame changes: the presented scene, draw errors, FPS and render time. */
+  private acceptFrame(frame: FieldFrame | undefined) {
+    const commit = this.committed.value;
+    if (!frame || this.disposed || !commit) {
+      return;
+    }
+    batch(() => {
+      const next = new Map(this.presentedScenes.value);
+      for (const submitted of frame.views) {
+        next.set(submitted.surface, {
+          document: this.document.value,
+          workspace: this.acceptedWorkspace,
+          commit,
+          view: createViewTransform(submitted.camera, submitted.raster),
+          submitted,
+        });
+        if (submitted.surface === 'primary') {
+          this.raster.value = {
+            ...submitted.raster,
+            dpr: submitted.raster.width / submitted.raster.cssWidth,
+          };
+        }
+      }
+      this.presentedScenes.value = next;
+      const message = frame.drawErrors.map((error) => error.message).join('; ');
+      if (message) {
+        this.error.value = this.shownDrawError = message;
+        this.status.value = 'Field accepted; view needs attention';
+      } else {
+        if (this.drawErrorShown()) {
+          this.error.value = '';
+          this.status.value = 'Ready';
+        }
+        this.shownDrawError = '';
+      }
+      this.drawMs.value = frame.drawMs;
+      const now = performance.now();
+      this.recentFrames.push(now);
+      while (this.recentFrames[0] < now - READOUT_WINDOW_MS) {
+        this.recentFrames.shift();
+      }
+      if (this.recentFrames.length > 1) {
+        this.fps.value = ((this.recentFrames.length - 1) * 1000) / (now - this.recentFrames[0]);
+      }
+      this.labels.reconcile();
+    });
   }
   private acceptWorkspace(result: FieldSessionWorkspaceResult, workspace: MainWorkspace, revision: number) {
     batch(() => {
@@ -1632,17 +1642,14 @@ export class MainController {
       this.acceptedWorkspaceRevision = revision;
       const current = this.committed.value;
       if (current) {
-        this.committed.value = { ...current, outputs: result.outputs, drawErrors: result.drawErrors };
+        this.committed.value = { ...current, outputs: result.outputs };
       }
-      this.acceptSubmittedViews(result.submittedViews);
       // Accepting the pause that follows a rejected intent must not erase that intent's message.
-      if (!this.rejectionPending || result.drawErrors.length) {
-        this.error.value = result.drawErrors.map((error) => error.message).join('; ');
-        this.status.value = result.drawErrors.length ? 'Field accepted; view needs attention' : 'Ready';
+      if (!this.rejectionPending) {
+        this.clearRefusal();
       }
       this.rejectionPending = false;
       this.probes.reconcileInspection();
-      this.labels.reconcile();
       this.probes.reconcile();
     });
   }
@@ -1807,77 +1814,73 @@ export class MainController {
     let attemptedRevision = this.acceptedWorkspaceRevision;
     let activeEdits: PendingEdit[] = [];
     try {
-      while (!this.disposed && this.available.value) {
-        const replacement = this.commands.takeReplacement();
-        if (replacement) {
-          attemptedRevision = replacement.revision;
-          const candidate = this.withRetainedPainted(replacement);
-          this.commands.setRunningReplacement(candidate);
-          let result: FieldSessionCommit;
-          try {
-            result = await this.session.replace(
-              candidate.document,
-              candidate.workspace,
-              candidate.activate,
-              candidate.customCodeGrants,
-            );
-          } finally {
-            this.commands.setRunningReplacement(undefined);
-            this.replacementPending.value = this.commands.replacementQueued;
-          }
-          this.acceptReplacement(candidate, result);
-          continue;
-        }
-        const head = this.commands.head;
-        if (head?.kind === 'recording-reset') {
-          this.commands.shift();
-          const failureRevision = this.probes.recordingResetStarted();
-          try {
-            const result = await this.session.resetRecording();
-            this.probes.recordingResetAccepted(result.retiredThroughStreamId, failureRevision);
-          } catch (error) {
-            this.probes.recordingResetRejected(error);
-          }
-          continue;
-        }
-        if (head?.kind === 'edit') {
-          const plan = this.planEditBatch((activeEdits = this.commands.takeEditBatch()));
-          attemptedRevision = plan.revision;
-          if (
-            plan.history === 'record' &&
-            plan.applied.inverse.length &&
-            !canCollectFieldEdit(plan.before, plan.operations)
-          ) {
-            throw Error('This edit requires its own history owner');
-          }
-          const result = await this.session.edit(
-            plan.operations,
-            plan.activate,
-            plan.sendsWorkspace ? plan.workspace : undefined,
-            undefined,
-            undefined,
-            this.scalarPolicyUpdatesForDispatch(),
+      // One bounded pass: each stage looks at the queue once, then the frame draws once. Work that arrives
+      // while a stage awaits waits for the next frame, so a slow custom source cannot starve the draw.
+      const replacement = this.commands.takeReplacement();
+      if (replacement) {
+        attemptedRevision = replacement.revision;
+        const candidate = this.withRetainedPainted(replacement);
+        this.commands.setRunningReplacement(candidate);
+        let result: FieldSessionCommit;
+        try {
+          result = await this.session.replace(
+            candidate.document,
+            candidate.workspace,
+            candidate.activate,
+            candidate.customCodeGrants,
           );
-          this.acceptEditBatch(plan, result);
-          activeEdits = [];
-          continue;
+        } finally {
+          this.commands.setRunningReplacement(undefined);
+          this.replacementPending.value = this.commands.replacementQueued;
         }
-        if (this.gestures.acceptedGesture && this.gestures.acceptedGesture !== this.propertyGesture) {
-          this.gestures.finish();
+        this.acceptReplacement(candidate, result);
+      }
+      if (this.commands.head?.kind === 'recording-reset') {
+        this.commands.shift();
+        const failureRevision = this.probes.recordingResetStarted();
+        try {
+          const result = await this.session.resetRecording();
+          this.probes.recordingResetAccepted(result.retiredThroughStreamId, failureRevision);
+        } catch (error) {
+          this.probes.recordingResetRejected(error);
         }
-        if (head?.kind === 'history') {
-          const request = head;
-          this.commands.shift();
-          this.commands.startHistory(request);
-          this.gestures.finish();
-          try {
-            const token =
-              request.direction === 'undo'
-                ? this.history.peekUndo(request.scope)
-                : this.history.peekRedo(request.scope);
-            if (!token) {
-              continue;
-            }
+      }
+      if (this.commands.head?.kind === 'edit') {
+        const plan = this.planEditBatch((activeEdits = this.commands.takeEditBatch()));
+        attemptedRevision = plan.revision;
+        if (
+          plan.history === 'record' &&
+          plan.applied.inverse.length &&
+          !canCollectFieldEdit(plan.before, plan.operations)
+        ) {
+          throw Error('This edit requires its own history owner');
+        }
+        const result = await this.session.edit(
+          plan.operations,
+          plan.activate,
+          plan.sendsWorkspace ? plan.workspace : undefined,
+          undefined,
+          undefined,
+          this.scalarPolicyUpdatesForDispatch(),
+        );
+        this.acceptEditBatch(plan, result);
+        activeEdits = [];
+      }
+      if (this.gestures.acceptedGesture && this.gestures.acceptedGesture !== this.propertyGesture) {
+        this.gestures.finish();
+      }
+      const historyHead = this.commands.head;
+      if (historyHead?.kind === 'history') {
+        const request = historyHead;
+        this.commands.shift();
+        this.commands.startHistory(request);
+        this.gestures.finish();
+        try {
+          const token =
+            request.direction === 'undo'
+              ? this.history.peekUndo(request.scope)
+              : this.history.peekRedo(request.scope);
+          if (token) {
             const switched = request.scope !== this.acceptedWorkspace.experiments.active;
             const operations = request.direction === 'undo' ? token.entry.inverse : token.entry.forward;
             const applied = applyFieldEdits(this.document.value, operations);
@@ -1938,34 +1941,33 @@ export class MainController {
               throw Error('History scope changed before its accepted edit');
             }
             this.historyRevision.value++;
-            continue;
-          } finally {
-            this.commands.settleHistory(request);
           }
+        } finally {
+          this.commands.settleHistory(request);
         }
-        if (
-          this.acceptedWorkspaceRevision !== this.workspaceRevision ||
-          this.acceptedWorkspace.experiments.active !== this.workspace.value.experiments.active
-        ) {
-          const target = this.workspace.value,
-            revision = this.workspaceRevision;
-          attemptedRevision = revision;
-          this.acceptWorkspace(
-            await this.session.setWorkspace(target, this.scalarPolicyUpdatesForDispatch()),
-            target,
-            revision,
-          );
-          continue;
-        }
-        if (this.pendingTicks) {
-          const ticks = this.pendingTicks;
-          this.pendingTicks = 0;
-          const result = await this.session.advance(ticks);
-          this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
-          continue;
-        }
-        break;
       }
+      // A replacement queued during an earlier stage carries its own workspace: wait for the next pass.
+      if (
+        !this.commands.replacementQueued &&
+        (this.acceptedWorkspaceRevision !== this.workspaceRevision ||
+          this.acceptedWorkspace.experiments.active !== this.workspace.value.experiments.active)
+      ) {
+        const target = this.workspace.value,
+          revision = this.workspaceRevision;
+        attemptedRevision = revision;
+        this.acceptWorkspace(
+          await this.session.setWorkspace(target, this.scalarPolicyUpdatesForDispatch()),
+          target,
+          revision,
+        );
+      }
+      if (this.pendingTicks) {
+        const ticks = this.pendingTicks;
+        this.pendingTicks = 0;
+        const result = await this.session.advance(ticks);
+        this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
+      }
+      this.acceptFrame(await this.session.draw());
     } catch (error) {
       rejectEdits(activeEdits, error);
       if (this.disposed || this.terminalError) {
@@ -1990,15 +1992,6 @@ export class MainController {
       this.busy.value = false;
       void this.probes.capture();
       void this.labels.captureLabels();
-      if (
-        (this.commands.replacementQueued || this.commands.length) &&
-        !this.disposed &&
-        this.available.value
-      ) {
-        queueMicrotask(() => {
-          void this.drain();
-        });
-      }
     }
   }
   private setLook(look: LookSettings, lookId: string) {
@@ -2117,7 +2110,6 @@ export class MainController {
         return;
       case 'step':
         this.pendingTicks = Math.min(6, this.pendingTicks + 1);
-        void this.drain();
         return;
       case 'speed':
         this.updateWorkspace(withSpeed(w, intent.value));

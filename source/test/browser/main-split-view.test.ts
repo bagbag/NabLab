@@ -4,6 +4,7 @@ import { page, userEvent } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { decodeExplorerRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -45,7 +46,7 @@ async function mount(width = 1600, initial = initialMainRecipe()) {
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   await expect.poll(() => controller.presentedScene('primary')?.view.raster.cssWidth).toBeGreaterThan(0);
   return controller;
 }

@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { applied } from '../fixtures/frame-pump';
 
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
 let host: HTMLDivElement | undefined;
@@ -29,7 +30,7 @@ async function setup(scene: string) {
   document.body.append(host);
   mounted = mountMainExplorer(host, initial);
   await mounted.controller.ready;
-  await expect.poll(() => mounted!.controller.busy.value).toBe(false);
+  await applied(mounted!.controller);
   return mounted.controller;
 }
 
@@ -100,7 +101,7 @@ test('the Contours control switches the main view between Field contours and Mar
   document.body.append(host);
   mounted = mountMainExplorer(host, initial);
   await mounted.controller.ready;
-  await expect.poll(() => mounted!.controller.busy.value).toBe(false);
+  await applied(mounted!.controller);
   const select = Array.from(host.querySelectorAll('label'))
     .find((label) => label.textContent?.startsWith('Contours'))!
     .querySelector('select')!;
@@ -134,7 +135,7 @@ test('Relief and Bloom change the picture, and Relief waits for a shading it can
       .querySelector('input')!;
   const presented = () => controller.presentedScene('primary')?.workspace.modes.living.look;
   const toggle = async (name: 'Relief' | 'Bloom', key: 'relief' | 'bloom', on: boolean) => {
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
     box(name).click();
     await expect.poll(() => presented()?.[key] === true).toBe(on);
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -157,10 +158,10 @@ test('Relief and Bloom change the picture, and Relief waits for a shading it can
   expect(both).not.toBe(relief);
   expect(await toggle('Relief', 'relief', false)).not.toBe(both);
   expect(await toggle('Bloom', 'bloom', false)).toBe(plain);
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(box('Relief').disabled).toBe(false);
   await chooseShading('direction');
-  await expect.poll(() => controller.busy.value).toBe(false);
+  await applied(controller);
   expect(box('Relief').disabled).toBe(true);
   expect(box('Bloom').disabled).toBe(false);
 });
@@ -189,7 +190,7 @@ test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview 
     JSON.stringify(controller.presentedScene('primary')?.workspace.modes.living.primary.output);
   for (const value of others) {
     // The select ignores changes while busy.
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
     const before = chosen();
     select().value = value;
     select().dispatchEvent(new Event('change', { bubbles: true }));
@@ -197,9 +198,8 @@ test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview 
     // Pinned here: a refused output rolls the workspace back, and the presented view would match that too.
     const wanted = chosen();
     await expect.poll(presented).toBe(wanted);
-    await expect.poll(() => controller.busy.value).toBe(false);
+    await applied(controller);
     expect(chosen()).toBe(wanted);
     expect(controller.error.value).toBe('');
-    expect(controller.committed.value?.drawErrors).toEqual([]);
   }
 });
