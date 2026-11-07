@@ -83,6 +83,8 @@ export type MainWorkspace = Readonly<{
   analysisPresetOverride?: Readonly<{ preset: 'contour-lab'; samples: number }>;
   /** The grid is the rectangle that fills the window at zoom 1, instead of following the view. */
   fixedGrid?: true;
+  /** X-ray: the real marching squares over any Look, on every scalar view (`xrayLook`). */
+  xray?: true;
   keepCurrentLook: boolean;
   scalarPolicies: readonly ScalarOutputPolicy[];
   camera: Readonly<{ x: number; y: number; zoom: number }>;
@@ -161,6 +163,7 @@ export function copyMainWorkspace(workspace: MainWorkspace): MainWorkspace {
           },
         }),
     ...(workspace.fixedGrid === undefined ? {} : { fixedGrid: true as const }),
+    ...(workspace.xray === undefined ? {} : { xray: true as const }),
     keepCurrentLook: workspace.keepCurrentLook,
     scalarPolicies: workspace.scalarPolicies.map((policy) => ({
       output: copyRef(policy.output),
@@ -283,6 +286,8 @@ export function withActiveExperiment(workspace: MainWorkspace, active: 'painted'
 export function withPlaying(workspace: MainWorkspace, playing: boolean): MainWorkspace {
   return { ...workspace, playback: { ...workspace.playback, playing } };
 }
+/** Playback Speed, in scene seconds per wall second; the frame loop reaches it up to its per-frame scene-time cap. */
+export const speedRange = { min: 0.1, max: 100 } as const;
 export function withSpeed(workspace: MainWorkspace, speed: number): MainWorkspace {
   return { ...workspace, playback: { ...workspace.playback, speed } };
 }
@@ -304,6 +309,10 @@ export function withEditHandles(workspace: MainWorkspace, editHandles: boolean):
 export function withFixedGrid(workspace: MainWorkspace, fixed: boolean): MainWorkspace {
   const { fixedGrid: _fixed, ...retained } = workspace;
   return fixed ? { ...retained, fixedGrid: true } : retained;
+}
+export function withXray(workspace: MainWorkspace, xray: boolean): MainWorkspace {
+  const { xray: _xray, ...retained } = workspace;
+  return xray ? { ...retained, xray: true } : retained;
 }
 export function withDiagram(workspace: MainWorkspace, diagram: boolean): MainWorkspace {
   return { ...workspace, diagram };
@@ -535,6 +544,9 @@ export function validateWorkspaceLook(look: LookSettings): void {
   if (look.bloomTint !== undefined) {
     sourceColorHex({ id: 'bloom-tint', color: look.bloomTint });
   }
+  if (look.contourColor !== undefined) {
+    sourceColorHex({ id: 'contour-color', color: look.contourColor });
+  }
   if (look.brightnessAt !== undefined) {
     oneOf(look.brightnessAt, ['before', 'after']);
   }
@@ -660,6 +672,9 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   if (workspace.fixedGrid !== undefined && workspace.fixedGrid !== true) {
     throw Error('Fixed grid is either absent or true');
   }
+  if (workspace.xray !== undefined && workspace.xray !== true) {
+    throw Error('X-ray is either absent or true');
+  }
   if (workspace.analysisPresetOverride !== undefined) {
     requireRecord(workspace.analysisPresetOverride);
     if (workspace.analysisPresetOverride.preset !== 'contour-lab') {
@@ -697,7 +712,7 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   between(workspace.camera.zoom, viewZoomRange.min, viewZoomRange.max);
   requireRecord(workspace.playback);
   boolean(workspace.playback.playing);
-  between(workspace.playback.speed, 0.1, 3);
+  between(workspace.playback.speed, speedRange.min, speedRange.max);
   oneOf(workspace.tool, ['pan', 'edit', 'inspect', 'point', 'line']);
   boolean(workspace.editHandles);
   boolean(workspace.diagram);

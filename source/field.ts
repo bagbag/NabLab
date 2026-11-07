@@ -578,6 +578,24 @@ export const sourceFormulas: {
       })(createNoiseEvaluator(2)),
       expression: `((noise) => (x, y, t) => { const envelope = Math.exp(-(x * x + y * y)); return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x + 0.3 * t, 3 * y + 0.17 * t, t)); })((${createNoiseEvaluator.toString()})(2))`,
     },
+    {
+      id: 'wire',
+      name: 'Wire',
+      // Flux function of a straight wire out of the plane, A = -ln(r) up to scale and offset, softened as
+      // r² + ε² with ε² = 0.12 (the sink's) so the centre stays finite; A(0) = 1. The tail is logarithmic,
+      // so there is no lower bound. Contours are the field lines (circles); several wires sum.
+      outputBounds: { min: -Infinity, max: 1 },
+      evaluate: (x, y) => 1 + Math.log(Math.sqrt(0.12)) - Math.log(Math.hypot(Math.sqrt(0.12), x, y)),
+    },
+    {
+      id: 'dipole',
+      name: 'Magnetic dipole',
+      // Flux function of a 2D dipole, A = (m × r)/(r² + ε²) with m along the source's local +x (the source
+      // rotation aims it), ε² = 0.12 and scaled by 2ε so the extremes are ±1 at (0, ±ε). Contours are the
+      // field lines; several dipoles sum.
+      outputBounds: { min: -1, max: 1 },
+      evaluate: (x, y) => (2 * Math.sqrt(0.12) * y) / (x * x + y * y + 0.12),
+    },
   ] satisfies {
     id: string;
     name: string;

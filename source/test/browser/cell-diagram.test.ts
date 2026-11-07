@@ -66,7 +66,7 @@ test('no-selection state keeps the same compact diagram dimensions when a cell i
   expect(view.svg.getAttribute('aria-label')).toBe('No cell selected');
   expect(view.svg.querySelector('.cell-diagram-empty')?.textContent).toBe('Select a cell');
   expect(view.section.querySelector('.cell-diagram-summary')?.textContent).toBe(
-    'Select a cell to inspect its corners and contour.',
+    'Select a cell to inspect its corners and marching-squares segments.',
   );
 
   view.update(cell());

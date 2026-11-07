@@ -141,7 +141,7 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
   };
 
   const distinct = new Set<number>();
-  for (const formula of ['sink', 'vortex', 'wall', 'noiseBlob']) {
+  for (const formula of ['sink', 'vortex', 'wall', 'noiseBlob', 'wire', 'dipole']) {
     await choose(formula);
     expect(accepted().code).toBe(sourceFormulas.find((item) => item.id === formula)!.expression);
     for (const position of probes) {
@@ -192,6 +192,8 @@ test('Add source adds the chosen type', async () => {
   for (const [label, formula] of [
     ['Wall', 'wall'],
     ['Sink', 'sink'],
+    ['Wire', 'wire'],
+    ['Dipole', 'dipole'],
   ] as const) {
     const before = formulas().filter((item) => item === formula).length;
     namedButton(label).click();

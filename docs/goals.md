@@ -54,9 +54,8 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   simulations and antennas, and every larger family: shape fields, stateful grids, orbital editing, symmetry,
   gravity with merging, sound, scrub, loop, Breathe, Domain color redesign. Grid physics is in
   [field-experiments.md](field-experiments.md#grid-physics).
-- <a id="parallel-judging"></a>**Feature work and art judging run in parallel (user, 2026-11-07,
-  fx-esqw):** work that does not build on the art look starts now; the user judges the art pipeline at their
-  pace.
+- <a id="parallel-judging"></a>**Feature work and art judging run in parallel (user, 2026-11-07, fx-esqw):**
+  work that does not build on the art look starts now; the user judges the art pipeline at their pace.
 
 Phases and status are on the project board (`$HOME/.agents/bin/board position`); rendering direction is in
 [architecture.md](architecture.md#rendering-direction-field-explorer-v2).

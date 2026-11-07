@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { DisplayStorage } from '../display';
-import { createLook, type FieldView } from '../looks';
+import { createLook, lookPresets, type FieldView } from '../looks';
 import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
@@ -17,7 +17,7 @@ import { ColorScale } from './color-scale';
 import { check } from './control-fields';
 import { DisplayControls } from './display-controls';
 import { useExplorerHotkeys } from './explorer-hotkeys';
-import { ExplorerShell, SceneTitle, useToast, XRayEngineSection, type DrawerTab } from './explorer-shell';
+import { ExplorerShell, SceneTitle, useToast, XRaySection, type DrawerTab } from './explorer-shell';
 import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
 import { LayersPanel } from './layers-panel';
@@ -39,6 +39,7 @@ import { SideTag, SplitViewControls, useSplitLayout } from './split-view';
 import { DiagnosticsReadout, ThresholdDock } from './threshold-dock';
 import { ToolStrip } from './tool-strip';
 import { WebGpuRequired } from './webgpu-required';
+import { FieldHistogram } from './xray-panels';
 
 import './main-explorer.css';
 
@@ -226,7 +227,8 @@ function MainExplorer({
     }
   }
   const lookAvailability = (id: string) => {
-    if (id === 'custom') {
+    // 'custom' and ids of presets since removed (old saves) name no preset: a Custom look with its own settings.
+    if (!lookPresets.some((item) => item.id === id)) {
       return null;
     }
     const look = createLook(id, catalogScene);
@@ -514,7 +516,7 @@ function MainExplorer({
                         {formatSampleValue(cell.threshold)}
                       </p>
                       <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
-                      <p>{cell.observation.segmentCount} contour segments</p>
+                      <p>{cell.observation.segmentCount} marching-squares segments</p>
                     </>
                   ) : (
                     <p>
@@ -549,7 +551,16 @@ function MainExplorer({
               </fieldset>
             </section>
           )}
-          <XRayEngineSection>
+          <XRaySection
+            toggle={check(
+              'Show X-ray over the art',
+              workspace.xray === true,
+              (value) => controller.handle({ kind: 'xray', value }),
+              busy,
+              'Grid, point classes, sample values and the real marching squares threshold line, on scalar views',
+            )}
+            panels={<FieldHistogram {...panelProps} />}
+          >
             {check(
               'Fix grid to zoom 1 area',
               workspace.fixedGrid === true,
@@ -583,7 +594,7 @@ function MainExplorer({
                 onToggle: (enabled) => controller.setGpuProfiling(enabled),
               }}
             />
-          </XRayEngineSection>
+          </XRaySection>
         </>
       ),
     },
@@ -644,7 +655,13 @@ function MainExplorer({
       strip={
         <>
           <SceneTitle scene={sceneName} seed={provenance.kind === 'preset' ? provenance.seed : undefined} />
-          <ToolStrip workspace={workspace} onIntent={handleIntent} toolAvailability={toolReason} busy={busy}>
+          <ToolStrip
+            workspace={workspace}
+            onIntent={handleIntent}
+            toolAvailability={toolReason}
+            busy={busy}
+            reachedSpeed={controller.reachedSpeed.value}
+          >
             <div class='mc-buttons' role='group' aria-label='Edit history'>
               <button type='button' disabled={!controller.canUndo} onClick={undo}>
                 Undo

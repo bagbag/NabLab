@@ -1,0 +1,44 @@
+.xray-histogram {
+  margin-bottom: 0.6rem;
+}
+
+.xray-histogram > h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.82rem;
+  color: #aab8ca;
+}
+
+.xray-histogram-chart {
+  display: block;
+  width: 100%;
+  height: 4.5rem;
+  background: #0e1420;
+  border-radius: 0.3rem;
+}
+
+.xray-histogram-chart rect {
+  fill: #5d6f8c;
+}
+
+.xray-histogram-chart rect.is-above {
+  fill: var(--mc-accent);
+}
+
+.xray-histogram-threshold {
+  stroke: #f8fafc;
+  stroke-width: 1.5;
+}
+
+.xray-histogram-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: #aab8ca;
+}
+
+.xray-histogram-note {
+  font-size: 0.72rem;
+  color: #7c8aa3;
+}

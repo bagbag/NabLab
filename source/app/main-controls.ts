@@ -33,6 +33,7 @@ export type MainControlIntent =
   | { kind: 'fit-camera' }
   | { kind: 'edit-handles'; value: boolean }
   | { kind: 'diagram'; value: boolean }
+  | { kind: 'xray'; value: boolean }
   | { kind: 'paint-pattern'; id: string }
   | { kind: 'brush'; value: number }
   | { kind: 'analysis-samples'; samples: number }
@@ -73,7 +74,7 @@ export type FieldLookPanelProps = Readonly<{
   capturedControls?: EffectiveScalarControls;
   capturedStatistics?: Pick<
     FieldGpuScalarFrameObservation['statistics'],
-    'available' | 'min' | 'max' | 'validCount'
+    'available' | 'min' | 'max' | 'validCount' | 'histogram'
   >;
   onIntent: MainControlsCallback;
   outputs: readonly OutputChoice[];

@@ -61,7 +61,7 @@ export function CellDiagram({ cell }: CellDiagramProps) {
         role='img'
         aria-label={
           data
-            ? `${heading}; ${data.segments.length} contour segments`
+            ? `${heading}; ${data.segments.length} marching-squares segments`
             : cell
               ? 'Selected cell is unavailable'
               : 'No cell selected'
@@ -109,7 +109,7 @@ export function CellDiagram({ cell }: CellDiagramProps) {
           ? `${data.segments.length} segment${data.segments.length === 1 ? '' : 's'} · ${data.resolution}`
           : cell
             ? 'The selected cell has no available samples.'
-            : 'Select a cell to inspect its corners and contour.'}
+            : 'Select a cell to inspect its corners and marching-squares segments.'}
       </p>
     </section>
   );

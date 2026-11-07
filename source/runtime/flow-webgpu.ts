@@ -369,8 +369,8 @@ export function createFlowWebGpu(context: WebGpuContext): FlowWebGpu {
       const base = current(),
         a = base.metadata;
       keys(input, ['ticks']);
-      if (!Array.isArray(input.ticks) || input.ticks.length < 1 || input.ticks.length > 6) {
-        throw Error('Flow advance requires 1–6 explicit pre-tick frames');
+      if (!Array.isArray(input.ticks) || input.ticks.length < 1) {
+        throw Error('Flow advance requires at least one explicit pre-tick frame');
       }
       const ticks = input.ticks.map((tick) => {
         keys(tick, ['frame']);

@@ -402,7 +402,7 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.camera.x = Infinity;
     },
     (c) => {
-      c.playback.speed = 4;
+      c.playback.speed = 101;
     },
     (c) => {
       c.playback.playing = 1;
@@ -591,8 +591,8 @@ const jointOrbital: FieldObjectDefinition = {
   },
 };
 
-test('joint admission accepts all 26 converted scene workspaces without changing retained settings', () => {
-  expect(scenePresets).toHaveLength(26);
+test('joint admission accepts all 27 converted scene workspaces without changing retained settings', () => {
+  expect(scenePresets).toHaveLength(27);
   for (const preset of scenePresets) {
     const scene = createScene(preset.id, 123);
     const converted = convertSceneDefinition(scene);

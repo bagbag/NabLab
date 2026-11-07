@@ -49,6 +49,8 @@ export type SceneDefinition = {
   bloomSpread?: number;
   /** A #rrggbb color the glow is multiplied by. */
   bloomTint?: string;
+  /** A #rrggbb color for the threshold contour line. Absent means `contourColorDefault`. */
+  contourColor?: string;
   bloomRings?: number;
   /** Scales the whole picture, before or after bloom. Absent means 1, after. */
   brightness?: number;
@@ -175,6 +177,13 @@ export const scenePresets: readonly { id: string; name: string; description: str
         name: 'Nebula',
         description:
           'Two drifting noise blobs and a sink; the noise slides across each blob as time advances.',
+      },
+      {
+        id: 'field-lines',
+        group: 'Signed fields',
+        name: 'Field lines',
+        description:
+          'Two opposite wires and a magnetic dipole; the contours are their magnetic field lines (exact flux functions).',
       },
       {
         id: 'flow-garden',
@@ -363,7 +372,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     scene.gradient = true;
     scene.overlays.markers = false;
   }
-  if (['whirlpool', 'walls', 'nebula'].includes(id)) {
+  if (['whirlpool', 'walls', 'nebula', 'field-lines'].includes(id)) {
     scene.n = 128;
     scene.threshold = 0;
     scene.autoRule = 'zero';
@@ -617,7 +626,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     // Prototype scenes: positions map [-1,1] to [0,1] and sizes halve; angles are the source rotation.
     case 'whirlpool':
     case 'walls':
-    case 'nebula': {
+    case 'nebula':
+    case 'field-lines': {
       const type = (
         shape: string,
         name: string,
@@ -643,6 +653,10 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         type('wall', 'Wall 2', 0.3, 0.38, 0.16, -1, -0.4);
         type('blob', 'Positive charge', 0, 0, 0.25, 0.8);
         type('sink', 'Sink', 0.62, -0.5, 0.2, -0.6);
+      } else if (id === 'field-lines') {
+        type('wire', 'Wire out', -0.55, -0.4, 0.2, 1);
+        type('wire', 'Wire in', -0.55, 0.4, 0.2, -1);
+        type('dipole', 'Dipole', 0.45, 0, 0.3, 1);
       } else {
         type('noiseBlob', 'Noise blob 1', -0.3, -0.1, 0.5, 1);
         type('noiseBlob', 'Noise blob 2', 0.35, 0.2, 0.45, -1);

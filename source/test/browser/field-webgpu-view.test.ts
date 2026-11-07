@@ -197,6 +197,20 @@ test('classic compact MS draws straight ambiguous-cell segments and camera-only 
   expect(renderer.stats.compileCount).toBe(5);
 });
 
+test('X-ray draws the classic marching squares segment under Field contours with the Contour overlay off', async () => {
+  const { renderer } = await setup(),
+    texture = target(),
+    field = await scalar([1, -1, -1, 1]),
+    input = request(field),
+    look = { ...input.look, shading: 'shadingNone' as const };
+  const point = viewWorldToCss(createViewTransform(input.camera, input.raster), { x: 0.75, y: 0.25 });
+  await renderer.render(field.root, { ...input, look }, () => texture.gpu);
+  expect(await pixel(texture, Math.floor(point.x), Math.floor(point.y))).not.toEqual([117, 241, 209, 255]);
+  await renderer.render(field.root, { ...input, look, xray: true }, () => texture.gpu);
+  // The same straight classic segment the Marching squares mode draws.
+  expect(await pixel(texture, Math.floor(point.x), Math.floor(point.y))).toEqual([117, 241, 209, 255]);
+});
+
 /** Pixels at world points under one look, contour mode and Ambiguous cells choice, with the Contour overlay off. */
 async function viewPixels(
   field: AnalyticField<FieldRef>,

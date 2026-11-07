@@ -257,7 +257,7 @@ test('does not select offscreen or nonfinite anchors and propagates missing comm
   );
 });
 
-test('sink, vortex and noise blob markers carry their glyph and a wall carries a dashed segment that sways with time', () => {
+test('sink, vortex, noise blob, wire and dipole markers carry their glyph and a wall carries a dashed segment that sways with time', () => {
   const influence = (formula: string) => ({
     producer: { kind: 'influence' as const, formula, code: '', softness: 0.12 },
     frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 },
@@ -267,14 +267,16 @@ test('sink, vortex and noise blob markers carry their glyph and a wall carries a
     scalar('vortex', influence('vortex')),
     scalar('noise', influence('noiseBlob')),
     scalar('wall', influence('wall')),
+    scalar('wire', influence('wire')),
+    scalar('dipole', influence('dipole')),
     scalar('plain'),
   ]);
   const at = (time: number) => planSourceMarkers(document, { ...state, time }, 'living', [], view);
-  expect(at(0).map(({ glyph }) => glyph)).toEqual(['↓', '↻', '~', undefined, undefined]);
+  expect(at(0).map(({ glyph }) => glyph)).toEqual(['↓', '↻', '~', undefined, '⊙', '↔', undefined]);
   const [start, end] = at(0)[3].wall!;
   // Half-length 2.2 sizes = 0.22 world units = 52.8 CSS pixels either side, level at time 0.
   expect(end.x - start.x).toBeCloseTo(105.6, 3);
   expect(end.y).toBeCloseTo(start.y, 3);
   expect(at(Math.PI * 2.5)[3].wall![1].y).not.toBeCloseTo(start.y, 1);
-  expect(at(0)[4].wall).toBeUndefined();
+  expect(at(0)[6].wall).toBeUndefined();
 });

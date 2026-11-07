@@ -75,6 +75,8 @@ test('catalog: native presets match their displayed JavaScript and remain bounde
     'vortex',
     'wall',
     'noiseBlob',
+    'wire',
+    'dipole',
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -2305,7 +2307,15 @@ test('catalog families derive from native identity metadata without changing fun
   for (const p of sourceFormulas) {
     const expected = ['noise', 'fractal'].includes(p.id) ? 'noise' : p.supportsPhase ? 'waves' : 'shapes';
     assert.equal(p.family, expected);
-    assert.deepEqual(plain(p.outputBounds), p.id === 'vortex' ? { min: -0.3, max: 1 } : { min: 0, max: 1 });
+    assert.deepEqual(
+      { ...p.outputBounds },
+      { vortex: { min: -0.3, max: 1 }, wire: { min: -Infinity, max: 1 }, dipole: { min: -1, max: 1 } }[
+        p.id
+      ] ?? {
+        min: 0,
+        max: 1,
+      },
+    );
     assert.equal(typeof p.evaluate, 'function');
   }
   assert.deepEqual(plain(sourceFormulas.filter((p) => p.family === 'waves').map((p) => p.id)), [
@@ -2554,4 +2564,40 @@ test('motion actors: pure data advances without an evaluator and preserves calle
   assert.equal(orbiting.metadata, metadata);
   assert.equal(path.phase, 0.4);
   assert.equal('evaluate' in orbiting, false);
+});
+
+test('wire and dipole: contours of the softened flux function are the analytic field lines and sources sum', () => {
+  const wire = sourceFormulas.find((p) => p.id === 'wire').evaluate,
+    dipole = sourceFormulas.find((p) => p.id === 'dipole').evaluate,
+    eps = Math.sqrt(0.12);
+  // A wire's lines are circles about it, A = 1 - ln(sqrt(r^2 + eps^2)/eps): finite at the centre.
+  near(wire(0, 0, 0), 1);
+  for (const r of [0.2, 0.9, 3]) {
+    const expected = 1 - Math.log(Math.sqrt(r * r + eps * eps) / eps);
+    for (let i = 0; i < 8; i++) {
+      near(wire(r * Math.cos(i), r * Math.sin(i), 0), expected);
+    }
+  }
+  assert.ok(wire(0.5, 0, 0) > wire(1, 0, 0) && wire(1, 0, 0) > wire(8, 0, 0));
+  // A dipole along local +x: the level A = k is the circle through the origin centred (0, eps/k), radius eps*sqrt(1/k^2 - 1).
+  near(dipole(0, 0, 0), 0);
+  near(dipole(0, eps, 0), 1);
+  near(dipole(0, -eps, 0), -1);
+  for (const k of [0.3, 0.7, -0.5]) {
+    const cy = eps / k,
+      radius = Math.abs(eps) * Math.sqrt(1 / (k * k) - 1);
+    for (let i = 0; i < 8; i++) {
+      near(dipole(radius * Math.cos(i), cy + radius * Math.sin(i), 0), k);
+    }
+  }
+  // Odd in y, even in x, and far away it falls like 1/r.
+  near(dipole(0.4, 0.3, 0), -dipole(0.4, -0.3, 0));
+  near(dipole(0.4, 0.3, 0), dipole(-0.4, 0.3, 0));
+  assert.ok(Math.abs(dipole(0, 40, 0) * 40 - 2 * eps) < 0.01);
+  // Opposite wires sum to a flux that vanishes on their mid-line (the shared perpendicular bisector).
+  const pair = (x, y) => wire(x - 1, y, 0) - wire(x + 1, y, 0);
+  for (const y of [-2, 0, 0.7, 3]) {
+    near(pair(0, y), 0);
+  }
+  near(pair(0.5, 0.2), -pair(-0.5, 0.2));
 });

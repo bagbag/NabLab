@@ -58,6 +58,7 @@ const ids = [
   'whirlpool',
   'walls',
   'nebula',
+  'field-lines',
   'flow-garden',
   'dipole',
   'contour-lab',
@@ -354,6 +355,17 @@ test('every preset supplies its complete curated reset profile', () => {
       colorRange: 'field',
       levels: true,
     },
+    'field-lines': {
+      n: 128,
+      threshold: 0,
+      autoRule: 'zero',
+      bounds: { min: -1, max: 1.2 },
+      motion: 'still',
+      shading: 'heatmap',
+      palette: 'berlin',
+      colorRange: 'field',
+      levels: true,
+    },
     nebula: {
       n: 128,
       threshold: 0,
@@ -510,7 +522,15 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
         ? 'relative'
         : id === 'dipole' ||
             movingCharges.includes(id) ||
-            ['signed-noise', 'signed-terrain', 'noisy-waves', 'whirlpool', 'walls', 'nebula'].includes(id)
+            [
+              'signed-noise',
+              'signed-terrain',
+              'noisy-waves',
+              'whirlpool',
+              'walls',
+              'nebula',
+              'field-lines',
+            ].includes(id)
           ? 'zero'
           : 'otsu',
       id,
@@ -1257,7 +1277,7 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
       'nebula',
       'flow-garden',
     ],
-    'Signed fields': ['holes', 'dipole', 'moving-dipole', 'quadrupole', 'charge-dance'],
+    'Signed fields': ['holes', 'field-lines', 'dipole', 'moving-dipole', 'quadrupole', 'charge-dance'],
     Waves: ['waves', 'noisy-waves', 'standing-waves', 'crossing-waves', 'ripple-interference'],
     Landscapes: ['noise', 'signed-noise', 'terrain', 'signed-terrain'],
     Illustrations: ['nucleus', 'solar-system'],

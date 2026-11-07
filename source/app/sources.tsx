@@ -19,6 +19,8 @@ const addTypes = [
   ['vortex', 'Vortex'],
   ['wall', 'Wall'],
   ['noiseBlob', 'Noise blob'],
+  ['wire', 'Wire'],
+  ['dipole', 'Dipole'],
 ] as const;
 
 function targetIdentity(targets: readonly string[]) {

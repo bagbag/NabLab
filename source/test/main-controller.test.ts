@@ -521,6 +521,95 @@ test('playing steps by elapsed time: each frame advances its share at any frame 
   expect(boundary.time - start).toBeCloseTo((120 * 16.67) / 2000, 9);
 });
 
+test('speed stays true below the cap: 20 fps at Speed 3 simulates 3 s per wall second', async () => {
+  const controller = await setup();
+  let now = 1000;
+  await tick(now);
+  controller.handle({ kind: 'playing', value: true });
+  controller.handle({ kind: 'speed', value: 3 });
+  await tick(now);
+  const start = boundary.time;
+  for (let frame = 0; frame < 20; frame++) {
+    now += 50;
+    await tick(now);
+  }
+  expect(boundary.time - start).toBeCloseTo(3, 9);
+  expect(controller.reachedSpeed.value).toBeNull();
+});
+
+test('the scene-time cap holds a frame to 2 s and the readout shows the rate reached', async () => {
+  const controller = await setup();
+  let now = 1000;
+  await tick(now);
+  controller.handle({ kind: 'playing', value: true });
+  controller.handle({ kind: 'speed', value: 100 });
+  await tick(now);
+  // 60 fps owes 1.67 s a frame: under the cap, Speed is reached.
+  let start = boundary.time;
+  for (let frame = 0; frame < 180; frame++) {
+    now += 1000 / 60;
+    await tick(now);
+  }
+  expect(boundary.time - start).toBeCloseTo(300, 4);
+  expect(controller.reachedSpeed.value).toBeNull();
+  // 20 fps owes 5 s a frame: the cap carries 2 s, which is 40 scene seconds per wall second.
+  start = boundary.time;
+  for (let frame = 0; frame < 60; frame++) {
+    now += 50;
+    await tick(now);
+  }
+  expect(boundary.time - start).toBeCloseTo(120, 4);
+  expect(controller.reachedSpeed.value).toBeCloseTo(40, 4);
+  controller.handle({ kind: 'speed', value: 3 });
+  now += 50;
+  await tick(now);
+  expect(controller.reachedSpeed.value).toBeNull();
+});
+
+test('a stall shows no reached rate, while steady 20 fps at Speed 100 does', async () => {
+  const controller = await setup();
+  let now = 1000;
+  await tick(now);
+  controller.handle({ kind: 'playing', value: true });
+  controller.handle({ kind: 'speed', value: 100 });
+  await tick(now);
+  for (let frame = 0; frame < 60; frame++) {
+    now += 50;
+    await tick(now);
+  }
+  expect(controller.reachedSpeed.value).toBeCloseTo(40, 4);
+  now += 5000;
+  await tick(now);
+  expect(controller.reachedSpeed.value).toBeNull();
+  for (let frame = 0; frame < 5; frame++) {
+    now += 50;
+    await tick(now);
+  }
+  expect(controller.reachedSpeed.value).toBeNull();
+});
+
+test('frames that arrive while a pass runs add no more than 0.1 s of wall time and show no rate above Speed', async () => {
+  const controller = await setup();
+  let now = 1000;
+  await tick(now);
+  controller.handle({ kind: 'playing', value: true });
+  controller.handle({ kind: 'speed', value: 3 });
+  await tick(now);
+  const start = boundary.time;
+  // 1.1 s of frames not awaited, as the display does; only the first starts a pass.
+  const passes: Promise<void>[] = [];
+  for (let frame = 0; frame < 70; frame++) {
+    now += 16;
+    passes.push(controller.frame(now));
+  }
+  await Promise.all(passes);
+  now += 16;
+  await tick(now);
+  // Owed time is the 0.1 s x Speed pile-up plus the first and last frames' shares, not the 2 s cap.
+  expect(boundary.time - start).toBeLessThanOrEqual(0.1 * 3 + 2 * 0.016 * 3 + 1e-9);
+  expect(controller.reachedSpeed.value ?? 0).toBeLessThanOrEqual(3);
+});
+
 test('a stalled frame slips: playing owes at most 0.1 s, and Step owes 1/60 s while paused', async () => {
   const controller = await setup();
   await tick(1000);

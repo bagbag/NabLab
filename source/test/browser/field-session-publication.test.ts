@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import { createLook } from '../../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
+import { FIELD_GPU_SCALAR_FRAME_ABI } from '../../runtime/field-gpu-layout';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
 import { instantAutoTimes, stepAuto } from '../fixtures/auto-threshold';
 
@@ -66,7 +67,7 @@ function holdMaps() {
         return gate;
       });
     }
-    if (controlsGate && this.size === 40) {
+    if (controlsGate && this.size === FIELD_GPU_SCALAR_FRAME_ABI.controlsWithHistogramBytes) {
       const gate = controlsGate;
       return result.then(() => {
         hooks.controlsHeld = true;

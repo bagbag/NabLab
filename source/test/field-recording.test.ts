@@ -15,11 +15,9 @@ import { presentationCanvas } from './fixtures/session-host';
 const render = vi.hoisted(() => ({
   appendCount: 0,
   captureCount: 0,
-  readCount: 0,
   retireCount: 0,
   evaluateCount: 0,
   readGate: undefined as Promise<void> | undefined,
-  readStarted: undefined as (() => void) | undefined,
   readFailure: undefined as Error | undefined,
   rings: [] as any[],
 }));
@@ -103,8 +101,6 @@ vi.mock('../runtime/field-webgpu-queries', async () => {
         return { count: samples.length, samples, ring } as unknown as FieldGpuScalarRecordingCapture;
       };
       query.readScalarRecordingCapture = async (capture: any) => {
-        render.readCount++;
-        render.readStarted?.();
         try {
           await render.readGate;
           if (render.readFailure) {
@@ -165,11 +161,9 @@ async function setup(workspace = recordingWorkspace()) {
   events.length = 0;
   render.appendCount = 0;
   render.captureCount = 0;
-  render.readCount = 0;
   render.retireCount = 0;
   render.evaluateCount = 0;
   render.readGate = undefined;
-  render.readStarted = undefined;
   render.readFailure = undefined;
   render.rings.length = 0;
   const session = new FieldSession(presentationCanvas(), { onEvent: (event) => events.push(event) });
@@ -184,53 +178,46 @@ function recordingEvents() {
   return events.filter((value) => value.kind === 'recording-batch' || value.kind === 'recording-error');
 }
 
-test('batches more than 512 accepted publications in order and waits only at saturated held-map capacity', async () => {
+function delivered() {
+  return recordingEvents().flatMap((value) => (value.kind === 'recording-batch' ? value.observations : []));
+}
+
+test('reads each sample while recording, batches behind a slow read and waits only when the ring is full', async () => {
   const { session, ...initial } = await setup();
-  let releaseRead!: () => void, readStarted!: () => void;
-  const firstReadStarted = new Promise<void>((resolve) => (readStarted = resolve));
+  // The replacement's own sample is read at once, before anything stops the recording.
+  await vi.waitFor(() => expect(delivered().map((entry) => entry.sequence)).toEqual([1]));
+  let releaseRead!: () => void;
   render.readGate = new Promise<void>((resolve) => (releaseRead = resolve));
-  render.readStarted = readStarted;
-  const start = render.evaluateCount;
-  for (let step = 2; step <= 512; step++) {
+  // Sample 2's read hangs; 3 to 514 fill the ring behind it.
+  for (let step = 2; step <= 514; step++) {
     await session.advance(1 / 60);
   }
-  expect(render.appendCount).toBe(512);
-  const filling = session.advance(1 / 60);
-  await vi.waitFor(() => expect(render.readCount).toBe(1));
-  await filling;
-  for (let step = 514; step <= 1024; step++) {
-    await session.advance(1 / 60);
-  }
+  expect(render.captureCount).toBe(2);
   const stagesBeforeBoundedWait = render.evaluateCount,
     saturated = session.advance(1 / 60);
   let settled = false;
   void saturated.then(() => (settled = true));
-  await firstReadStarted;
-  await vi.waitFor(() => expect(render.captureCount).toBe(1));
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(render.evaluateCount).toBe(stagesBeforeBoundedWait);
   expect(settled).toBe(false);
   releaseRead();
   await saturated;
+  await vi.waitFor(() => expect(delivered()).toHaveLength(515));
 
   const stopped = {
     ...initial.workspace,
     probes: { ...initial.workspace.probes, recording: false },
   };
   expect(await session.setWorkspace(stopped)).toMatchObject({ kind: 'workspace' });
-  const batches = recordingEvents().filter((value) => value.kind === 'recording-batch');
-  const observations = batches.flatMap((batch) =>
-    batch.kind === 'recording-batch' ? batch.observations : [],
-  );
+  const observations = delivered();
   expect(observations.map((entry) => entry.sequence)).toEqual(
-    Array.from({ length: 1025 }, (_, index) => index + 1),
+    Array.from({ length: 515 }, (_, index) => index + 1),
   );
   expect(observations[11].value).toBeNull();
   expect(observations[13].value).toBeNull();
+  const batches = recordingEvents().filter((value) => value.kind === 'recording-batch');
   expect(batches.filter((batch) => batch.kind === 'recording-batch' && batch.closed)).toHaveLength(1);
-  expect(render.captureCount).toBe(3);
   expect(render.retireCount).toBe(1);
-  expect(render.evaluateCount).toBeGreaterThan(start);
 }, 30000);
 
 test('same-time accepted edits retain one stream; point changes and stop close streams', async () => {
@@ -288,17 +275,18 @@ test('same-time accepted edits retain one stream; point changes and stop close s
 
 test('map failure emits one recording error and stops successful delivery without rejecting the accepted field', async () => {
   const { session } = await setup();
-  for (let step = 2; step <= 512; step++) {
-    await session.advance(1 / 60);
-  }
+  await vi.waitFor(() => expect(delivered()).toHaveLength(1));
   render.readFailure = Error('Injected recording map failure');
   expect(await session.advance(1 / 60)).toMatchObject({ kind: 'commit' });
   await vi.waitFor(() =>
     expect(recordingEvents().some((value) => value.kind === 'recording-error')).toBe(true),
   );
+  for (let step = 0; step < 3; step++) {
+    expect(await session.advance(1 / 60)).toMatchObject({ kind: 'commit' });
+  }
+  await vi.waitFor(() => expect(render.retireCount).toBe(1));
   expect(recordingEvents().filter((value) => value.kind === 'recording-error')).toHaveLength(1);
-  expect(recordingEvents().filter((value) => value.kind === 'recording-batch')).toHaveLength(0);
-  expect(render.retireCount).toBe(1);
+  expect(delivered()).toHaveLength(1);
 }, 30000);
 
 test.each(Object.entries(framePaces))(

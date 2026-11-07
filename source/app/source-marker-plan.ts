@@ -5,7 +5,13 @@ import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/vie
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { SourceMarker } from './source-marker-overlay';
 
-const sourceGlyphs: Readonly<Record<string, string>> = { sink: '↓', vortex: '↻', noiseBlob: '~' };
+const sourceGlyphs: Readonly<Record<string, string>> = {
+  sink: '↓',
+  vortex: '↻',
+  noiseBlob: '~',
+  wire: '⊙',
+  dipole: '↔',
+};
 
 /** Parent owns active mode and layer visibility; geometry uses accepted runtime poses. */
 export function planSourceMarkers(

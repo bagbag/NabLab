@@ -182,7 +182,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
 });
 
 test('legacy scene Look references remain sourced from createScene', () => {
-  expect(scenePresets).toHaveLength(26);
+  expect(scenePresets).toHaveLength(27);
   const legacy = createScene('ring', 51),
     reference = sceneLookReference('ring', 51);
   expect(reference.bounds).toEqual(legacy.bounds);
@@ -190,12 +190,28 @@ test('legacy scene Look references remain sourced from createScene', () => {
 });
 
 test('art Looks pick their level line style; the rest keep the default', () => {
-  expect(createLook('art-neon').levelStyle).toBe('strength');
-  expect(createLook('art-glass').levelStyle).toBe('thicker');
+  expect(createLook('art-warm').levelStyle).toBe('strength');
+  expect(createLook('art-cool').levelStyle).toBe('thicker');
   expect(createLook('topographic').levelStyle).toBeUndefined();
-  expect(['art-neon', 'art-glass', 'topographic'].map((id) => createLook(id).levelSpacing)).toEqual([
+  expect(['art-warm', 'art-cool', 'topographic'].map((id) => createLook(id).levelSpacing)).toEqual([
     undefined,
     undefined,
     undefined,
   ]);
+});
+
+test('art Looks keep the scene palette, and the removed ones are no longer presets', () => {
+  const reference = sceneLookReference('terrain', 51);
+  expect(reference.palette).toBe('batlow');
+  for (const id of ['art-glow', 'art-warm', 'art-cool', 'art-flow']) {
+    expect(createLook(id, reference).palette).toBe(reference.palette);
+  }
+  expect(createLook('art-warm').bloomTint).toBe('#ffb070');
+  expect(() => createLook('art-neon')).toThrow();
+  expect(createLook('art-flow')).toMatchObject({
+    bloomLine: 2,
+    bloomField: 0.05,
+    bloomThreshold: 0.3,
+    bloomSpread: 20,
+  });
 });

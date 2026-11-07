@@ -606,7 +606,7 @@ test('bloom settings show under the Bloom checkbox only while it is on, and a ch
   update(withBloom(true));
   const settings = layers().querySelector<HTMLElement>('[aria-label="Bloom settings"]')!;
   const line = settings.querySelector<HTMLInputElement>('input[aria-label="Bloom line strength slider"]')!;
-  expect(Number(line.value)).toBe(10);
+  expect(Number(line.value)).toBe(2);
   line.value = '4';
   line.dispatchEvent(new Event('input', { bubbles: true }));
   expect(intents).toEqual([

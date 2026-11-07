@@ -54,7 +54,9 @@ function validateSnapshot(expected: PaintedProducer, actual: PaintedProducer): P
   ) {
     throw Error('Paint edit returned an incompatible accepted producer');
   }
-  return { kind: 'painted', samples: actual.samples, values: actual.values.slice() };
+  // No copy: the accepted document is never mutated (edits build new arrays) and strokes only read it.
+  // Copying here cost about 20% of each paint batch at 1025² (fx-zg7).
+  return { kind: 'painted', samples: actual.samples, values: actual.values };
 }
 
 function validateAcceptedChanges(

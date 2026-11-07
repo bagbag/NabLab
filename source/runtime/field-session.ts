@@ -11,6 +11,7 @@ import {
 } from '../composition';
 import { displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
+import { xrayLook } from '../looks';
 import { analysisLattice } from '../model/analysis-lattice';
 import {
   fieldOutputUnits,
@@ -392,8 +393,6 @@ type DormantPolicy = {
   sceneAt: number;
   update?: FieldScalarPolicyUpdate;
 };
-/** The most fixed steps one Flow advance takes, which flow-webgpu admits. */
-const maxFlowSteps = 6;
 type Scene = {
   document: FieldDocument;
   index: ReadonlyMap<string, FieldObjectDefinition>;
@@ -1221,9 +1220,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         });
     });
   }
-  /** Work nobody asked for: retire a failed recording, read stale controls. */
+  /** Work nobody asked for: retire a failed recording, read recorded samples, read stale controls. */
   function idleNeeded() {
-    return !!recordingCleanupPending || idleControlKeys().length > 0;
+    return !!recordingCleanupPending || recordingUnread() || idleControlKeys().length > 0;
   }
   function scheduleIdle() {
     if (disposed || idleQueued || !idleNeeded()) {
@@ -1234,6 +1233,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       idleQueued = false;
       if (recordingCleanupPending) {
         await retireFailedRecording(recordingCleanupPending);
+      } else if (recordingUnread()) {
+        await flushRecording(activeRecording!);
       } else if (idleControlKeys().length) {
         await refreshControls();
       }
@@ -1487,7 +1488,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       attempted = true;
       try {
-        const capture = await queries!.captureScalarFrame(frame);
+        // With the histogram: X-ray's Field analytics shows it, and it adds 256 bytes to the copy.
+        const capture = await queries!.captureScalarFrame(frame, true);
         controlsInFlight.set(key, capture);
         captures.push(capture);
       } catch (error) {
@@ -1573,15 +1575,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           if (stream.inFlight === read) {
             stream.inFlight = undefined;
           }
-          if (stream.failed) {
-            scheduleIdle();
-          }
+          // Picks up samples appended during this read, which no later command may come to read when paused.
+          scheduleIdle();
         }
       })();
       stream.inFlight = read;
     } catch (error) {
       reportRecordingFailure(stream, error);
     }
+  }
+  /**
+   * Appended samples that no read is picking up. Reading them as soon as the previous read lands keeps the plot
+   * following the recording (fx-bnm); one read in flight sets the cadence.
+   */
+  function recordingUnread(): boolean {
+    const stream = activeRecording;
+    return !!stream && !stream.failed && !stream.closed && !stream.inFlight && stream.pending.length > 0;
   }
   async function waitForRecordingRoom(stream: RecordingStream, forceDrain = false): Promise<void> {
     if (stream.failed || (!forceDrain && stream.pending.length < FIELD_GPU_SCALAR_RECORDING_CAPACITY)) {
@@ -1875,8 +1884,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
     const tracers = binding.kind === 'velocity' ? flows.get(binding.output.object)?.output() : undefined;
+    const xray = workspace.xray === true && binding.kind === 'scalar';
     const look = {
-      ...mode.look,
+      ...(xray ? xrayLook(mode.look) : mode.look),
       ...(binding.kind === 'scalar' && binding.shadingOverride ? { shading: binding.shadingOverride } : {}),
       ...(binding.kind === 'velocity'
         ? {
@@ -1908,6 +1918,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       output: binding.output,
       analyticDisplay,
       ...(binding.kind === 'scalar' && binding.contourMode ? { contourMode: binding.contourMode } : {}),
+      ...(xray ? { xray: true as const } : {}),
       ...(scalarFrame ? { scalarFrame } : {}),
       look,
       ...(policy ? { scalarPolicy: policy } : {}),
@@ -2236,9 +2247,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           throw new FieldSessionError('capability', 'Painted does not advance the simulation clock');
         }
         const owed = owedSteps + command.seconds * fixedStepsPerSecond;
-        stepsTaken = Math.min(maxFlowSteps, takeFixedSteps(owed));
-        // A stall past the cap drops its steps rather than running them all in one frame.
-        owedSteps = Math.min(owed - stepsTaken, 1);
+        stepsTaken = takeFixedSteps(owed);
+        owedSteps = owed - stepsTaken;
         const frames = spatialWorldFrames(document.root, state);
         for (const node of index.values()) {
           if (node.kind === 'vector-field') {
@@ -2537,6 +2547,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       // changed, flagged so the main side replaces the latest point with it.
       if (command.kind !== 'advance' || stepsTaken > 0) {
         await appendRecordingSample(scene, generation, id, stepsTaken > 0);
+      }
+      if (recordingUnread()) {
+        await flushRecording(activeRecording!);
       }
       for (const adapter of retiredFlows) {
         adapter.dispose();

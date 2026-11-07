@@ -9,7 +9,8 @@ import type { WebGpuContext } from './webgpu-context';
 // 1400 is 900 times the 1.54 area the particles now spread over, which keeps the density inside the view.
 const particleCount = 1400,
   particlePoints = 40,
-  maxStepsPerDraw = 4,
+  // The longest life the step shader draws: 50 + 110 steps.
+  maxLifeSteps = 160,
   // World length of a step and of the gradient probe at zoom 1; both shrink with zoom to stay the same on screen.
   stepWorld = 0.0065,
   probeWorld = 0.002;
@@ -149,12 +150,13 @@ export async function createFieldParticles(
         restart = false;
       } else {
         owed += (time - last) * fixedStepsPerSecond;
+        // Particles live at most maxLifeSteps, so a longer backlog (surface hidden, Look without particles) changes
+        // nothing visible; it is dropped rather than run in one dispatch.
+        owed = Math.min(owed, maxLifeSteps);
       }
       last = time;
-      const whole = takeFixedSteps(owed),
-        steps = Math.min(whole, maxStepsPerDraw);
-      // A long stall drops its steps rather than running them all in one frame.
-      owed -= whole;
+      const steps = takeFixedSteps(owed);
+      owed -= steps;
       if (steps > 0) {
         stepWords.set([particleCount, particlePoints, head, steps, serial]);
         stepFloats.set([stepWorld / zoom, probeWorld / zoom], 5);

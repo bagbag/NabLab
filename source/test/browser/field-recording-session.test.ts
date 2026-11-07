@@ -65,6 +65,35 @@ test('actual session records accepted GPU publications and drains them when stop
   expect(observations.every((entry) => entry.value === null || Number.isFinite(entry.value))).toBe(true);
 });
 
+test('samples reach the main side while recording continues, including the last one after the session goes quiet', async () => {
+  const events: FieldSessionEvent[] = [],
+    session = new FieldSession(makeCanvas(), { onEvent: (event) => events.push(event) });
+  sessions.push(session);
+  await session.ready;
+
+  const recipe = initialMainRecipe(),
+    output = recipe.workspace.modes.living.primary.output;
+  if (output.kind !== 'scalar') {
+    throw Error('Recording fixture requires a scalar primary output');
+  }
+  recipe.workspace = {
+    ...recipe.workspace,
+    preferredAnalysisSamples: 17,
+    probes: { point: { output, position: [0.4, 0.6] }, line: null, recording: true },
+  };
+  await session.replace(recipe.document, recipe.workspace, false);
+  // Back to back, so later samples land while an earlier read is still in flight.
+  for (let step = 0; step < 4; step++) {
+    await session.advance(1 / 60);
+  }
+  const delivered = () =>
+    events.flatMap((event) => (event.kind === 'recording-batch' ? event.observations : []));
+  await waitFor(() => delivered().length === 5);
+  expect(delivered().map((entry) => entry.sequence)).toEqual([1, 2, 3, 4, 5]);
+  expect(events.some((event) => event.kind === 'recording-batch' && event.closed)).toBe(false);
+  expect(events.some((event) => event.kind === 'recording-error')).toBe(false);
+});
+
 async function waitFor(predicate: () => boolean) {
   const deadline = Date.now() + 15000;
   while (!predicate()) {

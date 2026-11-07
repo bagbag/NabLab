@@ -226,10 +226,19 @@ test('actual storage and dispatch caps reject before any buffer creation', async
   await expect(limited.adapter.reset(fixture())).rejects.toThrow(/actual WebGPU/);
 });
 
+test('an advance takes as many ticks as the scene clock owes', async () => {
+  const { adapter } = setup();
+  await adapter.reset(fixture());
+  await adapter.advance(advance());
+  const one = adapter.metadata().serial;
+  await adapter.advance(advance(Array.from({ length: 120 }, () => ({ ...identityCompositionFrame }))));
+  expect(adapter.metadata().serial).toBe(one * 121);
+});
+
 test('bad tick counts reject, while overlapping work is rejected without nested context.run', async () => {
   const { adapter, context } = setup();
   await adapter.reset(fixture());
-  expect(() => adapter.advance({ ticks: [] })).toThrow(/1–6/);
+  expect(() => adapter.advance({ ticks: [] })).toThrow(/at least one/);
   let release!: () => void;
   const barrier = new Promise<void>((resolve) => {
     release = resolve;

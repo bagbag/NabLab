@@ -22,6 +22,7 @@ export const lookKeys = [
   'bloomThreshold',
   'bloomSpread',
   'bloomTint',
+  'contourColor',
   'bloomRings',
   'brightness',
   'brightnessAt',
@@ -50,11 +51,11 @@ export function coloredLevelsApply(shading: FieldView): boolean {
 }
 /** What an absent bloom, brightness or relief strength setting means, and the range each may take. */
 export const bloomSettings = {
-  line: { value: 10, min: 0, max: 30 },
-  field: { value: 0.3, min: 0, max: 2 },
-  threshold: { value: 0.1, min: 0, max: 1 },
+  line: { value: 2, min: 0, max: 30 },
+  field: { value: 0.05, min: 0, max: 2 },
+  threshold: { value: 0.3, min: 0, max: 1 },
   /** Blur radius in CSS pixels. */
-  spread: { value: 30, min: 4, max: 120 },
+  spread: { value: 20, min: 4, max: 120 },
   /** Multiplies the glow of level rings. */
   rings: { value: 1, min: 0, max: 4 },
   brightness: { value: 1, min: 0, max: 3 },
@@ -62,6 +63,8 @@ export const bloomSettings = {
   relief: { value: 0.25, min: 0, max: 2 },
 } as const;
 export const bloomTintDefault = '#ffffff';
+/** The threshold contour line's color when a Look sets none. */
+export const contourColorDefault = '#75f1d1';
 export type FlowAppearance = Readonly<{
   arrows: boolean;
   tracers: boolean;
@@ -96,9 +99,9 @@ export const lookPresets = [
   { id: 'wave-phase', name: 'Wave phase', group: 'Cyclic' },
   { id: 'phase-amplitude', name: 'Phase × amplitude', group: 'Cyclic' },
   { id: 'samples', name: 'Sample study', group: 'Study' },
-  { id: 'art-neon', name: 'Neon lines', group: 'Art' },
-  { id: 'art-ember', name: 'Ember field', group: 'Art' },
-  { id: 'art-glass', name: 'Soft glass', group: 'Art' },
+  { id: 'art-glow', name: 'Glow lines', group: 'Art' },
+  { id: 'art-warm', name: 'Warm relief', group: 'Art' },
+  { id: 'art-cool', name: 'Cool glass', group: 'Art' },
   { id: 'art-flow', name: 'Source flow', group: 'Art' },
 ] as const;
 /** Relief lights a height. Colors that encode an angle would lose it, and a wrapped phase has no slope to light. */
@@ -124,6 +127,13 @@ export function colorScaleKind(shading: FieldView, output: FieldRef): 'range' | 
 /** Particles climb a slope, and a wrapped phase has none at its seam. */
 export function particlesApply(output: FieldRef): boolean {
   return output.kind === 'scalar' && !(output.output === 'amplitude' && output.projection.kind === 'phase');
+}
+/**
+ * What X-ray adds to a scalar view's Look: the analysis grid, point classes and sample values. The renderer adds
+ * the real marching squares threshold line for an X-ray request, whatever the Look's contour mode.
+ */
+export function xrayLook(look: LookSettings): LookSettings {
+  return { ...look, overlays: { ...look.overlays, grid: true, points: true, values: true } };
 }
 export function copyLook(profile: LookSettings): LookSettings {
   return {
@@ -204,59 +214,61 @@ export function createLook(id: string, reference?: LookReference): LookSettings 
     case 'samples':
       look.overlays = { ...look.overlays, contour: true, grid: true, points: true, values: true };
       break;
-    // Art looks add effects that depart from the field's values; the others above stay plain. The settings are
-    // first guesses for the user to judge (fx-re4.38).
-    case 'art-neon':
+    // Art looks add effects that depart from the field's values; the others above stay plain. They keep the
+    // scene's palette. Settings come from the user's picks on the art sheets (fx-ykwm).
+    case 'art-glow':
       look.shading = 'heatmap';
-      look.palette = signed ? 'berlin' : 'magma';
+      look.palette = reference?.palette ?? look.palette;
+      look.levels = true;
+      look.levelStyle = 'contrast';
+      look.overlays.contour = true;
+      look.bloom = true;
+      look.bloomLine = 2;
+      look.bloomField = 0.05;
+      look.bloomThreshold = 0.3;
+      look.bloomSpread = 20;
+      look.bloomTint = '#ffffff';
+      break;
+    case 'art-warm':
+      look.shading = 'heatmap';
+      look.palette = reference?.palette ?? look.palette;
+      look.relief = true;
+      look.reliefStrength = 0.25;
       look.levels = true;
       look.levelStyle = 'strength';
       look.overlays.contour = true;
       look.bloom = true;
-      look.bloomLine = 22;
-      look.bloomField = 0.15;
-      look.bloomSpread = 24;
-      look.bloomRings = 2;
-      look.brightness = 0.85;
-      look.brightnessAt = 'before';
-      break;
-    case 'art-ember':
-      look.shading = 'heatmap';
-      look.palette = signed ? 'berlin' : 'inferno';
-      look.relief = true;
-      look.bloom = true;
-      look.bloomLine = 6;
-      look.bloomField = 1.2;
-      look.bloomThreshold = 0.05;
-      look.bloomSpread = 60;
+      look.bloomLine = 1;
+      look.bloomField = 0.1;
+      look.bloomThreshold = 0.4;
+      look.bloomSpread = 15;
       look.bloomTint = '#ffb070';
-      look.brightness = 1.15;
-      look.brightnessAt = 'before';
-      look.overlays.contour = true;
       break;
-    case 'art-glass':
+    case 'art-cool':
       look.shading = 'heatmap';
-      look.palette = signed ? 'berlin' : 'cividis';
+      look.palette = reference?.palette ?? look.palette;
+      look.relief = true;
+      look.reliefStrength = 0.3;
       look.levels = true;
       look.levelStyle = 'thicker';
-      look.relief = true;
+      look.overlays.contour = true;
       look.bloom = true;
-      look.bloomLine = 4;
-      look.bloomField = 0.5;
+      look.bloomLine = 2;
+      look.bloomField = 0.05;
       look.bloomThreshold = 0.3;
-      look.bloomSpread = 120;
-      look.bloomRings = 3;
+      look.bloomSpread = 20;
       look.bloomTint = '#a8d4ff';
       break;
     case 'art-flow':
       look.shading = 'mix';
+      look.palette = reference?.palette ?? look.palette;
       look.relief = true;
       look.particles = true;
       look.bloom = true;
-      look.bloomLine = 10;
-      look.bloomField = 0.15;
-      look.bloomThreshold = 0.5;
-      look.bloomSpread = 40;
+      look.bloomLine = 2;
+      look.bloomField = 0.05;
+      look.bloomThreshold = 0.3;
+      look.bloomSpread = 20;
       look.brightness = 0.8;
       look.overlays.contour = true;
       break;

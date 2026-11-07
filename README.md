@@ -63,7 +63,9 @@ recording and recipe actions.
 The page is a full-window field with a tool strip (top left), a threshold dock (bottom left) and a tabbed
 drawer (Scene, Look, Layers, Motion, Field, X-ray). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line
 probe, Space Play/Pause, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo. Below 901 px the parts stack in page flow.
-The shell is described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
+Under Inspect, the X-ray tab shows the marching-squares Cell inspector and the point and line probes; **Record
+point** plots the point probe over simulation time, and the plot updates while recording. The shell is
+described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
@@ -239,11 +241,11 @@ scene and pauses playback. Correct the code, then resume.
 
 ## Scenes, motion and field composition
 
-Twenty-six curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
-experiments, holes, seeded random shapes, vortex, Whirlpool, Walls, Nebula, flow garden, four signed-charge
-experiments, Contour Lab and a compressed solar system. Whirlpool, Walls and Nebula show the sink, vortex,
-wall and noise blob source types. Only the Soft shapes scene was removed; all its native shape functions
-remain available.
+Twenty-seven curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
+experiments, holes, seeded random shapes, vortex, Whirlpool, Walls, Nebula, Field lines, flow garden, four
+signed-charge experiments, Contour Lab and a compressed solar system. Whirlpool, Walls and Nebula show the
+sink, vortex, wall and noise blob source types; Field lines shows two opposite wires and a dipole. Only the
+Soft shapes scene was removed; all its native shape functions remain available.
 
 Loading/resetting a scene restores its sources, time, combination, threshold policy, motion settings, palette,
 shading, layers, playback, selection and camera together. Most scenes preserve the user's sample preference.
@@ -291,21 +293,26 @@ is HDR.
 
 Scenes and Looks are independently selectable. Scenes initialize the field and recommend a Look; Keep current
 look retains appearance across scene changes. Looks configure shading, palette, color ranges, overlays and the
-Layers effects without changing sources or threshold policy. The Art group of Looks (Ember field, Soft glass,
-Source flow and others) shows off the effects; the plain Looks keep effects that depart from the field's
-values off. Layers has checkboxes for Relief, Bloom, Particles and Color scale, plus Brightness and, while
-Relief is on, Relief strength (0 to 2, default 0.25). With Bloom on, its line, field, threshold, spread and
-level ring strengths, tint and whether Brightness applies before or after bloom are settings of the Look.
-Color scale draws a bar under the dock with the colors and the numbers they stand for, scaled by Brightness
-like the picture but without Bloom's glow (a closed 0 to 2π cycle for phase, direction and complex outputs);
-it has no bar for Solid or Source colors, or for a cyclic palette with Color boost, which the view rejects.
-Source functions are grouped into Shapes, Noise, Waves and Custom JavaScript families. Sink (a heavy-tailed
-peak), Vortex (signed spiral arms that turn with scene time, down to -0.3), Wall (a rotatable capsule ridge
-that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and Noise blob (a Gaussian envelope
-modulating coherent noise that also drifts across the blob with scene time) sit under Shapes. Both stand still
-when paused. In Edit, a row of five buttons beside Add source (Charge, Sink, Vortex, Wall, Noise blob) chooses
-the type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex and ~ for a noise blob before
-the number, and a wall gets a dashed line along its length. Tracers do not yet swirl around vortex sources.
+Layers effects without changing sources or threshold policy. The Art group of Looks (Glow lines, Warm relief,
+Cool glass, Source flow; they keep the scene's palette) shows off the effects; the plain Looks keep effects
+that depart from the field's values off. Layers has checkboxes for Relief, Bloom, Particles and Color scale,
+plus Brightness and, while Relief is on, Relief strength (0 to 2, default 0.25). With Bloom on, its line,
+field, threshold, spread and level ring strengths, tint and whether Brightness applies before or after bloom
+are settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, Layers also sets
+the contour line's color (default teal #75f1d1), a Look setting in both contour modes. Color scale draws a bar
+under the dock with the colors and the numbers they stand for, scaled by Brightness like the picture but
+without Bloom's glow (a closed 0 to 2π cycle for phase, direction and complex outputs); it has no bar for
+Solid or Source colors, or for a cyclic palette with Color boost, which the view rejects. Source functions are
+grouped into Shapes, Noise, Waves and Custom JavaScript families. Sink (a heavy-tailed peak), Vortex (signed
+spiral arms that turn with scene time, down to -0.3), Wall (a rotatable capsule ridge that sways about its
+angle by 0.25 rad at 0.2 rad/s of scene time) and Noise blob (a Gaussian envelope modulating coherent noise
+that also drifts across the blob with scene time) sit under Shapes. Both stand still when paused. Wire and
+Magnetic dipole are exact sources whose value is the flux function, softened at the centre like Sink, so
+contours of the field (Levels, Threshold) are the magnetic field lines and several sources sum; a wire is -ln
+r (circles), a dipole points along its source's rotation (extremes ±1). In Edit, a row of seven buttons beside
+Add source (Charge, Sink, Vortex, Wall, Noise blob, Wire, Dipole) chooses the type the next source is added
+as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire and ↔ for a dipole before the
+number, and a wall gets a dashed line along its length. Tracers do not yet swirl around vortex sources.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope

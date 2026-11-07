@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 
+import { xrayLook } from '../looks';
 import { sameFieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
@@ -105,7 +106,7 @@ export class ValueLabelCoordinator {
       !presented ||
       !output ||
       mode.primary.kind !== 'scalar' ||
-      !mode.look.overlays.values ||
+      !(workspace.xray ? xrayLook(mode.look) : mode.look).overlays.values ||
       !this.measure ||
       raster.cssWidth <= 0 ||
       raster.cssHeight <= 0 ||

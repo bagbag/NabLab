@@ -28,6 +28,7 @@ import {
   withArtContourMode,
   withComparisonShading,
   withDiagram,
+  withXray,
   withEditedScalarPolicy,
   withEditHandles,
   withFittedCamera,
@@ -240,8 +241,12 @@ export type PresentedFieldScene = Readonly<{
 
 /** One bounded intent pump, separate from the session's sole simulation clock/publication. */
 const READOUT_WINDOW_MS = 2000;
-/** Simulated time one frame may carry, which is also the wall time it may measure: a stall slips instead of catching up. */
+/** Wall time one frame may measure: a stall slips instead of catching up. */
 const MAX_FRAME_SECONDS = 0.1;
+/** Scene time one frame may carry, so a frame stays responsive at any Speed. */
+const MAX_SCENE_SECONDS_PER_FRAME = 2;
+/** The rate reached is shown only under this share of Speed, so jitter does not flash it. */
+const REACHED_SHOWN_BELOW = 0.9;
 
 export class MainController {
   readonly document;
@@ -272,6 +277,8 @@ export class MainController {
   readonly busy = signal(false);
   /** Frames drawn per second over the last 2 s; 'idle' when none was drawn in that time. */
   readonly fps = signal<number | 'idle' | null>(null);
+  /** Scene seconds taken per real second over the last 2 s, when clearly under Speed (any cause); null otherwise. */
+  readonly reachedSpeed = signal<number | null>(null);
   readonly drawMs = signal<number | null>(null);
   readonly updateMs = signal<number | null>(null);
   readonly lastReadback = signal<Readonly<{ kind: string; milliseconds: number; time: number }> | null>(null);
@@ -334,6 +341,8 @@ export class MainController {
   private readonly commands = new FieldCommandQueue();
   /** Simulated time owed to the scene: playing adds each frame's share, Step adds 1/60 s, and an advance takes all of it. */
   private pendingSeconds = 0;
+  /** Scene seconds each advance took, stamped with the frame that took them; the window behind `reachedSpeed`. */
+  private recentAdvances: { at: number; seconds: number }[] = [];
   private draining = false;
   private disposed = false;
   private terminalError: Error | undefined;
@@ -1565,13 +1574,24 @@ export class MainController {
       this.lastFrame === undefined
         ? 0
         : Math.max(0, Math.min(MAX_FRAME_SECONDS, (now - this.lastFrame) / 1000));
+    // A stall (resumed tab, long compile) is bounded, not reported: it leaves the rate window empty.
+    if (this.lastFrame !== undefined && now - this.lastFrame >= MAX_FRAME_SECONDS * 1000) {
+      this.recentAdvances.length = 0;
+    }
     this.lastFrame = now;
     const workspace = this.workspace.value;
     if (workspace.playback.playing && workspace.experiments.active === 'living' && this.available.value) {
+      // A pass still running (a compile, a readback) lets at most MAX_FRAME_SECONDS of wall time pile up, so a
+      // stall slips instead of landing as one long advance.
       this.pendingSeconds = Math.min(
-        MAX_FRAME_SECONDS,
+        MAX_SCENE_SECONDS_PER_FRAME,
+        MAX_FRAME_SECONDS * workspace.playback.speed,
         this.pendingSeconds + elapsed * workspace.playback.speed,
       );
+      this.reachedSpeed.value = this.measureReachedSpeed(now, workspace.playback.speed);
+    } else {
+      this.recentAdvances.length = 0;
+      this.reachedSpeed.value = null;
     }
     if (
       this.recentFrames.length &&
@@ -1581,6 +1601,22 @@ export class MainController {
       this.fps.value = 'idle';
     }
     return this.drain();
+  }
+  /** Scene seconds taken per real second over the readout window, when that is clearly under Speed. */
+  private measureReachedSpeed(now: number, speed: number): number | null {
+    while (this.recentAdvances.length && this.recentAdvances[0].at < now - READOUT_WINDOW_MS) {
+      this.recentAdvances.shift();
+    }
+    const first = this.recentAdvances[0],
+      last = this.recentAdvances[this.recentAdvances.length - 1];
+    if (!first || last.at - first.at < READOUT_WINDOW_MS / 2) {
+      return null;
+    }
+    // The first advance covers time before the window, as in the FPS count.
+    const rate =
+      (this.recentAdvances.reduce((sum, advance) => sum + advance.seconds, 0) - first.seconds) /
+      ((last.at - first.at) / 1000);
+    return rate < speed * REACHED_SHOWN_BELOW ? rate : null;
   }
   private accept(
     result: FieldSessionCommit,
@@ -2012,6 +2048,7 @@ export class MainController {
       if (this.pendingSeconds > 0) {
         const seconds = this.pendingSeconds;
         this.pendingSeconds = 0;
+        this.recentAdvances.push({ at: this.lastFrame ?? 0, seconds });
         const result = await this.session.advance(seconds);
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
@@ -2164,12 +2201,17 @@ export class MainController {
         return;
       case 'playing':
         this.pendingSeconds = 0;
+        this.recentAdvances.length = 0;
         this.updateWorkspace(withPlaying(w, intent.value));
         return;
       case 'step':
-        this.pendingSeconds = Math.min(MAX_FRAME_SECONDS, this.pendingSeconds + 1 / fixedStepsPerSecond);
+        this.pendingSeconds = Math.min(
+          MAX_SCENE_SECONDS_PER_FRAME,
+          this.pendingSeconds + 1 / fixedStepsPerSecond,
+        );
         return;
       case 'speed':
+        this.recentAdvances.length = 0;
         this.updateWorkspace(withSpeed(w, intent.value));
         return;
       case 'tool':
@@ -2208,6 +2250,9 @@ export class MainController {
         return;
       case 'diagram':
         this.updateWorkspace(withDiagram(w, intent.value));
+        return;
+      case 'xray':
+        this.updateWorkspace(withXray(w, intent.value));
         return;
       case 'brush':
         this.updateWorkspace(withBrushValue(w, intent.value));

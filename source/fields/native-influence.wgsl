@@ -214,6 +214,14 @@ fn ni_wall(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
   let d = p-axis*clamp(dot(p,axis),-2.2,2.2);
   return exp(-dot(d,d)/0.1225);
 }
+// Flux function of a wire: 1 - ln(r/eps) softened as r^2+eps^2, eps^2 = 0.12. Keep in step with field.ts.
+fn ni_wire(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
+  return 1.0-0.5*log(1.0+dot(p,p)/0.12);
+}
+// Flux function of a 2D dipole, m along local +x, extremes +-1 at (0, +-eps). Keep in step with field.ts.
+fn ni_dipole(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
+  return 2.0*sqrt(0.12)*p.y/(dot(p,p)+0.12);
+}
 fn ni_noiseBlob(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
   let envelope = exp(-dot(p,p));
   if (envelope == 0.0) { return 0.0; }

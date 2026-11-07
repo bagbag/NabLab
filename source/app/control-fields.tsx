@@ -139,6 +139,8 @@ export type NumericProps = Readonly<{
   slider?: boolean;
   /** The slider steps through powers of two (min and max are powers of two); typing still takes any value. */
   powersOfTwo?: boolean;
+  /** Text after the value, for what the control's setting did not reach. */
+  note?: string;
 }>;
 export function Numeric({
   label,
@@ -150,6 +152,7 @@ export function Numeric({
   disabled = false,
   slider = false,
   powersOfTwo = false,
+  note,
 }: NumericProps) {
   const activeDraft = useSignal<string | null>(null);
   const activeSliderDraft = useSignal<number | null>(null);
@@ -162,6 +165,7 @@ export function Numeric({
       <label class='mc-number-label'>
         <span>
           {label} <output>{integer ? String(value) : formatSampleValue(value)}</output>
+          {note && ` ${note}`}
         </span>
         <input
           class='mc-number-input'

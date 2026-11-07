@@ -10,6 +10,7 @@ import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import {
   bloomSettings,
+  contourColorDefault,
   coloredLevelsApply,
   copyFlowAppearance,
   copyLook,
@@ -67,6 +68,8 @@ export type FieldViewRequest = Readonly<{
   analyticDisplay: FieldAnalyticDisplay;
   /** How art draws the threshold line; absent means Field contours. */
   contourMode?: ArtContourMode;
+  /** X-ray: draw the real marching squares threshold line too, whatever the contour mode or Look. */
+  xray?: true;
   look: LookSettings;
   scalarPolicy?: Pick<ScalarOutputPolicy, 'output' | 'threshold' | 'bounds' | 'ambiguity'>;
   /** Resolved by the existing policy/summary owner, independently of threshold bounds. */
@@ -381,7 +384,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     24,
   );
   f.set([16 / 255, 23 / 255, 37 / 255, 1], 28);
-  f.set([117 / 255, 241 / 255, 209 / 255, 1], 32);
+  const contourColor = look.contourColor ?? contourColorDefault;
+  f.set([1, 3, 5].map((at) => parseInt(contourColor.slice(at, at + 2), 16) / 255).concat(1), 32);
   // Node index to world.
   const { i0, j0, h } = root.lattice;
   f.set([h, 0, i0 * h, 0, 0, h, j0 * h, 0].map(float), 36);
@@ -452,7 +456,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     sampling: sampleConfig(displayRef),
     numericSampling: sampleConfig(numericRef),
     // Field contours are drawn by art itself, across the whole window.
-    contour: look.overlays.contour && marchingSquares,
+    contour: (look.overlays.contour && marchingSquares) || (request.xray === true && policy !== undefined),
     mode,
     look,
     flow,

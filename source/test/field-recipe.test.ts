@@ -1,10 +1,10 @@
 import { expect, test } from 'vite-plus/test';
 
-import { createLook } from '../looks';
+import { createLook, lookPresets } from '../looks';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
-import { defaultMainWorkspace } from '../model/field-workspace';
+import { defaultMainWorkspace, withLookSettings } from '../model/field-workspace';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
 import { createScene } from '../scenes';
@@ -148,4 +148,19 @@ test('a recipe saved before Auto remembered loads its averaging as attack, with 
     expect(policy).not.toHaveProperty('averagingSeconds');
   }
   expect(decodeExplorerRecipe(JSON.stringify(wire)).kind).toBe('field-v2');
+});
+
+test('a recipe naming a removed preset loads as a Custom look with its settings intact', () => {
+  const { document, workspace } = fixture();
+  const look = {
+    ...createLook('recommended', createScene('ring', 51)),
+    bloom: true,
+    bloomLine: 22,
+    bloomTint: '#ff00aa',
+  };
+  const saved = encodeFieldRecipe(document, withLookSettings(workspace, 'living', look, 'art-neon'));
+  const loaded = decodeFieldRecipe(saved).workspace.modes.living;
+  expect(lookPresets.some((preset) => preset.id === loaded.lookId)).toBe(false);
+  expect(loaded.lookId).toBe('art-neon');
+  expect(loaded.look).toMatchObject({ bloom: true, bloomLine: 22, bloomTint: '#ff00aa' });
 });

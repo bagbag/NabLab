@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 
-import type { MainWorkspace } from '../model/field-workspace';
+import { type MainWorkspace, speedRange } from '../model/field-workspace';
 import { viewZoomRange } from '../model/view-transform';
 import { button, check, Numeric } from './control-fields';
 import { toolShortcuts } from './explorer-hotkeys';
@@ -10,6 +10,8 @@ export type ToolStripProps = Readonly<{
   workspace: MainWorkspace;
   onIntent: MainControlsCallback;
   busy?: boolean;
+  /** Scene seconds taken per real second when clearly under Speed, whatever the cause. */
+  reachedSpeed?: number | null;
   toolAvailability?: (tool: MainWorkspace['tool']) => string | null;
   /** The history group, rendered last in the strip. */
   children?: ComponentChildren;
@@ -32,6 +34,7 @@ export function ToolStrip({
   workspace: w,
   onIntent: emit,
   busy = false,
+  reachedSpeed = null,
   toolAvailability,
   children,
 }: ToolStripProps) {
@@ -80,8 +83,9 @@ export function ToolStrip({
           <Numeric
             label='Speed'
             value={w.playback.speed}
-            min={0.1}
-            max={3}
+            min={speedRange.min}
+            max={speedRange.max}
+            note={reachedSpeed === null ? undefined : `(reaching ${Math.round(reachedSpeed)}×)`}
             disabled={busy || mode === 'painted'}
             change={(value) => emit({ kind: 'speed', value })}
           />

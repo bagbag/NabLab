@@ -72,22 +72,26 @@ path still describes the code until each step lands.
   a tool strip with a title card at the top left, a dock at the bottom left and the tabbed drawer. Below 901
   px the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode, scene, seed, Look
   preset, recipes), Look, Layers, Motion, Field (analysis, output, threshold policy, and the Sources list
-  under the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then Engine). An inactive
-  tab is hidden, not unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its
-  tab forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the
-  dock holds Threshold with Auto level and the diagnostics line. `MainExplorer` (`app/main-explorer.tsx`)
-  composes it; each control has one owner file in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx`
-  (`ThresholdDock`, `DiagnosticsReadout`), `scene-look-controls.tsx`, `look-panel.tsx`, `layers-panel.tsx`,
-  `motion-panel.tsx`, `field-panel.tsx`, with the shared form fields in `control-fields.tsx`, the intent
-  contract and `panelModel` in `main-controls.ts`, the stage in `canvas-stage.tsx` (`CanvasStage`, gesture
-  state in `spatial-canvas-gesture.ts`) and the Sources list in `sources.tsx`. Hotkeys (one table,
-  `toolShortcuts`, and the listener, `useExplorerHotkeys`, in `app/explorer-hotkeys.ts`): H Pan, E Edit, I
-  Inspect, P Point probe, L Line probe, F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo
-  and redo; they ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also
-  yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused
-  control, focus moves to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads
-  and Undo/Redo. Controls for engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not
-  disabled.
+  under the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then the X-ray toggle,
+  Field analytics and Engine). The X-ray toggle (`xray?: true` on the workspace, saved with the recipe) lays
+  the analysis grid, point classes, sample values (`xrayLook` in `looks.ts`) and the real marching squares
+  threshold line (the view request's `xray`) over any Look on scalar views, leaving the Look unchanged. Field
+  analytics (`app/xray-panels.tsx`) charts the 64-bin statistics histogram, captured with the controls on
+  every copy, in log counts with the threshold marked (fx-6o0). An inactive tab is hidden, not unmounted, so
+  property gestures and drafts survive. Choosing Edit or Inspect brings its tab forward. The strip holds the
+  tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock holds Threshold with Auto
+  level and the diagnostics line. `MainExplorer` (`app/main-explorer.tsx`) composes it; each control has one
+  owner file in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx` (`ThresholdDock`,
+  `DiagnosticsReadout`), `scene-look-controls.tsx`, `look-panel.tsx`, `layers-panel.tsx`, `motion-panel.tsx`,
+  `field-panel.tsx`, with the shared form fields in `control-fields.tsx`, the intent contract and `panelModel`
+  in `main-controls.ts`, the stage in `canvas-stage.tsx` (`CanvasStage`, gesture state in
+  `spatial-canvas-gesture.ts`) and the Sources list in `sources.tsx`. Hotkeys (one table, `toolShortcuts`, and
+  the listener, `useExplorerHotkeys`, in `app/explorer-hotkeys.ts`): H Pan, E Edit, I Inspect, P Point probe,
+  L Line probe, F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo; they ignore
+  key repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a focused
+  button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves
+  to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo.
+  Controls for engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned
   Grid mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes,
@@ -149,17 +153,17 @@ path still describes the code until each step lands.
 - <a id="relief-and-bloom"></a>**Relief and bloom** (design intent, validation-pending). Both are optional
   Look booleans, absent means off, so saved files stay valid. Bloom's settings are per view in the Look and
   presets set them: line strength, field strength, threshold, spread, tint and level ring strength (fx-re4.14,
-  fx-urk4). They start at today's values and the user judges them under fx-re4.35. Relief multiplies color in
-  `field_art_fragment` by the angle between the surface and a light at the upper left (shade 0.35 to 1.5, not
-  squared, so steep fields change smoothly around a disc), the surface height being the value over the color
-  range times the Look's `reliefStrength` (0 to 2, absent 0.25), so neither zoom nor field scale moves it;
-  `reliefApplies` limits it to Color heatmap and Source colors, where color reads as height. Bloom reads scene
-  alpha as line emission, set by field lines and Marching squares alike, and adds a share of bright color
-  only, since a lift of dark color in linear shows as a veil. Its chain is half resolution with a level count
-  from the Bloom spread setting in CSS px (default 30), so the size holds at any device pixel ratio. Compose
-  screens it over the scene, which cannot pass 1, so there is no tone map and color bloom does not reach stays
-  exact. Source flow stays the only art preset with particles until the full preset pass (fx-sbkz), with
-  bloom line 2, field 0.05, threshold 0.3, spread 20 (fx-b3j2).
+  fx-urk4). Bloom starts at the user's sheet picks, 2 / 0.05 / 0.3 / 20 (fx-ykwm), and the user judges them
+  under fx-re4.35. Relief multiplies color in `field_art_fragment` by the angle between the surface and a
+  light at the upper left (shade 0.35 to 1.5, not squared, so steep fields change smoothly around a disc), the
+  surface height being the value over the color range times the Look's `reliefStrength` (0 to 2, absent 0.25),
+  so neither zoom nor field scale moves it; `reliefApplies` limits it to Color heatmap and Source colors,
+  where color reads as height. Bloom reads scene alpha as line emission, set by field lines and Marching
+  squares alike, and adds a share of bright color only, since a lift of dark color in linear shows as a veil.
+  Its chain is half resolution with a level count from the Bloom spread setting in CSS px (default 20), so the
+  size holds at any device pixel ratio. Compose screens it over the scene, which cannot pass 1, so there is no
+  tone map and color bloom does not reach stays exact. Source flow stays the only art preset with particles
+  until the full preset pass (fx-sbkz), with bloom line 2, field 0.05, threshold 0.3, spread 20 (fx-b3j2).
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover the analysis grid, so they reach the window edges when the grid follows the view.
@@ -169,20 +173,23 @@ path still describes the code until each step lands.
   idle (fx-5b7h); X-ray's Render row, under the heading Frame, is the latest drawn frame's draw time.
   Smoothness passes on frames drawn at the display rate, read at full window; heavy Looks that can't hold it
   there are reported, not failed (fx-wsrh). Every frame advances the simulation by its elapsed time, so
-  playing draws at the display rate at any speed. Load, Chromium only: the p95 interval between
-  `onSubmittedWorkDone` resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even
-  an empty submit reads about 100 ms and pass timestamps are unreliable (small passes read zero, values arrive
-  a submission late on a neighbouring pass, render spans don't follow the work): Firefox requests no
-  timestamps (fx-4sy) and presented frames are its only measure. Firefox 160 behaves the same (fx-6i5.13); a
-  later one gets rechecked (fx-6i5.14). The context reports why timing is off (`timestampsWithheld`: Firefox's
-  are unreliable, else the adapter lacks `timestamp-query`), and X-ray says which: 'GPU timestamps unreliable
-  in Firefox (zeros, stale or neighbouring values), so none are shown', or 'GPU timestamps unavailable here'
-  (fx-tiv0). X-ray heads Total and the update stages 'Update time' and Render 'Frame' (fx-3qpd). CPU stage
-  times rest on `performance.now()`, which the dev and preview servers sharpen by cross-origin isolation
-  (Firefox 1 ms to 0.02 ms, Chromium 0.1 ms to 0.005 ms); a host without those headers falls back to the
-  coarse clock. Firefox frame timing is read by hand, never through Playwright: driven by it the frame
-  callback read 60 Hz and Vortex flipped between 40 and 60 FPS, while run by hand it read 120 Hz and held 60
-  (fx-c9ab). The flip was the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz clock; `takeFixedSteps`
+  playing draws at the display rate at any speed up to 100 (measured, fx-os8a, in both browser projects on the
+  droplets, flow-garden, nebula, whirlpool and waves scenes at Speed 1, 30 and 100: frame intervals were the
+  same at all three; Speed 100 owes 100 fixed steps a frame at 60 Hz, and the cap never bound, so a frame at
+  the cap's 120 steps was not measured). Load, Chromium only: the p95 interval between `onSubmittedWorkDone`
+  resolutions at or under 18 ms, plus GPU timestamp spans for headroom. In Firefox even an empty submit reads
+  about 100 ms and pass timestamps are unreliable (small passes read zero, values arrive a submission late on
+  a neighbouring pass, render spans don't follow the work): Firefox requests no timestamps (fx-4sy) and
+  presented frames are its only measure. Firefox 160 behaves the same (fx-6i5.13); a later one gets rechecked
+  (fx-6i5.14). The context reports why timing is off (`timestampsWithheld`: Firefox's are unreliable, else the
+  adapter lacks `timestamp-query`), and X-ray says which: 'GPU timestamps unreliable in Firefox (zeros, stale
+  or neighbouring values), so none are shown', or 'GPU timestamps unavailable here' (fx-tiv0). X-ray heads
+  Total and the update stages 'Update time' and Render 'Frame' (fx-3qpd). CPU stage times rest on
+  `performance.now()`, which the dev and preview servers sharpen by cross-origin isolation (Firefox 1 ms to
+  0.02 ms, Chromium 0.1 ms to 0.005 ms); a host without those headers falls back to the coarse clock. Firefox
+  frame timing is read by hand, never through Playwright: driven by it the frame callback read 60 Hz and
+  Vortex flipped between 40 and 60 FPS, while run by hand it read 120 Hz and held 60 (fx-c9ab). The flip was
+  the tick counter landing 0, 2, 1 ticks per frame on a 60 Hz clock; `takeFixedSteps`
   (`runtime/fixed-steps.ts`) counts a step falling due within 0.05 of a frame on that frame, and Flow,
   particles and recording use it. The pref `layout.frame_rate: 120` runs Playwright's Firefox at 120 Hz on a
   timer, not the display's clock, with 60 pointer moves a second against 30 by default. Images stay automated.
@@ -205,9 +212,9 @@ path still describes the code until each step lands.
   lifetime, colour and glow are settings in the Look per view, set by presets; tracer seed and substeps go
   (fx-w48). By default true speed on flows, even on slopes, and glow off. A start setting offers random,
   sources, a point tool and a line tool; a scene without sources falls back to random (fx-cik). Exact paths on
-  flows and slopes are decided once velocity ribbons exist and their frame cost is measured (fx-22q).
-  Rulings of 2026-11-07: Follow gains a fall mode (fx-raku): ribbons keep a velocity and accelerate along the
-  slope by a strength setting, stepped symplectically so orbits keep their energy, on their own fixed slices
+  flows and slopes are decided once velocity ribbons exist and their frame cost is measured (fx-22q). Rulings
+  of 2026-11-07: Follow gains a fall mode (fx-raku): ribbons keep a velocity and accelerate along the slope by
+  a strength setting, stepped symplectically so orbits keep their energy, on their own fixed slices
   ([scene clock](#scene-clock)). Groups can sum their Flows' velocities as scalar groups sum values, and
   ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9). The swirl setting reaches a 90°
   turn, so particles can follow contours (fx-pcu.2).
@@ -220,18 +227,73 @@ path still describes the code until each step lands.
   sources, time and camera stay shared. A new view copies the selected one with the other contour mode, so it
   differs at once; removing a view discards its settings (fx-46o). Views with the same grid share one
   computation, and different thresholds need no extra field work; different densities compute once per
-  distinct grid. Built today, until that lands: Compare adds a second surface, B, beside the primary, A, each
-  with its own renderer, binding and contour mode (`app/split-view.tsx`); B opens with A's shading and the
-  other contour mode, so the first picture differs by that alone. Sources, simulation time, camera and Look
-  stay linked, so a pan or zoom moves both; per-view sample settings affect analysis and rendering only, not
-  separate simulations. The layout (Split, A or B) is explorer view state, not in history or the recipe. F
-  flips A and B full window in place and takes Split to A; X-ray has the way back to Split. In Split the grid
-  ends at the open panel's left edge, so neither surface applies `insetRight`; one full-window side keeps the
-  Zoom 1 rule. Below 901 px Split stacks (up to 800 px) or sits two-up in flow. The side a full-window layout
-  hides keeps its attachment and sits unseen at full-window size, and the session skips it
-  (`set-view-visible`, checked in `planView`), so it costs no GPU time and a flip needs no resize; showing it
-  draws at once, paused or not. Its last presented scene stays stale until then. While GPU profiling is on,
-  each side shows its own GPU total.
+  distinct grid. <a id="view-shape"></a>Shape (design fx-dom.2, for fx-3ti). Open, as questions blocking
+  fx-3ti: what a scene load does to the views (fx-042zc; today it drops B), whether an All edit of a
+  threshold, range bound or fixed colour bound reaches views showing another output (fx-94gme), and whether a
+  view remembers its threshold per output (fx-fztbj; the shape below assumes one policy per view), what
+  turning Compare off does with B or All selected (fx-qnfzl), and whether one view's density edit ends a
+  scene's density for every view (fx-wlm0i; the shape below assumes it does):
+  - _What a view is._ Each mode's `primary` and `comparison` become `views`, an ordered list of at least one
+    view: `{ id, binding, look, lookId, samples, fixedGrid? }`. `binding` is today's `ViewBinding` (output
+    plus that family's appearance); a scalar binding also carries its contour mode and its threshold policy
+    (today's `ScalarOutputPolicy` without `output`, since the binding names it), so a threshold can only
+    belong to the output it was set on and velocity or phase views have none. `shadingOverride` goes: B's
+    shading is B's Look. Art presets, contour colour and every later Look key follow the Look into the view.
+    Letters come from position; `id` is a small whole number, unique in its mode, saved, and a new view takes
+    the largest plus one, so runtime state (canvas, renderer, particles, Auto memory, presented scene) stays
+    with its view when an earlier view is removed. Views stay per mode, because their outputs validate inside
+    that mode's branch; the mode keeps the inspected cell as `{ view, cell }`.
+  - _What stays shared._ The document (sources, and for grid scenes the simulation's resolution, medium,
+    emitters and solver state), the scene clock, playback, camera, tool, selection, `keepCurrentLook` and
+    probe geometry. A view's density is only its analysis grid; a simulation steps once per frame whatever
+    views read it. `analysisPresetOverride` stays workspace-wide: while a scene sets it, it wins over every
+    view's density, and editing any density clears it, as today. `preferredAnalysisSamples`, `fixedGrid` and
+    `scalarPolicies` leave the workspace.
+  - _Clicks._ A tool acts on the canvas clicked (fx-6h9: the page owns clicks). A probe stores the view it was
+    placed on instead of an output and reads that view's current output on that view's grid; every view draws
+    its geometry. The inspected cell likewise stores the view id and the cell in that view's grid. So every
+    probed or inspected output is one a view shows, and none needs a grid of its own; a probe follows its view
+    when that view changes output, and removing a view drops the probes and inspected cell on it. Value
+    labels, source markers and orbit paths draw on every view from its own presented scene.
+  - _Selector and F._ Which entry is selected and which view is full window are explorer state, never saved or
+    in history, like today's layout. Edits carry a target, a view id or All. Under All an edit applies only
+    what changed to each view it applies to (a Look edit sends the changed keys, never the whole Look; a
+    threshold-policy edit applies over each view's own shown policy, so unticking Auto freezes each view at
+    its own range); a preset pick replaces each view's Look; a control shows the first view it applies to. F
+    shows the selected view full window (A under All), then cycles, and the selector follows it; X-ray keeps
+    the way back to the grid. Opening a recipe starts at A in the grid. Picking an output gives that view the
+    family's default binding, keeping its contour mode when it stays scalar. Add copies the selected view (A
+    under All) with a fresh id and the other contour mode and selects it; Remove discards the selected view
+    and is unavailable with one view or under All. With one view the selector is hidden. None of this is in
+    Undo, as view settings are not today.
+  - _Session._ `FieldSurfaceId` becomes the view id; the page mounts a canvas per view of the active mode and
+    attaches and detaches it. Visible views group by grid (effective density, fixed); each group gets one
+    `analysisLattice` over its views' rasters and one evaluation per output it shows, and the 2 million cell
+    budget holds per grid. A commit publishes each output once per grid, keyed by (grid, output); probes and
+    inspection look theirs up through their view's grid. Threshold, Auto memory and contour segments are per
+    view, keyed by (mode, view id, output): ids repeat across modes, whose Auto state stays dormant across a
+    mode switch as today, and a view that changes output starts that output's Auto fresh instead of inheriting
+    a same-unit range. The 64 by 64 statistics grid stays per output and is shared. Value labels read their
+    view's session grid instead of building one from A's raster.
+  - _Recipes._ Format stays version 2; decode rewrites older workspaces, as `migrateAutoTimes` does. A (id 0)
+    gets `primary`, the mode's Look and `lookId`, its output's policy, and the global density and Fix grid; B
+    (id 1), when present, gets `comparison`, the same Look with `shadingOverride` as its shading (id `custom`
+    when that differs), its output's policy and the same grid. Policies for outputs no view shows are dropped.
+    An inspected cell or probe maps to the first view showing its output, else it is dropped. Version 1
+    imports build one view.
+  - _Built today_, until that lands: Compare adds a second surface, B, beside the primary, A, each with its
+    own renderer, binding and contour mode (`app/split-view.tsx`); B opens with A's shading and the other
+    contour mode, so the first picture differs by that alone. Sources, simulation time, camera and Look stay
+    linked, so a pan or zoom moves both. Threshold policy is per output and density and Fix grid are global,
+    so both sides share them, and one analysis grid spans both. Probes, value labels, source markers and orbit
+    paths work on A only; cell inspection works on either. The layout (Split, A or B) is explorer view state,
+    not in history or the recipe. F flips A and B full window in place and takes Split to A; X-ray has the way
+    back to Split. In Split the grid ends at the open panel's left edge, so neither surface applies
+    `insetRight`; one full-window side keeps the Zoom 1 rule. Below 901 px Split stacks (up to 800 px) or sits
+    two-up in flow. The side a full-window layout hides keeps its attachment and sits unseen at full-window
+    size, and the session skips it (`set-view-visible`, checked in `planView`), so it costs no GPU time and a
+    flip needs no resize; showing it draws at once, paused or not. Its last presented scene stays stale until
+    then. While GPU profiling is on, each side shows its own GPU total.
 - <a id="color"></a>**Color.** Field values stay Float32; composition is float16 with continuous palettes,
   mixed in linear: Oklab differs by under half a byte between adjacent entries of every palette, so it adds
   nothing. Dithering is fixed per pixel at the output stage only, leaving scalar data, classification and
@@ -242,8 +304,8 @@ path still describes the code until each step lands.
   versions on a real display under `fx-re4.39`, which decides (fx-v2dn). Contour line colour is a Look
   setting presets can set, with its picker beside the Contour toggle until the GUI revision round places it
   (fx-0gva). Picking an art preset brings back the scene's palette (fx-y87i). A saved scene naming a look
-  that no longer exists opens as a Custom look with its settings intact; a changed preset gets a fresh id
-  rather than reusing an old one (fx-tc2j).
+  that no longer exists opens as a Custom look with its settings intact; Cool glass gets a fresh id rather
+  than reusing the removed Soft glass id (fx-tc2j).
 - <a id="output"></a>**Output** is capability-based: maximum quality the browser and display allow. SDR and
   HDR are both supported and selectable (fx-16o). `fx-81d` starts once the frame loop lands, ahead of the
   proof, with a plain SDR/HDR switch defaulting to SDR so judging stays on normal output (user, 2026-11-07);
@@ -359,11 +421,12 @@ adapter passes it to the existing hash owner in `field.ts`. No second registry o
 export cannot discard a differing motion key.
 
 Preserve the complete existing `LookSettings`, source colors/mixes, scalar wave phase/coherence, camera,
-overlays and comparison. Each mode retains its Look, primary/comparison bindings and inspected cell. What a
-comparison view shares and owns is under [Comparison](#comparison); threshold and range policy move to the
-view with it (fx-n6c), and separate outputs cannot borrow summaries or thresholds. Family-specific appearance
-belongs to the existing Look owner. The global preferred analysis size remains independent of paint-data and
-solver layouts; preserve painted resizing as an explicit Paint grid size edit.
+overlays and comparison. Each mode retains its views and inspected cell ([view shape](#view-shape); until
+fx-3ti lands, its Look, primary/comparison bindings and inspected cell). What a view shares and owns is under
+[Comparison](#comparison); threshold and range policy move to the view with it (fx-n6c), and separate outputs
+cannot borrow summaries or thresholds. Family-specific appearance belongs to the existing Look owner. Each
+view's analysis density (until fx-3ti, the global preferred analysis size) remains independent of paint-data
+and solver layouts; preserve painted resizing as an explicit Paint grid size edit.
 
 Catalog provenance distinguishes a preset id/seed from an authored/imported experiment; valid v1 files have no
 inferred preset. Retain an immutable authored baseline on successful creation/load, sharing unchanged data.
@@ -387,12 +450,15 @@ describe the verified headed path. Concrete layouts/packing stay with their exis
 WebGL2 backend. The project board owns activation and outstanding evidence.
 
 `runtime/field-plan.ts` owns the new main's mixed scalar/vector/complex instructions, document lowering and
-plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all 21 scalar
+plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all 23 scalar
 influences without native CPU samples. Shared `fields/native-influence.ts` owns wave membership and clock
 preparation: preserve raw scene time and wrap the four wave phases and the vortex phase (both read the wrapped
 clock; only the waves feed wave-phase views) before Float32 upload. Source types sink, vortex, wall and noise
 blob are native influences with CPU oracles in `field.ts`, selected through the ordinary shape control; vortex
-is signed (output bounds -0.3 to 1) and is not a velocity field. A five-way type picker beside Add source
+is signed (output bounds -0.3 to 1) and is not a velocity field. Wire and dipole (fx-aurof, ruling fx-vcui) are
+native influences whose value is the flux function softened with ε² = 0.12 (wire `1 - ln(r/ε)`, unbounded below;
+dipole `2ε·y/(r²+ε²)` along the local +x axis, ±1), exact sources rather than grid; their contours are field
+lines. A seven-way type picker beside Add source
 picks the new source's type (default charge, not saved); markers show ↓ sink, ↻ vortex, ~ noise before their
 number and a dashed line along a wall; walls sway by 0.25·sin(0.2t) rad and noise drifts at (0.3, 0.17) cells
 per second of scene time, all walls in phase; the Whirlpool, Walls and Nebula scenes come from the prototype
@@ -440,7 +506,7 @@ probes keep the last reading until its replacement lands, clearing only when pos
 (fx-20jg). Sustained presentation and enabled-layer costs remain tracked on the project board.
 
 The scalar-only WebGPU adapter/compiler and the older GL preview are deleted; the active mixed-field parity
-tests retain all 21 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
+tests retain all 23 native formulas and realistic wave-clock packing coverage. Shared numeric formulas remain
 intact; historical release records remain while their standalone artifacts are retired.
 
 `model/field-generation.ts` owns the shared session/document/update identity and equality rule. Probe
@@ -514,32 +580,37 @@ A custom-code failure must not replace the execution owner or canvas.
 main thread is the frame. It runs one bounded pass (each stage of the command queue at most once, so a slow
 custom source cannot starve the draw), then draws once and only if something changed; commands no longer draw
 (fx-a7ev). Built (fx-sqi.1): the simulation steps once per frame by the elapsed simulated time that frame owes
-(wall time times speed, at most 0.1 s), Step adds 1/60 simulation second, and an update count replaces the
-tick number. Flow tracers, particles and recording count owed fixed steps of simulated time through
-`runtime/fixed-steps.ts`, so trails and recording history don't follow the refresh rate (fx-1nyb; how
-slowed-down particles move is open, fx-fzds). Recording appends a sample only when an advance takes a fixed
-step; an edit, replacement or workspace change that alters the field records a sample flagged
-`fixedStep: false`, which replaces the latest point with its own true time. Every layer, handle and orbit path
-shows the frame's own state, and Pause freezes the picture where it is (fx-5cby). No limit on unfinished
-frames: both browsers pace the main thread's callback when the GPU falls behind; a limit, counting frames from
-3, goes in only if play shows lag growing (fx-5du6). Values read back from the GPU, sample-value text, probes
-and cells, show the latest finished read, and nothing waits for them (fx-js2f). Pan comes first in the build
-and the user plays it in Firefox before the rest.
+(capped wall time, at most 0.1 s, times Speed, at most 2 scene seconds; fx-os8a), Step adds 1/60 simulation
+second, and an update count replaces the tick number. Flow tracers, particles and recording count owed fixed
+steps of simulated time through `runtime/fixed-steps.ts` with no cap of their own, so trails and recording
+history don't follow the refresh rate (fx-1nyb; how slowed-down particles move is open, fx-fzds). Recording
+appends a sample only when an advance takes a fixed step; an edit, replacement or workspace change that alters
+the field records a sample flagged `fixedStep: false`, which replaces the latest point with its own true time.
+Every layer, handle and orbit path shows the frame's own state, and Pause freezes the picture where it is
+(fx-5cby). No limit on unfinished frames: both browsers pace the main thread's callback when the GPU falls
+behind; a limit, counting frames from 3, goes in only if play shows lag growing (fx-5du6). Values read back
+from the GPU, sample-value text, probes and cells, show the latest finished read, and nothing waits for them
+(fx-js2f). Pan comes first in the build and the user plays it in Firefox before the rest.
 
-<a id="scene-clock"></a>**One scene clock** (rulings of 2026-11-07, not built). Exact fields stay per frame
-(fx-1nyb). Each grid solver and falling ribbons step in their own fixed slices, sized by their equation and
-re-sized only at edits, so results don't vary frame to frame; all advance the same scene time (fx-yino). Speed
-reaches about 100×; the per-part step caps (`maxStepsPerDraw`, `maxFlowSteps`) give way to one cap on scene
-time per frame for responsiveness, and Speed shows the rate actually reached when the cap binds (fx-9o26,
-fixing fx-os8a). Fast-forward is tap for burst, hold to boost (fx-2k31): the boost starts at press; a release
-before the hold threshold continues as a timed burst, a release after it stops. Threshold and burst duration
-are browser-kept app settings under their own name, like `display.ts`. The boost drives the one Speed control
-and is never saved; blur releases it and dragging Speed ends it. Its button placement goes to the GUI
-revision round.
+<a id="scene-clock"></a>**One scene clock** (rulings of 2026-11-07; the frame cap, the end of the part step
+caps and the Speed range are built, fx-os8a; the grid slices are not). Exact fields stay per frame (fx-1nyb).
+Each grid solver and falling ribbons step in their own fixed slices, sized by their equation and re-sized only
+at edits, so results don't vary frame to frame; all advance the same scene time (fx-yino). Speed reaches about
+100×; the per-part step caps (`maxStepsPerDraw`, `maxFlowSteps`) give way to one cap on scene time per frame
+for responsiveness, and Speed shows the rate actually reached when the cap binds (fx-9o26, fixing fx-os8a).
+Built: the cap is 2 scene seconds a frame, which reaches 100× down to 50 frames per second. Frames that arrive
+while a pass runs add at most 0.1 s of wall time, so a stall slips. Particles, which live at most 160 steps,
+drop a backlog past that. Speed is a number field from 0.1 to 100 that reads "(reaching N×)" beside its value
+when the scene time taken per real second over the last 2 s is under 90% of it. A stall clears that window, so
+it reads as nothing, and the readout never shows below 10 frames per second. Fast-forward is tap for burst,
+hold to boost (fx-2k31): the boost starts at press; a release before the hold threshold continues as a timed
+burst, a release after it stops. Threshold and burst duration are browser-kept app settings under their own
+name, like `display.ts`. The boost drives the one Speed control and is never saved; blur releases it and
+dragging Speed ends it. Its button placement goes to the GUI revision round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
-without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable freezes local
-evolving state, while global analytic time continues. Views never double-step shared producers.
+without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable
+freezes local evolving state, while global analytic time continues. Views never double-step shared producers.
 
 Solver resolution and physical domain size are separate. Offer explicit Refine (fixed domain, finer cells;
 default) and Expand (fixed cell size, larger domain) operations; neither changes the meaning of display/
@@ -666,10 +737,15 @@ display code evaluates the field at each world position, so a value is exact bet
 Each point/profile request asks for at most64 world positions; cell inspection alone reads the grid. Profiles
 are captured on request. Optional point recording observes each advance that takes a fixed 1/60 s step (60
 samples per simulated second up to speed 1), retains at most512 samples, and replaces the latest value on a
-same-time edit. Its plot updates while recording, on a short cadence whose readback cost is measured under
-`fx-69g`. View-only redraws do not record. Pending responses must match scene, geometry revision and committed
-generation. Workspace recipes optionally retain point/line geometry in world coordinates and recording
-preference; histories/readings are transient. Legacy recipes without probes remain valid.
+same-time edit. Its plot updates while recording (fx-bnm): the session reads unread samples as soon as the
+previous read lands, one read in flight, so samples that pile up behind a slow read come in one batch and the
+tail lands even when the scene pauses. The 512-sample ring stays the limit, and an update waits only while it
+is full. Measured on one Mac playing Droplets (fx-69g, `.scratch/ui-v2/phase-1/fx-69g/`): 60 reads per second
+of one sample each, read latency 1.3 ms in Chromium and 3 ms (p95 7 ms) in Firefox, update time within 0.08 ms
+of not recording and frame pacing unchanged in both. View-only redraws do not record. Pending responses must
+match scene, geometry revision and committed generation. Workspace recipes optionally retain point/line
+geometry in world coordinates and recording preference; histories/readings are transient. Legacy recipes
+without probes remain valid.
 
 Probe presentation is scalar-valued. Raw complex-amplitude and raw velocity-vector references remain
 unsupported in the probe panel and must show an explicit unsupported status; do not silently choose a

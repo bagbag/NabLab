@@ -1,6 +1,7 @@
 import {
   bloomSettings,
   bloomTintDefault,
+  contourColorDefault,
   coloredLevelsApply,
   colorScaleKind,
   particlesApply,
@@ -57,14 +58,27 @@ export function LayersPanel(props: FieldLookPanelProps) {
             ['markers', 'Sources'],
             ['orbitPaths', 'Orbit paths'],
           ] as const
-        ).map(([key, label]) =>
+        ).map(([key, label]) => [
           check(
             label,
             look.overlays[key],
             (value) => changeLook({ overlays: { ...look.overlays, [key]: value } }),
             busy,
           ),
-        )}
+          key === 'contour' && look.overlays.contour && (
+            <label class='mc-control'>
+              Contour color
+              <input
+                type='color'
+                value={look.contourColor ?? contourColorDefault}
+                disabled={busy}
+                onInput={(event) =>
+                  changeLook({ contourColor: (event.currentTarget as HTMLInputElement).value })
+                }
+              />
+            </label>
+          ),
+        ])}
         {check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy)}
       </div>
       <Numeric

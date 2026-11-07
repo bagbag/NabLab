@@ -465,7 +465,33 @@ function lined(
     },
   };
 }
+// These tests need a strong glow, which is no longer the starting value.
+const strongBloom = { bloomLine: 10, bloomField: 0.3, bloomThreshold: 0.1, bloomSpread: 30 };
+const strong = (input: FieldViewRequest): FieldViewRequest => ({
+  ...input,
+  look: { ...input.look, ...strongBloom },
+});
 const green = (bytes: Uint8Array, width: number, x: number, y: number) => bytes[(y * width + x) * 4 + 1];
+
+test.each(['field', 'marching-squares'] as const)(
+  'the %s line takes the Look contour color, and teal without one',
+  async (mode) => {
+    const { request, draw } = await setup();
+    const input = lined(request(false), mode);
+    const teal = await draw(input);
+    expect(await draw({ ...input, look: { ...input.look, contourColor: '#75f1d1' } })).toEqual(teal);
+    const red = await draw({ ...input, look: { ...input.look, contourColor: '#ff0000' } });
+    const row = size / 2;
+    let line = size - 1;
+    while (line > 0 && green(teal, size, line, row) < 120) {
+      line--;
+    }
+    expect(line).toBeGreaterThan(row);
+    const at = (row * size + line) * 4;
+    expect(red[at]).toBeGreaterThan(teal[at] + 100);
+    expect(green(red, size, line, row)).toBeLessThan(green(teal, size, line, row) - 100);
+  },
+);
 
 test.each(['field', 'marching-squares'] as const)(
   'bloom makes the %s line glow, falling off with distance, and leaves far pixels exact',
@@ -473,8 +499,8 @@ test.each(['field', 'marching-squares'] as const)(
     const { request, draw } = await setup();
     const off = await draw(lined(request(false), mode));
     expect(await draw(lined(request(false), mode, false))).toEqual(off);
-    const on = await draw(lined(request(false), mode, true));
-    expect(await draw(lined(request(false), mode, true))).toEqual(on);
+    const on = await draw(strong(lined(request(false), mode, true)));
+    expect(await draw(strong(lined(request(false), mode, true)))).toEqual(on);
     const row = size / 2;
     let line = size - 1;
     while (line > 0 && green(off, size, line, row) < 120) {
@@ -525,10 +551,10 @@ test('each bloom setting changes the picture, and the defaults written out chang
   expect(
     await draw(
       glowing(input, {
-        bloomLine: 10,
-        bloomField: 0.3,
-        bloomThreshold: 0.1,
-        bloomSpread: 30,
+        bloomLine: 2,
+        bloomField: 0.05,
+        bloomThreshold: 0.3,
+        bloomSpread: 20,
         bloomTint: '#ffffff',
         bloomRings: 1,
         brightness: 1,
@@ -603,7 +629,7 @@ test('the glow of a line keeps its size on screen at a higher device pixel ratio
     const raster = { cssWidth: size, cssHeight: size, width: size * scale, height: size * scale };
     const input = { ...request(false), raster };
     const off = await draw(lined(input, 'field')),
-      on = await draw(lined(input, 'field', true));
+      on = await draw(strong(lined(input, 'field', true)));
     const width = size * scale,
       row = width / 2;
     let line = width - 1;
@@ -868,6 +894,18 @@ test('particles step by simulation time: frame rate leaves trail length alone, a
   expect(steps()).toBe(held);
 });
 
+test('particles take every step a high Speed owes in one draw, and drop a backlog past their longest life', async () => {
+  const { request, draw } = await setup();
+  const steps = () => renderer!.stats.particleSteps;
+  await draw(particled(request(false), 1));
+  let before = steps();
+  await draw(particled(request(false), 1 + 2));
+  expect(steps() - before).toBe(120);
+  before = steps();
+  await draw(particled(request(false), 3 + 1000));
+  expect(steps() - before).toBe(160);
+});
+
 test('particles take one step per frame on a jittered 60 Hz clock, with no 0, 2, 1 cycle', async () => {
   const { request, draw } = await setup();
   const steps = () => renderer!.stats.particleSteps;
@@ -902,7 +940,7 @@ test('ribbons write no line emission, so bloom sees only their brightness', asyn
   const { request, draw } = await setup();
   const look = (bloom: boolean, input: FieldViewRequest): FieldViewRequest => ({
     ...input,
-    look: { ...input.look, shading: 'shadingNone', bloom },
+    look: { ...input.look, shading: 'shadingNone', bloom, ...(bloom ? strongBloom : {}) },
   });
   for (let frame = 0; frame < 30; frame++) {
     await draw(look(false, particled(request(false), frame / 60)));
