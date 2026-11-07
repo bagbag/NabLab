@@ -339,6 +339,7 @@ test('every preset supplies its complete curated reset profile', () => {
       motion: 'still',
       shading: 'heatmap',
       palette: 'berlin',
+      particles: true,
       colorRange: 'field',
       levels: true,
     },

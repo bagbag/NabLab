@@ -633,6 +633,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         return source;
       };
       if (id === 'whirlpool') {
+        // Particles show the vortex swirl.
+        scene.particles = true;
         type('vortex', 'Vortex', 0, 0, 0.5, 1);
         type('blob', 'Negative charge', 0.6, -0.45, 0.25, -0.8);
         type('blob', 'Positive charge', -0.55, 0.5, 0.25, 0.8);
