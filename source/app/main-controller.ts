@@ -9,6 +9,12 @@ import {
   type DisplaySettings,
   type DisplayStorage,
 } from '../display';
+import {
+  clampFastForward,
+  loadFastForward,
+  saveFastForward,
+  type FastForwardSettings,
+} from '../fast-forward';
 import { sourceFormulas } from '../field';
 import { createLook, type LookSettings } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
@@ -39,6 +45,7 @@ import {
   withFixedGrid,
   withPreferredAnalysisSamples,
   withSelectedOutput,
+  speedRange,
   withSpeed,
   withTool,
   withZoom,
@@ -290,6 +297,13 @@ export class MainController {
   /** How the canvas is configured now; undefined until the session first says. */
   readonly output = signal<OutputReport | undefined>(undefined);
   private readonly displayStorage: DisplayStorage | undefined;
+  /** How the fast-forward key behaves: kept in this browser like `display`. */
+  readonly fastForward: Signal<FastForwardSettings>;
+  /** The Speed a boost drives the Speed control to, or null. Never in the workspace, so it is never saved. */
+  readonly boost = signal<number | null>(null);
+  /** The key press in progress; `afterBurst` when it began while a tap's burst was running. */
+  private pressed: { at: number; afterBurst: boolean } | null = null;
+  private burstTimer: ReturnType<typeof setTimeout> | undefined;
   readonly gpuTimingStatus = signal<WebGpuProfilerSample | null>(null);
   readonly gpuPassTimings = signal<
     ReadonlyMap<string, Readonly<{ milliseconds: number; sequence: number; stamp: WebGpuProfilerStamp }>>
@@ -364,6 +378,7 @@ export class MainController {
   ) {
     this.displayStorage = displayStorage;
     this.display = signal(loadDisplay(displayStorage));
+    this.fastForward = signal(loadFastForward(displayStorage));
     this.document = signal(initial.document);
     this.workspace = signal(initial.workspace);
     this.acceptedWorkspace = initial.workspace;
@@ -461,6 +476,49 @@ export class MainController {
     saveDisplay(this.displayStorage, display);
     this.session.setDisplay(display);
     this.display.value = display;
+  }
+  setFastForward(next: FastForwardSettings): void {
+    const settings = clampFastForward(next);
+    saveFastForward(this.displayStorage, settings);
+    this.fastForward.value = settings;
+  }
+  /** The Speed the frame loop runs at: a boost's, else the workspace's. */
+  private get speed(): number {
+    return this.boost.value ?? this.workspace.value.playback.speed;
+  }
+  private setBoost(speed: number | null) {
+    clearTimeout(this.burstTimer);
+    this.burstTimer = undefined;
+    if (this.boost.value !== speed) {
+      this.recentAdvances.length = 0;
+      this.boost.value = speed;
+    }
+  }
+  /** Key down: the boost starts at once. Pressing during a tap's burst takes it over until release. */
+  boostPress() {
+    if (this.pressed || this.disposed) {
+      return;
+    }
+    this.pressed = { at: performance.now(), afterBurst: this.burstTimer !== undefined };
+    this.setBoost(speedRange.max);
+  }
+  /** Key up: before the hold threshold it continues as a timed burst; after it, or ending a burst, it stops. */
+  boostRelease() {
+    const pressed = this.pressed;
+    if (!pressed) {
+      return;
+    }
+    this.pressed = null;
+    if (!pressed.afterBurst && performance.now() - pressed.at < this.fastForward.value.holdSeconds * 1000) {
+      this.burstTimer = setTimeout(() => this.setBoost(null), this.fastForward.value.burstSeconds * 1000);
+    } else {
+      this.setBoost(null);
+    }
+  }
+  /** Blur or anything else that loses the key-up: the boost ends. */
+  boostCancel() {
+    this.pressed = null;
+    this.setBoost(null);
   }
   setGpuProfiling(enabled: boolean): void {
     if (this.disposed || this.terminalError || this.gpuTimingSupported.value !== true) {
@@ -1585,10 +1643,10 @@ export class MainController {
       // stall slips instead of landing as one long advance.
       this.pendingSeconds = Math.min(
         MAX_SCENE_SECONDS_PER_FRAME,
-        MAX_FRAME_SECONDS * workspace.playback.speed,
-        this.pendingSeconds + elapsed * workspace.playback.speed,
+        MAX_FRAME_SECONDS * this.speed,
+        this.pendingSeconds + elapsed * this.speed,
       );
-      this.reachedSpeed.value = this.measureReachedSpeed(now, workspace.playback.speed);
+      this.reachedSpeed.value = this.measureReachedSpeed(now, this.speed);
     } else {
       this.recentAdvances.length = 0;
       this.reachedSpeed.value = null;
@@ -2211,6 +2269,8 @@ export class MainController {
         );
         return;
       case 'speed':
+        this.pressed = null;
+        this.setBoost(null);
         this.recentAdvances.length = 0;
         this.updateWorkspace(withSpeed(w, intent.value));
         return;
@@ -2349,6 +2409,7 @@ export class MainController {
       return;
     }
     this.disposed = true;
+    this.boostCancel();
     this.rejectPendingEdits(new Error('Controller is disposed'));
     this.available.value = false;
     this.session.dispose();

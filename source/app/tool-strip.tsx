@@ -12,6 +12,8 @@ export type ToolStripProps = Readonly<{
   busy?: boolean;
   /** Scene seconds taken per real second when clearly under Speed, whatever the cause. */
   reachedSpeed?: number | null;
+  /** The Speed a fast-forward boost is driving the control to; shown instead of the workspace's. */
+  boostSpeed?: number | null;
   toolAvailability?: (tool: MainWorkspace['tool']) => string | null;
   /** The history group, rendered last in the strip. */
   children?: ComponentChildren;
@@ -35,6 +37,7 @@ export function ToolStrip({
   onIntent: emit,
   busy = false,
   reachedSpeed = null,
+  boostSpeed = null,
   toolAvailability,
   children,
 }: ToolStripProps) {
@@ -82,7 +85,7 @@ export function ToolStrip({
           )}
           <Numeric
             label='Speed'
-            value={w.playback.speed}
+            value={boostSpeed ?? w.playback.speed}
             min={speedRange.min}
             max={speedRange.max}
             note={reachedSpeed === null ? undefined : `(reaching ${Math.round(reachedSpeed)}×)`}

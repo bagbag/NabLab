@@ -2,8 +2,7 @@
  * World [0,1]^2 is x-right/y-down; components are normalized world units/scene second.
  * Kernels use isotropic local coordinates x=(world.x-.5)*2, y=(.5-world.y)*2.
  * Strength is local-coordinate units/second; world velocity is (local vx/2,-local vy/2).
- * Kernels extend analytically outside the rectangle for RK stages. Tracer boundaries
- * are separate presentation policies. The observed lattice includes both endpoints;
+ * Kernels extend analytically outside the rectangle. The observed lattice includes both endpoints;
  * gather returns exact lattice samples, not reconstructed or normalized directions.
  */
 export const vectorVelocityKernels = ['uniform', 'vortex', 'dipole', 'curl'] as const;

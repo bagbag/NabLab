@@ -166,6 +166,56 @@ test('Relief and Bloom change the picture, and Relief waits for a shading it can
   expect(box('Bloom').disabled).toBe(false);
 });
 
+test('Particles draw ribbons on the Vortex flow velocity, moving where the bare field stays still', async () => {
+  const initial = initialMainRecipe('field-vortex', 17);
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '1000px';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  // Compare resized frames only, not one drawn before the measured raster commits.
+  const canvas = host.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
+  await expect
+    .poll(() => {
+      const { width, height } = controller.raster.value;
+      return width > 0 && canvas.width === width && canvas.height === height;
+    })
+    .toBe(true);
+  const particles = Array.from(host!.querySelectorAll('label'))
+    .find((label) => label.textContent === 'Particles')!
+    .querySelector('input')!;
+  const frame = async () => {
+    await applied(controller);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    expect(controller.error.value).toBe('');
+    return image();
+  };
+  const step = async () => {
+    const tick = controller.acceptedView.commit!.generation.update;
+    controller.handle({ kind: 'step' });
+    await expect.poll(() => controller.acceptedView.commit!.generation.update).toBe(tick + 1);
+    return frame();
+  };
+  const show = async (on: boolean) => {
+    await applied(controller);
+    if (particles.checked !== on) {
+      particles.click();
+    }
+    await expect
+      .poll(() => controller.presentedScene('primary')?.workspace.modes.living.look.particles === true)
+      .toBe(on);
+    return frame();
+  };
+  expect(particles.disabled).toBe(false);
+  const bare = await show(false);
+  expect(await step()).toBe(bare);
+  const ribbons = await show(true);
+  expect(ribbons).not.toBe(bare);
+  expect(await step()).not.toBe(ribbons);
+});
+
 // Scalar projections of a vector or complex root draw through art too, not only the root's own output.
 test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview output', async (scene) => {
   const initial = initialMainRecipe(scene, 17);

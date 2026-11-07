@@ -13,14 +13,13 @@ import {
   type Vec3,
 } from '../model/complex-field';
 import type { FieldEditOperation } from '../model/field-edits';
-import type { FlowTracerDefinition } from '../model/flow-field';
 import { formatSampleValue } from '../visuals';
 import { focusedSelectValue, parseControlNumber } from './control-fields';
 
 import './field-family-editors.css';
 
 export type FlowFieldEditorProps = Readonly<{
-  selected: Readonly<{ target: string; producer: VectorVelocityDefinition; tracers?: FlowTracerDefinition }>;
+  selected: Readonly<{ target: string; producer: VectorVelocityDefinition }>;
   onEdit: (intent: FieldEditOperation) => void;
   disabled?: boolean;
 }>;
@@ -173,13 +172,10 @@ function Select({
   );
 }
 
-const boundaryChoices = ['respawn', 'wrap', 'stop'] as const;
 export function FlowFieldEditor({ selected, onEdit, disabled = false }: FlowFieldEditorProps) {
-  const { target, producer, tracers } = selected;
+  const { target, producer } = selected;
   const producerEdit = (next: VectorVelocityDefinition) =>
     onEdit({ kind: 'replace-vector-producer', target, producer: next });
-  const tracerEdit = (next: FlowTracerDefinition | undefined) =>
-    onEdit({ kind: 'replace-flow-tracers', id: target, tracers: next });
   return h(
     'section',
     { class: 'field-family-editors', 'aria-label': 'Flow producer editor' },
@@ -226,61 +222,6 @@ export function FlowFieldEditor({ selected, onEdit, disabled = false }: FlowFiel
           change: (seed) => producerEdit({ ...producer, seed }),
         }),
       ),
-    ),
-    h(
-      'fieldset',
-      {},
-      h('legend', {}, 'Tracer settings'),
-      tracers
-        ? h(
-            'div',
-            { class: 'ffe-grid' },
-            h(NumberInput, {
-              label: 'Tracer count',
-              value: tracers.tracerCount,
-              min: 1,
-              max: 16384,
-              integer: true,
-              disabled,
-              change: (tracerCount) => tracerEdit({ ...tracers, tracerCount }),
-            }),
-            h(NumberInput, {
-              label: 'Tracer seed',
-              value: tracers.seed,
-              min: 0,
-              max: 0xffffffff,
-              integer: true,
-              disabled,
-              change: (seed) => tracerEdit({ ...tracers, seed }),
-            }),
-            h(NumberInput, {
-              label: 'Tracer lifetime seconds',
-              value: tracers.lifetime,
-              min: 1,
-              max: 30,
-              disabled,
-              change: (lifetime) => tracerEdit({ ...tracers, lifetime }),
-            }),
-            h(Select, {
-              label: 'Tracer boundary',
-              value: tracers.boundary,
-              disabled,
-              choices: boundaryChoices.map((value) => ({ value, label: value })),
-              change: (boundary) =>
-                tracerEdit({ ...tracers, boundary: boundary as FlowTracerDefinition['boundary'] }),
-            }),
-            h(NumberInput, {
-              label: 'RK4 substeps',
-              value: tracers.substeps ?? 8,
-              min: 1,
-              max: 16,
-              integer: true,
-              disabled,
-              change: (substeps) => tracerEdit({ ...tracers, substeps }),
-            }),
-            h('button', { type: 'button', disabled, onClick: () => tracerEdit(undefined) }, 'Remove tracers'),
-          )
-        : h('p', {}, 'This Flow field has no authored tracer settings.'),
     ),
   );
 }

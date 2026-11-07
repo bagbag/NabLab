@@ -62,10 +62,11 @@ recording and recipe actions.
 
 The page is a full-window field with a tool strip (top left), a threshold dock (bottom left) and a tabbed
 drawer (Scene, Look, Layers, Motion, Field, X-ray). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line
-probe, Space Play/Pause, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo. Below 901 px the parts stack in page flow.
-Under Inspect, the X-ray tab shows the marching-squares Cell inspector and the point and line probes; **Record
-point** plots the point probe over simulation time, and the plot updates while recording. The shell is
-described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
+probe, Space Play/Pause, B fast-forward (tap for a 5 s burst at Speed 100, hold to boost until release),
+Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo. Below 901 px the parts stack in page flow. Under Inspect, the X-ray
+tab shows the marching-squares Cell inspector and the point and line probes; **Record point** plots the point
+probe over simulation time, and the plot updates while recording. The shell is described in
+[docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
@@ -289,7 +290,8 @@ display reports them. In HDR, bloom and brightness may pass white, up to the HDR
 white, in powers of two on the slider, default 2). The setting is kept in this browser, and Looks, scenes and
 recipes do not hold it. Firefox rejects a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics
 line says HDR is unavailable. That line shows how the canvas is configured; it does not show that the display
-is HDR.
+is HDR. Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4)
+and how long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
 
 Scenes and Looks are independently selectable. Scenes initialize the field and recommend a Look; Keep current
 look retains appearance across scene changes. Looks configure shading, palette, color ranges, overlays and the
@@ -299,20 +301,21 @@ that depart from the field's values off. Layers has checkboxes for Relief, Bloom
 plus Brightness and, while Relief is on, Relief strength (0 to 2, default 0.25). With Bloom on, its line,
 field, threshold, spread and level ring strengths, tint and whether Brightness applies before or after bloom
 are settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, Layers also sets
-the contour line's color (default teal #75f1d1), a Look setting in both contour modes. Color scale draws a bar
-under the dock with the colors and the numbers they stand for, scaled by Brightness like the picture but
-without Bloom's glow (a closed 0 to 2π cycle for phase, direction and complex outputs); it has no bar for
-Solid or Source colors, or for a cyclic palette with Color boost, which the view rejects. Source functions are
-grouped into Shapes, Noise, Waves and Custom JavaScript families. Sink (a heavy-tailed peak), Vortex (signed
-spiral arms that turn with scene time, down to -0.3), Wall (a rotatable capsule ridge that sways about its
-angle by 0.25 rad at 0.2 rad/s of scene time) and Noise blob (a Gaussian envelope modulating coherent noise
-that also drifts across the blob with scene time) sit under Shapes. Both stand still when paused. Wire and
-Magnetic dipole are exact sources whose value is the flux function, softened at the centre like Sink, so
-contours of the field (Levels, Threshold) are the magnetic field lines and several sources sum; a wire is -ln
-r (circles), a dipole points along its source's rotation (extremes ±1). In Edit, a row of seven buttons beside
-Add source (Charge, Sink, Vortex, Wall, Noise blob, Wire, Dipole) chooses the type the next source is added
-as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire and ↔ for a dipole before the
-number, and a wall gets a dashed line along its length. Tracers do not yet swirl around vortex sources.
+the contour line's color (default teal #75f1d1), a Look setting in both contour modes. Particles draw ribbons:
+on a scalar they climb the slope at an even speed, and on a Flow's velocity (the Vortex flow scene) they ride
+it at its true speed across the whole window. Color scale draws a bar under the dock with the colors and the
+numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π cycle
+for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette
+with Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom
+JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to
+-0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and
+Noise blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time)
+sit under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the
+flux function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
+field lines and several sources sum; a wire is -ln r (circles), a dipole points along its source's rotation
+(extremes ±1). In Edit, a row of seven buttons beside Add source (Charge, Sink, Vortex, Wall, Noise blob,
+Wire, Dipole) chooses the type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a
+noise blob, ⊙ for a wire and ↔ for a dipole before the number, and a wall gets a dashed line along its length.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope

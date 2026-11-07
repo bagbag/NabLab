@@ -13,7 +13,6 @@ const render = vi.hoisted(() => ({
   events: [] as string[],
   viewsCreated: 0,
   failMix: false,
-  allowFlow: false,
   controlsGate: undefined as Promise<void> | undefined,
   controlsError: undefined as Error | undefined,
   observationGate: undefined as Promise<void> | undefined,
@@ -147,56 +146,11 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
     dispose() {},
   }),
 }));
-vi.mock('../runtime/flow-webgpu', () => ({
-  createFlowWebGpu: () => {
-    if (!render.allowFlow) {
-      throw Error('No Flow in this scheduling fixture');
-    }
-    const metadata = {
-      definition: {},
-      frame: {},
-      samples: 17,
-      enabled: true,
-      time: 0,
-      serial: 1,
-      initialized: true,
-      tracerEffect: 'reset',
-    };
-    return {
-      stats: {
-        resetPasses: 0,
-        integrationPasses: 0,
-        compileCount: 0,
-        parameterUploadBytes: 0,
-        readbackBytes: 0,
-        liveBuffers: 0,
-        liveBufferBytes: 0,
-        peakBufferBytes: 0,
-        livePipelines: 0,
-        nativeCpuSamples: 0,
-        tracerReadbackBytes: 0,
-        trailBytes: 0,
-      },
-      async reset() {},
-      async edit() {},
-      async advance() {
-        render.events.push('flow-advance');
-      },
-      metadata() {
-        return metadata;
-      },
-      output() {
-        return undefined;
-      },
-      dispose() {},
-    };
-  },
-}));
 
 const events: FieldSessionEvent[] = [];
 const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
-async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFlow = false) {
+async function setup(recipe = initialMainRecipe(), gate?: Promise<void>) {
   events.length = 0;
   render.events.length = 0;
   render.stages.length = 0;
@@ -212,7 +166,6 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>, allowFl
   render.observationError = undefined;
   render.sampleCaptures.length = 0;
   render.cellCaptures.length = 0;
-  render.allowFlow = allowFlow;
   const session = new FieldSession(presentationCanvas(), { onEvent: (event) => events.push(event) });
   sessions.push(session);
   await session.ready;
@@ -512,7 +465,7 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
 });
 
 test('disabled hidden Flow does not block advancing the frozen family state', async () => {
-  const initial = await setup(withFlow(false), undefined, true);
+  const initial = await setup(withFlow(false));
   const next = await initial.session.advance(1 / 60);
   expect(next.generation.update).toBe(1);
   expect(next.time).toBeCloseTo(1 / 60, 9);

@@ -24,7 +24,6 @@ import {
   type FieldViewRequest,
   type FieldViewRoot,
 } from '../runtime/field-webgpu-view';
-import type { FlowWebGpuTracerSpan } from '../runtime/flow-webgpu';
 import { createScene } from '../scenes';
 
 // Metadata-only stand-in. Pure preparation can inspect size, never read/map GPU values.
@@ -398,16 +397,9 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
   expect(() => prepareFieldView(root, { ...a, colorBounds: { min: 0, max: 1e-40 } })).toThrow();
 });
 
-test('flow view preparation retains appearance, scales the established 18×12 density baseline and permits no tracers', () => {
+test('flow view preparation retains appearance and scales the established 18×12 density baseline', () => {
   const input = request(),
-    appearance = {
-      arrows: true,
-      tracers: true,
-      arrowDensity: 3,
-      arrowColor: '#ff2400',
-      tracerColor: '#38c8aa',
-      tracerRadiusCss: 2.25,
-    };
+    appearance = { arrows: true, arrowDensity: 3, arrowColor: '#ff2400' };
   const prepared = prepareFieldView(
     { ...root, kind: FIELD_GPU_SAMPLE_ABI.vectorKind },
     {
@@ -422,9 +414,7 @@ test('flow view preparation retains appearance, scales the established 18×12 de
     appearance,
     grid: { columns: 20, rows: 14 },
     arrowColor: [1, 36 / 255, 0, 1],
-    tracerColor: [56 / 255, 200 / 255, 170 / 255, 1],
   });
-  expect(prepared.flow!.tracers).toBeUndefined();
   expect(() =>
     prepareFieldView(root, {
       ...input,
@@ -433,16 +423,9 @@ test('flow view preparation retains appearance, scales the established 18×12 de
   ).toThrow(/native velocity/);
 });
 
-test('flow view validates density, color, radius and borrowed committed tracer span metadata', () => {
+test('flow view validates arrow density and color', () => {
   const input = request(),
-    appearance = {
-      arrows: true,
-      tracers: true,
-      arrowDensity: 3,
-      arrowColor: '#ff2400',
-      tracerColor: '#38c8aa',
-      tracerRadiusCss: 2,
-    },
+    appearance = { arrows: true, arrowDensity: 3, arrowColor: '#ff2400' },
     vectorRoot = { ...root, kind: FIELD_GPU_SAMPLE_ABI.vectorKind },
     vectorRequest = {
       ...input,
@@ -468,32 +451,4 @@ test('flow view validates density, color, radius and borrowed committed tracer s
       flow: { appearance: { ...appearance, arrowColor: 'red' } },
     }),
   ).toThrow(/#rrggbb/);
-  expect(() =>
-    prepareFieldView(vectorRoot, {
-      ...vectorRequest,
-      flow: { appearance: { ...appearance, tracerRadiusCss: 1e100 } },
-    }),
-  ).toThrow(/Float32/);
-  const tracers = {
-    buffer: { size: 16, usage: 0x80 } as GPUBuffer,
-    byteOffset: 0,
-    byteLength: 16,
-    count: 1,
-    strideBytes: 16,
-    coordinates: 'world-x-right-y-down',
-    bounds: 'unit-square',
-    layout: 'xy-age-flags',
-  } satisfies FlowWebGpuTracerSpan;
-  expect(
-    prepareFieldView(vectorRoot, {
-      ...vectorRequest,
-      flow: { appearance, tracers },
-    }).flow!.tracers,
-  ).toBe(tracers);
-  expect(() =>
-    prepareFieldView(vectorRoot, {
-      ...vectorRequest,
-      flow: { appearance, tracers: { ...tracers, byteLength: 8 } },
-    }),
-  ).toThrow(/tracer span/);
 });

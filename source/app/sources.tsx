@@ -384,11 +384,7 @@ export function Sources({
         {selectedNode?.kind === 'vector-field' && (
           <FlowFieldEditor
             key={selectedNode.id}
-            selected={{
-              target: selectedNode.id,
-              producer: selectedNode.producer,
-              tracers: selectedNode.tracers,
-            }}
+            selected={{ target: selectedNode.id, producer: selectedNode.producer }}
             onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
           />
         )}

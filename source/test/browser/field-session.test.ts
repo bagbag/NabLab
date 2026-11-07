@@ -15,7 +15,7 @@ afterEach(() => {
   sessions.splice(0).forEach((session) => session.dispose());
   vi.restoreAllMocks();
 });
-function fixture(withTracers = false) {
+function fixture() {
   const preset = createScene('droplets', 17),
     scalar = convertSceneDefinition(preset).root;
   const leaf: FieldObjectDefinition = {
@@ -55,9 +55,6 @@ function fixture(withTracers = false) {
           kind: 'vector-field',
           motion: { mode: 'still' },
           producer: { kind: 'velocity', kernel: 'vortex', strength: 0.4, scale: 1, seed: 17 },
-          ...(withTracers
-            ? { tracers: { tracerCount: 16, seed: 42, lifetime: 4, boundary: 'wrap' as const, substeps: 2 } }
-            : {}),
         },
         {
           ...scalarObjectDefaults('wave'),
@@ -479,7 +476,7 @@ test('invalid exact history grants reject atomically and do not publish candidat
 
 test('a probe read between nodes and far outside the unit square is the true field value', async () => {
   const session = await setup(),
-    source = fixture(true);
+    source = fixture();
   const phase = {
     object: 'wave',
     kind: 'scalar',
@@ -508,9 +505,9 @@ test('a probe read between nodes and far outside the unit square is the true fie
     expect(sample.components[0]).toBeCloseTo(2 * (points[index][0] - 0.5), 4);
   });
 });
-test('Flow state and complex projections share the session publication clock', async () => {
+test('Flow and complex projections share the session publication clock', async () => {
   const session = await setup(),
-    source = fixture(true);
+    source = fixture();
   const phase = {
     object: 'wave',
     kind: 'scalar',

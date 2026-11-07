@@ -108,11 +108,8 @@ const cases = (scalar: AnalyticField<FieldRef>, vector: AnalyticField<FieldRef>)
         flow: {
           appearance: {
             arrows: true,
-            tracers: false,
             arrowDensity: 3,
             arrowColor: '#ff0000',
-            tracerColor: '#00ff00',
-            tracerRadiusCss: 2,
           },
         },
       }),

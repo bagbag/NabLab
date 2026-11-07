@@ -28,37 +28,40 @@ async function canvasPixels(
   return context.getImageData(0, 0, width, height).data;
 }
 
-// The tracer's opaque inner disc is exactly magenta; the fixed vortex backdrop has no such pixels.
-function tracerMask(pixels: Uint8ClampedArray): Uint8Array {
+// The vortex picture is still and its arrows are off, so pixels that differ from the ribbon-free frame are ribbons.
+function ribbonMask(pixels: Uint8ClampedArray, plain: Uint8ClampedArray): Uint8Array {
   const mask = new Uint8Array(pixels.length / 4);
   for (let pixel = 0; pixel < mask.length; pixel++) {
-    const offset = pixel * 4;
-    mask[pixel] = pixels[offset] === 255 && pixels[offset + 1] === 0 && pixels[offset + 2] === 255 ? 1 : 0;
+    let difference = 0;
+    for (let channel = 0; channel < 3; channel++) {
+      difference += Math.abs(pixels[pixel * 4 + channel] - plain[pixel * 4 + channel]);
+    }
+    mask[pixel] = difference > 24 ? 1 : 0;
   }
   return mask;
 }
 
 // The session acknowledges after submit; the OffscreenCanvas frame reaches the main canvas through the
 // compositor later, so a readback can still show the previous frame. Poll until the presented frame matches.
-async function presentedMask(
+async function presented(
   canvas: HTMLCanvasElement,
   width: number,
   height: number,
-  presented: (mask: Uint8Array) => boolean,
-): Promise<Uint8Array> {
-  let latest: Uint8Array = new Uint8Array(0);
+  accept: (pixels: Uint8ClampedArray) => boolean,
+): Promise<Uint8ClampedArray> {
+  let latest: Uint8ClampedArray = new Uint8ClampedArray(0);
   await expect
     .poll(async () => {
-      latest = tracerMask(await canvasPixels(canvas, width, height));
-      return presented(latest);
+      latest = await canvasPixels(canvas, width, height);
+      return accept(latest);
     })
     .toBe(true);
   return latest;
 }
 
-const tracerPixels = (mask: Uint8Array) => mask.reduce((sum, pixel) => sum + pixel, 0);
+const count = (mask: Uint8Array) => mask.reduce((sum, pixel) => sum + pixel, 0);
 
-test('field session presents GPU tracers on first activation and advances their visible positions', async () => {
+test('a Flow scene presents ribbons across the window at zoom 0.25, 1 and 32, and they move', async () => {
   const width = 192,
     height = 192,
     canvas = document.createElement('canvas');
@@ -76,61 +79,62 @@ test('field session presents GPU tracers on first activation and advances their 
     if (primary.kind !== 'velocity') {
       throw Error('Flow vortex fixture must use a velocity binding');
     }
-    const workspace = {
+    expect(living.look.particles).toBe(true);
+    const at = (zoom: number, particles: boolean) => ({
       ...source.workspace,
+      camera: { ...source.workspace.camera, zoom },
       modes: {
         ...source.workspace.modes,
         living: {
           ...living,
-          look: { ...living.look, shading: 'shadingNone' as const },
-          primary: {
-            ...primary,
-            appearance: {
-              ...primary.appearance,
-              arrows: false,
-              tracers: true,
-              tracerColor: '#ff00ff',
-              tracerRadiusCss: 3,
-            },
-          },
+          look: { ...living.look, particles, bloom: false },
+          primary: { ...primary, appearance: { ...primary.appearance, arrows: false } },
         },
       },
-    };
-    const paintedWorkspace = {
-      ...workspace,
-      experiments: { ...workspace.experiments, active: 'painted' as const },
-      selection: [],
-    };
-    await session.replace(source.document, paintedWorkspace, false);
+    });
+    await session.replace(source.document, at(1, false), false);
     expect((await session.draw())?.drawErrors).toEqual([]);
-    const activated = await session.setWorkspace(workspace);
-    expect((await session.draw())?.drawErrors).toEqual([]);
-    const before = {
-      generation: activated.generation,
-      mask: await presentedMask(canvas, width, height, (mask) => tracerPixels(mask) > 0),
-    };
-    expect(tracerPixels(before.mask)).toBeGreaterThan(0);
-
-    let advanced: Awaited<ReturnType<typeof session.advance>> | undefined;
-    for (let tickGroup = 0; tickGroup < 5; tickGroup++) {
-      advanced = await session.advance(6 / 60);
+    for (const zoom of [0.25, 1, 32]) {
+      await session.setWorkspace(at(zoom, false));
       expect((await session.draw())?.drawErrors).toEqual([]);
+      let plain = await canvasPixels(canvas, width, height);
+      // The presented frame lags the draw; wait until two reads agree.
+      plain = await presented(canvas, width, height, (pixels) => {
+        const same = pixels.every((value, index) => value === plain[index]);
+        plain = pixels;
+        return same;
+      });
+      await session.setWorkspace(at(zoom, true));
+      // Past the 12-step fade-in, so ribbons have their full brightness.
+      for (let tickGroup = 0; tickGroup < 4; tickGroup++) {
+        await session.advance(6 / 60);
+        expect((await session.draw())?.drawErrors).toEqual([]);
+      }
+      const before = ribbonMask(
+        await presented(canvas, width, height, (pixels) => count(ribbonMask(pixels, plain)) > 500),
+        plain,
+      );
+      // Every quarter of the window has some: ribbons fill it, with no box.
+      for (const [x0, y0] of [
+        [0, 0],
+        [width / 2, 0],
+        [0, height / 2],
+        [width / 2, height / 2],
+      ]) {
+        let lit = 0;
+        for (let y = y0; y < y0 + height / 2; y++) {
+          for (let x = x0; x < x0 + width / 2; x++) {
+            lit += before[y * width + x];
+          }
+        }
+        expect(lit, `zoom ${zoom}, quarter ${x0},${y0}`).toBeGreaterThan(50);
+      }
+      await session.advance(6 / 60);
+      expect((await session.draw())?.drawErrors).toEqual([]);
+      await presented(canvas, width, height, (pixels) =>
+        ribbonMask(pixels, plain).some((pixel, index) => pixel !== before[index]),
+      );
     }
-    if (!advanced) {
-      throw Error('Flow fixture did not advance');
-    }
-    const moved = {
-      generation: advanced.generation,
-      mask: await presentedMask(
-        canvas,
-        width,
-        height,
-        (mask) => tracerPixels(mask) > 0 && mask.some((pixel, index) => pixel !== before.mask[index]),
-      ),
-    };
-    expect(moved.generation.update).toBe(before.generation.update + 5);
-    expect(tracerPixels(moved.mask)).toBeGreaterThan(0);
-    expect(moved.mask).not.toEqual(before.mask);
   } finally {
     canvas.remove();
   }

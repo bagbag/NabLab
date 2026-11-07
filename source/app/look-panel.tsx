@@ -168,16 +168,6 @@ export function LookPanel(props: FieldLookPanelProps) {
                 }),
               busy,
             )}
-            {check(
-              'Tracers',
-              view.appearance.tracers,
-              (tracers) =>
-                emit({
-                  kind: 'view-appearance',
-                  binding: { ...view, appearance: { ...view.appearance, tracers } },
-                }),
-              busy,
-            )}
             <Numeric
               label='Velocity arrow density'
               value={view.appearance.arrowDensity}
@@ -190,40 +180,26 @@ export function LookPanel(props: FieldLookPanelProps) {
                 })
               }
             />
-            <Numeric
-              label='Tracer radius CSS pixels'
-              value={view.appearance.tracerRadiusCss}
-              min={Number.MIN_VALUE}
-              disabled={busy}
-              change={(tracerRadiusCss) =>
-                emit({
-                  kind: 'view-appearance',
-                  binding: { ...view, appearance: { ...view.appearance, tracerRadiusCss } },
-                })
-              }
-            />
-            {(['arrowColor', 'tracerColor'] as const).map((key) => (
-              <label class='mc-control' key={key}>
-                {key === 'arrowColor' ? 'Arrow color' : 'Tracer color'}
-                <input
-                  type='color'
-                  value={view.appearance[key]}
-                  disabled={busy}
-                  onInput={(event) =>
-                    emit({
-                      kind: 'view-appearance',
-                      binding: {
-                        ...view,
-                        appearance: {
-                          ...view.appearance,
-                          [key]: (event.currentTarget as HTMLInputElement).value,
-                        },
+            <label class='mc-control'>
+              Arrow color
+              <input
+                type='color'
+                value={view.appearance.arrowColor}
+                disabled={busy}
+                onInput={(event) =>
+                  emit({
+                    kind: 'view-appearance',
+                    binding: {
+                      ...view,
+                      appearance: {
+                        ...view.appearance,
+                        arrowColor: (event.currentTarget as HTMLInputElement).value,
                       },
-                    })
-                  }
-                />
-              </label>
-            ))}
+                    },
+                  })
+                }
+              />
+            </label>
           </div>,
         )}
       {view.kind === 'phase-density' && (

@@ -4,19 +4,11 @@ import { initialMainRecipe } from '../app/main-controller';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { FieldSession } from '../runtime/field-session';
-import { framePaces } from './fixtures/frame-paces';
 import { presentationCanvas } from './fixtures/session-host';
 
 const observed = vi.hoisted(() => ({
   events: [] as string[],
   requests: [] as any[],
-  flowInstances: [] as {
-    id: number;
-    resets: number[];
-    steps: number[];
-    disposed: boolean;
-  }[],
-  nextFlowId: 0,
 }));
 
 vi.mock('../runtime/custom-supervisor', async () =>
@@ -84,71 +76,11 @@ vi.mock('../runtime/field-webgpu-view', () => ({
   }),
 }));
 
-vi.mock('../runtime/flow-webgpu', () => ({
-  createFlowWebGpu: () => {
-    const id = observed.nextFlowId++,
-      instance = { id, resets: [] as number[], steps: [] as number[], disposed: false };
-    observed.flowInstances.push(instance);
-    let metadata: any;
-    const output = { instance: id };
-    const publish = (setup: any, effect: string) => {
-      metadata = {
-        ...setup,
-        serial: (metadata?.serial ?? 0) + 1,
-        initialized: true,
-        tracerEffect: effect,
-      };
-    };
-    return {
-      stats: {
-        resetPasses: 0,
-        integrationPasses: 0,
-        compileCount: 0,
-        parameterUploadBytes: 0,
-        readbackBytes: 0,
-        liveBuffers: 0,
-        liveBufferBytes: 0,
-        peakBufferBytes: 0,
-        livePipelines: 0,
-        nativeCpuSamples: 0,
-        tracerReadbackBytes: 0,
-        trailBytes: 0,
-      },
-      async reset(setup: any) {
-        instance.resets.push(setup.definition.producer.seed);
-        observed.events.push(`flow-${id}-reset`);
-        publish(setup, 'reset');
-      },
-      async edit(setup: any) {
-        observed.events.push(`flow-${id}-edit`);
-        publish(setup, 'preserve');
-      },
-      async advance(advance: any) {
-        instance.steps.push(advance.ticks.length);
-        observed.events.push(`flow-${id}-advance`);
-        publish({ ...metadata, time: advance.time }, 'advance');
-      },
-      metadata() {
-        return metadata;
-      },
-      output() {
-        return output;
-      },
-      dispose() {
-        instance.disposed = true;
-        observed.events.push(`flow-${id}-dispose`);
-      },
-    };
-  },
-}));
-
 const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 async function setup() {
   observed.events.length = 0;
   observed.requests.length = 0;
-  observed.flowInstances.length = 0;
-  observed.nextFlowId = 0;
   const recipe = initialMainRecipe();
   const session = new FieldSession(presentationCanvas());
   sessions.push(session);
@@ -173,7 +105,7 @@ function findObject(root: FieldObjectDefinition, id: string): FieldObjectDefinit
   throw Error(`Missing fixture object '${id}'`);
 }
 
-test('structural edits retain current motion, protect consumers, clean workspace, retire Flow after the field is evaluated, and restore exact custom grants', async () => {
+test('structural edits retain current motion, protect consumers, clean workspace, and restore exact custom grants', async () => {
   const initial = await setup(),
     { session } = initial,
     livingId = initial.workspace.experiments.living,
@@ -212,7 +144,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
           ...scalarObjectDefaults(flowId),
           kind: 'vector-field',
           producer: { kind: 'velocity', kernel: 'vortex', strength: 1.1, scale: 0.8, seed: 37 },
-          tracers: { tracerCount: 48, seed: 73, lifetime: 5, boundary: 'respawn', substeps: 4 },
         },
       ],
     };
@@ -221,8 +152,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
     true,
   );
   expect(inserted.generation.document).toBe(initial.generation.document + 1);
-  expect(observed.flowInstances).toHaveLength(1);
-  expect(observed.flowInstances[0].resets).toEqual([37]);
 
   const advanced = await session.advance(3 / 60);
   expect(advanced.time).toBe(3 / 60);
@@ -237,14 +166,7 @@ test('structural edits retain current motion, protect consumers, clean workspace
       output: 'velocity' as const,
       meaning: 'velocity' as const,
     },
-    appearance: {
-      arrows: true,
-      tracers: true,
-      arrowDensity: 3,
-      arrowColor: '#ffffff',
-      tracerColor: '#ffcc44',
-      tracerRadiusCss: 2,
-    },
+    appearance: { arrows: true, arrowDensity: 3, arrowColor: '#ffffff' },
   };
   const flowWorkspace = {
     ...initial.workspace,
@@ -256,11 +178,10 @@ test('structural edits retain current motion, protect consumers, clean workspace
   const flowView = await session.setWorkspace(flowWorkspace);
   const basis = flowView.generation;
 
-  // Each refusal leaves the scene as it was: the removal never reaches the Flow.
+  // Each refusal leaves the scene as it was.
   await expect(session.edit([{ kind: 'remove-object', target: bundleId }], false)).rejects.toThrow(
     'the living primary view consumes its output',
   );
-  expect(observed.flowInstances[0].disposed).toBe(false);
 
   const scalarPrimary = initial.workspace.modes.living.primary,
     basePolicy = initial.workspace.scalarPolicies.find((policy) => policy.output.object === survivorId)!;
@@ -278,7 +199,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
   await expect(
     session.edit([{ kind: 'remove-object', target: bundleId }], false, comparisonWorkspace),
   ).rejects.toThrow('the living comparison view consumes its output');
-  expect(observed.flowInstances[0].disposed).toBe(false);
 
   const probeWorkspace = {
     ...flowWorkspace,
@@ -294,7 +214,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
   await expect(
     session.edit([{ kind: 'remove-object', target: bundleId }], false, probeWorkspace),
   ).rejects.toThrow('the point probe consumes its output');
-  expect(observed.flowInstances[0].disposed).toBe(false);
 
   const cleanupWorkspace = {
     ...flowWorkspace,
@@ -318,10 +237,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
   expect(removed.poses[survivorId]).toEqual(survivorPose);
   expect(removed.poses).not.toHaveProperty(flowId);
   expect(removed.outputs.some(({ descriptor }) => descriptor.ref.object === flowId)).toBe(false);
-  expect(observed.flowInstances[0].disposed).toBe(true);
-  expect(observed.events.lastIndexOf('field-evaluate')).toBeLessThan(
-    observed.events.indexOf('flow-0-dispose'),
-  );
   const lastRequest = observed.requests.at(-1);
   expect(lastRequest.camera).toEqual(cleanupWorkspace.camera);
 
@@ -334,36 +249,10 @@ test('structural edits retain current motion, protect consumers, clean workspace
   await expect(
     session.edit([wrongGrant], false, undefined, [{ id: customId, code: '(x,y,t)=>wrong' }]),
   ).rejects.toThrow(`does not match edited '${customId}'`);
-  expect(observed.flowInstances).toHaveLength(1);
 
   const restored = await session.edit([wrongGrant], false, undefined, [{ id: customId, code }]);
   expect(restored.generation.document).toBe(removed.generation.document + 1);
   expect(restored.generation.update).toBe(1);
   expect(restored.poses[flowId].frame).toEqual(findObject(bundle, flowId).frame);
   expect(restored.poses[flowId].motionEpochTime).toBe(advanced.time);
-  expect(observed.flowInstances).toHaveLength(2);
-  expect(observed.flowInstances[1].resets).toEqual([37]);
 });
-
-test.each(Object.entries(framePaces))(
-  '%s steps Flow 60 times per simulated second and never advances it by nothing',
-  async (_name, paces) => {
-    const { session, ...initial } = await setup();
-    const flow: FieldObjectDefinition = {
-      ...scalarObjectDefaults('paced-flow'),
-      kind: 'vector-field',
-      producer: { kind: 'velocity', kernel: 'vortex', strength: 1.1, scale: 0.8, seed: 37 },
-      tracers: { tracerCount: 48, seed: 73, lifetime: 5, boundary: 'respawn', substeps: 4 },
-    };
-    await session.edit(
-      [{ kind: 'insert-object', parent: initial.workspace.experiments.living, index: 1, object: flow }],
-      true,
-    );
-    for (const seconds of paces) {
-      await session.advance(seconds);
-    }
-    const steps = observed.flowInstances[0].steps;
-    expect(steps.every((count) => count >= 1)).toBe(true);
-    expect(Math.abs(steps.reduce((sum, count) => sum + count, 0) - 120)).toBeLessThanOrEqual(1);
-  },
-);

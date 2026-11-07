@@ -165,11 +165,8 @@ test('overlays are converted to Display P3 on a P3 canvas, so a red arrow is not
     flow: {
       appearance: {
         arrows: true,
-        tracers: false,
         arrowDensity: 3,
         arrowColor: '#ff0000',
-        tracerColor: '#00ff00',
-        tracerRadiusCss: 2,
       },
     },
   });

@@ -29,7 +29,6 @@ test('update stages retain their measured values without claiming GPU time or ad
     'Inputs—',
     'Field compute0.31 ms',
     'Auto / analysis0.40 ms',
-    'Flow—',
     'Capture copies—',
     'Render1.13 ms',
   ]);

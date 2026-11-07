@@ -4,7 +4,7 @@
 // Coordinates: world [0,1]^2 x-right/y-down; local [-1,1]^2 x-right/y-up.
 // World velocities are normalized world units / scene second.
 // Caller validates kernel 0..3, strength 0..3, scale .25..2.5, u32 seed.
-// Kernels extend outside the square for RK stages; boundary policy is external.
+// Kernels extend analytically outside the square, so ribbons read them across the whole window.
 // The accepted seeded VALUE noise is stationary: there is no noise clock input.
 
 fn fv_hash(input: u32) -> u32 {
@@ -64,12 +64,4 @@ fn fv_localVelocity(local: vec2<f32>, kernel: u32, strength: f32, scale: f32, se
 }
 fn fv_velocity(world: vec2<f32>, kernel: u32, strength: f32, scale: f32, seed: u32) -> vec2<f32> {
   return fv_localVelocityToWorld(fv_localVelocity(fv_worldToLocal(world),kernel,strength,scale,seed));
-}
-// One externally scheduled RK4 substep; no state, dt policy or boundary handling.
-fn fv_rk4(world: vec2<f32>, dt: f32, kernel: u32, strength: f32, scale: f32, seed: u32) -> vec2<f32> {
-  let a = fv_velocity(world,kernel,strength,scale,seed);
-  let b = fv_velocity(world+a*dt*0.5,kernel,strength,scale,seed);
-  let c = fv_velocity(world+b*dt*0.5,kernel,strength,scale,seed);
-  let d = fv_velocity(world+c*dt,kernel,strength,scale,seed);
-  return world+dt*(a+2.0*b+2.0*c+d)/6.0;
 }

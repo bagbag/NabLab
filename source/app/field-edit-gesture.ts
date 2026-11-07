@@ -95,9 +95,6 @@ function signature(
       case 'replace-complex-producer':
         properties = ['producer'];
         break;
-      case 'replace-flow-tracers':
-        properties = ['tracers'];
-        break;
       case 'patch-painted-values':
       case 'insert-object':
       case 'remove-object':

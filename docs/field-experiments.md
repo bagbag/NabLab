@@ -254,8 +254,8 @@ internal state to display decimals.
 - Shape fields: signed-distance primitives and explicit smooth union/intersection/subtraction, domain warping,
   and scalar hillshading. Clearly distinguish distance semantics from positive influence fields and mark
   blended distance approximations truthfully.
-- Flow fields: explicit vector fields with arrows, streamlines and moving tracers, plus
-  scalar-gradient/contour-following particles. Distinguish vector velocity from scalar gradient. Keep
+- Flow fields: explicit vector fields with arrows and ribbons riding their velocity, plus
+  scalar-gradient/contour-following ribbons. Distinguish vector velocity from scalar gradient. Keep
   integration and respawn controls useful and bounded.
 - Evolving grids: reaction–diffusion, genuine wave propagation with boundary reflection/interference, and a
   SmoothLife-like continuous cellular automaton. State must advance from previous grids, unlike predefined

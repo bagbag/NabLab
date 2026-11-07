@@ -11,7 +11,7 @@ import type {
 } from './field-document.ts';
 import { fieldOutputUnits, validateFieldDocument } from './field-document.ts';
 import type { FieldSelection } from './field-output.ts';
-import { validateFlowDefinition, type FlowDefinition } from './flow-field.ts';
+import { validateFlowDefinition } from './flow-field.ts';
 import { validateScalarAggregate, validateScalarProducer, type ScalarProducer } from './scalar-document.ts';
 import { validateSpatialObjectBase, type SpatialTransformPatch } from './spatial-document.ts';
 
@@ -44,7 +44,6 @@ export type FieldEditOperation =
   | Readonly<{ kind: 'replace-scalar-producer'; target: string; producer: ScalarProducer }>
   | Readonly<{ kind: 'patch-scalar-aggregate'; target: string; patch: ScalarAggregatePatch }>
   | Readonly<{ kind: 'replace-vector-producer'; target: string; producer: VectorVelocityDefinition }>
-  | Readonly<{ kind: 'replace-flow-tracers'; id: string; tracers: FlowDefinition['tracers'] }>
   | Readonly<{ kind: 'replace-complex-producer'; target: string; producer: ComplexProducer }>
   | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>;
 
@@ -75,10 +74,8 @@ export function fieldEditTargets(operations: readonly FieldEditOperation[]): rea
       }
     } else if ('target' in operation) {
       targets.add(operation.target);
-    } else if (operation.kind === 'insert-object') {
-      targets.add(operation.parent);
     } else {
-      targets.add(operation.id);
+      targets.add(operation.parent);
     }
   }
   return [...targets];
@@ -210,20 +207,6 @@ function sameComplexProducer(a: ComplexProducer, b: ComplexProducer): boolean {
     sameNumbers(a.slice.right, b.slice.right) &&
     sameNumbers(a.slice.up, b.slice.up) &&
     Object.is(a.slice.bohrPerLocalUnit, b.slice.bohrPerLocalUnit)
-  );
-}
-
-function sameTracers(a: FlowDefinition['tracers'], b: FlowDefinition['tracers']): boolean {
-  if (a === undefined || b === undefined) {
-    return a === b;
-  }
-  const aKeys = Object.keys(a),
-    bKeys = Object.keys(b);
-  return (
-    aKeys.length === bKeys.length &&
-    aKeys.every(
-      (key) => Object.hasOwn(b, key) && Object.is(a[key as keyof typeof a], b[key as keyof typeof b]),
-    )
   );
 }
 
@@ -1024,43 +1007,13 @@ export function applyFieldEdits(
         node.producer.seed !== operation.producer.seed
       ) {
         const producer = { ...operation.producer };
-        validateFlowDefinition({
-          producer,
-          ...(node.tracers === undefined ? {} : { tracers: node.tracers }),
-        });
+        validateFlowDefinition({ producer });
         inverse.push({ kind: 'replace-vector-producer', target: node.id, producer: { ...node.producer } });
         update(node.id, { ...node, producer });
         if (producer.kernel !== node.producer.kernel) {
           needsCompile(node.id);
         }
       }
-      continue;
-    }
-
-    if (operation.kind === 'replace-flow-tracers') {
-      const node = current(operation.id);
-      if (node.kind !== 'vector-field') {
-        throw Error(`Object '${node.id}' is not a vector field`);
-      }
-      const candidate: FlowDefinition = {
-        producer: node.producer,
-        ...(operation.tracers === undefined ? {} : { tracers: operation.tracers }),
-      };
-      validateFlowDefinition(candidate);
-      const copied = operation.tracers === undefined ? undefined : { ...operation.tracers };
-      if (sameTracers(node.tracers, copied)) {
-        continue;
-      }
-      inverse.push({
-        kind: 'replace-flow-tracers',
-        id: node.id,
-        tracers: node.tracers === undefined ? undefined : { ...node.tracers },
-      });
-      const { tracers: _previousTracers, ...withoutTracers } = node;
-      update(node.id, {
-        ...withoutTracers,
-        ...(copied === undefined ? {} : { tracers: copied }),
-      });
       continue;
     }
 

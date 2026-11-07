@@ -2199,3 +2199,27 @@ test('dispose unconfigures the WebGPU canvas while it is still in the document',
   vi.restoreAllMocks();
   expect(connected).toEqual([true]);
 });
+
+test('the B key shows its boost on the Speed control, a tap leaves a burst, and blur ends it', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('charge-dance'));
+  const controller = mounted.controller;
+  await controller.ready;
+  const speed = () => Number(labelInput('Speed').value);
+  const key = (type: 'keydown' | 'keyup') =>
+    window.dispatchEvent(new KeyboardEvent(type, { key: 'b', bubbles: true }));
+  const before = speed();
+  key('keydown');
+  await expect.poll(speed).toBe(100);
+  expect(controller.workspace.value.playback.speed).not.toBe(100);
+  expect(controller.snapshotForRecipe().workspace.playback.speed).toBe(
+    controller.workspace.value.playback.speed,
+  );
+  key('keyup');
+  await expect.poll(speed).toBe(100);
+  window.dispatchEvent(new Event('blur'));
+  await expect.poll(speed).toBe(before);
+});

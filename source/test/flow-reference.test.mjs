@@ -1,7 +1,7 @@
 import { test, expect } from 'vite-plus/test';
 
 import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field.ts';
-import { referenceVelocity, referenceRk4, referenceNoise } from './fixtures/flow-reference.ts';
+import { referenceVelocity, referenceNoise } from './fixtures/flow-reference.ts';
 
 const definition = { kind: 'velocity', kernel: 'vortex', strength: 0.8, scale: 1, seed: 2187 };
 
@@ -74,19 +74,6 @@ test('reference curl derivatives agree with finite differences and preserve near
         expect(noise.dx).toBeCloseTo(derivativeX, 7);
         expect(noise.dy).toBeCloseTo(derivativeY, 7);
       }
-    }
-  }
-});
-
-test('eight RK4 substeps per 1/60 tick preserve circular vortex radius in the chosen integration range', () => {
-  for (const scale of [0.25, 1, 2.5]) {
-    for (const strength of [0.8, 3]) {
-      const config = { ...definition, strength, scale };
-      let p = { x: 0.4, y: 0 };
-      for (let i = 0; i < 60 * 8; i++) {
-        p = referenceRk4(p, 1 / 480, config);
-      }
-      expect(Math.abs(Math.hypot(p.x / 2, p.y / 2) - 0.2)).toBeLessThan(1e-8);
     }
   }
 });

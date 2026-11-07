@@ -10,7 +10,7 @@ import {
   type FieldSelection,
   type ScalarUnit,
 } from './field-output';
-import { validateFlowDefinition, type FlowTracerDefinition } from './flow-field';
+import { validateFlowDefinition } from './flow-field';
 import {
   validateScalarAggregate,
   validateScalarProducer,
@@ -33,7 +33,6 @@ export type VectorFieldObject = SpatialObjectBase &
   Readonly<{
     kind: 'vector-field';
     producer: VectorVelocityDefinition;
-    tracers?: FlowTracerDefinition;
   }>;
 export type ComplexFieldObject = SpatialObjectBase &
   Readonly<{

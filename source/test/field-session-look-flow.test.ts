@@ -4,16 +4,10 @@ import { createFlowVortexScene } from '../model/field-scenes';
 import { FieldSession } from '../runtime/field-session';
 import { presentationCanvas } from './fixtures/session-host';
 
-const flow = vi.hoisted(() => ({
-  lifecycle: [] as string[],
-  span: { marker: 'flow-span' },
-}));
+type ViewRequest = { look: { palette: string; particles?: boolean }; flow?: { appearance: unknown } };
 const view = vi.hoisted(() => ({
-  presented: [] as { palette: string; tracers: unknown }[],
+  presented: [] as ViewRequest[],
 }));
-function recordView(request: { look: { palette: string }; flow?: { tracers?: unknown } }) {
-  view.presented.push({ palette: request.look.palette, tracers: request.flow?.tracers });
-}
 
 vi.mock('../runtime/custom-supervisor', async () =>
   (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
@@ -53,39 +47,16 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
 }));
 vi.mock('../runtime/field-webgpu-view', () => ({
   createFieldWebGpuView: async () => ({
-    async render(_root: unknown, request: { look: { palette: string }; flow?: { tracers?: unknown } }) {
-      recordView(request);
+    async render(_root: unknown, request: ViewRequest) {
+      view.presented.push(request);
     },
     dispose() {},
   }),
 }));
-vi.mock('../runtime/flow-webgpu', () => ({
-  createFlowWebGpu: () => ({
-    stats: { parameterUploadBytes: 0, readbackBytes: 0, liveBuffers: 0 },
-    async reset() {
-      flow.lifecycle.push('reset');
-    },
-    async edit() {
-      flow.lifecycle.push('edit');
-    },
-    async advance() {
-      flow.lifecycle.push('advance');
-    },
-    metadata() {
-      return { definition: {} };
-    },
-    output() {
-      return flow.span;
-    },
-    dispose() {},
-  }),
-}));
-
 const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 async function boot() {
-  flow.lifecycle.length = 0;
   view.presented.length = 0;
   const session = new FieldSession(presentationCanvas());
   sessions.push(session);
@@ -93,15 +64,17 @@ async function boot() {
   return session;
 }
 
-test('Look-only command reuses the Flow span without advancing Flow', async () => {
+test('a Flow scene draws ribbons, and a Look-only command redraws without a new generation', async () => {
   const session = await boot();
   const recipe = createFlowVortexScene(71),
     workspace = { ...recipe.workspace, preferredAnalysisSamples: 17 };
   const initial = await session.replace(recipe.document, workspace, false);
   await session.draw();
-  expect(flow.lifecycle).toEqual(['reset']);
-  const span = view.presented.at(-1)?.tracers;
-  expect(span).toBe(flow.span);
+  expect(view.presented.at(-1)?.look.particles).toBe(true);
+  const primary = workspace.modes.living.primary;
+  expect(view.presented.at(-1)?.flow).toEqual({
+    appearance: primary.kind === 'velocity' && primary.appearance,
+  });
 
   const changedLook = {
     ...workspace,
@@ -113,14 +86,13 @@ test('Look-only command reuses the Flow span without advancing Flow', async () =
   const result = await session.setWorkspace(changedLook);
   await session.draw();
   expect(result.generation).toEqual(initial.generation);
-  expect(view.presented.at(-1)).toEqual({ palette: 'magma', tracers: span });
-  expect(flow.lifecycle).toEqual(['reset']);
+  expect(view.presented.at(-1)?.look.palette).toBe('magma');
 });
 
 test('replace and advance on a Flow scene request no scalar summary', async () => {
   const session = await boot();
   const recipe = createFlowVortexScene(71);
   await session.replace(recipe.document, recipe.workspace, false);
-  await session.advance(1 / 60);
-  expect(flow.lifecycle).toEqual(['reset', 'advance']);
+  const advanced = await session.advance(1 / 60);
+  expect(advanced.time).toBeCloseTo(1 / 60, 9);
 });

@@ -2,11 +2,9 @@ struct FieldFlowUniform {
   counts: vec4<u32>,
   sizes: vec4<f32>,
   arrowColor: vec4<f32>,
-  tracerColor: vec4<f32>,
   stride: vec4<f32>,
 }
 @group(3) @binding(0) var<uniform> fieldFlow: FieldFlowUniform;
-@group(3) @binding(1) var<storage, read> fieldFlowTracers: array<vec4<f32>>;
 
 struct FieldFlowArrowVertex {
   @builtin(position) position: vec4<f32>,
@@ -128,33 +126,4 @@ fn field_flow_arrow_fragment(input: FieldFlowArrowVertex) -> @location(0) vec4<f
   let coverage = 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, distanceToArrow);
   if (coverage <= 0.0) { discard; }
   return v_to_canvas(vec4<f32>(fieldFlow.arrowColor.rgb, fieldFlow.arrowColor.a * input.opacity * coverage));
-}
-
-struct FieldFlowTracerVertex {
-  @builtin(position) position: vec4<f32>,
-  @location(0) local: vec2<f32>,
-}
-@vertex
-fn field_flow_tracer_vertex(
-  @builtin(vertex_index) vertex: u32,
-  @builtin(instance_index) instance: u32,
-) -> FieldFlowTracerVertex {
-  let corners = array<vec2<f32>, 6>(
-    vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, 1.0),
-    vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
-  );
-  let local = corners[vertex];
-  let tracer = fieldFlowTracers[instance];
-  let center = v_css(tracer.xy);
-  let radius = fieldFlow.sizes.y;
-  let css = center + local * (radius + 1.0);
-  return FieldFlowTracerVertex(v_ndc(css), local);
-}
-@fragment
-fn field_flow_tracer_fragment(input: FieldFlowTracerVertex) -> @location(0) vec4<f32> {
-  let distanceFromCenter = length(input.local) * (fieldFlow.sizes.y + 1.0) - fieldFlow.sizes.y;
-  let aa = max(fwidth(distanceFromCenter), 0.001);
-  let coverage = 1.0 - smoothstep(-aa, aa, distanceFromCenter);
-  if (coverage <= 0.0) { discard; }
-  return v_to_canvas(vec4<f32>(fieldFlow.tracerColor.rgb, fieldFlow.tracerColor.a * coverage));
 }

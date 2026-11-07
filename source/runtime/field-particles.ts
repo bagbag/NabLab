@@ -1,7 +1,9 @@
 import { bind, createBindGroupLayout, type Buffer as VgpuBuffer } from 'vgpu/core';
 
+import gradientWgsl from '../fields/field-particles-gradient.wgsl?raw';
 import ribbonWgsl from '../fields/field-particles-ribbon.wgsl?raw';
 import stepWgsl from '../fields/field-particles-step.wgsl?raw';
+import velocityWgsl from '../fields/field-particles-velocity.wgsl?raw';
 import { composeSceneFormat } from './field-compose';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import type { WebGpuContext } from './webgpu-context';
@@ -15,6 +17,10 @@ const particleCount = 1400,
   stepWorld = 0.0065,
   probeWorld = 0.002;
 
+/** What particles move along: up a scalar's slope at an even speed, or with a Flow's velocity at its true speed. */
+export type ParticleFollow = 'gradient' | 'velocity';
+const followWgsl = { gradient: gradientWgsl, velocity: velocityWgsl } as const;
+
 export type FieldParticleInspection = Readonly<{
   ring: GPUBuffer;
   count: number;
@@ -23,14 +29,14 @@ export type FieldParticleInspection = Readonly<{
 }>;
 
 /**
- * Gradient particles of one renderer, as view state. They read no GPU results back, so frames never wait on them.
+ * Particles of one renderer, as view state. They read no GPU results back, so frames never wait on them.
  */
 export type FieldParticles = Readonly<{
-  /** Compiles the step for this art program; a new program starts the particles over. */
-  prepare(artCode: string, artLayout: GPUBindGroupLayout): Promise<void>;
+  /** Compiles the step for this art program and follow; a new one starts the particles over. */
+  prepare(artCode: string, artLayout: GPUBindGroupLayout, follow: ParticleFollow): Promise<void>;
   /**
    * Steps a fixed rate of simulation time, so trail length follows neither frame rate nor load.
-   * `zoom` is the camera zoom, which scales the step and probe distance.
+   * `zoom` is the camera zoom, which scales a gradient step and probe distance; velocity steps ignore it.
    */
   advance(
     encoder: GPUCommandEncoder,
@@ -111,6 +117,7 @@ export async function createFieldParticles(
     primitive: { topology: 'triangle-list', cullMode: 'none' },
   });
   let program: string | undefined,
+    following: ParticleFollow = 'gradient',
     step: GPUComputePipeline | undefined,
     head = 0,
     serial = 0,
@@ -126,18 +133,20 @@ export async function createFieldParticles(
     ribbonFloats = new Float32Array(ribbonData);
   return {
     stats,
-    async prepare(artCode, artLayout) {
-      if (artCode === program) {
+    async prepare(artCode, artLayout, follow) {
+      const code = `${artCode}\n${stepWgsl}\n${followWgsl[follow]}`;
+      if (code === program) {
         return;
       }
-      const module = shared.device.createShader(`${artCode}\n${stepWgsl}`).gpu;
+      const module = shared.device.createShader(code).gpu;
       const empty = gpu.createBindGroupLayout({ entries: [] });
       step = await gpu.createComputePipelineAsync({
         layout: gpu.createPipelineLayout({ bindGroupLayouts: [artLayout, empty, empty, stepLayout] }),
         compute: { module, entryPoint: 'field_particles_step' },
       });
       stats.compiles++;
-      program = artCode;
+      program = code;
+      following = follow;
       restart = true;
     },
     advance(encoder, artGroup, time, zoom, timestamps) {
@@ -159,7 +168,11 @@ export async function createFieldParticles(
       owed -= steps;
       if (steps > 0) {
         stepWords.set([particleCount, particlePoints, head, steps, serial]);
-        stepFloats.set([stepWorld / zoom, probeWorld / zoom], 5);
+        // A velocity step is one fixed slice of scene time, so its world length is the Flow's speed times that.
+        stepFloats.set(
+          [following === 'velocity' ? 1 / fixedStepsPerSecond : stepWorld / zoom, probeWorld / zoom],
+          5,
+        );
         shared.device.gpu.queue.writeBuffer(stepUniform.gpu, 0, stepData);
         serial = (serial + steps) >>> 0;
         const writes = timestamps();
@@ -173,7 +186,8 @@ export async function createFieldParticles(
         stats.steps += steps;
       }
       ribbonWords.set([particleCount, particlePoints, head]);
-      ribbonFloats[3] = stepWorld / zoom;
+      // Velocity ribbons fade below a world speed of one zoom-1 gradient step per slice, so zoom leaves their fade alone.
+      ribbonFloats[3] = following === 'velocity' ? stepWorld : stepWorld / zoom;
       shared.device.gpu.queue.writeBuffer(ribbonUniform.gpu, 0, ribbonData);
     },
     draw(pass) {

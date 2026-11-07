@@ -9,7 +9,7 @@ import { scalarObjectDefaults } from './scalar-document';
 
 export type FieldScene = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
 export const fieldScenePresets = [
-  { id: 'field-vortex', name: 'Vortex with tracers', group: 'Flow fields' },
+  { id: 'field-vortex', name: 'Vortex flow', group: 'Flow fields' },
   { id: 'orbital-superposition', name: 'Moving orbital superposition', group: 'Complex fields' },
 ] as const;
 export type FieldSceneId = (typeof fieldScenePresets)[number]['id'];
@@ -100,10 +100,12 @@ function recipe(
 
 function recommendedFieldLook(id: FieldSceneId): LookSettings {
   const base = createLook('color-field');
-  return { ...base, shading: id === 'field-vortex' ? 'direction' : 'heatmap' };
+  return id === 'field-vortex'
+    ? { ...base, shading: 'direction', particles: true }
+    : { ...base, shading: 'heatmap' };
 }
 
-/** A native prescribed vortex with attached, GPU-resident tracers and its actual speed magnitude output. */
+/** A native prescribed vortex with ribbons riding its velocity, and its actual speed magnitude output. */
 export function createFlowVortexScene(seed = 17): FieldScene {
   validateSeed(seed);
   const flow: FieldObjectDefinition = {
@@ -113,7 +115,6 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     motion: { mode: 'still' },
     kind: 'vector-field',
     producer: { kind: 'velocity', kernel: 'vortex', strength: 1.2, scale: 0.9, seed },
-    tracers: { tracerCount: 256, seed, lifetime: 8, boundary: 'respawn', substeps: 8 },
   };
   const scalarAggregate = group('vortex-speed', 'Vortex speed', [flow], {
     kind: 'scalar',
@@ -132,14 +133,7 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     {
       kind: 'velocity',
       output: { object: flow.id, kind: 'vector', output: 'velocity', meaning: 'velocity' },
-      appearance: {
-        arrows: true,
-        tracers: true,
-        arrowDensity: 3,
-        arrowColor: '#75f1d1',
-        tracerColor: '#e5eaff',
-        tracerRadiusCss: 1.5,
-      },
+      appearance: { arrows: true, arrowDensity: 3, arrowColor: '#75f1d1' },
     },
     [flow.id],
     recommendedFieldLook('field-vortex'),

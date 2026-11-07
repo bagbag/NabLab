@@ -67,21 +67,16 @@ export const bloomTintDefault = '#ffffff';
 export const contourColorDefault = '#75f1d1';
 export type FlowAppearance = Readonly<{
   arrows: boolean;
-  tracers: boolean;
   arrowDensity: number;
   arrowColor: string;
-  tracerColor: string;
-  tracerRadiusCss: number;
 }>;
 export type PhaseDensityAppearance = Readonly<{ densityBounds: readonly [number, number] }>;
+/** Copies only current keys, so the dot tracer settings of old recipes drop out. */
 export function copyFlowAppearance(appearance: FlowAppearance): FlowAppearance {
   return {
     arrows: appearance.arrows,
-    tracers: appearance.tracers,
     arrowDensity: appearance.arrowDensity,
     arrowColor: appearance.arrowColor,
-    tracerColor: appearance.tracerColor,
-    tracerRadiusCss: appearance.tracerRadiusCss,
   };
 }
 export function copyPhaseDensityAppearance(appearance: PhaseDensityAppearance): PhaseDensityAppearance {
@@ -124,9 +119,12 @@ export function colorScaleKind(shading: FieldView, output: FieldRef): 'range' | 
       ? 'cyclic'
       : undefined;
 }
-/** Particles climb a slope, and a wrapped phase has none at its seam. */
+/** Particles climb a scalar's slope or ride a Flow's velocity; a wrapped phase has no slope at its seam. */
 export function particlesApply(output: FieldRef): boolean {
-  return output.kind === 'scalar' && !(output.output === 'amplitude' && output.projection.kind === 'phase');
+  return (
+    output.kind === 'vector' ||
+    (output.kind === 'scalar' && !(output.output === 'amplitude' && output.projection.kind === 'phase'))
+  );
 }
 /**
  * What X-ray adds to a scalar view's Look: the analysis grid, point classes and sample values. The renderer adds

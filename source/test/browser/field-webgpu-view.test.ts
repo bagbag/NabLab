@@ -14,7 +14,6 @@ import {
   type FieldViewRoot,
   type FieldViewRequest,
 } from '../../runtime/field-webgpu-view';
-import type { FlowWebGpuTracerSpan } from '../../runtime/flow-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
 import {
@@ -194,7 +193,7 @@ test('classic compact MS draws straight ambiguous-cell segments and camera-only 
   );
   expect(renderer.stats.contourComputeCount).toBe(2);
   expect(renderer.stats.fieldMaterializeCount).toBe(0);
-  expect(renderer.stats.compileCount).toBe(5);
+  expect(renderer.stats.compileCount).toBe(4);
 });
 
 test('X-ray draws the classic marching squares segment under Field contours with the Contour overlay off', async () => {
@@ -497,11 +496,8 @@ test('resident native vector arrows follow camera/DPR in CSS pixels without chan
       flow: {
         appearance: {
           arrows: true,
-          tracers: true,
           arrowDensity: 3,
           arrowColor: '#ff0000',
-          tracerColor: '#00ff00',
-          tracerRadiusCss: 2,
         },
       },
     },
@@ -514,50 +510,6 @@ test('resident native vector arrows follow camera/DPR in CSS pixels without chan
   expect(center[0]).toBeGreaterThan(center[1] + 80);
   expect(center[0]).toBeGreaterThan(180);
   expect(await readSamples(context!, span, 4)).toEqual(before);
-  expect(renderer.stats.nativeCpuSamples).toBe(0);
-});
-
-test('borrowed committed tracer span draws CSS-radius antialiased quads and remains byte-identical', async () => {
-  const { renderer } = await setup(),
-    field = await vector(0.8),
-    base = request(field, 258, 129),
-    frame = target(258),
-    tracerBuffer = context!.device.createBuffer({ size: 16, usage: ['storage', 'copy_src', 'copy_dst'] });
-  buffers.push(tracerBuffer);
-  tracerBuffer.write(new Float32Array([0.5, 0.5, 7, 3]));
-  const tracers: FlowWebGpuTracerSpan = {
-      buffer: tracerBuffer.gpu,
-      byteOffset: 0,
-      byteLength: 16,
-      count: 1,
-      strideBytes: 16,
-      coordinates: 'world-x-right-y-down',
-      bounds: 'unit-square',
-      layout: 'xy-age-flags',
-    },
-    before = await tracerBuffer.read(16),
-    input: FieldViewRequest = {
-      ...base,
-      scalarPolicy: undefined,
-      look: { ...base.look, shading: 'shadingNone' },
-      flow: {
-        appearance: {
-          arrows: false,
-          tracers: true,
-          arrowDensity: 3,
-          arrowColor: '#ff0000',
-          tracerColor: '#00ff00',
-          tracerRadiusCss: 3,
-        },
-        tracers,
-      },
-    };
-  await renderer.render(field.root, input, () => frame.gpu);
-  const center = await pixel(frame, 129, 129),
-    outsideRadius = await pixel(frame, 140, 129);
-  expect(center[1]).toBeGreaterThan(center[0] + 80);
-  expect(outsideRadius).toEqual([16, 23, 37, 255]);
-  expect(await tracerBuffer.read(16)).toEqual(before);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
 });
 
@@ -582,41 +534,14 @@ test('invalid vector samples suppress flow arrows without changing the shading-n
       flow: {
         appearance: {
           arrows: true,
-          tracers: true,
           arrowDensity: 3,
           arrowColor: '#ff0000',
-          tracerColor: '#00ff00',
-          tracerRadiusCss: 2,
         },
       },
     };
   await renderer.render(invalid.root, input, () => frame.gpu);
   expect(await pixel(frame, 120, 114)).toEqual([16, 23, 37, 255]);
   expect(renderer.stats.nativeCpuSamples).toBe(0);
-});
-
-test('a tracer-enabled flow view without an attached tracer span is a valid empty presentation', async () => {
-  const { renderer } = await setup(),
-    field = await vector(0.8),
-    base = request(field, 35, 17.5),
-    frame = target(35),
-    input: FieldViewRequest = {
-      ...base,
-      scalarPolicy: undefined,
-      look: { ...base.look, shading: 'shadingNone' },
-      flow: {
-        appearance: {
-          arrows: false,
-          tracers: true,
-          arrowDensity: 3,
-          arrowColor: '#ff0000',
-          tracerColor: '#00ff00',
-          tracerRadiusCss: 2,
-        },
-      },
-    };
-  await renderer.render(field.root, input, () => frame.gpu);
-  expect(await pixel(frame, 17, 17)).toEqual([16, 23, 37, 255]);
 });
 
 test('actual rotated vector producer presents its already-transformed world velocity once', async () => {
@@ -631,11 +556,8 @@ test('actual rotated vector producer presents its already-transformed world velo
       flow: {
         appearance: {
           arrows: true,
-          tracers: false,
           arrowDensity: 1,
           arrowColor: '#ff0000',
-          tracerColor: '#00ff00',
-          tracerRadiusCss: 2,
         },
       },
     };
@@ -684,11 +606,8 @@ test('flow arrows read the lattice at its sample offset, not at the start of the
       flow: {
         appearance: {
           arrows: true,
-          tracers: false,
           arrowDensity: 3,
           arrowColor: '#ff0000',
-          tracerColor: '#00ff00',
-          tracerRadiusCss: 2,
         },
       },
     };
@@ -697,4 +616,55 @@ test('flow arrows read the lattice at its sample offset, not at the start of the
   const center = await pixel(frame, 120, 114);
   expect(center[0]).toBeGreaterThan(center[1] + 80);
   expect(center[0]).toBeGreaterThan(180);
+});
+
+async function particleRing() {
+  const { ring, count, points, head } = renderer!.inspectParticles()!;
+  const staging = context!.device.createBuffer({ size: ring.size, usage: ['copy_dst', 'copy_src'] }),
+    encoder = context!.device.gpu.createCommandEncoder();
+  encoder.copyBufferToBuffer(ring, 0, staging.gpu, 0, ring.size);
+  context!.device.gpu.queue.submit([encoder.finish()]);
+  const values = new Float32Array(await staging.read(ring.size));
+  staging.destroy();
+  return { values, count, points, head };
+}
+
+test('Flow ribbons step by the velocity the arrows read, times a 1/60 s slice, at every zoom', async () => {
+  const { renderer } = await setup(),
+    // Rotated and scaled, so a basis or y-sign slip shows as a wrong direction.
+    field = await vector(1.6, { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 3 }),
+    samples = new DataView((await readSamples(context!, field.root, 1)).buffer),
+    velocity = [samples.getFloat32(0, true), samples.getFloat32(4, true)],
+    frame = target(129);
+  expect(Math.hypot(velocity[0], velocity[1])).toBeGreaterThan(0.1);
+  for (const zoom of [0.25, 1, 32]) {
+    const base = request(field);
+    for (let step = 0; step < 12; step++) {
+      await renderer.render(
+        field.root,
+        {
+          ...base,
+          scalarPolicy: undefined,
+          look: { ...base.look, shading: 'shadingNone', particles: true },
+          camera: { ...base.camera, zoom },
+          simulationTime: step / 60,
+        },
+        () => frame.gpu,
+      );
+    }
+    const { values, count, points, head } = await particleRing();
+    let compared = 0;
+    for (let id = 0; id < count; id++) {
+      const before = (id * points + ((head + points - 1) % points)) * 4,
+        after = (id * points + head) * 4;
+      // Past 1, w counts the steps of the path.
+      if (values[after + 3] < 2) {
+        continue;
+      }
+      expect(values[after] - values[before]).toBeCloseTo(velocity[0] / 60, 6);
+      expect(values[after + 1] - values[before + 1]).toBeCloseTo(velocity[1] / 60, 6);
+      compared++;
+    }
+    expect(compared, `zoom ${zoom}`).toBeGreaterThan(count / 2);
+  }
 });

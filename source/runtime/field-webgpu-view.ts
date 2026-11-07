@@ -48,7 +48,6 @@ import type { FieldSelectionShape } from './field-plan';
 import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import type { FieldDisplayWavePhaseDiagnostics, FieldDisplayWgslPreparation } from './field-wgsl';
-import type { FlowWebGpuTracerSpan } from './flow-webgpu';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
@@ -81,10 +80,10 @@ export type FieldViewRequest = Readonly<{
   dither?: boolean;
   /** HDR canvas only: how far over SDR white color may go, as a multiple of white. */
   headroom?: number;
-  /** Scene time of this frame, which paces gradient particles. Absent means they do not advance. */
+  /** Scene time of this frame, which paces particles. Absent means they do not advance. */
   simulationTime?: number;
-  /** Optional resident flow presentation; tracer storage remains borrowed/read-only. */
-  flow?: Readonly<{ appearance: FlowAppearance; tracers?: FlowWebGpuTracerSpan }>;
+  /** Optional flow presentation. */
+  flow?: Readonly<{ appearance: FlowAppearance }>;
   camera: ViewCamera;
   raster: ViewRaster;
 }>;
@@ -173,29 +172,22 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   let flow:
     | Readonly<{
         appearance: FlowAppearance;
-        tracers?: FlowWebGpuTracerSpan;
         grid: ArrowGrid;
-        tracerRadius: number;
         arrowColor: readonly [number, number, number, number];
-        tracerColor: readonly [number, number, number, number];
       }>
     | undefined;
   let gradient: Readonly<{ grid: ArrowGrid }> | undefined;
   const pixelsPerWorld = createViewTransform(request.camera, request.raster).pixelsPerWorld;
   if (request.flow) {
     if (output.kind !== 'vector' || root.kind !== FIELD_GPU_SAMPLE_ABI.vectorKind) {
-      throw Error('Flow arrows/tracers require a native velocity output');
+      throw Error('Flow arrows require a native velocity output');
     }
     const appearance = copyFlowAppearance(request.flow.appearance);
     if (
       typeof appearance.arrows !== 'boolean' ||
-      typeof appearance.tracers !== 'boolean' ||
       !Number.isFinite(appearance.arrowDensity) ||
       appearance.arrowDensity <= 0 ||
-      !Number.isFinite(appearance.tracerRadiusCss) ||
-      appearance.tracerRadiusCss <= 0 ||
-      typeof appearance.arrowColor !== 'string' ||
-      typeof appearance.tracerColor !== 'string'
+      typeof appearance.arrowColor !== 'string'
     ) {
       throw Error('Invalid flow presentation settings');
     }
@@ -213,35 +205,14 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
         1,
       ];
     };
-    const tracers = request.flow.tracers;
-    if (tracers) {
-      if (
-        tracers.byteOffset !== 0 ||
-        tracers.strideBytes !== 16 ||
-        tracers.coordinates !== 'world-x-right-y-down' ||
-        tracers.bounds !== 'unit-square' ||
-        tracers.layout !== 'xy-age-flags' ||
-        !Number.isSafeInteger(tracers.count) ||
-        tracers.count < 1 ||
-        !Number.isSafeInteger(tracers.byteLength) ||
-        tracers.byteLength !== tracers.count * tracers.strideBytes ||
-        tracers.byteLength > tracers.buffer.size ||
-        (tracers.buffer.usage & 0x80) === 0
-      ) {
-        throw Error('Invalid borrowed Flow tracer span');
-      }
-    }
     flow = {
       appearance,
-      ...(tracers ? { tracers } : {}),
       grid: arrowGrid(
         [request.raster.cssWidth / columns, request.raster.cssHeight / rows],
         request.raster,
         pixelsPerWorld,
       ),
-      tracerRadius: float(appearance.tracerRadiusCss),
       arrowColor: rgba(appearance.arrowColor),
-      tracerColor: rgba(appearance.tracerColor),
     };
   }
   if (
@@ -794,11 +765,11 @@ export async function createFieldWebGpuView(
   let commonLayout: GPUBindGroupLayout, computeLayout: GPUBindGroupLayout, segmentsLayout: GPUBindGroupLayout;
   let scalarPatchLayout: GPUBindGroupLayout, scalarPatch: GPUComputePipeline | undefined;
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
-  let emptyGroup: GPUBindGroup, emptySegmentsGroup: GPUBindGroup, emptyFlowGroup: GPUBindGroup;
+  let emptyGroup: GPUBindGroup, emptySegmentsGroup: GPUBindGroup, flowGroup: GPUBindGroup;
   let compose: FieldCompose | undefined;
   let particles: FieldParticles | undefined;
   let latticeOverlay: GPURenderPipeline, sceneContour: GPURenderPipeline, compute: GPUComputePipeline;
-  let flowArrows: GPURenderPipeline, flowTracers: GPURenderPipeline;
+  let flowArrows: GPURenderPipeline;
   try {
     await shared.run(async () => {
       if (limits.maxComputeInvocationsPerWorkgroup < 64 || limits.maxComputeWorkgroupSizeX < 64) {
@@ -834,10 +805,7 @@ export async function createFieldWebGpuView(
         entries: [bind.readonlyStorage(0, 'vertex', { minBindingSize: 16 })],
       });
       flowLayout = createBindGroupLayout(shared.device, {
-        entries: [
-          bind.uniform(0, 'vertex|fragment', { minBindingSize: 80 }),
-          bind.readonlyStorage(1, 'vertex', { minBindingSize: 16 }),
-        ],
+        entries: [bind.uniform(0, 'vertex|fragment', { minBindingSize: 64 })],
       });
       emptyLayout = gpu.createBindGroupLayout({ entries: [] });
       emptyGroup = gpu.createBindGroup({ layout: emptyLayout, entries: [] });
@@ -895,35 +863,21 @@ export async function createFieldWebGpuView(
         },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       });
-      flowTracers = await gpu.createRenderPipelineAsync({
-        layout: renderLayout,
-        vertex: { module: shader, entryPoint: 'field_flow_tracer_vertex' },
-        fragment: {
-          module: shader,
-          entryPoint: 'field_flow_tracer_fragment',
-          constants: { p3: output.colorSpace === 'display-p3' ? 1 : 0 },
-          targets: [{ format, blend: flowBlend }],
-        },
-        primitive: { topology: 'triangle-list', cullMode: 'none' },
-      });
       compute = await gpu.createComputePipelineAsync({
         layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, computeLayout] }),
         compute: { module: shader, entryPoint: 'field_view_contours' },
       });
-      counters.compileCount = 4;
+      counters.compileCount = 3;
       viewUniform = buffer(176, ['uniform', 'copy_dst', 'storage']);
       scalarPatchUniform = buffer(16, ['uniform', 'copy_dst']);
       sampling = buffer(64, ['uniform', 'copy_dst']);
       numeric = buffer(64, ['uniform', 'copy_dst']);
       palette = buffer(8192, ['storage', 'copy_dst']);
-      flowUniform = buffer(80, ['uniform', 'copy_dst']);
+      flowUniform = buffer(64, ['uniform', 'copy_dst']);
       emptyStorage = buffer(16, ['storage', 'copy_dst']);
-      emptyFlowGroup = gpu.createBindGroup({
+      flowGroup = gpu.createBindGroup({
         layout: flowLayout,
-        entries: [
-          { binding: 0, resource: { buffer: flowUniform } },
-          { binding: 1, resource: { buffer: emptyStorage } },
-        ],
+        entries: [{ binding: 0, resource: { buffer: flowUniform } }],
       });
     });
   } catch (error) {
@@ -956,9 +910,6 @@ export async function createFieldWebGpuView(
         root.buffer.size > limits.maxStorageBufferBindingSize
       ) {
         throw Error('Packed root must fit one whole read-only storage binding');
-      }
-      if (prepared.flow?.tracers && prepared.flow.tracers.byteLength > limits.maxStorageBufferBindingSize) {
-        throw Error('Borrowed Flow tracers exceed the Device storage binding budget');
       }
       if (prepared.budget.workgroups > limits.maxComputeWorkgroupsPerDimension) {
         throw Error('Contour dispatch exceeds Device workgroup budget');
@@ -1047,29 +998,31 @@ export async function createFieldWebGpuView(
             emptyLayout,
             segmentsLayout,
           ]);
-          await particles.prepare(analytic.code, analyticLayout!);
+          await particles.prepare(
+            analytic.code,
+            analyticLayout!,
+            request.output.kind === 'vector' ? 'velocity' : 'gradient',
+          );
         }
         gpu.queue.writeBuffer(viewUniform, 0, prepared.parameters);
         gpu.queue.writeBuffer(palette, 0, prepared.lut);
         gpu.queue.writeBuffer(sampling, 0, prepared.sampling.uniformWords);
         gpu.queue.writeBuffer(numeric, 0, prepared.numericSampling.uniformWords);
         const flow = prepared.flow;
-        const flowUniformWords = new ArrayBuffer(80),
+        const flowUniformWords = new ArrayBuffer(64),
           flowU = new Uint32Array(flowUniformWords),
           flowF = new Float32Array(flowUniformWords);
         const gradient = prepared.gradient;
         flowU.set([
           (flow ?? gradient)?.grid.columns ?? 1,
           (flow ?? gradient)?.grid.rows ?? 1,
-          flow?.tracers?.count ?? 0,
+          0,
           gradient ? 1 : 0,
         ]);
         flowF[4] = gradient ? 16 : 24;
-        flowF[5] = flow?.tracerRadius ?? 1;
         flowF[7] = gradient ? 1.25 : 1.1;
         flowF.set(flow?.arrowColor ?? (gradient ? [245 / 255, 248 / 255, 1, 0.7] : [0, 0, 0, 0]), 8);
-        flowF.set(flow?.tracerColor ?? [0, 0, 0, 0], 12);
-        flowF.set((flow ?? gradient)?.grid.stride ?? [1, 1], 16);
+        flowF.set((flow ?? gradient)?.grid.stride ?? [1, 1], 12);
         gpu.queue.writeBuffer(flowUniform, 0, flowUniformWords);
         const common = gpu.createBindGroup({
           layout: commonLayout,
@@ -1136,23 +1089,7 @@ export async function createFieldWebGpuView(
               ],
             })
           : undefined;
-        let flowGroup = emptyFlowGroup;
         const drawFlowArrows = flow?.appearance.arrows === true;
-        const drawFlowTracers = flow?.appearance.tracers === true && flow.tracers !== undefined;
-        if (prepared.gradient || drawFlowArrows || drawFlowTracers) {
-          flowGroup = gpu.createBindGroup({
-            layout: flowLayout,
-            entries: [
-              { binding: 0, resource: { buffer: flowUniform } },
-              {
-                binding: 1,
-                resource: flow?.tracers
-                  ? { buffer: flow.tracers.buffer, offset: 0, size: flow.tracers.byteLength }
-                  : { buffer: emptyStorage },
-              },
-            ],
-          });
-        }
         const renderTarget = acquireTarget();
         if (
           renderTarget.width !== width ||
@@ -1235,13 +1172,9 @@ export async function createFieldWebGpuView(
             encode: shared.profiling.timestampWrites(encoder, `view.compose.${surface}`),
           },
         );
-        // X-ray overlays, arrows and tracers draw over the encoded frame, so bloom leaves them.
+        // X-ray overlays and arrows draw over the encoded frame, so bloom leaves them.
         const overlays =
-          prepared.look.overlays.grid ||
-          prepared.look.overlays.points ||
-          prepared.gradient ||
-          drawFlowArrows ||
-          drawFlowTracers;
+          prepared.look.overlays.grid || prepared.look.overlays.points || prepared.gradient || drawFlowArrows;
         if (overlays) {
           const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: renderTarget.createView(), loadOp: 'load', storeOp: 'store' }],
@@ -1253,7 +1186,7 @@ export async function createFieldWebGpuView(
             pass.setBindGroup(0, common);
             pass.draw(3);
           }
-          if (prepared.gradient || drawFlowArrows || drawFlowTracers) {
+          if (prepared.gradient || drawFlowArrows) {
             pass.setBindGroup(0, common);
             if (prepared.gradient) {
               pass.setPipeline(flowArrows);
@@ -1262,10 +1195,6 @@ export async function createFieldWebGpuView(
             if (drawFlowArrows) {
               pass.setPipeline(flowArrows);
               pass.draw(6, flow!.grid.columns * flow!.grid.rows);
-            }
-            if (drawFlowTracers) {
-              pass.setPipeline(flowTracers);
-              pass.draw(6, flow!.tracers!.count);
             }
           }
           pass.end();

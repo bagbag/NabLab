@@ -398,14 +398,7 @@ export function withSelectedOutput(workspace: MainWorkspace, output: FieldRef): 
         : {
             kind: 'velocity',
             output,
-            appearance: {
-              arrows: true,
-              tracers: true,
-              arrowDensity: 3,
-              arrowColor: '#75f1d1',
-              tracerColor: '#e5eaff',
-              tracerRadiusCss: 1.5,
-            },
+            appearance: { arrows: true, arrowDensity: 3, arrowColor: '#75f1d1' },
           };
   return {
     ...workspace,
@@ -580,19 +573,13 @@ export function validateViewBinding(view: ViewBinding, comparison = false): void
       const appearance = view.appearance;
       requireRecord(appearance);
       boolean(appearance.arrows);
-      boolean(appearance.tracers);
       finite(appearance.arrowDensity);
       if (appearance.arrowDensity <= 0) {
         throw Error('Flow arrow density must be positive');
       }
-      finite(appearance.tracerRadiusCss);
-      if (appearance.tracerRadiusCss <= 0) {
-        throw Error('Tracer radius must be positive');
-      }
       sourceColorHex({ id: 'flow-arrow', color: appearance.arrowColor });
-      sourceColorHex({ id: 'flow-tracer', color: appearance.tracerColor });
-      if (typeof appearance.arrowColor !== 'string' || typeof appearance.tracerColor !== 'string') {
-        throw Error('Flow colors required');
+      if (typeof appearance.arrowColor !== 'string') {
+        throw Error('Flow arrow color required');
       }
       return;
     }

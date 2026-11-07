@@ -4,6 +4,7 @@ import { createLook, lookPresets } from '../looks';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
+import { createFlowVortexScene } from '../model/field-scenes';
 import { defaultMainWorkspace, withLookSettings } from '../model/field-workspace';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
@@ -18,7 +19,6 @@ function fixture() {
       ...scalarObjectDefaults('flow'),
       kind: 'vector-field',
       producer: { kind: 'velocity', kernel: 'vortex', strength: 1, scale: 1, seed: 0xabcdef12 },
-      tracers: { tracerCount: 64, lifetime: 10, seed: 17, boundary: 'wrap', substeps: 8 },
     },
     {
       ...scalarObjectDefaults('orbital'),
@@ -148,6 +148,32 @@ test('a recipe saved before Auto remembered loads its averaging as attack, with 
     expect(policy).not.toHaveProperty('averagingSeconds');
   }
   expect(decodeExplorerRecipe(JSON.stringify(wire)).kind).toBe('field-v2');
+});
+
+test('a recipe saved with dot tracer settings opens with them dropped', () => {
+  const { document, workspace } = createFlowVortexScene(17);
+  const text = encodeFieldRecipe(document, workspace),
+    wire = JSON.parse(text);
+  const flows: Record<string, unknown>[] = [];
+  const visit = (node: { kind: string; children?: unknown[] }) => {
+    if (node.kind === 'vector-field') {
+      flows.push(node as Record<string, unknown>);
+    }
+    (node.children as { kind: string }[] | undefined)?.forEach(visit);
+  };
+  visit(wire.scene.root);
+  expect(flows).toHaveLength(1);
+  // As saved before ribbons replaced dot tracers (fx-pcu.1).
+  flows[0].tracers = { tracerCount: 256, seed: 17, lifetime: 8, boundary: 'wrap', substeps: 8 };
+  Object.assign(wire.workspace.modes.living.primary.appearance, {
+    tracers: true,
+    tracerColor: '#e5eaff',
+    tracerRadiusCss: 1.5,
+  });
+  const decoded = decodeFieldRecipe(JSON.stringify(wire));
+  expect(decoded.document).toEqual(document);
+  expect(decoded.workspace).toEqual(workspace);
+  expect(encodeFieldRecipe(decoded.document, decoded.workspace)).toBe(text);
 });
 
 test('a recipe naming a removed preset loads as a Custom look with its settings intact', () => {

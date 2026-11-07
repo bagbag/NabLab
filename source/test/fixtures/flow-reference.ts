@@ -70,13 +70,3 @@ export function referenceVelocity(x: number, y: number, config: ReferenceVelocit
     }
   }
 }
-export function referenceRk4(p: ReferencePoint, dt: number, config: ReferenceVelocity): ReferencePoint {
-  const a = referenceVelocity(p.x, p.y, config);
-  const b = referenceVelocity(p.x + (a.x * dt) / 2, p.y + (a.y * dt) / 2, config);
-  const c = referenceVelocity(p.x + (b.x * dt) / 2, p.y + (b.y * dt) / 2, config);
-  const d = referenceVelocity(p.x + c.x * dt, p.y + c.y * dt, config);
-  return {
-    x: p.x + (dt * (a.x + 2 * b.x + 2 * c.x + d.x)) / 6,
-    y: p.y + (dt * (a.y + 2 * b.y + 2 * c.y + d.y)) / 6,
-  };
-}

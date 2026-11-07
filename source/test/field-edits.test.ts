@@ -20,7 +20,6 @@ import {
   fieldEditTargets,
   type FieldEditOperation,
 } from '../model/field-edits.ts';
-import type { FlowDefinition } from '../model/flow-field.ts';
 import type { ScalarProducer } from '../model/scalar-document.ts';
 import type { SpatialObjectBase } from '../model/spatial-document.ts';
 
@@ -395,104 +394,6 @@ test('vector parameters and a full complex producer payload validate and copy wi
   expect(result.recompileIds).toEqual(['vector', 'complex']);
 });
 
-test('Flow tracer replacement validates and deep-copies through the Flow model owner', () => {
-  const document = fixture();
-  const tracers = { tracerCount: 129, seed: 17, lifetime: 4, boundary: 'wrap' as const, substeps: 2 };
-  const result = applyFieldEdits(document, [{ kind: 'replace-flow-tracers', id: 'vector', tracers }]);
-  const vector = find(result.document.root, 'vector');
-  expect(vector.kind).toBe('vector-field');
-  if (vector.kind !== 'vector-field') {
-    throw new Error('Expected vector field');
-  }
-  expect(vector.tracers).toEqual(tracers);
-  expect(vector.tracers).not.toBe(tracers);
-  expect(vector.producer).toBe(
-    (find(document.root, 'vector') as Extract<FieldObjectDefinition, { kind: 'vector-field' }>).producer,
-  );
-  expect(result.document.root.children[0]).toBe(document.root.children[0]);
-  expect(document.root.children[1]).not.toBe(result.document.root.children[1]);
-});
-
-test('Flow tracer undefined removes settings and preserves absent or explicit-undefined inputs', () => {
-  const document = fixture();
-  const configured = applyFieldEdits(document, [
-    {
-      kind: 'replace-flow-tracers',
-      id: 'vector',
-      tracers: {
-        tracerCount: 128,
-        seed: 9,
-        lifetime: 8,
-        boundary: 'respawn',
-      },
-    },
-  ]).document;
-  const removed = applyFieldEdits(configured, [
-    { kind: 'replace-flow-tracers', id: 'vector', tracers: undefined },
-  ]).document;
-  const vector = find(removed.root, 'vector');
-  expect(vector.kind).toBe('vector-field');
-  if (vector.kind !== 'vector-field') {
-    throw new Error('Expected vector field');
-  }
-  expect(vector.tracers).toBeUndefined();
-  expect('tracers' in vector).toBe(false);
-
-  const original = find(document.root, 'vector');
-  if (original.kind !== 'vector-field') {
-    throw new Error('Expected vector field');
-  }
-  const explicitUndefined = {
-    ...document,
-    root: {
-      ...document.root,
-      children: document.root.children.map((child) =>
-        child.kind === 'group'
-          ? {
-              ...child,
-              children: child.children.map((item) =>
-                item.id === 'vector' ? { ...item, tracers: undefined } : item,
-              ),
-            }
-          : child,
-      ),
-    },
-  } as FieldDocument;
-  const unchanged = applyFieldEdits(explicitUndefined, [
-    { kind: 'replace-flow-tracers', id: 'vector', tracers: undefined },
-  ]);
-  expect(unchanged.document).toBe(explicitUndefined);
-  expect(
-    'tracers' in
-      (find(unchanged.document.root, 'vector') as Extract<FieldObjectDefinition, { kind: 'vector-field' }>),
-  ).toBe(true);
-  expect(original.tracers).toBeUndefined();
-});
-
-test('Flow inverse treats absent and explicit-undefined tracers as the same optional state', () => {
-  const document = fixture(),
-    vector = find(document.root, 'vector');
-  if (vector.kind !== 'vector-field') {
-    throw new Error('Expected vector field');
-  }
-  Object.assign(vector, { tracers: undefined });
-  const edited = applyFieldEdits(document, [
-      {
-        kind: 'replace-flow-tracers',
-        id: 'vector',
-        tracers: { tracerCount: 8, seed: 2, lifetime: 5, boundary: 'wrap' },
-      },
-    ]),
-    restored = applyFieldEdits(edited.document, edited.inverse).document,
-    restoredVector = find(restored.root, 'vector');
-  expect(restoredVector.kind).toBe('vector-field');
-  if (restoredVector.kind !== 'vector-field') {
-    throw new Error('Expected vector field');
-  }
-  expect(restoredVector.tracers).toBeUndefined();
-  expect('tracers' in restoredVector).toBe(false);
-});
-
 test('rename changes only display metadata and supports undo/redo without changing geometry or identity', () => {
   const document = fixture(),
     before = find(document.root, 'scalar-a'),
@@ -670,19 +571,6 @@ test('rejected batches are atomic and reject invalid finite values, addresses an
   expect(JSON.stringify(document)).toBe(original);
   expect(() =>
     applyFieldEdits(document, [
-      { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 8 } },
-      {
-        kind: 'replace-flow-tracers',
-        id: 'vector',
-        tracers: { tracerCount: 0, seed: 1, lifetime: 4, boundary: 'wrap' } as NonNullable<
-          FlowDefinition['tracers']
-        >,
-      },
-    ]),
-  ).toThrow(/Tracer count/);
-  expect(JSON.stringify(document)).toBe(original);
-  expect(() =>
-    applyFieldEdits(document, [
       { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { offset: NaN } },
     ]),
   ).toThrow();
@@ -717,11 +605,6 @@ test('ordered edit inverses restore authored fields across every operation and p
     throw new Error('Expected scalar field');
   }
   Object.assign(scalarB, { enabled: false });
-  const vector = find(document.root, 'vector');
-  if (vector.kind !== 'vector-field') {
-    throw new Error('Expected vector field');
-  }
-  Object.assign(vector, { tracers: { tracerCount: 16, seed: 31, lifetime: 6, boundary: 'wrap' } });
   const complex = find(document.root, 'complex');
   if (complex.kind !== 'complex-field') {
     throw new Error('Expected complex field');
@@ -756,11 +639,6 @@ test('ordered edit inverses restore authored fields across every operation and p
       producer: { kind: 'velocity', kernel: 'curl', strength: 2, scale: 2, seed: 19 },
     },
     {
-      kind: 'replace-flow-tracers',
-      id: 'vector',
-      tracers: undefined,
-    },
-    {
       kind: 'replace-complex-producer',
       target: 'complex',
       producer: {
@@ -791,7 +669,6 @@ test('ordered edit inverses restore authored fields across every operation and p
   expect(changed.inverse.map((operation) => operation.kind)).toEqual([
     'patch-painted-values',
     'replace-complex-producer',
-    'replace-flow-tracers',
     'replace-vector-producer',
     'patch-scalar-aggregate',
     'replace-scalar-producer',
@@ -836,7 +713,6 @@ test('no-op edits have no inverse and unrelated Living inverses never read or co
       target: 'vector',
       producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 17 },
     },
-    { kind: 'replace-flow-tracers', id: 'vector', tracers: undefined },
     { kind: 'replace-complex-producer', target: 'complex', producer: complex.producer },
     { kind: 'replace-scalar-producer', target: 'scalar-a', producer: scalar.producer },
   ]);
@@ -970,10 +846,9 @@ test('field edit target extraction deduplicates across operation kinds in first-
       target: 'f',
       producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 1 },
     },
-    { kind: 'replace-flow-tracers', id: 'g', tracers: undefined },
     {
       kind: 'replace-complex-producer',
-      target: 'h',
+      target: 'g',
       producer: {
         kind: 'complex-wave',
         geometry: 'plane',
@@ -983,6 +858,11 @@ test('field edit target extraction deduplicates across operation kinds in first-
       },
     },
     { kind: 'patch-painted-values', target: 'a', patches: [] },
+    {
+      kind: 'insert-object',
+      parent: 'h',
+      object: { ...base('i'), kind: 'group', children: [], aggregate: null, memberMotion: still },
+    },
   ];
   expect(fieldEditTargets(operations)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
   expect(fieldEditTargets([])).toEqual([]);
@@ -1005,7 +885,6 @@ test('insert applies against the working tree and inverse removes the complete a
           ...base('added-flow'),
           kind: 'vector-field',
           producer: { kind: 'velocity', kernel: 'vortex', strength: 1.2, scale: 0.9, seed: 23 },
-          tracers: { tracerCount: 64, seed: 9, lifetime: 4, boundary: 'respawn', substeps: 4 },
         },
       ],
       aggregate: null,

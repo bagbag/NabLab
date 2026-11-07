@@ -2982,3 +2982,111 @@ test('a scene load re-fits through its replacement alone, with no extra snap', a
   await idle();
   expect(boundary.workspaceSnaps.filter((snap) => snap !== undefined)).toEqual([]);
 });
+
+/** The fast-forward key: a clock for the press length, fake timers for the burst. */
+async function boostSetup() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let clock = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  const controller = await setup();
+  controller.handle({ kind: 'playing', value: true });
+  return {
+    controller,
+    press: () => controller.boostPress(),
+    release: (heldMs: number) => {
+      clock += heldMs;
+      controller.boostRelease();
+    },
+  };
+}
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+test('a tap boosts at press and continues as a burst that then returns to the saved Speed', async () => {
+  const { controller, press, release } = await boostSetup();
+  expect(controller.boost.value).toBeNull();
+  press();
+  expect(controller.boost.value).toBe(100);
+  release(100);
+  vi.advanceTimersByTime(4900);
+  expect(controller.boost.value).toBe(100);
+  vi.advanceTimersByTime(200);
+  expect(controller.boost.value).toBeNull();
+  expect(controller.workspace.value.playback.speed).toBe(1);
+});
+
+test('a hold boosts until release, and a changed hold threshold and burst length apply', async () => {
+  const { controller, press, release } = await boostSetup();
+  press();
+  release(450);
+  expect(controller.boost.value).toBeNull();
+  controller.setFastForward({ holdSeconds: 1, burstSeconds: 2 });
+  press();
+  release(450);
+  expect(controller.boost.value).toBe(100);
+  vi.advanceTimersByTime(2100);
+  expect(controller.boost.value).toBeNull();
+});
+
+test('a press during a burst ends it at release, tap or hold', async () => {
+  const { controller, press, release } = await boostSetup();
+  press();
+  release(100);
+  vi.advanceTimersByTime(1000);
+  press();
+  expect(controller.boost.value).toBe(100);
+  release(50);
+  expect(controller.boost.value).toBeNull();
+  vi.advanceTimersByTime(10_000);
+  expect(controller.boost.value).toBeNull();
+});
+
+test('blur ends a held boost and a burst; dragging Speed ends it and keeps the dragged value', async () => {
+  const { controller, press, release } = await boostSetup();
+  press();
+  controller.boostCancel();
+  expect(controller.boost.value).toBeNull();
+  release(10);
+  expect(controller.boost.value).toBeNull();
+  press();
+  release(10);
+  expect(controller.boost.value).toBe(100);
+  controller.boostCancel();
+  expect(controller.boost.value).toBeNull();
+  vi.advanceTimersByTime(10_000);
+  expect(controller.boost.value).toBeNull();
+  press();
+  release(10);
+  controller.handle({ kind: 'speed', value: 3 });
+  expect(controller.boost.value).toBeNull();
+  vi.advanceTimersByTime(10_000);
+  expect(controller.workspace.value.playback.speed).toBe(3);
+  press();
+  controller.handle({ kind: 'speed', value: 2 });
+  expect(controller.boost.value).toBeNull();
+  release(10);
+  expect(controller.boost.value).toBeNull();
+});
+
+test('the boost runs the frame loop at 100 and is never in a saved workspace', async () => {
+  const { controller, press, release } = await boostSetup();
+  let now = 1000;
+  await tick(now);
+  press();
+  expect(controller.snapshotForRecipe().workspace.playback.speed).toBe(1);
+  await tick(now);
+  const start = boundary.time;
+  for (let frame = 0; frame < 10; frame++) {
+    now += 20;
+    await tick(now);
+  }
+  expect(boundary.time - start).toBeCloseTo(0.2 * 100, 6);
+  release(1000);
+  const held = boundary.time;
+  now += 20;
+  await tick(now);
+  expect(boundary.time - held).toBeCloseTo(0.02, 6);
+  expect(controller.snapshotForRecipe().workspace.playback.speed).toBe(1);
+});

@@ -1,5 +1,6 @@
 // Draws the particle ring as world-space ribbons, so a trail stays on its path through pan and zoom.
-// step: world length of a full step at the current zoom. Point w is 0 unset, 1 start of a path, 1+age after.
+// step: world length of a segment at full brightness; shorter ones fade. Point w is 0 unset, 1 start of a path,
+// 1+age after.
 struct ParticleRibbon { count: u32, points: u32, head: u32, step: f32, }
 @group(3) @binding(2) var<uniform> particleRibbon: ParticleRibbon;
 @group(3) @binding(3) var<storage, read> particleRibbonRing: array<vec4<f32>>;

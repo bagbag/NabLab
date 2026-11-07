@@ -92,7 +92,6 @@ const vector = (id: string): FieldObjectDefinition => ({
   ...base(id),
   kind: 'vector-field',
   producer: { kind: 'velocity', kernel: 'curl', strength: 1.2, scale: 0.8, seed: 123 },
-  tracers: { tracerCount: 256, seed: 5, lifetime: 8, boundary: 'wrap', substeps: 4 },
 });
 const defaultRefs: ExperimentReferences = {
   painted: '$painted',

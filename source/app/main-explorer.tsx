@@ -18,6 +18,7 @@ import { check } from './control-fields';
 import { DisplayControls } from './display-controls';
 import { useExplorerHotkeys } from './explorer-hotkeys';
 import { ExplorerShell, SceneTitle, useToast, XRaySection, type DrawerTab } from './explorer-shell';
+import { FastForwardControls } from './fast-forward-controls';
 import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
 import { LayersPanel } from './layers-panel';
@@ -393,6 +394,9 @@ function MainExplorer({
     togglePlaying: () => void handleIntent({ kind: 'playing', value: !workspace.playback.playing }),
     flip: () => flash(`Showing ${split.flip()}`),
     selectTool: (tool) => void handleIntent({ kind: 'tool', tool }),
+    boostPress: () => controller.boostPress(),
+    boostRelease: () => controller.boostRelease(),
+    boostCancel: () => controller.boostCancel(),
   });
 
   const panelProps = {
@@ -468,6 +472,10 @@ function MainExplorer({
           <DisplayControls
             display={controller.display.value}
             onChange={(display) => controller.setDisplay(display)}
+          />
+          <FastForwardControls
+            settings={controller.fastForward.value}
+            onChange={(settings) => controller.setFastForward(settings)}
           />
         </>
       ),
@@ -661,6 +669,7 @@ function MainExplorer({
             toolAvailability={toolReason}
             busy={busy}
             reachedSpeed={controller.reachedSpeed.value}
+            boostSpeed={controller.boost.value}
           >
             <div class='mc-buttons' role='group' aria-label='Edit history'>
               <button type='button' disabled={!controller.canUndo} onClick={undo}>

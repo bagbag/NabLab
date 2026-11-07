@@ -33,11 +33,8 @@ const scalar: FieldRef<ScalarSelection> = {
 };
 const flow: FlowAppearance = {
   arrows: true,
-  tracers: false,
   arrowDensity: 3.123456789012345,
   arrowColor: '#123aBc',
-  tracerColor: '#DeF456',
-  tracerRadiusCss: 1.2345678901234567,
 };
 function look(): LookSettings {
   return {
@@ -489,10 +486,10 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.modes.living.primary.appearance.arrowColor = '#xyz';
     },
     (c) => {
-      c.modes.living.primary.appearance.tracerColor = undefined;
+      c.modes.living.primary.appearance.arrowColor = undefined;
     },
     (c) => {
-      c.modes.living.primary.appearance.tracerRadiusCss = 0;
+      c.modes.living.primary.appearance.arrowDensity = 0;
     },
     (c) => {
       c.modes.living.comparison.densityBounds = [-1, 1];

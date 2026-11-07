@@ -1,4 +1,4 @@
-/** Flow tracers, particles and recording step in these fixed slices of simulated time, whatever the display rate. */
+/** Particles and recording step in these fixed slices of simulated time, whatever the display rate. */
 export const fixedStepsPerSecond = 60;
 
 /**

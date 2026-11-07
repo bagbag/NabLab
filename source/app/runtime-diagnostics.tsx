@@ -11,7 +11,6 @@ const stages: readonly [keyof Omit<FieldSessionUpdateTimings, 'basis' | 'mode'>,
   ['inputMs', 'Inputs'],
   ['fieldMs', 'Field compute'],
   ['analysisMs', 'Auto / analysis'],
-  ['flowMs', 'Flow'],
   ['observationCopyMs', 'Capture copies'],
 ];
 
@@ -22,9 +21,6 @@ const passNames: Readonly<Record<string, string>> = {
   'query.auto': 'Auto',
   'query.observation': 'Observation',
   'query.recording': 'Recording',
-  'flow.advance': 'Flow advance',
-  'flow.reset': 'Flow reset',
-  'flow.validation': 'Flow validation',
 };
 const viewPassNames: Readonly<Record<string, string>> = {
   policy: 'View policy',

@@ -16,7 +16,6 @@ const render = vi.hoisted(() => ({
   events: [] as string[],
   viewsCreated: 0,
   failMix: false,
-  allowFlow: false,
   parameters: { kind: 'parameters' },
   input: { kind: 'input' },
   lost: undefined as unknown as {
@@ -115,49 +114,6 @@ vi.mock('../runtime/field-webgpu-inputs', async (importOriginal) => ({
     dispose() {},
   }),
 }));
-vi.mock('../runtime/flow-webgpu', () => ({
-  createFlowWebGpu: () => {
-    if (!render.allowFlow) {
-      throw Error('No Flow in this scheduling fixture');
-    }
-    const metadata = {
-      definition: {},
-      frame: {},
-      samples: 17,
-      enabled: true,
-      time: 0,
-      serial: 1,
-      initialized: true,
-      tracerEffect: 'reset',
-    };
-    return {
-      stats: {
-        resetPasses: 0,
-        integrationPasses: 0,
-        compileCount: 0,
-        parameterUploadBytes: 0,
-        readbackBytes: 0,
-        liveBuffers: 0,
-        liveBufferBytes: 0,
-        peakBufferBytes: 0,
-        livePipelines: 0,
-        nativeCpuSamples: 0,
-        tracerReadbackBytes: 0,
-        trailBytes: 0,
-      },
-      async reset() {},
-      async edit() {},
-      async advance() {},
-      metadata() {
-        return metadata;
-      },
-      output() {
-        return undefined;
-      },
-      dispose() {},
-    };
-  },
-}));
 
 const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
@@ -166,7 +122,7 @@ function open(canvas = presentationCanvas()) {
   sessions.push(session);
   return session;
 }
-async function setup(recipe = initialMainRecipe(), allowFlow = false) {
+async function setup(recipe = initialMainRecipe()) {
   render.gate = undefined;
   render.layouts.length = 0;
   render.presented.length = 0;
@@ -174,7 +130,6 @@ async function setup(recipe = initialMainRecipe(), allowFlow = false) {
   render.events.length = 0;
   render.viewsCreated = 0;
   render.failMix = false;
-  render.allowFlow = allowFlow;
   render.lost = lostDevice();
   const session = open();
   await session.ready;
@@ -546,7 +501,7 @@ test('every scalar Look routes through art with the parameter loan', async () =>
 });
 
 test.each(['field-vortex', 'orbital-superposition'])('%s routes its view through art', async (scene) => {
-  await setup(initialMainRecipe(scene), true);
+  await setup(initialMainRecipe(scene));
   expect(render.stages.length).toBeGreaterThan(0);
   for (const { request } of render.stages) {
     expect(request.analyticDisplay).toBeDefined();
@@ -744,7 +699,7 @@ test('appearance availability gives explicit projected complex rejection reasons
 });
 
 test('appearance availability gives explicit vector rejection reasons', async () => {
-  const initial = await setup(initialMainRecipe('field-vortex'), true);
+  const initial = await setup(initialMainRecipe('field-vortex'));
   const vector = initial.loaded.outputs.find(({ descriptor }) => descriptor.ref.kind === 'vector');
   expect(vector?.appearanceAvailability).toEqual({
     sourceColors: 'Source colors require an eligible native scalar influence root.',

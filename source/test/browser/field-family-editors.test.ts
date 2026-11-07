@@ -38,7 +38,7 @@ function type(element: HTMLInputElement, value: string) {
   element.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-test('Flow producer edits and authored tracer edits use distinct typed intents; incomplete numbers emit nothing', () => {
+test('Flow producer edits emit typed intents; incomplete numbers emit nothing', () => {
   const producer: VectorVelocityDefinition = {
     kind: 'velocity',
     kernel: 'uniform',
@@ -49,11 +49,7 @@ test('Flow producer edits and authored tracer edits use distinct typed intents; 
   const intents: FieldEditOperation[] = [];
   mount(
     h(FlowFieldEditor, {
-      selected: {
-        target: 'flow',
-        producer,
-        tracers: { tracerCount: 12, seed: 9, lifetime: 3, boundary: 'wrap', substeps: 2 },
-      },
+      selected: { target: 'flow', producer },
       onEdit: (intent) => intents.push(intent),
     }),
   );
@@ -67,16 +63,7 @@ test('Flow producer edits and authored tracer edits use distinct typed intents; 
       producer: { ...producer, strength: 0.7654321098765432 },
     },
   ]);
-  type(input('Tracer lifetime seconds'), '4.25');
-  expect(intents[1]).toEqual({
-    kind: 'replace-flow-tracers',
-    id: 'flow',
-    tracers: { tracerCount: 12, seed: 9, lifetime: 4.25, boundary: 'wrap', substeps: 2 },
-  });
-  Array.from(host!.querySelectorAll('button'))
-    .find((button) => button.textContent === 'Remove tracers')!
-    .click();
-  expect(intents[2]).toEqual({ kind: 'replace-flow-tracers', id: 'flow', tracers: undefined });
+  expect(host!.textContent).not.toMatch(/tracer/i);
 });
 
 test('idle family values round to two decimals; focus restores exact values without writing', async () => {
@@ -106,7 +93,7 @@ test('idle family values round to two decimals; focus restores exact values with
   expect(intents).toHaveLength(0);
 });
 
-test('bounded Flow strength and scale sliders preserve precision; count displays as an integer', () => {
+test('bounded Flow strength and scale sliders preserve precision; seed displays as an integer', () => {
   const producer: VectorVelocityDefinition = {
     kind: 'velocity',
     kernel: 'uniform',
@@ -117,11 +104,7 @@ test('bounded Flow strength and scale sliders preserve precision; count displays
   const intents: FieldEditOperation[] = [];
   mount(
     h(FlowFieldEditor, {
-      selected: {
-        target: 'flow',
-        producer,
-        tracers: { tracerCount: 12, seed: 9, lifetime: 3, boundary: 'wrap', substeps: 2 },
-      },
+      selected: { target: 'flow', producer },
       onEdit: (intent) => intents.push(intent),
     }),
   );
@@ -139,11 +122,11 @@ test('bounded Flow strength and scale sliders preserve precision; count displays
   expect(strength.parentElement?.querySelector('output')?.textContent).toBe('0.50');
   const scaleSlider = host!.querySelector<HTMLInputElement>('input[aria-label="Scale slider"]')!;
   expect({ min: scaleSlider.min, max: scaleSlider.max }).toEqual({ min: '0.25', max: '2.5' });
-  const countOutput = Array.from(host!.querySelectorAll('label'))
-    .find((item) => item.textContent?.startsWith('Tracer count'))
+  const seedOutput = Array.from(host!.querySelectorAll('label'))
+    .find((item) => item.textContent?.startsWith('Seed'))
     ?.querySelector('output');
-  expect(countOutput?.textContent).toBe('12');
-  expect(host!.querySelector('input[aria-label="Tracer count slider"]')).toBeNull();
+  expect(seedOutput?.textContent).toBe('4');
+  expect(host!.querySelector('input[aria-label="Seed slider"]')).toBeNull();
 });
 
 test('complex wave controls preserve full precision and orbital Normalize uses computed status', async () => {

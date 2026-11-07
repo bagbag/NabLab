@@ -13,12 +13,7 @@ import { displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
 import { xrayLook } from '../looks';
 import { analysisLattice } from '../model/analysis-lattice';
-import {
-  fieldOutputUnits,
-  type FieldDocument,
-  type FieldObjectDefinition,
-  type VectorFieldObject,
-} from '../model/field-document';
+import { fieldOutputUnits, type FieldDocument, type FieldObjectDefinition } from '../model/field-document';
 import {
   applyFieldEdits,
   fieldEditCustomCodeTargets,
@@ -43,7 +38,6 @@ import {
   type ScalarOutputPolicy,
   type ViewBinding,
 } from '../model/field-workspace';
-import { flowResetRequired } from '../model/flow-field';
 import { squareLattice, type Lattice } from '../model/lattice';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -94,7 +88,6 @@ import {
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
-import { createFlowWebGpu, type FlowWebGpu } from './flow-webgpu';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -153,7 +146,6 @@ export type FieldSessionUpdateTimings = Readonly<{
   inputMs?: number;
   fieldMs?: number;
   analysisMs?: number;
-  flowMs?: number;
   observationCopyMs?: number;
 }>;
 export type FieldSessionDiagnostics = Readonly<{
@@ -790,23 +782,6 @@ function appearanceAvailability(
         : 'Wave phase shading needs an enabled wave source in this scalar field.',
   };
 }
-function enabledFlows(
-  document: FieldDocument,
-  workspace: MainWorkspace,
-): Map<string, { node: VectorFieldObject; enabled: boolean }> {
-  const result = new Map<string, { node: VectorFieldObject; enabled: boolean }>();
-  const visit = (node: FieldObjectDefinition, enabled: boolean) => {
-    enabled = enabled && node.enabled;
-    if (node.kind === 'vector-field') {
-      result.set(node.id, { node, enabled });
-    } else if (node.kind === 'group') {
-      node.children.forEach((child) => visit(child, enabled));
-    }
-  };
-  const living = document.root.children.find((child) => child.id === workspace.experiments.living)!;
-  visit(living, document.root.enabled && workspace.experiments.active === 'living');
-  return result;
-}
 function scalarPolicy(workspace: MainWorkspace, output: FieldRef<ScalarSelection>): ScalarOutputPolicy {
   return (
     workspace.scalarPolicies.find((policy) => fieldRefKey(policy.output) === fieldRefKey(output)) ??
@@ -1054,7 +1029,7 @@ export type FieldSessionApi = {
   dispose(): void;
 };
 /**
- * The execution instance. GPU context, evaluator, queries, scene, flows, surfaces and recording streams live
+ * The execution instance. GPU context, evaluator, queries, scene, surfaces and recording streams live
  * here, on the thread that presents; `generation.session` is one instance's lifetime.
  */
 export class FieldSession implements FieldSessionApi {
@@ -1124,8 +1099,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     queries: FieldWebGpuQueries | undefined;
   let inputs: ReturnType<typeof createFieldWebGpuInputs> | undefined, scene: Scene | undefined;
   let generation: FieldGeneration = { session, document: 0, update: 0 };
-  const surfaces = new Map<FieldSurfaceId, Surface>(),
-    flows = new Map<string, FlowWebGpu>();
+  const surfaces = new Map<FieldSurfaceId, Surface>();
   /** Configured canvases whose attach is still awaiting its view; teardown unconfigures them while attached to the document. */
   const attaching = new Set<GPUCanvasContext>();
   /** Raster, revision and visibility asked for a surface, kept so an ask made before it attaches still applies. */
@@ -1829,21 +1803,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const field = evaluator!.stats,
       input = inputs!.stats,
       query = queries!.stats;
-    const tracerStats = [...flows.values()].map((flow) => flow.stats);
     return {
       updateMs: performance.now() - started,
       ...(timings ? { timings: { ...timings } } : {}),
-      parameterUploadBytes:
-        field.parameterUploadBytes +
-        query.parameterUploadBytes +
-        tracerStats.reduce((sum, flow) => sum + flow.parameterUploadBytes, 0),
+      parameterUploadBytes: field.parameterUploadBytes + query.parameterUploadBytes,
       inputUploadBytes: input.inputUploadBytes,
       readbackBytes: query.readbackBytes,
-      liveBuffers:
-        field.liveBuffers +
-        input.liveBuffers +
-        query.liveBuffers +
-        tracerStats.reduce((sum, flow) => sum + flow.liveBuffers, 0),
+      liveBuffers: field.liveBuffers + input.liveBuffers + query.liveBuffers,
     };
   }
   /** The output's display code with the evaluator buffers it reads, for point reads anywhere in the world. */
@@ -1883,7 +1849,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const scalarFrame = scalar ? current.scalarFrames.get(fieldRefKey(scalar)) : undefined;
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
-    const tracers = binding.kind === 'velocity' ? flows.get(binding.output.object)?.output() : undefined;
     const xray = workspace.xray === true && binding.kind === 'scalar';
     const look = {
       ...(xray ? xrayLook(mode.look) : mode.look),
@@ -1927,9 +1892,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       headroom: appDisplay.headroom,
       simulationTime: current.state.time,
       ...(binding.kind === 'phase-density' ? { phaseDensityBounds: binding.densityBounds } : {}),
-      ...(binding.kind === 'velocity'
-        ? { flow: { appearance: binding.appearance, ...(tracers ? { tracers } : {}) } }
-        : {}),
+      ...(binding.kind === 'velocity' ? { flow: { appearance: binding.appearance } } : {}),
       camera: workspace.camera,
       raster,
     };
@@ -2237,9 +2200,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           diagnostics: diagnostics(started, timings),
         };
       }
-      // One scene step covers the elapsed time. Flow and recording step in fixed slices of it, so an advance
-      // owes zero, one or several of them, each Flow step holding the pre-update frame (the only pose there is).
-      const flowSteps = new Map<string, { frame: CompositionFrame }[]>();
+      // One scene step covers the elapsed time. Recording steps in fixed slices of it, so an advance owes zero, one
+      // or several of them.
       let owedSteps = command.kind === 'replace' ? 0 : scene!.owedSteps,
         stepsTaken = 0;
       if (command.kind === 'advance') {
@@ -2249,15 +2211,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const owed = owedSteps + command.seconds * fixedStepsPerSecond;
         stepsTaken = takeFixedSteps(owed);
         owedSteps = owed - stepsTaken;
-        const frames = spatialWorldFrames(document.root, state);
-        for (const node of index.values()) {
-          if (node.kind === 'vector-field') {
-            flowSteps.set(
-              node.id,
-              Array.from({ length: stepsTaken }, () => ({ frame: frames.get(node.id)! })),
-            );
-          }
-        }
         state = advanceSpatialState(
           document.root,
           state,
@@ -2323,7 +2276,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       );
       const layout = describeFieldInputs(program, index, requestedAnalysisSamples(workspace)),
         frames = spatialWorldFrames(document.root, state);
-      const activeFlows = enabledFlows(document, workspace);
       addUpdateTiming(timings, 'planningMs', planningStarted);
       const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
         customStarted = performance.now();
@@ -2389,44 +2341,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             : prepareNativeAnalyticDisplays(document, index, program, preparedProgram);
       addUpdateTiming(timings, 'planningMs', fieldPlanningStarted);
       // Everything above only plans, so a refusal so far leaves the running scene untouched. From here
-      // on the GPU is written in place, and Flow goes first because its plan owner can still refuse.
-      const flowStarted = performance.now(),
-        nextFlows = new Map<string, FlowWebGpu>();
-      try {
-        for (const [flowId, { node, enabled }] of activeFlows) {
-          const previous = command.kind === 'replace' ? undefined : flows.get(flowId),
-            adapter = previous ?? createFlowWebGpu(context!);
-          nextFlows.set(flowId, adapter);
-          const setup = {
-            definition: node,
-            frame: frames.get(flowId)!,
-            samples: requestedAnalysisSamples(workspace),
-            enabled,
-          };
-          if (!previous) {
-            await adapter.reset(setup);
-          } else if (command.kind === 'advance') {
-            // A disabled Flow holds no moving state; its frame is resupplied by the next edit.
-            if (enabled && stepsTaken > 0) {
-              await adapter.advance({ ticks: flowSteps.get(flowId)! });
-            }
-          } else if (flowResetRequired(previous.metadata().definition, node)) {
-            await adapter.reset(setup);
-          } else {
-            await adapter.edit(setup);
-          }
-        }
-      } catch (error) {
-        for (const adapter of nextFlows.values()) {
-          if (![...flows.values()].includes(adapter)) {
-            adapter.dispose();
-          }
-        }
-        throw error;
-      }
-      if (activeFlows.size) {
-        addUpdateTiming(timings, 'flowMs', flowStarted);
-      }
+      // on the GPU is written in place.
       const inputStarted = performance.now();
       inputs!.upload(layout, returnedCustom);
       addUpdateTiming(timings, 'inputMs', inputStarted);
@@ -2533,13 +2448,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       };
       alive();
       settleScalarPolicies(scene, nextScene, usedFrames, usedDormant, command.kind === 'replace', updates);
-      const retiredFlows = [...flows.values()].filter(
-        (adapter) => ![...nextFlows.values()].includes(adapter),
-      );
-      flows.clear();
-      for (const [flowId, adapter] of nextFlows) {
-        flows.set(flowId, adapter);
-      }
       scene = nextScene;
       generation = target;
       await reconcileRecording(scene, command.kind === 'replace');
@@ -2550,9 +2458,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       if (recordingUnread()) {
         await flushRecording(activeRecording!);
-      }
-      for (const adapter of retiredFlows) {
-        adapter.dispose();
       }
       const observationCopyStarted = performance.now();
       const copiedControls = await copyControls(scene, controlCaptures, controlsErrors);
@@ -2807,10 +2712,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       presentation.unconfigure();
     }
     attaching.clear();
-    for (const flow of flows.values()) {
-      flow.dispose();
-    }
-    flows.clear();
     controlsInFlight.clear();
     controlsStale.clear();
     activeRecording = undefined;

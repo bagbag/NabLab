@@ -31,7 +31,7 @@ function poses(
   return result;
 }
 
-test('Flow vortex scene has resident tracer ownership and a real velocity-magnitude scalar aggregate', () => {
+test('Flow vortex scene rides ribbons on its velocity and has a real velocity-magnitude scalar aggregate', () => {
   const first = createFlowVortexScene(1234);
   const second = createFlowVortexScene(1234);
   const { document, workspace } = first;
@@ -62,7 +62,7 @@ test('Flow vortex scene has resident tracer ownership and a real velocity-magnit
     scale: 0.9,
     seed: 1234,
   });
-  expect(flow.tracers).toMatchObject({ tracerCount: 256, seed: 1234, boundary: 'respawn' });
+  expect(workspace.modes.living.look.particles).toBe(true);
   expect(aggregate.aggregate).toMatchObject({
     kind: 'scalar',
     units: 'world/scene-second',
@@ -165,7 +165,7 @@ test('both typed scenes survive the versioned recipe codec with all bindings int
 
 test('field scene catalog IDs produce typed preset workspaces and their real Look references', () => {
   expect(fieldScenePresets.map(({ id, name, group }) => ({ id, name, group }))).toEqual([
-    { id: 'field-vortex', name: 'Vortex with tracers', group: 'Flow fields' },
+    { id: 'field-vortex', name: 'Vortex flow', group: 'Flow fields' },
     { id: 'orbital-superposition', name: 'Moving orbital superposition', group: 'Complex fields' },
   ]);
   for (const preset of fieldScenePresets) {
