@@ -50,8 +50,13 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   particles and trails, streamlines, swirl, speed color, bounce; cursor source, click ripples; live
   thumbnails, Mutate with 4 previews, Export PNG, Zen, scene morphing; sink, vortex, wall and noise-blob
   sources; real 3D tilt; capability-based HDR.
-- **After first release, still committed:** shape fields, stateful grids, orbital editing, symmetry, gravity
-  with merging, sound, scrub, loop, Breathe, Domain color redesign.
+- <a id="first-release-families"></a>**Also in the first release (user, 2026-11-07, fx-cqwk, fx-u4bj):** wave
+  simulations and antennas, and every larger family: shape fields, stateful grids, orbital editing, symmetry,
+  gravity with merging, sound, scrub, loop, Breathe, Domain color redesign. Grid physics is in
+  [field-experiments.md](field-experiments.md#grid-physics).
+- <a id="parallel-judging"></a>**Feature work and art judging run in parallel (user, 2026-11-07,
+  fx-esqw):** work that does not build on the art look starts now; the user judges the art pipeline at their
+  pace.
 
 Phases and status are on the project board (`$HOME/.agents/bin/board position`); rendering direction is in
 [architecture.md](architecture.md#rendering-direction-field-explorer-v2).

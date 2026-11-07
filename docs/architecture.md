@@ -158,7 +158,8 @@ path still describes the code until each step lands.
   only, since a lift of dark color in linear shows as a veil. Its chain is half resolution with a level count
   from the Bloom spread setting in CSS px (default 30), so the size holds at any device pixel ratio. Compose
   screens it over the scene, which cannot pass 1, so there is no tone map and color bloom does not reach stays
-  exact.
+  exact. Source flow stays the only art preset with particles until the full preset pass (fx-sbkz), with
+  bloom line 2, field 0.05, threshold 0.3, spread 20 (fx-b3j2).
 - **View scale** (design intent, validation-pending). One uniform `pixelsPerWorld` from the view model; no
   consumer computes a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows.
   Arrows cover the analysis grid, so they reach the window edges when the grid follows the view.
@@ -205,6 +206,11 @@ path still describes the code until each step lands.
   (fx-w48). By default true speed on flows, even on slopes, and glow off. A start setting offers random,
   sources, a point tool and a line tool; a scene without sources falls back to random (fx-cik). Exact paths on
   flows and slopes are decided once velocity ribbons exist and their frame cost is measured (fx-22q).
+  Rulings of 2026-11-07: Follow gains a fall mode (fx-raku): ribbons keep a velocity and accelerate along the
+  slope by a strength setting, stepped symplectically so orbits keep their energy, on their own fixed slices
+  ([scene clock](#scene-clock)). Groups can sum their Flows' velocities as scalar groups sum values, and
+  ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9). The swirl setting reaches a 90°
+  turn, so particles can follow contours (fx-pcu.2).
 - <a id="comparison"></a>**Comparison.** Target (rulings of 2026-11-05, `fx-3ti`): any number of views, no
   fixed limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels
   (fx-46o, fx-6h9); check frame pacing once several exist. A selector has one entry per view plus All (A, B,
@@ -233,7 +239,11 @@ path still describes the code until each step lands.
   contours or thresholds, because a contour moved by brightness silently stops meaning its value (fx-8ya). An
   overall brightness setting exists per view, and the view chooses whether it applies before or after bloom
   (fx-id17). Whether palettes keep their hue in HDR is open: hue-keeping palettes are compared with tuned HDR
-  versions on a real display under `fx-re4.39`, which decides (fx-v2dn).
+  versions on a real display under `fx-re4.39`, which decides (fx-v2dn). Contour line colour is a Look
+  setting presets can set, with its picker beside the Contour toggle until the GUI revision round places it
+  (fx-0gva). Picking an art preset brings back the scene's palette (fx-y87i). A saved scene naming a look
+  that no longer exists opens as a Custom look with its settings intact; a changed preset gets a fresh id
+  rather than reusing an old one (fx-tc2j).
 - <a id="output"></a>**Output** is capability-based: maximum quality the browser and display allow. SDR and
   HDR are both supported and selectable (fx-16o). `fx-81d` starts once the frame loop lands, ahead of the
   proof, with a plain SDR/HDR switch defaulting to SDR so judging stays on normal output (user, 2026-11-07);
@@ -516,9 +526,19 @@ frames: both browsers pace the main thread's callback when the GPU falls behind;
 and cells, show the latest finished read, and nothing waits for them (fx-js2f). Pan comes first in the build
 and the user plays it in Firefox before the rest.
 
-Solvers own stable numerical substeps/model-time mapping. Catch-up is bounded, not reported: wall time per
-frame clamps at 0.1 s and simulated time per frame at 0.1 s, so a stalled or hidden tab resumes without
-catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable freezes local
+<a id="scene-clock"></a>**One scene clock** (rulings of 2026-11-07, not built). Exact fields stay per frame
+(fx-1nyb). Each grid solver and falling ribbons step in their own fixed slices, sized by their equation and
+re-sized only at edits, so results don't vary frame to frame; all advance the same scene time (fx-yino). Speed
+reaches about 100×; the per-part step caps (`maxStepsPerDraw`, `maxFlowSteps`) give way to one cap on scene
+time per frame for responsiveness, and Speed shows the rate actually reached when the cap binds (fx-9o26,
+fixing fx-os8a). Fast-forward is tap for burst, hold to boost (fx-2k31): the boost starts at press; a release
+before the hold threshold continues as a timed burst, a release after it stops. Threshold and burst duration
+are browser-kept app settings under their own name, like `display.ts`. The boost drives the one Speed control
+and is never saved; blur releases it and dragging Speed ends it. Its button placement goes to the GUI
+revision round.
+
+Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
+without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable freezes local
 evolving state, while global analytic time continues. Views never double-step shared producers.
 
 Solver resolution and physical domain size are separate. Offer explicit Refine (fixed domain, finer cells;

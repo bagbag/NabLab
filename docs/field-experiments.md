@@ -1,5 +1,43 @@
 # Broader 2D field experiments
 
+## <a id="grid-physics"></a>Waves, grids and physics families (rulings of 2026-11-07)
+
+All of this joins the first release ([goals](goals.md#first-release-families)); it supersedes the checkpoint
+scope below, which kept these as isolated proofs. Four scene sets ship, each arriving when its engine part
+lands (fx-v456): Wi-Fi, wave patterns, water, and quantum and gravity.
+
+- **Emitters (fx-9urv, fx-t53l).** One emitter source drives both the exact antenna view (open space, closed
+  form) and the wave simulation, built together; the exact view is the simulation's test oracle. Waveforms:
+  steady, smooth pulse, burst and chirp, plus phase over time for beam steering. Pulses stay band-limited, since
+  sharp edges alias on the grid.
+- **Medium (fx-rn87, fx-vgcp).** A grid's medium inputs are scene fields built with shape sources, Paint and
+  groups; each input binds its own field: wave speed and loss, water ground, heat conductivity, fluid
+  obstacles. No separate wall or island tools. Walls act only in the simulation; the exact view stays open
+  space.
+- **Resolution (fx-tzqy).** Grid size is a setting. Walls draw per pixel from the medium field with sub-cell
+  coverage, and waves are cubic-interpolated for display. No adaptive grid: waves fill the domain and every
+  equation would pay; sub-wavelength scenes are reached by scale.
+- **Stencil (fx-pm6g).** Wave and quantum grids use a 4th-order Laplacian: about 6 cells per wavelength match
+  16 with the 2nd-order one.
+- **Families.** All on the shared stepped grid:
+  - Wave equation with speed and loss (2D Maxwell, one polarization, for wifi rooms).
+  - Quantum wave packet (fx-8nj3): tunnelling, double slit, trap; launched packets, absorbing edges.
+  - Shallow water (fx-evrb), the medium as ground: staggered signed-flux scheme, giving the true wave speed
+    sqrt(g·h); the pipe model was rejected for its wrong wave speed (probes `pipe-speed.mjs`, `sw-face2.mjs`).
+  - Heat diffusion (fx-uanf) on the reaction-diffusion step; conductivity between cells is the harmonic mean
+    of the two cells, so insulators block heat.
+  - Barkley excitable medium (fx-07qe) on the reaction-diffusion step: spirals start from a broken front, set
+    by the scene or wiped live.
+  - Stable Fluids (fx-2yjx), the medium as obstacles; its velocity is a Flow ribbons can follow.
+  - Wire and magnetic dipole sources (fx-vcui), exact rather than gridded: the flux function, softened at the
+    source centre so it stays finite, whose contours are the field lines.
+- **Blow-up (fx-igbl).** A per-cell exponent test in each step flags infinity or NaN through a small async
+  readback; the grid pauses and offers Reset.
+- **Undo (fx-5xpe).** Undo covers medium painting, emitters and grid parameters. Running state (drops,
+  stirring, wipes) is live; only Reset restarts it.
+- **Time.** Grids step in their own fixed slices on the one scene clock
+  ([frame loop](architecture.md#frame-loop)).
+
 ## Ratified parallel checkpoint
 
 The user authorized starting the previously discussed 2D field explorations in parallel with V4 and the
