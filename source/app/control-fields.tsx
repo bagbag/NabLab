@@ -111,8 +111,9 @@ export const check = (
   checked: boolean,
   change: (value: boolean) => void,
   disabled = false,
+  title?: string,
 ) => (
-  <label class='mc-check'>
+  <label class='mc-check' title={title}>
     <input
       type='checkbox'
       checked={checked}

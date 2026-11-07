@@ -1,7 +1,7 @@
 // Compose after the shared sampling bundle and accepted marching-squares functions.
 struct FieldViewUniform {
   transform0: vec4<f32>, transform1: vec4<f32>, transform2: vec4<f32>,
-  // controls.z: overlay bits0..3, relief bit4; source-color mode bits8..10.
+  // controls.z: overlay bits0..3, relief bit4, log level spacing bit5, level style bits6..7; source-color mode bits8..10.
   controls: vec4<u32>, colors: vec4<f32>, threshold: vec4<f32>, density: vec4<f32>,
   background: vec4<f32>, contour: vec4<f32>,
   latticeX: vec4<f32>, latticeY: vec4<f32>,

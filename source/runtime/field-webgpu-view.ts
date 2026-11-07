@@ -10,8 +10,11 @@ import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import {
   bloomSettings,
+  coloredLevelsApply,
   copyFlowAppearance,
   copyLook,
+  levelDefaults,
+  levelStyles,
   particlesApply,
   reliefApplies,
   type FlowAppearance,
@@ -348,13 +351,16 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.overlays.grid ? 1 : 0) |
     (look.overlays.points ? 2 : 0) |
     (fieldLine ? 4 : 0) |
-    (look.coloredLevels ? 8 : 0) |
+    (look.coloredLevels && coloredLevelsApply(look.shading) ? 8 : 0) |
     (look.relief === true && reliefApplies(look.shading, output) ? 16 : 0) |
+    ((look.levelSpacing ?? levelDefaults.spacing) === 'log' ? 32 : 0) |
+    (levelStyles.findIndex((style) => style.id === (look.levelStyle ?? levelDefaults.style)) << 6) |
     (look.shading === 'mix' ? sourceColorMixModes.indexOf(look.mixMode) << 8 : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
   const k = 10 ** (2 * look.colorBoost) - 1;
   f.set([min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))], 16);
-  f.set([float(policy?.threshold ?? 0), 2.5, 1.25, look.bloomRings ?? bloomSettings.rings.value], 20);
+  // z is free: level line width now comes from the level style.
+  f.set([float(policy?.threshold ?? 0), 2.5, 0, look.bloomRings ?? bloomSettings.rings.value], 20);
   f.set(
     [
       densityMin,

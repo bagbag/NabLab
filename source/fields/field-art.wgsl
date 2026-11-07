@@ -9,6 +9,8 @@ const ART_SLOPE_FLOOR = 1e-30;
 const ART_LOG_SLOPE_FLOOR = -69.08;
 const ART_LOG_SLOPE_FADED_IN = -55.26;
 const ART_RELIEF = 0.25;
+// Logarithmic levels: the outermost ring sits at this fraction of a side's extreme, each next at half the last.
+const ART_LOG_FIRST_RING = 0.8;
 
 // Alpha is line emission, which bloom reads.
 fn art_linear(linear: vec3<f32>) -> vec4<f32> { return vec4<f32>(linear,0.0); }
@@ -33,6 +35,38 @@ fn art_direction(under: vec4<f32>, direction: vec2<f32>) -> vec4<f32> {
   if(largest<16.0) { weight=tanh(length(direction)); }
   let strength=select(smoothstep(0.0,0.08,weight),weight,view.density.w!=0.0);
   return mix(under,v_cyclic(atan2(direction.y,direction.x)),strength);
+}
+
+// The level nearest `value` and its gap to the neighbouring levels; a gap of zero means no level here. A level
+// within half its gap of the threshold is dropped, since the threshold line owns that spot.
+fn art_nearest_level(value: f32, threshold: f32) -> vec2<f32> {
+  let low=view.colors.x;
+  let high=view.colors.y;
+  var level=0.0;
+  var gap=0.0;
+  if((view.controls.z&32u)!=0u) {
+    let extreme=select(low,high,value>=0.0);
+    if(value!=0.0 && extreme*value>0.0) {
+      let sides=select(0.0,1.0,low<0.0)+select(0.0,1.0,high>0.0);
+      let rings=ceil(f32(view.controls.y)/sides);
+      let ring=clamp(round(-log2(abs(value/extreme)/ART_LOG_FIRST_RING)),0.0,rings-1.0);
+      level=extreme*ART_LOG_FIRST_RING*exp2(-ring);
+      gap=abs(level)*0.5;
+    }
+  } else {
+    gap=(high-low)/f32(view.controls.y+1u);
+    level=threshold+round((value-threshold)/gap)*gap;
+  }
+  if(!(level>low && level<high) || abs(level-threshold)<0.5*gap) { return vec2<f32>(level,0.0); }
+  return vec2<f32>(level,gap);
+}
+// Opacity and width in CSS pixels. `side` is the level against its side's extreme: 0 at zero, 1 at the peak.
+fn art_level_style(side: f32, luminance: f32) -> vec2<f32> {
+  switch((view.controls.z>>6u)&3u) {
+    case 1u: { return vec2<f32>(0.12+0.88*side,0.75+1.25*side); }
+    case 2u: { return vec2<f32>(0.6,0.6+1.8*side); }
+    default: { return vec2<f32>(0.4+0.45*min(1.0,luminance/0.35),1.25); }
+  }
 }
 
 @fragment
@@ -82,18 +116,20 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let resolvable=smoothstep(ART_LOG_SLOPE_FLOOR,ART_LOG_SLOPE_FADED_IN,log(perDevicePixel));
   var levelCoverage=0.0;
   var level=0.0;
+  var levelStyle=vec2<f32>(0.0);
   var reachDevice=0.0;
   if(view.controls.y>0u) {
-    let intervals=f32(view.controls.y+1u);
-    let spacing=(view.colors.y-view.colors.x)/intervals;
-    let nearest=clamp(round((value-view.colors.x)/spacing),1.0,f32(view.controls.y));
-    // Same level positions as marching squares, so the two contour modes agree.
-    level=mix(view.colors.x,view.colors.y,nearest/intervals);
-    let halfWidth=view.threshold.z*0.5*devicePerCss;
-    // Lines closer than their own width merge into a flat tint; fading them also bounds the gate's cost.
-    let fade=smoothstep(2.0*(halfWidth+0.5),4.0*(halfWidth+0.5),spacing/perDevicePixel);
-    levelCoverage=art_line_coverage(abs(value-level)/perDevicePixel,halfWidth)*fade;
-    if(levelCoverage>0.0) { reachDevice=max(reachDevice,halfWidth+ART_GATE_MARGIN_DEVICE_PX); }
+    let nearest=art_nearest_level(value,threshold);
+    level=nearest.x;
+    if(nearest.y>0.0) {
+      let side=clamp(level/select(view.colors.x,view.colors.y,level>=0.0),0.0,1.0);
+      levelStyle=art_level_style(side,dot(color,vec3<f32>(0.2126,0.7152,0.0722)));
+      let halfWidth=levelStyle.y*0.5*devicePerCss;
+      // Lines closer than their own width merge into a flat tint; fading them also bounds the gate's cost.
+      let fade=smoothstep(2.0*(halfWidth+0.5),4.0*(halfWidth+0.5),nearest.y/perDevicePixel);
+      levelCoverage=art_line_coverage(abs(value-level)/perDevicePixel,halfWidth)*fade;
+      if(levelCoverage>0.0) { reachDevice=max(reachDevice,halfWidth+ART_GATE_MARGIN_DEVICE_PX); }
+    }
   }
   var thresholdCoverage=0.0;
   if((view.controls.z&4u)!=0u) {
@@ -119,9 +155,8 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   var emission=0.0;
   if((a>=level)!=(b>=level)) {
     var lineColor=v_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
-    var opacity=0.6;
-    if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); opacity=1.0; }
-    color=mix(color,lineColor,levelCoverage*opacity*resolvable);
+    if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); }
+    color=mix(color,lineColor,levelCoverage*levelStyle.x*resolvable);
     emission=max(emission,levelCoverage*resolvable*view.threshold.w);
   }
   if(crossesThreshold) {

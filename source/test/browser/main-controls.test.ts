@@ -614,6 +614,46 @@ test('bloom settings show under the Bloom checkbox only while it is on, and a ch
   }
 });
 
+test('Palette-colored levels is disabled with a reason on Color heatmap, and keeps its saved value', () => {
+  const state = initial();
+  const shaded = (shading: 'heatmap' | 'solid'): MainWorkspace => ({
+    ...state,
+    modes: {
+      ...state.modes,
+      living: { ...state.modes.living, look: { ...state.modes.living.look, shading, coloredLevels: true } },
+    },
+  });
+  const { update, input, label } = mount(shaded('heatmap'));
+  const layers = () => host!.querySelector<HTMLElement>('[aria-label="Layers"]')!;
+  expect(input('Palette-colored levels').disabled).toBe(true);
+  expect(input('Palette-colored levels').checked).toBe(true);
+  expect(label('Palette-colored levels').title).toMatch(/white on Color heatmap/);
+  expect(layers().querySelector('[role="status"]')?.textContent).toMatch(/white on Color heatmap/);
+  update(shaded('solid'));
+  expect(input('Palette-colored levels').disabled).toBe(false);
+  expect(layers().querySelector('[role="status"]')).toBeNull();
+});
+
+test('Level spacing and Level line style send the whole Look, and absent means the defaults', () => {
+  const { intents, select } = mount();
+  expect(select('Level spacing').value).toBe('threshold');
+  expect(select('Level line style').value).toBe('contrast');
+  select('Level spacing').value = 'log';
+  select('Level spacing').dispatchEvent(new Event('change', { bubbles: true }));
+  select('Level line style').value = 'thicker';
+  select('Level line style').dispatchEvent(new Event('change', { bubbles: true }));
+  expect(intents).toEqual([
+    expect.objectContaining({
+      kind: 'look-settings',
+      look: expect.objectContaining({ levelSpacing: 'log' }),
+    }),
+    expect.objectContaining({
+      kind: 'look-settings',
+      look: expect.objectContaining({ levelStyle: 'thicker' }),
+    }),
+  ]);
+});
+
 test('typing over a focused Numeric value replaces it instead of appending to the old text', async () => {
   host = document.createElement('div');
   document.body.append(host);

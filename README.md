@@ -300,11 +300,13 @@ and fades destructive interference. Field-slope direction points uphill, not alo
 flat areas.
 
 Optional overlays include the active contour, 2–16 level contours, gradient arrows, grid, point classes,
-sample values, source markers and orbit paths. Level contours follow the heatmap palette and value mapping;
-the active contour is emphasized. Arrows point uphill, suppress unreadable tiny marks and fade small arrows
-smoothly. Density is configurable. Point classes need at least 8 CSS pixels between nodes. Values show a
-readable subset, centered on their real nodes including the field edges. Sample values and sampled-range
-diagnostics use two decimals; tiny signed values display 0.00.
+sample values, source markers and orbit paths. Level contours sit at whole multiples of a gap counted from the
+threshold (From threshold) or halve toward zero on each side (Logarithmic), none within half a gap of the
+threshold. Line style is Even contrast, Strength by size or Thicker toward the centre; Palette-colored levels
+applies off Color heatmap, where lines are white. The active contour is emphasized. Arrows point uphill,
+suppress unreadable tiny marks and fade small arrows smoothly. Density is configurable. Point classes need at
+least 8 CSS pixels between nodes. Values show a readable subset, centered on their real nodes including the
+field edges. Sample values and sampled-range diagnostics use two decimals; tiny signed values display 0.00.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, or follow
 their bilinear center. Inspect shows the selected cell's values, case, edge crossings and resulting segments.

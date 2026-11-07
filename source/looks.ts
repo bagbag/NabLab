@@ -11,6 +11,8 @@ export const lookKeys = [
   'arrowDensity',
   'colorBoost',
   'coloredLevels',
+  'levelSpacing',
+  'levelStyle',
   'relief',
   'bloom',
   'colorScale',
@@ -30,6 +32,21 @@ export const lookKeys = [
 ] as const;
 export type LookSettings = Pick<SceneDefinition, (typeof lookKeys)[number]>;
 export type LookReference = LookSettings & Readonly<{ bounds: SceneDefinition['bounds'] }>;
+/** Level line choices in the order the shader indexes them, and what an absent setting means. */
+export const levelSpacings = [
+  { id: 'threshold', name: 'From threshold' },
+  { id: 'log', name: 'Logarithmic' },
+] as const;
+export const levelStyles = [
+  { id: 'contrast', name: 'Even contrast' },
+  { id: 'strength', name: 'Strength by size' },
+  { id: 'thicker', name: 'Thicker toward the centre' },
+] as const;
+export const levelDefaults = { spacing: 'threshold', style: 'contrast' } as const;
+/** Level lines are white on Color heatmap, where the palette color would match the field beneath. */
+export function coloredLevelsApply(shading: FieldView): boolean {
+  return shading !== 'heatmap';
+}
 /** What an absent bloom or brightness setting means, and the range each may take. */
 export const bloomSettings = {
   line: { value: 10, min: 0, max: 30 },
@@ -190,6 +207,7 @@ export function createLook(id: string, reference?: LookReference): LookSettings 
       look.shading = 'heatmap';
       look.palette = signed ? 'berlin' : 'magma';
       look.levels = true;
+      look.levelStyle = 'strength';
       look.overlays.contour = true;
       look.bloom = true;
       look.bloomLine = 22;
@@ -217,6 +235,7 @@ export function createLook(id: string, reference?: LookReference): LookSettings 
       look.shading = 'heatmap';
       look.palette = signed ? 'berlin' : 'cividis';
       look.levels = true;
+      look.levelStyle = 'thicker';
       look.relief = true;
       look.bloom = true;
       look.bloomLine = 4;

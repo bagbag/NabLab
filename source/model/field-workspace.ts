@@ -5,6 +5,8 @@ import {
   copyFlowAppearance,
   copyLook,
   copyPhaseDensityAppearance,
+  levelSpacings,
+  levelStyles,
   type FieldView,
   type FlowAppearance,
   type LookSettings,
@@ -495,6 +497,18 @@ export function validateWorkspaceLook(look: LookSettings): void {
     throw Error('Invalid color mixing');
   }
   boolean(look.coloredLevels);
+  if (look.levelSpacing !== undefined) {
+    oneOf(
+      look.levelSpacing,
+      levelSpacings.map((spacing) => spacing.id),
+    );
+  }
+  if (look.levelStyle !== undefined) {
+    oneOf(
+      look.levelStyle,
+      levelStyles.map((style) => style.id),
+    );
+  }
   for (const effect of [look.relief, look.bloom, look.colorScale, look.particles]) {
     if (effect !== undefined) {
       boolean(effect);

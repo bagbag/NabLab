@@ -188,3 +188,14 @@ test('legacy scene Look references remain sourced from createScene', () => {
   expect(reference.bounds).toEqual(legacy.bounds);
   expect(createLook('recommended', reference)).toEqual(createLook('recommended', legacy));
 });
+
+test('art Looks pick their level line style; the rest keep the default', () => {
+  expect(createLook('art-neon').levelStyle).toBe('strength');
+  expect(createLook('art-glass').levelStyle).toBe('thicker');
+  expect(createLook('topographic').levelStyle).toBeUndefined();
+  expect(['art-neon', 'art-glass', 'topographic'].map((id) => createLook(id).levelSpacing)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+});

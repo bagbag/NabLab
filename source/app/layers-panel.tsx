@@ -1,6 +1,16 @@
-import { bloomSettings, bloomTintDefault, colorScaleKind, particlesApply, reliefApplies } from '../looks';
+import {
+  bloomSettings,
+  bloomTintDefault,
+  coloredLevelsApply,
+  colorScaleKind,
+  particlesApply,
+  reliefApplies,
+} from '../looks';
 import { check, Numeric, option, select } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
+
+const coloredLevelsReason =
+  'Level lines are white on Color heatmap, where a palette color would match the field.';
 
 /** Layers tab: what is drawn over or with the field, one switch row each. */
 export function LayersPanel(props: FieldLookPanelProps) {
@@ -15,7 +25,8 @@ export function LayersPanel(props: FieldLookPanelProps) {
           'Palette-colored levels',
           look.coloredLevels,
           (coloredLevels) => changeLook({ coloredLevels }),
-          scalarDisabled,
+          scalarDisabled || !coloredLevelsApply(look.shading),
+          coloredLevelsApply(look.shading) ? undefined : coloredLevelsReason,
         )}
         {check(
           'Relief',
@@ -56,6 +67,7 @@ export function LayersPanel(props: FieldLookPanelProps) {
         )}
         {check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy)}
       </div>
+      {!coloredLevelsApply(look.shading) && <p role='status'>{coloredLevelsReason}</p>}
       <Numeric
         label='Brightness'
         value={look.brightness ?? bloomSettings.brightness.value}

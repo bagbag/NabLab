@@ -32,6 +32,9 @@ export type SceneDefinition = {
   arrowDensity: number;
   colorBoost: number;
   coloredLevels: boolean;
+  /** Where level lines fall, and how they are drawn. Absent means `levelDefaults`. */
+  levelSpacing?: 'threshold' | 'log';
+  levelStyle?: 'contrast' | 'strength' | 'thicker';
   /** Hill shading from the field's slope. Absent means off. */
   relief?: boolean;
   /** Glow around lines and bright color. Absent means off. */

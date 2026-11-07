@@ -1,5 +1,12 @@
 import { sourceColorMixModes } from '../colors';
-import { paletteDefaultBounds, type FieldView, type LookSettings } from '../looks';
+import {
+  levelDefaults,
+  levelSpacings,
+  levelStyles,
+  paletteDefaultBounds,
+  type FieldView,
+  type LookSettings,
+} from '../looks';
 import { fieldPalettes } from '../palettes';
 import { Bounds, button, check, group, grouped, Numeric, option, select } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
@@ -131,6 +138,20 @@ export function LookPanel(props: FieldLookPanelProps) {
           disabled={scalarDisabled}
           change={(levelCount) => changeLook({ levelCount })}
         />,
+        select(
+          'Level spacing',
+          look.levelSpacing ?? levelDefaults.spacing,
+          (levelSpacing) => changeLook({ levelSpacing: levelSpacing as LookSettings['levelSpacing'] }),
+          levelSpacings.map((spacing) => option(spacing.id, spacing.name)),
+          scalarDisabled,
+        ),
+        select(
+          'Level line style',
+          look.levelStyle ?? levelDefaults.style,
+          (levelStyle) => changeLook({ levelStyle: levelStyle as LookSettings['levelStyle'] }),
+          levelStyles.map((style) => option(style.id, style.name)),
+          scalarDisabled,
+        ),
       )}
       {view.kind === 'velocity' &&
         group(

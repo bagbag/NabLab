@@ -329,7 +329,7 @@ test('full levels/grid/point coverage and bounded compact classic geometry have 
       overlays: { ...a.look.overlays, contour: true, grid: true, points: true },
     };
   const p = prepareFieldView({ ...root, lattice: squareLattice(1024) }, { ...a, look });
-  expect([...new Uint32Array(p.parameters).slice(12, 15)]).toEqual([2, 16, 15]);
+  expect([...new Uint32Array(p.parameters).slice(12, 15)]).toEqual([2, 16, 7]); // Coloured levels (bit 8) do not apply on heatmap.
   expect(fieldContourBudget(1024)).toEqual({
     cells: 1046529,
     segments: 2093058,

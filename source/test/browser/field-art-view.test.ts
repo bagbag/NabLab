@@ -228,32 +228,41 @@ test('level lines sit at the shared level positions and take the palette when as
   const input = s.request(0.5, levels);
   await s.renderer.render(s.root, input, () => s.texture.gpu);
   const read = await pixels(s.texture);
-  // Bounds 0 to 1 with three levels: 0.25, 0.5 and 0.75. Walk the row through the center, away from x = 64.
+  // Bounds 0 to 1 with three levels: 0.25, 0.5 and 0.75, and the threshold at 0.5 owns that spot. Walk the row
+  // through the center, away from x = 64.
   const row = 64;
   const background = read(0, 0);
   const lit: number[] = [];
   for (let x = 65; x < size; x++) {
-    if (read(x, row)[2] > background[2] + 80) {
+    if (read(x, row)[2] > background[2] + 60) {
       lit.push(x);
     }
   }
-  for (const level of [0.25, 0.5, 0.75]) {
-    const crossing = 0.5 + blobSize * Math.sqrt(-Math.log(level));
-    expect(lit.some((x) => Math.abs(worldOf(input, x, row).x - crossing) < 2 / size)).toBe(true);
+  const crossingOf = (level: number) => 0.5 + blobSize * Math.sqrt(-Math.log(level));
+  for (const level of [0.25, 0.75]) {
+    expect(lit.some((x) => Math.abs(worldOf(input, x, row).x - crossingOf(level)) < 2 / size)).toBe(true);
   }
-  // Three crossings, each at most a few pixels wide; nothing else lights up.
-  expect(lit.length).toBeLessThanOrEqual(12);
+  expect(lit.some((x) => Math.abs(worldOf(input, x, row).x - crossingOf(0.5)) < 4 / size)).toBe(false);
+  // Two crossings, each at most a few pixels wide; nothing else lights up.
+  expect(lit.length).toBeLessThanOrEqual(8);
 
   await s.renderer.render(s.root, s.request(0.5, { ...levels, coloredLevels: true }), () => s.texture.gpu);
   const colored = await pixels(s.texture);
   const { rgba } = fieldPalette(input.look.palette);
-  const onLevel = lit.find(
-    (x) => Math.abs(worldOf(input, x, row).x - (0.5 + blobSize * Math.sqrt(-Math.log(0.5)))) < 1 / size,
-  )!;
-  // Boost 0 places level 0.5 at the middle of the LUT, between entries 127 and 128.
-  colored(onLevel, row).forEach((channel, i) =>
-    expect(Math.abs(channel - (rgba[127 * 4 + i] + rgba[128 * 4 + i]) / 2)).toBeLessThanOrEqual(6),
+  const onLevel = lit.find((x) => Math.abs(worldOf(input, x, row).x - crossingOf(0.25)) < 1 / size)!;
+  // Boost 0 places level 0.25 between LUT entries 63 and 64. The line is the palette color at the style's
+  // opacity over the background, so it is neither the plain white line nor the background.
+  const paletteLinear = [0, 1, 2].map((i) =>
+    decode((rgba[63 * 4 + i] * 0.25 + rgba[64 * 4 + i] * 0.75) / 255),
   );
+  const lineLinear = [0, 1, 2].map((i) => decode(colored(onLevel, row)[i] / 255));
+  const backgroundLinear = [0, 1, 2].map((i) => decode(background[i] / 255));
+  const opacity = [0, 1, 2].map(
+    (i) => (lineLinear[i] - backgroundLinear[i]) / (paletteLinear[i] - backgroundLinear[i]),
+  );
+  // One opacity explains all three channels, so the hue is the palette's.
+  expect(Math.max(...opacity) - Math.min(...opacity)).toBeLessThan(0.25);
+  expect(opacity[1]).toBeGreaterThan(0.2);
 });
 
 const contourOverlay = { overlays: { ...createLook('source-colors').overlays, contour: true } };
@@ -372,9 +381,9 @@ const plainLevels = { levels: true, coloredLevels: false } as const;
 test('no level line where a min seam peaks just under the level', async () => {
   const s = await setup('min', [0.3, 0.7]);
   const level = ridgeValue + 0.008;
-  // Bounds place the two levels at half the level and at the level.
+  // Bounds place the two levels at half the level and at the level, counted out from a threshold of zero.
   const input = {
-    ...s.request(0.5, { ...plainLevels, levelCount: 2 }),
+    ...s.request(0, { ...plainLevels, levelCount: 2 }),
     colorBounds: { min: 0, max: 1.5 * level },
   };
   await s.renderer.render(s.root, input, () => s.texture.gpu);
@@ -393,7 +402,7 @@ test('no level line where a plateau beside a slope stays just under the level', 
   const s = await setup('min', [0.5], blobShape, [flat]);
   // The blob falls below 0.5 at a kink, so slope is steep right beside a plateau at 0.5. Levels: 0.254 and 0.508.
   const input = {
-    ...s.request(0.5, { ...plainLevels, levelCount: 2 }),
+    ...s.request(0, { ...plainLevels, levelCount: 2 }),
     colorBounds: { min: 0, max: 0.762 },
   };
   await s.renderer.render(s.root, input, () => s.texture.gpu);
@@ -427,7 +436,7 @@ test('level lines closer than their own width fade instead of tinting the slope'
   const s = await setup('sum', [0.5]);
   const zoom = 0.25;
   const input = {
-    ...s.request(0.5, { ...plainLevels, levelCount: 16 }),
+    ...s.request(0, { ...plainLevels, levelCount: 16 }),
     camera: { x: 0.5, y: 0.5, zoom },
   };
   await s.renderer.render(s.root, input, () => s.texture.gpu);
@@ -467,9 +476,10 @@ test('a level line fades as the slope nears the Float32 floor', async () => {
   const s = await setup('sum', [0.5], shape);
   const level = 1e-29,
     spacing = 1e-27;
-  // One level on the far tail, and spaced widely enough that the merge fade leaves it alone.
+  // One level on the far tail, and spaced widely enough that the merge fade leaves it alone. The threshold sits
+  // at the bottom of the range, so the levels count out from there.
   const input = {
-    ...s.request(0.5, { ...plainLevels, levelCount: 2 }),
+    ...s.request(level - spacing, { ...plainLevels, levelCount: 2 }),
     camera: { x: 0.5, y: 0.5, zoom: 0.25 },
     colorBounds: { min: level - spacing, max: level + 2 * spacing },
   };
@@ -490,6 +500,134 @@ test('a level line fades as the slope nears the Float32 floor', async () => {
     }
   }
   expect(partial).toBeGreaterThan(0);
+});
+
+type ArtSetup = Awaited<ReturnType<typeof setup>>;
+const levelRow = 64;
+// Where level lines cross the row through the sources: one value per lit run of pixels, read off the field.
+async function ringValues(s: ArtSetup, input: FieldViewRequest, value: (x: number) => number) {
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const background = read(0, 0)[2];
+  const found: number[] = [];
+  let run: number[] = [];
+  for (let x = 0; x <= size; x++) {
+    if (x < size && read(x, levelRow)[2] > background + 30) {
+      run.push(x);
+    } else if (run.length) {
+      found.push(value(worldOf(input, run.reduce((a, b) => a + b) / run.length, levelRow).x));
+      run = [];
+    }
+  }
+  return found.sort((a, b) => a - b);
+}
+// Each level shows once per crossing in the frame, and nothing else shows.
+function expectRingsAt(
+  found: readonly number[],
+  levels: readonly number[],
+  value: (x: number) => number,
+  input: FieldViewRequest,
+) {
+  const along = Array.from({ length: size }, (_, x) => value(worldOf(input, x, levelRow).x));
+  const expected = levels
+    .flatMap((level) => along.filter((v, i) => i > 0 && along[i - 1] < level !== v < level).map(() => level))
+    .sort((a, b) => a - b);
+  expect(found).toHaveLength(expected.length);
+  found.forEach((v, i) => expect(Math.abs(v - expected[i])).toBeLessThan(0.03));
+  return expected.length;
+}
+const signed = (x: number) =>
+  Math.exp(-(((x - 0.3) / blobSize) ** 2)) - Math.exp(-(((x - 0.7) / blobSize) ** 2));
+const signedSetup = () => setup('sum', [0.3], blobShape, [blob('negative', 0.7, { ...blobShape, gain: -1 })]);
+const one = (x: number) => blobValue(0.5, x, 0.5);
+
+test('From threshold counts levels out from zero on a signed field and leaves the threshold to its line', async () => {
+  const s = await signedSetup();
+  const input = {
+    ...s.request(0, { levels: true, levelCount: 7, coloredLevels: false }),
+    colorBounds: { min: -1, max: 1 },
+  };
+  const found = await ringValues(s, input, signed);
+  // Gap 0.25: matching rings at plus and minus each multiple, none within half a gap of zero.
+  const levels = [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75];
+  expect(expectRingsAt(found, levels, signed, input)).toBeGreaterThanOrEqual(8);
+  expect(found.every((v) => Math.abs(v) > 0.125)).toBe(true);
+});
+
+test('From threshold counts levels out from a threshold that is not zero', async () => {
+  const s = await setup('sum', [0.5]);
+  const input = s.request(0.3, { levels: true, levelCount: 7, coloredLevels: false });
+  const found = await ringValues(s, input, one);
+  // Gap 1/8 from 0.3: nothing within half a gap of it.
+  const levels = [0.05, 0.175, 0.425, 0.55, 0.675, 0.8, 0.925];
+  expect(expectRingsAt(found, levels, one, input)).toBeGreaterThanOrEqual(5);
+  expect(found.every((v) => Math.abs(v - 0.3) > 1 / 16)).toBe(true);
+});
+
+test('Logarithmic levels halve toward zero on both sides, and share the count on one side', async () => {
+  const s = await signedSetup();
+  const input = {
+    ...s.request(0, { levels: true, levelCount: 4, coloredLevels: false, levelSpacing: 'log' }),
+    colorBounds: { min: -1, max: 1 },
+  };
+  const found = await ringValues(s, input, signed);
+  expect(expectRingsAt(found, [-0.8, -0.4, 0.4, 0.8], signed, input)).toBeGreaterThanOrEqual(8);
+
+  const single = await setup('sum', [0.5]);
+  const unsigned = single.request(0, {
+    levels: true,
+    levelCount: 4,
+    coloredLevels: false,
+    levelSpacing: 'log',
+  });
+  expectRingsAt(await ringValues(single, unsigned, one), [0.1, 0.2, 0.4, 0.8], one, unsigned);
+});
+
+test('line styles change opacity and width as specified', async () => {
+  const s = await setup('sum', [0.5]);
+  // Gap 1/8 counted from zero; the ring at 0.875 is near the blob's centre and the ring at 0.125 near its edge.
+  const strengthOf = async (levelStyle: 'contrast' | 'strength' | 'thicker') => {
+    const input = s.request(0, { levels: true, levelCount: 7, coloredLevels: false, levelStyle });
+    await s.renderer.render(s.root, input, () => s.texture.gpu);
+    const read = await pixels(s.texture);
+    const background = decode(read(0, 0)[2] / 255);
+    const ring = (level: number) => {
+      const center = Math.round(0.5 * size + blobSize * size * Math.sqrt(-Math.log(level)) - 0.5);
+      let total = 0;
+      for (let x = center - 3; x <= center + 3; x++) {
+        total += decode(read(x, levelRow)[2] / 255) - background;
+      }
+      return total;
+    };
+    return ring(0.875) / ring(0.125);
+  };
+  // Even contrast draws every line alike over one background; the others grow toward the centre. Rings sit at
+  // fixed pixels, so comparing against Even contrast cancels how pixel centres happen to fall on a thin line.
+  const even = await strengthOf('contrast');
+  expect(Math.abs(even - 1)).toBeLessThan(0.2);
+  // Width 0.6 + 1.8 × size: about 2.6 times as wide at the centre ring as at the edge ring.
+  expect((await strengthOf('thicker')) / even).toBeGreaterThan(1.8);
+  expect((await strengthOf('strength')) / even).toBeGreaterThan(4);
+});
+
+test('on Color heatmap level lines stay visible and Palette-colored levels does not apply', async () => {
+  const s = await setup('sum', [0.5]);
+  const heat = { shading: 'heatmap', levels: true, levelCount: 3, coloredLevels: true } as const;
+  const input = s.request(0.5, heat);
+  await s.renderer.render(s.root, input, () => s.texture.gpu);
+  const read = await pixels(s.texture);
+  const crossing = Math.round(0.5 * size + blobSize * size * Math.sqrt(-Math.log(0.25)) - 0.5);
+  const away = [read(crossing - 5, levelRow), read(crossing + 5, levelRow)];
+  const onLine = [crossing - 1, crossing, crossing + 1].map((x) => read(x, levelRow));
+  // A crossing differs clearly from the field a few pixels away on either side.
+  expect(
+    onLine.some((color) =>
+      away.every((other) => Math.max(...color.map((channel, i) => Math.abs(channel - other[i]))) > 40),
+    ),
+  ).toBe(true);
+  await s.renderer.render(s.root, s.request(0.5, { ...heat, coloredLevels: false }), () => s.texture.gpu);
+  const plain = await pixels(s.texture);
+  expect(onLine.map((_, i) => plain(crossing - 1 + i, levelRow))).toEqual(onLine);
 });
 
 async function setupPainted(values: readonly number[]) {

@@ -114,12 +114,19 @@ path still describes the code until each step lands.
   `|v - L| / |slope|`. A line draws only if slope is known and the level lies between two valid samples of
   `art_value` taken along the gradient, at the line half width plus 1.5 device pixels either side, so a slope
   floor alone never decides. The threshold fill's soft edge obeys the same check; without a real crossing, a
-  pixel takes the hard value test. Lines fade where level spacing nears line width. Glow for both contour
-  modes comes from bloom of line emission (fx-re4.14): per-line glow brightens with grid density, bloom's does
-  not. Lines also fade as the slope nears the Float32 floor, so a field that runs out of range far from its
-  sources ends a line softly. Marching squares ends alike: `ms_cell` emits nothing where every corner is
-  within 1e-30 of the level, so underflowed zeros beside tiny values draw no ring, while a real crossing still
-  does.
+  pixel takes the hard value test. Level lines are placed in closed form from the colour range, with no level
+  arrays (fx-qt5d): From threshold (default) at whole multiples of a gap, colour range span / (levels + 1),
+  counted out from the effective threshold; Logarithmic at 0.8 of each side's extreme, then halving, with the
+  count split between the sides of zero present. No level lies within half its gap of the threshold, which its
+  line owns. Look settings `levelSpacing` and `levelStyle` (absent means the default) pick the rule and the
+  look: Even contrast (white, opacity from the field colour's luminance), Strength by size or Thicker toward
+  the centre (opacity and width by the level against its side's extreme). On Color heatmap the lines stay
+  white (`coloredLevelsApply`), since a palette colour would match the field beneath (fx-o5ye). Lines fade
+  where level spacing nears line width. Glow for both contour modes comes from bloom of line emission
+  (fx-re4.14): per-line glow brightens with grid density, bloom's does not. Lines also fade as the slope nears
+  the Float32 floor, so a field that runs out of range far from its sources ends a line softly. Marching
+  squares ends alike: `ms_cell` emits nothing where every corner is within 1e-30 of the level, so underflowed
+  zeros beside tiny values draw no ring, while a real crossing still does.
 - <a id="render-stage-owners"></a>**Render stage owners** (design intent, validation-pending). X-ray grid
   lines and sample points are a separate overlay pipeline; `field_view_overlay_fragment` fades lines out
   between 12 and 4 px per cell and drops points below 8 px, so a dense grid never covers the field (values

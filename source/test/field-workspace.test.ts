@@ -142,6 +142,24 @@ test('defaults preserve every Look property and overlays independently across tw
   expect(() => validateMainWorkspace(result)).not.toThrow();
 });
 
+test('level spacing and line style are optional, and every choice validates and survives a copy', () => {
+  expect(look().levelSpacing).toBeUndefined();
+  expect(() => validateMainWorkspace(workspace())).not.toThrow();
+  for (const [levelSpacing, levelStyle] of [
+    ['threshold', 'contrast'],
+    ['log', 'strength'],
+    ['log', 'thicker'],
+  ] as const) {
+    const chosen = { ...look(), levelSpacing, levelStyle };
+    const state = defaultMainWorkspace(
+      { painted: 'p', living: 'l', scalarAggregate: 's' },
+      { painted: chosen, living: chosen },
+    );
+    expect(() => validateMainWorkspace(state)).not.toThrow();
+    expect(copyMainWorkspace(state).modes.living.look).toMatchObject({ levelSpacing, levelStyle });
+  }
+});
+
 test('nullable scalar aggregate requires an explicit Living binding and only scalar outputs get policies', () => {
   const looks = { painted: look(), living: look() },
     experiments = { painted: 'p', living: 'l', scalarAggregate: null } as const;
@@ -423,6 +441,12 @@ test('reject malformed port shapes, mismatched presentations and malformed works
     },
     (c) => {
       c.modes.painted.look.mixMode = 'rgb';
+    },
+    (c) => {
+      c.modes.painted.look.levelSpacing = 'across';
+    },
+    (c) => {
+      c.modes.painted.look.levelStyle = 'bold';
     },
     (c) => {
       c.modes.painted.look.fixedColorBounds = { min: 0, max: 0 };
