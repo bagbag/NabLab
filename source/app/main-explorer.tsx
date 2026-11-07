@@ -587,6 +587,7 @@ function MainExplorer({
               value={commit?.diagnostics}
               output={controller.output.value}
               drawMs={controller.drawMs.value}
+              average={{ updateMs: controller.updateMs.value, stages: controller.stageMs.value }}
               readback={controller.lastReadback.value}
               gpu={{
                 supported: controller.gpuTimingSupported.value,

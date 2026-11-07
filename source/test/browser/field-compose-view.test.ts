@@ -1,7 +1,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook } from '../../looks';
+import { createLook, type LookSettings } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -682,7 +682,12 @@ function particled(
     ...input,
     simulationTime,
     colorBounds: { min: 0, max: particleSpan },
-    look: { ...input.look, ...(on === undefined ? {} : { particles: on }) },
+    // The base Look is plain, which sets no swirl (fx-ktv); these tests step with the slope default's turn.
+    look: {
+      ...input.look,
+      ribbonSwirl: (Math.atan(0.8) * 180) / Math.PI,
+      ...(on === undefined ? {} : { particles: on }),
+    },
   };
 }
 function zoomed(input: FieldViewRequest, zoom: number): FieldViewRequest {
@@ -872,6 +877,46 @@ test('a particle fades in over its first 12 steps', async () => {
   expect(twelve / grown).toBeGreaterThan(0.9);
   expect(newborn / grown).toBeLessThan(0.2);
 });
+
+test('each ribbon setting changes the ribbons drawn from the same history', async () => {
+  const { request, draw } = await setup();
+  // A fresh renderer per run replays the same spawns, so only the setting can make a difference.
+  const run = async (settings: Partial<LookSettings>) => {
+    renderer!.dispose();
+    renderer = await createFieldWebGpuView(context!);
+    let image = new Uint8Array();
+    for (let frame = 0; frame < 12; frame++) {
+      const input = particled(request(false), frame / 60);
+      // A narrow color range steepens the slope past the even pace, where true speed differs.
+      image = await draw({
+        ...input,
+        colorBounds: { min: 0, max: 0.05 },
+        look: { ...input.look, ...settings },
+      });
+    }
+    return image;
+  };
+  const plain = await run({});
+  expect(await run({})).toEqual(plain);
+  const bloomed = await run({ bloom: true });
+  const rows: readonly (readonly [Partial<LookSettings>, Uint8Array])[] = [
+    [{ ribbonFollow: 'true' }, plain],
+    [{ ribbonSpeed: 2 }, plain],
+    [{ ribbonCount: 500 }, plain],
+    [{ ribbonTail: 10 }, plain],
+    [{ ribbonWidth: 3 }, plain],
+    [{ ribbonOpacity: 0.2 }, plain],
+    [{ ribbonLifetime: 0.4 }, plain],
+    [{ ribbonColoring: 'speed' }, plain],
+    [{ ribbonColoring: 'single', ribbonColor: '#ff0000' }, plain],
+    [{ ribbonSwirl: 90 }, plain],
+    [{ bloom: true, ribbonGlow: 1 }, bloomed],
+  ];
+  for (const [settings, baseline] of rows) {
+    expect(await run(settings), JSON.stringify(settings)).not.toEqual(baseline);
+  }
+  // Fourteen renderers compile slowly in Firefox.
+}, 60_000);
 
 test('particles step by simulation time: frame rate leaves trail length alone, and a pause stops them', async () => {
   const { request, draw } = await setup();

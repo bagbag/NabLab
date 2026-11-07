@@ -7,6 +7,9 @@ import {
   copyPhaseDensityAppearance,
   levelSpacings,
   levelStyles,
+  ribbonColorings,
+  ribbonFollows,
+  ribbonSettings,
   type FieldView,
   type FlowAppearance,
   type LookSettings,
@@ -529,10 +532,38 @@ export function validateWorkspaceLook(look: LookSettings): void {
     ['bloomRings', bloomSettings.rings],
     ['brightness', bloomSettings.brightness],
     ['reliefStrength', bloomSettings.relief],
+    ['ribbonSpeed', ribbonSettings.speed],
+    ['ribbonCount', ribbonSettings.count],
+    ['ribbonTail', ribbonSettings.tail],
+    ['ribbonWidth', ribbonSettings.width],
+    ['ribbonOpacity', ribbonSettings.opacity],
+    ['ribbonLifetime', ribbonSettings.lifetime],
+    ['ribbonGlow', ribbonSettings.glow],
+    ['ribbonSwirl', ribbonSettings.swirl],
   ] as const) {
     if (look[key] !== undefined) {
       between(look[key], range.min, range.max);
     }
+  }
+  for (const count of [look.ribbonCount, look.ribbonTail]) {
+    if (count !== undefined && !Number.isInteger(count)) {
+      throw Error('Ribbon count and tail must be integral');
+    }
+  }
+  if (look.ribbonFollow !== undefined) {
+    oneOf(
+      look.ribbonFollow,
+      ribbonFollows.map((follow) => follow.id),
+    );
+  }
+  if (look.ribbonColoring !== undefined) {
+    oneOf(
+      look.ribbonColoring,
+      ribbonColorings.map((coloring) => coloring.id),
+    );
+  }
+  if (look.ribbonColor !== undefined) {
+    sourceColorHex({ id: 'ribbon-color', color: look.ribbonColor });
   }
   if (look.bloomTint !== undefined) {
     sourceColorHex({ id: 'bloom-tint', color: look.bloomTint });

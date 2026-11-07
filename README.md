@@ -168,8 +168,10 @@ transforms. Multiple selections share a centered Move grip. These guides appear 
 
 Diagnostics show FPS, the update's elapsed time (labelled Update time), readback timing, drawing time and
 simulation time. FPS counts frames drawn over the last 2 seconds and reads idle when none was; ms/update
-averages the updates in that window and keeps its last value while none arrives; Render, under Frame, is the
-latest drawn frame. Timings are observations of the current browser, not guaranteed frame rates.
+averages the updates in that window and keeps its last value while none arrives; X-ray's update stage rows and
+Total average the same window, a stage that did not run in an update counting 0 (per-update cost); Render,
+under Frame, is the latest drawn frame. Timings are observations of the current browser, not guaranteed frame
+rates.
 
 ## Threshold and color ranges
 
@@ -303,15 +305,22 @@ field, threshold, spread and level ring strengths, tint and whether Brightness a
 are settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, Layers also sets
 the contour line's color (default teal #75f1d1), a Look setting in both contour modes. Particles draw ribbons:
 on a scalar they climb the slope at an even speed, and on a Flow's velocity (the Vortex flow scene) they ride
-it at its true speed across the whole window. Color scale draws a bar under the dock with the colors and the
-numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π cycle
-for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette
-with Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom
-JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to
--0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and
-Noise blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time)
-sit under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the
-flux function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
+it at its true speed across the whole window. While Particles is on, Layers sets the ribbons as Look settings,
+which presets and scenes can set too: Follow (even speed, or true speed: the Flow's velocity, or a pace
+growing with the slope), speed (default 1), count (1400 over the view grown to 1.54 times its area), tail
+points (40), width (1 CSS px), opacity (0.6), lifetime (8/3 s, the longest of lives spread from 50/160 of it),
+swirl (degrees up to 90, which follows contours; default 38.7, a turn of atan 0.8, on slopes and 0 on flows;
+plain Looks set 0 so ribbons follow the field), color (field sign: warm above zero and cool below, flows cool;
+speed bands; or one color) and glow (emission for Bloom, default 0, only with Bloom on). A new count or tail
+starts the ribbons over. Color scale draws a bar under the dock with the colors and the numbers they stand
+for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π cycle for phase,
+direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette with Color
+boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom JavaScript
+families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to -0.3),
+Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and Noise
+blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time) sit
+under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the flux
+function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
 field lines and several sources sum; a wire is -ln r (circles), a dipole points along its source's rotation
 (extremes ±1). In Edit, a row of seven buttons beside Add source (Charge, Sink, Vortex, Wall, Noise blob,
 Wire, Dipole) chooses the type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a

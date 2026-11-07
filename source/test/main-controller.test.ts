@@ -65,6 +65,7 @@ const boundary = vi.hoisted(() => ({
   holdEdit: undefined as Promise<void> | undefined,
   holdAdvance: undefined as Promise<void> | undefined,
   updateMs: 1,
+  timings: undefined as { basis: 'update-wall'; observationCopyMs?: number; fieldMs?: number } | undefined,
   rejectReplacement: false,
   holdReplacement: undefined as Promise<void> | undefined,
   rejectEdit: false,
@@ -117,6 +118,7 @@ function committed(): FieldSessionCommit {
     outputs: outputs(boundary.workspace!),
     diagnostics: {
       updateMs: boundary.updateMs,
+      timings: boundary.timings,
       inputUploadBytes: 0,
       parameterUploadBytes: 0,
       readbackBytes: 16,
@@ -483,6 +485,40 @@ test('FPS counts frames drawn over 2 seconds and reads idle when still; ms/updat
     expect(controller.fps.value).toBe('idle');
     expect(controller.updateMs.value).toBe(held);
   } finally {
+    now.mockRestore();
+  }
+});
+
+test('stage timings average over the ms/update window, counting 0 where a stage did not run', async () => {
+  const controller = await setup();
+  let clock = 200_000;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  try {
+    for (let frame = 0; frame < 4; frame++) {
+      clock += 100;
+      boundary.timings = {
+        basis: 'update-wall',
+        fieldMs: 1,
+        ...(frame === 0 ? { observationCopyMs: 5 } : {}),
+      };
+      controller.handle({ kind: 'step' });
+      await tick(clock);
+    }
+    expect(controller.stageMs.value.fieldMs).toBeCloseTo(1);
+    // Ran in 1 of 4 updates: 5 / 4, not the 5 ms of the update that ran it.
+    expect(controller.stageMs.value.observationCopyMs).toBeCloseTo(1.25);
+    expect(controller.stageMs.value.customMs).toBeUndefined();
+    // The update that carried it leaves the window after 2 seconds of later updates.
+    for (let frame = 0; frame < 25; frame++) {
+      clock += 100;
+      boundary.timings = { basis: 'update-wall', fieldMs: 1 };
+      controller.handle({ kind: 'step' });
+      await tick(clock);
+    }
+    expect(controller.stageMs.value.observationCopyMs).toBeUndefined();
+    expect(controller.stageMs.value.fieldMs).toBeCloseTo(1);
+  } finally {
+    boundary.timings = undefined;
     now.mockRestore();
   }
 });
@@ -3041,10 +3077,20 @@ test('a press during a burst ends it at release, tap or hold', async () => {
   expect(controller.boost.value).toBeNull();
   vi.advanceTimersByTime(10_000);
   expect(controller.boost.value).toBeNull();
+  // A hold outlasting the burst's end stays boosted until release.
+  press();
+  release(100);
+  vi.advanceTimersByTime(1000);
+  press();
+  vi.advanceTimersByTime(5000);
+  expect(controller.boost.value).toBe(100);
+  release(1000);
+  expect(controller.boost.value).toBeNull();
 });
 
-test('blur ends a held boost and a burst; dragging Speed ends it and keeps the dragged value', async () => {
+test('blur ends a held press but not a running burst; dragging Speed ends it and keeps the dragged value', async () => {
   const { controller, press, release } = await boostSetup();
+  // A short press lost to blur starts no burst.
   press();
   controller.boostCancel();
   expect(controller.boost.value).toBeNull();
@@ -3052,10 +3098,22 @@ test('blur ends a held boost and a burst; dragging Speed ends it and keeps the d
   expect(controller.boost.value).toBeNull();
   press();
   release(10);
+  controller.boostCancel();
   expect(controller.boost.value).toBe(100);
-  controller.boostCancel();
+  vi.advanceTimersByTime(4900);
+  expect(controller.boost.value).toBe(100);
+  vi.advanceTimersByTime(200);
   expect(controller.boost.value).toBeNull();
-  vi.advanceTimersByTime(10_000);
+  // A press during a burst, cut by blur, leaves the burst's original end.
+  press();
+  release(10);
+  vi.advanceTimersByTime(2000);
+  press();
+  controller.boostCancel();
+  expect(controller.boost.value).toBe(100);
+  vi.advanceTimersByTime(2900);
+  expect(controller.boost.value).toBe(100);
+  vi.advanceTimersByTime(200);
   expect(controller.boost.value).toBeNull();
   press();
   release(10);

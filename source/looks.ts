@@ -27,6 +27,17 @@ export const lookKeys = [
   'brightness',
   'brightnessAt',
   'particles',
+  'ribbonFollow',
+  'ribbonSpeed',
+  'ribbonCount',
+  'ribbonTail',
+  'ribbonWidth',
+  'ribbonOpacity',
+  'ribbonLifetime',
+  'ribbonColoring',
+  'ribbonColor',
+  'ribbonGlow',
+  'ribbonSwirl',
   'mixMode',
   'levels',
   'gradient',
@@ -118,6 +129,70 @@ export function colorScaleKind(shading: FieldView, output: FieldRef): 'range' | 
     : shading === 'direction' || shading === 'phase'
       ? 'cyclic'
       : undefined;
+}
+/** What an absent ribbon setting means, and the range each may take. Follow and swirl depend on the output. */
+export const ribbonSettings = {
+  /** Multiplies the step. */
+  speed: { value: 1, min: 0.1, max: 5 },
+  /** Particles over the spawn area, the view grown to 1.54 times its area; 1400 keeps about 900 in view. */
+  count: { value: 1400, min: 100, max: 10000 },
+  /** Points per trail. */
+  tail: { value: 40, min: 2, max: 120 },
+  /** CSS pixels. */
+  width: { value: 1, min: 0.5, max: 8 },
+  opacity: { value: 0.6, min: 0, max: 1 },
+  /** Seconds of the longest life; lives spread from 50/160 of it up to it. */
+  lifetime: { value: 160 / 60, min: 0.2, max: 10 },
+  /** Emission the ribbons give bloom; 0 covers what they cross instead. */
+  glow: { value: 0, min: 0, max: 1 },
+  /** Degrees the motion turns from the slope or velocity; 90 follows contours. */
+  swirl: { min: 0, max: 90 },
+} as const;
+/**
+ * Even caps the pace at one step on screen (slopes slow toward flat ground below it); true moves by the field's
+ * own size: a Flow's velocity, or a pace growing with the slope past that cap. Fall (fx-pj263) joins here.
+ */
+export const ribbonFollows = [
+  { id: 'even', name: 'Even speed' },
+  { id: 'true', name: 'True speed' },
+] as const;
+export const ribbonColorings = [
+  { id: 'sign', name: 'Field sign' },
+  { id: 'speed', name: 'Speed' },
+  { id: 'single', name: 'One color' },
+] as const;
+/** The cool tint, which flows have no sign to leave. */
+export const ribbonColorDefault = '#d6e8ff';
+export type RibbonLook = Readonly<{
+  follow: 'even' | 'true';
+  speed: number;
+  count: number;
+  tail: number;
+  width: number;
+  opacity: number;
+  lifetime: number;
+  coloring: 'sign' | 'speed' | 'single';
+  color: string;
+  glow: number;
+  swirl: number;
+}>;
+/** Absent settings filled in. Flows default to true speed and no swirl; slopes to even speed and the prototype's
+ * 0.8 swirl, a turn of atan(0.8). */
+export function ribbonLook(look: LookSettings, output: FieldRef): RibbonLook {
+  const flow = output.kind === 'vector';
+  return {
+    follow: look.ribbonFollow ?? (flow ? 'true' : 'even'),
+    speed: look.ribbonSpeed ?? ribbonSettings.speed.value,
+    count: look.ribbonCount ?? ribbonSettings.count.value,
+    tail: look.ribbonTail ?? ribbonSettings.tail.value,
+    width: look.ribbonWidth ?? ribbonSettings.width.value,
+    opacity: look.ribbonOpacity ?? ribbonSettings.opacity.value,
+    lifetime: look.ribbonLifetime ?? ribbonSettings.lifetime.value,
+    coloring: look.ribbonColoring ?? 'sign',
+    color: look.ribbonColor ?? ribbonColorDefault,
+    glow: look.ribbonGlow ?? ribbonSettings.glow.value,
+    swirl: look.ribbonSwirl ?? (flow ? 0 : (Math.atan(0.8) * 180) / Math.PI),
+  };
 }
 /** Particles climb a scalar's slope or ride a Flow's velocity; a wrapped phase has no slope at its seam. */
 export function particlesApply(output: FieldRef): boolean {
@@ -270,6 +345,10 @@ export function createLook(id: string, reference?: LookReference): LookSettings 
       look.brightness = 0.8;
       look.overlays.contour = true;
       break;
+  }
+  // Plain looks keep particles on the field itself: no swirl (fx-ktv). Art looks keep the default turn.
+  if (lookPresets.find((preset) => preset.id === id)!.group !== 'Art') {
+    look.ribbonSwirl = 0;
   }
   return look;
 }

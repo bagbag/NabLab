@@ -36,6 +36,8 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
   const second = createFlowVortexScene(1234);
   const { document, workspace } = first;
   const index = validateMainWorkspaceBindings(document, workspace);
+  // Scene recommended, not the plain preset it builds on: no swirl of 0 set (fx-ktv applies to presets).
+  expect(workspace.modes.living.look.ribbonSwirl).toBeUndefined();
   const living = index.get(workspace.experiments.living);
   expect(living?.kind).toBe('group');
   if (living?.kind !== 'group') {

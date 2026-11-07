@@ -668,3 +668,51 @@ test('Flow ribbons step by the velocity the arrows read, times a 1/60 s slice, a
     expect(compared, `zoom ${zoom}`).toBeGreaterThan(count / 2);
   }
 });
+
+test('Even flow ribbons step by the velocity direction, turned by the swirl, at a length that divides by zoom', async () => {
+  const { renderer } = await setup(),
+    field = await vector(1.6, { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 3 }),
+    samples = new DataView((await readSamples(context!, field.root, 1)).buffer),
+    velocity = [samples.getFloat32(0, true), samples.getFloat32(4, true)],
+    size = Math.hypot(velocity[0], velocity[1]),
+    frame = target(129);
+  // A quarter turn takes (x, y) to (-y, x).
+  const direction = [-velocity[1] / size, velocity[0] / size];
+  for (const zoom of [1, 4]) {
+    const base = request(field);
+    for (let step = 0; step < 12; step++) {
+      await renderer.render(
+        field.root,
+        {
+          ...base,
+          scalarPolicy: undefined,
+          look: {
+            ...base.look,
+            shading: 'shadingNone',
+            particles: true,
+            ribbonFollow: 'even',
+            ribbonSwirl: 90,
+            ribbonSpeed: 2,
+          },
+          camera: { ...base.camera, zoom },
+          simulationTime: step / 60,
+        },
+        () => frame.gpu,
+      );
+    }
+    const { values, count, points, head } = await particleRing();
+    const length = (2 * 0.0065) / zoom;
+    let compared = 0;
+    for (let id = 0; id < count; id++) {
+      const before = (id * points + ((head + points - 1) % points)) * 4,
+        after = (id * points + head) * 4;
+      if (values[after + 3] < 2) {
+        continue;
+      }
+      expect(values[after] - values[before]).toBeCloseTo(direction[0] * length, 6);
+      expect(values[after + 1] - values[before + 1]).toBeCloseTo(direction[1] * length, 6);
+      compared++;
+    }
+    expect(compared, `zoom ${zoom}`).toBeGreaterThan(count / 2);
+  }
+});

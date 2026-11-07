@@ -216,6 +216,80 @@ test('Particles draw ribbons on the Vortex flow velocity, moving where the bare 
   expect(await step()).not.toBe(ribbons);
 });
 
+test('every ribbon control reaches the presented Look, and drawn ones change the picture at once', async () => {
+  const initial = initialMainRecipe('field-vortex', 17);
+  const living = initial.workspace.modes.living;
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    modes: { ...initial.workspace.modes, living: { ...living, look: { ...living.look, bloom: true } } },
+  };
+  host = document.createElement('div');
+  host.style.width = '1000px';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  const canvas = host.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
+  await expect
+    .poll(() => {
+      const { width, height } = controller.raster.value;
+      return width > 0 && canvas.width === width && canvas.height === height;
+    })
+    .toBe(true);
+  expect(living.look.particles).toBe(true);
+  const control = (label: string) =>
+    Array.from(host!.querySelectorAll('.mc-ribbons label'))
+      .find((element) => element.textContent?.startsWith(label))!
+      .querySelector<HTMLInputElement | HTMLSelectElement>('input, select')!;
+  const frame = async () => {
+    await applied(controller);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    expect(controller.error.value).toBe('');
+    return image();
+  };
+  const step = async () => {
+    const tick = controller.acceptedView.commit!.generation.update;
+    controller.handle({ kind: 'step' });
+    await expect.poll(() => controller.acceptedView.commit!.generation.update).toBe(tick + 1);
+  };
+  // Settings that only move particles show on later steps; the rest redraw the paused frame at once, a new count
+  // or tail by starting the ribbons over.
+  const rows = [
+    ['Ribbon follow', 'ribbonFollow', 'even', false],
+    ['Ribbon speed', 'ribbonSpeed', 2, false],
+    ['Ribbon count', 'ribbonCount', 600, true],
+    ['Ribbon tail points', 'ribbonTail', 12, true],
+    ['Ribbon width', 'ribbonWidth', 4, true],
+    ['Ribbon opacity', 'ribbonOpacity', 1, true],
+    ['Ribbon lifetime', 'ribbonLifetime', 1, false],
+    ['Ribbon swirl', 'ribbonSwirl', 45, false],
+    ['Ribbon color', 'ribbonColoring', 'single', true],
+    ['Ribbon one color', 'ribbonColor', '#ff0000', true],
+    ['Ribbon glow', 'ribbonGlow', 1, true],
+  ] as const;
+  for (const [label, key, value, drawn] of rows) {
+    // A segment draws from a path's second step, so a few steps show ribbons after any start.
+    for (let steps = 0; steps < 3; steps++) {
+      await step();
+    }
+    const before = await frame();
+    const input = control(label);
+    expect(input.disabled, label).toBe(false);
+    input.value = String(value);
+    input.dispatchEvent(
+      new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+    );
+    await expect
+      .poll(() => controller.presentedScene('primary')?.workspace.modes.living.look[key])
+      .toBe(value);
+    const after = await frame();
+    if (drawn) {
+      expect(after, label).not.toBe(before);
+    }
+  }
+});
+
 // Scalar projections of a vector or complex root draw through art too, not only the root's own output.
 test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview output', async (scene) => {
   const initial = initialMainRecipe(scene, 17);

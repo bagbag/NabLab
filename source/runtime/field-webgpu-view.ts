@@ -18,6 +18,7 @@ import {
   levelStyles,
   particlesApply,
   reliefApplies,
+  ribbonLook,
   type FlowAppearance,
   type LookSettings,
 } from '../looks';
@@ -1132,8 +1133,13 @@ export async function createFieldWebGpuView(
         };
         const surface = request.surface ?? 'unspecified';
         if (particlesDrawn) {
-          particles!.advance(encoder, analyticCommon, request.simulationTime ?? 0, request.camera.zoom, () =>
-            shared.profiling.timestampWrites(encoder, `view.particles.${surface}`),
+          particles!.advance(
+            encoder,
+            analyticCommon,
+            request.simulationTime ?? 0,
+            request.camera.zoom,
+            ribbonLook(prepared.look, request.output),
+            () => shared.profiling.timestampWrites(encoder, `view.particles.${surface}`),
           );
         }
         const art = encoder.beginRenderPass({

@@ -5,7 +5,8 @@ import { formatSampleValue } from '../visuals';
 
 import './runtime-diagnostics.css';
 
-const stages: readonly [keyof Omit<FieldSessionUpdateTimings, 'basis' | 'mode'>, string][] = [
+type Stage = keyof Omit<FieldSessionUpdateTimings, 'basis'>;
+const stages: readonly [Stage, string][] = [
   ['planningMs', 'Prepare'],
   ['customMs', 'Custom JS'],
   ['inputMs', 'Inputs'],
@@ -57,6 +58,7 @@ export function describeOutput(output: OutputReport): string {
 export function RuntimeDiagnostics({
   value,
   drawMs,
+  average,
   readback,
   gpu,
   output,
@@ -66,6 +68,8 @@ export function RuntimeDiagnostics({
   output?: OutputReport;
   /** The latest drawn frame's draw time; frames, not updates, carry it. */
   drawMs?: number | null;
+  /** The controller's mean over its 2-second window, a stage that did not run counting 0. */
+  average: Readonly<{ updateMs: number | null; stages: Readonly<Partial<Record<Stage, number>>> }>;
   readback?: Readonly<{ kind: string; milliseconds: number; time: number }> | null;
   gpu?: Readonly<{
     supported: boolean | null;
@@ -80,12 +84,11 @@ export function RuntimeDiagnostics({
   if (!value && !gpu) {
     return null;
   }
-  const timings = value?.timings;
-  // Every stage keeps its row (— when it didn't run in this update): stages come and go per update, and a
+  // Every stage keeps its row (— when it didn't run in the window): stages come and go per update, and a
   // row appearing for one update shook the panel. Render is the latest drawn frame, not part of the update.
   const updateRows = [
-    { label: 'Total', ms: value?.updateMs },
-    ...stages.map(([key, label]) => ({ label, ms: timings?.[key] })),
+    { label: 'Total', ms: average.updateMs ?? undefined },
+    ...stages.map(([key, label]) => ({ label, ms: average.stages[key] })),
   ];
   const rows = (items: readonly { label: string; ms: number | undefined }[]) =>
     items.map(({ label, ms }) => (
@@ -100,7 +103,7 @@ export function RuntimeDiagnostics({
         <>
           <span
             class='runtime-diagnostics-basis'
-            title='Elapsed time of the update, including submission and validation waits.'
+            title='Elapsed time of the update, including submission and validation waits. Averaged over the 2 seconds up to the latest update; a stage that did not run in an update counts 0.'
           >
             Update time
           </span>

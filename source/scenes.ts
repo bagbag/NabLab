@@ -57,6 +57,20 @@ export type SceneDefinition = {
   brightnessAt?: 'before' | 'after';
   /** Gradient-following particles with trails. Absent means off. */
   particles?: boolean;
+  /** Ribbon settings. Absent means what `ribbonLook` fills in. */
+  ribbonFollow?: 'even' | 'true';
+  ribbonSpeed?: number;
+  ribbonCount?: number;
+  ribbonTail?: number;
+  ribbonWidth?: number;
+  ribbonOpacity?: number;
+  ribbonLifetime?: number;
+  ribbonColoring?: 'sign' | 'speed' | 'single';
+  /** A #rrggbb color for One color. */
+  ribbonColor?: string;
+  ribbonGlow?: number;
+  /** Degrees. */
+  ribbonSwirl?: number;
   mixMode: SourceColorMixMode;
   running: boolean;
   inspect: boolean;

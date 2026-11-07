@@ -69,7 +69,9 @@ import {
   type FieldCustomCodeGrant,
   type FieldFrame,
   type FieldSessionCommit,
+  type FieldSessionDiagnostics,
   type FieldSessionObserveSpec,
+  type FieldSessionUpdateTimings,
   type FieldSubmittedView,
   type FieldSurfaceId,
   type FieldSessionOutput,
@@ -288,6 +290,8 @@ export class MainController {
   readonly reachedSpeed = signal<number | null>(null);
   readonly drawMs = signal<number | null>(null);
   readonly updateMs = signal<number | null>(null);
+  /** Each update stage's mean over the same window; an update where a stage did not run counts 0 for it. */
+  readonly stageMs = signal<Readonly<Record<string, number>>>({});
   readonly lastReadback = signal<Readonly<{ kind: string; milliseconds: number; time: number }> | null>(null);
   readonly gpuTimingSupported = signal<boolean | null>(null);
   readonly gpuTimingWithheld = signal(false);
@@ -361,7 +365,8 @@ export class MainController {
   private disposed = false;
   private terminalError: Error | undefined;
   private lastFrame: number | undefined;
-  private readonly recentCommits: { at: number; updateMs: number }[] = [];
+  private readonly recentCommits: { at: number; updateMs: number; timings?: FieldSessionUpdateTimings }[] =
+    [];
   private readonly recentFrames: number[] = [];
   /** The draw-error text acceptFrame last showed; commits leave it alone and a clean frame clears it. */
   private shownDrawError = '';
@@ -499,8 +504,11 @@ export class MainController {
     if (this.pressed || this.disposed) {
       return;
     }
-    this.pressed = { at: performance.now(), afterBurst: this.burstTimer !== undefined };
-    this.setBoost(speedRange.max);
+    const afterBurst = this.burstTimer !== undefined;
+    this.pressed = { at: performance.now(), afterBurst };
+    if (!afterBurst) {
+      this.setBoost(speedRange.max);
+    }
   }
   /** Key up: before the hold threshold it continues as a timed burst; after it, or ending a burst, it stops. */
   boostRelease() {
@@ -510,15 +518,23 @@ export class MainController {
     }
     this.pressed = null;
     if (!pressed.afterBurst && performance.now() - pressed.at < this.fastForward.value.holdSeconds * 1000) {
-      this.burstTimer = setTimeout(() => this.setBoost(null), this.fastForward.value.burstSeconds * 1000);
+      this.burstTimer = setTimeout(() => {
+        this.burstTimer = undefined;
+        if (!this.pressed) {
+          this.setBoost(null);
+        }
+      }, this.fastForward.value.burstSeconds * 1000);
     } else {
       this.setBoost(null);
     }
   }
-  /** Blur or anything else that loses the key-up: the boost ends. */
+  /** Blur: a press still down ends, starting no burst; a running burst runs out its time. */
   boostCancel() {
+    const held = this.pressed;
     this.pressed = null;
-    this.setBoost(null);
+    if (held && this.burstTimer === undefined) {
+      this.setBoost(null);
+    }
   }
   setGpuProfiling(enabled: boolean): void {
     if (this.disposed || this.terminalError || this.gpuTimingSupported.value !== true) {
@@ -1695,20 +1711,31 @@ export class MainController {
       this.committed.value = result;
       this.rejectionPending = false;
       this.clearRefusal();
-      this.updateReadouts(result.diagnostics.updateMs);
+      this.updateReadouts(result.diagnostics);
       this.probes.reconcileInspection();
       this.probes.reconcile();
     });
   }
   /** Averaged because Firefox's clock moves in whole milliseconds: one update reads 0 or 1, many read true. */
-  private updateReadouts(updateMs: number) {
+  private updateReadouts({ updateMs, timings }: FieldSessionDiagnostics) {
     const now = performance.now();
-    this.recentCommits.push({ at: now, updateMs });
+    this.recentCommits.push({ at: now, updateMs, timings });
     while (this.recentCommits[0].at < now - READOUT_WINDOW_MS) {
       this.recentCommits.shift();
     }
     this.updateMs.value =
       this.recentCommits.reduce((sum, commit) => sum + commit.updateMs, 0) / this.recentCommits.length;
+    const sums: Record<string, number> = {};
+    for (const { timings: stages } of this.recentCommits) {
+      for (const [key, ms] of Object.entries(stages ?? {})) {
+        if (typeof ms === 'number') {
+          sums[key] = (sums[key] ?? 0) + ms;
+        }
+      }
+    }
+    this.stageMs.value = Object.fromEntries(
+      Object.entries(sums).map(([key, sum]) => [key, sum / this.recentCommits.length]),
+    );
   }
   /** A success clears a shown refusal; a draw error stays until a frame draws clean (`acceptFrame` owns it). */
   private clearRefusal() {
@@ -2409,7 +2436,8 @@ export class MainController {
       return;
     }
     this.disposed = true;
-    this.boostCancel();
+    this.pressed = null;
+    this.setBoost(null);
     this.rejectPendingEdits(new Error('Controller is disposed'));
     this.available.value = false;
     this.session.dispose();

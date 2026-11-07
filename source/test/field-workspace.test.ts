@@ -170,6 +170,30 @@ test('relief strength is optional, and its range ends validate and survive a cop
   }
 });
 
+test('ribbon settings are optional, and a full set validates and survives a copy', () => {
+  expect(look().ribbonSpeed).toBeUndefined();
+  const ribbons = {
+    ribbonFollow: 'true',
+    ribbonSpeed: 2,
+    ribbonCount: 500,
+    ribbonTail: 80,
+    ribbonWidth: 3,
+    ribbonOpacity: 0.9,
+    ribbonLifetime: 5,
+    ribbonColoring: 'single',
+    ribbonColor: '#ff8800',
+    ribbonGlow: 0.5,
+    ribbonSwirl: 90,
+  } as const;
+  const chosen = { ...look(), ...ribbons };
+  const state = defaultMainWorkspace(
+    { painted: 'p', living: 'l', scalarAggregate: 's' },
+    { painted: chosen, living: chosen },
+  );
+  expect(() => validateMainWorkspace(state)).not.toThrow();
+  expect(copyMainWorkspace(state).modes.living.look).toMatchObject(ribbons);
+});
+
 test('nullable scalar aggregate requires an explicit Living binding and only scalar outputs get policies', () => {
   const looks = { painted: look(), living: look() },
     experiments = { painted: 'p', living: 'l', scalarAggregate: null } as const;

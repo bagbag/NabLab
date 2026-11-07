@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vite-plus/test';
 
-import { createLook, lookPresets, paletteDefaultBounds } from '../looks.ts';
+import { createLook, lookPresets, paletteDefaultBounds, ribbonLook } from '../looks.ts';
 import { createScene } from '../scenes.ts';
 
 test('looks configure appearance without changing scene sources or threshold policy', () => {
@@ -45,6 +45,28 @@ test('cyclic looks distinguish phase/direction from magnitude encodings', () => 
   assert.deepEqual(paletteDefaultBounds('berlin'), { min: -1, max: 1 });
   assert.deepEqual(paletteDefaultBounds('viridis'), { min: 0, max: 1 });
   assert.throws(() => createLook('missing', wave), /Unknown look/);
+});
+test('absent ribbon settings keep today: true speed and no swirl on flows, even speed and atan(0.8) on slopes', () => {
+  const look = createLook('art-flow'),
+    flow = ribbonLook(look, { object: 'flow', kind: 'vector', output: 'velocity' }),
+    slope = ribbonLook(look, { object: 'leaf', kind: 'scalar', output: 'value' });
+  assert.deepEqual(
+    [flow.follow, flow.swirl, slope.follow, slope.swirl],
+    ['true', 0, 'even', (Math.atan(0.8) * 180) / Math.PI],
+  );
+  assert.deepEqual([slope.count, slope.tail, slope.opacity, slope.glow], [1400, 40, 0.6, 0]);
+  // A preset or scene that sets them keeps them through the recommended copy.
+  const scene = createScene('dipole');
+  scene.ribbonSwirl = 90;
+  scene.ribbonColoring = 'speed';
+  const recommended = createLook('recommended', scene);
+  assert.equal(ribbonLook(recommended, { object: 'leaf', kind: 'scalar', output: 'value' }).swirl, 90);
+  assert.equal(recommended.ribbonColoring, 'speed');
+});
+test('plain looks set no ribbon swirl, so ribbons follow the field; Art looks keep the default turn', () => {
+  for (const preset of lookPresets.filter((item) => item.id !== 'recommended')) {
+    assert.equal(createLook(preset.id).ribbonSwirl, preset.group === 'Art' ? undefined : 0, preset.id);
+  }
 });
 test('Art looks add effects, and every other look stays plain', () => {
   const art = lookPresets.filter((item) => item.group === 'Art');

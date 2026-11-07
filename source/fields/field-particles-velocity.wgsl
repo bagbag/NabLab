@@ -1,9 +1,15 @@
 // Velocity follow for field-particles-step.wgsl: a Flow's own velocity, in world units per scene second with y
-// down, as the arrows read it. The step is one fixed slice of scene time, so ribbons move at the true speed and
-// zoom leaves it alone.
+// down, as the arrows read it, turned by the swirl. At true speed the step is one fixed slice of scene time, so
+// ribbons move at the Flow's speed and zoom leaves it alone. At even speed the direction alone moves by a step
+// that divides by zoom, as on a slope.
 fn particle_motion(at: vec2<f32>) -> ParticleMotion {
   let velocity=fp_art(at);
   let valid=velocity.valid!=0u&&all(velocity.components==velocity.components);
-  // One colour: the cool side, the old tracer tint, until colour becomes a setting.
-  return ParticleMotion(select(vec2<f32>(0.0),velocity.components,valid),-1.0,valid);
+  let size=length(velocity.components);
+  var motion=vec2<f32>(0.0);
+  if(valid&&size>0.0) {
+    motion=particle_turned(select(velocity.components,velocity.components/size,particleStep.even!=0u));
+  }
+  // A Flow has no sign: its side is the cool one.
+  return ParticleMotion(motion,-1.0,valid);
 }

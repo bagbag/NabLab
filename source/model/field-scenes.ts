@@ -99,7 +99,8 @@ function recipe(
 }
 
 function recommendedFieldLook(id: FieldSceneId): LookSettings {
-  const base = createLook('color-field');
+  // A Scene recommended Look, not the plain preset, so it keeps the default swirl.
+  const { ribbonSwirl: _plain, ...base } = createLook('color-field');
   return id === 'field-vortex'
     ? { ...base, shading: 'direction', particles: true }
     : { ...base, shading: 'heatmap' };

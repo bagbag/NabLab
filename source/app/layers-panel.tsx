@@ -6,6 +6,11 @@ import {
   colorScaleKind,
   particlesApply,
   reliefApplies,
+  ribbonColorings,
+  ribbonFollows,
+  ribbonLook,
+  ribbonSettings,
+  type LookSettings,
 } from '../looks';
 import { check, Numeric, option, select } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
@@ -18,6 +23,8 @@ export function LayersPanel(props: FieldLookPanelProps) {
   const { workspace: w, onIntent: emit } = props;
   const m = panelModel(props);
   const { look, view, busy, scalarDisabled, changeLook } = m;
+  const ribbons = ribbonLook(look, view.output),
+    ribbonsDisabled = busy || !particlesApply(view.output);
   return (
     <section class='main-controls mc-panel' aria-label='Layers' key={`layers:${m.draftContext}`}>
       <div class='mc-layer-grid'>
@@ -138,6 +145,71 @@ export function LayersPanel(props: FieldLookPanelProps) {
               onInput={(event) => changeLook({ bloomTint: (event.currentTarget as HTMLInputElement).value })}
             />
           </label>
+        </div>
+      )}
+      {look.particles === true && (
+        <div class='mc-ribbons' role='group' aria-label='Ribbon settings'>
+          {select(
+            'Ribbon follow',
+            ribbons.follow,
+            (ribbonFollow) => changeLook({ ribbonFollow: ribbonFollow as LookSettings['ribbonFollow'] }),
+            ribbonFollows.map((follow) => option(follow.id, follow.name)),
+            ribbonsDisabled,
+          )}
+          {(
+            [
+              ['Ribbon speed', 'ribbonSpeed', 'speed', false],
+              ['Ribbon count', 'ribbonCount', 'count', true],
+              ['Ribbon tail points', 'ribbonTail', 'tail', true],
+              ['Ribbon width CSS pixels', 'ribbonWidth', 'width', false],
+              ['Ribbon opacity', 'ribbonOpacity', 'opacity', false],
+              ['Ribbon lifetime seconds', 'ribbonLifetime', 'lifetime', false],
+              ['Ribbon swirl degrees', 'ribbonSwirl', 'swirl', false],
+            ] as const
+          ).map(([label, key, setting, integer]) => (
+            <Numeric
+              key={key}
+              label={label}
+              value={ribbons[setting]}
+              min={ribbonSettings[setting].min}
+              max={ribbonSettings[setting].max}
+              integer={integer}
+              slider
+              disabled={ribbonsDisabled}
+              change={(value) => changeLook({ [key]: value })}
+            />
+          ))}
+          {select(
+            'Ribbon color',
+            ribbons.coloring,
+            (ribbonColoring) =>
+              changeLook({ ribbonColoring: ribbonColoring as LookSettings['ribbonColoring'] }),
+            ribbonColorings.map((coloring) => option(coloring.id, coloring.name)),
+            ribbonsDisabled,
+          )}
+          {ribbons.coloring === 'single' && (
+            <label class='mc-control'>
+              Ribbon one color
+              <input
+                type='color'
+                value={ribbons.color}
+                disabled={ribbonsDisabled}
+                onInput={(event) =>
+                  changeLook({ ribbonColor: (event.currentTarget as HTMLInputElement).value })
+                }
+              />
+            </label>
+          )}
+          <Numeric
+            label='Ribbon glow'
+            value={ribbons.glow}
+            min={ribbonSettings.glow.min}
+            max={ribbonSettings.glow.max}
+            slider
+            disabled={ribbonsDisabled || look.bloom !== true}
+            note={look.bloom === true ? undefined : '(shows with Bloom)'}
+            change={(ribbonGlow) => changeLook({ ribbonGlow })}
+          />
         </div>
       )}
       <Numeric
