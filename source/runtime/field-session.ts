@@ -1108,6 +1108,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>(),
     flows = new Map<string, FlowWebGpu>();
+  /** Configured canvases whose attach is still awaiting its view; teardown unconfigures them while attached to the document. */
+  const attaching = new Set<GPUCanvasContext>();
   /** Raster, revision and visibility asked for a surface, kept so an ask made before it attaches still applies. */
   const viewIntents = new Map<FieldSurfaceId, { raster?: ViewRaster; revision: number; visible?: boolean }>();
   const submittedViews = new Map<FieldSurfaceId, FieldSubmittedView>();
@@ -2551,10 +2553,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const output = wantedOutput();
     announce(output);
     configureOutput(presentation, context!.device.gpu, output);
-    const renderer = await createFieldWebGpuView(context!, output);
-    if (disposed) {
+    attaching.add(presentation);
+    let renderer: Awaited<ReturnType<typeof createFieldWebGpuView>>;
+    try {
+      renderer = await createFieldWebGpuView(context!, output);
+    } catch (error) {
+      if (attaching.delete(presentation)) {
+        presentation.unconfigure();
+      }
+      throw error;
+    }
+    if (!attaching.delete(presentation)) {
+      // Teardown already unconfigured the canvas.
       renderer.dispose();
-      presentation.unconfigure();
       throw Error('Field session disposed during attachment');
     }
     const intent = viewIntents.get(id);
@@ -2750,6 +2761,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       surface.presentation.unconfigure();
     }
     surfaces.clear();
+    for (const presentation of attaching) {
+      presentation.unconfigure();
+    }
+    attaching.clear();
     for (const flow of flows.values()) {
       flow.dispose();
     }

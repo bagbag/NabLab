@@ -325,3 +325,51 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   await expect.poll(pixel).not.toEqual(background);
   expect(events.some((event) => event.kind === 'scalar-controls-error')).toBe(false);
 });
+
+// Firefox's GPU process crashed (fx-8w45, fx-3rzt) when a configured canvas left the document before unconfigure.
+async function disposeDuringAttach(surface: 'primary' | 'comparison') {
+  const primary = canvas(),
+    comparison = canvas(),
+    session = new FieldSession(primary, { onEvent: () => undefined });
+  sessions.push(session);
+  const target = surface === 'primary' ? primary : comparison;
+  if (surface === 'comparison') {
+    await session.ready;
+  }
+  const connected: boolean[] = [],
+    configure = GPUCanvasContext.prototype.configure,
+    unconfigure = GPUCanvasContext.prototype.unconfigure;
+  restores.push(() => {
+    GPUCanvasContext.prototype.configure = configure;
+    GPUCanvasContext.prototype.unconfigure = unconfigure;
+  });
+  GPUCanvasContext.prototype.configure = function (this: GPUCanvasContext, configuration) {
+    configure.call(this, configuration);
+    if (this.canvas === target) {
+      // The attach is now awaiting its view: dispose, then remove the canvas as unmounting does.
+      queueMicrotask(() => {
+        session.dispose();
+        target.remove();
+      });
+    }
+  };
+  GPUCanvasContext.prototype.unconfigure = function (this: GPUCanvasContext) {
+    if (this.canvas === target) {
+      connected.push((this.canvas as HTMLCanvasElement).isConnected);
+    }
+    unconfigure.call(this);
+  };
+  if (surface === 'comparison') {
+    await expect(session.attachView('comparison', comparison)).rejects.toThrow();
+  } else {
+    await expect(session.ready).rejects.toThrow();
+  }
+  return connected;
+}
+
+test.each(['primary', 'comparison'] as const)(
+  'dispose during the %s view attach unconfigures its canvas while it is still in the document',
+  async (surface) => {
+    expect(await disposeDuringAttach(surface)).toEqual([true]);
+  },
+);

@@ -4,6 +4,7 @@ import { page, userEvent } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { decodeExplorerRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import type { ArtContourMode } from '../../model/field-workspace';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -103,6 +104,12 @@ async function settled(controller: MainController) {
   await frames();
 }
 
+/** The contour mode of the workspace a side's last presented frame was accepted under. */
+function presentedContourMode(controller: MainController, side: 'primary' | 'comparison') {
+  const view = controller.presentedScene(side)?.workspace.modes.living[side];
+  return (view?.kind === 'scalar' ? view.contourMode : undefined) ?? 'field';
+}
+
 async function picture(element: HTMLElement) {
   const base64 = await page.screenshot({ element, save: false });
   const bitmap = await createImageBitmap(
@@ -156,15 +163,19 @@ test('each side draws its own contour mode and keeps it through a recipe save an
   expect(contourSelect('Comparison shading')!.value).toBe(look.shading);
   expect(contourSelect('Contours A')!.value).toBe('field');
   expect(contourSelect('Contours B')!.value).toBe('marching-squares');
-  const different = async () => {
+  // Wait on the draws, then screenshot once: a screenshot under load can outlast a poll's deadline.
+  const difference = async (a: ArtContourMode, b: ArtContourMode) => {
+    await expect
+      .poll(() => (['primary', 'comparison'] as const).map((side) => presentedContourMode(controller, side)))
+      .toEqual([a, b]);
     await settled(controller);
     return differing(await picture(stageA()), await picture(stageB()));
   };
-  await expect.poll(different, { interval: 100 }).toBeGreaterThan(200);
+  expect(await difference('field', 'marching-squares')).toBeGreaterThan(200);
 
   // Same contour mode on both: the same picture.
   change(contourSelect('Contours B')!, 'field');
-  await expect.poll(different, { interval: 100 }).toBeLessThan(20);
+  expect(await difference('field', 'field')).toBeLessThan(20);
 
   // The other way round, so neither side's mode can be a default that survives by accident.
   change(contourSelect('Contours A')!, 'marching-squares');
