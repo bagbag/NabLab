@@ -35,14 +35,16 @@ path still describes the code until each step lands.
   pan at zoom 1 and saves only about 1.2 ms while panning. A toggle in the X-ray Engine section fixes the
   range to the area zoom 1 shows in the current window, so resizing moves only where the grid ends, never a
   value (fx-re4.7). Past a budget of 2 million cells, cell size doubles in whole steps, keeping cells on the
-  same world points (budget fx-re4.6, doubling fx-re4.2). The cell count rounds away floating-point leftovers
-  before its ceiling, so a pan never adds a column (fx-dbd7). Density and the toggle are per view (fx-n6c).
-  The range is runtime state derived in the session, never saved; only density and mode (`fixedGrid: true`)
-  persist. Implemented (fx-igw): `model/analysis-lattice.ts` gives `{i0,j0,nx,ny,h}`, a node sits at world
-  `((i0+x)h, (j0+y)h)`, and the session re-plans at the top of `draw()` when the view moves the range, without
-  re-uploading inputs or re-running custom JS. The published descriptor is `{id,h}` and changes only with the
-  density step. Cells are addressed by signed absolute index in the density's own step; a cell off the grid
-  reads as off-screen. Statistics keep their own fixed 64 by 64 grid. Review:
+  same world points (budget fx-re4.6, doubling fx-re4.2). The budget is a setting, default 2 million, capped
+  by the device's buffer limits, and kept in this browser rather than the scene (fx-gzky1, fx-twqg9); when the
+  grid coarsens, the drawn step shows beside Grid size ("drawn at 512"). The cell count rounds away
+  floating-point leftovers before its ceiling, so a pan never adds a column (fx-dbd7). Density and the toggle
+  are per view (fx-n6c). The range is runtime state derived in the session, never saved; only density and mode
+  (`fixedGrid: true`) persist. Implemented (fx-igw): `model/analysis-lattice.ts` gives `{i0,j0,nx,ny,h}`, a
+  node sits at world `((i0+x)h, (j0+y)h)`, and the session re-plans at the top of `draw()` when the view moves
+  the range, without re-uploading inputs or re-running custom JS. The published descriptor is `{id,h}` and
+  changes only with the density step. Cells are addressed by signed absolute index in the density's own step;
+  a cell off the grid reads as off-screen. Statistics keep their own fixed 64 by 64 grid. Review:
   [addendum](history/field-explorer-v2-renderer-review.md).
 - **One update path** (fx-3ol). A playing or edited view never waits on the GPU, because Firefox answers GPU
   completion on a fixed 100 ms timer. The CPU admits what it can know: document validity, compile, descriptor
@@ -77,42 +79,69 @@ path still describes the code until each step lands.
   view once fx-3ti lands, fx-1js28) lays the analysis grid, point classes, sample values (`xrayLook` in
   `looks.ts`) and the real marching squares threshold line (the view request's `xray`) over any Look on scalar
   views, leaving the Look unchanged. Field analytics (`app/xray-panels.tsx`) charts the 64-bin statistics
-  histogram, captured with the controls on every copy, in log counts with the threshold marked (fx-6o0). An
-  inactive tab is hidden, not unmounted, so property gestures and drafts survive. Choosing Edit or Inspect
-  brings its tab forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and
-  Undo/Redo; the dock holds Threshold with Auto level and the diagnostics line. `MainExplorer`
-  (`app/main-explorer.tsx`) composes it; each control has one owner file in `app/`: `tool-strip.tsx`
-  (`ToolStrip`), `threshold-dock.tsx` (`ThresholdDock`, `DiagnosticsReadout`), `scene-look-controls.tsx`,
-  `look-panel.tsx`, `layers-panel.tsx`, `motion-panel.tsx`, `field-panel.tsx`, with the shared form fields in
-  `control-fields.tsx`, the intent contract and `panelModel` in `main-controls.ts`, the stage in
-  `canvas-stage.tsx` (`CanvasStage`, gesture state in `spatial-canvas-gesture.ts`) and the Sources list in
-  `sources.tsx`. Hotkeys (one table, `toolShortcuts`, and the listener, `useExplorerHotkeys`, in
-  `app/explorer-hotkeys.ts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, F flip A and B, Space
-  Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo; they ignore key repeats and typing fields (text
-  and number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool
-  hotkey always switches tabs; if that hides the focused control, focus moves to the new tab's button. The
-  toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet
-  (looks, Zen, export, Tilt, Mutate) are absent, not disabled.
+  histogram, captured with the controls on every copy, in log counts with the threshold marked (fx-6o0).
+  <a id="contributions"></a>Target (rulings of 2026-11-07, fx-toqsa): a Contributions panel beside the
+  histogram splits the point probe's value, on the probe's own view, into one row per source in Sources order,
+  read on the GPU by the code that draws the field (fx-cin9b). Through sum, mean and subtract groups the rows
+  add up to the value, a Group offsets row holding what groups add as constants (hidden when it rounds to
+  zero); a max, min, product or rss group inside them is one row (fx-ole63). At a max, min, product or rss
+  root the rows are each source's own value through every group, captioned as not shares, the largest (max) or
+  smallest (min) marked (fx-1t3dx). The rows refresh every frame while the scene plays and the panel is
+  visible, and otherwise on placing, edits and Capture like the probe value (fx-tbj1x). An inactive tab is
+  hidden, not unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its tab
+  forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock
+  holds Threshold with Auto level and the diagnostics line. `MainExplorer` (`app/main-explorer.tsx`) composes
+  it; each control has one owner file in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx`
+  (`ThresholdDock`, `DiagnosticsReadout`), `scene-look-controls.tsx`, `look-panel.tsx`, `layers-panel.tsx`,
+  `motion-panel.tsx`, `field-panel.tsx`, with the shared form fields in `control-fields.tsx`, the intent
+  contract and `panelModel` in `main-controls.ts`, the stage in `canvas-stage.tsx` (`CanvasStage`, gesture
+  state in `spatial-canvas-gesture.ts`) and the Sources list in `sources.tsx`. Hotkeys (one table,
+  `toolShortcuts`, and the listener, `useExplorerHotkeys`, in `app/explorer-hotkeys.ts`): H Pan, E Edit, I
+  Inspect, P Point probe, L Line probe, F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo
+  and redo; they ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also
+  yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused
+  control, focus moves to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads
+  and Undo/Redo. Controls for engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not
+  disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned
   Grid mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes,
   1.8 to 2.7 ms against 1.0 to 3.0, because rebuilding the picture costs about 1.8 ms at any scale. One Mac;
   no weak GPU was measured, and no fallback remains for a machine too slow for Direct. The code stays in
   history (`f2278bb`).
+- **Moire** (fx-72sbx, not built). Fade unresolved is on by default and can be turned off: where waves or
+  phase turn faster than about half a pixel, the colour fades to its local mean. It is a picture choice and
+  saves with the Look. Supersampling Off, 2x2 or 4x4 sits on top, each sample fading only detail finer than
+  its own footprint; it costs 4 or 16 times the art and is kept in this browser (fx-twqg9).
+- <a id="quality"></a>**Quality section** (fx-399pk, not built). One section lists every quality setting:
+  exact-view Detail, fade, supersampling, analysis budget, grid time step, fluid pressure iterations and edge
+  band width. Fast, Default and Accurate set them together; Default is each setting's own default, and the
+  label is derived from the current values, Custom when any differs. fx-hp0's output settings may join it.
+  Settings that change the numbers or the picture save with the scene; the analysis budget and supersampling
+  only bound this machine's spending and stay in this browser beside the display settings (fx-twqg9,
+  [Output](#output)).
+- **Offset rings** (fx-is91u, not built). A Look option draws rings and glows at fixed world distances from
+  the Threshold outline. Shape fields read their true distance; other fields get jump flooding on the analysis
+  grid, seeded by the outline's Marching squares segments (about 11 passes each frame the outline moves).
+  Rings match the drawn line exactly in Marching squares mode and within a cell under Field contours; outlines
+  beyond the grid's range are missed. Value over slope is not used, being off by 109% one blob width out
+  (`.scratch/ui-v2/phase-1/r27/offset-ring-estimate.mjs`).
 - **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased
   Marching squares, which draws from the analysis grid over every art Look. The mode governs every contour
   (fx-roy6, fx-wz2y): the threshold line's segments come from the contour compute pass, while art draws the
   level lines and Solid shading's fill per pixel from the cells around the pixel. `ms_cell` in
   `fields/marching-squares.wgsl` owns the corners and saddle rule for all three, and `ms_high_distance` beside
-  it the filled side of a cell. Level lines keep their placement and styles; each pixel takes the nearest
-  segment among every level crossing the four cells around its nearest node, since on a coarse grid a segment
-  can lie far from where the pixel's own value would put it. Crowding fades them by the cell's slope; the
-  field lines' crossing gate and slope-floor fade do not apply. Outside the analysis grid there are no cells,
-  so Marching squares draws neither fill nor lines there. It belongs to a scalar view and saves with the
-  recipe, because it is a choice about the picture rather than about this machine (fx-7h8). The control lives
-  in the Engine section of X-ray. Target: it follows the selected view while comparing. Built today: while
-  comparing, one control per scalar side, Contours A and Contours B (`app/split-view.tsx`). X-ray always shows
-  real marching squares.
+  it the filled side of a cell. The saddle rule is the output's Ambiguous cells setting: Center value (the
+  default), Connect high or Connect low, plus the asymptotic decider, which uses the bilinear saddle value
+  (fx-0wfne, not built). Level lines keep their placement and styles; each pixel takes the nearest segment
+  among every level crossing the four cells around its nearest node, since on a coarse grid a segment can lie
+  far from where the pixel's own value would put it. Crowding fades them by the cell's slope; the field lines'
+  crossing gate and slope-floor fade do not apply. Outside the analysis grid there are no cells, so Marching
+  squares draws neither fill nor lines there. It belongs to a scalar view and saves with the recipe, because
+  it is a choice about the picture rather than about this machine (fx-7h8). The control lives in the Engine
+  section of X-ray. Target: it follows the selected view while comparing. Built today: while comparing, one
+  control per scalar side, Contours A and Contours B (`app/split-view.tsx`). X-ray always shows real marching
+  squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
   emission beside `fp_display`: no leaf writes, and it returns the root value as is. `fields/field-art.wgsl`
   holds the shared sample and shade path in `field_art_fragment`, composed with `art_value(pixel)` and
@@ -347,20 +376,22 @@ path still describes the code until each step lands.
   rejects a float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display. Built
   (fx-81d): the SDR/HDR switch and the HDR headroom are an app display setting (`display.ts`; Look panel tab,
   Display group), kept in this browser's localStorage and in no Look, scene or recipe, so presets leave it
-  alone. It picks each canvas's `OutputConfig` in `resolveOutput` (`runtime/webgpu-context.ts`). SDR
-  configures the 8-bit canvas exactly as before. HDR is `rgba16float` wherever the browser accepts it (probed
-  once per context; Firefox throws on `configure`, so it keeps the 8-bit canvas and the diagnostics line says
-  HDR is unavailable), with `display-p3` if `(color-gamut: p3)` matches and `extended` tone mapping if
-  `(dynamic-range: high)` matches. The session reads them on each drawn frame (fx-bnyl: change listeners on
-  both queries also request a draw, so a paused scene follows a screen move), and a change reconfigures the
-  canvas and recreates that surface's view, which resets its particles. A float16 canvas takes the same
-  sRGB-encoded values as the 8-bit one (swatch, Chromium compositor screenshot), so compose keeps its encode,
-  and on a P3 canvas compose and the overlays (grid, points, arrows) convert sRGB to Display P3 first. On a
-  float16 canvas compose clamps nothing at 1: bloom adds, brightness and scene color run over white, and the
-  headroom setting (1 to 16 times white, slider in powers of two, default 2; fx-bfyn) caps the result by
-  scaling the whole color, so its hue holds. SDR compose is the code it always was, and a test draws SDR
-  frames before and after HDR was toggled and compares them. The diagnostics line states the configuration,
-  never that the display shows HDR.
+  alone. The analysis budget and supersampling join these per-browser settings (fx-twqg9, not built): they
+  bound this machine's spending, survive reloads and never travel in links, and the Quality presets set them
+  ([Quality](#quality)). It picks each canvas's `OutputConfig` in `resolveOutput`
+  (`runtime/webgpu-context.ts`). SDR configures the 8-bit canvas exactly as before. HDR is `rgba16float`
+  wherever the browser accepts it (probed once per context; Firefox throws on `configure`, so it keeps the
+  8-bit canvas and the diagnostics line says HDR is unavailable), with `display-p3` if `(color-gamut: p3)`
+  matches and `extended` tone mapping if `(dynamic-range: high)` matches. The session reads them on each drawn
+  frame (fx-bnyl: change listeners on both queries also request a draw, so a paused scene follows a screen
+  move), and a change reconfigures the canvas and recreates that surface's view, which resets its particles. A
+  float16 canvas takes the same sRGB-encoded values as the 8-bit one (swatch, Chromium compositor screenshot),
+  so compose keeps its encode, and on a P3 canvas compose and the overlays (grid, points, arrows) convert sRGB
+  to Display P3 first. On a float16 canvas compose clamps nothing at 1: bloom adds, brightness and scene color
+  run over white, and the headroom setting (1 to 16 times white, slider in powers of two, default 2; fx-bfyn)
+  caps the result by scaling the whole color, so its hue holds. SDR compose is the code it always was, and a
+  test draws SDR frames before and after HDR was toggled and compares them. The diagnostics line states the
+  configuration, never that the display shows HDR.
 - <a id="retained-mechanisms"></a>**Retained mechanisms**, under review for removal (fx-tpp): bounded tick
   batching, GPU histogram reduction, resident parameters and Paint, and sample observations through `observe`.
   What each gives was reasoned, not measured, so they get measured and removals proposed. Add regression
@@ -618,7 +649,10 @@ custom source cannot starve the draw), then draws once and only if something cha
 (capped wall time, at most 0.1 s, times Speed, at most 2 scene seconds; fx-os8a), Step adds 1/60 simulation
 second, and an update count replaces the tick number. Particles and recording count owed fixed steps of
 simulated time through `runtime/fixed-steps.ts` with no cap of their own, so trails and recording history
-don't follow the refresh rate (fx-1nyb; how slowed-down particles move is open, fx-fzds). Recording appends a
+don't follow the refresh rate (fx-1nyb). Particles and flow tracers are drawn between their last two fixed
+steps by the leftover fraction of a step, clamped to 0..1: head and tail both move, the fade adds the
+fraction, speed fade and colour come from the full segment, and no segment interpolates across a respawn, so
+motion is smooth at any refresh rate and Speed with a one-step lag (fx-fzds, not built). Recording appends a
 sample only when an advance takes a fixed step; an edit, replacement or workspace change that alters the field
 records a sample flagged `fixedStep: false`, which replaces the latest point with its own true time. Every
 layer, handle and orbit path shows the frame's own state, and Pause freezes the picture where it is (fx-5cby).
