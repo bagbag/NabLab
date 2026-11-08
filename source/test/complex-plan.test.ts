@@ -239,6 +239,44 @@ test('plane/radial waves use scene seconds independently of orbital atomic time 
   }
 });
 
+test('long-running scene time keeps wave and orbital phases within f32 tolerance of an f64 reference', () => {
+  const time = 1234567.891,
+    point: readonly [number, number] = [0.8, 0.1];
+  for (const geometry of ['plane', 'radial'] as const) {
+    const producer = wave(geometry),
+      prepared = prepareComplexCompute(producer, frame, time),
+      p = pointOf(prepared, point),
+      omega = Math.fround(producer.angularFrequency),
+      phase =
+        Math.fround(producer.wavenumber) * (geometry === 'plane' ? p[0] : Math.hypot(p[0], p[1])) -
+        omega * time;
+    const expected = multiply(producer.coefficient, [Math.cos(phase), Math.sin(phase)]);
+    sample(prepared, point).forEach((value, i) => expect(value).toBeCloseTo(expected[i], 4));
+  }
+  const terms: OrbitalProducer['terms'] = [
+    { n: 1, l: 0, m: 0, coefficient: [1, 0] },
+    { n: 3, l: 1, m: 0, coefficient: [0, 1] },
+  ];
+  const prepared = prepareComplexCompute(orbital(terms), frame, time),
+    view = new DataView(prepared.records);
+  const expected = terms.reduce<Complex>(
+    (sum, { n, l, m, coefficient }, i) => {
+      const phase = (0.5 / (n * n)) * time,
+        value = multiply(
+          coefficient,
+          multiply(orbitalReference(pointOf(prepared, point, i), [n, l, m]), [
+            Math.cos(phase),
+            Math.sin(phase),
+          ]),
+        );
+      expect(view.getInt32(i * complexTermBytes + 4, true)).toBe(n);
+      return [sum[0] + value[0], sum[1] + value[1]];
+    },
+    [0, 0],
+  );
+  sample(prepared, point).forEach((value, i) => expect(value).toBeCloseTo(expected[i], 4));
+});
+
 test('pose, time, coefficients, quantum numbers and term count remain numeric inputs with identical shader code', () => {
   const first = prepareComplexCompute(orbital(), frame, 1);
   const changed: OrbitalProducer = {
@@ -316,7 +354,7 @@ test('invalid frames, quantum inputs, clocks and unrepresentable Float32 paramet
   for (const time of [-1, NaN, Infinity, 1e39, 1e-100]) {
     expect(() => prepareComplexCompute(orbital(), frame, time)).toThrow();
   }
-  expect(() => prepareComplexCompute({ ...orbital(), modelTimeRate: 1e30 }, frame, 1e30)).toThrow(/Float32/);
+  expect(() => prepareComplexCompute({ ...orbital(), modelTimeRate: 1e308 }, frame, 1e10)).toThrow(/Float32/);
   expect(() => prepareComplexCompute({ ...orbital(), modelTimeRate: -1 }, frame, 2)).toThrow();
   expect(() =>
     packComplexProducer({ ...orbital(), terms: sparseArray(2) } as ComplexProducer, frame),
@@ -330,12 +368,13 @@ test('composed production WGSL preserves both accepted byte pins and exposes bin
       new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))),
       (byte) => byte.toString(16).padStart(2, '0'),
     ).join('');
-  expect(await hash(orbitalWgsl)).toBe('ca0b57a719b395b614c91a15ec8996ff927d0f6ac06b7a765e3b17ad158e20d4');
+  expect(await hash(orbitalWgsl)).toBe('a1fce0cce8cc6405f0e02c92f9d54ef5224ee9130b8920627af09ada9ad150ab');
   expect(await hash(adapterWgsl)).toBe('4f22194bbc3431bea7ca918b8794562be304c2a46f03f2126afe3665676109f7');
   expect(complexComputeWgsl).toBe(`${orbitalWgsl}\n${adapterWgsl}`);
   expect(complexComputeWgsl).not.toMatch(/@group|@binding|@compute|fn ni_/);
   expect(adapterWgsl).toContain('ho_phase(-ho_energy(term.n)*timeAtomic)');
   expect(adapterWgsl).toContain('term.angularFrequency*sceneSeconds');
+  expect(orbitalWgsl).toContain('radians - 6.283185307179586 * round(');
   expect(adapterWgsl).toContain('all(psi == vec2<f32>(0.0))');
   expect(adapterWgsl).toContain('acc.density + ho_density(producerAmplitude)');
   expect(COMPLEX_COMPUTE_ABI).toEqual({

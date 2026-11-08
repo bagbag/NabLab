@@ -17,8 +17,12 @@ fn ho_multiply(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x);
 }
 fn ho_density(psi: vec2<f32>) -> f32 { return dot(psi, psi); }
-// Preserve stationary density despite approximate sin/cos norm.
-fn ho_phase(radians: f32) -> vec2<f32> { return normalize(vec2<f32>(cos(radians), sin(radians))); }
+// WGSL bounds sin/cos error only on [-pi, pi]: reduce first. Normalize to preserve
+// stationary density despite approximate sin/cos norm.
+fn ho_phase(radians: f32) -> vec2<f32> {
+  let r = radians - 6.283185307179586 * round(radians * 0.15915494309189535);
+  return normalize(vec2<f32>(cos(r), sin(r)));
+}
 // Caller applies ho_phase(-ho_energy(n)*timeAtomic).
 fn ho_energy(n: i32) -> f32 { return -0.5 / f32(n*n); }
 

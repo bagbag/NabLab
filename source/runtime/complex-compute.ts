@@ -3,7 +3,13 @@ import adapterWgsl from '../fields/complex-field.wgsl?raw';
 /// <reference path="../wgsl.d.ts" />
 import orbitalWgsl from '../fields/orbital.wgsl?raw';
 import type { ComplexProducer } from '../model/complex-field';
-import { complexTermBytes, packComplexProducer, type ComplexPlan } from './complex-plan';
+import {
+  complexTermBytes,
+  packComplexProducer,
+  wrapAtomicTime,
+  wrapWaveTime,
+  type ComplexPlan,
+} from './complex-plan';
 
 /** Binding-free functions; the shared execution owner supplies the producer term loop and resources. */
 export const complexComputeWgsl = `${orbitalWgsl}\n${adapterWgsl}`;
@@ -32,8 +38,11 @@ export function prepareComplexCompute(
     throw new Error('Complex scene time must be finite and nonnegative');
   }
   const plan = packComplexProducer(producer, worldFrame);
-  const atomicTime = producer.kind === 'orbital' ? producer.modelTimeRate * sceneTime : 0;
-  const clocks = [atomicTime, sceneTime];
+  const atomicTime = producer.kind === 'orbital' ? wrapAtomicTime(producer.modelTimeRate * sceneTime) : 0;
+  const clocks = [
+    atomicTime,
+    producer.kind === 'orbital' ? sceneTime : wrapWaveTime(sceneTime, producer.angularFrequency),
+  ];
   const params = Float32Array.from(clocks);
   for (let i = 0; i < clocks.length; i++) {
     if (!Number.isFinite(params[i]) || (clocks[i] !== 0 && params[i] === 0)) {

@@ -16,7 +16,7 @@ import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
 import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
 import { complexComputeWgsl } from './complex-compute';
-import { packComplexProducer } from './complex-plan';
+import { packComplexProducer, wrapAtomicTime, wrapWaveTime } from './complex-plan';
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, fieldProgramSampleWgsl } from './field-gpu-layout';
 import {
   type FieldScalarDiagnosticMembership,
@@ -200,7 +200,7 @@ function packInstruction(
           throw Error('Orbital term payload does not match the plan');
         }
         packed = packComplexProducer(descriptor.producer, descriptor.frame);
-        atomicTime = descriptor.modelTime;
+        atomicTime = wrapAtomicTime(descriptor.modelTime);
       } else if (
         instruction.family === 'complex-wave' &&
         descriptor.kind === 'complex-wave' &&
@@ -216,7 +216,7 @@ function packInstruction(
           },
           descriptor.frame,
         );
-        sceneTime = descriptor.sceneTime;
+        sceneTime = wrapWaveTime(descriptor.sceneTime, descriptor.angularFrequency);
       } else {
         throw Error('Complex payload kind mismatch');
       }

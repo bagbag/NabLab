@@ -12,6 +12,21 @@ export type ComplexPlan = Readonly<{ units: ComplexUnits; records: ArrayBuffer; 
 // Matches ComplexTerm in complex-field.wgsl: header, coefficient/frequencies, origin, dx, dy.
 export const complexTermBytes = 80;
 
+// Orbital term phase is 0.5/n^2*t for n=1..4, so every term is periodic in 4*pi*lcm(1,4,9,16).
+const atomicPeriod = 4 * Math.PI * 144;
+
+/**
+ * f32 clocks lose phase resolution as time grows, so hosts upload clocks wrapped by an exact
+ * period of every phase they drive (f64 here, f32-rounded angular frequency as the GPU sees it).
+ */
+export function wrapAtomicTime(atomicTime: number): number {
+  return atomicTime % atomicPeriod;
+}
+export function wrapWaveTime(sceneTime: number, angularFrequency: number): number {
+  const omega = Math.fround(angularFrequency);
+  return omega > 0 ? sceneTime % ((2 * Math.PI) / omega) : sceneTime;
+}
+
 /** Frame is resolved by the sole spatial/runtime owner, not read from a second tree. */
 export function packComplexProducer(producer: ComplexProducer, worldFrame: CompositionFrame): ComplexPlan {
   validateComplexProducer(producer);
