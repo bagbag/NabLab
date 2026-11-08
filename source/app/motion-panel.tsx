@@ -66,12 +66,24 @@ function MotionControls({
 }
 
 /** Motion tab: how the members of the combined scene move. Engine-backed motion controls join it here. */
-export function MotionPanel(props: FieldLookPanelProps) {
-  const { workspace: w, onIntent: emit, aggregate } = props;
+export function MotionPanel(
+  props: FieldLookPanelProps & {
+    /** Bracket a visit to one control: everything typed or picked there is one Undo step. */
+    beginGesture: () => void;
+    endGesture: () => void;
+  },
+) {
+  const { workspace: w, onIntent: emit, aggregate, beginGesture, endGesture } = props;
   const m = panelModel(props);
   const scalarAggregate = w.experiments.scalarAggregate;
   return (
-    <section class='main-controls mc-panel' aria-label='Motion settings' key={`motion:${m.draftContext}`}>
+    <section
+      class='main-controls mc-panel'
+      aria-label='Motion settings'
+      key={`motion:${m.draftContext}`}
+      onFocusIn={beginGesture}
+      onFocusOut={endGesture}
+    >
       {m.mode === 'living' && aggregate && scalarAggregate !== null ? (
         group(
           'Members',

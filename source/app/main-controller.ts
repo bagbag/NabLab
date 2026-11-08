@@ -344,6 +344,10 @@ export class MainController {
   readonly drawnSamples = signal<ReadonlyMap<number, number>>(new Map());
   /** How the canvas is configured now; undefined until the session first says. */
   readonly output = signal<OutputReport | undefined>(undefined);
+  /** Grids whose values ran away and stopped, by id, until Restart, a scene load or the grid's removal; the notice offers Restart. */
+  readonly haltedGrids = signal<ReadonlySet<string>>(new Set());
+  /** Grid ids whose Restart waits for the next pass. */
+  private readonly pendingGridRestarts = new Set<string>();
   private readonly displayStorage: DisplayStorage | undefined;
   /** How the fast-forward key behaves: kept in this browser like `display`. */
   readonly fastForward: Signal<FastForwardSettings>;
@@ -461,6 +465,8 @@ export class MainController {
           this.acceptScalarControlsError(event.identity, event.revision, event.failure.message);
         } else if (event.kind === 'analysis-grid') {
           this.drawnSamples.value = event.drawnSamples;
+        } else if (event.kind === 'grid-halted') {
+          this.haltedGrids.value = new Set([...this.haltedGrids.value, event.id]);
         } else if (event.kind === 'context-lost') {
           this.retireGateway(new Error(event.failure.message));
           this.status.value = 'GPU unavailable';
@@ -1203,6 +1209,18 @@ export class MainController {
       this.commands.push(entry);
     });
   }
+  /**
+   * Restarts a Living grid from the current document at the next pass: rest state, grid time at scene time plus one
+   * slice, the halt cleared. Never a history entry.
+   */
+  restartGrid(id: string) {
+    this.pendingGridRestarts.add(id);
+    this.haltedGrids.value = new Set([...this.haltedGrids.value].filter((halted) => halted !== id));
+  }
+  /** A removed grid's halt goes with it: Undo restores the grid at rest. */
+  private forgetHaltedGrids(removedIds: readonly string[]) {
+    this.haltedGrids.value = new Set([...this.haltedGrids.value].filter((id) => !removedIds.includes(id)));
+  }
   editSpatialTransform(operations: readonly FieldEditOperation[]): Promise<void> {
     if (operations.some((operation) => operation.kind !== 'patch-spatial-transform')) {
       return Promise.reject(new Error('Canvas spatial gestures require spatial transform operations'));
@@ -1707,16 +1725,6 @@ export class MainController {
       modes: { ...workspace.modes, [active]: { ...mode, inspectedCell: { view, cell } } },
     });
   }
-  resize(size: ViewRaster | number, height?: number, dpr?: number) {
-    const raster = typeof size === 'number' ? measuredViewRaster(size, height!, dpr!) : size;
-    try {
-      this.session.resizeView(0, raster);
-    } catch (error) {
-      if (!this.disposed) {
-        this.reportError(error);
-      }
-    }
-  }
   /**
    * Gives a view after A its own canvas; the constructor's canvas is view 0's. The latest claim on a surface owns
    * it: a stage can mount before the one it replaces has released the surface (seen in Firefox on a quick Compare
@@ -1998,6 +2006,9 @@ export class MainController {
   }
   private acceptReplacement(replacement: Replacement, result: FieldSessionCommit) {
     const { document, workspace, activate, customCodeGrants, scope, revision } = replacement;
+    // A replacement recreates every grid at rest.
+    this.haltedGrids.value = new Set();
+    this.pendingGridRestarts.clear();
     this.gestures.finish();
     this.resetProbeContext();
     this.recordCustomActivation(document, true, activate, [], customCodeGrants);
@@ -2057,6 +2068,7 @@ export class MainController {
       plan;
     if (structural && applied.removedIds.length) {
       this.workspace.value = this.cleanRemovedWorkspaceReferences(this.workspace.value, applied.removedIds);
+      this.forgetHaltedGrids(applied.removedIds);
       this.workspaceRevision++;
       this.labels.reconcile();
       this.probes.reconcile();
@@ -2162,7 +2174,11 @@ export class MainController {
           plan.activate,
           plan.sendsWorkspace ? plan.workspace : undefined,
           undefined,
-          undefined,
+          // A motion edit restarts the affected objects from their authored setup (fx-wn5 D3); transforms
+          // keep motion running.
+          plan.operations.some((operation) => operation.kind === 'patch-motion')
+            ? 'restart-affected'
+            : undefined,
           this.scalarPolicyUpdatesForDispatch(),
         );
         this.acceptEditBatch(plan, result);
@@ -2200,7 +2216,10 @@ export class MainController {
               request.direction === 'undo'
                 ? token.entry.codeGrants?.inverse
                 : token.entry.codeGrants?.forward;
-            const spatialReplay = operations.some((operation) => operation.kind === 'patch-spatial-transform')
+            const spatialReplay = operations.some(
+              (operation) =>
+                operation.kind === 'patch-spatial-transform' || operation.kind === 'patch-motion',
+            )
               ? 'restart-affected'
               : undefined;
             const result = await this.session.edit(
@@ -2230,6 +2249,7 @@ export class MainController {
                 this.workspace.value,
                 applied.removedIds,
               );
+              this.forgetHaltedGrids(applied.removedIds);
               this.workspaceRevision++;
               this.labels.reconcile();
               this.probes.reconcile();
@@ -2264,6 +2284,11 @@ export class MainController {
           target,
           revision,
         );
+      }
+      for (const id of this.pendingGridRestarts) {
+        this.pendingGridRestarts.delete(id);
+        const result = await this.session.gridInput(id, { restart: true });
+        this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
       if (this.pendingSeconds > 0) {
         const seconds = this.pendingSeconds;
@@ -2515,6 +2540,23 @@ export class MainController {
           'combine',
         );
         return;
+      case 'member-motion': {
+        // Inside the Motion panel's focus bracket the edit joins its gesture, so a typed value is one Undo step;
+        // otherwise it is a step of its own. Either way the step has the control's name.
+        const held = this.propertyGesture?.key === 'member-motion' && this.propertyGesture.scope === active;
+        if (!held) {
+          this.beginPropertyGesture('member-motion', 'Field member motion');
+        }
+        void this.edit(
+          [{ kind: 'patch-motion', targets: [intent.object], patch: { memberMotion: intent.motion } }],
+          false,
+          'member-motion',
+        );
+        if (!held) {
+          this.endPropertyGesture();
+        }
+        return;
+      }
       case 'look-settings':
         this.updateView(withViewLookChanges(w, intent.views, intent.changes));
         return;

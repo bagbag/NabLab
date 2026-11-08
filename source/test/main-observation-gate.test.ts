@@ -179,7 +179,7 @@ async function setup() {
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   controller = new MainController({} as HTMLCanvasElement, initial);
   await controller.ready;
-  controller.resize(1200, 1200, 1);
+  controller.resizeView(0, 1200, 1200, 1);
   controller.setValueLabelMeasure((text) => text.length * 8);
   const workspace = controller.workspace.value;
   controller.setWorkspace({
@@ -207,7 +207,7 @@ function hold(key: 'holdWorkspace' | 'holdEdit') {
 // A changed view raster re-plans the labels; the capture is attempted after the next pass that draws it.
 async function requestCaptureDuringPump(current: MainController) {
   const count = boundary.captures;
-  current.resize(1100, 1100, 1);
+  current.resizeView(0, 1100, 1100, 1);
   await frames(() => expect(boundary.rasterRevision).toBeGreaterThan(1));
   await Promise.resolve();
   return count;

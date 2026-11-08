@@ -7,6 +7,7 @@ import {
   defaultOrbitalModelTimeRate,
   identityOrbitalOrientation,
   xyOrbitalSlice,
+  type EmitterProducer,
 } from '../../model/complex-field';
 import type { FieldEditOperation } from '../../model/field-edits';
 
@@ -210,4 +211,42 @@ test('orbital term removal cannot transfer an active numeric draft to a survivin
   await expect.poll(() => input('Term 1 n').value).toBe('');
   render(show(producer.terms.slice(1)), host!);
   await expect.poll(() => input('Term 1 n').value).toBe('2');
+});
+
+test('emitter controls edit the waveform and its settings, refusing a value that breaks the emitter', async () => {
+  const intents: FieldEditOperation[] = [];
+  const producer: EmitterProducer = {
+    kind: 'emitter',
+    waveform: { kind: 'steady' },
+    frequency: 1,
+    amplitude: [1, 0],
+    phaseRate: 0,
+    start: 0,
+    detail: 16,
+  };
+  const show = (next: EmitterProducer) =>
+    render(
+      h(ComplexFieldEditor, {
+        selected: { target: 'emitter', producer: next },
+        onEdit: (i) => intents.push(i),
+      }),
+      host!,
+    );
+  mount(null);
+  show(producer);
+  const waveform = Array.from(host!.querySelectorAll('label'))
+    .find((label) => label.textContent?.startsWith('Waveform'))!
+    .querySelector('select')!;
+  waveform.value = 'burst';
+  waveform.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(intents.at(-1)).toMatchObject({ producer: { waveform: { kind: 'burst', cycles: 3 } } });
+  // A phase rate at 2π·frequency would reverse the carrier: refused, nothing emitted.
+  type(input('Phase rate'), String(2 * Math.PI));
+  await expect.poll(() => input('Phase rate').getAttribute('aria-invalid')).toBe('true');
+  expect(intents).toHaveLength(1);
+  type(input('Start'), '2.5');
+  expect(intents.at(-1)).toMatchObject({ producer: { start: 2.5 } });
+  expect(host!.querySelector('[aria-label="Emitter detail note"]')).toBeNull();
+  show({ ...producer, detail: 4 });
+  expect(host!.querySelector('[aria-label="Emitter detail note"]')?.textContent).toContain('Approximate');
 });

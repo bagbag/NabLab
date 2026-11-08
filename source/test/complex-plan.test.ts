@@ -2,6 +2,7 @@ import { expect, test } from 'vite-plus/test';
 
 import { composeCompositionFrames, compositionTransformPoint } from '../composition';
 import adapterWgsl from '../fields/complex-field.wgsl?raw';
+import emitterWgsl from '../fields/emitter.wgsl?raw';
 import orbitalWgsl from '../fields/orbital.wgsl?raw';
 import {
   defaultOrbitalModelTimeRate,
@@ -369,8 +370,8 @@ test('composed production WGSL preserves both accepted byte pins and exposes bin
       (byte) => byte.toString(16).padStart(2, '0'),
     ).join('');
   expect(await hash(orbitalWgsl)).toBe('a1fce0cce8cc6405f0e02c92f9d54ef5224ee9130b8920627af09ada9ad150ab');
-  expect(await hash(adapterWgsl)).toBe('4f22194bbc3431bea7ca918b8794562be304c2a46f03f2126afe3665676109f7');
-  expect(complexComputeWgsl).toBe(`${orbitalWgsl}\n${adapterWgsl}`);
+  expect(await hash(adapterWgsl)).toBe('15760422b59624a355fbd900b79522caefbdd83120ceac1a56671599a131d40c');
+  expect(complexComputeWgsl).toBe(`${orbitalWgsl}\n${emitterWgsl}\n${adapterWgsl}`);
   expect(complexComputeWgsl).not.toMatch(/@group|@binding|@compute|fn ni_/);
   expect(adapterWgsl).toContain('ho_phase(-ho_energy(term.n)*timeAtomic)');
   expect(adapterWgsl).toContain('term.angularFrequency*sceneSeconds');

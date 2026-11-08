@@ -5,12 +5,14 @@
 // the half-slice decay √a keeps every mode stable at any γ and time step below the limit (√a·K < 2(1 + a) whenever
 // K < 4) and is second order in γ dt; an unweighted kick diverges above time step 1/√2 (fx-0ll review 4), so the
 // slice depends on c0 alone (fx-yino).
+// Open edges add graded damping in the band beyond the extent: γ = bandRate · depth², depth 0 at the extent to 1 at
+// the outer nodes, with bandRate = 25 c0 / band width (runtime/grid-solvers/wave.ts).
 
 struct Wave {
   shape: GridShape,
   courant2: f32, // (c0 dt / h)²
   slice: f32, // dt in scene seconds
-  pad0: f32,
+  bandRate: f32, // the open band's damping rate at its outer nodes, per scene second
   pad1: f32,
 }
 // A drop per item: centre in cells, amplitude, σ in cells.
@@ -31,6 +33,8 @@ struct GridPokes {
 @group(0) @binding(4) var<storage, read> walls: array<f32>;
 @group(0) @binding(5) var<storage, read> refractive: array<f32>;
 @group(0) @binding(6) var<storage, read> loss: array<f32>;
+// Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
+@group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
 fn grid_value(index: u32) -> f32 {
   return current[index];
@@ -53,9 +57,14 @@ fn wave_step(@builtin(global_invocation_id) id: vec3u) {
   }
   let u = current[index];
   let n = 1.0 + refractive[index];
-  let keep = exp(-loss[index] * wave.slice);
-  previous[index] = u + keep * (u - previous[index]) +
+  let depth = grid_band_depth(wave.shape, p);
+  let keep = exp(-(loss[index] + wave.bandRate * depth * depth) * wave.slice);
+  let next = u + keep * (u - previous[index]) +
     sqrt(keep) * wave.courant2 / (n * n) * grid_laplacian(wave.shape, p);
+  previous[index] = next;
+  if (grid_runaway(next)) {
+    atomicOr(&status, 1u);
+  }
 }
 
 // Zero-mean Mexican hat (1 − s)·e^(−s), s = r²/2σ², added to both levels so the drop starts at rest. Wall nodes stay
@@ -79,10 +88,14 @@ fn wave_poke(@builtin(global_invocation_id) id: vec3u) {
   }
   current[index] += add;
   previous[index] += add;
+  if (grid_runaway(current[index])) {
+    atomicOr(&status, 1u);
+  }
 }
 
-// The published value at word `offset` of the shared `gridOutputs`: u_{n−1} and u_n mixed by the leftover slice
-// fraction, so the picture lands on scene time one slice behind grid time.
+// The published value at word `offset` of the shared `gridOutputs`, the extent's nodes only (the open band is not
+// published): u_{n−1} and u_n mixed by the leftover slice fraction, so the picture lands on scene time one slice
+// behind grid time.
 struct GridOutput {
   offset: u32,
   blend: f32,
@@ -94,9 +107,10 @@ struct GridOutput {
 
 @compute @workgroup_size(8, 8)
 fn wave_output(@builtin(global_invocation_id) id: vec3u) {
-  if (any(id.xy >= wave.shape.nodes)) {
+  let extent = wave.shape.nodes - vec2u(2u * wave.shape.band);
+  if (any(id.xy >= extent)) {
     return;
   }
-  let index = id.y * wave.shape.nodes.x + id.x;
-  gridOutputs[output.offset + index] = mix(previous[index], current[index], output.blend);
+  let index = (id.y + wave.shape.band) * wave.shape.nodes.x + id.x + wave.shape.band;
+  gridOutputs[output.offset + id.y * extent.x + id.x] = mix(previous[index], current[index], output.blend);
 }

@@ -172,6 +172,13 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
   expect(fieldScenePresets.map(({ id, name, group }) => ({ id, name, group }))).toEqual([
     { id: 'field-vortex', name: 'Vortex flow', group: 'Flow fields' },
     { id: 'orbital-superposition', name: 'Moving orbital superposition', group: 'Complex fields' },
+    { id: 'wifi-router', name: 'Router in open space', group: 'Wi-Fi' },
+    { id: 'wifi-dead-spots', name: 'Two routers and dead spots', group: 'Wi-Fi' },
+    { id: 'wave-pulses', name: 'Pulse, burst and chirp', group: 'Wave patterns' },
+    { id: 'wave-two-slits', name: 'Two slits', group: 'Wave patterns' },
+    { id: 'wave-grating', name: 'Grating', group: 'Wave patterns' },
+    { id: 'wave-beam-steering', name: 'Beam steering', group: 'Wave patterns' },
+    { id: 'wave-chladni', name: 'Chladni mode', group: 'Wave patterns' },
   ]);
   for (const preset of fieldScenePresets) {
     const scene = createFieldScene(preset.id, 321),
@@ -218,4 +225,32 @@ test('art Looks keep the scene palette, and the removed ones are no longer prese
     bloomThreshold: 0.3,
     bloomSpread: 20,
   });
+});
+
+test('open-space wave scenes hold valid emitters and plane waves, and plan Detail lattices once they emit', () => {
+  for (const preset of fieldScenePresets.filter(
+    ({ group }) => group === 'Wi-Fi' || group === 'Wave patterns',
+  )) {
+    const { document, workspace } = createFieldScene(preset.id);
+    const index = validateMainWorkspaceBindings(document, workspace);
+    const program = createOrderedFieldProgram(document, index, workspace.experiments, 'living', [
+      { ref: workspace.modes.living.views[0].binding.output, lattice: squareLattice(65) },
+    ]);
+    const state: SpatialRuntimeState = { time: 4, update: 1, poses: poses(document) };
+    const prepared = prepareFieldProgram(program, document, state, [], new Map(), {
+      extent: { left: 0, top: 0, right: 1, bottom: 1 },
+      firstWord: 0,
+    });
+    const emitters = prepared.descriptors.filter((descriptor) => descriptor.kind === 'complex-emitter');
+    if (preset.id === 'wave-chladni') {
+      expect(emitters).toEqual([]);
+      continue;
+    }
+    expect(emitters.length).toBeGreaterThan(0);
+    // Steady emitters past their hand-over everywhere in view need no lattice; everything else has one.
+    expect(
+      emitters.some((descriptor) => descriptor.lattice),
+      preset.id,
+    ).toBe(true);
+  }
 });

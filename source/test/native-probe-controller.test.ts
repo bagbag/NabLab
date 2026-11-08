@@ -434,7 +434,7 @@ test('labels and measurements alternate one read slot while field updates keep c
     },
   });
   c.setValueLabelMeasure((text) => text.length * 6);
-  c.resize(400, 400, 1);
+  c.resizeView(0, 400, 400, 1);
   await step(c, 1);
   await step(c, 2);
   c.captureProbes();

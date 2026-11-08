@@ -145,6 +145,13 @@ export type NumericProps = Readonly<{
   logarithmic?: boolean;
   /** Text after the value, for what the control's setting did not reach. */
   note?: string;
+  /**
+   * When typed text reaches `change`: 'input' on every keystroke that parses (default), 'change' only on Enter, blur or
+   * a spinner click, for settings where each intermediate value costs something (a grid's resample).
+   */
+  commit?: 'input' | 'change';
+  /** The spinner's step; 1 for integers and any otherwise by default. */
+  step?: number;
 }>;
 export function Numeric({
   label,
@@ -158,6 +165,8 @@ export function Numeric({
   powersOfTwo = false,
   logarithmic = false,
   note,
+  commit = 'input',
+  step,
 }: NumericProps) {
   const activeDraft = useSignal<string | null>(null);
   const activeSliderDraft = useSignal<number | null>(null);
@@ -187,7 +196,7 @@ export function Numeric({
         <input
           class='mc-number-input'
           type='number'
-          step={integer ? '1' : 'any'}
+          step={step ?? (integer ? '1' : 'any')}
           value={draft}
           min={min}
           max={max}
@@ -197,7 +206,18 @@ export function Numeric({
             const text = (event.currentTarget as HTMLInputElement).value;
             activeDraft.value = text;
             const next = parseControlNumber(text, min, max, integer);
-            if (next !== null) {
+            if (next !== null && commit === 'input') {
+              change(next);
+            }
+          }}
+          onChange={(event) => {
+            const next = parseControlNumber(
+              (event.currentTarget as HTMLInputElement).value,
+              min,
+              max,
+              integer,
+            );
+            if (next !== null && commit === 'change') {
               change(next);
             }
           }}

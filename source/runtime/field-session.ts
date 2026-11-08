@@ -61,6 +61,7 @@ import type {
   RawCustomInput,
 } from './custom-input';
 import { CustomInputSupervisor } from './custom-supervisor';
+import { createEmitterLatticeFill, type EmitterLatticeFill } from './emitter-lattice';
 import { pointContributions, type FieldPointContributions } from './field-contributions';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from './field-gpu-layout';
 import {
@@ -68,6 +69,8 @@ import {
   prepareFieldScalarDiagnostics,
   prepareFieldWavePhaseDiagnostics,
   prepareFieldProgram,
+  type EmitterLatticeSpace,
+  type PreparedFieldProgram,
   type OrderedFieldProgram,
   type RequestedFieldRef,
 } from './field-plan';
@@ -102,7 +105,13 @@ import {
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
-import { createGridAdapter, gridOutputWords, type GridAdapter, type GridPoke } from './grid-webgpu';
+import {
+  checkGridLimits,
+  createGridAdapter,
+  gridOutputWords,
+  type GridAdapter,
+  type GridPoke,
+} from './grid-webgpu';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -369,6 +378,8 @@ export type FieldSessionEvent =
   | Readonly<{ kind: 'output'; output: OutputReport }>
   /** Each view's grid density by view id, below the requested one where the cell budget coarsened that grid. */
   | Readonly<{ kind: 'analysis-grid'; drawnSamples: ReadonlyMap<number, number> }>
+  /** A Living grid's values ran away and it stopped stepping until `gridInput(id, {restart: true})`. */
+  | Readonly<{ kind: 'grid-halted'; id: string }>
   | Readonly<{ kind: 'gpu-timing'; sample: FieldSessionGpuTimingSample }>
   | FieldSessionRecordingEvent
   | Readonly<{
@@ -1212,13 +1223,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     observationPending = false;
   let context: WebGpuContext | undefined,
     evaluator: FieldWebGpu | undefined,
-    queries: FieldWebGpuQueries | undefined;
+    queries: FieldWebGpuQueries | undefined,
+    emitterLattices: EmitterLatticeFill | undefined;
   let inputs: ReturnType<typeof createFieldWebGpuInputs> | undefined, scene: Scene | undefined;
   let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>();
   /** One adapter per grid in Living, holding its running state; Painted keeps them frozen. */
   const grids = new Map<string, GridAdapter>();
-  /** Every grid's published value, which `grid-sample` reads; grown, never shrunk, after the planning boundary. */
+  /**
+   * Every grid's published value, which `grid-sample` reads, then the emitters' Detail lattices; grown, never shrunk,
+   * after the planning boundary.
+   */
   let gridOutputs: VgpuBuffer | undefined;
   /** Configured canvases whose attach is still awaiting its view; teardown unconfigures them while attached to the document. */
   const attaching = new Set<GPUCanvasContext>();
@@ -2085,13 +2100,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       workspace.experiments.active,
       requested,
     );
-    const layout = describeFieldInputs(program, current.index, inputSamples(workspace)),
+    const gridLayout = gridOutputLayout(current.document, workspace.experiments.living),
+      layout = describeFieldInputs(program, current.index, inputSamples(workspace)),
       preparedProgram = prepareFieldProgram(
         program,
         current.document,
         current.state,
         layout.bindings,
-        gridOutputLayout(current.document, workspace.experiments.living).offsets,
+        gridLayout.offsets,
+        emitterLatticeSpace(want, gridLayout.words),
       ),
       prepared = prepareFieldWgsl(preparedProgram),
       analyticDisplays = prepareNativeAnalyticDisplays(
@@ -2100,6 +2117,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         program,
         preparedProgram,
       );
+    const words = publishedWords(preparedProgram, gridLayout.words);
+    if (words > gridLayout.words) {
+      emitterLattices!.fill(preparedProgram.descriptors, gridOutputBuffer(words));
+    }
     await evaluator!.evaluate(prepared, inputs!.buffer(), gridOutputs?.gpu);
     const outputs = new Map<string, PublishedOutput>(),
       nativeRoots = new Map<string, number>();
@@ -2199,12 +2220,43 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const bytes = words * 4;
     if (!gridOutputs || gridOutputs.options.size < bytes) {
       const retired = gridOutputs;
-      gridOutputs = context!.device.createBuffer({ size: bytes, usage: ['storage'] });
+      gridOutputs = context!.device.createBuffer({ size: bytes, usage: ['storage', 'copy_src', 'copy_dst'] });
       if (retired) {
+        // A growth outside a command (a view's lattice change) keeps the grids' published values.
+        const encoder = context!.device.gpu.createCommandEncoder();
+        encoder.copyBufferToBuffer(retired.gpu, 0, gridOutputs.gpu, 0, retired.options.size);
+        context!.device.gpu.queue.submit([encoder.finish()]);
         context!.deferCleanup(() => retired.destroy());
       }
     }
     return gridOutputs.gpu;
+  }
+  /** The views' span, where emitter lattices go, after the grids' published values. */
+  function emitterLatticeSpace(
+    lattices: ReadonlyMap<string, Lattice>,
+    gridWords: number,
+  ): EmitterLatticeSpace {
+    const spans = [...lattices.values()];
+    return {
+      extent: {
+        left: Math.min(...spans.map((l) => l.i0 * l.h)),
+        top: Math.min(...spans.map((l) => l.j0 * l.h)),
+        right: Math.max(...spans.map((l) => (l.i0 + l.nx - 1) * l.h)),
+        bottom: Math.max(...spans.map((l) => (l.j0 + l.ny - 1) * l.h)),
+      },
+      firstWord: gridWords,
+    };
+  }
+  /** Words of `gridOutputs` the grids and the planned emitter lattices use. */
+  function publishedWords(prepared: PreparedFieldProgram, gridWords: number): number {
+    let words = gridWords;
+    for (const entry of prepared.descriptors) {
+      if (entry.kind === 'complex-emitter' && entry.lattice) {
+        const { wordOffset, nx, ny } = entry.lattice;
+        words = Math.max(words, wordOffset + 2 * nx * ny);
+      }
+    }
+    return words;
   }
   async function execute(command: FieldSessionCommand): Promise<CommandResult> {
     const id = ++sequence;
@@ -2518,22 +2570,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           state,
           layout.bindings,
           gridLayout.offsets,
+          emitterLatticeSpace(lattices, gridLayout.words),
         ),
         prepared = prepareFieldWgsl(preparedProgram),
         analyticDisplays =
           command.kind === 'advance' && canReuseAnalyticDisplays(scene!, preparedProgram, prepared)
             ? scene!.analyticDisplays
             : prepareNativeAnalyticDisplays(document, index, program, preparedProgram);
-      // New grids, and grids whose solver, size or node counts changed, get an adapter at rest; the device limits
-      // are checked here, before anything is written. Size and extent edits restart a grid until resampling lands.
+      // New grids get an adapter at rest; kept ones resample their running state at `update` when their nodes move
+      // (Refine, Expand, a band change, a frame move). The device limits are checked here, before anything is written.
       const sceneGrids = livingGrids(document, workspace.experiments.living),
         nextGrids = new Map<string, GridAdapter>();
       for (const { node } of sceneGrids) {
         const kept = command.kind === 'replace' ? undefined : grids.get(node.id);
         if (kept?.fits(node)) {
+          checkGridLimits(context!, node);
           nextGrids.set(node.id, kept);
         } else {
-          const created = await createGridAdapter(context!, node, state.time);
+          const created = await createGridAdapter(context!, node, state.time, () =>
+            emit({ kind: 'grid-halted', id: node.id }),
+          );
           createdGrids.push(created);
           nextGrids.set(node.id, created);
         }
@@ -2555,7 +2611,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         await nextGrids.get(node.id)!.prepareMedium(mediumRoles.get(node.id)!);
       }
       const { maxBufferSize, maxStorageBufferBindingSize } = context!.capabilities.limits;
-      if (gridLayout.words * 4 > Math.min(maxBufferSize, maxStorageBufferBindingSize)) {
+      const words = publishedWords(preparedProgram, gridLayout.words);
+      if (words * 4 > Math.min(maxBufferSize, maxStorageBufferBindingSize)) {
         throw Error(
           "The grids' published values exceed the device's storage binding; lower a grid's size or extent",
         );
@@ -2580,7 +2637,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       addUpdateTiming(timings, 'inputMs', inputStarted);
       // After the input upload, which a medium pass will read, and before the field evaluation, which reads the
       // published values in queue order. Every command rewrites them: the buffer or a grid's offset may have moved.
-      const publishedGrids = sceneGrids.length ? gridOutputBuffer(gridLayout.words) : undefined;
+      const publishedGrids = words > 0 ? gridOutputBuffer(words) : undefined;
       for (const { node, running } of sceneGrids) {
         nextGrids
           .get(node.id)!
@@ -2595,6 +2652,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               world: frames.get(node.id)!,
             },
           );
+      }
+      if (publishedGrids) {
+        emitterLattices!.fill(preparedProgram.descriptors, publishedGrids);
       }
       const fieldStarted = performance.now();
       await evaluator!.evaluate(prepared, inputs!.buffer(), publishedGrids);
@@ -3028,6 +3088,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     inputs?.dispose();
     queries?.dispose();
     evaluator?.dispose();
+    emitterLattices?.dispose();
     context?.dispose();
   }
   function shutdown(error: Error) {
@@ -3060,6 +3121,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       evaluator = createFieldWebGpu(context);
       inputs = createFieldWebGpuInputs(context);
       queries = await createFieldWebGpuQueries(context);
+      emitterLattices = createEmitterLatticeFill(context);
       await attach(0, canvas);
       context.onUncapturedError((error) => contextLost(failure(error, 'context-lost')));
       void context.device.gpu.lost.then((info) => {

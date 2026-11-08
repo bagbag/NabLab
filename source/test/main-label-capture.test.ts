@@ -170,7 +170,7 @@ async function setup() {
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   controller = new MainController({} as HTMLCanvasElement, initial);
   await controller.ready;
-  controller.resize(1200, 1200, 1);
+  controller.resizeView(0, 1200, 1200, 1);
   controller.setValueLabelMeasure((text) => text.length * 8);
   const workspace = controller.workspace.value;
   controller.setWorkspace({

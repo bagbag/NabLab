@@ -1,4 +1,4 @@
-// Concatenate after the accepted geometry-orbital/orbital.wgsl verbatim.
+// Concatenate after the accepted geometry-orbital/orbital.wgsl and emitter.wgsl verbatim.
 // Binding-free caller contract, 80-byte records packed by complex-plan.ts.
 struct ComplexTerm {
   kind: u32, n: i32, l: i32, m: i32,
@@ -6,9 +6,18 @@ struct ComplexTerm {
   origin: vec4<f32>, dx: vec4<f32>, dy: vec4<f32>,
 }
 
-// Caller supplies atomic time explicitly. No scene-second conversion is implied.
+// An emitter record (kind 3, packed by complex-plan.ts) as emitter.wgsl's Emitter.
+fn cx_emitter(term: ComplexTerm) -> Emitter {
+  return Emitter(u32(term.n), term.coefficient, term.angularFrequency, term.wavenumber, term.origin.w, term.dx.w, term.dy.w);
+}
+
+// Caller supplies atomic time explicitly. No scene-second conversion is implied. An emitter reads sceneSeconds as
+// time since its start and timeAtomic as that time wrapped by its carrier period (emitterClocks).
 fn cx_term(term: ComplexTerm, world: vec2<f32>, timeAtomic: f32, sceneSeconds: f32) -> vec2<f32> {
   let p = term.origin.xyz + term.dx.xyz * world.x + term.dy.xyz * world.y;
+  if (term.kind == 3u) {
+    return emitter_field(cx_emitter(term), length(p.xy), sceneSeconds, timeAtomic, f32(term.l));
+  }
   if (term.kind == 0u) {
     return ho_multiply(term.coefficient, ho_multiply(ho_amplitude(p, term.n, term.l, term.m), ho_phase(-ho_energy(term.n)*timeAtomic)));
   }

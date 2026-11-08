@@ -1,11 +1,28 @@
-// Shared by grid solvers: node indexing, edge sampling and the 4th-order Laplacian with its wall closure. A solver
-// composes this with its own kernels and defines `grid_value(index) -> f32`, the state component the Laplacian reads,
-// and `grid_wall(index) -> bool`, its wall nodes.
+// Shared by grid solvers: node indexing, edge sampling, the open band, the runaway test and the 4th-order Laplacian
+// with its wall closure. A solver composes this with its own kernels and defines `grid_value(index) -> f32`, the
+// state component the Laplacian reads, and `grid_wall(index) -> bool`, its wall nodes.
 
 struct GridShape {
-  nodes: vec2u,
-  edges: u32, // 0 reflect, 1 wrap
-  pad: u32,
+  nodes: vec2u, // state nodes, the open band included
+  edges: u32, // how taps past the end nodes read: 0 reflect (also behind an open band), 1 wrap
+  band: u32, // open-band cells beyond each side of the extent; 0 unless the edges are open
+}
+
+// How deep node p lies in the open band, 0 inside the extent to 1 at the outer end nodes. Graded damping rises with
+// its square (fields/grid-wave.wgsl).
+fn grid_band_depth(shape: GridShape, p: vec2i) -> f32 {
+  if (shape.band == 0u) {
+    return 0.0;
+  }
+  let b = i32(shape.band);
+  let d = max(vec2i(b) - p, p - (vec2i(shape.nodes) - vec2i(b + 1)));
+  return f32(max(max(d.x, d.y), 0)) / f32(b);
+}
+
+// The runaway test (fx-igbl): |x| ≥ 2^64 by its exponent bits, which also holds for infinity and NaN. WGSL does not
+// promise that infinity or NaN survive, and explicit schemes pass through large finite values first.
+fn grid_runaway(x: f32) -> bool {
+  return (bitcast<u32>(x) & 0x7f800000u) >= (191u << 23u);
 }
 
 // Reflect mirrors about the face half a cell beyond the last node, u[-1-k] = u[k]: with the 5-wide stencil this

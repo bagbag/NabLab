@@ -24,6 +24,7 @@ import { FastForwardControls } from './fast-forward-controls';
 import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
 import { publishedViewOutput } from './field-probe-plan';
+import { GridHaltNotice } from './grid-panel';
 import { LayersPanel } from './layers-panel';
 import { LookPanel } from './look-panel';
 import { MainController, initialMainRecipe } from './main-controller';
@@ -420,7 +421,17 @@ function MainExplorer({
       ),
     },
     { id: 'layers', label: 'Layers', content: <LayersPanel {...panelProps} /> },
-    { id: 'motion', label: 'Motion', content: <MotionPanel {...panelProps} /> },
+    {
+      id: 'motion',
+      label: 'Motion',
+      content: (
+        <MotionPanel
+          {...panelProps}
+          beginGesture={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
+          endGesture={() => controller.endPropertyGesture()}
+        />
+      ),
+    },
     {
       id: 'field',
       label: 'Field',
@@ -592,6 +603,11 @@ function MainExplorer({
       }
       alerts={
         <>
+          <GridHaltNotice
+            nodes={nodes}
+            halted={controller.haltedGrids.value}
+            onRestart={(id) => controller.restartGrid(id)}
+          />
           {controller.error.value && (
             <p role='alert' class='explorer-error'>
               {controller.error.value}

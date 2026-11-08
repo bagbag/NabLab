@@ -82,8 +82,9 @@ path still describes the code until each step lands.
 - <a id="shell"></a>**Shell** (`fx-4ck`; prototype lines 29-264). `ExplorerShell` (`app/explorer-shell.tsx`)
   lays out the stage, a tool strip with a title card at the top left, a dock at the bottom left and the tabbed
   drawer. Below 901 px the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode,
-  scene, seed, Look preset, recipes), Look, Layers, Motion, Field (analysis, output, threshold policy, and the
-  Sources list under the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then the
+  scene, seed, Look preset, recipes), Look, Layers, Motion (member motion), Field (analysis, output, threshold
+  policy, and the Sources list under the Edit tool, with the selection's Name, Size, Rotation, Shape function,
+  Strength, Offset, Softness and Color) and X-ray (Cell inspector and probes under the Inspect tool, then the
   X-ray toggle, Field analytics and Engine). The X-ray toggle (`xray?: true` on each view, saved with the
   recipe, fx-1js28) lays the analysis grid, point classes, sample values (`xrayLook` in `looks.ts`) and the
   real marching squares threshold line (the view request's `xray`) over any Look on scalar views, leaving the
@@ -771,7 +772,8 @@ freezes local evolving state, while global analytic time continues. Views never 
 
 Solver resolution and physical domain size are separate. Offer explicit Refine (fixed domain, finer cells;
 default) and Expand (fixed cell size, larger domain) operations; neither changes the meaning of display/
-analysis Samples. This is a ratified integration target, not implemented solver-resize acceptance.
+analysis Samples. Built for grids (fx-0ll): a grid's size edit is Refine and its extent edit Expand, and both
+resample the running state in place ([grid foundation](field-experiments.md#grid-foundation), Undo).
 
 Analyze every new committed field frame for Auto using bounded GPU summaries. Camera-only redraws reuse the
 summary. Auto's math is `fields/field-auto-policy.wgsl`: an envelope on the range that follows a new extreme
@@ -844,9 +846,14 @@ the same affected motion, mirroring Undo. Do not apply stale inverse pose deltas
 simulation rewind. Canvas transform edits keep motion running by default. Canonical spatial edits store
 absolute authored property endpoints; canvas pointer deltas are transient input. Numeric controls and history
 use that same operation rather than separate durable transform commands. Restoring a deleted object recreates
-its authored setup and restarts it, without a runtime snapshot. These rules still need implementation/tests.
-Moving-parent structural edits and transient forcing versus simulation-state Undo remain gated by the choices
-tracked on the project board.
+its authored setup and restarts it, without a runtime snapshot. A motion edit (`patch-motion`) restarts from
+its authored setup, at the running scene time, every object whose resolved motion changes, forward and on Undo
+and Redo (fx-wn5 D3, built in fx-02pdg). For a group's member motion that includes members naming a mode
+without settings, which inherit the settings, and members of nested groups that inherit. Every accepted value
+restarts them, so typing a motion setting restarts the members at each keystroke that parses, while one visit
+to the control stays one Undo step. The other rules here still need implementation/tests. Moving-parent
+structural edits and transient forcing versus simulation-state Undo remain gated by the choices tracked on the
+project board.
 
 Undo covers edits to the scene only. View settings (Threshold and its range, camera and zoom, speed, tool,
 probes) have no Undo step; after a Threshold drag, ticking Auto level is the way back (fx-drh4). The message

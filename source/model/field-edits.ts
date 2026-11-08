@@ -1,8 +1,20 @@
 import { sourceColorHex } from '../colors.ts';
-import { sourceFormulas } from '../field.ts';
+import {
+  resolveCompositionMotion,
+  sameCompositionValue,
+  type CompositionMotion,
+  type ResolvedCompositionMotion,
+} from '../composition.ts';
+import { defaultMotionSettings, sourceFormulas } from '../field.ts';
 import type { CombineMethod } from '../field.ts';
 import type { VectorVelocityDefinition } from '../fields/vector-field.ts';
-import { validateComplexProducer, type Axes3, type ComplexProducer, type Vec3 } from './complex-field.ts';
+import {
+  copyEmitterProducer,
+  validateComplexProducer,
+  type Axes3,
+  type ComplexProducer,
+  type Vec3,
+} from './complex-field.ts';
 import type {
   FieldDocument,
   FieldGroupDefinition,
@@ -24,7 +36,11 @@ import {
   type GridDefinition,
 } from './grid-field.ts';
 import { validateScalarAggregate, validateScalarProducer, type ScalarProducer } from './scalar-document.ts';
-import { validateSpatialObjectBase, type SpatialTransformPatch } from './spatial-document.ts';
+import {
+  validateCompositionMotion,
+  validateSpatialObjectBase,
+  type SpatialTransformPatch,
+} from './spatial-document.ts';
 
 export type PaintAddress = Readonly<{ column: number; row: number }>;
 export type PaintValuePatch = Readonly<{ address: PaintAddress; before: number; after: number }>;
@@ -52,6 +68,12 @@ export type FieldEditOperation =
         patch: Readonly<{ formula?: string; softness?: number; customCode?: string }>;
       }>)
   | Readonly<{ kind: 'patch-spatial-transform'; target: string; patch: SpatialTransformPatch }>
+  /** `memberMotion` applies to groups only. Every object whose resolved motion changes restarts. */
+  | (EditTargets &
+      Readonly<{
+        kind: 'patch-motion';
+        patch: Readonly<{ motion?: CompositionMotion; memberMotion?: CompositionMotion }>;
+      }>)
   | Readonly<{ kind: 'replace-scalar-producer'; target: string; producer: ScalarProducer }>
   | Readonly<{ kind: 'patch-scalar-aggregate'; target: string; patch: ScalarAggregatePatch }>
   | Readonly<{ kind: 'replace-vector-producer'; target: string; producer: VectorVelocityDefinition }>
@@ -138,6 +160,22 @@ function addUnique(values: string[], value: string): void {
   }
 }
 
+/** Each object's motion as `advanceSpatialState` resolves it: own binding over its parent's member motion. */
+function resolvedMotions(root: FieldGroupDefinition): ReadonlyMap<string, ResolvedCompositionMotion> {
+  const result = new Map<string, ResolvedCompositionMotion>();
+  const visit = (group: FieldGroupDefinition, inherited: ResolvedCompositionMotion): void => {
+    const members = resolveCompositionMotion(group.memberMotion, inherited);
+    for (const child of group.children) {
+      result.set(child.id, resolveCompositionMotion(child.motion, members));
+      if (child.kind === 'group') {
+        visit(child, members);
+      }
+    }
+  };
+  visit(root, { mode: 'still', settings: defaultMotionSettings });
+  return result;
+}
+
 function assertPatchKeys(patch: object, allowed: readonly string[], label: string): void {
   if (Object.keys(patch).some((key) => !allowed.includes(key))) {
     throw Error(`${label} contains an unsupported property`);
@@ -148,6 +186,9 @@ function copyComplexProducer(producer: ComplexProducer): ComplexProducer {
   validateComplexProducer(producer);
   if (producer.kind === 'complex-wave') {
     return { ...producer, coefficient: [...producer.coefficient] as [number, number] };
+  }
+  if (producer.kind === 'emitter') {
+    return copyEmitterProducer(producer);
   }
   return {
     ...producer,
@@ -200,6 +241,9 @@ function sameComplexProducer(a: ComplexProducer, b: ComplexProducer): boolean {
       Object.is(a.wavenumber, b.wavenumber) &&
       Object.is(a.angularFrequency, b.angularFrequency)
     );
+  }
+  if (a.kind === 'emitter' && b.kind === 'emitter') {
+    return JSON.stringify(copyEmitterProducer(a)) === JSON.stringify(copyEmitterProducer(b));
   }
   if (a.kind !== 'orbital' || b.kind !== 'orbital') {
     return false;
@@ -429,6 +473,7 @@ export function applyFieldEdits(
   const recompileIds: string[] = [],
     revalidateAggregateIds: string[] = [];
   const spatialTargets: string[] = [];
+  let motionEdited = false;
   const customCodeStagedIds: string[] = [],
     paintChanges: AcceptedPaintChange[] = [];
   const clonedPaintValues = new Map<string, number[]>();
@@ -813,6 +858,56 @@ export function applyFieldEdits(
       continue;
     }
 
+    if (operation.kind === 'patch-motion') {
+      const patch = operation.patch;
+      if (!patch || Object.keys(patch).length === 0) {
+        throw Error('Motion patch is empty');
+      }
+      assertPatchKeys(patch, ['motion', 'memberMotion'], 'Motion patch');
+      for (const node of targets(operation.targets)) {
+        if (patch.motion !== undefined) {
+          if (node.id === document.root.id || parents.get(node.id) === document.root.id) {
+            throw Error(`Motion cannot target retained document or experiment wrapper '${node.id}'`);
+          }
+          if (node.kind === 'grid' && patch.motion.mode !== 'still') {
+            throw Error(`Grid '${node.id}' keeps Still motion`);
+          }
+          validateCompositionMotion(patch.motion);
+        }
+        if (patch.memberMotion !== undefined) {
+          if (node.kind !== 'group') {
+            throw Error(`Object '${node.id}' has no members to move`);
+          }
+          validateCompositionMotion(patch.memberMotion);
+        }
+        const inversePatch: { motion?: CompositionMotion; memberMotion?: CompositionMotion } = {};
+        if (patch.motion !== undefined && !sameCompositionValue(patch.motion, node.motion)) {
+          inversePatch.motion = node.motion;
+        }
+        if (
+          patch.memberMotion !== undefined &&
+          node.kind === 'group' &&
+          !sameCompositionValue(patch.memberMotion, node.memberMotion)
+        ) {
+          inversePatch.memberMotion = node.memberMotion;
+        }
+        if (Object.keys(inversePatch).length) {
+          inverse.push({ kind: 'patch-motion', targets: [node.id], patch: inversePatch });
+          update(
+            node.id,
+            {
+              ...node,
+              ...(inversePatch.motion ? { motion: structuredClone(patch.motion!) } : {}),
+              ...(inversePatch.memberMotion ? { memberMotion: structuredClone(patch.memberMotion!) } : {}),
+            },
+            false,
+          );
+          motionEdited = true;
+        }
+      }
+      continue;
+    }
+
     if (operation.kind === 'patch-scalar-values') {
       const patch = operation.patch;
       if (!patch || Object.keys(patch).length === 0) {
@@ -1153,6 +1248,17 @@ export function applyFieldEdits(
   }
   // Once for the batch's end state, so its order (insert a medium after its grid, remove one) never matters.
   validateGridBindings(indexTree(root).nodes);
+  if (motionEdited) {
+    // Settings inherit apart from the mode, and nested groups pass member motion down, so compare resolved
+    // motion: inheriting `mode` alone misses explicit-mode members without settings and grandchildren.
+    const before = resolvedMotions(document.root);
+    for (const [id, motion] of resolvedMotions(root)) {
+      const previous = before.get(id);
+      if (previous && !sameCompositionValue(previous, motion)) {
+        addUnique(spatialTargets, id);
+      }
+    }
+  }
   return {
     document: root === document.root ? document : { ...document, root },
     addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),

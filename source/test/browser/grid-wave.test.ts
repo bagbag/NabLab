@@ -1,8 +1,11 @@
 // The wave grid's adapter on the real GPU: the kernel's period against its exact discrete dispersion and c0, long
 // runs at the largest time step, wrap, drops, owed slices, chunked submits, the blended output, Restart and the device
-// limit; and a session that publishes, steps, keeps and disposes grids through edits and live input.
+// limit, the runaway halt, resampling (Refine, Expand, frame moves) and the open band's reflection; and a session that
+// publishes, steps, keeps, halts and disposes grids through edits and live input.
+import { createElement, render } from 'preact';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
+import { GridPanel } from '../../app/grid-panel';
 import { createLook } from '../../looks';
 import {
   validateFieldDocument,
@@ -15,13 +18,15 @@ import { defaultMainWorkspace, defaultViewBinding, type MainWorkspace } from '..
 import {
   defaultGridDefinition,
   gridCellTransform,
+  gridLattice,
+  waveDropWavelength,
   waveSpeed,
   type GridDefinition,
 } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
-import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
+import { FieldSession, type FieldSessionCommit, type FieldSessionEvent } from '../../runtime/field-session';
 import { prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { waveStabilityLimit } from '../../runtime/grid-solvers/wave';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
@@ -175,7 +180,10 @@ test('random data stays bounded over a long run at the largest time step, reflec
 });
 
 test('a drop spreads evenly with zero mean, slices follow scene time, and Restart returns to rest one slice ahead', async () => {
-  const wave = await adapter({ size: 64, extent: { width: 1, height: 1 }, params: { dropWidth: 0.05 } }, 2);
+  const wave = await adapter(
+    { size: 64, extent: { width: 1, height: 1 }, params: { dropWidth: 0.05, bandWidth: 1.5 } },
+    2,
+  );
   expect(wave.time).toBeCloseTo(2 + wave.slice, 12);
   wave.poke([{ x: 0.5, y: 0.5, amplitude: 1 }], { x: 0.5, y: 0.5, size: 1, rotation: 0 });
   // A 60 Hz frame owes 1/60 s of slices; the remainder carries.
@@ -201,10 +209,6 @@ test('a drop spreads evenly with zero mean, slices follow scene time, and Restar
   expect(peak).toBeGreaterThan(0.01);
   expect(Math.abs(sum)).toBeLessThan(1e-3 * n * n * peak);
   expect(asymmetry).toBeLessThan(1e-5);
-
-  // Settings keep the running state; the same node count at another spacing does not.
-  expect(wave.fits(grid({ size: 64, extent: { width: 1, height: 1 }, timeStep: 0.3 }))).toBe(true);
-  expect(wave.fits(grid({ size: 128, extent: { width: 0.5, height: 0.5 } }))).toBe(false);
 
   wave.restart(5);
   expect(run(wave, 0)).toBe(0);
@@ -241,7 +245,7 @@ test('wrap edges close the domain on itself: a periodic mode stays exact and a d
         size: 64,
         extent: { width: 1, height: 1 },
         edges,
-        params: { dropWidth: 0.03 },
+        params: { dropWidth: 0.03, bandWidth: 1.5 },
       }),
       [a, , c] = gridCellTransform(grid({ size: 64, extent: { width: 1, height: 1 } }), {
         x: 0.5,
@@ -501,6 +505,14 @@ test('the medium pass places a bound input on the nodes, maps each role and clea
   await wave.prepareMedium([undefined, library, undefined]);
   wave.advance(wave.slice, output(wave), 0, medium([undefined, library, undefined]));
   expect((await read(wave.inspect().medium[0])).every((value) => value === 0)).toBe(true);
+  // Open edges put the band around the extent: the blob's node moves in by the band along each axis.
+  const open = await adapter({ ...pond.grid, edges: 'open' }),
+    band = open.band;
+  expect(band).toBeGreaterThan(0);
+  await open.prepareMedium([library, library, undefined]);
+  open.advance(open.slice, output(open), 0, medium([library, library, undefined]));
+  const openWalls = await read(open.inspect().medium[0]);
+  expect(openWalls.indexOf(Math.max(...openWalls))).toBe((40 + band) * open.nodes[0] + 20 + band);
   expect(context!.failure).toBeUndefined();
 });
 
@@ -540,12 +552,16 @@ function scene(pond: GridFieldObject) {
     );
   return { source, pond: showing(pond.id), droplets: showing(scalar.id) };
 }
-async function openSession(source: FieldDocument, workspace: MainWorkspace) {
+async function openSession(
+  source: FieldDocument,
+  workspace: MainWorkspace,
+  onEvent?: (event: FieldSessionEvent) => void,
+) {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;
   document.body.append(canvas);
-  const session = new FieldSession(canvas);
+  const session = new FieldSession(canvas, { onEvent });
   sessions.push(session);
   await session.ready;
   let commit = await session.replace(source, workspace, false);
@@ -646,7 +662,7 @@ test('a session publishes its grid: drops show while paused, it steps only while
   await track(session.edit([{ kind: 'set-enabled', targets: ['basin'], enabled: true }], false, showPond));
   expect(await probe()).toEqual(stepped);
 
-  // A time-step edit fits and keeps the waves; a size edit starts the grid at rest.
+  // A time-step edit and a size edit (Refine) keep the waves (the resample itself is checked on the adapter below).
   await track(
     session.edit(
       [{ kind: 'replace-grid', target: 'pond', grid: { ...pond.grid, timeStep: 0.3 } }],
@@ -655,14 +671,15 @@ test('a session publishes its grid: drops show while paused, it steps only while
     ),
   );
   await track(session.advance(1 / 60));
-  expect(Math.max(...(await probe()).map(Math.abs))).toBeGreaterThan(1e-3);
+  const kept = await probe();
+  expect(Math.max(...kept.map(Math.abs))).toBeGreaterThan(1e-3);
   await track(
     session.edit([{ kind: 'replace-grid', target: 'pond', grid: grid({ size: 256 }).grid }], false, showPond),
   );
-  expect(await probe()).toEqual([0, 0]);
+  expect(Math.max(...(await probe()).map(Math.abs))).toBeGreaterThan(0.5 * Math.max(...kept.map(Math.abs)));
 
-  // Removal disposes the adapter: Undo's insert starts at rest.
-  await track(session.gridInput('pond', { pokes: drop }));
+  // Restart starts at rest, and removal disposes the adapter: Undo's insert starts at rest.
+  await track(session.gridInput('pond', { restart: true, pokes: drop }));
   expect((await probe())[0]).toBeCloseTo(1, 5);
   const resized = grid({ size: 256 });
   await track(session.edit([{ kind: 'remove-object', target: 'pond' }], false, droplets));
@@ -853,4 +870,425 @@ test('an update that fails after creating a grid disposes it, and the running gr
     GPUAdapter.prototype.requestDevice = requestDevice;
     GPUBuffer.prototype.destroy = destroy;
   }
+});
+
+test('a runaway value halts the grid until Restart, which starts it again at rest one slice ahead', async () => {
+  context ??= await createWebGpuContext();
+  let halts = 0;
+  const wave = await createGridAdapter(context, grid({ size: 64 }), 0, () => halts++);
+  created.push(wave);
+  const [nx, ny] = wave.nodes,
+    blown = new Float32Array(nx * ny);
+  // Past the 2^64 bound after a slice and still finite, so only the exponent test catches it.
+  blown[32 * nx + 32] = 2 ** 70;
+  write(wave.inspect().current, blown);
+  write(wave.inspect().previous, blown);
+  expect(run(wave, wave.slice)).toBe(1);
+  await vi.waitFor(() => expect(wave.halted).toBe(true));
+  expect(halts).toBe(1);
+  const frozen = wave.time,
+    held = await read(wave.inspect().current);
+  expect(run(wave, 20 * wave.slice)).toBe(0);
+  expect(wave.time).toBe(frozen);
+  expect(await read(wave.inspect().current)).toEqual(held);
+
+  wave.restart(3);
+  expect(wave.halted).toBe(false);
+  wave.poke([{ x: 0.5, y: 0.5, amplitude: 1 }], { x: 0.5, y: 0.5, size: 1, rotation: 0 });
+  expect(run(wave, 20 * wave.slice)).toBe(20);
+  expect(wave.time).toBeCloseTo(3 + 21 * wave.slice, 9);
+  // Several status reads land on the cleared word: no second halt.
+  for (let frame = 0; frame < 4; frame++) {
+    run(wave, wave.slice);
+    const after = await read(wave.inspect().current);
+    expect(after.every(Number.isFinite)).toBe(true);
+    expect(Math.max(...after.map(Math.abs))).toBeGreaterThan(1e-3);
+  }
+  expect(wave.halted).toBe(false);
+  expect(halts).toBe(1);
+  expect(context.failure).toBeUndefined();
+});
+
+test('in a session a blow-up halts the grid with an event and reads as no value, and Restart recovers it', async () => {
+  const events: string[] = [];
+  const { source, pond: showPond } = scene(grid({ size: 128 })),
+    { session, samples, track } = await openSession(source, showPond, (event) => {
+      if (event.kind === 'grid-halted') {
+        events.push(event.id);
+      }
+    });
+  const values = async () =>
+    (
+      await samples([
+        [0.5, 0.5],
+        [0.7, 0.5],
+      ])
+    ).map((sample) => (sample.nativeValid ? sample.components[0] : 'none'));
+  // A drop of 1e30 runs away at once, and the sampler shows no value past the bound.
+  await track(session.gridInput('pond', { pokes: [{ x: 0.5, y: 0.5, amplitude: 1e30 }] }));
+  await vi.waitFor(() => expect(events).toEqual(['pond']));
+  expect(await values()).toEqual(['none', 0]);
+  // Halted, it no longer steps: the drop's ring never reaches 0.7.
+  await track(session.advance(1));
+  expect(await values()).toEqual(['none', 0]);
+
+  await track(session.gridInput('pond', { restart: true, pokes: drop }));
+  const restarted = await values();
+  expect(restarted[0]).toBeCloseTo(1, 5);
+  await track(session.advance(1));
+  expect(await values()).not.toEqual(restarted);
+  expect(events).toEqual(['pond']);
+});
+
+/** World position of state node (i, j), the open band included. */
+function nodeWorld(node: GridFieldObject, band: number) {
+  const { i0, j0 } = gridLattice(node.grid, node.frame),
+    n = node.grid.size;
+  return (i: number, j: number) => [(i0 - band + i) / n, (j0 - band + j) / n] as const;
+}
+
+test('a frame move keeps the running state in the world: it shifts by whole cells and the new strip starts at rest', async () => {
+  const pond = grid({ size: 64, extent: { width: 1, height: 1 } }),
+    wave = await adapter(pond.grid),
+    [nx, ny] = wave.nodes;
+  let seed = 99;
+  const noise = () =>
+    new Float32Array(nx * ny).map(() => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647 - 0.5;
+    });
+  const [current, previous] = [noise(), noise()];
+  write(wave.inspect().current, current);
+  write(wave.inspect().previous, previous);
+  // 10.4 cells right and 3 down: the lattice moves by 10 and −3 whole cells.
+  const moved = { ...pond, frame: { ...pond.frame, x: pond.frame.x + 10.4 / 64, y: pond.frame.y - 3 / 64 } };
+  wave.update(moved);
+  const di = gridLattice(moved.grid, moved.frame).i0 - gridLattice(pond.grid, pond.frame).i0,
+    dj = gridLattice(moved.grid, moved.frame).j0 - gridLattice(pond.grid, pond.frame).j0;
+  expect([di, dj]).toEqual([10, -3]);
+  const [now, before] = await Promise.all([read(wave.inspect().current), read(wave.inspect().previous)]);
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const [oi, oj] = [i + di, j + dj],
+        inside = oi < nx && oj >= 0;
+      expect(now[j * nx + i]).toBe(inside ? current[oj * nx + oi] : 0);
+      expect(before[j * nx + i]).toBe(inside ? previous[oj * nx + oi] : 0);
+    }
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+/** h²Σ v² + c0²|∇u|² over the nodes inside `region` (central differences, so one node in from its ends). */
+function energy(
+  [current, previous]: readonly Float32Array[],
+  [nx, ny]: readonly number[],
+  slice: number,
+  size: number,
+  region = { i: 1, j: 1, width: nx - 2, height: ny - 2 },
+) {
+  let sum = 0;
+  for (let j = region.j; j < region.j + region.height; j++) {
+    for (let i = region.i; i < region.i + region.width; i++) {
+      const k = j * nx + i,
+        v = (current[k] - previous[k]) / slice,
+        ux = ((current[k + 1] - current[k - 1]) * size) / 2,
+        uy = ((current[k + nx] - current[k - nx]) * size) / 2;
+      sum += v * v + waveSpeed ** 2 * (ux * ux + uy * uy);
+    }
+  }
+  return sum / size ** 2;
+}
+const levels = (wave: GridAdapter) =>
+  Promise.all([read(wave.inspect().current), read(wave.inspect().previous)]);
+
+test('Expand and Refine resample a running packet in place: it keeps its shape, energy and course', async () => {
+  // A packet of 16 cells per wavelength heads right at c0 from the middle of a unit pond. The reference starts on the
+  // expanded extent; the pond is expanded to it (exact: the nodes coincide), then refined to 128, and both run on.
+  const small = grid({ size: 64, extent: { width: 1, height: 1 } }),
+    wide = grid({ size: 64, extent: { width: 2, height: 1 } }),
+    fine = grid({ size: 128, extent: { width: 2, height: 1 } });
+  const wavenumber = (2 * Math.PI * 64) / 16,
+    packet = (x: number, y: number, t: number) => {
+      const s = x - 0.5 - waveSpeed * t;
+      return Math.exp(-(s * s + (y - 0.5) ** 2) / (2 * 0.06 ** 2)) * Math.cos(wavenumber * s);
+    };
+  const start = async (node: GridFieldObject) => {
+    const wave = await adapter(node.grid),
+      [nx, ny] = wave.nodes,
+      at = nodeWorld(node, 0);
+    const level = (t: number) =>
+      new Float32Array(nx * ny).map((_, index) => packet(...at(index % nx, Math.floor(index / nx)), t));
+    write(wave.inspect().current, level(0));
+    write(wave.inspect().previous, level(-wave.slice));
+    return wave;
+  };
+  const reference = await start(wide),
+    pond = await start(small);
+  pond.update(wide);
+  const [expanded, started] = [await levels(pond), await levels(reference)];
+  // The packet's tail beyond the old extent is below 1e-15, where the expanded pond starts at rest.
+  expect(
+    expanded.every((level, l) => level.every((value, k) => Math.abs(value - started[l][k]) < 1e-12)),
+  ).toBe(true);
+
+  const coarse = energy(await levels(reference), reference.nodes, reference.slice, 64);
+  pond.update(fine);
+  expect(pond.nodes).toEqual([256, 128]);
+  const refined = await levels(pond);
+  // Halfway nodes are bilinear: at 16 cells per wavelength they miss the packet by up to 3.4% of its peak and keep
+  // its energy to 0.5% (measured alike in both browsers), so the tolerances are 2% of the energy and 4% of the peak.
+  expect(Math.abs(energy(refined, pond.nodes, pond.slice, 128) / coarse - 1)).toBeLessThan(0.02);
+  const shapeAt = nodeWorld(fine, 0);
+  let worst = 0;
+  refined[0].forEach((value, index) => {
+    worst = Math.max(worst, Math.abs(value - packet(...shapeAt(index % 256, Math.floor(index / 256)), 0)));
+  });
+  expect(worst).toBeLessThan(0.04);
+
+  // One second on: the refined packet lands where the reference's does, at the reference's nodes.
+  run(reference, 1);
+  run(pond, 1);
+  const [after, expected] = [(await levels(pond))[0], (await levels(reference))[0]],
+    [rx, ry] = reference.nodes,
+    offset = gridLattice(wide.grid, wide.frame).i0 * 2 - gridLattice(fine.grid, fine.frame).i0,
+    rowOffset = gridLattice(wide.grid, wide.frame).j0 * 2 - gridLattice(fine.grid, fine.frame).j0;
+  let difference = 0;
+  for (let j = 0; j < ry; j++) {
+    for (let i = 0; i < rx; i++) {
+      difference = Math.max(
+        difference,
+        Math.abs(after[(2 * j + rowOffset) * 256 + 2 * i + offset] - expected[j * rx + i]),
+      );
+    }
+  }
+  expect(Math.max(...expected.map(Math.abs))).toBeGreaterThan(0.5);
+  // Measured 3.3% of the peak, the halfway nodes' miss carried along.
+  expect(difference).toBeLessThan(0.04);
+  expect(context!.failure).toBeUndefined();
+});
+
+test('Refine keeps a still level whole to the edges: new nodes within half a cell past the old end nodes take the edge rule', async () => {
+  const pond = grid({ size: 64, extent: { width: 1, height: 1 } }),
+    wave = await adapter(pond.grid),
+    level = new Float32Array(wave.nodes[0] * wave.nodes[1]).fill(1);
+  write(wave.inspect().current, level);
+  write(wave.inspect().previous, level);
+  wave.update({ ...pond, grid: { ...pond.grid, size: 128 } });
+  for (const after of await levels(wave)) {
+    expect(after.every((value) => Math.abs(value - 1) < 1e-6)).toBe(true);
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+/**
+ * The most energy an open grid's band sends back into its extent at any checkpoint up to `seconds`, over the energy that
+ * started there: the open grid against a reflecting one wide enough that nothing returns in time, node by node inside
+ * the extent.
+ */
+async function reflection(
+  definition: Partial<GridDefinition>,
+  seconds: number,
+  start: (wave: GridAdapter, node: GridFieldObject) => void,
+) {
+  const open = grid({ edges: 'open', ...definition }),
+    reach = 2 * (waveSpeed * seconds + 0.1),
+    wide = grid({
+      ...definition,
+      edges: 'reflect',
+      extent: { width: open.grid.extent.width + reach, height: open.grid.extent.height + reach },
+    });
+  const [band, far] = [await adapter(open.grid), await adapter(wide.grid)];
+  start(band, open);
+  start(far, wide);
+  const lattice = gridLattice(open.grid, open.frame),
+    farLattice = gridLattice(wide.grid, wide.frame);
+  const extentLevels = async (wave: GridAdapter, i: number, j: number) =>
+    (await levels(wave)).map((level) =>
+      new Float32Array(lattice.nx * lattice.ny).map(
+        (_, k) => level[(j + Math.floor(k / lattice.nx)) * wave.nodes[0] + i + (k % lattice.nx)],
+      ),
+    );
+  const extentEnergy = (pair: readonly Float32Array[]) =>
+    energy(pair, [lattice.nx, lattice.ny], band.slice, open.grid.size);
+  const initial = extentEnergy(await extentLevels(band, band.band, band.band));
+  let worst = 0;
+  for (let t = 0; t < seconds; t += 0.5) {
+    run(band, 0.5);
+    run(far, 0.5);
+    const [a, b] = [
+      await extentLevels(band, band.band, band.band),
+      await extentLevels(far, lattice.i0 - farLattice.i0, lattice.j0 - farLattice.j0),
+    ];
+    worst = Math.max(worst, extentEnergy(a.map((level, l) => level.map((value, k) => value - b[l][k]))));
+  }
+  return { ratio: worst / initial, band: band.band };
+}
+const dropAt = (x: number, y: number) => (wave: GridAdapter, node: GridFieldObject) => {
+  wave.poke([{ x, y, amplitude: 1 }], { ...node.frame });
+  run(wave, 0);
+};
+/** A carrier packet of `cells` per wavelength from the centre, heading at `angle` from the x axis. */
+const carrierAt = (cells: number, angle: number) => (wave: GridAdapter, node: GridFieldObject) => {
+  const [nx, ny] = wave.nodes,
+    at = nodeWorld(node, wave.band),
+    lambda = cells / node.grid.size,
+    [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+  const level = (t: number) =>
+    new Float32Array(nx * ny).map((_, index) => {
+      const [x, y] = at(index % nx, Math.floor(index / nx)),
+        along = (x - 0.5) * dx + (y - 0.5) * dy - waveSpeed * t,
+        r2 = along ** 2 + ((x - 0.5) * dy - (y - 0.5) * dx) ** 2;
+      return Math.exp(-r2 / (2 * (1.5 * lambda) ** 2)) * Math.cos((2 * Math.PI * along) / lambda);
+    });
+  write(wave.inspect().current, level(0));
+  write(wave.inspect().previous, level(-wave.slice));
+};
+
+test('open edges absorb: a drop and an oblique carrier send back a small measured part of their energy', async () => {
+  // A drop of σ = 2 cells at the default band, 1.5 × 8σ = 24 cells; a carrier of 12 cells per wavelength at 30°
+  // with the band at 1.5 of its wavelength (drop width λ/8). Over 8 s the echo of the band's far end crosses the
+  // drop's extent; the carrier's packet takes 14 s. Measured alike in both browsers: 2.2e-6 and 1.6e-4 of the energy
+  // (.scratch/ui-v2/phase-1/fx-0ll/steps5-7/band-measurements.md).
+  const settings = {
+    size: 64,
+    extent: { width: 1, height: 1 },
+    params: { dropWidth: 2 / 64, bandWidth: 1.5 },
+  };
+  const dropped = await reflection(settings, 8, dropAt(0.5, 0.5));
+  expect(dropped.band).toBe(Math.ceil(1.5 * waveDropWavelength * 2));
+  expect(dropped.ratio).toBeLessThan(1e-5);
+  // The carrier's extent keeps its envelope (σ = 18 cells) clear of the band at the start.
+  const carrier = await reflection(
+    {
+      ...settings,
+      extent: { width: 3, height: 3 },
+      params: { dropWidth: 12 / 64 / waveDropWavelength, bandWidth: 1.5 },
+    },
+    14,
+    carrierAt(12, Math.PI / 6),
+  );
+  expect(carrier.band).toBe(18);
+  expect(carrier.ratio).toBeLessThan(5e-4);
+  // Reflect edges send the drop back whole.
+  expect((await reflection({ ...settings, edges: 'reflect' }, 8, dropAt(0.5, 0.5))).ratio).toBeGreaterThan(
+    0.1,
+  );
+  expect(context!.failure).toBeUndefined();
+});
+
+test('an open pond publishes its extent around the band: drops and walls land where they are in the world', async () => {
+  // At size 128 the default drop width bands 16 cells a side, which the published value, drops and the medium skip.
+  const ring = shape('ring', 'ring', 0.5, 0.2),
+    reads = async (edges: GridDefinition['edges'], inputs: GridDefinition['inputs'] = {}) => {
+      const { source, pond: showPond } = scene(grid({ size: 128, edges, inputs })),
+        { session, samples, track } = await openSession(withLiving(source, ring), showPond);
+      await track(session.gridInput('pond', { pokes: drop }));
+      const dropped = (await samples()).map((sample) => sample.components[0]);
+      for (let k = 0; k < 6; k++) {
+        await track(session.advance(0.4));
+      }
+      const outside = (
+        await samples([
+          [0.9, 0.5],
+          [0.5, 0.88],
+        ])
+      ).map((sample) => sample.components[0]);
+      return { dropped, outside };
+    };
+  const [open, reflecting] = [await reads('open'), await reads('reflect')];
+  expect(open.dropped).toEqual(reflecting.dropped);
+  expect(open.dropped[0]).toBeCloseTo(1, 5);
+  expect(Math.max(...open.outside.map(Math.abs))).toBeGreaterThan(1e-3);
+  // The ring stays where it is drawn: open water at the drop (a medium off by the band would put the drop on the
+  // wall) and a wall all round it.
+  const walled = await reads('open', { walls: { object: 'ring', mapping: { level: 0.5 } } });
+  expect(walled.dropped[0]).toBeCloseTo(1, 5);
+  expect(walled.outside).toEqual([0, 0]);
+});
+
+test('typing a Size in the grid panel commits once, so the running grid resamples once and Undo has one step', async () => {
+  const pond = grid({ size: 512, extent: { width: 0.25, height: 0.25 } }),
+    wave = await adapter(pond.grid);
+  const edits: unknown[] = [],
+    host = document.createElement('div');
+  document.body.append(host);
+  render(
+    createElement(GridPanel, {
+      grid: pond,
+      onEdit: (operation) => {
+        // One edit is one history step; each update that moves the nodes is one resample submit.
+        edits.push(operation);
+        if (operation.kind === 'replace-grid') {
+          wave.update({ ...pond, grid: operation.grid });
+        }
+      },
+      onRestart: () => undefined,
+    }),
+    host,
+  );
+  const submits = vi.spyOn(context!, 'submit');
+  try {
+    const size = host.querySelector('input')!;
+    // 102 lies in range on the way to 1024; committing on input would Refine to it and back.
+    for (const text of ['1', '10', '102', '1024']) {
+      size.value = text;
+      size.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    expect(edits).toEqual([]);
+    size.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(edits).toHaveLength(1);
+    expect(submits).toHaveBeenCalledTimes(1);
+    expect(wave.nodes).toEqual([256, 256]);
+  } finally {
+    submits.mockRestore();
+    render(null, host);
+    host.remove();
+  }
+});
+
+test("a time-step edit keeps a travelling packet's energy: the velocity follows the new slice", async () => {
+  // The same rescale as Refine, without moving a node; without it the energy scales by (dt/dt')².
+  const pond = grid({ size: 64, extent: { width: 2, height: 1 } }),
+    wave = await adapter(pond.grid),
+    [nx, ny] = wave.nodes,
+    at = nodeWorld(pond, 0),
+    wavenumber = (2 * Math.PI * 64) / 16;
+  const level = (t: number) =>
+    new Float32Array(nx * ny).map((_, index) => {
+      const [x, y] = at(index % nx, Math.floor(index / nx)),
+        s = x - 0.5 - waveSpeed * t;
+      return Math.exp(-(s * s + (y - 0.5) ** 2) / (2 * 0.06 ** 2)) * Math.cos(wavenumber * s);
+    });
+  write(wave.inspect().current, level(0));
+  write(wave.inspect().previous, level(-wave.slice));
+  const before = energy(await levels(wave), wave.nodes, wave.slice, 64);
+  wave.update({ ...pond, grid: { ...pond.grid, timeStep: 0.2 } });
+  const after = energy(await levels(wave), wave.nodes, wave.slice, 64);
+  // A travelling packet keeps it within 0.5% in the CPU probe (a standing mode moves more, rescale-energy.mjs); unscaled,
+  // its kinetic part grows (0.57/0.2)².
+  expect(Math.abs(after / before - 1)).toBeLessThan(0.03);
+  expect(context!.failure).toBeUndefined();
+});
+
+test('after a slice change grid time stays one slice ahead of scene time', async () => {
+  // Each edit comes at a different leftover slice, the first at none; a lead kept from the old slice would show as
+  // grid time running ahead of (smaller slice) or behind (larger slice) scene time from then on.
+  const pond = grid({ size: 64, timeStep: 0.99 }),
+    wave = await adapter(pond.grid, 0);
+  let sceneTime = 0;
+  for (const timeStep of [0.1, 0.99, 0.57, 0.2]) {
+    wave.update({ ...pond, grid: { ...pond.grid, timeStep } });
+    for (let frame = 0; frame < 30; frame++) {
+      const before = wave.time;
+      sceneTime += 1 / 60;
+      // While the lead is more than one new slice, the grid waits: no slices, and its time never runs back.
+      expect(run(wave, 1 / 60)).toBeGreaterThanOrEqual(0);
+      expect(wave.time).toBeGreaterThanOrEqual(before);
+    }
+    const lead = wave.time - sceneTime;
+    expect(lead).toBeGreaterThan(0);
+    // The step counter takes a slice within 0.05 of a whole one, so the lead may reach 1.05 slices.
+    expect(lead).toBeLessThanOrEqual(wave.slice * 1.05);
+  }
+  expect(context!.failure).toBeUndefined();
 });

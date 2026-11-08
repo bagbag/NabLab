@@ -1,4 +1,5 @@
 import complexWgsl from '../fields/complex-field.wgsl?raw';
+import emitterWgsl from '../fields/emitter.wgsl?raw';
 import samplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 /// <reference path="../wgsl.d.ts" />
 import orbitalWgsl from '../fields/orbital.wgsl?raw';
@@ -19,7 +20,7 @@ export const FIELD_GPU_SAMPLING_PROJECTION = Object.freeze({
   signedAmplitude: 3,
   magnitude: 4,
 });
-export const fieldGpuSamplingWgsl = `${fieldProgramSampleWgsl}\n${orbitalWgsl}\n${complexWgsl}\n${samplingWgsl}`;
+export const fieldGpuSamplingWgsl = `${fieldProgramSampleWgsl}\n${orbitalWgsl}\n${emitterWgsl}\n${complexWgsl}\n${samplingWgsl}`;
 
 export type FieldGpuSamplingInput = Readonly<{
   /** The writer's shared publication span; byte offsets are never derived here. */

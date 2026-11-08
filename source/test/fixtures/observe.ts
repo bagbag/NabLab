@@ -1,4 +1,5 @@
 import complexWgsl from '../../fields/complex-field.wgsl?raw';
+import emitterWgsl from '../../fields/emitter.wgsl?raw';
 import orbitalWgsl from '../../fields/orbital.wgsl?raw';
 import type { AmbiguityRule, FieldRef } from '../../model/field-output';
 import type { Lattice } from '../../model/lattice';
@@ -117,7 +118,7 @@ export async function inspectCell(
  */
 export function constantField(context: WebGpuContext) {
   const buffer = context.device.createBuffer({ size: 16, usage: ['storage', 'copy_dst'] });
-  const code = `${orbitalWgsl}\n${complexWgsl}
+  const code = `${orbitalWgsl}\n${emitterWgsl}\n${complexWgsl}
 struct FpValue { components: vec2<f32>, valid: u32, margin: f32, }
 struct FpWords { data: array<u32>, }
 fn fp_art(world: vec2<f32>) -> FpValue {

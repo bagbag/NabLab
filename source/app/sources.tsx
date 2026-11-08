@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { sourceColorHex } from '../colors';
 import { sourceFormulas } from '../field';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../model/field-document';
 import { formatSampleValue } from '../visuals';
 import { CustomSourceEditor } from './custom-source-editor';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
 import { GainProperty, gainRange } from './gain-property';
+import { GridPanel } from './grid-panel';
 import type { MainController } from './main-controller';
 import { SourceName } from './source-name';
 
@@ -25,6 +27,11 @@ const addTypes = [
 
 function targetIdentity(targets: readonly string[]) {
   return JSON.stringify(targets);
+}
+
+/** Shown without the float noise a trip through radians adds (30, not 29.999999999999996). */
+function degrees(radians: number) {
+  return Math.round(((radians * 180) / Math.PI) * 1e9) / 1e9;
 }
 
 function SelectedScalarGainProperty({
@@ -101,6 +108,38 @@ function SelectedScalarGainProperty({
   );
 }
 
+/** The picker fires input while open and change once on close: one pick is one Undo step. */
+function SourceColor({
+  colors,
+  begin,
+  end,
+  change,
+}: {
+  colors: readonly string[];
+  begin: () => void;
+  end: () => void;
+  change: (color: string) => void;
+}) {
+  const mixed = colors.some((color) => color !== colors[0]);
+  return (
+    <label>
+      Color
+      {mixed && <output>Mixed values</output>}
+      <input
+        id='explorer-color'
+        type='color'
+        value={colors[0]}
+        onInput={(event) => {
+          begin();
+          change(event.currentTarget.value);
+        }}
+        onChange={end}
+        onBlur={end}
+      />
+    </label>
+  );
+}
+
 export function Sources({
   controller,
   nodes,
@@ -171,6 +210,13 @@ export function Sources({
   const importedSource = provenance.kind === 'authored' && provenance.origin === 'imported';
   const selectionKey = workspace.selection.join('\u0000');
   const propertyPointer = useRef(false);
+  /** Ends a row's gesture unless its slider is still held or its input still has focus. */
+  const endUnlessHeld = (id: string) => () => {
+    if (propertyPointer.current || document.activeElement?.id === id) {
+      return;
+    }
+    controller.endPropertyGesture();
+  };
   const [addType, setAddType] = useState('blob');
   const activeLiving = workspace.experiments.active === 'living';
   const canAddStructure = controller.available.value && activeLiving;
@@ -214,7 +260,9 @@ export function Sources({
           if (
             target.id === 'explorer-strength' ||
             target.id === 'explorer-offset' ||
-            target.id === 'explorer-size'
+            target.id === 'explorer-size' ||
+            target.id === 'explorer-rotation' ||
+            target.id === 'explorer-softness'
           ) {
             propertyPointer.current = true;
           } else if (target.classList?.contains('ffe-range') && selectedNode) {
@@ -320,7 +368,7 @@ export function Sources({
             onRename={(name) => edit([{ kind: 'rename-object', target: selectedNode.id, name }])}
           />
         )}
-        {spatialTargets.length > 0 && (
+        {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
           <div class='explorer-size-property'>
             {spatialTargets.length === 1 ? (
               <GainProperty
@@ -331,12 +379,7 @@ export function Sources({
                 typicalMin={Number.MIN_VALUE}
                 typicalMax={4}
                 begin={() => controller.beginPropertyGesture('source-size', 'Size')}
-                end={() => {
-                  if (propertyPointer.current || document.activeElement?.id === 'explorer-size') {
-                    return;
-                  }
-                  controller.endPropertyGesture();
-                }}
+                end={endUnlessHeld('explorer-size')}
                 change={(value) =>
                   edit(
                     [
@@ -360,12 +403,7 @@ export function Sources({
                 typicalMax={4}
                 minValue={Number.MIN_VALUE}
                 begin={() => controller.beginPropertyGesture('source-size', 'Size')}
-                end={() => {
-                  if (propertyPointer.current || document.activeElement?.id === 'explorer-size') {
-                    return;
-                  }
-                  controller.endPropertyGesture();
-                }}
+                end={endUnlessHeld('explorer-size')}
                 change={(value) =>
                   edit(
                     spatialTargets.map(({ id }) => ({
@@ -381,6 +419,30 @@ export function Sources({
             )}
           </div>
         )}
+        {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
+          <div class='explorer-size-property'>
+            <SelectedScalarGainProperty
+              id='explorer-rotation'
+              label='Rotation (degrees)'
+              values={spatialTargets.map(({ frame }) => degrees(frame.rotation))}
+              typicalMin={-180}
+              typicalMax={180}
+              begin={() => controller.beginPropertyGesture('source-rotation', 'Rotation')}
+              end={endUnlessHeld('explorer-rotation')}
+              change={(value) =>
+                edit(
+                  spatialTargets.map(({ id }) => ({
+                    kind: 'patch-spatial-transform' as const,
+                    target: id,
+                    patch: { frame: { rotation: (value * Math.PI) / 180 } },
+                  })),
+                  false,
+                  `source-rotation:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
+                )
+              }
+            />
+          </div>
+        )}
         {selectedNode?.kind === 'vector-field' && (
           <FlowFieldEditor
             key={selectedNode.id}
@@ -393,6 +455,14 @@ export function Sources({
             key={selectedNode.id}
             selected={{ target: selectedNode.id, producer: selectedNode.producer }}
             onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
+          />
+        )}
+        {selectedNode?.kind === 'grid' && (
+          <GridPanel
+            key={selectedNode.id}
+            grid={selectedNode}
+            onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
+            onRestart={() => controller.restartGrid(selectedNode.id)}
           />
         )}
         {selectedScalarNodes.length > 0 && (
@@ -519,12 +589,7 @@ export function Sources({
               const typicalMin = strength ? -3 : -1;
               const typicalMax = strength ? 3 : 1;
               const begin = () => controller.beginPropertyGesture(gestureLabel, label);
-              const end = () => {
-                if (propertyPointer.current || document.activeElement?.id === id) {
-                  return;
-                }
-                controller.endPropertyGesture();
-              };
+              const end = endUnlessHeld(id);
               const change = (value: number) =>
                 edit(
                   [
@@ -563,6 +628,39 @@ export function Sources({
                 />
               );
             })}
+            {selectedInfluences.length > 0 && (
+              <SelectedScalarGainProperty
+                id='explorer-softness'
+                label='Softness'
+                values={selectedInfluences.map(({ producer }) => producer.softness)}
+                typicalMin={0.01}
+                typicalMax={1}
+                minValue={Number.MIN_VALUE}
+                begin={() => controller.beginPropertyGesture('source-softness', 'Softness')}
+                end={endUnlessHeld('explorer-softness')}
+                change={(value) => {
+                  const targets = selectedInfluences.map(({ id }) => id);
+                  return edit(
+                    [{ kind: 'patch-scalar-influence', targets, patch: { softness: value } }],
+                    false,
+                    `source-softness:${targetIdentity(targets)}`,
+                  );
+                }}
+              />
+            )}
+            <SourceColor
+              colors={selectedScalarNodes.map(sourceColorHex)}
+              begin={() => controller.beginPropertyGesture('source-color', 'Color')}
+              end={() => controller.endPropertyGesture()}
+              change={(color) => {
+                const targets = selectedScalarNodes.map(({ id }) => id);
+                return edit(
+                  [{ kind: 'patch-scalar-values', targets, patch: { color } }],
+                  false,
+                  `source-color:${targetIdentity(targets)}`,
+                );
+              }}
+            />
           </div>
         )}
       </fieldset>

@@ -296,7 +296,8 @@ export function planSpatialEdit(request: SpatialEditPlanRequest): SpatialEditPla
   const handles: SpatialEditHandle[] = [];
   if (visibleRoots.length) {
     handles.push({ kind: 'move', world: centerWorld, css: centerCss });
-    if (targets.length === 1) {
+    // A grid's frame only moves (its size and rotation stay 1 and 0).
+    if (targets.length === 1 && primary?.kind !== 'grid') {
       for (const [kind, angle, lengthCss] of [
         ['size', axisAngle, sizeLength],
         ['rotate', axisAngle - Math.PI / 2, sizeLength + rotationHandleGapCss],

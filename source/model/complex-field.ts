@@ -29,7 +29,29 @@ export type WaveProducer = Readonly<{
   wavenumber: number;
   angularFrequency: number;
 }>;
-export type ComplexProducer = OrbitalProducer | WaveProducer;
+export type EmitterWaveform =
+  | Readonly<{ kind: 'steady' }>
+  /** Ricker wavelet peaking at the emitter's frequency. */
+  | Readonly<{ kind: 'pulse' }>
+  | Readonly<{ kind: 'burst'; cycles: number }>
+  /** Linear sweep from the emitter's frequency to endFrequency over duration scene seconds. */
+  | Readonly<{ kind: 'chirp'; endFrequency: number; duration: number }>;
+/** A point source in open space; its signal and exact field live in model/emitter.ts and fields/emitter.wgsl. */
+export type EmitterProducer = Readonly<{
+  kind: 'emitter';
+  waveform: EmitterWaveform;
+  /** Cycles per scene second: the steady and burst carrier, the pulse's peak, the chirp's start. */
+  frequency: number;
+  /** Source strength; the exact steady field is (i/4c0²)·H0(kr)·amplitude·e^(−iωt). */
+  amplitude: Complex;
+  /** Radians per scene second added to the signal's phase (beam steering), so the carrier is 2π·frequency − phaseRate. */
+  phaseRate: number;
+  /** Scene second at which the signal starts. */
+  start: number;
+  /** Exact-view samples per shortest emitted wavelength and period, 1–32; below 8 it reads as approximate. */
+  detail: number;
+}>;
+export type ComplexProducer = OrbitalProducer | WaveProducer | EmitterProducer;
 export type ComplexUnits = AmplitudeUnit;
 export type OrbitalNormalizationStatus = 'zero' | 'normalized' | 'unnormalized' | 'uncertified';
 
@@ -89,10 +111,86 @@ function orbitalCoefficientNorm(terms: readonly OrbitalTerm[]): number {
   return norm;
 }
 
+/** The longest burst or chirp in carrier cycles; it bounds the exact view's time samples per point. */
+export const maxEmitterCycles = 32;
+export const maxEmitterDetail = 32;
+/** Detail below this reads as approximate (fx-raoqd). */
+export const approximateEmitterDetail = 8;
+
+export function validateEmitterProducer(producer: EmitterProducer): void {
+  const { waveform } = producer;
+  tuple(producer.amplitude, 2);
+  finite(producer.frequency, 'Emitter frequency');
+  finite(producer.phaseRate, 'Emitter phase rate');
+  finite(producer.start, 'Emitter start');
+  if (!Number.isInteger(producer.detail) || producer.detail < 1 || producer.detail > maxEmitterDetail) {
+    throw new Error(`Emitter detail must be an integer in 1–${maxEmitterDetail}`);
+  }
+  if (producer.frequency <= 0) {
+    throw new Error('Emitter frequency must be positive');
+  }
+  const carrier = (frequency: number) => 2 * Math.PI * frequency - producer.phaseRate;
+  if (waveform?.kind === 'steady') {
+    // Unbounded in time; its lattice samples the steady formula.
+  } else if (waveform?.kind === 'pulse') {
+    // No carrier to reverse; the phase rate turns the pulse, at most 32 times over its 3 periods.
+    if ((3 * Math.abs(producer.phaseRate)) / (2 * Math.PI * producer.frequency) > maxEmitterCycles) {
+      throw new Error(`Pulse phase rate must turn it at most ${maxEmitterCycles} times`);
+    }
+  } else if (waveform?.kind === 'burst') {
+    finite(waveform.cycles, 'Burst cycles');
+    if (waveform.cycles < 1 || waveform.cycles > maxEmitterCycles) {
+      throw new Error(`Burst cycles must lie in 1–${maxEmitterCycles}`);
+    }
+  } else if (waveform?.kind === 'chirp') {
+    finite(waveform.endFrequency, 'Chirp end frequency');
+    finite(waveform.duration, 'Chirp duration');
+    if (waveform.endFrequency <= 0 || carrier(waveform.endFrequency) <= 0 || waveform.duration <= 0) {
+      throw new Error('Chirp needs a positive end carrier and duration');
+    }
+    if (
+      (waveform.duration * Math.max(carrier(producer.frequency), carrier(waveform.endFrequency))) /
+        (2 * Math.PI) >
+      maxEmitterCycles
+    ) {
+      throw new Error(`Chirp must last at most ${maxEmitterCycles} periods of its top carrier`);
+    }
+  } else {
+    throw new Error('Unknown emitter waveform');
+  }
+  // A carrier at or below zero would turn the outgoing wave around; the steady formula has no such branch.
+  if (waveform.kind !== 'pulse' && carrier(producer.frequency) <= 0) {
+    throw new Error('Emitter phase rate must stay below 2π·frequency');
+  }
+}
+
+/** A fresh emitter with its keys in one order, so copies compare by their JSON. */
+export function copyEmitterProducer(producer: EmitterProducer): EmitterProducer {
+  const w = producer.waveform;
+  return {
+    kind: 'emitter',
+    waveform:
+      w.kind === 'burst'
+        ? { kind: 'burst', cycles: w.cycles }
+        : w.kind === 'chirp'
+          ? { kind: 'chirp', endFrequency: w.endFrequency, duration: w.duration }
+          : { kind: w.kind },
+    frequency: producer.frequency,
+    amplitude: [producer.amplitude[0], producer.amplitude[1]],
+    phaseRate: producer.phaseRate,
+    start: producer.start,
+    detail: producer.detail,
+  };
+}
+
 /** Structural and finite-input validation; coefficient norm is deliberately not an admission gate. */
 export function validateComplexProducer(producer: ComplexProducer): void {
   if (!producer || typeof producer !== 'object') {
     throw new Error('Missing complex producer');
+  }
+  if (producer.kind === 'emitter') {
+    validateEmitterProducer(producer);
+    return;
   }
   if (producer.kind === 'complex-wave') {
     if (!['plane', 'radial'].includes(producer.geometry)) {

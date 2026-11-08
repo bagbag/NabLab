@@ -1,10 +1,12 @@
 import type { CompositionFrame } from '../composition';
 import adapterWgsl from '../fields/complex-field.wgsl?raw';
+import emitterWgsl from '../fields/emitter.wgsl?raw';
 /// <reference path="../wgsl.d.ts" />
 import orbitalWgsl from '../fields/orbital.wgsl?raw';
 import type { ComplexProducer } from '../model/complex-field';
 import {
   complexTermBytes,
+  emitterClocks,
   packComplexProducer,
   wrapAtomicTime,
   wrapWaveTime,
@@ -12,7 +14,7 @@ import {
 } from './complex-plan';
 
 /** Binding-free functions; the shared execution owner supplies the producer term loop and resources. */
-export const complexComputeWgsl = `${orbitalWgsl}\n${adapterWgsl}`;
+export const complexComputeWgsl = `${orbitalWgsl}\n${emitterWgsl}\n${adapterWgsl}`;
 
 export const COMPLEX_COMPUTE_ABI = Object.freeze({
   termStrideBytes: complexTermBytes,
@@ -38,11 +40,15 @@ export function prepareComplexCompute(
     throw new Error('Complex scene time must be finite and nonnegative');
   }
   const plan = packComplexProducer(producer, worldFrame);
-  const atomicTime = producer.kind === 'orbital' ? wrapAtomicTime(producer.modelTimeRate * sceneTime) : 0;
-  const clocks = [
-    atomicTime,
-    producer.kind === 'orbital' ? sceneTime : wrapWaveTime(sceneTime, producer.angularFrequency),
-  ];
+  let clocks: number[];
+  if (producer.kind === 'orbital') {
+    clocks = [wrapAtomicTime(producer.modelTimeRate * sceneTime), sceneTime];
+  } else if (producer.kind === 'emitter') {
+    const { carrier, sinceStart } = emitterClocks(producer, sceneTime);
+    clocks = [carrier, sinceStart];
+  } else {
+    clocks = [0, wrapWaveTime(sceneTime, producer.angularFrequency)];
+  }
   const params = Float32Array.from(clocks);
   for (let i = 0; i < clocks.length; i++) {
     if (!Number.isFinite(params[i]) || (clocks[i] !== 0 && params[i] === 0)) {

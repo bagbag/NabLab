@@ -7,7 +7,8 @@ import {
   type NativeInfluenceId,
 } from '../fields/native-influence';
 import { vectorVelocityKernels, type VectorVelocityKernel } from '../fields/vector-field';
-import type { ComplexProducer } from '../model/complex-field';
+import { copyEmitterProducer, type ComplexProducer, type EmitterProducer } from '../model/complex-field';
+import { emitterLattice, maxEmitterLatticeNodes } from '../model/emitter';
 import {
   fieldOutputUnits,
   nativeSelection as nodeNativeSelection,
@@ -19,6 +20,7 @@ import {
 import type { FieldRef, ScalarUnit, AmplitudeUnit } from '../model/field-output';
 import { gridCellTransform, gridLattice, gridSolverRows, type GridEdges } from '../model/grid-field';
 import type { Lattice } from '../model/lattice';
+import { emitterClocks } from './complex-plan';
 import type { SpatialRuntimeState } from './spatial-state';
 import { spatialWorldFrames } from './spatial-state';
 
@@ -61,7 +63,7 @@ export type VectorInstruction = InstructionBase & Readonly<{ kind: 'vector'; ker
 export type ComplexInstruction = InstructionBase &
   Readonly<{
     kind: 'complex';
-    family: 'orbital' | 'complex-wave';
+    family: 'orbital' | 'complex-wave' | 'emitter';
     geometry?: 'plane' | 'radial';
     orbitalTermCount?: number;
   }>;
@@ -219,6 +221,16 @@ export type FieldNumericDescriptor =
       wavenumber: number;
       angularFrequency: number;
       sceneTime: number;
+    }>
+  | Readonly<{
+      instruction: number;
+      id: string;
+      kind: 'complex-emitter';
+      frame: CompositionFrame;
+      producer: EmitterProducer;
+      sceneTime: number;
+      /** The time integral's Detail lattice, two words per node in `gridOutputs`; absent where none is needed or fits. */
+      lattice?: EmitterLatticePlacement;
     }>
   | Readonly<{
       instruction: number;
@@ -667,10 +679,12 @@ export function createOrderedFieldProgram(
       return push({
         id: node.id,
         kind: 'complex',
-        family: node.producer.kind === 'orbital' ? 'orbital' : 'complex-wave',
+        family: node.producer.kind,
         ...(node.producer.kind === 'orbital'
           ? { orbitalTermCount: node.producer.terms.length }
-          : { geometry: node.producer.geometry }),
+          : node.producer.kind === 'complex-wave'
+            ? { geometry: node.producer.geometry }
+            : {}),
         output: nativeInfo(node).output,
       });
     }
@@ -1258,6 +1272,14 @@ export function validateOrderedFieldProgram(
           ) {
             throw Error(`Invalid orbital instruction '${instruction.id}'`);
           }
+        } else if (instruction.family === 'emitter') {
+          if (
+            instruction.geometry !== undefined ||
+            instruction.orbitalTermCount !== undefined ||
+            output.units !== 'dimensionless'
+          ) {
+            throw Error(`Invalid emitter instruction '${instruction.id}'`);
+          }
         } else if (instruction.family === 'complex-wave') {
           if (
             !['plane', 'radial'].includes(String(instruction.geometry)) ||
@@ -1553,7 +1575,7 @@ function validateAdmission(
         node.producer.kind !== instruction.family ||
         (node.producer.kind === 'orbital'
           ? node.producer.terms.length !== instruction.orbitalTermCount
-          : node.producer.geometry !== instruction.geometry))
+          : node.producer.kind === 'complex-wave' && node.producer.geometry !== instruction.geometry))
     ) {
       throw Error(`Complex family mismatch for '${instruction.id}'`);
     }
@@ -1581,6 +1603,14 @@ function validateAdmission(
   }
 }
 
+export type EmitterLatticePlacement = Lattice & Readonly<{ wordOffset: number }>;
+/** Where emitter lattices may go: the world rectangle the views span, and the first free word of `gridOutputs`. */
+export type EmitterLatticeSpace = Readonly<{
+  extent: Readonly<{ left: number; top: number; right: number; bottom: number }>;
+  firstWord: number;
+}>;
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
 /**
  * Resolves shared poses and runtime input offsets without reading/copying resident sample arrays. `gridOutputs` holds
  * each Living grid's word offset in the session's published grid values.
@@ -1591,7 +1621,9 @@ export function prepareFieldProgram(
   state: SpatialRuntimeState,
   residentInputs: readonly ResidentInputBinding[],
   gridOutputs: ReadonlyMap<string, number> = new Map(),
+  emitterLattices?: EmitterLatticeSpace,
 ): PreparedFieldProgram {
+  let latticeNodes = 0;
   if (!Number.isFinite(state.time) || state.time < 0) {
     throw Error('Spatial state time must be finite and nonnegative');
   }
@@ -1734,6 +1766,34 @@ export function prepareFieldProgram(
         angularFrequency: node.producer.angularFrequency,
         sceneTime: state.time,
       });
+    } else if (
+      instruction.kind === 'complex' &&
+      node.kind === 'complex-field' &&
+      node.producer.kind === 'emitter'
+    ) {
+      const producer = copyEmitterProducer(node.producer);
+      const descriptor: Mutable<Extract<FieldNumericDescriptor, { kind: 'complex-emitter' }>> = {
+        instruction: instructionIndex,
+        id: instruction.id,
+        kind: 'complex-emitter',
+        frame,
+        producer,
+        sceneTime: state.time,
+      };
+      const lattice =
+        emitterLattices &&
+        emitterLattice(
+          producer,
+          frame,
+          emitterClocks(producer, state.time).sinceStart,
+          emitterLattices.extent,
+        );
+      // Lattices take the budget in program order; one that no longer fits evaluates per point instead.
+      if (lattice && latticeNodes + lattice.nx * lattice.ny <= maxEmitterLatticeNodes) {
+        descriptor.lattice = { ...lattice, wordOffset: emitterLattices!.firstWord + 2 * latticeNodes };
+        latticeNodes += lattice.nx * lattice.ny;
+      }
+      descriptors.push(descriptor);
     } else if (
       instruction.kind === 'scalar-reducer' &&
       node.kind === 'group' &&

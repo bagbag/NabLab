@@ -63,6 +63,7 @@ function signature(
       case 'patch-scalar-values':
       case 'patch-scalar-influence':
       case 'patch-scalar-aggregate':
+      case 'patch-motion':
         properties = patchProperties(operation.patch);
         if (!properties.length) {
           return undefined;

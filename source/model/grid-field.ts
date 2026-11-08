@@ -53,8 +53,22 @@ export type GridSolverRow = Readonly<{
    */
   mask?: string;
   outputs: readonly GridOutput[];
+  /** The first is a new grid's. */
   edges: readonly GridEdges[];
+  /**
+   * The longest wavelength on the grid in world units, which open edges size their absorbing band by (fx-nfb76,
+   * fx-moouu); its multiple is the row's `bandWidth` param. Rows that allow open edges define both.
+   */
+  longestWavelength?: (definition: GridDefinition) => number;
 }>;
+
+/**
+ * A drop's wavelength in drop widths (σ) for the open band (fx-moouu): the smallest round factor at which a drop's echo
+ * from a band of 1.5 of it (about 2e-6 of its energy) stays below a carrier's at normal incidence from 1.5 of its
+ * wavelength (9e-6). 2π·σ, the energy-peak wavelength, sends back up to 1.4e-5
+ * (`.scratch/ui-v2/phase-1/fx-0ll/steps5-7/band-measurements.md`).
+ */
+export const waveDropWavelength = 8;
 
 export const gridSizeRange = { min: 64, max: 2048, initial: 512 } as const;
 export const gridExtentRange = { min: 0.05, max: 4, initial: 1 } as const;
@@ -67,6 +81,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     params: [
       // A drop is a zero-mean Mexican hat of this σ in world units; the open band also reads its wavelength.
       { key: 'dropWidth', label: 'Drop width', min: 0.002, max: 0.2, initial: 0.01 },
+      // Open edges' absorbing band beyond the extent, in the longest wavelength on the grid (fx-nfb76).
+      { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
     ],
     // Index is the refractive index n = 1 + value, never below 1, so waves run at c0 / n, c0 is the fastest speed and
     // the slice needs no other clamp; loss is the damping rate scale · max(0, value) per scene second, stable at any
@@ -99,7 +115,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         units: 'dimensionless',
       },
     ],
-    edges: ['reflect', 'wrap'],
+    edges: ['reflect', 'wrap', 'open'],
+    // Drops only until emitters land (step 8 adds their carriers).
+    longestWavelength: (definition) => waveDropWavelength * definition.params.dropWidth,
   },
 };
 
@@ -237,6 +255,15 @@ export function gridLattice(
     ny,
     h: 1 / definition.size,
   };
+}
+
+/** Cells of absorbing band beyond each side of the extent: none unless the edges are open. */
+export function gridBandCells(definition: GridDefinition): number {
+  const wavelength = gridSolverRows[definition.solver].longestWavelength;
+  if (definition.edges !== 'open' || !wavelength) {
+    return 0;
+  }
+  return Math.ceil(definition.params.bandWidth * wavelength(definition) * definition.size);
 }
 
 /**

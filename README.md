@@ -256,11 +256,15 @@ Soft shapes scene was removed; all its native shape functions remain available.
 Loading/resetting a scene restores its sources, time, combination, threshold policy, motion settings, palette,
 shading, layers, playback, selection and camera together. Most scenes preserve the user's sample preference.
 Reset restores the current scene. Reload starts with the complete Droplets profile, overriding
-browser-restored form values. Scenes are scalar-field illustrations, not physical simulations. Nucleus now
-illustrates Carbon-12 with six protons, six neutrons and six bounded wandering electrons; its core particles
-also move. Solar system has the Sun and eight planets with compressed distances and speeds.
+browser-restored form values. Most scenes are scalar-field illustrations, not physical simulations; the Wi-Fi
+and Wave patterns scenes show the exact open-space wave field of their emitters
+([docs/field-experiments.md](docs/field-experiments.md#grid-foundation)). Nucleus now illustrates Carbon-12
+with six protons, six neutrons and six bounded wandering electrons; its core particles also move. Solar system
+has the Sun and eight planets with compressed distances and speeds.
 
-Motion for chooses Field members, Selected objects or Group members. A group can move as a whole and
+The Motion tab sets Field member motion, how the scene's members move; the change restarts the members it
+affects from their authored setup and has Undo. Motion for a selected object or a selected group's members is
+in the document and recipes but has no control in this shell yet (fx-fqc6e). A group can move as a whole and
 independently supply member defaults; children can inherit or override motion/settings. Explicit Still differs
 from Inherit. Bounds travel with group frames; reparenting follows new inherited defaults while retaining
 explicit overrides. Motion includes drift/bounce, active Cluster, Collapse, Vortex, noise Flow, repulsion,

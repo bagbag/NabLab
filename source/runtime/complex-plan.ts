@@ -5,11 +5,15 @@ import {
   validateComplexProducer,
   type ComplexProducer,
   type ComplexUnits,
+  type EmitterProducer,
   type Vec3,
 } from '../model/complex-field';
+import { emitterTiming } from '../model/emitter';
 
 export type ComplexPlan = Readonly<{ units: ComplexUnits; records: ArrayBuffer; count: number }>;
-// Matches ComplexTerm in complex-field.wgsl: header, coefficient/frequencies, origin, dx, dy.
+// Matches ComplexTerm in complex-field.wgsl: header, coefficient/frequencies, origin, dx, dy. An emitter
+// (kind 3) packs n = waveform, l = detail, angularFrequency/wavenumber = carrier/end carrier, and the w lanes
+// phase rate, window and softening (cx_emitter in complex-field.wgsl).
 export const complexTermBytes = 80;
 
 // Orbital term phase is 0.5/n^2*t for n=1..4, so every term is periodic in 4*pi*lcm(1,4,9,16).
@@ -27,12 +31,28 @@ export function wrapWaveTime(sceneTime: number, angularFrequency: number): numbe
   return omega > 0 ? sceneTime % ((2 * Math.PI) / omega) : sceneTime;
 }
 
+export const emitterWaveforms = ['steady', 'pulse', 'burst', 'chirp'] as const;
+
+/**
+ * The emitter's two GPU clocks: time since its start (front, envelope and per-pixel hand-over; clamped at 0, where
+ * the field is still zero) and that time wrapped by the f32 carrier period for the steady formula's phase.
+ */
+export function emitterClocks(
+  producer: EmitterProducer,
+  sceneTime: number,
+): Readonly<{ sinceStart: number; carrier: number }> {
+  const sinceStart = Math.max(0, sceneTime - producer.start);
+  return { sinceStart, carrier: wrapWaveTime(sinceStart, emitterTiming(producer).omega) };
+}
+
 /** Frame is resolved by the sole spatial/runtime owner, not read from a second tree. */
 export function packComplexProducer(producer: ComplexProducer, worldFrame: CompositionFrame): ComplexPlan {
   validateComplexProducer(producer);
   validateCompositionFrame(worldFrame);
-  const c = Math.cos(worldFrame.rotation) / worldFrame.size;
-  const s = Math.sin(worldFrame.rotation) / worldFrame.size;
+  // An emitter measures distance in world units (k = ω/c0), so its frame's size does not scale it.
+  const size = producer.kind === 'emitter' ? 1 : worldFrame.size;
+  const c = Math.cos(worldFrame.rotation) / size;
+  const s = Math.sin(worldFrame.rotation) / size;
   const localOrigin = [-c * worldFrame.x - s * worldFrame.y, s * worldFrame.x - c * worldFrame.y] as const;
   const count = producer.kind === 'orbital' ? producer.terms.length : 1;
   const records = new ArrayBuffer(count * complexTermBytes),
@@ -70,6 +90,35 @@ export function packComplexProducer(producer: ComplexProducer, worldFrame: Compo
     }
     view.setFloat32(offset, packed, true);
   };
+  if (producer.kind === 'emitter') {
+    const timing = emitterTiming(producer);
+    view.setUint32(0, 3, true);
+    view.setInt32(4, emitterWaveforms.indexOf(producer.waveform.kind), true);
+    view.setInt32(8, producer.detail, true);
+    view.setInt32(12, 0, true);
+    for (const [lane, value] of [
+      [16, producer.amplitude[0]],
+      [20, producer.amplitude[1]],
+      [24, timing.omega],
+      [28, timing.omegaEnd],
+      [32, origin[0]],
+      [36, origin[1]],
+      [44, producer.phaseRate],
+      [48, dx[0]],
+      [52, dx[1]],
+      [60, timing.window],
+      [64, dy[0]],
+      [68, dy[1]],
+      [76, timing.softening],
+    ] as const) {
+      // Zero is a real value here (an unrotated axis, no phase rate), so only finiteness is checked.
+      if (!Number.isFinite(Math.fround(value))) {
+        throw new Error('Emitter input is outside finite Float32 range');
+      }
+      view.setFloat32(lane, value, true);
+    }
+    return { units: complexUnits(producer), records, count };
+  }
   for (let i = 0; i < count; i++) {
     const offset = i * complexTermBytes,
       term = producer.kind === 'orbital' ? producer.terms[i] : undefined;

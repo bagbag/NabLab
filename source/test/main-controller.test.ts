@@ -69,6 +69,7 @@ const boundary = vi.hoisted(() => ({
   holdInspection: undefined as Promise<void> | undefined,
   holdWorkspace: undefined as Promise<void> | undefined,
   workspaceCalls: 0,
+  gridInputs: [] as { id: string; restart?: boolean }[],
   workspacePolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
   workspaceSnaps: [] as (AutoSnap | undefined)[],
   editPolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
@@ -204,6 +205,10 @@ vi.mock('../runtime/field-session', () => ({
       await boundary.holdWorkspace;
       boundary.needsDraw = true;
       return result;
+    }
+    async gridInput(id: string, input: { restart?: boolean }) {
+      boundary.gridInputs.push({ id, ...input });
+      return committed();
     }
     async resetRecording() {
       return {
@@ -1549,7 +1554,7 @@ test('a Painted pattern clears only accepted stroke history, retaining it when r
 
 test('sample labels observe one complete plan and publish its accepted stamp', async () => {
   const controller = await setup();
-  controller.resize(1200, 1200, 2);
+  controller.resizeView(0, 1200, 1200, 2);
   controller.setValueLabelMeasure((text) => text.length * 8);
   expect(boundary.gathers).toEqual([]);
   const workspace = controller.workspace.value;
@@ -1638,7 +1643,7 @@ test('a stroke started during grid resizing uses the accepted new grid and keeps
 
 test('a held sample batch cannot resurrect labels after the layer is hidden', async () => {
   const controller = await setup();
-  controller.resize(400, 400, 1);
+  controller.resizeView(0, 400, 400, 1);
   controller.setValueLabelMeasure((text) => text.length * 8);
   let release!: () => void;
   boundary.holdGather = new Promise<void>((resolve) => {
@@ -1663,7 +1668,7 @@ test('a held sample batch cannot resurrect labels after the layer is hidden', as
 
 test('a rejected edit preserves the complete label capture for the retained paused field', async () => {
   const controller = await setup();
-  controller.resize(1200, 1200, 1);
+  controller.resizeView(0, 1200, 1200, 1);
   controller.setValueLabelMeasure((text) => text.length * 8);
   let release!: () => void;
   boundary.holdGather = new Promise<void>((resolve) => {
@@ -1697,7 +1702,7 @@ test('a rejected edit preserves the complete label capture for the retained paus
 
 test('a failed label gather does not retry automatically and can recover after an explicit toggle', async () => {
   const controller = await setup();
-  controller.resize(400, 400, 1);
+  controller.resizeView(0, 400, 400, 1);
   controller.setValueLabelMeasure((text) => text.length * 8);
   const workspace = controller.workspace.value;
   const visible = {
@@ -3370,4 +3375,32 @@ test('the boost runs the frame loop at 100 and is never in a saved workspace', a
   await tick(now);
   expect(boundary.time - held).toBeCloseTo(0.02, 6);
   expect(controller.snapshotForRecipe().workspace.playback.speed).toBe(1);
+});
+
+test('a halted grid stays in the notice until Restart, which reaches the session on the next pass', async () => {
+  const controller = await setup();
+  boundary.gridInputs.length = 0;
+  boundary.onEvent?.({ kind: 'grid-halted', id: 'pond' });
+  expect([...controller.haltedGrids.value]).toEqual(['pond']);
+  controller.restartGrid('pond');
+  expect(controller.haltedGrids.value.size).toBe(0);
+  await idle();
+  expect(boundary.gridInputs).toEqual([{ id: 'pond', restart: true }]);
+});
+
+test('a removed object and a scene load drop halted grids, so Undo or a new scene shows no stale notice', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  // Any removed id leaves the halted set; a real grid is removed the same way.
+  const [first] = (living.children[0] as FieldGroupDefinition).children;
+  boundary.onEvent?.({ kind: 'grid-halted', id: first.id });
+  boundary.onEvent?.({ kind: 'grid-halted', id: 'pond' });
+  controller.selectObject(first.id);
+  await controller.removeSelection();
+  expect([...controller.haltedGrids.value]).toEqual(['pond']);
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await idle();
+  expect(controller.haltedGrids.value.size).toBe(0);
 });

@@ -17,7 +17,7 @@ import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
 import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
 import { complexComputeWgsl } from './complex-compute';
-import { packComplexProducer, wrapAtomicTime, wrapWaveTime } from './complex-plan';
+import { emitterClocks, packComplexProducer, wrapAtomicTime, wrapWaveTime } from './complex-plan';
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, fieldProgramSampleWgsl } from './field-gpu-layout';
 import {
   type FieldScalarDiagnosticMembership,
@@ -227,6 +227,11 @@ function packInstruction(
           descriptor.frame,
         );
         sceneTime = wrapWaveTime(descriptor.sceneTime, descriptor.angularFrequency);
+      } else if (instruction.family === 'emitter' && descriptor.kind === 'complex-emitter') {
+        packed = packComplexProducer(descriptor.producer, descriptor.frame);
+        const clocks = emitterClocks(descriptor.producer, descriptor.sceneTime);
+        atomicTime = clocks.carrier;
+        sceneTime = clocks.sinceStart;
       } else {
         throw Error('Complex payload kind mismatch');
       }
@@ -238,6 +243,16 @@ function packInstruction(
       words.float(atomicTime);
       words.float(sceneTime);
       words.append(packed.records);
+      if (descriptor.kind === 'complex-emitter') {
+        // fp_emitter's lattice: word offset, nodes, first node index and spacing; no nodes means none.
+        const lattice = descriptor.lattice;
+        words.uint(lattice?.wordOffset ?? 0);
+        words.uint(lattice?.nx ?? 0);
+        words.uint(lattice?.ny ?? 0);
+        words.uint((lattice?.i0 ?? 0) >>> 0);
+        words.uint((lattice?.j0 ?? 0) >>> 0);
+        words.float(lattice?.h ?? 1);
+      }
       break;
     }
     case 'scalar-reducer':
@@ -389,7 +404,10 @@ export function nativeWaveSwing(
   return undefined;
 }
 
-/** `fadeWaves`: each oscillating leaf keeps only the swing one art sample resolves (art_resolved, field-art.wgsl). */
+/**
+ * `fadeWaves`: each oscillating leaf keeps only the swing one art sample resolves (art_resolved, field-art.wgsl).
+ * `latticeReads`: emitters read their Detail lattice from `gridOutputs` where they have one.
+ */
 function emitInstructions(
   instructions: readonly FieldProgramInstruction[],
   needed: ReadonlySet<number>,
@@ -397,6 +415,7 @@ function emitInstructions(
   phases: readonly (readonly number[])[],
   inputBases: ReadonlyMap<number, number>,
   fadeWaves = false,
+  latticeReads = true,
 ): string[] {
   const lines: string[] = [];
   instructions.forEach((instruction, i) => {
@@ -440,7 +459,11 @@ function emitInstructions(
         );
         break;
       case 'complex':
-        lines.push(`let ${name}=fp_complex(world,${b}u);`);
+        lines.push(
+          instruction.family === 'emitter' && latticeReads
+            ? `let ${name}=fp_emitter(world,${b}u);`
+            : `let ${name}=fp_complex(world,${b}u);`,
+        );
         break;
       case 'grid-sample': {
         // The mask applies after reconstruction: margin = input − level, positive inside a wall.
@@ -532,6 +555,33 @@ fn fp_grid_at(base:u32,p:vec2<i32>)->f32 {
 fn fp_cubic(t:f32)->vec4<f32> {
   return vec4<f32>(t*(-0.5+t*(1.0-0.5*t)),1.0+t*t*(-2.5+1.5*t),t*(0.5+t*(2.0-1.5*t)),t*t*(-0.5+0.5*t));
 }
+// An emitter: the steady formula past its hand-over, else its Detail lattice by component Catmull-Rom where the
+// point lies inside it, else the time integral at the point. Lattice words follow the 20-word record. Within 8
+// lattice spacings of the emitter (half a shortest wavelength at Detail 16) the field curves too fast for
+// Catmull-Rom (1% at its centre), so those few points evaluate directly.
+fn fp_emitter(world:vec2<f32>,base:u32)->FpValue {
+  let term=fp_termAt(fp_u(base)); let e=cx_emitter(term);
+  let p=term.origin.xy+term.dx.xy*world.x+term.dy.xy*world.y;
+  let carrierTime=fp_f(base+2u); let t=fp_f(base+3u); let radius=emitter_radius(e,length(p));
+  if(e.waveform==0u && t-radius/EM_C0>e.window) { return fp_pair(emitter_steady(e,radius,carrierTime)); }
+  let l=fp_u(base)+20u; let n=vec2<i32>(i32(fp_u(l+1u)),i32(fp_u(l+2u)));
+  let cell=world/fp_f(l+5u)-vec2<f32>(f32(bitcast<i32>(fp_u(l+3u))),f32(bitcast<i32>(fp_u(l+4u))));
+  if(length(p)>8.0*fp_f(l+5u) && all(cell>=vec2<f32>(1.0)) && all(cell<vec2<f32>(n-vec2<i32>(2)))) {
+    let corner=floor(cell); let i=vec2<i32>(corner);
+    let wx=fp_cubic(cell.x-corner.x); let wy=fp_cubic(cell.y-corner.y);
+    var value=vec2<f32>(0.0);
+    for(var y=0;y<4;y++) {
+      var row=vec2<f32>(0.0);
+      for(var x=0;x<4;x++) {
+        let a=fp_u(l)+2u*u32((i.y+y-1)*n.x+i.x+x-1);
+        row+=wx[x]*vec2<f32>(bitcast<f32>(gridOutputs.data[a]),bitcast<f32>(gridOutputs.data[a+1u]));
+      }
+      value+=wy[y]*row;
+    }
+    return fp_pair(value);
+  }
+  return fp_pair(emitter_field(e,length(p),t,carrierTime,f32(term.l)));
+}
 fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
   let cell=fp_affine(world,base+4u).components;
   let n=vec2<f32>(f32(fp_u(base+1u)),f32(fp_u(base+2u)));
@@ -545,11 +595,18 @@ fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
     for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,i+vec2<i32>(x-1,y-1)); }
     value+=wy[y]*row;
   }
+  // Past the runaway bound |x| >= 2^64 (grid-common.wgsl) a grid has no value: it halts once the status read lands.
+  if((bitcast<u32>(value)&0x7f800000u)>=(191u<<23u)) { return fp_unavailable(); }
   return fp_scalar(value);
 }
 `;
 const samplesGrids = (instructions: readonly FieldProgramInstruction[], needed: ReadonlySet<number>) =>
-  instructions.some((instruction, index) => needed.has(index) && instruction.kind === 'grid-sample');
+  instructions.some(
+    (instruction, index) =>
+      needed.has(index) &&
+      (instruction.kind === 'grid-sample' ||
+        (instruction.kind === 'complex' && instruction.family === 'emitter')),
+  );
 
 function prepareFieldEmission(prepared: PreparedFieldProgram) {
   const { program } = prepared;
@@ -640,6 +697,9 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
         gridBytes,
         (descriptor.wordOffset + descriptor.nodes[0] * descriptor.nodes[1]) * 4,
       );
+    } else if (descriptor.kind === 'complex-emitter' && descriptor.lattice) {
+      const { wordOffset, nx, ny } = descriptor.lattice;
+      gridBytes = Math.max(gridBytes, (wordOffset + 2 * nx * ny) * 4);
     }
   }
   const jobBases = program.jobs.map((job) => {
@@ -735,6 +795,9 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
         bases,
         phases,
         inputBases,
+        false,
+        // A grid's medium pass has no `gridOutputs`: emitters evaluate there per point.
+        false,
       );
       return [
         entry.object,

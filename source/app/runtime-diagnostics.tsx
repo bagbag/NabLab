@@ -47,7 +47,7 @@ function passName(label: string): string {
 }
 
 /** What the canvas is configured as. It does not claim the display shows HDR; only a person on one can judge that. */
-export function describeOutput(output: OutputReport): string {
+function describeOutput(output: OutputReport): string {
   const config = `${output.format} · ${output.colorSpace === 'srgb' ? 'sRGB' : 'display-p3'} · ${output.toneMapping} tone mapping`;
   return output.requested === 'sdr'
     ? `Output SDR · ${config}`

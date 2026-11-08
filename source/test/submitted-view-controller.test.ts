@@ -128,7 +128,7 @@ async function setup() {
 test('requested resize is not a confirmed viewport and there is no fallback before the first drawn frame', async () => {
   wire.submit = false;
   const c = await setup();
-  c.resize(wire.raster);
+  c.resizeView(0, wire.raster);
   await settle();
   expect(c.presentedScene(0)).toBeUndefined();
   expect(c.raster.value.width).toBe(0);

@@ -53,7 +53,7 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
 - **Time.** Grids step in their own fixed slices on the one scene clock
   ([scene clock](architecture.md#scene-clock)).
 
-### <a id="grid-foundation"></a>Grid foundation (design fx-zz3lm; fx-0ll steps 1-4 built: grid kind, wave adapter, grid-sample, medium and walls)
+### <a id="grid-foundation"></a>Grid foundation (design fx-zz3lm; fx-0ll steps 1-7 built: grid kind, wave adapter, grid-sample, medium and walls, blow-up halt, resampling, open edges)
 
 The foundation chiefly adds one object kind, one session adapter and one program instruction, plus the
 `grid-input` command and `grid-halted` event, the `gridOutputs` binding, bound program entries and the
@@ -119,7 +119,7 @@ value. There is no registry, plugin or general framework.
   - owed slices, grid time and the halt;
   - one status word and its staging copy.
 
-  Cell count is the extent times n, plus the open-edge band.
+  Cell count is the extent times n, plus the open-edge band; only the extent's nodes are published.
 
 - **Solvers.** Each solver's runtime half is `runtime/grid-solvers/<name>.ts` plus `fields/grid-<name>.wgsl`.
   The record holds only what the GPU needs:
@@ -170,8 +170,14 @@ value. There is no registry, plugin or general framework.
     param works the same way: the stir poke uses it and the step basis reads it, so a drag never changes the
     slice (lead's choice, fx-zz3lm).
   - Owed slices are the adapter's, separate from `Scene.owedSteps`. Each advance adds seconds divided by the
-    slice and takes `takeFixedSteps` whole slices (`runtime/fixed-steps.ts`). A frame's slices go out in
-    submits of about 10⁹ node-slices, so a 2048 grid at Speed 100 stays clear of Windows' 2 s GPU timeout.
+    slice and takes `takeFixedSteps` whole slices (`runtime/fixed-steps.ts`). An edit that changes the slice
+    (time step, Refine) rescales the owed slices so grid time stays scene time plus one new slice (owed may go
+    below 0, and then no slice is taken until scene time catches up), and rescales the wave's second level,
+    u_{n−1} = u_n − (dt'/dt)(u_n − u_{n−1}), so the velocity carries over. The energy carries over only to
+    first order: at 6 cells per wavelength a standing mode's moves by about −10…+20% depending on its phase, a
+    travelling packet's stays within 0.5% (`.scratch/ui-v2/phase-1/fx-0ll/review6-probe/rescale-energy.mjs`).
+    A frame's slices go out in submits of about 10⁹ node-slices, so a 2048 grid at Speed 100 stays clear of
+    Windows' 2 s GPU timeout.
   - Each grid has its own continuous time, which advances only while the grid runs and freezes while it is
     disabled, halted or Painted is shown; Restart sets it to scene time plus one slice (fx-9g3nm). Slice k
     runs at that time t0 + k·slice, and grid sources are driven at it, so they freeze with the grid (lead's
@@ -244,15 +250,20 @@ value. There is no registry, plugin or general framework.
     the source strength: u_tt − c0²∇²u = Re s(t)·δ, so the calibration is unity and 1/(4c0²) belongs to the
     Green's function. `model/emitter.ts` is its CPU twin (signal, timing, A&S H0, steady field, time
     integral).
+  - Each emitter also holds its start (scene seconds; the signal is zero before it) and its Detail (1 to 32,
+    default 16). Detail is a scene part stored on each emitter, as a grid stores its time step, so it saves
+    with the scene (fx-twqg9) and undoes through the producer edit; a Quality preset (fx-399pk) sets it on
+    every emitter (lead's choice, fx-co0xb).
   - Waveforms (fx-co0xb choices): the phase rate ρ adds ρt to the signal's phase, so a carrier runs at
     2π·frequency − ρ and the steady formula stays exact with that carrier; it must stay positive. Burst and
     chirp are (w + i(w/ψ')')·e^(−iψ), the time derivative of a Hann-enveloped (w/ψ')·e^(−iψ), so their mean is
     exactly zero at any cycle count or sweep; a burst lasts its cycles of the carrier, a chirp sweeps linearly
     from the frequency to its end frequency over its duration. The smooth pulse is a Ricker peaking at the
     frequency over 3 periods (ends at 2e-10), the second derivative of a Gaussian times e^(iρ(t − t0)). Bursts
-    and chirps last at most 32 cycles. The shortest emitted wavelength (r_s, Detail) uses the top frequency:
-    the carrier for steady, the top carrier plus 2/length for a Hann envelope, 2.5 × the peak plus |ρ|/2π for
-    a pulse (spectra within about 3% of their peak).
+    and chirps last at most 32 carrier cycles (2πf − ρ), and a pulse's phase turns at most 32 times over its 3
+    periods, which bounds the time integral's samples. The shortest emitted wavelength (r_s, Detail) uses the
+    top frequency: the carrier for steady, the top carrier plus 2/length for a Hann envelope, 2.5 × the peak
+    plus |ρ|/2π for a pulse (spectra within about 3% of their peak).
   - The open-space speed c0 is a constant of the wave model, so the exact view (k = ω/c0) and the grid cannot
     disagree. Scenes slow waves through the index input, for example with a background index. c0 is 0.25 world
     units per scene second: a wave crosses a unit view in 4 s at Speed 1, and a 512 grid comes close to Speed
@@ -337,9 +348,21 @@ value. There is no registry, plugin or general framework.
     absorbing potential for quantum. The band leaves a small reflection, which the oracle's tolerance absorbs.
     Its width is a setting (fx-nfb76) in the longest wavelength on the grid: the emitters' carriers (a chirp's
     lowest) and each drop's wavelength from its width (fx-moouu), or the packet's longest de Broglie
-    wavelength for quantum; default 1.5 until fx-0ll measures reflection against width and the
-    width-to-wavelength factor for drops (2π·width under-sizes it). Drop wavelength comes from the drop-width
-    param.
+    wavelength for quantum. Drop wavelength comes from the drop-width param.
+  - Built for the wave (fx-0ll step 7): Band width is a row param (0.5 to 4, default 1.5) and `gridBandCells`
+    (`model/grid-field.ts`) sizes the band from the row's longest wavelength, so far 8 drop widths (σ) per
+    drop wavelength (`waveDropWavelength`; emitters' carriers join in step 8). The band adds γ = γmax·depth²
+    to the loss, depth 0 at the extent to 1 at the outer nodes, γmax = 25·c0 over the band's width; a
+    face-mirror reflect closes it behind. `grid-sample` reads only the extent and mirrors its last half cell,
+    as reflect does. New wave grids still default to reflect.
+  - Measured (lead's choices, fx-0ll step 7; `.scratch/ui-v2/phase-1/fx-0ll/steps5-7/band-measurements.md`): a
+    carrier at 12 cells per wavelength sends back 9e-6 of its energy at normal incidence from 1.5 wavelengths
+    of band, 1.6e-4 at 30° and 5e-4 at 45° (about 2% in amplitude), against 2e-3 to 7e-3 at 1 wavelength and
+    6e-2 to 9e-2 at 0.5. So 1.5 holds as the default; 2 cuts the worst case to 3e-5 for a third more band
+    cells. The drop factor 8 is the smallest round one at which a drop's echo (about 2e-6) stays below that
+    normal-incidence carrier's; 2π·σ sends back up to 1.4e-5. At the default drop width the band adds 54% to a
+    grid's nodes; at the largest drop width (0.2) a unit extent's band holds 34× its nodes, which is allowed
+    up to the device's limits (about 2.8 GB at size 2048).
   - A band-width change (an emitter, frequency or drop-width edit, or the setting) resizes the cells outside
     the extent and resamples the running state in place as Expand does, never a restart; the new band starts
     at rest.
@@ -349,15 +372,20 @@ value. There is no registry, plugin or general framework.
     Pointer gestures belong to fx-54n and each family's scenes.
 - **Blow-up (fx-igbl).**
   - Each kernel ORs a sticky status word when a value's magnitude reaches 2^64, by a bitcast test on its
-    exponent bits. WGSL does not promise that infinity or NaN survive, and explicit schemes pass through large
-    finite values first, so the finite bound fires earlier and on defined arithmetic. Steps never wait to
-    reject before the swap, because that waits on the GPU (fx-3ol).
+    exponent bits (`grid_runaway` in `fields/grid-common.wgsl`; the wave's step and drop kernels, built in
+    fx-0ll step 5). Valid wave settings cannot blow up (time step below 1, the √a kick, n ≥ 1), so today only
+    a drop of absurd amplitude reaches the bound. WGSL does not promise that infinity or NaN survive, and
+    explicit schemes pass through large finite values first, so the finite bound fires earlier and on defined
+    arithmetic. Steps never wait to reject before the swap, because that waits on the GPU (fx-3ol).
   - After a frame's slices, the adapter copies the word to staging when no read is in flight and maps it
     without waiting, like control reads.
-  - On a nonzero word the adapter stops stepping, and the session emits `grid-halted {id}`. The controller
-    shows a notice that offers Restart.
+  - On a nonzero word the adapter stops stepping (no slices, nothing owed, grid time frozen; drops and the
+    output pass still run), and the session emits `grid-halted {id}`. The controller keeps the halted ids
+    (`haltedGrids`, cleared by Restart, by a scene load and when the grid is removed) and shows a notice per
+    halted grid of the shown branch in the alerts, with Restart (`app/grid-panel.tsx`).
   - A few frames of runaway values before the halt lands are accepted; a sample past the bound reads as no
-    value.
+    value (`fp_grid` in `runtime/field-wgsl.ts`). A status read issued before a Restart cannot halt the fresh
+    state.
 - **Restart** ([Main-page integration contract](architecture.md#main-page-integration-contract): Reset
   restores the baseline, Restart reinitializes the current settings). Restart rebuilds a grid's state from the
   current document (initial inputs and params), so the fx-igbl walk keeps a lowered forcing. It zeroes the
@@ -375,6 +403,13 @@ value. There is no registry, plugin or general framework.
     (fx-qw7zm). A size or extent edit (Refine or Expand, [scene clock](architecture.md#scene-clock)) therefore
     resamples the running state onto the new nodes: bilinear per buffer, with Expand padding at rest. The
     slice is resized.
+  - Built (fx-0ll step 6): one resample pass in the adapter serves Refine, Expand, band changes and frame
+    moves. Each new node takes its own position in the parent frame; inside the old extent (to half a cell
+    past its end nodes, taps beyond them by the edge rule) it is bilinear between the old nodes, elsewhere (a
+    new strip, the band) it starts at rest, and a frame move is an exact whole-cell copy. The second level is
+    rescaled to the new slice (Fixed slices above). Medium buffers are reallocated empty and the next medium
+    pass refills them. The device limits for the new nodes are checked in planning (`checkGridLimits`), so a
+    refused edit leaves the grid running.
   - An edit to an initial input acts at the next restart.
 - **Recipes and scenes.**
   - Saved: the grid object with its bindings, the medium objects (Paint samples included) and the emitters,
@@ -404,7 +439,13 @@ value. There is no registry, plugin or general framework.
   In open space, the steady emitter matches the exact view after settling.
 
 - **Settled points (rulings of 2026-11-08).**
-  - Analytic complex waves stay, renamed Ideal plane wave and Ideal ring wave (no decay) (fx-y92hq).
+  - Analytic complex waves stay, renamed Ideal plane wave and Ideal ring wave (no decay) (fx-y92hq). The
+    editor shows the names; the saved values stay `complex-wave` with `plane` or `radial`.
+  - Open-space scenes (fx-co0xb, `model/field-scenes.ts`): Wi-Fi has a router alone and two routers whose
+    density shows the dead spots; Wave patterns has a pulse, burst and chirp, two slits, a grating, beam
+    steering (eight antennas half a wavelength apart whose phase rates step by 0.25 rad/s) and a Chladni mode
+    (a 3,5 plate mode from eight Ideal plane waves). Without walls a slit is its own coherent emitter, as a
+    slit narrower than the wavelength radiates; slits cut in a wall wait for the wave grid's scenes.
   - Coverage: the wave grid outputs mean-square strength, 2·mean(u²), equal to |A|² under the shared
     calibration, for every waveform, and an instant lock-in amplitude from u and v (two-sample phasor, no time
     constant) at a reference setting picked from the steady emitters, default the strongest; with none the
@@ -426,9 +467,22 @@ value. There is no registry, plugin or general framework.
     uses), handed over per pixel to the steady formula once t − r_eff/c0 exceeds a 2.5-period half-cosine
     switch-on plus 2 periods, without the grid's footprint gain, which the grid divides out (fx-mhwqy). It is
     evaluated on a lattice whose spacing is a tunable Detail of points per shortest emitted wavelength (1 to
-    32, default 16, independent of Grid size, within the analysis lattice's 2 million point budget) and
-    upscaled by a cubic reconstruction that arrives with fx-co0xb (no such path exists yet; the grid's
-    Catmull-Rom lives inside `grid-sample`); below 8 it reads as approximate (fx-raoqd).
+    32, default 16, independent of Grid size, within a fixed 2 million node budget) and upscaled by component
+    Catmull-Rom inside the emitter's own program instruction, as `grid-sample` does, with no new
+    reconstruction kind; below 8 it reads as approximate (fx-raoqd).
+    - Built (fx-co0xb): each emitter's lattice is two words per node in the session's `gridOutputs`, after the
+      grids' published values, filled every command before the field evaluation (`runtime/emitter-lattice.ts`)
+      and read by `fp_emitter` (`runtime/field-wgsl.ts`). It covers the views' span clipped to the front; a
+      steady emitter's lattice is omitted once the whole view is past its hand-over. Points past the hand-over
+      take the steady formula directly. Points outside the lattice, and within 8 lattice spacings of the
+      emitter (half a shortest wavelength at Detail 16, where Catmull-Rom misses the curving centre by about
+      1%), take the time integral directly, as a grid's medium pass does. Lattices share a fixed 2 million
+      node budget of their own in program order, separate from the analysis budget, so lowering the analysis
+      setting never pushes an emitter onto the slower per-point path; one that does not fit evaluates per
+      point. Per-point evaluation alone cost 17 to 72 ms per 4K frame for one pulse, burst or chirp at Detail
+      16 (`.scratch/ui-v2/phase-1/fx-co0xb/per-pixel-cost.log`).
+    - A moving emitter (Motion) evaluates at its current frame, so its whole pattern moves rigidly with it: no
+      retardation and no Doppler.
     - Lattice nodes sit at whole multiples of the spacing in world coordinates.
     - Detail also sets the time integral's samples: Detail midpoint samples per shortest emitted period of the
       signal window the integral covers. That window is at most the signal's length, and for a steady emitter
@@ -436,7 +490,9 @@ value. There is no registry, plugin or general framework.
       (`.scratch/ui-v2/phase-1/r25/research/quad.mjs`: 48 for a 3-cycle burst, 128 for 10 cycles, 32 for a
       steady emitter before the hand-over). Near the emitter it falls short: at r = 0.5 a 10-cycle burst needs
       192 against 160, so the time error there is likely a little above 1e-3 (not measured), still invisible.
-      fx-co0xb measures the time error at Detail 8 to 16, since the approximate label starts only below 8.
+      Measured (fx-co0xb, `source/test/emitter.test.ts`, worst over the signal against a converged integral,
+      at 2 and 8 shortest wavelengths): burst 1.1e-3 at Detail 8 and 3.4e-4 at 16, chirp 2e-4 and 5e-5, Ricker
+      pulse 4e-10 and 1e-10.
 
 ## Ratified parallel checkpoint
 

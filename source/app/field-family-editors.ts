@@ -6,7 +6,10 @@ import {
   normalizeOrbitalProducer,
   orbitalNormalizationStatus,
   type Axes3,
+  approximateEmitterDetail,
+  validateEmitterProducer,
   type ComplexProducer,
+  type EmitterProducer,
   type OrbitalProducer,
   type OrbitalSlice,
   type OrbitalTerm,
@@ -543,7 +546,7 @@ function WaveControls({
   return h(
     'fieldset',
     {},
-    h('legend', {}, 'Analytic complex wave'),
+    h('legend', {}, 'Ideal wave (no decay)'),
     h(
       'div',
       { class: 'ffe-grid' },
@@ -552,8 +555,8 @@ function WaveControls({
         value: producer.geometry,
         disabled,
         choices: [
-          { value: 'plane', label: 'Plane' },
-          { value: 'radial', label: 'Radial' },
+          { value: 'plane', label: 'Ideal plane wave' },
+          { value: 'radial', label: 'Ideal ring wave' },
         ],
         change: (geometry) => emit({ ...producer, geometry: geometry as typeof producer.geometry }),
       }),
@@ -586,6 +589,111 @@ function WaveControls({
   );
 }
 
+const emitterWaveforms: Readonly<Record<EmitterProducer['waveform']['kind'], EmitterProducer['waveform']>> = {
+  steady: { kind: 'steady' },
+  pulse: { kind: 'pulse' },
+  burst: { kind: 'burst', cycles: 3 },
+  chirp: { kind: 'chirp', endFrequency: 2, duration: 4 },
+};
+const admitsEmitter = (producer: EmitterProducer): boolean => {
+  try {
+    validateEmitterProducer(producer);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+function EmitterControls({
+  producer,
+  target,
+  onEdit,
+  disabled,
+}: {
+  producer: EmitterProducer;
+  target: string;
+  onEdit: ComplexFieldEditorProps['onEdit'];
+  disabled: boolean;
+}) {
+  const emit = (next: EmitterProducer) =>
+    onEdit({ kind: 'replace-complex-producer', target, producer: next });
+  // A field takes a value only when the whole emitter stays admissible (a chirp's length, a reversed carrier).
+  const field = (label: string, value: number, patch: (value: number) => EmitterProducer, integer = false) =>
+    h(NumberInput, {
+      label,
+      value,
+      integer,
+      disabled,
+      valid: (next) => admitsEmitter(patch(next)),
+      change: (next) => emit(patch(next)),
+    });
+  const { waveform } = producer;
+  return h(
+    'fieldset',
+    {},
+    h('legend', {}, 'Emitter'),
+    h(
+      'div',
+      { class: 'ffe-grid' },
+      h(Select, {
+        label: 'Waveform',
+        value: waveform.kind,
+        disabled,
+        choices: [
+          { value: 'steady', label: 'Steady' },
+          { value: 'pulse', label: 'Smooth pulse' },
+          { value: 'burst', label: 'Burst' },
+          { value: 'chirp', label: 'Chirp' },
+        ],
+        change: (kind) => {
+          const next = {
+            ...producer,
+            waveform: emitterWaveforms[kind as EmitterProducer['waveform']['kind']],
+          };
+          emit(admitsEmitter(next) ? next : { ...next, phaseRate: 0 });
+        },
+      }),
+      field('Frequency cycles per scene second', producer.frequency, (frequency) => ({
+        ...producer,
+        frequency,
+      })),
+      waveform.kind === 'burst' &&
+        field(
+          'Burst cycles',
+          waveform.cycles,
+          (cycles) => ({ ...producer, waveform: { ...waveform, cycles } }),
+          true,
+        ),
+      waveform.kind === 'chirp' &&
+        field('Chirp end frequency', waveform.endFrequency, (endFrequency) => ({
+          ...producer,
+          waveform: { ...waveform, endFrequency },
+        })),
+      waveform.kind === 'chirp' &&
+        field('Chirp duration scene seconds', waveform.duration, (duration) => ({
+          ...producer,
+          waveform: { ...waveform, duration },
+        })),
+      field('Amplitude real', producer.amplitude[0], (real) => ({
+        ...producer,
+        amplitude: [real, producer.amplitude[1]],
+      })),
+      field('Amplitude imaginary', producer.amplitude[1], (imaginary) => ({
+        ...producer,
+        amplitude: [producer.amplitude[0], imaginary],
+      })),
+      field('Phase rate radians per scene second', producer.phaseRate, (phaseRate) => ({
+        ...producer,
+        phaseRate,
+      })),
+      field('Start scene second', producer.start, (start) => ({ ...producer, start })),
+      field('Detail', producer.detail, (detail) => ({ ...producer, detail }), true),
+      producer.detail < approximateEmitterDetail &&
+        h('p', { class: 'ffe-status', 'aria-label': 'Emitter detail note' }, 'Approximate below Detail 8'),
+    ),
+  );
+}
+
 export function ComplexFieldEditor({ selected, onEdit, disabled = false }: ComplexFieldEditorProps) {
   const producer = selected.producer;
   return h(
@@ -593,6 +701,8 @@ export function ComplexFieldEditor({ selected, onEdit, disabled = false }: Compl
     { class: 'field-family-editors', 'aria-label': 'Complex producer editor' },
     producer.kind === 'orbital'
       ? h(OrbitalControls, { producer, target: selected.target, onEdit, disabled })
-      : h(WaveControls, { producer, target: selected.target, onEdit, disabled }),
+      : producer.kind === 'emitter'
+        ? h(EmitterControls, { producer, target: selected.target, onEdit, disabled })
+        : h(WaveControls, { producer, target: selected.target, onEdit, disabled }),
   );
 }

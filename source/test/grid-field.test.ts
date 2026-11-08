@@ -106,8 +106,8 @@ test('a grid only moves, and its settings stay in the row ranges', () => {
   rejects(wave({}, { motion: { mode: 'drift' } }), /Still motion/);
   rejects(wave({ size: 4096 }), /Grid size/);
   rejects(wave({ timeStep: 1 }), /time step/);
-  rejects(wave({ edges: 'open' }), /reflect or wrap/);
-  rejects(wave({ params: {} }), /params requires exactly dropWidth/);
+  rejects(wave({ params: {} }), /params requires exactly dropWidth, bandWidth/);
+  rejects(wave({ params: { dropWidth: 0.01, bandWidth: 0.1 } }), /Band width/);
   rejects(wave({ inputs: { mass: { object: 'wall', mapping: {} } } }), /no 'mass' input/);
   rejects(wave({ inputs: { walls: { object: 'wall', mapping: {} } } }), /mapping requires exactly level/);
   rejects(bound('missing'), /binds no usable object/);

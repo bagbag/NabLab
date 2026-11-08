@@ -1,6 +1,6 @@
 import { defaultAutoTimes } from '../auto-threshold';
 import type { CompositionFrame, CompositionMotion } from '../composition';
-import type { ComplexProducer, Vec3 } from './complex-field';
+import { copyEmitterProducer, type ComplexProducer, type Vec3 } from './complex-field';
 import type { FieldDocument, FieldObjectDefinition, FieldAggregate } from './field-document';
 import { fieldRefKey, type FieldRef, type FieldSelection } from './field-output';
 import {
@@ -88,6 +88,9 @@ function copyComplex(producer: ComplexProducer): ComplexProducer {
       wavenumber: producer.wavenumber,
       angularFrequency: producer.angularFrequency,
     };
+  }
+  if (producer.kind === 'emitter') {
+    return copyEmitterProducer(producer);
   }
   return {
     kind: producer.kind,
