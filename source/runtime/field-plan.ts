@@ -10,11 +10,14 @@ import { vectorVelocityKernels, type VectorVelocityKernel } from '../fields/vect
 import type { ComplexProducer } from '../model/complex-field';
 import {
   fieldOutputUnits,
+  nativeSelection as nodeNativeSelection,
   type ExperimentReferences,
   type FieldDocument,
   type FieldObjectDefinition,
+  type GridFieldObject,
 } from '../model/field-document';
 import type { FieldRef, ScalarUnit, AmplitudeUnit } from '../model/field-output';
+import { gridCellTransform, gridLattice, gridSolverRows, type GridEdges } from '../model/grid-field';
 import type { Lattice } from '../model/lattice';
 import type { SpatialRuntimeState } from './spatial-state';
 import { spatialWorldFrames } from './spatial-state';
@@ -78,6 +81,15 @@ export type IncoherentReducerInstruction = InstructionBase &
     kind: 'incoherent-density-reducer';
     operands: readonly OrderedOperand[];
   }>;
+/** Reads a Living grid's published value from `gridOutputs`, reconstructed by component Catmull-Rom. */
+export type GridSampleInstruction = InstructionBase &
+  Readonly<{
+    kind: 'grid-sample';
+    /** The grid output it reads; only `value` is built, so ids stay one instruction per object. */
+    selection: FieldSelectionShape;
+    /** The bound input of the solver's mask role, evaluated per pixel; empty when unbound or disabled. */
+    operands: readonly OrderedOperand[];
+  }>;
 export type TypedZeroInstruction = InstructionBase &
   Readonly<{
     kind: 'typed-zero';
@@ -93,6 +105,7 @@ export type FieldProgramInstruction =
   | ScalarReducerInstruction
   | CoherentReducerInstruction
   | IncoherentReducerInstruction
+  | GridSampleInstruction
   | TypedZeroInstruction;
 
 export type FieldProgramRoot = Readonly<{
@@ -124,6 +137,15 @@ export type FieldProgramJob = Readonly<{
   invocationOffset: number;
   invocationCount: number;
 }>;
+/**
+ * An object a running grid's medium role binds, evaluated at the grid's nodes by its medium pass; never a root, so it
+ * adds no lattice job, published output or Auto frame. One entry per object, however many roles bind it.
+ */
+export type FieldProgramBoundEntry = Readonly<{
+  object: string;
+  instruction: number;
+  closure: readonly number[];
+}>;
 export type OrderedFieldProgram = Readonly<{
   branch: FieldProgramBranch;
   instructions: readonly FieldProgramInstruction[];
@@ -132,7 +154,12 @@ export type OrderedFieldProgram = Readonly<{
   /** Requested scalar/complex projections map to roots; no duplicate projected-output storage. */
   requests: readonly FieldProgramRequest[];
   jobs: readonly FieldProgramJob[];
-  /** Inspection summary only: exactly the union of job closures. The generator executes job closures individually. */
+  /** Every enabled grid's bound medium inputs in the active Living branch. */
+  bound: readonly FieldProgramBoundEntry[];
+  /**
+   * Exactly the union of job and bound closures: which instructions are packed and which custom sources run. The
+   * generator executes each closure individually.
+   */
   closure: readonly number[];
 }>;
 
@@ -206,6 +233,20 @@ export type FieldNumericDescriptor =
       id: string;
       kind: 'coherent-amplitude-reducer' | 'incoherent-density-reducer';
       frame: CompositionFrame;
+    }>
+  | Readonly<{
+      instruction: number;
+      id: string;
+      kind: 'grid-sample';
+      frame: CompositionFrame;
+      /** Word offset of the grid's published value in `gridOutputs`. */
+      wordOffset: number;
+      nodes: readonly [number, number];
+      edges: GridEdges;
+      /** World position to cell coordinates, as `gridCellTransform` gives it. */
+      toCell: readonly number[];
+      /** The mask role's level, which its margin is measured from; 0 without a mask operand. */
+      maskLevel: number;
     }>
   | Readonly<{ instruction: number; id: string; kind: 'typed-zero' }>;
 
@@ -517,7 +558,67 @@ export function createOrderedFieldProgram(
     const info = nativeInfo(node);
     return push({ id: node.id, kind: 'typed-zero', nativeSelection: info.selection, output: info.output });
   };
-  const emit = (node: FieldObjectDefinition, ancestorEnabled = true): number | undefined => {
+  const sampling = new Set<string>();
+  /**
+   * A grid role's bound input, undefined when unbound or disabled. Every role obeys the rules of Medium and initial
+   * inputs (field-experiments.md#grid-foundation): the document refuses a binding outside the grid's branch, and this
+   * refuses an enabled grid's output in its closure (its own would be a same-time cycle, another's a frame old).
+   */
+  const emitInput = (node: GridFieldObject, role: string): number | undefined => {
+    const input = node.grid.inputs[role];
+    if (!input) {
+      return undefined;
+    }
+    const target = admittedFieldDocument.get(input.object)!;
+    if (sampling.has(node.id)) {
+      throw Error(`Grid '${node.id}' ${role} input depends on the grid's own output`);
+    }
+    sampling.add(node.id);
+    const at = enabled.get(target.id) ? emit(target) : undefined;
+    sampling.delete(node.id);
+    const closure = at === undefined ? [] : instructionClosure(at, instructions);
+    if (closure.some((i) => instructions[i].id === node.id)) {
+      throw Error(`Grid '${node.id}' ${role} input depends on the grid's own output`);
+    }
+    if (closure.some((i) => instructions[i].kind === 'grid-sample')) {
+      throw Error(`Grid '${node.id}' ${role} input depends on a grid's output`);
+    }
+    return at;
+  };
+  /** Bound medium entries by object id. */
+  const bound = new Map<string, number>();
+  /** A grid's output read where `selection` asks; until step 8 of fx-0ll only its value is published. */
+  const emitGrid = (node: GridFieldObject, selection: FieldSelectionShape): number => {
+    if (selection.output !== 'value') {
+      throw Error(`Grid '${node.id}' publishes no ${selection.output} output yet`);
+    }
+    const existing = instructionById.get(node.id);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const role = gridSolverRows[node.grid.solver].mask,
+      mask = role === undefined ? undefined : emitInput(node, role);
+    const operands: OrderedOperand[] = [];
+    if (mask !== undefined) {
+      operands.push({
+        instruction: mask,
+        selection: { kind: 'scalar', output: 'value' },
+        selectedOutput: instructions[mask].output,
+      });
+    }
+    return push({
+      id: node.id,
+      kind: 'grid-sample',
+      selection: { kind: 'scalar', output: 'value' },
+      operands,
+      output: nativeInfo(node).output,
+    });
+  };
+  const emit = (
+    node: FieldObjectDefinition,
+    ancestorEnabled = true,
+    selected?: FieldSelectionShape,
+  ): number | undefined => {
     if (!ancestorEnabled || !node.enabled) {
       return undefined;
     }
@@ -573,6 +674,9 @@ export function createOrderedFieldProgram(
         output: nativeInfo(node).output,
       });
     }
+    if (node.kind === 'grid') {
+      return emitGrid(node, selected ?? nativeSelectionForNode(node)!);
+    }
 
     const aggregate = node.aggregate;
     const operands: OrderedOperand[] = [];
@@ -580,7 +684,12 @@ export function createOrderedFieldProgram(
       const child = node.children[childIndex];
       let childInstruction: number | undefined;
       if (child.enabled) {
-        childInstruction = emit(child, ancestorEnabled && node.enabled);
+        const chosen = aggregate?.childOutputs?.[child.id];
+        childInstruction = emit(
+          child,
+          ancestorEnabled && node.enabled,
+          chosen && toSelectionShape({ ...chosen, object: child.id } as FieldRef).shape,
+        );
       } else if (aggregate?.kind === 'scalar' && aggregate.method === 'subtract' && childIndex === 0) {
         childInstruction = typedZero(child);
       }
@@ -622,21 +731,35 @@ export function createOrderedFieldProgram(
     }
     if (node.kind === 'group' && node.aggregate === null) {
       node.children.forEach((child) => emitTree(child, true));
-    } else {
+    } else if (node.kind !== 'grid') {
+      // A grid steps in its session adapter; only a request or an operand reads it.
       emit(node, true);
     }
   };
   emitTree(branch, document.root.enabled);
-  const getOrEmitZero = (id: string): number => {
-    const existing = instructionById.get(id);
-    if (existing !== undefined) {
-      return existing;
+  if (active === 'living') {
+    // While a grid runs, its medium pass evaluates each bound role at its nodes, wherever the grid sits.
+    for (const node of admittedFieldDocument.values()) {
+      if (node.kind === 'grid' && enabled.get(node.id)) {
+        for (const role of gridSolverRows[node.grid.solver].roles) {
+          const at = emitInput(node, role.key);
+          if (at !== undefined) {
+            bound.set(instructions[at].id, at);
+          }
+        }
+      }
     }
+  }
+  const getOrEmitZero = (id: string, selection: FieldSelectionShape): number => {
     const node = admittedFieldDocument.get(id);
     if (!node) {
       throw Error(`Requested field '${id}' is not admitted`);
     }
-    return typedZero(node);
+    if (node.kind === 'grid' && enabled.get(id)) {
+      // An enabled grid is never a typed zero; a request reads the output it names.
+      return emitGrid(node, selection);
+    }
+    return instructionById.get(id) ?? typedZero(node);
   };
 
   const roots: FieldProgramRoot[] = [],
@@ -644,7 +767,7 @@ export function createOrderedFieldProgram(
     rootByKey = new Map<string, number>();
   let outputOffset = 0;
   for (const item of requested) {
-    const instruction = getOrEmitZero(item.object),
+    const instruction = getOrEmitZero(item.object, item.selection),
       native = instructions[instruction];
     const selection = nativeSelection(native),
       output = native.output;
@@ -691,7 +814,16 @@ export function createOrderedFieldProgram(
       throw Error('Field program invocation span exceeds safe integer range');
     }
   }
-  const closure = [...new Set(jobs.flatMap((job) => job.closure))].toSorted((a, b) => a - b);
+  const boundEntries = [...bound].map(([object, instruction]) =>
+    Object.freeze({
+      object,
+      instruction,
+      closure: Object.freeze(instructionClosure(instruction, instructions)),
+    }),
+  );
+  const closure = [...new Set([...jobs, ...boundEntries].flatMap((entry) => entry.closure))].toSorted(
+    (a, b) => a - b,
+  );
   const result: OrderedFieldProgram = Object.freeze({
     branch: active,
     instructions: Object.freeze(instructions),
@@ -714,6 +846,7 @@ export function createOrderedFieldProgram(
         }),
       ),
     ),
+    bound: Object.freeze(boundEntries),
     closure: Object.freeze(closure),
   });
   validateOrderedFieldProgram(result, admittedFieldDocument);
@@ -775,6 +908,9 @@ function sameOutput(a: FieldInstructionOutput, b: FieldInstructionOutput): boole
 function nativeSelection(instruction: FieldProgramInstruction): FieldSelectionShape {
   if (instruction.kind === 'typed-zero') {
     return instruction.nativeSelection;
+  }
+  if (instruction.kind === 'grid-sample') {
+    return instruction.selection;
   }
   if (
     instruction.kind === 'native-scalar' ||
@@ -935,25 +1071,10 @@ function toSelectionShape(ref: FieldRef): Readonly<{ shape: FieldSelectionShape;
   return { shape: { kind: 'complex', output: 'amplitude' } };
 }
 function nativeSelectionForNode(node: FieldObjectDefinition): FieldSelectionShape | undefined {
-  if (node.kind === 'field') {
-    return { kind: 'scalar', output: 'value' };
+  if (node.kind === 'group' && node.aggregate === null) {
+    return undefined;
   }
-  if (node.kind === 'vector-field') {
-    return { kind: 'vector', output: 'velocity', meaning: 'velocity' };
-  }
-  if (node.kind === 'complex-field') {
-    return { kind: 'complex', output: 'amplitude' };
-  }
-  if (node.aggregate?.kind === 'scalar') {
-    return { kind: 'scalar', output: 'value' };
-  }
-  if (node.aggregate?.kind === 'coherent-amplitude') {
-    return { kind: 'complex', output: 'amplitude' };
-  }
-  if (node.aggregate?.kind === 'incoherent-density') {
-    return { kind: 'scalar', output: 'density' };
-  }
-  return undefined;
+  return toSelectionShape({ ...nodeNativeSelection(node), object: node.id } as FieldRef).shape;
 }
 function selectionKind(selection: FieldSelectionShape): FieldNativeKind {
   return selection.kind === 'vector' ? 'vector' : selection.kind === 'complex' ? 'complex' : 'scalar';
@@ -1196,6 +1317,21 @@ export function validateOrderedFieldProgram(
           output.units === 'a0^-3' ? 'a0^-3/2' : 'dimensionless',
         );
         break;
+      case 'grid-sample':
+        if (
+          !validSelection(instruction.selection) ||
+          instruction.selection.kind !== 'scalar' ||
+          instruction.selection.output !== 'value' ||
+          output.nativeKind !== 'scalar' ||
+          !Array.isArray(instruction.operands) ||
+          instruction.operands.length > 1
+        ) {
+          throw Error(`Invalid grid sample '${instruction.id}'`);
+        }
+        for (const operand of instruction.operands) {
+          validateOperands(instruction, index, instructions, 'scalar', operand.selectedOutput.units);
+        }
+        break;
       case 'typed-zero':
         if (
           !validSelection(instruction.nativeSelection) ||
@@ -1291,7 +1427,7 @@ export function validateOrderedFieldProgram(
   }
 
   let invocationOffset = 0;
-  const jobUnion = new Set<number>(),
+  const closureUnion = new Set<number>(),
     rootsWithJobs = new Set<number>();
   for (let i = 0; i < program.jobs.length; i++) {
     const rawJob: unknown = program.jobs[i];
@@ -1310,7 +1446,7 @@ export function validateOrderedFieldProgram(
     if (closure.size === 0) {
       throw Error(`Field job ${i} has no closure`);
     }
-    closure.forEach((index) => jobUnion.add(index));
+    closure.forEach((index) => closureUnion.add(index));
     if (!Number.isInteger(job.nativeRoot) || job.nativeRoot < 0 || job.nativeRoot >= program.roots.length) {
       throw Error(`Invalid job root ${i}`);
     }
@@ -1331,13 +1467,39 @@ export function validateOrderedFieldProgram(
   if (rootsWithJobs.size !== program.roots.length) {
     throw Error('Each native root requires exactly one output job');
   }
+  if (!Array.isArray(program.bound)) {
+    throw Error('Malformed ordered field program');
+  }
+  const boundObjects = new Set<string>();
+  for (const rawEntry of program.bound as readonly unknown[]) {
+    if (!isRecord(rawEntry)) {
+      throw Error('Invalid bound program entry');
+    }
+    const entry = rawEntry as unknown as FieldProgramBoundEntry;
+    if (
+      typeof entry.object !== 'string' ||
+      !Number.isInteger(entry.instruction) ||
+      entry.instruction < 0 ||
+      entry.instruction >= instructions.length ||
+      instructions[entry.instruction].id !== entry.object ||
+      boundObjects.has(entry.object)
+    ) {
+      throw Error('Invalid bound program entry');
+    }
+    boundObjects.add(entry.object);
+    const closure = validateIndexList(entry.closure, instructions, [entry.instruction]);
+    if ([...closure].some((index) => instructions[index].kind === 'grid-sample')) {
+      throw Error(`Bound entry '${entry.object}' depends on a grid's output`);
+    }
+    closure.forEach((index) => closureUnion.add(index));
+  }
   const globalClosure = new Set(program.closure);
   if (
     globalClosure.size !== program.closure.length ||
-    globalClosure.size !== jobUnion.size ||
-    [...globalClosure].some((index) => !jobUnion.has(index))
+    globalClosure.size !== closureUnion.size ||
+    [...globalClosure].some((index) => !closureUnion.has(index))
   ) {
-    throw Error('Program closure must equal the union of job closures');
+    throw Error('Program closure must equal the union of job and bound closures');
   }
 
   if (admittedFieldDocument) {
@@ -1375,6 +1537,9 @@ function validateAdmission(
           node.producer.code !== instruction.customCode))
     ) {
       throw Error(`Resident input mismatch for '${instruction.id}'`);
+    }
+    if (instruction.kind === 'grid-sample' && node.kind !== 'grid') {
+      throw Error(`Grid sample on '${instruction.id}', which is not a grid`);
     }
     if (
       instruction.kind === 'vector' &&
@@ -1416,12 +1581,16 @@ function validateAdmission(
   }
 }
 
-/** Resolves shared poses and runtime input offsets without reading/copying resident sample arrays. */
+/**
+ * Resolves shared poses and runtime input offsets without reading/copying resident sample arrays. `gridOutputs` holds
+ * each Living grid's word offset in the session's published grid values.
+ */
 export function prepareFieldProgram(
   program: OrderedFieldProgram,
   document: FieldDocument,
   state: SpatialRuntimeState,
   residentInputs: readonly ResidentInputBinding[],
+  gridOutputs: ReadonlyMap<string, number> = new Map(),
 ): PreparedFieldProgram {
   if (!Number.isFinite(state.time) || state.time < 0) {
     throw Error('Spatial state time must be finite and nonnegative');
@@ -1446,7 +1615,7 @@ export function prepareFieldProgram(
     validateCompositionFrame(frame);
     return { ...frame };
   };
-  const usedInstructions = new Set(program.jobs.flatMap((job) => job.closure));
+  const usedInstructions = new Set(program.closure);
   const descriptors: FieldNumericDescriptor[] = [];
   for (let instructionIndex = 0; instructionIndex < program.instructions.length; instructionIndex++) {
     if (!usedInstructions.has(instructionIndex)) {
@@ -1462,7 +1631,29 @@ export function prepareFieldProgram(
       continue;
     }
     const frame = frameFor(instruction.id);
-    if (instruction.kind === 'native-scalar' && node.kind === 'field' && node.producer.kind === 'influence') {
+    if (instruction.kind === 'grid-sample' && node.kind === 'grid') {
+      const wordOffset = gridOutputs.get(node.id),
+        lattice = gridLattice(node.grid, node.frame);
+      if (wordOffset === undefined) {
+        throw Error(`Grid '${node.id}' has no published value`);
+      }
+      const role = gridSolverRows[node.grid.solver].mask;
+      descriptors.push({
+        instruction: instructionIndex,
+        id: instruction.id,
+        kind: 'grid-sample',
+        frame,
+        wordOffset,
+        nodes: [lattice.nx, lattice.ny],
+        edges: node.grid.edges,
+        toCell: gridCellTransform(node, frame),
+        maskLevel: instruction.operands.length ? node.grid.inputs[role!]!.mapping.level : 0,
+      });
+    } else if (
+      instruction.kind === 'native-scalar' &&
+      node.kind === 'field' &&
+      node.producer.kind === 'influence'
+    ) {
       descriptors.push({
         instruction: instructionIndex,
         id: instruction.id,

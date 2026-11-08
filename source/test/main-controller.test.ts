@@ -1,16 +1,26 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
+import { createLook } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
 import { decodeExplorerRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { remixFieldDocument } from '../model/field-remix';
+import { sceneLookReference } from '../model/field-scenes';
 import {
-  defaultScalarOutputPolicy,
-  requestedAnalysisSamples,
+  activeView,
+  defaultViewBinding,
+  scalarChannelKey,
   validateMainWorkspaceBindings,
+  viewGridKey,
+  withAddedView,
+  withViewLookChanges,
+  viewSamples,
   type MainWorkspace,
+  type ModeWorkspace,
+  type ScalarPolicy,
+  type WorkspaceView,
 } from '../model/field-workspace';
 import { squareLattice } from '../model/lattice';
 import type { ViewRaster } from '../model/view-transform';
@@ -80,34 +90,37 @@ const boundary = vi.hoisted(() => ({
   drawErrors: [] as FieldFrame['drawErrors'],
 }));
 
+/** One output per (grid, ref) the active mode's views show: probes and the inspected cell sit on those views. */
 function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
-  const output = workspace.modes[workspace.experiments.active].primary.output;
-  const inspected = workspace.modes[workspace.experiments.active].inspectedCell?.output;
-  const requested = [
-    output,
-    ...(inspected ? [inspected] : []),
-    ...(workspace.probes.point ? [workspace.probes.point.output] : []),
-    ...(workspace.probes.line ? [workspace.probes.line.output] : []),
-  ].filter(
-    (ref, index, refs) => refs.findIndex((other) => fieldRefKey(ref) === fieldRefKey(other)) === index,
-  );
-  const samples = requestedAnalysisSamples(workspace);
+  const shown = workspace.modes[workspace.experiments.active].views.map((view) => ({
+    grid: viewGridKey(workspace, view),
+    ref: view.binding.output,
+    samples: viewSamples(workspace, view),
+  }));
   const histogram = new Uint32Array(256);
   histogram[0] = 20;
   histogram[128] = 10;
   histogram[255] = 1;
-  return requested.map((output): FieldSessionOutput => ({
-    descriptor: {
-      ref: output,
-      units: 'dimensionless',
-      evaluation: 'analytic',
-      lattice: { id: samples, h: 1 / (samples - 1) },
-      reconstruction: { kind: 'component-bilinear', components: 1 },
-      outside: 'unavailable',
-      validity: 'finite',
-    },
-    appearanceAvailability: { sourceColors: null, wavePhase: null },
-  }));
+  return shown
+    .filter(
+      (item, index) =>
+        shown.findIndex(
+          (other) => other.grid === item.grid && fieldRefKey(other.ref) === fieldRefKey(item.ref),
+        ) === index,
+    )
+    .map(({ grid, ref, samples }): FieldSessionOutput => ({
+      grid,
+      descriptor: {
+        ref,
+        units: 'dimensionless',
+        evaluation: 'analytic',
+        lattice: { id: samples, h: 1 / (samples - 1) },
+        reconstruction: { kind: 'component-bilinear', components: 1 },
+        outside: 'unavailable',
+        validity: 'finite',
+      },
+      appearanceAvailability: { sourceColors: null, wavePhase: null },
+    }));
 }
 function committed(): FieldSessionCommit {
   return {
@@ -131,12 +144,12 @@ function frame(): FieldFrame {
     views: boundary.raster
       ? [
           {
-            surface: 'primary' as const,
+            surface: 0,
             revision: boundary.rasterRevision,
             raster: boundary.raster,
             camera: boundary.workspace!.camera,
             generation: { session: 1, document: 1, update: boundary.update },
-            output: boundary.workspace!.modes[boundary.workspace!.experiments.active].primary.output,
+            output: boundary.workspace!.modes[boundary.workspace!.experiments.active].views[0].binding.output,
           },
         ]
       : [],
@@ -235,19 +248,17 @@ vi.mock('../runtime/field-session', () => ({
         index,
         workspace.experiments,
         workspace.experiments.active,
-        [
-          {
-            ref: workspace.modes[workspace.experiments.active].primary.output,
-            lattice: squareLattice(requestedAnalysisSamples(workspace)),
-          },
-        ],
+        workspace.modes[workspace.experiments.active].views.map((view) => ({
+          ref: view.binding.output,
+          lattice: squareLattice(viewSamples(workspace, view)),
+        })),
       );
       boundary.document = candidate.document;
       boundary.workspace = workspace;
       boundary.needsDraw = true;
       return committed();
     }
-    resizeView(_surface: string, raster: ViewRaster) {
+    resizeView(_surface: number, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;
       boundary.needsDraw = true;
@@ -280,11 +291,13 @@ vi.mock('../runtime/field-session', () => ({
         descriptor: output.descriptor,
       };
       if (spec.kind === 'cell') {
-        const policy = boundary.workspace!.scalarPolicies.find(
-          (entry) => fieldRefKey(entry.output) === fieldRefKey(spec.output),
-        );
+        const shown = activeView(boundary.workspace!, spec.view)!.binding;
         const threshold =
-          spec.thresholdPolicy.kind === 'explicit' ? spec.thresholdPolicy.threshold : policy!.threshold;
+          spec.thresholdPolicy.kind === 'explicit'
+            ? spec.thresholdPolicy.threshold
+            : shown.kind === 'scalar'
+              ? shown.policy.threshold
+              : 0;
         boundary.inspections++;
         await boundary.holdInspection;
         return {
@@ -375,16 +388,44 @@ beforeEach(() => {
   boundary.editSpatialTargets.length = 0;
 });
 afterEach(() => controller?.dispose());
+/** Every scalar view's policy through `edit`. */
+function withPolicies(mode: ModeWorkspace, edit: (policy: ScalarPolicy) => ScalarPolicy): ModeWorkspace {
+  return {
+    ...mode,
+    views: mode.views.map((view) =>
+      view.binding.kind === 'scalar'
+        ? { ...view, binding: { ...view.binding, policy: edit(view.binding.policy) } }
+        : view,
+    ),
+  };
+}
+/** The mode with its first view's Look edited. */
+function withLookOfA(mode: ModeWorkspace, edit: (look: WorkspaceView['look']) => WorkspaceView['look']) {
+  const [first, ...rest] = mode.views;
+  return { ...mode, views: [{ ...first, look: edit(first.look) }, ...rest] };
+}
+const withValuesShown = (mode: ModeWorkspace, values: boolean): ModeWorkspace =>
+  withLookOfA(mode, (look) => ({ ...look, overlays: { ...look.overlays, values } }));
+/** The mode with view A showing `output` at the default policy. */
+function withShownOutput<M extends ModeWorkspace>(mode: M, output: FieldRef): M {
+  const [first, ...rest] = mode.views;
+  return { ...mode, views: [{ ...first, binding: defaultViewBinding(output) }, ...rest] };
+}
+/** View A's labels. */
+const labelsOfA = () => controller!.valueLabels.value.get(0) ?? [];
 async function setup(automatic = false) {
   const initial = initialMainRecipe();
   initial.workspace = {
     ...initial.workspace,
     playback: { playing: false, speed: 1 },
-    scalarPolicies: initial.workspace.scalarPolicies.map((policy) => ({
-      ...policy,
-      rangeMode: automatic ? 'auto' : 'manual',
-      autoThreshold: automatic,
-    })),
+    modes: {
+      ...initial.workspace.modes,
+      living: withPolicies(initial.workspace.modes.living, (policy) => ({
+        ...policy,
+        rangeMode: automatic ? 'auto' : 'manual',
+        autoThreshold: automatic,
+      })),
+    },
   };
   controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
   await controller.ready;
@@ -397,23 +438,25 @@ const idle = settle;
 async function tick(now: number) {
   await controller!.frame(now);
 }
-function primaryScalarOutput(controller: MainController): FieldRef<ScalarSelection> {
-  const primary = controller.workspace.value.modes[controller.workspace.value.experiments.active].primary;
-  if (primary.kind !== 'scalar') {
-    throw Error('Expected a scalar primary output in this policy test');
-  }
-  return primary.output;
+/** The active mode's scalar channel of a view. */
+function channelOf(controller: MainController, view: number): string {
+  const workspace = controller.workspace.value;
+  return scalarChannelKey(workspace.experiments.active, view, activeView(workspace, view)!.binding.output);
 }
+/** A GPU scalar-controls observation for a view; its lattice is the one published for the view's grid. */
 function scalarControls(
-  output: FieldRef,
+  view: number,
   revision: number,
   policyRevision: number,
   effective = { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 },
   generation = controller!.committed.value!.generation,
   capturedLatticeId?: number,
 ) {
+  const workspace = controller!.workspace.value,
+    output = activeView(workspace, view)!.binding.output as FieldRef<ScalarSelection>,
+    grid = viewGridKey(workspace, activeView(workspace, view)!);
   const descriptor = controller!.committed.value!.outputs.find(
-      ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
+      (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
     )?.descriptor,
     latticeId = capturedLatticeId ?? descriptor?.lattice.id;
   if (latticeId === undefined) {
@@ -421,9 +464,10 @@ function scalarControls(
   }
   const observation: FieldGpuScalarFrameObservation = {
     identity: {
+      channel: channelOf(controller!, view),
       generation,
       time: generation.update / 60,
-      output: output as FieldRef<ScalarSelection>,
+      output,
       latticeId,
       policyRevision,
     },
@@ -669,7 +713,7 @@ test('a stalled frame slips: playing owes at most 0.1 s, and Step owes 1/60 s wh
 
 test('retained inspected cell refreshes after a field step', async () => {
   const controller = await setup();
-  controller.inspectCell([0, 0]);
+  controller.inspectCell([0, 0], 0);
   await idle();
   expect(controller.cell.value?.generation.update).toBe(0);
   controller.handle({ kind: 'step' });
@@ -684,13 +728,9 @@ test('an inspection superseded by a policy intent cannot present its old policy'
   boundary.holdInspection = new Promise<void>((resolve) => {
     release = resolve;
   });
-  controller.inspectCell([0, 0]);
+  controller.inspectCell([0, 0], 0);
   await frames(() => expect(boundary.inspections).toBe(1));
-  const output = controller.workspace.value.modes.living.primary.output;
-  const policy = controller.workspace.value.scalarPolicies.find(
-    (policy) => policy.output.object === output.object,
-  )!;
-  controller.handle({ kind: 'scalar-policy', policy: { ...policy, threshold: 0.731 } });
+  controller.handle({ kind: 'scalar-policy', views: [0], changes: { threshold: 0.731 } });
   release();
   await idle();
   expect(controller.cell.value?.threshold).toBe(0.731);
@@ -699,12 +739,10 @@ test('an inspection superseded by a policy intent cannot present its old policy'
 
 test('Auto settings remain session-owned when analysis materializes a new lattice', async () => {
   const controller = await setup(true);
-  const output = controller.workspace.value.modes.living.primary.output;
-  const policy = () =>
-    controller.workspace.value.scalarPolicies.find((policy) => policy.output.object === output.object)!;
+  const policy = () => policyOf(controller, 0);
   const before = policy().bounds.max;
   boundary.max = 10;
-  controller.handle({ kind: 'analysis-samples', samples: 128 });
+  controller.handle({ kind: 'analysis-samples', views: [0], samples: 128 });
   await idle();
   expect(policy().bounds.max).toBe(before);
   expect(controller.workspace.value.playback.playing).toBe(false);
@@ -713,7 +751,7 @@ test('Auto settings remain session-owned when analysis materializes a new lattic
 test('a draw error shows without discarding the accepted field, survives commits, and clears on a clean frame', async () => {
   const controller = await setup();
   const accepted = controller.committed.value;
-  boundary.drawErrors = [{ surface: 'primary', message: 'Resize draw failed' }];
+  boundary.drawErrors = [{ surface: 0, message: 'Resize draw failed' }];
   boundary.needsDraw = true;
   await idle();
   expect(controller.error.value).toBe('Resize draw failed');
@@ -733,46 +771,53 @@ test('a draw error shows without discarding the accepted field, survives commits
 
 test('Auto workspace acknowledgements preserve a newer camera intent without CPU feedback', async () => {
   const controller = await setup(true);
-  const output = controller.workspace.value.modes.living.primary.output;
-  const beforeMax = controller.workspace.value.scalarPolicies.find(
-    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-  )!.bounds.max;
+  const beforeMax = policyOf(controller, 0).bounds.max;
   let release!: () => void;
   boundary.holdWorkspace = new Promise<void>((resolve) => {
     release = resolve;
   });
   const before = boundary.workspaceCalls;
   boundary.max = 10;
-  controller.handle({ kind: 'analysis-samples', samples: 128 });
+  controller.handle({ kind: 'analysis-samples', views: [0], samples: 128 });
   await frames(() => expect(boundary.workspaceCalls).toBe(before + 1));
   controller.handle({ kind: 'zoom', value: 2 });
   release();
   await idle();
-  const policy = controller.workspace.value.scalarPolicies.find(
-    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-  )!;
-  expect(policy.bounds.max).toBe(beforeMax);
+  expect(policyOf(controller, 0).bounds.max).toBe(beforeMax);
   expect(controller.workspace.value.camera.zoom).toBe(2);
   expect(boundary.workspaceCalls - before).toBe(2);
 });
 
-test('retained inspection queries its explicit output even when primary shows another field', async () => {
+test('retained inspection queries the output its view shows, with that view policy', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children.find(
+  const document = controller.document.value.root.children.find(
     (node) => node.id === '$living',
   ) as FieldGroupDefinition;
-  const aggregate = living.children[0] as FieldGroupDefinition;
+  const aggregate = document.children[0] as FieldGroupDefinition;
   const output = { object: aggregate.children[0].id, kind: 'scalar', output: 'value' } as const;
+  const binding = defaultViewBinding(output);
+  if (binding.kind !== 'scalar') {
+    throw Error('Expected a scalar binding');
+  }
+  const living = controller.workspace.value.modes.living;
   const workspace: MainWorkspace = {
     ...controller.workspace.value,
     modes: {
       ...controller.workspace.value.modes,
-      living: { ...controller.workspace.value.modes.living, inspectedCell: { output, cell: [0, 0] } },
+      living: {
+        ...living,
+        views: [
+          {
+            ...living.views[0],
+            binding: {
+              ...binding,
+              policy: { ...binding.policy, rangeMode: 'manual', autoThreshold: false, threshold: 0.731 },
+            },
+          },
+        ],
+        inspectedCell: { view: 0, cell: [0, 0] },
+      },
     },
-    scalarPolicies: [
-      ...controller.workspace.value.scalarPolicies,
-      { ...defaultScalarOutputPolicy(output), rangeMode: 'manual', autoThreshold: false, threshold: 0.731 },
-    ],
   };
   validateMainWorkspaceBindings(controller.document.value, workspace);
   controller.setWorkspace(workspace);
@@ -794,111 +839,109 @@ test('fatal session notification disables further commands while keeping the acc
   expect(controller.error.value).toBe('Session crashed');
 });
 
-function policyOf(controller: MainController, output: FieldRef<ScalarSelection>) {
-  return controller.workspace.value.scalarPolicies.find(
-    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-  )!;
+/** A view's stored scalar policy; `workspace` defaults to the requested one. */
+function policyOf(controller: MainController, view: number, workspace = controller.workspace.value) {
+  const binding = activeView(workspace, view)!.binding;
+  if (binding.kind !== 'scalar') {
+    throw Error('Expected a scalar view');
+  }
+  return binding.policy;
 }
 
 test('dragging Threshold under Auto freezes level and range at what is shown, and sends both', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
-  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  controller.setScalarThreshold(output, 0.8);
+  const channel = channelOf(controller, 0);
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold([0], 0.8);
   await idle();
-  expect(policyOf(controller, output)).toMatchObject({
+  expect(policyOf(controller, 0)).toMatchObject({
     threshold: 0.8,
     bounds: { min: -2, max: 2 },
     rangeMode: 'manual',
     autoThreshold: false,
   });
   expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
-    { output, revision: 1, threshold: 0.8, bounds: { min: -2, max: 2 } },
+    { channel, revision: 1, threshold: 0.8, bounds: { min: -2, max: 2 } },
   ]);
 
   // Once the GPU has it, later moves of the frozen range send the level alone.
-  scalarControls(output, 2, 1, { threshold: 0.8, bounds: { min: -2, max: 2 }, step: 0.01 });
-  controller.setScalarThreshold(output, 0.9);
+  scalarControls(0, 2, 1, { threshold: 0.8, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold([0], 0.9);
   await idle();
-  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 2, threshold: 0.9 }]);
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ channel, revision: 2, threshold: 0.9 }]);
 });
 
 test('typing a bound keeps Auto level, so the level is not sent', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
-  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  controller.setScalarBounds(output, { min: -1, max: 0.5 });
+  const channel = channelOf(controller, 0);
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarBounds([0], { min: -1, max: 0.5 });
   await idle();
-  expect(policyOf(controller, output)).toMatchObject({
+  expect(policyOf(controller, 0)).toMatchObject({
     threshold: 0.5,
     bounds: { min: -1, max: 0.5 },
     rangeMode: 'manual',
     autoThreshold: true,
   });
   expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
-    { output, revision: 1, bounds: { min: -1, max: 0.5 } },
+    { channel, revision: 1, bounds: { min: -1, max: 0.5 } },
   ]);
 });
 
 test('unticking Auto level holds the shown value and ticking resumes level and range', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
-  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  const shown = controller.displayWorkspace.scalarPolicies.find(
-    (candidate) => candidate.output.object === output.object,
-  )!;
+  const channel = channelOf(controller, 0);
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.handle({
     kind: 'scalar-policy',
-    policy: { ...shown, autoThreshold: false, rangeMode: 'manual' },
+    views: [0],
+    changes: { autoThreshold: false, rangeMode: 'manual' },
   });
   await idle();
-  expect(policyOf(controller, output)).toMatchObject({ threshold: 0.73, bounds: { min: -2, max: 2 } });
+  expect(policyOf(controller, 0)).toMatchObject({ threshold: 0.73, bounds: { min: -2, max: 2 } });
   expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
-    { output, revision: 1, threshold: 0.73, bounds: { min: -2, max: 2 } },
+    { channel, revision: 1, threshold: 0.73, bounds: { min: -2, max: 2 } },
   ]);
 
-  scalarControls(output, 2, 1, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 2, 1, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.handle({
     kind: 'scalar-policy',
-    policy: { ...policyOf(controller, output), autoThreshold: true, rangeMode: 'auto' },
+    views: [0],
+    changes: { autoThreshold: true, rangeMode: 'auto' },
   });
   await idle();
-  expect(policyOf(controller, output)).toMatchObject({ autoThreshold: true, rangeMode: 'auto' });
-  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 2 }]);
+  expect(policyOf(controller, 0)).toMatchObject({ autoThreshold: true, rangeMode: 'auto' });
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ channel, revision: 2 }]);
 });
 
 test('ticking Auto level before the GPU has read a drag leaves no stale level to draw', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
-  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  controller.setScalarThreshold(output, 0.8);
+  const channel = channelOf(controller, 0);
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold([0], 0.8);
   controller.handle({
     kind: 'scalar-policy',
-    policy: { ...policyOf(controller, output), autoThreshold: true, rangeMode: 'auto' },
+    views: [0],
+    changes: { autoThreshold: true, rangeMode: 'auto' },
   });
   await idle();
-  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ output, revision: 2 }]);
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ channel, revision: 2 }]);
 });
 
 test('a recipe saved after unticking at a read holds the shown level and range', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
-  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  const shown = controller.displayWorkspace.scalarPolicies.find(
-    (candidate) => fieldRefKey(candidate.output) === fieldRefKey(output),
-  )!;
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.handle({
     kind: 'scalar-policy',
-    policy: { ...shown, autoThreshold: false, rangeMode: 'manual' },
+    views: [0],
+    changes: { autoThreshold: false, rangeMode: 'manual' },
   });
   const snapshot = controller.snapshotForRecipe();
   const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   if (decoded.kind !== 'field-v2') {
     throw Error('Expected a field-v2 recipe');
   }
-  expect(
-    decoded.workspace.scalarPolicies.find((policy) => fieldRefKey(policy.output) === fieldRefKey(output)),
-  ).toMatchObject({
+  expect(policyOf(controller, 0, decoded.workspace)).toMatchObject({
     threshold: 0.73,
     bounds: { min: -2, max: 2 },
     autoThreshold: false,
@@ -908,48 +951,40 @@ test('a recipe saved after unticking at a read holds the shown level and range',
 
 test('a typed bound keeps its exact value through a later drag', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
-  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  controller.setScalarBounds(output, { min: -2, max: 2.1 });
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarBounds([0], { min: -2, max: 2.1 });
   await idle();
-  scalarControls(output, 2, 1, { threshold: 0.73, bounds: { min: -2, max: 2.0999999046325684 }, step: 0.01 });
-  controller.setScalarThreshold(output, 0.5);
-  expect(policyOf(controller, output).bounds).toEqual({ min: -2, max: 2.1 });
+  scalarControls(0, 2, 1, { threshold: 0.73, bounds: { min: -2, max: 2.0999999046325684 }, step: 0.01 });
+  controller.setScalarThreshold([0], 0.5);
+  expect(policyOf(controller, 0).bounds).toEqual({ min: -2, max: 2.1 });
 });
 
 test('the Observed statistics hold through a Threshold drag', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
-  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  controller.setScalarThreshold(output, 0.8);
-  expect(controller.getDisplayControls(output)?.statistics.available).toBe(true);
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold([0], 0.8);
+  expect(controller.getDisplayControls(0)?.statistics.available).toBe(true);
   // The read from before the drag is still held, and the dock shows the dragged value, not its level.
-  expect(
-    controller.displayWorkspace.scalarPolicies.find(
-      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-    )!.threshold,
-  ).toBe(0.8);
+  expect(policyOf(controller, 0, controller.displayWorkspace).threshold).toBe(0.8);
 });
 
 test('an old recipe with Auto range and a fixed level shows the level the range clamped', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
   controller.setWorkspace({
     ...controller.workspace.value,
-    scalarPolicies: controller.workspace.value.scalarPolicies.map((policy) => ({
-      ...policy,
-      rangeMode: 'auto' as const,
-      autoThreshold: false,
-      threshold: 2,
-    })),
+    modes: {
+      ...controller.workspace.value.modes,
+      living: withPolicies(controller.workspace.value.modes.living, (policy) => ({
+        ...policy,
+        rangeMode: 'auto' as const,
+        autoThreshold: false,
+        threshold: 2,
+      })),
+    },
   });
   await idle();
-  scalarControls(output, 2, 1, { threshold: 1.2, bounds: { min: 0, max: 1.2 }, step: 0.01 });
-  expect(
-    controller.displayWorkspace.scalarPolicies.find(
-      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-    )!.threshold,
-  ).toBe(1.2);
+  scalarControls(0, 2, 1, { threshold: 1.2, bounds: { min: 0, max: 1.2 }, step: 0.01 });
+  expect(policyOf(controller, 0, controller.displayWorkspace).threshold).toBe(1.2);
 });
 
 test('saving during a scene load writes the scene being loaded, whole', async () => {
@@ -972,13 +1007,12 @@ test('saving during a scene load writes the scene being loaded, whole', async ()
 
 test('a Threshold edit made during a scene load is sent once it lands', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
   let release!: () => void;
   boundary.holdReplacement = new Promise<void>((resolve) => {
     release = resolve;
   });
   controller.handle({ kind: 'scene', id: 'droplets' });
-  controller.setScalarThreshold(output, 0.8123);
+  controller.setScalarThreshold([0], 0.8123);
   release();
   await idle();
   expect(boundary.workspacePolicyUpdates.flat()).toContainEqual(
@@ -987,37 +1021,39 @@ test('a Threshold edit made during a scene load is sent once it lands', async ()
 });
 
 test('Contour Lab starts with a fixed range, not Auto range beside a fixed level', () => {
-  const lab = initialMainRecipe('contour-lab', 1).workspace.scalarPolicies.find(
-    (policy) => policy.bounds.max === 2.6,
-  );
-  expect(lab).toMatchObject({ autoThreshold: false, rangeMode: 'manual', bounds: { min: 0, max: 2.6 } });
+  const lab = initialMainRecipe('contour-lab', 1).workspace.modes.living.views[0].binding;
+  expect(lab.kind === 'scalar' && lab.policy).toMatchObject({
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: 0, max: 2.6 },
+  });
 });
 
 test('an old Auto range with a fixed level still loads and saves unchanged', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
-  scalarControls(output, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
-  controller.setScalarThreshold(output, 0.8);
-  const old = { ...policyOf(controller, output), rangeMode: 'auto' as const, autoThreshold: false };
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold([0], 0.8);
+  const old = { ...policyOf(controller, 0), rangeMode: 'auto' as const, autoThreshold: false };
   controller.setWorkspace({
     ...controller.workspace.value,
-    scalarPolicies: controller.workspace.value.scalarPolicies.map((policy) =>
-      fieldRefKey(policy.output) === fieldRefKey(output) ? old : policy,
-    ),
+    modes: {
+      ...controller.workspace.value.modes,
+      living: withPolicies(controller.workspace.value.modes.living, () => old),
+    },
   });
   await idle();
-  expect(policyOf(controller, output)).toEqual(old);
-  expect(controller.snapshotForRecipe().workspace.scalarPolicies).toContainEqual(old);
+  expect(policyOf(controller, 0)).toEqual(old);
+  expect(policyOf(controller, 0, controller.snapshotForRecipe().workspace)).toEqual(old);
 });
 
 test('an unacknowledged scalar policy snapshot also accompanies field edit commands', async () => {
   const controller = await setup();
-  const output = primaryScalarOutput(controller);
+  const channel = channelOf(controller, 0);
   let release!: () => void;
   boundary.holdWorkspace = new Promise<void>((resolve) => {
     release = resolve;
   });
-  controller.setScalarThreshold(output, 0.8);
+  controller.setScalarThreshold([0], 0.8);
   await frames(() => expect(boundary.workspaceCalls).toBe(1));
   const living = controller.document.value.root.children.find(
     (node) => node.id === '$living',
@@ -1028,7 +1064,7 @@ test('an unacknowledged scalar policy snapshot also accompanies field edit comma
   ]);
   release();
   await edit;
-  expect(boundary.editPolicyUpdates[0]).toEqual([{ output, revision: 1, threshold: 0.8 }]);
+  expect(boundary.editPolicyUpdates[0]).toEqual([{ channel, revision: 1, threshold: 0.8 }]);
 });
 
 test('edit completion waits for acceptance and activation never spreads to an unapproved pending batch', async () => {
@@ -1068,82 +1104,200 @@ test('edit completion waits for acceptance and activation never spreads to an un
 
 test('late scalar-control captures cannot replace a newer policy or camera intent', async () => {
   const controller = await setup();
-  const output = primaryScalarOutput(controller);
-  const policy = () =>
-    controller.workspace.value.scalarPolicies.find(
-      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-    )!;
+  const channel = channelOf(controller, 0);
   const before = boundary.workspaceCalls;
   let release!: () => void;
   boundary.holdWorkspace = new Promise<void>((resolve) => {
     release = resolve;
   });
-  controller.setScalarThreshold(output, 0.9);
+  controller.setScalarThreshold([0], 0.9);
   void controller.frame(0);
   expect(boundary.workspaceCalls).toBe(before + 1);
-  controller.handle({ kind: 'scalar-policy', policy: { ...policy(), autoThreshold: true } });
+  controller.handle({ kind: 'scalar-policy', views: [0], changes: { autoThreshold: true } });
   controller.handle({ kind: 'zoom', value: 2 });
   release();
   await idle();
   expect(boundary.workspacePolicyUpdates.slice(-2)).toEqual([
-    [{ output, revision: 1, threshold: 0.9 }],
-    [{ output, revision: 2 }],
+    [{ channel, revision: 1, threshold: 0.9 }],
+    [{ channel, revision: 2 }],
   ]);
   const generation = controller.committed.value!.generation;
-  scalarControls(output, 9, 1, undefined, { ...generation, document: generation.document - 1 });
-  expect(controller.effectiveControls.value.has(fieldRefKey(output))).toBe(false);
+  scalarControls(0, 9, 1, undefined, { ...generation, document: generation.document - 1 });
+  expect(controller.effectiveControls.value.has(channel)).toBe(false);
   expect(controller.workspace.value.camera.zoom).toBe(2);
-  scalarControls(output, 10, 2);
-  expect(
-    controller.displayWorkspace.scalarPolicies.find((candidate) => candidate.output.object === output.object)
-      ?.threshold,
-  ).toBe(0.73);
-  expect(
-    controller.workspace.value.scalarPolicies.find((candidate) => candidate.output.object === output.object)
-      ?.threshold,
-  ).toBe(0.9);
+  scalarControls(0, 10, 2);
+  expect(policyOf(controller, 0, controller.displayWorkspace).threshold).toBe(0.73);
+  expect(policyOf(controller, 0).threshold).toBe(0.9);
 });
 
 test('a delayed scalar-control capture from an earlier accepted tick remains eligible', async () => {
   const controller = await setup(true);
-  const output = primaryScalarOutput(controller);
+  const channel = channelOf(controller, 0);
   const capturedGeneration = controller.committed.value!.generation;
   controller.handle({ kind: 'step' });
   await idle();
   expect(controller.committed.value!.generation.update).toBeGreaterThan(capturedGeneration.update);
 
-  scalarControls(
-    output,
-    1,
-    0,
-    { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 },
-    capturedGeneration,
-  );
+  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 }, capturedGeneration);
 
-  expect(controller.effectiveControls.value.has(fieldRefKey(output))).toBe(true);
-  expect(controller.getDisplayControls(output)?.identity.generation).toEqual(capturedGeneration);
-  expect(
-    controller.displayWorkspace.scalarPolicies.find(
-      (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-    )?.threshold,
-  ).toBe(0.73);
+  expect(controller.effectiveControls.value.has(channel)).toBe(true);
+  expect(controller.getDisplayControls(0)?.identity.generation).toEqual(capturedGeneration);
+  expect(policyOf(controller, 0, controller.displayWorkspace).threshold).toBe(0.73);
 });
 
-test('scalar-control query revisions are monotonic per output when captures complete out of order', async () => {
+test('scalar-control query revisions are monotonic per channel when captures complete out of order', async () => {
   const controller = await setup();
-  const first = primaryScalarOutput(controller);
-  const second: FieldRef<ScalarSelection> = { object: '$painted', kind: 'scalar', output: 'value' };
-  controller.setWorkspace({
-    ...controller.workspace.value,
-    probes: { ...controller.workspace.value.probes, point: { output: second, position: [0, 0] } },
-  });
+  controller.handle({ kind: 'comparison', enabled: true });
   await idle();
 
-  scalarControls(first, 100, 0);
-  scalarControls(second, 99, 0);
+  scalarControls(0, 100, 0);
+  // A view added after the load starts its policy at revision 1.
+  scalarControls(1, 99, 1);
 
-  expect(controller.getDisplayControls(first)?.queryRevision).toBe(100);
-  expect(controller.getDisplayControls(second)?.queryRevision).toBe(99);
+  expect(controller.getDisplayControls(0)?.queryRevision).toBe(100);
+  expect(controller.getDisplayControls(1)?.queryRevision).toBe(99);
+});
+
+/** The active Living mode's views. */
+const livingViews = () => controller!.workspace.value.modes.living.views;
+const contourOf = (view: WorkspaceView) =>
+  (view.binding.kind === 'scalar' ? view.binding.contourMode : undefined) ?? 'field';
+
+test('Compare adds B as a copy with the other contour mode and selects it; off keeps A and drops what B held', async () => {
+  const controller = await setup();
+  const [a] = livingViews();
+  controller.handle({ kind: 'comparison', enabled: true });
+  await idle();
+  expect(livingViews()).toHaveLength(2);
+  const b = livingViews()[1];
+  expect(b).toMatchObject({ id: 1, lookId: a.lookId, samples: a.samples });
+  expect(b.look).toEqual(a.look);
+  expect(b.binding.output).toEqual(a.binding.output);
+  expect(contourOf(b)).not.toBe(contourOf(a));
+  expect(controller.viewSelection).toEqual([b.id]);
+
+  controller.setProbes({ point: { view: b.id, position: [0.25, 0.75] }, line: null, recording: false });
+  controller.inspectCell([1, 1], b.id);
+  await idle();
+  expect(controller.workspace.value.modes.living.inspectedCell).toEqual({ view: b.id, cell: [1, 1] });
+
+  controller.selectViews([a.id, b.id]);
+  controller.handle({ kind: 'comparison', enabled: false });
+  await idle();
+  expect(livingViews()).toEqual([a]);
+  expect(controller.workspace.value.probes.point).toBeNull();
+  expect(controller.workspace.value.modes.living.inspectedCell).toBeNull();
+  expect(controller.viewSelection).toEqual([a.id]);
+  expect(controller.error.value).toBe('');
+});
+
+test('a threshold typed under several selected views reaches each scalar view whatever its output', async () => {
+  const controller = await setup();
+  await addViewOfSource(controller);
+  const [a, b] = livingViews();
+  expect(fieldRefKey(b.binding.output)).not.toBe(fieldRefKey(a.binding.output));
+  controller.selectViews([a.id, b.id]);
+  controller.handle({ kind: 'scalar-threshold', views: controller.viewSelection, threshold: 0.4 });
+  await idle();
+  expect(policyOf(controller, a.id)).toMatchObject({ threshold: 0.4, autoThreshold: false });
+  expect(policyOf(controller, b.id)).toMatchObject({ threshold: 0.4, autoThreshold: false });
+  const sent = boundary.workspacePolicyUpdates.flat();
+  for (const view of [a, b]) {
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        channel: scalarChannelKey('living', view.id, view.binding.output),
+        threshold: 0.4,
+      }),
+    );
+  }
+
+  controller.setScalarThreshold([a.id, b.id], 0.6);
+  await idle();
+  expect(policyOf(controller, a.id).threshold).toBe(0.6);
+  expect(policyOf(controller, b.id).threshold).toBe(0.6);
+  const last = boundary.workspacePolicyUpdates.at(-1)!;
+  expect(last.map(({ channel }) => channel).sort()).toEqual(
+    [a, b].map((view) => scalarChannelKey('living', view.id, view.binding.output)).sort(),
+  );
+});
+
+/** A, B and C of the Living mode: B holds the 'outline' preset, C a custom Look; B has 128 samples and X-ray, C Fix grid. */
+async function threeViews(controller: MainController) {
+  const added = withAddedView(withAddedView(controller.workspace.value, 0)!.workspace, 0)!.workspace;
+  controller.setWorkspace(added);
+  controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
+  controller.handle({ kind: 'look', views: [1], id: 'outline' });
+  controller.handle({ kind: 'look-settings', views: [2], changes: { overlays: { values: true } } });
+  controller.handle({ kind: 'analysis-samples', views: [1], samples: 128 });
+  controller.handle({ kind: 'xray', views: [1], value: true });
+  controller.handle({ kind: 'fixed-grid', views: [2], value: true });
+  await idle();
+  return livingViews();
+}
+
+test('scene load keeps each view count, contour mode, density, Fix grid and X-ray; Looks follow Keep current look', async () => {
+  const controller = await setup();
+  const before = await threeViews(controller);
+  expect(before.map((view) => view.lookId)).toEqual(['color-field', 'outline', 'custom']);
+  controller.handle({ kind: 'scene', id: 'standing-waves' });
+  await idle();
+  const { provenance } = controller.workspace.value.modes.living;
+  if (provenance.kind !== 'preset') {
+    throw Error('Expected a preset scene');
+  }
+  const reference = sceneLookReference(provenance.id, provenance.seed);
+  const after = livingViews();
+  expect(after).toHaveLength(3);
+  after.forEach((view, index) => {
+    expect(view.id).toBe(before[index].id);
+    expect(contourOf(view)).toBe(contourOf(before[index]));
+    expect(view.samples).toBe(before[index].samples);
+    expect(view.fixedGrid).toBe(before[index].fixedGrid);
+    expect(view.xray).toBe(before[index].xray);
+  });
+  expect(after[0]).toMatchObject({ lookId: 'recommended', look: createLook('recommended', reference) });
+  expect(after[1]).toMatchObject({ lookId: 'outline', look: createLook('outline', reference) });
+  expect(after[2]).toMatchObject({ lookId: 'custom', look: before[2].look });
+});
+
+test('with Keep current look, scene load keeps every view Look', async () => {
+  const controller = await setup();
+  const before = await threeViews(controller);
+  controller.handle({ kind: 'keep-look', value: true });
+  controller.handle({ kind: 'scene', id: 'standing-waves' });
+  await idle();
+  const after = livingViews();
+  expect(after).toHaveLength(3);
+  after.forEach((view, index) => {
+    expect(view.look).toEqual(before[index].look);
+    expect(view.lookId).toBe(before[index].lookId);
+  });
+});
+
+test('scalar-controls observations are accepted per channel, so B on its own grid and output leaves A alone', async () => {
+  const controller = await setup(true);
+  await addViewOfSource(controller);
+  controller.handle({ kind: 'analysis-samples', views: [1], samples: 128 });
+  await idle();
+  const [a, b] = livingViews();
+  const published = controller.committed.value!.outputs;
+  const latticeOf = (view: WorkspaceView) =>
+    published.find(
+      (entry) =>
+        entry.grid === viewGridKey(controller.workspace.value, view) &&
+        fieldRefKey(entry.descriptor.ref) === fieldRefKey(view.binding.output),
+    )!.descriptor.lattice.id;
+  expect(latticeOf(b)).not.toBe(latticeOf(a));
+
+  // B's channel with A's lattice is another grid's observation: refused.
+  scalarControls(b.id, 5, 1, undefined, undefined, latticeOf(a));
+  expect(controller.getDisplayControls(b.id)).toBeUndefined();
+  expect(controller.effectiveControls.value.has(channelOf(controller, b.id))).toBe(false);
+  scalarControls(b.id, 6, 1, { threshold: 0.31, bounds: { min: 0, max: 3 }, step: 0.01 });
+  expect(controller.getDisplayControls(b.id)).toMatchObject({ threshold: 0.31, queryRevision: 6 });
+  expect(controller.getDisplayControls(b.id)?.identity.latticeId).toBe(latticeOf(b));
+  expect(controller.getDisplayControls(a.id)).toBeUndefined();
+  expect(controller.effectiveControls.value.has(channelOf(controller, a.id))).toBe(false);
 });
 
 test('painted pointer edits apply live and one scoped Undo restores the complete stroke without clock movement', async () => {
@@ -1403,24 +1557,19 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        look: {
-          ...workspace.modes.living.look,
-          overlays: { ...workspace.modes.living.look.overlays, values: true },
-        },
-      },
+      living: withValuesShown(workspace.modes.living, true),
     },
   });
   await idle();
-  expect(controller.valueLabels.value.length).toBeGreaterThan(256);
+  expect(labelsOfA().length).toBeGreaterThan(256);
   expect(boundary.gathers).toHaveLength(1);
   expect(boundary.gathers[0]).toBeGreaterThan(256);
-  expect(boundary.gathers.reduce((sum, count) => sum + count, 0)).toBe(controller.valueLabels.value.length);
+  expect(boundary.gathers.reduce((sum, count) => sum + count, 0)).toBe(labelsOfA().length);
   expect(boundary.observations).toHaveLength(1);
   expect(boundary.observations[0]).toMatchObject({
     kind: 'samples',
-    output: controller.workspace.value.modes.living.primary.output,
+    view: 0,
+    output: controller.workspace.value.modes.living.views[0].binding.output,
     latticeId: controller.committed.value!.outputs[0].descriptor.lattice.id,
     policyRevision: 0,
     points: expect.any(Array),
@@ -1442,7 +1591,7 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
   const count = boundary.gathers.length;
   controller.setWorkspace(workspace);
   await idle();
-  expect(controller.valueLabels.value).toEqual([]);
+  expect(labelsOfA()).toEqual([]);
   expect(boundary.gathers.length).toBe(count);
 });
 
@@ -1500,21 +1649,15 @@ test('a held sample batch cannot resurrect labels after the layer is hidden', as
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        look: {
-          ...workspace.modes.living.look,
-          overlays: { ...workspace.modes.living.look.overlays, values: true },
-        },
-      },
+      living: withValuesShown(workspace.modes.living, true),
     },
   });
   await frames(() => expect(boundary.gathers.length).toBe(1));
-  expect(controller.valueLabels.value).toEqual([]);
+  expect(labelsOfA()).toEqual([]);
   controller.setWorkspace(workspace);
   release();
   await idle();
-  expect(controller.valueLabels.value).toEqual([]);
+  expect(labelsOfA()).toEqual([]);
   expect(controller.error.value).toBe('');
 });
 
@@ -1531,13 +1674,7 @@ test('a rejected edit preserves the complete label capture for the retained paus
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        look: {
-          ...workspace.modes.living.look,
-          overlays: { ...workspace.modes.living.look.overlays, values: true },
-        },
-      },
+      living: withValuesShown(workspace.modes.living, true),
     },
   });
   await frames(() => expect(boundary.gathers.length).toBe(1));
@@ -1551,9 +1688,9 @@ test('a rejected edit preserves the complete label capture for the retained paus
   ).rejects.toThrow('Field candidate rejected');
   release();
   await rejected;
-  await frames(() => expect(controller.valueLabels.value.length).toBeGreaterThan(256));
+  await frames(() => expect(labelsOfA().length).toBeGreaterThan(256));
   expect(boundary.gathers).toHaveLength(1);
-  expect(boundary.gathers[0]).toBe(controller.valueLabels.value.length);
+  expect(boundary.gathers[0]).toBe(labelsOfA().length);
   expect(controller.valueLabelCapture.value?.generation).toEqual(controller.committed.value!.generation);
   expect(controller.committed.value!.time).toBe(0);
 });
@@ -1567,13 +1704,7 @@ test('a failed label gather does not retry automatically and can recover after a
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        look: {
-          ...workspace.modes.living.look,
-          overlays: { ...workspace.modes.living.look.overlays, values: true },
-        },
-      },
+      living: withValuesShown(workspace.modes.living, true),
     },
   };
   boundary.rejectGather = true;
@@ -1584,23 +1715,23 @@ test('a failed label gather does not retry automatically and can recover after a
     await tick(index * 16);
   }
   expect(boundary.gathers.length).toBe(1);
-  expect(controller.valueLabels.value).toEqual([]);
+  expect(labelsOfA()).toEqual([]);
   controller.setWorkspace(workspace);
   await idle();
   controller.setWorkspace(visible);
-  await frames(() => expect(controller.valueLabels.value.length).toBeGreaterThan(0));
+  await frames(() => expect(labelsOfA().length).toBeGreaterThan(0));
 });
 
 test('typed orbital scenes load through the main route while retaining Painted data and preferred samples', async () => {
   const controller = await setup();
-  controller.handle({ kind: 'analysis-samples', samples: 512 });
+  controller.handle({ kind: 'analysis-samples', views: [0], samples: 512 });
   await idle();
   const painted = controller.document.value.root.children.find(
     (node) => node.id === controller.workspace.value.experiments.painted,
   );
   controller.handle({ kind: 'scene', id: 'orbital-superposition' });
   await idle();
-  expect(controller.workspace.value.modes.living.primary).toMatchObject({
+  expect(controller.workspace.value.modes.living.views[0].binding).toMatchObject({
     kind: 'phase-density',
     output: { object: 'orbital-superposition', kind: 'complex', output: 'amplitude' },
   });
@@ -1609,11 +1740,11 @@ test('typed orbital scenes load through the main route while retaining Painted d
       (node) => node.id === controller.workspace.value.experiments.painted,
     ),
   ).toBe(painted);
-  expect(controller.workspace.value.preferredAnalysisSamples).toBe(512);
+  expect(controller.workspace.value.modes.living.views[0].samples).toBe(512);
   expect(controller.workspace.value.selection).toEqual(['orbital-wavefunction']);
-  controller.handle({ kind: 'look', id: 'outline' });
+  controller.handle({ kind: 'look', views: [0], id: 'outline' });
   await idle();
-  expect(controller.workspace.value.modes.living.look.overlays.contour).toBe(true);
+  expect(controller.workspace.value.modes.living.views[0].look.overlays.contour).toBe(true);
   expect(controller.error.value).toBe('');
 });
 
@@ -1636,16 +1767,12 @@ test('scene load remaps IDs and output references that collide with retained Pai
     experiments: { ...initial.workspace.experiments, painted: paintedId },
     modes: {
       ...initial.workspace.modes,
-      painted: {
-        ...initial.workspace.modes.painted,
-        primary: { kind: 'scalar', output: { object: paintedId, kind: 'scalar', output: 'value' } },
-      },
+      painted: withShownOutput(initial.workspace.modes.painted, {
+        object: paintedId,
+        kind: 'scalar',
+        output: 'value',
+      }),
     },
-    scalarPolicies: initial.workspace.scalarPolicies.map((policy) =>
-      policy.output.object === prior
-        ? { ...policy, output: { ...policy.output, object: paintedId } }
-        : policy,
-    ),
   };
   const main = (controller = withDisplay(new MainController({} as HTMLCanvasElement, initial)));
   await main.ready;
@@ -1655,7 +1782,9 @@ test('scene load remaps IDs and output references that collide with retained Pai
   await idle();
   expect(main.workspace.value.experiments.painted).toBe(paintedId);
   expect(main.document.value.root.children.find((node) => node.id === paintedId)).toBe(painted);
-  expect(main.workspace.value.modes.living.primary.output.object).toBe('orbital-superposition~import-1');
+  expect(main.workspace.value.modes.living.views[0].binding.output.object).toBe(
+    'orbital-superposition~import-1',
+  );
   const index = validateMainWorkspaceBindings(main.document.value, main.workspace.value);
   const aggregate = index.get(main.workspace.value.experiments.scalarAggregate!);
   expect(aggregate?.kind === 'group' && aggregate.aggregate?.childOutputs).toHaveProperty(
@@ -1664,27 +1793,23 @@ test('scene load remaps IDs and output references that collide with retained Pai
   expect(index.get('orbital-superposition~import-1')).toMatchObject({ motionKey: 'orbital-superposition' });
 });
 
-test('comparison retains linked sources and clock while changing its scalar shading independently', async () => {
+test('comparison retains linked sources and clock while adding a view that differs in its own Look', async () => {
   const controller = await setup();
   const authored = controller.document.value;
-  const primary = controller.workspace.value.modes.living.primary;
+  const [first] = controller.workspace.value.modes.living.views;
   controller.handle({ kind: 'comparison', enabled: true });
   await idle();
-  expect(controller.workspace.value.modes.living.comparison).toMatchObject({
-    kind: 'scalar',
-    output: primary.output,
-  });
-  controller.handle({ kind: 'comparison-shading', shading: 'shadingNone' });
+  const [a, b] = controller.workspace.value.modes.living.views;
+  expect(b.binding).toMatchObject({ kind: 'scalar', output: first.binding.output });
+  controller.handle({ kind: 'look-settings', views: [b.id], changes: { shading: 'shadingNone' } });
   await idle();
-  expect(controller.workspace.value.modes.living.comparison).toMatchObject({
-    shadingOverride: 'shadingNone',
-  });
-  expect(controller.workspace.value.modes.living.primary).toBe(primary);
+  expect(controller.workspace.value.modes.living.views[1].look.shading).toBe('shadingNone');
+  expect(controller.workspace.value.modes.living.views[0]).toBe(a);
   expect(controller.document.value).toBe(authored);
   expect(controller.committed.value!.time).toBe(0);
   controller.handle({ kind: 'comparison', enabled: false });
   await idle();
-  expect(controller.workspace.value.modes.living.comparison).toBeNull();
+  expect(controller.workspace.value.modes.living.views).toEqual([a]);
   expect(controller.error.value).toBe('');
 });
 
@@ -1743,16 +1868,12 @@ test.each(['queued', 'in-flight'] as const)(
       },
       modes: {
         ...main.workspace.value.modes,
-        painted: {
-          ...main.workspace.value.modes.painted,
-          primary: { kind: 'scalar', output: { object: 'import-painted', kind: 'scalar', output: 'value' } },
-        },
+        painted: withShownOutput(main.workspace.value.modes.painted, {
+          object: 'import-painted',
+          kind: 'scalar',
+          output: 'value',
+        }),
       },
-      scalarPolicies: main.workspace.value.scalarPolicies.map((policy) =>
-        policy.output.object === '$painted'
-          ? { ...policy, output: { ...policy.output, object: 'import-painted' } }
-          : policy,
-      ),
     };
     validateMainWorkspaceBindings(importedDocument, importedWorkspace);
     let release!: () => void;
@@ -2073,7 +2194,11 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
       ...controller.workspace.value.modes,
       living: {
         ...controller.workspace.value.modes.living,
-        primary: { kind: 'scalar', output: { object: approvedA.id, kind: 'scalar', output: 'value' } },
+        ...withShownOutput(controller.workspace.value.modes.living, {
+          object: approvedA.id,
+          kind: 'scalar',
+          output: 'value',
+        }),
         provenance: { kind: 'authored', origin: 'imported' },
       },
     },
@@ -2092,17 +2217,18 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
     false,
   );
   await idle();
+  const shownB = withShownOutput(controller.workspace.value.modes.living, {
+    object: approvedB.id,
+    kind: 'scalar',
+    output: 'value',
+  });
   controller.setWorkspace({
     ...controller.workspace.value,
-    preferredAnalysisSamples: 128,
     keepCurrentLook: true,
     camera: { x: 0.27, y: 0.64, zoom: 1.7 },
     modes: {
       ...controller.workspace.value.modes,
-      living: {
-        ...controller.workspace.value.modes.living,
-        primary: { kind: 'scalar', output: { object: approvedB.id, kind: 'scalar', output: 'value' } },
-      },
+      living: { ...shownB, views: [{ ...shownB.views[0], samples: 128 }] },
     },
   });
   await idle();
@@ -2143,12 +2269,13 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
   expect(lookup(controller.document.value.root, approvedB.id)).toMatchObject({
     producer: { formula: 'custom', code: codeB },
   });
-  expect(controller.workspace.value.modes.living.primary).toEqual(importedWorkspace.modes.living.primary);
+  expect(controller.workspace.value.modes.living.views[0].binding).toEqual(
+    importedWorkspace.modes.living.views[0].binding,
+  );
   expect(controller.workspace.value.modes.living.provenance).toEqual({
     kind: 'authored',
     origin: 'imported',
   });
-  expect(controller.workspace.value.preferredAnalysisSamples).toBe(128);
   expect(controller.workspace.value.keepCurrentLook).toBe(true);
   expect(controller.workspace.value.camera).toEqual({ x: 0.27, y: 0.64, zoom: 1.7 });
   expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toEqual(
@@ -2169,6 +2296,93 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
   controller.handle({ kind: 'experiment', mode: 'painted' });
   await idle();
   expect(controller.canUndo).toBe(true);
+  // Density was a workspace-wide setting kept across Reset; it is a view's now, and the baseline mode restores it.
+  expect(controller.workspace.value.modes.living.views[0].samples).toBe(128);
+});
+
+/** Opens a scene from a file: `views` views, a values/points Look per view and a density override. */
+async function openFileScene(controller: MainController, views: 1 | 2) {
+  let workspace = controller.workspace.value;
+  if (views === 2) {
+    workspace = withAddedView(workspace, 0)!.workspace;
+  }
+  workspace = withViewLookChanges(workspace, [0], { overlays: { values: true } });
+  if (views === 2) {
+    workspace = withViewLookChanges(workspace, [1], { overlays: { points: true } });
+  }
+  controller.replace(
+    controller.document.value,
+    {
+      ...workspace,
+      analysisPresetOverride: { preset: 'contour-lab', samples: 64 },
+      modes: {
+        ...workspace.modes,
+        living: { ...workspace.modes.living, provenance: { kind: 'authored', origin: 'imported' } },
+      },
+    },
+    true,
+  );
+  await idle();
+}
+
+test('Reset of a file scene returns its density override and keeps the density, Fix grid and X-ray set since (fx-00j9n)', async () => {
+  const controller = await setup();
+  await openFileScene(controller, 1);
+  const override = controller.workspace.value.analysisPresetOverride;
+  expect(override).toEqual({ preset: 'contour-lab', samples: 64 });
+  controller.handle({ kind: 'analysis-samples', views: [0], samples: 48 });
+  controller.handle({ kind: 'fixed-grid', views: [0], value: true });
+  controller.handle({ kind: 'xray', views: [0], value: true });
+  expect(controller.workspace.value.analysisPresetOverride).toBeUndefined();
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+
+  expect(controller.workspace.value.analysisPresetOverride).toEqual(override);
+  expect(livingViews()[0]).toMatchObject({ samples: 48, fixedGrid: true, xray: true });
+});
+
+test('Reset of a file scene keeps the view count and each contour mode, and a view the file never had keeps its Look (fx-00j9n)', async () => {
+  const controller = await setup();
+  await openFileScene(controller, 1);
+  controller.handle({ kind: 'comparison', enabled: true });
+  await idle();
+  controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
+  controller.handle({ kind: 'look-settings', views: [1], changes: { overlays: { grid: true } } });
+  const [, b] = livingViews();
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+
+  const [a2, b2] = livingViews();
+  expect(livingViews()).toHaveLength(2);
+  expect(contourOf(a2)).toBe('marching-squares');
+  expect(contourOf(b2)).toBe(contourOf(b));
+  expect(b2.look).toEqual(b.look);
+});
+
+test('Reset of a file scene returns each saved Look by view id unless Keep current look is on (fx-00j9n)', async () => {
+  const controller = await setup();
+  await openFileScene(controller, 2);
+  const saved = livingViews().map((view) => view.look);
+  const edit = () => {
+    controller.handle({
+      kind: 'look-settings',
+      views: [0, 1],
+      changes: { overlays: { values: false, points: false, grid: true } },
+    });
+    return livingViews().map((view) => view.look);
+  };
+  edit();
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(livingViews().map((view) => view.look)).toEqual(saved);
+
+  const edited = edit();
+  controller.handle({ kind: 'keep-look', value: true });
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(livingViews().map((view) => view.look)).toEqual(edited);
 });
 
 test('a rejected authored Living Reset retains the accepted baseline and history', async () => {
@@ -2460,14 +2674,21 @@ test('discarding a later Undo preserves the earlier in-flight Painted barrier fo
   });
 });
 
-function primaryProbeRef() {
-  return controller!.workspace.value.modes.living.primary.output;
+/** Adds view B (id 1) and has it show the first Living source's own output, so probes can read two outputs. */
+async function addViewOfSource(controller: MainController) {
+  controller.handle({ kind: 'comparison', enabled: true });
+  controller.handle({
+    kind: 'select-output',
+    views: [1],
+    output: { object: firstLivingSource().id, kind: 'scalar', output: 'value' },
+  });
+  await idle();
 }
 
 test('manual scalar probes gather world coordinates and camera/field redraws do not recapture', async () => {
   const controller = await setup();
   controller.setProbes({
-    point: { output: primaryProbeRef(), position: [0.25, 0.75] },
+    point: { view: 0, position: [0.25, 0.75] },
     line: null,
     recording: false,
   });
@@ -2490,10 +2711,9 @@ test('manual scalar probes gather world coordinates and camera/field redraws do 
 // Point history itself comes from the session recording stream; native-probe-controller.test.ts owns that path.
 test('point recording shares a bounded manual profile capture and leaves history to the session stream', async () => {
   const controller = await setup();
-  const output = primaryProbeRef();
   controller.setProbes({
-    point: { output, position: [0.2, 0.1] },
-    line: { output, start: [0, 0.5], end: [1, 0.5] },
+    point: { view: 0, position: [0.2, 0.1] },
+    line: { view: 0, start: [0, 0.5], end: [1, 0.5] },
     recording: true,
   });
   await idle();
@@ -2521,13 +2741,12 @@ test('point recording shares a bounded manual profile capture and leaves history
   expect(controller.lineReading.value).toBeNull();
 });
 
-test('distinct point and line outputs complete once each without erasing the other reading', async () => {
+test('point and line on views showing distinct outputs complete once each without erasing the other reading', async () => {
   const controller = await setup();
-  const point = primaryProbeRef();
-  const line = { object: firstLivingSource().id, kind: 'scalar', output: 'value' } as const;
+  await addViewOfSource(controller);
   controller.setProbes({
-    point: { output: point, position: [0.25, 0.75] },
-    line: { output: line, start: [0, 0.5], end: [1, 0.5] },
+    point: { view: 0, position: [0.25, 0.75] },
+    line: { view: 1, start: [0, 0.5], end: [1, 0.5] },
     recording: false,
   });
   await idle();
@@ -2544,8 +2763,11 @@ test('probe geometry changed away and back rejects the earlier in-flight result'
     release = resolve;
   });
   boundary.probeValues = [0.1, 0.9];
-  const output = primaryProbeRef();
-  const at = (x: number) => ({ point: { output, position: [x, 0.5] as const }, line: null, recording: true });
+  const at = (x: number) => ({
+    point: { view: 0, position: [x, 0.5] as const },
+    line: null,
+    recording: true,
+  });
   const observed: (number | null)[] = [];
   const unsubscribe = controller.pointReading.subscribe((reading) => {
     if (reading) {
@@ -2571,7 +2793,7 @@ test('Clear ignores an in-flight probe result without removing geometry or retry
     release = resolve;
   });
   controller.setProbes({
-    point: { output: primaryProbeRef(), position: [0.2, 0.5] },
+    point: { view: 0, position: [0.2, 0.5] },
     line: null,
     recording: false,
   });
@@ -2590,7 +2812,7 @@ test('a failed probe query preserves the field, stops retrying, and allows expli
   const field = controller.document.value;
   boundary.rejectProbeGather = true;
   controller.setProbes({
-    point: { output: primaryProbeRef(), position: [0.2, 0.5] },
+    point: { view: 0, position: [0.2, 0.5] },
     line: null,
     recording: false,
   });
@@ -2609,22 +2831,23 @@ test.each(['resize', 'remove'] as const)(
   'remaining probe requests retire before dispatch after %s',
   async (change) => {
     const controller = await setup();
+    await addViewOfSource(controller);
     controller.handle({ kind: 'playing', value: true });
     await idle();
     let release!: () => void;
     boundary.holdProbeGather = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const point = { output: primaryProbeRef(), position: [0.25, 0.75] as const };
+    const point = { view: 0, position: [0.25, 0.75] as const };
     const line = {
-      output: { object: firstLivingSource().id, kind: 'scalar' as const, output: 'value' as const },
+      view: 1,
       start: [0, 0.5] as const,
       end: [1, 0.5] as const,
     };
     controller.setProbes({ point, line, recording: false });
     await frames(() => expect(boundary.probeGathers).toHaveLength(1));
     if (change === 'resize') {
-      controller.handle({ kind: 'analysis-samples', samples: 128 });
+      controller.handle({ kind: 'analysis-samples', views: [0, 1], samples: 128 });
     } else {
       controller.setProbes({ point, line: null, recording: false });
     }
@@ -2995,7 +3218,7 @@ test('Auto re-fits after a finished edit, once, and never while a gesture is ope
   expect(snaps()).toEqual(['all', 'all']);
 });
 
-test('Auto re-fits after an added source and after Fit colors now, for the named output only', async () => {
+test('Auto re-fits after an added source and after Fit colors now, for the named view only', async () => {
   const controller = await setup(true);
   await idle();
   const added = controller.addSource();
@@ -3003,10 +3226,10 @@ test('Auto re-fits after an added source and after Fit colors now, for the named
   await added;
   await idle();
   expect(boundary.workspaceSnaps.filter((snap) => snap !== undefined)).toEqual(['all']);
-  const output = primaryScalarOutput(controller);
-  controller.handle({ kind: 'fit-colors', output });
+  const channel = channelOf(controller, 0);
+  controller.handle({ kind: 'fit-colors', views: [0] });
   await idle();
-  expect(boundary.workspaceSnaps.at(-1)).toEqual([output]);
+  expect(boundary.workspaceSnaps.at(-1)).toEqual([channel]);
   await idle();
   expect(boundary.workspaceSnaps.filter((snap) => snap !== undefined)).toHaveLength(2);
 });

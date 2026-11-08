@@ -13,8 +13,15 @@ import { MotionPanel } from '../../app/motion-panel';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
 import { ToolStrip } from '../../app/tool-strip';
-import { copyLook } from '../../looks';
-import { defaultMainWorkspace, type MainWorkspace } from '../../model/field-workspace';
+import { copyLook, type LookSettings } from '../../looks';
+import {
+  defaultMainWorkspace,
+  editedScalarPolicy,
+  scalarChannelKey,
+  type MainWorkspace,
+  type ScalarPolicy,
+  type WorkspaceView,
+} from '../../model/field-workspace';
 import type { FieldGpuScalarFrameObservation } from '../../runtime/field-webgpu-queries';
 import { createScene } from '../../scenes';
 
@@ -43,6 +50,39 @@ function initial(): MainWorkspace {
     },
   };
 }
+/** The living mode's view A, edited by `edit`. */
+function withView(state: MainWorkspace, edit: (view: WorkspaceView) => WorkspaceView): MainWorkspace {
+  const [first, ...rest] = state.modes.living.views;
+  return {
+    ...state,
+    modes: { ...state.modes, living: { ...state.modes.living, views: [edit(first), ...rest] } },
+  };
+}
+function withLook(state: MainWorkspace, changes: Partial<LookSettings>): MainWorkspace {
+  return withView(state, (view) => ({ ...view, look: { ...view.look, ...changes } }));
+}
+/** The scalar policy of view A. */
+function policyOf(state: MainWorkspace): ScalarPolicy {
+  const { binding } = state.modes.living.views[0];
+  if (binding.kind !== 'scalar') {
+    throw Error('Expected a scalar view');
+  }
+  return binding.policy;
+}
+function scalarOutput(state: MainWorkspace) {
+  const { binding } = state.modes.living.views[0];
+  if (binding.kind !== 'scalar') {
+    throw Error('Expected a scalar view');
+  }
+  return binding.output;
+}
+function withPolicy(state: MainWorkspace, changes: Partial<ScalarPolicy>): MainWorkspace {
+  return withView(state, (view) =>
+    view.binding.kind === 'scalar'
+      ? { ...view, binding: { ...view.binding, policy: { ...view.binding.policy, ...changes } } }
+      : view,
+  );
+}
 function mount(
   state = initial(),
   owner = document,
@@ -70,6 +110,7 @@ function mount(
         {},
         h(SceneLookControls, {
           workspace: state,
+          views: [0],
           onIntent,
           lookAvailability: (id: string) => (id === 'wave-phase' ? 'No compatible phase channel' : null),
           paintPatterns: [
@@ -82,11 +123,12 @@ function mount(
         ...[ThresholdDock, FieldPanel, LookPanel, LayersPanel, MotionPanel].map((Panel) =>
           h(Panel, {
             workspace: state,
+            views: [0],
             displayWorkspace,
             capturedControls,
             capturedStatistics,
             onIntent,
-            outputs: [{ label: 'Field', output: state.modes.living.primary.output }],
+            outputs: [{ label: 'Field', output: state.modes.living.views[0].binding.output }],
             shadingAvailability: (shading: string) =>
               shading === 'phase' ? 'No compatible phase channel' : null,
             rangeAvailability: () => null,
@@ -137,12 +179,7 @@ test('grouped Scene/Look native selects respond to arrows and preserve native ac
 test('numeric labels round only for display and incomplete drafts never emit policy intents', async () => {
   const state = initial(),
     precise = 0.12345678901234566;
-  const candidate = {
-    ...state,
-    scalarPolicies: state.scalarPolicies.map((policy) =>
-      policy.output.object === 'field' ? { ...policy, threshold: precise } : policy,
-    ),
-  };
+  const candidate = withPolicy(state, { threshold: precise });
   const { label, input, enter, intents } = mount(candidate);
   expect(label('Threshold').querySelector('output')?.textContent).toBe('0.12');
   expect(input('Threshold').value).toBe('0.12');
@@ -160,51 +197,36 @@ test('numeric labels round only for display and incomplete drafts never emit pol
     throw Error('Expected threshold channel intent');
   }
   expect(intent.threshold).toBe(0.23456789012345677);
+  expect(intent.views).toEqual([0]);
 });
 
 test('captured controls display matching GPU values without issuing workspace intents or replacing requested Auto settings', () => {
   const state = initial(),
-    requestedPolicy = state.scalarPolicies.find((policy) => policy.output.object === 'field')!,
-    requested = {
-      ...state,
-      scalarPolicies: state.scalarPolicies.map((policy) =>
-        policy === requestedPolicy
-          ? {
-              ...policy,
-              autoThreshold: true,
-              autoRule: 'relative' as const,
-              autoFraction: 0.31,
-              attackSeconds: 0.85,
-              holdSeconds: 2,
-              memorySeconds: 7,
-            }
-          : policy,
-      ),
-    },
-    policy = requested.scalarPolicies.find((candidate) => candidate.output.object === 'field')!,
-    displayWorkspace = {
-      ...requested,
-      scalarPolicies: requested.scalarPolicies.map((candidate) =>
-        candidate.output.object === 'field'
-          ? {
-              ...candidate,
-              threshold: 0.375,
-              bounds: { min: -2.25, max: 3.5 },
-              autoThreshold: false,
-              autoRule: 'zero' as const,
-              autoFraction: 0,
-              attackSeconds: 0.1,
-              holdSeconds: 0,
-              memorySeconds: 0,
-            }
-          : candidate,
-      ),
-    },
+    requested = withPolicy(state, {
+      autoThreshold: true,
+      autoRule: 'relative',
+      autoFraction: 0.31,
+      attackSeconds: 0.85,
+      holdSeconds: 2,
+      memorySeconds: 7,
+    }),
+    output = scalarOutput(requested),
+    displayWorkspace = withPolicy(requested, {
+      threshold: 0.375,
+      bounds: { min: -2.25, max: 3.5 },
+      autoThreshold: false,
+      autoRule: 'zero',
+      autoFraction: 0,
+      attackSeconds: 0.1,
+      holdSeconds: 0,
+      memorySeconds: 0,
+    }),
     capturedControls: EffectiveScalarControls = {
       identity: {
         generation: { session: 1, document: 2, update: 3 },
         time: 1.234,
-        output: policy.output,
+        channel: scalarChannelKey('living', 0, output),
+        output,
         latticeId: 7,
         policyRevision: 4,
       },
@@ -245,137 +267,87 @@ test('captured controls display matching GPU values without issuing workspace in
   input('Threshold').focus();
   input('Threshold').value = '0.81';
   input('Threshold').dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents[0]).toMatchObject({
-    kind: 'scalar-threshold',
-    output: requested.scalarPolicies.find((policy) => policy.output.object === 'field')!.output,
-    threshold: 0.81,
-  });
+  expect(intents[0]).toMatchObject({ kind: 'scalar-threshold', views: [0], threshold: 0.81 });
   input('Threshold').blur();
 
-  const newer = {
-      ...requested,
-      scalarPolicies: requested.scalarPolicies.map((candidate) =>
-        candidate.output.object === 'field'
-          ? { ...candidate, threshold: 0.91, autoThreshold: false }
-          : candidate,
-      ),
-    },
-    newerDisplay = {
-      ...displayWorkspace,
-      scalarPolicies: displayWorkspace.scalarPolicies.map((candidate) =>
-        candidate.output.object === 'field' ? { ...candidate, threshold: 0.91 } : candidate,
-      ),
-    };
+  const newer = withPolicy(requested, { threshold: 0.91, autoThreshold: false }),
+    newerDisplay = withPolicy(displayWorkspace, { threshold: 0.91 });
   update(newer, newerDisplay, capturedControls);
   expect(input('Threshold').value).toBe('0.91');
   expect(intents).toHaveLength(1);
 });
 
-test('unticking Auto level freezes the range as shown, and ticking it or picking Auto range resumes both', () => {
-  const state = initial(),
-    auto = state.scalarPolicies.find((policy) => policy.output.object === 'field')!,
-    requested = {
-      ...state,
-      scalarPolicies: state.scalarPolicies.map((policy) =>
-        policy === auto ? { ...policy, autoThreshold: true, rangeMode: 'auto' as const } : policy,
-      ),
-    },
-    shown = {
-      ...requested,
-      scalarPolicies: requested.scalarPolicies.map((policy) =>
-        policy.output.object === 'field'
-          ? { ...policy, threshold: 0.375, bounds: { min: -2.25, max: 3.5 } }
-          : policy,
-      ),
-    };
+test('unticking Auto level sends the key alone and freezes the range as shown, and ticking it or picking Auto range resumes both', () => {
+  const requested = withPolicy(initial(), { autoThreshold: true, rangeMode: 'auto' }),
+    shown = withPolicy(requested, { threshold: 0.375, bounds: { min: -2.25, max: 3.5 } });
   const { label, select, update, intents } = mount(requested);
   update(requested, shown);
   const box = () => label('Auto level').querySelector<HTMLInputElement>('input')!;
   box().click();
-  expect(intents.at(-1)).toMatchObject({
-    kind: 'scalar-policy',
-    policy: {
-      autoThreshold: false,
-      rangeMode: 'manual',
-      threshold: 0.375,
-      bounds: { min: -2.25, max: 3.5 },
-    },
+  expect(intents.at(-1)).toEqual({ kind: 'scalar-policy', views: [0], changes: { autoThreshold: false } });
+  // The edit applies over the policy shown, so the range freezes where it was.
+  expect(editedScalarPolicy(policyOf(shown), { autoThreshold: false })).toMatchObject({
+    autoThreshold: false,
+    rangeMode: 'manual',
+    threshold: 0.375,
+    bounds: { min: -2.25, max: 3.5 },
   });
 
-  const frozen = {
-    ...requested,
-    scalarPolicies: requested.scalarPolicies.map((policy) =>
-      policy.output.object === 'field'
-        ? { ...policy, autoThreshold: false, rangeMode: 'manual' as const, threshold: 0.375 }
-        : policy,
-    ),
-  };
-  update(frozen);
+  update(withPolicy(requested, { autoThreshold: false, rangeMode: 'manual', threshold: 0.375 }));
   box().click();
-  expect(intents.at(-1)).toMatchObject({
-    kind: 'scalar-policy',
-    policy: { autoThreshold: true, rangeMode: 'auto' },
+  expect(intents.at(-1)).toEqual({ kind: 'scalar-policy', views: [0], changes: { autoThreshold: true } });
+  expect(
+    editedScalarPolicy(
+      { ...policyOf(requested), autoThreshold: false, rangeMode: 'manual' },
+      { autoThreshold: true },
+    ),
+  ).toMatchObject({
+    autoThreshold: true,
+    rangeMode: 'auto',
   });
 
   const range = select('Threshold range');
   range.value = 'auto';
   range.dispatchEvent(new Event('change', { bubbles: true }));
-  expect(intents.at(-1)).toMatchObject({
-    kind: 'scalar-policy',
-    policy: { autoThreshold: true, rangeMode: 'auto' },
-  });
+  expect(intents.at(-1)).toEqual({ kind: 'scalar-policy', views: [0], changes: { rangeMode: 'auto' } });
+  expect(
+    editedScalarPolicy({ ...policyOf(requested), autoThreshold: false }, { rangeMode: 'auto' }).autoThreshold,
+  ).toBe(true);
 });
 
 test('same-value threshold and bounds edits still emit their intents', () => {
   const state = initial(),
-    policy = state.scalarPolicies.find((candidate) => candidate.output.object === 'field')!;
+    policy = policyOf(state);
   const { input, intents } = mount(state);
   const threshold = input('Threshold');
   threshold.focus();
   threshold.value = String(policy.threshold);
   threshold.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents.at(-1)).toEqual({
-    kind: 'scalar-threshold',
-    output: policy.output,
-    threshold: policy.threshold,
-  });
+  expect(intents.at(-1)).toEqual({ kind: 'scalar-threshold', views: [0], threshold: policy.threshold });
 
   const minimum = input('Threshold bounds minimum');
   minimum.focus();
   minimum.value = String(policy.bounds.min);
   minimum.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents.at(-1)).toEqual({
-    kind: 'scalar-bounds',
-    output: policy.output,
-    bounds: policy.bounds,
-  });
+  expect(intents.at(-1)).toEqual({ kind: 'scalar-bounds', views: [0], bounds: policy.bounds });
 });
 
 test('idle bounds are compact while focus restores exact accepted values without emitting an intent', async () => {
   const state = initial();
-  const candidate = {
-    ...state,
-    modes: {
-      ...state.modes,
-      living: {
-        ...state.modes.living,
-        look: {
-          ...state.modes.living.look,
-          colorRange: 'fixed' as const,
-          fixedColorBounds: { min: -0.123456789, max: 0.987654321 },
-        },
-      },
-    },
-  };
+  const candidate = withLook(state, {
+    colorRange: 'fixed',
+    fixedColorBounds: { min: -0.123456789, max: 0.987654321 },
+  });
+  const fixed = candidate.modes.living.views[0].look.fixedColorBounds!;
   const { input, intents } = mount(candidate);
   const minimum = input('Color bounds minimum');
   const maximum = input('Color bounds maximum');
   expect(minimum.value).toBe('-0.12');
   expect(maximum.value).toBe('0.99');
   minimum.focus();
-  await expect.poll(() => minimum.value).toBe(String(candidate.modes.living.look.fixedColorBounds.min));
+  await expect.poll(() => minimum.value).toBe(String(fixed.min));
   maximum.focus();
-  await expect.poll(() => maximum.value).toBe(String(candidate.modes.living.look.fixedColorBounds.max));
+  await expect.poll(() => maximum.value).toBe(String(fixed.max));
   expect(intents).toHaveLength(0);
   maximum.blur();
   await expect.poll(() => minimum.value).toBe('-0.12');
@@ -387,13 +359,13 @@ test('bounded threshold slider edits live at full precision while integer sample
   const state = initial();
   const { label, intents } = mount(state);
   const thresholdSlider = host!.querySelector<HTMLInputElement>('input[aria-label="Threshold slider"]')!;
-  expect(thresholdSlider.min).toBe(String(state.scalarPolicies[0].bounds.min));
-  expect(thresholdSlider.max).toBe(String(state.scalarPolicies[0].bounds.max));
+  expect(thresholdSlider.min).toBe(String(policyOf(state).bounds.min));
+  expect(thresholdSlider.max).toBe(String(policyOf(state).bounds.max));
   thresholdSlider.value = '0.314159265358979';
   thresholdSlider.dispatchEvent(new Event('input', { bubbles: true }));
   expect(intents[0]).toMatchObject({ kind: 'scalar-threshold', threshold: 0.314159265358979 });
   expect(label('Grid density').querySelector('output')?.textContent).toBe(
-    String(state.preferredAnalysisSamples),
+    String(state.modes.living.views[0].samples),
   );
   expect(label('Grid density').querySelector('input[type="range"]')).toBeNull();
 });
@@ -405,12 +377,7 @@ test('focused threshold slider draft survives accepted external value updates', 
   slider.focus();
   slider.value = '0.271828182845905';
   slider.dispatchEvent(new Event('input', { bubbles: true }));
-  update({
-    ...state,
-    scalarPolicies: state.scalarPolicies.map((policy) =>
-      policy.output.object === 'field' ? { ...policy, threshold: 0.777 } : policy,
-    ),
-  });
+  update(withPolicy(state, { threshold: 0.777 }));
   expect(host!.querySelector<HTMLInputElement>('input[aria-label="Threshold slider"]')?.value).toBe(
     '0.271828182845905',
   );
@@ -423,20 +390,7 @@ test('focused threshold slider draft survives accepted external value updates', 
 
 test('fixed bounds publish only complete ordered pairs; edits preserve independent threshold policy', async () => {
   const state = initial();
-  const candidate = {
-    ...state,
-    modes: {
-      ...state.modes,
-      living: {
-        ...state.modes.living,
-        look: {
-          ...state.modes.living.look,
-          colorRange: 'fixed' as const,
-          fixedColorBounds: { min: -1, max: 1 },
-        },
-      },
-    },
-  };
+  const candidate = withLook(state, { colorRange: 'fixed', fixedColorBounds: { min: -1, max: 1 } });
   const { input, enter, intents, update } = mount(candidate);
   enter(input('Color bounds minimum'), '2');
   await expect.poll(() => input('Color bounds minimum').getAttribute('aria-invalid')).toBe('true');
@@ -449,12 +403,16 @@ test('fixed bounds publish only complete ordered pairs; edits preserve independe
   if (intent.kind !== 'look-settings') {
     throw Error('Expected Look intent');
   }
-  expect(intent.look.fixedColorBounds).toEqual({ min: 2, max: 3.123456789012345 });
-  expect(candidate.scalarPolicies).toEqual(state.scalarPolicies);
+  expect(intent.changes.fixedColorBounds).toEqual({ min: 2, max: 3.123456789012345 });
+  expect(intent.views).toEqual([0]);
+  expect(policyOf(candidate)).toEqual(policyOf(state));
   update({
     ...candidate,
     experiments: { ...candidate.experiments, active: 'painted' },
-    modes: { ...candidate.modes, painted: { ...candidate.modes.painted, look: candidate.modes.living.look } },
+    modes: {
+      ...candidate.modes,
+      painted: { ...candidate.modes.painted, views: candidate.modes.living.views },
+    },
   });
   await expect.poll(() => input('Color bounds minimum').value).toBe('-1.00');
 });
@@ -465,12 +423,7 @@ test('focused numeric drafts survive accepted external updates and release to th
   input('Threshold').focus();
   enter(input('Threshold'), '');
   await expect.poll(() => input('Threshold').getAttribute('aria-invalid')).toBe('true');
-  update({
-    ...state,
-    scalarPolicies: state.scalarPolicies.map((policy) =>
-      policy.output.object === 'field' ? { ...policy, threshold: 0.321 } : policy,
-    ),
-  });
+  update(withPolicy(state, { threshold: 0.321 }));
   await expect.poll(() => input('Threshold').value).toBe('');
   expect(intents).toHaveLength(0);
   input('Threshold').blur();
@@ -526,13 +479,30 @@ test('the strip badges each tool hotkey, emits tool and transport intents, and S
     Array.from(strip.querySelectorAll('button')).find((button) => button.textContent === name)!;
   expect(
     Object.fromEntries(
-      ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe'].map((name) => [
+      ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe', 'Ribbon point', 'Ribbon line'].map((name) => [
         name,
         tool(name).getAttribute('data-key'),
       ]),
     ),
-  ).toEqual({ Pan: 'H', Edit: 'E', Inspect: 'I', 'Point probe': 'P', 'Line probe': 'L' });
-  expect(toolShortcuts).toEqual({ h: 'pan', e: 'edit', i: 'inspect', p: 'point', l: 'line', f: 'flip' });
+  ).toEqual({
+    Pan: 'H',
+    Edit: 'E',
+    Inspect: 'I',
+    'Point probe': 'P',
+    'Line probe': 'L',
+    'Ribbon point': 'R',
+    'Ribbon line': 'N',
+  });
+  expect(toolShortcuts).toEqual({
+    h: 'pan',
+    e: 'edit',
+    i: 'inspect',
+    p: 'point',
+    l: 'line',
+    r: 'ribbon-point',
+    n: 'ribbon-line',
+    f: 'flip',
+  });
   const play = strip.querySelector<HTMLElement>('[data-key="Space"]')!;
   expect(play.textContent).toMatch(/^(Play|Pause)$/);
   tool('Inspect').click();
@@ -583,15 +553,9 @@ test('each control has one owner: Threshold only in the dock, layers only in Lay
   }
 });
 
-test('bloom settings show under the Bloom checkbox only while it is on, and a change sends the whole Look', () => {
+test('bloom settings show under the Bloom checkbox only while it is on, and a change sends only the changed keys', () => {
   const state = initial();
-  const withBloom = (bloom: boolean): MainWorkspace => ({
-    ...state,
-    modes: {
-      ...state.modes,
-      living: { ...state.modes.living, look: { ...state.modes.living.look, bloom } },
-    },
-  });
+  const withBloom = (bloom: boolean) => withLook(state, { bloom });
   const { intents, update } = mount(withBloom(false));
   const layers = () => host!.querySelector<HTMLElement>('[aria-label="Layers"]')!;
   expect(layers().querySelector('[aria-label="Bloom settings"]')).toBeNull();
@@ -599,9 +563,7 @@ test('bloom settings show under the Bloom checkbox only while it is on, and a ch
   const brightness = layers().querySelector<HTMLInputElement>('input[aria-label="Brightness slider"]')!;
   brightness.value = '0.5';
   brightness.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents).toEqual([
-    expect.objectContaining({ kind: 'look-settings', look: expect.objectContaining({ brightness: 0.5 }) }),
-  ]);
+  expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { brightness: 0.5 } }]);
   intents.length = 0;
   update(withBloom(true));
   const settings = layers().querySelector<HTMLElement>('[aria-label="Bloom settings"]')!;
@@ -609,26 +571,15 @@ test('bloom settings show under the Bloom checkbox only while it is on, and a ch
   expect(Number(line.value)).toBe(2);
   line.value = '4';
   line.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents).toEqual([
-    expect.objectContaining({
-      kind: 'look-settings',
-      look: expect.objectContaining({ bloom: true, bloomLine: 4 }),
-    }),
-  ]);
+  expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { bloomLine: 4 } }]);
   for (const name of ['Bloom tint', 'Brightness applies']) {
     expect(Array.from(settings.querySelectorAll('label'), (l) => l.textContent).join('|')).toContain(name);
   }
 });
 
-test('Relief strength waits for Relief, shows the default when absent, and a change sends the whole Look', () => {
+test('Relief strength waits for Relief, shows the default when absent, and a change sends only the changed keys', () => {
   const state = initial();
-  const withRelief = (relief: boolean): MainWorkspace => ({
-    ...state,
-    modes: {
-      ...state.modes,
-      living: { ...state.modes.living, look: { ...state.modes.living.look, shading: 'heatmap', relief } },
-    },
-  });
+  const withRelief = (relief: boolean) => withLook(state, { shading: 'heatmap', relief });
   const { intents, update } = mount(withRelief(false));
   const slider = () =>
     host!.querySelector<HTMLInputElement>(
@@ -640,23 +591,12 @@ test('Relief strength waits for Relief, shows the default when absent, and a cha
   expect(Number(slider().value)).toBe(0.25);
   slider().value = '1.5';
   slider().dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents).toEqual([
-    expect.objectContaining({
-      kind: 'look-settings',
-      look: expect.objectContaining({ relief: true, reliefStrength: 1.5 }),
-    }),
-  ]);
+  expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { reliefStrength: 1.5 } }]);
 });
 
 test('Palette-colored levels is disabled with a reason on Color heatmap, and keeps its saved value', () => {
   const state = initial();
-  const shaded = (shading: 'heatmap' | 'solid'): MainWorkspace => ({
-    ...state,
-    modes: {
-      ...state.modes,
-      living: { ...state.modes.living, look: { ...state.modes.living.look, shading, coloredLevels: true } },
-    },
-  });
+  const shaded = (shading: 'heatmap' | 'solid') => withLook(state, { shading, coloredLevels: true });
   const { update, input, label } = mount(shaded('heatmap'));
   const layers = () => host!.querySelector<HTMLElement>('[aria-label="Layers"]')!;
   expect(input('Palette-colored levels').disabled).toBe(true);
@@ -668,7 +608,7 @@ test('Palette-colored levels is disabled with a reason on Color heatmap, and kee
   expect(layers().querySelector('[role="status"]')).toBeNull();
 });
 
-test('Level spacing and Level line style send the whole Look, and absent means the defaults', () => {
+test('Level spacing and Level line style send only the changed key, and absent means the defaults', () => {
   const { intents, select } = mount();
   expect(select('Level spacing').value).toBe('threshold');
   expect(select('Level line style').value).toBe('contrast');
@@ -677,14 +617,8 @@ test('Level spacing and Level line style send the whole Look, and absent means t
   select('Level line style').value = 'thicker';
   select('Level line style').dispatchEvent(new Event('change', { bubbles: true }));
   expect(intents).toEqual([
-    expect.objectContaining({
-      kind: 'look-settings',
-      look: expect.objectContaining({ levelSpacing: 'log' }),
-    }),
-    expect.objectContaining({
-      kind: 'look-settings',
-      look: expect.objectContaining({ levelStyle: 'thicker' }),
-    }),
+    { kind: 'look-settings', views: [0], changes: { levelSpacing: 'log' } },
+    { kind: 'look-settings', views: [0], changes: { levelStyle: 'thicker' } },
   ]);
 });
 
@@ -718,6 +652,60 @@ test('typing over a focused Numeric value replaces it instead of appending to th
   expect(accepted.at(-1)).toBe(0.25);
 });
 
+test('a logarithmic slider puts a small default mid-track and maps the track back by exp (ring spacing)', () => {
+  host = document.createElement('div');
+  document.body.append(host);
+  const accepted: number[] = [];
+  render(
+    h(Numeric, {
+      label: 'Ring spacing',
+      value: 0.03,
+      min: 0.002,
+      max: 1,
+      slider: true,
+      logarithmic: true,
+      change: (next: number) => accepted.push(next),
+    }),
+    host,
+  );
+  const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+  const position = (Number(slider.value) - Number(slider.min)) / (Number(slider.max) - Number(slider.min));
+  expect(position).toBeGreaterThan(0.4);
+  expect(position).toBeLessThan(0.5);
+  slider.value = String(Math.log(0.1));
+  slider.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(accepted[0]).toBeCloseTo(0.1, 6);
+});
+
+test('one ArrowRight moves a linear and a logarithmic slider by a small step in every browser (fx-myb5y)', async () => {
+  host = document.createElement('div');
+  document.body.append(host);
+  const draw = (extra: object) =>
+    render(
+      h(Numeric, {
+        label: 'Probe',
+        value: 0.5,
+        min: 0.002,
+        max: 1,
+        slider: true,
+        change: () => {},
+        ...extra,
+      }),
+      host!,
+    );
+  for (const extra of [{}, { logarithmic: true, value: 0.03 }]) {
+    draw(extra);
+    const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+    const before = Number(slider.value);
+    slider.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    const moved = (Number(slider.value) - before) / (Number(slider.max) - Number(slider.min));
+    expect(moved).toBeGreaterThan(0);
+    expect(moved).toBeLessThan(0.05);
+    slider.blur();
+  }
+});
+
 test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 samples read as size 1 (fx-5zkl)', () => {
   const base = initial(),
     state = { ...base, experiments: { ...base.experiments, active: 'painted' as const } };
@@ -728,6 +716,7 @@ test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 sampl
     render(
       h(FieldPanel, {
         workspace: state,
+        views: [0],
         displayWorkspace: state,
         onIntent: (intent: MainControlIntent) => intents.push(intent),
         outputs: [],

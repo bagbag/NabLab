@@ -27,6 +27,7 @@ export default defineConfig({
       'versions/**',
       '.scratch/**',
       'node_modules/**',
+      '.claude/worktrees/**',
       'pnpm-lock.yaml',
       'support.js',
       'Field Explorer v2.dc.html',
@@ -44,7 +45,7 @@ export default defineConfig({
     sortPackageJson: false,
   },
   lint: {
-    ignorePatterns: ['dist/**', 'versions/**', '.scratch/**', 'node_modules/**'],
+    ignorePatterns: ['dist/**', 'versions/**', '.scratch/**', 'node_modules/**', '.claude/worktrees/**'],
     rules: { curly: ['error', 'all'] },
     categories: {
       correctness: 'error',

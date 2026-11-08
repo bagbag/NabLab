@@ -52,7 +52,7 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   and noise-blob sources; real 3D tilt; capability-based HDR.
 - <a id="first-release-families"></a>**Also in scope (user, 2026-11-07, fx-cqwk, fx-u4bj):** wave simulations
   and antennas, and every larger family: shape fields, stateful grids, orbital editing, symmetry, gravity with
-  merging, sound, scrub, loop, Breathe, Domain color redesign. Grid physics is in
+  merging, scrub, loop, Breathe, Domain color redesign. Grid physics is in
   [field-experiments.md](field-experiments.md#grid-physics).
 - <a id="parallel-judging"></a>**Feature work and art judging run in parallel (user, 2026-11-07, fx-esqw):**
   work that does not build on the art look starts now; the user judges the art pipeline at their pace.

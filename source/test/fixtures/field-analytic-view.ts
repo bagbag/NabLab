@@ -163,6 +163,7 @@ export async function uniformVector(
         roots: [root],
         requests: [request],
         jobs: [job],
+        bound: [],
         closure: [0],
       },
       descriptors: [descriptor],

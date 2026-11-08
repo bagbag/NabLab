@@ -36,7 +36,8 @@ export function planSourceMarkers(
       ordinal++;
       if (enabled) {
         const frame = frames.get(node.id)!;
-        const formula = node.producer.kind === 'influence' ? node.producer.formula : undefined;
+        const formula =
+          node.kind !== 'grid' && node.producer.kind === 'influence' ? node.producer.formula : undefined;
         const marker: SourceMarker = {
           id: node.id,
           ...viewWorldToCss(view, { x: frame.x, y: frame.y }),

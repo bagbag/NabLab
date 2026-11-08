@@ -62,10 +62,13 @@ recording and recipe actions.
 
 The page is a full-window field with a tool strip (top left), a threshold dock (bottom left) and a tabbed
 drawer (Scene, Look, Layers, Motion, Field, X-ray). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line
-probe, Space Play/Pause, B fast-forward (tap for a 5 s burst at Speed 100, hold to boost until release),
-Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo. Below 901 px the parts stack in page flow. Under Inspect, the X-ray
-tab shows the marching-squares Cell inspector and the point and line probes; **Record point** plots the point
-probe over simulation time, and the plot updates while recording. The shell is described in
+probe, R Ribbon point, N Ribbon line, Space Play/Pause, B fast-forward (tap for a 5 s burst at Speed 100, hold
+to boost until release), Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo. Below 901 px the parts stack in page flow.
+Under Inspect, the X-ray tab shows the marching-squares Cell inspector and the point and line probes; **Record
+point** plots the point probe over simulation time, and the plot updates while recording. With a point probe
+placed, the X-ray tab's **Contributions** panel splits the point's value per source (rows plus a Group offsets
+row add up to its Total; under a max, min, product or rss root each row is the source's own value, not a
+share) and refreshes every frame while the scene plays. The shell is described in
 [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
@@ -281,10 +284,12 @@ semantics.
 
 ## Layers and inspection
 
-Compare adds a second shading view of the same committed field, camera, palette and overlays. Both canvases
-support editing/inspection and zoom/pan; mobile layouts stack them. Optional phase/color buffers are requested
-only when a visible view needs them. Comparison choice survives scene/Look changes, with independent
-painted/living state.
+Compare adds a second view, B, of the same committed field and camera: a copy of the selected view with the
+other contour mode. Each view owns its Look, output, threshold policy, density, Fix grid and X-ray; the
+selector at the top of the panels (A, B, All; Ctrl- or Shift-click for several) picks the views the panels
+edit, and F shows one view full window, then the next. Both canvases support editing, probes, inspection and
+zoom/pan; mobile layouts stack them. Optional phase/color buffers are requested only when a visible view needs
+them. Views survive scene loads, with independent painted/living state.
 
 The Look tab ends with the app's Display setting: Output is SDR, the 8-bit canvas, unless set to HDR, which
 draws on a float16 canvas where the browser accepts one, in Display P3 and with extended tone mapping when the
@@ -307,20 +312,26 @@ the contour line's color (default teal #75f1d1), a Look setting in both contour 
 on a scalar they climb the slope at an even speed, and on a Flow's velocity (the Vortex flow scene) they ride
 it at its true speed across the whole window. While Particles is on, Layers sets the ribbons as Look settings,
 which presets and scenes can set too: Follow (even speed, or true speed: the Flow's velocity, or a pace
-growing with the slope), speed (default 1), count (1400 over the view grown to 1.54 times its area), tail
-points (40), width (1 CSS px), opacity (0.6), lifetime (8/3 s, the longest of lives spread from 50/160 of it),
-swirl (degrees up to 90, which follows contours; default 38.7, a turn of atan 0.8, on slopes and 0 on flows;
-plain Looks set 0 so ribbons follow the field), color (field sign: warm above zero and cool below, flows cool;
-speed bands; or one color) and glow (emission for Bloom, default 0, only with Bloom on). A new count or tail
-starts the ribbons over. Color scale draws a bar under the dock with the colors and the numbers they stand
-for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π cycle for phase,
-direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette with Color
-boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom JavaScript
-families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to -0.3),
-Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and Noise
-blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time) sit
-under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the flux
-function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
+growing with the slope; or, on a scalar, fall: ribbons keep a velocity and accelerate down the slope by a fall
+strength, default 1 from 0.01 to 100, so they orbit and swing through the field's lows in the scene's own
+time, swirl and speed not applying), speed (default 1), count (1400 over the view grown to 1.54 times its
+area), tail points (40), width (1 CSS px), opacity (0.6), lifetime (8/3 s, the longest of lives spread from
+50/160 of it), swirl (degrees up to 90, which follows contours; default 38.7, a turn of atan 0.8, on slopes
+and 0 on flows; plain Looks set 0 so ribbons follow the field), color (field sign: warm above zero and cool
+below, flows cool; speed bands; or one color) and glow (emission for Bloom, default 0, only with Bloom on).
+Start sets where ribbons are born: random (the whole view, the default), sources (in a ring around each
+enabled source; a scene without sources starts them at random, and Start says so), point or line. The **Ribbon
+point** tool (R) puts the point at a click and the **Ribbon line** tool (N) puts the line between two clicks,
+on the view clicked, and each also picks that start; both need Particles on and a scalar or Flow view. A new
+count or tail starts the ribbons over. Color scale draws a bar under the dock with the colors and the numbers
+they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π cycle for
+phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette with
+Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom
+JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to
+-0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and
+Noise blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time)
+sit under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the
+flux function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
 field lines and several sources sum; a wire is -ln r (circles), a dipole points along its source's rotation
 (extremes ±1). In Edit, a row of seven buttons beside Add source (Charge, Sink, Vortex, Wall, Noise blob,
 Wire, Dipole) chooses the type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a
@@ -335,21 +346,24 @@ and fades destructive interference. Field-slope direction points uphill, not alo
 flat areas.
 
 Optional overlays include the active contour, 2–16 level contours, gradient arrows, grid, point classes,
-sample values, source markers and orbit paths. Level contours sit at whole multiples of a gap counted from the
-threshold (From threshold) or halve toward zero on each side (Logarithmic), none within half a gap of the
-threshold. Line style is Even contrast, Strength by size or Thicker toward the centre; Palette-colored levels
-applies off Color heatmap, where lines are white. The active contour is emphasized. Arrows point uphill,
-suppress unreadable tiny marks and fade small arrows smoothly. Density is configurable. Point classes need at
-least 8 CSS pixels between nodes. Values show a readable subset, centered on their real nodes including the
-field edges. Sample values and sampled-range diagnostics use two decimals; tiny signed values display 0.00.
+critical points (peaks ▲, pits ▽ and saddles × of the analysis nodes; their own Layers key, independent of
+X-ray), sample values, source markers and orbit paths. Level contours sit at whole multiples of a gap counted
+from the threshold (From threshold) or halve toward zero on each side (Logarithmic), none within half a gap of
+the threshold. Line style is Even contrast, Strength by size or Thicker toward the centre; Palette-colored
+levels applies off Color heatmap, where lines are white. The active contour is emphasized. Arrows point
+uphill, suppress unreadable tiny marks and fade small arrows smoothly. Density is configurable. Point classes
+need at least 8 CSS pixels between nodes. Values show a readable subset, centered on their real nodes
+including the field edges. Sample values and sampled-range diagnostics use two decimals; tiny signed values
+display 0.00.
 
-Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, or follow
-their bilinear center. Inspect shows the selected cell's values, case, edge crossings and resulting segments.
-Contours (in X-ray's Engine section) picks how every contour draws. Field contours, the default, evaluate the
-field per pixel across the whole window for the threshold fill, the Contour overlay and level lines; the
-Ambiguous cells choice does not shape them. Marching squares draws all three from the analysis grid's cells
-with the same corners and Ambiguous cells rule: straight segments for the threshold line and each level, with
-the level styles kept, and the threshold fill bounded by those segments cell by cell.
+Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, follow
+their bilinear center, or use the asymptotic decider (the bilinear saddle value against the level). Inspect
+shows the selected cell's values, case, edge crossings and resulting segments. Contours (in X-ray's Engine
+section) picks how every contour draws. Field contours, the default, evaluate the field per pixel across the
+whole window for the threshold fill, the Contour overlay and level lines; the Ambiguous cells choice does not
+shape them. Marching squares draws all three from the analysis grid's cells with the same corners and
+Ambiguous cells rule: straight segments for the threshold line and each level, with the level styles kept, and
+the threshold fill bounded by those segments cell by cell.
 
 ## Painted fields and integrity
 

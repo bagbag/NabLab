@@ -2,9 +2,16 @@ import { defaultAutoTimes } from '../auto-threshold';
 import type { CompositionFrame, CompositionMotion } from '../composition';
 import type { ComplexProducer, Vec3 } from './complex-field';
 import type { FieldDocument, FieldObjectDefinition, FieldAggregate } from './field-document';
-import type { FieldSelection } from './field-output';
-import { copyMainWorkspace, validateMainWorkspaceBindings, type MainWorkspace } from './field-workspace';
+import { fieldRefKey, type FieldRef, type FieldSelection } from './field-output';
+import {
+  copyMainWorkspace,
+  defaultScalarPolicy,
+  defaultViewSamples,
+  validateMainWorkspaceBindings,
+  type MainWorkspace,
+} from './field-workspace';
 import { copyFlowDefinition } from './flow-field';
+import { copyGridDefinition } from './grid-field';
 import { decodeScalarRecipeValue, maxRecipeBytes } from './scalar-document';
 import type { SpatialObjectBase } from './spatial-document';
 
@@ -161,6 +168,8 @@ function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
       return { ...spatial, kind: 'vector-field', ...copyFlowDefinition(node) };
     case 'complex-field':
       return { ...spatial, kind: 'complex-field', producer: copyComplex(node.producer) };
+    case 'grid':
+      return { ...spatial, kind: 'grid', grid: copyGridDefinition(node.grid) };
     case 'field': {
       const producer = node.producer;
       return {
@@ -259,6 +268,92 @@ function migrateAutoTimes(workspace: unknown): void {
   }
 }
 
+type Raw = Record<string, unknown>;
+/**
+ * Workspaces saved before views (fx-3ti): A (id 0) takes `primary`, the mode's Look, its output's policy and the
+ * global density, Fix grid and X-ray; B (id 1) takes `comparison` with the same Look, its `shadingOverride` as
+ * shading. Policies no view shows go; an inspected cell or probe moves to the first view showing its output.
+ */
+function migrateViews(workspace: unknown): void {
+  const saved = workspace as Raw | null;
+  const modes = saved?.modes as Record<string, Raw> | undefined;
+  if (!saved || !modes || typeof modes !== 'object') {
+    return;
+  }
+  const policies = Array.isArray(saved.scalarPolicies) ? (saved.scalarPolicies as Raw[]) : [];
+  const policyOf = (output: FieldRef) => {
+    const found = policies.find((policy) => fieldRefKey(policy.output as FieldRef) === fieldRefKey(output));
+    if (!found) {
+      return defaultScalarPolicy();
+    }
+    const { output: _output, ...policy } = found;
+    return policy;
+  };
+  const shared = {
+    samples: saved.preferredAnalysisSamples ?? defaultViewSamples,
+    ...(saved.fixedGrid === true ? { fixedGrid: true } : {}),
+    ...(saved.xray === true ? { xray: true } : {}),
+  };
+  const firstShowing = (views: readonly Raw[], output: unknown) =>
+    output && typeof output === 'object'
+      ? views.find(
+          (view) => fieldRefKey((view.binding as Raw).output as FieldRef) === fieldRefKey(output as FieldRef),
+        )
+      : undefined;
+  for (const mode of Object.values(modes)) {
+    if (!mode || typeof mode !== 'object' || !('primary' in mode)) {
+      continue;
+    }
+    const { primary, comparison, look, lookId, inspectedCell, ...rest } = mode;
+    const binding = (raw: unknown): Raw => {
+      const { shadingOverride: _shading, ...kept } = raw as Raw;
+      return kept.kind === 'scalar' ? { ...kept, policy: policyOf(kept.output as FieldRef) } : kept;
+    };
+    const views: Raw[] = [{ id: 0, binding: binding(primary), look, lookId, ...shared }];
+    if (comparison && typeof comparison === 'object') {
+      const shading = (comparison as Raw).shadingOverride,
+        own = shading !== undefined && shading !== (look as Raw).shading;
+      views.push({
+        id: 1,
+        binding: binding(comparison),
+        look: own ? { ...(look as Raw), shading } : look,
+        lookId: own ? 'custom' : lookId,
+        ...shared,
+      });
+    }
+    const cell = inspectedCell as Raw | null | undefined,
+      cellView = cell ? firstShowing(views, cell.output) : undefined;
+    Object.assign(mode, rest);
+    for (const key of ['primary', 'comparison', 'look', 'lookId', 'inspectedCell']) {
+      delete mode[key];
+    }
+    mode.views = views;
+    mode.inspectedCell =
+      cell && cellView && (cellView.binding as Raw).kind === 'scalar'
+        ? { view: cellView.id, cell: cell.cell }
+        : null;
+  }
+  const probes = saved.probes as Raw | undefined,
+    active =
+      modes[saved.experiments && (saved.experiments as Raw).active === 'painted' ? 'painted' : 'living'];
+  if (probes && typeof probes === 'object' && active && Array.isArray(active.views)) {
+    for (const key of ['point', 'line']) {
+      const probe = probes[key] as Raw | null | undefined;
+      if (probe && typeof probe === 'object' && 'output' in probe) {
+        const view = firstShowing(active.views as Raw[], probe.output);
+        const { output: _output, ...kept } = probe;
+        probes[key] = view ? { view: view.id, ...kept } : null;
+      }
+    }
+    if (probes.point === null) {
+      probes.recording = false;
+    }
+  }
+  for (const key of ['scalarPolicies', 'preferredAnalysisSamples', 'fixedGrid', 'xray']) {
+    delete saved[key];
+  }
+}
+
 function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
   const recipe = value as FieldRecipe;
   if (!recipe || recipe.format !== 'field-explorer' || recipe.version !== 2 || !recipe.scene) {
@@ -266,6 +361,7 @@ function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
   }
   retireLegacyUnits(recipe.scene.root);
   migrateAutoTimes(recipe.workspace);
+  migrateViews(recipe.workspace);
   return admittedRecipe({ format: 'field-explorer', version: 2, root: recipe.scene.root }, recipe.workspace);
 }
 

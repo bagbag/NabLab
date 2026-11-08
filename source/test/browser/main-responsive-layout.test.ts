@@ -31,9 +31,10 @@ function mountLayout(initialTab = 'field', toast: string | null = null) {
   );
   const panelProps = {
     workspace,
+    views: [0],
     displayWorkspace: workspace,
     onIntent() {},
-    outputs: [{ label: 'Field', output: workspace.modes.living.primary.output }],
+    outputs: [{ label: 'Field', output: workspace.modes.living.views[0].binding.output }],
     shadingAvailability: () => null,
     rangeAvailability: () => null,
   };

@@ -133,6 +133,7 @@ function fixture(
         outputUnits: root.nativeOutput.units,
       })),
       jobs,
+      bound: [],
       closure: [...new Set(jobs.flatMap((job) => [...job.closure]))].toSorted((a, b) => a - b),
     },
     descriptors,
@@ -168,9 +169,9 @@ test('one mixed program reuses exact libraries and materializes only root-major 
   expect(prepared.outputBufferByteLength).toBe(17 * 16);
   expect(prepared.inputBufferByteLength).toBe(4);
   expect(prepared.code).not.toMatch(/texture_|@fragment|@vertex|flow_integrate|flow_reset/);
-  expect(prepared.code.match(/@binding\(/g)).toHaveLength(3);
+  expect(prepared.code.match(/@binding\(/g)).toHaveLength(4);
   expect(prepared.code).toContain('components: vec2<f32>, flags: u32, kind: u32');
-  expect(prepared.code).toContain('value.valid*1u,');
+  expect(prepared.code).toContain('select(0u,value.valid,value.margin<=0.0)*1u,');
   expect(prepared.code.indexOf(fieldProgramSampleWgsl)).toBe(
     prepared.code.lastIndexOf(fieldProgramSampleWgsl),
   );
@@ -423,7 +424,7 @@ test('signed reference phase is numeric and zero-phase semantic missing remains 
   expect(b.code).toBe(a.code);
   expect(b.params).not.toEqual(a.params);
   expect(a.code).toContain('let o2_0=fp_phase(v0)');
-  expect(a.code).toContain('phase.valid)');
+  expect(a.code).toContain('phase.valid, value.margin)');
 });
 
 test('velocity magnitude retains its units and analytic waves use scene seconds while native waves use the existing wrapped clock', () => {

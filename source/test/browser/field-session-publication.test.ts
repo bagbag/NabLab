@@ -3,8 +3,16 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import { createLook } from '../../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
+import { fieldRefKey } from '../../model/field-output';
+import {
+  scalarChannelKey,
+  withAddedView,
+  withViewLookChanges,
+  withViewPolicy,
+  withViewSamples,
+} from '../../model/field-workspace';
 import { FIELD_GPU_SCALAR_FRAME_ABI } from '../../runtime/field-gpu-layout';
-import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
+import { FieldSession, type FieldSessionEvent, type FieldSessionOutput } from '../../runtime/field-session';
 import { instantAutoTimes, stepAuto } from '../fixtures/auto-threshold';
 
 const sessions: FieldSession[] = [],
@@ -84,20 +92,36 @@ function holdMaps() {
   return hooks;
 }
 function recipe() {
-  const initial = initialMainRecipe();
+  const initial = initialMainRecipe(),
+    living = initial.workspace.modes.living,
+    view = living.views[0];
+  if (view.binding.kind !== 'scalar') {
+    throw Error('Scalar fixture required');
+  }
   initial.workspace = {
     ...initial.workspace,
-    preferredAnalysisSamples: 17,
-    scalarPolicies: initial.workspace.scalarPolicies.map((policy) => ({
-      ...policy,
-      autoRule: 'relative',
-      autoFraction: 0.5,
-      attackSeconds: 0,
-      memorySeconds: 0,
-    })),
     modes: {
       ...initial.workspace.modes,
-      living: { ...initial.workspace.modes.living, look: createLook('source-colors') },
+      living: {
+        ...living,
+        views: [
+          {
+            ...view,
+            samples: 17,
+            look: createLook('source-colors'),
+            binding: {
+              ...view.binding,
+              policy: {
+                ...view.binding.policy,
+                autoRule: 'relative',
+                autoFraction: 0.5,
+                attackSeconds: 0,
+                memorySeconds: 0,
+              },
+            },
+          },
+        ],
+      },
     },
   };
   return initial;
@@ -116,14 +140,9 @@ test('the actual native session advances and renders two GPU views while a real 
   const loaded = await session.replace(initial.document, initial.workspace, false);
   expect((await session.draw())?.drawErrors).toEqual([]);
   await vi.waitFor(() => expect(hooks.controlsHeld).toBe(true));
-  await session.attachView('comparison', canvas());
-  const workspace = {
-    ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: { ...initial.workspace.modes.living, comparison: initial.workspace.modes.living.primary },
-    },
-  };
+  const added = withAddedView(initial.workspace, 0)!,
+    workspace = added.workspace;
+  await session.attachView(added.id, canvas());
   await session.setWorkspace(workspace);
   expect((await session.draw())?.drawErrors).toEqual([]);
   const mapsBefore = hooks.maps;
@@ -164,10 +183,12 @@ test('the actual native session advances and renders two GPU views while a real 
   ]) {
     expect(Math.abs(actual - expected)).toBeLessThanOrEqual(3e-6 * Math.max(1, Math.abs(expected)));
   }
-  const output = workspace.modes.living.primary.output,
+  const output = workspace.modes.living.views[0].binding.output,
+    channel = scalarChannelKey('living', 0, output),
     descriptor = loaded.outputs.find((entry) => entry.descriptor.ref.object === output.object)!.descriptor,
     points = Array.from({ length: 289 }, (_, i) => [i % 17, Math.floor(i / 17)] as const);
   const spec = {
+    view: 0,
     kind: 'samples' as const,
     output,
     latticeId: descriptor.lattice.id,
@@ -200,12 +221,13 @@ test('the actual native session advances and renders two GPU views while a real 
   if (output.kind !== 'scalar') {
     throw Error('Scalar fixture required');
   }
-  const manual = {
-    ...workspace,
-    scalarPolicies: workspace.scalarPolicies.map((policy) => ({ ...policy, autoThreshold: false })),
-  };
-  await session.setWorkspace(manual, [{ output, revision: 1, threshold: 0.42 }]);
+  const manual = withViewPolicy(workspace, [0, added.id], (view) => ({
+    ...view.binding.policy,
+    autoThreshold: false,
+  }));
+  await session.setWorkspace(manual, [{ channel, revision: 1, threshold: 0.42 }]);
   const cell = {
+    view: 0,
     kind: 'cell' as const,
     output,
     latticeId: descriptor.lattice.id,
@@ -229,6 +251,23 @@ test('the actual native session advances and renders two GPU views while a real 
     ),
   ).toMatchObject({ threshold: Math.fround(0.31) });
   expect(events.some((event) => event.kind === 'error' || event.kind === 'context-lost')).toBe(false);
+});
+
+test('views on one density share a published output and a second density publishes its own grid', async () => {
+  const session = new FieldSession(canvas());
+  sessions.push(session);
+  await session.ready;
+  const initial = recipe(),
+    shown = initial.workspace.modes.living.views[0].binding.output,
+    added = withAddedView(initial.workspace, 0)!;
+  const ofView = (outputs: readonly FieldSessionOutput[]) =>
+    outputs.filter((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(shown));
+  const shared = await session.replace(initial.document, added.workspace, false);
+  expect(ofView(shared.outputs).map((entry) => entry.grid)).toEqual(['17']);
+  const split = await session.setWorkspace(withViewSamples(added.workspace, [added.id], 33));
+  const published = ofView(split.outputs);
+  expect(published.map((entry) => entry.grid).sort()).toEqual(['17', '33']);
+  expect(new Set(published.map((entry) => entry.descriptor.lattice.id)).size).toBe(2);
 });
 
 test('actual GPU policy controls threshold pixels, camera reuse and explicit unchanged-number updates', async () => {
@@ -262,22 +301,11 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   };
   initial.document = { ...initial.document, root: visit(initial.document.root) as FieldGroupDefinition };
   expect(sourceFound).toBe(true);
-  const mode = initial.workspace.modes.living;
-  initial.workspace = {
-    ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...mode,
-        look: {
-          ...mode.look,
-          shading: 'solid',
-          levels: false,
-          overlays: { ...mode.look.overlays, contour: false, grid: false, points: false },
-        },
-      },
-    },
-  };
+  initial.workspace = withViewLookChanges(initial.workspace, [0], {
+    shading: 'solid',
+    levels: false,
+    overlays: { contour: false, grid: false, points: false },
+  });
   const target = canvas(),
     events: FieldSessionEvent[] = [];
   const session = new FieldSession(target, {
@@ -300,43 +328,36 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   };
   const background = [16, 23, 37, 255];
   await expect.poll(pixel).not.toEqual(background);
-  const output = initial.workspace.modes.living.primary.output;
-  if (output.kind !== 'scalar') {
-    throw Error('Scalar fixture required');
-  }
-  const manual = {
-    ...initial.workspace,
-    scalarPolicies: initial.workspace.scalarPolicies.map((policy) => ({
-      ...policy,
-      autoThreshold: false,
-      rangeMode: 'manual' as const,
-    })),
-  };
-  await session.setWorkspace(manual, [{ output, revision: 1, threshold: 1.1, bounds: { min: 0, max: 2 } }]);
+  const channel = scalarChannelKey('living', 0, initial.workspace.modes.living.views[0].binding.output);
+  const manual = withViewPolicy(initial.workspace, [0], (view) => ({
+    ...view.binding.policy,
+    autoThreshold: false,
+    rangeMode: 'manual',
+  }));
+  await session.setWorkspace(manual, [{ channel, revision: 1, threshold: 1.1, bounds: { min: 0, max: 2 } }]);
   expect((await session.draw())?.drawErrors).toEqual([]);
   await expect.poll(pixel).toEqual(background);
   const staleNumbers = {
-    ...manual,
+    ...withViewPolicy(manual, [0], (view) => ({ ...view.binding.policy, threshold: 0.1 })),
     camera: { ...manual.camera, x: 0.49 },
-    scalarPolicies: manual.scalarPolicies.map((policy) => ({ ...policy, threshold: 0.1 })),
   };
   await session.setWorkspace(staleNumbers);
   expect((await session.draw())?.drawErrors).toEqual([]);
   await expect.poll(pixel).toEqual(background);
-  await session.setWorkspace(staleNumbers, [{ output, revision: 2, threshold: 0.1 }]);
+  await session.setWorkspace(staleNumbers, [{ channel, revision: 2, threshold: 0.1 }]);
   expect((await session.draw())?.drawErrors).toEqual([]);
   await expect.poll(pixel).not.toEqual(background);
   expect(events.some((event) => event.kind === 'scalar-controls-error')).toBe(false);
 });
 
 // Firefox's GPU process crashed (fx-8w45, fx-3rzt) when a configured canvas left the document before unconfigure.
-async function disposeDuringAttach(surface: 'primary' | 'comparison') {
+async function disposeDuringAttach(surface: number) {
   const primary = canvas(),
     comparison = canvas(),
     session = new FieldSession(primary, { onEvent: () => undefined });
   sessions.push(session);
-  const target = surface === 'primary' ? primary : comparison;
-  if (surface === 'comparison') {
+  const target = surface === 0 ? primary : comparison;
+  if (surface !== 0) {
     await session.ready;
   }
   const connected: boolean[] = [],
@@ -362,16 +383,16 @@ async function disposeDuringAttach(surface: 'primary' | 'comparison') {
     }
     unconfigure.call(this);
   };
-  if (surface === 'comparison') {
-    await expect(session.attachView('comparison', comparison)).rejects.toThrow();
+  if (surface !== 0) {
+    await expect(session.attachView(surface, comparison)).rejects.toThrow();
   } else {
     await expect(session.ready).rejects.toThrow();
   }
   return connected;
 }
 
-test.each(['primary', 'comparison'] as const)(
-  'dispose during the %s view attach unconfigures its canvas while it is still in the document',
+test.each([0, 1])(
+  'dispose during the view %i attach unconfigures its canvas while it is still in the document',
   async (surface) => {
     expect(await disposeDuringAttach(surface)).toEqual([true]);
   },

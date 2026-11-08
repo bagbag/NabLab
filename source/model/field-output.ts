@@ -1,6 +1,9 @@
 export type ComplexProjection =
   | Readonly<{ kind: 'density' | 'phase' }>
   | Readonly<{ kind: 'signed-amplitude'; referencePhase: number }>;
+/** Marching squares saddle rules, in the shader's ambiguity order (ms_cell). */
+export const ambiguityRules = ['center', 'high', 'low', 'decider'] as const;
+export type AmbiguityRule = (typeof ambiguityRules)[number];
 export type ScalarSelection =
   | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
   | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: ComplexProjection }>

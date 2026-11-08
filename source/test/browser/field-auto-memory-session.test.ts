@@ -4,6 +4,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import type { FieldEditOperation } from '../../model/field-edits';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
+import { scalarChannelKey, type ScalarPolicy } from '../../model/field-workspace';
 import { FieldSession, type FieldSessionEvent, type FieldSessionCommit } from '../../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../../runtime/field-webgpu-queries';
 
@@ -34,29 +35,34 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
   sessions.push(session);
   await session.ready;
   const initial = initialMainRecipe();
-  const shown = initial.workspace.modes.living.primary.output;
+  const shown = initial.workspace.modes.living.views[0].binding;
   if (shown.kind !== 'scalar') {
     throw Error('Droplets shows a scalar');
   }
-  const output: FieldRef<ScalarSelection> = shown;
-  const key = fieldRefKey(output);
-  let workspace = {
-    ...initial.workspace,
-    scalarPolicies: initial.workspace.scalarPolicies.map((policy) => ({
-      ...policy,
-      autoThreshold: true,
-      rangeMode: 'auto' as const,
-      autoRule: 'otsu' as const,
-      ...times,
-    })),
-  };
-  const setPolicy = (patch: Record<string, unknown>) => {
+  const output: FieldRef<ScalarSelection> = shown.output;
+  const key = fieldRefKey(output),
+    channel = scalarChannelKey('living', 0, output);
+  let workspace = initial.workspace;
+  /** Edits the Living view's scalar policy. */
+  const setPolicy = (patch: Partial<ScalarPolicy>) => {
+    const living = workspace.modes.living,
+      view = living.views[0];
+    if (view.binding.kind !== 'scalar') {
+      throw Error('Droplets shows a scalar');
+    }
     workspace = {
       ...workspace,
-      scalarPolicies: workspace.scalarPolicies.map((policy) => ({ ...policy, ...patch })),
+      modes: {
+        ...workspace.modes,
+        living: {
+          ...living,
+          views: [{ ...view, binding: { ...view.binding, policy: { ...view.binding.policy, ...patch } } }],
+        },
+      },
     };
     return workspace;
   };
+  setPolicy({ autoThreshold: true, rangeMode: 'auto', autoRule: 'otsu', ...times });
   const sources = leaves(initial.document.root)
     .filter((node) => node.kind === 'field')
     .map((node) => node.id);
@@ -65,9 +71,9 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
   ];
   let revision = 0;
   /** Runs a command tagged with a policy revision, then waits for the controls read of that very update. */
-  async function observed(run: (update: { output: typeof output; revision: number }) => Promise<unknown>) {
+  async function observed(run: (update: { channel: string; revision: number }) => Promise<unknown>) {
     const tag = ++revision;
-    await run({ output, revision: tag });
+    await run({ channel, revision: tag });
     await session.draw();
     return controlsOf((observation) => observation.identity.policyRevision === tag);
   }
@@ -92,7 +98,7 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
     controlsOf,
     replaced,
     key,
-    output,
+    channel,
   };
 }
 /** What Fit field colors use, against what the field now spans. */
@@ -120,7 +126,7 @@ test('an edit alone leaves the remembered range; a snap, Undo, a rule change, ti
   // A finished edit: the controller asks for the snap of everything.
   refit(await run.observed((update) => run.session.setWorkspace(run.workspace(), [update], 'all')));
 
-  // Fit colors now names the output.
+  // Fit colors now names the channel.
   await run.observed((update) =>
     run.session.edit(run.gain(1), false, undefined, undefined, undefined, [update]),
   );
@@ -130,7 +136,7 @@ test('an edit alone leaves the remembered range; a snap, Undo, a rule change, ti
     ),
   );
   expect(weaker.remembered).toBeGreaterThan(weaker.now * 1.5);
-  refit(await run.observed((update) => run.session.setWorkspace(run.workspace(), [update], [run.output])));
+  refit(await run.observed((update) => run.session.setWorkspace(run.workspace(), [update], [run.channel])));
 
   // Undo and Redo re-fit through the edit itself, here to the weaker field after a stronger one.
   const stronger = fit(

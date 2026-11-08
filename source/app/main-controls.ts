@@ -1,13 +1,16 @@
 import type { CompositionMotion } from '../composition';
 import type { CombineMethod } from '../field';
-import { copyLook, type FieldView, type LookSettings } from '../looks';
+import type { FieldView } from '../looks';
 import type { FieldRef, ScalarSelection } from '../model/field-output';
 import { fieldScenePresets } from '../model/field-scenes';
-import type {
-  ArtContourMode,
-  MainWorkspace,
-  ScalarOutputPolicy,
-  ViewBinding,
+import {
+  activeViews,
+  type AppearanceChanges,
+  type ArtContourMode,
+  type LookChanges,
+  type MainWorkspace,
+  type ScalarPolicy,
+  type WorkspaceView,
 } from '../model/field-workspace';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { scenePresets } from '../scenes';
@@ -16,13 +19,15 @@ import type { EffectiveScalarControls } from './main-controller';
 
 export const mainSceneCatalog = [...scenePresets, ...fieldScenePresets] as const;
 
+/** Intents with `views` edit those views of the active mode: the selection (docs/architecture.md#view-shape). */
+type Views = Readonly<{ views: readonly number[] }>;
 export type MainControlIntent =
   | { kind: 'experiment'; mode: 'painted' | 'living' }
   | { kind: 'scene'; id: string }
   | { kind: 'scene-seed'; seed: number }
   | { kind: 'random-scene' }
   | { kind: 'remix' }
-  | { kind: 'look'; id: string }
+  | ({ kind: 'look'; id: string } & Views)
   | { kind: 'keep-look'; value: boolean }
   | { kind: 'tool'; tool: MainWorkspace['tool'] }
   | { kind: 'playing'; value: boolean }
@@ -33,30 +38,26 @@ export type MainControlIntent =
   | { kind: 'fit-camera' }
   | { kind: 'edit-handles'; value: boolean }
   | { kind: 'diagram'; value: boolean }
-  | { kind: 'xray'; value: boolean }
+  | ({ kind: 'xray'; value: boolean } & Views)
   | { kind: 'paint-pattern'; id: string }
   | { kind: 'brush'; value: number }
-  | { kind: 'analysis-samples'; samples: number }
-  | { kind: 'fixed-grid'; value: boolean }
+  | ({ kind: 'analysis-samples'; samples: number } & Views)
+  | ({ kind: 'fixed-grid'; value: boolean } & Views)
   | { kind: 'paint-grid-samples'; samples: number }
-  | { kind: 'select-output'; output: FieldRef }
+  | ({ kind: 'select-output'; output: FieldRef } & Views)
   | { kind: 'combine'; object: string; method: CombineMethod }
   | { kind: 'member-motion'; object: string; motion: CompositionMotion }
-  | { kind: 'scalar-policy'; policy: ScalarOutputPolicy }
-  | { kind: 'scalar-threshold'; output: FieldRef<ScalarSelection>; threshold: number }
-  | {
-      kind: 'scalar-bounds';
-      output: FieldRef<ScalarSelection>;
-      bounds: Readonly<{ min: number; max: number }>;
-    }
-  | { kind: 'fit-threshold'; output: FieldRef<ScalarSelection> }
-  | { kind: 'estimate-range'; output: FieldRef<ScalarSelection> }
-  | { kind: 'look-settings'; mode: 'painted' | 'living'; look: LookSettings }
+  | ({ kind: 'scalar-policy'; changes: Partial<ScalarPolicy> } & Views)
+  | ({ kind: 'scalar-threshold'; threshold: number } & Views)
+  | ({ kind: 'scalar-bounds'; bounds: Readonly<{ min: number; max: number }> } & Views)
+  | ({ kind: 'fit-threshold' } & Views)
+  | ({ kind: 'estimate-range' } & Views)
+  | ({ kind: 'look-settings'; changes: LookChanges } & Views)
+  /** On: adds a copy of the first selected view and selects it. Off: keeps only A (fx-qnfzl). */
   | { kind: 'comparison'; enabled: boolean }
-  | { kind: 'comparison-shading'; shading: FieldView }
-  | { kind: 'art-contour-mode'; mode: ArtContourMode; side: 'primary' | 'comparison' }
-  | { kind: 'view-appearance'; binding: ViewBinding }
-  | { kind: 'fit-colors'; output: FieldRef };
+  | ({ kind: 'art-contour-mode'; mode: ArtContourMode } & Views)
+  | ({ kind: 'view-appearance'; changes: AppearanceChanges } & Views)
+  | ({ kind: 'fit-colors' } & Views);
 export type MainControlsCallback = (intent: MainControlIntent) => void;
 export type MainControlsAvailability = (id: string) => string | null;
 export type OutputChoice = Readonly<{
@@ -68,23 +69,29 @@ export type OutputChoice = Readonly<{
 export type FieldLookPanelProps = Readonly<{
   /** Current requested workspace; every emitted intent is based on this state. */
   workspace: MainWorkspace;
+  /** The selected views of the active mode, in view order; edits reach these. */
+  views: readonly number[];
   /** Display projection with captured effective numeric policy values. */
   displayWorkspace: MainWorkspace;
-  /** Captured GPU controls/statistics; consumers match them by output identity. */
+  /** Captured GPU controls/statistics of the first selected scalar view. */
   capturedControls?: EffectiveScalarControls;
   capturedStatistics?: Pick<
     FieldGpuScalarFrameObservation['statistics'],
     'available' | 'min' | 'max' | 'validCount' | 'histogram'
   >;
   onIntent: MainControlsCallback;
+  /** The density each view's analysis grid is drawn at, which is below its Grid density when the budget coarsened it. */
+  drawnSamples?: ReadonlyMap<number, number>;
   outputs: readonly OutputChoice[];
   shadingAvailability: (shading: FieldView, output: FieldRef) => string | null;
   rangeAvailability: (
-    rangeMode: ScalarOutputPolicy['rangeMode'],
+    rangeMode: ScalarPolicy['rangeMode'],
     output: FieldRef<ScalarSelection>,
   ) => string | null;
   aggregate?: Readonly<{ method: CombineMethod; memberMotion: CompositionMotion }>;
   paintDataSamples?: number;
+  /** Enabled sources of the active scene; Sources ribbons start at random without any. */
+  sourceCount?: number;
   busy?: boolean;
 }>;
 
@@ -103,25 +110,35 @@ export function sameOutput(a: FieldRef, b: FieldRef): boolean {
     (b.projection.kind === 'signed-amplitude' && a.projection.referencePhase === b.projection.referencePhase)
   );
 }
-export function activeScalarPolicy(workspace: MainWorkspace): ScalarOutputPolicy | undefined {
-  const primary = workspace.modes[workspace.experiments.active].primary;
-  return primary.kind === 'scalar'
-    ? workspace.scalarPolicies.find((policy) => sameOutput(policy.output, primary.output))
-    : undefined;
+/** The selected views of the active mode, in view order. */
+export function selectedViews(workspace: MainWorkspace, views: readonly number[]): readonly WorkspaceView[] {
+  return activeViews(workspace).filter((view) => views.includes(view.id));
+}
+/** The view a scalar control shows: the first selected scalar view. */
+export function shownScalarView(workspace: MainWorkspace, views: readonly number[]) {
+  return selectedViews(workspace, views).find(
+    (view): view is WorkspaceView & { binding: { kind: 'scalar' } } => view.binding.kind === 'scalar',
+  );
 }
 
-/** Values every Field/Look piece derives from the same workspace, so the pieces cannot disagree. */
+/**
+ * Values every Field/Look piece derives from the same workspace, so the pieces cannot disagree. A control shows
+ * the first selected view it applies to; every edit reaches all selected views.
+ */
 export function panelModel(props: FieldLookPanelProps) {
-  const { workspace: w, displayWorkspace, capturedControls, capturedStatistics } = props;
+  const { workspace: w, displayWorkspace, capturedControls, capturedStatistics, views: targets } = props;
   const mode = w.experiments.active,
     retained = w.modes[mode],
-    view = retained.primary;
-  const policy = activeScalarPolicy(w);
-  const displayPolicy = policy
-    ? displayWorkspace.scalarPolicies.find((candidate) => sameOutput(candidate.output, policy.output))
-    : undefined;
+    shown = selectedViews(w, targets)[0] ?? retained.views[0],
+    view = shown.binding,
+    scalarShown = shownScalarView(w, targets);
+  const policy = scalarShown?.binding.policy;
+  const displayed = scalarShown && shownScalarView(displayWorkspace, [scalarShown.id]);
+  const displayPolicy = displayed?.binding.policy;
   const matchingControls =
-    policy && capturedControls && sameOutput(capturedControls.identity.output, policy.output)
+    scalarShown &&
+    capturedControls &&
+    sameOutput(capturedControls.identity.output, scalarShown.binding.output)
       ? capturedControls
       : undefined;
   const statistics = matchingControls ? capturedStatistics : undefined;
@@ -139,8 +156,13 @@ export function panelModel(props: FieldLookPanelProps) {
   return {
     mode,
     retained,
-    look: retained.look,
+    /** The edit targets. */
+    targets,
+    /** The view the controls show, and its binding. */
+    shown,
+    look: shown.look,
     view,
+    scalarShown,
     policy,
     effectivePolicy: displayPolicy ?? policy,
     capturedRange,
@@ -148,32 +170,12 @@ export function panelModel(props: FieldLookPanelProps) {
     /** The remembered field range Fit field colors use. */
     fieldRange: matchingControls?.fieldRange,
     busy: props.busy ?? false,
-    scalarDisabled: (props.busy ?? false) || view.kind !== 'scalar',
-    // Numeric drafts belong to this mode/output, including when accepted values happen to match.
-    draftContext: `${mode}:${view.kind}:${JSON.stringify(view.output)}`,
-    changeLook: (changes: Partial<LookSettings>) =>
-      props.onIntent({
-        kind: 'look-settings',
-        mode,
-        look: { ...copyLook(retained.look), ...changes },
-      }),
-    /** Edits what's shown. Auto level and Auto range resume together; unticking freezes the range as shown. */
-    changePolicy: (changes: Partial<ScalarOutputPolicy>) => {
-      const shown = displayPolicy ?? policy;
-      if (!shown) {
-        return;
-      }
-      const edited = { ...shown, ...changes };
-      if (changes.autoThreshold !== undefined) {
-        edited.rangeMode = changes.autoThreshold
-          ? 'auto'
-          : shown.rangeMode === 'auto'
-            ? 'manual'
-            : shown.rangeMode;
-      } else if (changes.rangeMode === 'auto') {
-        edited.autoThreshold = true;
-      }
-      props.onIntent({ kind: 'scalar-policy', policy: edited });
-    },
+    scalarDisabled: (props.busy ?? false) || !scalarShown,
+    // Numeric drafts belong to this mode, view and output, including when accepted values happen to match.
+    draftContext: `${mode}:${shown.id}:${view.kind}:${JSON.stringify(view.output)}`,
+    changeLook: (changes: LookChanges) => props.onIntent({ kind: 'look-settings', views: targets, changes }),
+    /** Edits what each selected view shows (`editedScalarPolicy`). */
+    changePolicy: (changes: Partial<ScalarPolicy>) =>
+      props.onIntent({ kind: 'scalar-policy', views: targets, changes }),
   };
 }

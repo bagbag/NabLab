@@ -11,7 +11,7 @@ import type { DecodedFieldRecipe } from './field-recipe';
 import {
   copyMainWorkspace,
   defaultMainWorkspace,
-  defaultScalarOutputPolicy,
+  defaultScalarPolicy,
   validateMainWorkspaceBindings,
   type MainWorkspace,
 } from './field-workspace';
@@ -132,21 +132,22 @@ export function migrateScalarRecipe(
   };
   const look = importedLook(imported.workspace);
   const output = remapFieldRef({ ...imported.document.selectedField }, remapped);
-  const looks = { painted: retained.modes.painted.look, living: look };
+  const looks = { painted: retained.modes.painted.views[0].look, living: look };
   const defaults =
     experiments.scalarAggregate === null
-      ? defaultMainWorkspace(experiments, looks, { kind: 'scalar', output })
+      ? defaultMainWorkspace(experiments, looks, { kind: 'scalar', output, policy: defaultScalarPolicy() })
       : defaultMainWorkspace(experiments, looks);
   const saved = imported.workspace,
     threshold = saved.threshold;
   const policy = {
-    ...defaultScalarOutputPolicy(output),
+    ...defaultScalarPolicy(),
     threshold: threshold.level,
     autoThreshold: threshold.automatic,
     attackSeconds: threshold.averagingSeconds,
     bounds: { min: threshold.min, max: threshold.max },
     ambiguity: saved.ambiguity,
   };
+  const view = defaults.modes.living.views[0];
   const workspace: MainWorkspace = {
     ...defaults,
     experiments: { ...experiments, active: 'living' },
@@ -155,30 +156,17 @@ export function migrateScalarRecipe(
       living: {
         ...defaults.modes.living,
         provenance: { kind: 'authored', origin: 'imported' },
-        primary: { kind: 'scalar', output },
+        views: [{ ...view, binding: { kind: 'scalar', output, policy }, samples: imported.document.samples }],
       },
     },
-    preferredAnalysisSamples: imported.document.samples,
     playback: { playing: saved.playing, speed: saved.speed },
-    scalarPolicies: [
-      ...retained.scalarPolicies.filter((entry) => entry.output.object === painted.id),
-      ...(experiments.scalarAggregate === null || output.object === root.id
-        ? []
-        : [defaultScalarOutputPolicy({ object: root.id, kind: 'scalar', output: 'value' })]),
-      policy,
-    ],
     probes: {
-      point:
-        saved.probes?.point == null ? null : { output: { ...output }, position: [...saved.probes.point] },
+      point: saved.probes?.point == null ? null : { view: view.id, position: [...saved.probes.point] },
       line:
         saved.probes?.line == null
           ? null
-          : {
-              output: remapFieldRef({ ...output }, remapped),
-              start: [...saved.probes.line[0]],
-              end: [...saved.probes.line[1]],
-            },
-      recording: saved.probes?.recording ?? false,
+          : { view: view.id, start: [...saved.probes.line[0]], end: [...saved.probes.line[1]] },
+      recording: (saved.probes?.point != null && saved.probes?.recording) ?? false,
     },
   };
   validateMainWorkspaceBindings(document, workspace);

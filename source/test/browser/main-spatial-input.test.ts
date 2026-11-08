@@ -83,11 +83,13 @@ function currentPlan(ids: readonly string[]) {
   };
 }
 
-function surfacePlan(ids: readonly string[], surface: 'primary' | 'comparison') {
+/** The stage of view `surface` (0 is A), labelled `Field canvas A`… once there are several views. */
+function viewStage(surface: number) {
+  return host!.querySelectorAll<HTMLElement>('[aria-label^="Field canvas"]')[surface]!;
+}
+function surfacePlan(ids: readonly string[], surface: number) {
   const controller = mounted!.controller,
-    stage = host!.querySelector<HTMLElement>(
-      `[aria-label="${surface === 'primary' ? 'Field' : 'Comparison field'} canvas"]`,
-    )!,
+    stage = viewStage(surface),
     canvas = stage.querySelector<HTMLCanvasElement>('canvas')!,
     bounds = stage.getBoundingClientRect(),
     view = createViewTransform(controller.acceptedView.workspace.camera, {
@@ -154,7 +156,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   namedButton('Edit').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   const accepted = controller.acceptedView,
-    primaryOutput = accepted.workspace.modes.living.primary.output,
+    primaryOutput = accepted.workspace.modes.living.views[0].binding.output,
     acceptedOutput = accepted.commit!.outputs.find(
       ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(primaryOutput),
     );
@@ -442,8 +444,8 @@ test('comparison canvas edits shared spatial history through its own raster plan
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   labelInput('Compare').click();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.comparison).not.toBeNull();
-  const comparisonStage = host.querySelector<HTMLElement>('[aria-label="Comparison field canvas"]')!;
+  await expect.poll(() => controller.acceptedView.workspace.modes.living.views.length).toBe(2);
+  const comparisonStage = viewStage(1);
   await expect.poll(() => comparisonStage.dataset.surfaceReady).toBe('true');
 
   const living = nodes(controller.acceptedView.document.root).find(
@@ -465,13 +467,13 @@ test('comparison canvas edits shared spatial history through its own raster plan
   await expect.poll(() => comparisonStage.querySelector('.spatial-edit-overlay')).not.toBeNull();
 
   const before = authoredFrame(source.id),
-    beforePrimary = surfacePlan([source.id], 'primary'),
-    beforeComparison = surfacePlan([source.id], 'comparison'),
+    beforePrimary = surfacePlan([source.id], 0),
+    beforeComparison = surfacePlan([source.id], 1),
     grip = beforeComparison.plan.handles.find((handle) => handle.kind === 'move')!;
   expect(beforeComparison.plan.handles.map((handle) => handle.kind)).toEqual(
     expect.arrayContaining(['move', 'size', 'rotate']),
   );
-  expect(host.querySelector('[aria-label="Field canvas"] .spatial-edit-overlay')).not.toBeNull();
+  expect(viewStage(0).querySelector('.spatial-edit-overlay')).not.toBeNull();
   expect(comparisonStage.querySelector('.spatial-edit-overlay')).not.toBeNull();
   const start = {
     x: beforeComparison.stage.getBoundingClientRect().left + grip.css.x,
@@ -483,8 +485,8 @@ test('comparison canvas edits shared spatial history through its own raster plan
   await expect.poll(() => controller.canUndo).toBe(true);
   await expect.poll(() => authoredFrame(source.id).x).not.toBe(before.x);
 
-  const afterPrimary = surfacePlan([source.id], 'primary'),
-    afterComparison = surfacePlan([source.id], 'comparison');
+  const afterPrimary = surfacePlan([source.id], 0),
+    afterComparison = surfacePlan([source.id], 1);
   expect(afterPrimary.plan.targets[0].authoredFrame.x).toBeCloseTo(
     afterComparison.plan.targets[0].authoredFrame.x,
     12,
@@ -520,8 +522,8 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   namedButton('Edit').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   labelInput('Compare').click();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.comparison).not.toBeNull();
-  const comparisonStage = host.querySelector<HTMLElement>('[aria-label="Comparison field canvas"]')!;
+  await expect.poll(() => controller.acceptedView.workspace.modes.living.views.length).toBe(2);
+  const comparisonStage = viewStage(1);
   await expect.poll(() => comparisonStage.dataset.surfaceReady).toBe('true');
   const living = nodes(controller.acceptedView.document.root).find(
     (node) => node.id === controller.acceptedView.workspace.experiments.living,
@@ -539,7 +541,7 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   await expect.poll(() => controller.acceptedView.workspace.selection).toContain(source.id);
 
   const initialFrame = authoredFrame(source.id),
-    firstPrimary = surfacePlan([source.id], 'primary'),
+    firstPrimary = surfacePlan([source.id], 0),
     primaryGrip = firstPrimary.plan.handles.find((handle) => handle.kind === 'move')!,
     primaryBounds = firstPrimary.stage.getBoundingClientRect(),
     primaryStart = {
@@ -550,7 +552,7 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   pointer(firstPrimary.stage, 'pointermove', 101, primaryStart.x + 12, primaryStart.y);
   await expect.poll(() => authoredFrame(source.id).x).not.toBe(initialFrame.x);
   const firstAcceptedX = authoredFrame(source.id).x,
-    secondComparison = surfacePlan([source.id], 'comparison'),
+    secondComparison = surfacePlan([source.id], 1),
     comparisonGrip = secondComparison.plan.handles.find((handle) => handle.kind === 'move')!,
     comparisonBounds = secondComparison.stage.getBoundingClientRect(),
     comparisonStart = {

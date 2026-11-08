@@ -109,6 +109,7 @@ export function displayFixture(
           closure,
         },
       ],
+      bound: [],
       closure,
     },
     descriptors,

@@ -6,6 +6,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
+import { scalarChannelKey } from '../../model/field-workspace';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -125,14 +126,14 @@ test('mounted main presentation captures its full root at desktop and narrow vie
     option.textContent?.includes('Orbital probability density'),
   );
   expect(densityOption).toBeDefined();
-  const previousOutput = fieldRefKey(orbitalController.workspace.value.modes.living.primary.output);
+  const previousOutput = fieldRefKey(orbitalController.workspace.value.modes.living.views[0].binding.output);
   preview.value = densityOption!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   // Resolves when the session presents the new output; the test timeout bounds a hung pipeline compile.
   await new Promise<void>((resolve) => {
     const stop = effect(() => {
-      const wanted = fieldRefKey(orbitalController.workspace.value.modes.living.primary.output);
-      const presented = orbitalController.presentedScene('primary')?.submitted.output;
+      const wanted = fieldRefKey(orbitalController.workspace.value.modes.living.views[0].binding.output);
+      const presented = orbitalController.presentedScene(0)?.submitted.output;
       if (wanted !== previousOutput && presented && fieldRefKey(presented) === wanted) {
         queueMicrotask(() => {
           stop();
@@ -143,10 +144,10 @@ test('mounted main presentation captures its full root at desktop and narrow vie
   });
   // The canvas shows a submitted frame only after the next frame boundary.
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  const densityRef = orbitalController.workspace.value.modes.living.primary.output;
+  const densityRef = orbitalController.workspace.value.modes.living.views[0].binding.output;
   expect(densityRef.kind).toBe('scalar');
   const densityStatistics = () => {
-    const capture = orbitalController.effectiveControls.value.get(fieldRefKey(densityRef));
+    const capture = orbitalController.effectiveControls.value.get(scalarChannelKey('living', 0, densityRef));
     const current = orbitalController.committed.value!;
     return capture &&
       capture.identity.generation.session === current.generation.session &&

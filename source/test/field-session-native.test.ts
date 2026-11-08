@@ -2,6 +2,13 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import type { FieldObjectDefinition } from '../model/field-document';
+import {
+  defaultViewBinding,
+  scalarChannelKey,
+  withViewLookChanges,
+  withViewPolicy,
+  withViewSamples,
+} from '../model/field-workspace';
 import { FieldSession, type FieldSessionEvent, type FieldSessionObserveSpec } from '../runtime/field-session';
 import { presentationCanvas } from './fixtures/session-host';
 
@@ -80,6 +87,12 @@ vi.mock('../runtime/field-webgpu-queries', async () => {
         async captureSamples(input: any, points: any, direct: any) {
           render.events.push('samples-copy');
           const capture = { input, points: structuredClone(points), direct };
+          render.sampleCaptures.push(capture);
+          return capture;
+        },
+        async captureContributions(input: any, point: any, direct: any) {
+          render.events.push('contributions-copy');
+          const capture = { input, point, direct, points: Array.from({ length: direct.count + 1 }) };
           render.sampleCaptures.push(capture);
           return capture;
         },
@@ -169,7 +182,7 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>) {
   const session = new FieldSession(presentationCanvas(), { onEvent: (event) => events.push(event) });
   sessions.push(session);
   await session.ready;
-  const initial = { ...recipe, workspace: { ...recipe.workspace, preferredAnalysisSamples: 17 } };
+  const initial = { ...recipe, workspace: withViewSamples(recipe.workspace, [0], 17) };
   const loaded = await session.replace(initial.document, initial.workspace, false);
   return { ...initial, session, loaded, generation: loaded.generation };
 }
@@ -204,12 +217,13 @@ function withFlow(enabled: boolean) {
   return recipe;
 }
 function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessionObserveSpec {
-  const output = initial.workspace.modes.living.primary.output;
+  const output = initial.workspace.modes.living.views[0].binding.output;
   const descriptor = initial.loaded.outputs.find(
     (entry) => entry.descriptor.ref.object === output.object,
   )!.descriptor;
   return {
     kind: 'samples',
+    view: 0,
     output,
     latticeId: descriptor.lattice.id,
     policyRevision: 0,
@@ -304,10 +318,34 @@ test('stale document/lattice/policy observations fail before copying and release
   expect(await initial.session.observe(spec, initial.generation.document)).toMatchObject({ kind: 'samples' });
 });
 
+test('a samples observation with contributionsAt carries the root split at that point', async () => {
+  const initial = await setup(),
+    spec = observationSpec(initial);
+  if (spec.kind !== 'samples') {
+    throw Error('Expected a samples spec');
+  }
+  await expect(
+    initial.session.observe({ ...spec, contributionsAt: spec.points.length }, initial.generation.document),
+  ).rejects.toMatchObject({ code: 'capability' });
+  const result = await initial.session.observe({ ...spec, contributionsAt: 5 }, initial.generation.document);
+  if (result.kind !== 'samples' || !result.contributions) {
+    throw Error('Missing contributions');
+  }
+  const read = render.sampleCaptures.at(-1);
+  expect(read.point).toEqual(spec.points[5]);
+  expect(read.direct.contributions).toContain('fn fp_contributions');
+  expect(result.contributions.terms.map((term) => term.object)).toHaveLength(read.direct.count);
+  expect(result.contributions.terms.length).toBeGreaterThan(0);
+  expect(result.samples).toHaveLength(289);
+  const plain = await initial.session.observe(spec, initial.generation.document);
+  expect(plain).not.toHaveProperty('contributions');
+});
+
 test('cell observation uses the effective loan or explicit threshold and returns the captured value', async () => {
   const initial = await setup(),
     base = observationSpec(initial);
   const spec: FieldSessionObserveSpec = {
+    view: base.view,
     output: base.output,
     latticeId: base.latticeId,
     policyRevision: 0,
@@ -431,19 +469,17 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
   const workspace = { ...initial.workspace, camera: { x: 0.4, y: 0.5, zoom: 1.2 } };
   await initial.session.setWorkspace(workspace);
   expect(render.queryCalls).toEqual([]);
-  const output = workspace.modes.living.primary.output;
-  if (output.kind !== 'scalar') {
+  const binding = workspace.modes.living.views[0].binding;
+  if (binding.kind !== 'scalar') {
     throw Error('Scalar fixture required');
   }
-  const frozen = {
-    ...workspace,
-    scalarPolicies: workspace.scalarPolicies.map((policy) => ({
-      ...policy,
-      autoThreshold: false,
-      rangeMode: 'manual' as const,
-    })),
-  };
-  await initial.session.setWorkspace(frozen, [{ output, revision: 7 }]);
+  const channel = scalarChannelKey('living', 0, binding.output);
+  const frozen = withViewPolicy(workspace, [0], ({ binding: { policy } }) => ({
+    ...policy,
+    autoThreshold: false,
+    rangeMode: 'manual',
+  }));
+  await initial.session.setWorkspace(frozen, [{ channel, revision: 7 }]);
   expect(render.queryCalls.at(-1)!.config).toMatchObject({
     autoRange: false,
     autoLevel: false,
@@ -455,9 +491,9 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
   expect(render.queryCalls.at(-1)!.identity.policyRevision).toBe(7);
   await initial.session.setWorkspace(frozen, [
     {
-      output,
+      channel,
       revision: 8,
-      threshold: frozen.scalarPolicies.find((policy) => policy.output.object === output.object)!.threshold,
+      threshold: binding.policy.threshold,
     },
   ]);
   expect(render.queryCalls.at(-1)!.config.applyManualThreshold).toBe(true);
@@ -478,16 +514,7 @@ test('cached analytic preparation follows the actual packed topology when valida
   if (!hidden) {
     throw Error('Missing hidden complex producer');
   }
-  recipe.workspace = {
-    ...recipe.workspace,
-    modes: {
-      ...recipe.workspace.modes,
-      living: {
-        ...recipe.workspace.modes.living,
-        look: { ...recipe.workspace.modes.living.look, shading: 'mix' },
-      },
-    },
-  };
+  recipe.workspace = withViewLookChanges(recipe.workspace, [0], { shading: 'mix' });
   recipe.document = {
     ...recipe.document,
     root: {
@@ -539,7 +566,12 @@ test('an executing immutable Painted input is uploaded on advance', async () => 
       ...recipe.workspace.modes,
       living: {
         ...recipe.workspace.modes.living,
-        primary: { kind: 'scalar', output: { object: retained.id, kind: 'scalar', output: 'value' } },
+        views: [
+          {
+            ...recipe.workspace.modes.living.views[0],
+            binding: defaultViewBinding({ object: retained.id, kind: 'scalar', output: 'value' }),
+          },
+        ],
       },
     },
   };

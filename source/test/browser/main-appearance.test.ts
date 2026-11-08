@@ -3,6 +3,9 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import type { LookSettings } from '../../looks';
+import type { ModeWorkspace } from '../../model/field-workspace';
+import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
 
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -12,6 +15,12 @@ afterEach(() => {
   host?.remove();
 });
 
+/** The mode with view A's Look changed by `changes`. */
+function withLook(mode: ModeWorkspace, changes: Partial<LookSettings>): ModeWorkspace {
+  const [first, ...rest] = mode.views;
+  return { ...mode, views: [{ ...first, look: { ...first.look, ...changes } }, ...rest] };
+}
+
 async function setup(scene: string) {
   const initial = initialMainRecipe(scene, 17);
   initial.workspace = {
@@ -19,10 +28,7 @@ async function setup(scene: string) {
     playback: { playing: false, speed: 1 },
     modes: {
       ...initial.workspace.modes,
-      living: {
-        ...initial.workspace.modes.living,
-        look: { ...initial.workspace.modes.living.look, shading: 'heatmap' },
-      },
+      living: withLook(initial.workspace.modes.living, { shading: 'heatmap' }),
     },
   };
   host = document.createElement('div');
@@ -45,7 +51,7 @@ async function chooseShading(value: 'mix' | 'phase' | 'direction') {
   // Resolves when the session presents the selected shading; the test timeout bounds a hung pipeline compile.
   await new Promise<void>((resolve) => {
     const stop = effect(() => {
-      if (mounted!.controller.presentedScene('primary')?.workspace.modes.living.look.shading === value) {
+      if (mounted!.controller.presentedScene(0)?.workspace.modes.living.views[0].look.shading === value) {
         queueMicrotask(() => {
           stop();
           resolve();
@@ -90,10 +96,10 @@ test('the Contours control switches the main view between Field contours and Mar
     playback: { playing: false, speed: 1 },
     modes: {
       ...initial.workspace.modes,
-      living: {
-        ...living,
-        look: { ...living.look, shading: 'heatmap', overlays: { ...living.look.overlays, contour: true } },
-      },
+      living: withLook(living, {
+        shading: 'heatmap',
+        overlays: { ...living.views[0].look.overlays, contour: true },
+      }),
     },
   };
   host = document.createElement('div');
@@ -108,8 +114,8 @@ test('the Contours control switches the main view between Field contours and Mar
   const shown = async (value: 'field' | 'marching-squares') => {
     await expect
       .poll(() => {
-        const primary = mounted!.controller.presentedScene('primary')?.workspace.modes.living.primary;
-        return primary?.kind === 'scalar' ? (primary.contourMode ?? 'field') : undefined;
+        const binding = mounted!.controller.presentedScene(0)?.workspace.modes.living.views[0].binding;
+        return binding?.kind === 'scalar' ? (binding.contourMode ?? 'field') : undefined;
       })
       .toBe(value);
     // The canvas shows a submitted frame only after the next frame boundary.
@@ -133,7 +139,7 @@ test('Relief and Bloom change the picture, and Relief waits for a shading it can
     Array.from(host!.querySelectorAll('label'))
       .find((label) => label.textContent === name)!
       .querySelector('input')!;
-  const presented = () => controller.presentedScene('primary')?.workspace.modes.living.look;
+  const presented = () => controller.presentedScene(0)?.workspace.modes.living.views[0].look;
   const toggle = async (name: 'Relief' | 'Bloom', key: 'relief' | 'bloom', on: boolean) => {
     await applied(controller);
     box(name).click();
@@ -164,6 +170,37 @@ test('Relief and Bloom change the picture, and Relief waits for a shading it can
   await applied(controller);
   expect(box('Relief').disabled).toBe(true);
   expect(box('Bloom').disabled).toBe(false);
+});
+
+test('Offset rings and their count reach the presented Look and the picture, and turning them off restores it', async () => {
+  const controller = await setup('droplets');
+  const presented = () => controller.presentedScene(0)?.workspace.modes.living.views[0].look;
+  const shown = async (done: () => boolean) => {
+    await expect.poll(done).toBe(true);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    expect(controller.error.value).toBe('');
+    return image();
+  };
+  const canvas = host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
+  const plain = await shown(() => {
+    const { width, height } = controller.raster.value;
+    return width > 0 && canvas.width === width && canvas.height === height;
+  });
+  const box = () =>
+    Array.from(host!.querySelectorAll('label'))
+      .find((label) => label.textContent === 'Offset rings')!
+      .querySelector('input')!;
+  box().click();
+  const ringed = await shown(() => presented()?.offsetRings === true);
+  expect(ringed).not.toBe(plain);
+  const countInput = Array.from(host!.querySelectorAll('label'))
+    .find((label) => label.textContent?.startsWith('Ring count'))!
+    .querySelector('input')!;
+  countInput.value = '9';
+  countInput.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(await shown(() => presented()?.offsetRingCount === 9)).not.toBe(ringed);
+  box().click();
+  expect(await shown(() => presented()?.offsetRings === false)).toBe(plain);
 });
 
 test('Particles draw ribbons on the Vortex flow velocity, moving where the bare field stays still', async () => {
@@ -204,14 +241,16 @@ test('Particles draw ribbons on the Vortex flow velocity, moving where the bare 
       particles.click();
     }
     await expect
-      .poll(() => controller.presentedScene('primary')?.workspace.modes.living.look.particles === true)
+      .poll(() => controller.presentedScene(0)?.workspace.modes.living.views[0].look.particles === true)
       .toBe(on);
     return frame();
   };
   expect(particles.disabled).toBe(false);
   const bare = await show(false);
   expect(await step()).toBe(bare);
-  const ribbons = await show(true);
+  // Trails draw one step behind, so a paused scene shows them from its second step.
+  await show(true);
+  const ribbons = await step();
   expect(ribbons).not.toBe(bare);
   expect(await step()).not.toBe(ribbons);
 });
@@ -222,7 +261,7 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
   initial.workspace = {
     ...initial.workspace,
     playback: { playing: false, speed: 1 },
-    modes: { ...initial.workspace.modes, living: { ...living, look: { ...living.look, bloom: true } } },
+    modes: { ...initial.workspace.modes, living: withLook(living, { bloom: true }) },
   };
   host = document.createElement('div');
   host.style.width = '1000px';
@@ -237,7 +276,7 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
       return width > 0 && canvas.width === width && canvas.height === height;
     })
     .toBe(true);
-  expect(living.look.particles).toBe(true);
+  expect(living.views[0].look.particles).toBe(true);
   const control = (label: string) =>
     Array.from(host!.querySelectorAll('.mc-ribbons label'))
       .find((element) => element.textContent?.startsWith(label))!
@@ -268,6 +307,11 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
     ['Ribbon one color', 'ribbonColor', '#ff0000', true],
     ['Ribbon glow', 'ribbonGlow', 1, true],
   ] as const;
+  // A Flow has no slope to fall down.
+  expect(Array.from((control('Ribbon follow') as HTMLSelectElement).options, ({ value }) => value)).toEqual([
+    'even',
+    'true',
+  ]);
   for (const [label, key, value, drawn] of rows) {
     // A segment draws from a path's second step, so a few steps show ribbons after any start.
     for (let steps = 0; steps < 3; steps++) {
@@ -281,7 +325,7 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
       new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
     );
     await expect
-      .poll(() => controller.presentedScene('primary')?.workspace.modes.living.look[key])
+      .poll(() => controller.presentedScene(0)?.workspace.modes.living.views[0].look[key])
       .toBe(value);
     const after = await frame();
     if (drawn) {
@@ -289,6 +333,163 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
     }
   }
 });
+
+test('Fall on a slope offers its strength, sets swirl and speed aside and draws moving ribbons', async () => {
+  const initial = initialMainRecipe('charge-dance', 17);
+  const living = initial.workspace.modes.living;
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    modes: { ...initial.workspace.modes, living: withLook(living, { particles: true }) },
+  };
+  host = document.createElement('div');
+  host.style.width = '1000px';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  const canvas = host.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
+  await expect
+    .poll(() => {
+      const { width, height } = controller.raster.value;
+      return width > 0 && canvas.width === width && canvas.height === height;
+    })
+    .toBe(true);
+  const control = (label: string) =>
+    Array.from(host!.querySelectorAll('.mc-ribbons label'))
+      .find((element) => element.textContent?.startsWith(label))
+      ?.querySelector<HTMLInputElement | HTMLSelectElement>('input, select');
+  const presented = () => controller.presentedScene(0)?.workspace.modes.living.views[0].look;
+  const set = async (label: string, value: string, key: 'ribbonFollow' | 'ribbonStrength', want: unknown) => {
+    const input = control(label)!;
+    input.value = value;
+    input.dispatchEvent(
+      new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+    );
+    await expect.poll(() => presented()?.[key]).toBe(want);
+  };
+  const frame = async () => {
+    await applied(controller);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    expect(controller.error.value).toBe('');
+    return image();
+  };
+  const step = async () => {
+    const tick = controller.acceptedView.commit!.generation.update;
+    controller.handle({ kind: 'step' });
+    await expect.poll(() => controller.acceptedView.commit!.generation.update).toBe(tick + 1);
+    return frame();
+  };
+  expect(control('Ribbon fall strength')).toBeUndefined();
+  await set('Ribbon follow', 'fall', 'ribbonFollow', 'fall');
+  expect(control('Ribbon swirl')!.disabled).toBe(true);
+  expect(control('Ribbon speed')!.disabled).toBe(true);
+  await set('Ribbon fall strength', '3', 'ribbonStrength', 3);
+  await step();
+  await step();
+  const ribbons = await step();
+  // Ribbons at rest draw nothing, so only moving ones tell this paused frame from the same one without them.
+  Array.from(host.querySelectorAll('label'))
+    .find((label) => label.textContent === 'Particles')!
+    .querySelector('input')!
+    .click();
+  await expect.poll(() => presented()?.particles).toBe(false);
+  expect(await frame()).not.toBe(ribbons);
+});
+
+// A Flow and a slope: the start is a Ribbons setting, and the two tools place the point and the line.
+test.each([
+  ['a Flow', 'field-vortex'],
+  ['a slope', 'charge-dance'],
+])(
+  'on %s the ribbon start is chosen in Layers, and the point and line tools place their positions',
+  async (_, scene) => {
+    const initial = initialMainRecipe(scene, 17);
+    initial.workspace = {
+      ...initial.workspace,
+      playback: { playing: false, speed: 1 },
+      modes: {
+        ...initial.workspace.modes,
+        living: withLook(initial.workspace.modes.living, { particles: true }),
+      },
+    };
+    host = document.createElement('div');
+    host.style.width = '1000px';
+    document.body.append(host);
+    mounted = mountMainExplorer(host, initial);
+    const { controller } = mounted;
+    await controller.ready;
+    await applied(controller);
+    const look = () => controller.presentedScene(0)?.workspace.modes.living.views[0].look;
+    const startSelect = Array.from(host.querySelectorAll('.mc-ribbons label'))
+      .find((element) => element.textContent?.startsWith('Ribbon start'))!
+      .querySelector('select')!;
+    expect(Array.from(startSelect.options, ({ value }) => value)).toEqual([
+      'random',
+      'sources',
+      'point',
+      'line',
+    ]);
+    expect(startSelect.value).toBe('random');
+    for (const choice of ['sources', 'point', 'line', 'random'] as const) {
+      startSelect.value = choice;
+      startSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      await expect.poll(() => look()?.ribbonStart).toBe(choice);
+    }
+
+    const button = (name: string) =>
+      Array.from(host!.querySelectorAll('button')).find((element) => element.textContent === name)!;
+    const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
+    await expect
+      .poll(() => Math.abs(controller.raster.value.cssWidth - stage.getBoundingClientRect().width))
+      .toBeLessThan(1);
+    const clickWorld = (x: number, y: number) => {
+      const css = viewWorldToCss(
+        createViewTransform(controller.acceptedView.workspace.camera, { ...controller.raster.value }),
+        { x, y },
+      );
+      const bounds = stage.getBoundingClientRect();
+      stage.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 91,
+          button: 0,
+          clientX: bounds.left + css.x,
+          clientY: bounds.top + css.y,
+        }),
+      );
+    };
+    button('Ribbon point').click();
+    await expect.poll(() => controller.workspace.value.tool).toBe('ribbon-point');
+    clickWorld(0.23, 0.71);
+    await expect.poll(() => look()?.ribbonStart).toBe('point');
+    expect(look()!.ribbonPoint![0]).toBeCloseTo(0.23, 6);
+    expect(look()!.ribbonPoint![1]).toBeCloseTo(0.71, 6);
+
+    button('Ribbon line').click();
+    await expect.poll(() => controller.workspace.value.tool).toBe('ribbon-line');
+    clickWorld(0.2, 0.3);
+    // One click only starts the line.
+    expect(look()?.ribbonStart).toBe('point');
+    clickWorld(0.8, 0.7);
+    await expect.poll(() => look()?.ribbonStart).toBe('line');
+    expect(look()!.ribbonLine![0][0]).toBeCloseTo(0.2, 6);
+    expect(look()!.ribbonLine![1][1]).toBeCloseTo(0.7, 6);
+    // The point stays where it was put, for when Point is chosen again.
+    expect(look()!.ribbonPoint![0]).toBeCloseTo(0.23, 6);
+
+    // With the ribbons off there is nothing to place.
+    host.querySelectorAll('label').forEach((label) => {
+      if (label.textContent === 'Particles') {
+        label.querySelector('input')!.click();
+      }
+    });
+    await expect.poll(() => look()?.particles).toBe(false);
+    expect(button('Ribbon point').disabled).toBe(true);
+    expect(button('Ribbon line').disabled).toBe(true);
+  },
+  30_000,
+);
 
 // Scalar projections of a vector or complex root draw through art too, not only the root's own output.
 test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview output', async (scene) => {
@@ -309,9 +510,9 @@ test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview 
     .filter((value) => value !== select().value);
   expect(others.length).toBeGreaterThan(1);
   const { controller } = mounted;
-  const chosen = () => JSON.stringify(controller.workspace.value.modes.living.primary.output);
+  const chosen = () => JSON.stringify(controller.workspace.value.modes.living.views[0].binding.output);
   const presented = () =>
-    JSON.stringify(controller.presentedScene('primary')?.workspace.modes.living.primary.output);
+    JSON.stringify(controller.presentedScene(0)?.workspace.modes.living.views[0].binding.output);
   for (const value of others) {
     // The select ignores changes while busy.
     await applied(controller);

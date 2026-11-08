@@ -1,4 +1,4 @@
-import { analysisLattice } from '../model/analysis-lattice';
+import { DEFAULT_ANALYSIS_CELL_BUDGET, analysisLattice } from '../model/analysis-lattice';
 import { fieldRefKey, validateFieldRef, type FieldOutputDescriptor } from '../model/field-output';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { formatSampleValue } from '../visuals';
@@ -8,6 +8,8 @@ export type SampleValuePlanRequest = Readonly<{
   view: ViewTransform;
   /** The grid is the fixed rectangle, which ends the labels. */
   fixed: boolean;
+  /** The analysis cell budget the session drew with; labels sit only on nodes that grid has. */
+  cellBudget?: number;
   numericBounds?: Readonly<{ min: number; max: number }>;
   /** CSS-pixel width measured with the overlay's 12px system-ui font. */
   measureText: (text: string) => number;
@@ -27,6 +29,7 @@ export function planSampleValues({
   descriptor,
   view,
   fixed,
+  cellBudget = DEFAULT_ANALYSIS_CELL_BUDGET,
   numericBounds,
   measureText,
 }: SampleValuePlanRequest): SampleValuePlan | undefined {
@@ -60,7 +63,7 @@ export function planSampleValues({
   // Labels sit on absolute multiples of the stride, so panning moves them and never reassigns them.
   const stride = Math.max(1, Math.ceil(spacing / (h * view.pixelsPerWorld)));
   // Only nodes the analysis grid has: it ends at the fixed rectangle and may have doubled its step.
-  const range = analysisLattice(Math.round(1 / h), fixed, view.camera, [view.raster]),
+  const range = analysisLattice(Math.round(1 / h), fixed, view.camera, [view.raster], cellBudget),
     k = Math.round(range.h / h);
   const corners = [viewCssToWorld(view, { x: 0, y: 0 }), viewCssToWorld(view, { x: cssWidth, y: cssHeight })];
   const [columns, rows] = (

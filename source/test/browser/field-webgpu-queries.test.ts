@@ -89,6 +89,7 @@ function program(
         invocationCount: root.sampleCount,
         closure: root.closure,
       })),
+      bound: [],
       closure: roots.map((_, i) => i),
     },
     descriptors,
@@ -200,6 +201,7 @@ function scalarFrameConfig(patch: Partial<FieldGpuScalarFrameConfig> = {}): Fiel
 }
 function scalarIdentity(tick = 0) {
   return {
+    channel: 'living/0/scalar',
     generation: { session: 1, document: 1, update: tick },
     time: tick / 60,
     output: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },

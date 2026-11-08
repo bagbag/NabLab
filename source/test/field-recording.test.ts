@@ -147,14 +147,18 @@ const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 function recordingWorkspace(recipe = initialMainRecipe()) {
-  const output = recipe.workspace.modes.living.primary.output;
-  if (output.kind !== 'scalar') {
-    throw Error('Recording fixture requires scalar primary output');
+  const living = recipe.workspace.modes.living,
+    view = living.views[0];
+  if (view.binding.kind !== 'scalar') {
+    throw Error('Recording fixture requires a scalar first view');
   }
   return {
     ...recipe.workspace,
-    preferredAnalysisSamples: 17,
-    probes: { point: { output, position: [0.375, 0.625] as const }, line: null, recording: true },
+    modes: {
+      ...recipe.workspace.modes,
+      living: { ...living, views: [{ ...view, samples: 17 }, ...living.views.slice(1)] },
+    },
+    probes: { point: { view: view.id, position: [0.375, 0.625] as const }, line: null, recording: true },
   };
 }
 async function setup(workspace = recordingWorkspace()) {

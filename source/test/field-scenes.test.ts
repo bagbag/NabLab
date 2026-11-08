@@ -11,7 +11,7 @@ import {
   fieldScenePresets,
   sceneLookReference,
 } from '../model/field-scenes';
-import { validateMainWorkspaceBindings } from '../model/field-workspace';
+import { defaultScalarPolicy, validateMainWorkspaceBindings } from '../model/field-workspace';
 import { squareLattice } from '../model/lattice';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
@@ -37,7 +37,7 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
   const { document, workspace } = first;
   const index = validateMainWorkspaceBindings(document, workspace);
   // Scene recommended, not the plain preset it builds on: no swirl of 0 set (fx-ktv applies to presets).
-  expect(workspace.modes.living.look.ribbonSwirl).toBeUndefined();
+  expect(workspace.modes.living.views[0].look.ribbonSwirl).toBeUndefined();
   const living = index.get(workspace.experiments.living);
   expect(living?.kind).toBe('group');
   if (living?.kind !== 'group') {
@@ -64,13 +64,13 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
     scale: 0.9,
     seed: 1234,
   });
-  expect(workspace.modes.living.look.particles).toBe(true);
+  expect(workspace.modes.living.views[0].look.particles).toBe(true);
   expect(aggregate.aggregate).toMatchObject({
     kind: 'scalar',
     units: 'world/scene-second',
     childOutputs: { [flow.id]: { kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } } },
   });
-  expect(fieldOutputUnits(index, workspace.modes.living.primary.output)).toBe('world/scene-second');
+  expect(fieldOutputUnits(index, workspace.modes.living.views[0].binding.output)).toBe('world/scene-second');
   expect(workspace.playback.playing).toBe(true);
   expect(second.document).toEqual(document);
   expect(second.workspace).toEqual(workspace);
@@ -124,17 +124,20 @@ test('coherent orbital scene links a normalized moving superposition and its den
       [superposition.id]: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
     },
   });
-  expect(workspace.modes.living.primary).toMatchObject({
+  expect(workspace.modes.living.views[0].binding).toMatchObject({
     kind: 'phase-density',
     output: { object: superposition.id, kind: 'complex', output: 'amplitude' },
     densityBounds: [0, 0.04 / Math.PI],
   });
-  expect(workspace.preferredAnalysisSamples).toBe(64);
+  expect(workspace.modes.living.views[0].samples).toBe(64);
   expect(workspace.selection).toEqual(['orbital-wavefunction']);
   expect(index.get(workspace.selection[0])?.kind).toBe('complex-field');
   expect(workspace.playback.playing).toBe(true);
 
-  const refs = [workspace.modes.living.primary.output, workspace.modes.living.primary.output];
+  const refs = [
+    workspace.modes.living.views[0].binding.output,
+    workspace.modes.living.views[0].binding.output,
+  ];
   const program = createOrderedFieldProgram(
     document,
     index,
@@ -151,7 +154,7 @@ test('coherent orbital scene links a normalized moving superposition and its den
   const later = prepareFieldProgram(program, document, state(2), []);
   expect(atStart.descriptors.find((item) => item.kind === 'complex-orbital')).toMatchObject({ modelTime: 0 });
   expect(later.descriptors.find((item) => item.kind === 'complex-orbital')).toMatchObject({ modelTime: 2 });
-  expect(fieldOutputUnits(index, workspace.modes.living.primary.output)).toBe('a0^-3/2');
+  expect(fieldOutputUnits(index, workspace.modes.living.views[0].binding.output)).toBe('a0^-3/2');
   expect(fieldOutputUnits(index, { object: aggregate.id, kind: 'scalar', output: 'value' })).toBe('a0^-3');
 });
 
@@ -174,11 +177,10 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     const scene = createFieldScene(preset.id, 321),
       reference = sceneLookReference(preset.id, 321);
     expect(scene.workspace.modes.living.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
-    expect(createLook('recommended', reference)).toEqual(scene.workspace.modes.living.look);
+    const view = scene.workspace.modes.living.views[0];
+    expect(createLook('recommended', reference)).toEqual(view.look);
     expect(reference.bounds).toEqual(
-      scene.workspace.scalarPolicies.find(
-        (policy) => policy.output.object === scene.workspace.experiments.scalarAggregate,
-      )?.bounds,
+      view.binding.kind === 'scalar' ? view.binding.policy.bounds : defaultScalarPolicy().bounds,
     );
   }
 });

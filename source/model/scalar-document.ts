@@ -2,7 +2,7 @@ import type { CompositionMotion } from '../composition';
 import { sourceFormulas, type CombineMethod } from '../field';
 import { paletteDefaultBounds } from '../looks';
 import { fieldPalettes, paletteValidateRange } from '../palettes';
-import type { FieldRef, ScalarSelection } from './field-output';
+import { ambiguityRules, type AmbiguityRule, type FieldRef, type ScalarSelection } from './field-output';
 import { validateScalarProbeWorkspace, type ScalarProbeWorkspace } from './scalar-probes';
 import {
   validateSpatialObjectBase,
@@ -48,7 +48,7 @@ export type ScalarWorkspace = Readonly<{
     averagingSeconds: number;
   }>;
   contour: boolean;
-  ambiguity: 'center' | 'high' | 'low';
+  ambiguity: AmbiguityRule;
   speed: number;
   playing: boolean;
   grid?: boolean;
@@ -68,7 +68,7 @@ export function validateScalarWorkspace(workspace: ScalarWorkspace): void {
     !workspace ||
     !fieldPalettes.some((palette) => palette.kind === 'sequential' && palette.id === workspace.palette) ||
     !['heatmap', 'fill', 'none'].includes(workspace.shading) ||
-    !['center', 'high', 'low'].includes(workspace.ambiguity) ||
+    !ambiguityRules.includes(workspace.ambiguity) ||
     typeof workspace.contour !== 'boolean' ||
     typeof workspace.playing !== 'boolean'
   ) {

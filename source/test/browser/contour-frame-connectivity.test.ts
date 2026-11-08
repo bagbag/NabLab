@@ -6,6 +6,7 @@ import marchingSquares from '../../fields/marching-squares.wgsl?raw';
 import { createLook } from '../../looks';
 import { validateFieldDocument } from '../../model/field-document';
 import { sceneLookReference } from '../../model/field-scenes';
+import { scalarChannelKey } from '../../model/field-workspace';
 import { squareLattice } from '../../model/lattice';
 import { fieldProgramSampleWgsl } from '../../runtime/field-gpu-layout';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
@@ -51,10 +52,11 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     workspace = recipe.workspace;
   const look = createLook('recommended', sceneLookReference('charge-dance', 2288764886));
   expect(look.overlays.contour).toBe(true);
-  const output = workspace.modes.living.primary.output;
-  if (output.kind !== 'scalar') {
+  const binding = workspace.modes.living.views[0].binding;
+  if (binding.kind !== 'scalar') {
     throw Error('Scalar Charge dance output required');
   }
+  const output = binding.output;
   const index = validateFieldDocument(recipe.document, workspace.experiments);
   const program = createOrderedFieldProgram(recipe.document, index, workspace.experiments, 'living', [
     { ref: output, lattice: squareLattice(n) },
@@ -89,7 +91,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     format: context.capabilities.canvasFormat,
     usage: ['render_attachment', 'copy_src'],
   });
-  const scalarPolicy = workspace.scalarPolicies.find((policy) => policy.output.object === output.object)!;
+  const scalarPolicy = binding.policy;
   const config = {
     rule: 'zero' as const,
     autoRange: true,
@@ -119,6 +121,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     root = evaluator.output(program.requests[0].nativeRoot);
     const input = { root, selection: program.requests[0].selection };
     const identity = {
+      channel: scalarChannelKey('living', 0, output),
       generation: { session: 1, document: 1, update: state.update },
       time: state.time,
       output,
@@ -129,7 +132,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     await renderer.render(
       root,
       {
-        surface: 'primary',
+        surface: 0,
         output,
         analyticDisplay: {
           root,
@@ -139,7 +142,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
         },
         contourMode: 'marching-squares',
         scalarFrame: frame,
-        scalarPolicy,
+        scalarPolicy: { ...scalarPolicy, output },
         colorBounds: scalarPolicy.bounds,
         look,
         camera: workspace.camera,

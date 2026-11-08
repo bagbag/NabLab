@@ -1,0 +1,48 @@
+// Shared by grid solvers: node indexing, edge sampling and the 4th-order Laplacian with its wall closure. A solver
+// composes this with its own kernels and defines `grid_value(index) -> f32`, the state component the Laplacian reads,
+// and `grid_wall(index) -> bool`, its wall nodes.
+
+struct GridShape {
+  nodes: vec2u,
+  edges: u32, // 0 reflect, 1 wrap
+  pad: u32,
+}
+
+// Reflect mirrors about the face half a cell beyond the last node, u[-1-k] = u[k]: with the 5-wide stencil this
+// keeps the operator symmetric, so it conserves energy (walls and long runs stay clean), and cos(θ(i+½)) are exact
+// modes. Repeating the edge node, u[-2] = u[0], also stays bounded but is neither.
+fn grid_edge(shape: GridShape, p: vec2i) -> vec2i {
+  let n = vec2i(shape.nodes);
+  if (shape.edges == 1u) {
+    return (p % n + n) % n;
+  }
+  return select(select(p, 2 * n - 1 - p, p >= n), -1 - p, p < vec2i(0));
+}
+
+fn grid_index(shape: GridShape, p: vec2i) -> u32 {
+  let q = vec2u(grid_edge(shape, p));
+  return q.y * shape.nodes.x + q.x;
+}
+
+fn grid_at(shape: GridShape, p: vec2i) -> f32 {
+  return grid_value(grid_index(shape, p));
+}
+
+// One direction's distance-1 and distance-2 taps. A wall node is pinned at 0; behind a wall at distance 1 the
+// distance-2 tap reads −u at the centre (odd image through the wall), so a one-cell wall blocks the 5-wide stencil
+// and the operator stays symmetric (kick-drift stays stable) and 4th order up to the wall.
+fn grid_taps(shape: GridShape, p: vec2i, d: vec2i) -> vec2f {
+  if (grid_wall(grid_index(shape, p + d))) {
+    return vec2f(0.0, -grid_at(shape, p));
+  }
+  let far = select(grid_at(shape, p + 2 * d), 0.0, grid_wall(grid_index(shape, p + 2 * d)));
+  return vec2f(grid_at(shape, p + d), far);
+}
+
+// (-u[-2] + 16 u[-1] - 30 u[0] + 16 u[1] - u[2]) / 12 along each axis, in cell units: about 6 cells per wavelength
+// match 16 with the 2nd-order stencil (fx-pm6g).
+fn grid_laplacian(shape: GridShape, p: vec2i) -> f32 {
+  let taps = grid_taps(shape, p, vec2i(-1, 0)) + grid_taps(shape, p, vec2i(1, 0)) +
+    grid_taps(shape, p, vec2i(0, -1)) + grid_taps(shape, p, vec2i(0, 1));
+  return (16.0 * taps.x - taps.y - 60.0 * grid_at(shape, p)) / 12.0;
+}

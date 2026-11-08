@@ -27,33 +27,44 @@ test.each([false, true])(
   'same-time authored edit keeps admitted scalar policy and recording stream (Auto=%s)',
   async (automatic) => {
     const initial = initialMainRecipe(),
-      output = initial.workspace.modes.living.primary.output;
+      view = initial.workspace.modes.living.views[0],
+      output = view.binding.output;
     const key = fieldRefKey(output);
     const leaf = firstField(
       initial.document.root.children.find((node) => node.id === initial.workspace.experiments.living)!,
     );
-    if (!leaf || output.kind !== 'scalar') {
+    if (!leaf || view.binding.kind !== 'scalar') {
       throw Error('Scalar Living fixture required');
     }
     initial.workspace = {
       ...initial.workspace,
-      preferredAnalysisSamples: 17,
+      modes: {
+        ...initial.workspace.modes,
+        living: {
+          ...initial.workspace.modes.living,
+          views: [
+            {
+              ...view,
+              samples: 17,
+              binding: {
+                ...view.binding,
+                policy: {
+                  ...view.binding.policy,
+                  threshold: 0.63,
+                  bounds: { min: -1, max: 2 },
+                  autoThreshold: automatic,
+                  rangeMode: automatic ? 'auto' : 'manual',
+                  autoRule: 'zero',
+                  attackSeconds: 0,
+                  memorySeconds: 0,
+                },
+              },
+            },
+          ],
+        },
+      },
       playback: { ...initial.workspace.playback, playing: false },
-      probes: { point: { output, position: [0.5, 0.5] }, line: null, recording: true },
-      scalarPolicies: initial.workspace.scalarPolicies.map((policy) =>
-        fieldRefKey(policy.output) === key
-          ? {
-              ...policy,
-              threshold: 0.63,
-              bounds: { min: -1, max: 2 },
-              autoThreshold: automatic,
-              rangeMode: automatic ? 'auto' : 'manual',
-              autoRule: 'zero',
-              attackSeconds: 0,
-              memorySeconds: 0,
-            }
-          : policy,
-      ),
+      probes: { point: { view: 0, position: [0.5, 0.5] }, line: null, recording: true },
     };
     const events: FieldSessionEvent[] = [];
     const canvas = document.createElement('canvas');

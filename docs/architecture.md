@@ -37,7 +37,16 @@ path still describes the code until each step lands.
   value (fx-re4.7). Past a budget of 2 million cells, cell size doubles in whole steps, keeping cells on the
   same world points (budget fx-re4.6, doubling fx-re4.2). The budget is a setting, default 2 million, capped
   by the device's buffer limits, and kept in this browser rather than the scene (fx-gzky1, fx-twqg9); when the
-  grid coarsens, the drawn step shows beside Grid size ("drawn at 512"). The cell count rounds away
+  grid coarsens, the drawn step shows beside Grid density ("drawn at 512"). Built (fx-6kkyv): Look tab,
+  Display group, "Analysis cells" (min 10,000, default 2 million, capped at the smaller of `maxBufferSize` and
+  `maxStorageBufferBindingSize` over 32 bytes per cell; the device requests the adapter's own values for both,
+  so the cap follows the adapter's limits, not WebGPU's defaults). The cap is per grid, but every grid's roots
+  share one evaluator buffer, so near the cap several grids (Compare, Fix grid, a two-root view) can exceed
+  the binding limit; that fails closed with a draw error and lowering the setting recovers (fx-6kkyv review).
+  One number applied per grid, clamped in `clampDisplay` and by the session against the device cap
+  (`maxAnalysisCells` capability). The session emits an `analysis-grid` event with each view's drawn density
+  when any changes; the controller keeps it in `drawnSamples` and the Field panel labels a view whose drawn
+  density is below its Grid density. Value labels plan against the same budget. The cell count rounds away
   floating-point leftovers before its ceiling, so a pan never adds a column (fx-dbd7). Density and the toggle
   are per view (fx-n6c). The range is runtime state derived in the session, never saved; only density and mode
   (`fixedGrid: true`) persist. Implemented (fx-igw): `model/analysis-lattice.ts` gives `{i0,j0,nx,ny,h}`, a
@@ -70,61 +79,111 @@ path still describes the code until each step lands.
   (`ViewRaster.insetRight`, zero when collapsed or below 901 px); `createViewTransform` derives `center`,
   which the CPU transform, overlays, pointer input and the WGSL twin (`v_css`, `v_world`, via the packed
   uniform) all use. Stills and exports build rasters without an inset and keep the window-centred framing.
-- **Shell** (`fx-4ck`; prototype lines 29-264). `ExplorerShell` (`app/explorer-shell.tsx`) lays out the stage,
-  a tool strip with a title card at the top left, a dock at the bottom left and the tabbed drawer. Below 901
-  px the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode, scene, seed, Look
-  preset, recipes), Look, Layers, Motion, Field (analysis, output, threshold policy, and the Sources list
-  under the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then the X-ray toggle,
-  Field analytics and Engine). The X-ray toggle (`xray?: true` on the workspace, saved with the recipe; per
-  view once fx-3ti lands, fx-1js28) lays the analysis grid, point classes, sample values (`xrayLook` in
-  `looks.ts`) and the real marching squares threshold line (the view request's `xray`) over any Look on scalar
-  views, leaving the Look unchanged. Field analytics (`app/xray-panels.tsx`) charts the 64-bin statistics
-  histogram, captured with the controls on every copy, in log counts with the threshold marked (fx-6o0).
-  <a id="contributions"></a>Target (rulings of 2026-11-07, fx-toqsa): a Contributions panel beside the
-  histogram splits the point probe's value, on the probe's own view, into one row per source in Sources order,
-  read on the GPU by the code that draws the field (fx-cin9b). Through sum, mean and subtract groups the rows
-  add up to the value, a Group offsets row holding what groups add as constants (hidden when it rounds to
-  zero); a max, min, product or rss group inside them is one row (fx-ole63). At a max, min, product or rss
-  root the rows are each source's own value through every group, captioned as not shares, the largest (max) or
-  smallest (min) marked (fx-1t3dx). The rows refresh every frame while the scene plays and the panel is
-  visible, and otherwise on placing, edits and Capture like the probe value (fx-tbj1x). An inactive tab is
-  hidden, not unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its tab
-  forward. The strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock
-  holds Threshold with Auto level and the diagnostics line. `MainExplorer` (`app/main-explorer.tsx`) composes
-  it; each control has one owner file in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx`
+- <a id="shell"></a>**Shell** (`fx-4ck`; prototype lines 29-264). `ExplorerShell` (`app/explorer-shell.tsx`)
+  lays out the stage, a tool strip with a title card at the top left, a dock at the bottom left and the tabbed
+  drawer. Below 901 px the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode,
+  scene, seed, Look preset, recipes), Look, Layers, Motion, Field (analysis, output, threshold policy, and the
+  Sources list under the Edit tool) and X-ray (Cell inspector and probes under the Inspect tool, then the
+  X-ray toggle, Field analytics and Engine). The X-ray toggle (`xray?: true` on each view, saved with the
+  recipe, fx-1js28) lays the analysis grid, point classes, sample values (`xrayLook` in `looks.ts`) and the
+  real marching squares threshold line (the view request's `xray`) over any Look on scalar views, leaving the
+  Look unchanged. Critical points (peaks, pits, saddles) are not in that set: they are their own Layers key
+  (`overlays.criticalPoints`, absent is off), saved with the view's Look and independent of X-ray (fx-upe1i,
+  fx-8ejbr). The Layers panel names it Critical points and the lattice overlay pass draws it from the same
+  analysis nodes as Point classes (`v_critical_class` in `field-webgpu-view.wgsl`, controls bit 15), after the
+  prototype's rule: a node with any neighbour equal to it marks nothing, so flat plateaus and their rims stay
+  clear; otherwise one beating all eight neighbours is a peak (filled triangle), below all eight a pit
+  (outlined inverted triangle), and one whose neighbour ring alternates above and below four times or more a
+  saddle (cross), all white on a 1 CSS px dark rim so they read on palettes that end in white. Edge nodes mark
+  nothing. A compute pass (`field_view_classify`) classifies every node once into a u32 class buffer, rebuilt
+  on the contour pass's rules and kept only while the key is on (`classifyComputeCount` in the view stats);
+  each overlay pixel reads the classes of the 3x3 nodes around its nearest, so a mark keeps its CSS size down
+  to cells of about 4 CSS px and does not fade with cell size; the prototype's magnitude gates and 120-mark
+  cap are not used. A saddle between nodes can draw as a few adjacent crosses. Field analytics
+  (`app/xray-panels.tsx`) charts the 64-bin statistics histogram, captured with the controls on every copy, in
+  log counts with the threshold marked (fx-6o0). <a id="contributions"></a>Built (rulings of 2026-11-07,
+  fx-toqsa): the Contributions panel beside the histogram splits the point probe's value, on the probe's own
+  view, into one row per source in Sources order, read on the GPU by the code that draws the field (fx-cin9b).
+  Through sum, mean and subtract groups the rows add up to a Total row read in the same dispatch (the probe
+  value when paused; while playing the probe value holds and the Total moves), a Group offsets row holding
+  what groups add as constants (hidden when it rounds to zero); a max, min, product or rss group inside them
+  is one row (fx-ole63). At a max, min, product or rss root the rows are each source's own value through every
+  group, captioned as not shares, the largest (max) or smallest (min) marked (fx-1t3dx). The rows refresh
+  every frame while the scene plays and the panel is visible, and otherwise on placing, edits and Capture like
+  the probe value (fx-tbj1x). The engine read: `prepareFieldDisplayWgsl` emits `contributions`
+  (`fp_contributions`, compiled only into the query's `captureContributions`), a samples observe with
+  `contributionsAt` carries `pointContributions` rows (terms, `groupOffsets`, `marked`). `ProbeCoordinator`
+  asks it as its own read of the probe's view (`pointContributions`), when the X-ray tab is open and the
+  drawer expanded; it drops a reading whose probe moved or cleared meanwhile. An inactive tab is hidden, not
+  unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its tab forward. The
+  strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock holds
+  Threshold with Auto level and the diagnostics line. `MainExplorer` (`app/main-explorer.tsx`) composes it;
+  each control has one owner file in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx`
   (`ThresholdDock`, `DiagnosticsReadout`), `scene-look-controls.tsx`, `look-panel.tsx`, `layers-panel.tsx`,
   `motion-panel.tsx`, `field-panel.tsx`, with the shared form fields in `control-fields.tsx`, the intent
   contract and `panelModel` in `main-controls.ts`, the stage in `canvas-stage.tsx` (`CanvasStage`, gesture
   state in `spatial-canvas-gesture.ts`) and the Sources list in `sources.tsx`. Hotkeys (one table,
   `toolShortcuts`, and the listener, `useExplorerHotkeys`, in `app/explorer-hotkeys.ts`): H Pan, E Edit, I
-  Inspect, P Point probe, L Line probe, F flip A and B, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo
-  and redo; they ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also
-  yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused
-  control, focus moves to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads
-  and Undo/Redo. Controls for engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not
-  disabled.
+  Inspect, P Point probe, L Line probe, F full window on the first selected view, then each view in turn,
+  Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo; they ignore key repeats and typing fields
+  (text and number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool
+  hotkey always switches tabs; if that hides the focused control, focus moves to the new tab's button. The
+  toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet
+  (looks, Zen, export, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned
   Grid mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes,
   1.8 to 2.7 ms against 1.0 to 3.0, because rebuilding the picture costs about 1.8 ms at any scale. One Mac;
   no weak GPU was measured, and no fallback remains for a machine too slow for Direct. The code stays in
   history (`f2278bb`).
-- **Moire** (fx-72sbx, not built). Fade unresolved is on by default and can be turned off: where waves or
-  phase turn faster than about half a pixel, the colour fades to its local mean. It is a picture choice and
-  saves with the Look. Supersampling Off, 2x2 or 4x4 sits on top, each sample fading only detail finer than
-  its own footprint; it costs 4 or 16 times the art and is kept in this browser (fx-twqg9).
+- <a id="moire"></a>**Moire** (fx-72sbx, built: fx-euku9). Fade unresolved is on by default and can be turned
+  off: where waves or phase turn faster than about half a pixel, the colour fades to its local mean. It is a
+  picture choice and saves with the Look of each view (`fadeUnresolved`, absent means on; the Look tab's
+  Render group). The turn comes from each native wave's formula and affine frame, since sampled slopes alias
+  exactly where moire beats (`nativeWaveSwing` in `runtime/field-wgsl.ts`, `art_resolved` in field-art.wgsl).
+  Wave phase and Source colors damp each wave's phasor or contribution. Color heatmap, relief and slope
+  direction read `fp_art_filtered`, the art evaluation with each wave leaf's swing faded before the reducers
+  combine leaves (fx-6jk7g). That is the exact local mean under sum, mean and subtract groups; under max, min,
+  product and rss it combines each wave's own mean, an approximation that still stops the beating; lines and
+  the threshold fill keep the raw value. Slope direction (Color only) and relief also fade by the share of the
+  slope the fade keeps, since they show any steep slope about alike (as Wave phase validity fades by its
+  resolved share). It costs a second evaluation per sample, only where a wave leaf exists and a colour reads
+  it (at 4K, 1.3 to 1.6 times the heatmap art). Supersampling Off, 2x2 or 4x4 sits on top, each sample fading
+  only detail finer than its own footprint; it loops the art fragment over the samples, costs 4 or 16 times
+  the art and is kept in this browser (`DisplaySettings.supersampling`, the Display group's Supersampling
+  select; fx-twqg9).
 - <a id="quality"></a>**Quality section** (fx-399pk, not built). One section lists every quality setting:
-  exact-view Detail, fade, supersampling, analysis budget, grid time step, fluid pressure iterations and edge
-  band width. Fast, Default and Accurate set them together; Default is each setting's own default, and the
-  label is derived from the current values, Custom when any differs. fx-hp0's output settings may join it.
-  Settings that change the numbers or the picture save with the scene; the analysis budget and supersampling
-  only bound this machine's spending and stay in this browser beside the display settings (fx-twqg9,
-  [Output](#output)).
-- **Offset rings** (fx-is91u, not built). A Look option draws rings and glows at fixed world distances from
-  the Threshold outline. Shape fields read their true distance; other fields get jump flooding on the analysis
-  grid, seeded by the outline's Marching squares segments (about 11 passes each frame the outline moves).
-  Rings match the drawn line exactly in Marching squares mode and within a cell under Field contours; outlines
-  beyond the grid's range are missed. Value over slope is not used, being off by 109% one blob width out
+  exact-view Detail, fade, supersampling, analysis budget, grid time step, fluid pressure iterations, edge
+  band width and the wave grid's mean-square averaging time (fx-sbh5s). The section sits in the Field tab,
+  beside analysis and output (fx-t027j). Fast, Default and Accurate set them together; Default is each
+  setting's own default, and the label is derived from the current values, Custom when any differs. A preset
+  is an edit and follows the view selector: per-view parts (fade) go to the selected views, scene parts to
+  every grid, browser parts are global, and the label reads the selected views, every grid and the browser
+  (fx-c2mdo). fx-hp0's output settings may join it. Settings that change the numbers or the picture save with
+  the scene; the analysis budget and supersampling only bound this machine's spending and stay in this browser
+  beside the display settings (fx-twqg9, [Output](#output)).
+- **Offset rings** (fx-is91u, built: fx-3tr8l). A Look option (Layers tab: Offset rings, with spacing in world
+  units, count, width and glow; `offsetRings*` on the Look) draws rings and glows at whole multiples of a
+  world spacing from the Threshold outline, on both sides, in the threshold line's colour. Jump flooding over
+  the analysis grid's cells (`runtime/offset-rings.ts`; halving jumps then one more 1, 12 passes at 2000 ×
+  1000 cells) leaves each cell the index of its nearest segment from the contour pass, not a distance texture,
+  so art measures the exact distance to that segment per pixel, looking at the 3 × 3 cells around it. A
+  saddle's two segments are written together by one contour invocation, so a seed stands for both. While rings
+  are on, the contour pass runs in either contour mode, and the flood reruns only when it does (the outline
+  moved). Rings are exact within a cell of the outline and up to 0.022 cells off farther inside the grid (jump
+  flooding settles on a neighbouring segment), which is sub-pixel and meets "match the drawn line exactly",
+  the line itself being exact (lead ruling); past the grid the edge cells answer, up to 0.32 cells off, and
+  outlines beyond the grid are missed. Under Field contours the drawn line is per pixel, so rings match it
+  within a cell. Cost (Chromium, one Mac): the flood takes 3.4 to 3.8 ms at 2000 × 1000 cells in isolation and
+  0.06 to 0.1 ms on Droplets' 64 × 64 grid in the app, where the contour pass is 0.02 ms; drawing added about
+  0.75 ms to the art at 1400 × 900 on Droplets at 1× (1.06 to 1.8 ms, fx-3tr8l). Rings draw once per pixel
+  after the supersample average (fx-7jlla), so their cost no longer scales with supersampling; on the light
+  test scene the 4 × 4 ring delta measured −0.4 to +0.4 ms (it was +1.8 ms per sample), and rings look
+  slightly crisper than the lines there. The spacing slider is logarithmic, so the 0.03 default sits
+  mid-track. The device requests the adapter's `maxStorageBuffersPerShaderStage`, since art's fragment stage
+  binds all 8 default storage buffers. Pixels beyond the last ring skip the 3 × 3 search. Firefox withholds
+  GPU timestamps, so it has no figure. Shape fields read their true distance once fx-evz lands. Value over
+  slope is not used, being off by 109% one blob width out
   (`.scratch/ui-v2/phase-1/r27/offset-ring-estimate.mjs`).
 - **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased
   Marching squares, which draws from the analysis grid over every art Look. The mode governs every contour
@@ -132,16 +191,15 @@ path still describes the code until each step lands.
   level lines and Solid shading's fill per pixel from the cells around the pixel. `ms_cell` in
   `fields/marching-squares.wgsl` owns the corners and saddle rule for all three, and `ms_high_distance` beside
   it the filled side of a cell. The saddle rule is the output's Ambiguous cells setting: Center value (the
-  default), Connect high or Connect low, plus the asymptotic decider, which uses the bilinear saddle value
-  (fx-0wfne, not built). Level lines keep their placement and styles; each pixel takes the nearest segment
-  among every level crossing the four cells around its nearest node, since on a coarse grid a segment can lie
-  far from where the pixel's own value would put it. Crowding fades them by the cell's slope; the field lines'
-  crossing gate and slope-floor fade do not apply. Outside the analysis grid there are no cells, so Marching
-  squares draws neither fill nor lines there. It belongs to a scalar view and saves with the recipe, because
-  it is a choice about the picture rather than about this machine (fx-7h8). The control lives in the Engine
-  section of X-ray. Target: it follows the selected view while comparing. Built today: while comparing, one
-  control per scalar side, Contours A and Contours B (`app/split-view.tsx`). X-ray always shows real marching
-  squares.
+  default), Connect high or Connect low, plus the asymptotic decider, which connects high corners when the
+  bilinear saddle value reaches the level (fx-0wfne; ties connect high). Level lines keep their placement and
+  styles; each pixel takes the nearest segment among every level crossing the four cells around its nearest
+  node, since on a coarse grid a segment can lie far from where the pixel's own value would put it. Crowding
+  fades them by the cell's slope; the field lines' crossing gate and slope-floor fade do not apply. Outside
+  the analysis grid there are no cells, so Marching squares draws neither fill nor lines there. It belongs to
+  a scalar view and saves with the recipe, because it is a choice about the picture rather than about this
+  machine (fx-7h8). The control lives in the Engine section of X-ray, one Contours select for the selected
+  views (`app/split-view.tsx`). X-ray always shows real marching squares.
 - **Art evaluation** (design intent, validation-pending). `fp_art` in `runtime/field-wgsl.ts` is a value-only
   emission beside `fp_display`: no leaf writes, and it returns the root value as is. `fields/field-art.wgsl`
   holds the shared sample and shade path in `field_art_fragment`, composed with `art_value(pixel)` and
@@ -233,64 +291,85 @@ path still describes the code until each step lands.
   fixed rate of simulation time, so trail length follows neither frame rate nor load, and a pause stops them.
   Its follow snippet decides the motion. On a scalar (`field-particles-gradient.wgsl`) it samples the art
   program at four offsets from one call site and moves up the gradient at an even speed; step length and probe
-  distance divide by camera zoom, so trails look the same at every zoom. On a Flow's velocity
-  (`field-particles-velocity.wgsl`, fx-pcu.1) it reads the velocity from the art program once per step and
-  moves by it times the 1/60 s slice: true speed in world units, which zoom leaves alone, so trails lengthen
-  on screen as you zoom in; their stall fade compares the step with a fixed world length (0.0065, a zoom-1
-  gradient step) instead of a zoomed one. They spawn, and are killed, in the visible world rectangle grown by
-  24% on each half extent (1.54 times the area, hence 1400 to keep the on-screen density of 900), so trails
-  enter from past the edge. A point's `w` is 0 unset, 1 start of a path, 1 + age after; a ribbon segment's
-  alpha is scaled by `min(1, CSS length / nominal CSS step)`, so stalled particles fade, and by
-  `min(1, age / 12)` of its newer point, so births fade in. Trails are world-space ribbons from a ring of 40
-  points, so they stay on their path through pan and zoom; feedback raster was not built, at 236 MB per
-  surface. Ribbons draw in the scene frame and write their glow as emission (blend constant alpha, default 0,
-  which only covers), so without glow bloom sees only their brightness. Velocity ribbons have no sign and take
-  the cool tint. Slope swirl defaults to the prototype's setting of 0.8, a turn of `atan(0.8)`; plain presets
-  set none. Vortex leaves add their own swirl to the step.
+  distance divide by camera zoom, so trails look the same at every zoom; fall ([ribbons](#ribbons)) reads the
+  same four samples as a force instead. On a Flow's velocity (`field-particles-velocity.wgsl`, fx-pcu.1) it
+  reads the velocity from the art program once per step and moves by it times the 1/60 s slice: true speed in
+  world units, which zoom leaves alone, so trails lengthen on screen as you zoom in; their stall fade compares
+  the step with a fixed world length (0.0065, a zoom-1 gradient step) instead of a zoomed one. They spawn, and
+  are killed, in the visible world rectangle grown by 24% on each half extent (1.54 times the area, hence 1400
+  to keep the on-screen density of 900), so trails enter from past the edge. A point's `w` is 0 unset, 1 start
+  of a path, 1 + age after; a ribbon segment's alpha is scaled by `min(1, CSS length / nominal CSS step)`, so
+  stalled particles fade, and by `min(1, age / 12)` of its newer point, so births fade in. Trails are
+  world-space ribbons from a ring of 40 points, so they stay on their path through pan and zoom; feedback
+  raster was not built, at 236 MB per surface. Ribbons draw in the scene frame and write their glow as
+  emission (blend constant alpha, default 0, which only covers), so without glow bloom sees only their
+  brightness. Velocity ribbons have no sign and take the cool tint. Slope swirl defaults to the prototype's
+  setting of 0.8, a turn of `atan(0.8)`; plain presets set none. Vortex leaves add their own swirl to the
+  step.
 - <a id="ribbons"></a>**Ribbons** (rulings of 2026-11-05). Built (fx-pcu.1): ribbons replace dot tracers on
   flows (fx-e1h), at true speed across the window; seeded replay, tracer seed, RK4 substeps and the Wrap and
   Stop edges are gone, and recipes saved with tracer settings open with them dropped. Built (fx-pcu.2):
   follow, speed, count, tail, width, opacity, lifetime, colour, glow and swirl are optional Look settings
-  (`ribbon*` keys; a mode's two views share its Look until each Compare side has its own, fx-3ti), which
-  presets and scenes can set, absent meaning the defaults `ribbonLook` in `looks.ts` fills in, so saved files
-  stay valid and keep today's ribbons (fx-w48, fx-ktv). Follow is even speed (one pace on screen, slowing on
-  flat slopes as before) or true speed (a Flow's velocity over a 1/60 s slice, or on a slope a pace growing
-  with the slope past the even cap); true on flows and even on slopes by default. Speed multiplies the step
-  and its stall-fade length, so it changes pace, not brightness. Count (1400) and tail (40 points) size the
-  ring, and a new one starts the ribbons over; a tail fades as far over its length as 0.915 per point does
-  over 40. Lifetime (8/3 s) is the longest life, lives spreading from 50/160 of it, and caps the step backlog.
-  Width is in CSS px (1), opacity 0.6. Colour is field sign (warm and cool; flows cool), the prototype's five
-  speed bands of a quarter step each, or one colour. Glow (0 to 1, default 0) is the emission ribbons give
-  bloom, so the control waits for Bloom. Swirl is an angle up to 90°, 38.7° on slopes and 0 on flows by
-  default, and turns velocity too; plain presets (every group but Art) set it to 0, so their ribbons follow
-  the field exactly (fx-ktv), while Art presets and scene-recommended Looks keep the default. Controls sit in
-  Layers under Particles until the GUI revision places them. A start setting offers random, sources, a point
-  tool and a line tool; a scene without sources falls back to random (fx-cik). Exact paths on flows and slopes
-  are decided once their frame cost is measured (fx-22q, fx-pcu.4). Rulings of 2026-11-07: Follow gains a fall
-  value (fx-raku, not built: fx-pj263): ribbons keep a velocity and accelerate along the slope by a strength
-  setting, stepped symplectically so orbits keep their energy, on their own fixed slices
-  ([scene clock](#scene-clock)). Groups can sum their Flows' velocities as scalar groups sum values, and
-  ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
-- <a id="comparison"></a>**Comparison.** Target (rulings of 2026-11-05, `fx-3ti`): any number of views, no
-  fixed limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels
-  (fx-46o, fx-6h9); check frame pacing once several exist. A selector has one entry per view plus All (A, B,
-  C, D, All, letters continuing past D), and F cycles the views (fx-7h8, fx-46o); Ctrl- or Shift-click selects
-  several views, an edit then reaching those, and All selects every view (fx-2i5be). With All or several
-  selected, a control shows the first selected view it applies to. Each view has full control: everything in
-  Look and Layers, contour mode, output shown, ribbon settings, threshold, range mode, density, Fix grid and
-  X-ray (fx-ags, fx-7h8, fx-n6c, fx-1js28). Scene, sources, time and camera stay shared. A new view copies the
-  selected one with the other contour mode, so it differs at once; removing a view discards its settings
-  (fx-46o). Views with the same grid share one computation, and different thresholds need no extra field work;
-  different densities compute once per distinct grid. <a id="view-shape"></a>Shape (design fx-dom.2, accepted
-  fx-5ahfn, for fx-3ti):
-  - _What a view is._ Each mode's `primary` and `comparison` become `views`, an ordered list of at least one
-    view: `{ id, binding, look, lookId, samples, fixedGrid?, xray? }`. `binding` is today's `ViewBinding`
-    (output plus that family's appearance); a scalar binding also carries its contour mode and its threshold
-    policy (today's `ScalarOutputPolicy` without `output`, since the binding names it), so a threshold can
-    only belong to the output it was set on and velocity or phase views have none. One policy per view: a
-    newly picked output starts at Auto with fresh Auto memory, and switching back does not restore a typed
-    threshold (fx-fztbj). `shadingOverride` goes: B's shading is B's Look. Art presets, contour colour and
-    every later Look key follow the Look into the view. Letters come from position; `id` is a small whole
+  (`ribbon*` keys, so each view has its own, fx-3ti), which presets and scenes can set, absent meaning the
+  defaults `ribbonLook` in `looks.ts` fills in, so saved files stay valid and keep today's ribbons (fx-w48,
+  fx-ktv). Follow is even speed (one pace on screen, slowing on flat slopes as before) or true speed (a Flow's
+  velocity over a 1/60 s slice, or on a slope a pace growing with the slope past the even cap); true on flows
+  and even on slopes by default. Speed multiplies the step and its stall-fade length, so it changes pace, not
+  brightness. Count (1400) and tail (40 points) size the ring, and a new one starts the ribbons over; a tail
+  fades as far over its length as 0.915 per point does over 40, smoothly along the trail by per-pixel age, not
+  in flat per-step bands (fx-m4ha5). Lifetime (8/3 s) is the longest life, lives spreading from 50/160 of it,
+  and caps the step backlog. Width is in CSS px (1), opacity 0.6. Colour is field sign (warm and cool; flows
+  cool), the prototype's five speed bands of a quarter step each, or one colour. Glow (0 to 1, default 0) is
+  the emission ribbons give bloom, so the control waits for Bloom. Swirl is an angle up to 90°, 38.7° on
+  slopes and 0 on flows by default, and turns velocity too; plain presets (every group but Art) set it to 0,
+  so their ribbons follow the field exactly (fx-ktv), while Art presets and scene-recommended Looks keep the
+  default. Controls sit in Layers under Particles until the GUI revision places them. Built (fx-pcu.3): the
+  start setting (`ribbonStart`) offers random (default), sources, point and line (fx-cik). The point and line
+  are Look settings too (`ribbonPoint`, `ribbonLine`, world positions per view, defaulting to the probes'
+  start `[0.5, 0.5]` and `[0, 0.5]` to `[1, 0.5]`), so a preset, scene or recipe can carry them and undo
+  covers placing them; a Look moved to another scene keeps its positions. The Ribbon point (R) and Ribbon line
+  (N) tools sit in the tool strip beside the probes and are available while the view's ribbons draw (Particles
+  on, a scalar or Flow output): a click sets `ribbonStart` and the position through the ordinary
+  `look-settings` intent on the view clicked, the line taking two clicks. Sources are the enabled sources
+  under the living root at their current poses (the markers' set; `enabledSourcePositions`, passed in the view
+  request), at most 64, and ribbons follow them as they move; a scene without sources, or Painted, resolves
+  Sources to random in `ribbonLook`. Births at a source or the point sit on a ring of 0.5 to 1 times 0.02
+  world units (divided by zoom), whose hole keeps them off a peak or well where a slope has none to follow;
+  births on a line fall uniformly along it. Only births move: ribbons already alive finish their lives before
+  a new start shows fully. Exact paths on flows and slopes are decided once their frame cost is measured
+  (fx-22q, fx-pcu.4). Follow's fall value (fx-raku, built in fx-pj263): ribbons keep a velocity, start at rest
+  and accelerate down the slope by strength (`ribbonStrength`, default 1, 0.01 to 100 on a log slider) times
+  the field's raw world gradient, the field read as a potential, so they gather in its lows: a mass well's
+  −m/r pulls them in, a positive peak pushes them off. Colour range, zoom, the even cap, swirl and vortex
+  leaves leave the force alone, since a turned or added force would not keep an orbit's energy; the swirl
+  control is disabled under fall. Speed is too: `ribbonLook` resolves it to 1, so falling ribbons advance the
+  scene's time as fx-yino requires, and their fade and colour unit stay put. Each fixed 1/60 s step is one
+  kick then drift, symplectic, so an orbit keeps its energy (test: within 1.1% of the well depth over 100+
+  steps of swings through two wells, explicit Euler past 100%); the velocity rides in the life buffer. Flows
+  offer no fall, having no slope, and a Look carrying fall follows truly on one. Gravity scenes set the
+  strength that matches the masses' pull (fx-dus9t); launch velocities, so ribbon stars start on circular
+  orbits, are not built. Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar groups sum
+  values, and ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
+- <a id="comparison"></a>**Comparison.** Target (rulings of 2026-11-05, `fx-3ti`; built as below except Add,
+  Remove and the near-square grid, fx-701): any number of views, no fixed limit, in a near-square grid, one
+  canvas per view, with the page owning layout, clicks and labels (fx-46o, fx-6h9); check frame pacing once
+  several exist. A selector has one entry per view plus All (A, B, C, D, All, letters continuing past D), and
+  F cycles the views (fx-7h8, fx-46o); Ctrl- or Shift-click selects several views, an edit then reaching
+  those, and All selects every view (fx-2i5be). With All or several selected, a control shows the first
+  selected view it applies to. Each view has full control: everything in Look and Layers, contour mode, output
+  shown, ribbon settings, threshold, range mode, density, Fix grid and X-ray (fx-ags, fx-7h8, fx-n6c,
+  fx-1js28). Scene, sources, time and camera stay shared. A new view copies the selected one with the other
+  contour mode, so it differs at once; removing a view discards its settings (fx-46o). Views with the same
+  grid share one computation, and different thresholds need no extra field work; different densities compute
+  once per distinct grid. <a id="view-shape"></a>Shape (design fx-dom.2, accepted fx-5ahfn, built in fx-3ti):
+  - _What a view is._ Each mode has `views` (before fx-3ti, `primary` and `comparison`), an ordered list of at
+    least one view: `{ id, binding, look, lookId, samples, fixedGrid?, xray? }`. `binding` is today's
+    `ViewBinding` (output plus that family's appearance); a scalar binding also carries its contour mode and
+    its threshold policy (today's `ScalarOutputPolicy` without `output`, since the binding names it), so a
+    threshold can only belong to the output it was set on and velocity or phase views have none. One policy
+    per view: a newly picked output starts at Auto with fresh Auto memory, and switching back does not restore
+    a typed threshold (fx-fztbj). `shadingOverride` goes: B's shading is B's Look. Art presets, contour colour
+    and every later Look key follow the Look into the view. Letters come from position; `id` is a small whole
     number, unique in its mode, saved, and a new view takes the largest plus one, so runtime state (canvas,
     renderer, particles, Auto memory, presented scene) stays with its view when an earlier view is removed.
     Views stay per mode, because their outputs validate inside that mode's branch; the mode keeps the
@@ -326,6 +405,10 @@ path still describes the code until each step lands.
     scene's output with the scene's threshold policy. With Keep current look off, A takes the scene's
     recommended Look and every other view whose `lookId` names a preset is rebuilt for the new scene, as
     picking that preset again would; custom Looks stay. With it on, every view keeps its Look (fx-042zc).
+    Reset of a scene opened from a file follows the same rule: views keep their count, contour mode, density,
+    Fix grid and X-ray; the scene content, its output and policy, its density override (the baseline stores
+    it) and, without Keep current look, the file's Looks return, matched by view id; a view the file never had
+    shows A's output and keeps its own Look (fx-00j9n).
   - _Session._ `FieldSurfaceId` becomes the view id; the page mounts a canvas per view of the active mode and
     attaches and detaches it. Visible views group by grid (effective density, fixed); each group gets one
     `analysisLattice` over its views' rasters and one evaluation per output it shows, and the 2 million cell
@@ -342,19 +425,19 @@ path still describes the code until each step lands.
     An inspected cell or probe maps to the first view showing its output, else it is dropped. Version 1
     imports build one view. A saved workspace-wide `xray` turns X-ray on for every view; Add copies the
     selected view's X-ray (fx-1js28).
-  - _Built today_, until that lands: Compare adds a second surface, B, beside the primary, A, each with its
-    own renderer, binding and contour mode (`app/split-view.tsx`); B opens with A's shading and the other
-    contour mode, so the first picture differs by that alone. Sources, simulation time, camera and Look stay
-    linked, so a pan or zoom moves both. Threshold policy is per output and density and Fix grid are global,
-    so both sides share them, and one analysis grid spans both. Probes, value labels, source markers and orbit
-    paths work on A only; cell inspection works on either. The layout (Split, A or B) is explorer view state,
-    not in history or the recipe. F flips A and B full window in place and takes Split to A; X-ray has the way
-    back to Split. In Split the grid ends at the open panel's left edge, so neither surface applies
-    `insetRight`; one full-window side keeps the Zoom 1 rule. Below 901 px Split stacks (up to 800 px) or sits
-    two-up in flow. The side a full-window layout hides keeps its attachment and sits unseen at full-window
-    size, and the session skips it (`set-view-visible`, checked in `planView`), so it costs no GPU time and a
-    flip needs no resize; showing it draws at once, paused or not. Its last presented scene stays stale until
-    then. While GPU profiling is on, each side shows its own GPU total.
+  - _Built (fx-3ti)_, until fx-701 adds Add, Remove and the near-square grid: the Compare toggle adds B (Add's
+    rule: a copy of the selected view with the other contour mode, selected) and turning it off keeps A, so at
+    most two views exist. The selector (`ViewSelector` in `app/split-view.tsx`) sits at the top of the panels;
+    every Field, Look, Layers and X-ray control edits the selected views. The layout (the grid, or one view
+    full window) and the selection are explorer state (`useViewLayout`, `MainController.viewSelection`), not
+    in history or the recipe; X-ray has the way back to the grid. In the grid the views end at the open
+    panel's left edge, so none applies `insetRight`; one full-window view keeps the Zoom 1 rule. Below 901 px
+    the grid stacks (up to 800 px) or sits two-up in flow. A view the full-window layout hides keeps its
+    attachment and sits unseen at full-window size, and the session skips drawing it (`set-view-visible`,
+    checked in `planView`), so a flip needs no resize and showing it draws at once, paused or not; its last
+    presented scene stays stale until then. A hidden view on a grid no shown view uses still costs that grid's
+    evaluation, its lattice spanning the hidden surface. The page's first canvas is always view 0. While GPU
+    profiling is on, each view shows its own GPU total. The cell inspector names the view (View A).
 - <a id="color"></a>**Color.** Field values stay Float32; composition is float16 with continuous palettes,
   mixed in linear: Oklab differs by under half a byte between adjacent entries of every palette, so it adds
   nothing. Dithering is fixed per pixel at the output stage only, leaving scalar data, classification and
@@ -371,14 +454,14 @@ path still describes the code until each step lands.
 - <a id="output"></a>**Output** is capability-based: maximum quality the browser and display allow. SDR and
   HDR are both supported and selectable (fx-16o). `fx-81d` starts once the frame loop lands, ahead of the
   proof, with a plain SDR/HDR switch defaulting to SDR so judging stays on normal output (user, 2026-11-07);
-  it stays in the first release and gains glow above white, because compose clamps to 1 today. Any difference
-  the HDR work causes in normal mode comes to the user, who accepts or rejects it (fx-76pe). Firefox currently
-  rejects a float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display. Built
-  (fx-81d): the SDR/HDR switch and the HDR headroom are an app display setting (`display.ts`; Look panel tab,
-  Display group), kept in this browser's localStorage and in no Look, scene or recipe, so presets leave it
-  alone. The analysis budget and supersampling join these per-browser settings (fx-twqg9, not built): they
-  bound this machine's spending, survive reloads and never travel in links, and the Quality presets set them
-  ([Quality](#quality)). It picks each canvas's `OutputConfig` in `resolveOutput`
+  it stays in scope and gains glow above white, because compose clamps to 1 today. Any difference the HDR work
+  causes in normal mode comes to the user, who accepts or rejects it (fx-76pe). Firefox currently rejects a
+  float16 canvas (bug 1834395). Physical HDR needs human judgement on an HDR display. Built (fx-81d): the
+  SDR/HDR switch and the HDR headroom are an app display setting (`display.ts`; Look panel tab, Display
+  group), kept in this browser's localStorage and in no Look, scene or recipe, so presets leave it alone. The
+  analysis budget and supersampling join these per-browser settings (fx-twqg9; both built with their Display
+  controls): they bound this machine's spending, survive reloads and never travel in links, and the Quality
+  presets set them ([Quality](#quality)). It picks each canvas's `OutputConfig` in `resolveOutput`
   (`runtime/webgpu-context.ts`). SDR configures the 8-bit canvas exactly as before. HDR is `rgba16float`
   wherever the browser accepts it (probed once per context; Firefox throws on `configure`, so it keeps the
   8-bit canvas and the diagnostics line says HDR is unavailable), with `display-p3` if `(color-gamut: p3)`
@@ -485,14 +568,13 @@ adapter passes it to the existing hash owner in `field.ts`. No second registry o
 export cannot discard a differing motion key.
 
 Preserve the complete existing `LookSettings`, source colors/mixes, scalar wave phase/coherence, camera,
-overlays and comparison. Each mode retains its views and inspected cell ([view shape](#view-shape); until
-fx-3ti lands, its Look, primary/comparison bindings and inspected cell). What a view shares and owns is under
-[Comparison](#comparison); threshold and range policy move to the view with it (fx-n6c), and separate outputs
-cannot borrow summaries or thresholds: the system never derives one output's values from another's, while an
-explicit edit under All or several selected views may set the same number on several outputs (fx-94gme).
-Family-specific appearance belongs to the existing Look owner. Each view's analysis density (until fx-3ti, the
-global preferred analysis size) remains independent of paint-data and solver layouts; preserve painted
-resizing as an explicit Paint grid size edit.
+overlays and comparison. Each mode retains its views and inspected cell ([view shape](#view-shape)). What a
+view shares and owns is under [Comparison](#comparison); threshold and range policy move to the view with it
+(fx-n6c), and separate outputs cannot borrow summaries or thresholds: the system never derives one output's
+values from another's, while an explicit edit under All or several selected views may set the same number on
+several outputs (fx-94gme). Family-specific appearance belongs to the existing Look owner. Each view's
+analysis density remains independent of paint-data and solver layouts; preserve painted resizing as an
+explicit Paint grid size edit.
 
 Catalog provenance distinguishes a preset id/seed from an authored/imported experiment; valid v1 files have no
 inferred preset. Retain an immutable authored baseline on successful creation/load, sharing unchanged data.
@@ -650,35 +732,38 @@ custom source cannot starve the draw), then draws once and only if something cha
 second, and an update count replaces the tick number. Particles and recording count owed fixed steps of
 simulated time through `runtime/fixed-steps.ts` with no cap of their own, so trails and recording history
 don't follow the refresh rate (fx-1nyb). Particles and flow tracers are drawn between their last two fixed
-steps by the leftover fraction of a step, clamped to 0..1: head and tail both move, the fade adds the
-fraction, speed fade and colour come from the full segment, and no segment interpolates across a respawn, so
-motion is smooth at any refresh rate and Speed with a one-step lag (fx-fzds, not built). Recording appends a
-sample only when an advance takes a fixed step; an edit, replacement or workspace change that alters the field
-records a sample flagged `fixedStep: false`, which replaces the latest point with its own true time. Every
-layer, handle and orbit path shows the frame's own state, and Pause freezes the picture where it is (fx-5cby).
-No limit on unfinished frames: both browsers pace the main thread's callback when the GPU falls behind; a
-limit, counting frames from 3, goes in only if play shows lag growing (fx-5du6). Values read back from the
-GPU, sample-value text, probes and cells, show the latest finished read, and nothing waits for them (fx-js2f).
-Pan comes first in the build and the user plays it in Firefox before the rest.
+steps by the leftover fraction of a step, clamped to 0..1: head and tail both move, the trail fades smoothly
+by each pixel's age in steps (fx-m4ha5), speed fade and colour come from the full segment, and no segment
+interpolates across a respawn, so motion is smooth at any refresh rate and Speed with a one-step lag
+(fx-fzds). Recording appends a sample only when an advance takes a fixed step; an edit, replacement or
+workspace change that alters the field records a sample flagged `fixedStep: false`, which replaces the latest
+point with its own true time. Every layer, handle and orbit path shows the frame's own state, and Pause
+freezes the picture where it is (fx-5cby). No limit on unfinished frames: both browsers pace the main thread's
+callback when the GPU falls behind; a limit, counting frames from 3, goes in only if play shows lag growing
+(fx-5du6). Values read back from the GPU, sample-value text, probes and cells, show the latest finished read,
+and nothing waits for them (fx-js2f). Pan comes first in the build and the user plays it in Firefox before the
+rest.
 
 <a id="scene-clock"></a>**One scene clock** (rulings of 2026-11-07; the frame cap, the end of the part step
-caps and the Speed range are built, fx-os8a; the grid slices are not). Exact fields stay per frame (fx-1nyb).
+caps and the Speed range are built, fx-os8a; wave slices too, fx-0ll). Exact fields stay per frame (fx-1nyb).
 Each grid solver and falling ribbons step in their own fixed slices, sized by their equation and re-sized only
 at edits, so results don't vary frame to frame; all advance the same scene time (fx-yino). Speed reaches about
 100×; the per-part step caps (`maxStepsPerDraw`, `maxFlowSteps`) give way to one cap on scene time per frame
 for responsiveness, and Speed shows the rate actually reached when the cap binds (fx-9o26, fixing fx-os8a).
 Built: the cap is 2 scene seconds a frame, which reaches 100× down to 50 frames per second. Frames that arrive
 while a pass runs add at most 0.1 s of wall time, so a stall slips. Particles drop a backlog past their
-lifetime setting in steps (160 by default), the longest any of them lives. Speed is a number field from 0.1 to
-100 that reads "(reaching N×)" beside its value when the scene time taken per real second over the last 2 s is
-under 90% of it. A stall clears that window, so it reads as nothing, and the readout never shows below 10
-frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31; built, fx-rr1zr): the B key boosts
-at press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a release after it stops, and
-a press during a burst ends it at release. The boost sets Speed to 100 on the one Speed control, held by the
-controller and never in the workspace, so a saved scene or link never carries it. Threshold and burst duration
-are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look
-tab. Blur ends a press still down and starts no burst, but a running burst runs out its time; dragging Speed
-ends the boost. Its button placement goes to the GUI revision round.
+lifetime setting in steps (160 by default), the longest any of them lives. Particles and ribbons draw between
+their last two fixed steps by the leftover step fraction (built, fx-ay9ht), one step behind, so they glide at
+any refresh rate and Speed. Speed is a number field from 0.1 to 100 that reads "(reaching N×)" beside its
+value when the scene time taken per real second over the last 2 s is under 90% of it. A stall clears that
+window, so it reads as nothing, and the readout never shows below 10 frames per second. Fast-forward is tap
+for burst, hold to boost (fx-2k31; built, fx-rr1zr): the B key boosts at press; a release before the hold
+threshold (0.4 s) continues as a 5 s burst, a release after it stops, and a press during a burst ends it at
+release. The boost sets Speed to 100 on the one Speed control, held by the controller and never in the
+workspace, so a saved scene or link never carries it. Threshold and burst duration are browser-kept app
+settings (`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look tab. Blur ends a press
+still down and starts no burst, but a running burst runs out its time; dragging Speed ends the boost. Its
+button placement goes to the GUI revision round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
 without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable

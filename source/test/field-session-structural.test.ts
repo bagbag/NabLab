@@ -114,12 +114,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
     customId = 'structural-custom',
     nativeId = 'structural-native',
     bundleId = 'structural-bundle',
-    flowScalar = {
-      object: flowId,
-      kind: 'scalar' as const,
-      output: 'velocity' as const,
-      projection: { kind: 'magnitude' as const },
-    },
     bundle: FieldGroupDefinition = {
       ...scalarObjectDefaults(bundleId),
       kind: 'group',
@@ -172,7 +166,10 @@ test('structural edits retain current motion, protect consumers, clean workspace
     ...initial.workspace,
     modes: {
       ...initial.workspace.modes,
-      living: { ...initial.workspace.modes.living, primary: velocityBinding },
+      living: {
+        ...initial.workspace.modes.living,
+        views: [{ ...initial.workspace.modes.living.views[0], binding: velocityBinding }],
+      },
     },
   };
   const flowView = await session.setWorkspace(flowWorkspace);
@@ -180,52 +177,34 @@ test('structural edits retain current motion, protect consumers, clean workspace
 
   // Each refusal leaves the scene as it was.
   await expect(session.edit([{ kind: 'remove-object', target: bundleId }], false)).rejects.toThrow(
-    'the living primary view consumes its output',
+    'a living view consumes its output',
   );
 
-  const scalarPrimary = initial.workspace.modes.living.primary,
-    basePolicy = initial.workspace.scalarPolicies.find((policy) => policy.output.object === survivorId)!;
-  const comparisonWorkspace = {
+  const [scalarView] = initial.workspace.modes.living.views;
+  const secondViewWorkspace = {
     ...flowWorkspace,
     modes: {
       ...flowWorkspace.modes,
       living: {
         ...flowWorkspace.modes.living,
-        primary: scalarPrimary,
-        comparison: velocityBinding,
+        views: [scalarView, { ...scalarView, id: 1, binding: velocityBinding }],
       },
     },
   };
   await expect(
-    session.edit([{ kind: 'remove-object', target: bundleId }], false, comparisonWorkspace),
-  ).rejects.toThrow('the living comparison view consumes its output');
-
-  const probeWorkspace = {
-    ...flowWorkspace,
-    modes: {
-      ...flowWorkspace.modes,
-      living: { ...flowWorkspace.modes.living, primary: scalarPrimary },
-    },
-    probes: {
-      ...flowWorkspace.probes,
-      point: { output: flowScalar, position: [0.5, 0.5] as const },
-    },
-  };
-  await expect(
-    session.edit([{ kind: 'remove-object', target: bundleId }], false, probeWorkspace),
-  ).rejects.toThrow('the point probe consumes its output');
+    session.edit([{ kind: 'remove-object', target: bundleId }], false, secondViewWorkspace),
+  ).rejects.toThrow('a living view consumes its output');
 
   const cleanupWorkspace = {
     ...flowWorkspace,
     camera: { x: 0.21, y: 0.67, zoom: 1.4 },
     selection: [customId, nativeId, flowId],
-    scalarPolicies: [...initial.workspace.scalarPolicies, { ...basePolicy, output: flowScalar }],
     modes: {
       ...flowWorkspace.modes,
       living: {
         ...flowWorkspace.modes.living,
-        primary: scalarPrimary,
-        inspectedCell: { output: flowScalar, cell: [0, 0] as const },
+        views: [scalarView],
+        inspectedCell: { view: scalarView.id, cell: [0, 0] as const },
       },
     },
   };

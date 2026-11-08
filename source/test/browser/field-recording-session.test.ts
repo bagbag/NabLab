@@ -29,14 +29,18 @@ test('actual session records accepted GPU publications and drains them when stop
   await session.ready;
 
   const recipe = initialMainRecipe(),
-    output = recipe.workspace.modes.living.primary.output;
+    view = recipe.workspace.modes.living.views[0],
+    output = view.binding.output;
   if (output.kind !== 'scalar') {
     throw Error('Recording fixture requires a scalar primary output');
   }
   recipe.workspace = {
     ...recipe.workspace,
-    preferredAnalysisSamples: 17,
-    probes: { point: { output, position: [0.4, 0.6] }, line: null, recording: true },
+    modes: {
+      ...recipe.workspace.modes,
+      living: { ...recipe.workspace.modes.living, views: [{ ...view, samples: 17 }] },
+    },
+    probes: { point: { view: 0, position: [0.4, 0.6] }, line: null, recording: true },
   };
   const loaded = await session.replace(recipe.document, recipe.workspace, false);
   expect(loaded.kind).toBe('commit');
@@ -72,14 +76,18 @@ test('samples reach the main side while recording continues, including the last 
   await session.ready;
 
   const recipe = initialMainRecipe(),
-    output = recipe.workspace.modes.living.primary.output;
+    view = recipe.workspace.modes.living.views[0],
+    output = view.binding.output;
   if (output.kind !== 'scalar') {
     throw Error('Recording fixture requires a scalar primary output');
   }
   recipe.workspace = {
     ...recipe.workspace,
-    preferredAnalysisSamples: 17,
-    probes: { point: { output, position: [0.4, 0.6] }, line: null, recording: true },
+    modes: {
+      ...recipe.workspace.modes,
+      living: { ...recipe.workspace.modes.living, views: [{ ...view, samples: 17 }] },
+    },
+    probes: { point: { view: 0, position: [0.4, 0.6] }, line: null, recording: true },
   };
   await session.replace(recipe.document, recipe.workspace, false);
   // Back to back, so later samples land while an earlier read is still in flight.

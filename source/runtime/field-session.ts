@@ -1,3 +1,5 @@
+import type { Buffer as VgpuBuffer } from 'vgpu/core';
+
 import {
   compositionTransformPoint,
   compositionTransformVector,
@@ -9,11 +11,16 @@ import {
   transformCompositionWander,
   type CompositionFrame,
 } from '../composition';
-import { displayDefaults, type DisplaySettings } from '../display';
+import { clampDisplay, displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
 import { xrayLook } from '../looks';
-import { analysisLattice } from '../model/analysis-lattice';
-import { fieldOutputUnits, type FieldDocument, type FieldObjectDefinition } from '../model/field-document';
+import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
+import {
+  fieldOutputUnits,
+  type FieldDocument,
+  type FieldObjectDefinition,
+  type GridFieldObject,
+} from '../model/field-document';
 import {
   applyFieldEdits,
   fieldEditCustomCodeTargets,
@@ -23,21 +30,27 @@ import {
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
 import {
   fieldRefKey,
-  validateFieldRef,
+  type AmbiguityRule,
   type FieldOutputDescriptor,
   type FieldRef,
   type ScalarSelection,
 } from '../model/field-output';
 import {
+  activeView,
+  activeViews,
   copyMainWorkspace,
-  defaultScalarOutputPolicy,
-  requestedAnalysisSamples,
+  defaultScalarPolicy,
+  scalarChannelKey,
   validateAdmittedWorkspaceBindings,
   validateMainWorkspaceBindings,
+  viewGridKey,
+  viewSamples,
   type MainWorkspace,
-  type ScalarOutputPolicy,
+  type ScalarPolicy,
   type ViewBinding,
+  type WorkspaceView,
 } from '../model/field-workspace';
+import { gridSolverRows } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -48,6 +61,7 @@ import type {
   RawCustomInput,
 } from './custom-input';
 import { CustomInputSupervisor } from './custom-supervisor';
+import { pointContributions, type FieldPointContributions } from './field-contributions';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from './field-gpu-layout';
 import {
   createOrderedFieldProgram,
@@ -88,9 +102,11 @@ import {
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
+import { createGridAdapter, gridOutputWords, type GridAdapter, type GridPoke } from './grid-webgpu';
 import {
   advanceSpatialState,
   createSpatialState,
+  enabledSourcePositions,
   reconcileSpatialEdits,
   reconcileSpatialTopology,
   spatialWorldFrames,
@@ -114,7 +130,8 @@ import type { WebGpuProfilerSample } from './webgpu-profiler';
 /** Exact code-version capability used only to replay an accepted history entry. */
 export type FieldCustomCodeGrant = Readonly<{ id: string; code: string }>;
 
-export type FieldSurfaceId = 'primary' | 'comparison';
+/** A surface is the canvas of the active mode's view with this id. */
+export type FieldSurfaceId = number;
 export type FieldSessionGpuTimingSample = WebGpuProfilerSample;
 export type FieldSessionFailure = Readonly<{
   code:
@@ -135,6 +152,8 @@ export type FieldSessionCapabilities = Readonly<{
   /** The context withholds timestamps the adapter has (Firefox); see WebGpuContextCapabilities. */
   gpuTimingWithheld: boolean;
   maxAnalysisSamples: number;
+  /** The most analysis-grid cells the device holds; the Display setting clamps to it. */
+  maxAnalysisCells: number;
   maxOutputBytes: number;
   maxInputBytes: number;
 }>;
@@ -159,6 +178,8 @@ export type FieldSessionDiagnostics = Readonly<{
   liveBuffers: number;
 }>;
 export type FieldSessionOutput = Readonly<{
+  /** The analysis grid it is published on (`viewGridKey`); each output publishes once per grid. */
+  grid: string;
   descriptor: FieldOutputDescriptor;
   appearanceAvailability: Readonly<{
     /** null means supported; otherwise this is the view's unavailable reason. */
@@ -184,10 +205,11 @@ export type FieldFrame = Readonly<{
 }>;
 /** Explicit numeric intent remains distinct from freezing the GPU's effective Auto channel. */
 export type FieldScalarPolicyUpdate = Readonly<{
-  output: FieldRef<ScalarSelection>;
+  /** `scalarChannelKey` of the active mode's view. */
+  channel: string;
   revision: number;
   threshold?: number;
-  bounds?: ScalarOutputPolicy['bounds'];
+  bounds?: ScalarPolicy['bounds'];
 }>;
 export type FieldSessionObservation = Readonly<{
   kind: 'gather';
@@ -203,10 +225,12 @@ export type FieldSessionCell = Readonly<{
   latticeId: number;
   cell: readonly [number, number];
   threshold: number;
-  ambiguity: 'center' | 'high' | 'low';
+  ambiguity: AmbiguityRule;
   observation: FieldGpuCellObservation;
 }>;
 export type FieldSessionObserveSpec = Readonly<{
+  /** The view observed; `output` is what it shows, read on its grid. */
+  view: number;
   output: FieldRef;
   latticeId: number;
   policyRevision: number;
@@ -216,11 +240,13 @@ export type FieldSessionObserveSpec = Readonly<{
     | Readonly<{
         kind: 'samples';
         points: readonly FieldGpuPoint[];
+        /** Index into points: the observation also carries what each source adds there. */
+        contributionsAt?: number;
       }>
     | Readonly<{
         kind: 'cell';
         cell: readonly [number, number];
-        ambiguity: 'center' | 'high' | 'low';
+        ambiguity: AmbiguityRule;
         thresholdPolicy: Readonly<{ kind: 'effective' }> | Readonly<{ kind: 'explicit'; threshold: number }>;
       }>
   );
@@ -265,12 +291,18 @@ export type FieldSessionRecordingErrorEvent = Readonly<{
 }>;
 export type FieldSessionRecordingEvent = FieldSessionRecordingBatchEvent | FieldSessionRecordingErrorEvent;
 export type FieldSessionCapturedObservation =
-  | (FieldSessionObservationStamp & Readonly<{ kind: 'samples'; samples: readonly FieldGpuSample[] }>)
+  | (FieldSessionObservationStamp &
+      Readonly<{
+        kind: 'samples';
+        samples: readonly FieldGpuSample[];
+        /** Present exactly when the spec set contributionsAt. */
+        contributions?: FieldPointContributions;
+      }>)
   | (FieldSessionObservationStamp &
       Readonly<{
         kind: 'cell';
         cell: readonly [number, number];
-        ambiguity: 'center' | 'high' | 'low';
+        ambiguity: AmbiguityRule;
         threshold: number;
         observation: FieldGpuCellObservation;
       }>);
@@ -296,10 +328,10 @@ export type FieldSubmittedView = Readonly<{
   output: FieldRef;
 }>;
 
-/** Outputs whose Auto state is re-fitted to the field as it is now: all of them, or the named ones. */
-export type AutoSnap = 'all' | readonly FieldRef<ScalarSelection>[];
+/** Scalar channels whose Auto state is re-fitted to the field as it is now: all of them, or the named ones. */
+export type AutoSnap = 'all' | readonly string[];
 const autoSnapped = (snap: AutoSnap | undefined, key: string) =>
-  snap === 'all' || (snap?.some((ref) => fieldRefKey(ref) === key) ?? false);
+  snap === 'all' || (snap?.includes(key) ?? false);
 
 /** One command, as the instance executes it. */
 type FieldSessionCommand =
@@ -322,6 +354,7 @@ type FieldSessionCommand =
       history?: true;
     }>
   | Readonly<{ kind: 'advance'; seconds: number; cursor?: WorldCursor }>
+  | Readonly<{ kind: 'grid-input'; id: string; restart: boolean; pokes: readonly GridPoke[] }>
   | Readonly<{
       kind: 'workspace';
       workspace: MainWorkspace;
@@ -334,6 +367,8 @@ type CommandResult = FieldSessionCommit | FieldSessionWorkspaceResult | FieldSes
 export type FieldSessionEvent =
   /** The canvas configuration the views draw into. Configured HDR does not prove the display shows HDR. */
   | Readonly<{ kind: 'output'; output: OutputReport }>
+  /** Each view's grid density by view id, below the requested one where the cell budget coarsened that grid. */
+  | Readonly<{ kind: 'analysis-grid'; drawnSamples: ReadonlyMap<number, number> }>
   | Readonly<{ kind: 'gpu-timing'; sample: FieldSessionGpuTimingSample }>
   | FieldSessionRecordingEvent
   | Readonly<{
@@ -373,6 +408,8 @@ type Surface = {
 };
 /** `query` reads the published lattice; `statsQuery` reads the fixed statistics grid that Auto and the histogram use. */
 type PublishedOutput = {
+  /** `publishedKey(grid, ref)`. */
+  key: string;
   value: FieldSessionOutput;
   query: FieldGpuQueryInput;
   statsQuery: FieldGpuQueryInput;
@@ -398,15 +435,50 @@ type Scene = {
   requestedSignature: string;
   outputs: ReadonlyMap<string, PublishedOutput>;
   customPermissions: ReadonlyMap<string, string>;
+  /** Scalar frames by channel (`scalarChannelKey`), and the published key each channel reads. */
   scalarFrames: ReadonlyMap<string, FieldGpuScalarFrame>;
+  channelOutputs: ReadonlyMap<string, string>;
   dormantPolicies: ReadonlyMap<string, DormantPolicy>;
   policyRevisions: ReadonlyMap<string, number>;
-  /** The range the view roots span; the descriptor does not publish it. */
-  viewLattice: Lattice;
+  /** The range each grid's view roots span; the descriptor does not publish it. */
+  viewLattices: ReadonlyMap<string, Lattice>;
   computeTopology: string;
   packedParameterBytes: number;
   packedInputBytes: number;
 };
+/** Every grid in Living, whichever branch is active, and whether it and every ancestor are enabled. */
+function livingGrids(
+  document: FieldDocument,
+  livingId: string,
+): readonly Readonly<{ node: GridFieldObject; running: boolean }>[] {
+  const found: { node: GridFieldObject; running: boolean }[] = [];
+  const visit = (node: FieldObjectDefinition, enabled: boolean): void => {
+    const running = enabled && node.enabled;
+    if (node.kind === 'grid') {
+      found.push({ node, running });
+    } else if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, running));
+    }
+  };
+  const living = document.root.children.find((child) => child.id === livingId);
+  if (living) {
+    visit(living, document.root.enabled);
+  }
+  return found;
+}
+/** Each Living grid's published value at a word offset of the shared `gridOutputs`, in tree order. */
+function gridOutputLayout(
+  document: FieldDocument,
+  livingId: string,
+): Readonly<{ offsets: ReadonlyMap<string, number>; words: number }> {
+  const offsets = new Map<string, number>();
+  let words = 0;
+  for (const { node } of livingGrids(document, livingId)) {
+    offsets.set(node.id, words);
+    words += gridOutputWords(node);
+  }
+  return { offsets, words };
+}
 function failure(error: unknown, code: FieldSessionFailure['code'] = 'execution'): FieldSessionFailure {
   return {
     code: error instanceof FieldSessionError ? error.code : code,
@@ -481,19 +553,9 @@ function assertRemovedOutputsUnused(workspace: MainWorkspace, removedIds: readon
       throw Error(`Cannot remove '${id}': the designated scalar aggregate is still referenced`);
     }
     for (const mode of ['painted', 'living'] as const) {
-      const views = workspace.modes[mode];
-      if (views.primary.output.object === id) {
-        throw Error(`Cannot remove '${id}': the ${mode} primary view consumes its output`);
+      if (workspace.modes[mode].views.some((view) => view.binding.output.object === id)) {
+        throw Error(`Cannot remove '${id}': a ${mode} view consumes its output`);
       }
-      if (views.comparison?.output.object === id) {
-        throw Error(`Cannot remove '${id}': the ${mode} comparison view consumes its output`);
-      }
-    }
-    if (workspace.probes.point?.output.object === id) {
-      throw Error(`Cannot remove '${id}': the point probe consumes its output`);
-    }
-    if (workspace.probes.line?.output.object === id) {
-      throw Error(`Cannot remove '${id}': the line probe consumes its output`);
     }
   }
 }
@@ -507,20 +569,7 @@ function cleanRemovedWorkspaceReferences(
     return workspace;
   }
   const copy = copyMainWorkspace(workspace);
-  const cleanMode = <T extends MainWorkspace['modes']['living']>(mode: T): T => ({
-    ...mode,
-    inspectedCell:
-      mode.inspectedCell && removed.has(mode.inspectedCell.output.object) ? null : mode.inspectedCell,
-  });
-  return {
-    ...copy,
-    selection: copy.selection.filter((id) => !removed.has(id)),
-    modes: {
-      painted: cleanMode(copy.modes.painted),
-      living: cleanMode(copy.modes.living),
-    },
-    scalarPolicies: copy.scalarPolicies.filter((policy) => !removed.has(policy.output.object)),
-  };
+  return { ...copy, selection: copy.selection.filter((id) => !removed.has(id)) };
 }
 
 function assertMotionGeometry(
@@ -618,59 +667,104 @@ function assertSpatialTargetMotionGeometry(
 }
 /** Auto and the histogram measure the scene square on this grid whatever the density or view. */
 const statisticsLattice = squareLattice(64);
-type RootRequest = RequestedFieldRef & Readonly<{ statistics?: true }>;
-/** Each scalar ref gets a statistics root first; viewed, inspected and non-scalar refs also get a root on the view. */
-function requestsFor(workspace: MainWorkspace, lattice: Lattice): RootRequest[] {
-  const mode = workspace.modes[workspace.experiments.active];
-  const viewed = new Map<string, FieldRef>(),
-    probed = new Map<string, FieldRef>();
-  const view = (binding: ViewBinding) => {
-    viewed.set(fieldRefKey(binding.output), binding.output);
-    if (binding.kind === 'phase-density') {
-      const density: FieldRef = {
-        object: binding.output.object,
-        kind: 'scalar',
-        output: 'amplitude',
-        projection: { kind: 'density' },
-      };
-      viewed.set(fieldRefKey(density), density);
+/** A view root carries its grid and the density that sets its published step (the lattice may coarsen it). */
+type RootRequest = RequestedFieldRef & Readonly<{ statistics?: true; grid?: string; samples?: number }>;
+const publishedKey = (grid: string, ref: FieldRef) => `${grid}|${fieldRefKey(ref)}`;
+/** The scalar a view's colours and contours read: its output, or a phase-density view's density. */
+function viewScalar(binding: ViewBinding): FieldRef<ScalarSelection> | undefined {
+  return binding.kind === 'scalar'
+    ? binding.output
+    : binding.kind === 'phase-density'
+      ? {
+          object: binding.output.object,
+          kind: 'scalar',
+          output: 'amplitude',
+          projection: { kind: 'density' },
+        }
+      : undefined;
+}
+type ScalarChannel = Readonly<{
+  key: string;
+  ref: FieldRef<ScalarSelection>;
+  policy: ScalarPolicy;
+  grid: string;
+}>;
+/** Each view's scalar state, keyed by (mode, view, output); a phase-density view's density keeps the default policy. */
+function scalarChannels(workspace: MainWorkspace, mode = workspace.experiments.active): ScalarChannel[] {
+  return workspace.modes[mode].views.flatMap((view) => {
+    const ref = viewScalar(view.binding);
+    return ref
+      ? [
+          {
+            key: scalarChannelKey(mode, view.id, ref),
+            ref,
+            policy: view.binding.kind === 'scalar' ? view.binding.policy : defaultScalarPolicy(),
+            grid: viewGridKey(workspace, view),
+          },
+        ]
+      : [];
+  });
+}
+/** Every scalar ref gets one statistics root; each grid gets a root per output its views show. */
+function requestsFor(workspace: MainWorkspace, lattices: ReadonlyMap<string, Lattice>): RootRequest[] {
+  const statistics = new Map<string, FieldRef>(),
+    viewed = new Map<string, RootRequest>();
+  const add = (grid: string, samples: number, ref: FieldRef) => {
+    const lattice = lattices.get(grid)!;
+    viewed.set(publishedKey(grid, ref), { ref, lattice, grid, samples });
+    if (ref.kind === 'scalar') {
+      statistics.set(fieldRefKey(ref), ref);
     }
   };
-  view(mode.primary);
-  if (mode.comparison) {
-    view(mode.comparison);
-  }
-  if (mode.inspectedCell) {
-    viewed.set(fieldRefKey(mode.inspectedCell.output), mode.inspectedCell.output);
-  }
-  for (const probe of [workspace.probes.point, workspace.probes.line]) {
-    if (probe) {
-      probed.set(fieldRefKey(probe.output), probe.output);
+  for (const view of activeViews(workspace)) {
+    const grid = viewGridKey(workspace, view),
+      samples = viewSamples(workspace, view),
+      scalar = viewScalar(view.binding);
+    add(grid, samples, view.binding.output);
+    if (scalar) {
+      add(grid, samples, scalar);
     }
   }
-  const all = new Map([...viewed, ...probed]);
   return [
-    ...[...all.values()]
-      .filter((ref) => ref.kind === 'scalar')
-      .map((ref) => ({ ref, lattice: statisticsLattice, statistics: true as const })),
-    ...[...all]
-      .filter(([key, ref]) => viewed.has(key) || ref.kind !== 'scalar')
-      .map(([, ref]) => ({ ref, lattice })),
+    ...[...statistics.values()].map((ref) => ({
+      ref,
+      lattice: statisticsLattice,
+      statistics: true as const,
+    })),
+    ...viewed.values(),
   ];
 }
 function sameLattice(a: Lattice, b: Lattice): boolean {
   return a.i0 === b.i0 && a.j0 === b.j0 && a.nx === b.nx && a.ny === b.ny && a.h === b.h;
 }
-/** Request indexes by ref: the root on the view and the statistics root. */
+function sameLattices(a: ReadonlyMap<string, Lattice>, b: ReadonlyMap<string, Lattice>): boolean {
+  return (
+    a.size === b.size && [...a].every(([grid, lattice]) => b.has(grid) && sameLattice(lattice, b.get(grid)!))
+  );
+}
+/** Request indexes by published key (grid and ref): the root on the grid and the ref's statistics root. */
 function rootsByRef(requested: readonly RootRequest[]) {
-  const rootsOf = new Map<string, { view?: number; statistics?: number }>();
+  const statisticsOf = new Map<string, number>(),
+    rootsOf = new Map<string, { grid: string; view: number; statistics?: number }>();
   requested.forEach((item, i) => {
-    const key = fieldRefKey(item.ref),
-      roots = rootsOf.get(key) ?? {};
-    roots[item.statistics ? 'statistics' : 'view'] = i;
-    rootsOf.set(key, roots);
+    if (item.statistics) {
+      statisticsOf.set(fieldRefKey(item.ref), i);
+    }
+  });
+  requested.forEach((item, i) => {
+    if (!item.statistics) {
+      rootsOf.set(publishedKey(item.grid!, item.ref), {
+        grid: item.grid!,
+        view: i,
+        statistics: statisticsOf.get(fieldRefKey(item.ref)),
+      });
+    }
   });
   return rootsOf;
+}
+/** The density custom JavaScript is sampled at: the finest grid any view asks for. */
+function inputSamples(workspace: MainWorkspace): number {
+  return Math.max(...activeViews(workspace).map((view) => viewSamples(workspace, view)));
 }
 function prepareNativeAnalyticDisplays(
   document: FieldDocument,
@@ -754,8 +848,8 @@ function canReuseAnalyticDisplays(
 function requestSignature(workspace: MainWorkspace, requested: readonly RootRequest[]) {
   return JSON.stringify([
     workspace.experiments.active,
-    requestedAnalysisSamples(workspace),
-    requested.map((item) => [fieldRefKey(item.ref), item.statistics === true]),
+    requested.map((item) => [fieldRefKey(item.ref), item.grid ?? null, item.statistics === true]),
+    scalarChannels(workspace).map(({ key }) => key),
   ]);
 }
 function appearanceAvailability(
@@ -782,13 +876,10 @@ function appearanceAvailability(
         : 'Wave phase shading needs an enabled wave source in this scalar field.',
   };
 }
-function scalarPolicy(workspace: MainWorkspace, output: FieldRef<ScalarSelection>): ScalarOutputPolicy {
-  return (
-    workspace.scalarPolicies.find((policy) => fieldRefKey(policy.output) === fieldRefKey(output)) ??
-    defaultScalarOutputPolicy(output)
-  );
+function channelPolicy(workspace: MainWorkspace, key: string): ScalarPolicy | undefined {
+  return scalarChannels(workspace).find((channel) => channel.key === key)?.policy;
 }
-function sameAutoSettings(a: ScalarOutputPolicy, b: ScalarOutputPolicy) {
+function sameAutoSettings(a: ScalarPolicy, b: ScalarPolicy) {
   return (
     a.autoThreshold === b.autoThreshold &&
     a.rangeMode === b.rangeMode &&
@@ -800,7 +891,7 @@ function sameAutoSettings(a: ScalarOutputPolicy, b: ScalarOutputPolicy) {
   );
 }
 /** A rule change or ticking Auto level re-fits at once, since the memory would otherwise belong to the old rule. */
-function autoRefit(before: ScalarOutputPolicy, after: ScalarOutputPolicy) {
+function autoRefit(before: ScalarPolicy, after: ScalarPolicy) {
   return before.autoRule !== after.autoRule || (!before.autoThreshold && after.autoThreshold);
 }
 function policyUpdates(command: FieldSessionCommand): ReadonlyMap<string, FieldScalarPolicyUpdate> {
@@ -809,10 +900,9 @@ function policyUpdates(command: FieldSessionCommand): ReadonlyMap<string, FieldS
     return result;
   }
   for (const update of command.policyUpdates ?? []) {
-    validateFieldRef(update.output);
-    const key = fieldRefKey(update.output);
+    const key = update.channel;
     if (
-      update.output.kind !== 'scalar' ||
+      typeof key !== 'string' ||
       result.has(key) ||
       !Number.isSafeInteger(update.revision) ||
       update.revision < 0 ||
@@ -829,7 +919,7 @@ function policyUpdates(command: FieldSessionCommand): ReadonlyMap<string, FieldS
   return result;
 }
 function scalarConfig(
-  policy: ScalarOutputPolicy,
+  policy: ScalarPolicy,
   sceneSeconds: number,
   reset: boolean,
   update?: FieldScalarPolicyUpdate,
@@ -855,12 +945,9 @@ function policyRevisionMap(
   updates: ReadonlyMap<string, FieldScalarPolicyUpdate>,
   previous?: Scene,
 ) {
-  const keys = new Set([
-    ...workspace.scalarPolicies.map((policy) => fieldRefKey(policy.output)),
-    ...requestsFor(workspace, statisticsLattice)
-      .filter((request) => request.ref.kind === 'scalar')
-      .map((request) => fieldRefKey(request.ref)),
-  ]);
+  const keys = new Set(
+    (['painted', 'living'] as const).flatMap((mode) => scalarChannels(workspace, mode).map(({ key }) => key)),
+  );
   const result = new Map([...(previous?.policyRevisions ?? [])].filter(([key]) => keys.has(key)));
   for (const [key, update] of updates) {
     if (!keys.has(key) || update.revision < (result.get(key) ?? 0)) {
@@ -871,13 +958,21 @@ function policyRevisionMap(
   return result;
 }
 function scalarIdentity(
+  channel: string,
   output: FieldRef<ScalarSelection>,
   descriptor: FieldOutputDescriptor,
   target: FieldGeneration,
   time: number,
   revision: number,
 ) {
-  return { generation: target, time, output, latticeId: descriptor.lattice.id, policyRevision: revision };
+  return {
+    channel,
+    generation: target,
+    time,
+    output,
+    latticeId: descriptor.lattice.id,
+    policyRevision: revision,
+  };
 }
 function scalarReset(
   previous: FieldOutputDescriptor | undefined,
@@ -901,28 +996,36 @@ function mergePolicyUpdate(
   const threshold = next.threshold ?? prior?.threshold,
     bounds = next.bounds ?? prior?.bounds;
   return {
-    output: next.output,
+    channel: next.channel,
     revision: next.revision,
     ...(threshold === undefined ? {} : { threshold }),
     ...(bounds === undefined ? {} : { bounds }),
   };
+}
+/** What a view shows, as published on its grid. */
+function viewOutput(current: Scene, id: number) {
+  const view = activeView(current.workspace, id);
+  const published =
+    view && current.outputs.get(publishedKey(viewGridKey(current.workspace, view), view.binding.output));
+  return view && published ? { ref: view.binding.output, published } : undefined;
 }
 function recordingContextFor(current: Scene, streamId: number): FieldSessionRecordingContext | undefined {
   const point = current.workspace.probes.point;
   if (!current.workspace.probes.recording || !point) {
     return undefined;
   }
-  if (point.output.kind !== 'scalar') {
-    throw new FieldSessionError('capability', 'Point recording requires a scalar output');
-  }
-  const output = current.outputs.get(fieldRefKey(point.output));
-  if (!output) {
+  const target = viewOutput(current, point.view);
+  if (!target) {
     throw new FieldSessionError('stale-basis', 'Point recording output is not part of the field');
   }
+  if (target.ref.kind !== 'scalar') {
+    throw new FieldSessionError('capability', 'Point recording requires a scalar output');
+  }
+  const output = target.published;
   const outputDescriptor = structuredClone(output.value.descriptor);
   return Object.freeze({
     streamId,
-    output: Object.freeze(structuredClone(point.output)),
+    output: Object.freeze(structuredClone(target.ref)),
     descriptor: outputDescriptor,
     latticeId: outputDescriptor.lattice.id,
     point: Object.freeze([...point.position]) as readonly [number, number],
@@ -939,13 +1042,14 @@ function recordingContextForError(
   if (!current.workspace.probes.recording || !point) {
     return undefined;
   }
-  const output = current.outputs.get(fieldRefKey(point.output));
-  if (!output) {
+  const target = viewOutput(current, point.view);
+  if (!target) {
     return undefined;
   }
+  const output = target.published;
   return Object.freeze({
     streamId,
-    output: Object.freeze(structuredClone(point.output)),
+    output: Object.freeze(structuredClone(target.ref)),
     descriptor: structuredClone(output.value.descriptor),
     latticeId: output.value.descriptor.lattice.id,
     point: Object.freeze([...point.position]) as readonly [number, number],
@@ -1013,6 +1117,14 @@ export type FieldSessionApi = {
     snap?: AutoSnap,
   ): Promise<FieldSessionWorkspaceResult>;
   advance(seconds: number, cursor?: WorldCursor): Promise<FieldSessionCommit>;
+  /**
+   * Live input to a Living grid: Restart, then drops at world positions. It applies before the next slices, adds no
+   * history and shows even while paused.
+   */
+  gridInput(
+    id: string,
+    input: Readonly<{ restart?: boolean; pokes?: readonly GridPoke[] }>,
+  ): Promise<FieldSessionCommit>;
   resetRecording(): Promise<FieldSessionRecordingResetResult>;
   /** Draws every visible surface if anything changed since the last draw; undefined when nothing did. */
   draw(): Promise<FieldFrame | undefined>;
@@ -1050,6 +1162,9 @@ export class FieldSession implements FieldSessionApi {
   }
   advance(...args: Parameters<FieldSessionApi['advance']>) {
     return this.instance.advance(...args);
+  }
+  gridInput(...args: Parameters<FieldSessionApi['gridInput']>) {
+    return this.instance.gridInput(...args);
   }
   resetRecording() {
     return this.instance.resetRecording();
@@ -1090,6 +1205,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     profilingEnabled = false,
     appDisplay: DisplaySettings = displayDefaults,
     announced: OutputReport | undefined,
+    drawn: string | undefined,
     needsDraw = false,
     sequence = 0,
     latticeSequence = 0,
@@ -1100,6 +1216,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let inputs: ReturnType<typeof createFieldWebGpuInputs> | undefined, scene: Scene | undefined;
   let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>();
+  /** One adapter per grid in Living, holding its running state; Painted keeps them frozen. */
+  const grids = new Map<string, GridAdapter>();
+  /** Every grid's published value, which `grid-sample` reads; grown, never shrunk, after the planning boundary. */
+  let gridOutputs: VgpuBuffer | undefined;
   /** Configured canvases whose attach is still awaiting its view; teardown unconfigures them while attached to the document. */
   const attaching = new Set<GPUCanvasContext>();
   /** Raster, revision and visibility asked for a surface, kept so an ask made before it attaches still applies. */
@@ -1345,13 +1465,50 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
     });
   }
-  /** The range the view roots should span now: the visible surfaces, or the scene square when none is drawn. */
-  function wantedLattice(workspace: MainWorkspace): Lattice {
-    const samples = requestedAnalysisSamples(workspace),
-      rasters = [...surfaces.values()].filter((surface) => surface.visible).map((surface) => surface.raster);
-    return rasters.length
-      ? analysisLattice(samples, workspace.fixedGrid === true, workspace.camera, rasters)
-      : squareLattice(samples + 1);
+  /**
+   * The range each grid's view roots should span now: its visible surfaces, else its hidden ones (which keep the
+   * full-window size), or the scene square when it has none attached.
+   */
+  function wantedLattices(workspace: MainWorkspace): ReadonlyMap<string, Lattice> {
+    const groups = new Map<string, WorkspaceView[]>();
+    for (const view of activeViews(workspace)) {
+      const grid = viewGridKey(workspace, view);
+      groups.set(grid, [...(groups.get(grid) ?? []), view]);
+    }
+    const lattices = new Map<string, Lattice>(),
+      cells = clampDisplay(appDisplay, analysisCells()).analysisCells;
+    for (const [grid, views] of groups) {
+      const samples = viewSamples(workspace, views[0]),
+        attached = views.flatMap((view) => surfaces.get(view.id) ?? []),
+        visible = attached.filter((surface) => surface.visible),
+        rasters = (visible.length ? visible : attached).map((surface) => surface.raster);
+      lattices.set(
+        grid,
+        rasters.length
+          ? analysisLattice(samples, views[0].fixedGrid === true, workspace.camera, rasters, cells)
+          : squareLattice(samples + 1),
+      );
+    }
+    return lattices;
+  }
+  /** Says each view's drawn density when any changes. */
+  function announceGrid(workspace: MainWorkspace, lattices: ReadonlyMap<string, Lattice>) {
+    const views = new Map(
+        activeViews(workspace).map((view) => [
+          view.id,
+          drawnSamples(lattices.get(viewGridKey(workspace, view))!),
+        ]),
+      ),
+      key = JSON.stringify([...views]);
+    if (drawn !== key) {
+      drawn = key;
+      emit({ kind: 'analysis-grid', drawnSamples: views });
+    }
+  }
+  /** The device's cap on the grid, unbounded until the context exists. */
+  function analysisCells(): number {
+    const { limits } = context?.capabilities ?? {};
+    return limits ? analysisCellCap(limits.maxBufferSize, limits.maxStorageBufferBindingSize) : Infinity;
   }
   function queryAt(program: OrderedFieldProgram, i: number): FieldGpuQueryInput {
     const request = program.requests[i];
@@ -1362,6 +1519,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     };
   }
   function descriptor(
+    key: string,
     ref: FieldRef,
     program: OrderedFieldProgram,
     requestIndex: number,
@@ -1370,13 +1528,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   ): FieldOutputDescriptor {
     const request = program.requests[requestIndex],
       root = program.roots[request.nativeRoot];
-    const prior = previous?.outputs.get(fieldRefKey(ref))?.value.descriptor;
+    const prior = previous?.outputs.get(key)?.value.descriptor;
     const instruction = program.instructions[root.instruction];
     const derived = ref.kind === 'scalar' && (ref.output === 'amplitude' || ref.output === 'velocity');
     return {
       ref,
       units: request.outputUnits,
-      evaluation: instruction.kind === 'resident-input' ? 'sampled' : 'analytic',
+      evaluation:
+        instruction.kind === 'resident-input' || instruction.kind === 'grid-sample' ? 'sampled' : 'analytic',
       lattice: { id: prior?.lattice.h === h ? prior.lattice.id : ++latticeSequence, h },
       reconstruction: derived
         ? ref.output === 'amplitude'
@@ -1407,9 +1566,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     updates: ReadonlyMap<string, FieldScalarPolicyUpdate>,
   ) {
     const dormant = next.dormantPolicies as Map<string, DormantPolicy>;
-    const policyKeys = new Set(next.workspace.scalarPolicies.map((policy) => fieldRefKey(policy.output)));
-    const retained = (descriptor: FieldOutputDescriptor) => {
-      if (replacement || !policyKeys.has(fieldRefKey(descriptor.ref))) {
+    const policyKeys = new Set(
+      (['painted', 'living'] as const).flatMap((mode) =>
+        scalarChannels(next.workspace, mode).map(({ key }) => key),
+      ),
+    );
+    const retained = (key: string, descriptor: FieldOutputDescriptor) => {
+      if (replacement || !policyKeys.has(key)) {
         return false;
       }
       try {
@@ -1422,7 +1585,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (usedDormant.has(key)) {
         continue;
       }
-      if (!next.scalarFrames.has(key) && retained(policy.descriptor)) {
+      if (!next.scalarFrames.has(key) && retained(key, policy.descriptor)) {
         dormant.set(key, { ...policy, update: mergePolicyUpdate(policy.update, updates.get(key)) });
       } else {
         queries!.releaseScalarPolicy(policy.state);
@@ -1432,8 +1595,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (usedFrames.has(key)) {
         continue;
       }
-      const descriptor = previous!.outputs.get(key)!.value.descriptor;
-      if (!next.scalarFrames.has(key) && retained(descriptor)) {
+      const descriptor = previous!.outputs.get(previous!.channelOutputs.get(key)!)!.value.descriptor;
+      if (!next.scalarFrames.has(key) && retained(key, descriptor)) {
         dormant.set(key, {
           state: queries!.detachScalarPolicy(frame),
           descriptor,
@@ -1588,8 +1751,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       return;
     }
     const point = current.workspace.probes.point,
-      output = point && current.outputs.get(fieldRefKey(point.output));
-    if (!point || !output || point.output.kind !== 'scalar') {
+      target = point && viewOutput(current, point.view),
+      output = target?.published;
+    if (!point || !target || !output || target.ref.kind !== 'scalar') {
       reportRecordingFailure(
         stream,
         Error('Accepted recording point no longer resolves to its scalar output'),
@@ -1608,7 +1772,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         stream.ring,
         output.query,
         point.position,
-        directRead(current, point.output),
+        directRead(current, output),
       );
       if (!appended) {
         await waitForRecordingRoom(stream, true);
@@ -1619,7 +1783,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           stream.ring,
           output.query,
           point.position,
-          directRead(current, point.output),
+          directRead(current, output),
         );
       }
       if (!appended) {
@@ -1774,7 +1938,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       controlsFailure(failed.identity, failed.revision, failed.error);
     }
     for (const capture of captures) {
-      const key = fieldRefKey(capture.identity.output),
+      const key = capture.identity.channel,
         query = queries!;
       const readbackStarted = performance.now();
       void query
@@ -1813,66 +1977,60 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     };
   }
   /** The output's display code with the evaluator buffers it reads, for point reads anywhere in the world. */
-  function directRead(current: Scene, ref: FieldRef): FieldGpuDirectRead {
-    const display = current.analyticDisplays.get(current.nativeRoots.get(fieldRefKey(ref))!)!;
+  function directRead(current: Scene, output: PublishedOutput): FieldGpuDirectRead {
+    const display = current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!;
     const residentInputs = inputs!.buffer();
     return {
       code: display.preparation.code,
       parameters: evaluator!.parameters(),
       ...(residentInputs ? { inputs: residentInputs } : {}),
+      ...(gridOutputs ? { gridOutputs: gridOutputs.gpu } : {}),
     };
   }
   function planView(current: Scene, id: FieldSurfaceId, surface: Surface) {
     const workspace = current.workspace,
-      mode = workspace.modes[workspace.experiments.active],
-      binding = id === 'primary' ? mode.primary : mode.comparison;
-    if (!binding || !surface.visible) {
+      view = activeView(workspace, id),
+      target = view && viewOutput(current, id);
+    if (!view || !target || !surface.visible) {
       return undefined;
     }
-    const output = current.outputs.get(fieldRefKey(binding.output))!;
+    const binding = view.binding,
+      output = target.published,
+      viewLook = view.look;
     const raster = surface.raster;
     if (Math.max(raster.width, raster.height) > context!.capabilities.limits.maxTextureDimension2D) {
       throw Error('View exceeds actual device texture limits');
     }
-    const scalar: FieldRef<ScalarSelection> | undefined =
-      binding.kind === 'scalar'
-        ? binding.output
-        : binding.kind === 'phase-density'
-          ? {
-              object: binding.output.object,
-              kind: 'scalar',
-              output: 'amplitude',
-              projection: { kind: 'density' },
-            }
-          : undefined;
-    const policy = scalar ? scalarPolicy(workspace, scalar) : undefined;
-    const scalarFrame = scalar ? current.scalarFrames.get(fieldRefKey(scalar)) : undefined;
+    const scalar = viewScalar(binding);
+    const channel = scalar && scalarChannelKey(workspace.experiments.active, id, scalar);
+    const policy = scalar ? (binding.kind === 'scalar' ? binding.policy : defaultScalarPolicy()) : undefined;
+    const scalarFrame = channel ? current.scalarFrames.get(channel) : undefined;
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
-    const xray = workspace.xray === true && binding.kind === 'scalar';
+    const xray = view.xray === true && binding.kind === 'scalar';
     const look = {
-      ...(xray ? xrayLook(mode.look) : mode.look),
-      ...(binding.kind === 'scalar' && binding.shadingOverride ? { shading: binding.shadingOverride } : {}),
+      ...(xray ? xrayLook(viewLook) : viewLook),
       ...(binding.kind === 'velocity'
         ? {
             shading: 'direction' as const,
             levels: false,
             gradient: false,
-            overlays: { ...mode.look.overlays, contour: false, points: false },
+            overlays: { ...viewLook.overlays, contour: false, points: false, criticalPoints: false },
           }
         : {}),
-      ...(binding.kind === 'phase-density' && mode.look.shading !== 'shadingNone'
+      ...(binding.kind === 'phase-density' && viewLook.shading !== 'shadingNone'
         ? { shading: 'heatmap' as const }
         : {}),
       ...(binding.kind === 'phase-density' ? { gradient: false } : {}),
     };
-    const display = current.analyticDisplays.get(current.nativeRoots.get(fieldRefKey(binding.output))!)!;
+    const display = current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!;
     const residentInputs = inputs!.buffer();
     const analyticDisplay: FieldAnalyticDisplay = {
       root: output.query.root,
       preparation: display.preparation,
       parameters: evaluator!.parameters(),
       ...(residentInputs ? { inputs: residentInputs } : {}),
+      ...(gridOutputs ? { gridOutputs: gridOutputs.gpu } : {}),
       sources: display.sources,
       ...(display.preparation.wavePhaseDiagnostics
         ? { wavePhaseDiagnostics: display.preparation.wavePhaseDiagnostics }
@@ -1886,11 +2044,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(xray ? { xray: true as const } : {}),
       ...(scalarFrame ? { scalarFrame } : {}),
       look,
-      ...(policy ? { scalarPolicy: policy } : {}),
+      ...(policy && scalar ? { scalarPolicy: { ...policy, output: scalar } } : {}),
       colorBounds,
       dither: true,
       headroom: appDisplay.headroom,
+      supersampling: appDisplay.supersampling,
       simulationTime: current.state.time,
+      ...(workspace.experiments.active === 'living'
+        ? {
+            sources: enabledSourcePositions(
+              current.document.root,
+              current.state,
+              workspace.experiments.living,
+            ),
+          }
+        : {}),
       ...(binding.kind === 'phase-density' ? { phaseDensityBounds: binding.densityBounds } : {}),
       ...(binding.kind === 'velocity' ? { flow: { appearance: binding.appearance } } : {}),
       camera: workspace.camera,
@@ -1904,8 +2072,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
    */
   async function syncLattice(): Promise<void> {
     const current = scene!,
-      want = wantedLattice(current.workspace);
-    if (sameLattice(want, current.viewLattice)) {
+      want = wantedLattices(current.workspace);
+    if (sameLattices(want, current.viewLattices)) {
       return;
     }
     const workspace = current.workspace,
@@ -1917,8 +2085,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       workspace.experiments.active,
       requested,
     );
-    const layout = describeFieldInputs(program, current.index, requestedAnalysisSamples(workspace)),
-      preparedProgram = prepareFieldProgram(program, current.document, current.state, layout.bindings),
+    const layout = describeFieldInputs(program, current.index, inputSamples(workspace)),
+      preparedProgram = prepareFieldProgram(
+        program,
+        current.document,
+        current.state,
+        layout.bindings,
+        gridOutputLayout(current.document, workspace.experiments.living).offsets,
+      ),
       prepared = prepareFieldWgsl(preparedProgram),
       analyticDisplays = prepareNativeAnalyticDisplays(
         current.document,
@@ -1926,11 +2100,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         program,
         preparedProgram,
       );
-    await evaluator!.evaluate(prepared, inputs!.buffer());
+    await evaluator!.evaluate(prepared, inputs!.buffer(), gridOutputs?.gpu);
     const outputs = new Map<string, PublishedOutput>(),
       nativeRoots = new Map<string, number>();
     for (const [key, roots] of rootsByRef(requested)) {
-      const i = roots.view ?? roots.statistics!,
+      const i = roots.view,
         query = queryAt(program, i);
       nativeRoots.set(key, program.requests[i].nativeRoot);
       outputs.set(key, {
@@ -1945,11 +2119,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       nativeRoots,
       analyticDisplays,
       outputs,
-      viewLattice: want,
+      viewLattices: want,
       computeTopology: prepared.topologyKey,
       packedParameterBytes: prepared.params.byteLength,
       packedInputBytes: prepared.inputBufferByteLength,
     };
+    announceGrid(workspace, want);
   }
   /** What the canvases should be, from the app's display setting, this browser and what the display reports now. */
   function wantedOutput(): OutputReport {
@@ -1993,7 +2168,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       await syncLattice();
     } catch (error) {
       errors.push({
-        surface: surfaces.keys().next().value ?? 'primary',
+        surface: surfaces.keys().next().value ?? 0,
         message: error instanceof Error ? error.message : String(error),
       });
     }
@@ -2020,11 +2195,24 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     return errors;
   }
+  function gridOutputBuffer(words: number): GPUBuffer {
+    const bytes = words * 4;
+    if (!gridOutputs || gridOutputs.options.size < bytes) {
+      const retired = gridOutputs;
+      gridOutputs = context!.device.createBuffer({ size: bytes, usage: ['storage'] });
+      if (retired) {
+        context!.deferCleanup(() => retired.destroy());
+      }
+    }
+    return gridOutputs.gpu;
+  }
   async function execute(command: FieldSessionCommand): Promise<CommandResult> {
     const id = ++sequence;
     const started = performance.now();
     const timings: MutableUpdateTimings = { basis: 'update-wall' };
     const returnedCustom: FieldRawCustomInput[] = [];
+    // Adapters this update created; a failed update disposes them, a committed one hands them to `grids`.
+    let createdGrids: GridAdapter[] = [];
     const controlCaptures: FieldGpuScalarFrameCapture[] = [],
       controlsErrors: ControlsFailure[] = [];
     let topology: Readonly<{ addedIds: readonly string[]; removedIds: readonly string[] }> = {
@@ -2120,8 +2308,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         state = reconcileSpatialEdits(document.root, state, spatialChanges, command.spatialReplay);
         assertSpatialTargetMotionGeometry(document.root, state, spatialChanges);
       }
-      const lattice = wantedLattice(workspace),
-        requested = requestsFor(workspace, lattice),
+      const lattices = wantedLattices(workspace),
+        requested = requestsFor(workspace, lattices),
         signature = requestSignature(workspace, requested);
       const updates = policyUpdates(command),
         policyRevisions = policyRevisionMap(
@@ -2129,32 +2317,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           updates,
           command.kind === 'replace' ? undefined : scene,
         );
-      for (const { ref } of requested) {
-        if (ref.kind === 'scalar') {
-          const key = fieldRefKey(ref),
-            dormant = command.kind === 'replace' ? undefined : scene?.dormantPolicies.get(key);
-          validateScalarFrameConfig(
-            scalarConfig(
-              scalarPolicy(workspace, ref),
-              0,
-              false,
-              mergePolicyUpdate(dormant?.update, updates.get(key)),
-            ),
-          );
-        }
+      const channels = scalarChannels(workspace);
+      for (const { key, policy } of channels) {
+        const dormant = command.kind === 'replace' ? undefined : scene?.dormantPolicies.get(key);
+        validateScalarFrameConfig(
+          scalarConfig(policy, 0, false, mergePolicyUpdate(dormant?.update, updates.get(key))),
+        );
       }
       if (command.kind === 'workspace' && signature === scene!.requestedSignature) {
         addUpdateTiming(timings, 'planningMs', planningStarted);
         const scalarFrames = new Map(scene!.scalarFrames),
           changedPolicies = new Set<string>();
         const analysisStarted = performance.now();
-        for (const [key, output] of scene!.outputs) {
-          const ref = output.value.descriptor.ref;
-          if (ref.kind !== 'scalar') {
-            continue;
-          }
-          const policy = scalarPolicy(workspace, ref),
-            before = scalarPolicy(scene!.workspace, ref),
+        for (const { key, ref, policy } of channels) {
+          const output = scene!.outputs.get(scene!.channelOutputs.get(key)!)!,
+            before = channelPolicy(scene!.workspace, key) ?? policy,
             snapping =
               autoSnapped(command.kind === 'workspace' ? command.snap : undefined, key) ||
               autoRefit(before, policy);
@@ -2167,6 +2344,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               output.statsQuery,
               scalarConfig(policy, 0, snapping, updates.get(key)),
               scalarIdentity(
+                key,
                 ref,
                 output.value.descriptor,
                 generation,
@@ -2274,7 +2452,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         workspace.experiments.active,
         requested,
       );
-      const layout = describeFieldInputs(program, index, requestedAnalysisSamples(workspace)),
+      const layout = describeFieldInputs(program, index, inputSamples(workspace)),
         frames = spatialWorldFrames(document.root, state);
       addUpdateTiming(timings, 'planningMs', planningStarted);
       const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
@@ -2333,20 +2511,93 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         dropCustom('Custom input no longer enabled');
       }
       const fieldPlanningStarted = performance.now();
-      const preparedProgram = prepareFieldProgram(program, document, state, layout.bindings),
+      const gridLayout = gridOutputLayout(document, workspace.experiments.living);
+      const preparedProgram = prepareFieldProgram(
+          program,
+          document,
+          state,
+          layout.bindings,
+          gridLayout.offsets,
+        ),
         prepared = prepareFieldWgsl(preparedProgram),
         analyticDisplays =
           command.kind === 'advance' && canReuseAnalyticDisplays(scene!, preparedProgram, prepared)
             ? scene!.analyticDisplays
             : prepareNativeAnalyticDisplays(document, index, program, preparedProgram);
+      // New grids, and grids whose solver, size or node counts changed, get an adapter at rest; the device limits
+      // are checked here, before anything is written. Size and extent edits restart a grid until resampling lands.
+      const sceneGrids = livingGrids(document, workspace.experiments.living),
+        nextGrids = new Map<string, GridAdapter>();
+      for (const { node } of sceneGrids) {
+        const kept = command.kind === 'replace' ? undefined : grids.get(node.id);
+        if (kept?.fits(node)) {
+          nextGrids.set(node.id, kept);
+        } else {
+          const created = await createGridAdapter(context!, node, state.time);
+          createdGrids.push(created);
+          nextGrids.set(node.id, created);
+        }
+      }
+      if (command.kind === 'grid-input' && !nextGrids.has(command.id)) {
+        throw Error(`Grid input names no grid in Living ('${command.id}')`);
+      }
+      // Each role's bound entry, absent where it is unbound, disabled or the grid is not compiled (frozen, Painted).
+      const mediumRoles = new Map(
+        sceneGrids.map(({ node }) => [
+          node.id,
+          gridSolverRows[node.grid.solver].roles.map((role) => {
+            const input = node.grid.inputs[role.key];
+            return input && prepared.bound.get(input.object);
+          }),
+        ]),
+      );
+      for (const { node } of sceneGrids) {
+        await nextGrids.get(node.id)!.prepareMedium(mediumRoles.get(node.id)!);
+      }
+      const { maxBufferSize, maxStorageBufferBindingSize } = context!.capabilities.limits;
+      if (gridLayout.words * 4 > Math.min(maxBufferSize, maxStorageBufferBindingSize)) {
+        throw Error(
+          "The grids' published values exceed the device's storage binding; lower a grid's size or extent",
+        );
+      }
       addUpdateTiming(timings, 'planningMs', fieldPlanningStarted);
       // Everything above only plans, so a refusal so far leaves the running scene untouched. From here
       // on the GPU is written in place.
+      for (const { node } of sceneGrids) {
+        nextGrids.get(node.id)!.update(node);
+      }
+      if (command.kind === 'grid-input') {
+        const target = nextGrids.get(command.id)!;
+        if (command.restart) {
+          target.restart(state.time);
+        }
+        if (command.pokes.length) {
+          target.poke(command.pokes, frames.get(command.id)!);
+        }
+      }
       const inputStarted = performance.now();
       inputs!.upload(layout, returnedCustom);
       addUpdateTiming(timings, 'inputMs', inputStarted);
+      // After the input upload, which a medium pass will read, and before the field evaluation, which reads the
+      // published values in queue order. Every command rewrites them: the buffer or a grid's offset may have moved.
+      const publishedGrids = sceneGrids.length ? gridOutputBuffer(gridLayout.words) : undefined;
+      for (const { node, running } of sceneGrids) {
+        nextGrids
+          .get(node.id)!
+          .advance(
+            command.kind === 'advance' && running ? command.seconds : 0,
+            publishedGrids!,
+            gridLayout.offsets.get(node.id)!,
+            {
+              roles: mediumRoles.get(node.id)!,
+              params: prepared.params,
+              inputs: inputs!.buffer(),
+              world: frames.get(node.id)!,
+            },
+          );
+      }
       const fieldStarted = performance.now();
-      await evaluator!.evaluate(prepared, inputs!.buffer());
+      await evaluator!.evaluate(prepared, inputs!.buffer(), publishedGrids);
       addUpdateTiming(timings, 'fieldMs', fieldStarted);
       const outputs = new Map<string, PublishedOutput>(),
         nativeRoots = new Map<string, number>(),
@@ -2357,72 +2608,82 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const rootsOf = rootsByRef(requested);
       const queryOf = (i: number) => queryAt(program, i);
       for (const [refKey, roots] of rootsOf) {
-        // A probe-only scalar has just the statistics root, which then also stands in for the view.
-        const i = roots.view ?? roots.statistics!,
+        const i = roots.view,
           ref = requested[i].ref,
           request = program.requests[i];
         nativeRoots.set(refKey, request.nativeRoot);
         const query = queryOf(i),
           statsQuery = roots.statistics === undefined ? query : queryOf(roots.statistics);
         const outputDescriptor = descriptor(
+            refKey,
             ref,
             program,
             i,
-            1 / requestedAnalysisSamples(workspace),
+            1 / requested[i].samples!,
             command.kind === 'replace' ? undefined : scene,
           ),
           analyticDisplay = analyticDisplays.get(request.nativeRoot);
         outputs.set(refKey, {
+          key: refKey,
           query,
           statsQuery,
           value: {
+            grid: roots.grid,
             descriptor: outputDescriptor,
             appearanceAvailability: appearanceAvailability(ref, outputDescriptor, analyticDisplay),
           },
         });
-        if (ref.kind === 'scalar') {
-          const key = fieldRefKey(ref),
-            oldDescriptor = scene?.outputs.get(key)?.value.descriptor,
-            dormant = command.kind === 'replace' ? undefined : scene?.dormantPolicies.get(key),
-            active =
-              command.kind !== 'replace' && oldDescriptor?.units === outputDescriptor.units
-                ? scene?.scalarFrames.get(key)
-                : undefined,
-            retained = dormant?.descriptor.units === outputDescriptor.units ? dormant : undefined,
-            prior = active ?? retained?.state;
-          const policy = scalarPolicy(workspace, ref),
-            sceneAt = retained?.sceneAt ?? scene?.state.time ?? 0;
-          const reset =
-            scalarReset(
-              oldDescriptor ?? retained?.descriptor,
-              outputDescriptor,
-              // A load or reset, and Undo and Redo, re-fit Auto to the restored field so the picture matches the
-              // earlier one instead of leaving the remembered range behind (fx-3ol).
-              command.kind === 'replace' || (command.kind === 'edit' && command.history === true),
-            ) ||
-            // A scene time that runs backwards (a replayed motion) is a new run.
-            state.time < sceneAt ||
-            (command.kind === 'workspace' && autoSnapped(command.snap, key)) ||
-            (command.kind !== 'replace' && autoRefit(scalarPolicy(scene!.workspace, ref), policy));
-          const config = scalarConfig(
-            policy,
-            reset ? 0 : state.time - sceneAt,
-            reset,
-            mergePolicyUpdate(retained?.update, updates.get(key)),
-          );
-          const identity = scalarIdentity(
-            ref,
+      }
+      const channelOutputs = new Map<string, string>();
+      for (const { key, ref, policy, grid } of channels) {
+        const published = outputs.get(publishedKey(grid, ref))!,
+          outputDescriptor = published.value.descriptor,
+          previousKey = scene?.channelOutputs.get(key),
+          oldDescriptor =
+            previousKey === undefined ? undefined : scene?.outputs.get(previousKey)?.value.descriptor,
+          dormant = command.kind === 'replace' ? undefined : scene?.dormantPolicies.get(key),
+          active =
+            command.kind !== 'replace' && oldDescriptor?.units === outputDescriptor.units
+              ? scene?.scalarFrames.get(key)
+              : undefined,
+          retained = dormant?.descriptor.units === outputDescriptor.units ? dormant : undefined,
+          prior = active ?? retained?.state;
+        channelOutputs.set(key, published.key);
+        const sceneAt = retained?.sceneAt ?? scene?.state.time ?? 0;
+        const reset =
+          scalarReset(
+            oldDescriptor ?? retained?.descriptor,
             outputDescriptor,
-            target,
-            state.time,
-            policyRevisions.get(key) ?? 0,
-          );
-          scalarFrames.set(key, await queries!.updateScalarFrame(statsQuery, config, identity, prior));
-          if (active) {
-            usedFrames.add(key);
-          } else if (retained) {
-            usedDormant.add(key);
-          }
+            // A load or reset, and Undo and Redo, re-fit Auto to the restored field so the picture matches the
+            // earlier one instead of leaving the remembered range behind (fx-3ol).
+            command.kind === 'replace' || (command.kind === 'edit' && command.history === true),
+          ) ||
+          // A scene time that runs backwards (a replayed motion) is a new run.
+          state.time < sceneAt ||
+          (command.kind === 'workspace' && autoSnapped(command.snap, key)) ||
+          (command.kind !== 'replace' && autoRefit(channelPolicy(scene!.workspace, key) ?? policy, policy));
+        const config = scalarConfig(
+          policy,
+          reset ? 0 : state.time - sceneAt,
+          reset,
+          mergePolicyUpdate(retained?.update, updates.get(key)),
+        );
+        const identity = scalarIdentity(
+          key,
+          ref,
+          outputDescriptor,
+          target,
+          state.time,
+          policyRevisions.get(key) ?? 0,
+        );
+        scalarFrames.set(
+          key,
+          await queries!.updateScalarFrame(published.statsQuery, config, identity, prior),
+        );
+        if (active) {
+          usedFrames.add(key);
+        } else if (retained) {
+          usedDormant.add(key);
         }
       }
       addUpdateTiming(timings, 'analysisMs', analysisStarted);
@@ -2439,9 +2700,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         outputs,
         customPermissions: permissions,
         scalarFrames,
+        channelOutputs,
         dormantPolicies: new Map(),
         policyRevisions,
-        viewLattice: lattice,
+        viewLattices: lattices,
         computeTopology: prepared.topologyKey,
         packedParameterBytes: prepared.params.byteLength,
         packedInputBytes: prepared.inputBufferByteLength,
@@ -2449,6 +2711,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       alive();
       settleScalarPolicies(scene, nextScene, usedFrames, usedDormant, command.kind === 'replace', updates);
       scene = nextScene;
+      for (const [gridId, adapter] of grids) {
+        if (nextGrids.get(gridId) !== adapter) {
+          adapter.dispose();
+        }
+      }
+      grids.clear();
+      nextGrids.forEach((adapter, gridId) => grids.set(gridId, adapter));
+      createdGrids = [];
+      announceGrid(workspace, lattices);
       generation = target;
       await reconcileRecording(scene, command.kind === 'replace');
       // Only a fixed step adds a point. An advance without one records nothing; any other command records the field it
@@ -2481,6 +2752,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             diagnostics: diagnostics(started, timings),
           };
     } catch (error) {
+      createdGrids.forEach((adapter) => adapter.dispose());
       throw toError(error, 'execution');
     } finally {
       recycled = returnedCustom.map(({ id: inputId, values }) => ({ id: inputId, values }));
@@ -2574,8 +2846,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (!current || basisDocument !== generation.document) {
       throw new FieldSessionError('stale-basis', 'Observation document is no longer committed');
     }
-    const key = fieldRefKey(spec.output),
-      output = current.outputs.get(key),
+    const target = viewOutput(current, spec.view),
+      output = target && fieldRefKey(target.ref) === fieldRefKey(spec.output) ? target.published : undefined,
+      key = scalarChannelKey(current.workspace.experiments.active, spec.view, spec.output),
       policyRevision = current.policyRevisions.get(key) ?? 0;
     if (
       !output ||
@@ -2600,15 +2873,47 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     setGpuTimingStamp(stamp.generation, stamp.time, captureId);
     const query = queries!;
     if (spec.kind === 'samples') {
-      const capture = await query.captureSamples(output.query, spec.points, directRead(current, spec.output));
+      const at = spec.contributionsAt;
+      if (at !== undefined && (!Number.isSafeInteger(at) || at < 0 || at >= spec.points.length)) {
+        throw new FieldSessionError('capability', 'Contributions point is outside the sampled points');
+      }
+      const direct = directRead(current, output),
+        split =
+          at === undefined
+            ? undefined
+            : current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!.preparation.contributions;
+      // A one-point read with a split takes its value from sample 0 of the contributions dispatch.
+      const fused = !!split?.objects.length && spec.points.length === 1,
+        capture = fused ? undefined : await query.captureSamples(output.query, spec.points, direct);
+      let terms;
+      try {
+        terms = split?.objects.length
+          ? await query.captureContributions(output.query, spec.points[at!], {
+              ...direct,
+              contributions: split.code,
+              count: split.objects.length,
+            })
+          : undefined;
+      } catch (error) {
+        // Reading releases the staged samples.
+        await (capture && query.readSamplesCapture(capture).catch(() => undefined));
+        throw error;
+      }
       return async () => {
         const readbackStarted = performance.now();
-        const samples = await query.readSamplesCapture(capture);
+        // Both reads start so a failure in one still releases the other.
+        const [read, termSamples] = await Promise.all([
+            capture && query.readSamplesCapture(capture),
+            terms ? query.readSamplesCapture(terms) : [],
+          ]),
+          samples = read ?? termSamples.slice(0, 1);
+        const contributions = split && pointContributions(split, termSamples);
         return {
           ...stamp,
           kind: 'samples',
           readbackMs: performance.now() - readbackStarted,
           samples,
+          ...(contributions ? { contributions } : {}),
         };
       };
     }
@@ -2716,6 +3021,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     controlsStale.clear();
     activeRecording = undefined;
     recordingCleanupPending = undefined;
+    grids.forEach((adapter) => adapter.dispose());
+    grids.clear();
+    gridOutputs?.destroy();
+    gridOutputs = undefined;
     inputs?.dispose();
     queries?.dispose();
     evaluator?.dispose();
@@ -2751,7 +3060,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       evaluator = createFieldWebGpu(context);
       inputs = createFieldWebGpuInputs(context);
       queries = await createFieldWebGpuQueries(context);
-      await attach('primary', canvas);
+      await attach(0, canvas);
       context.onUncapturedError((error) => contextLost(failure(error, 'context-lost')));
       void context.device.gpu.lost.then((info) => {
         if (!disposed) {
@@ -2774,6 +3083,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         gpuTimingSupported: context.profiling.status !== 'unsupported',
         gpuTimingWithheld: context.capabilities.timestampsWithheld,
         maxAnalysisSamples: 1024,
+        maxAnalysisCells: analysisCells(),
         maxOutputBytes: limit,
         maxInputBytes: limit,
       });
@@ -2830,6 +3140,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ...(snap ? { snap } : {}),
       }),
     advance: (seconds, cursor) => submit({ kind: 'advance', seconds, ...(cursor ? { cursor } : {}) }),
+    gridInput: (id, input) =>
+      submit({ kind: 'grid-input', id, restart: input.restart === true, pokes: input.pokes ?? [] }),
     resetRecording: () => submit({ kind: 'reset-recording' }),
     draw: () => link(drawFrame),
     observe,

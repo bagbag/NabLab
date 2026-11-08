@@ -91,10 +91,12 @@ export function select(
   change: (value: string) => void,
   children: ComponentChildren,
   disabled = false,
+  note?: string,
 ) {
   return (
     <label class='mc-control'>
       {label}
+      {note && ` ${note}`}
       <select
         value={value}
         disabled={disabled}
@@ -139,6 +141,8 @@ export type NumericProps = Readonly<{
   slider?: boolean;
   /** The slider steps through powers of two (min and max are powers of two); typing still takes any value. */
   powersOfTwo?: boolean;
+  /** The slider is continuous on a log scale (min above 0), so a small default does not crowd one end of the track. */
+  logarithmic?: boolean;
   /** Text after the value, for what the control's setting did not reach. */
   note?: string;
 }>;
@@ -152,14 +156,27 @@ export function Numeric({
   disabled = false,
   slider = false,
   powersOfTwo = false,
+  logarithmic = false,
   note,
 }: NumericProps) {
   const activeDraft = useSignal<string | null>(null);
   const activeSliderDraft = useSignal<number | null>(null);
   const draft = activeDraft.value ?? (integer ? String(value) : formatSampleValue(value));
   const parsed = parseControlNumber(draft, min, max, integer);
-  const scale = powersOfTwo ? Math.log2 : (x: number) => x;
+  const scale = powersOfTwo ? Math.log2 : logarithmic ? Math.log : (x: number) => x;
   const showSlider = slider && !integer && Number.isFinite(min) && Number.isFinite(max) && max! > min!;
+  const setFromTrack = (text: string) => {
+    const parsed = parseControlNumber(text, scale(min!), scale(max!));
+    if (parsed !== null) {
+      const next = powersOfTwo
+        ? 2 ** parsed
+        : logarithmic
+          ? Math.min(max!, Math.max(min!, Math.exp(parsed)))
+          : parsed;
+      activeSliderDraft.value = next;
+      change(next);
+    }
+  };
   return (
     <div class='mc-control mc-number'>
       <label class='mc-number-label'>
@@ -216,15 +233,20 @@ export function Numeric({
           onFocus={() => {
             activeSliderDraft.value ??= value;
           }}
-          onInput={(event) => {
-            const text = (event.currentTarget as HTMLInputElement).value;
-            const parsed = parseControlNumber(text, scale(min!), scale(max!));
-            if (parsed !== null) {
-              const next = powersOfTwo ? 2 ** parsed : parsed;
-              activeSliderDraft.value = next;
-              change(next);
+          onKeyDown={(event) => {
+            // Firefox moves a step='any' range by 1 slider unit per arrow key (a jump to the end on 0-1), and a finite
+            // step would snap the value and cap drag precision; so arrows step 1/100 of the track here.
+            const direction = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+            if (powersOfTwo || !direction || event.altKey || event.ctrlKey || event.metaKey) {
+              return;
             }
+            event.preventDefault();
+            const track = Number((event.currentTarget as HTMLInputElement).value),
+              low = scale(min!),
+              high = scale(max!);
+            setFromTrack(String(Math.min(high, Math.max(low, track + (direction * (high - low)) / 100))));
           }}
+          onInput={(event) => setFromTrack((event.currentTarget as HTMLInputElement).value)}
           onBlur={() => {
             activeSliderDraft.value = null;
           }}

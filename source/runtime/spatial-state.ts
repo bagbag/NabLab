@@ -286,6 +286,35 @@ export function spatialWorldFrames(
   return result;
 }
 
+/** The enabled sources (leaves) under the root `rootId`: the ones the source markers show. */
+export function enabledSourceLeaves(root: MotionGroup, rootId: string): MotionNode[] {
+  const leaves: MotionNode[] = [];
+  const visit = (node: MotionNode, enabled: boolean, inside: boolean): void => {
+    enabled &&= node.enabled;
+    inside ||= node.id === rootId;
+    if (isGroup(node)) {
+      node.children.forEach((child) => visit(child, enabled, inside));
+    } else if (enabled && inside) {
+      leaves.push(node);
+    }
+  };
+  visit(root, true, false);
+  return leaves;
+}
+
+/** World positions of `enabledSourceLeaves`. */
+export function enabledSourcePositions(
+  root: MotionGroup,
+  state: SpatialRuntimeState,
+  rootId: string,
+): [number, number][] {
+  const frames = spatialWorldFrames(root, state);
+  return enabledSourceLeaves(root, rootId).map((node) => {
+    const frame = frames.get(node.id)!;
+    return [frame.x, frame.y];
+  });
+}
+
 /** One scene step of `seconds`. Select a branch's member controllers by id while retaining
  * ancestor enablement, inherited motion and pre-tick world frames from the full root.
  * The selected wrapper and outside poses retain identity (e.g. retained Painted).

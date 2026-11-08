@@ -4,7 +4,12 @@ import { createScene } from '../scenes';
 import { identityOrbitalOrientation, xyOrbitalSlice } from './complex-field';
 import type { Axes3, Vec3 } from './complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from './field-document';
-import { defaultMainWorkspace, type MainWorkspace } from './field-workspace';
+import {
+  defaultMainWorkspace,
+  defaultScalarPolicy,
+  type MainWorkspace,
+  type ViewBinding,
+} from './field-workspace';
 import { scalarObjectDefaults } from './scalar-document';
 
 export type FieldScene = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
@@ -65,7 +70,7 @@ function recipe(
   id: FieldSceneId,
   seed: number,
   scalarAggregate: FieldGroupDefinition,
-  primary: MainWorkspace['modes']['living']['primary'],
+  binding: ViewBinding,
   selection: readonly string[],
   look: LookSettings,
 ): FieldScene {
@@ -90,8 +95,7 @@ function recipe(
         living: {
           ...workspace.modes.living,
           provenance: { kind: 'preset', id, seed },
-          lookId: 'color-field',
-          primary,
+          views: [{ ...workspace.modes.living.views[0], lookId: 'color-field', binding }],
         },
       },
     },
@@ -213,13 +217,9 @@ export function sceneLookReference(id: string, seed = 17): LookReference {
   const fieldPreset = fieldScenePresets.find((preset) => preset.id === id);
   if (fieldPreset) {
     const scene = createFieldScene(fieldPreset.id, seed);
-    const bounds = scene.workspace.scalarPolicies.find(
-      (policy) => policy.output.object === scene.workspace.experiments.scalarAggregate,
-    )?.bounds;
-    if (!bounds) {
-      throw new Error(`Field scene '${id}' has no scalar aggregate bounds`);
-    }
-    return { ...scene.workspace.modes.living.look, bounds: { ...bounds } };
+    const view = scene.workspace.modes.living.views[0],
+      bounds = view.binding.kind === 'scalar' ? view.binding.policy.bounds : defaultScalarPolicy().bounds;
+    return { ...view.look, bounds: { ...bounds } };
   }
   const scene = createScene(id, seed);
   return { ...scene, bounds: { ...scene.bounds } };

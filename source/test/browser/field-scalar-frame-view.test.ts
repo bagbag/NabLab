@@ -67,6 +67,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
       statistics: statisticsBuffer.gpu,
       revision: 1,
       identity: {
+        channel: 'living/0/scalar',
         generation: { session: 1, document: 1, update: 1 },
         time: 0,
         output,

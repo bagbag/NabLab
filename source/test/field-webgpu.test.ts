@@ -83,6 +83,7 @@ function fixture(sizes = [3]): PreparedFieldProgram {
         invocationCount: root.sampleCount,
         closure: root.closure,
       })),
+      bound: [],
       closure: sizes.map((_, i) => i),
     },
     descriptors,
@@ -153,7 +154,7 @@ test('evaluating maps no numeric status: a rejected value is an unavailable pixe
 });
 
 test('unsupported four-storage layout fails explicitly and evaluator disposal leaves the borrowed context alive', () => {
-  expect(() => setup({ maxStorageBuffersPerShaderStage: 2 })).toThrow(/three-binding/);
+  expect(() => setup({ maxStorageBuffersPerShaderStage: 3 })).toThrow(/four-binding/);
   const { context, evaluator } = setup();
   const destroy = vi.spyOn(context.device, 'destroy');
   evaluator.dispose();

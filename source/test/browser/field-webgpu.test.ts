@@ -84,6 +84,7 @@ function fixture(
         invocationCount: root.sampleCount,
         closure: root.closure,
       })),
+      bound: [],
       closure: [...new Set(indices)].toSorted((a, b) => a - b),
     },
     descriptors,

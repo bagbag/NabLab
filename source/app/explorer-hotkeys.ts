@@ -9,6 +9,8 @@ export const toolShortcuts: Readonly<Record<string, MainWorkspace['tool'] | 'fli
   i: 'inspect',
   p: 'point',
   l: 'line',
+  r: 'ribbon-point',
+  n: 'ribbon-line',
   f: 'flip',
 };
 

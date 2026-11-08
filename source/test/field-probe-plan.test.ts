@@ -10,8 +10,14 @@ const generation: FieldGeneration = { session: 4, document: 2, update: 7 };
 const scalar: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };
 const otherScalar: FieldRef = { object: 'other', kind: 'scalar', output: 'value' };
 
-function output(ref: FieldRef = scalar, latticeId = 11): FieldSessionOutput {
+/** View `n` shows `refs[n]` on grid `grids[n]` (default one shared grid). */
+function shows(refs: readonly FieldRef[], grids: readonly string[] = []): FieldProbePlanInput['viewOutput'] {
+  return (view) => (refs[view] ? { output: refs[view], grid: grids[view] ?? '128' } : undefined);
+}
+
+function output(ref: FieldRef = scalar, latticeId = 11, grid = '128'): FieldSessionOutput {
   return {
+    grid,
     descriptor: {
       ref,
       units: 'dimensionless',
@@ -25,25 +31,22 @@ function output(ref: FieldRef = scalar, latticeId = 11): FieldSessionOutput {
   };
 }
 
-function pointProbe(
-  ref: FieldRef = scalar,
-  position: readonly [number, number] = [0.3, 0.5],
-  recording = false,
-) {
-  return { point: { output: ref, position }, line: null, recording } as const;
+function pointProbe(view = 0, position: readonly [number, number] = [0.3, 0.5], recording = false) {
+  return { point: { view, position }, line: null, recording } as const;
 }
 
 function lineProbe(
-  ref: FieldRef = scalar,
+  view = 0,
   start: readonly [number, number] = [0, 0.5],
   end: readonly [number, number] = [1, 0.5],
 ) {
-  return { point: null, line: { output: ref, start, end }, recording: false } as const;
+  return { point: null, line: { view, start, end }, recording: false } as const;
 }
 
 function input(overrides: Partial<FieldProbePlanInput> = {}): FieldProbePlanInput {
   return {
     probes: pointProbe(),
+    viewOutput: shows([scalar]),
     outputs: [output()],
     generation,
     time: 3.125,
@@ -104,8 +107,8 @@ test('plans bounded world positions against the exact committed output lattice',
 
 test('uses scalarLinePoints for a 64-world-point profile and deduplicates a shared output and position', () => {
   const probes = {
-    point: { output: scalar, position: [0, 0.5] as const },
-    line: { output: scalar, start: [0, 0.5] as const, end: [1, 0.5] as const },
+    point: { view: 0, position: [0, 0.5] as const },
+    line: { view: 0, start: [0, 0.5] as const, end: [1, 0.5] as const },
     recording: false,
   };
   const planned = planFieldProbes(input({ probes }));
@@ -120,7 +123,7 @@ test('uses scalarLinePoints for a 64-world-point profile and deduplicates a shar
 
   const separatePoint = planFieldProbes(
     input({
-      probes: { ...probes, point: { output: scalar, position: [0.5, 0.2] as const } },
+      probes: { ...probes, point: { view: 0, position: [0.5, 0.2] as const } },
     }),
   );
   expect(separatePoint.requests[0].points).toHaveLength(65);
@@ -136,10 +139,11 @@ test('separates distinct scalar projections and explicitly rejects non-scalar wo
   const distinct = planFieldProbes(
     input({
       probes: {
-        point: { output: scalar, position: [0.2, 0.2] },
-        line: { output: projected, start: [0, 0.4], end: [1, 0.4] },
+        point: { view: 0, position: [0.2, 0.2] },
+        line: { view: 1, start: [0, 0.4], end: [1, 0.4] },
         recording: false,
       },
+      viewOutput: shows([scalar, projected]),
       outputs: [output(scalar, 11), output(projected, 12)],
     }),
   );
@@ -147,18 +151,38 @@ test('separates distinct scalar projections and explicitly rejects non-scalar wo
   expect(distinct.requests.map(({ latticeId }) => latticeId)).toEqual([11, 12]);
 
   const vector: FieldRef = { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' };
-  const unsupported = planFieldProbes(input({ probes: pointProbe(vector), outputs: [output(vector)] }));
+  const unsupported = planFieldProbes(
+    input({ probes: pointProbe(), viewOutput: shows([vector]), outputs: [output(vector)] }),
+  );
   expect(unsupported.requests).toHaveLength(0);
   expect(unsupported.unavailable).toEqual([{ probe: 'point', reason: 'unsupported-output' }]);
 });
 
+test('reads each probe from its own view grid, so one output on two grids has two lattices', () => {
+  const planned = planFieldProbes(
+    input({
+      probes: {
+        point: { view: 0, position: [0.2, 0.2] },
+        line: { view: 1, start: [0, 0.4], end: [1, 0.4] },
+        recording: false,
+      },
+      viewOutput: shows([scalar, scalar], ['64', '128']),
+      outputs: [output(scalar, 21, '64'), output(scalar, 22, '128')],
+    }),
+  );
+  expect(planned.requests.map(({ view, latticeId }) => [view, latticeId])).toEqual([
+    [0, 21],
+    [1, 22],
+  ]);
+});
+
 test('publishes only a request-matched gather and preserves full precision and actual committed time', () => {
-  const first = planFieldProbes(input({ probes: pointProbe(scalar, [0.3, 0.5], true) }));
+  const first = planFieldProbes(input({ probes: pointProbe(0, [0.3, 0.5], true) }));
   const request = first.requests[0];
   const prior = [{ time: 3.125, value: -1, generation }];
   const complete = planFieldProbes(
     input({
-      probes: pointProbe(scalar, [0.3, 0.5], true),
+      probes: pointProbe(0, [0.3, 0.5], true),
       pointHistory: prior,
       gathered: gathered(request, [sample(Math.fround(-0.123456789))]),
     }),
@@ -208,10 +232,10 @@ test('publishes invalid profile samples as gaps and records unavailable points',
   expect(profile.lineReading?.values.slice(0, 4)).toEqual([2, null, null, 4]);
   expect(profile.lineReading?.values).toHaveLength(64);
 
-  const pointPlan = planFieldProbes(input({ probes: pointProbe(scalar, [0.3, 0.5], true) }));
+  const pointPlan = planFieldProbes(input({ probes: pointProbe(0, [0.3, 0.5], true) }));
   const invalidPoint = planFieldProbes(
     input({
-      probes: pointProbe(scalar, [0.3, 0.5], true),
+      probes: pointProbe(0, [0.3, 0.5], true),
       gathered: gathered(pointPlan.requests[0], [sample(10, 0, { nativeValid: false })]),
     }),
   );
@@ -221,7 +245,7 @@ test('publishes invalid profile samples as gaps and records unavailable points',
 });
 
 test('distinguishes absent point captures from captured gaps and retains gaps between valid values', () => {
-  const probes = pointProbe(scalar, [0.3, 0.5], true),
+  const probes = pointProbe(0, [0.3, 0.5], true),
     pending = planFieldProbes(input({ probes }));
   expect(pending.pointReading).toBeNull();
   expect(pending.pointHistory).toEqual([]);

@@ -26,7 +26,7 @@ export function ThresholdDock(props: FieldLookPanelProps) {
         max={effectivePolicy!.bounds.max}
         disabled={busy}
         slider
-        change={(threshold) => emit({ kind: 'scalar-threshold', output: policy.output, threshold })}
+        change={(threshold) => emit({ kind: 'scalar-threshold', views: m.targets, threshold })}
       />
       {check('Auto level', policy.autoThreshold, (autoThreshold) => m.changePolicy({ autoThreshold }), busy)}
       <small

@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
 import type { FieldDocument, FieldGroupDefinition } from '../model/field-document';
-import type { MainWorkspace } from '../model/field-workspace';
+import { viewGridKey, type MainWorkspace, type ModeWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type {
   FieldFrame,
@@ -30,7 +30,8 @@ const boundary = vi.hoisted(() => ({
 
 function publication(): FieldSessionCommit {
   const workspace = boundary.workspace!;
-  const output = workspace.modes[workspace.experiments.active].primary.output;
+  const view = workspace.modes[workspace.experiments.active].views[0];
+  const output = view.binding.output;
   return {
     kind: 'commit',
     generation: { session: 1, document: 1, update: boundary.update },
@@ -38,6 +39,7 @@ function publication(): FieldSessionCommit {
     poses: createSpatialState(boundary.document!.root).poses,
     outputs: [
       {
+        grid: viewGridKey(workspace, view),
         descriptor: {
           ref: output,
           units: 'dimensionless',
@@ -65,12 +67,12 @@ function frame(): FieldFrame {
     views: boundary.raster
       ? [
           {
-            surface: 'primary',
+            surface: 0,
             revision: boundary.rasterRevision,
             raster: boundary.raster,
             camera: workspace.camera,
             generation: { session: 1, document: 1, update: boundary.update },
-            output: workspace.modes[workspace.experiments.active].primary.output,
+            output: workspace.modes[workspace.experiments.active].views[0].binding.output,
           },
         ]
       : [],
@@ -100,7 +102,7 @@ vi.mock('../runtime/field-session', () => ({
       await boundary.holdEdit;
       return publication();
     }
-    resizeView(_surface: string, raster: ViewRaster) {
+    resizeView(_surface: number, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;
     }
@@ -161,6 +163,17 @@ afterEach(() => {
   boundary.update = boundary.time = boundary.advances = boundary.captures = 0;
 });
 
+function withValues(mode: ModeWorkspace): ModeWorkspace {
+  const [first, ...rest] = mode.views;
+  return {
+    ...mode,
+    views: [
+      { ...first, look: { ...first.look, overlays: { ...first.look.overlays, values: true } } },
+      ...rest,
+    ],
+  };
+}
+
 async function setup() {
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -173,16 +186,10 @@ async function setup() {
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        look: {
-          ...workspace.modes.living.look,
-          overlays: { ...workspace.modes.living.look.overlays, values: true },
-        },
-      },
+      living: withValues(workspace.modes.living),
     },
   });
-  await frames(() => expect(controller!.valueLabels.value.length).toBeGreaterThan(256));
+  await frames(() => expect((controller!.valueLabels.value.get(0) ?? []).length).toBeGreaterThan(256));
   return controller;
 }
 

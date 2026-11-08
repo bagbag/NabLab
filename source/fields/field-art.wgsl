@@ -1,7 +1,10 @@
 // Per-pixel art: value, then shade, in linear color; field-compose encodes it. Compose after the view passes and a
-// display library that defines art_value and art_center over device pixels.
-struct ArtValue { components: vec2<f32>, valid: bool, }
-struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, }
+// display library that defines art_value and art_center over device pixels, with offset-rings-art.wgsl.
+// margin: how far the pixel lies inside a mask (a grid's walls), FpValue's margin; art covers it by its slope.
+struct ArtValue { components: vec2<f32>, valid: bool, margin: f32, }
+// `mean` is what the colours read (heatmap palette, relief, slope direction): the value, or its local mean where
+// Fade unresolved fades waves (art_filters). Lines and fill read the value itself.
+struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, mean: f32, }
 
 const ART_GATE_MARGIN_DEVICE_PX = 1.5;
 // Above the smallest slopes real fields reach at low zoom; a larger clamp deletes real lines.
@@ -12,6 +15,25 @@ const ART_LOG_SLOPE_FADED_IN = -55.26;
 const ART_LIGHT = vec3<f32>(-1.0,-1.0,1.4);
 // Logarithmic levels: the outermost ring sits at this fraction of a side's extreme, each next at half the last.
 const ART_LOG_FIRST_RING = 0.8;
+const ART_PI = 3.141592653589793;
+
+// Art samples per pixel along each axis (controls.z bits 13..14): 1, 2 or 4.
+fn art_samples() -> u32 { return 1u<<((view.controls.z>>13u)&3u); }
+// Fade unresolved (controls.z bit 12): how much of a wave's swing one art sample keeps, from how fast its phase
+// turns per world unit. It fades out between a quarter and a half turn per sample, short of where the swing beats
+// into moire. The turn comes from the wave's own formula: sampled slopes alias exactly where it matters.
+fn art_fading() -> bool { return (view.controls.z&4096u)!=0u; }
+fn art_resolved(turnPerWorld: f32) -> f32 {
+  if(!art_fading()) { return 1.0; }
+  let devicePerWorld=view.transform0.x*view.transform1.y/view.transform1.w;
+  let turn=turnPerWorld/(devicePerWorld*f32(art_samples()));
+  return 1.0-smoothstep(0.5*ART_PI,ART_PI,turn);
+}
+// Whether art_center should evaluate the filtered mean: Fade is on and a colour reads it (heatmap, slope direction
+// or relief).
+fn art_filters() -> bool {
+  return art_fading() && (view.controls.x==2u || view.controls.x==4u || (view.controls.z&16u)!=0u);
+}
 
 // Alpha is line emission, which bloom reads.
 fn art_linear(linear: vec3<f32>) -> vec4<f32> { return vec4<f32>(linear,0.0); }
@@ -172,19 +194,58 @@ fn art_marching_squares(pixel: vec2<f32>, under: vec3<f32>, filled: bool) -> vec
 
 @fragment
 fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-  let center=art_center(position.xy);
+  let samples=art_samples();
+  // Each sample shades as a whole pixel at its own offset, so lines keep their width and only edges soften.
+  var sum=vec4<f32>(0.0);
+  for(var j=0u; j<samples; j++) {
+    for(var i=0u; i<samples; i++) {
+      sum+=art_shade(position.xy+(vec2<f32>(f32(i),f32(j))+0.5)/f32(samples)-0.5);
+    }
+  }
+  let shaded=sum/f32(samples*samples);
+  // Offset rings (offset-rings-art.wgsl) go over the averaged pixel, once: they carry their own coverage, so
+  // supersampling would only multiply their cost.
+  let devicePerCss=view.transform1.y/view.transform1.w;
+  return offset_rings(v_world(position.xy),view.transform0.x*devicePerCss,devicePerCss,v_decode(view.contour.rgb),shaded);
+}
+
+// A mask covers the shaded pixel toward the Look's no-value background by the margin's slope distance estimate,
+// as field contours are drawn, so a wall edge stays sharp at any zoom however the value overshoots near it.
+fn art_shade(pixel: vec2<f32>) -> vec4<f32> {
+  let center=art_center(pixel);
   let value=center.value.components.x;
   // Derivatives need uniform control flow, so they come before any branch or return. A quad that straddles
   // valid and unavailable pixels differentiates against zeros, so its slope is not known.
   let slope=vec2<f32>(dpdxFine(value),dpdyFine(value));
+  let meanSlope=vec2<f32>(dpdxFine(center.mean),dpdyFine(center.mean));
+  let margin=center.value.margin;
+  let marginSlope=length(vec2<f32>(dpdxFine(margin),dpdyFine(margin)));
+  let shaded=art_shade_center(pixel,center,slope,meanSlope);
+  if(!center.value.valid || margin<=-1e30) { return shaded; }
+  // Unmasked neighbours in the quad carry FP_NO_MASK, so a huge slope means no estimate: cover by the sign.
+  var covered=select(0.0,1.0,margin>0.0);
+  if(marginSlope>0.0 && marginSlope<1e30) { covered=clamp(0.5+margin/marginSlope,0.0,1.0); }
+  return vec4<f32>(mix(shaded.rgb,v_decode(view.background.rgb),covered),shaded.a*(1.0-covered));
+}
+
+fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanSlope: vec2<f32>) -> vec4<f32> {
+  let value=center.value.components.x;
+  // The share of the slope the fade keeps: exactly 1 where nothing is filtered. Direction (Color only) and relief
+  // show any steep slope about alike, so they fade by it too, as Wave phase validity fades by its resolved share.
+  let slopeScale=max(abs(slope.x),abs(slope.y));
+  var slopeShare=1.0;
+  if(slopeScale>0.0 && slopeScale<=0x1.fffffep+127 && any(meanSlope!=slope)) {
+    slopeShare=clamp(length(meanSlope/slopeScale)/length(slope/slopeScale),0.0,1.0);
+  }
   let validEdge=fwidthFine(f32(center.value.valid));
   let mode=view.controls.x;
   var color=v_decode(view.background.rgb);
   if(mode>=3u) { color=v_decode(center.sourceColor.rgb); }
   if(mode==4u && (viewSampling.nativeKind!=VIEW_VECTOR_KIND || viewSampling.projection!=0u) && validEdge==0.0) {
     // Slope per device pixel, as a world gradient.
-    let gradient=slope*view.transform0.x*view.transform1.y/view.transform1.w;
-    color=v_decode(art_direction(view.background,gradient).rgb);
+    let gradient=meanSlope*view.transform0.x*view.transform1.y/view.transform1.w;
+    let share=select(slopeShare,1.0,view.density.w!=0.0);
+    color=v_decode(mix(view.background,art_direction(view.background,gradient),share).rgb);
   }
   if(!center.value.valid) { return art_linear(color); }
   // Plain length underflows at low zoom, where slopes per device pixel are tiny.
@@ -201,18 +262,18 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let threshold=view.threshold.x;
   let filled=mode==1u;
   var fillCoverage=select(0.0,select(0.0,1.0,value>=threshold),filled);
-  if(mode==2u) { color=art_palette(value); }
+  if(mode==2u) { color=art_palette(center.mean); }
   if(slopeKnown && (view.controls.z&16u)!=0u) {
     // Shade by the angle between surface and light. The height is the value against the color range, so neither zoom
     // nor field scale moves it; threshold.z (relief strength) is how steep that makes the surface.
     let span=view.colors.y-view.colors.x;
     // Clamped so that squaring it in normalize stays finite.
-    let gradient=clamp(slope*view.transform0.x*view.transform1.y/view.transform1.w/span*view.threshold.z,vec2<f32>(-1e18),vec2<f32>(1e18));
+    let gradient=clamp(meanSlope*view.transform0.x*view.transform1.y/view.transform1.w/span*view.threshold.z,vec2<f32>(-1e18),vec2<f32>(1e18));
     let normal=normalize(vec3<f32>(-gradient,1.0));
     let light=normalize(ART_LIGHT);
-    color*=clamp(0.35+0.65*max(dot(normal,light),0.0)/light.z,0.35,1.5);
+    color*=mix(1.0,clamp(0.35+0.65*max(dot(normal,light),0.0)/light.z,0.35,1.5),slopeShare);
   }
-  if((view.controls.z&2048u)!=0u) { return art_marching_squares(position.xy,color,filled); }
+  if((view.controls.z&2048u)!=0u) { return art_marching_squares(pixel,color,filled); }
   if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
@@ -249,8 +310,8 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
 
   // A soft edge or line needs a real crossing within reach: kinks, plateaus and min/max seams look close by slope alone.
   let offset=direction*reachDevice;
-  let below=art_value(position.xy-offset);
-  let above=art_value(position.xy+offset);
+  let below=art_value(pixel-offset);
+  let above=art_value(pixel+offset);
   if(!below.valid || !above.valid) { return art_linear(art_threshold_fill(color,fillCoverage)); }
   let a=below.components.x;
   let b=above.components.x;

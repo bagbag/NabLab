@@ -3,13 +3,15 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { DisplayStorage } from '../display';
-import { createLook, lookPresets, type FieldView } from '../looks';
+import { createLook, lookPresets, particlesApply, type FieldView } from '../looks';
 import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
-import type { MainWorkspace, ScalarOutputPolicy } from '../model/field-workspace';
+import { viewLetter, type MainWorkspace, type ScalarPolicy } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
+import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import type { FieldSessionOutput } from '../runtime/field-session';
+import { enabledSourceLeaves } from '../runtime/spatial-state';
 import { formatSampleValue } from '../visuals';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
@@ -21,26 +23,23 @@ import { ExplorerShell, SceneTitle, useToast, XRaySection, type DrawerTab } from
 import { FastForwardControls } from './fast-forward-controls';
 import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
+import { publishedViewOutput } from './field-probe-plan';
 import { LayersPanel } from './layers-panel';
 import { LookPanel } from './look-panel';
 import { MainController, initialMainRecipe } from './main-controller';
-import { activeScalarPolicy, mainSceneCatalog, type OutputChoice } from './main-controls';
+import { mainSceneCatalog, selectedViews, shownScalarView, type OutputChoice } from './main-controls';
 import { MotionPanel } from './motion-panel';
-import { planOrbitPaths, type PlannedOrbitPath } from './orbit-path-plan';
 import { RecipeActions } from './recipe-actions';
 import { RecipeOpen } from './recipe-open';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
 import { SceneLookControls } from './scene-look-controls';
-import type { SourceMarker } from './source-marker-overlay';
-import { planSourceMarkers } from './source-marker-plan';
 import { Sources } from './sources';
 import type { SpatialCanvasGesture } from './spatial-canvas-gesture';
-import type { SpatialEditPlanRequest } from './spatial-edit-plan';
-import { SideTag, SplitViewControls, useSplitLayout } from './split-view';
+import { SideTag, SplitViewControls, useViewLayout, ViewSelector } from './split-view';
 import { DiagnosticsReadout, ThresholdDock } from './threshold-dock';
 import { ToolStrip } from './tool-strip';
 import { WebGpuRequired } from './webgpu-required';
-import { FieldHistogram } from './xray-panels';
+import { FieldHistogram, PointContributions } from './xray-panels';
 
 import './main-explorer.css';
 
@@ -132,11 +131,12 @@ function MainExplorer({
   };
   const locationHash = useSignal<string | null>(locationNavigation ? window.location.hash : null);
   const locationRevision = useSignal(0);
-  const comparisonCanvas = useSignal<HTMLCanvasElement | null>(null);
+  /** Canvases of views after A, kept by view id so a view that comes back reuses its canvas. */
+  const viewCanvases = useRef(new Map<number, HTMLCanvasElement>());
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
-  const comparisonAttach = useRef<Promise<void> | undefined>(undefined);
   const startupUnavailable = useSignal(false);
   const tab = useSignal('look');
+  const drawerCollapsed = useSignal(false);
   const { message: toast, flash } = useToast();
   useEffect(() => {
     let mounted = true;
@@ -149,6 +149,11 @@ function MainExplorer({
       mounted = false;
     };
   }, [controller, startupUnavailable]);
+  const contributionsShown = tab.value === 'xray' && !drawerCollapsed.value;
+  useEffect(() => {
+    controller.setContributionsWanted(contributionsShown);
+    return () => controller.setContributionsWanted(false);
+  }, [controller, contributionsShown]);
   useEffect(() => {
     if (!locationNavigation) {
       return;
@@ -161,16 +166,15 @@ function MainExplorer({
     return () => window.removeEventListener('hashchange', updateHash);
   }, [locationNavigation, locationHash]);
   const workspace = controller.workspace.value;
-  const primary = workspace.modes[workspace.experiments.active].primary;
+  const selection = controller.viewSelection;
+  const shown = selectedViews(workspace, selection)[0];
   const accepted = controller.acceptedView;
   const acceptedWorkspace = accepted.workspace;
   const document = accepted.document;
   const commit = accepted.commit;
   const displayWorkspace = controller.displayWorkspace;
-  const requestedPolicy = activeScalarPolicy(workspace);
-  const capturedControls = requestedPolicy
-    ? controller.getDisplayControls(requestedPolicy.output)
-    : undefined;
+  const scalarShown = shownScalarView(workspace, selection);
+  const capturedControls = scalarShown ? controller.getDisplayControls(scalarShown.id) : undefined;
   const capturedStatistics = capturedControls?.statistics;
   const activeMode = acceptedWorkspace.experiments.active;
   const branch = document.root.children.find((node) => node.id === acceptedWorkspace.experiments[activeMode]);
@@ -180,53 +184,12 @@ function MainExplorer({
       ? undefined
       : nodes.find((node) => node.id === acceptedWorkspace.experiments.scalarAggregate);
   const cell = controller.cell.value;
-  const comparisonBinding = acceptedWorkspace.modes[activeMode].comparison;
-  const split = useSplitLayout(controller, comparisonBinding !== null);
+  const views = acceptedWorkspace.modes[activeMode].views;
+  const layout = useViewLayout(controller, views);
   const provenance = acceptedWorkspace.modes[activeMode].provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
   const catalogScene = useMemo(() => sceneLookReference(presetId, presetSeed), [presetId, presetSeed]);
-  let markers: readonly SourceMarker[] | undefined;
-  let spatialRequest: Omit<SpatialEditPlanRequest, 'view'> | undefined;
-  let orbitPaths: readonly PlannedOrbitPath[] | undefined;
-  const presented = controller.presentedScene('primary');
-  const view = presented?.view;
-  if (presented && presented.workspace.experiments.active === 'living') {
-    const displayedWorkspace = presented.workspace;
-    const displayedDocument = presented.document;
-    const displayedCommit = presented.commit;
-    const displayedLook = displayedWorkspace.modes.living.look;
-    const spatial = {
-      poses: displayedCommit.poses,
-      update: displayedCommit.generation.update,
-      time: displayedCommit.time,
-    };
-    if (workspace.tool === 'edit') {
-      spatialRequest = {
-        document: displayedDocument,
-        spatial,
-        livingRootId: displayedWorkspace.experiments.living,
-        active: 'living',
-        selection: displayedWorkspace.selection,
-      };
-    }
-    if (displayedLook.overlays.markers) {
-      markers = planSourceMarkers(
-        displayedDocument,
-        spatial,
-        displayedWorkspace.experiments.living,
-        displayedWorkspace.selection,
-        presented.view,
-      );
-    }
-    if (displayedLook.overlays.orbitPaths) {
-      orbitPaths = planOrbitPaths({
-        document: displayedDocument,
-        spatial,
-        experiments: { active: 'living', living: displayedWorkspace.experiments.living },
-      });
-    }
-  }
   const lookAvailability = (id: string) => {
     // 'custom' and ids of presets since removed (old saves) name no preset: a Custom look with its own settings.
     if (!lookPresets.some((item) => item.id === id)) {
@@ -234,47 +197,31 @@ function MainExplorer({
     }
     const look = createLook(id, catalogScene);
     if (look.shading === 'mix') {
-      return appearanceAvailability(
-        commit?.outputs ?? [],
-        workspace.modes[workspace.experiments.active].primary.output,
-        'sourceColors',
-      );
+      return appearanceAvailability(commit?.outputs ?? [], shown.binding.output, 'sourceColors');
     }
     return look.shading === 'phase'
-      ? appearanceAvailability(
-          commit?.outputs ?? [],
-          workspace.modes[workspace.experiments.active].primary.output,
-          'wavePhase',
-        )
+      ? appearanceAvailability(commit?.outputs ?? [], shown.binding.output, 'wavePhase')
       : null;
   };
-  const createComparisonCanvas = () => {
-    const next = globalThis.document.createElement('canvas');
-    next.setAttribute('aria-label', 'Rendered comparison field');
-    return next;
+  const viewCanvas = (id: number) => {
+    if (id === 0) {
+      return canvas;
+    }
+    let found = viewCanvases.current.get(id);
+    if (!found) {
+      found = globalThis.document.createElement('canvas');
+      found.setAttribute('aria-label', 'Rendered field');
+      viewCanvases.current.set(id, found);
+    }
+    return found;
   };
-  const handleIntent = async (intent: Parameters<MainController['handle']>[0]) => {
+  const handleIntent = (intent: Parameters<MainController['handle']>[0]) => {
     markRecipeIntent();
-    if (intent.kind === 'scalar-threshold') {
-      controller.setScalarThreshold(intent.output, intent.threshold);
-      return;
-    }
-    if (intent.kind === 'scalar-bounds') {
-      controller.setScalarBounds(intent.output, intent.bounds);
-      return;
-    }
     if (intent.kind === 'tool' && (intent.tool === 'point' || intent.tool === 'line')) {
       const desired = controller.workspace.value;
-      const acceptedWorkspace = controller.acceptedView.workspace;
-      const mode = acceptedWorkspace.experiments.active;
-      const output = acceptedWorkspace.modes[mode].primary.output;
-      if (
-        controller.replacementPending.value ||
-        output.kind !== 'scalar' ||
-        !controller.committed.value?.outputs.some(
-          (item) => fieldRefKey(item.descriptor.ref) === fieldRefKey(output),
-        )
-      ) {
+      // Picking a probe tool places its probe on the first selected view; a click places it on the view clicked.
+      const view = controller.viewSelection[0];
+      if (controller.replacementPending.value || toolReason(intent.tool)) {
         return;
       }
       const probes = desired.probes;
@@ -285,27 +232,14 @@ function MainExplorer({
           intent.tool === 'point'
             ? {
                 ...probes,
-                point: probes.point ?? { output, position: [0.5, 0.5] },
+                point: probes.point ?? { view, position: [...defaultProbePoint] },
               }
             : {
                 ...probes,
-                line: probes.line ?? { output, start: [0, 0.5], end: [1, 0.5] },
+                line: probes.line ?? { view, start: [...defaultProbeLine[0]], end: [...defaultProbeLine[1]] },
               },
       });
       return;
-    }
-    if (intent.kind === 'comparison' && intent.enabled) {
-      if (!comparisonCanvas.value) {
-        const next = createComparisonCanvas();
-        comparisonAttach.current = controller.attachComparison(next);
-        comparisonCanvas.value = next;
-      }
-      try {
-        await comparisonAttach.current;
-      } catch (error) {
-        controller.error.value = error instanceof Error ? error.message : String(error);
-        return;
-      }
     }
     const before = controller.workspace.value;
     controller.handle(intent);
@@ -327,13 +261,6 @@ function MainExplorer({
       flash(message);
     }
   };
-  useEffect(() => {
-    if (comparisonBinding !== null && comparisonCanvas.value === null) {
-      const next = createComparisonCanvas();
-      comparisonAttach.current = controller.attachComparison(next);
-      comparisonCanvas.value = next;
-    }
-  }, [comparisonBinding, comparisonCanvas, controller]);
 
   useEffect(() => {
     let handle: number;
@@ -355,20 +282,24 @@ function MainExplorer({
           : 'Authored setup';
   const busy = !controller.available.value;
   const toolReason = (tool: MainWorkspace['tool']) => {
+    if (tool === 'ribbon-point' || tool === 'ribbon-line') {
+      const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
+      if (!selected || !particlesApply(selected.output)) {
+        return 'Ribbons need a scalar or Flow output.';
+      }
+      return selected.view.look.particles === true ? null : 'Turn on Particles in Layers first.';
+    }
     if (tool !== 'point' && tool !== 'line') {
       return null;
     }
     if (controller.replacementPending.value) {
       return 'Probe placement is unavailable while a replacement is pending.';
     }
-    const selected = acceptedWorkspace.modes[activeMode].primary.output;
-    if (selected.kind !== 'scalar') {
+    const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
+    if (selected?.output.kind !== 'scalar') {
       return 'Choose an explicit scalar projection before placing probes.';
     }
-    const available = commit?.outputs.some(
-      (candidate) => fieldRefKey(candidate.descriptor.ref) === fieldRefKey(selected),
-    );
-    return available ? null : 'The selected scalar output is not available in the accepted field.';
+    return selected.descriptor ? null : 'The selected scalar output is not available in the accepted field.';
   };
   const undo = () => {
     if (controller.canUndo) {
@@ -387,12 +318,12 @@ function MainExplorer({
   useExplorerHotkeys({
     busy,
     living: activeMode === 'living',
-    comparing: comparisonBinding !== null,
+    comparing: views.length > 1,
     toolReason,
     undo,
     redo,
     togglePlaying: () => void handleIntent({ kind: 'playing', value: !workspace.playback.playing }),
-    flip: () => flash(`Showing ${split.flip()}`),
+    flip: () => flash(`Showing ${layout.cycle()}`),
     selectTool: (tool) => void handleIntent({ kind: 'tool', tool }),
     boostPress: () => controller.boostPress(),
     boostRelease: () => controller.boostRelease(),
@@ -401,10 +332,12 @@ function MainExplorer({
 
   const panelProps = {
     workspace,
+    views: selection,
     displayWorkspace,
     capturedControls,
     capturedStatistics,
     onIntent: handleIntent,
+    drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
     shadingAvailability: (shading: FieldView, output: FieldRef) =>
       shading === 'mix'
@@ -412,7 +345,7 @@ function MainExplorer({
         : shading === 'phase'
           ? appearanceAvailability(commit?.outputs ?? [], output, 'wavePhase')
           : null,
-    rangeAvailability: (range: ScalarOutputPolicy['rangeMode']) =>
+    rangeAvailability: (range: ScalarPolicy['rangeMode']) =>
       ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null,
     aggregate:
       aggregate?.kind === 'group' && aggregate.aggregate?.kind === 'scalar'
@@ -420,6 +353,7 @@ function MainExplorer({
         : undefined,
     paintDataSamples:
       branch?.kind === 'field' && branch.producer.kind === 'painted' ? branch.producer.samples : undefined,
+    sourceCount: activeMode === 'living' && branch ? enabledSourceLeaves(document.root, branch.id).length : 0,
     busy,
   };
   const tabs: readonly DrawerTab[] = [
@@ -430,6 +364,7 @@ function MainExplorer({
         <>
           <SceneLookControls
             workspace={workspace}
+            views={selection}
             onIntent={handleIntent}
             lookAvailability={lookAvailability}
             paintPatterns={paintedPatterns.map((pattern) => ({ id: pattern.id, name: pattern.label }))}
@@ -441,9 +376,12 @@ function MainExplorer({
             <h3>Recipes</h3>
             <RecipeOpen
               getSnapshot={() => controller.snapshotForRecipe()}
-              onReplace={(document, nextWorkspace, activateCustomCode) =>
-                controller.replace(document, nextWorkspace, activateCustomCode)
-              }
+              onReplace={(document, nextWorkspace, activateCustomCode) => {
+                // An opened recipe starts at A in the grid (#view-shape).
+                controller.selectViews([nextWorkspace.modes[nextWorkspace.experiments.active].views[0].id]);
+                layout.show('grid');
+                controller.replace(document, nextWorkspace, activateCustomCode);
+              }}
               onError={(message) => {
                 recipeError.value = message;
               }}
@@ -472,6 +410,7 @@ function MainExplorer({
           <DisplayControls
             display={controller.display.value}
             onChange={(display) => controller.setDisplay(display)}
+            maxAnalysisCells={controller.maxAnalysisCells.value}
           />
           <FastForwardControls
             settings={controller.fastForward.value}
@@ -511,9 +450,14 @@ function MainExplorer({
               {cell ? (
                 <div>
                   <p>
-                    {comparisonBinding && fieldRefKey(cell.output) === fieldRefKey(comparisonBinding.output)
-                      ? 'Comparison output'
-                      : 'Primary output'}{' '}
+                    {`View ${viewLetter(
+                      Math.max(
+                        0,
+                        views.findIndex(
+                          (view) => view.id === acceptedWorkspace.modes[activeMode].inspectedCell?.view,
+                        ),
+                      ),
+                    )}`}{' '}
                     · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
                   </p>
                   {cell.observation.available ? (
@@ -539,6 +483,7 @@ function MainExplorer({
               <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
                 <FieldProbePanel
                   probes={workspace.probes}
+                  outputOf={(view) => views.find((candidate) => candidate.id === view)?.binding.output}
                   pointReading={controller.pointReading.value}
                   lineReading={controller.lineReading.value}
                   pointHistory={controller.pointHistory.value}
@@ -562,26 +507,34 @@ function MainExplorer({
           <XRaySection
             toggle={check(
               'Show X-ray over the art',
-              workspace.xray === true,
-              (value) => controller.handle({ kind: 'xray', value }),
+              shown.xray === true,
+              (value) => handleIntent({ kind: 'xray', views: selection, value }),
               busy,
               'Grid, point classes, sample values and the real marching squares threshold line, on scalar views',
             )}
-            panels={<FieldHistogram {...panelProps} />}
+            panels={
+              <>
+                <FieldHistogram {...panelProps} />
+                <PointContributions
+                  contributions={workspace.probes.point ? controller.pointContributions.value : null}
+                  sources={nodes}
+                />
+              </>
+            }
           >
             {check(
               'Fix grid to zoom 1 area',
-              workspace.fixedGrid === true,
-              (value) => controller.handle({ kind: 'fixed-grid', value }),
+              shown.fixedGrid === true,
+              (value) => handleIntent({ kind: 'fixed-grid', views: selection, value }),
               busy,
             )}
             <SplitViewControls
-              primary={primary}
-              comparison={workspace.modes[workspace.experiments.active].comparison}
-              layout={split.layout}
-              onLayout={split.show}
+              views={workspace.modes[workspace.experiments.active].views}
+              selected={selection}
+              layout={layout.layout}
+              onLayout={layout.show}
               busy={busy}
-              onIntent={(intent) => controller.handle(intent)}
+              onIntent={handleIntent}
             />
             <RuntimeDiagnostics
               value={commit?.diagnostics}
@@ -615,36 +568,26 @@ function MainExplorer({
     <ExplorerShell
       stage={
         <div
-          class={`explorer-view-grid${comparisonBinding ? ' explorer-view-grid--comparison' : ''}`}
-          data-layout={comparisonBinding ? split.layout : undefined}
+          class={`explorer-view-grid${views.length > 1 ? ' explorer-view-grid--comparison' : ''}`}
+          data-layout={views.length > 1 ? (layout.layout === 'grid' ? 'grid' : 'single') : undefined}
         >
-          <CanvasStage
-            canvas={canvas}
-            controller={controller}
-            spatialGestureOwner={spatialGestureOwner}
-            markers={markers}
-            spatialRequest={spatialRequest}
-            orbitPaths={orbitPaths}
-            view={view}
-            onIntent={markRecipeIntent}
-            binding={acceptedWorkspace.modes[activeMode].primary}
-            tag={comparisonBinding && <SideTag controller={controller} surface='primary' />}
-          />
-          {comparisonCanvas.value && (
-            <div hidden={comparisonBinding === null}>
+          {views.map((view, index) => (
+            <div key={view.id} class='explorer-view-cell' data-shown={layout.layout === view.id || undefined}>
               <CanvasStage
-                canvas={comparisonCanvas.value}
+                canvas={viewCanvas(view.id)}
                 controller={controller}
                 spatialGestureOwner={spatialGestureOwner}
-                surface='comparison'
-                spatialRequest={spatialRequest}
+                surface={view.id}
+                label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
                 onIntent={markRecipeIntent}
-                attachReady={comparisonAttach.current}
-                binding={comparisonBinding ?? acceptedWorkspace.modes[activeMode].primary}
-                tag={<SideTag controller={controller} surface='comparison' />}
+                tag={
+                  views.length > 1 && (
+                    <SideTag controller={controller} surface={view.id} letter={viewLetter(index)} />
+                  )
+                }
               />
             </div>
-          )}
+          ))}
         </div>
       }
       alerts={
@@ -704,7 +647,15 @@ function MainExplorer({
         </>
       }
       tabs={tabs}
+      selector={
+        <ViewSelector
+          views={workspace.modes[workspace.experiments.active].views}
+          selected={selection}
+          onSelect={(next) => controller.selectViews(next)}
+        />
+      }
       tab={tab.value}
+      collapsed={drawerCollapsed}
       onTab={(id) => {
         tab.value = id;
       }}

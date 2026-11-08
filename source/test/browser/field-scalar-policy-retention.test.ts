@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { fieldRefKey } from '../../model/field-output';
+import { scalarChannelKey, type MainWorkspace, type ScalarPolicy } from '../../model/field-workspace';
 import { squareLattice } from '../../model/lattice';
 import { FIELD_GPU_SCALAR_FRAME_ABI } from '../../runtime/field-gpu-layout';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
@@ -57,6 +58,7 @@ function config(patch: Partial<FieldGpuScalarFrameConfig> = {}): FieldGpuScalarF
 }
 function identity(tick = 0, latticeId = 1) {
   return {
+    channel: 'living/0/scalar',
     generation: { session: 1, document: 1, update: tick },
     time: tick / 60,
     output: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },
@@ -160,31 +162,55 @@ test('dormant EMA and pending skipped-frame delta survive new roots without a ma
   expect(captured.effective.bounds.max).toBeCloseTo(expected.bounds.max, 5);
 });
 
+/** The workspace with the Living view's scalar policy edited (and its density, when given). */
+function withLivingPolicy(workspace: MainWorkspace, patch: Partial<ScalarPolicy>, samples?: number) {
+  const living = workspace.modes.living,
+    view = living.views[0];
+  if (view.binding.kind !== 'scalar') {
+    throw Error('Scalar fixture required');
+  }
+  return {
+    ...workspace,
+    modes: {
+      ...workspace.modes,
+      living: {
+        ...living,
+        views: [
+          {
+            ...view,
+            samples: samples ?? view.samples,
+            binding: { ...view.binding, policy: { ...view.binding.policy, ...patch } },
+          },
+          ...living.views.slice(1),
+        ],
+      },
+    },
+  };
+}
+
 test('actual inactive/reactivated output retains GPU frozen channels instead of authored fallback numbers', async () => {
   const initial = initialMainRecipe(),
-    output = initial.workspace.modes.living.primary.output;
+    output = initial.workspace.modes.living.views[0].binding.output;
   if (output.kind !== 'scalar') {
     throw Error('Scalar fixture required');
   }
-  const key = fieldRefKey(output);
+  const key = fieldRefKey(output),
+    channel = scalarChannelKey('living', 0, output);
   initial.workspace = {
-    ...initial.workspace,
-    preferredAnalysisSamples: 17,
-    playback: { ...initial.workspace.playback, playing: false },
-    scalarPolicies: initial.workspace.scalarPolicies.map((policy) =>
-      fieldRefKey(policy.output) === key
-        ? {
-            ...policy,
-            threshold: 0.5,
-            bounds: { min: -2, max: 3 },
-            autoThreshold: true,
-            rangeMode: 'auto',
-            autoRule: 'zero',
-            attackSeconds: 0,
-            memorySeconds: 0,
-          }
-        : policy,
+    ...withLivingPolicy(
+      initial.workspace,
+      {
+        threshold: 0.5,
+        bounds: { min: -2, max: 3 },
+        autoThreshold: true,
+        rangeMode: 'auto',
+        autoRule: 'zero',
+        attackSeconds: 0,
+        memorySeconds: 0,
+      },
+      17,
     ),
+    playback: { ...initial.workspace.playback, playing: false },
   };
   const events: FieldSessionEvent[] = [],
     waiting = new Set<() => void>();
@@ -238,15 +264,8 @@ test('actual inactive/reactivated output retains GPU frozen channels instead of 
     (value) => fieldRefKey(value.identity.output) === key && value.identity.policyRevision === 0,
   );
   expect(automatic.effective.threshold).toBe(0);
-  const frozen = {
-    ...initial.workspace,
-    scalarPolicies: initial.workspace.scalarPolicies.map((policy) =>
-      fieldRefKey(policy.output) === key
-        ? { ...policy, autoThreshold: false, rangeMode: 'manual' as const }
-        : policy,
-    ),
-  };
-  await session.setWorkspace(frozen, [{ output, revision: 1 }]);
+  const frozen = withLivingPolicy(initial.workspace, { autoThreshold: false, rangeMode: 'manual' });
+  await session.setWorkspace(frozen, [{ channel, revision: 1 }]);
   const before = await controls(
     (value) => fieldRefKey(value.identity.output) === key && value.identity.policyRevision === 1,
   );
@@ -255,7 +274,7 @@ test('actual inactive/reactivated output retains GPU frozen channels instead of 
   const away = await session.setWorkspace(inactive);
   expect(away.outputs.some((entry) => fieldRefKey(entry.descriptor.ref) === key)).toBe(false);
   const painted = initial.document.root.children.find(
-    (node) => node.id === inactive.modes.painted.primary.output.object,
+    (node) => node.id === inactive.modes.painted.views[0].binding.output.object,
   );
   if (painted?.kind !== 'field') {
     throw Error('Painted scalar fixture required');
@@ -270,21 +289,15 @@ test('actual inactive/reactivated output retains GPU frozen channels instead of 
       value.revision > before.revision,
   );
   expect(after.effective).toEqual(before.effective);
-  expect(frozen.scalarPolicies.find((policy) => fieldRefKey(policy.output) === key)).toMatchObject({
-    threshold: 0.5,
-    bounds: { min: -2, max: 3 },
+  expect(frozen.modes.living.views[0].binding).toMatchObject({
+    policy: { threshold: 0.5, bounds: { min: -2, max: 3 } },
   });
   await session.setWorkspace(inactive);
   await session.setWorkspace(inactive, [
-    { output, revision: 2, threshold: 0.5, bounds: { min: -2, max: 3 } },
+    { channel, revision: 2, threshold: 0.5, bounds: { min: -2, max: 3 } },
   ]);
-  const tuned = {
-    ...frozen,
-    scalarPolicies: frozen.scalarPolicies.map((policy) =>
-      fieldRefKey(policy.output) === key ? { ...policy, autoFraction: 0.3, attackSeconds: 0.5 } : policy,
-    ),
-  };
-  await session.setWorkspace({ ...tuned, experiments: inactive.experiments }, [{ output, revision: 3 }]);
+  const tuned = withLivingPolicy(frozen, { autoFraction: 0.3, attackSeconds: 0.5 });
+  await session.setWorkspace({ ...tuned, experiments: inactive.experiments }, [{ channel, revision: 3 }]);
   const returned = await session.setWorkspace(tuned);
   const returnedId = returned.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === key)!.descriptor
     .lattice.id;

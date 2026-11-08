@@ -4,12 +4,15 @@ import {
   contourColorDefault,
   coloredLevelsApply,
   colorScaleKind,
+  offsetRingLook,
+  offsetRingSettings,
   particlesApply,
   reliefApplies,
   ribbonColorings,
   ribbonFollows,
   ribbonLook,
   ribbonSettings,
+  ribbonStarts,
   type LookSettings,
 } from '../looks';
 import { check, Numeric, option, select } from './control-fields';
@@ -24,7 +27,8 @@ export function LayersPanel(props: FieldLookPanelProps) {
   const m = panelModel(props);
   const { look, view, busy, scalarDisabled, changeLook } = m;
   const ribbons = ribbonLook(look, view.output),
-    ribbonsDisabled = busy || !particlesApply(view.output);
+    ribbonsDisabled = busy || !particlesApply(view.output),
+    rings = offsetRingLook(look);
   return (
     <section class='main-controls mc-panel' aria-label='Layers' key={`layers:${m.draftContext}`}>
       <div class='mc-layer-grid'>
@@ -50,6 +54,12 @@ export function LayersPanel(props: FieldLookPanelProps) {
           busy || !particlesApply(view.output),
         )}
         {check(
+          'Offset rings',
+          rings !== undefined,
+          (offsetRings) => changeLook({ offsetRings }),
+          scalarDisabled,
+        )}
+        {check(
           'Color scale',
           look.colorScale === true,
           (colorScale) => changeLook({ colorScale }),
@@ -61,6 +71,7 @@ export function LayersPanel(props: FieldLookPanelProps) {
             ['contour', 'Contour'],
             ['grid', 'Grid'],
             ['points', 'Point classes'],
+            ['criticalPoints', 'Critical points'],
             ['values', 'Sample values'],
             ['markers', 'Sources'],
             ['orbitPaths', 'Orbit paths'],
@@ -68,8 +79,8 @@ export function LayersPanel(props: FieldLookPanelProps) {
         ).map(([key, label]) => [
           check(
             label,
-            look.overlays[key],
-            (value) => changeLook({ overlays: { ...look.overlays, [key]: value } }),
+            look.overlays[key] === true,
+            (value) => changeLook({ overlays: { [key]: value } }),
             busy,
           ),
           key === 'contour' && look.overlays.contour && (
@@ -153,8 +164,32 @@ export function LayersPanel(props: FieldLookPanelProps) {
             'Ribbon follow',
             ribbons.follow,
             (ribbonFollow) => changeLook({ ribbonFollow: ribbonFollow as LookSettings['ribbonFollow'] }),
-            ribbonFollows.map((follow) => option(follow.id, follow.name)),
+            // A Flow has no slope to fall down.
+            ribbonFollows
+              .filter((follow) => follow.id !== 'fall' || view.output.kind === 'scalar')
+              .map((follow) => option(follow.id, follow.name)),
             ribbonsDisabled,
+          )}
+          {ribbons.follow === 'fall' && (
+            <Numeric
+              label='Ribbon fall strength'
+              value={ribbons.strength}
+              min={ribbonSettings.strength.min}
+              max={ribbonSettings.strength.max}
+              slider
+              logarithmic
+              disabled={ribbonsDisabled}
+              change={(ribbonStrength) => changeLook({ ribbonStrength })}
+            />
+          )}
+          {select(
+            'Ribbon start',
+            look.ribbonStart ?? 'random',
+            (ribbonStart) => changeLook({ ribbonStart: ribbonStart as LookSettings['ribbonStart'] }),
+            // Point and Line start where the Ribbon point and Ribbon line tools last put them.
+            ribbonStarts.map((start) => option(start.id, start.name)),
+            ribbonsDisabled,
+            look.ribbonStart === 'sources' && !props.sourceCount ? '(no sources: random)' : undefined,
           )}
           {(
             [
@@ -166,19 +201,24 @@ export function LayersPanel(props: FieldLookPanelProps) {
               ['Ribbon lifetime seconds', 'ribbonLifetime', 'lifetime', false],
               ['Ribbon swirl degrees', 'ribbonSwirl', 'swirl', false],
             ] as const
-          ).map(([label, key, setting, integer]) => (
-            <Numeric
-              key={key}
-              label={label}
-              value={ribbons[setting]}
-              min={ribbonSettings[setting].min}
-              max={ribbonSettings[setting].max}
-              integer={integer}
-              slider
-              disabled={ribbonsDisabled}
-              change={(value) => changeLook({ [key]: value })}
-            />
-          ))}
+          ).map(([label, key, setting, integer]) => {
+            // Fall follows the slope itself in scene time, so swirl does not turn it and speed does not scale it.
+            const fallen = ribbons.follow === 'fall' && (key === 'ribbonSwirl' || key === 'ribbonSpeed');
+            return (
+              <Numeric
+                key={key}
+                label={label}
+                value={ribbons[setting]}
+                min={ribbonSettings[setting].min}
+                max={ribbonSettings[setting].max}
+                integer={integer}
+                slider
+                disabled={ribbonsDisabled || fallen}
+                note={fallen ? '(not with Fall)' : undefined}
+                change={(value) => changeLook({ [key]: value })}
+              />
+            );
+          })}
           {select(
             'Ribbon color',
             ribbons.coloring,
@@ -209,6 +249,40 @@ export function LayersPanel(props: FieldLookPanelProps) {
             disabled={ribbonsDisabled || look.bloom !== true}
             note={look.bloom === true ? undefined : '(shows with Bloom)'}
             change={(ribbonGlow) => changeLook({ ribbonGlow })}
+          />
+        </div>
+      )}
+      {rings && (
+        <div class='mc-rings' role='group' aria-label='Offset ring settings'>
+          {(
+            [
+              ['Ring spacing world units', 'offsetRingSpacing', 'spacing', false],
+              ['Ring count', 'offsetRingCount', 'count', true],
+              ['Ring width CSS pixels', 'offsetRingWidth', 'width', false],
+            ] as const
+          ).map(([label, key, setting, integer]) => (
+            <Numeric
+              key={key}
+              label={label}
+              value={rings[setting]}
+              min={offsetRingSettings[setting].min}
+              max={offsetRingSettings[setting].max}
+              integer={integer}
+              slider
+              logarithmic={setting === 'spacing'}
+              disabled={scalarDisabled}
+              change={(value) => changeLook({ [key]: value })}
+            />
+          ))}
+          <Numeric
+            label='Ring glow'
+            value={rings.glow}
+            min={offsetRingSettings.glow.min}
+            max={offsetRingSettings.glow.max}
+            slider
+            disabled={scalarDisabled || look.bloom !== true}
+            note={look.bloom === true ? undefined : '(shows with Bloom)'}
+            change={(offsetRingGlow) => changeLook({ offsetRingGlow })}
           />
         </div>
       )}

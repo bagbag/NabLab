@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe, MainController } from '../app/main-controller';
 import type { FieldDocument } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
-import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
+import { viewGridKey, viewSamples, type MainWorkspace } from '../model/field-workspace';
 import type { FieldSessionOptions, FieldSessionCommit, FieldSessionOutput } from '../runtime/field-session';
 import { createSpatialState } from '../runtime/spatial-state';
 import { frames as framesOf, pumped as pumpedOf, settle as settleOf } from './fixtures/frame-pump';
@@ -18,15 +18,16 @@ const boundary = vi.hoisted(() => ({
 }));
 
 function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
-  const output = workspace.modes[workspace.experiments.active].primary.output,
-    samples = requestedAnalysisSamples(workspace),
+  const view = workspace.modes[workspace.experiments.active].views[0],
+    samples = viewSamples(workspace, view),
     histogram = new Uint32Array(256);
   histogram[0] = 4;
   histogram[255] = 4;
   return [
     {
+      grid: viewGridKey(workspace, view),
       descriptor: {
-        ref: output,
+        ref: view.binding.output,
         units: 'dimensionless',
         evaluation: 'analytic',
         lattice: { id: samples, h: 1 / (samples - 1) },

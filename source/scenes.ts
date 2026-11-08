@@ -10,6 +10,7 @@ import type { GroupNode, SourceNode } from './composition.ts';
 import { createSources, defaultMotionSettings, orbitalPosition, sourceFormulas } from './field.ts';
 import type { CombineMethod, FieldSource, MotionMode, MotionSettings, OrbitPath } from './field.ts';
 import type { FieldView } from './looks.ts';
+import type { AmbiguityRule } from './model/field-output.ts';
 export type SceneDefinition = {
   root: GroupNode;
   readonly sources: SourceNode[];
@@ -38,6 +39,8 @@ export type SceneDefinition = {
   /** Hill shading from the field's slope. Absent means off. */
   relief?: boolean;
   reliefStrength?: number;
+  /** Colours of waves turning faster than about half a pixel fade to their local mean, against moire. Absent means on. */
+  fadeUnresolved?: boolean;
   /** Glow around lines and bright color. Absent means off. */
   bloom?: boolean;
   /** A legend of the colors and their values. Absent means off. */
@@ -58,7 +61,7 @@ export type SceneDefinition = {
   /** Gradient-following particles with trails. Absent means off. */
   particles?: boolean;
   /** Ribbon settings. Absent means what `ribbonLook` fills in. */
-  ribbonFollow?: 'even' | 'true';
+  ribbonFollow?: 'even' | 'true' | 'fall';
   ribbonSpeed?: number;
   ribbonCount?: number;
   ribbonTail?: number;
@@ -71,14 +74,29 @@ export type SceneDefinition = {
   ribbonGlow?: number;
   /** Degrees. */
   ribbonSwirl?: number;
+  ribbonStrength?: number;
+  /** Where births start. Absent means random; sources in a scene without any fall back to random. */
+  ribbonStart?: 'random' | 'sources' | 'point' | 'line';
+  /** World positions the Point and Line starts use; absent means the defaults in `ribbonSettings`. */
+  ribbonPoint?: readonly [number, number];
+  ribbonLine?: readonly [readonly [number, number], readonly [number, number]];
+  /** Rings at whole multiples of a world spacing from the Threshold outline. Absent means off. */
+  offsetRings?: boolean;
+  /** Offset ring settings. Absent means the value in `offsetRingSettings`. */
+  offsetRingSpacing?: number;
+  offsetRingCount?: number;
+  offsetRingWidth?: number;
+  offsetRingGlow?: number;
   mixMode: SourceColorMixMode;
   running: boolean;
   inspect: boolean;
-  ambiguity: 'center' | 'high' | 'low';
+  ambiguity: AmbiguityRule;
   overlays: {
     contour: boolean;
     grid: boolean;
     points: boolean;
+    /** Peaks, pits and saddles of the analysis lattice; absent is off. */
+    criticalPoints?: boolean;
     values: boolean;
     markers: boolean;
     orbitPaths: boolean;

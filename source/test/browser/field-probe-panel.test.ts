@@ -2,6 +2,7 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { FieldProbePanel, type FieldProbePanelProps } from '../../app/field-probe-panel';
+import type { FieldRef } from '../../model/field-output';
 import type { ProbeWorkspace } from '../../model/field-workspace';
 import type { ScalarObservation } from '../../model/scalar-probes';
 
@@ -15,21 +16,20 @@ afterEach(() => {
 });
 
 const generation = { session: 2, document: 3, update: 8 } as const;
+/** Probes name views; `outputOf` says what each shows. */
+const outputs: Record<number, FieldRef> = {
+  0: {
+    object: 'wave',
+    kind: 'scalar',
+    output: 'amplitude',
+    projection: { kind: 'signed-amplitude', referencePhase: 1.25 },
+  },
+  1: { object: 'velocity', kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
+  2: { object: 'field', kind: 'scalar', output: 'density' },
+};
 const probes: ProbeWorkspace = {
-  point: {
-    output: {
-      object: 'wave',
-      kind: 'scalar',
-      output: 'amplitude',
-      projection: { kind: 'signed-amplitude', referencePhase: 1.25 },
-    },
-    position: [0.25, 0.75],
-  },
-  line: {
-    output: { object: 'velocity', kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
-    start: [0, 0.5],
-    end: [1, 0.5],
-  },
+  point: { view: 0, position: [0.25, 0.75] },
+  line: { view: 1, start: [0, 0.5], end: [1, 0.5] },
   recording: true,
 };
 const point: ScalarObservation = { time: 4, value: -0.00001, generation };
@@ -37,6 +37,7 @@ const point: ScalarObservation = { time: 4, value: -0.00001, generation };
 function baseProps(overrides: Partial<FieldProbePanelProps> = {}): FieldProbePanelProps {
   return {
     probes,
+    outputOf: (view) => outputs[view],
     pointReading: point,
     lineReading: { time: 4, generation, values: [0, 0.5, null, 1, 0.25] },
     pointHistory: [
@@ -90,18 +91,23 @@ test('shows explicit typed projections, current and stale committed readings, an
 
 test('marks raw vector and complex probes unsupported without advertising scalar results', () => {
   const unsupported: ProbeWorkspace = {
-    point: {
-      output: { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' },
-      position: [0.25, 0.75],
-    },
-    line: {
-      output: { object: 'wave', kind: 'complex', output: 'amplitude' },
-      start: [0, 0.5],
-      end: [1, 0.5],
-    },
+    point: { view: 0, position: [0.25, 0.75] },
+    line: { view: 1, start: [0, 0.5], end: [1, 0.5] },
     recording: true,
   };
-  const ui = mount(baseProps({ probes: unsupported, canCapture: true }));
+  // View 0 shows a vector and view 1 a complex amplitude, until the update gives view 0 its scalar back.
+  const unsupportedOutputs: Record<number, FieldRef> = {
+    0: { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+    1: { object: 'wave', kind: 'complex', output: 'amplitude' },
+  };
+  const outputOf = (view: number) => unsupportedOutputs[view];
+  const ui = mount(
+    baseProps({
+      probes: unsupported,
+      outputOf,
+      canCapture: true,
+    }),
+  );
   expect(host!.textContent).toContain('Unsupported numeric probe projection: velocity vector');
   expect(host!.textContent).toContain('Unsupported numeric probe projection: complex amplitude');
   expect(ui.element('#field-probe-point-reading').textContent).toContain(
@@ -123,6 +129,7 @@ test('marks raw vector and complex probes unsupported without advertising scalar
   ui.update(
     baseProps({
       probes: { ...unsupported, point: probes.point },
+      outputOf: (view) => (view === 0 ? outputs[0] : unsupportedOutputs[view]),
       canCapture: true,
     }),
   );
@@ -199,7 +206,7 @@ test('delegates capture, recording and clear actions; disables controls without 
 test('labels unconfigured scalar types without inventing readings and exposes all-gap profile validity', () => {
   const noPoint: ProbeWorkspace = {
     point: null,
-    line: { ...probes.line!, output: { object: 'field', kind: 'scalar', output: 'density' } },
+    line: { ...probes.line!, view: 2 },
     recording: false,
   };
   const ui = mount(

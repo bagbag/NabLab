@@ -95,6 +95,9 @@ function signature(
       case 'replace-complex-producer':
         properties = ['producer'];
         break;
+      case 'replace-grid':
+        properties = ['grid'];
+        break;
       case 'patch-painted-values':
       case 'insert-object':
       case 'remove-object':

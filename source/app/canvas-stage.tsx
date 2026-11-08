@@ -2,72 +2,66 @@ import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
+import { particlesApply } from '../looks';
 import { fieldRefKey } from '../model/field-output';
-import type { ViewBinding } from '../model/field-workspace';
+import { activeView } from '../model/field-workspace';
 import type { ProbePoint } from '../model/scalar-probes';
-import {
-  clampViewCenter,
-  createViewTransform,
-  viewCssToWorld,
-  viewZoomRange,
-  type ViewTransform,
-} from '../model/view-transform';
+import { clampViewCenter, createViewTransform, viewCssToWorld, viewZoomRange } from '../model/view-transform';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
+import { publishedViewOutput } from './field-probe-plan';
 import type { MainController } from './main-controller';
 import { observeViewRaster } from './observe-view-raster';
 import { OrbitPathOverlay } from './orbit-path-overlay';
-import type { PlannedOrbitPath } from './orbit-path-plan';
+import { planOrbitPaths } from './orbit-path-plan';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
 import { SampleValueOverlay } from './sample-value-overlay';
-import { SourceMarkerOverlay, type SourceMarker } from './source-marker-overlay';
-import { hitSourceMarker } from './source-marker-plan';
+import { SourceMarkerOverlay } from './source-marker-overlay';
+import { hitSourceMarker, planSourceMarkers } from './source-marker-plan';
 import { spatialIntent, updateSpatialProgress, type SpatialCanvasGesture } from './spatial-canvas-gesture';
 import { materializeSpatialDrag } from './spatial-drag-plan';
 import { SpatialEditOverlay } from './spatial-edit-overlay';
 import { hitSpatialEditHandle, planSpatialEdit, type SpatialEditPlanRequest } from './spatial-edit-plan';
 
+/**
+ * One view's canvas (`surface` is the view id; view 0 owns the controller's own canvas, the rest attach their
+ * own). Tools act on the canvas clicked, and its overlays draw from its own presented scene.
+ */
+const overlayRaster = (
+  raster: Readonly<{ cssWidth: number; cssHeight: number; width: number; height: number }>,
+) => ({
+  ...raster,
+  dpr: raster.width / raster.cssWidth,
+});
+
 export function CanvasStage({
   canvas,
   controller,
   spatialGestureOwner,
-  markers,
-  spatialRequest,
-  orbitPaths,
-  view,
   onIntent,
-  surface = 'primary',
-  binding,
-  attachReady,
+  surface,
+  label,
   tag,
 }: {
   canvas: HTMLCanvasElement;
   controller: MainController;
   spatialGestureOwner: { current: SpatialCanvasGesture | undefined };
-  markers?: readonly SourceMarker[];
-  spatialRequest?: Omit<SpatialEditPlanRequest, 'view'>;
-  orbitPaths?: readonly PlannedOrbitPath[];
-  view?: ViewTransform;
   onIntent: () => void;
-  surface?: 'primary' | 'comparison';
-  binding?: ViewBinding;
-  attachReady?: Promise<void>;
+  surface: number;
+  label: string;
   tag?: ComponentChildren;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const panel = useContext(ExplorerPanelContext);
-  const surfaceReady = useSignal(surface === 'primary');
+  const surfaceReady = useSignal(surface === 0);
   const lineStart = useSignal<ProbePoint | null>(null);
   const lineStartKey = useRef<string | undefined>(undefined);
   const measureText = useMemo(() => {
-    if (surface === 'comparison') {
-      return undefined;
-    }
     const measurementContext = document.createElement('canvas').getContext('2d');
     if (measurementContext) {
       measurementContext.font = '12px system-ui';
     }
     return (text: string) => measurementContext?.measureText(text).width ?? 0;
-  }, [surface]);
+  }, []);
   const gesture = useRef<
     | { kind: 'pan'; pointer: number; x: number; y: number; cameraX: number; cameraY: number }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
@@ -77,31 +71,54 @@ export function CanvasStage({
   const presented = controller.presentedScene(surface);
   const activeWorkspace = presented?.workspace ?? controller.acceptedView.workspace;
   const activeMode = activeWorkspace.experiments.active;
-  const selectedOutput = presented
-    ? surface === 'primary'
-      ? activeWorkspace.modes[activeMode].primary
-      : (activeWorkspace.modes[activeMode].comparison ?? activeWorkspace.modes[activeMode].primary)
-    : (binding ?? activeWorkspace.modes[activeMode].primary);
+  const shownView = activeView(activeWorkspace, surface) ?? activeWorkspace.modes[activeMode].views[0];
+  const selectedOutput = shownView.binding;
   const selectedOutputKey = fieldRefKey(selectedOutput.output);
   const replacementPending = controller.replacementPending.value;
   const currentTool = controller.workspace.value.tool;
   const sceneKey = `${activeMode}:${activeWorkspace.experiments[activeMode]}:${JSON.stringify(activeWorkspace.modes[activeMode].provenance)}`;
   const interactionKey = `${sceneKey}:${selectedOutputKey}:${currentTool}:${replacementPending}`;
   const surfaceView = presented?.view;
+  const view = surfaceView;
+  const living = presented && presented.workspace.experiments.active === 'living' ? presented : undefined;
+  const livingLook = living && activeView(living.workspace, surface)?.look;
+  const spatial = living && {
+    poses: living.commit.poses,
+    update: living.commit.generation.update,
+    time: living.commit.time,
+  };
+  const markers =
+    living && spatial && livingLook?.overlays.markers
+      ? planSourceMarkers(
+          living.document,
+          spatial,
+          living.workspace.experiments.living,
+          living.workspace.selection,
+          living.view,
+        )
+      : undefined;
+  const orbitPaths =
+    living && spatial && livingLook?.overlays.orbitPaths
+      ? planOrbitPaths({
+          document: living.document,
+          spatial,
+          experiments: { active: 'living', living: living.workspace.experiments.living },
+        })
+      : undefined;
   const displayedSpatialRequest =
-    surface === 'comparison' && presented
+    living && currentTool === 'edit'
       ? {
-          document: presented.document,
+          document: living.document,
           spatial: {
-            poses: presented.commit.poses,
-            update: presented.commit.generation.update,
-            time: presented.commit.time,
+            poses: living.commit.poses,
+            update: living.commit.generation.update,
+            time: living.commit.time,
           },
-          livingRootId: presented.workspace.experiments.living,
-          active: presented.workspace.experiments.active,
-          selection: presented.workspace.selection,
+          livingRootId: living.workspace.experiments.living,
+          active: living.workspace.experiments.active,
+          selection: living.workspace.selection,
         }
-      : spatialRequest;
+      : undefined;
   const spatialPlan =
     displayedSpatialRequest && currentTool === 'edit' && surfaceView
       ? planSpatialEdit({ ...displayedSpatialRequest, view: surfaceView })
@@ -131,6 +148,7 @@ export function CanvasStage({
     const element = host.current!;
     element.prepend(canvas);
     let disposed = false;
+    const owner = {};
     let stopObserving: (() => void) | undefined;
     const observe = () => {
       if (disposed) {
@@ -139,27 +157,25 @@ export function CanvasStage({
       stopObserving = observeViewRaster(
         element,
         (raster) => {
-          if (surface === 'primary') {
-            controller.resize(raster);
-          } else {
-            void controller.resizeComparison(raster).catch((error: unknown) => {
-              if (!disposed) {
-                controller.error.value = error instanceof Error ? error.message : String(error);
-              }
-            });
+          try {
+            controller.resizeView(surface, raster);
+          } catch (error) {
+            if (!disposed) {
+              controller.error.value = error instanceof Error ? error.message : String(error);
+            }
           }
         },
         panel?.current ? floatingPanelOcclusion(panel.current) : undefined,
       );
     };
-    if (surface === 'primary') {
+    if (surface === 0) {
       observe();
     } else {
       const attach = async () => {
         if (disposed) {
           return;
         }
-        await (attachReady ?? controller.attachComparison(canvas));
+        await controller.attachView(surface, canvas, owner);
         if (!disposed) {
           surfaceReady.value = true;
           observe();
@@ -174,8 +190,11 @@ export function CanvasStage({
     return () => {
       disposed = true;
       stopObserving?.();
+      if (surface !== 0) {
+        void controller.detachView(surface, owner).catch(() => undefined);
+      }
     };
-  }, [attachReady, canvas, controller, panel, surface, surfaceReady]);
+  }, [canvas, controller, panel, surface, surfaceReady]);
 
   const logicalPoint = (clientX: number, clientY: number, logical = surfaceView) => {
     const bounds = host.current!.getBoundingClientRect();
@@ -340,7 +359,8 @@ export function CanvasStage({
     <div
       class='explorer-stage'
       ref={host}
-      aria-label={surface === 'primary' ? 'Field canvas' : 'Comparison field canvas'}
+      aria-label={label}
+      data-view={surface}
       data-surface-ready={surfaceReady.value}
       onPointerDown={(event) => {
         if (gesture.current || !surfaceView) {
@@ -366,7 +386,42 @@ export function CanvasStage({
           lineStart.value = null;
           lineStartKey.current = latestInteractionKey;
         }
-        if (surface === 'primary' && (workspace.tool === 'point' || workspace.tool === 'line')) {
+        if (workspace.tool === 'ribbon-point' || workspace.tool === 'ribbon-line') {
+          if (
+            event.button !== 0 ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            replacementPending ||
+            !particlesApply(selectedOutput.output) ||
+            shownView.look.particles !== true
+          ) {
+            return;
+          }
+          // The click sets this view's Look, so undo, presets and recipes treat it like any ribbon setting.
+          const world = point(event.clientX, event.clientY);
+          const placed: ProbePoint = [world.x, world.y];
+          if (workspace.tool === 'ribbon-point') {
+            onIntent();
+            controller.handle({
+              kind: 'look-settings',
+              views: [surface],
+              changes: { ribbonStart: 'point', ribbonPoint: placed },
+            });
+            lineStart.value = null;
+          } else if (!lineStart.value) {
+            lineStart.value = placed;
+          } else {
+            onIntent();
+            controller.handle({
+              kind: 'look-settings',
+              views: [surface],
+              changes: { ribbonStart: 'line', ribbonLine: [lineStart.value, placed] },
+            });
+            lineStart.value = null;
+          }
+        } else if (workspace.tool === 'point' || workspace.tool === 'line') {
           if (
             event.button !== 0 ||
             event.altKey ||
@@ -380,9 +435,11 @@ export function CanvasStage({
           if (selectedOutput.output.kind !== 'scalar') {
             return;
           }
-          const outputAvailable = controller.committed.value?.outputs.some(
-            (candidate) => fieldRefKey(candidate.descriptor.ref) === selectedOutputKey,
-          );
+          const outputAvailable = !!publishedViewOutput(
+            controller.acceptedView.workspace,
+            controller.committed.value?.outputs,
+            surface,
+          )?.descriptor;
           if (!outputAvailable) {
             return;
           }
@@ -392,7 +449,7 @@ export function CanvasStage({
           if (workspace.tool === 'point') {
             controller.setWorkspace({
               ...workspace,
-              probes: { ...probes, point: { output: selectedOutput.output, position: probePoint } },
+              probes: { ...probes, point: { view: surface, position: probePoint } },
             });
             lineStart.value = null;
           } else if (!lineStart.value) {
@@ -402,7 +459,7 @@ export function CanvasStage({
               ...workspace,
               probes: {
                 ...probes,
-                line: { output: selectedOutput.output, start: lineStart.value, end: probePoint },
+                line: { view: surface, start: lineStart.value, end: probePoint },
               },
             });
             lineStart.value = null;
@@ -422,25 +479,17 @@ export function CanvasStage({
             event.currentTarget.setPointerCapture(event.pointerId);
           }
         } else if (workspace.tool === 'inspect') {
-          const view =
-            binding ??
-            controller.acceptedView.workspace.modes[controller.acceptedView.workspace.experiments.active]
-              .primary;
-          if (view.output.kind !== 'scalar') {
-            return;
-          }
-          const output = controller.committed.value?.outputs.find(
-            (output) => fieldRefKey(output.descriptor.ref) === fieldRefKey(view.output),
+          const shown = publishedViewOutput(
+            controller.acceptedView.workspace,
+            controller.committed.value?.outputs,
+            surface,
           );
-          if (!output) {
+          if (shown?.output.kind !== 'scalar' || !shown.descriptor) {
             return;
           }
           const world = point(event.clientX, event.clientY),
-            h = output.descriptor.lattice.h;
-          controller.inspectCell(
-            [Math.floor(world.x / h), Math.floor(world.y / h)],
-            surface === 'comparison' ? view.output : undefined,
-          );
+            h = shown.descriptor.lattice.h;
+          controller.inspectCell([Math.floor(world.x / h), Math.floor(world.y / h)], surface);
         } else if (
           workspace.tool === 'edit' &&
           activeMode === 'living' &&
@@ -495,12 +544,11 @@ export function CanvasStage({
             return;
           }
           // A selection makes the handle plan exist, so a press that misses every handle still picks a marker.
-          if (surface === 'primary' && markers && view) {
+          if (markers && view) {
             selectMarkerAt(event);
           }
         } else if (
           workspace.tool === 'edit' &&
-          surface === 'primary' &&
           event.button === 0 &&
           markers &&
           view &&
@@ -609,20 +657,21 @@ export function CanvasStage({
         }
       }}
     >
-      {surface === 'primary' && surfaceView && (
-        <SampleValueOverlay {...controller.raster.value} labels={controller.valueLabels.value} />
+      {surfaceView && (
+        <SampleValueOverlay
+          {...overlayRaster(surfaceView.raster)}
+          labels={controller.valueLabels.value.get(surface) ?? []}
+        />
       )}
-      {surface === 'primary' && view && (
+      {view && (
         <ProbeGeometryOverlay
           probes={controller.workspace.value.probes}
           lineStart={lineStart.value}
           view={view}
         />
       )}
-      {surface === 'primary' && orbitPaths && view && <OrbitPathOverlay paths={orbitPaths} view={view} />}
-      {surface === 'primary' && markers && (
-        <SourceMarkerOverlay {...controller.raster.value} markers={markers} />
-      )}
+      {orbitPaths && view && <OrbitPathOverlay paths={orbitPaths} view={view} />}
+      {markers && view && <SourceMarkerOverlay {...overlayRaster(view.raster)} markers={markers} />}
       {currentTool === 'edit' &&
         activeMode === 'living' &&
         !replacementPending &&

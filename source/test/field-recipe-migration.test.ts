@@ -96,7 +96,7 @@ test('remaps only incoming retained-wrapper/history collisions and protects unto
   expect(nodes.has('$paint~import-2')).toBe(true);
   expect(nodes.has('$paint~import-1')).toBe(true);
   expect(nodes.has('blob~import-1')).toBe(true);
-  expect(result.workspace.modes.living.primary.output.object).toBe('$doc~import-1');
+  expect(result.workspace.modes.living.views[0].binding.output.object).toBe('$doc~import-1');
   const unchanged = migrateScalarRecipe(imported(), retained.document, retained.workspace);
   expect(unchanged.workspace.experiments.scalarAggregate).toBe('root');
   expect(index(unchanged.document).has('blob')).toBe(true);
@@ -127,7 +127,9 @@ test('retains the authored 1024 Painted payload, wrapper ids, workspace and poli
   }
   expect(incomingPaint.producer.values).not.toBe(original.producer.values);
   incomingPaint.producer.values.forEach((value, i) => expect(value).toBe([1, 0, 0, 1][i]));
-  expect(result.workspace.scalarPolicies[0]).toEqual(retained.workspace.scalarPolicies[0]);
+  expect(result.workspace.modes.painted.views[0].binding).toEqual(
+    retained.workspace.modes.painted.views[0].binding,
+  );
 });
 
 test('preserves all V1 workspace precision and maps bindings, with imported provenance and cleared stale override', () => {
@@ -170,12 +172,19 @@ test('preserves all V1 workspace precision and maps bindings, with imported prov
     analysisPresetOverride: { preset: 'contour-lab', samples: 17 },
   });
   const mode = result.workspace.modes.living,
-    policy = result.workspace.scalarPolicies.find((p) => p.output.object === 'blob')!;
+    view = mode.views[0],
+    look = view.look,
+    binding = view.binding;
+  if (binding.kind !== 'scalar') {
+    throw Error('Expected a scalar view');
+  }
+  const policy = binding.policy;
+  expect(binding.output.object).toBe('blob');
   expect(mode.provenance).toEqual({ kind: 'authored', origin: 'imported' });
-  expect(mode.look.shading).toBe('solid');
-  expect(mode.look.colorRange).toBe('fixed');
-  expect(mode.look.fixedColorBounds).toEqual(incoming.workspace.fixedColorBounds);
-  expect(mode.look.overlays).toEqual({
+  expect(look.shading).toBe('solid');
+  expect(look.colorRange).toBe('fixed');
+  expect(look.fixedColorBounds).toEqual(incoming.workspace.fixedColorBounds);
+  expect(look.overlays).toEqual({
     contour: false,
     grid: true,
     values: true,
@@ -193,13 +202,12 @@ test('preserves all V1 workspace precision and maps bindings, with imported prov
     ambiguity: 'low',
   });
   expect(result.workspace.playback).toEqual({ playing: false, speed: incoming.workspace.speed });
-  expect(result.workspace.preferredAnalysisSamples).toBe(17);
+  expect(view.samples).toBe(17);
   expect(result.workspace.analysisPresetOverride).toBeUndefined();
   expect(result.workspace.probes.point).toEqual({
-    output: incoming.document.selectedField,
+    view: view.id,
     position: [0.123456789012345, 0.9],
   });
-  expect(result.workspace.probes.point?.output.object).toBe('blob');
   expect(result.workspace.probes.recording).toBe(true);
   expect(result.workspace.probes.point?.position).not.toBe(incoming.workspace.probes!.point);
   const decoded = decodeFieldRecipe(encodeFieldRecipe(result.document, result.workspace));
@@ -273,15 +281,13 @@ test('imports an organization-only V1 root with a remapped selected leaf and unt
     remappedSelected = nodes.get('$paint~import-1'),
     remappedMotion = nodes.get('motion-record~import-1');
   expect(result.workspace.experiments.scalarAggregate).toBeNull();
-  expect(result.workspace.modes.living.primary).toEqual({
+  expect(result.workspace.modes.living.views[0].binding).toMatchObject({
     kind: 'scalar',
     output: { object: '$paint~import-1', kind: 'scalar', output: 'value' },
-  });
-  expect(
-    result.workspace.scalarPolicies.find((policy) => policy.output.object === '$paint~import-1'),
-  ).toMatchObject({
-    threshold: 0.345678901234567,
-    bounds: { min: -1.23456789012345, max: 2.34567890123456 },
+    policy: {
+      threshold: 0.345678901234567,
+      bounds: { min: -1.23456789012345, max: 2.34567890123456 },
+    },
   });
   expect(remappedSelected).toMatchObject({
     motionKey: '$paint',
@@ -319,9 +325,9 @@ test('absent new workspace settings use canonical defaults, independent of previ
   expect(result.workspace.camera).toEqual({ x: 0.5, y: 0.5, zoom: 1 });
   expect(result.workspace.tool).toBe('pan');
   expect(result.workspace.keepCurrentLook).toBe(false);
-  expect(result.workspace.modes.living).toMatchObject({
-    comparison: null,
-    inspectedCell: null,
+  expect(result.workspace.modes.living.views).toHaveLength(1);
+  expect(result.workspace.modes.living.inspectedCell).toBeNull();
+  expect(result.workspace.modes.living.views[0]).toMatchObject({
     look: {
       colorRange: 'fixed',
       cyclicIntensity: 'validity',
@@ -334,10 +340,8 @@ test('absent new workspace settings use canonical defaults, independent of previ
       overlays: { grid: false, values: false },
     },
   });
-  expect(result.workspace.scalarPolicies.at(-1)).toMatchObject({
-    autoRule: 'otsu',
-    autoFraction: 0.5,
-    rangeMode: 'auto',
+  expect(result.workspace.modes.living.views[0].binding).toMatchObject({
+    policy: { autoRule: 'otsu', autoFraction: 0.5, rangeMode: 'auto' },
   });
   expect(result.workspace.probes).toEqual({ point: null, line: null, recording: false });
 });
@@ -475,10 +479,9 @@ test('remaps child-output selection keys and all selected/probe/policy reference
   expect(scalar?.kind === 'group' && scalar.aggregate?.childOutputs).toEqual({
     '$paint~import-1': { kind: 'scalar', output: 'value' },
   });
-  expect(result.workspace.modes.living.primary.output.object).toBe('$paint~import-1');
-  expect(result.workspace.scalarPolicies.at(-1)?.output.object).toBe('$paint~import-1');
-  expect(result.workspace.probes.point?.output.object).toBe('$paint~import-1');
-  expect(result.workspace.probes.line?.output.object).toBe('$paint~import-1');
+  expect(result.workspace.modes.living.views[0].binding.output.object).toBe('$paint~import-1');
+  expect(result.workspace.probes.point?.view).toBe(result.workspace.modes.living.views[0].id);
+  expect(result.workspace.probes.line?.view).toBe(result.workspace.modes.living.views[0].id);
   expect(index(result.document).get('$paint~import-1')).toMatchObject({
     motionKey: 'prior-identity',
     gain: leaf.gain,

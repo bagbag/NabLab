@@ -15,6 +15,8 @@ export type FieldProbeProfile = Readonly<{
 }>;
 export type FieldProbePanelProps = Readonly<{
   probes: ProbeWorkspace;
+  /** What a probe's view shows now: probes read their view's output. */
+  outputOf: (view: number) => FieldRef | undefined;
   pointReading: ScalarObservation | null;
   lineReading: FieldProbeProfile | null;
   pointHistory: readonly ScalarObservation[];
@@ -208,8 +210,10 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
   const { probes, pointReading, lineReading, pointHistory, currentGeneration } = props;
   const point = probes.point,
     line = probes.line,
-    pointProjection = point ? projectionInfo(point.output) : null,
-    lineProjection = line ? projectionInfo(line.output) : null,
+    pointOutput = point && props.outputOf(point.view),
+    lineOutput = line && props.outputOf(line.view),
+    pointProjection = pointOutput ? projectionInfo(pointOutput) : null,
+    lineProjection = lineOutput ? projectionInfo(lineOutput) : null,
     hasSupportedProbe = !!((pointProjection?.supported ?? false) || (lineProjection?.supported ?? false));
   return (
     <section class='field-probe-panel' aria-label='Scalar probes'>

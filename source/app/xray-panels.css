@@ -42,3 +42,55 @@
   font-size: 0.72rem;
   color: #7c8aa3;
 }
+
+.xray-contributions {
+  margin-bottom: 0.6rem;
+}
+
+.xray-contributions > h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.82rem;
+  color: #aab8ca;
+}
+
+.xray-contributions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xray-contributions li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: #aab8ca;
+}
+
+.xray-contributions li > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xray-contributions li.is-marked {
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.xray-contribution-swatch {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+}
+
+.xray-contributions-note {
+  font-size: 0.72rem;
+  color: #7c8aa3;
+}
+
+.xray-contributions li.is-total {
+  border-top: 1px solid #2a3547;
+  color: #f8fafc;
+}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vite-plus/test';
 
-import { createLook, lookPresets, paletteDefaultBounds, ribbonLook } from '../looks.ts';
+import { copyLook, createLook, lookPresets, paletteDefaultBounds, ribbonLook } from '../looks.ts';
 import { createScene } from '../scenes.ts';
 
 test('looks configure appearance without changing scene sources or threshold policy', () => {
@@ -63,6 +63,13 @@ test('absent ribbon settings keep today: true speed and no swirl on flows, even 
   assert.equal(ribbonLook(recommended, { object: 'leaf', kind: 'scalar', output: 'value' }).swirl, 90);
   assert.equal(recommended.ribbonColoring, 'speed');
 });
+test('fall keeps its strength and the scene time on a slope, and a Flow, with no slope, follows truly', () => {
+  const look = { ...createLook('art-flow'), ribbonFollow: 'fall', ribbonSpeed: 2 },
+    slope = ribbonLook(look, { object: 'leaf', kind: 'scalar', output: 'value' }),
+    flow = ribbonLook(look, { object: 'flow', kind: 'vector', output: 'velocity' });
+  assert.deepEqual([slope.follow, slope.strength, slope.speed], ['fall', 1, 1]);
+  assert.deepEqual([flow.follow, flow.speed], ['true', 2]);
+});
 test('plain looks set no ribbon swirl, so ribbons follow the field; Art looks keep the default turn', () => {
   for (const preset of lookPresets.filter((item) => item.id !== 'recommended')) {
     assert.equal(createLook(preset.id).ribbonSwirl, preset.group === 'Art' ? undefined : 0, preset.id);
@@ -81,4 +88,10 @@ test('Art looks add effects, and every other look stays plain', () => {
       assert.equal(look[key], undefined, `${preset.id} ${key}`);
     }
   }
+});
+test('Fade unresolved travels with the Look: old Looks leave it out, which means on, and off survives a copy', () => {
+  const look = createLook('color-field');
+  assert.equal('fadeUnresolved' in look, false);
+  assert.equal(copyLook({ ...look, fadeUnresolved: false }).fadeUnresolved, false);
+  assert.equal(copyLook(look).fadeUnresolved, undefined);
 });

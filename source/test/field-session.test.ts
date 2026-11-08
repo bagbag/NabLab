@@ -2,8 +2,10 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import { nativeWaveInfluenceIds } from '../fields/native-influence';
+import { DEFAULT_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
+import { defaultViewBinding, withViewLookChanges, withViewSamples } from '../model/field-workspace';
 import { FieldSession } from '../runtime/field-session';
 import { advanceSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
 import { customSupervisors, presentationCanvas } from './fixtures/session-host';
@@ -135,7 +137,7 @@ async function setup(recipe = initialMainRecipe()) {
   await session.ready;
   const initial = {
     ...recipe,
-    workspace: { ...recipe.workspace, preferredAnalysisSamples: 17 },
+    workspace: withViewSamples(recipe.workspace, [0], 17),
   };
   const loaded = await session.replace(initial.document, initial.workspace, false);
   await session.draw();
@@ -190,7 +192,7 @@ test('a command arriving during asynchronous drawing is retained and runs once',
   render.gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  session.resizeView('primary', { cssWidth: 200, cssHeight: 200, width: 200, height: 200 });
+  session.resizeView(0, { cssWidth: 200, cssHeight: 200, width: 200, height: 200 });
   const drawing = session.draw();
   const advancing = session.advance(1 / 60);
   let settled = false;
@@ -388,7 +390,7 @@ test('a display media-query change draws a paused scene once, and dispose remove
   }
 });
 
-test('comparison attachment waits for the frame being drawn rather than rejecting the canvas', async () => {
+test('second view attachment waits for the frame being drawn rather than rejecting the canvas', async () => {
   const { session } = await setup();
   await session.advance(1 / 60);
   let release!: () => void;
@@ -396,7 +398,7 @@ test('comparison attachment waits for the frame being drawn rather than rejectin
     release = resolve;
   });
   const advancing = session.draw();
-  const attaching = session.attachView('comparison', presentationCanvas());
+  const attaching = session.attachView(1, presentationCanvas());
   let attached = false;
   void attaching.then(() => (attached = true));
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -416,7 +418,12 @@ test('HDR in a browser without a float16 canvas keeps the 8-bit views and report
   });
   sessions.push(session);
   await session.ready;
-  session.setDisplay({ hdr: true, headroom: 2 });
+  session.setDisplay({
+    hdr: true,
+    headroom: 2,
+    analysisCells: DEFAULT_ANALYSIS_CELL_BUDGET,
+    supersampling: 1,
+  });
   await session.draw();
   const sdr = { format: 'rgba8unorm', colorSpace: 'srgb', toneMapping: 'standard' };
   expect(events).toEqual([
@@ -429,16 +436,7 @@ test('HDR in a browser without a float16 canvas keeps the 8-bit views and report
 test('a failed Source colors draw is a draw error on the accepted workspace, not a rejection', async () => {
   const initial = await setup();
   render.failMix = true;
-  const workspace = {
-    ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...initial.workspace.modes.living,
-        look: { ...initial.workspace.modes.living.look, shading: 'mix' as const },
-      },
-    },
-  };
+  const workspace = withViewLookChanges(initial.workspace, [0], { shading: 'mix' });
   const failed = await initial.session.setWorkspace(workspace);
   expect(failed.generation).toEqual(initial.generation);
   expect((await initial.session.draw())?.drawErrors).toEqual([
@@ -477,19 +475,20 @@ test('every scalar Look routes through art with the parameter loan', async () =>
   };
   visit(findObject(initial.document.root, initial.workspace.experiments.living));
   const living = initial.workspace.modes.living;
-  const primary = {
-    kind: 'scalar' as const,
-    output: { object: fields[0].id, kind: 'scalar' as const, output: 'value' as const },
-  };
+  const binding = defaultViewBinding({ object: fields[0].id, kind: 'scalar', output: 'value' });
   for (const shading of ['heatmap', 'solid', 'shadingNone', 'direction'] as const) {
     render.stages.length = 0;
-    const workspace = {
-      ...initial.workspace,
-      modes: {
-        ...initial.workspace.modes,
-        living: { ...living, primary, look: { ...living.look, shading } },
+    const workspace = withViewLookChanges(
+      {
+        ...initial.workspace,
+        modes: {
+          ...initial.workspace.modes,
+          living: { ...living, views: [{ ...living.views[0], binding }] },
+        },
       },
-    };
+      [0],
+      { shading },
+    );
     await initial.session.setWorkspace(workspace);
     await initial.session.draw();
     expect(render.stages.length).toBeGreaterThan(0);
@@ -508,6 +507,43 @@ test.each(['field-vortex', 'orbital-superposition'])('%s routes its view through
   }
 });
 
+test('a Living view request carries the enabled sources for ribbons, and a Painted one none', async () => {
+  const initial = await setup(initialMainRecipe('charge-dance', 17));
+  const enabled: string[] = [];
+  const visit = (node: FieldObjectDefinition) => {
+    if (node.kind === 'group') {
+      node.children.forEach(visit);
+    } else if (node.enabled) {
+      enabled.push(node.id);
+    }
+  };
+  visit(findObject(initial.document.root, initial.workspace.experiments.living));
+  expect(enabled.length).toBeGreaterThan(1);
+  render.stages.length = 0;
+  await initial.session.setWorkspace({
+    ...initial.workspace,
+    modes: { ...initial.workspace.modes },
+  });
+  await initial.session.draw();
+  expect(render.stages.length).toBeGreaterThan(0);
+  for (const { request } of render.stages) {
+    expect(request.sources).toHaveLength(enabled.length);
+    for (const position of request.sources) {
+      expect(position.every(Number.isFinite)).toBe(true);
+    }
+  }
+  render.stages.length = 0;
+  await initial.session.setWorkspace({
+    ...initial.workspace,
+    experiments: { ...initial.workspace.experiments, active: 'painted' },
+  });
+  await initial.session.draw();
+  expect(render.stages.length).toBeGreaterThan(0);
+  for (const { request } of render.stages) {
+    expect(request.sources).toBeUndefined();
+  }
+});
+
 test('Source colors draws both views with the field parameter and input loans', async () => {
   const initial = await setup();
   const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
@@ -523,30 +559,27 @@ test('Source colors draws both views with the field parameter and input loans', 
   if (!primarySource || !comparisonSource) {
     throw Error('Source-color fixture needs two scalar sources');
   }
-  await initial.session.attachView('comparison', presentationCanvas());
+  await initial.session.attachView(1, presentationCanvas());
   expect(render.viewsCreated).toBe(2);
   // Attaching queues a redraw ahead of this barrier; let it finish before counting renders.
   await initial.session.setWorkspace(initial.workspace);
   render.stages.length = 0;
   render.events.length = 0;
 
-  const primary = {
-      kind: 'scalar' as const,
-      output: { object: primarySource.id, kind: 'scalar' as const, output: 'value' as const },
-    },
-    comparison = {
-      kind: 'scalar' as const,
-      output: { object: comparisonSource.id, kind: 'scalar' as const, output: 'value' as const },
-    },
+  const primary = defaultViewBinding({ object: primarySource.id, kind: 'scalar', output: 'value' }),
+    comparison = defaultViewBinding({ object: comparisonSource.id, kind: 'scalar', output: 'value' }),
+    living = initial.workspace.modes.living,
+    mix = { ...living.views[0].look, shading: 'mix' as const },
     workspace = {
       ...initial.workspace,
       modes: {
         ...initial.workspace.modes,
         living: {
-          ...initial.workspace.modes.living,
-          primary,
-          comparison,
-          look: { ...initial.workspace.modes.living.look, shading: 'mix' as const },
+          ...living,
+          views: [
+            { ...living.views[0], binding: primary, look: mix },
+            { ...living.views[0], id: 1, binding: comparison, look: mix },
+          ],
         },
       },
     };
@@ -578,11 +611,9 @@ test('Source colors draws both views with the field parameter and input loans', 
 
   render.stages.length = 0;
   render.events.length = 0;
-  const recoloredLook = { ...workspace.modes.living.look, mixMode: 'screen' as const };
-  const accepted = await initial.session.setWorkspace({
-    ...workspace,
-    modes: { ...workspace.modes, living: { ...workspace.modes.living, look: recoloredLook } },
-  });
+  const accepted = await initial.session.setWorkspace(
+    withViewLookChanges(workspace, [0, 1], { mixMode: 'screen' }),
+  );
   expect(accepted.generation).toEqual(initial.generation);
   expect(
     accepted.outputs.map(({ descriptor, appearanceAvailability }) => [
@@ -600,16 +631,9 @@ test('Source colors draws both views with the field parameter and input loans', 
 
   render.stages.length = 0;
   render.events.length = 0;
-  const phase = await initial.session.setWorkspace({
-    ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        look: { ...workspace.modes.living.look, shading: 'phase' as const },
-      },
-    },
-  });
+  const phase = await initial.session.setWorkspace(
+    withViewLookChanges(workspace, [0, 1], { shading: 'phase' }),
+  );
   expect(phase.generation).toEqual(initial.generation);
   expect((await initial.session.draw())?.drawErrors).toEqual([]);
   expect(render.events).not.toContain('field-evaluate');
@@ -624,16 +648,7 @@ test('Source colors draws both views with the field parameter and input loans', 
 
 test('phase analytic payload maps selected native wave leaves and ancestor gain words', async () => {
   const initial = await setup(initialMainRecipe('standing-waves')),
-    workspace = {
-      ...initial.workspace,
-      modes: {
-        ...initial.workspace.modes,
-        living: {
-          ...initial.workspace.modes.living,
-          look: { ...initial.workspace.modes.living.look, shading: 'phase' as const },
-        },
-      },
-    };
+    workspace = withViewLookChanges(initial.workspace, [0], { shading: 'phase' });
   const response = await initial.session.setWorkspace(workspace);
   await initial.session.draw();
   expect(response.outputs[0].appearanceAvailability).toEqual({ sourceColors: null, wavePhase: null });
@@ -682,10 +697,12 @@ test('appearance availability gives explicit projected complex rejection reasons
       ...initial.workspace.modes,
       living: {
         ...initial.workspace.modes.living,
-        primary: {
-          kind: 'scalar' as const,
-          output: { object: aggregate, kind: 'scalar' as const, output: 'value' as const },
-        },
+        views: [
+          {
+            ...initial.workspace.modes.living.views[0],
+            binding: defaultViewBinding({ object: aggregate, kind: 'scalar', output: 'value' }),
+          },
+        ],
       },
     },
   };
@@ -756,7 +773,7 @@ test('context loss rejects pending work and retires the custom supervisor', asyn
   const session = new FieldSession(presentationCanvas(), { onEvent: (event) => events.push(event.kind) });
   sessions.push(session);
   await session.ready;
-  await session.replace(recipe.document, { ...recipe.workspace, preferredAnalysisSamples: 17 }, false);
+  await session.replace(recipe.document, withViewSamples(recipe.workspace, [0], 17), false);
   const supervisor = customSupervisors.at(-1)!;
   await session.advance(1 / 60);
   render.gate = new Promise<void>(() => undefined);

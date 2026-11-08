@@ -1,6 +1,6 @@
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
-import type { MainWorkspace } from '../model/field-workspace';
+import { activeView, viewGridKey, type MainWorkspace } from '../model/field-workspace';
 import {
   appendScalarObservation,
   scalarLinePoints,
@@ -13,6 +13,8 @@ import type { FieldSessionObservation, FieldSessionOutput } from '../runtime/fie
 
 export type FieldProbeRequest = Readonly<{
   id: string;
+  /** The view the probes were placed on; `output` is what it shows, read on its grid. */
+  view: number;
   output: FieldRef<ScalarSelection>;
   latticeId: number;
   generation: FieldGeneration;
@@ -28,7 +30,9 @@ export type FieldProbeGather = Readonly<{
 }>;
 export type FieldProbePlanInput = Readonly<{
   probes: MainWorkspace['probes'];
-  outputs: readonly Pick<FieldSessionOutput, 'descriptor'>[];
+  /** What each view shows and the grid it reads it on. */
+  viewOutput: (view: number) => Readonly<{ output: FieldRef; grid: string }> | undefined;
+  outputs: readonly Pick<FieldSessionOutput, 'descriptor' | 'grid'>[];
   generation: FieldGeneration;
   time: number;
   pointHistory?: readonly ScalarObservation[];
@@ -53,6 +57,7 @@ export type FieldProbePlan = Readonly<{
 
 type ProbeRole = 'point' | 'line';
 type MutableRequest = {
+  view: number;
   output: FieldRef<ScalarSelection>;
   latticeId: number;
   generation: FieldGeneration;
@@ -63,6 +68,8 @@ type MutableRequest = {
 };
 type RoleIntent = Readonly<{
   role: ProbeRole;
+  view: number;
+  grid: string;
   output: FieldRef;
   points: readonly ProbePoint[];
 }>;
@@ -81,6 +88,7 @@ function pointKey(point: ProbePoint): string {
 
 function requestId(request: Omit<FieldProbeRequest, 'id'>): string {
   return JSON.stringify([
+    request.view,
     fieldRefKey(request.output),
     request.latticeId,
     generationKey(request.generation),
@@ -102,32 +110,68 @@ function valueOf(sample: FieldGpuSample): number | null {
     : null;
 }
 
+/** What an active view shows, the grid it reads it on, and that output as committed there (if it is). */
+export function publishedViewOutput(
+  workspace: MainWorkspace,
+  outputs: readonly Pick<FieldSessionOutput, 'descriptor' | 'grid'>[] | undefined,
+  id: number,
+) {
+  const view = activeView(workspace, id);
+  if (!view) {
+    return undefined;
+  }
+  const grid = viewGridKey(workspace, view),
+    output = view.binding.output,
+    descriptor = outputs?.find(
+      (item) => item.grid === grid && fieldRefKey(item.descriptor.ref) === fieldRefKey(output),
+    )?.descriptor;
+  return { view, output, grid, descriptor };
+}
+
 /** Builds bounded world-coordinate gathers from committed output descriptors. */
 export function planFieldProbes(input: FieldProbePlanInput): FieldProbePlan {
-  const { probes, outputs, generation, time } = input;
+  const { probes, outputs, generation, time, viewOutput } = input;
   if (!Number.isFinite(time)) {
     throw Error('Probe capture time must be finite');
   }
 
   const intents: RoleIntent[] = [];
-  if (probes.point) {
-    validateProbePoint(probes.point.position);
-    intents.push({ role: 'point', output: probes.point.output, points: [probes.point.position] });
-  }
-  if (probes.line) {
-    validateProbePoint(probes.line.start);
-    validateProbePoint(probes.line.end);
-    intents.push({
-      role: 'line',
-      output: probes.line.output,
-      points: scalarLinePoints(probes.line.start, probes.line.end),
-    });
-  }
-
   const unavailable: {
     probe: ProbeRole;
     reason: 'unsupported-output' | 'missing-output' | 'ambiguous-output';
   }[] = [];
+  if (probes.point) {
+    validateProbePoint(probes.point.position);
+    const shown = viewOutput(probes.point.view);
+    if (shown) {
+      intents.push({
+        role: 'point',
+        view: probes.point.view,
+        output: shown.output,
+        grid: shown.grid,
+        points: [probes.point.position],
+      });
+    } else {
+      unavailable.push({ probe: 'point', reason: 'missing-output' });
+    }
+  }
+  if (probes.line) {
+    validateProbePoint(probes.line.start);
+    validateProbePoint(probes.line.end);
+    const shown = viewOutput(probes.line.view);
+    if (shown) {
+      intents.push({
+        role: 'line',
+        view: probes.line.view,
+        output: shown.output,
+        grid: shown.grid,
+        points: scalarLinePoints(probes.line.start, probes.line.end),
+      });
+    } else {
+      unavailable.push({ probe: 'line', reason: 'missing-output' });
+    }
+  }
+
   const groups = new Map<string, MutableRequest>();
   const issue = (intent: RoleIntent, reason: (typeof unavailable)[number]['reason']) => {
     unavailable.push({ probe: intent.role, reason });
@@ -138,8 +182,10 @@ export function planFieldProbes(input: FieldProbePlanInput): FieldProbePlan {
       issue(intent, 'unsupported-output');
       continue;
     }
-    const key = fieldRefKey(intent.output);
-    const matches = outputs.filter((item) => fieldRefKey(item.descriptor.ref) === key);
+    const key = `${intent.view}|${fieldRefKey(intent.output)}`;
+    const matches = outputs.filter(
+      (item) => item.grid === intent.grid && fieldRefKey(item.descriptor.ref) === fieldRefKey(intent.output),
+    );
     if (!matches.length) {
       issue(intent, 'missing-output');
       continue;
@@ -150,6 +196,7 @@ export function planFieldProbes(input: FieldProbePlanInput): FieldProbePlan {
     }
     const descriptor = matches[0].descriptor;
     const group = groups.get(key) ?? {
+      view: intent.view,
       output: intent.output,
       latticeId: descriptor.lattice.id,
       generation: { ...generation },

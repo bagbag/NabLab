@@ -53,7 +53,7 @@ test('actual native view render publishes its own finite surface-stamped GPU spa
   context.profiling.setStamp(stamp);
 
   const request: FieldViewRequest = {
-    surface: 'primary',
+    surface: 0,
     output: field.ref,
     analyticDisplay: field.analyticDisplay,
     look: createLook('color-field', createScene('droplets', 1)),
@@ -70,8 +70,8 @@ test('actual native view render publishes its own finite surface-stamped GPU spa
   expect(sample.status).toBe(sample.droppedPasses === 0 ? 'complete' : 'partial');
   expect(sample.spans.length + sample.droppedPasses).toBe(2);
   const labels = sample.spans.map((span) => span.label);
-  expect(labels).toContain('view.render.primary');
-  expect(labels.every((label) => ['view.render.primary', 'view.compose.primary'].includes(label))).toBe(true);
+  expect(labels).toContain('view.render.0');
+  expect(labels.every((label) => ['view.render.0', 'view.compose.0'].includes(label))).toBe(true);
   for (const span of sample.spans) {
     expect(Number.isFinite(span.milliseconds)).toBe(true);
     expect(span.milliseconds).toBeGreaterThanOrEqual(0);

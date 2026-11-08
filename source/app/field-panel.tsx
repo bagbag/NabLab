@@ -1,15 +1,26 @@
 import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-threshold';
 import { sourceFormulas, type CombineMethod } from '../field';
-import { requestedAnalysisSamples, type ScalarOutputPolicy } from '../model/field-workspace';
+import { viewSamples, type ScalarPolicy } from '../model/field-workspace';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
 import { panelModel, sameOutput, type FieldLookPanelProps } from './main-controls';
 
 /** Field tab: the analysis grid, the combined output and the rest of the threshold policy. */
 export function FieldPanel(props: FieldLookPanelProps) {
-  const { workspace: w, onIntent: emit, outputs, rangeAvailability, aggregate, paintDataSamples } = props;
+  const {
+    workspace: w,
+    onIntent: emit,
+    outputs,
+    rangeAvailability,
+    aggregate,
+    paintDataSamples,
+    drawnSamples,
+  } = props;
   const m = panelModel(props);
-  const { mode, view, policy, effectivePolicy, busy } = m;
+  const { mode, view, policy, effectivePolicy, busy, targets: views } = m;
+  const scalarOutput = m.scalarShown?.binding.output;
   const scalarAggregate = w.experiments.scalarAggregate;
+  const asked = viewSamples(w, m.shown),
+    drawn = drawnSamples?.get(m.shown.id);
   const selectedOutput = outputs.findIndex((choice) => sameOutput(choice.output, view.output));
   return (
     <section class='main-controls mc-panel' aria-label='Field settings' key={`field:${m.draftContext}`}>
@@ -19,12 +30,13 @@ export function FieldPanel(props: FieldLookPanelProps) {
         <div class='mc-field-row'>
           <Numeric
             label='Grid density'
-            value={w.preferredAnalysisSamples}
+            value={m.shown.samples}
             min={2}
             max={1024}
             integer
             disabled={busy}
-            change={(samples) => emit({ kind: 'analysis-samples', samples })}
+            change={(samples) => emit({ kind: 'analysis-samples', views, samples })}
+            note={drawn !== undefined && drawn < asked ? `(drawn at ${drawn})` : undefined}
           />
           {mode === 'living' &&
             aggregate &&
@@ -49,7 +61,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
             (index) => {
               const choice = outputs[Number(index)];
               if (choice) {
-                emit({ kind: 'select-output', output: choice.output });
+                emit({ kind: 'select-output', views, output: choice.output });
               }
             },
             [
@@ -74,7 +86,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
         </div>,
         w.analysisPresetOverride && (
           <small>
-            {`Scene analysis override: ${requestedAnalysisSamples(w)}. Editing Grid density clears it.`}
+            {`Scene analysis override: ${w.analysisPresetOverride.samples}. Editing Grid density clears it for every view.`}
           </small>
         ),
         selectedOutput >= 0 && outputs[selectedOutput].unavailableReason && (
@@ -101,7 +113,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
               {select(
                 'Threshold range',
                 policy.rangeMode,
-                (rangeMode) => m.changePolicy({ rangeMode: rangeMode as ScalarOutputPolicy['rangeMode'] }),
+                (rangeMode) => m.changePolicy({ rangeMode: rangeMode as ScalarPolicy['rangeMode'] }),
                 (
                   [
                     ['auto', 'Auto · useful range'],
@@ -110,16 +122,16 @@ export function FieldPanel(props: FieldLookPanelProps) {
                     ['stress', 'Stress estimate'],
                     ['manual', 'Manual'],
                   ] as const
-                ).map(([id, name]) => option(id, name, rangeAvailability(id, policy.output))),
+                ).map(([id, name]) => option(id, name, rangeAvailability(id, scalarOutput!))),
                 busy,
               )}
-              {rangeAvailability(policy.rangeMode, policy.output) && (
-                <small role='status'>{rangeAvailability(policy.rangeMode, policy.output)}</small>
+              {rangeAvailability(policy.rangeMode, scalarOutput!) && (
+                <small role='status'>{rangeAvailability(policy.rangeMode, scalarOutput!)}</small>
               )}
               {select(
                 'Auto rule',
                 policy.autoRule,
-                (autoRule) => m.changePolicy({ autoRule: autoRule as ScalarOutputPolicy['autoRule'] }),
+                (autoRule) => m.changePolicy({ autoRule: autoRule as ScalarPolicy['autoRule'] }),
                 ['otsu', 'relative', 'zero'].map((rule) => option(rule, rule)),
                 busy,
               )}
@@ -161,29 +173,26 @@ export function FieldPanel(props: FieldLookPanelProps) {
                 label='Threshold bounds'
                 value={effectivePolicy!.bounds}
                 disabled={busy}
-                change={(bounds) => emit({ kind: 'scalar-bounds', output: policy.output, bounds })}
+                change={(bounds) => emit({ kind: 'scalar-bounds', views, bounds })}
               />
               <div class='mc-buttons'>
-                {button(
-                  'Fit current range',
-                  () => emit({ kind: 'fit-threshold', output: policy.output }),
-                  busy,
-                )}
+                {button('Fit current range', () => emit({ kind: 'fit-threshold', views }), busy)}
                 {(policy.rangeMode === 'estimated' || policy.rangeMode === 'stress') &&
                   button(
                     'Re-estimate range',
-                    () => emit({ kind: 'estimate-range', output: policy.output }),
-                    busy || !!rangeAvailability(policy.rangeMode, policy.output),
+                    () => emit({ kind: 'estimate-range', views }),
+                    busy || !!rangeAvailability(policy.rangeMode, scalarOutput!),
                   )}
               </div>
               {select(
                 'Ambiguous cells (Marching squares only)',
                 policy.ambiguity,
-                (ambiguity) => m.changePolicy({ ambiguity: ambiguity as ScalarOutputPolicy['ambiguity'] }),
+                (ambiguity) => m.changePolicy({ ambiguity: ambiguity as ScalarPolicy['ambiguity'] }),
                 [
                   option('center', 'Center value'),
                   option('high', 'Connect high corners'),
                   option('low', 'Connect low corners'),
+                  option('decider', 'Asymptotic decider'),
                 ],
                 busy,
               )}

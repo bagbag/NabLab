@@ -1,6 +1,7 @@
 import { bind, createBindGroupLayout, type Buffer as VgpuBuffer, type BufferUsageName } from 'vgpu/core';
 
 import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colors';
+import { supersamplings, type Supersampling } from '../display';
 import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
 import querySamplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
@@ -16,18 +17,15 @@ import {
   copyLook,
   levelDefaults,
   levelStyles,
+  offsetRingLook,
   particlesApply,
   reliefApplies,
   ribbonLook,
   type FlowAppearance,
   type LookSettings,
 } from '../looks';
-import { validateFieldRef, type FieldRef } from '../model/field-output';
-import {
-  validateWorkspaceLook,
-  type ArtContourMode,
-  type ScalarOutputPolicy,
-} from '../model/field-workspace';
+import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
+import { validateWorkspaceLook, type ArtContourMode, type ScalarPolicy } from '../model/field-workspace';
 import {
   createViewTransform,
   packViewTransform,
@@ -48,7 +46,12 @@ import { createFieldParticles, type FieldParticleInspection, type FieldParticles
 import type { FieldSelectionShape } from './field-plan';
 import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
-import type { FieldDisplayWavePhaseDiagnostics, FieldDisplayWgslPreparation } from './field-wgsl';
+import {
+  nativeWaveSwing,
+  type FieldDisplayWavePhaseDiagnostics,
+  type FieldDisplayWgslPreparation,
+} from './field-wgsl';
+import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
@@ -58,6 +61,8 @@ export type FieldAnalyticDisplay = Readonly<{
   preparation: FieldDisplayWgslPreparation;
   parameters: GPUBuffer;
   inputs?: GPUBuffer;
+  /** The session's published grid values, which `grid-sample` reads. */
+  gridOutputs?: GPUBuffer;
   sources: readonly Readonly<{ id: string; color?: string }>[];
   wavePhaseDiagnostics?: FieldDisplayWavePhaseDiagnostics;
 }>;
@@ -71,7 +76,7 @@ export type FieldViewRequest = Readonly<{
   /** X-ray: draw the real marching squares threshold line too, whatever the contour mode or Look. */
   xray?: true;
   look: LookSettings;
-  scalarPolicy?: Pick<ScalarOutputPolicy, 'output' | 'threshold' | 'bounds' | 'ambiguity'>;
+  scalarPolicy?: Pick<ScalarPolicy, 'threshold' | 'bounds' | 'ambiguity'> & { output: FieldRef };
   /** Resolved by the existing policy/summary owner, independently of threshold bounds. */
   colorBounds: Readonly<{ min: number; max: number }>;
   phaseDensityBounds?: readonly [number, number];
@@ -81,8 +86,12 @@ export type FieldViewRequest = Readonly<{
   dither?: boolean;
   /** HDR canvas only: how far over SDR white color may go, as a multiple of white. */
   headroom?: number;
+  /** Art samples per pixel along each axis, this browser's display setting. Absent means 1. */
+  supersampling?: Supersampling;
   /** Scene time of this frame, which paces particles. Absent means they do not advance. */
   simulationTime?: number;
+  /** World positions of the scene's enabled sources, which the Sources ribbon start uses. Absent means none. */
+  sources?: readonly (readonly [number, number])[];
   /** Optional flow presentation. */
   flow?: Readonly<{ appearance: FlowAppearance }>;
   camera: ViewCamera;
@@ -250,7 +259,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       throw Error('View scalar policy must reference the same root object');
     }
     paletteValidateRange(policy.bounds.min, policy.bounds.max);
-    if (!['center', 'high', 'low'].includes(policy.ambiguity) || !Number.isFinite(policy.threshold)) {
+    if (!ambiguityRules.includes(policy.ambiguity) || !Number.isFinite(policy.threshold)) {
       throw Error('Invalid scalar view threshold policy');
     }
     if (
@@ -261,7 +270,12 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     }
   }
   const numericNeeded =
-    look.shading === 'solid' || look.gradient || look.levels || look.overlays.contour || look.overlays.points;
+    look.shading === 'solid' ||
+    look.gradient ||
+    look.levels ||
+    look.overlays.contour ||
+    look.overlays.points ||
+    look.overlays.criticalPoints === true;
   if (numericNeeded && (!policy || !numericOutput)) {
     throw Error('Numeric overlays/fill require a matching committed scalar policy');
   }
@@ -324,6 +338,10 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   f[10] = root.kind;
   const marchingSquares = request.contourMode === 'marching-squares',
     fieldLine = look.overlays.contour && !marchingSquares;
+  const supersampling = request.supersampling ?? 1;
+  if (!supersamplings.includes(supersampling)) {
+    throw Error('Supersampling must be 1, 2 or 4 samples per axis');
+  }
   const bits =
     (look.overlays.grid ? 1 : 0) |
     (look.overlays.points ? 2 : 0) |
@@ -333,7 +351,10 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     ((look.levelSpacing ?? levelDefaults.spacing) === 'log' ? 32 : 0) |
     (levelStyles.findIndex((style) => style.id === (look.levelStyle ?? levelDefaults.style)) << 6) |
     (look.shading === 'mix' ? sourceColorMixModes.indexOf(look.mixMode) << 8 : 0) |
-    (marchingSquares ? 2048 : 0);
+    (marchingSquares ? 2048 : 0) |
+    (look.fadeUnresolved !== false ? 4096 : 0) |
+    (Math.log2(supersampling) << 13) |
+    (look.overlays.criticalPoints === true ? 32768 : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
   const k = 10 ** (2 * look.colorBoost) - 1;
   f.set([min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))], 16);
@@ -350,7 +371,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     [
       densityMin,
       densityMax,
-      policy ? ['center', 'high', 'low'].indexOf(policy.ambiguity) : 0,
+      policy ? ambiguityRules.indexOf(policy.ambiguity) : 0,
       look.cyclicIntensity === 'magnitude' ? 1 : 0,
     ],
     24,
@@ -429,6 +450,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     numericSampling: sampleConfig(numericRef),
     // Field contours are drawn by art itself, across the whole window.
     contour: (look.overlays.contour && marchingSquares) || (request.xray === true && policy !== undefined),
+    // Rings measure from the contour pass's segments in either contour mode, so they need its threshold.
+    rings: policy ? offsetRingLook(look) : undefined,
     mode,
     look,
     flow,
@@ -448,23 +471,26 @@ export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWg
 // Source colors and Wave phase read the leaves anyway, so the center value comes from the same evaluation.
 const artValueWgsl = /* wgsl */ `
 fn art_value(pixel:vec2<f32>)->ArtValue {
- let v=fp_art(v_world(pixel)); return ArtValue(v.components,v.valid!=0u);
+ let v=fp_art(v_world(pixel)); return ArtValue(v.components,v.valid!=0u,v.margin);
 }`;
 const artScalarWgsl = /* wgsl */ `
 ${artValueWgsl}
-fn art_center(pixel:vec2<f32>)->ArtCenter { return ArtCenter(art_value(pixel),view.background); }`;
+fn art_center(pixel:vec2<f32>)->ArtCenter {
+ let v=art_value(pixel); var mean=v.components.x;
+ if(fp_artFilters && art_filters()) { mean=fp_art_filtered(v_world(pixel)).components.x; }
+ return ArtCenter(v,view.background,mean);
+}`;
 // Vector and complex roots: lines and values read the numeric projection, and color comes from the components.
 const artProjectedWgsl = /* wgsl */ `
-fn art_sample(pixel:vec2<f32>)->FieldProgramSample {
- let v=fp_art(v_world(pixel));
+fn art_sample(v:FpValue)->FieldProgramSample {
  return FieldProgramSample(v.components,select(0u,VIEW_NATIVE_VALID,v.valid!=0u),viewSampling.nativeKind);
 }
-fn art_projected(raw:FieldProgramSample)->ArtValue {
- let p=fg_project(raw,viewNumeric); return ArtValue(p.components,v_valid(p));
+fn art_value(pixel:vec2<f32>)->ArtValue {
+ let v=fp_art(v_world(pixel)); let p=fg_project(art_sample(v),viewNumeric); return ArtValue(p.components,v_valid(p),v.margin);
 }
-fn art_value(pixel:vec2<f32>)->ArtValue { return art_projected(art_sample(pixel)); }
 fn art_center(pixel:vec2<f32>)->ArtCenter {
- let raw=art_sample(pixel); let value=fg_project(raw,viewSampling); let numeric=fg_project(raw,viewNumeric);
+ let v=fp_art(v_world(pixel));
+ let raw=art_sample(v); let value=fg_project(raw,viewSampling); let numeric=fg_project(raw,viewNumeric);
  var color=view.background;
  if(v_valid(raw)) {
   if(view.controls.x==3u && any(raw.components!=vec2<f32>(0.0)) && v_valid(value) && v_valid(numeric)) {
@@ -473,22 +499,32 @@ fn art_center(pixel:vec2<f32>)->ArtCenter {
   }
   if(view.controls.x==4u && viewSampling.projection==0u) { color=art_direction(color,raw.components); }
  }
- return ArtCenter(ArtValue(numeric.components,v_valid(numeric)),color);
+ return ArtCenter(ArtValue(numeric.components,v_valid(numeric),v.margin),color,numeric.components.x);
 }`;
 const artCenterFromDisplay = /* wgsl */ `
 ${artValueWgsl}
 fn art_center(pixel:vec2<f32>)->ArtCenter {
- let evaluated=fp_display(v_world(pixel)); let v=evaluated.value;
- return ArtCenter(ArtValue(v.components,v.valid!=0u),v_source_colors_of(evaluated));
+ let world=v_world(pixel); let evaluated=fp_display(world); let v=evaluated.value; var mean=v.components.x;
+ if(fp_artFilters && art_filters()) { mean=fp_art_filtered(world).components.x; }
+ return ArtCenter(ArtValue(v.components,v.valid!=0u,v.margin),v_source_colors_of(evaluated),mean);
 }`;
-
-function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
-  assertBorrowedDisplay(root, request, payload, 'Direct art');
-  const code = `${payload.preparation.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}
+// The display library's buffers, at the bindings every art pipeline's layout declares.
+const displayBindingsWgsl = /* wgsl */ `
 @group(0) @binding(5) var<storage,read> fieldParams:FpWords;
 @group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
+@group(0) @binding(8) var<storage,read> gridOutputs:FpWords;`;
+const borrowed = (payload: FieldAnalyticDisplay) => ({
+  parameters: payload.parameters,
+  inputs: payload.inputs,
+  gridOutputs: payload.gridOutputs,
+});
+function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
+  assertBorrowedDisplay(root, request, payload, 'Direct art');
+  const code = `${payload.preparation.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}
+${payload.preparation.artCode}
+${displayBindingsWgsl}
 ${root.kind === FIELD_GPU_SAMPLE_ABI.scalarKind ? artScalarWgsl : artProjectedWgsl}`;
-  return { code, colors: new Float32Array(4), parameters: payload.parameters, inputs: payload.inputs };
+  return { code, colors: new Float32Array(4), ...borrowed(payload) };
 }
 
 function assertBorrowedDisplay(
@@ -511,7 +547,11 @@ function assertBorrowedDisplay(
     payload.parameters.size < display.params.byteLength ||
     (payload.inputs &&
       ((payload.inputs.usage & 0x80) === 0 || payload.inputs.size < display.inputBufferByteLength)) ||
-    (!payload.inputs && display.inputBufferByteLength > 4)
+    (!payload.inputs && display.inputBufferByteLength > 4) ||
+    (payload.gridOutputs
+      ? (payload.gridOutputs.usage & 0x80) === 0 ||
+        payload.gridOutputs.size < display.gridOutputBufferByteLength
+      : display.gridOutputBufferByteLength > 4)
   ) {
     throw Error(`${label} requires matching read-only parameter/input storage loans`);
   }
@@ -546,18 +586,33 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
       i * 4,
     );
   });
-  const lines = diagnostic.members.flatMap((member, index) => [
-    `var contribution${index}=evaluated.leaves[${member.leafIndex}u].value;`,
-    ...member.groupGainWords.map(
-      (word) => `contribution${index}=fp_modify(contribution${index},fp_f(${word}u),0.0);`,
-    ),
-    `if(contribution${index}.valid==0u) { return view.background; }`,
-    `state=sc_add(state,contribution${index}.components.x,viewSourceColors[${index}u].xyz,${index}u,mode);`,
-  ]);
+  const lines = diagnostic.members.flatMap((member, index) => {
+    const leaf = display.leaves[member.leafIndex],
+      wave =
+        leaf &&
+        nativeWaveSwing(
+          leaf.nativeFormula,
+          leaf.parameterWordOffset,
+          `evaluated.leaves[${member.leafIndex}u].nativePosition`,
+        );
+    return [
+      `var contribution${index}=evaluated.leaves[${member.leafIndex}u].value;`,
+      // The leaf is gain*(raw+offset): fading its swing leaves its local mean.
+      ...(wave
+        ? [
+            `if(contribution${index}.valid!=0u && evaluated.leaves[${member.leafIndex}u].nativePositionValid!=0u) { contribution${index}.components.x-=(1.0-art_resolved(${wave.turn}))*fp_f(${leaf.parameterWordOffset}u)*${wave.swing}; }`,
+          ]
+        : []),
+      ...member.groupGainWords.map(
+        (word) => `contribution${index}=fp_modify(contribution${index},fp_f(${word}u),0.0);`,
+      ),
+      `if(contribution${index}.valid==0u) { return view.background; }`,
+      `state=sc_add(state,contribution${index}.components.x,viewSourceColors[${index}u].xyz,${index}u,mode);`,
+    ];
+  });
   // Display already owns the shared complex math: compose only the sampling records/functions here.
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${sourceColorsWgsl}
-@group(0) @binding(5) var<storage,read> fieldParams:FpWords;
-@group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
+${displayBindingsWgsl}
 @group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
 ${artCenterFromDisplay}
 fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
@@ -567,7 +622,7 @@ fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
  ${lines.join('\n')}
  return vec4<f32>(sc_finish(state,mode).rgba)/255.0;
 }`;
-  return { code, colors, parameters: payload.parameters, inputs: payload.inputs };
+  return { code, colors, ...borrowed(payload) };
 }
 
 function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest) {
@@ -604,6 +659,8 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
         }
       }
       const phase = `ni_${leaf.nativeFormula}_phase(evaluated.leaves[${member.leafIndex}u].nativePosition,fp_f(${base + 4}u))`;
+      // An unresolved wave's phasor shrinks toward its local mean, zero, so coherence fades the colour.
+      const resolved = `art_resolved(${nativeWaveSwing(leaf.nativeFormula, base, `evaluated.leaves[${member.leafIndex}u].nativePosition`)!.turn})`;
       return [
         `let waveLeaf${index}=evaluated.leaves[${member.leafIndex}u];`,
         `let waveStrength${index}=fp_f(${base}u);`,
@@ -614,28 +671,31 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
           (word, gainIndex) =>
             `let waveGain${index}_${gainIndex}=fp_f(${word}u); if(waveGain${index}_${gainIndex}==0.0) { waveActive${index}=false; } else { waveLog${index}+=log(abs(waveGain${index}_${gainIndex})); waveSign${index}*=select(-1.0,1.0,waveGain${index}_${gainIndex}>0.0); }`,
         ),
-        `if(waveActive${index}) { if(waveLog${index}>phaseScale) { let ratio=exp(phaseScale-waveLog${index}); phaseReal*=ratio; phaseImaginary*=ratio; phaseTotal*=ratio; phaseScale=waveLog${index}; } let waveWeight=exp(waveLog${index}-phaseScale); let waveAngle=${phase}; phaseReal+=waveSign${index}*waveWeight*cos(waveAngle); phaseImaginary+=waveSign${index}*waveWeight*sin(waveAngle); phaseTotal+=waveWeight; }`,
+        `if(waveActive${index}) { if(waveLog${index}>phaseScale) { let ratio=exp(phaseScale-waveLog${index}); phaseReal*=ratio; phaseImaginary*=ratio; phaseTotal*=ratio; phaseResolved*=ratio; phaseScale=waveLog${index}; } let waveWeight=exp(waveLog${index}-phaseScale); let waveAngle=${phase}; let waveResolved=waveWeight*${resolved}; let waveSwing=waveSign${index}*waveResolved; phaseReal+=waveSwing*cos(waveAngle); phaseImaginary+=waveSwing*sin(waveAngle); phaseTotal+=waveWeight; phaseResolved+=waveResolved; }`,
       ];
     });
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}
-@group(0) @binding(5) var<storage,read> fieldParams:FpWords;
-@group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}\n${display.artCode}
+${displayBindingsWgsl}
 ${artCenterFromDisplay}
 fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
- var phaseScale=-0x1.fffffep+127; var phaseReal=0.0; var phaseImaginary=0.0; var phaseTotal=0.0;
+ var phaseScale=-0x1.fffffep+127; var phaseReal=0.0; var phaseImaginary=0.0; var phaseTotal=0.0; var phaseResolved=0.0;
  ${terms.flat().join('\n')}
  if(phaseTotal==0.0) { return view.background; }
  let coherence=min(1.0,length(vec2<f32>(phaseReal,phaseImaginary))/phaseTotal);
  let fade=clamp(coherence/0.08,0.0,1.0); let smoothFade=fade*fade*(3.0-2.0*fade);
- let intensity=select(smoothFade,coherence,view.density.w!=0.0);
+ // Validity shows any coherent phase at full strength, so it fades by the resolved share itself; damped phasors
+ // already lower the magnitude's coherence.
+ let intensity=select(smoothFade*(phaseResolved/phaseTotal),coherence,view.density.w!=0.0);
  return mix(view.background,v_cyclic(atan2(phaseImaginary,phaseReal)),intensity);
 }`;
-  return { code, colors: new Float32Array(4), parameters: payload.parameters, inputs: payload.inputs };
+  return { code, colors: new Float32Array(4), ...borrowed(payload) };
 }
 
 export type FieldViewStats = Readonly<{
   renderCount: number;
   contourComputeCount: number;
+  classifyComputeCount: number;
+  ringFloodCount: number;
   compileCount: number;
   composeSceneAllocations: number;
   composeBloomAllocations: number;
@@ -702,17 +762,25 @@ export async function createFieldWebGpuView(
   const counters: {
     renderCount: number;
     contourComputeCount: number;
+    classifyComputeCount: number;
+    ringFloodCount: number;
     compileCount: number;
     fieldMaterializeCount: 0;
     nativeCpuSamples: 0;
   } = {
     renderCount: 0,
     contourComputeCount: 0,
+    classifyComputeCount: 0,
+    ringFloodCount: 0,
     compileCount: 0,
     fieldMaterializeCount: 0,
     nativeCpuSamples: 0,
   };
   let geometry: { root: FieldViewRoot; key: string; segments: GPUBuffer; indirect: GPUBuffer } | undefined;
+  // Critical class of every node, rebuilt with the contour rules and kept only while the key is on.
+  let classes: { root: FieldViewRoot; key: string; buffer: GPUBuffer } | undefined;
+  // The geometry the rings last flooded from: a new contour pass replaces the object.
+  let flooded: typeof geometry;
   let detach = () => {};
   const dropBuffer = (resource: GPUBuffer) => {
     const owned = buffers.get(resource);
@@ -739,7 +807,8 @@ export async function createFieldWebGpuView(
     compose?.dispose();
     particles?.dispose();
     particles = undefined;
-    geometry = undefined;
+    rings?.dispose();
+    geometry = flooded = classes = undefined;
     analyticVariants.clear();
     analyticColors = undefined;
     detach();
@@ -766,9 +835,13 @@ export async function createFieldWebGpuView(
   let commonLayout: GPUBindGroupLayout, computeLayout: GPUBindGroupLayout, segmentsLayout: GPUBindGroupLayout;
   let scalarPatchLayout: GPUBindGroupLayout, scalarPatch: GPUComputePipeline | undefined;
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
+  let classesWriteLayout: GPUBindGroupLayout, classesReadLayout: GPUBindGroupLayout;
+  let classify: GPUComputePipeline | undefined;
   let emptyGroup: GPUBindGroup, emptySegmentsGroup: GPUBindGroup, flowGroup: GPUBindGroup;
+  let emptyClassesGroup: GPUBindGroup;
   let compose: FieldCompose | undefined;
   let particles: FieldParticles | undefined;
+  let rings: OffsetRings | undefined;
   let latticeOverlay: GPURenderPipeline, sceneContour: GPURenderPipeline, compute: GPUComputePipeline;
   let flowArrows: GPURenderPipeline;
   try {
@@ -808,6 +881,12 @@ export async function createFieldWebGpuView(
       flowLayout = createBindGroupLayout(shared.device, {
         entries: [bind.uniform(0, 'vertex|fragment', { minBindingSize: 64 })],
       });
+      classesWriteLayout = createBindGroupLayout(shared.device, {
+        entries: [bind.storage(2, 'compute', { minBindingSize: 4 })],
+      });
+      classesReadLayout = createBindGroupLayout(shared.device, {
+        entries: [bind.readonlyStorage(3, 'fragment', { minBindingSize: 4 })],
+      });
       emptyLayout = gpu.createBindGroupLayout({ entries: [] });
       emptyGroup = gpu.createBindGroup({ layout: emptyLayout, entries: [] });
       const emptySegments = buffer(16, ['storage']);
@@ -815,11 +894,16 @@ export async function createFieldWebGpuView(
         layout: segmentsLayout,
         entries: [{ binding: 0, resource: { buffer: emptySegments } }],
       });
+      emptyClassesGroup = gpu.createBindGroup({
+        layout: classesReadLayout,
+        entries: [{ binding: 3, resource: { buffer: emptySegments } }],
+      });
       const shader = shared.device.createShader(fieldWebGpuViewWgsl).gpu;
       const renderLayout = gpu.createPipelineLayout({
         bindGroupLayouts: [commonLayout, emptyLayout, segmentsLayout, flowLayout],
       });
       compose = await createFieldCompose(shared, output);
+      rings = await createOffsetRings(shared);
       const flowBlend = {
         color: {
           srcFactor: 'src-alpha' as const,
@@ -843,7 +927,9 @@ export async function createFieldWebGpuView(
         primitive: { topology: 'triangle-strip', cullMode: 'none' },
       });
       latticeOverlay = await gpu.createRenderPipelineAsync({
-        layout: renderLayout,
+        layout: gpu.createPipelineLayout({
+          bindGroupLayouts: [commonLayout, classesReadLayout, segmentsLayout, flowLayout],
+        }),
         vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
         fragment: {
           module: shader,
@@ -942,9 +1028,11 @@ export async function createFieldWebGpuView(
         }
         const analytic = prepared.analytic;
         if (
-          limits.maxStorageBuffersPerShaderStage < 5 ||
+          // Art's six, plus the rings' segments and seeds.
+          limits.maxStorageBuffersPerShaderStage < 8 ||
           analytic.parameters.size > limits.maxStorageBufferBindingSize ||
-          (analytic.inputs && analytic.inputs.size > limits.maxStorageBufferBindingSize)
+          (analytic.inputs && analytic.inputs.size > limits.maxStorageBufferBindingSize) ||
+          (analytic.gridOutputs && analytic.gridOutputs.size > limits.maxStorageBufferBindingSize)
         ) {
           throw Error('Analytic display storage exceeds the borrowed Device limits');
         }
@@ -961,12 +1049,13 @@ export async function createFieldWebGpuView(
               bind.readonlyStorage(5, all, { minBindingSize: 4 }),
               bind.readonlyStorage(6, all, { minBindingSize: 4 }),
               bind.readonlyStorage(7, 'fragment', { minBindingSize: 16 }),
+              bind.readonlyStorage(8, all, { minBindingSize: 4 }),
             ],
           });
           const shader = shared.device.createShader(analytic.code).gpu;
           analyticPipeline = await gpu.createRenderPipelineAsync({
             layout: gpu.createPipelineLayout({
-              bindGroupLayouts: [analyticLayout, emptyLayout, segmentsLayout, flowLayout],
+              bindGroupLayouts: [analyticLayout, rings!.layout, segmentsLayout, flowLayout],
             }),
             vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
             fragment: {
@@ -1047,6 +1136,7 @@ export async function createFieldWebGpuView(
             { binding: 5, resource: { buffer: analytic.parameters } },
             { binding: 6, resource: { buffer: analytic.inputs ?? emptyStorage } },
             { binding: 7, resource: { buffer: analyticColors! } },
+            { binding: 8, resource: { buffer: analytic.gridOutputs ?? emptyStorage } },
           ],
         });
         const patchGroup = request.scalarFrame
@@ -1065,8 +1155,9 @@ export async function createFieldWebGpuView(
               });
             })()
           : undefined;
+        const segmentsNeeded = prepared.contour || prepared.rings !== undefined;
         const computeContour =
-          prepared.contour && (!geometry || geometry.root !== root || geometry.key !== prepared.geometryKey);
+          segmentsNeeded && (!geometry || geometry.root !== root || geometry.key !== prepared.geometryKey);
         let contourGroup: GPUBindGroup | undefined;
         if (computeContour) {
           retireGeometry();
@@ -1090,6 +1181,44 @@ export async function createFieldWebGpuView(
               ],
             })
           : undefined;
+        const criticalNeeded = prepared.look.overlays.criticalPoints === true;
+        const classifyNodes =
+          criticalNeeded && (!classes || classes.root !== root || classes.key !== prepared.geometryKey);
+        let classifyGroup: GPUBindGroup | undefined;
+        if (classifyNodes) {
+          const nodes = root.lattice.nx * root.lattice.ny;
+          if (Math.ceil(nodes / 64) > limits.maxComputeWorkgroupsPerDimension) {
+            throw Error('Critical points classify dispatch exceeds Device workgroup budget');
+          }
+          if (classes) {
+            dropBuffer(classes.buffer);
+          }
+          classes = { root, key: prepared.geometryKey, buffer: buffer(nodes * 4, ['storage']) };
+          if (!classify) {
+            classify = await gpu.createComputePipelineAsync({
+              layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, classesWriteLayout] }),
+              compute: {
+                module: shared.device.createShader(fieldWebGpuViewWgsl).gpu,
+                entryPoint: 'field_view_classify',
+              },
+            });
+            counters.compileCount++;
+          }
+          classifyGroup = gpu.createBindGroup({
+            layout: classesWriteLayout,
+            entries: [{ binding: 2, resource: { buffer: classes.buffer } }],
+          });
+        }
+        if (!criticalNeeded && classes) {
+          dropBuffer(classes.buffer);
+          classes = undefined;
+        }
+        const classesGroup = classes
+          ? gpu.createBindGroup({
+              layout: classesReadLayout,
+              entries: [{ binding: 3, resource: { buffer: classes.buffer } }],
+            })
+          : emptyClassesGroup;
         const drawFlowArrows = flow?.appearance.arrows === true;
         const renderTarget = acquireTarget();
         if (
@@ -1126,6 +1255,30 @@ export async function createFieldWebGpuView(
           pass.dispatchWorkgroups(prepared.budget.workgroups);
           pass.end();
         }
+        if (classifyNodes) {
+          const pass = encoder.beginComputePass({
+            timestampWrites: shared.profiling.timestampWrites(
+              encoder,
+              `view.classify.${request.surface ?? 'unspecified'}`,
+            ),
+          });
+          pass.setPipeline(classify!);
+          pass.setBindGroup(0, common);
+          pass.setBindGroup(1, classifyGroup!);
+          pass.dispatchWorkgroups(Math.ceil((root.lattice.nx * root.lattice.ny) / 64));
+          pass.end();
+        }
+        const flood = prepared.rings !== undefined && flooded !== geometry;
+        if (flood) {
+          rings!.flood(
+            encoder,
+            geometry!.segments,
+            geometry!.indirect,
+            root.lattice,
+            shared.profiling.timestampWrites(encoder, `view.rings.${request.surface ?? 'unspecified'}`),
+          );
+          flooded = geometry;
+        }
         const overlayGroups = (pass: GPURenderPassEncoder) => {
           pass.setBindGroup(1, emptyGroup);
           pass.setBindGroup(2, emptySegmentsGroup);
@@ -1138,7 +1291,8 @@ export async function createFieldWebGpuView(
             analyticCommon,
             request.simulationTime ?? 0,
             request.camera.zoom,
-            ribbonLook(prepared.look, request.output),
+            ribbonLook(prepared.look, request.output, request.sources?.length),
+            request.sources ?? [],
             () => shared.profiling.timestampWrites(encoder, `view.particles.${surface}`),
           );
         }
@@ -1149,7 +1303,9 @@ export async function createFieldWebGpuView(
         art.setPipeline(analyticPipeline);
         art.setBindGroup(0, analyticCommon);
         overlayGroups(art);
+        art.setBindGroup(1, rings!.group(prepared.rings));
         art.draw(3);
+        art.setBindGroup(1, emptyGroup);
         if (prepared.contour) {
           art.setPipeline(sceneContour);
           art.setBindGroup(0, common);
@@ -1179,18 +1335,23 @@ export async function createFieldWebGpuView(
           },
         );
         // X-ray overlays and arrows draw over the encoded frame, so bloom leaves them.
-        const overlays =
-          prepared.look.overlays.grid || prepared.look.overlays.points || prepared.gradient || drawFlowArrows;
+        const lattice =
+          prepared.look.overlays.grid ||
+          prepared.look.overlays.points ||
+          prepared.look.overlays.criticalPoints === true;
+        const overlays = lattice || prepared.gradient || drawFlowArrows;
         if (overlays) {
           const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: renderTarget.createView(), loadOp: 'load', storeOp: 'store' }],
             timestampWrites: shared.profiling.timestampWrites(encoder, `view.overlays.${surface}`),
           });
           overlayGroups(pass);
-          if (prepared.look.overlays.grid || prepared.look.overlays.points) {
+          if (lattice) {
             pass.setPipeline(latticeOverlay);
             pass.setBindGroup(0, common);
+            pass.setBindGroup(1, classesGroup);
             pass.draw(3);
+            pass.setBindGroup(1, emptyGroup);
           }
           if (prepared.gradient || drawFlowArrows) {
             pass.setBindGroup(0, common);
@@ -1210,7 +1371,13 @@ export async function createFieldWebGpuView(
         if (computeContour) {
           counters.contourComputeCount++;
         }
-        if (!prepared.contour) {
+        if (classifyNodes) {
+          counters.classifyComputeCount++;
+        }
+        if (flood) {
+          counters.ringFloodCount++;
+        }
+        if (!segmentsNeeded) {
           retireGeometry();
         }
         counters.renderCount++;

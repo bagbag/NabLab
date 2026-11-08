@@ -5,18 +5,22 @@ import { initialMainRecipe, type MainController } from '../../app/main-controlle
 import { mountMainExplorer } from '../../app/main-explorer';
 import { createLook, type LookSettings } from '../../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
+import { fieldRefKey } from '../../model/field-output';
 import {
   defaultMainWorkspace,
   validateMainWorkspaceBindings,
+  withAddedView,
   withArtContourMode,
-  withFixedGrid,
-  withLookSettings,
+  withViewFixedGrid,
+  withViewLookChanges,
+  withViewSamples,
+  type LookChanges,
   type MainWorkspace,
 } from '../../model/field-workspace';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
 import { measuredViewRaster } from '../../model/view-transform';
-import type { FieldSession, FieldSessionEvent } from '../../runtime/field-session';
+import type { FieldSession, FieldSessionEvent, FieldSessionOutput } from '../../runtime/field-session';
 import { createScene } from '../../scenes';
 import { applied } from '../fixtures/frame-pump';
 import { observeCell, observeSamples, TrackedSession } from '../fixtures/observe';
@@ -67,13 +71,14 @@ function fixture(formula = 'blob', size = 0.2) {
     ]),
   };
   const look = createLook('color-field', preset);
-  const workspace: MainWorkspace = {
-    ...defaultMainWorkspace(
+  const workspace = withViewSamples(
+    defaultMainWorkspace(
       { painted: '$painted', living: '$living', scalarAggregate: scalar.id },
       { painted: look, living: look },
     ),
-    preferredAnalysisSamples: 17,
-  };
+    [0],
+    17,
+  );
   return { document, workspace };
 }
 async function setupDrawn(events: FieldSessionEvent[] = [], size = 96) {
@@ -101,7 +106,7 @@ for (const fixed of [false, true]) {
   test(`${fixed ? 'fixed' : 'following'} grid: a cell, a sample and the descriptor keep their values through pan, zoom and resize`, async () => {
     const session = await setup(),
       source = fixture(),
-      base = withFixedGrid(source.workspace, fixed);
+      base = withViewFixedGrid(source.workspace, [0], fixed);
     const first = await session.replace(source.document, base, false);
     expect((await session.draw())?.drawErrors).toEqual([]);
     const { ref, lattice } = first.outputs[0].descriptor;
@@ -118,7 +123,7 @@ for (const fixed of [false, true]) {
         sample.samples,
       );
     }
-    session.resizeView('primary', measuredViewRaster(130.5, 70.25, 2));
+    session.resizeView(0, measuredViewRaster(130.5, 70.25, 2));
     const resized = await session.setWorkspace({ ...base, camera: views[0] });
     expect(resized.outputs[0].descriptor.lattice).toEqual(lattice);
     expect((await observeCell(session, ref, lattice.id, cell, 0.5)).observation.corners).toEqual(
@@ -140,16 +145,20 @@ test('the following grid reaches past the unit square at zoom 0.25 and the fixed
     available: false,
     offScreen: true,
   });
-  await session.setWorkspace({
-    ...withFixedGrid(source.workspace, true),
+  // Fixed is part of the grid's key, so the fixed grid is its own output with its own lattice.
+  const fixed = await session.setWorkspace({
+    ...withViewFixedGrid(source.workspace, [0], true),
     camera: { x: 0.5, y: 0.5, zoom: 0.25 },
   });
   await session.draw();
-  expect((await observeCell(session, ref, lattice.id, outside, 0.5)).observation).toMatchObject({
+  const { ref: fixedRef, lattice: fixedLattice } = fixed.outputs[0].descriptor;
+  expect((await observeCell(session, fixedRef, fixedLattice.id, outside, 0.5)).observation).toMatchObject({
     available: false,
     offScreen: true,
   });
-  expect((await observeCell(session, ref, lattice.id, [0, 0], 0.5)).observation.available).toBe(true);
+  expect((await observeCell(session, fixedRef, fixedLattice.id, [0, 0], 0.5)).observation.available).toBe(
+    true,
+  );
 });
 
 test('Auto statistics are the same after pan, zoom, resize and the mode toggle', async () => {
@@ -165,8 +174,8 @@ test('Auto statistics are the same after pan, zoom, resize and the mode toggle',
   // A move alone does not recompute Auto, so each stage steps the still scene to measure it afresh.
   const stages: (() => Promise<unknown>)[] = [
     () => session.setWorkspace({ ...source.workspace, camera: views[1] }),
-    () => session.setWorkspace({ ...withFixedGrid(source.workspace, true), camera: views[2] }),
-    async () => session.resizeView('primary', measuredViewRaster(130.5, 70.25, 2)),
+    () => session.setWorkspace({ ...withViewFixedGrid(source.workspace, [0], true), camera: views[2] }),
+    async () => session.resizeView(0, measuredViewRaster(130.5, 70.25, 2)),
     () => session.setWorkspace({ ...source.workspace, camera: views[0] }),
   ];
   for (const stage of stages) {
@@ -176,6 +185,51 @@ test('Auto statistics are the same after pan, zoom, resize and the mode toggle',
     await expect.poll(() => observations().length).toBeGreaterThan(seen);
     expect(observations().at(-1)!.statistics).toEqual(first.statistics);
   }
+});
+
+test('views on different densities publish their own grids, each spanning its own surfaces, and a hidden view keeps its grid', async () => {
+  const session = await setup(),
+    source = fixture(),
+    added = withAddedView(source.workspace, 0)!,
+    wide = document.createElement('canvas');
+  wide.width = 192;
+  wide.height = 96;
+  const workspace = withViewSamples(added.workspace, [added.id], 33);
+  await session.replace(source.document, workspace, false);
+  await session.attachView(added.id, wide);
+  session.resizeView(0, measuredViewRaster(96, 96, 1));
+  session.resizeView(added.id, measuredViewRaster(192, 96, 1));
+  const shown = workspace.modes.living.views[0].binding.output;
+  const grids = (outputs: readonly FieldSessionOutput[]) =>
+    new Map(
+      outputs
+        .filter(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(shown))
+        .map(({ grid, descriptor }) => [grid, descriptor.lattice] as const),
+    );
+  const split = grids((await session.setWorkspace(workspace)).outputs);
+  await session.draw();
+  expect([...split.keys()].sort()).toEqual(['17', '33']);
+  const narrow = split.get('17')!,
+    broad = split.get('33')!;
+  // The wide surface shows x up to 1.5 at zoom 1, the square one only up to 1: each grid ends where its own window does.
+  const farA = [20, 8] as const,
+    farB = [40, 16] as const;
+  const reads = async () => ({
+    a: (await observeCell(session, shown, narrow.id, farA, 0.5, 'center', 0)).observation,
+    b: (await observeCell(session, shown, broad.id, farB, 0.5, 'center', added.id)).observation,
+  });
+  const seen = await reads();
+  expect(seen.a).toMatchObject({ available: false, offScreen: true });
+  expect(seen.b.available).toBe(true);
+  session.setViewVisible(added.id, false);
+  const hidden = grids(
+    (await session.setWorkspace({ ...workspace, camera: { x: 0.5, y: 0.5, zoom: 1 } })).outputs,
+  );
+  expect([...hidden.keys()].sort()).toEqual(['17', '33']);
+  expect(hidden.get('33')).toEqual(broad);
+  expect(hidden.get('17')).toEqual(narrow);
+  await session.draw();
+  expect((await reads()).b.available).toBe(true);
 });
 
 test('a pan does not run custom code again, upload inputs, or move a custom value', async () => {
@@ -207,12 +261,11 @@ test('a pan does not run custom code again, upload inputs, or move a custom valu
   }
 });
 
-function lookOf(workspace: MainWorkspace, patch: Partial<LookSettings>): MainWorkspace {
-  const { look, lookId } = workspace.modes.living;
-  return withLookSettings(workspace, 'living', { ...look, ...patch }, lookId);
+function lookOf(workspace: MainWorkspace, patch: LookChanges): MainWorkspace {
+  return withViewLookChanges(workspace, [0], patch);
 }
 function overlay(workspace: MainWorkspace, overlays: Partial<LookSettings['overlays']>): MainWorkspace {
-  return lookOf(workspace, { overlays: { ...workspace.modes.living.look.overlays, ...overlays } });
+  return lookOf(workspace, { overlays });
 }
 /** The frame as shown. The session's frame reaches the canvas after it acknowledges, so callers poll. */
 async function frame(canvas: HTMLCanvasElement) {
@@ -268,10 +321,10 @@ async function waveSession() {
     source = fixture('radialWave', 1);
   const base = withArtContourMode(
     overlay(lookOf(source.workspace, { shading: 'shadingNone' }), { contour: true }),
+    [0],
     'marching-squares',
-    'primary',
   );
-  return { ...drawn, source, base: { ...base, preferredAnalysisSamples: 33 } };
+  return { ...drawn, source, base: withViewSamples(base, [0], 33) };
 }
 
 test('Marching squares reach all four window edges at zoom 0.25 and stop at the rectangle in fixed mode', async () => {
@@ -287,7 +340,7 @@ test('Marching squares reach all four window edges at zoom 0.25 and stop at the 
   });
   expect(Object.values(edges(following, background)).every((count) => count > 0)).toBe(true);
 
-  await session.setWorkspace(withFixedGrid(zoomed, true));
+  await session.setWorkspace(withViewFixedGrid(zoomed, [0], true));
   await session.draw();
   // The fixed rectangle is the unit square, 40 px wide at this zoom, centred in the window.
   const inside = [60, 100] as const;
@@ -328,8 +381,7 @@ test('density 1024 at zoom 0.25 draws and the heatmap stays visible under the gr
   const gridColor = (52 << 16) | (65 << 8) | 85;
   const start = await presented(canvas, (image) => painted(image, backgroundOf(image), 0, 0, 160, 160) > 20);
   await session.setWorkspace({
-    ...heat,
-    preferredAnalysisSamples: 1024,
+    ...withViewSamples(heat, [0], 1024),
     camera: { x: 0.5, y: 0.5, zoom: 0.25 },
   });
   expect((await session.draw())?.drawErrors).toEqual([]);
@@ -393,17 +445,11 @@ for (const [cell, camera] of [
   [[-3, 4], { x: 0.5, y: 0.5, zoom: 0.25 }],
 ] as const) {
   test(`an old recipe with Samples 17 opens on the inspected cell ${cell.join(', ')}`, async () => {
-    const base = initialMainRecipe().workspace,
-      mode = base.modes.living,
-      output = mode.primary.output;
-    if (output.kind !== 'scalar') {
-      throw Error('Scalar primary output expected');
-    }
+    const base = withViewSamples(initialMainRecipe().workspace, [0], 17);
     const workspace: MainWorkspace = {
       ...base,
-      preferredAnalysisSamples: 17,
       camera,
-      modes: { ...base.modes, living: { ...mode, inspectedCell: { output, cell } } },
+      modes: { ...base.modes, living: { ...base.modes.living, inspectedCell: { view: 0, cell } } },
     };
     validateMainWorkspaceBindings(initialMainRecipe().document, workspace);
     const controller = await mountApp(workspace);
@@ -424,17 +470,12 @@ function inspecting(
   active: 'living' | 'painted',
 ) {
   const base = initialMainRecipe().workspace,
-    mode = base.modes[active],
-    output = mode.primary.output;
-  if (output.kind !== 'scalar') {
-    throw Error('Scalar primary output expected');
-  }
+    mode = base.modes[active];
   return {
-    preferredAnalysisSamples: 64,
     camera,
     tool: 'inspect' as const,
     experiments: { ...base.experiments, active },
-    modes: { ...base.modes, [active]: { ...mode, inspectedCell: { output, cell } } },
+    modes: { ...base.modes, [active]: { ...mode, inspectedCell: { view: 0, cell } } },
   };
 }
 

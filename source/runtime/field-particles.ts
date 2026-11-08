@@ -4,16 +4,19 @@ import gradientWgsl from '../fields/field-particles-gradient.wgsl?raw';
 import ribbonWgsl from '../fields/field-particles-ribbon.wgsl?raw';
 import stepWgsl from '../fields/field-particles-step.wgsl?raw';
 import velocityWgsl from '../fields/field-particles-velocity.wgsl?raw';
-import { ribbonColorings, type RibbonLook } from '../looks';
+import { ribbonColorings, ribbonFollows, type RibbonLook, ribbonSettings, ribbonStarts } from '../looks';
 import { composeSceneFormat } from './field-compose';
-import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
+import { fixedStepsPerSecond, stepFraction, takeFixedSteps } from './fixed-steps';
 import type { WebGpuContext } from './webgpu-context';
 
-// World length of a step and of the gradient probe at zoom 1; both shrink with zoom to stay the same on screen.
+// World length of a step and of the gradient probe at zoom 1; both shrink with zoom to stay the same on screen,
+// except under fall, whose force is the field's own slope and whose step is a slice of scene time.
 const stepWorld = 0.0065,
   probeWorld = 0.002,
   // The prototype's tail of 40 points faded by this per point; other tails fade as far over their length.
-  fadePerPoint40 = 0.915;
+  fadePerPoint40 = 0.915,
+  // Seeds the start can use: sources past this many start nothing.
+  maxSeeds = 64;
 
 /** What particles move along: up a scalar's slope, or with a Flow's velocity. */
 export type ParticleField = 'gradient' | 'velocity';
@@ -34,8 +37,9 @@ export type FieldParticles = Readonly<{
   prepare(artCode: string, artLayout: GPUBindGroupLayout, field: ParticleField): Promise<void>;
   /**
    * Steps a fixed rate of simulation time, so trail length follows neither frame rate nor load.
-   * `zoom` is the camera zoom, which scales a gradient or even step and the probe distance; true velocity steps
-   * ignore it. A new count or tail starts the particles over.
+   * `zoom` is the camera zoom, which scales a gradient or even step and the probe distance; true velocity and
+   * fall steps ignore it. A new count or tail starts the particles over. `sources` are the world positions the
+   * Sources start uses; `ribbons.start` is already random when there are none.
    */
   advance(
     encoder: GPUCommandEncoder,
@@ -43,6 +47,7 @@ export type FieldParticles = Readonly<{
     time: number,
     zoom: number,
     ribbons: RibbonLook,
+    sources: readonly (readonly [number, number])[],
     timestamps: () => GPUComputePassTimestampWrites | undefined,
   ): void;
   draw(pass: GPURenderPassEncoder): void;
@@ -51,24 +56,35 @@ export type FieldParticles = Readonly<{
   dispose(): void;
 }>;
 
+/** The start's positions as vec4s: a position each for sources and the point, both line ends in one. */
+function seedWords(ribbons: RibbonLook, sources: readonly (readonly [number, number])[]): Float32Array {
+  if (ribbons.start === 'line') {
+    return Float32Array.from([...ribbons.line[0], ...ribbons.line[1]]);
+  }
+  const positions = ribbons.start === 'point' ? [ribbons.point] : ribbons.start === 'sources' ? sources : [];
+  return Float32Array.from(positions.slice(0, maxSeeds).flatMap(([x, y]) => [x, y, 0, 0]));
+}
+
 export async function createFieldParticles(
   shared: WebGpuContext,
   viewWgsl: string,
   viewLayouts: readonly [GPUBindGroupLayout, GPUBindGroupLayout, GPUBindGroupLayout],
 ): Promise<FieldParticles> {
   const gpu = shared.device.gpu;
-  const stepUniform = shared.device.createBuffer({ size: 48, usage: ['uniform', 'copy_dst'] }),
+  const stepUniform = shared.device.createBuffer({ size: 64, usage: ['uniform', 'copy_dst'] }),
+    seedBuffer = shared.device.createBuffer({ size: maxSeeds * 16, usage: ['storage', 'copy_dst'] }),
     ribbonUniform = shared.device.createBuffer({ size: 48, usage: ['uniform', 'copy_dst'] });
   const stepLayout = createBindGroupLayout(shared.device, {
     entries: [
-      bind.uniform(2, 'compute', { minBindingSize: 48 }),
+      bind.uniform(2, 'compute', { minBindingSize: 64 }),
       bind.storage(3, 'compute', { minBindingSize: 16 }),
-      bind.storage(4, 'compute', { minBindingSize: 8 }),
+      bind.storage(4, 'compute', { minBindingSize: 16 }),
+      bind.readonlyStorage(5, 'compute', { minBindingSize: 16 }),
     ],
   });
   const ribbonLayout = createBindGroupLayout(shared.device, {
     entries: [
-      bind.uniform(2, 'vertex', { minBindingSize: 48 }),
+      bind.uniform(2, 'vertex|fragment', { minBindingSize: 48 }),
       bind.readonlyStorage(3, 'vertex', { minBindingSize: 16 }),
     ],
   });
@@ -119,7 +135,8 @@ export async function createFieldParticles(
         size: count * points * 16,
         usage: ['storage', 'copy_dst', 'copy_src'],
       }),
-      lifeBuffer = shared.device.createBuffer({ size: count * 8, usage: ['storage', 'copy_dst'] });
+      // Age and limit, then a falling particle's velocity.
+      lifeBuffer = shared.device.createBuffer({ size: count * 16, usage: ['storage', 'copy_dst'] });
     ring = ringBuffer;
     life = lifeBuffer;
     stepGroup = gpu.createBindGroup({
@@ -128,6 +145,7 @@ export async function createFieldParticles(
         { binding: 2, resource: { buffer: stepUniform.gpu } },
         { binding: 3, resource: { buffer: ringBuffer.gpu } },
         { binding: 4, resource: { buffer: lifeBuffer.gpu } },
+        { binding: 5, resource: { buffer: seedBuffer.gpu } },
       ],
     });
     ribbonGroup = gpu.createBindGroup({
@@ -140,7 +158,7 @@ export async function createFieldParticles(
     restart = true;
   };
   const stats = { steps: 0, compiles: 0 };
-  const stepData = new ArrayBuffer(48),
+  const stepData = new ArrayBuffer(64),
     stepWords = new Uint32Array(stepData),
     stepFloats = new Float32Array(stepData),
     ribbonData = new ArrayBuffer(48),
@@ -164,9 +182,10 @@ export async function createFieldParticles(
       following = field;
       restart = true;
     },
-    advance(encoder, artGroup, time, zoom, ribbons, timestamps) {
-      if (ribbons.count !== count || ribbons.tail !== points) {
-        resize(ribbons.count, ribbons.tail);
+    advance(encoder, artGroup, time, zoom, ribbons, sources, timestamps) {
+      if (ribbons.count !== count || ribbons.tail + 1 !== points) {
+        // One point more than the tail setting: the drawn window slides along it by the step fraction.
+        resize(ribbons.count, ribbons.tail + 1);
       }
       const lifeSteps = Math.max(1, Math.round(ribbons.lifetime * fixedStepsPerSecond));
       // Time runs backwards only on a reset, whose field has nothing to do with the old trails.
@@ -186,19 +205,28 @@ export async function createFieldParticles(
       const steps = takeFixedSteps(owed);
       owed -= steps;
       // A true velocity step is one fixed slice of scene time, so its world length is the Flow's speed times that.
-      const sliced = following === 'velocity' && ribbons.follow === 'true';
+      // A fall step is that slice too, at speed 1 (`ribbonLook`), so falling ribbons keep the scene's time.
+      const fall = ribbons.follow === 'fall',
+        sliced = fall || (following === 'velocity' && ribbons.follow === 'true');
       if (steps > 0) {
         stepWords.set([count, points, head, steps, serial]);
         stepFloats.set(
           [
             (sliced ? 1 / fixedStepsPerSecond : stepWorld / zoom) * ribbons.speed,
-            probeWorld / zoom,
+            // Fall's force is the field's own slope, so zoom leaves its probe alone.
+            fall ? probeWorld : probeWorld / zoom,
             lifeSteps,
             (ribbons.swirl * Math.PI) / 180,
           ],
           5,
         );
-        stepWords[9] = ribbons.follow === 'even' ? 1 : 0;
+        stepWords[9] = ribbonFollows.findIndex((follow) => follow.id === ribbons.follow);
+        stepFloats[10] = ribbons.strength;
+        const seeds = seedWords(ribbons, sources);
+        stepWords[11] = ribbonStarts.findIndex((start) => start.id === ribbons.start);
+        stepWords[12] = seeds.length / 4;
+        stepFloats[13] = ribbonSettings.spread / zoom;
+        shared.device.gpu.queue.writeBuffer(seedBuffer.gpu, 0, seeds);
         shared.device.gpu.queue.writeBuffer(stepUniform.gpu, 0, stepData);
         serial = (serial + steps) >>> 0;
         const writes = timestamps();
@@ -217,12 +245,13 @@ export async function createFieldParticles(
       ribbonFloats[3] = (sliced ? stepWorld : stepWorld / zoom) * ribbons.speed;
       ribbonFloats[4] = ribbons.opacity;
       ribbonFloats[5] = ribbons.width;
-      ribbonFloats[6] = fadePerPoint40 ** (39 / (points - 1));
+      ribbonFloats[6] = fadePerPoint40 ** (39 / (points - 2));
       ribbonWords[7] = ribbonColorings.findIndex((coloring) => coloring.id === ribbons.coloring);
       ribbonFloats.set(
         [1, 3, 5].map((at) => parseInt(ribbons.color.slice(at, at + 2), 16) / 255),
         8,
       );
+      ribbonFloats[11] = stepFraction(owed);
       shared.device.gpu.queue.writeBuffer(ribbonUniform.gpu, 0, ribbonData);
       glow = ribbons.glow;
     },
@@ -236,7 +265,7 @@ export async function createFieldParticles(
       return { ring: ring!.gpu, count, points, head };
     },
     dispose() {
-      const buffers = [stepUniform, ribbonUniform, ring, life];
+      const buffers = [stepUniform, seedBuffer, ribbonUniform, ring, life];
       shared.deferCleanup(() => buffers.forEach((value) => value?.destroy()));
     },
   };

@@ -1,47 +1,106 @@
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 
-import type { ArtContourMode, ViewBinding } from '../model/field-workspace';
+import { viewLetter, type ArtContourMode, type WorkspaceView } from '../model/field-workspace';
 import type { FieldSurfaceId } from '../runtime/field-session';
 import type { MainController } from './main-controller';
 import type { MainControlIntent } from './main-controls';
 
-/** Which surfaces fill the stage: both side by side, or one of them full window. View state, never saved. */
-export type SplitLayout = 'split' | 'a' | 'b';
-export const sideLabels: Readonly<Record<FieldSurfaceId, 'A' | 'B'>> = { primary: 'A', comparison: 'B' };
+/** Every view in the grid, or one view (by id) full window. Explorer state, never saved. */
+export type ViewLayout = 'grid' | number;
 
 /**
- * The layout while comparing; it returns to Split when the comparison goes away. F flips A and B in place
- * and takes Split to A.
+ * The stage layout. F shows the first selected view full window (A under All), then cycles through the views,
+ * and the selection follows; a layout naming a view that is gone falls back to the grid.
  */
-export function useSplitLayout(controller: MainController, comparing: boolean) {
-  const stored = useSignal<SplitLayout>('split');
+export function useViewLayout(controller: MainController, views: readonly WorkspaceView[]) {
+  // The layout belongs to the set of views it was chosen for: after Compare off and on it starts from the grid.
+  const stored = useSignal<{ ids: string; layout: ViewLayout }>({ ids: '', layout: 'grid' });
+  const ids = views.map((view) => view.id);
+  const key = ids.join(',');
+  const chosen = stored.value.ids === key ? stored.value.layout : 'grid';
+  const layout: ViewLayout = typeof chosen === 'number' && ids.includes(chosen) ? chosen : 'grid';
   useEffect(() => {
-    if (!comparing) {
-      stored.value = 'split';
+    if (stored.value.ids !== key) {
+      stored.value = { ids: key, layout: 'grid' };
     }
-  }, [comparing, stored]);
-  const layout: SplitLayout = comparing ? stored.value : 'split';
-  // A side the layout hides stops rendering; its stage keeps the full-window size (CSS), so showing it is a draw, not a resize.
+  }, [stored, key]);
+  // A view the layout hides stops rendering; its stage keeps the full-window size (CSS), so showing it is a draw, not a resize.
   useEffect(() => {
-    controller.setViewVisible('primary', layout !== 'b');
-    controller.setViewVisible('comparison', layout !== 'a');
-  }, [controller, layout]);
+    for (const id of key.split(',').map(Number)) {
+      controller.setViewVisible(id, layout === 'grid' || layout === id);
+    }
+  }, [controller, layout, key]);
   return {
     layout,
-    /** Returns the side now shown. */
-    flip(): 'A' | 'B' {
-      stored.value = stored.peek() === 'a' ? 'b' : 'a';
-      return stored.value === 'a' ? 'A' : 'B';
+    /** Returns the letter of the view now shown. */
+    cycle(): string {
+      const next =
+        layout === 'grid' ? controller.viewSelection[0] : ids[(ids.indexOf(layout) + 1) % ids.length];
+      stored.value = { ids: key, layout: next };
+      controller.selectViews([next]);
+      return viewLetter(ids.indexOf(next));
     },
-    show(layout: SplitLayout) {
-      stored.value = layout;
+    show(next: ViewLayout) {
+      stored.value = { ids: key, layout: next };
     },
   };
 }
 
-/** The A or B tag on a side, with that side's GPU total while profiling is on. */
-export function SideTag({ controller, surface }: { controller: MainController; surface: FieldSurfaceId }) {
+/** One entry per view plus All (fx-7h8); Ctrl- or Shift-click adds or removes a view (fx-2i5be). Hidden with one view. */
+export function ViewSelector({
+  views,
+  selected,
+  onSelect,
+}: {
+  views: readonly WorkspaceView[];
+  selected: readonly number[];
+  onSelect: (views: readonly number[]) => void;
+}) {
+  if (views.length < 2) {
+    return null;
+  }
+  const all = views.every((view) => selected.includes(view.id));
+  return (
+    <div class='main-controls explorer-view-selector' role='group' aria-label='Edit views'>
+      {views.map((view, index) => (
+        <button
+          key={view.id}
+          type='button'
+          aria-pressed={selected.includes(view.id) && !all}
+          onClick={(event) => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey) {
+              const next = selected.includes(view.id)
+                ? selected.filter((id) => id !== view.id)
+                : [...selected, view.id];
+              if (next.length) {
+                onSelect(next);
+              }
+            } else {
+              onSelect([view.id]);
+            }
+          }}
+        >
+          {viewLetter(index)}
+        </button>
+      ))}
+      <button type='button' aria-pressed={all} onClick={() => onSelect(views.map((view) => view.id))}>
+        All
+      </button>
+    </div>
+  );
+}
+
+/** The letter tag on a view, with that view's GPU total while profiling is on. */
+export function SideTag({
+  controller,
+  surface,
+  letter,
+}: {
+  controller: MainController;
+  surface: FieldSurfaceId;
+  letter: string;
+}) {
   const profiling = controller.gpuProfiling.value;
   let total = 0,
     measured = false;
@@ -54,91 +113,65 @@ export function SideTag({ controller, surface }: { controller: MainController; s
     }
   }
   return (
-    <div class='explorer-side-tag' data-side={sideLabels[surface]}>
-      {sideLabels[surface]}
+    <div class='explorer-side-tag' data-side={letter}>
+      {letter}
       {measured && <span class='explorer-side-timing'> · {total.toFixed(2)} ms GPU</span>}
     </div>
   );
 }
 
-function ContourSelect({
-  label,
-  view,
-  side,
-  busy,
-  onIntent,
-}: {
-  label: string;
-  view: ViewBinding;
-  side: FieldSurfaceId;
-  busy: boolean;
-  onIntent: (intent: MainControlIntent) => void;
-}) {
-  return (
-    <label class='explorer-contour'>
-      {label}
-      <select
-        value={view.kind === 'scalar' ? (view.contourMode ?? 'field') : 'field'}
-        disabled={view.kind !== 'scalar' || busy}
-        onChange={(event) =>
-          onIntent({
-            kind: 'art-contour-mode',
-            mode: event.currentTarget.value as ArtContourMode,
-            side,
-          })
-        }
-      >
-        <option value='field'>Field contours</option>
-        <option value='marching-squares'>Marching squares</option>
-      </select>
-    </label>
-  );
-}
-
 /**
- * The split view's X-ray controls: one contour mode per scalar side while comparing (a non-scalar side has
- * none), and the way back from a full-window side to Split.
+ * The X-ray tab's view controls: the selected views' contour mode (the first selected scalar view shows it),
+ * and the way back from a full-window view to the grid.
  */
 export function SplitViewControls({
-  primary,
-  comparison,
+  views,
+  selected,
   layout,
   onLayout,
   busy,
   onIntent,
 }: {
-  primary: ViewBinding;
-  comparison: ViewBinding | null;
-  layout: SplitLayout;
-  onLayout: (layout: SplitLayout) => void;
+  views: readonly WorkspaceView[];
+  selected: readonly number[];
+  layout: ViewLayout;
+  onLayout: (layout: ViewLayout) => void;
   busy: boolean;
   onIntent: (intent: MainControlIntent) => void;
 }) {
-  if (!comparison) {
-    return <ContourSelect label='Contours' view={primary} side='primary' busy={busy} onIntent={onIntent} />;
-  }
+  const shown = views.find((view) => selected.includes(view.id) && view.binding.kind === 'scalar');
+  const index = layout === 'grid' ? -1 : views.findIndex((view) => view.id === layout);
   return (
     <>
-      {primary.kind === 'scalar' && (
-        <ContourSelect label='Contours A' view={primary} side='primary' busy={busy} onIntent={onIntent} />
+      <label class='explorer-contour'>
+        Contours
+        <select
+          value={shown?.binding.kind === 'scalar' ? (shown.binding.contourMode ?? 'field') : 'field'}
+          disabled={!shown || busy}
+          onChange={(event) =>
+            onIntent({
+              kind: 'art-contour-mode',
+              views: selected,
+              mode: event.currentTarget.value as ArtContourMode,
+            })
+          }
+        >
+          <option value='field'>Field contours</option>
+          <option value='marching-squares'>Marching squares</option>
+        </select>
+      </label>
+      {views.length > 1 && (
+        <div class='explorer-split-layout' role='group' aria-label='View layout'>
+          <span role='status'>
+            {index < 0
+              ? `Showing ${views.map((_, at) => viewLetter(at)).join(' and ')}`
+              : `Showing ${viewLetter(index)}`}
+          </span>
+          <button type='button' disabled={layout === 'grid'} onClick={() => onLayout('grid')}>
+            Back to grid
+          </button>
+        </div>
       )}
-      {comparison.kind === 'scalar' && (
-        <ContourSelect
-          label='Contours B'
-          view={comparison}
-          side='comparison'
-          busy={busy}
-          onIntent={onIntent}
-        />
-      )}
-      <div class='explorer-split-layout' role='group' aria-label='Split view'>
-        <span role='status'>
-          {layout === 'split' ? 'Showing A and B' : `Showing ${layout.toUpperCase()}`}
-        </span>
-        <button type='button' disabled={layout === 'split'} onClick={() => onLayout('split')}>
-          Back to Split
-        </button>
-      </div>
     </>
   );
 }

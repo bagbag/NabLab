@@ -1,33 +1,52 @@
 import { expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
-import { fieldRefKey } from '../model/field-output';
+import type { FieldRef, ScalarSelection } from '../model/field-output';
 import {
+  activeViews,
   copyViewBinding,
+  defaultScalarPolicy,
+  editedScalarPolicy,
   withActiveExperiment,
-  withBrushValue,
-  withComparison,
+  withAddedView,
   withArtContourMode,
-  withComparisonShading,
-  withEditedScalarPolicy,
+  withBrushValue,
   withFittedCamera,
   withFittedThreshold,
-  withLookSettings,
   withPlaying,
+  withRetainedViews,
   withSelectedOutput,
   withTool,
+  withViewAppearance,
+  withViewLookChanges,
+  withViewPolicy,
+  withViewSamples,
+  withViewXray,
   withZoom,
   type MainWorkspace,
+  type WorkspaceView,
 } from '../model/field-workspace';
 
 const base: MainWorkspace = initialMainRecipe().workspace;
-const living = base.modes.living;
+const a = base.modes.living.views[0];
+const output = a.binding.output as FieldRef<ScalarSelection>;
+const other: FieldRef<ScalarSelection> = { ...output, object: 'other' };
+
+/** A and B, B showing `other` with its own threshold. */
+function twoViews(): MainWorkspace {
+  const added = withAddedView(base, a.id)!;
+  return withViewPolicy(withSelectedOutput(added.workspace, [added.id], other), [added.id], (view) => ({
+    ...view.binding.policy,
+    threshold: 0.2,
+  }));
+}
+const view = (workspace: MainWorkspace, index: number): WorkspaceView => activeViews(workspace)[index];
 
 test('switching experiment clears selection and probes', () => {
   const busy: MainWorkspace = {
     ...base,
     selection: ['x'],
-    probes: { point: { output: living.primary.output, position: [0.5, 0.5] }, line: null, recording: true },
+    probes: { point: { view: a.id, position: [0.5, 0.5] }, line: null, recording: true },
   };
   const next = withActiveExperiment(busy, 'painted');
   expect(next.experiments.active).toBe('painted');
@@ -48,65 +67,134 @@ test('scalar settings rewrite only their own field', () => {
   expect(withBrushValue(base, 0.25).modes.living).toBe(base.modes.living);
 });
 
-test("comparison opens with A's shading and the other contour mode, keeps a retained one and clears on disable", () => {
-  const opened = withComparison(base, true).modes.living.comparison;
-  expect(opened).toMatchObject({ kind: 'scalar', contourMode: 'marching-squares' });
-  expect(opened).not.toHaveProperty('shadingOverride');
-  const lined = withArtContourMode(base, 'marching-squares', 'primary');
-  expect(withComparison(lined, true).modes.living.comparison).toMatchObject({ contourMode: 'field' });
-  expect(withComparison(withComparison(base, true), true).modes.living.comparison).toEqual(opened);
-  expect(withComparison(withComparison(base, true), false).modes.living.comparison).toBeNull();
+test('an added view copies its source with a fresh id, the other contour mode and its X-ray (fx-1js28)', () => {
+  const rayed = withViewXray(base, [a.id], true);
+  const added = withAddedView(rayed, a.id)!;
+  expect(added.id).toBe(a.id + 1);
+  const b = view(added.workspace, 1);
+  expect(b).toMatchObject({ id: added.id, look: a.look, lookId: a.lookId, samples: a.samples, xray: true });
+  expect(b.binding).toMatchObject({ kind: 'scalar', output, contourMode: 'marching-squares' });
+  const lined = withArtContourMode(base, [a.id], 'marching-squares');
+  expect(view(withAddedView(lined, a.id)!.workspace, 1).binding).toMatchObject({ contourMode: 'field' });
+  expect(withAddedView(base, 99)).toBeUndefined();
 });
 
-test('comparison shading is a no-op without a scalar comparison', () => {
-  expect(withComparisonShading(base, 'mix')).toBe(base);
-  expect(withComparisonShading(withComparison(base, true), 'mix').modes.living.comparison).toMatchObject({
-    shadingOverride: 'mix',
+test('the art contour mode applies to the targeted view only and survives a copy', () => {
+  const two = twoViews(),
+    b = view(two, 1);
+  const next = withArtContourMode(two, [b.id], 'field');
+  expect(view(next, 0).binding).not.toHaveProperty('contourMode');
+  expect(view(next, 1).binding).toMatchObject({ contourMode: 'field' });
+  expect(copyViewBinding(view(next, 1).binding)).toMatchObject({ contourMode: 'field' });
+});
+
+test('each view keeps its own policy, and a new output starts at Auto (fx-fztbj)', () => {
+  const pinned = withViewPolicy(base, [a.id], (v) => ({
+    ...v.binding.policy,
+    threshold: 0.9,
+    autoThreshold: false,
+  }));
+  const switched = withSelectedOutput(pinned, [a.id], other);
+  expect(view(switched, 0).binding).toMatchObject({ output: other, policy: defaultScalarPolicy() });
+  // Switching back does not restore the typed threshold.
+  expect(view(withSelectedOutput(switched, [a.id], output), 0).binding).toMatchObject({
+    policy: defaultScalarPolicy(),
   });
+  expect(withSelectedOutput(pinned, [a.id], output)).toBe(pinned);
 });
 
-test('look settings replace the mode look and id', () => {
-  const next = withLookSettings(base, 'living', { ...living.look, palette: 'magma' }, 'custom');
-  expect(next.modes.living).toMatchObject({ lookId: 'custom', look: { palette: 'magma' } });
-  expect(next.modes.painted).toBe(base.modes.painted);
-});
-
-test('an edited scalar policy replaces the output policy with what was shown', () => {
-  const edited = { ...base.scalarPolicies[0], threshold: 0.9, bounds: { min: 1, max: 3 } };
-  expect(withEditedScalarPolicy(base, edited).scalarPolicies[0]).toBe(edited);
-  expect(withEditedScalarPolicy({ ...base, scalarPolicies: [] }, edited).scalarPolicies).toEqual([]);
-});
-
-test('selecting a scalar output binds it and adds its default policy once', () => {
-  const output = { ...base.scalarPolicies[0].output, object: 'other' };
-  const next = withSelectedOutput(base, output);
-  expect(next.modes.living.primary).toEqual({ kind: 'scalar', output });
+test('an output change keeps the contour mode and drops the inspected cell on that view', () => {
+  const lined = withArtContourMode(base, [a.id], 'marching-squares');
+  const inspected: MainWorkspace = {
+    ...lined,
+    modes: { ...lined.modes, living: { ...lined.modes.living, inspectedCell: { view: a.id, cell: [1, 2] } } },
+  };
+  const next = withSelectedOutput(inspected, [a.id], other);
+  expect(view(next, 0).binding).toMatchObject({ contourMode: 'marching-squares' });
   expect(next.modes.living.inspectedCell).toBeNull();
-  expect(
-    next.scalarPolicies.filter((policy) => fieldRefKey(policy.output) === fieldRefKey(output)),
-  ).toHaveLength(1);
-  expect(withSelectedOutput(next, output).scalarPolicies).toHaveLength(next.scalarPolicies.length);
 });
 
-test('fitting a threshold switches the policy to auto and ignores unknown outputs', () => {
-  const policy = { ...base.scalarPolicies[0], rangeMode: 'manual' as const, autoThreshold: false };
-  const workspace = { ...base, scalarPolicies: [policy] };
-  expect(withFittedThreshold(workspace, policy.output).scalarPolicies[0]).toMatchObject({
-    rangeMode: 'auto',
+test('a policy edit under All reaches every scalar view over what each shows (fx-94gme)', () => {
+  const two = twoViews(),
+    targets = activeViews(two).map((v) => v.id);
+  const next = withViewPolicy(two, targets, (v) => editedScalarPolicy(v.binding.policy, { threshold: 0.7 }));
+  expect(view(next, 0).binding).toMatchObject({ output, policy: { threshold: 0.7 } });
+  expect(view(next, 1).binding).toMatchObject({ output: other, policy: { threshold: 0.7 } });
+});
+
+test('ticking Auto resumes the range too; unticking freezes an Auto range', () => {
+  const policy = { ...defaultScalarPolicy(), autoThreshold: false, rangeMode: 'manual' as const };
+  expect(editedScalarPolicy(policy, { autoThreshold: true })).toMatchObject({
     autoThreshold: true,
+    rangeMode: 'auto',
   });
-  expect(withFittedThreshold(workspace, { ...policy.output, object: 'missing' })).toBe(workspace);
+  expect(editedScalarPolicy(defaultScalarPolicy(), { autoThreshold: false })).toMatchObject({
+    rangeMode: 'manual',
+  });
+  expect(editedScalarPolicy(policy, { rangeMode: 'auto' })).toMatchObject({ autoThreshold: true });
 });
 
-test('the art contour mode applies to one side and survives a copy', () => {
-  const split = withComparison(base, true);
-  const next = withArtContourMode(split, 'marching-squares', 'comparison');
-  const mode = next.modes[next.experiments.active];
-  expect(mode.primary).not.toHaveProperty('contourMode');
-  expect(mode.comparison).toMatchObject({ contourMode: 'marching-squares' });
-  expect(copyViewBinding(mode.comparison!)).toMatchObject({ contourMode: 'marching-squares' });
-  expect(withArtContourMode(next, 'field', 'primary').modes[next.experiments.active]).toMatchObject({
-    primary: { contourMode: 'field' },
-    comparison: { contourMode: 'marching-squares' },
+test('fitting a threshold switches each targeted scalar view to Auto', () => {
+  const pinned = withViewPolicy(base, [a.id], (v) => ({
+    ...v.binding.policy,
+    rangeMode: 'manual',
+    autoThreshold: false,
+  }));
+  expect(view(withFittedThreshold(pinned, [a.id]), 0).binding).toMatchObject({
+    policy: { rangeMode: 'auto', autoThreshold: true },
   });
+  expect(withFittedThreshold(pinned, [99])).toBe(pinned);
+});
+
+test('a Look edit under All sends only the changed keys, so views keep what they differ in', () => {
+  const two = twoViews(),
+    b = view(two, 1);
+  const differing = withViewLookChanges(two, [b.id], { palette: 'magma', overlays: { grid: true } });
+  const next = withViewLookChanges(differing, [a.id, b.id], { brightness: 1.5, overlays: { values: true } });
+  expect(view(next, 0)).toMatchObject({
+    lookId: 'custom',
+    look: { brightness: 1.5, palette: a.look.palette },
+  });
+  expect(view(next, 0).look.overlays).toEqual({ ...a.look.overlays, values: true });
+  expect(view(next, 1).look).toMatchObject({ brightness: 1.5, palette: 'magma' });
+  expect(view(next, 1).look.overlays).toEqual({ ...a.look.overlays, grid: true, values: true });
+});
+
+test('an appearance edit reaches its own family and keeps the other keys per view', () => {
+  const flow: FieldRef = { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' };
+  const two = twoViews(),
+    b = view(two, 1);
+  const flows = withSelectedOutput(two, [a.id, b.id], flow);
+  const tinted = withViewAppearance(flows, [b.id], { arrowColor: '#ff0000' });
+  const next = withViewAppearance(tinted, [a.id, b.id], { arrows: false });
+  expect(view(next, 0).binding).toMatchObject({ appearance: { arrows: false, arrowColor: '#75f1d1' } });
+  expect(view(next, 1).binding).toMatchObject({ appearance: { arrows: false, arrowColor: '#ff0000' } });
+  expect(withViewAppearance(base, [a.id], { arrows: false })).toBe(base);
+});
+
+test("a view's density edit clears a scene's density for every view (fx-wlm0i)", () => {
+  const lab = initialMainRecipe('contour-lab').workspace;
+  expect(lab.analysisPresetOverride).toBeDefined();
+  const next = withViewSamples(lab, [lab.modes.living.views[0].id], 96);
+  expect(next.analysisPresetOverride).toBeUndefined();
+  expect(next.modes.living.views[0].samples).toBe(96);
+});
+
+test('removing a view drops its probes and inspected cell, and keeps the others (fx-k1geg)', () => {
+  const two = twoViews(),
+    b = view(two, 1);
+  const busy: MainWorkspace = {
+    ...two,
+    modes: { ...two.modes, living: { ...two.modes.living, inspectedCell: { view: b.id, cell: [0, 0] } } },
+    probes: {
+      point: { view: b.id, position: [0.5, 0.5] },
+      line: { view: a.id, start: [0, 0], end: [1, 1] },
+      recording: true,
+    },
+  };
+  const next = withRetainedViews(busy, [a.id]);
+  expect(activeViews(next).map((v) => v.id)).toEqual([a.id]);
+  expect(next.modes.living.inspectedCell).toBeNull();
+  expect(next.probes).toEqual({ point: null, line: busy.probes.line, recording: false });
+  expect(withRetainedViews(busy, [])).toBe(busy);
 });

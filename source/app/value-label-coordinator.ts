@@ -2,8 +2,8 @@ import { signal } from '@preact/signals';
 
 import { xrayLook } from '../looks';
 import { sameFieldGeneration } from '../model/field-generation';
-import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
-import type { MainWorkspace } from '../model/field-workspace';
+import { fieldRefKey, type FieldRef } from '../model/field-output';
+import { viewGridKey, type MainWorkspace, type WorkspaceView } from '../model/field-workspace';
 import type { ViewTransform } from '../model/view-transform';
 import type {
   FieldSessionCapturedObservation,
@@ -19,16 +19,15 @@ export type ValueLabelHost = Readonly<{
   workspace: () => MainWorkspace;
   acceptedWorkspace: () => MainWorkspace;
   commit: () => FieldSessionCommit | null;
-  raster: () => Readonly<{ cssWidth: number; cssHeight: number }>;
-  presentedPrimary: () => Readonly<{ commit: FieldSessionCommit; view: ViewTransform }> | undefined;
-  effectiveStatistics: (
-    output: FieldRef<ScalarSelection>,
-  ) => FieldGpuScalarFrameObservation['statistics'] | undefined;
-  policyRevision: (output: FieldRef) => number;
+  presented: (view: number) => Readonly<{ commit: FieldSessionCommit; view: ViewTransform }> | undefined;
+  effectiveStatistics: (view: number) => FieldGpuScalarFrameObservation['statistics'] | undefined;
+  policyRevision: (view: number, output: FieldRef) => number;
   /** A replacement is queued or running, so the accepted scene is about to be discarded. */
   replacementOutstanding: () => boolean;
   /** The controller's shared gate on observation reads; see MainController.observationsAdmitted. */
   observationsAdmitted: () => boolean;
+  /** The analysis cell budget the session draws with, so labels sit on the drawn grid's nodes. */
+  analysisCells: () => number;
   disposed: () => boolean;
   probeReading: () => boolean;
   captureProbes: () => void;
@@ -36,31 +35,36 @@ export type ValueLabelHost = Readonly<{
   recordReadback: (kind: string, milliseconds: number | undefined, time: number) => void;
   reportFailure: (message: string, status: string) => void;
 }>;
+type Refresh = {
+  plan: SampleValuePlan;
+  identity: string;
+  geometryRevision: number;
+  policyRevision: number;
+  output: FieldRef;
+  latticeId: number;
+};
+/** One view's labels: when their geometry is stale and the capture that refreshes them. */
+type ViewLabels = {
+  key?: string;
+  /** Session, mode, view and output: what a held reading belongs to. A camera change keeps it. */
+  identity?: string;
+  /** Last read values by world node; labels show the ones the current plan still has. */
+  held: Map<string, number>;
+  plan?: SampleValuePlan;
+  geometryRevision: number;
+  frameKey?: string;
+  refresh?: Refresh;
+};
 
-/** Owns primary-view sample labels: when their geometry is stale and the capture that refreshes them. */
+/** Owns every view's sample labels; captures run one at a time, as the session observes one at a time. */
 export class ValueLabelCoordinator {
-  readonly labels = signal<readonly SampleValueLabel[]>([]);
+  readonly labels = signal<ReadonlyMap<number, readonly SampleValueLabel[]>>(new Map());
   readonly captureStamp = signal<FieldSessionObservationStamp | null>(null);
   private measure: ((text: string) => number) | undefined;
-  private key: string | undefined;
-  /** Session, mode and output: what a held reading belongs to. A view change keeps it. */
-  private identity: string | undefined;
-  /** Last read values by world node; labels show the ones the current plan still has. */
-  private held = new Map<string, number>();
-  private plan: SampleValuePlan | undefined;
-  private geometryRevision = 0;
-  private frameKey: string | undefined;
+  private views = new Map<number, ViewLabels>();
   private inFlight: object | undefined;
-  private refresh:
-    | {
-        plan: SampleValuePlan;
-        identity: string;
-        geometryRevision: number;
-        policyRevision: number;
-        output: FieldRef;
-        latticeId: number;
-      }
-    | undefined;
+  /** The view read last; the next capture takes the next pending view after it, so no view starves while playing. */
+  private lastRead = -1;
 
   constructor(private readonly host: ValueLabelHost) {}
 
@@ -69,57 +73,70 @@ export class ValueLabelCoordinator {
   }
   setMeasure(measureText: (text: string) => number) {
     this.measure = measureText;
-    this.key = undefined;
+    for (const state of this.views.values()) {
+      state.key = undefined;
+    }
     this.reconcile();
   }
   private show() {
-    const { plan, held } = this;
-    this.labels.value =
-      plan?.positions.flatMap((position, index) => {
-        const value = held.get(String(plan.worldPoints[index]));
-        return value === undefined ? [] : [{ ...position, value }];
-      }) ?? [];
-  }
-  private clear() {
-    this.identity = undefined;
-    this.held = new Map();
-    this.plan = undefined;
-    this.key = undefined;
-    this.frameKey = undefined;
-    this.refresh = undefined;
-    this.labels.value = [];
-    this.captureStamp.value = null;
+    const labels = new Map<number, readonly SampleValueLabel[]>();
+    for (const [view, { plan, held }] of this.views) {
+      const shown =
+        plan?.positions.flatMap((position, index) => {
+          const value = held.get(String(plan.worldPoints[index]));
+          return value === undefined ? [] : [{ ...position, value }];
+        }) ?? [];
+      if (shown.length) {
+        labels.set(view, shown);
+      }
+    }
+    this.labels.value = labels;
   }
   reconcile() {
+    const workspace = this.host.workspace(),
+      views = workspace.modes[workspace.experiments.active].views;
+    const previous = this.views;
+    this.views = new Map();
+    for (const view of views) {
+      const state = previous.get(view.id) ?? { held: new Map(), geometryRevision: 0 };
+      if (this.reconcileView(workspace, view, state)) {
+        this.views.set(view.id, state);
+      }
+    }
+    this.show();
+    if (!this.views.size) {
+      this.captureStamp.value = null;
+    }
+  }
+  /** False when the view shows no labels now. */
+  private reconcileView(workspace: MainWorkspace, view: WorkspaceView, state: ViewLabels): boolean {
     const { host } = this,
-      workspace = host.workspace(),
-      commit = host.commit();
-    const mode = workspace.modes[workspace.experiments.active];
+      commit = host.commit(),
+      grid = viewGridKey(workspace, view);
     const output = commit?.outputs.find(
-      (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(mode.primary.output),
+      (entry) =>
+        entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(view.binding.output),
     );
-    const raster = host.raster();
-    const presented = host.presentedPrimary();
+    const presented = host.presented(view.id);
     if (
       host.replacementOutstanding() ||
       !commit ||
       !presented ||
       !output ||
-      mode.primary.kind !== 'scalar' ||
-      !(workspace.xray ? xrayLook(mode.look) : mode.look).overlays.values ||
+      view.binding.kind !== 'scalar' ||
+      !(view.xray ? xrayLook(view.look) : view.look).overlays.values ||
       !this.measure ||
-      raster.cssWidth <= 0 ||
-      raster.cssHeight <= 0 ||
+      presented.view.raster.cssWidth <= 0 ||
+      presented.view.raster.cssHeight <= 0 ||
       workspace.experiments.active !== host.acceptedWorkspace().experiments.active
     ) {
-      this.clear();
-      return;
+      return false;
     }
     if (!sameFieldGeneration(presented.commit.generation, commit.generation)) {
-      this.refresh = undefined;
-      return;
+      state.refresh = undefined;
+      return true;
     }
-    const statistics = host.effectiveStatistics(mode.primary.output);
+    const statistics = host.effectiveStatistics(view.id);
     const numericBounds =
       statistics?.available &&
       statistics.validCount > 0 &&
@@ -132,63 +149,62 @@ export class ValueLabelCoordinator {
     const plan = planSampleValues({
       descriptor: output.descriptor,
       view: presented.view,
-      fixed: workspace.fixedGrid === true,
+      fixed: view.fixedGrid === true,
+      cellBudget: host.analysisCells(),
       ...(numericBounds ? { numericBounds } : {}),
       measureText: this.measure,
     });
     if (!plan?.points.length) {
-      this.clear();
-      return;
+      return false;
     }
-    const key = JSON.stringify([
-      commit.generation.session,
-      workspace.experiments.active,
-      output.descriptor,
-      plan.geometryKey,
-    ]);
     const identity = JSON.stringify([
       commit.generation.session,
       workspace.experiments.active,
+      view.id,
       output.descriptor,
     ]);
-    if (identity !== this.identity) {
-      this.identity = identity;
-      this.held = new Map();
-      this.captureStamp.value = null;
+    const key = JSON.stringify([identity, plan.geometryKey]);
+    if (identity !== state.identity) {
+      state.identity = identity;
+      state.held = new Map();
     }
-    this.plan = plan;
-    if (key !== this.key) {
-      this.key = key;
-      this.frameKey = undefined;
-      this.geometryRevision++;
-      this.show();
+    state.plan = plan;
+    if (key !== state.key) {
+      state.key = key;
+      state.frameKey = undefined;
+      state.geometryRevision++;
     }
-    const policyRevision = host.policyRevision(output.descriptor.ref);
+    const policyRevision = host.policyRevision(view.id, output.descriptor.ref);
     const frameKey = JSON.stringify([commit.generation, key, policyRevision]);
-    if (frameKey === this.frameKey) {
-      return;
+    if (frameKey !== state.frameKey) {
+      state.frameKey = frameKey;
+      state.refresh = {
+        identity,
+        plan,
+        output: output.descriptor.ref,
+        latticeId: output.descriptor.lattice.id,
+        geometryRevision: state.geometryRevision,
+        policyRevision,
+      };
     }
-    this.frameKey = frameKey;
-    this.refresh = {
-      identity,
-      plan,
-      output: output.descriptor.ref,
-      latticeId: output.descriptor.lattice.id,
-      geometryRevision: this.geometryRevision,
-      policyRevision,
-    };
+    return true;
   }
   async captureLabels() {
     const { host } = this;
-    if (this.inFlight || host.probeReading() || !this.refresh || !host.observationsAdmitted()) {
+    const waiting = [...this.views].filter(([, state]) => state.refresh);
+    const next = waiting.find(([view]) => view > this.lastRead) ?? waiting[0];
+    if (this.inFlight || host.probeReading() || !next || !host.observationsAdmitted()) {
       return;
     }
-    const pending = this.refresh;
-    this.refresh = undefined;
+    const [view, state] = next,
+      pending = state.refresh!;
+    this.lastRead = view;
+    state.refresh = undefined;
     this.inFlight = pending;
     try {
       const capture = await host.observe({
         kind: 'samples',
+        view,
         points: pending.plan.worldPoints,
         output: pending.output,
         latticeId: pending.latticeId,
@@ -196,13 +212,14 @@ export class ValueLabelCoordinator {
         policyRevision: pending.policyRevision,
       });
       host.recordReadback('values', capture.readbackMs, capture.time);
-      if (host.disposed() || this.identity !== pending.identity) {
+      const current = this.views.get(view);
+      if (host.disposed() || current?.identity !== pending.identity) {
         return;
       }
       if (capture.kind !== 'samples' || capture.samples.length !== pending.plan.points.length) {
         throw Error('Sample labels require one complete captured plan');
       }
-      this.held = new Map(
+      current.held = new Map(
         pending.plan.worldPoints.flatMap((point, index) => {
           const sample = capture.samples[index];
           return sample.nativeValid && Number.isFinite(sample.components[0])
@@ -214,7 +231,7 @@ export class ValueLabelCoordinator {
       const { samples: _samples, ...stamp } = capture;
       this.captureStamp.value = stamp;
     } catch (error) {
-      if (!host.disposed() && this.identity === pending.identity) {
+      if (!host.disposed() && this.views.get(view)?.identity === pending.identity) {
         host.reportFailure(
           error instanceof Error ? error.message : String(error),
           'Sample values unavailable',
@@ -223,7 +240,7 @@ export class ValueLabelCoordinator {
     } finally {
       this.inFlight = undefined;
       host.captureProbes();
-      if (!host.disposed() && this.refresh) {
+      if (!host.disposed() && [...this.views.values()].some((candidate) => candidate.refresh)) {
         void this.captureLabels();
       }
     }

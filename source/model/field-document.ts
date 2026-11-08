@@ -12,6 +12,12 @@ import {
 } from './field-output';
 import { validateFlowDefinition } from './flow-field';
 import {
+  gridNativeSelection,
+  gridSolverRows,
+  validateGridDefinition,
+  type GridDefinition,
+} from './grid-field';
+import {
   validateScalarAggregate,
   validateScalarProducer,
   type ScalarFieldDefinition,
@@ -39,6 +45,12 @@ export type ComplexFieldObject = SpatialObjectBase &
     kind: 'complex-field';
     producer: ComplexProducer;
   }>;
+/** A stepped grid simulation: its frame keeps size 1, rotation 0 and Still motion, so it only moves. */
+export type GridFieldObject = SpatialObjectBase &
+  Readonly<{
+    kind: 'grid';
+    grid: GridDefinition;
+  }>;
 export type FieldGroupDefinition = SpatialObjectBase &
   Readonly<{
     kind: 'group';
@@ -50,6 +62,7 @@ export type FieldObjectDefinition =
   | ScalarFieldObject
   | VectorFieldObject
   | ComplexFieldObject
+  | GridFieldObject
   | FieldGroupDefinition;
 export type FieldDocument = Readonly<{
   format: 'field-explorer';
@@ -79,7 +92,8 @@ const identity = (node: SpatialObjectBase) =>
   node.frame.rotation === 0 &&
   node.motion.mode === 'still';
 
-function nativeSelection(node: FieldObjectDefinition): FieldSelection {
+/** The output groups read from a child without `childOutputs`; organization groups have none. */
+export function nativeSelection(node: FieldObjectDefinition): FieldSelection {
   if (node.kind === 'field') {
     return { kind: 'scalar', output: 'value' };
   }
@@ -88,6 +102,9 @@ function nativeSelection(node: FieldObjectDefinition): FieldSelection {
   }
   if (node.kind === 'complex-field') {
     return { kind: 'complex', output: 'amplitude' };
+  }
+  if (node.kind === 'grid') {
+    return gridNativeSelection(node.grid);
   }
   if (node.aggregate?.kind === 'scalar') {
     return { kind: 'scalar', output: 'value' };
@@ -144,6 +161,22 @@ function outputUnits(
       return 'dimensionless';
     }
     throw Error(`Object '${node.id}' exposes scalar value, not '${ref.output}'`);
+  }
+  if (node.kind === 'grid') {
+    // The row's outputs replace the one-native-selection rule; a complex output also offers its projections.
+    const outputs = gridSolverRows[node.grid.solver].outputs;
+    const direct = outputs.find(
+      ({ selection }) =>
+        selection.kind === ref.kind && selection.output === ref.output && !('projection' in ref),
+    );
+    if (direct) {
+      return direct.units;
+    }
+    const complex = outputs.find(({ selection }) => selection.kind === 'complex');
+    if (complex && ref.output === 'amplitude') {
+      return projectionUnit(ref, complex.units as AmplitudeUnit);
+    }
+    throw Error(`Grid '${node.id}' has no '${ref.output}' output`);
   }
   const aggregate = node.aggregate;
   if (!aggregate) {
@@ -305,6 +338,11 @@ export function validateFieldDocument(
         validateFlowDefinition(node);
       } else if (node.kind === 'complex-field') {
         validateComplexProducer(node.producer);
+      } else if (node.kind === 'grid') {
+        if (node.frame.size !== 1 || node.frame.rotation !== 0 || node.motion.mode !== 'still') {
+          throw Error(`Grid '${node.id}' keeps frame size 1, rotation 0 and Still motion`);
+        }
+        validateGridDefinition(node.grid);
       } else {
         throw Error('Unknown field object kind');
       }
@@ -316,6 +354,7 @@ export function validateFieldDocument(
   index.set(root.id, root);
   visit(painted, 'painted', 0, false);
   visit(living, 'living', 0, false);
+  validateGridBindings(index);
   const verified = new Set<string>();
   for (const node of index.values()) {
     if (node.kind === 'group' && node.aggregate) {
@@ -323,6 +362,48 @@ export function validateFieldDocument(
     }
   }
   return index;
+}
+
+/**
+ * Every grid input binds an existing object in the grid's own branch (field-experiments.md#grid-foundation, Medium
+ * and initial inputs) with a scalar native output that is not itself a grid. Whether the bound field depends on an
+ * enabled grid's output is the compiler's check, since enabling decides it.
+ */
+export function validateGridBindings(index: ReadonlyMap<string, FieldObjectDefinition>): void {
+  const parents = new Map<string, string>();
+  for (const node of index.values()) {
+    if (node.kind === 'group') {
+      node.children.forEach((child) => parents.set(child.id, node.id));
+    }
+  }
+  /** The root's child holding `id`: Painted or Living. */
+  const branch = (id: string): string => {
+    let at = id;
+    while (parents.has(parents.get(at)!)) {
+      at = parents.get(at)!;
+    }
+    return at;
+  };
+  for (const node of index.values()) {
+    if (node.kind !== 'grid') {
+      continue;
+    }
+    for (const [role, input] of Object.entries(node.grid.inputs)) {
+      const target = index.get(input!.object);
+      if (!target || target.kind === 'grid' || target.id === node.id) {
+        throw Error(`Grid '${node.id}' ${role} input binds no usable object '${input!.object}'`);
+      }
+      if (branch(target.id) !== branch(node.id)) {
+        throw Error(`Grid '${node.id}' ${role} input '${target.id}' lies outside the grid's branch`);
+      }
+      if (target.kind === 'group' && target.aggregate === null) {
+        throw Error(`Grid '${node.id}' ${role} input binds organization group '${target.id}'`);
+      }
+      if (nativeSelection(target).kind !== 'scalar') {
+        throw Error(`Grid '${node.id}' ${role} input requires a scalar field, not '${target.id}'`);
+      }
+    }
+  }
 }
 
 /** Availability/units for a structurally admitted document; no lattice or runtime evaluation. */

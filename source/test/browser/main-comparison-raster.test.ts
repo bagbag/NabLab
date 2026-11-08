@@ -16,11 +16,15 @@ afterEach(() => {
   host?.remove();
 });
 
+/** B's resizes (surface 1), raster first. */
+const resizesOfB = (resize: { mock: { calls: unknown[][] } }) =>
+  resize.mock.calls.filter(([surface]) => surface === 1).map(([, raster]) => raster as ViewRaster | number);
+
 /** The stage may settle after the first measurement, so the contract is that the raster catches up with it. */
 async function expectRasterMatchesStage(resize: { mock: { calls: unknown[][] } }, stage: HTMLElement) {
   const difference = () => {
     const bounds = stage.getBoundingClientRect(),
-      raster = resize.mock.calls.at(-1)![0] as ViewRaster;
+      raster = resizesOfB(resize).at(-1) as ViewRaster;
     return Math.max(Math.abs(raster.cssWidth - bounds.width), Math.abs(raster.cssHeight - bounds.height));
   };
   await expect.poll(difference).toBeLessThan(0.005);
@@ -35,21 +39,21 @@ test('comparison measures its raster while playback continues', async () => {
   const controller = mounted.controller;
   await controller.ready;
   await expect.poll(() => controller.acceptedView.commit!.generation.update).toBeGreaterThanOrEqual(7);
-  const resize = vi.spyOn(controller, 'resizeComparison');
+  const resize = vi.spyOn(controller, 'resizeView');
   const checkbox = Array.from(host.querySelectorAll('label'))
     .find((label) => label.textContent?.trim() === 'Compare')!
     .querySelector('input')!;
   checkbox.checked = true;
   checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.comparison).not.toBeNull();
+  await expect.poll(() => controller.acceptedView.workspace.modes.living.views).toHaveLength(2);
   await expect
     .poll(() =>
-      resize.mock.calls.some(
-        ([raster]) => typeof raster !== 'number' && raster.cssWidth > 300 && raster.cssHeight > 300,
+      resizesOfB(resize).some(
+        (raster) => typeof raster !== 'number' && raster.cssWidth > 300 && raster.cssHeight > 300,
       ),
     )
     .toBe(true);
-  const stage = host.querySelector<HTMLElement>('[aria-label="Comparison field canvas"]')!;
+  const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas B"]')!;
   await expectRasterMatchesStage(resize, stage);
   expect(controller.workspace.value.playback.playing).toBe(true);
   expect(controller.error.value).toBe('');
@@ -79,28 +83,29 @@ test('pre-enabled comparison measures its raster without requiring UI idleness',
       throw Error('Could not restore the UI busy predicate');
     }
   };
-  const attach = vi.spyOn(controller, 'attachComparison'),
-    resize = vi.spyOn(controller, 'resizeComparison'),
+  const attach = vi.spyOn(controller, 'attachView'),
+    resize = vi.spyOn(controller, 'resizeView'),
     workspace = controller.workspace.value,
-    mode = workspace.modes.living;
-  if (mode.primary.kind !== 'scalar') {
-    throw Error('This comparison fixture requires a scalar field');
-  }
+    mode = workspace.modes.living,
+    a = mode.views[0];
   controller.setWorkspace({
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: { ...mode, comparison: { ...mode.primary, shadingOverride: 'solid' } },
+      living: {
+        ...mode,
+        views: [a, { ...a, id: 1, look: { ...a.look, shading: 'solid' }, lookId: 'custom' }],
+      },
     },
   });
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.comparison).not.toBeNull();
-  await expect.poll(() => attach.mock.calls.length).toBe(1);
-  const stage = host.querySelector<HTMLElement>('[aria-label="Comparison field canvas"]')!;
+  await expect.poll(() => controller.acceptedView.workspace.modes.living.views).toHaveLength(2);
+  await expect.poll(() => attach.mock.calls.filter(([surface]) => surface === 1).length).toBe(1);
+  const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas B"]')!;
   await expect.poll(() => stage.dataset.surfaceReady).toBe('true');
   await expect
     .poll(() =>
-      resize.mock.calls.some(
-        ([raster]) => typeof raster !== 'number' && raster.cssWidth > 300 && raster.cssHeight > 300,
+      resizesOfB(resize).some(
+        (raster) => typeof raster !== 'number' && raster.cssWidth > 300 && raster.cssHeight > 300,
       ),
     )
     .toBe(true);

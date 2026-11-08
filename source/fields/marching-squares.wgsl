@@ -29,7 +29,14 @@ fn ms_cell(values: vec4f, threshold: f32, ambiguity: u32) -> MsCell {
 
   // Keep the source expression's left-to-right Float32 additions.
   let center = ((values.x + values.y) + values.z + values.w) * 0.25;
-  let connect_high = ambiguity == 1u || (ambiguity == 0u && center >= threshold);
+  // Asymptotic decider (3u): the bilinear saddle value against the level, from offsets so near-level corners
+  // don't cancel. Only a saddle cell (code 5 or 10) is read, where the high pair's offsets are >= 0 and the low
+  // pair's < 0, so the denominator sums four magnitudes, two of them nonzero, and is never zero.
+  let offsets = values - vec4f(threshold);
+  let saddle = (offsets.x * offsets.z - offsets.y * offsets.w) / (offsets.x + offsets.z - offsets.y - offsets.w);
+  let connect_high = ambiguity == 1u ||
+    (ambiguity == 0u && center >= threshold) ||
+    (ambiguity == 3u && (code == 5u || code == 10u) && saddle >= 0.0);
   var result = MsCell(code, center, select(0u, 1u, connect_high), 0u,
     vec2f(0.0), vec2f(0.0), vec2f(0.0), vec2f(0.0));
 

@@ -1,6 +1,12 @@
 import type { FieldGeneration } from './field-generation';
 
 export type ProbePoint = readonly [number, number];
+/** Where a point or line starts when first placed, in world units; the ribbon Point and Line start share them. */
+export const defaultProbePoint: ProbePoint = [0.5, 0.5];
+export const defaultProbeLine: readonly [ProbePoint, ProbePoint] = [
+  [0, 0.5],
+  [1, 0.5],
+];
 export type ScalarObservation = Readonly<{ time: number; value: number | null; generation: FieldGeneration }>;
 export type ScalarProbeWorkspace = Readonly<{
   point: ProbePoint | null;

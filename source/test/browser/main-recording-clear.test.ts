@@ -30,12 +30,11 @@ async function waitForAccepted(controller: MainController, predicate: () => bool
 
 test('Clear discards unread GPU recording samples and the new stream records from the unchanged scene time', async () => {
   await page.viewport(1280, 900);
-  const recipe = initialMainRecipe(),
-    output = recipe.workspace.modes.living.primary.output;
+  const recipe = initialMainRecipe();
   recipe.workspace = {
     ...recipe.workspace,
     playback: { playing: false, speed: 1 },
-    probes: { point: { output, position: [0.375, 0.625] }, line: null, recording: true },
+    probes: { point: { view: 0, position: [0.375, 0.625] }, line: null, recording: true },
   };
   host = document.createElement('div');
   host.style.width = '100%';

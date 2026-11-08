@@ -1,4 +1,4 @@
-import { useSignal } from '@preact/signals';
+import { useSignal, type Signal } from '@preact/signals';
 import { createContext, type ComponentChildren, type RefObject } from 'preact';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
@@ -67,8 +67,10 @@ export function ExplorerShell({
   dock,
   tabs,
   tab,
+  selector,
   onTab,
   toast,
+  collapsed: shared,
 }: {
   stage: ComponentChildren;
   alerts?: ComponentChildren;
@@ -76,10 +78,15 @@ export function ExplorerShell({
   dock?: ComponentChildren;
   tabs: readonly DrawerTab[];
   tab: string;
+  /** The view selector, at the top of the panels: every tab edits the views it selects. */
+  selector?: ComponentChildren;
   onTab: (id: string) => void;
   toast?: string | null;
+  /** The drawer's collapsed state, when the owner needs to know what is on screen. */
+  collapsed?: Signal<boolean>;
 }) {
-  const collapsed = useSignal(false);
+  const own = useSignal(false),
+    collapsed = shared ?? own;
   const panel = useRef<HTMLElement>(null);
   const bodyId = useId();
   const tabId = (id: string) => `${bodyId}-tab-${id}`;
@@ -152,6 +159,7 @@ export function ExplorerShell({
         </header>
         <div class='explorer-floating-panel-alerts'>{alerts}</div>
         <div id={bodyId} class='explorer-floating-panel-body' hidden={collapsed.value}>
+          {selector}
           {tabs.map((item) => (
             <div
               key={item.id}

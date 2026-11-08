@@ -16,42 +16,49 @@ import {
   type FastForwardSettings,
 } from '../fast-forward';
 import { sourceFormulas } from '../field';
-import { createLook, type LookSettings } from '../looks';
+import { copyLook, createLook, lookPresets } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, fieldEditCustomCodeTargets, type FieldEditOperation } from '../model/field-edits';
 import { allocateFieldIds, remapFieldRef, remapFieldSubtree } from '../model/field-ids';
-import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
+import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { hasRemixableFieldScalars, remixFieldDocument } from '../model/field-remix';
 import { createFieldScene, fieldScenePresets, sceneLookReference } from '../model/field-scenes';
 import {
+  activeView,
+  activeViews,
   defaultMainWorkspace,
-  copyMainWorkspace,
   copyModeWorkspace,
   copyViewBinding,
+  editedScalarPolicy,
+  scalarChannelKey,
+  viewGridKey,
   withActiveExperiment,
+  withAddedView,
   withBrushValue,
-  withComparison,
   withArtContourMode,
-  withComparisonShading,
   withDiagram,
-  withXray,
-  withEditedScalarPolicy,
   withEditHandles,
   withFittedCamera,
   withFittedThreshold,
   withKeepCurrentLook,
-  withLookSettings,
   withPlaying,
-  withFixedGrid,
-  withPreferredAnalysisSamples,
+  withRetainedViews,
   withSelectedOutput,
+  withViewAppearance,
+  withViewFixedGrid,
+  withViewLook,
+  withViewLookChanges,
+  withViewPolicy,
+  withViewSamples,
+  withViewXray,
   speedRange,
   withSpeed,
   withTool,
   withZoom,
   type MainWorkspace,
+  type ModeWorkspace,
   type ProbeWorkspace,
-  type ScalarOutputPolicy,
+  type ScalarPolicy,
   type ViewBinding,
 } from '../model/field-workspace';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
@@ -98,6 +105,7 @@ import {
 } from './field-command-queue';
 import { canCollectFieldEdit } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
+import { publishedViewOutput } from './field-probe-plan';
 import type { MainControlIntent } from './main-controls';
 import { PaintController, type PaintedProducer } from './paint-controller';
 import type { PaintPoint } from './paint-stroke';
@@ -105,6 +113,23 @@ import { ProbeCoordinator } from './probe-coordinator';
 import { PropertyGestureRecorder } from './property-gesture-recorder';
 import { ValueLabelCoordinator } from './value-label-coordinator';
 
+/** Probes on a view the active mode no longer has go, with the recording on the point. */
+function withoutDanglingProbes(workspace: MainWorkspace): MainWorkspace {
+  const ids = activeViews(workspace).map((view) => view.id);
+  const { point, line } = workspace.probes;
+  const keptPoint = point && ids.includes(point.view) ? point : null,
+    keptLine = line && ids.includes(line.view) ? line : null;
+  return keptPoint === point && keptLine === line
+    ? workspace
+    : {
+        ...workspace,
+        probes: {
+          point: keptPoint,
+          line: keptLine,
+          recording: keptPoint ? workspace.probes.recording : false,
+        },
+      };
+}
 export function initialMainRecipe(
   sceneId = 'droplets',
   seed = 17,
@@ -148,20 +173,6 @@ export function initialMainRecipe(
     workspace: {
       ...base,
       playback: { playing: scene.running, speed: scene.speed },
-      scalarPolicies: base.scalarPolicies.map((policy) =>
-        policy.output.object === converted.root.id
-          ? {
-              ...policy,
-              threshold: scene.threshold,
-              autoThreshold: scene.autoThreshold,
-              rangeMode: scene.autoThreshold ? ('auto' as const) : ('manual' as const),
-              autoRule: scene.autoRule,
-              autoFraction: scene.autoFraction,
-              bounds: { ...scene.bounds },
-              ambiguity: scene.ambiguity,
-            }
-          : policy,
-      ),
       ...(sceneId === 'contour-lab'
         ? {
             analysisPresetOverride: { preset: 'contour-lab' as const, samples: 16 as const },
@@ -169,10 +180,33 @@ export function initialMainRecipe(
           }
         : {}),
       modes: {
-        painted: { ...base.modes.painted, preset: 'saddle', lookId: 'color-field' },
+        painted: {
+          ...base.modes.painted,
+          preset: 'saddle',
+          views: [{ ...base.modes.painted.views[0], lookId: 'color-field' }],
+        },
         living: {
           ...base.modes.living,
-          lookId: 'color-field',
+          views: base.modes.living.views.map((view) => ({
+            ...view,
+            lookId: 'color-field',
+            binding:
+              view.binding.kind === 'scalar'
+                ? {
+                    ...view.binding,
+                    policy: {
+                      ...view.binding.policy,
+                      threshold: scene.threshold,
+                      autoThreshold: scene.autoThreshold,
+                      rangeMode: scene.autoThreshold ? ('auto' as const) : ('manual' as const),
+                      autoRule: scene.autoRule,
+                      autoFraction: scene.autoFraction,
+                      bounds: { ...scene.bounds },
+                      ambiguity: scene.ambiguity,
+                    },
+                  }
+                : view.binding,
+          })),
           provenance: { kind: 'preset', id: sceneId, seed },
         },
       },
@@ -216,9 +250,15 @@ type AuthoredLivingBaseline = {
   branch: FieldGroupDefinition;
   mode: MainWorkspace['modes']['living'];
   scalarAggregate: string | null;
-  scalarPolicies: readonly ScalarOutputPolicy[];
+  analysisPresetOverride: MainWorkspace['analysisPresetOverride'];
   customCodeGrants: readonly FieldCustomCodeGrant[];
 };
+/** A scene's binding that keeps the contour mode the view shows now. */
+function keepingContourMode(scene: ViewBinding, current: ViewBinding): ViewBinding {
+  return scene.kind === 'scalar' && current.kind === 'scalar' && current.contourMode
+    ? { ...scene, contourMode: current.contourMode }
+    : scene;
+}
 export type EffectiveScalarControls = Readonly<{
   identity: FieldGpuScalarFrameIdentity;
   queryRevision: number;
@@ -262,9 +302,9 @@ export class MainController {
   readonly workspace;
   private readonly labels = new ValueLabelCoordinator({
     ...this.observationHost(),
-    raster: () => this.raster.value,
-    presentedPrimary: () => this.presentedScene('primary'),
-    effectiveStatistics: (output) => this.getDisplayControls(output)?.statistics,
+    presented: (view) => this.presentedScene(view),
+    effectiveStatistics: (view) => this.getDisplayControls(view)?.statistics,
+    analysisCells: () => clampDisplay(this.display.value, this.maxAnalysisCells.value).analysisCells,
     replacementOutstanding: () => this.commands.replacementQueued || this.replacementPending.value,
     probeReading: () => this.probes.reading,
     captureProbes: () => void this.probes.capture(),
@@ -298,6 +338,10 @@ export class MainController {
   readonly gpuProfiling = signal(false);
   /** How this browser shows the picture: kept in its storage, never in a Look, scene or recipe. */
   readonly display: Signal<DisplaySettings>;
+  /** The device's cap on the analysis grid; unbounded until the session reports it. */
+  readonly maxAnalysisCells = signal(Infinity);
+  /** The density each view's analysis grid is drawn at, per view; below its Grid density when the budget coarsened it. */
+  readonly drawnSamples = signal<ReadonlyMap<number, number>>(new Map());
   /** How the canvas is configured now; undefined until the session first says. */
   readonly output = signal<OutputReport | undefined>(undefined);
   private readonly displayStorage: DisplayStorage | undefined;
@@ -320,10 +364,18 @@ export class MainController {
   readonly pointReading = this.probes.pointReading;
   readonly lineReading = this.probes.lineReading;
   readonly pointHistory = this.probes.pointHistory;
+  readonly pointContributions = this.probes.pointContributions;
   readonly valueLabels = this.labels.labels;
   readonly valueLabelCapture = this.labels.captureStamp;
   readonly raster = signal({ cssWidth: 0, cssHeight: 0, width: 0, height: 0, dpr: 1 });
   readonly presentedScenes = signal<ReadonlyMap<FieldSurfaceId, PresentedFieldScene>>(new Map());
+  /**
+   * Selected view ids, explorer state never saved or in history; read it through `viewSelection`, which keeps
+   * only the active mode's views and falls back to A.
+   */
+  private readonly selectedViews = signal<readonly number[]>([0]);
+  private readonly viewOwners = new Map<FieldSurfaceId, object>();
+  private viewChanges: Promise<unknown> = Promise.resolve();
   private readonly history = new FieldHistory();
   private readonly historyRevision = signal(0);
   private propertyGesture: PropertyGesture | undefined;
@@ -335,8 +387,8 @@ export class MainController {
   });
   /** A finished edit is waiting to re-fit Auto's memory to the field; it runs once no gesture is open. */
   private autoSnapDue = false;
-  /** Outputs Fit colors now asked to re-fit. */
-  private readonly autoSnapOutputs = new Map<string, FieldRef<ScalarSelection>>();
+  /** Scalar channels Fit colors now asked to re-fit. */
+  private readonly autoSnapChannels = new Set<string>();
   private paint:
     | {
         controller?: PaintController;
@@ -407,6 +459,8 @@ export class MainController {
           this.acceptScalarControls(event.observation);
         } else if (event.kind === 'scalar-controls-error') {
           this.acceptScalarControlsError(event.identity, event.revision, event.failure.message);
+        } else if (event.kind === 'analysis-grid') {
+          this.drawnSamples.value = event.drawnSamples;
         } else if (event.kind === 'context-lost') {
           this.retireGateway(new Error(event.failure.message));
           this.status.value = 'GPU unavailable';
@@ -422,6 +476,7 @@ export class MainController {
         const capabilities = await session.ready;
         this.gpuTimingSupported.value = capabilities.gpuTimingSupported === true;
         this.gpuTimingWithheld.value = capabilities.gpuTimingWithheld === true;
+        this.maxAnalysisCells.value = capabilities.maxAnalysisCells;
         const result = await session.replace(initial.document, initial.workspace, false);
         if (this.disposed) {
           return;
@@ -456,7 +511,8 @@ export class MainController {
       commit: () => this.committed.value,
       observationsAdmitted: () => this.observationsAdmitted(),
       disposed: () => this.disposed,
-      policyRevision: (output: FieldRef) => this.scalarPolicyRevisions.get(fieldRefKey(output)) ?? 0,
+      policyRevision: (view: number, output: FieldRef) =>
+        this.scalarPolicyRevisions.get(this.channel(view, output)) ?? 0,
       observe: (spec: FieldSessionObserveSpec) =>
         this.session.observe(spec, this.committed.value?.generation.document ?? -1),
       recordReadback: (kind: string, milliseconds: number | undefined, time: number) =>
@@ -477,7 +533,7 @@ export class MainController {
     if (this.disposed || this.terminalError) {
       return;
     }
-    const display = clampDisplay(next);
+    const display = clampDisplay(next, this.maxAnalysisCells.value);
     saveDisplay(this.displayStorage, display);
     this.session.setDisplay(display);
     this.display.value = display;
@@ -601,38 +657,48 @@ export class MainController {
   setWorkspace(next: MainWorkspace) {
     this.updateWorkspace(next);
   }
-  /** Dragging freezes level and range at what's shown. */
-  setScalarThreshold(output: FieldRef<ScalarSelection>, threshold: number) {
-    const key = fieldRefKey(output),
-      shown = this.displayWorkspace.scalarPolicies.find((candidate) => fieldRefKey(candidate.output) === key);
-    if (!shown) {
-      return;
+  /** The active mode's scalar channel of a view showing `output`. */
+  private channel(view: number, output: FieldRef): string {
+    return scalarChannelKey(this.workspace.value.experiments.active, view, output);
+  }
+  /** The selected views of the active mode, in view order; A when none of them is still there. */
+  get viewSelection(): readonly number[] {
+    const views = activeViews(this.workspace.value),
+      selected = views.filter((view) => this.selectedViews.value.includes(view.id)).map((view) => view.id);
+    return selected.length ? selected : [views[0].id];
+  }
+  selectViews(views: readonly number[]) {
+    this.selectedViews.value = [...views];
+  }
+  /** Each targeted scalar view's policy becomes `edit` of the policy it shows (fx-94gme: whatever its output). */
+  private editShownPolicies(views: readonly number[], edit: (shown: ScalarPolicy) => ScalarPolicy) {
+    const display = this.displayWorkspace;
+    const next = withViewPolicy(this.workspace.value, views, (view) => {
+      const shown = activeView(display, view.id);
+      return edit(shown?.binding.kind === 'scalar' ? shown.binding.policy : view.binding.policy);
+    });
+    if (next !== this.workspace.value) {
+      this.updateWorkspace(next);
     }
-    this.updateWorkspace(
-      withEditedScalarPolicy(this.workspace.value, {
-        ...shown,
-        threshold,
-        bounds: { ...shown.bounds },
-        rangeMode: 'manual',
-        autoThreshold: false,
-      }),
-    );
+  }
+  /** Dragging freezes level and range at what's shown. */
+  setScalarThreshold(views: readonly number[], threshold: number) {
+    this.editShownPolicies(views, (shown) => ({
+      ...shown,
+      threshold,
+      bounds: { ...shown.bounds },
+      rangeMode: 'manual',
+      autoThreshold: false,
+    }));
   }
   /** A typed range keeps Auto level; the GPU clamps the level into it. */
-  setScalarBounds(output: FieldRef<ScalarSelection>, bounds: Readonly<{ min: number; max: number }>) {
-    const key = fieldRefKey(output),
-      shown = this.displayWorkspace.scalarPolicies.find((candidate) => fieldRefKey(candidate.output) === key);
-    if (!shown) {
-      return;
-    }
-    this.updateWorkspace(
-      withEditedScalarPolicy(this.workspace.value, {
-        ...shown,
-        bounds: { ...bounds },
-        threshold: Math.max(bounds.min, Math.min(bounds.max, shown.threshold)),
-        rangeMode: 'manual',
-      }),
-    );
+  setScalarBounds(views: readonly number[], bounds: Readonly<{ min: number; max: number }>) {
+    this.editShownPolicies(views, (shown) => ({
+      ...shown,
+      bounds: { ...bounds },
+      threshold: Math.max(bounds.min, Math.min(bounds.max, shown.threshold)),
+      rangeMode: 'manual',
+    }));
   }
   /**
    * What the workspace holds: every Threshold edit stores the values shown, so nothing waits on the GPU. A
@@ -649,56 +715,95 @@ export class MainController {
     if (!this.committed.value) {
       return workspace;
     }
-    const policies = workspace.scalarPolicies.map((policy) => {
-      const effective = this.getDisplayControls(policy.output);
-      if (!effective) {
-        return policy;
+    const active = workspace.experiments.active,
+      mode = workspace.modes[active];
+    const views = mode.views.map((view) => {
+      const effective = this.getDisplayControls(view.id);
+      if (!effective || view.binding.kind !== 'scalar') {
+        return view;
       }
+      const policy = view.binding.policy;
       // Only what Auto owns comes from the GPU; a typed or dragged value shows as stored. An Auto range also
       // clamps a fixed level, which old recipes can still hold.
       return {
-        ...policy,
-        ...(policy.autoThreshold || policy.rangeMode === 'auto' ? { threshold: effective.threshold } : {}),
-        ...(policy.rangeMode === 'auto' ? { bounds: effective.bounds } : {}),
+        ...view,
+        binding: {
+          ...view.binding,
+          policy: {
+            ...policy,
+            ...(policy.autoThreshold || policy.rangeMode === 'auto'
+              ? { threshold: effective.threshold }
+              : {}),
+            ...(policy.rangeMode === 'auto' ? { bounds: effective.bounds } : {}),
+          },
+        },
       };
     });
-    return policies.every((policy, index) => policy === workspace.scalarPolicies[index])
+    return views.every((view, index) => view === mode.views[index])
       ? workspace
-      : { ...workspace, scalarPolicies: policies };
+      : { ...workspace, modes: { ...workspace.modes, [active]: { ...mode, views } } };
   }
   /**
-   * What the dock, Observed line and value labels show: the last controls for this output, kept across edits
-   * while the lattice matches. A read takes a GPU round trip (about 107 ms in Firefox), so without this each
-   * edit would blank the Observed line and drop the display back to the stored values. Only what Auto owns is
-   * taken for the policy (`displayWorkspace`), so a stale read of a frozen value is never shown.
+   * What the dock, Observed line and value labels show: the view's last controls, kept across edits while the
+   * lattice matches. A read takes a GPU round trip (about 107 ms in Firefox), so without this each edit would
+   * blank the Observed line and drop the display back to the stored values. Only what Auto owns is taken for
+   * the policy (`displayWorkspace`), so a stale read of a frozen value is never shown.
    */
-  getDisplayControls(output: FieldRef<ScalarSelection>): EffectiveScalarControls | undefined {
-    const key = fieldRefKey(output),
-      publication = this.committed.value,
-      effective = this.effectiveControls.value.get(key),
-      descriptor = publication?.outputs.find(
-        ({ descriptor }) => fieldRefKey(descriptor.ref) === key,
+  getDisplayControls(id: number): EffectiveScalarControls | undefined {
+    const workspace = this.workspace.value,
+      view = activeView(workspace, id),
+      publication = this.committed.value;
+    if (!view || view.binding.kind !== 'scalar' || !publication) {
+      return undefined;
+    }
+    const grid = viewGridKey(workspace, view),
+      output = view.binding.output,
+      effective = this.effectiveControls.value.get(this.channel(id, output)),
+      descriptor = publication.outputs.find(
+        (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
       )?.descriptor;
     return effective &&
-      publication &&
       descriptor &&
       effective.identity.generation.session === publication.generation.session &&
       effective.identity.latticeId === descriptor.lattice.id
       ? effective
       : undefined;
   }
+  /** Each scalar view's policy by its channel. */
+  private policyChannels(workspace: MainWorkspace): ReadonlyMap<string, ScalarPolicy> {
+    const active = workspace.experiments.active;
+    return new Map(
+      workspace.modes[active].views.flatMap((view) =>
+        view.binding.kind === 'scalar'
+          ? [[scalarChannelKey(active, view.id, view.binding.output), view.binding.policy] as const]
+          : [],
+      ),
+    );
+  }
   private captureScalarPolicyChanges(previous: MainWorkspace, next: MainWorkspace) {
-    const prior = new Map(previous.scalarPolicies.map((policy) => [fieldRefKey(policy.output), policy]));
-    const retained = new Set(next.scalarPolicies.map((policy) => fieldRefKey(policy.output)));
+    const prior = this.policyChannels(previous),
+      current = this.policyChannels(next);
     for (const key of this.pendingScalarPolicies.keys()) {
-      if (!retained.has(key)) {
+      if (!current.has(key)) {
         this.pendingScalarPolicies.delete(key);
         this.sentScalarPolicies.delete(key);
       }
     }
-    for (const policy of next.scalarPolicies) {
-      const key = fieldRefKey(policy.output),
-        before = prior.get(key);
+    // A channel that leaves its mode (a removed view, or one showing another output) drops its shown controls, so a
+    // later view on the same id and output never shows them. A mode switch keeps them for the return.
+    if (previous.experiments.active === next.experiments.active) {
+      const gone = [...prior.keys()].filter((key) => !current.has(key));
+      if (gone.some((key) => this.effectiveControls.value.has(key))) {
+        const kept = new Map(this.effectiveControls.value);
+        gone.forEach((key) => kept.delete(key));
+        this.effectiveControls.value = kept;
+      }
+      for (const key of gone) {
+        this.executedScalarOutputs.delete(key);
+      }
+    }
+    for (const [key, policy] of current) {
+      const before = prior.get(key);
       if (before && JSON.stringify(before) === JSON.stringify(policy)) {
         continue;
       }
@@ -735,15 +840,13 @@ export class MainController {
   }
   private scalarPolicyUpdatesForDispatch(): readonly FieldScalarPolicyUpdate[] {
     const updates: FieldScalarPolicyUpdate[] = [];
+    const current = this.policyChannels(this.workspace.value);
     for (const [key, pending] of this.pendingScalarPolicies) {
-      const policy = this.workspace.value.scalarPolicies.find(
-        (candidate) => fieldRefKey(candidate.output) === key,
-      );
-      if (!policy) {
+      if (!current.has(key)) {
         continue;
       }
       const update: FieldScalarPolicyUpdate = {
-        output: policy.output,
+        channel: key,
         revision: pending.revision,
         ...(pending.threshold ? { threshold: pending.threshold.value } : {}),
         ...(pending.bounds ? { bounds: pending.bounds.value } : {}),
@@ -761,11 +864,10 @@ export class MainController {
   }
   private acceptScalarControls(observation: FieldGpuScalarFrameObservation) {
     const identity = observation.identity;
-    const key = fieldRefKey(identity.output),
+    const key = identity.channel,
       publication = this.committed.value;
-    const output = publication?.outputs.find(({ descriptor }) => fieldRefKey(descriptor.ref) === key),
-      executed = this.executedScalarOutputs.get(key),
-      latticeId = output?.descriptor.lattice.id ?? executed?.latticeId;
+    const executed = this.executedScalarOutputs.get(key),
+      latticeId = executed?.latticeId;
     if (
       !publication ||
       !executed ||
@@ -819,11 +921,10 @@ export class MainController {
     revision: number,
     message: string,
   ) {
-    const key = fieldRefKey(identity.output),
+    const key = identity.channel,
       publication = this.committed.value;
-    const output = publication?.outputs.find(({ descriptor }) => fieldRefKey(descriptor.ref) === key),
-      executed = this.executedScalarOutputs.get(key),
-      latticeId = output?.descriptor.lattice.id ?? executed?.latticeId;
+    const executed = this.executedScalarOutputs.get(key),
+      latticeId = executed?.latticeId;
     if (
       !publication ||
       !executed ||
@@ -846,6 +947,11 @@ export class MainController {
   setProbes(probes: ProbeWorkspace) {
     this.probes.noteProbesIntent(this.workspace.value.probes, probes);
     this.updateWorkspace({ ...this.workspace.value, probes });
+  }
+  /** Whether the Contributions panel can be seen, which is what makes the rows worth reading. */
+  setContributionsWanted(wanted: boolean) {
+    this.probes.setContributionsWanted(wanted);
+    void this.probes.capture();
   }
   get canCaptureProbes(): boolean {
     return this.probes.canCapture;
@@ -1142,17 +1248,6 @@ export class MainController {
     return {
       ...workspace,
       selection: workspace.selection.filter((id) => !removed.has(id)),
-      modes: Object.fromEntries(
-        Object.entries(workspace.modes).map(([name, mode]) => [
-          name,
-          {
-            ...mode,
-            inspectedCell:
-              mode.inspectedCell && removed.has(mode.inspectedCell.output.object) ? null : mode.inspectedCell,
-          },
-        ]),
-      ) as MainWorkspace['modes'],
-      scalarPolicies: workspace.scalarPolicies.filter((policy) => !removed.has(policy.output.object)),
     };
   }
   private rejectPendingEdits(error: unknown) {
@@ -1202,14 +1297,11 @@ export class MainController {
       }
     };
     collect(branch);
-    const policies = copyMainWorkspace(workspace).scalarPolicies.filter((policy) =>
-      ids.has(policy.output.object),
-    );
     this.authoredLivingBaseline = {
       branch: structuredClone(branch),
       mode: copyModeWorkspace(workspace.modes.living),
       scalarAggregate: workspace.experiments.scalarAggregate,
-      scalarPolicies: policies,
+      analysisPresetOverride: workspace.analysisPresetOverride,
       customCodeGrants: [...this.activatedCustomCode.value].flatMap(([id, code]) =>
         ids.has(id) && findCustomCode(document, id) === code ? [{ id, code }] : [],
       ),
@@ -1232,14 +1324,6 @@ export class MainController {
       this.error.value = 'Current document has no Painted branch';
       return;
     }
-    const paintedIds = new Set<string>();
-    const collectPainted = (node: FieldObjectDefinition): void => {
-      paintedIds.add(node.id);
-      if (node.kind === 'group') {
-        node.children.forEach(collectPainted);
-      }
-    };
-    collectPainted(painted);
     const document: FieldDocument = {
       ...currentDocument,
       root: {
@@ -1249,16 +1333,32 @@ export class MainController {
         ),
       },
     };
-    const restoredWorkspace: MainWorkspace = {
-      ...workspace,
+    // As on a scene load (fx-042zc, fx-00j9n): views keep their count, contour mode, density, Fix grid and X-ray;
+    // the scene's output and policy, its density override and (without Keep current look) the saved Looks return,
+    // by view id. A view the file never had takes A's output and keeps its own Look.
+    const saved = baseline.mode.views,
+      { analysisPresetOverride: _override, ...retained } = workspace;
+    const views = workspace.modes.living.views.map((view) => {
+      const file = saved.find((candidate) => candidate.id === view.id);
+      const scene = file ?? saved[0];
+      return {
+        ...view,
+        binding: copyViewBinding(keepingContourMode(scene.binding, view.binding)),
+        ...(file && !workspace.keepCurrentLook ? { look: copyLook(file.look), lookId: file.lookId } : {}),
+      };
+    });
+    const restoredWorkspace: MainWorkspace = withoutDanglingProbes({
+      ...retained,
       experiments: { ...workspace.experiments, active: 'living', scalarAggregate: baseline.scalarAggregate },
-      modes: { ...workspace.modes, living: copyModeWorkspace(baseline.mode) },
-      scalarPolicies: [
-        ...workspace.scalarPolicies.filter((policy) => paintedIds.has(policy.output.object)),
-        ...baseline.scalarPolicies,
-      ],
+      modes: {
+        ...workspace.modes,
+        living: { provenance: baseline.mode.provenance, views, inspectedCell: null },
+      },
       playback: { ...workspace.playback, playing: false },
-    };
+      ...(baseline.analysisPresetOverride
+        ? { analysisPresetOverride: baseline.analysisPresetOverride, tool: 'inspect' }
+        : {}),
+    });
     const grants = baseline.customCodeGrants.filter(({ id, code }) => findCustomCode(document, id) === code);
     this.queueReplacement(document, restoredWorkspace, false, 'living', grants);
   }
@@ -1592,47 +1692,73 @@ export class MainController {
       }
     }
   }
-  inspectCell(cell: readonly [number, number], output?: FieldRef) {
+  /** Inspects a cell of the view clicked, in that view's grid. */
+  inspectCell(cell: readonly [number, number], view: number) {
     const workspace = this.workspace.value;
     const active = workspace.experiments.active;
     const mode = workspace.modes[active];
-    const selected = output ?? mode.primary.output;
-    if (selected.kind !== 'scalar') {
+    if (activeView(workspace, view)?.binding.kind !== 'scalar') {
       this.error.value = 'Cell inspection needs an explicit scalar output';
       return;
     }
     this.probes.inspect(cell);
     this.updateWorkspace({
       ...workspace,
-      modes: { ...workspace.modes, [active]: { ...mode, inspectedCell: { output: selected, cell } } },
+      modes: { ...workspace.modes, [active]: { ...mode, inspectedCell: { view, cell } } },
     });
   }
   resize(size: ViewRaster | number, height?: number, dpr?: number) {
     const raster = typeof size === 'number' ? measuredViewRaster(size, height!, dpr!) : size;
     try {
-      this.session.resizeView('primary', raster);
+      this.session.resizeView(0, raster);
     } catch (error) {
       if (!this.disposed) {
         this.reportError(error);
       }
     }
   }
-  async attachComparison(canvas: HTMLCanvasElement): Promise<void> {
-    await this.ready;
-    await this.session.attachView('comparison', canvas);
+  /**
+   * Gives a view after A its own canvas; the constructor's canvas is view 0's. The latest claim on a surface owns
+   * it: a stage can mount before the one it replaces has released the surface (seen in Firefox on a quick Compare
+   * off and on), so a release by a superseded owner does nothing.
+   */
+  attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement, owner: object): Promise<void> {
+    this.viewOwners.set(surface, owner);
+    return this.queueViewChange(async () => {
+      if (this.viewOwners.get(surface) === owner) {
+        // A superseded owner may still hold the surface; detaching first makes this claim's canvas the attached one.
+        await this.session.detachView(surface);
+        await this.session.attachView(surface, canvas);
+      }
+    });
   }
-  async detachComparison(): Promise<void> {
-    await this.session.detachView('comparison');
-    const next = new Map(this.presentedScenes.value);
-    next.delete('comparison');
-    this.presentedScenes.value = next;
+  detachView(surface: FieldSurfaceId, owner: object): Promise<void> {
+    if (this.viewOwners.get(surface) !== owner) {
+      return Promise.resolve();
+    }
+    this.viewOwners.delete(surface);
+    return this.queueViewChange(async () => {
+      if (this.viewOwners.has(surface)) {
+        return;
+      }
+      await this.session.detachView(surface);
+      const next = new Map(this.presentedScenes.value);
+      next.delete(surface);
+      this.presentedScenes.value = next;
+    });
+  }
+  /** Attaches and detaches run in call order, after startup. */
+  private queueViewChange(change: () => Promise<void>): Promise<void> {
+    const result = this.viewChanges.then(() => this.ready).then(change);
+    this.viewChanges = result.catch(() => undefined);
+    return result;
   }
   setViewVisible(surface: FieldSurfaceId, visible: boolean): void {
     this.session.setViewVisible(surface, visible);
   }
-  async resizeComparison(size: ViewRaster | number, height?: number, dpr?: number): Promise<void> {
+  resizeView(surface: FieldSurfaceId, size: ViewRaster | number, height?: number, dpr?: number): void {
     this.session.resizeView(
-      'comparison',
+      surface,
       typeof size === 'number' ? measuredViewRaster(size, height!, dpr!) : size,
     );
   }
@@ -1704,7 +1830,12 @@ export class MainController {
         this.scalarControlRevisions.clear();
         this.executedScalarOutputs.clear();
       }
-      this.recordExecutedScalarOutputs(result.outputs, result.generation.session, result.generation.document);
+      this.recordExecutedScalarOutputs(
+        workspace,
+        result.outputs,
+        result.generation.session,
+        result.generation.document,
+      );
       this.document.value = document;
       this.acceptedWorkspace = workspace;
       this.acceptedWorkspaceRevision = revision;
@@ -1763,7 +1894,7 @@ export class MainController {
           view: createViewTransform(submitted.camera, submitted.raster),
           submitted,
         });
-        if (submitted.surface === 'primary') {
+        if (submitted.surface === 0) {
           this.raster.value = {
             ...submitted.raster,
             dpr: submitted.raster.width / submitted.raster.cssWidth,
@@ -1798,7 +1929,7 @@ export class MainController {
     batch(() => {
       const generation = this.committed.value?.generation;
       if (generation) {
-        this.recordExecutedScalarOutputs(result.outputs, generation.session, generation.document);
+        this.recordExecutedScalarOutputs(workspace, result.outputs, generation.session, generation.document);
       }
       this.acceptedWorkspace = workspace;
       this.acceptedWorkspaceRevision = revision;
@@ -1816,20 +1947,24 @@ export class MainController {
     });
   }
   private recordExecutedScalarOutputs(
+    workspace: MainWorkspace,
     outputs: readonly FieldSessionOutput[],
     session: number,
     document: number,
   ) {
-    for (const { descriptor } of outputs) {
-      if (descriptor.ref.kind !== 'scalar') {
+    const active = workspace.experiments.active;
+    for (const view of workspace.modes[active].views) {
+      if (view.binding.kind !== 'scalar') {
         continue;
       }
-      const key = fieldRefKey(descriptor.ref);
-      this.executedScalarOutputs.set(key, {
-        session,
-        document,
-        latticeId: descriptor.lattice.id,
-      });
+      const descriptor = publishedViewOutput(workspace, outputs, view.id)?.descriptor;
+      if (descriptor) {
+        this.executedScalarOutputs.set(scalarChannelKey(active, view.id, view.binding.output), {
+          session,
+          document,
+          latticeId: descriptor.lattice.id,
+        });
+      }
     }
   }
   /** Observation reads run only against the accepted intent, with no command queued ahead of them. */
@@ -1875,7 +2010,7 @@ export class MainController {
     }
     this.historyRevision.value++;
     this.autoSnapDue = false;
-    this.autoSnapOutputs.clear();
+    this.autoSnapChannels.clear();
     this.scalarPolicyRevisions.clear();
     this.pendingScalarPolicies.clear();
     this.sentScalarPolicies.clear();
@@ -2160,6 +2295,7 @@ export class MainController {
         this.gestures.finish();
       }
       this.busy.value = false;
+      this.probes.frame();
       void this.probes.capture();
       void this.labels.captureLabels();
     }
@@ -2167,16 +2303,12 @@ export class MainController {
   /** What to re-fit now: everything after a finished edit with no gesture open, plus what Fit colors now named. */
   private takeAutoSnap(): AutoSnap | undefined {
     const all = this.autoSnapDue && !this.gestures.acceptedGesture;
-    const named = [...this.autoSnapOutputs.values()];
+    const named = [...this.autoSnapChannels];
     if (all) {
       this.autoSnapDue = false;
     }
-    this.autoSnapOutputs.clear();
+    this.autoSnapChannels.clear();
     return all ? 'all' : named.length ? named : undefined;
-  }
-  private setLook(look: LookSettings, lookId: string) {
-    const w = this.workspace.value;
-    this.updateWorkspace(withLookSettings(w, w.experiments.active, look, lookId));
   }
   private loadScene(id: string, seed: number) {
     const replacement = this.commands.latestReplacement;
@@ -2220,7 +2352,27 @@ export class MainController {
       }
     };
     const { analysisPresetOverride: _override, ...retained } = previous;
-    const mode = incoming.workspace.modes.living;
+    const scene = incoming.workspace.modes.living.views[0],
+      sceneBinding = remapBinding(scene.binding),
+      reference = sceneLookReference(id, seed);
+    // Views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with its
+    // policy. Without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
+    const views = previous.modes.living.views.map((view, index) => {
+      const binding = keepingContourMode(sceneBinding, view.binding);
+      const look = previous.keepCurrentLook
+        ? { look: view.look, lookId: view.lookId }
+        : index === 0
+          ? { look: createLook('recommended', reference), lookId: 'recommended' }
+          : lookPresets.some((preset) => preset.id === view.lookId)
+            ? { look: createLook(view.lookId, reference), lookId: view.lookId }
+            : { look: view.look, lookId: view.lookId };
+      return { ...view, binding: copyViewBinding(binding), ...look };
+    });
+    const mode: ModeWorkspace = {
+      provenance: incoming.workspace.modes.living.provenance,
+      views,
+      inspectedCell: null,
+    };
     const aggregate = incoming.workspace.experiments.scalarAggregate;
     const workspace: MainWorkspace = {
       ...retained,
@@ -2229,27 +2381,7 @@ export class MainController {
         active: 'living',
         scalarAggregate: aggregate === null ? null : (ids.get(aggregate) ?? aggregate),
       },
-      modes: {
-        ...previous.modes,
-        living: {
-          ...mode,
-          primary: remapBinding(mode.primary),
-          comparison: mode.comparison ? remapBinding(mode.comparison) : null,
-          inspectedCell: mode.inspectedCell
-            ? { ...mode.inspectedCell, output: remapFieldRef(mode.inspectedCell.output, ids) }
-            : null,
-          look: previous.keepCurrentLook
-            ? previous.modes.living.look
-            : createLook('recommended', sceneLookReference(id, seed)),
-          lookId: previous.keepCurrentLook ? previous.modes.living.lookId : 'recommended',
-        },
-      },
-      scalarPolicies: [
-        ...previous.scalarPolicies.filter((policy) => policy.output.object === previous.experiments.painted),
-        ...incoming.workspace.scalarPolicies
-          .filter((policy) => policy.output.object !== incoming.workspace.experiments.painted)
-          .map((policy) => ({ ...policy, output: remapFieldRef(policy.output, ids) })),
-      ],
+      modes: { ...previous.modes, living: mode },
       selection: incoming.workspace.selection.map((id) => ids.get(id) ?? id),
       probes: { point: null, line: null, recording: false },
       playback: incoming.workspace.playback,
@@ -2258,6 +2390,12 @@ export class MainController {
         : {}),
     };
     this.replace(document, workspace, false, replacement?.scope === 'all' ? 'all' : 'living');
+  }
+  /** Applies a view reducer's result, skipping one that changed nothing. */
+  private updateView(next: MainWorkspace) {
+    if (next !== this.workspace.value) {
+      this.updateWorkspace(next);
+    }
   }
   handle(intent: MainControlIntent) {
     const w = this.workspace.value,
@@ -2311,26 +2449,28 @@ export class MainController {
         this.updateWorkspace(withFittedCamera(w));
         return;
       case 'comparison':
-        this.updateWorkspace(withComparison(w, intent.enabled));
-        return;
-      case 'comparison-shading': {
-        const next = withComparisonShading(w, intent.shading);
-        if (next !== w) {
-          this.updateWorkspace(next);
+        if (intent.enabled && mode.views.length === 1) {
+          const added = withAddedView(w, this.viewSelection[0]);
+          if (added) {
+            this.updateWorkspace(added.workspace);
+            this.selectViews([added.id]);
+          }
+        } else if (!intent.enabled) {
+          this.updateWorkspace(withRetainedViews(w, [mode.views[0].id]));
+          this.selectViews([mode.views[0].id]);
         }
         return;
-      }
       case 'art-contour-mode':
-        this.updateWorkspace(withArtContourMode(w, intent.mode, intent.side));
+        this.updateView(withArtContourMode(w, intent.views, intent.mode));
         return;
       case 'keep-look':
         this.updateWorkspace(withKeepCurrentLook(w, intent.value));
         return;
       case 'analysis-samples':
-        this.updateWorkspace(withPreferredAnalysisSamples(w, intent.samples));
+        this.updateView(withViewSamples(w, intent.views, intent.samples));
         return;
       case 'fixed-grid':
-        this.updateWorkspace(withFixedGrid(w, intent.value));
+        this.updateView(withViewFixedGrid(w, intent.views, intent.value));
         return;
       case 'edit-handles':
         this.updateWorkspace(withEditHandles(w, intent.value));
@@ -2339,7 +2479,7 @@ export class MainController {
         this.updateWorkspace(withDiagram(w, intent.value));
         return;
       case 'xray':
-        this.updateWorkspace(withXray(w, intent.value));
+        this.updateView(withViewXray(w, intent.views, intent.value));
         return;
       case 'brush':
         this.updateWorkspace(withBrushValue(w, intent.value));
@@ -2376,39 +2516,42 @@ export class MainController {
         );
         return;
       case 'look-settings':
-        this.updateWorkspace(withLookSettings(w, intent.mode, intent.look, 'custom'));
+        this.updateView(withViewLookChanges(w, intent.views, intent.changes));
         return;
-      case 'scalar-policy': {
-        const next = withEditedScalarPolicy(w, intent.policy);
-        if (next !== w) {
-          this.updateWorkspace(next);
-        }
+      case 'scalar-policy':
+        this.editShownPolicies(intent.views, (shown) => editedScalarPolicy(shown, intent.changes));
         return;
-      }
+      case 'scalar-threshold':
+        this.setScalarThreshold(intent.views, intent.threshold);
+        return;
+      case 'scalar-bounds':
+        this.setScalarBounds(intent.views, intent.bounds);
+        return;
+      case 'view-appearance':
+        this.updateView(withViewAppearance(w, intent.views, intent.changes));
+        return;
       case 'look': {
         const provenance = mode.provenance,
           reference = sceneLookReference(
             provenance.kind === 'preset' ? provenance.id : 'droplets',
             provenance.kind === 'preset' ? provenance.seed : 17,
           );
-        this.setLook(createLook(intent.id, reference), intent.id);
+        this.updateView(withViewLook(w, intent.views, createLook(intent.id, reference), intent.id));
         return;
       }
       case 'select-output':
-        this.updateWorkspace(withSelectedOutput(w, intent.output));
+        this.updateView(withSelectedOutput(w, intent.views, intent.output));
         return;
       case 'fit-colors':
-        if (intent.output.kind === 'scalar') {
-          this.autoSnapOutputs.set(fieldRefKey(intent.output), intent.output);
+        for (const view of mode.views) {
+          if (intent.views.includes(view.id) && view.binding.kind === 'scalar') {
+            this.autoSnapChannels.add(this.channel(view.id, view.binding.output));
+          }
         }
         return;
-      case 'fit-threshold': {
-        const next = withFittedThreshold(w, intent.output);
-        if (next !== w) {
-          this.updateWorkspace(next);
-        }
+      case 'fit-threshold':
+        this.updateView(withFittedThreshold(w, intent.views));
         return;
-      }
       case 'reset': {
         if (intent.mode === 'painted') {
           if (active === 'painted') {

@@ -123,9 +123,8 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
     await applied(controller);
   };
 
-  const output = controller.acceptedView.workspace.modes.living.primary.output;
   const read = async (position: readonly [number, number]) => {
-    controller.setProbes({ point: { output, position: [...position] }, line: null, recording: false });
+    controller.setProbes({ point: { view: 0, position: [...position] }, line: null, recording: false });
     controller.clearProbes();
     await expect.poll(() => controller.pointReading.value).toBeNull();
     await expect.poll(() => controller.canCaptureProbes).toBe(true);
@@ -182,7 +181,7 @@ test('Add source adds the chosen type', async () => {
     const visit = (node: FieldObjectDefinition) => {
       if (node.kind === 'group') {
         node.children.forEach(visit);
-      } else if (node.producer.kind === 'influence') {
+      } else if (node.kind !== 'grid' && node.producer.kind === 'influence') {
         found.push(node.producer.formula);
       }
     };

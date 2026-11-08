@@ -21,19 +21,26 @@ afterEach(() => {
 
 async function setup() {
   const initial = initialMainRecipe();
+  const living = initial.workspace.modes.living,
+    view = living.views[0];
   initial.workspace = {
     ...initial.workspace,
-    preferredAnalysisSamples: 17,
     playback: { ...initial.workspace.playback, playing: false },
     modes: {
       ...initial.workspace.modes,
       living: {
-        ...initial.workspace.modes.living,
-        look: {
-          ...initial.workspace.modes.living.look,
-          gradient: false,
-          overlays: { ...initial.workspace.modes.living.look.overlays, markers: true, values: false },
-        },
+        ...living,
+        views: [
+          {
+            ...view,
+            samples: 17,
+            look: {
+              ...view.look,
+              gradient: false,
+              overlays: { ...view.look.overlays, markers: true, values: false },
+            },
+          },
+        ],
       },
     },
   };
@@ -89,7 +96,7 @@ test('fractional resize keeps overlay raster aligned with the currently presente
   );
   // Visible overlays must stay with the presented raster, rather than the not-yet-delivered intent.
   expect({ width: marker.width, height: marker.height }).toEqual(old);
-  const confirmed = controller.presentedScene('primary')!.view;
+  const confirmed = controller.presentedScene(0)!.view;
   const logical = viewWorldToCss(confirmed, { x: 0.25, y: 0.75 }),
     bounds = stage.getBoundingClientRect();
   stage.dispatchEvent(

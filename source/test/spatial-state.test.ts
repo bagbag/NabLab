@@ -23,6 +23,7 @@ import { convertSceneDefinition } from '../model/scene-document';
 import {
   advanceSpatialState,
   createSpatialState,
+  enabledSourcePositions,
   reconcileSpatialEdits,
   reconcileSpatialTopology,
   spatialWorldFrames,
@@ -724,6 +725,33 @@ test('motionKey preserves actual Wander under topology rename while pose keys re
     expect(b.time).toBe(a.time);
   }
   expect(c.poses['painted-1']).not.toEqual(a.poses.painted);
+});
+
+test('ribbon sources are the enabled leaves under the living root, at their current poses', () => {
+  const leaf = (id: string, x: number, enabled = true): MotionNode => ({
+    ...scalarObjectDefaults(id),
+    enabled,
+    frame: { x, y: 0.5, size: 0.1, rotation: 0 },
+    motion: { mode: 'still' },
+  });
+  const group = (id: string, children: readonly MotionNode[], enabled = true): MotionGroup => ({
+    ...scalarObjectDefaults(id),
+    enabled,
+    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    motion: { mode: 'still' },
+    children,
+    memberMotion: { mode: 'still' },
+  });
+  const living = group('living', [
+      leaf('a', 0.2),
+      leaf('off', 0.4, false),
+      group('off-group', [leaf('c', 0.6)], false),
+    ]),
+    root = group('root', [living, group('painted', [leaf('p', 0.9)])]);
+  const state = createSpatialState(root);
+  // The painted branch and everything disabled, or under a disabled group, leave out.
+  expect(enabledSourcePositions(root, state, 'living')).toEqual([[0.2, 0.5]]);
+  expect(enabledSourcePositions(root, state, 'nothing')).toEqual([]);
 });
 
 test('structural topology reconciliation prunes removed poses and restarts restored descendants at the live tick', () => {

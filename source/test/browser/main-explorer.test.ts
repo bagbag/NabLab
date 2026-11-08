@@ -8,8 +8,8 @@ import { planSourceMarkers } from '../../app/source-marker-plan';
 import { sourceFormulas } from '../../field';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import type { ScalarFieldObject } from '../../model/field-document';
-import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
-import { encodeFieldRecipe } from '../../model/field-recipe';
+import { fieldRefKey } from '../../model/field-output';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
@@ -100,6 +100,15 @@ async function withFailureContext(label: string, context: () => unknown, run: ()
   }
 }
 
+function firstViewPolicy(controller: ReturnType<typeof mountMainExplorer>['controller']) {
+  const workspace = controller.workspace.value,
+    { binding } = workspace.modes[workspace.experiments.active].views[0];
+  if (binding.kind !== 'scalar') {
+    throw Error('The first view must be scalar');
+  }
+  return binding.policy;
+}
+
 function runtimeSnapshot(controller: ReturnType<typeof mountMainExplorer>['controller']) {
   const accepted = controller.acceptedView;
   return {
@@ -121,7 +130,7 @@ function runtimeSnapshot(controller: ReturnType<typeof mountMainExplorer>['contr
     busy: controller.busy.value,
     probes: controller.workspace.value.probes,
     raster: controller.raster.value,
-    valueLabelCount: controller.valueLabels.value.length,
+    valueLabelCount: controller.valueLabels.value.get(0)?.length ?? 0,
     status: controller.status.value,
     error: controller.error.value,
   };
@@ -198,7 +207,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
 
   const sourceMarkersToggle = labelInput('Sources');
   sourceMarkersToggle.click();
-  await expect.poll(() => controller.workspace.value.modes.living.look.overlays.markers).toBe(true);
+  await expect.poll(() => controller.workspace.value.modes.living.views[0].look.overlays.markers).toBe(true);
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
     .toBe(2);
@@ -279,7 +288,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(JSON.stringify(controller.acceptedView.commit!.poses)).toBe(posesBeforeMarkerClicks);
 
   sourceMarkersToggle.click();
-  await expect.poll(() => controller.workspace.value.modes.living.look.overlays.markers).toBe(false);
+  await expect.poll(() => controller.workspace.value.modes.living.views[0].look.overlays.markers).toBe(false);
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
     .toBe(1);
@@ -398,7 +407,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   if (!sampleValues.checked) {
     sampleValues.click();
   }
-  await expect.poll(() => controller.valueLabels.value.length).toBeGreaterThan(0);
+  await expect.poll(() => controller.valueLabels.value.get(0)?.length ?? 0).toBeGreaterThan(0);
   const overlayCanvas = host.querySelector<HTMLCanvasElement>('[aria-hidden="true"]')!;
   expect(host.querySelector('[aria-hidden="true"]')).toBe(overlayCanvas);
   const fieldCanvas = host.querySelector<HTMLCanvasElement>('canvas[aria-label="Rendered field"]')!;
@@ -412,7 +421,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(overlayCanvas.width).toBe(Math.round(raster.cssWidth * raster.dpr));
   expect(overlayCanvas.height).toBe(Math.round(raster.cssHeight * raster.dpr));
   sampleValues.click();
-  await expect.poll(() => controller.valueLabels.value).toEqual([]);
+  await expect.poll(() => controller.valueLabels.value.get(0) ?? []).toEqual([]);
   expect(host.querySelector('[aria-hidden="true"]')).toBe(overlayCanvas);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
@@ -1167,7 +1176,7 @@ test('a gain of 2e6 renders without blank patches or a message, Auto adapts, and
     return { hash, blank };
   };
   const before = await picture();
-  const levelOf = () => controller.effectiveControls.value.values().next().value?.threshold;
+  const levelOf = () => controller.getDisplayControls(0)?.threshold;
   await expect.poll(levelOf).toBeDefined();
   const level = levelOf();
 
@@ -1213,23 +1222,19 @@ test('an edit refused for out-of-range bounds never reaches the picture', async 
     }
     return hash;
   };
-  const output = controller.committed
-    .value!.outputs.map(({ descriptor }) => descriptor.ref)
-    .find((ref) => ref.kind === 'scalar')! as FieldRef<ScalarSelection>;
-  const bounds = controller.workspace.value.scalarPolicies.find(
-    (policy) => fieldRefKey(policy.output) === fieldRefKey(output),
-  )!.bounds;
+  const policy = () => firstViewPolicy(controller);
+  const bounds = policy().bounds;
   const before = await picture();
   const nodeCount = nodes(controller.document.value.root).length;
 
   // 1e39 is a finite number the Bounds field accepts, but it has no 32-bit value on the GPU.
-  controller.setScalarBounds(output, { min: bounds.min, max: 1e39 });
+  controller.setScalarBounds([0], { min: bounds.min, max: 1e39 });
   await expect(controller.addSource()).rejects.toThrow('Invalid scalar frame policy controls');
   await applied(controller);
   expect(nodes(controller.document.value.root)).toHaveLength(nodeCount);
 
   // Any redraw of the kept scene shows the kept field, not the refused one.
-  controller.setScalarBounds(output, bounds);
+  controller.setScalarBounds([0], bounds);
   await applied(controller);
   expect(await picture()).toBe(before);
 });
@@ -1245,15 +1250,11 @@ test('dragging Threshold past the bounds keeps the picture live, editable and un
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  const output = controller.committed
-    .value!.outputs.map(({ descriptor }) => descriptor.ref)
-    .find((ref) => ref.kind === 'scalar')! as FieldRef<ScalarSelection>;
-  const policy = () =>
-    controller.workspace.value.scalarPolicies.find((p) => fieldRefKey(p.output) === fieldRefKey(output))!;
+  const policy = () => firstViewPolicy(controller);
   expect(policy().rangeMode).toBe('auto');
   const nodeCount = nodes(controller.document.value.root).length;
 
-  controller.setScalarThreshold(output, policy().bounds.max + 5);
+  controller.setScalarThreshold([0], policy().bounds.max + 5);
   await applied(controller);
   expect(controller.error.value).toBe('');
 
@@ -1502,7 +1503,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     .not.toBeNull();
 
   const outputs = () => controller.committed.value!.outputs;
-  const amplitudeRef = controller.workspace.value.modes.living.primary.output;
+  const amplitudeRef = controller.workspace.value.modes.living.views[0].binding.output;
   expect(amplitudeRef.kind).toBe('complex');
   expect(namedButton('Point probe').disabled).toBe(true);
   expect(namedButton('Point probe').title).toContain('Choose an explicit scalar projection');
@@ -1522,7 +1523,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   preview.value = densityChoice!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await applied(controller);
-  const densityRef = controller.workspace.value.modes.living.primary.output;
+  const densityRef = controller.workspace.value.modes.living.views[0].binding.output;
   const densityOutput = () =>
     outputs().find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(densityRef));
   if (densityRef.kind !== 'scalar') {
@@ -1530,7 +1531,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   }
   const densityControlsAtCurrentFrame = () => {
     const publication = controller.committed.value;
-    const controls = controller.getDisplayControls(densityRef);
+    const controls = controller.getDisplayControls(0);
     return publication &&
       controls &&
       controls.identity.generation.session === publication.generation.session &&
@@ -1575,7 +1576,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   });
 }, 60_000);
 
-test('comparison attaches lazily once, shares the scene clock, shades and inspects its own output', async () => {
+test('a second view attaches lazily once, shares the scene clock and inspects its own output', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -1588,55 +1589,42 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
   await applied(controller);
 
   const primaryCanvas = host.querySelector<HTMLCanvasElement>('canvas[aria-label="Rendered field"]')!;
+  const secondViews = (workspace: typeof controller.workspace.value) => workspace.modes.living.views.slice(1);
   labelInput('Compare').click();
-  await expect.poll(() => controller.workspace.value.modes.living.comparison).not.toBeNull();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.comparison).not.toBeNull();
-  const comparisonStage = host.querySelector<HTMLElement>('[aria-label="Comparison field canvas"]')!;
-  await expect.poll(() => comparisonStage.dataset.surfaceReady).toBe('true');
-  await expect.poll(() => comparisonStage.getBoundingClientRect().width).toBeGreaterThan(0);
-  const comparisonCanvas = host.querySelector<HTMLCanvasElement>(
-    'canvas[aria-label="Rendered comparison field"]',
-  )!;
-  const primaryStage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
+  await expect.poll(() => secondViews(controller.workspace.value)).toHaveLength(1);
+  await expect.poll(() => secondViews(controller.acceptedView.workspace)).toHaveLength(1);
+  const secondId = controller.workspace.value.modes.living.views[1].id;
+  const secondStage = host.querySelector<HTMLElement>('[aria-label="Field canvas B"]')!;
+  await expect.poll(() => secondStage.dataset.surfaceReady).toBe('true');
+  await expect.poll(() => secondStage.getBoundingClientRect().width).toBeGreaterThan(0);
+  const secondCanvas = secondStage.querySelector<HTMLCanvasElement>('canvas[aria-label="Rendered field"]')!;
+  const primaryStage = host.querySelector<HTMLElement>('[aria-label="Field canvas A"]')!;
+  expect(primaryStage.querySelector('canvas')).toBe(primaryCanvas);
   await withFailureContext(
-    'comparison attachment was acknowledged before visible layout',
+    'second view attachment was acknowledged before visible layout',
     () => ({
-      desiredComparison: controller.workspace.value.modes.living.comparison,
-      acceptedComparison: controller.acceptedView.workspace.modes.living.comparison,
-      comparisonReady: comparisonStage.dataset.surfaceReady,
-      wrapperHidden: comparisonStage.parentElement?.hidden,
-      wrapperDisplay: comparisonStage.parentElement
-        ? getComputedStyle(comparisonStage.parentElement).display
-        : null,
-      parentBounds: comparisonStage.parentElement?.getBoundingClientRect().toJSON(),
-      comparisonBounds: comparisonStage.getBoundingClientRect().toJSON(),
+      desiredViews: controller.workspace.value.modes.living.views.length,
+      acceptedViews: controller.acceptedView.workspace.modes.living.views.length,
+      secondReady: secondStage.dataset.surfaceReady,
+      parentBounds: secondStage.parentElement?.getBoundingClientRect().toJSON(),
+      secondBounds: secondStage.getBoundingClientRect().toJSON(),
       primaryBounds: primaryStage.getBoundingClientRect().toJSON(),
-      canvasBounds: comparisonCanvas.getBoundingClientRect().toJSON(),
-      gridClass: comparisonStage.parentElement?.parentElement?.className,
+      canvasBounds: secondCanvas.getBoundingClientRect().toJSON(),
+      gridClass: secondStage.parentElement?.parentElement?.className,
       ...runtimeSnapshot(controller),
     }),
     async () => {
       const primaryBounds = primaryStage.getBoundingClientRect();
-      const comparisonBounds = comparisonStage.getBoundingClientRect();
+      const secondBounds = secondStage.getBoundingClientRect();
       expect(primaryBounds.width).toBeGreaterThan(0);
-      expect(comparisonBounds.width).toBeGreaterThan(0);
-      expect(primaryBounds.right).toBeLessThanOrEqual(comparisonBounds.left + 1);
+      expect(secondBounds.width).toBeGreaterThan(0);
+      expect(primaryBounds.right).toBeLessThanOrEqual(secondBounds.left + 1);
     },
   );
 
-  const comparisonShading = labelSelect('Comparison shading');
-  comparisonShading.value = 'solid';
-  comparisonShading.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect
-    .poll(() => {
-      const binding = controller.workspace.value.modes.living.comparison;
-      return binding?.kind === 'scalar' ? binding.shadingOverride : null;
-    })
-    .toBe('solid');
-  await applied(controller);
-  expect(controller.error.value).toBe('');
-
-  const comparisonRef = controller.workspace.value.modes.living.comparison!.output;
+  // The new view is selected, so Preview output edits B and A keeps the output B was copied from.
+  expect(controller.viewSelection).toEqual([secondId]);
+  const firstRef = controller.workspace.value.modes.living.views[0].binding.output;
   const preview = labelSelect('Preview output');
   const alternativeOutput = Array.from(preview.options).find(
     (option) => option.value !== preview.value && option.value !== '-1' && !option.disabled,
@@ -1645,22 +1633,21 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
   preview.value = alternativeOutput!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await expect
-    .poll(() => fieldRefKey(controller.workspace.value.modes.living.primary.output))
-    .not.toBe(fieldRefKey(comparisonRef));
-  await expect
-    .poll(() =>
-      controller.committed.value?.outputs.some(
-        ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(comparisonRef),
-      ),
-    )
-    .toBe(true);
+    .poll(() => fieldRefKey(controller.workspace.value.modes.living.views[1].binding.output))
+    .not.toBe(fieldRefKey(firstRef));
+  const secondRef = controller.workspace.value.modes.living.views[1].binding.output;
+  expect(fieldRefKey(controller.workspace.value.modes.living.views[0].binding.output)).toBe(
+    fieldRefKey(firstRef),
+  );
   await expect
     .poll(
       () =>
-        fieldRefKey(controller.acceptedView.workspace.modes.living.primary.output) ===
-          fieldRefKey(controller.workspace.value.modes.living.primary.output) &&
-        controller.acceptedView.commit?.outputs.some(
-          ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(comparisonRef),
+        fieldRefKey(controller.acceptedView.workspace.modes.living.views[1].binding.output) ===
+          fieldRefKey(secondRef) &&
+        [firstRef, secondRef].every((ref) =>
+          controller.acceptedView.commit?.outputs.some(
+            ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(ref),
+          ),
         ),
     )
     .toBe(true);
@@ -1668,14 +1655,14 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
 
   namedButton('Inspect').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
-  const inspectCalls: { cell: readonly [number, number]; output?: FieldRef }[] = [];
+  const inspectCalls: { cell: readonly [number, number]; view: number }[] = [];
   const inspectCell = controller.inspectCell.bind(controller);
-  controller.inspectCell = (cell, output) => {
-    inspectCalls.push({ cell, output });
-    inspectCell(cell, output);
+  controller.inspectCell = (cell, view) => {
+    inspectCalls.push({ cell, view });
+    inspectCell(cell, view);
   };
-  const bounds = comparisonStage.getBoundingClientRect();
-  comparisonStage.dispatchEvent(
+  const bounds = secondStage.getBoundingClientRect();
+  secondStage.dispatchEvent(
     new PointerEvent('pointerdown', {
       bubbles: true,
       pointerId: 81,
@@ -1684,7 +1671,7 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
     }),
   );
   await withFailureContext(
-    'comparison inspection did not become accepted for the inspected output',
+    'second view inspection did not become accepted for the inspected view',
     () => ({
       inspectCalls,
       desiredInspection: controller.workspace.value.modes.living.inspectedCell,
@@ -1694,19 +1681,18 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
     }),
     async () => {
       await expect.poll(() => inspectCalls.length).toBe(1);
-      expect(inspectCalls[0].output && fieldRefKey(inspectCalls[0].output)).toBe(fieldRefKey(comparisonRef));
+      expect(inspectCalls[0].view).toBe(secondId);
       await expect
-        .poll(() => controller.acceptedView.workspace.modes.living.inspectedCell?.output)
-        .toEqual(comparisonRef);
+        .poll(() => controller.acceptedView.workspace.modes.living.inspectedCell?.view)
+        .toBe(secondId);
       await applied(controller);
     },
   );
   expect(controller.error.value).toBe('');
   await expect
     .poll(() => (controller.cell.value ? fieldRefKey(controller.cell.value.output) : null))
-    .toBe(fieldRefKey(comparisonRef));
-  expect(host.querySelector('[aria-label="Cell inspector"]')?.textContent).toContain('Comparison output');
-  expect(comparisonStage.querySelector('[aria-hidden="true"]')).toBeNull();
+    .toBe(fieldRefKey(secondRef));
+  expect(host.querySelector('[aria-label="Cell inspector"]')?.textContent).toContain('View B');
 
   await page.screenshot({
     path: '../../../.scratch/explorer/main-integration/main-comparison-desktop.png',
@@ -1716,26 +1702,27 @@ test('comparison attaches lazily once, shares the scene clock, shades and inspec
   namedButton('Step').click();
   await expect.poll(() => controller.committed.value?.time).toBeCloseTo(t0 + 1 / 60, 8);
   await applied(controller);
-  expect(host.querySelector('canvas[aria-label="Rendered field"]')).toBe(primaryCanvas);
-  expect(host.querySelector('canvas[aria-label="Rendered comparison field"]')).toBe(comparisonCanvas);
+  expect(primaryStage.querySelector('canvas')).toBe(primaryCanvas);
+  expect(secondStage.querySelector('canvas')).toBe(secondCanvas);
 
   labelInput('Compare').click();
-  await expect.poll(() => controller.workspace.value.modes.living.comparison).toBeNull();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.comparison).toBeNull();
-  expect(comparisonStage.parentElement?.hidden).toBe(true);
-  expect(host.querySelector('canvas[aria-label="Rendered comparison field"]')).toBe(comparisonCanvas);
+  await expect.poll(() => secondViews(controller.workspace.value)).toHaveLength(0);
+  await expect.poll(() => secondViews(controller.acceptedView.workspace)).toHaveLength(0);
+  await expect.poll(() => host!.querySelector('[aria-label="Field canvas B"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Field canvas"]')).toBe(primaryStage);
   labelInput('Compare').click();
-  await expect.poll(() => controller.workspace.value.modes.living.comparison).not.toBeNull();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.comparison).not.toBeNull();
-  await expect.poll(() => comparisonStage.dataset.surfaceReady).toBe('true');
-  await expect.poll(() => comparisonStage.getBoundingClientRect().width).toBeGreaterThan(0);
-  expect(host.querySelector('canvas[aria-label="Rendered comparison field"]')).toBe(comparisonCanvas);
+  await expect.poll(() => secondViews(controller.workspace.value)).toHaveLength(1);
+  await expect.poll(() => secondViews(controller.acceptedView.workspace)).toHaveLength(1);
+  const restoredStage = host.querySelector<HTMLElement>('[aria-label="Field canvas B"]')!;
+  await expect.poll(() => restoredStage.dataset.surfaceReady).toBe('true');
+  await expect.poll(() => restoredStage.getBoundingClientRect().width).toBeGreaterThan(0);
+  expect(restoredStage.querySelector('canvas')).toBe(secondCanvas);
 
   await page.viewport(390, 844);
   await expect.poll(() => host!.getBoundingClientRect().width).toBeLessThan(500);
   const narrowPrimary = primaryStage.getBoundingClientRect();
-  const narrowComparison = comparisonStage.getBoundingClientRect();
-  expect(narrowComparison.top).toBeGreaterThanOrEqual(narrowPrimary.bottom);
+  const narrowSecond = restoredStage.getBoundingClientRect();
+  expect(narrowSecond.top).toBeGreaterThanOrEqual(narrowPrimary.bottom);
   await page.screenshot({
     path: '../../../.scratch/explorer/main-integration/main-comparison-narrow.png',
     fullPage: false,
@@ -1757,7 +1744,9 @@ test('Living orbit paths follow the Look toggle and accepted committed poses', a
   expect(host.querySelectorAll('svg [data-orbit-id]')).toHaveLength(0);
 
   labelInput('Orbit paths').click();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.look.overlays.orbitPaths).toBe(true);
+  await expect
+    .poll(() => controller.acceptedView.workspace.modes.living.views[0].look.overlays.orbitPaths)
+    .toBe(true);
   await applied(controller);
   const accepted = controller.acceptedView;
   const expected = planOrbitPaths({
@@ -1783,7 +1772,7 @@ test('Living orbit paths follow the Look toggle and accepted committed poses', a
 
   labelInput('Orbit paths').click();
   await expect
-    .poll(() => controller.acceptedView.workspace.modes.living.look.overlays.orbitPaths)
+    .poll(() => controller.acceptedView.workspace.modes.living.views[0].look.overlays.orbitPaths)
     .toBe(false);
   await expect.poll(() => host!.querySelectorAll('svg [data-orbit-id]')).toHaveLength(0);
 });
@@ -1800,14 +1789,14 @@ test('point and line tools create workspace probes through view coordinates and 
   await controller.ready;
   await applied(controller);
   const output =
-    controller.acceptedView.workspace.modes[controller.acceptedView.workspace.experiments.active].primary
-      .output;
+    controller.acceptedView.workspace.modes[controller.acceptedView.workspace.experiments.active].views[0]
+      .binding.output;
   expect(output.kind).toBe('scalar');
   expect(namedButton('Point probe').disabled).toBe(false);
 
   namedButton('Point probe').click();
   await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
-  expect(controller.workspace.value.probes.point).toEqual({ output, position: [0.5, 0.5] });
+  expect(controller.workspace.value.probes.point).toEqual({ view: 0, position: [0.5, 0.5] });
   const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
   // The resize redraw is idle work, outside busy: wait for the presented raster to match the stage.
   await expect
@@ -1852,7 +1841,7 @@ test('point and line tools create workspace probes through view coordinates and 
 
   namedButton('Line probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('line');
-  expect(controller.workspace.value.probes.line).toEqual({ output, start: [0, 0.5], end: [1, 0.5] });
+  expect(controller.workspace.value.probes.line).toEqual({ view: 0, start: [0, 0.5], end: [1, 0.5] });
   expect(controller.workspace.value.probes.point?.position[0]).toBeCloseTo(0.23, 12);
   expect(controller.workspace.value.probes.point?.position[1]).toBeCloseTo(0.71, 12);
   expect(controller.workspace.value.probes.recording).toBe(false);
@@ -1872,7 +1861,7 @@ test('point and line tools create workspace probes through view coordinates and 
     .poll(() => host!.querySelector('.explorer-probe-overlay')?.getAttribute('data-line-start'))
     .toBe('true');
   clickWorld(0.8, 0.7);
-  await expect.poll(() => controller.workspace.value.probes.line).toMatchObject({ output });
+  await expect.poll(() => controller.workspace.value.probes.line).toMatchObject({ view: 0 });
   expect(controller.workspace.value.probes.line?.start[0]).toBeCloseTo(0.2, 12);
   expect(controller.workspace.value.probes.line?.start[1]).toBeCloseTo(0.3, 12);
   expect(controller.workspace.value.probes.line?.end[0]).toBeCloseTo(0.8, 12);
@@ -2227,4 +2216,27 @@ test('the B key shows its boost on the Speed control, a tap leaves a burst, and 
   window.dispatchEvent(new Event('blur'));
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(speed()).toBe(100);
+});
+
+test('picking Asymptotic decider in the Field panel sets the view policy and survives a recipe round trip', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe());
+  const controller = mounted.controller;
+  await controller.ready;
+  const policy = () => {
+    const { binding } = controller.workspace.value.modes.living.views[0];
+    return binding.kind === 'scalar' ? binding.policy : undefined;
+  };
+  const select = labelSelect('Ambiguous cells');
+  expect(Array.from(select.options, (option) => option.textContent)).toContain('Asymptotic decider');
+  select.value = 'decider';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => policy()?.ambiguity).toBe('decider');
+  const snapshot = controller.snapshotForRecipe();
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+  const { binding } = decoded.workspace.modes.living.views[0];
+  expect(binding.kind === 'scalar' && binding.policy.ambiguity).toBe('decider');
 });

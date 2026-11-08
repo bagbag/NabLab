@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
 import type { FieldDocument } from '../model/field-document';
-import type { MainWorkspace } from '../model/field-workspace';
+import { viewGridKey, type MainWorkspace, type ModeWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type {
   FieldFrame,
@@ -28,7 +28,8 @@ const boundary = vi.hoisted(() => ({
 
 function publication(): FieldSessionCommit {
   const workspace = boundary.workspace!;
-  const output = workspace.modes[workspace.experiments.active].primary.output;
+  const view = workspace.modes[workspace.experiments.active].views[0];
+  const output = view.binding.output;
   return {
     kind: 'commit',
     generation: { session: 1, document: 1, update: boundary.update },
@@ -36,6 +37,7 @@ function publication(): FieldSessionCommit {
     poses: createSpatialState(boundary.document!.root).poses,
     outputs: [
       {
+        grid: viewGridKey(workspace, view),
         descriptor: {
           ref: output,
           units: 'dimensionless',
@@ -63,12 +65,12 @@ function frame(): FieldFrame {
     views: boundary.raster
       ? [
           {
-            surface: 'primary',
+            surface: 0,
             revision: boundary.rasterRevision,
             raster: boundary.raster,
             camera: workspace.camera,
             generation: { session: 1, document: 1, update: boundary.update },
-            output: workspace.modes[workspace.experiments.active].primary.output,
+            output: workspace.modes[workspace.experiments.active].views[0].binding.output,
           },
         ]
       : [],
@@ -93,7 +95,7 @@ vi.mock('../runtime/field-session', () => ({
       boundary.workspace = workspace;
       return { ...publication(), kind: 'workspace' };
     }
-    resizeView(_surface: string, raster: ViewRaster) {
+    resizeView(_surface: number, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;
     }
@@ -153,6 +155,16 @@ afterEach(() => {
   boundary.update = boundary.time = boundary.advances = boundary.captures = 0;
 });
 
+function withValues(mode: ModeWorkspace, values: boolean): ModeWorkspace {
+  const [first, ...rest] = mode.views;
+  return {
+    ...mode,
+    views: [{ ...first, look: { ...first.look, overlays: { ...first.look.overlays, values } } }, ...rest],
+  };
+}
+/** View A's labels. */
+const labelsOfA = () => controller!.valueLabels.value.get(0) ?? [];
+
 async function setup() {
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -165,32 +177,26 @@ async function setup() {
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        look: {
-          ...workspace.modes.living.look,
-          overlays: { ...workspace.modes.living.look.overlays, values: true },
-        },
-      },
+      living: withValues(workspace.modes.living, true),
     },
   });
-  await frames(() => expect(controller!.valueLabels.value.length).toBeGreaterThan(256));
+  await frames(() => expect(labelsOfA().length).toBeGreaterThan(256));
   return controller;
 }
 
 test('complete labels remain displayed and a held next capture does not block native advances', async () => {
   const current = await setup();
-  const previous = current.valueLabels.value;
+  const previous = labelsOfA();
   const count = boundary.captures;
   boundary.hold = new Promise<void>((resolve) => {
     release = resolve;
   });
   current.handle({ kind: 'step' });
   await frames(() => expect(boundary.captures).toBeGreaterThan(count));
-  expect(current.valueLabels.value).toBe(previous);
+  expect(labelsOfA()).toEqual(previous);
   current.handle({ kind: 'step' });
   await frames(() => expect(boundary.advances).toBe(2));
-  expect(current.valueLabels.value).toBe(previous);
+  expect(labelsOfA()).toEqual(previous);
   expect(current.valueLabelCapture.value?.generation.update).toBe(0);
   release!();
   await frames(() => expect(current.valueLabelCapture.value?.generation.update).toBe(2));
@@ -209,7 +215,7 @@ test('labels keep refreshing to the drawn frame while the scene plays', async ()
   }
   expect(boundary.update).toBeGreaterThan(5);
   await frames(() => expect(current.valueLabelCapture.value?.generation.update).toBe(boundary.update));
-  expect(current.valueLabels.value.length).toBeGreaterThan(256);
+  expect(labelsOfA().length).toBeGreaterThan(256);
 });
 
 test('hiding labels retires a held whole-plan capture without resurrecting its values', async () => {
@@ -225,25 +231,19 @@ test('hiding labels retires a held whole-plan capture without resurrecting its v
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        look: {
-          ...workspace.modes.living.look,
-          overlays: { ...workspace.modes.living.look.overlays, values: false },
-        },
-      },
+      living: withValues(workspace.modes.living, false),
     },
   });
-  expect(current.valueLabels.value.length).toBe(0);
+  expect(labelsOfA().length).toBe(0);
   release!();
   await settle();
   expect(current.valueLabelCapture.value).toBeNull();
-  expect(current.valueLabels.value.length).toBe(0);
+  expect(labelsOfA().length).toBe(0);
 });
 
 test('a pan keeps labels on their nodes while the next read is out', async () => {
   const current = await setup();
-  const before = current.valueLabels.value;
+  const before = labelsOfA();
   const count = boundary.captures;
   boundary.hold = new Promise<void>((resolve) => {
     release = resolve;
@@ -251,7 +251,7 @@ test('a pan keeps labels on their nodes while the next read is out', async () =>
   const workspace = current.workspace.value;
   current.setWorkspace({ ...workspace, camera: { ...workspace.camera, x: workspace.camera.x + 0.01 } });
   await frames(() => expect(boundary.captures).toBeGreaterThan(count));
-  const during = current.valueLabels.value;
+  const during = labelsOfA();
   expect(during).not.toBe(before);
   expect(during.length).toBeGreaterThan(before.length / 2);
   expect(during[0].x).not.toBe(before[0].x);

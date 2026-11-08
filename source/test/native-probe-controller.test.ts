@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { MainController, initialMainRecipe } from '../app/main-controller';
-import { fieldRefKey, type FieldRef } from '../model/field-output';
-import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
+import { fieldRefKey } from '../model/field-output';
+import { viewGridKey, viewSamples, withSelectedOutput, type MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type {
   FieldFrame,
@@ -32,30 +32,34 @@ const wire = vi.hoisted(() => ({
   raster: { cssWidth: 320, cssHeight: 320, width: 320, height: 320 } as ViewRaster,
   rasterRevision: 0,
 }));
+/** One output per (grid, ref) the active mode's views show; probes and the inspected cell sit on those views. */
 function outputs(): FieldSessionOutput[] {
   const workspace = wire.workspace!,
-    mode = workspace.modes[workspace.experiments.active];
-  const refs = [
-    mode.primary.output,
-    workspace.probes.point?.output,
-    workspace.probes.line?.output,
-    mode.inspectedCell?.output,
-  ]
-    .filter((ref): ref is FieldRef => !!ref)
-    .filter((ref, i, all) => all.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i);
-  const samples = requestedAnalysisSamples(workspace);
-  return refs.map((ref) => ({
-    descriptor: {
-      ref,
-      units: 'dimensionless',
-      evaluation: 'analytic',
-      lattice: { id: samples, h: 1 / (samples - 1) },
-      outside: 'unavailable',
-      reconstruction: { kind: 'component-bilinear', components: 1 },
-      validity: 'finite',
-    },
-    appearanceAvailability: { sourceColors: null, wavePhase: null },
-  }));
+    shown = workspace.modes[workspace.experiments.active].views.map((view) => ({
+      grid: viewGridKey(workspace, view),
+      ref: view.binding.output,
+      samples: viewSamples(workspace, view),
+    }));
+  return shown
+    .filter(
+      (item, i) =>
+        shown.findIndex(
+          (other) => other.grid === item.grid && fieldRefKey(other.ref) === fieldRefKey(item.ref),
+        ) === i,
+    )
+    .map(({ grid, ref, samples }) => ({
+      grid,
+      descriptor: {
+        ref,
+        units: 'dimensionless',
+        evaluation: 'analytic',
+        lattice: { id: samples, h: 1 / (samples - 1) },
+        outside: 'unavailable',
+        reconstruction: { kind: 'component-bilinear', components: 1 },
+        validity: 'finite',
+      },
+      appearanceAvailability: { sourceColors: null, wavePhase: null },
+    }));
 }
 function publication(): FieldSessionCommit {
   return {
@@ -73,7 +77,7 @@ function publication(): FieldSessionCommit {
     },
   };
 }
-function frame(surface: 'primary' | 'comparison' = 'primary'): FieldFrame {
+function frame(surface = 0): FieldFrame {
   return {
     views: [
       {
@@ -82,7 +86,7 @@ function frame(surface: 'primary' | 'comparison' = 'primary'): FieldFrame {
         raster: wire.raster,
         camera: wire.workspace!.camera,
         generation: { session: 1, document: wire.document, update: wire.update },
-        output: wire.workspace!.modes[wire.workspace!.experiments.active].primary.output,
+        output: wire.workspace!.modes[wire.workspace!.experiments.active].views[0].binding.output,
       },
     ],
     drawErrors: [],
@@ -169,7 +173,7 @@ vi.mock('../runtime/field-session', () => ({
         wire.active--;
       }
     }
-    resizeView(_surface: 'primary' | 'comparison', raster: ViewRaster) {
+    resizeView(_surface: number, raster: ViewRaster) {
       wire.raster = raster;
       wire.rasterRevision++;
     }
@@ -223,15 +227,15 @@ function hold() {
     release();
   };
 }
-function point(c: MainController, x = 0.25) {
-  return { output: c.workspace.value.modes.living.primary.output, position: [x, 0.75] as const };
+function point(_c: MainController, x = 0.25) {
+  return { view: 0, position: [x, 0.75] as const };
 }
 function recordingContext(
   c: MainController,
   streamId: number,
   position: readonly [number, number] = [0.25, 0.75],
 ) {
-  const output = point(c).output,
+  const output = c.workspace.value.modes.living.views[0].binding.output,
     descriptor = c.committed.value!.outputs.find(
       (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
     )!.descriptor;
@@ -278,8 +282,7 @@ test('a held whole-plan observation leaves native advances free and retains its 
 test('point and line share a whole plan, use capture time rather than request time, and preserve null gaps', async () => {
   const c = await setup();
   wire.nextCaptureUpdate = 2;
-  const output = point(c).output;
-  c.setProbes({ point: point(c), line: { output, start: [0, 0.5], end: [1, 0.5] }, recording: false });
+  c.setProbes({ point: point(c), line: { view: 0, start: [0, 0.5], end: [1, 0.5] }, recording: false });
   await frames(() => expect(c.lineReading.value?.values).toHaveLength(64));
   expect(wire.observations).toHaveLength(1);
   const spec = wire.observations[0];
@@ -345,7 +348,7 @@ test('observation map failure is contextual and explicit retry works without pau
 test('cell observation borrows effective policy and retains captured threshold/clock during playback', async () => {
   const c = await setup(),
     release = hold();
-  c.inspectCell([2, 3]);
+  c.inspectCell([2, 3], 0);
   await captured(1);
   await step(c, 1);
   await step(c, 2);
@@ -369,10 +372,10 @@ test('cell observation borrows effective policy and retains captured threshold/c
 test('paused cell receipts become exact and changed cells never publish an old location', async () => {
   const c = await setup(false),
     release = hold();
-  c.inspectCell([2, 3]);
+  c.inspectCell([2, 3], 0);
   await captured(1);
   await step(c, 1);
-  c.inspectCell([4, 5]);
+  c.inspectCell([4, 5], 0);
   await idle();
   const seen: number[][] = [];
   const unsubscribe = c.cell.subscribe((value) => {
@@ -415,12 +418,19 @@ test('labels and measurements alternate one read slot while field updates keep c
   c.setProbes({ point: point(c), line: null, recording: false });
   await captured(1);
   const workspace = c.workspace.value,
-    mode = workspace.modes.living;
+    mode = workspace.modes.living,
+    [first, ...rest] = mode.views;
   c.setWorkspace({
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: { ...mode, look: { ...mode.look, overlays: { ...mode.look.overlays, values: true } } },
+      living: {
+        ...mode,
+        views: [
+          { ...first, look: { ...first.look, overlays: { ...first.look.overlays, values: true } } },
+          ...rest,
+        ],
+      },
     },
   });
   c.setValueLabelMeasure((text) => text.length * 6);
@@ -441,7 +451,7 @@ test('labels and measurements alternate one read slot while field updates keep c
 test('continuous cell refresh yields to pending probes before taking its next capture', async () => {
   const c = await setup(),
     release = hold();
-  c.inspectCell([2, 3]);
+  c.inspectCell([2, 3], 0);
   await captured(1);
   c.setProbes({ point: point(c), line: null, recording: false });
   await step(c, 1);
@@ -452,11 +462,12 @@ test('continuous cell refresh yields to pending probes before taking its next ca
   expect(wire.maximum).toBe(1);
 });
 
-test('removing the queued second output retires its plan and permits a later explicit capture', async () => {
+test('removing the queued second view read retires its plan and permits a later explicit capture', async () => {
   const c = await setup(),
     release = hold();
-  const output = c.workspace.value.modes.painted.primary.output;
-  c.setProbes({ point: point(c), line: { output, start: [0, 0.5], end: [1, 0.5] }, recording: false });
+  c.handle({ kind: 'comparison', enabled: true });
+  await idle();
+  c.setProbes({ point: point(c), line: { view: 1, start: [0, 0.5], end: [1, 0.5] }, recording: false });
   await captured(1);
   c.setProbes({ point: point(c), line: null, recording: false });
   await idle();
@@ -631,7 +642,8 @@ test('a skipped recording sequence closes the stream without appending later obs
 test('non-scalar recording boundary errors retain the actual selected output identity', async () => {
   const c = await setup(false),
     output = { object: '$motion', kind: 'vector', output: 'velocity', meaning: 'velocity' } as const;
-  c.setProbes({ point: { output, position: [0.4, 0.6] }, line: null, recording: true });
+  c.setWorkspace(withSelectedOutput(c.workspace.value, [0], output));
+  c.setProbes({ point: { view: 0, position: [0.4, 0.6] }, line: null, recording: true });
   await idle();
   const descriptor = c.committed.value!.outputs.find(
     ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
@@ -649,13 +661,13 @@ test('non-scalar recording boundary errors retain the actual selected output ide
 test('a changed cell intent hides the old receipt even before its workspace ACK', async () => {
   const c = await setup(),
     release = hold();
-  c.inspectCell([2, 3]);
+  c.inspectCell([2, 3], 0);
   await captured(1);
   let accept!: () => void;
   wire.workspaceGate = new Promise<void>((resolve) => {
     accept = resolve;
   });
-  c.inspectCell([4, 5]);
+  c.inspectCell([4, 5], 0);
   release();
   await frames(() => expect(wire.active).toBe(0));
   expect(c.cell.value).toBeNull();
@@ -667,7 +679,7 @@ test('a changed cell intent hides the old receipt even before its workspace ACK'
 test('paused unchanged cell refresh rejects an older receipt and displays the exact new frame', async () => {
   const c = await setup(false),
     release = hold();
-  c.inspectCell([2, 3]);
+  c.inspectCell([2, 3], 0);
   await captured(1);
   await step(c, 1);
   const ticks: number[] = [];

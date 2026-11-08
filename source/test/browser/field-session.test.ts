@@ -2,7 +2,12 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { createLook } from '../../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
-import { defaultMainWorkspace, type MainWorkspace } from '../../model/field-workspace';
+import {
+  defaultMainWorkspace,
+  defaultViewBinding,
+  withViewSamples,
+  type MainWorkspace,
+} from '../../model/field-workspace';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
 import { CustomInputSupervisor } from '../../runtime/custom-supervisor';
@@ -72,12 +77,17 @@ function fixture() {
     ]),
   };
   const look = createLook('color-field', preset);
-  const workspace = {
-    ...defaultMainWorkspace(
+  const base = defaultMainWorkspace(
       { painted: '$painted', living: '$living', scalarAggregate: scalar.id },
       { painted: look, living: look },
     ),
-    preferredAnalysisSamples: 17,
+    at17 = <M extends MainWorkspace['modes']['living']>(mode: M): M => ({
+      ...mode,
+      views: mode.views.map((view) => ({ ...view, samples: 17 })),
+    });
+  const workspace: MainWorkspace = {
+    ...base,
+    modes: { painted: at17(base.modes.painted), living: at17(base.modes.living) },
   };
   return { document, workspace, leaf };
 }
@@ -163,6 +173,7 @@ test('real mixed session loads, draws, steps, edits and observes without native 
   const movedDescriptor = moved.outputs[0].descriptor;
   const movedCapture = await session.observe(
     {
+      view: 0,
       kind: 'samples',
       output: movedDescriptor.ref,
       latticeId: movedDescriptor.lattice.id,
@@ -187,6 +198,7 @@ test('real mixed session loads, draws, steps, edits and observes without native 
   const descriptor = edited.outputs[0].descriptor;
   const editedCapture = await session.observe(
     {
+      view: 0,
       kind: 'samples',
       output: descriptor.ref,
       latticeId: descriptor.lattice.id,
@@ -221,12 +233,12 @@ test('mode switch retains authored paint and actual cell decisions without reset
     source = fixture();
   await session.replace(source.document, source.workspace, false);
   const moved = await session.advance(1 / 60);
-  const painted: MainWorkspace = {
-    ...source.workspace,
-    experiments: { ...source.workspace.experiments, active: 'painted' },
-    // Density 3 has one cell around the checkerboard's center, which keeps both of its saddle segments.
-    preferredAnalysisSamples: 3,
-  };
+  // Density 3 has one cell around the checkerboard's center, which keeps both of its saddle segments.
+  const painted: MainWorkspace = withViewSamples(
+    { ...source.workspace, experiments: { ...source.workspace.experiments, active: 'painted' } },
+    [0],
+    3,
+  );
   const switched = await session.setWorkspace(painted),
     output = switched.outputs[0].descriptor;
   expect(switched.generation).toEqual(moved.generation);
@@ -273,7 +285,7 @@ test('custom evaluation is isolated, explicitly activated, transformed and recov
   const session = await setup(),
     source = fixture();
   // Density 16 puts a node at the center; 17 puts a cell there (fx-5zkl).
-  await session.replace(source.document, { ...source.workspace, preferredAnalysisSamples: 16 }, false);
+  await session.replace(source.document, withViewSamples(source.workspace, [0], 16), false);
   const operations = [
     {
       kind: 'patch-scalar-influence' as const,
@@ -451,7 +463,7 @@ test('invalid exact history grants reject atomically and do not publish candidat
   const session = await setup(),
     source = fixture();
   const first = await session.replace(source.document, source.workspace, false),
-    outputRef = source.workspace.modes.living.primary.output,
+    outputRef = source.workspace.modes.living.views[0].binding.output,
     initial = await observeSamples(session, outputRef, first.outputs[0].descriptor.lattice.id, [[0.5, 0.5]]),
     candidate = [
       {
@@ -483,14 +495,15 @@ test('a probe read between nodes and far outside the unit square is the true fie
     output: 'amplitude',
     projection: { kind: 'phase' },
   } as const;
-  const workspace: MainWorkspace = {
-    ...source.workspace,
-    probes: {
-      point: { output: phase, position: [0.5, 0.5] },
-      line: null,
-      recording: false,
-    },
-  };
+  const living = source.workspace.modes.living,
+    workspace: MainWorkspace = {
+      ...source.workspace,
+      modes: {
+        ...source.workspace.modes,
+        living: { ...living, views: [{ ...living.views[0], binding: defaultViewBinding(phase) }] },
+      },
+      probes: { point: { view: 0, position: [0.5, 0.5] }, line: null, recording: false },
+    };
   const first = await session.replace(source.document, workspace, false);
   const lattice = first.outputs.find((output) => output.descriptor.ref.object === 'wave')!.descriptor.lattice;
   // The plane wave has wavenumber 2 along x and no dependence on y, so phase is 2 * (x - 0.5) at time 0.
@@ -514,24 +527,33 @@ test('Flow and complex projections share the session publication clock', async (
     output: 'amplitude',
     projection: { kind: 'phase' },
   } as const;
-  const workspace: MainWorkspace = {
-    ...source.workspace,
-    probes: {
-      point: {
-        output: { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' },
-        position: [0.5, 0.5],
+  const living = source.workspace.modes.living,
+    flow = { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' } as const,
+    workspace: MainWorkspace = {
+      ...source.workspace,
+      modes: {
+        ...source.workspace.modes,
+        living: {
+          ...living,
+          views: [
+            { ...living.views[0], binding: defaultViewBinding(flow) },
+            { ...living.views[0], id: 1, binding: defaultViewBinding(phase) },
+          ],
+        },
       },
-      line: { output: phase, start: [0.2, 0.5], end: [0.8, 0.5] },
-      recording: false,
-    },
-  };
+      probes: {
+        point: { view: 0, position: [0.5, 0.5] },
+        line: { view: 1, start: [0.2, 0.5], end: [0.8, 0.5] },
+        recording: false,
+      },
+    };
   const first = await session.replace(source.document, workspace, false);
   const firstPhase = first.outputs.find((output) => output.descriptor.ref.object === 'wave')!.descriptor;
-  const initial = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]]);
+  const initial = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]], 1);
   const next = await session.advance(2 / 60);
   expect(next.time).toBe(2 / 60);
   expect((await session.draw())?.drawErrors).toEqual([]);
-  const evolved = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]]);
+  const evolved = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]], 1);
   expect(evolved.samples[0].components[0] - initial.samples[0].components[0]).toBeCloseTo(-2 / 60, 5);
   expect(evolved.generation).toEqual(next.generation);
   expect(next.diagnostics.readbackBytes).toBeGreaterThan(first.diagnostics.readbackBytes);

@@ -3,8 +3,8 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';
 import type { CompositionFrame } from '../../composition';
-import { createLook } from '../../looks';
-import type { FieldRef, ScalarSelection } from '../../model/field-output';
+import { createLook, type LookSettings } from '../../looks';
+import type { AmbiguityRule, FieldRef, ScalarSelection } from '../../model/field-output';
 import { squareLattice, type Lattice } from '../../model/lattice';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { FIELD_GPU_SAMPLE_ABI } from '../../runtime/field-gpu-layout';
@@ -215,7 +215,7 @@ async function viewPixels(
   field: AnalyticField<FieldRef>,
   look: Partial<FieldViewRequest['look']>,
   contourMode: 'field' | 'marching-squares',
-  ambiguity: 'high' | 'low',
+  ambiguity: AmbiguityRule,
   points: readonly (readonly [number, number])[],
 ) {
   const texture = target(),
@@ -258,6 +258,63 @@ test('the threshold fill follows marching squares cell by cell with the Ambiguou
   expect(high).toEqual([filled, filled, empty]);
   const low = await viewPixels(field, look, 'marching-squares', 'low', points);
   expect(low).toEqual([empty, filled, empty]);
+});
+
+test('the asymptotic decider connects a saddle the Center value rule connects the other way, for line and fill', async () => {
+  await setup();
+  // Diagonal pair 3.5, 0.1 against -1, -2: the corner average is 0.15 (Center value connects high) while the
+  // bilinear saddle value is -0.25 (the decider connects low). The negated field is the mirror: Center value
+  // connects low and the decider high. Edge crossings: bottom x = .778, left y = .636, right y = .909, top
+  // x = .952. In both cases Center value's segments pass (.889,.455) and (.476,.818), the decider's (.389,.318)
+  // and (.976,.955).
+  const cases = [
+    { values: [3.5, -1, -2, 0.1], decider: 'low', corner: [0.97, 0.03] },
+    { values: [-3.5, 1, 2, -0.1], decider: 'high', corner: [0.03, 0.03] },
+  ] as const;
+  for (const { values, decider: deciderSide, corner } of cases) {
+    const field = await scalar([...values]),
+      look = { shading: 'solid' as const, levels: false },
+      middle = [[0.5, 0.5]] as const;
+    const [empty] = await viewPixels(field, look, 'marching-squares', 'center', [corner]);
+    const [filled] = await viewPixels(field, look, 'marching-squares', 'high', middle);
+    expect(await viewPixels(field, look, 'marching-squares', 'low', middle)).toEqual([empty]);
+    const [center] = await viewPixels(field, look, 'marching-squares', 'center', middle);
+    const [decider] = await viewPixels(field, look, 'marching-squares', 'decider', middle);
+    expect(center).toEqual(deciderSide === 'high' ? empty : filled);
+    expect(decider).toEqual(deciderSide === 'high' ? filled : empty);
+    expect(center).not.toEqual(decider);
+    const input = { ...request(field), contourMode: 'marching-squares' as const },
+      view = createViewTransform(input.camera, input.raster),
+      lineLook = {
+        ...input.look,
+        shading: 'shadingNone' as const,
+        overlays: { ...input.look.overlays, contour: true },
+      };
+    const linePixels = async (ambiguity: AmbiguityRule) => {
+      const texture = target();
+      await renderer!.render(
+        field.root,
+        { ...input, look: lineLook, scalarPolicy: { ...input.scalarPolicy!, ambiguity } },
+        () => texture.gpu,
+      );
+      return Promise.all(
+        [
+          [0.889, 0.455],
+          [0.476, 0.818],
+          [0.389, 0.318],
+          [0.976, 0.955],
+        ].map(([x, y]) => {
+          const css = viewWorldToCss(view, { x, y });
+          return pixel(texture, Math.floor(css.x), Math.floor(css.y));
+        }),
+      );
+    };
+    const line = [117, 241, 209, 255],
+      onLine = async (ambiguity: AmbiguityRule) =>
+        (await linePixels(ambiguity)).map((rgba) => rgba.join() === line.join());
+    expect(await onLine('center')).toEqual([true, true, false, false]);
+    expect(await onLine('decider')).toEqual([false, false, true, true]);
+  }
 });
 
 test('level lines follow marching squares segments in that mode and keep their styles', async () => {
@@ -667,6 +724,70 @@ test('Flow ribbons step by the velocity the arrows read, times a 1/60 s slice, a
     }
     expect(compared, `zoom ${zoom}`).toBeGreaterThan(count / 2);
   }
+});
+
+test('Flow ribbons are born at the point, along the line, and around the sources, or at random without any', async () => {
+  await setup();
+  const field = await vector(1.6, { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 3 }),
+    frame = target(129);
+  // The first frame births every particle, so the newest point of each is where its ribbon starts.
+  const births = async (look: Partial<LookSettings>, sources?: readonly (readonly [number, number])[]) => {
+    // A fresh renderer, since particles only birth on their first step.
+    renderer!.dispose();
+    renderer = await createFieldWebGpuView(context!);
+    const base = request(field);
+    await renderer.render(
+      field.root,
+      {
+        ...base,
+        scalarPolicy: undefined,
+        look: { ...base.look, shading: 'shadingNone', particles: true, ...look },
+        simulationTime: 0,
+        ...(sources ? { sources } : {}),
+      },
+      () => frame.gpu,
+    );
+    const { values, count, points, head } = await particleRing();
+    return Array.from({ length: count }, (_, id) => {
+      const at = (id * points + head) * 4;
+      return [values[at], values[at + 1]] as const;
+    });
+  };
+  const away = (at: readonly [number, number], from: readonly [number, number]) =>
+    Math.hypot(at[0] - from[0], at[1] - from[1]);
+  const random = await births({});
+  expect(Math.max(...random.map((at) => at[0])) - Math.min(...random.map((at) => at[0]))).toBeGreaterThan(1);
+
+  const point = [0.3, 0.6] as const;
+  // A ring of 0.5 to 1 times the 0.02 spread.
+  expect(
+    (await births({ ribbonStart: 'point', ribbonPoint: point })).every(
+      (at) => away(at, point) > 0.01 - 1e-5 && away(at, point) < 0.02 + 1e-5,
+    ),
+  ).toBe(true);
+
+  const line = [
+    [0.2, 0.3],
+    [0.8, 0.7],
+  ] as const;
+  const alongLine = await births({ ribbonStart: 'line', ribbonLine: line });
+  // Within a hair of the segment: its distances to the two ends sum to its length.
+  expect(alongLine.every((at) => away(at, line[0]) + away(at, line[1]) - away(line[0], line[1]) < 1e-5)).toBe(
+    true,
+  );
+  expect(Math.max(...alongLine.map((at) => away(at, line[0])))).toBeGreaterThan(0.8 * away(line[0], line[1]));
+
+  const sources = [
+    [0.25, 0.25],
+    [0.75, 0.5],
+  ] as const;
+  const around = await births({ ribbonStart: 'sources' }, sources);
+  expect(around.every((at) => sources.some((source) => away(at, source) < 0.02 + 1e-5))).toBe(true);
+  for (const source of sources) {
+    expect(around.filter((at) => away(at, source) < 0.02 + 1e-5).length).toBeGreaterThan(around.length * 0.3);
+  }
+
+  expect(await births({ ribbonStart: 'sources' }, [])).toEqual(random);
 });
 
 test('Even flow ribbons step by the velocity direction, turned by the swirl, at a length that divides by zoom', async () => {

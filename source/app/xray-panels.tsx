@@ -1,3 +1,6 @@
+import { sourceColorHex } from '../colors';
+import type { FieldObjectDefinition } from '../model/field-document';
+import type { FieldPointContributions } from '../runtime/field-contributions';
 import { formatSampleValue } from '../visuals';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
@@ -78,6 +81,65 @@ export function FieldHistogram(props: FieldLookPanelProps) {
         Scene area · {total.toLocaleString()} samples · log count
         {props.capturedControls ? ` · t=${formatSampleValue(props.capturedControls.identity.time)}` : ''}
       </small>
+    </section>
+  );
+}
+
+/**
+ * What each source adds at the point probe (fx-toqsa), in Sources order. Linear roots: the rows plus Group offsets
+ * make the Total. Max, min, product and rss roots: each source's own value, not shares. The Group offsets row
+ * is hidden when it rounds to zero. Names and colours come from the live sources; a deleted one keeps its object id.
+ */
+export function PointContributions({
+  contributions,
+  sources,
+}: {
+  contributions: FieldPointContributions | null;
+  sources: readonly FieldObjectDefinition[];
+}) {
+  if (!contributions?.terms.length) {
+    return null;
+  }
+  const { terms, groupOffsets, marked, additive, method, value } = contributions;
+  return (
+    <section class='xray-contributions' aria-label='Contributions' data-method={method ?? undefined}>
+      <h3>Contributions</h3>
+      <ul>
+        {terms.map(({ object, value }) => {
+          const source = sources.find((node) => node.id === object);
+          return (
+            <li key={object} class={object === marked ? 'is-marked' : undefined} data-object={object}>
+              <i
+                class='xray-contribution-swatch'
+                style={{
+                  background: source
+                    ? sourceColorHex({ id: source.id, color: 'color' in source ? source.color : undefined })
+                    : '#7c8aa3',
+                }}
+              />
+              <span>{source?.name ?? object}</span>
+              <output data-value={value ?? undefined}>
+                {value === null ? '–' : formatSampleValue(value)}
+              </output>
+            </li>
+          );
+        })}
+        {groupOffsets !== null && formatSampleValue(groupOffsets) !== '0.00' && (
+          <li data-object='group-offsets'>
+            <span>Group offsets</span>
+            <output data-value={groupOffsets}>{formatSampleValue(groupOffsets)}</output>
+          </li>
+        )}
+        {additive && value !== null && (
+          <li class='is-total' data-object='total'>
+            <span>Total</span>
+            <output data-value={value}>{formatSampleValue(value)}</output>
+          </li>
+        )}
+      </ul>
+      {!additive && (
+        <small class='xray-contributions-note'>Each source's own value, not shares of the total.</small>
+      )}
     </section>
   );
 }

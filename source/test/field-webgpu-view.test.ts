@@ -284,6 +284,7 @@ test('resident scalar frame admits classic geometry without CPU extrema and keys
       statistics: { size: FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes } as GPUBuffer,
       revision: 7,
       identity: {
+        channel: 'living/0/a',
         generation: { session: 1, document: 1, update: 2 },
         time: 1 / 30,
         output,
@@ -328,7 +329,8 @@ test('full levels/grid/point coverage and bounded compact classic geometry have 
       overlays: { ...a.look.overlays, contour: true, grid: true, points: true },
     };
   const p = prepareFieldView({ ...root, lattice: squareLattice(1024) }, { ...a, look });
-  expect([...new Uint32Array(p.parameters).slice(12, 15)]).toEqual([2, 16, 7]); // Coloured levels (bit 8) do not apply on heatmap.
+  // Coloured levels (bit 8) do not apply on heatmap; Fade unresolved (bit 4096) is on when the Look leaves it out.
+  expect([...new Uint32Array(p.parameters).slice(12, 15)]).toEqual([2, 16, 4096 | 7]);
   expect(fieldContourBudget(1024)).toEqual({
     cells: 1046529,
     segments: 2093058,
@@ -337,6 +339,17 @@ test('full levels/grid/point coverage and bounded compact classic geometry have 
     workgroups: 16353,
   });
   expect(fieldContourBudget(1024).bytes + 16).toBeLessThanOrEqual(32 * 1024 ** 2);
+});
+
+test('Fade unresolved follows the Look, and supersampling packs its samples per axis or is refused', () => {
+  const a = request(),
+    bits = (extra: Partial<FieldViewRequest>) =>
+      new Uint32Array(prepareFieldView(root, { ...a, ...extra }).parameters)[14] & ~2047;
+  expect(bits({})).toBe(4096);
+  expect(bits({ look: { ...a.look, fadeUnresolved: false } })).toBe(0);
+  expect(bits({ look: { ...a.look, fadeUnresolved: false }, supersampling: 2 })).toBe(1 << 13);
+  expect(bits({ supersampling: 4 })).toBe(4096 | (2 << 13));
+  expect(() => bits({ supersampling: 3 as never })).toThrow(/Supersampling/);
 });
 
 test('phase requires a selected wave source while scalar gradient glyphs prepare bounded resident sampling', () => {

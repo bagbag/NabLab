@@ -67,11 +67,18 @@ async function boot() {
 test('a Flow scene draws ribbons, and a Look-only command redraws without a new generation', async () => {
   const session = await boot();
   const recipe = createFlowVortexScene(71),
-    workspace = { ...recipe.workspace, preferredAnalysisSamples: 17 };
+    living = recipe.workspace.modes.living,
+    workspace = {
+      ...recipe.workspace,
+      modes: {
+        ...recipe.workspace.modes,
+        living: { ...living, views: [{ ...living.views[0], samples: 17 }] },
+      },
+    };
   const initial = await session.replace(recipe.document, workspace, false);
   await session.draw();
   expect(view.presented.at(-1)?.look.particles).toBe(true);
-  const primary = workspace.modes.living.primary;
+  const primary = workspace.modes.living.views[0].binding;
   expect(view.presented.at(-1)?.flow).toEqual({
     appearance: primary.kind === 'velocity' && primary.appearance,
   });
@@ -80,7 +87,15 @@ test('a Flow scene draws ribbons, and a Look-only command redraws without a new 
     ...workspace,
     modes: {
       ...workspace.modes,
-      living: { ...workspace.modes.living, look: { ...workspace.modes.living.look, palette: 'magma' } },
+      living: {
+        ...workspace.modes.living,
+        views: [
+          {
+            ...workspace.modes.living.views[0],
+            look: { ...workspace.modes.living.views[0].look, palette: 'magma' },
+          },
+        ],
+      },
     },
   };
   const result = await session.setWorkspace(changedLook);

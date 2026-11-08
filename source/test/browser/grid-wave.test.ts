@@ -1,0 +1,856 @@
+// The wave grid's adapter on the real GPU: the kernel's period against its exact discrete dispersion and c0, long
+// runs at the largest time step, wrap, drops, owed slices, chunked submits, the blended output, Restart and the device
+// limit; and a session that publishes, steps, keeps and disposes grids through edits and live input.
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+
+import { createLook } from '../../looks';
+import {
+  validateFieldDocument,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type GridFieldObject,
+  type ScalarFieldObject,
+} from '../../model/field-document';
+import { defaultMainWorkspace, defaultViewBinding, type MainWorkspace } from '../../model/field-workspace';
+import {
+  defaultGridDefinition,
+  gridCellTransform,
+  waveSpeed,
+  type GridDefinition,
+} from '../../model/grid-field';
+import { scalarObjectDefaults } from '../../model/scalar-document';
+import { convertSceneDefinition } from '../../model/scene-document';
+import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
+import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
+import { prepareFieldWgsl } from '../../runtime/field-wgsl';
+import { waveStabilityLimit } from '../../runtime/grid-solvers/wave';
+import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
+import { createSpatialState } from '../../runtime/spatial-state';
+import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+import { createScene } from '../../scenes';
+
+let context: WebGpuContext | undefined;
+const created: GridAdapter[] = [],
+  sessions: FieldSession[] = [],
+  owned: { destroy(): void }[] = [];
+afterEach(() => {
+  created.splice(0).forEach((item) => item.dispose());
+  sessions.splice(0).forEach((session) => session.dispose());
+  owned.splice(0).forEach((resource) => resource.destroy());
+  context?.dispose();
+  context = undefined;
+});
+
+const grid = (definition: Partial<GridDefinition>, id = 'pond'): GridFieldObject => ({
+  ...scalarObjectDefaults(id),
+  motion: { mode: 'still' },
+  kind: 'grid',
+  grid: { ...defaultGridDefinition('wave'), ...definition },
+});
+async function adapter(definition: Partial<GridDefinition>, sceneTime = 0) {
+  context ??= await createWebGpuContext();
+  const result = await createGridAdapter(context, grid(definition), sceneTime);
+  created.push(result);
+  return result;
+}
+function write(target: GPUBuffer, values: Float32Array) {
+  context!.device.gpu.queue.writeBuffer(target, 0, values);
+}
+async function read(source: GPUBuffer): Promise<Float32Array> {
+  const staging = context!.device.createBuffer({ size: source.size, usage: ['copy_dst', 'copy_src'] }),
+    encoder = context!.device.gpu.createCommandEncoder();
+  owned.push(staging);
+  encoder.copyBufferToBuffer(source, 0, staging.gpu, 0, source.size);
+  context!.device.gpu.queue.submit([encoder.finish()]);
+  return new Float32Array(await staging.read(source.size));
+}
+const published = new Map<GridAdapter, GPUBuffer>();
+/** The adapter's published value, as the session's `gridOutputs` holds it at offset 0. */
+function output(wave: GridAdapter): GPUBuffer {
+  let target = published.get(wave);
+  if (!target) {
+    const buffer = context!.device.createBuffer({
+      size: wave.nodes[0] * wave.nodes[1] * 4,
+      usage: ['storage', 'copy_src'],
+    });
+    owned.push(buffer);
+    target = buffer.gpu;
+    published.set(wave, target);
+  }
+  return target;
+}
+function run(wave: GridAdapter, seconds: number): number {
+  return wave.advance(seconds, output(wave), 0);
+}
+/** Cosine modes of `theta` per node along x, at node offset `shift`, with the previous level one slice back. */
+function standing(wave: GridAdapter, theta: number, shift: number) {
+  const [nx, ny] = wave.nodes,
+    courant = wave.definition.timeStep * waveStabilityLimit,
+    omegaDt = Math.acos(1 - (courant ** 2 * symbol(theta)) / 2),
+    mode = new Float32Array(nx * ny);
+  for (let k = 0; k < mode.length; k++) {
+    mode[k] = Math.cos(theta * ((k % nx) + shift));
+  }
+  write(wave.inspect().current, mode);
+  write(
+    wave.inspect().previous,
+    mode.map((value) => value * Math.cos(omegaDt)),
+  );
+  /** The largest distance from the exact discrete mode after `slices`. */
+  return async (slices: number) => {
+    const after = await read(wave.inspect().current),
+      expected = Math.cos(slices * omegaDt);
+    return after.reduce((worst, value, k) => Math.max(worst, Math.abs(value - mode[k] * expected)), 0);
+  };
+}
+/** The 4th-order operator's symbol along one axis, in cell units: L e = −S(θ) e for e = cos(θ(i + ½)). */
+const symbol = (theta: number) => (30 - 32 * Math.cos(theta) + 2 * Math.cos(2 * theta)) / 12;
+
+test('a standing wave keeps the period of the exact discrete dispersion, within a fraction of a percent of c0', async () => {
+  const size = 64;
+  for (const { cells, diagonal } of [
+    { cells: 6, diagonal: false },
+    { cells: 16, diagonal: false },
+    { cells: 6, diagonal: true },
+  ]) {
+    // Reflect edges mirror about the face beyond the last node, so cos(θ(i + ½)) with θ = πm/N is an exact mode.
+    // m rounds to a whole mode, so the diagonal runs at 5.9 cells per wavelength.
+    const nodes = 96,
+      m = Math.round((2 * nodes) / (cells * (diagonal ? Math.SQRT2 : 1))),
+      theta = (Math.PI * m) / nodes;
+    const wave = await adapter({
+      size,
+      extent: { width: nodes / size, height: diagonal ? nodes / size : 3 / size },
+    });
+    const [nx, ny] = wave.nodes,
+      courant = wave.definition.timeStep * waveStabilityLimit,
+      omegaDt = Math.acos(1 - (courant ** 2 * (diagonal ? 2 : 1) * symbol(theta)) / 2);
+    const mode = new Float32Array(nx * ny),
+      before = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const shape = Math.cos(theta * (i + 0.5)) * (diagonal ? Math.cos(theta * (j + 0.5)) : 1);
+        mode[j * nx + i] = shape;
+        before[j * nx + i] = shape * Math.cos(omegaDt);
+      }
+    }
+    const { current, previous } = wave.inspect();
+    write(current, mode);
+    write(previous, before);
+    const slices = 1200;
+    expect(run(wave, slices * wave.slice)).toBe(slices);
+    const after = await read(wave.inspect().current),
+      expected = Math.cos(slices * omegaDt);
+    // Every node follows the one mode; f32 rounding over 1200 slices stays near 1e-4.
+    let worst = 0;
+    for (let k = 0; k < mode.length; k++) {
+      worst = Math.max(worst, Math.abs(after[k] - mode[k] * expected));
+    }
+    expect(worst).toBeLessThan(2e-3);
+    // Phase speed against c0: ω / (c0 |k|) − 1, as dispersion.mjs gives for the default time step.
+    const k = (diagonal ? Math.SQRT2 : 1) * theta * size,
+      error = omegaDt / wave.slice / (waveSpeed * k) - 1;
+    expect(Math.abs(error)).toBeLessThan(cells === 6 ? 0.005 : 0.001);
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+test('random data stays bounded over a long run at the largest time step, reflecting or wrapping', async () => {
+  for (const edges of ['reflect', 'wrap'] as const) {
+    const wave = await adapter({ size: 64, extent: { width: 1, height: 1 }, timeStep: 0.99, edges });
+    const [nx, ny] = wave.nodes;
+    let seed = 12345;
+    const noise = new Float32Array(nx * ny).map(() => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647 - 0.5;
+    });
+    write(wave.inspect().current, noise);
+    write(wave.inspect().previous, noise);
+    run(wave, 20000 * wave.slice);
+    const after = await read(wave.inspect().current);
+    const peak = after.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+    expect(peak).toBeLessThan(4);
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+test('a drop spreads evenly with zero mean, slices follow scene time, and Restart returns to rest one slice ahead', async () => {
+  const wave = await adapter({ size: 64, extent: { width: 1, height: 1 }, params: { dropWidth: 0.05 } }, 2);
+  expect(wave.time).toBeCloseTo(2 + wave.slice, 12);
+  wave.poke([{ x: 0.5, y: 0.5, amplitude: 1 }], { x: 0.5, y: 0.5, size: 1, rotation: 0 });
+  // A 60 Hz frame owes 1/60 s of slices; the remainder carries.
+  const frames = 30;
+  let slices = 0;
+  for (let frame = 0; frame < frames; frame++) {
+    slices += run(wave, 1 / 60);
+  }
+  expect(Math.abs(slices - frames / 60 / wave.slice)).toBeLessThanOrEqual(1);
+  expect(wave.time).toBeCloseTo(2 + (slices + 1) * wave.slice, 9);
+  const [n] = wave.nodes,
+    after = await read(wave.inspect().current);
+  let sum = 0,
+    peak = 0,
+    asymmetry = 0;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      sum += after[j * n + i];
+      peak = Math.max(peak, Math.abs(after[j * n + i]));
+      asymmetry = Math.max(asymmetry, Math.abs(after[j * n + i] - after[i * n + j]));
+    }
+  }
+  expect(peak).toBeGreaterThan(0.01);
+  expect(Math.abs(sum)).toBeLessThan(1e-3 * n * n * peak);
+  expect(asymmetry).toBeLessThan(1e-5);
+
+  // Settings keep the running state; the same node count at another spacing does not.
+  expect(wave.fits(grid({ size: 64, extent: { width: 1, height: 1 }, timeStep: 0.3 }))).toBe(true);
+  expect(wave.fits(grid({ size: 128, extent: { width: 0.5, height: 0.5 } }))).toBe(false);
+
+  wave.restart(5);
+  expect(run(wave, 0)).toBe(0);
+  expect(wave.time).toBeCloseTo(5 + wave.slice, 12);
+  expect((await read(wave.inspect().current)).every((value) => value === 0)).toBe(true);
+  expect(context!.failure).toBeUndefined();
+});
+
+/** A 4×4 grid whose state, at 4 bytes a node, exceeds the adapter's storage limit (the device requests it in full). */
+async function oversized(): Promise<Partial<GridDefinition>> {
+  const { maxBufferSize, maxStorageBufferBindingSize } = (await navigator.gpu.requestAdapter())!.limits,
+    side = Math.sqrt(Math.min(maxBufferSize, maxStorageBufferBindingSize) / 4);
+  return { size: Math.ceil(side / 4) + 2, extent: { width: 4, height: 4 } };
+}
+test('a grid past the device storage limit is refused before it allocates', async () => {
+  await expect(adapter(await oversized())).rejects.toThrow(/more than the device holds/);
+});
+
+test('wrap edges close the domain on itself: a periodic mode stays exact and a drop reaches across the seam', async () => {
+  // cos(2πm·i/N) is an exact mode of the periodic operator only; the face mirror shifts its modes by half a node.
+  const errors: Record<string, number> = {};
+  for (const edges of ['wrap', 'reflect'] as const) {
+    const wave = await adapter({ size: 64, extent: { width: 96 / 64, height: 3 / 64 }, edges }),
+      check = standing(wave, (2 * Math.PI * 8) / wave.nodes[0], 0);
+    run(wave, 300 * wave.slice);
+    errors[edges] = await check(300);
+  }
+  expect(errors.wrap).toBeLessThan(2e-3);
+  expect(errors.reflect).toBeGreaterThan(0.05);
+
+  // Cell −0.5 lies on the seam: wrap sees node 0 and node N−1 at the same distance, reflect does not.
+  for (const edges of ['wrap', 'reflect'] as const) {
+    const wave = await adapter({
+        size: 64,
+        extent: { width: 1, height: 1 },
+        edges,
+        params: { dropWidth: 0.03 },
+      }),
+      [a, , c] = gridCellTransform(grid({ size: 64, extent: { width: 1, height: 1 } }), {
+        x: 0.5,
+        y: 0.5,
+        size: 1,
+        rotation: 0,
+      });
+    wave.poke([{ x: (-0.5 - c) / a, y: 0.5, amplitude: 1 }], { x: 0.5, y: 0.5, size: 1, rotation: 0 });
+    run(wave, 0);
+    const [n] = wave.nodes,
+      after = await read(wave.inspect().current),
+      row = 32 * n;
+    expect(after[row]).toBeGreaterThan(0.5);
+    if (edges === 'wrap') {
+      expect(Math.abs(after[row + n - 1] - after[row])).toBeLessThan(1e-6);
+      expect(Math.abs(after[row + n - 2] - after[row + 1])).toBeLessThan(1e-6);
+    } else {
+      expect(Math.abs(after[row + n - 1])).toBeLessThan(1e-6);
+    }
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+test('slices beyond one submit keep the two levels in order, and the output blends them by the leftover slice', async () => {
+  // 2048² nodes take 238 slices a submit, so 600 slices go out in three submits.
+  const wave = await adapter({ size: 2048, extent: { width: 1, height: 1 } }),
+    check = standing(wave, (Math.PI * 2 * 64) / wave.nodes[0], 0.5),
+    submits = vi.spyOn(context!, 'submit');
+  expect(run(wave, 600 * wave.slice)).toBe(600);
+  expect(submits).toHaveBeenCalledTimes(3);
+  submits.mockRestore();
+  expect(await check(600)).toBeLessThan(2e-3);
+
+  const small = await adapter({ size: 64, extent: { width: 1, height: 1 } });
+  small.poke([{ x: 0.5, y: 0.5, amplitude: 1 }], { x: 0.5, y: 0.5, size: 1, rotation: 0 });
+  expect(run(small, 3.25 * small.slice)).toBe(3);
+  const [current, previous, blended] = await Promise.all([
+    read(small.inspect().current),
+    read(small.inspect().previous),
+    read(output(small)),
+  ]);
+  let worst = 0,
+    moved = 0;
+  for (let k = 0; k < blended.length; k++) {
+    worst = Math.max(worst, Math.abs(blended[k] - (0.75 * previous[k] + 0.25 * current[k])));
+    moved = Math.max(moved, Math.abs(current[k] - previous[k]));
+  }
+  expect(moved).toBeGreaterThan(1e-3);
+  expect(worst).toBeLessThan(1e-5);
+  expect(context!.failure).toBeUndefined();
+});
+
+/** Writes the walls role's medium (input minus level, positive inside) as 1 at the given nodes and 0 elsewhere. */
+function wallNodes(wave: GridAdapter, nodes: readonly (readonly [number, number])[]) {
+  const [nx, ny] = wave.nodes,
+    walls = new Float32Array(nx * ny);
+  nodes.forEach(([i, j]) => (walls[j * nx + i] = 1));
+  write(wave.inspect().medium[0], walls);
+  return walls;
+}
+
+test('a one-cell wall blocks, and its odd image keeps a sine between two walls an exact mode', async () => {
+  // One-cell walls at columns 0 and 50: sin(θi) with θ = πm/50 vanishes on both, and the odd image through each
+  // wall is the sine itself, so the closed operator holds it exactly. Columns 51 on start at rest and must stay so.
+  const wave = await adapter({ size: 64, extent: { width: 96 / 64, height: 3 / 64 } }),
+    [nx, ny] = wave.nodes,
+    theta = (Math.PI * 8) / 50;
+  wallNodes(
+    wave,
+    Array.from({ length: ny }, (_, j) => [
+      [0, j],
+      [50, j],
+    ]).flat() as [number, number][],
+  );
+  const courant = wave.definition.timeStep * waveStabilityLimit,
+    omegaDt = Math.acos(1 - (courant ** 2 * symbol(theta)) / 2),
+    mode = new Float32Array(nx * ny);
+  for (let k = 0; k < mode.length; k++) {
+    mode[k] = k % nx < 50 ? Math.sin(theta * (k % nx)) : 0;
+  }
+  write(wave.inspect().current, mode);
+  write(
+    wave.inspect().previous,
+    mode.map((value) => value * Math.cos(omegaDt)),
+  );
+  const slices = 600;
+  expect(run(wave, slices * wave.slice)).toBe(slices);
+  const after = await read(wave.inspect().current),
+    expected = Math.cos(slices * omegaDt);
+  let worst = 0,
+    beyond = 0;
+  for (let k = 0; k < mode.length; k++) {
+    worst = Math.max(worst, Math.abs(after[k] - mode[k] * expected));
+    beyond = Math.max(beyond, k % nx >= 50 ? Math.abs(after[k]) : 0);
+  }
+  expect(worst).toBeLessThan(2e-3);
+  expect(beyond).toBe(0);
+  expect(context!.failure).toBeUndefined();
+});
+
+test('random data around a one-cell wall, an L corner and a diagonal staircase shows no growth over a long run', async () => {
+  for (const timeStep of [0.57, 0.99]) {
+    const wave = await adapter({ size: 64, extent: { width: 1, height: 1 }, timeStep }),
+      [nx, ny] = wave.nodes;
+    const line = Array.from({ length: 36 }, (_, j) => [20, 5 + j] as const),
+      corner = [
+        ...Array.from({ length: 26 }, (_, i) => [30 + i, 45] as const),
+        ...Array.from({ length: 15 }, (_, j) => [55, 46 + j] as const),
+      ],
+      // 4-connected steps, one cell each way.
+      stairs = Array.from({ length: 20 }, (_, k) => [
+        [25 + k, 10 + k] as const,
+        [26 + k, 10 + k] as const,
+      ]).flat();
+    const walls = wallNodes(wave, [...line, ...corner, ...stairs]);
+    let seed = 2024;
+    const noise = new Float32Array(nx * ny).map((_, k) => {
+      seed = (seed * 16807) % 2147483647;
+      return walls[k] ? 0 : seed / 2147483647 - 0.5;
+    });
+    write(wave.inspect().current, noise);
+    write(wave.inspect().previous, noise);
+    const peaks: number[] = [];
+    for (let checkpoint = 0; checkpoint < 5; checkpoint++) {
+      run(wave, 4000 * wave.slice);
+      const after = await read(wave.inspect().current);
+      peaks.push(after.reduce((max, value) => Math.max(max, Math.abs(value)), 0));
+      expect(after.every((value, k) => !walls[k] || value === 0)).toBe(true);
+    }
+    expect(Math.max(...peaks), `time step ${timeStep}: ${peaks}`).toBeLessThan(4);
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+test('an index input slows a mode by its index, and a loss input damps it at its rate', async () => {
+  // u'' + γu' = (c0/n)²∇²u per mode: kick-drift with a = exp(−γ·dt) on the velocity and √a on the kick, iterated
+  // exactly on the CPU.
+  for (const { index, rate } of [
+    { index: 2, rate: 0 },
+    { index: 1, rate: 0.2 },
+  ]) {
+    const wave = await adapter({ size: 64, extent: { width: 96 / 64, height: 3 / 64 } }),
+      [nx, ny] = wave.nodes,
+      theta = (Math.PI * 8) / nx;
+    write(wave.inspect().medium[1], new Float32Array(nx * ny).fill(index - 1));
+    write(wave.inspect().medium[2], new Float32Array(nx * ny).fill(rate));
+    const mode = new Float32Array(nx * ny).map((_, k) => Math.cos(theta * ((k % nx) + 0.5)));
+    write(wave.inspect().current, mode);
+    write(wave.inspect().previous, mode);
+    const slices = 400,
+      kick = ((wave.definition.timeStep * waveStabilityLimit) / index) ** 2 * symbol(theta),
+      keep = Math.exp(-rate * wave.slice);
+    let [a, before] = [1, 1];
+    for (let k = 0; k < slices; k++) {
+      [a, before] = [a + keep * (a - before) - Math.sqrt(keep) * kick * a, a];
+    }
+    expect(run(wave, slices * wave.slice)).toBe(slices);
+    const after = await read(wave.inspect().current);
+    expect(after.reduce((worst, value, k) => Math.max(worst, Math.abs(value - mode[k] * a)), 0)).toBeLessThan(
+      2e-3,
+    );
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+test('a lossy patch stays bounded at the largest time step, whatever its rate', async () => {
+  // An unweighted kick diverges here from γ·slice ≈ 0.04 (stable only while e^(−γ·slice) > 2f² − 1); √a keeps it stable.
+  for (const decay of [0.06, 0.5, 5, 100]) {
+    const wave = await adapter({ size: 64, extent: { width: 1, height: 1 }, timeStep: 0.99 }),
+      [nx, ny] = wave.nodes;
+    write(
+      wave.inspect().medium[2],
+      new Float32Array(nx * ny).map((_, k) =>
+        k % nx >= 16 && k % nx < 48 && k >= 16 * nx && k < 48 * nx ? decay / wave.slice : 0,
+      ),
+    );
+    let seed = 7;
+    const noise = new Float32Array(nx * ny).map(() => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647 - 0.5;
+    });
+    write(wave.inspect().current, noise);
+    write(wave.inspect().previous, noise);
+    run(wave, 4000 * wave.slice);
+    const peak = (await read(wave.inspect().current)).reduce(
+      (max, value) => Math.max(max, Math.abs(value)),
+      0,
+    );
+    expect(peak, `γ·slice ${decay}`).toBeLessThan(4);
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+test('the medium pass places a bound input on the nodes, maps each role and clears an unbound one; drops skip walls', async () => {
+  // An off-centre blob exactly on node (20, 40) of a 64² pond whose node i sits at (1 + i)/64.
+  const blob: ScalarFieldObject = {
+      ...scalarObjectDefaults('blob'),
+      frame: { x: 21 / 64, y: 41 / 64, size: 0.1, rotation: 0 },
+      motion: { mode: 'still' },
+      kind: 'field',
+      gain: 1,
+      offset: 0,
+      producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    },
+    pond = grid({
+      size: 64,
+      extent: { width: 1, height: 1 },
+      inputs: { walls: { object: 'blob', mapping: { level: 0.5 } }, index: { object: 'blob', mapping: {} } },
+    });
+  const references = { painted: '$paint', living: '$live', scalarAggregate: null },
+    source: FieldDocument = {
+      format: 'field-explorer',
+      version: 2,
+      root: group('$doc', [
+        {
+          ...scalarObjectDefaults('$paint'),
+          kind: 'field',
+          motion: { mode: 'still' },
+          gain: 1,
+          offset: 0,
+          producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
+        },
+        group('$live', [blob, pond]),
+      ]),
+    };
+  const program = createOrderedFieldProgram(
+      source,
+      validateFieldDocument(source, references),
+      references,
+      'living',
+      [],
+    ),
+    prepared = prepareFieldWgsl(prepareFieldProgram(program, source, createSpatialState(source.root), [])),
+    library = prepared.bound.get('blob')!;
+  const wave = await adapter(pond.grid),
+    [nx] = wave.nodes,
+    world = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    medium = (roles: (string | undefined)[]) => ({
+      roles,
+      params: prepared.params,
+      inputs: undefined,
+      world,
+    });
+  await wave.prepareMedium([library, library, undefined]);
+  wave.advance(wave.slice, output(wave), 0, medium([library, library, undefined]));
+  const [walls, index] = await Promise.all([read(wave.inspect().medium[0]), read(wave.inspect().medium[1])]);
+  expect(walls.indexOf(Math.max(...walls))).toBe(40 * nx + 20);
+  // Walls hold input − level, index holds max(0, input): one input read through both mappings.
+  expect(walls.every((value, k) => Math.abs(index[k] - Math.max(0, value + 0.5)) < 1e-6)).toBe(true);
+  expect(Math.max(...index)).toBeGreaterThan(0.99);
+  expect(walls.some((value) => value > 0)).toBe(true);
+  // A drop on the wall leaves its nodes at rest.
+  wave.poke([{ x: 21 / 64, y: 41 / 64, amplitude: 1 }], world);
+  wave.advance(0, output(wave), 0, medium([library, library, undefined]));
+  expect((await read(wave.inspect().current))[40 * nx + 20]).toBe(0);
+  // Unbound, the walls role reads zero again.
+  await wave.prepareMedium([undefined, library, undefined]);
+  wave.advance(wave.slice, output(wave), 0, medium([undefined, library, undefined]));
+  expect((await read(wave.inspect().medium[0])).every((value) => value === 0)).toBe(true);
+  expect(context!.failure).toBeUndefined();
+});
+
+const group = (id: string, children: FieldGroupDefinition['children']): FieldGroupDefinition => ({
+  ...scalarObjectDefaults(id),
+  kind: 'group',
+  motion: { mode: 'still' },
+  memberMotion: { mode: 'still' },
+  aggregate: null,
+  children,
+});
+/** Living holds the droplets and a basin group around the pond; view 0 shows the pond, or the droplets. */
+function scene(pond: GridFieldObject) {
+  const scalar = convertSceneDefinition(createScene('droplets', 17)).root;
+  const source: FieldDocument = {
+    format: 'field-explorer',
+    version: 2,
+    root: group('$document', [
+      {
+        ...scalarObjectDefaults('$painted'),
+        kind: 'field',
+        motion: { mode: 'still' },
+        gain: 1,
+        offset: 0,
+        producer: { kind: 'painted', samples: 2, values: [1, 0, 0, 1] },
+      },
+      group('$living', [scalar, group('basin', [pond])]),
+    ]),
+  };
+  const look = createLook('color-field'),
+    references = { painted: '$painted', living: '$living', scalarAggregate: null };
+  const showing = (object: string) =>
+    defaultMainWorkspace(
+      references,
+      { painted: look, living: look },
+      defaultViewBinding({ object, kind: 'scalar', output: 'value' }),
+    );
+  return { source, pond: showing(pond.id), droplets: showing(scalar.id) };
+}
+async function openSession(source: FieldDocument, workspace: MainWorkspace) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  document.body.append(canvas);
+  const session = new FieldSession(canvas);
+  sessions.push(session);
+  await session.ready;
+  let commit = await session.replace(source, workspace, false);
+  /** The pond's published value as a probe reads it, by default at the centre and one drop width off it. */
+  const samples = async (
+    points: readonly (readonly [number, number])[] = [
+      [0.5, 0.5],
+      [0.55, 0.5],
+    ],
+  ) => {
+    const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.descriptor;
+    const observed = await session.observe(
+      {
+        view: 0,
+        kind: 'samples',
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points,
+      },
+      commit.generation.document,
+    );
+    if (observed.kind !== 'samples') {
+      throw Error('Missing samples');
+    }
+    return observed.samples;
+  };
+  /** The published lattice cell holding a world point, as contours and Auto read it. */
+  const cell = async (x: number, y: number) => {
+    const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.descriptor,
+      { h } = descriptor.lattice;
+    const observed = await session.observe(
+      {
+        view: 0,
+        kind: 'cell',
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        cell: [Math.floor(x / h), Math.floor(y / h)],
+        ambiguity: 'center',
+        thresholdPolicy: { kind: 'explicit', threshold: 0 },
+      },
+      commit.generation.document,
+    );
+    if (observed.kind !== 'cell') {
+      throw Error('Missing cell');
+    }
+    return observed.observation;
+  };
+  const probe = async () => (await samples()).map((sample) => sample.components[0]);
+  const track = async (next: Promise<FieldSessionCommit>) => {
+    commit = await next;
+    return commit;
+  };
+  return { session, canvas, samples, cell, probe, track };
+}
+const drop = [{ x: 0.5, y: 0.5, amplitude: 1 }];
+
+test('a session publishes its grid: drops show while paused, it steps only while enabled, an edit that fits keeps the waves and removal disposes them', async () => {
+  const pond = grid({ size: 128 }),
+    { source, pond: showPond, droplets } = scene(pond),
+    { session, samples, probe, track } = await openSession(source, showPond);
+  expect(await probe()).toEqual([0, 0]);
+  await track(session.gridInput('pond', { pokes: drop }));
+  const dropped = await probe();
+  // The Mexican hat's peak, read exactly at a node.
+  expect(dropped[0]).toBeCloseTo(1, 5);
+  // Between nodes the value is Catmull-Rom of the 4×4 nodes around it, where the drop curves most. The point sits
+  // at dyadic fractions of a cell, so its position is exact in f32.
+  const taps = [-1, 0, 1, 2],
+    nodes = (
+      await samples(taps.flatMap((j) => taps.map((i) => [(64 + i) / 128, (64 + j) / 128] as const)))
+    ).map((sample) => sample.components[0]),
+    [between] = await samples([[64.25 / 128, 64.625 / 128]]);
+  const catmullRom = (t: number) => [
+    t * (-0.5 + t * (1 - 0.5 * t)),
+    1 + t * t * (-2.5 + 1.5 * t),
+    t * (0.5 + t * (2 - 1.5 * t)),
+    t * t * (-0.5 + 0.5 * t),
+  ];
+  const weighted = (wx: number[], wy: number[]) =>
+    wy.reduce((sum, y, j) => sum + y * wx.reduce((row, x, i) => row + x * nodes[j * 4 + i], 0), 0);
+  const cubic = weighted(catmullRom(0.25), catmullRom(0.625)),
+    linear = weighted([0, 0.75, 0.25, 0], [0, 0.375, 0.625, 0]);
+  expect(Math.abs(between.components[0] - cubic)).toBeLessThan(1e-5);
+  expect(Math.abs(linear - cubic)).toBeGreaterThan(1e-2);
+
+  await track(session.advance(0.2));
+  const stepped = await probe();
+  expect(stepped[0]).not.toBeCloseTo(dropped[0], 3);
+
+  // A disabled ancestor freezes the grid: it reads as no field meanwhile, and resumes where it stopped.
+  await track(session.edit([{ kind: 'set-enabled', targets: ['basin'], enabled: false }], false, showPond));
+  await track(session.advance(0.2));
+  expect(await probe()).toEqual([0, 0]);
+  await track(session.edit([{ kind: 'set-enabled', targets: ['basin'], enabled: true }], false, showPond));
+  expect(await probe()).toEqual(stepped);
+
+  // A time-step edit fits and keeps the waves; a size edit starts the grid at rest.
+  await track(
+    session.edit(
+      [{ kind: 'replace-grid', target: 'pond', grid: { ...pond.grid, timeStep: 0.3 } }],
+      false,
+      showPond,
+    ),
+  );
+  await track(session.advance(1 / 60));
+  expect(Math.max(...(await probe()).map(Math.abs))).toBeGreaterThan(1e-3);
+  await track(
+    session.edit([{ kind: 'replace-grid', target: 'pond', grid: grid({ size: 256 }).grid }], false, showPond),
+  );
+  expect(await probe()).toEqual([0, 0]);
+
+  // Removal disposes the adapter: Undo's insert starts at rest.
+  await track(session.gridInput('pond', { pokes: drop }));
+  expect((await probe())[0]).toBeCloseTo(1, 5);
+  const resized = grid({ size: 256 });
+  await track(session.edit([{ kind: 'remove-object', target: 'pond' }], false, droplets));
+  await track(
+    session.edit([{ kind: 'insert-object', parent: 'basin', index: 0, object: resized }], false, showPond),
+  );
+  expect(await probe()).toEqual([0, 0]);
+  await expect(session.gridInput('missing', { pokes: drop })).rejects.toThrow(/names no grid/);
+});
+
+async function canvasPixels(source: HTMLCanvasElement): Promise<Uint8ClampedArray> {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const image = new Image();
+  image.src = source.toDataURL();
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = source.width;
+  canvas.height = source.height;
+  const context = canvas.getContext('2d')!;
+  context.drawImage(image, 0, 0);
+  return context.getImageData(0, 0, source.width, source.height).data;
+}
+
+test('a walls input masks the published value: art covers the wall with the background and probes read no value there', async () => {
+  // A disc wall of radius 0.083 (exp(−r²/0.01) above the level 0.5) in the middle of a half-unit pond.
+  const wall: ScalarFieldObject = {
+    ...scalarObjectDefaults('wall'),
+    frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 },
+    motion: { mode: 'still' },
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  };
+  const walled = grid({
+      size: 256,
+      extent: { width: 0.5, height: 0.5 },
+      inputs: { walls: { object: 'wall', mapping: { level: 0.5 } } },
+    }),
+    { source, pond: showPond } = scene(walled);
+  const living = source.root.children[1] as FieldGroupDefinition,
+    withWall = {
+      ...source,
+      root: {
+        ...source.root,
+        children: [source.root.children[0], { ...living, children: [...living.children, wall] }],
+      },
+    };
+  const { session, canvas, samples, cell, track } = await openSession(withWall, showPond);
+  const valid = async () =>
+    (
+      await samples([
+        [0.5, 0.5],
+        [0.65, 0.5],
+      ])
+    ).map((sample) => sample.nativeValid);
+  expect(await valid()).toEqual([false, true]);
+  // The published lattice, which contours and Auto read, holds no value inside the wall either.
+  expect((await cell(0.5, 0.5)).available).toBe(false);
+  expect((await cell(0.65, 0.5)).available).toBe(true);
+  // Centre (the wall), a node of open water and a corner outside the pond, which shows the background.
+  const pixel = (pixels: Uint8ClampedArray, x: number, y: number) =>
+    pixels.slice((y * canvas.width + x) * 4, (y * canvas.width + x) * 4 + 3);
+  const near = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
+    a.every((value, k) => Math.abs(value - b[k]) <= 3);
+  // The frame reaches the page canvas through the compositor later than the draw resolves, so poll for it.
+  const presented = async (accept: (pixels: Uint8ClampedArray) => boolean) => {
+    let latest: Uint8ClampedArray = new Uint8ClampedArray(0);
+    await expect
+      .poll(async () => {
+        latest = await canvasPixels(canvas);
+        return accept(latest);
+      })
+      .toBe(true);
+    return latest;
+  };
+  expect((await session.draw())?.drawErrors).toEqual([]);
+  const walledPixels = await presented((pixels) => !near(pixel(pixels, 42, 32), pixel(pixels, 2, 2)));
+  expect(near(pixel(walledPixels, 32, 32), pixel(walledPixels, 2, 2))).toBe(true);
+
+  // Unbound, the wall's pixels show the water again.
+  await track(
+    session.edit(
+      [{ kind: 'replace-grid', target: 'pond', grid: { ...walled.grid, inputs: {} } }],
+      false,
+      showPond,
+    ),
+  );
+  expect(await valid()).toEqual([true, true]);
+  expect((await session.draw())?.drawErrors).toEqual([]);
+  await presented((pixels) => near(pixel(pixels, 32, 32), pixel(pixels, 42, 32)));
+});
+
+/** A native shape of `formula` at a world position and size, as a medium object in Living. */
+const shape = (id: string, formula: 'ring' | 'blob', x: number, size: number): ScalarFieldObject => ({
+  ...scalarObjectDefaults(id),
+  frame: { x, y: 0.5, size, rotation: 0 },
+  motion: { mode: 'still' },
+  kind: 'field',
+  gain: 1,
+  offset: 0,
+  producer: { kind: 'influence', formula, code: '', softness: 0.12 },
+});
+function withLiving(source: FieldDocument, ...objects: ScalarFieldObject[]): FieldDocument {
+  const living = source.root.children[1] as FieldGroupDefinition;
+  return {
+    ...source,
+    root: {
+      ...source.root,
+      children: [source.root.children[0], { ...living, children: [...living.children, ...objects] }],
+    },
+  };
+}
+
+test('in a running session a ring wall holds a drop inside, and a loss input damps it', async () => {
+  // The ring input exceeds 0.5 from radius 0.14 to 0.26 around the drop; a wave reaches 0.4 in 1.6 s.
+  const outside: (readonly [number, number])[] = [
+    [0.9, 0.5],
+    [0.5, 0.88],
+    [0.15, 0.2],
+  ];
+  const inside: (readonly [number, number])[] = [
+    [0.5, 0.5],
+    [0.55, 0.5],
+    [0.5, 0.43],
+  ];
+  const reads = async (inputs: GridDefinition['inputs']) => {
+    const pond = grid({ size: 128, inputs }),
+      { source, pond: showPond } = scene(pond),
+      { session, samples, track } = await openSession(
+        withLiving(source, shape('ring', 'ring', 0.5, 0.2), shape('fog', 'blob', 0.5, 10)),
+        showPond,
+      );
+    await track(session.gridInput('pond', { pokes: drop }));
+    for (let k = 0; k < 6; k++) {
+      await track(session.advance(0.4));
+    }
+    const values = async (points: (readonly [number, number])[]) =>
+      (await samples(points)).map((sample) => sample.components[0]);
+    return { outside: await values(outside), inside: await values(inside) };
+  };
+  const open = await reads({}),
+    walled = await reads({ walls: { object: 'ring', mapping: { level: 0.5 } } }),
+    damped = await reads({ loss: { object: 'fog', mapping: { scale: 2 } } });
+  const peak = (values: number[]) => Math.max(...values.map(Math.abs));
+  expect(peak(open.outside)).toBeGreaterThan(1e-3);
+  expect(walled.outside).toEqual([0, 0, 0]);
+  expect(peak(walled.inside)).toBeGreaterThan(1e-3);
+  // About e^(−2·2.4/2) ≈ 0.09 of the open amplitude: γ ≈ 2 across the pond (the blob is about 1 there).
+  expect(peak(damped.outside)).toBeLessThan(0.2 * peak(open.outside));
+  expect(peak(damped.outside)).toBeGreaterThan(0.02 * peak(open.outside));
+});
+
+test('an update that fails after creating a grid disposes it, and the running grid keeps going', async () => {
+  // At the WebGPU default storage limits (128 MiB a binding), a 2048 grid of extent 4 does not fit.
+  const requestDevice = GPUAdapter.prototype.requestDevice,
+    destroy = GPUBuffer.prototype.destroy,
+    destroyed: number[] = [];
+  GPUAdapter.prototype.requestDevice = function (descriptor) {
+    return requestDevice.call(this, { ...descriptor, requiredLimits: {} });
+  };
+  GPUBuffer.prototype.destroy = function () {
+    destroyed.push(this.size);
+    destroy.call(this);
+  };
+  try {
+    const { source, pond: showPond } = scene(grid({ size: 128 })),
+      { session, probe, track } = await openSession(source, showPond);
+    await track(session.gridInput('pond', { pokes: drop }));
+    const lake = grid({ size: 512 }, 'lake'),
+      ocean = grid({ size: 2048, extent: { width: 4, height: 4 } }, 'ocean');
+    await expect(
+      session.edit(
+        [
+          { kind: 'insert-object', parent: '$living', object: lake },
+          { kind: 'insert-object', parent: '$living', object: ocean },
+        ],
+        false,
+        showPond,
+      ),
+    ).rejects.toThrow(/more than the device holds/);
+    // The lake's two state levels and three medium roles, 512² floats each, went back to the device.
+    await vi.waitFor(() => expect(destroyed.filter((size) => size === 512 * 512 * 4).length).toBe(5));
+    const before = await probe();
+    await track(session.advance(0.1));
+    expect(await probe()).not.toEqual(before);
+  } finally {
+    GPUAdapter.prototype.requestDevice = requestDevice;
+    GPUBuffer.prototype.destroy = destroy;
+  }
+});

@@ -42,28 +42,19 @@ export function LookPanel(props: FieldLookPanelProps) {
           scalarDisabled,
         ),
         selectedShadingReason && <p role='status'>{selectedShadingReason}</p>,
-        check(
-          'Compare',
-          retained.comparison !== null,
-          (enabled) => emit({ kind: 'comparison', enabled }),
-          busy,
-        ),
-        retained.comparison?.kind === 'scalar' &&
-          select(
-            'Comparison shading',
-            retained.comparison.shadingOverride ?? look.shading,
-            (shading) => emit({ kind: 'comparison-shading', shading: shading as FieldView }),
-            shadingChoices.map((choice) =>
-              option(choice.id, choice.name, shadingAvailability(choice.id, retained.comparison!.output)),
-            ),
-            busy,
-          ),
+        check('Compare', retained.views.length > 1, (enabled) => emit({ kind: 'comparison', enabled }), busy),
         select(
           'Cyclic shading',
           look.cyclicIntensity ?? 'magnitude',
           (cyclicIntensity) =>
             changeLook({ cyclicIntensity: cyclicIntensity as LookSettings['cyclicIntensity'] }),
           [option('validity', 'Color only'), option('magnitude', 'Color × magnitude')],
+          scalarDisabled,
+        ),
+        check(
+          'Fade unresolved',
+          look.fadeUnresolved !== false,
+          (fadeUnresolved) => changeLook({ fadeUnresolved }),
           scalarDisabled,
         ),
       )}
@@ -110,7 +101,7 @@ export function LookPanel(props: FieldLookPanelProps) {
           />
         ),
         <div class='mc-buttons'>
-          {button('Fit colors now', () => emit({ kind: 'fit-colors', output: view.output }), scalarDisabled)}
+          {button('Fit colors now', () => emit({ kind: 'fit-colors', views: m.targets }), scalarDisabled)}
           {button(
             'Palette default',
             () => changeLook({ colorRange: 'fixed', fixedColorBounds: paletteDefaultBounds(look.palette) }),
@@ -164,7 +155,8 @@ export function LookPanel(props: FieldLookPanelProps) {
               (arrows) =>
                 emit({
                   kind: 'view-appearance',
-                  binding: { ...view, appearance: { ...view.appearance, arrows } },
+                  views: m.targets,
+                  changes: { arrows },
                 }),
               busy,
             )}
@@ -176,7 +168,8 @@ export function LookPanel(props: FieldLookPanelProps) {
               change={(arrowDensity) =>
                 emit({
                   kind: 'view-appearance',
-                  binding: { ...view, appearance: { ...view.appearance, arrowDensity } },
+                  views: m.targets,
+                  changes: { arrowDensity },
                 })
               }
             />
@@ -189,13 +182,8 @@ export function LookPanel(props: FieldLookPanelProps) {
                 onInput={(event) =>
                   emit({
                     kind: 'view-appearance',
-                    binding: {
-                      ...view,
-                      appearance: {
-                        ...view.appearance,
-                        arrowColor: (event.currentTarget as HTMLInputElement).value,
-                      },
-                    },
+                    views: m.targets,
+                    changes: { arrowColor: (event.currentTarget as HTMLInputElement).value },
                   })
                 }
               />
@@ -209,7 +197,11 @@ export function LookPanel(props: FieldLookPanelProps) {
           nonnegative
           disabled={busy}
           change={(bounds) =>
-            emit({ kind: 'view-appearance', binding: { ...view, densityBounds: [bounds.min, bounds.max] } })
+            emit({
+              kind: 'view-appearance',
+              views: m.targets,
+              changes: { densityBounds: [bounds.min, bounds.max] },
+            })
           }
         />
       )}

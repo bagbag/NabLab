@@ -25,6 +25,8 @@ export const toolLabels: Readonly<Record<MainWorkspace['tool'], string>> = {
   inspect: 'Inspect',
   point: 'Point probe',
   line: 'Line probe',
+  'ribbon-point': 'Ribbon point',
+  'ribbon-line': 'Ribbon line',
 };
 const toolKey = (tool: MainWorkspace['tool']) =>
   Object.entries(toolShortcuts)

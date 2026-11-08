@@ -2,7 +2,7 @@
 struct FieldViewUniform {
   transform0: vec4<f32>, transform1: vec4<f32>, transform2: vec4<f32>,
   // controls.z: overlay bits0..3, relief bit4, log level spacing bit5, level style bits6..7; source-color mode bits8..10;
-  // marching-squares contours bit11.
+  // marching-squares contours bit11; fade unresolved bit12, art samples per axis 1<<bits13..14; critical points bit15.
   controls: vec4<u32>, colors: vec4<f32>, threshold: vec4<f32>, density: vec4<f32>,
   background: vec4<f32>, contour: vec4<f32>,
   latticeX: vec4<f32>, latticeY: vec4<f32>,
@@ -16,6 +16,9 @@ struct FieldViewIndirect { vertices: u32, instances: atomic<u32>, firstVertex: u
 @group(1) @binding(0) var<storage, read_write> viewSegmentsOut: array<vec4<f32>>;
 @group(1) @binding(1) var<storage, read_write> viewIndirect: FieldViewIndirect;
 @group(2) @binding(0) var<storage, read> viewSegments: array<vec4<f32>>;
+// Critical class of every lattice node (0 none, 1 peak, 2 pit, 3 saddle): written by field_view_classify, read by the overlay.
+@group(1) @binding(2) var<storage, read_write> viewClassesOut: array<u32>;
+@group(1) @binding(3) var<storage, read> viewClasses: array<u32>;
 
 fn v_valid(sample: FieldProgramSample) -> bool {
   return (sample.flags & VIEW_NATIVE_VALID) != 0u;
@@ -131,6 +134,7 @@ fn field_view_contours(@builtin(global_invocation_id) invocation: vec3<u32>) {
   if(!v_cell_valid(samples)) { return; }
   let decision=ms_cell(v_values(samples),view.threshold.x,u32(view.density.z));
   if(decision.segment_count==0u) { return; }
+  // One reservation keeps a saddle's two segments consecutive; offset-rings.wgsl pairs them as first and first+1.
   let first=atomicAdd(&viewIndirect.instances,decision.segment_count);
   let base=vec2<f32>(cell);
   viewSegmentsOut[first]=vec4<f32>(v_lattice_world(base+decision.first_start),v_lattice_world(base+decision.first_end));
@@ -147,6 +151,41 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
 // Cell sizes in CSS pixels. Points are a fraction of the cell, between a floor and a ceiling, and fade with the lines.
 const LINES_GONE=4.0; const LINES_FULL=12.0;
 const POINT_PER_CELL=0.12; const POINT_MIN=1.2; const POINT_MAX=6.0;
+// Critical marks keep this CSS size down to cells of about 4 CSS px; a pixel reads the classes of the 3x3 nodes
+// around its nearest.
+const CRITICAL_REACH=7.0; const CRITICAL_RIM=1.0;
+// Peak (1), pit (2) or saddle (3) at an interior node, 0 otherwise or when it or a neighbour is invalid. A
+// neighbour equal to the node marks nothing, so flat plateaus and their rims stay clear. A peak beats all eight
+// neighbours, a pit is below all eight, a saddle's ring alternates above and below at least four times.
+fn v_critical_class(point: vec2<u32>) -> u32 {
+  if(point.x==0u || point.y==0u || point.x+1u>=viewNumeric.nx || point.y+1u>=viewNumeric.ny) { return 0u; }
+  let centre=fg_lattice_projected(point.y*viewNumeric.nx+point.x,viewNumeric);
+  if(!v_valid(centre)) { return 0u; }
+  let value=centre.components.x;
+  var ring=array<vec2<i32>,8>(vec2<i32>(-1,-1),vec2<i32>(0,-1),vec2<i32>(1,-1),vec2<i32>(1,0),
+    vec2<i32>(1,1),vec2<i32>(0,1),vec2<i32>(-1,1),vec2<i32>(-1,0));
+  var above=array<bool,8>();
+  var higher=0u; var lower=0u;
+  for(var i=0u;i<8u;i++) {
+    let at=vec2<u32>(vec2<i32>(point)+ring[i]);
+    let sample=fg_lattice_projected(at.y*viewNumeric.nx+at.x,viewNumeric);
+    if(!v_valid(sample)) { return 0u; }
+    above[i]=sample.components.x>value;
+    if(above[i]) { higher++; } else if(sample.components.x<value) { lower++; }
+  }
+  if(higher+lower!=8u) { return 0u; }
+  if(higher==0u) { return 1u; }
+  if(lower==0u) { return 2u; }
+  var changes=0u;
+  for(var i=0u;i<8u;i++) { if(above[i]!=above[(i+1u)%8u]) { changes++; } }
+  return select(0u,3u,changes>=4u);
+}
+@compute @workgroup_size(64)
+fn field_view_classify(@builtin(global_invocation_id) invocation: vec3<u32>) {
+  let id=invocation.x;
+  if(id>=viewNumeric.nx*viewNumeric.ny) { return; }
+  viewClassesOut[id]=v_critical_class(vec2<u32>(id%viewNumeric.nx,id/viewNumeric.nx));
+}
 // Grid lines and sample points of the analysis lattice, drawn over the encoded art frame.
 @fragment
 fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
@@ -184,6 +223,39 @@ fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @locat
         let under=color.a*(1.0-alpha);
         color=vec4<f32>((rgb*alpha+color.rgb*under)/(alpha+under),alpha+under);
       }
+    }
+  }
+  if((view.controls.z&32768u)!=0u) {
+    // Peak: filled triangle, pit: outlined inverted triangle, saddle: cross; white, 1.3 CSS px strokes (as the
+    // prototype), on a dark rim of CRITICAL_RIM so they read on palettes whose top is white.
+    let edge=view.transform1.w/view.transform1.y;
+    var white=0.0; var rim=0.0;
+    for(var oy=-1;oy<=1;oy++) { for(var ox=-1;ox<=1;ox++) {
+      let node=nearest+vec2<f32>(f32(ox),f32(oy));
+      if(!v_inside(node)) { continue; }
+      let at=vec2<u32>(node);
+      let kind=viewClasses[at.y*viewNumeric.nx+at.x];
+      if(kind==0u) { continue; }
+      var p=css-v_css(v_lattice_world(node));
+      if(max(abs(p.x),abs(p.y))>CRITICAL_REACH) { continue; }
+      var d=0.0;
+      if(kind==3u) {
+        d=min(v_distance(p,vec2<f32>(-4.0,-4.0),vec2<f32>(4.0,4.0)),v_distance(p,vec2<f32>(4.0,-4.0),vec2<f32>(-4.0,4.0)))-0.65;
+      } else {
+        if(kind==2u) { p.y=-p.y; }
+        d=max(max(dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(0.8854,-0.4660)),p.y-3.5),dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(-0.8854,-0.4660)));
+        if(kind==2u) { d=abs(d)-0.65; }
+      }
+      white=max(white,clamp(0.5-d/edge,0.0,1.0));
+      rim=max(rim,clamp(0.5-(d-CRITICAL_RIM)/edge,0.0,1.0));
+    } }
+    if(rim>0.0) {
+      let under=color.a*(1.0-rim*0.85);
+      color=vec4<f32>((vec3<f32>(0.04)*rim*0.85+color.rgb*under)/(rim*0.85+under),rim*0.85+under);
+    }
+    if(white>0.0) {
+      let under=color.a*(1.0-white);
+      color=vec4<f32>((vec3<f32>(1.0)*white+color.rgb*under)/(white+under),white+under);
     }
   }
   return v_to_canvas(color);

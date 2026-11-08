@@ -41,7 +41,18 @@ const blobSize = 1.5,
   blobGain = 0.3;
 const vortexSize = 0.3,
   vortexGain = 0.3;
-function document(vortex = false): FieldDocument {
+// Two unequal wells, so falling ribbons swing around them rather than only plunge through one.
+const wells = [
+  { x: 0.42, y: 0.5, size: 0.15, gain: -1 },
+  { x: 0.6, y: 0.53, size: 0.1, gain: -0.6 },
+] as const;
+const wellValue = (u: number, v: number) =>
+  wells.reduce(
+    (sum, well) =>
+      sum + well.gain * Math.exp(-(((u - well.x) / well.size) ** 2 + ((v - well.y) / well.size) ** 2)),
+    0,
+  );
+function document(vortex = false, welled = false): FieldDocument {
   const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
     ({
       ...base(id),
@@ -80,7 +91,32 @@ function document(vortex = false): FieldDocument {
     version: 2,
     root: group(
       'document',
-      [painted, group('living', [group('aggregate', vortex ? [blob, swirler] : [blob], true)], false)],
+      [
+        painted,
+        group(
+          'living',
+          [
+            group(
+              'aggregate',
+              welled
+                ? wells.map(
+                    (well, at) =>
+                      ({
+                        ...blob,
+                        id: `well-${at}`,
+                        frame: { x: well.x, y: well.y, size: well.size, rotation: 0 },
+                        gain: well.gain,
+                      }) as ScalarFieldObject,
+                  )
+                : vortex
+                  ? [blob, swirler]
+                  : [blob],
+              true,
+            ),
+          ],
+          false,
+        ),
+      ],
       false,
     ),
   };
@@ -105,11 +141,11 @@ function viridis(at: number, channel: number) {
 }
 
 const size = 256;
-async function setup(nodes = 9, vortex = false) {
+async function setup(nodes = 9, vortex = false, welled = false) {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
-  const fields = document(vortex),
+  const fields = document(vortex, welled),
     roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(fields, roles),
     ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
@@ -813,16 +849,19 @@ test('particles spawn past the view edge, with the density inside the view kept'
   expect(outside).toBeGreaterThan(300);
 });
 
-// Particle 0 onward each get one newest segment across a grid of the view, so the ring holds only what a test sets.
+// Particle 0 onward each get one segment across a grid of the view, so the ring holds only what a test sets. It sits
+// just behind the newest, which a fraction of a step cuts short.
 async function lightSegments(
   request: (dither: boolean, raster?: number) => FieldViewRequest,
   draw: (input: FieldViewRequest) => Promise<Uint8Array>,
   zoom: number,
   length: number,
   w: number,
+  tail = 40,
 ) {
   const raster = 1024,
-    frame = zoomed(particled(request(false, raster), 0), zoom);
+    zoomedFrame = zoomed(particled(request(false, raster), 0), zoom),
+    frame = { ...zoomedFrame, look: { ...zoomedFrame.look, ribbonTail: tail } };
   await draw(frame);
   const { ring, points, head } = renderer!.inspectParticles()!;
   const lit = async (segments: boolean) => {
@@ -832,8 +871,8 @@ async function lightSegments(
         const id = row * 10 + column,
           x = 0.4 + column * 0.02 + ((id * 0.37) % 1) * 0.001,
           y = 0.4 + row * 0.01 + ((id * 0.61) % 1) * 0.001,
-          newest = (id * points + head) * 4,
-          older = (id * points + ((head + points - 1) % points)) * 4;
+          newest = (id * points + ((head + points - 1) % points)) * 4,
+          older = (id * points + ((head + points - 2) % points)) * 4;
         data.set([x, y, 1, w], newest);
         data.set([x - length, y, 1, w - 1], older);
       }
@@ -878,6 +917,17 @@ test('a particle fades in over its first 12 steps', async () => {
   expect(newborn / grown).toBeLessThan(0.2);
 });
 
+test('the newest step of a ribbon draws at full opacity whatever the tail, so short tails stay visible', async () => {
+  const { request, draw } = await setup();
+  const full = 0.0065,
+    long = await lightSegments(request, draw, 1, full, 40, 40);
+  for (const tail of [2, 3, 10]) {
+    const ratio = (await lightSegments(request, draw, 1, full, 40, tail)) / long;
+    expect(ratio, `tail ${tail}`).toBeGreaterThan(0.95);
+    expect(ratio, `tail ${tail}`).toBeLessThan(1.05);
+  }
+});
+
 test('each ribbon setting changes the ribbons drawn from the same history', async () => {
   const { request, draw } = await setup();
   // A fresh renderer per run replays the same spawns, so only the setting can make a difference.
@@ -898,7 +948,8 @@ test('each ribbon setting changes the ribbons drawn from the same history', asyn
   };
   const plain = await run({});
   expect(await run({})).toEqual(plain);
-  const bloomed = await run({ bloom: true });
+  const bloomed = await run({ bloom: true }),
+    fallen = await run({ ribbonFollow: 'fall' });
   const rows: readonly (readonly [Partial<LookSettings>, Uint8Array])[] = [
     [{ ribbonFollow: 'true' }, plain],
     [{ ribbonSpeed: 2 }, plain],
@@ -911,11 +962,159 @@ test('each ribbon setting changes the ribbons drawn from the same history', asyn
     [{ ribbonColoring: 'single', ribbonColor: '#ff0000' }, plain],
     [{ ribbonSwirl: 90 }, plain],
     [{ bloom: true, ribbonGlow: 1 }, bloomed],
+    [{ ribbonFollow: 'fall' }, plain],
+    [{ ribbonFollow: 'fall', ribbonStrength: 100 }, fallen],
   ];
   for (const [settings, baseline] of rows) {
     expect(await run(settings), JSON.stringify(settings)).not.toEqual(baseline);
   }
-  // Fourteen renderers compile slowly in Firefox.
+  // Seventeen renderers compile slowly in Firefox.
+}, 90_000);
+
+test('ribbons are born at the chosen start: random, sources, the point, the line, and random without sources', async () => {
+  const { request, draw } = await setup();
+  // The first frame births every particle, so the newest point of each is where its ribbon starts.
+  const births = async (
+    settings: Partial<LookSettings>,
+    sources?: readonly (readonly [number, number])[],
+    zoom = 1,
+  ) => {
+    renderer!.dispose();
+    renderer = await createFieldWebGpuView(context!);
+    await draw({
+      ...zoomed(particled(request(false), 0), zoom),
+      look: { ...particled(request(false), 0).look, ...settings },
+      ...(sources ? { sources } : {}),
+    });
+    const { values, count, points, head } = await particleRing();
+    return Array.from({ length: count }, (_, id) => {
+      const at = (id * points + head) * 4;
+      return [values[at], values[at + 1]] as const;
+    });
+  };
+  const near = (a: readonly [number, number], b: readonly [number, number]) =>
+    Math.hypot(a[0] - b[0], a[1] - b[1]);
+  // A ring of 0.5 to 1 times the 0.02 spread, which divides by zoom.
+  const inRing = (at: readonly [number, number], center: readonly [number, number], zoom = 1) =>
+    near(at, center) > 0.01 / zoom - 1e-5 && near(at, center) < 0.02 / zoom + 1e-5;
+
+  const random = await births({}),
+    xs = random.map((at) => at[0]);
+  // Over the whole view, grown by 24%.
+  expect(Math.min(...xs)).toBeLessThan(-0.05);
+  expect(Math.max(...xs)).toBeGreaterThan(1.05);
+
+  const point = [0.3, 0.6] as const;
+  const atPoint = await births({ ribbonStart: 'point', ribbonPoint: point });
+  expect(atPoint.every((at) => inRing(at, point))).toBe(true);
+  expect(
+    (await births({ ribbonStart: 'point', ribbonPoint: point }, undefined, 2)).every((at) =>
+      inRing(at, point, 2),
+    ),
+  ).toBe(true);
+
+  const [from, to] = [
+    [0.2, 0.3],
+    [0.8, 0.7],
+  ] as const;
+  const alongLine = await births({ ribbonStart: 'line', ribbonLine: [from, to] }),
+    length = near(from, to);
+  const along = alongLine.map(
+    (at) => ((at[0] - from[0]) * (to[0] - from[0]) + (at[1] - from[1]) * (to[1] - from[1])) / length ** 2,
+  );
+  // On the segment, and spread along all of it.
+  expect(
+    alongLine.every(
+      (at, i) =>
+        near(at, [from[0] + along[i] * (to[0] - from[0]), from[1] + along[i] * (to[1] - from[1])]) < 1e-5,
+    ),
+  ).toBe(true);
+  expect(Math.min(...along)).toBeGreaterThanOrEqual(0);
+  expect(Math.max(...along)).toBeLessThanOrEqual(1);
+  expect(Math.max(...along) - Math.min(...along)).toBeGreaterThan(0.9);
+
+  const sources = [
+    [0.25, 0.25],
+    [0.75, 0.5],
+  ] as const;
+  const fromSources = await births({ ribbonStart: 'sources' }, sources);
+  expect(fromSources.every((at) => sources.some((source) => inRing(at, source)))).toBe(true);
+  for (const source of sources) {
+    expect(fromSources.filter((at) => inRing(at, source)).length).toBeGreaterThan(fromSources.length * 0.3);
+  }
+
+  // A scene without sources starts them at random, exactly as an unset start does.
+  expect(await births({ ribbonStart: 'sources' }, [])).toEqual(random);
+  expect(await births({ ribbonStart: 'sources' })).toEqual(random);
+}, 90_000);
+
+test('a falling ribbon orbiting two wells keeps its energy', async () => {
+  const { request, draw } = await setup(9, false, true);
+  const strength = 3,
+    slice = 1 / 60,
+    tail = 120;
+  // 150 steps, about four turns at the deeper well's 0.4 s period; lives of 10 s outlast them. A small raster
+  // keeps 151 draws quick in Firefox; particles move in world units, whatever it is.
+  for (let frame = 0; frame <= 150; frame++) {
+    const input = particled(request(false, 32), frame / 60);
+    await draw({
+      ...input,
+      look: {
+        ...input.look,
+        ribbonFollow: 'fall',
+        ribbonStrength: strength,
+        ribbonTail: tail,
+        ribbonLifetime: 10,
+      },
+    });
+  }
+  const { values, count, points, head } = await particleRing();
+  const point = (id: number, back: number) => (id * points + ((head - back + points) % points)) * 4;
+  let orbits = 0,
+    drift = 0,
+    launch = 0;
+  for (let id = 0; id < count; id++) {
+    // The newest run of one path, oldest point first.
+    const path: [number, number][] = [];
+    for (let back = 0; back < points; back++) {
+      const at = point(id, back);
+      if (back > 0 && values[at + 3] !== values[point(id, back - 1) + 3] - 1) {
+        break;
+      }
+      path.unshift([values[at], values[at + 1]]);
+      if (values[at + 3] === 1) {
+        break;
+      }
+    }
+    // A path born in view starts at rest, so its first step is at most its force times the slice squared.
+    if (values[point(id, path.length - 1) + 3] === 1 && path.length > 1) {
+      launch = Math.max(launch, Math.hypot(path[1][0] - path[0][0], path[1][1] - path[0][1]));
+    }
+    if (path.length < 100) {
+      continue;
+    }
+    // Velocity at a point by the central difference of its neighbours, accurate to the slice squared.
+    const energies = path.slice(1, -1).map(([x, y], at) => {
+      const vx = (path[at + 2][0] - path[at][0]) / (2 * slice),
+        vy = (path[at + 2][1] - path[at][1]) / (2 * slice);
+      return 0.5 * (vx * vx + vy * vy) + strength * wellValue(x, y);
+    });
+    const travel = path
+      .slice(1)
+      .reduce((sum, [x, y], at) => sum + Math.hypot(x - path[at][0], y - path[at][1]), 0);
+    // Bound deep in the wells (below a third of the deeper well's depth) and swinging: still particles keep their
+    // energy too. Measured: 69 such paths, each travelling 0.38 to 2.7 world units.
+    if (energies[0] > -strength / 3 || travel < 0.2) {
+      continue;
+    }
+    drift = Math.max(drift, ...energies.map((energy) => Math.abs(energy - energies[0])));
+    orbits++;
+  }
+  expect(orbits).toBeGreaterThan(40);
+  // Measured 0.0056; a respawn keeping its old velocity would step by its whole speed.
+  expect(launch).toBeLessThan(0.01);
+  // Within 2% of the deeper well's depth; measured 1.1%, where explicit Euler drifts past 100%.
+  expect(drift).toBeLessThan(0.02 * strength);
 }, 60_000);
 
 test('particles step by simulation time: frame rate leaves trail length alone, and a pause stops them', async () => {
@@ -1000,3 +1199,125 @@ test('ribbons write no line emission, so bloom sees only their brightness', asyn
   expect(lift).toBeGreaterThan(10);
   expect(lift).toBeLessThan(100);
 });
+
+// One long segment at ring segment `index`, drawn at `fraction` of a step; the columns its pixels span.
+async function segmentColumns(
+  request: (dither: boolean, raster?: number) => FieldViewRequest,
+  draw: (input: FieldViewRequest) => Promise<Uint8Array>,
+  index: number,
+  fraction: number,
+) {
+  const raster = 1024,
+    frame = particled(request(false, raster), 0);
+  await draw(frame);
+  const { ring, points, head } = renderer!.inspectParticles()!,
+    at = (point: number) => ((head + 1 + point) % points) * 4;
+  const data = new Float32Array(ring.size / 4);
+  data.set([0.4, 0.5, 1, 20], at(index));
+  data.set([0.5, 0.5, 1, 21], at(index + 1));
+  context!.device.gpu.queue.writeBuffer(ring, 0, data);
+  const later = particled(request(false, raster), fraction / 60),
+    drawn = await draw(later);
+  context!.device.gpu.queue.writeBuffer(ring, 0, new Float32Array(ring.size / 4));
+  const empty = await draw(later);
+  let low = raster,
+    high = -1;
+  drawn.forEach((byte, i) => {
+    if (byte !== empty[i]) {
+      const column = Math.floor(i / 4) % raster;
+      low = Math.min(low, column);
+      high = Math.max(high, column);
+    }
+  });
+  return { low, high };
+}
+
+test('the newest and oldest ribbon segments are cut by the step fraction, so the trail glides', async () => {
+  const { request, draw } = await setup(),
+    last = 39,
+    whole = await segmentColumns(request, draw, last - 1, 0),
+    head = await segmentColumns(request, draw, last, 0.5),
+    tail = await segmentColumns(request, draw, 0, 0.5);
+  // 0.1 of the view is about 100 columns; half a step cuts 50 from one end.
+  expect(whole.high - whole.low).toBeGreaterThan(90);
+  expect(head.low).toBeCloseTo(whole.low, -1);
+  expect(Math.abs(head.high - (whole.low + whole.high) / 2)).toBeLessThanOrEqual(3);
+  expect(tail.high).toBeCloseTo(whole.high, -1);
+  expect(Math.abs(tail.low - (whole.low + whole.high) / 2)).toBeLessThanOrEqual(3);
+  expect(head.high - head.low).toBeLessThan(whole.high - whole.low - 40);
+});
+
+// The brightness of a straight path of equal steps, drawn `fraction` into a step. With `shifted`, the path is the same
+// one a step later: each point holds what its newer neighbour did. Steps span 0.4 of the view whatever the tail, longer
+// than a full step, so a pixel of rasterised length at the trail's ends weighs little.
+async function pathBrightness(
+  request: (dither: boolean, raster?: number) => FieldViewRequest,
+  draw: (input: FieldViewRequest) => Promise<Uint8Array>,
+  tail: number,
+  shifted: boolean,
+  fraction: number,
+  columns: [number, number] = [0, 1024],
+) {
+  const raster = 1024,
+    frame = (time: number) => {
+      const input = particled(request(false, raster), time);
+      return { ...input, look: { ...input.look, ribbonTail: tail } };
+    };
+  await draw(frame(0));
+  const { ring, points, head } = renderer!.inspectParticles()!;
+  const data = new Float32Array(ring.size / 4);
+  for (let age = 0; age < points; age++) {
+    const slot = ((head + 1 + age) % points) * 4,
+      path = age + (shifted ? 1 : 0);
+    data.set([0.3 + (path * 0.4) / tail, 0.5, 1, 20 + path], slot);
+  }
+  context!.device.gpu.queue.writeBuffer(ring, 0, data);
+  const drawn = await draw(frame(fraction / 60));
+  context!.device.gpu.queue.writeBuffer(ring, 0, new Float32Array(ring.size / 4));
+  const empty = await draw(frame(fraction / 60));
+  let sum = 0;
+  drawn.forEach((byte, i) => {
+    const column = Math.floor(i / 4) % raster;
+    if (column >= columns[0] && column < columns[1]) {
+      sum += Math.abs(byte - empty[i]);
+    }
+  });
+  return sum;
+}
+
+test.each([2, 10, 40])(
+  'at tail %i a ribbon is as bright just before a step as just after it',
+  async (tail) => {
+    const { request, draw } = await setup(),
+      before = await pathBrightness(request, draw, tail, false, 0.9),
+      after = await pathBrightness(request, draw, tail, true, 0);
+    expect(before).toBeGreaterThan(0);
+    // The two differ by a tenth of a step of path (a tenth of a tail-2 trail), not by a sawtooth of the whole trail.
+    expect(Math.abs(before - after) / Math.max(before, after)).toBeLessThan(0.2);
+  },
+);
+
+test('at tail 10 the oldest step of a ribbon is far dimmer than the newest', async () => {
+  const { request, draw } = await setup(),
+    // The path runs left to right over columns 300 to 700, a tenth of it per step. The oldest keeps about fade^8 of the
+    // newest's alpha (0.05); the sRGB output lifts that to about 0.27 in pixels; a trail without fade measures 2 here.
+    oldest = await pathBrightness(request, draw, 10, false, 0, [300, 340]),
+    newest = await pathBrightness(request, draw, 10, false, 0, [660, 700]);
+  expect(newest).toBeGreaterThan(0);
+  expect(oldest / newest).toBeGreaterThan(0.1);
+  expect(oldest / newest).toBeLessThan(0.45);
+});
+
+test.each([2, 3])(
+  'at tail %i a ribbon keeps its brightness all through a step, with no pulse',
+  async (tail) => {
+    const { request, draw } = await setup(),
+      start = await pathBrightness(request, draw, tail, false, 0);
+    expect(start).toBeGreaterThan(0);
+    for (const fraction of [0.3, 0.6]) {
+      const ratio = (await pathBrightness(request, draw, tail, false, fraction)) / start;
+      expect(ratio, `fraction ${fraction}`).toBeGreaterThan(0.95);
+      expect(ratio, `fraction ${fraction}`).toBeLessThan(1.05);
+    }
+  },
+);

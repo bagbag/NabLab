@@ -327,26 +327,20 @@
   gap: 0.5rem;
 }
 
-.main-explorer .explorer-view-grid--comparison > div {
+.main-explorer .explorer-view-cell {
   min-width: 0;
 }
 
-.main-explorer .explorer-view-grid--comparison > [hidden] {
-  display: none;
-}
-
-/* One side full window: the hidden side overlays it unseen, so it keeps the full-window size and a flip needs no resize. */
+/* One view full window: the others overlay it unseen, so they keep the full-window size and F needs no resize. */
 .main-explorer .explorer-view-grid {
   position: relative;
 }
 
-.main-explorer .explorer-view-grid[data-layout='a'],
-.main-explorer .explorer-view-grid[data-layout='b'] {
+.main-explorer .explorer-view-grid[data-layout='single'] {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.main-explorer .explorer-view-grid[data-layout='a'] > div:not(.explorer-stage),
-.main-explorer .explorer-view-grid[data-layout='b'] > .explorer-stage {
+.main-explorer .explorer-view-grid[data-layout='single'] > .explorer-view-cell:not([data-shown]) {
   position: absolute;
   inset: 0;
   visibility: hidden;
@@ -377,6 +371,13 @@
 .main-explorer .explorer-contour select {
   width: 100%;
   max-width: 18rem;
+}
+
+.main-explorer .explorer-view-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
 }
 
 .main-explorer .explorer-split-layout {
@@ -534,7 +535,7 @@
   }
 
   /* Split ends at the open panel's left edge (its width plus right inset and a gap), so no surface sits under it. */
-  .main-explorer[data-drawer='open'] .explorer-view-grid[data-layout='split'] {
+  .main-explorer[data-drawer='open'] .explorer-view-grid[data-layout='grid'] {
     margin-right: calc(min(var(--drawer-width), 100% - 2rem) + 1.75rem);
   }
 
@@ -612,16 +613,12 @@
     aspect-ratio: auto;
   }
 
-  .main-explorer .explorer-view-grid--comparison > div:not(.explorer-stage) {
+  .main-explorer .explorer-view-cell {
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     width: 100%;
     height: 100%;
-  }
-
-  .main-explorer .explorer-view-grid--comparison > [hidden] {
-    display: none;
   }
 }
 

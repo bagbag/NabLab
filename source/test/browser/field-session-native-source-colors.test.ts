@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import { sourceColorMixModes } from '../../colors';
 import { createLook } from '../../looks';
+import { withAddedView, withViewLook, withViewLookChanges } from '../../model/field-workspace';
 import { FieldSession } from '../../runtime/field-session';
 
 const sessions: FieldSession[] = [];
@@ -17,7 +18,7 @@ function canvas(): HTMLCanvasElement {
   return value;
 }
 
-test('native default scene Source colors renders all mixes on primary and comparison sessions', async () => {
+test('native default scene Source colors renders all mixes on two views', async () => {
   const session = new FieldSession(canvas());
   sessions.push(session);
   await session.ready;
@@ -25,28 +26,20 @@ test('native default scene Source colors renders all mixes on primary and compar
     first = await session.replace(initial.document, initial.workspace, false);
   expect((await session.draw())?.drawErrors).toEqual([]);
 
-  await session.attachView('comparison', canvas());
-  const living = initial.workspace.modes.living,
-    sourceLook = createLook('source-colors'),
-    baseWorkspace = {
-      ...initial.workspace,
-      modes: {
-        ...initial.workspace.modes,
-        living: { ...living, comparison: living.primary, look: sourceLook },
-      },
-    };
+  const added = withAddedView(initial.workspace, 0)!;
+  await session.attachView(added.id, canvas());
+  const baseWorkspace = withViewLook(
+    added.workspace,
+    [0, added.id],
+    createLook('source-colors'),
+    'source-colors',
+  );
   const enabled = await session.setWorkspace(baseWorkspace);
   expect(enabled.generation).toEqual(first.generation);
   expect((await session.draw())?.drawErrors).toEqual([]);
 
   for (const mixMode of sourceColorMixModes) {
-    const result = await session.setWorkspace({
-      ...baseWorkspace,
-      modes: {
-        ...baseWorkspace.modes,
-        living: { ...baseWorkspace.modes.living, look: { ...sourceLook, mixMode } },
-      },
-    });
+    const result = await session.setWorkspace(withViewLookChanges(baseWorkspace, [0, added.id], { mixMode }));
     expect(result.generation).toEqual(first.generation);
     expect((await session.draw())?.drawErrors).toEqual([]);
   }

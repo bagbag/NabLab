@@ -1,6 +1,6 @@
 import complexWgsl from '../../fields/complex-field.wgsl?raw';
 import orbitalWgsl from '../../fields/orbital.wgsl?raw';
-import type { FieldRef } from '../../model/field-output';
+import type { AmbiguityRule, FieldRef } from '../../model/field-output';
 import type { Lattice } from '../../model/lattice';
 import { FieldSession } from '../../runtime/field-session';
 import type {
@@ -32,9 +32,11 @@ export async function observeSamples(
   output: FieldRef,
   latticeId: number,
   points: readonly (readonly [number, number])[],
+  view = 0,
 ) {
   const captured = await session.observe(
     {
+      view,
       output,
       latticeId,
       policyRevision: 0,
@@ -57,10 +59,12 @@ export async function observeCell(
   latticeId: number,
   cell: readonly [number, number],
   threshold: number,
-  ambiguity: 'center' | 'high' | 'low' = 'center',
+  ambiguity: AmbiguityRule = 'center',
+  view = 0,
 ) {
   const captured = await session.observe(
     {
+      view,
       output,
       latticeId,
       policyRevision: 0,
@@ -101,7 +105,7 @@ export async function inspectCell(
   input: QueryInput,
   cell: readonly [number, number],
   threshold: number,
-  ambiguity: 'center' | 'high' | 'low' = 'center',
+  ambiguity: AmbiguityRule = 'center',
 ) {
   return (await query.readCellCapture(await query.captureCell(input, cell, { threshold, ambiguity })))
     .observation;
@@ -114,10 +118,10 @@ export async function inspectCell(
 export function constantField(context: WebGpuContext) {
   const buffer = context.device.createBuffer({ size: 16, usage: ['storage', 'copy_dst'] });
   const code = `${orbitalWgsl}\n${complexWgsl}
-struct FpValue { components: vec2<f32>, valid: u32, }
+struct FpValue { components: vec2<f32>, valid: u32, margin: f32, }
 struct FpWords { data: array<u32>, }
 fn fp_art(world: vec2<f32>) -> FpValue {
-  return FpValue(vec2<f32>(bitcast<f32>(fieldParams.data[0]), bitcast<f32>(fieldParams.data[1])), fieldParams.data[2]);
+  return FpValue(vec2<f32>(bitcast<f32>(fieldParams.data[0]), bitcast<f32>(fieldParams.data[1])), fieldParams.data[2], -1.0);
 }`;
   return {
     direct: { code, parameters: buffer.gpu } satisfies FieldGpuDirectRead,

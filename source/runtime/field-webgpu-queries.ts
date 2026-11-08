@@ -10,7 +10,13 @@ import autoPolicyWgsl from '../fields/field-auto-policy.wgsl?raw';
 import samplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import type { FieldGeneration } from '../model/field-generation';
-import { validateFieldRef, type FieldRef, type ScalarSelection } from '../model/field-output';
+import {
+  ambiguityRules,
+  validateFieldRef,
+  type AmbiguityRule,
+  type FieldRef,
+  type ScalarSelection,
+} from '../model/field-output';
 import {
   readFieldGpuSample,
   FIELD_GPU_SAMPLE_ABI,
@@ -208,7 +214,10 @@ fn fg_packSummary(@builtin(local_invocation_id) id: vec3<u32>) {
   fg_statisticsOut.histogram[id.x] = atomicLoad(&fg_summaryBins.values[id.x]);
 }
 `;
-/** Point reads evaluate the output's display code, so any world point reads the true field, on or off the grid. */
+/**
+ * Point reads evaluate the output's display code, so any world point reads the true field, on or off the grid. A
+ * masked point (inside a grid's walls) reads as no value.
+ */
 const directKernel = /* wgsl */ `
 @group(0) @binding(0) var<storage, read> fp_samples: array<FieldProgramSample>;
 @group(0) @binding(1) var<uniform> fg_sampling: FieldGpuSamplingConfig;
@@ -217,16 +226,45 @@ struct FgQueryPoint { position: vec2<f32>, _pad: vec2<f32>, }
 @group(0) @binding(3) var<storage, read_write> fg_pointResults: array<FieldProgramSample>;
 @group(0) @binding(4) var<storage, read> fieldParams: FpWords;
 @group(0) @binding(5) var<storage, read> fieldInputs: FpWords;
+@group(0) @binding(6) var<storage, read> gridOutputs: FpWords;
 
 @compute @workgroup_size(64)
 fn fg_gatherDirect(@builtin(global_invocation_id) id: vec3<u32>) {
   _ = arrayLength(&fieldParams.data);
   _ = arrayLength(&fieldInputs.data);
+  _ = arrayLength(&gridOutputs.data);
   if (id.x >= arrayLength(&fg_points)) { return; }
   let v = fp_art(fg_points[id.x].position);
   fg_pointResults[id.x] = fg_project(
-    FieldProgramSample(v.components, select(0u, FG_FLAG_NATIVE_VALID, v.valid != 0u), fg_sampling.nativeKind),
+    FieldProgramSample(v.components, select(0u, FG_FLAG_NATIVE_VALID, v.valid != 0u && v.margin <= 0.0), fg_sampling.nativeKind),
     fg_sampling);
+}`;
+/** One point's root value, then each contribution term (scalar), from the contributions code after the display code. */
+const contributionsKernel = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> fp_samples: array<FieldProgramSample>;
+@group(0) @binding(1) var<uniform> fg_sampling: FieldGpuSamplingConfig;
+struct FgQueryPoint { position: vec2<f32>, _pad: vec2<f32>, }
+@group(0) @binding(2) var<storage, read> fg_points: array<FgQueryPoint>;
+@group(0) @binding(3) var<storage, read_write> fg_pointResults: array<FieldProgramSample>;
+@group(0) @binding(4) var<storage, read> fieldParams: FpWords;
+@group(0) @binding(5) var<storage, read> fieldInputs: FpWords;
+@group(0) @binding(6) var<storage, read> gridOutputs: FpWords;
+
+@compute @workgroup_size(1)
+fn fg_gatherContributions() {
+  _ = arrayLength(&fieldParams.data);
+  _ = arrayLength(&fieldInputs.data);
+  _ = arrayLength(&gridOutputs.data);
+  let r = fp_contributions(fg_points[0].position);
+  fg_pointResults[0] = fg_project(
+    FieldProgramSample(r.value.components, select(0u, FG_FLAG_NATIVE_VALID, r.value.valid != 0u && r.value.margin <= 0.0), fg_sampling.nativeKind),
+    fg_sampling);
+  for (var i = 0u; i < fp_contributionCount; i++) {
+    let t = r.terms[i];
+    fg_pointResults[1u + i] = fg_project(
+      FieldProgramSample(t.components, select(0u, FG_FLAG_NATIVE_VALID, t.valid != 0u && t.margin <= 0.0), fg_sampling.nativeKind),
+      fg_sampling);
+  }
 }`;
 
 export const fieldGpuQueryWgsl = `${fieldGpuSamplingWgsl}\n${fieldScalarFrameWgsl}\n${marchingSquaresWgsl}\n${queryKernels}`;
@@ -283,6 +321,8 @@ export type FieldGpuQueryInput = Readonly<{
   referencePhase?: number;
 }>;
 export type FieldGpuScalarFrameIdentity = Readonly<{
+  /** The view's scalar channel (`scalarChannelKey`) the frame belongs to. */
+  channel: string;
   generation: FieldGeneration;
   time: number;
   output: FieldRef<ScalarSelection>;
@@ -340,8 +380,8 @@ export type FieldGpuScalarRecordingCapture = Readonly<{
   count: number;
 }>;
 export type FieldGpuCellCapturePolicy =
-  | Readonly<{ threshold: number; ambiguity: FieldGpuCellAmbiguity }>
-  | Readonly<{ frame: FieldGpuScalarFrame; ambiguity: FieldGpuCellAmbiguity }>;
+  | Readonly<{ threshold: number; ambiguity: AmbiguityRule }>
+  | Readonly<{ frame: FieldGpuScalarFrame; ambiguity: AmbiguityRule }>;
 export type FieldGpuScalarFrameObservation = Readonly<{
   identity: FieldGpuScalarFrameIdentity;
   revision: number;
@@ -363,8 +403,16 @@ export type FieldGpuScalarFrameObservation = Readonly<{
 }>;
 export type FieldGpuPoint = readonly [number, number];
 /** The output's display code (defines `fp_art`) with the evaluator's parameter and input buffers it reads. */
-export type FieldGpuDirectRead = Readonly<{ code: string; parameters: GPUBuffer; inputs?: GPUBuffer }>;
-export type FieldGpuCellAmbiguity = 'center' | 'high' | 'low';
+export type FieldGpuDirectRead = Readonly<{
+  code: string;
+  parameters: GPUBuffer;
+  inputs?: GPUBuffer;
+  /** The session's published grid values, which `grid-sample` reads. */
+  gridOutputs?: GPUBuffer;
+}>;
+/** A direct read plus the display's contributions code (`fp_contributions`) and its term count. */
+export type FieldGpuContributionsRead = FieldGpuDirectRead &
+  Readonly<{ contributions: string; count: number }>;
 export type FieldGpuQueryStats = Readonly<{
   queryUploadBytes: number;
   parameterUploadBytes: number;
@@ -389,6 +437,12 @@ export interface FieldWebGpuQueries {
     input: FieldGpuQueryInput,
     points: readonly FieldGpuPoint[],
     direct: FieldGpuDirectRead,
+  ): Promise<FieldGpuSamplesCapture>;
+  /** One point's root value, then each contribution term, from one dispatch; read with readSamplesCapture. */
+  captureContributions(
+    input: FieldGpuQueryInput,
+    point: FieldGpuPoint,
+    direct: FieldGpuContributionsRead,
   ): Promise<FieldGpuSamplesCapture>;
   readSamplesCapture(capture: FieldGpuSamplesCapture): Promise<readonly FieldGpuSample[]>;
   captureCell(
@@ -433,7 +487,7 @@ export interface FieldWebGpuQueries {
   dispose(): void;
 }
 
-const ambiguityValue = (value: FieldGpuCellAmbiguity) => ({ center: 0, high: 1, low: 2 } as const)[value];
+const ambiguityValue = (value: AmbiguityRule) => ambiguityRules.indexOf(value);
 const f32Finite = (value: number) =>
   Number.isFinite(value) && Number.isFinite(Math.fround(value)) && (value === 0 || Math.fround(value) !== 0);
 /** Field writes land in place, so callers check this before evaluating; a later refusal would show the refused field. */
@@ -634,8 +688,12 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     return pipeline;
   }
   /** Compiled once per display code, which changes only with the field's structure; the newest few are kept. */
-  function directPipeline(code: string): Promise<GPUComputePipeline> {
-    let pipeline = directPipelines.get(code);
+  function directPipeline(code: string, contributions?: string): Promise<GPUComputePipeline> {
+    const source =
+      contributions === undefined
+        ? `${code}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${directKernel}`
+        : `${code}\n${contributions}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${contributionsKernel}`;
+    let pipeline = directPipelines.get(source);
     if (!pipeline) {
       if (directPipelines.size >= 8) {
         const [oldest] = directPipelines.keys();
@@ -643,13 +701,13 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         stats.livePipelines--;
       }
       pipeline = compile(
-        'fg_gatherDirect',
-        `${code}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${directKernel}`,
+        contributions === undefined ? 'fg_gatherDirect' : 'fg_gatherContributions',
+        source,
       ).catch((error) => {
-        directPipelines.delete(code);
+        directPipelines.delete(source);
         throw error;
       });
-      directPipelines.set(code, pipeline);
+      directPipelines.set(source, pipeline);
     }
     return pipeline;
   }
@@ -658,6 +716,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     return [
       { binding: 4, buffer: direct.parameters },
       { binding: 5, buffer: direct.inputs ?? emptyInputs },
+      { binding: 6, buffer: direct.gridOutputs ?? emptyInputs },
     ];
   }
   try {
@@ -992,13 +1051,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     return alignedCapacity;
   }
 
-  async function captureSamples(
-    input: FieldGpuQueryInput,
-    points: readonly FieldGpuPoint[],
-    direct: FieldGpuDirectRead,
-  ): Promise<FieldGpuSamplesCapture> {
-    alive();
-    const prepared = validateSpan(input);
+  function validatePoints(points: readonly FieldGpuPoint[]) {
     if (
       !Array.isArray(points) ||
       Array.from(points).some(
@@ -1007,9 +1060,22 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     ) {
       throw Error('Sample capture requires finite world points');
     }
+  }
+  /** Uploads the points, lets `encode` dispatch into an output of `sampleCount` samples and stages it for readSamplesCapture. */
+  async function capturePointSamples(
+    prepared: FieldGpuSamplingPreparation,
+    points: readonly FieldGpuPoint[],
+    sampleCount: number,
+    pipelineFor: () => Promise<GPUComputePipeline>,
+    encode: (
+      encoder: GPUCommandEncoder,
+      pipeline: GPUComputePipeline,
+      buffers: Readonly<{ sampling: Buffer; points: Buffer; output: Buffer }>,
+    ) => void,
+  ): Promise<FieldGpuSamplesCapture> {
     const token = Object.freeze({}) as FieldGpuSamplesCapture,
-      sampleCount = points.length,
-      byteLength = sampleCount * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes;
+      byteLength = sampleCount * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+      pointBytes = points.length * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes;
     if (!sampleCount) {
       captures.set(token, {
         byteLength: 0,
@@ -1020,20 +1086,19 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       });
       return token;
     }
-    if (byteLength > device.limits.maxBufferSize) {
+    if (byteLength > device.limits.maxBufferSize || pointBytes > device.limits.maxBufferSize) {
       throw Error('Sample capture exceeds the device maximum buffer size');
     }
-    const chunkCapacity = sampleChunkCapacity();
     let sampling: Buffer | undefined, pointBuffer: Buffer | undefined, output: Buffer | undefined;
     try {
-      const pipeline = await directPipeline(direct.code);
+      const pipeline = await pipelineFor();
       sampling = uniform(prepared.uniformWords);
-      const pointWords = new Float32Array(byteLength / 4);
+      const pointWords = new Float32Array(pointBytes / 4);
       points.forEach((point, index) => {
         pointWords[index * 4] = Math.fround(point[0]);
         pointWords[index * 4 + 1] = Math.fround(point[1]);
       });
-      pointBuffer = trackUpload(byteLength, ['storage', 'copy_dst'], pointWords);
+      pointBuffer = trackUpload(pointBytes, ['storage', 'copy_dst'], pointWords);
       output = makeBuffer(byteLength, ['storage', 'copy_src']);
       await context.run(async () => {
         const staging = gpu.createBuffer({ size: byteLength, usage: 0x08 | 0x01 });
@@ -1047,22 +1112,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         });
         stats.liveBuffers++;
         const encoder = gpu.createCommandEncoder();
-        for (let start = 0; start < sampleCount; start += chunkCapacity) {
-          const count = Math.min(chunkCapacity, sampleCount - start),
-            offset = start * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-            size = count * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes;
-          encodeDispatch(
-            encoder,
-            pipeline,
-            [
-              { binding: 1, buffer: sampling! },
-              { binding: 2, buffer: pointBuffer!, offset, size },
-              { binding: 3, buffer: output!, offset, size },
-              ...directEntries(direct),
-            ],
-            Math.ceil(count / 64),
-          );
-        }
+        encode(encoder, pipeline, { sampling: sampling!, points: pointBuffer!, output: output! });
         encoder.copyBufferToBuffer(output!.gpu, 0, staging, 0, byteLength);
         context.submit(encoder);
       });
@@ -1076,6 +1126,75 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       drop(pointBuffer);
       drop(sampling);
     }
+  }
+
+  async function captureSamples(
+    input: FieldGpuQueryInput,
+    points: readonly FieldGpuPoint[],
+    direct: FieldGpuDirectRead,
+  ): Promise<FieldGpuSamplesCapture> {
+    alive();
+    const prepared = validateSpan(input);
+    validatePoints(points);
+    const chunkCapacity = points.length ? sampleChunkCapacity() : 0;
+    return capturePointSamples(
+      prepared,
+      points,
+      points.length,
+      () => directPipeline(direct.code),
+      (encoder, pipeline, buffers) => {
+        for (let start = 0; start < points.length; start += chunkCapacity) {
+          const count = Math.min(chunkCapacity, points.length - start),
+            offset = start * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+            size = count * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes;
+          encodeDispatch(
+            encoder,
+            pipeline,
+            [
+              { binding: 1, buffer: buffers.sampling },
+              { binding: 2, buffer: buffers.points, offset, size },
+              { binding: 3, buffer: buffers.output, offset, size },
+              ...directEntries(direct),
+            ],
+            Math.ceil(count / 64),
+          );
+        }
+      },
+    );
+  }
+
+  async function captureContributions(
+    input: FieldGpuQueryInput,
+    point: FieldGpuPoint,
+    direct: FieldGpuContributionsRead,
+  ): Promise<FieldGpuSamplesCapture> {
+    alive();
+    const prepared = validateSpan(input);
+    if (!prepared.scalar) {
+      throw Error('Contributions require a scalar field projection');
+    }
+    validatePoints([point]);
+    if (!Number.isSafeInteger(direct.count) || direct.count < 1 || !direct.contributions) {
+      throw Error('Contributions read requires its contributions code and term count');
+    }
+    return capturePointSamples(
+      prepared,
+      [point],
+      1 + direct.count,
+      () => directPipeline(direct.code, direct.contributions),
+      (encoder, pipeline, buffers) =>
+        encodeDispatch(
+          encoder,
+          pipeline,
+          [
+            { binding: 1, buffer: buffers.sampling },
+            { binding: 2, buffer: buffers.points },
+            { binding: 3, buffer: buffers.output },
+            ...directEntries(direct),
+          ],
+          1,
+        ),
+    );
   }
 
   async function readSamplesCapture(token: FieldGpuSamplesCapture): Promise<readonly FieldGpuSample[]> {
@@ -1334,7 +1453,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       ) ||
       !policy ||
       typeof policy !== 'object' ||
-      !['center', 'high', 'low'].includes(policy.ambiguity)
+      !ambiguityRules.includes(policy.ambiguity)
     ) {
       throw Error('Invalid GPU field cell capture');
     }
@@ -1421,6 +1540,9 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     },
     captureSamples(input, points, direct) {
       return captureSamples(input, points, direct);
+    },
+    captureContributions(input, point, direct) {
+      return captureContributions(input, point, direct);
     },
     readSamplesCapture(capture) {
       return readSamplesCapture(capture);

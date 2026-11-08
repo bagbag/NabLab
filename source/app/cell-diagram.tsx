@@ -42,7 +42,13 @@ function displayData(cell: FieldSessionCell | null) {
     code,
     values,
     segments,
-    resolution: `${connected} corners connected${cell.ambiguity === 'center' ? ` (center ${observation.center!.toFixed(2)})` : ''}`,
+    resolution: `${connected} corners connected${
+      cell.ambiguity === 'center'
+        ? ` (center ${observation.center!.toFixed(2)})`
+        : cell.ambiguity === 'decider'
+          ? ' (asymptotic decider)'
+          : ''
+    }`,
   };
 }
 

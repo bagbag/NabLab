@@ -30,7 +30,7 @@ async function mount(workspace: Partial<ReturnType<typeof initialMainRecipe>['wo
   mounted = mountMainExplorer(host, initial);
   await mounted.controller.ready;
   await applied(mounted!.controller);
-  await expect.poll(() => mounted!.controller.presentedScene('primary')?.view.raster.cssWidth).toBe(1600);
+  await expect.poll(() => mounted!.controller.presentedScene(0)?.view.raster.cssWidth).toBe(1600);
   return {
     controller: mounted.controller,
     stage: host.querySelector<HTMLElement>('.explorer-stage')!,
@@ -76,7 +76,7 @@ test('wheel and pinch zoom about the cursor and a wheel over the panel does noth
   const bounds = stage.getBoundingClientRect(),
     at = { clientX: 300, clientY: 250 },
     worldUnder = (camera: typeof controller.workspace.value.camera) =>
-      viewCssToWorld(createViewTransform(camera, controller.presentedScene('primary')!.view.raster), {
+      viewCssToWorld(createViewTransform(camera, controller.presentedScene(0)!.view.raster), {
         x: at.clientX - bounds.left,
         y: at.clientY - bounds.top,
       });
@@ -147,11 +147,11 @@ test('real pointer places a probe through the stage after collapse exposes the c
 test('the scene centres beside the open panel and returns on collapse, with the saved camera unchanged', async () => {
   const { controller, stage, panel } = await mount();
   const camera = controller.workspace.value.camera;
-  const raster = () => controller.presentedScene('primary')!.view.raster;
+  const raster = () => controller.presentedScene(0)!.view.raster;
   const coverage = () => stage.getBoundingClientRect().right - panel.getBoundingClientRect().left;
   expect(coverage()).toBeGreaterThan(300);
   await expect.poll(() => raster().insetRight).toBeCloseTo(coverage(), 1);
-  const open = controller.presentedScene('primary')!.view;
+  const open = controller.presentedScene(0)!.view;
   expect(open.center.x).toBeCloseTo((1600 - coverage()) / 2, 1);
   expect(open.pixelsPerWorld).toBe(900);
   expect(controller.workspace.value.camera).toEqual(camera);
@@ -167,7 +167,7 @@ test('the scene centres beside the open panel and returns on collapse, with the 
 
   namedButton('Hide panel').click();
   await expect.poll(() => raster().insetRight).toBeUndefined();
-  const collapsed = controller.presentedScene('primary')!.view;
+  const collapsed = controller.presentedScene(0)!.view;
   expect(collapsed.center).toEqual({ x: 800, y: 450 });
   expect(controller.workspace.value.camera).toEqual(camera);
   await page.elementLocator(stage).click({ position: { x: 800, y: 450 } });
@@ -182,10 +182,10 @@ test('the scene centres beside the open panel and returns on collapse, with the 
 test('below 901 px the panel does not float, so the scene stays window-centred', async () => {
   const { controller } = await mount();
   await page.viewport(800, 900);
-  await expect.poll(() => controller.presentedScene('primary')?.view.raster.cssWidth).toBeLessThan(901);
-  expect(controller.presentedScene('primary')!.view.raster.insetRight).toBeUndefined();
+  await expect.poll(() => controller.presentedScene(0)?.view.raster.cssWidth).toBeLessThan(901);
+  expect(controller.presentedScene(0)!.view.raster.insetRight).toBeUndefined();
   await page.viewport(1600, 900);
-  await expect.poll(() => controller.presentedScene('primary')?.view.raster.insetRight).toBeGreaterThan(300);
+  await expect.poll(() => controller.presentedScene(0)?.view.raster.insetRight).toBeGreaterThan(300);
 });
 
 function selectedTab() {
@@ -406,9 +406,20 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo an added source, with the toast and 
 test('at 390 px the strip, tabs and Hide panel stay reachable and the page does not scroll sideways', async () => {
   const { controller } = await mount();
   await page.viewport(390, 844);
-  await expect.poll(() => controller.presentedScene('primary')?.view.raster.cssWidth).toBeLessThan(400);
+  await expect.poll(() => controller.presentedScene(0)?.view.raster.cssWidth).toBeLessThan(400);
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
-  for (const name of ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe', 'Play', 'Step', 'Fit view']) {
+  for (const name of [
+    'Pan',
+    'Edit',
+    'Inspect',
+    'Point probe',
+    'Line probe',
+    'Ribbon point',
+    'Ribbon line',
+    'Play',
+    'Step',
+    'Fit view',
+  ]) {
     const rect = namedButton(name).getBoundingClientRect();
     expect(rect.left, name).toBeGreaterThanOrEqual(0);
     expect(rect.right, name).toBeLessThanOrEqual(390);

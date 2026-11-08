@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
-import { fieldRefKey, type FieldRef } from '../model/field-output';
-import { requestedAnalysisSamples, type MainWorkspace } from '../model/field-workspace';
+import { fieldRefKey } from '../model/field-output';
+import { viewGridKey, viewSamples, type MainWorkspace } from '../model/field-workspace';
 import type { ScalarObservation } from '../model/scalar-probes';
 import type {
   FieldSessionOptions,
@@ -25,20 +25,15 @@ const fixture = vi.hoisted(() => ({
   }[],
 }));
 
+/** Probes and the inspected cell sit on view A, so its one output serves them all. */
 function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
-  const mode = workspace.modes[workspace.experiments.active];
-  const refs: FieldRef[] = [
-    mode.primary.output,
-    workspace.probes.point?.output,
-    workspace.probes.line?.output,
-    mode.inspectedCell?.output,
-  ].filter((ref): ref is FieldRef => ref !== undefined);
-  const samples = requestedAnalysisSamples(workspace);
-  return refs
-    .filter((ref, index) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === index)
-    .map((ref) => ({
+  const view = workspace.modes[workspace.experiments.active].views[0],
+    samples = viewSamples(workspace, view);
+  return [
+    {
+      grid: viewGridKey(workspace, view),
       descriptor: {
-        ref,
+        ref: view.binding.output,
         units: 'dimensionless',
         evaluation: 'analytic',
         lattice: { id: samples, h: 1 / (samples - 1) },
@@ -47,7 +42,8 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
         validity: 'finite',
       },
       appearanceAvailability: { sourceColors: null, wavePhase: null },
-    }));
+    },
+  ];
 }
 
 function commit(workspace: MainWorkspace): FieldSessionCommit {
@@ -130,10 +126,9 @@ afterEach(() => {
 
 async function setup() {
   const initial = initialMainRecipe();
-  const output = initial.workspace.modes.living.primary.output;
   initial.workspace = {
     ...initial.workspace,
-    probes: { point: { output, position: [0.25, 0.75] }, line: null, recording: true },
+    probes: { point: { view: 0, position: [0.25, 0.75] }, line: null, recording: true },
   };
   initial.workspace = { ...initial.workspace, playback: { ...initial.workspace.playback, playing: false } };
   controller = new MainController({} as HTMLCanvasElement, initial);
@@ -147,12 +142,13 @@ function recordingContext(c: MainController, streamId: number): FieldSessionReco
   if (!point) {
     throw new Error('Expected a configured point probe');
   }
+  const output = c.workspace.value.modes.living.views[point.view].binding.output;
   const descriptor = c.committed.value!.outputs.find(
-    ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(point.output),
+    ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
   )!.descriptor;
   return {
     streamId,
-    output: point.output,
+    output,
     descriptor,
     latticeId: descriptor.lattice.id,
     point: point.position,

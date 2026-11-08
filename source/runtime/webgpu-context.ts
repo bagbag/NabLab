@@ -277,10 +277,15 @@ export async function createWebGpuContext(): Promise<WebGpuContext> {
   // a neighbouring pass, render spans don't follow the work (fx-4sy, fx-6i5.13). It gets no timing rather than
   // wrong per-pass numbers. Frame intervals are unaffected.
   const withheld = adapter.features.has('timestamp-query') && /Firefox\//.test(navigator.userAgent);
-  const gpu =
-    adapter.features.has('timestamp-query') && !withheld
-      ? await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] })
-      : await adapter.requestDevice();
+  // Defaults (128 MiB binding, 256 MiB buffer) are below what most GPUs allow; the analysis cap and grid sizes
+  // follow these limits (goals.md: the maximum each browser allows).
+  // The art fragment stage binds all 8 default storage buffers, so the adapter's maximum is the headroom (fx-7jlla).
+  const { maxBufferSize, maxStorageBufferBindingSize, maxStorageBuffersPerShaderStage } = adapter.limits,
+    requiredLimits = { maxBufferSize, maxStorageBufferBindingSize, maxStorageBuffersPerShaderStage },
+    gpu =
+      adapter.features.has('timestamp-query') && !withheld
+        ? await adapter.requestDevice({ requiredFeatures: ['timestamp-query'], requiredLimits })
+        : await adapter.requestDevice({ requiredLimits });
   const device = new Device(gpu, adapter.info);
   try {
     return new WebGpuContext(

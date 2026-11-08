@@ -132,6 +132,17 @@ test('uses the observed saddle resolution for center and explicit ambiguity choi
   expect(view.section.querySelector('.cell-diagram-summary')?.textContent).toBe(
     '2 segments · Low corners connected',
   );
+
+  view.update(
+    cell({
+      threshold: 0.5,
+      ambiguity: 'decider',
+      observation: { ...saddle.observation, connectHigh: false },
+    }),
+  );
+  expect(view.section.querySelector('.cell-diagram-summary')?.textContent).toBe(
+    '2 segments · Low corners connected (asymptotic decider)',
+  );
 });
 
 test('shows an unavailable observation without inventing corner values or segments', () => {

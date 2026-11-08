@@ -50,6 +50,7 @@ function nativeProgram(): PreparedFieldProgram {
           closure: [0],
         },
       ],
+      bound: [],
       closure: [0],
     },
     descriptors: [
@@ -100,6 +101,12 @@ function mockDevice(features: readonly GPUFeatureName[] = []) {
 }
 
 test('requests timestamp-query only when the adapter advertises it and leaves unsupported startup usable', async () => {
+  const limits = {
+      maxBufferSize: 2 ** 30,
+      maxStorageBufferBindingSize: 2 ** 29,
+      maxStorageBuffersPerShaderStage: 10,
+    },
+    requiredLimits = limits;
   const supportedGpu = mockDevice(['timestamp-query']),
     unsupportedGpu = mockDevice(),
     supportedRequest = vi.fn(async () => supportedGpu),
@@ -109,6 +116,7 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
     {
       requestAdapter: async () => ({
         features: new Set(['timestamp-query']),
+        limits,
         requestDevice: supportedRequest,
       }),
       getPreferredCanvasFormat: () => 'rgba8unorm',
@@ -118,7 +126,10 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
       contexts.push(context);
       expect(context.profiling.status).toBe('disabled');
       expect(context.capabilities.timestampsWithheld).toBe(false);
-      expect(supportedRequest).toHaveBeenCalledWith({ requiredFeatures: ['timestamp-query'] });
+      expect(supportedRequest).toHaveBeenCalledWith({
+        requiredFeatures: ['timestamp-query'],
+        requiredLimits,
+      });
       expect(getMockGPUDeviceInstrumentation(supportedGpu).calls.createQuerySet).toBe(0);
       expect(getMockGPUDeviceInstrumentation(supportedGpu).calls.createBuffer).toBe(0);
     },
@@ -128,7 +139,11 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
   const firefoxRequest = vi.fn(async () => mockDevice());
   await withNavigatorGpu(
     {
-      requestAdapter: async () => ({ features: new Set(['timestamp-query']), requestDevice: firefoxRequest }),
+      requestAdapter: async () => ({
+        features: new Set(['timestamp-query']),
+        limits,
+        requestDevice: firefoxRequest,
+      }),
       getPreferredCanvasFormat: () => 'rgba8unorm',
     },
     async () => {
@@ -136,13 +151,13 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
       contexts.push(context);
       expect(context.profiling.status).toBe('unsupported');
       expect(context.capabilities.timestampsWithheld).toBe(true);
-      expect(firefoxRequest).toHaveBeenCalledWith();
+      expect(firefoxRequest).toHaveBeenCalledWith({ requiredLimits });
     },
   );
   userAgent.mockRestore();
   await withNavigatorGpu(
     {
-      requestAdapter: async () => ({ features: new Set(), requestDevice: unsupportedRequest }),
+      requestAdapter: async () => ({ features: new Set(), limits, requestDevice: unsupportedRequest }),
       getPreferredCanvasFormat: () => 'rgba8unorm',
     },
     async () => {
@@ -150,7 +165,7 @@ test('requests timestamp-query only when the adapter advertises it and leaves un
       contexts.push(context);
       expect(context.profiling.status).toBe('unsupported');
       expect(context.capabilities.timestampsWithheld).toBe(false);
-      expect(unsupportedRequest).toHaveBeenCalledWith();
+      expect(unsupportedRequest).toHaveBeenCalledWith({ requiredLimits });
       expect(getMockGPUDeviceInstrumentation(unsupportedGpu).calls.createQuerySet).toBe(0);
       expect(getMockGPUDeviceInstrumentation(unsupportedGpu).calls.createBuffer).toBe(0);
     },
@@ -240,6 +255,7 @@ test('scalar frame statistics expose separate finite reduction and histogram spa
         bounds: { min: 0, max: 1 },
       },
       {
+        channel: 'living/0/scalar',
         generation,
         time: 0.875,
         output: { object: 'scalar', kind: 'scalar', output: 'value' },

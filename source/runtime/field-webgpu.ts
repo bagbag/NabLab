@@ -30,7 +30,11 @@ export interface FieldWebGpu {
    * Evaluates in place: spans and parameters from an earlier call read the new values, or are retired
    * when the size changes. Caller retains an immutable resident buffer until this promise settles.
    */
-  evaluate(preparation: FieldWgslPreparation, residentInput?: GPUBuffer): Promise<void>;
+  evaluate(
+    preparation: FieldWgslPreparation,
+    residentInput?: GPUBuffer,
+    gridOutputs?: GPUBuffer,
+  ): Promise<void>;
   /** A fresh span per evaluation: view geometry treats a new span as new field values. */
   output(rootIndex: number): FieldGpuRootSpan;
   parameters(): GPUBuffer;
@@ -61,11 +65,11 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     workgroupSize: 64 as const,
   });
   if (
-    limits.maxStorageBuffersPerShaderStage < 3 ||
+    limits.maxStorageBuffersPerShaderStage < 4 ||
     limits.maxComputeInvocationsPerWorkgroup < 64 ||
     limits.maxComputeWorkgroupSizeX < 64
   ) {
-    throw Error('WebGPU limits cannot support the three-binding field program');
+    throw Error('WebGPU limits cannot support the four-binding field program');
   }
   const stats = {
     backend: 'webgpu' as const,
@@ -130,7 +134,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     disposed = true;
     cleanup();
   });
-  function snapshot(preparation: FieldWgslPreparation, residentInput?: GPUBuffer) {
+  function snapshot(preparation: FieldWgslPreparation, residentInput?: GPUBuffer, gridOutputs?: GPUBuffer) {
     if (
       !(preparation.params instanceof Uint32Array) ||
       !(preparation.params.buffer instanceof ArrayBuffer) ||
@@ -238,6 +242,14 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     } else if (preparation.inputBufferByteLength !== 4) {
       throw Error('Native-only field preparation must require only the minimal 4-byte dummy input');
     }
+    if (
+      preparation.gridOutputBufferByteLength > 4 &&
+      (!gridOutputs ||
+        gridOutputs.size < preparation.gridOutputBufferByteLength ||
+        (gridOutputs.usage & 0x80) === 0)
+    ) {
+      throw Error('Field grid samples require a live STORAGE GPUBuffer covering every published grid value');
+    }
     return {
       code: preparation.code,
       key: preparation.topologyKey,
@@ -245,6 +257,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
       metadata,
       inputBytes: preparation.inputBufferByteLength,
       input: metadata.residentInputs.length ? residentInput : undefined,
+      grids: preparation.gridOutputBufferByteLength > 4 ? gridOutputs : undefined,
       workgroups: preparation.workgroupCount,
       dispatchWorkgroups,
     };
@@ -256,9 +269,9 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     get capabilities() {
       return capabilities;
     },
-    async evaluate(preparation, residentInput) {
+    async evaluate(preparation, residentInput, gridOutputs) {
       alive();
-      const prepared = snapshot(preparation, residentInput);
+      const prepared = snapshot(preparation, residentInput, gridOutputs);
       await context.run(async () => {
         if (!layout) {
           layout = createBindGroupLayout(device, {
@@ -266,6 +279,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
               bind.readonlyStorage(0, 'compute', { minBindingSize: 4 }),
               bind.readonlyStorage(1, 'compute', { minBindingSize: 4 }),
               bind.storage(2, 'compute', { minBindingSize: 16 }),
+              bind.readonlyStorage(3, 'compute', { minBindingSize: 4 }),
             ],
           });
           pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [layout] });
@@ -289,7 +303,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
           drop(params);
           params = allocate(prepared.words.byteLength);
         }
-        if (!prepared.input) {
+        if (!prepared.input || !prepared.grids) {
           dummy ??= allocate(4);
         }
         params.write(prepared.words);
@@ -300,6 +314,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
             { binding: 0, resource: { buffer: params.gpu } },
             { binding: 1, resource: { buffer: prepared.input ?? dummy!.gpu, size: prepared.inputBytes } },
             { binding: 2, resource: { buffer: output.gpu } },
+            { binding: 3, resource: { buffer: prepared.grids ?? dummy!.gpu } },
           ],
         });
         const encoder = gpu.createCommandEncoder();

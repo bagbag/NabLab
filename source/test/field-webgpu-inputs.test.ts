@@ -52,6 +52,7 @@ function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
     })),
     roots: [],
     requests: [],
+    bound: [],
     closure: kinds.map((_, i) => i),
     jobs: Array.from({ length: jobs }, (_, job) => ({
       nativeRoot: 0,

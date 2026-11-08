@@ -22,7 +22,7 @@ test('the mounted main reports optional actual GPU pass captures without advanci
   mounted = mountMainExplorer(host, initial);
   const c = mounted.controller;
   await c.ready;
-  await expect.poll(() => c.presentedScene('primary') !== undefined).toBe(true);
+  await expect.poll(() => c.presentedScene(0) !== undefined).toBe(true);
   const toggle = host.querySelector<HTMLInputElement>('.runtime-diagnostics input[type="checkbox"]')!;
   expect(toggle.checked).toBe(false);
   if (!c.gpuTimingSupported.value) {
@@ -44,7 +44,7 @@ test('the mounted main reports optional actual GPU pass captures without advanci
     .poll(
       () =>
         c.gpuPassTimings.value.has('field.evaluate') &&
-        (c.gpuPassTimings.value.has('view.render.primary') ||
+        (c.gpuPassTimings.value.has('view.render.0') ||
           (c.gpuTimingStatus.value?.droppedSamples ?? 0) > 0 ||
           (c.gpuTimingStatus.value?.droppedPasses ?? 0) > 0),
     )
@@ -55,11 +55,11 @@ test('the mounted main reports optional actual GPU pass captures without advanci
   const timings = host.querySelector('[aria-label="Latest GPU pass timings"]')!;
   expect(timings.textContent).toContain('Field compute');
   expect(c.gpuTimingStatus.value?.status).not.toBe('error');
-  if (c.gpuPassTimings.value.has('view.render.primary')) {
-    expect(timings.textContent).toContain('Render · primary');
+  if (c.gpuPassTimings.value.has('view.render.0')) {
+    expect(timings.textContent).toContain('Render · 0');
   } else {
     expect(host.textContent).toMatch(/captures skipped|passes unavailable/);
-    expect(timings.textContent).not.toContain('Render · primary');
+    expect(timings.textContent).not.toContain('Render · 0');
   }
   expect(c.committed.value!.generation.update).toBe(tick + 1);
   expect(c.workspace.value.playback.playing).toBe(false);

@@ -5,6 +5,7 @@ import {
   validateCompositionFrame,
   type CompositionFrame,
 } from '../composition';
+import type { CombineMethod } from '../field';
 import arithmeticWgsl from '../fields/field-program.wgsl?raw';
 import {
   nativeInfluenceIds,
@@ -26,23 +27,32 @@ import {
   type OrderedOperand,
   type PreparedFieldProgram,
 } from './field-plan';
+import { gridEdgeCode } from './grid-webgpu';
 
 export const FIELD_WGSL_ABI = Object.freeze({
   ...FIELD_GPU_SAMPLE_ABI,
   paramsBinding: 0,
   residentInputsBinding: 1,
   outputsBinding: 2,
+  gridOutputsBinding: 3,
   workgroupSize: 64,
 });
 
 export type FieldWgslPreparation = Readonly<{
   code: string;
   topologyKey: string;
+  /**
+   * Each bound entry's library by object: `fp_bound(world)` evaluates it at a world position (a grid's medium pass).
+   * The caller declares read-only `fieldParams` (these `params`) and `fieldInputs` as `FpWords`.
+   */
+  bound: ReadonlyMap<string, string>;
   params: Uint32Array<ArrayBuffer>;
   sampleCount: number;
   invocationCount: number;
   outputBufferByteLength: number;
   inputBufferByteLength: number;
+  /** The published grid values `grid-sample` reads span this much of `gridOutputs`; 4 when it reads none. */
+  gridOutputBufferByteLength: number;
   /** Logical groups; the 2D rectangle may contain padding groups. */
   workgroupCount: number;
   /** x varies fastest; dispatch with z=1. Hosts may repack with their actual dimension limit. */
@@ -237,6 +247,21 @@ function packInstruction(
       words.float(descriptor.gain);
       words.float(descriptor.offset);
       break;
+    case 'grid-sample': {
+      const [nx, ny] = descriptor.kind === 'grid-sample' ? descriptor.nodes : [0, 0];
+      if (descriptor.kind !== 'grid-sample' || descriptor.toCell.length !== 6 || nx < 2 || ny < 2) {
+        throw Error('Grid sample payload kind mismatch');
+      }
+      words.uint(descriptor.wordOffset);
+      words.uint(nx);
+      words.uint(ny);
+      words.uint(gridEdgeCode(descriptor.edges));
+      for (const value of descriptor.toCell) {
+        words.float(value);
+      }
+      words.float(descriptor.maskLevel);
+      break;
+    }
     case 'coherent-amplitude-reducer':
     case 'incoherent-density-reducer':
     case 'typed-zero':
@@ -291,7 +316,9 @@ function reduction(
     for (const operand of names.slice(1)) {
       lines.push(`rest${index}=fp_add(rest${index},${operand});`);
     }
-    lines.push(`var ${name}=fp_add(${names[0]},FpValue(-rest${index}.components,rest${index}.valid));`);
+    lines.push(
+      `var ${name}=fp_add(${names[0]},FpValue(-rest${index}.components,rest${index}.valid,rest${index}.margin));`,
+    );
   } else {
     const initial = !names.length
       ? 'fp_scalar(0.0)'
@@ -314,13 +341,13 @@ function reduction(
           break;
         case 'rss':
           lines.push(
-            `${name}=fp_magnitude(FpValue(vec2<f32>(${name}.components.x,${operand}.components.x),${name}.valid&${operand}.valid));`,
+            `${name}=fp_magnitude(FpValue(vec2<f32>(${name}.components.x,${operand}.components.x),${name}.valid&${operand}.valid,max(${name}.margin,${operand}.margin)));`,
           );
           break;
         case 'min':
         case 'max':
           lines.push(
-            `${name}=FpValue(vec2<f32>(${method}(${name}.components.x,${operand}.components.x),0.0),${name}.valid&${operand}.valid);`,
+            `${name}=FpValue(vec2<f32>(${method}(${name}.components.x,${operand}.components.x),0.0),${name}.valid&${operand}.valid,max(${name}.margin,${operand}.margin));`,
           );
           break;
       }
@@ -330,12 +357,46 @@ function reduction(
   return lines;
 }
 
+/**
+ * WGSL for a native leaf's phase turn per world unit and the part of its raw value that swings around its local
+ * mean, at local position `p`; undefined for formulas that do not oscillate. Wave numbers are those of
+ * native-influence.wgsl; the frame helpers are in `artCode`.
+ */
+export function nativeWaveSwing(
+  formula: NativeInfluenceId | undefined,
+  base: number,
+  p: string,
+): Readonly<{ turn: string; swing: string }> | undefined {
+  const frame = base + 5;
+  switch (formula) {
+    case 'wave':
+    case 'reverseWave':
+    case 'verticalWave':
+    case 'radialWave':
+      return {
+        turn:
+          formula === 'radialWave'
+            ? `6.0*fp_radial_turn(${p},${frame}u)`
+            : `6.0*length(fp_frame_row(${formula === 'verticalWave' ? frame + 3 : frame}u))`,
+        swing: `0.5*ni_sin(ni_${formula}_phase(${p},fp_f(${base + 4}u)))`,
+      };
+    case 'ripple':
+      return {
+        turn: `8.0*fp_radial_turn(${p},${frame}u)`,
+        swing: `0.5*exp(-dot(${p},${p})/2.0)*ni_cos(8.0*length(${p}))`,
+      };
+  }
+  return undefined;
+}
+
+/** `fadeWaves`: each oscillating leaf keeps only the swing one art sample resolves (art_resolved, field-art.wgsl). */
 function emitInstructions(
   instructions: readonly FieldProgramInstruction[],
   needed: ReadonlySet<number>,
   bases: readonly number[],
   phases: readonly (readonly number[])[],
   inputBases: ReadonlyMap<number, number>,
+  fadeWaves = false,
 ): string[] {
   const lines: string[] = [];
   instructions.forEach((instruction, i) => {
@@ -350,10 +411,16 @@ function emitInstructions(
         break;
       case 'native-scalar': {
         const clock = nativeWrappedClockInfluenceIds.some((id) => id === instruction.formula) ? b + 4 : b + 3;
+        // The leaf is gain*(raw+offset), so removing gain times the faded swing leaves its local mean; a
+        // resolved swing subtracts exactly zero.
+        const wave = fadeWaves ? nativeWaveSwing(instruction.formula, b, `p${i}.components`) : undefined,
+          fade = wave
+            ? ` ${name}.components.x-=(1.0-art_resolved(${wave.turn}))*fp_f(${b}u)*${wave.swing};`
+            : '';
         lines.push(
           `let p${i}=fp_affine(world,${b + 5}u);`,
           `var ${name}=p${i};`,
-          `if(p${i}.valid!=0u) { ${name}=fp_modify(fp_scalar(ni_${instruction.formula}(p${i}.components,fp_f(${clock}u),fp_f(${b + 2}u))),fp_f(${b}u),fp_f(${b + 1}u)); }`,
+          `if(p${i}.valid!=0u) { ${name}=fp_modify(fp_scalar(ni_${instruction.formula}(p${i}.components,fp_f(${clock}u),fp_f(${b + 2}u))),fp_f(${b}u),fp_f(${b + 1}u));${fade} }`,
         );
         break;
       }
@@ -375,6 +442,16 @@ function emitInstructions(
       case 'complex':
         lines.push(`let ${name}=fp_complex(world,${b}u);`);
         break;
+      case 'grid-sample': {
+        // The mask applies after reconstruction: margin = input − level, positive inside a wall.
+        const mask = instruction.operands[0];
+        lines.push(
+          mask
+            ? `var ${name}=fp_grid(world,${b}u); if(v${mask.instruction}.valid!=0u) { ${name}=fp_masked(${name},v${mask.instruction}.components.x-fp_f(${b + 10}u)); }`
+            : `let ${name}=fp_grid(world,${b}u);`,
+        );
+        break;
+      }
       case 'scalar-reducer':
       case 'coherent-amplitude-reducer':
       case 'incoherent-density-reducer':
@@ -442,6 +519,38 @@ fn fp_complex(world:vec2<f32>,base:u32)->FpValue {
 }
 `;
 
+// Declared only where a program samples a grid, so readers without the `gridOutputs` binding still compile.
+const gridSampleWgsl = /* wgsl */ `
+fn fp_grid_at(base:u32,p:vec2<i32>)->f32 {
+  let n=vec2<i32>(i32(fp_u(base+1u)),i32(fp_u(base+2u)));
+  var q=(p%n+n)%n;
+  // Reflect mirrors about the face half a cell past the end nodes, as the solver's edges do (grid-common.wgsl).
+  if(fp_u(base+3u)==0u) { q=select(select(p,2*n-1-p,p>=n),-1-p,p<vec2<i32>(0)); }
+  return bitcast<f32>(gridOutputs.data[fp_u(base)+u32(q.y*n.x+q.x)]);
+}
+// Catmull-Rom weights of the taps at -1, 0, 1 and 2 cells, for a position t past the second.
+fn fp_cubic(t:f32)->vec4<f32> {
+  return vec4<f32>(t*(-0.5+t*(1.0-0.5*t)),1.0+t*t*(-2.5+1.5*t),t*(0.5+t*(2.0-1.5*t)),t*t*(-0.5+0.5*t));
+}
+fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
+  let cell=fp_affine(world,base+4u).components;
+  let n=vec2<f32>(f32(fp_u(base+1u)),f32(fp_u(base+2u)));
+  // The extent reaches half a cell past the end nodes; outside it the grid has no value.
+  if(any(cell<vec2<f32>(-0.5))||any(cell>n-vec2<f32>(0.5))) { return fp_unavailable(); }
+  let corner=floor(cell); let i=vec2<i32>(corner);
+  let wx=fp_cubic(cell.x-corner.x); let wy=fp_cubic(cell.y-corner.y);
+  var value=0.0;
+  for(var y=0;y<4;y++) {
+    var row=0.0;
+    for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,i+vec2<i32>(x-1,y-1)); }
+    value+=wy[y]*row;
+  }
+  return fp_scalar(value);
+}
+`;
+const samplesGrids = (instructions: readonly FieldProgramInstruction[], needed: ReadonlySet<number>) =>
+  instructions.some((instruction, index) => needed.has(index) && instruction.kind === 'grid-sample');
+
 function prepareFieldEmission(prepared: PreparedFieldProgram) {
   const { program } = prepared;
   const words = parameterWords(),
@@ -451,7 +560,10 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
   const jobClosures = program.jobs.map((job) =>
     instructionClosure(program.instructions, [...job.closure, program.roots[job.nativeRoot].instruction]),
   );
-  const allNeeded = new Set(jobClosures.flatMap((closure) => [...closure]));
+  const allNeeded = new Set([
+    ...jobClosures.flatMap((closure) => [...closure]),
+    ...program.bound.flatMap((entry) => entry.closure),
+  ]);
   const descriptors = new Map<number, FieldNumericDescriptor>();
   for (const descriptor of prepared.descriptors) {
     if (
@@ -521,6 +633,15 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
     inputBytes = Math.max(inputBytes, end * 4);
     inputBases.set(key, base);
   }
+  let gridBytes = 4;
+  for (const descriptor of descriptors.values()) {
+    if (descriptor.kind === 'grid-sample') {
+      gridBytes = Math.max(
+        gridBytes,
+        (descriptor.wordOffset + descriptor.nodes[0] * descriptor.nodes[1]) * 4,
+      );
+    }
+  }
   const jobBases = program.jobs.map((job) => {
     const root = program.roots[job.nativeRoot];
     const base = words.length;
@@ -545,6 +666,8 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
     phases,
     inputBases,
     inputBytes,
+    gridBytes,
+    allNeeded,
     jobBases,
   };
 }
@@ -561,6 +684,8 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
     phases,
     inputBases,
     inputBytes,
+    gridBytes,
+    allNeeded,
     jobBases,
   } = prepareFieldEmission(prepared);
   const functions: string[] = [],
@@ -583,13 +708,15 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
       let world=fp_pair(vec2<f32>(node)*fp_f(${base + 7}u));
       var value=world;
       if(world.valid!=0u) { value=fp_root${root.instruction}(world.components); }
-      fieldOutputs[fp_u(${base + 3}u)+sample]=FieldProgramSample(value.components,value.valid*${FIELD_GPU_SAMPLE_ABI.nativeValid}u,${kind}u);
+      // A masked node (a grid's walls) is no value to the lattice's readers: contours, Auto and probes.
+      fieldOutputs[fp_u(${base + 3}u)+sample]=FieldProgramSample(value.components,select(0u,value.valid,value.margin<=0.0)*${FIELD_GPU_SAMPLE_ABI.nativeValid}u,${kind}u);
       return;
     }`);
   });
-  const code = `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${fieldProgramSampleWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n@group(0) @binding(0) var<storage,read> fieldParams: FpWords;
+  const code = `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${fieldProgramSampleWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n${samplesGrids(program.instructions, allNeeded) ? gridSampleWgsl : ''}\n@group(0) @binding(0) var<storage,read> fieldParams: FpWords;
 @group(0) @binding(1) var<storage,read> fieldInputs: FpWords;
-@group(0) @binding(2) var<storage,read_write> fieldOutputs: array<FieldProgramSample>;\n${functions.join('\n')}
+@group(0) @binding(2) var<storage,read_write> fieldOutputs: array<FieldProgramSample>;
+@group(0) @binding(3) var<storage,read> gridOutputs: FpWords;\n${functions.join('\n')}
 @compute @workgroup_size(${FIELD_WGSL_ABI.workgroupSize},1,1) fn main(@builtin(global_invocation_id) invocation:vec3<u32>,@builtin(num_workgroups) workgroups:vec3<u32>) {
   let count=fp_u(0u);
   let requiredGroups=(count/${FIELD_WGSL_ABI.workgroupSize}u)+select(0u,1u,count%${FIELD_WGSL_ABI.workgroupSize}u!=0u);
@@ -600,14 +727,32 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
   if(index>=count) { return; }
   ${branches.join('\n')}
 }`;
+  const bound = new Map(
+    program.bound.map((entry) => {
+      const lines = emitInstructions(
+        program.instructions,
+        instructionClosure(program.instructions, [entry.instruction]),
+        bases,
+        phases,
+        inputBases,
+      );
+      return [
+        entry.object,
+        `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
+fn fp_bound(world:vec2<f32>)->FpValue {\n${lines.join('\n')}\nreturn v${entry.instruction};\n}`,
+      ] as const;
+    }),
+  );
   return {
     code,
     topologyKey: code,
+    bound,
     params: words,
     sampleCount: count,
     invocationCount,
     outputBufferByteLength: count * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
     inputBufferByteLength: inputBytes,
+    gridOutputBufferByteLength: gridBytes,
     workgroupCount: Math.ceil(invocationCount / FIELD_WGSL_ABI.workgroupSize),
     dispatchWorkgroups: fieldDispatchWorkgroups(invocationCount),
     roots: program.roots,
@@ -649,14 +794,24 @@ export type FieldDisplayWavePhaseDiagnostics = Readonly<{
 }>;
 
 export type FieldDisplayWgslPreparation = Readonly<{
-  /** Library only, fp_display and value-only fp_art: caller declares read-only fieldParams/fieldInputs as FpWords at its own bindings. */
+  /**
+   * Library only, fp_display and value-only fp_art: caller declares read-only fieldParams/fieldInputs as FpWords at
+   * its own bindings, and gridOutputs too where `gridOutputBufferByteLength` exceeds 4.
+   */
   code: string;
+  /**
+   * Appended after `code` in art pipelines only, which define `art_resolved` (field-art.wgsl): the wave frame
+   * helpers, `fp_art_filtered(world)` (fp_art with every oscillating leaf faded to what one art sample resolves,
+   * docs/architecture.md#moire) and `fp_artFilters`, false when no leaf oscillates and fp_art_filtered is fp_art.
+   */
+  artCode: string;
   topologyKey: string;
   functionName: 'fp_display';
   resultType: 'FpDisplayResult';
   /** Each access returns a fresh copy of the exact compute parameter snapshot. */
   params: Uint32Array<ArrayBuffer>;
   inputBufferByteLength: number;
+  gridOutputBufferByteLength: number;
   rootIndex: number;
   jobIndex: number;
   root: PreparedFieldProgram['program']['roots'][number];
@@ -665,7 +820,87 @@ export type FieldDisplayWgslPreparation = Readonly<{
   residentInputs: PreparedFieldProgram['residentInputs'];
   scalarDiagnostics?: FieldDisplayScalarDiagnostics;
   wavePhaseDiagnostics?: FieldDisplayWavePhaseDiagnostics;
+  contributions: FieldDisplayContributions;
 }>;
+
+/** The root's split into per-source terms at one point (docs/architecture.md#contributions). */
+export type FieldDisplayContributions = Readonly<{
+  /**
+   * Defines `fp_contributions(world)` (root value plus one term per object, in order) and
+   * `fp_contributionCount`; appended after `code` in query pipelines only, so no pixel shader compiles it.
+   * Empty when `objects` is.
+   */
+  code: string;
+  /** True: the terms plus what groups add as constants make the value. False: own values under a max/min/product/rss root. */
+  additive: boolean;
+  /** The root's method when it is a scalar group. */
+  method: CombineMethod | null;
+  /** Empty: this root has no split. */
+  objects: readonly string[];
+}>;
+
+const linearMethods: readonly CombineMethod[] = ['sum', 'mean', 'subtract'];
+
+/**
+ * Linear roots descend through sum, mean and subtract groups, each term weighted by every ancestor's gain and
+ * coefficient; any other operand is one term. Other scalar-group roots descend through every group and report
+ * each operand's own value. Gains come from the parameter words, so value edits need no new code.
+ */
+function prepareContributions(
+  instructions: readonly FieldProgramInstruction[],
+  rootInstruction: number,
+  bases: readonly number[],
+  evaluation: readonly string[],
+): FieldDisplayContributions {
+  const root = instructions[rootInstruction],
+    objects: string[] = [],
+    terms: string[] = [];
+  let method: CombineMethod | null = null,
+    additive = true;
+  if (root.kind === 'native-scalar' || root.kind === 'resident-input') {
+    objects.push(root.id);
+    terms.push(`v${rootInstruction}`);
+  } else if (root.kind === 'scalar-reducer') {
+    method = root.method;
+    additive = linearMethods.includes(root.method);
+    const walk = (index: number, weights: readonly string[]): void => {
+      const group = instructions[index] as Extract<FieldProgramInstruction, { kind: 'scalar-reducer' }>;
+      group.operands.forEach((operand, i) => {
+        const child = instructions[operand.instruction];
+        if (child.kind === 'typed-zero') {
+          return;
+        }
+        const coefficient =
+          group.method === 'mean'
+            ? `1.0/${group.operands.length}.0`
+            : group.method === 'subtract' && i > 0
+              ? '-1.0'
+              : '1.0';
+        const inner = additive ? [`${coefficient}*fp_f(${bases[index]}u)`, ...weights] : weights;
+        if (child.kind === 'scalar-reducer' && (!additive || linearMethods.includes(child.method))) {
+          walk(operand.instruction, inner);
+          return;
+        }
+        objects.push(child.id);
+        terms.push(inner.reduce((term, weight) => `fp_modify(${term},${weight},0.0)`, `o${index}_${i}`));
+      });
+    };
+    walk(rootInstruction, []);
+  }
+  if (!objects.length) {
+    return Object.freeze({ code: '', additive, method, objects: Object.freeze([]) });
+  }
+  const code = `const fp_contributionCount=${objects.length}u;
+struct FpContributions { value:FpValue, terms:array<FpValue,${objects.length}>, }
+fn fp_contributions(world:vec2<f32>)->FpContributions {
+  var result:FpContributions;
+${evaluation.join('\n')}
+${terms.map((term, slot) => `result.terms[${slot}u]=${term};`).join('\n')}
+  result.value=v${rootInstruction};
+  return result;
+}`;
+  return Object.freeze({ code, additive, method, objects: Object.freeze(objects) });
+}
 
 /** World-position scalar evaluation. No output buffers, status atomics, entry point or GPU ownership. */
 export function prepareFieldDisplayWgsl(
@@ -678,7 +913,7 @@ export function prepareFieldDisplayWgsl(
     throw Error('Invalid display root index');
   }
   const emission = prepareFieldEmission(prepared);
-  const { program, words, bases, phases, inputBases, inputBytes } = emission;
+  const { program, words, bases, phases, inputBases, inputBytes, gridBytes } = emission;
   const root = program.roots[rootIndex];
   const jobIndex = program.jobs.findIndex((job) => job.nativeRoot === rootIndex);
   const needed = instructionClosure(program.instructions, [root.instruction]);
@@ -761,6 +996,24 @@ export function prepareFieldDisplayWgsl(
     });
   }
   const evaluation = emitInstructions(program.instructions, needed, bases, phases, inputBases);
+  const oscillates = program.instructions.some(
+    (instruction, index) =>
+      needed.has(index) &&
+      instruction.kind === 'native-scalar' &&
+      nativeWaveSwing(instruction.formula, 0, 'p') !== undefined,
+  );
+  // A leaf's local p is affine in world (fp_affine at base+5), so its turn per world unit is exact at any zoom.
+  const artCode = `fn fp_frame_row(base:u32)->vec2<f32> { return vec2<f32>(fp_f(base),fp_f(base+1u)); }
+fn fp_radial_turn(p:vec2<f32>,base:u32)->f32 {
+  let r=length(p);
+  if(r==0.0) { return max(length(fp_frame_row(base)),length(fp_frame_row(base+3u))); }
+  return length(p.x/r*fp_frame_row(base)+p.y/r*fp_frame_row(base+3u));
+}
+const fp_artFilters=${oscillates};
+fn fp_art_filtered(world:vec2<f32>)->FpValue {
+${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true).join('\n') : ''}
+  return ${oscillates ? `v${root.instruction}` : 'fp_art(world)'};
+}`;
   const lines = [...evaluation];
   leaves.forEach((leaf, slot) => {
     const position = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.components` : 'vec2<f32>(0.0)',
@@ -785,6 +1038,7 @@ export function prepareFieldDisplayWgsl(
     ];
   });
   const code = `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
+${samplesGrids(program.instructions, needed) ? gridSampleWgsl : ''}
 struct FpDisplayLeaf { value:FpValue, nativePosition:vec2<f32>, nativePositionValid:u32, }
 struct FpDisplayResult { value:FpValue, leaves:array<FpDisplayLeaf,${Math.max(1, leaves.length)}>, }
 fn fp_display(world:vec2<f32>)->FpDisplayResult {
@@ -802,6 +1056,7 @@ ${swirl.join('\n')}
 }`;
   return Object.freeze({
     code,
+    artCode,
     topologyKey: code,
     functionName: 'fp_display' as const,
     resultType: 'FpDisplayResult' as const,
@@ -809,10 +1064,12 @@ ${swirl.join('\n')}
       return words.slice();
     },
     inputBufferByteLength: inputBytes,
+    gridOutputBufferByteLength: gridBytes,
     rootIndex,
     jobIndex,
     ...(scalarDiagnostics ? { scalarDiagnostics } : {}),
     ...(wavePhaseDiagnostics ? { wavePhaseDiagnostics } : {}),
+    contributions: prepareContributions(program.instructions, root.instruction, bases, evaluation),
     root: Object.freeze({
       ...root,
       lattice: Object.freeze({ ...root.lattice }),

@@ -75,11 +75,12 @@ test('a Flow scene presents ribbons across the window at zoom 0.25, 1 and 32, an
     await session.ready;
     const source = createFlowVortexScene(71),
       living = source.workspace.modes.living,
-      primary = living.primary;
+      view = living.views[0],
+      primary = view.binding;
     if (primary.kind !== 'velocity') {
       throw Error('Flow vortex fixture must use a velocity binding');
     }
-    expect(living.look.particles).toBe(true);
+    expect(view.look.particles).toBe(true);
     const at = (zoom: number, particles: boolean) => ({
       ...source.workspace,
       camera: { ...source.workspace.camera, zoom },
@@ -87,8 +88,13 @@ test('a Flow scene presents ribbons across the window at zoom 0.25, 1 and 32, an
         ...source.workspace.modes,
         living: {
           ...living,
-          look: { ...living.look, particles, bloom: false },
-          primary: { ...primary, appearance: { ...primary.appearance, arrows: false } },
+          views: [
+            {
+              ...view,
+              look: { ...view.look, particles, bloom: false },
+              binding: { ...primary, appearance: { ...primary.appearance, arrows: false } },
+            },
+          ],
         },
       },
     });
@@ -150,19 +156,25 @@ test('a Flow velocity output draws under Topographic or Slope flags instead of k
   try {
     await session.ready;
     const source = createFlowVortexScene(71),
-      living = source.workspace.modes.living;
+      living = source.workspace.modes.living,
+      view = living.views[0];
     const workspace = {
       ...source.workspace,
       modes: {
         ...source.workspace.modes,
         living: {
           ...living,
-          look: {
-            ...living.look,
-            levels: true,
-            gradient: true,
-            overlays: { ...living.look.overlays, contour: true, points: true },
-          },
+          views: [
+            {
+              ...view,
+              look: {
+                ...view.look,
+                levels: true,
+                gradient: true,
+                overlays: { ...view.look.overlays, contour: true, points: true },
+              },
+            },
+          ],
         },
       },
     };

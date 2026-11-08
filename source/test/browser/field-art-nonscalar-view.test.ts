@@ -223,7 +223,7 @@ test('vector direction takes its hue and weight from the CPU velocity, across th
   const draw = await setup(
     recipe.document,
     recipe.workspace.experiments,
-    recipe.workspace.modes.living.primary.output,
+    recipe.workspace.modes.living.views[0].binding.output,
   );
   const size = 201;
   const colorBounds = { min: 0, max: 1 };
@@ -287,7 +287,7 @@ const density = (u: number, v: number) => orbital(u, v).re ** 2 + orbital(u, v).
 
 test('complex phase and density color from the CPU amplitude, and the density line follows it', async () => {
   const recipe = initialMainRecipe('orbital-superposition', 17);
-  const output = recipe.workspace.modes.living.primary.output;
+  const output = recipe.workspace.modes.living.views[0].binding.output;
   const draw = await setup(recipe.document, recipe.workspace.experiments, output);
   const size = 201;
   const densityTop = 1e-3;

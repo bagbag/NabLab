@@ -323,6 +323,7 @@ async function marchingSquaresSetup() {
       bounds: { min: 0, max: 1 },
     },
     {
+      channel: 'living/0/scalar',
       generation: { session: 1, document: 1, update: 0 },
       time: 0,
       output: { object: 'scalar', kind: 'scalar', output: 'value' },

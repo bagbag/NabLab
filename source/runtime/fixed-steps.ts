@@ -9,3 +9,8 @@ export const fixedStepsPerSecond = 60;
 export function takeFixedSteps(owed: number): number {
   return Math.floor(owed + 0.05);
 }
+
+/** How far into the next step the remainder `takeFixedSteps` leaves is, 0 to 1: drawing blends the last two steps by it. */
+export function stepFraction(owed: number): number {
+  return Math.min(1, Math.max(0, owed));
+}

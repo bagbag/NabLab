@@ -5,7 +5,15 @@ import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-fie
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFlowVortexScene } from '../model/field-scenes';
-import { defaultMainWorkspace, withLookSettings } from '../model/field-workspace';
+import {
+  defaultMainWorkspace,
+  defaultScalarPolicy,
+  withAddedView,
+  withSelectedOutput,
+  withViewLook,
+  withViewPolicy,
+  type MainWorkspace,
+} from '../model/field-workspace';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
 import { createScene } from '../scenes';
@@ -115,7 +123,7 @@ test('version dispatch preserves the existing v1 decoder and rejects unsupported
   for (const version of [0, 3, '2']) {
     expect(() => decodeExplorerRecipe(JSON.stringify({ ...wire, version }))).toThrow();
   }
-  wire.workspace.modes.living.primary.output.object = '$paint';
+  wire.workspace.modes.living.views[0].binding.output.object = '$paint';
   expect(() => decodeFieldRecipe(JSON.stringify(wire))).toThrow(/outside/);
   expect(() => decodeFieldRecipe('{')).toThrow();
 });
@@ -131,11 +139,38 @@ test('a recipe saved with the retired legacy-value unit loads as dimensionless',
   expect(decodeExplorerRecipe(saved).kind).toBe('field-v2');
 });
 
+type Raw = Record<string, any>;
+/** The workspace as saved before views (fx-3ti): primary/comparison, one Look per mode, global policies and grid. */
+function savedBeforeViews(document: FieldDocument, workspace: MainWorkspace): Raw {
+  const wire = JSON.parse(encodeFieldRecipe(document, workspace)),
+    saved = wire.workspace;
+  const unbound = ({ policy: _policy, ...binding }: Raw) => binding;
+  saved.scalarPolicies = [];
+  for (const mode of Object.values(saved.modes) as Raw[]) {
+    const [a, b] = mode.views as Raw[];
+    for (const view of mode.views as Raw[]) {
+      if (view.binding.kind === 'scalar') {
+        saved.scalarPolicies.push({ output: view.binding.output, ...view.binding.policy });
+      }
+    }
+    mode.primary = unbound(a.binding);
+    mode.comparison = b ? unbound(b.binding) : null;
+    mode.look = a.look;
+    mode.lookId = a.lookId;
+    mode.inspectedCell = mode.inspectedCell && {
+      output: mode.views.find((view: Raw) => view.id === mode.inspectedCell.view).binding.output,
+      cell: mode.inspectedCell.cell,
+    };
+    saved.preferredAnalysisSamples = a.samples;
+    delete mode.views;
+  }
+  return wire;
+}
+
 test('a recipe saved before Auto remembered loads its averaging as attack, with hold and memory defaulted', () => {
   const { document, workspace } = fixture();
-  const wire = JSON.parse(encodeFieldRecipe(document, workspace));
+  const wire = savedBeforeViews(document, workspace);
   expect(wire.workspace.scalarPolicies.length).toBeGreaterThan(0);
-  expect(wire.workspace.scalarPolicies[0]).not.toHaveProperty('averagingSeconds');
   for (const policy of wire.workspace.scalarPolicies) {
     policy.averagingSeconds = 0.75;
     delete policy.attackSeconds;
@@ -143,11 +178,58 @@ test('a recipe saved before Auto remembered loads its averaging as attack, with 
     delete policy.memorySeconds;
   }
   const decoded = decodeFieldRecipe(JSON.stringify(wire));
-  for (const policy of decoded.workspace.scalarPolicies) {
-    expect(policy).toMatchObject({ attackSeconds: 0.75, holdSeconds: 3, memorySeconds: 10 });
-    expect(policy).not.toHaveProperty('averagingSeconds');
+  for (const mode of [decoded.workspace.modes.painted, decoded.workspace.modes.living]) {
+    const binding = mode.views[0].binding;
+    expect(binding.kind === 'scalar' && binding.policy).toMatchObject({
+      attackSeconds: 0.75,
+      holdSeconds: 3,
+      memorySeconds: 10,
+    });
+    expect(binding.kind === 'scalar' && binding.policy).not.toHaveProperty('averagingSeconds');
   }
   expect(decodeExplorerRecipe(JSON.stringify(wire)).kind).toBe('field-v2');
+});
+
+test('a recipe saved before views opens with A and B, each with its own policy, Look and grid settings', () => {
+  const { document, workspace } = fixture();
+  const living = workspace.modes.living.views[0],
+    output = living.binding.output;
+  const live = document.root.children[1] as FieldGroupDefinition,
+    scene = live.children[0] as FieldGroupDefinition;
+  const other = { ...output, object: scene.children[0].id } as typeof output;
+  const added = withAddedView(
+    withViewPolicy(workspace, [0], (view) => ({ ...view.binding.policy, threshold: 0.9 })),
+    0,
+  )!;
+  const wire = savedBeforeViews(document, withSelectedOutput(added.workspace, [added.id], other));
+  const saved = wire.workspace;
+  // An unshown output's policy is dropped; B's shading becomes its own Look.
+  saved.scalarPolicies.push({ ...defaultScalarPolicy(), output: { ...output, object: 'gone' } });
+  saved.modes.living.comparison.shadingOverride = 'mix';
+  Object.assign(saved, { fixedGrid: true, xray: true, preferredAnalysisSamples: 96 });
+  saved.modes.living.inspectedCell = { output: other, cell: [2, 3] };
+  saved.probes = {
+    point: { output: other, position: [0.25, 0.5] },
+    line: { output: { ...output, object: 'gone' }, start: [0, 0], end: [1, 1] },
+    recording: true,
+  };
+  const decoded = decodeFieldRecipe(JSON.stringify(wire)).workspace;
+  const [a, b] = decoded.modes.living.views;
+  expect(decoded.modes.living.views).toHaveLength(2);
+  expect(a).toMatchObject({ id: 0, lookId: living.lookId, samples: 96, fixedGrid: true, xray: true });
+  expect(a.binding).toMatchObject({ output, policy: { threshold: 0.9 } });
+  expect(b).toMatchObject({ id: 1, lookId: 'custom', look: { shading: 'mix' }, samples: 96, xray: true });
+  expect(b.binding).toMatchObject({
+    output: other,
+    contourMode: 'marching-squares',
+    policy: defaultScalarPolicy(),
+  });
+  expect(decoded.modes.painted.views[0]).toMatchObject({ xray: true, fixedGrid: true });
+  expect(decoded.modes.living.inspectedCell).toEqual({ view: 1, cell: [2, 3] });
+  expect(decoded.probes).toEqual({ point: { view: 1, position: [0.25, 0.5] }, line: null, recording: true });
+  for (const key of ['scalarPolicies', 'preferredAnalysisSamples', 'fixedGrid', 'xray']) {
+    expect(decoded).not.toHaveProperty(key);
+  }
 });
 
 test('a recipe saved with dot tracer settings opens with them dropped', () => {
@@ -165,7 +247,7 @@ test('a recipe saved with dot tracer settings opens with them dropped', () => {
   expect(flows).toHaveLength(1);
   // As saved before ribbons replaced dot tracers (fx-pcu.1).
   flows[0].tracers = { tracerCount: 256, seed: 17, lifetime: 8, boundary: 'wrap', substeps: 8 };
-  Object.assign(wire.workspace.modes.living.primary.appearance, {
+  Object.assign(wire.workspace.modes.living.views[0].binding.appearance, {
     tracers: true,
     tracerColor: '#e5eaff',
     tracerRadiusCss: 1.5,
@@ -184,8 +266,8 @@ test('a recipe naming a removed preset loads as a Custom look with its settings 
     bloomLine: 22,
     bloomTint: '#ff00aa',
   };
-  const saved = encodeFieldRecipe(document, withLookSettings(workspace, 'living', look, 'art-neon'));
-  const loaded = decodeFieldRecipe(saved).workspace.modes.living;
+  const saved = encodeFieldRecipe(document, withViewLook(workspace, [0], look, 'art-neon'));
+  const loaded = decodeFieldRecipe(saved).workspace.modes.living.views[0];
   expect(lookPresets.some((preset) => preset.id === loaded.lookId)).toBe(false);
   expect(loaded.lookId).toBe('art-neon');
   expect(loaded.look).toMatchObject({ bloom: true, bloomLine: 22, bloomTint: '#ff00aa' });

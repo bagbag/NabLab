@@ -9,9 +9,20 @@ import type {
   FieldObjectDefinition,
   ScalarFieldObject,
 } from './field-document.ts';
-import { fieldOutputUnits, validateFieldDocument } from './field-document.ts';
+import {
+  fieldOutputUnits,
+  nativeSelection,
+  validateFieldDocument,
+  validateGridBindings,
+} from './field-document.ts';
 import type { FieldSelection } from './field-output.ts';
 import { validateFlowDefinition } from './flow-field.ts';
+import {
+  copyGridDefinition,
+  sameGridDefinition,
+  validateGridDefinition,
+  type GridDefinition,
+} from './grid-field.ts';
 import { validateScalarAggregate, validateScalarProducer, type ScalarProducer } from './scalar-document.ts';
 import { validateSpatialObjectBase, type SpatialTransformPatch } from './spatial-document.ts';
 
@@ -45,6 +56,7 @@ export type FieldEditOperation =
   | Readonly<{ kind: 'patch-scalar-aggregate'; target: string; patch: ScalarAggregatePatch }>
   | Readonly<{ kind: 'replace-vector-producer'; target: string; producer: VectorVelocityDefinition }>
   | Readonly<{ kind: 'replace-complex-producer'; target: string; producer: ComplexProducer }>
+  | Readonly<{ kind: 'replace-grid'; target: string; grid: GridDefinition }>
   | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>;
 
 export type AcceptedPaintChange = Readonly<{
@@ -273,28 +285,6 @@ function replaceTreeNode(
   return children.some((child, index) => child !== root.children[index]) ? { ...root, children } : root;
 }
 
-function nativeSelection(node: FieldNode): FieldSelection {
-  if (node.kind === 'field') {
-    return { kind: 'scalar', output: 'value' };
-  }
-  if (node.kind === 'vector-field') {
-    return { kind: 'vector', output: 'velocity', meaning: 'velocity' };
-  }
-  if (node.kind === 'complex-field') {
-    return { kind: 'complex', output: 'amplitude' };
-  }
-  if (node.aggregate?.kind === 'scalar') {
-    return { kind: 'scalar', output: 'value' };
-  }
-  if (node.aggregate?.kind === 'coherent-amplitude') {
-    return { kind: 'complex', output: 'amplitude' };
-  }
-  if (node.aggregate?.kind === 'incoherent-density') {
-    return { kind: 'scalar', output: 'density' };
-  }
-  throw Error(`Organization group '${node.id}' has no arithmetic output`);
-}
-
 function validateAggregateChildren(group: FieldGroupDefinition, index: ReadonlyMap<string, FieldNode>): void {
   const aggregate = group.aggregate;
   if (aggregate === null) {
@@ -313,7 +303,17 @@ function validateAggregateChildren(group: FieldGroupDefinition, index: ReadonlyM
   }
 }
 
-function validateInsertedSubtree(node: FieldObjectDefinition): void {
+/** Grid bindings may name objects outside the subtree; the caller checks them against the whole tree. */
+function withoutGridBindings(node: FieldObjectDefinition): FieldObjectDefinition {
+  if (node.kind === 'grid') {
+    validateGridDefinition(node.grid);
+    return { ...node, grid: { ...node.grid, inputs: {} } };
+  }
+  return node.kind === 'group' ? { ...node, children: node.children.map(withoutGridBindings) } : node;
+}
+
+function validateInsertedSubtree(inserted: FieldObjectDefinition): void {
+  const node = withoutGridBindings(inserted);
   const ids = new Set(subtreeNodes(node).map(({ id }) => id));
   const freshId = (prefix: string): string => {
     let id = prefix;
@@ -631,6 +631,20 @@ export function applyFieldEdits(
         object: structuredClone(target),
         ...(removedSelection === undefined ? {} : { childOutput: structuredClone(removedSelection) }),
       });
+      // Removing a bound object unbinds its roles, as a removed child leaves `childOutputs`; the restore follows the
+      // insert in the inverse, so Undo rebinds an object that exists again.
+      const removed = new Set(subtreeNodes(target).map(({ id }) => id));
+      for (const node of nodes.values()) {
+        if (node.kind !== 'grid') {
+          continue;
+        }
+        const inputs = Object.entries(node.grid.inputs).filter(([, input]) => !removed.has(input!.object));
+        if (inputs.length !== Object.keys(node.grid.inputs).length) {
+          inverse.push({ kind: 'replace-grid', target: node.id, grid: copyGridDefinition(node.grid) });
+          update(node.id, { ...node, grid: { ...node.grid, inputs: Object.fromEntries(inputs) } });
+          needsCompile(node.id);
+        }
+      }
       continue;
     }
 
@@ -768,6 +782,9 @@ export function applyFieldEdits(
         }
       }
 
+      if (node.kind === 'grid' && (nextFrame.size !== 1 || nextFrame.rotation !== 0)) {
+        throw Error(`Grid '${node.id}' only moves: its frame keeps size 1 and rotation 0`);
+      }
       if (nextFrame !== node.frame || nextOrbit !== node.orbit || nextWander !== node.wander) {
         const candidate = {
           ...node,
@@ -1035,6 +1052,24 @@ export function applyFieldEdits(
       continue;
     }
 
+    if (operation.kind === 'replace-grid') {
+      const node = current(operation.target);
+      if (node.kind !== 'grid') {
+        throw Error(`Object '${node.id}' is not a grid`);
+      }
+      const grid = copyGridDefinition(operation.grid);
+      if (grid.solver !== node.grid.solver) {
+        throw Error('A grid keeps its solver; a different solver is a different object');
+      }
+      if (!sameGridDefinition(node.grid, grid)) {
+        const candidate = { ...node, grid };
+        inverse.push({ kind: 'replace-grid', target: node.id, grid: copyGridDefinition(node.grid) });
+        update(node.id, candidate);
+        needsCompile(node.id);
+      }
+      continue;
+    }
+
     if (operation.kind === 'patch-painted-values') {
       const node = current(operation.target);
       if (node.kind !== 'field' || node.producer.kind !== 'painted') {
@@ -1116,6 +1151,8 @@ export function applyFieldEdits(
   if (root.kind !== 'group') {
     throw Error('Field document root must remain a group');
   }
+  // Once for the batch's end state, so its order (insert a medium after its grid, remove one) never matters.
+  validateGridBindings(indexTree(root).nodes);
   return {
     document: root === document.root ? document : { ...document, root },
     addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),

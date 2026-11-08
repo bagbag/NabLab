@@ -1,4 +1,5 @@
 import type { FieldRef } from './model/field-output.ts';
+import { defaultProbeLine, defaultProbePoint } from './model/scalar-probes.ts';
 import type { SceneDefinition } from './scenes.ts';
 export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction';
 export const lookKeys = [
@@ -15,6 +16,7 @@ export const lookKeys = [
   'levelStyle',
   'relief',
   'reliefStrength',
+  'fadeUnresolved',
   'bloom',
   'colorScale',
   'bloomLine',
@@ -38,6 +40,15 @@ export const lookKeys = [
   'ribbonColor',
   'ribbonGlow',
   'ribbonSwirl',
+  'ribbonStrength',
+  'ribbonStart',
+  'ribbonPoint',
+  'ribbonLine',
+  'offsetRings',
+  'offsetRingSpacing',
+  'offsetRingCount',
+  'offsetRingWidth',
+  'offsetRingGlow',
   'mixMode',
   'levels',
   'gradient',
@@ -145,16 +156,32 @@ export const ribbonSettings = {
   lifetime: { value: 160 / 60, min: 0.2, max: 10 },
   /** Emission the ribbons give bloom; 0 covers what they cross instead. */
   glow: { value: 0, min: 0, max: 1 },
-  /** Degrees the motion turns from the slope or velocity; 90 follows contours. */
+  /** Degrees the motion turns from the slope or velocity; 90 follows contours. Fall ignores it. */
   swirl: { min: 0, max: 90 },
+  /** Fall's acceleration per unit of world slope: the field read as a potential times this. */
+  strength: { value: 1, min: 0.01, max: 100 },
+  /** Where Point and Line start when none was placed: the probes' defaults. */
+  point: defaultProbePoint,
+  line: defaultProbeLine,
+  /** World radius around a source or the point that births start in, at zoom 1; divides by zoom like a step. */
+  spread: 0.02,
 } as const;
 /**
  * Even caps the pace at one step on screen (slopes slow toward flat ground below it); true moves by the field's
- * own size: a Flow's velocity, or a pace growing with the slope past that cap. Fall (fx-pj263) joins here.
+ * own size: a Flow's velocity, or a pace growing with the slope past that cap. Fall keeps a velocity and
+ * accelerates down the slope by the strength, so ribbons orbit wells; a Flow has no slope, so it follows truly.
  */
 export const ribbonFollows = [
   { id: 'even', name: 'Even speed' },
   { id: 'true', name: 'True speed' },
+  { id: 'fall', name: 'Fall' },
+] as const;
+/** Where births start; Sources falls back to Random in a scene without sources (fx-cik). */
+export const ribbonStarts = [
+  { id: 'random', name: 'Random' },
+  { id: 'sources', name: 'Sources' },
+  { id: 'point', name: 'Point' },
+  { id: 'line', name: 'Line' },
 ] as const;
 export const ribbonColorings = [
   { id: 'sign', name: 'Field sign' },
@@ -164,7 +191,7 @@ export const ribbonColorings = [
 /** The cool tint, which flows have no sign to leave. */
 export const ribbonColorDefault = '#d6e8ff';
 export type RibbonLook = Readonly<{
-  follow: 'even' | 'true';
+  follow: 'even' | 'true' | 'fall';
   speed: number;
   count: number;
   tail: number;
@@ -175,14 +202,22 @@ export type RibbonLook = Readonly<{
   color: string;
   glow: number;
   swirl: number;
+  strength: number;
+  /** Never sources without any: `ribbonLook` falls back to random. */
+  start: 'random' | 'sources' | 'point' | 'line';
+  point: readonly [number, number];
+  line: readonly [readonly [number, number], readonly [number, number]];
 }>;
 /** Absent settings filled in. Flows default to true speed and no swirl; slopes to even speed and the prototype's
- * 0.8 swirl, a turn of atan(0.8). */
-export function ribbonLook(look: LookSettings, output: FieldRef): RibbonLook {
-  const flow = output.kind === 'vector';
+ * 0.8 swirl, a turn of atan(0.8). Fall on a Flow follows truly. Fall runs at speed 1, so falling ribbons advance
+ * the scene's time (fx-yino); this also keeps their fade and colour unit. */
+export function ribbonLook(look: LookSettings, output: FieldRef, sourceCount = 0): RibbonLook {
+  const flow = output.kind === 'vector',
+    stored = look.ribbonFollow ?? (flow ? 'true' : 'even'),
+    follow = flow && stored === 'fall' ? 'true' : stored;
   return {
-    follow: look.ribbonFollow ?? (flow ? 'true' : 'even'),
-    speed: look.ribbonSpeed ?? ribbonSettings.speed.value,
+    follow,
+    speed: follow === 'fall' ? 1 : (look.ribbonSpeed ?? ribbonSettings.speed.value),
     count: look.ribbonCount ?? ribbonSettings.count.value,
     tail: look.ribbonTail ?? ribbonSettings.tail.value,
     width: look.ribbonWidth ?? ribbonSettings.width.value,
@@ -192,7 +227,33 @@ export function ribbonLook(look: LookSettings, output: FieldRef): RibbonLook {
     color: look.ribbonColor ?? ribbonColorDefault,
     glow: look.ribbonGlow ?? ribbonSettings.glow.value,
     swirl: look.ribbonSwirl ?? (flow ? 0 : (Math.atan(0.8) * 180) / Math.PI),
+    strength: look.ribbonStrength ?? ribbonSettings.strength.value,
+    start: look.ribbonStart === 'sources' && sourceCount === 0 ? 'random' : (look.ribbonStart ?? 'random'),
+    point: look.ribbonPoint ?? ribbonSettings.point,
+    line: look.ribbonLine ?? ribbonSettings.line,
   };
+}
+/** What an absent offset ring setting means, and the range each may take. */
+export const offsetRingSettings = {
+  /** World units between rings; a scene spans about 1. */
+  spacing: { value: 0.03, min: 0.002, max: 1 },
+  count: { value: 4, min: 1, max: 24 },
+  /** CSS pixels. */
+  width: { value: 1, min: 0.5, max: 6 },
+  /** Emission the rings give bloom. */
+  glow: { value: 0.5, min: 0, max: 1 },
+} as const;
+export type OffsetRingLook = Readonly<{ spacing: number; count: number; width: number; glow: number }>;
+/** Absent settings filled in; undefined when the Look draws no rings. */
+export function offsetRingLook(look: LookSettings): OffsetRingLook | undefined {
+  return look.offsetRings === true
+    ? {
+        spacing: look.offsetRingSpacing ?? offsetRingSettings.spacing.value,
+        count: look.offsetRingCount ?? offsetRingSettings.count.value,
+        width: look.offsetRingWidth ?? offsetRingSettings.width.value,
+        glow: look.offsetRingGlow ?? offsetRingSettings.glow.value,
+      }
+    : undefined;
 }
 /** Particles climb a scalar's slope or ride a Flow's velocity; a wrapped phase has no slope at its seam. */
 export function particlesApply(output: FieldRef): boolean {
@@ -213,6 +274,8 @@ export function copyLook(profile: LookSettings): LookSettings {
     ...Object.fromEntries(lookKeys.map((key) => [key, profile[key]])),
     cyclicIntensity: profile.cyclicIntensity ?? 'magnitude',
     overlays: { ...profile.overlays },
+    ...(profile.ribbonPoint ? { ribbonPoint: [...profile.ribbonPoint] } : {}),
+    ...(profile.ribbonLine ? { ribbonLine: [[...profile.ribbonLine[0]], [...profile.ribbonLine[1]]] } : {}),
     ...(profile.fixedColorBounds ? { fixedColorBounds: { ...profile.fixedColorBounds } } : {}),
   } as LookSettings;
 }
