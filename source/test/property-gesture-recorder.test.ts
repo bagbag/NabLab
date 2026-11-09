@@ -26,7 +26,7 @@ const source = (id: string): FieldObjectDefinition => ({
   producer: { kind: 'influence', formula: 'custom', code, softness: 0.2 },
 });
 const initial: FieldDocument = {
-  format: 'field-explorer',
+  format: 'nablab',
   version: 2,
   root: {
     ...base('root'),

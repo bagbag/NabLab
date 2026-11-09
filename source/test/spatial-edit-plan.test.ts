@@ -38,7 +38,7 @@ function groupDefinition(
 }
 function documentWithLiving(children: readonly FieldObjectDefinition[]): FieldDocument {
   return {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: groupDefinition('root', [
       scalar('painted', {

@@ -16,7 +16,7 @@ struct FieldViewIndirect { vertices: u32, instances: atomic<u32>, firstVertex: u
 @group(1) @binding(0) var<storage, read_write> viewSegmentsOut: array<vec4<f32>>;
 @group(1) @binding(1) var<storage, read_write> viewIndirect: FieldViewIndirect;
 @group(2) @binding(0) var<storage, read> viewSegments: array<vec4<f32>>;
-// Critical class of every lattice node (0 none, 1 peak, 2 pit, 3 saddle): written by field_view_classify, read by the overlay.
+// Critical class word of every lattice node (kind and packed offset, see v_critical_pack): written by field_view_classify, read by the overlay.
 @group(1) @binding(2) var<storage, read_write> viewClassesOut: array<u32>;
 @group(1) @binding(3) var<storage, read> viewClasses: array<u32>;
 
@@ -151,12 +151,42 @@ fn field_view_fullscreen(@builtin(vertex_index) id: u32) -> @builtin(position) v
 // Cell sizes in CSS pixels. Points are a fraction of the cell, between a floor and a ceiling, and fade with the lines.
 const LINES_GONE=4.0; const LINES_FULL=12.0;
 const POINT_PER_CELL=0.12; const POINT_MIN=1.2; const POINT_MAX=6.0;
-// Critical marks keep this CSS size down to cells of about 4 CSS px; a pixel reads the classes of the 3x3 nodes
-// around its nearest.
+// A pixel reads the classes of the 3x3 nodes around its nearest. A mark sits up to half a cell from its node, so
+// glyphs keep their CSS size down to cells of about 6-7 CSS px and clip below.
 const CRITICAL_REACH=7.0; const CRITICAL_RIM=1.0;
-// Peak (1), pit (2) or saddle (3) at an interior node, 0 otherwise or when it or a neighbour is invalid. A
-// neighbour equal to the node marks nothing, so flat plateaus and their rims stay clear. A peak beats all eight
-// neighbours, a pit is below all eight, a saddle's ring alternates above and below at least four times.
+// Class word: bits 0-1 the kind, bits 2-11 and 12-21 the mark's offset from its node along u and v, as
+// (offset + 0.5) * CRITICAL_STEPS rounded, so 0 stays "no mark".
+const CRITICAL_STEPS=1023.0;
+fn v_critical_pack(kind: u32, offset: vec2<f32>) -> u32 {
+  let q=vec2<u32>(round((clamp(offset,vec2<f32>(-0.5),vec2<f32>(0.5))+0.5)*CRITICAL_STEPS));
+  return kind|(q.x<<2u)|(q.y<<12u);
+}
+fn v_critical_offset(word: u32) -> vec2<f32> {
+  return vec2<f32>(f32((word>>2u)&1023u),f32((word>>12u)&1023u))/CRITICAL_STEPS-0.5;
+}
+// Whether the mark of the node at `index` is a duplicate of a same-kind 8-neighbour's: that neighbour's drawn point
+// lies within 0.75 cell and its offset is smaller (ties go to the lower node index). One feature fitted from two
+// nodes draws once; a mark is never dropped for a distinct feature, which lies further away.
+fn v_critical_duplicate(index: vec2<u32>, word: u32) -> bool {
+  let own=v_critical_offset(word);
+  let ownSize=length(own);
+  for(var oy=-1;oy<=1;oy++) { for(var ox=-1;ox<=1;ox++) {
+    let other=vec2<i32>(index)+vec2<i32>(ox,oy);
+    if((ox==0 && oy==0) || other.x<0 || other.y<0 || other.x>=i32(viewNumeric.nx) || other.y>=i32(viewNumeric.ny)) { continue; }
+    let otherWord=viewClasses[u32(other.y)*viewNumeric.nx+u32(other.x)];
+    if((otherWord&3u)!=(word&3u)) { continue; }
+    let offset=v_critical_offset(otherWord);
+    if(length(offset+vec2<f32>(f32(ox),f32(oy))-own)>=0.75) { continue; }
+    let size=length(offset);
+    if(size<ownSize || (size==ownSize && (oy<0 || (oy==0 && ox<0)))) { return true; }
+  } }
+  return false;
+}
+// Peak (1), pit (2) or saddle (3) at an interior node, 0 otherwise or when it or a neighbour is invalid, packed
+// with the stationary point of the quadratic fitted to the node's 3x3 neighbourhood, clamped to half a cell per
+// axis, so the mark sits on its feature. A neighbour equal to the node marks nothing, so flat plateaus and their
+// rims stay clear. A peak beats all eight neighbours, a pit is below all eight, a saddle's ring alternates above
+// and below at least four times. A mark is never hidden for being faint; only a duplicate of a neighbour's is skipped.
 fn v_critical_class(point: vec2<u32>) -> u32 {
   if(point.x==0u || point.y==0u || point.x+1u>=viewNumeric.nx || point.y+1u>=viewNumeric.ny) { return 0u; }
   let centre=fg_lattice_projected(point.y*viewNumeric.nx+point.x,viewNumeric);
@@ -165,20 +195,32 @@ fn v_critical_class(point: vec2<u32>) -> u32 {
   var ring=array<vec2<i32>,8>(vec2<i32>(-1,-1),vec2<i32>(0,-1),vec2<i32>(1,-1),vec2<i32>(1,0),
     vec2<i32>(1,1),vec2<i32>(0,1),vec2<i32>(-1,1),vec2<i32>(-1,0));
   var above=array<bool,8>();
+  var around=array<f32,8>();
   var higher=0u; var lower=0u;
   for(var i=0u;i<8u;i++) {
     let at=vec2<u32>(vec2<i32>(point)+ring[i]);
     let sample=fg_lattice_projected(at.y*viewNumeric.nx+at.x,viewNumeric);
     if(!v_valid(sample)) { return 0u; }
+    around[i]=sample.components.x;
     above[i]=sample.components.x>value;
     if(above[i]) { higher++; } else if(sample.components.x<value) { lower++; }
   }
   if(higher+lower!=8u) { return 0u; }
-  if(higher==0u) { return 1u; }
-  if(lower==0u) { return 2u; }
-  var changes=0u;
-  for(var i=0u;i<8u;i++) { if(above[i]!=above[(i+1u)%8u]) { changes++; } }
-  return select(0u,3u,changes>=4u);
+  var kind=1u;
+  if(lower==0u) { kind=2u; }
+  else if(higher!=0u) {
+    var changes=0u;
+    for(var i=0u;i<8u;i++) { if(above[i]!=above[(i+1u)%8u]) { changes++; } }
+    if(changes<4u) { return 0u; }
+    kind=3u;
+  }
+  // Ring order: 1 up (v-1), 3 right (u+1), 5 down, 7 left; 0, 2, 4, 6 the corners.
+  let g=vec2<f32>(around[3]-around[7],around[5]-around[1])*0.5;
+  let h=vec3<f32>(around[3]-2.0*value+around[7],around[5]-2.0*value+around[1],(around[4]-around[6]-around[2]+around[0])*0.25);
+  let det=h.x*h.y-h.z*h.z;
+  var offset=vec2<f32>(0.0);
+  if(det!=0.0) { offset=-vec2<f32>(h.y*g.x-h.z*g.y,h.x*g.y-h.z*g.x)/det; }
+  return v_critical_pack(kind,offset);
 }
 @compute @workgroup_size(64)
 fn field_view_classify(@builtin(global_invocation_id) invocation: vec3<u32>) {
@@ -227,17 +269,19 @@ fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @locat
   }
   if((view.controls.z&32768u)!=0u) {
     // Peak: filled triangle, pit: outlined inverted triangle, saddle: cross; white, 1.3 CSS px strokes (as the
-    // prototype), on a dark rim of CRITICAL_RIM so they read on palettes whose top is white.
+    // prototype), on a dark rim of CRITICAL_RIM so they read on palettes whose top is white. The glyph list in
+    // app/marker-key.tsx (criticalPointLegend) mirrors these shapes: change both together.
     let edge=view.transform1.w/view.transform1.y;
     var white=0.0; var rim=0.0;
     for(var oy=-1;oy<=1;oy++) { for(var ox=-1;ox<=1;ox++) {
       let node=nearest+vec2<f32>(f32(ox),f32(oy));
       if(!v_inside(node)) { continue; }
       let at=vec2<u32>(node);
-      let kind=viewClasses[at.y*viewNumeric.nx+at.x];
+      let word=viewClasses[at.y*viewNumeric.nx+at.x];
+      let kind=word&3u;
       if(kind==0u) { continue; }
-      var p=css-v_css(v_lattice_world(node));
-      if(max(abs(p.x),abs(p.y))>CRITICAL_REACH) { continue; }
+      var p=css-v_css(v_lattice_world(node+v_critical_offset(word)));
+      if(max(abs(p.x),abs(p.y))>CRITICAL_REACH || v_critical_duplicate(at,word)) { continue; }
       var d=0.0;
       if(kind==3u) {
         d=min(v_distance(p,vec2<f32>(-4.0,-4.0),vec2<f32>(4.0,4.0)),v_distance(p,vec2<f32>(4.0,-4.0),vec2<f32>(-4.0,4.0)))-0.65;

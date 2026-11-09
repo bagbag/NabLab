@@ -10,6 +10,7 @@ import type { FieldDocument, FieldObjectDefinition } from '../../model/field-doc
 import type { ScalarFieldObject } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { gridSolverRows } from '../../model/grid-field';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
@@ -222,7 +223,8 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(markerBounds.width).toBeCloseTo(markerStageBounds.width, 2);
   expect(markerBounds.height).toBeCloseTo(markerStageBounds.height, 2);
 
-  const selectMarker = async (id: string, modifier?: 'shift' | 'ctrl' | 'meta') => {
+  // A press that travels under the drag threshold is a click; `travel` past it drags what the press selected.
+  const pressMarker = async (id: string, modifier?: 'shift' | 'ctrl' | 'meta', travel = 2) => {
     const accepted = controller.acceptedView;
     const currentRaster = viewRaster(controller);
     const transform = createViewTransform(accepted.workspace.camera, {
@@ -256,12 +258,21 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
       new PointerEvent('pointermove', {
         bubbles: true,
         pointerId: 77,
-        clientX: markerStageBounds.left + point.x + 40,
-        clientY: markerStageBounds.top + point.y + 40,
+        clientX: markerStageBounds.left + point.x + travel,
+        clientY: markerStageBounds.top + point.y + travel,
+      }),
+    );
+    host!.querySelector<HTMLElement>('[aria-label="Field canvas"]')!.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        pointerId: 77,
+        clientX: markerStageBounds.left + point.x + travel,
+        clientY: markerStageBounds.top + point.y + travel,
       }),
     );
     await applied(controller);
   };
+  const selectMarker = (id: string, modifier?: 'shift' | 'ctrl' | 'meta') => pressMarker(id, modifier);
   const unselectedMarker = planSourceMarkers(
     controller.acceptedView.document,
     {
@@ -288,11 +299,49 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
   expect(JSON.stringify(controller.acceptedView.commit!.poses)).toBe(posesBeforeMarkerClicks);
 
+  // Press and drag on an unselected marker selects it and moves it in one gesture.
+  const documentBeforeDrag = JSON.stringify(controller.document.value);
+  await pressMarker(unselectedMarker.id, undefined, 40);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([unselectedMarker.id]);
+  await expect.poll(() => JSON.stringify(controller.document.value)).not.toBe(documentBeforeDrag);
+  await selectMarker(leaf.id);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
+
+  // A click on a moving body selects it and leaves it moving.
+  const poseOf = (id: string) => JSON.stringify(controller.acceptedView.commit!.poses[id]);
+  namedButton('Play').click();
+  await expect.poll(() => controller.acceptedView.workspace.playback.playing).toBe(true);
+  const wanderer = unselectedMarker.id;
+  let lastPose = poseOf(wanderer);
+  await expect.poll(() => poseOf(wanderer)).not.toBe(lastPose);
+  await selectMarker(wanderer);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([wanderer]);
+  lastPose = poseOf(wanderer);
+  await expect.poll(() => poseOf(wanderer)).not.toBe(lastPose);
+  namedButton('Pause').click();
+  await expect.poll(() => controller.acceptedView.workspace.playback.playing).toBe(false);
+  await selectMarker(leaf.id);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
+
   sourceMarkersToggle.click();
   await expect.poll(() => controller.workspace.value.modes.living.views[0].look.overlays.markers).toBe(false);
+  // Edit keeps a faint marker layer for the grabbable objects; outside Edit the Sources layer decides.
+  await expect
+    .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
+    .toBe(2);
+  namedButton('Pan').click();
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
     .toBe(1);
+  namedButton('Edit').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+  await selectMarker(leaf.id);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
+  await expect
+    .poll(() =>
+      Array.from(host!.querySelectorAll('label')).some((l) => l.textContent?.startsWith('Shape function')),
+    )
+    .toBe(true);
 
   const shapeLabel = Array.from(host.querySelectorAll('label')).find((label) =>
     label.textContent?.startsWith('Shape function'),
@@ -1254,6 +1303,36 @@ test('a typed flow value then a slider click are two Undo steps', async () => {
   expect(strength()).toBe(1.25);
 });
 
+test('a typed flow value then a slider drag that takes no focus are two Undo steps', async () => {
+  const { controller, current, box } = await mountSelected('field-vortex', 'vector-field');
+  const strength = () => {
+    const node = current();
+    return node.kind === 'vector-field' ? node.producer.strength : null;
+  };
+  await expect.poll(() => box('Strength')).toBeTruthy();
+  const original = strength()!;
+  await userEvent.click(box('Strength')!);
+  box('Strength')!.select();
+  await userEvent.keyboard('1.25');
+  await expect.poll(strength).toBe(1.25);
+  const slider = host!.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
+  // A browser whose sliders take no focus: the press blurs the box and focus never reaches the slider.
+  slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 93, button: 0 }));
+  box('Strength')!.blur();
+  for (const value of [0.2, 0.4, 0.6]) {
+    slider.value = String(value);
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    await expect.poll(strength).toBeCloseTo(value, 5);
+  }
+  slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 93, button: 0 }));
+  await applied(controller);
+  namedButton('Undo').click();
+  await expect.poll(strength).toBe(1.25);
+  namedButton('Undo').click();
+  await expect.poll(strength).toBe(original);
+  expect(controller.canUndo).toBe(false);
+});
+
 test('a gain of 2e6 renders without blank patches or a message, Auto adapts, and Undo restores the picture', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
@@ -1961,6 +2040,60 @@ test('point and line tools create workspace probes through view coordinates and 
   await expect.poll(() => controller.workspace.value.probes.point?.position[0]).toBeCloseTo(0.23, 12);
   await applied(controller);
 
+  // Alt-click sets the threshold to the field's value at the click, unticks Auto level and moves no probe.
+  const shownPolicy = () => {
+    const workspace = controller.workspace.value,
+      binding = workspace.modes[workspace.experiments.active].views[0].binding;
+    return binding.kind === 'scalar' ? binding.policy : undefined;
+  };
+  const altClickWorld = (x: number, y: number) => {
+    const css = cssAt(x, y),
+      bounds = stage.getBoundingClientRect();
+    stage.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        pointerId: 92,
+        button: 0,
+        altKey: true,
+        clientX: bounds.left + css.x,
+        clientY: bounds.top + css.y,
+      }),
+    );
+  };
+  if (controller.workspace.value.playback.playing) {
+    namedButton('Pause').click();
+  }
+  await expect.poll(() => controller.acceptedView.workspace.playback.playing).toBe(false);
+  await applied(controller);
+  await expect.poll(() => controller.pointReading.value).not.toBeNull();
+  const probeReadingAt = async (x: number, y: number) => {
+    clickWorld(x, y);
+    await expect.poll(() => controller.workspace.value.probes.point?.position[0]).toBeCloseTo(x, 12);
+    await applied(controller);
+    await expect
+      .poll(() => controller.pointReading.value?.generation)
+      .toEqual(controller.committed.value!.generation);
+    return controller.pointReading.value!.value!;
+  };
+  // Read the values first with the probe, then Alt-click away from where the probe ends up.
+  const valueAtElsewhere = await probeReadingAt(0.6, 0.3);
+  const valueAtInspect = await probeReadingAt(0.35, 0.55);
+  clickWorld(0.23, 0.71);
+  await expect.poll(() => controller.workspace.value.probes.point?.position[0]).toBeCloseTo(0.23, 12);
+  await applied(controller);
+  altClickWorld(0.6, 0.3);
+  await expect.poll(() => shownPolicy()?.autoThreshold).toBe(false);
+  expect(shownPolicy()?.rangeMode).toBe('manual');
+  expect(shownPolicy()?.threshold).toBeCloseTo(valueAtElsewhere, 5);
+  expect(controller.workspace.value.probes.point?.position[0]).toBeCloseTo(0.23, 12);
+  expect(controller.workspace.value.probes.point?.position[1]).toBeCloseTo(0.71, 12);
+  // Inspect takes the same Alt-click.
+  namedButton('Inspect').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
+  altClickWorld(0.35, 0.55);
+  await expect.poll(() => shownPolicy()?.threshold).toBeCloseTo(valueAtInspect, 5);
+  expect(shownPolicy()?.autoThreshold).toBe(false);
+
   namedButton('Line probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('line');
   expect(controller.workspace.value.probes.line).toEqual({ view: 0, start: [0, 0.5], end: [1, 0.5] });
@@ -2102,7 +2235,7 @@ test('Remix applies one accepted scalar edit and Undo restores its source values
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await expect.poll(() => controller.canRemix).toBe(true);
+  await expect.poll(() => controller.canMutate).toBe(true);
 
   const sourceId = nodes(controller.acceptedView.document.root).find(
     (node): node is ScalarFieldObject =>
@@ -2135,8 +2268,8 @@ test('Remix applies one accepted scalar edit and Undo restores its source values
     nodes(controller.acceptedView.document.root).find((node) => node.id === paintedId),
   );
 
-  const remixButton = namedButton('Remix');
-  expect(remixButton.disabled).toBe(false);
+  const mutateButton = namedButton('Mutate');
+  expect(mutateButton.disabled).toBe(false);
   const random = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((array) => {
     if (array instanceof Uint32Array) {
       array[0] = 42;
@@ -2144,13 +2277,13 @@ test('Remix applies one accepted scalar edit and Undo restores its source values
     return array;
   });
   try {
-    remixButton.click();
+    mutateButton.click();
   } finally {
     random.mockRestore();
   }
 
-  await expect.poll(() => controller.remixStatus.value).toBe('Applied Remix · Seed 42');
-  expect(host.textContent).toContain('Applied Remix · Seed 42');
+  await expect.poll(() => controller.mutateStatus.value).toBe('Applied Mutate 30% · Seed 42');
+  expect(host.textContent).toContain('Applied Mutate 30% · Seed 42');
   await expect.poll(() => sourceGain()).not.toBe(beforeGain);
   expect(sourceOffset()).toBe(beforeOffset);
   expect(controller.acceptedView.commit?.time).toBe(beforeTime);
@@ -2172,12 +2305,50 @@ test('Remix applies one accepted scalar edit and Undo restores its source values
   fileInput.dispatchEvent(new Event('change', { bubbles: true }));
   await expect.poll(() => host!.textContent).toContain('remix-reset.json ready to open');
   await openRecipeAndAwaitReplace(controller);
-  expect(controller.remixStatus.value).toBe('');
+  expect(controller.mutateStatus.value).toBe('');
   await expect.poll(() => controller.replacementPending.value).toBe(false);
   expect(controller.acceptedView.workspace.modes.living.provenance).toEqual(
     initial.workspace.modes.living.provenance,
   );
   expect(controller.error.value).toBe('');
+});
+
+test('M mutates the selected source only, and one Undo restores it', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe();
+  initial.workspace = {
+    ...initial.workspace,
+    experiments: { ...initial.workspace.experiments, active: 'living' },
+    playback: { playing: false, speed: 1 },
+  };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  const fields = () =>
+    nodes(controller.acceptedView.document.root).filter(
+      (node): node is ScalarFieldObject =>
+        node.kind === 'field' &&
+        node.enabled &&
+        node.producer.kind === 'influence' &&
+        node.producer.formula !== 'custom' &&
+        node.gain !== 0,
+    );
+  const [target, other] = fields();
+  expect(other).toBeDefined();
+  const gains = () => new Map(fields().map((node) => [node.id, node.gain]));
+  const before = gains();
+  controller.selectObject(target.id);
+  await expect.poll(() => controller.canMutate).toBe(true);
+  await userEvent.keyboard('m');
+  await expect.poll(() => controller.mutateStatus.value).toMatch(/^Applied Mutate 30% · Seed \d+$/);
+  expect(gains().get(target.id)).not.toBe(before.get(target.id));
+  expect(gains().get(other.id)).toBe(before.get(other.id));
+  expect(controller.error.value).toBe('');
+  await userEvent.keyboard('{Control>}z{/Control}');
+  await expect.poll(() => gains().get(target.id)).toBe(before.get(target.id));
 });
 
 test('Sources Size edits a leaf, group, and mixed selection through spatial transforms', async () => {
@@ -2361,4 +2532,50 @@ test('picking Asymptotic decider in the Field panel sets the view policy and sur
   const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   const { binding } = decoded.workspace.modes.living.views[0];
   expect(binding.kind === 'scalar' && binding.policy.ambiguity).toBe('decider');
+});
+
+test("the Preview output picker lists a grid object's own solver outputs, so the fluid cylinder shows its Dye", async () => {
+  await page.viewport(1280, 900);
+  let controller!: ReturnType<typeof mountMainExplorer>['controller'];
+  const previewLabels = () =>
+    Array.from(labelSelect('Preview output').options).map((option) => option.textContent?.trim() ?? '');
+  const openGrid = async (id: string) => {
+    mounted?.dispose();
+    host?.remove();
+    host = document.createElement('div');
+    host.style.width = '100%';
+    document.body.append(host);
+    mounted = mountMainExplorer(host, initialMainRecipe(id));
+    controller = mounted.controller;
+    await controller.ready;
+    const find = () => nodes(controller.acceptedView.document.root).find((node) => node.kind === 'grid');
+    await expect.poll(find).toBeDefined();
+    const grid = find()!;
+    expect(controller.selectObject(grid.id)).toBe(true);
+    return grid;
+  };
+
+  const wave = await openGrid('grid-double-slit');
+  await expect
+    .poll(() => previewLabels().filter((name) => name.startsWith(wave.name)))
+    .toEqual(gridSolverRows.wave.outputs.map(({ label }) => `${wave.name} · ${label}`));
+
+  const fluid = await openGrid('grid-fluid-cylinder');
+  await expect
+    .poll(() => previewLabels().filter((name) => name.startsWith(fluid.name)))
+    .toEqual(gridSolverRows.fluid.outputs.map(({ label }) => `${fluid.name} · ${label}`));
+  const preview = labelSelect('Preview output');
+  const dye = Array.from(preview.options).find(
+    (option) => option.textContent?.trim() === `${fluid.name} · Dye`,
+  );
+  expect(dye).toBeDefined();
+  preview.value = dye!.value;
+  preview.dispatchEvent(new Event('change', { bubbles: true }));
+  await expect
+    .poll(() => controller.workspace.value.modes.living.views[0].binding.output)
+    .toMatchObject({ object: fluid.id, kind: 'scalar', output: 'value' });
+  await expect
+    .poll(() => controller.getDisplayControls(0)?.statistics.max ?? 0, { timeout: 15000 })
+    .toBeGreaterThan(0);
+  expect(controller.error.value).toBe('');
 });

@@ -274,6 +274,36 @@ test('the histogram shows 64 bins of the scene values and marks the threshold wh
   }
 });
 
+test('the histogram marker follows the swept level under Breathe, not the stored threshold', async () => {
+  const controller = await mount(1600);
+  const chart = () => host!.querySelector('[aria-label="Field analytics"] svg');
+  await expect.poll(() => chart()?.querySelectorAll('rect').length).toBe(64);
+  const view = controller.displayWorkspace.modes.living.views[0];
+  controller.handle({
+    kind: 'scalar-policy',
+    views: [view.id],
+    changes: { breathe: { amount: 0.9, period: 2 } },
+  });
+  controller.handle({ kind: 'playing', value: true });
+  const controls = () => controller.getDisplayControls(view.id);
+  await expect
+    .poll(() => Math.abs((controls()?.level ?? 0) - (controls()?.threshold ?? 0)) > 0.05)
+    .toBe(true);
+  controller.handle({ kind: 'playing', value: false });
+  // Settled once the marker sits where the captured level does, which is away from the centre threshold.
+  await expect
+    .poll(() => {
+      const captured = controls();
+      const { min, max } = captured!.statistics;
+      const marker = Number(chart()?.querySelector('line')?.getAttribute('data-position'));
+      return (
+        Math.abs(captured!.level - captured!.threshold) > 0.05 &&
+        Math.abs(marker - (captured!.level - min!) / (max! - min!)) < 1e-6
+      );
+    })
+    .toBe(true);
+});
+
 test('the Contributions rows of a gain-1 sum scene add up to the probe value', async () => {
   const controller = await mount(1600);
   controller.handle({ kind: 'tool', tool: 'inspect' });

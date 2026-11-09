@@ -127,7 +127,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   expect(frame.effective.size).toBe(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes);
   expect(frame.statistics.size).toBe(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes);
   const capture = await query.captureScalarFrame(frame, true);
-  expect(capture.byteLength).toBe(296);
+  expect(capture.byteLength).toBe(300);
   expect(maps).not.toHaveBeenCalled();
   expect(query.stats.readbackBytes).toBe(0);
   expect(query.stats.liveBuffers).toBe(4);
@@ -136,7 +136,7 @@ test('resident summary excludes native invalid samples, matches exact ABI and ne
   const result = await query.readCapture(capture),
     h = histogram(mixed, n);
   expect(maps).toHaveBeenCalledTimes(1);
-  expect(query.stats.readbackBytes).toBe(296);
+  expect(query.stats.readbackBytes).toBe(300);
   expect(result.revision).toBe(capturedRevision);
   expect(result.identity.generation.update).toBe(1);
   expect(result.statistics.histogram).toEqual(h.bins);
@@ -283,7 +283,7 @@ test('detached maps do not block a scalar update and map failure/disposal releas
   const { query, input } = await setup();
   let frame = await query.updateScalarFrame(input(oldValues), config(), identity());
   const capture = await query.captureScalarFrame(frame);
-  expect(capture.byteLength).toBe(40);
+  expect(capture.byteLength).toBe(44);
   const prototype = Object.getPrototypeOf(frame.effective) as GPUBuffer,
     original = prototype.mapAsync;
   let release!: () => void;
@@ -303,7 +303,7 @@ test('detached maps do not block a scalar update and map failure/disposal releas
   const old = await pending;
   expect(old.identity.generation.update).toBe(0);
   expect(query.stats.liveBuffers).toBe(3);
-  expect(query.stats.readbackBytes).toBe(40);
+  expect(query.stats.readbackBytes).toBe(44);
   await expect(query.readCapture(capture)).rejects.toThrow(/Stale/);
   maps.mockRejectedValueOnce(Error('Injected mapping failure'));
   await expect(query.readCapture(await query.captureScalarFrame(frame))).rejects.toThrow(/mapping failure/);
@@ -336,4 +336,56 @@ test('scalar frame snapshots CPU identity and config when the update starts', as
     frame,
   );
   expect(reset.identity.latticeId).toBe(2);
+});
+
+test('Breathe sweeps the level, clamps it to the range and leaves the threshold and Auto untouched', async () => {
+  const { query, input } = await setup();
+  const fixed = { autoRange: false, autoLevel: false, applyManualBounds: true, applyManualThreshold: true };
+  // Bounds -2..3: half range 2.5 around a centre of 0.5.
+  let frame = await query.updateScalarFrame(
+    input(nextValues),
+    config({ ...fixed, breatheOffset: 0 }),
+    identity(0),
+  );
+  let seen = await query.readCapture(await query.captureScalarFrame(frame));
+  expect(seen.effective.level).toBeCloseTo(0.5, 6);
+  expect(seen.effective.level).toBe(seen.effective.threshold);
+  for (const [offset, level] of [
+    [0.5, 0.5 + 0.5 * 2.5],
+    [-0.5, 0.5 - 0.5 * 2.5],
+    [1, 3],
+    [-1, -2],
+  ] as const) {
+    frame = await query.updateScalarFrame(
+      input(nextValues),
+      config({ ...fixed, breatheOffset: offset }),
+      identity(1),
+      frame,
+    );
+    seen = await query.readCapture(await query.captureScalarFrame(frame));
+    expect(seen.effective.level).toBeCloseTo(level, 5);
+    expect(seen.effective.threshold).toBeCloseTo(0.5, 6);
+  }
+  // A centre near the edge clamps the swept level.
+  frame = await query.updateScalarFrame(
+    input(nextValues),
+    config({ ...fixed, threshold: 2.5, breatheOffset: 0.9 }),
+    identity(2),
+    frame,
+  );
+  seen = await query.readCapture(await query.captureScalarFrame(frame));
+  expect(seen.effective.level).toBe(3);
+  expect(seen.effective.threshold).toBeCloseTo(2.5, 6);
+
+  // Auto's centre and range match a run without Breathe.
+  const plain = await setup(),
+    auto = await query.updateScalarFrame(input(oldValues), config({ breatheOffset: 0.8 }), identity(3)),
+    reference = await plain.query.updateScalarFrame(plain.input(oldValues), config(), identity(3));
+  const [a, b] = [
+    await query.readCapture(await query.captureScalarFrame(auto)),
+    await plain.query.readCapture(await plain.query.captureScalarFrame(reference)),
+  ];
+  expect(a.effective.threshold).toBe(b.effective.threshold);
+  expect(a.effective.bounds).toEqual(b.effective.bounds);
+  expect(a.effective.level).not.toBe(a.effective.threshold);
 });

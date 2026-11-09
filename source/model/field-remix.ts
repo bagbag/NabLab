@@ -1,3 +1,5 @@
+import { resolveCompositionMotion, type ResolvedCompositionMotion } from '../composition';
+import { defaultMotionSettings } from '../field';
 import type {
   FieldDocument,
   FieldGroupDefinition,
@@ -113,7 +115,7 @@ function projectBranch(
   }
   return {
     document: {
-      format: 'field-explorer',
+      format: 'nablab',
       version: 1,
       root,
       selectedField: { object: selected.id, kind: 'scalar', output: 'value' },
@@ -137,24 +139,66 @@ function projection(document: FieldDocument, workspace: MainWorkspace): RemixPro
   return projectBranch(branch, document.root.id, document.root.enabled);
 }
 
-/** Eligibility follows the active retained experiment; mixed-family siblings are ignored by the scalar owner. */
-export function hasRemixableFieldScalars(document: FieldDocument, workspace: MainWorkspace): boolean {
-  const scalarProjection = projection(document, workspace);
-  return scalarProjection !== undefined && hasRemixableScalarFields(scalarProjection.document);
+/** An empty selection means the whole scene. */
+const scopeOf = (selection: readonly string[]): ReadonlySet<string> | undefined =>
+  selection.length ? new Set(selection) : undefined;
+
+/** Fields that stay put: their own motion and every ancestor's resolve to still. */
+function stationaryFields(root: FieldGroupDefinition): ReadonlySet<string> {
+  const result = new Set<string>();
+  const visit = (group: FieldGroupDefinition, inherited: ResolvedCompositionMotion, still: boolean): void => {
+    const members = resolveCompositionMotion(group.memberMotion, inherited);
+    for (const child of group.children) {
+      const childStill = still && resolveCompositionMotion(child.motion, members).mode === 'still';
+      if (child.kind === 'group') {
+        visit(child, members, childStill);
+      } else if (childStill) {
+        result.add(child.id);
+      }
+    }
+  };
+  visit(
+    root,
+    { mode: 'still', settings: defaultMotionSettings },
+    resolveCompositionMotion(root.motion, { mode: 'still', settings: defaultMotionSettings }).mode ===
+      'still',
+  );
+  return result;
 }
 
-/** Apply the scalar Remix owner's seeded rules to active-branch scalar leaves only. */
+/** Eligibility follows the active retained experiment and the selection; mixed-family siblings are ignored by the scalar owner. */
+export function hasRemixableFieldScalars(
+  document: FieldDocument,
+  workspace: MainWorkspace,
+  selection: readonly string[] = [],
+): boolean {
+  const scalarProjection = projection(document, workspace);
+  return (
+    scalarProjection !== undefined && hasRemixableScalarFields(scalarProjection.document, scopeOf(selection))
+  );
+}
+
+/**
+ * Mutate: vary the selection (else the active branch) by `amount` with the scalar owner's seeded rules. Strength and
+ * softness vary on every field; size and position only on stationary ones.
+ */
 export function remixFieldDocument(
   document: FieldDocument,
   workspace: MainWorkspace,
   seed: number,
+  options: Readonly<{ amount: number; selection?: readonly string[] }>,
 ): FieldDocument {
   validateSeed(seed);
+  const scope = scopeOf(options.selection ?? []);
   const scalarProjection = projection(document, workspace);
-  if (!scalarProjection || !hasRemixableScalarFields(scalarProjection.document)) {
+  if (!scalarProjection || !hasRemixableScalarFields(scalarProjection.document, scope)) {
     return document;
   }
-  const remixed = remixScalarDocument(scalarProjection.document, seed);
+  const remixed = remixScalarDocument(scalarProjection.document, seed, {
+    amount: options.amount,
+    ...(scope ? { scope } : {}),
+    stationary: stationaryFields(document.root),
+  });
   const replacements = new Map<string, ScalarFieldDefinition>();
   const collect = (node: ScalarGroupDefinition): void => {
     for (const child of node.children) {
@@ -170,10 +214,13 @@ export function remixFieldDocument(
   const rewrite = (node: FieldObjectDefinition): FieldObjectDefinition => {
     if (node.kind === 'field') {
       const changed = replacements.get(node.id);
-      if (!changed || (changed.gain === node.gain && changed.producer === node.producer)) {
+      if (
+        !changed ||
+        (changed.gain === node.gain && changed.producer === node.producer && changed.frame === node.frame)
+      ) {
         return node;
       }
-      return { ...node, gain: changed.gain, producer: changed.producer };
+      return { ...node, gain: changed.gain, producer: changed.producer, frame: changed.frame };
     }
     if (node.kind !== 'group') {
       return node;

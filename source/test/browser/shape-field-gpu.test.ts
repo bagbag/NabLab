@@ -83,7 +83,7 @@ function oracle(
   const known = values.filter((value): value is number => value !== undefined);
   return (
     node.aggregate.gain *
-    (createCombiner(node.aggregate.method, node.aggregate.blend)(known) + node.aggregate.offset)
+    (createCombiner(node.aggregate.method, { blend: node.aggregate.blend })(known) + node.aggregate.offset)
   );
 }
 

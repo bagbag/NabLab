@@ -15,11 +15,23 @@ function memory(initial?: string): DisplayStorage & { value: string | null } {
 }
 
 test('display settings default to SDR with 2x headroom, and survive a save and load', () => {
-  expect(displayDefaults).toEqual({ hdr: false, headroom: 2, analysisCells: 2_000_000, supersampling: 1 });
+  expect(displayDefaults).toEqual({
+    hdr: false,
+    headroom: 2,
+    analysisCells: 2_000_000,
+    supersampling: 1,
+    morphSeconds: 1.6,
+  });
   expect(loadDisplay(undefined)).toEqual(displayDefaults);
   const storage = memory();
-  saveDisplay(storage, { hdr: true, headroom: 3, analysisCells: 500_000, supersampling: 4 });
-  expect(loadDisplay(storage)).toEqual({ hdr: true, headroom: 3, analysisCells: 500_000, supersampling: 4 });
+  saveDisplay(storage, { hdr: true, headroom: 3, analysisCells: 500_000, supersampling: 4, morphSeconds: 0 });
+  expect(loadDisplay(storage)).toEqual({
+    hdr: true,
+    headroom: 3,
+    analysisCells: 500_000,
+    supersampling: 4,
+    morphSeconds: 0,
+  });
 });
 
 test('unusable saved settings fall back to the defaults, and out-of-range headroom is clamped', () => {
@@ -28,6 +40,8 @@ test('unusable saved settings fall back to the defaults, and out-of-range headro
   expect(loadDisplay(memory('{"hdr":"yes","headroom":"x"}'))).toEqual(displayDefaults);
   expect(clampDisplay({ ...displayDefaults, hdr: true, headroom: 99 }).headroom).toBe(16);
   expect(clampDisplay({ ...displayDefaults, hdr: true, headroom: 0.2 }).headroom).toBe(1);
+  expect(clampDisplay({ ...displayDefaults, morphSeconds: -1 }).morphSeconds).toBe(0);
+  expect(clampDisplay({ ...displayDefaults, morphSeconds: NaN }).morphSeconds).toBe(1.6);
 });
 
 test('the analysis cell budget clamps to the device cap and a floor, and a bad value falls back', () => {

@@ -1,0 +1,73 @@
+#!/bin/bash
+# Usage: browser-run.sh [--e2e] [--out <base>] [test args...]   |   browser-run.sh --status
+# Builds, then runs the vitest browser tests, or with --e2e the Playwright tests; both take the GPU lock in their setup
+# (source/test/browser/gpu-lock.setup.mjs). Sessions share one tree, so build + run are serialized: one run's build
+# never replaces dist/ under another's, and e2e's fixed preview port never collides.
+# Waiters take turns first come, first served (one ticket each in $queue); a bare polling race let one run wait 27 min.
+# A lock or ticket whose process is gone is cleared. With --out, output goes to <base>.build.log, <base>.log and
+# <base>.json and only the summary prints.
+lock=${FX_BROWSER_RUN_LOCK:-/tmp/fx-browser-run.lock.d}
+queue=${FX_BROWSER_RUN_QUEUE:-/tmp/fx-browser-run.queue}
+
+status() {
+  if [ -d "$lock" ]; then
+    echo "held by pid $(cat "$lock/pid" 2>/dev/null) since $(cat "$lock/since" 2>/dev/null || echo '?'): $(cat "$lock/run" 2>/dev/null || echo '?')"
+  else
+    echo "free"
+  fi
+  ls "$queue" 2>/dev/null | sort | while read -r t; do echo "  queued $t: $(cat "$queue/$t" 2>/dev/null)"; done
+}
+[ "$1" = --status ] && { status; exit 0; }
+
+e2e=
+out=
+while :; do
+  case "$1" in
+    --e2e) e2e=1; shift ;;
+    --out)
+      [ -n "$2" ] || { echo "--out needs a path base"; exit 2; }
+      mkdir -p "$(dirname "$2")"
+      out=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")  # absolute: vitest resolves its json path from source/
+      shift 2 ;;
+    *) break ;;
+  esac
+done
+repo=$(cd "$(dirname "$0")/.." && pwd); cd "$repo" || exit 2
+run="${e2e:+e2e }${out:-terminal} $*"
+
+mkdir -p "$queue"
+ticket=$(date +%s)-$$  # sorts by arrival; the pid lets others clear it
+echo "$run" > "$queue/$ticket"; trap 'rm -f "$queue/$ticket"' EXIT
+waited=0
+while :; do
+  for t in "$queue"/*; do kill -0 "${t##*-}" 2>/dev/null || rm -f "$t"; done
+  if [ "$(ls "$queue" | sort | head -1)" = "$ticket" ] && mkdir "$lock" 2>/dev/null; then break; fi
+  holder=$(cat "$lock/pid" 2>/dev/null)
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$lock"; continue; fi
+  if [ $((waited % 60)) -eq 0 ]; then
+    echo "waiting ${waited}s, queue position $(ls "$queue" | sort | grep -n "^$ticket\$" | cut -d: -f1); lock $(status | head -1)"
+  fi
+  sleep 5; waited=$((waited + 5))
+done
+echo $$ > "$lock/pid"; date +%H:%M:%S > "$lock/since"; echo "$run" > "$lock/run"
+rm -f "$queue/$ticket"; trap 'rm -rf "$lock"' EXIT
+[ $waited -gt 0 ] && echo "got the lock after ${waited}s"
+
+tests() {
+  if [ -n "$e2e" ]; then pnpm exec vp exec playwright test "$@"; else pnpm exec vp test run --project browser "$@"; fi
+}
+if [ -z "$out" ]; then
+  pnpm exec vp build && tests "$@"
+  exit $?
+fi
+NO_COLOR=1 pnpm exec vp build > "$out.build.log" 2>&1 || { echo "build failed, see $out.build.log"; exit 1; }
+if [ -n "$e2e" ]; then
+  PLAYWRIGHT_JSON_OUTPUT_NAME="$out.json" NO_COLOR=1 tests "$@" --reporter=list,json > "$out.log" 2>&1
+else
+  NO_COLOR=1 tests "$@" --reporter=default --reporter=json --outputFile.json="$out.json" > "$out.log" 2>&1
+fi
+code=$?
+echo "exit $code" >> "$out.log"
+grep -E "Test Files|Tests  |^ *[0-9]+ (passed|failed|flaky|skipped|did not run)" "$out.log" | sed 's/^ *//'
+echo "exit $code"
+exit $code

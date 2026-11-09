@@ -36,6 +36,7 @@ import { createGridAdapter, type GridAdapter, type GridEmitter } from '../../run
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
+import { waveKick, waveOmegaDt } from '../fixtures/wave-dispersion';
 
 let context: WebGpuContext | undefined;
 const created: GridAdapter[] = [],
@@ -105,7 +106,7 @@ function run(wave: GridAdapter, seconds: number): number {
 function standing(wave: GridAdapter, theta: number, shift: number) {
   const [nx, ny] = wave.nodes,
     courant = wave.definition.timeStep * waveStabilityLimit,
-    omegaDt = Math.acos(1 - (courant ** 2 * symbol(theta)) / 2),
+    omegaDt = waveOmegaDt(courant, theta),
     mode = new Float32Array(nx * ny);
   for (let k = 0; k < mode.length; k++) {
     mode[k] = Math.cos(theta * ((k % nx) + shift));
@@ -122,9 +123,6 @@ function standing(wave: GridAdapter, theta: number, shift: number) {
     return after.reduce((worst, value, k) => Math.max(worst, Math.abs(value - mode[k] * expected)), 0);
   };
 }
-/** The 4th-order operator's symbol along one axis, in cell units: L e = −S(θ) e for e = cos(θ(i + ½)). */
-const symbol = (theta: number) => (30 - 32 * Math.cos(theta) + 2 * Math.cos(2 * theta)) / 12;
-
 test('a standing wave keeps the period of the exact discrete dispersion, within a fraction of a percent of c0', async () => {
   const size = 64;
   for (const { cells, diagonal } of [
@@ -143,7 +141,7 @@ test('a standing wave keeps the period of the exact discrete dispersion, within 
     });
     const [nx, ny] = wave.nodes,
       courant = wave.definition.timeStep * waveStabilityLimit,
-      omegaDt = Math.acos(1 - (courant ** 2 * (diagonal ? 2 : 1) * symbol(theta)) / 2);
+      omegaDt = waveOmegaDt(courant, theta, diagonal ? 2 : 1);
     const mode = new Float32Array(nx * ny),
       before = new Float32Array(nx * ny);
     for (let j = 0; j < ny; j++) {
@@ -335,7 +333,7 @@ test('a one-cell wall blocks, and its odd image keeps a sine between two walls a
     ]).flat() as [number, number][],
   );
   const courant = wave.definition.timeStep * waveStabilityLimit,
-    omegaDt = Math.acos(1 - (courant ** 2 * symbol(theta)) / 2),
+    omegaDt = waveOmegaDt(courant, theta),
     mode = new Float32Array(nx * ny);
   for (let k = 0; k < mode.length; k++) {
     mode[k] = k % nx < 50 ? Math.sin(theta * (k % nx)) : 0;
@@ -361,7 +359,7 @@ test('a one-cell wall blocks, and its odd image keeps a sine between two walls a
 });
 
 test('random data around a one-cell wall, an L corner and a diagonal staircase shows no growth over a long run', async () => {
-  for (const timeStep of [0.57, 0.99]) {
+  for (const timeStep of [0.9, 0.99]) {
     const wave = await adapter({ size: 64, extent: { width: 1, height: 1 }, timeStep }),
       [nx, ny] = wave.nodes;
     const line = Array.from({ length: 36 }, (_, j) => [20, 5 + j] as const),
@@ -410,7 +408,7 @@ test('an index input slows a mode by its index, and a loss input damps it at its
     write(wave.inspect().current, mode);
     write(wave.inspect().previous, mode);
     const slices = 400,
-      kick = ((wave.definition.timeStep * waveStabilityLimit) / index) ** 2 * symbol(theta),
+      kick = waveKick(wave.definition.timeStep * waveStabilityLimit, theta, 1, index),
       keep = Math.exp(-rate * wave.slice);
     let [a, before] = [1, 1];
     for (let k = 0; k < slices; k++) {
@@ -472,7 +470,7 @@ test('the medium pass places a bound input on the nodes, maps each role and clea
     });
   const references = { painted: '$paint', living: '$live', scalarAggregate: null },
     source: FieldDocument = {
-      format: 'field-explorer',
+      format: 'nablab',
       version: 2,
       root: group('$doc', [
         {
@@ -543,7 +541,7 @@ const group = (id: string, children: FieldGroupDefinition['children']): FieldGro
 function scene(pond: GridFieldObject) {
   const scalar = convertSceneDefinition(createScene('droplets', 17)).root;
   const source: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('$document', [
       {
@@ -889,6 +887,44 @@ test('an update that fails after creating a grid disposes it, and the running gr
   }
 });
 
+test('a size change the device has no memory for is refused, frees its buffers and leaves the grid and the device running', async () => {
+  // A real out-of-memory scope result is injected: the browsers' own failure needs more memory than a test may take.
+  const popErrorScope = GPUDevice.prototype.popErrorScope,
+    destroy = GPUBuffer.prototype.destroy,
+    destroyed: number[] = [];
+  GPUBuffer.prototype.destroy = function () {
+    destroyed.push(this.size);
+    destroy.call(this);
+  };
+  try {
+    const { source, pond: showPond } = scene(grid({ size: 128 })),
+      { session, probe, track } = await openSession(source, showPond);
+    await track(session.gridInput('pond', { pokes: drop }));
+    const resize = (size: number) =>
+      session.edit([{ kind: 'replace-grid', target: 'pond', grid: grid({ size }).grid }], false, showPond);
+    GPUDevice.prototype.popErrorScope = async function () {
+      GPUDevice.prototype.popErrorScope = popErrorScope;
+      await popErrorScope.call(this);
+      return new GPUOutOfMemoryError('injected');
+    };
+    await expect(resize(256)).rejects.toThrow(/more GPU memory than is free/);
+    GPUDevice.prototype.popErrorScope = popErrorScope;
+    // The refused state's three levels, mean square and medium (at least 256² floats each, more with an open band)
+    // went back to the device.
+    await vi.waitFor(() =>
+      expect(destroyed.filter((size) => size >= 256 * 256 * 4).length).toBeGreaterThanOrEqual(5),
+    );
+    const before = await probe();
+    await track(session.advance(0.1));
+    expect(await probe()).not.toEqual(before);
+    // The same change goes through once memory is there.
+    await track(resize(256));
+  } finally {
+    GPUDevice.prototype.popErrorScope = popErrorScope;
+    GPUBuffer.prototype.destroy = destroy;
+  }
+});
+
 test('a runaway value halts the grid until Restart, which starts it again at rest one slice ahead', async () => {
   context ??= await createWebGpuContext();
   let halts = 0;
@@ -1065,6 +1101,12 @@ test('Expand and Refine resample a running packet in place: it keeps its shape, 
   // One second on: the refined packet lands where the reference's does, at the reference's nodes.
   run(reference, 1);
   run(pond, 1);
+  // Refine leaves a slice owed (owed −1), so the pond's second takes one fine slice fewer and its levels sit half a
+  // coarse slice behind the reference's: step the pond to the reference's grid time before comparing.
+  for (let guard = 0; pond.time < reference.time - pond.slice / 2 && guard < 4; guard++) {
+    run(pond, pond.slice);
+  }
+  expect(pond.time).toBeCloseTo(reference.time, 9);
   const [after, expected] = [(await levels(pond))[0], (await levels(reference))[0]],
     [rx, ry] = reference.nodes,
     offset = gridLattice(wide.grid, wide.frame).i0 * 2 - gridLattice(fine.grid, fine.frame).i0,
@@ -1079,8 +1121,10 @@ test('Expand and Refine resample a running packet in place: it keeps its shape, 
     }
   }
   expect(Math.max(...expected.map(Math.abs))).toBeGreaterThan(0.5);
-  // Measured 3.3% of the peak, the halfway nodes' miss carried along.
-  expect(difference).toBeLessThan(0.04);
+  // Measured 2.2% of the peak in both browsers at equal grid time, from the interpolated halfway nodes and the
+  // first-order velocity rescale (r(1−r)(ω dt)²/2 on u_{n−1}); their split is not measured. Without the matching
+  // above the pond reads 10%: it sits half a coarse slice behind.
+  expect(difference).toBeLessThan(0.025);
   expect(context!.failure).toBeUndefined();
 });
 
@@ -1232,6 +1276,8 @@ test('typing a Size in the grid panel commits once, so the running grid resample
   render(
     createElement(GridPanel, {
       grid: pond,
+      root: pond,
+      nodes: [pond],
       onEdit: (operation) => {
         // One edit is one history step; each update that moves the nodes is one resample submit.
         edits.push(operation);
@@ -1282,7 +1328,7 @@ test("a time-step edit keeps a travelling packet's energy: the velocity follows 
   wave.update({ ...pond, grid: { ...pond.grid, timeStep: 0.2 } });
   const after = energy(await levels(wave), wave.nodes, wave.slice, 64);
   // A travelling packet keeps it within 0.5% in the CPU probe (a standing mode moves more, rescale-energy.mjs); unscaled,
-  // its kinetic part grows (0.57/0.2)².
+  // its kinetic part grows (0.9/0.2)².
   expect(Math.abs(after / before - 1)).toBeLessThan(0.03);
   expect(context!.failure).toBeUndefined();
 });
@@ -1293,7 +1339,7 @@ test('after a slice change grid time stays one slice ahead of scene time', async
   const pond = grid({ size: 64, timeStep: 0.99 }),
     wave = await adapter(pond.grid, 0);
   let sceneTime = 0;
-  for (const timeStep of [0.1, 0.99, 0.57, 0.2]) {
+  for (const timeStep of [0.1, 0.99, 0.9, 0.2]) {
     wave.update({ ...pond, grid: { ...pond.grid, timeStep } });
     for (let frame = 0; frame < 30; frame++) {
       const before = wave.time;
@@ -1634,8 +1680,8 @@ async function openRoom(sceneTime: number, patch: Partial<EmitterProducer> = {},
 }
 /**
  * Grid against the exact view at one node, as a fraction of the exact field there: the band's reflection (about 2% in
- * amplitude at 45°, band-measurements.md), the diagonal phase lag at 12 cells per wavelength (0.129%, so 2π·0.0013
- * rad per wavelength travelled) and 1% for near-field stencil, Hankel and f32 error.
+ * amplitude at 45°, band-measurements.md), the phase lag at 12 cells per wavelength (under 0.13%, so 2π·0.0013 rad per
+ * wavelength travelled; the 4-4 step has 0.02%) and 1% for near-field stencil, Hankel and f32 error.
  */
 const oracleTolerance = (r: number, wavelength: number) =>
   0.02 + 0.01 + 2 * Math.PI * 0.0013 * (r / wavelength);

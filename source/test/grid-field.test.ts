@@ -29,9 +29,16 @@ import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import { prepareFieldWgsl } from '../runtime/field-wgsl';
-import { waveFootprint, waveFootprintGain, waveSlice, waveSolver } from '../runtime/grid-solvers/wave';
+import {
+  waveFootprint,
+  waveFootprintGain,
+  waveSlice,
+  waveSolver,
+  waveStabilityLimit,
+} from '../runtime/grid-solvers/wave';
 import { gridLockInReference, type GridEmitter } from '../runtime/grid-webgpu';
 import { createSpatialState } from '../runtime/spatial-state';
+import { waveKick, waveOmegaDt } from './fixtures/wave-dispersion';
 
 const references = { painted: '$paint', living: '$live', scalarAggregate: null };
 const group = (
@@ -63,7 +70,7 @@ const wave = (grid: Partial<GridDefinition> = {}, base: Partial<GridFieldObject>
 const bound = (object = 'wall') => wave({ inputs: { walls: { object, mapping: { level: 0.5 } } } });
 function document(...living: FieldObjectDefinition[]): FieldDocument {
   return {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('$doc', [
       {
@@ -158,7 +165,7 @@ test('grid edits keep the solver and frame rules, invert, and keep bound media i
   ).toThrow(/binds no usable object/);
   expect(() =>
     applyFieldEdits(start, [
-      { kind: 'replace-grid', target: 'pond', grid: { ...next, solver: 'heat' as 'wave' } },
+      { kind: 'replace-grid', target: 'pond', grid: { ...next, solver: 'plasma' as 'wave' } },
     ]),
   ).toThrow(/Unknown grid solver/);
 
@@ -452,7 +459,7 @@ test("an emitter's sampled footprint has the gain the grid divides by, wherever 
   // The drive is dt² over the footprint's area in cells and its gain.
   const omega = 2 * Math.PI * 3;
   expect(
-    waveSolver.drive(definition, omega) * 2 * Math.PI * sigma ** 2 * waveFootprintGain(definition, omega),
+    waveSolver.drive!(definition, omega) * 2 * Math.PI * sigma ** 2 * waveFootprintGain(definition, omega),
   ).toBeCloseTo((waveSlice(definition) * definition.size) ** 2, 12);
 });
 
@@ -472,4 +479,31 @@ test('the lock-in reference is the setting while it names a steady emitter, else
   expect(gridLockInReference({ ...definition, reference: 'gone' }, emitters)?.id).toBe('strong');
   expect(gridLockInReference({ ...definition, reference: 'loud-pulse' }, emitters)?.id).toBe('strong');
   expect(gridLockInReference(definition, [emitter('loud-pulse', 5, 'pulse')])).toBeUndefined();
+});
+
+test('the 4-4 wave step keeps the phase speed within the 2nd-order era at 6, 8 and 12 cells per wavelength, and is stable to its limit', () => {
+  const courant = defaultGridDefinition('wave').timeStep * waveStabilityLimit;
+  // Worst |ω/(c0 k) − 1| over the axis and the diagonal before the 4-4 step (kick-drift at 0.57 of 0.612): 0.40, 0.26,
+  // 0.13%.
+  for (const [cells, before] of [
+    [6, 0.0041],
+    [8, 0.0027],
+    [12, 0.0013],
+  ] as const) {
+    const theta = (2 * Math.PI) / cells;
+    for (const axes of [1, 2]) {
+      const error = waveOmegaDt(courant, theta / Math.sqrt(axes), axes) / (courant * theta) - 1;
+      expect(Math.abs(error), `${cells} cells, ${axes} axes`).toBeLessThan(before);
+    }
+  }
+  // cos(ω dt) = 1 − kick / 2 needs kick ≤ 4 for every mode; the checkerboard is the worst.
+  for (const [factor, stable] of [
+    [1, true],
+    [1.01, false],
+  ] as const) {
+    const worst = Math.max(
+      ...Array.from({ length: 200 }, (_, k) => waveKick(factor * waveStabilityLimit, (Math.PI * k) / 199, 2)),
+    );
+    expect(worst <= 4 + 1e-9).toBe(stable);
+  }
 });

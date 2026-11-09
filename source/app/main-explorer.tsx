@@ -5,15 +5,16 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 import type { DisplayStorage } from '../display';
 import { createLook, lookPresets, particlesApply, type FieldView } from '../looks';
 import { outputSliceCaption } from '../model/complex-field';
-import type { FieldObjectDefinition } from '../model/field-document';
+import type { FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import { viewLetter, type MainWorkspace, type ScalarPolicy } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
-import type { FieldSessionOutput } from '../runtime/field-session';
+import type { FieldCustomCodeGrant, FieldSessionOutput } from '../runtime/field-session';
 import { enabledSourceLeaves } from '../runtime/spatial-state';
 import { formatSampleValue } from '../visuals';
+import { captureCanvas } from './canvas-capture';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
 import { ColorScale } from './color-scale';
@@ -28,14 +29,19 @@ import { publishedViewOutput } from './field-probe-plan';
 import { GridHaltNotice } from './grid-panel';
 import { LayersPanel } from './layers-panel';
 import { LookPanel } from './look-panel';
-import { MainController, initialMainRecipe } from './main-controller';
-import { mainSceneCatalog, selectedViews, shownScalarView, type OutputChoice } from './main-controls';
+import { MainController, initialMainRecipe, type SlotSetup } from './main-controller';
+import { mainSceneCatalog, selectedViews, shownScalarView, type MainControlIntent } from './main-controls';
+import { MarkerKey } from './marker-key';
 import { MotionPanel } from './motion-panel';
+import { descendants, outputChoices } from './output-choices';
 import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
 import { RecipeOpen } from './recipe-open';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
 import { SceneLookControls } from './scene-look-controls';
+import { ShortcutSheet } from './shortcut-sheet';
+import { SlotPeek, SlotStrip, SnapshotSlots } from './snapshot-slots';
+import { sourceMarkTypes } from './source-marker-plan';
 import { Sources } from './sources';
 import type { SpatialCanvasGesture } from './spatial-canvas-gesture';
 import {
@@ -69,60 +75,6 @@ function appearanceAvailability(
 
 function isWebGpuUnavailableStartup(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'webgpu-unavailable';
-}
-
-function descendants(node: FieldObjectDefinition): FieldObjectDefinition[] {
-  return [node, ...(node.kind === 'group' ? node.children.flatMap(descendants) : [])];
-}
-
-function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputChoice[] {
-  return nodes.flatMap((node) => {
-    const add = (output: FieldRef, suffix = ''): OutputChoice => ({ label: `${node.name}${suffix}`, output });
-    if (node.kind === 'field') {
-      return [add({ object: node.id, kind: 'scalar', output: 'value' })];
-    }
-    if (node.kind === 'vector-field') {
-      return [
-        add({ object: node.id, kind: 'vector', output: 'velocity', meaning: 'velocity' }, ' · velocity'),
-        add(
-          { object: node.id, kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
-          ' · speed',
-        ),
-      ];
-    }
-    if (node.kind === 'group' && node.aggregate === null) {
-      return [];
-    }
-    if (node.kind === 'group' && node.aggregate?.kind !== 'coherent-amplitude') {
-      return [
-        add({
-          object: node.id,
-          kind: 'scalar',
-          output: node.aggregate?.kind === 'incoherent-density' ? 'density' : 'value',
-        }),
-      ];
-    }
-    return [
-      add({ object: node.id, kind: 'complex', output: 'amplitude' }, ' · phase × density'),
-      add(
-        { object: node.id, kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
-        ' · density',
-      ),
-      add(
-        { object: node.id, kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
-        ' · phase',
-      ),
-      add(
-        {
-          object: node.id,
-          kind: 'scalar',
-          output: 'amplitude',
-          projection: { kind: 'signed-amplitude', referencePhase: 0 },
-        },
-        ' · signed amplitude',
-      ),
-    ];
-  });
 }
 
 function MainExplorer({
@@ -288,6 +240,7 @@ function MainExplorer({
     return () => cancelAnimationFrame(handle);
   }, [controller]);
 
+  const helpOpen = useSignal(false);
   const sceneName =
     activeMode === 'painted'
       ? `Painted · ${paintedPatterns.find((pattern) => pattern.id === workspace.modes.painted.preset)?.label ?? 'Pattern'}`
@@ -317,6 +270,21 @@ function MainExplorer({
     }
     return selected.descriptor ? null : 'The selected scalar output is not available in the accepted field.';
   };
+  /** What one click does for a greyed tool: intents applied before the tool is picked. */
+  const toolFix = (tool: MainWorkspace['tool']) => {
+    if (tool !== 'ribbon-point' && tool !== 'ribbon-line') {
+      return null;
+    }
+    const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
+    return selected && particlesApply(selected.output) && selected.view.look.particles !== true
+      ? {
+          label: 'Turn on Particles',
+          intents: [
+            { kind: 'look-settings', views: controller.viewSelection, changes: { particles: true } },
+          ] satisfies MainControlIntent[],
+        }
+      : null;
+  };
   const undo = () => {
     if (controller.canUndo) {
       const step = controller.undoLabel;
@@ -331,16 +299,102 @@ function MainExplorer({
       flash(step ? `Redo: ${step}` : 'Redo');
     }
   };
+  const toggleSolo = () => {
+    if (controller.soloName.value !== null) {
+      controller.endSolo();
+      return;
+    }
+    if (workspace.selection.length > 1) {
+      flash('Select one source to solo it');
+      return;
+    }
+    const target = nodes.find((node) => node.id === workspace.selection[0]),
+      choice = target && outputChoices([target])[0];
+    if (busy || workspace.tool !== 'edit' || !choice) {
+      flash('Select a source in Edit to solo it.');
+      return;
+    }
+    controller.startSolo(choice.output, target.name);
+  };
+  const mutate = () => {
+    if (!controller.canMutate) {
+      flash('Nothing to mutate here.');
+      return;
+    }
+    handleIntent({ kind: 'mutate' });
+  };
+  /** An opened recipe or a recalled slot replaces the whole setup and starts at A in the grid (#view-shape). */
+  const replaceSetup = (
+    document: FieldDocument,
+    next: MainWorkspace,
+    activate: boolean,
+    grants?: readonly FieldCustomCodeGrant[],
+    fade = false,
+  ) => {
+    controller.selectViews([next.modes[next.experiments.active].views[0].id]);
+    // A dissolve captures the picture first: the layout, hence view visibility and size, changes only after it.
+    const captured = controller.replace(document, next, activate, 'all', grants, fade);
+    if (captured) {
+      void captured.then(() => layout.show('grid'));
+    } else {
+      layout.show('grid');
+    }
+  };
+  const recallSlot = useRef<(setup: SlotSetup) => void>(() => {});
+  recallSlot.current = ({ document, workspace: next, customCodeGrants }) => {
+    if (!controller.available.value) {
+      return;
+    }
+    markRecipeIntent();
+    replaceSetup(document, next, false, customCodeGrants, true);
+    flash('Slot recalled');
+  };
+  /** The view on screen: the one shown full window, else the first. The slot's still and peek are of it. */
+  const shownViewId = layout.layout === 'grid' ? views[0].id : layout.layout;
+  const slots = useMemo(
+    () =>
+      new SnapshotSlots(
+        (setup) => recallSlot.current(setup),
+        () => controller.fastForward.value.holdSeconds,
+      ),
+    [controller],
+  );
   useExplorerHotkeys({
     busy,
+    mutate,
+    pinSlot: (slot) => {
+      if (!busy) {
+        // While a replacement is pending the canvas still shows the old scene, so the slot gets no still.
+        const still = controller.replacementPending.value ? null : captureCanvas(viewCanvas(shownViewId));
+        slots.pin(slot, controller.slotSetup(), still);
+        flash(`Pinned slot ${slot}`);
+      }
+    },
+    slotPress: (slot) => {
+      if (!busy && !slots.press(slot) && !slots.slots.value.has(slot)) {
+        flash(`Slot ${slot} is empty. Shift+${slot} pins the setup.`);
+      }
+    },
+    slotRelease: (slot) => slots.release(slot),
+    slotCancel: () => slots.cancel(),
+    soloActive: controller.soloName.value !== null,
+    toggleSolo,
+    endSolo: () => controller.endSolo(),
     living: activeMode === 'living',
     comparing: views.length > 1,
+    helpOpen: helpOpen.value,
+    toggleHelp: () => (helpOpen.value = !helpOpen.value),
+    closeHelp: () => (helpOpen.value = false),
     toolReason,
+    toolFixable: (tool) => toolFix(tool) !== null,
     undo,
     redo,
     togglePlaying: () => void handleIntent({ kind: 'playing', value: !workspace.playback.playing }),
     flip: () => flash(`Showing ${layout.cycle()}`),
-    selectTool: (tool) => void handleIntent({ kind: 'tool', tool }),
+    selectTool: (tool) => {
+      toolFix(tool)?.intents.forEach(handleIntent);
+      handleIntent({ kind: 'tool', tool });
+    },
     boostPress: () => controller.boostPress(),
     boostRelease: () => controller.boostRelease(),
     boostCancel: () => controller.boostCancel(),
@@ -372,6 +426,7 @@ function MainExplorer({
             memberMotion: aggregate.memberMotion,
           }
         : undefined,
+    symmetry: document.symmetry,
     paintDataSamples:
       branch?.kind === 'field' && branch.producer.kind === 'painted' ? branch.producer.samples : undefined,
     // Merged-away sources are gone until Reset, so they are not counted.
@@ -392,21 +447,24 @@ function MainExplorer({
             views={selection}
             onIntent={handleIntent}
             lookAvailability={lookAvailability}
+            outputNote={
+              commit?.outputs.find(
+                ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(shown.binding.output),
+              )?.note
+            }
             paintPatterns={paintedPatterns.map((pattern) => ({ id: pattern.id, name: pattern.label }))}
-            canRemix={controller.canRemix}
-            remixStatus={controller.remixStatus.value}
+            canMutate={controller.canMutate}
+            mutateStatus={controller.mutateStatus.value}
+            mutateAmount={controller.mutateAmount.value}
             busy={busy}
           />
           <section class='main-controls mc-group' aria-label='Recipes'>
             <h3>Recipes</h3>
             <RecipeOpen
               getSnapshot={() => controller.snapshotForRecipe()}
-              onReplace={(document, nextWorkspace, activateCustomCode) => {
-                // An opened recipe starts at A in the grid (#view-shape).
-                controller.selectViews([nextWorkspace.modes[nextWorkspace.experiments.active].views[0].id]);
-                layout.show('grid');
-                controller.replace(document, nextWorkspace, activateCustomCode);
-              }}
+              onReplace={(document, nextWorkspace, activateCustomCode) =>
+                replaceSetup(document, nextWorkspace, activateCustomCode)
+              }
               onError={(message) => {
                 recipeError.value = message;
               }}
@@ -568,6 +626,7 @@ function MainExplorer({
                 <PointContributions
                   contributions={workspace.probes.point ? controller.pointContributions.value : null}
                   sources={nodes}
+                  poses={controller.committed.value?.poses}
                   unit={controller.outputUnits(
                     views.find((view) => view.id === workspace.probes.point?.view)?.binding.output,
                   )}
@@ -640,8 +699,16 @@ function MainExplorer({
                   )
                 }
               />
+              {view.id === shownViewId && <SlotPeek store={slots} />}
             </div>
           ))}
+          <canvas
+            class='explorer-morph'
+            aria-hidden='true'
+            ref={(overlay) => {
+              controller.morphOverlay = overlay ?? undefined;
+            }}
+          />
         </div>
       }
       alerts={
@@ -665,11 +732,21 @@ function MainExplorer({
       }
       strip={
         <>
-          <SceneTitle scene={sceneName} seed={provenance.kind === 'preset' ? provenance.seed : undefined} />
+          <SceneTitle
+            scene={sceneName}
+            seed={provenance.kind === 'preset' ? provenance.seed : undefined}
+            tryThis={
+              activeMode !== 'painted' && provenance.kind === 'preset'
+                ? mainSceneCatalog.find((scene) => scene.id === provenance.id)?.tryThis
+                : undefined
+            }
+          />
+          <SlotStrip store={slots} />
           <ToolStrip
             workspace={workspace}
             onIntent={handleIntent}
             toolAvailability={toolReason}
+            toolFix={toolFix}
             busy={busy}
             reachedSpeed={controller.reachedSpeed.value}
             boostSpeed={controller.boost.value}
@@ -683,6 +760,11 @@ function MainExplorer({
               </button>
             </div>
           </ToolStrip>
+          {controller.soloName.value !== null && (
+            <span class='explorer-solo-chip' role='status'>
+              Solo: {controller.soloName.value}
+            </span>
+          )}
         </>
       }
       dock={
@@ -691,6 +773,14 @@ function MainExplorer({
           <ColorScale
             {...panelProps}
             caption={shown && outputSliceCaption(controller.document.value.root, shown.binding.output.object)}
+          />
+          <MarkerKey
+            {...panelProps}
+            sourceMarks={
+              activeMode === 'living' && branch
+                ? sourceMarkTypes(document, commit ?? undefined, branch.id)
+                : undefined
+            }
           />
           <DiagnosticsReadout
             diagnostics={{
@@ -730,6 +820,7 @@ function MainExplorer({
         tab.value = id;
       }}
       toast={toast}
+      overlay={helpOpen.value && <ShortcutSheet onClose={() => (helpOpen.value = false)} />}
     />
   );
 }

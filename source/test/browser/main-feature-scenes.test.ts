@@ -56,7 +56,8 @@ test('Charge merging and Falling wells open, play and move their members by thei
     expect(members?.memberMotion.settings?.collision).toBe(collision);
     const leaves = members!.children.map((child) => child.id);
     const at = () => leaves.map((leaf) => controller.committed.value?.poses[leaf]?.frame.x);
-    const before = at();
+    // From the authored start: a damped Falling wells settles into its clump within about 1.5 scene s.
+    const before = members!.children.map((child) => child.frame.x);
     await expect
       .poll(() => at().some((x, i) => x !== undefined && Math.abs(x - before[i]!) > 0.01), {
         timeout: 10_000,

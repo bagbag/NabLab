@@ -14,9 +14,10 @@ import { copyFlowDefinition } from './flow-field';
 import { copyGridDefinition } from './grid-field';
 import { decodeScalarRecipeValue, maxRecipeBytes } from './scalar-document';
 import { migrateSavedMotion, type SpatialObjectBase } from './spatial-document';
+import { validateFieldSymmetry } from './symmetry';
 
 export type FieldRecipe = Readonly<{
-  format: 'field-explorer';
+  format: 'nablab';
   version: 2;
   scene: Omit<FieldDocument, 'format' | 'version'>;
   workspace: MainWorkspace;
@@ -137,6 +138,7 @@ function copyAggregate(aggregate: FieldAggregate | null): FieldAggregate | null 
         ...(aggregate.blend === undefined
           ? {}
           : { blend: { width: aggregate.blend.width, profile: aggregate.blend.profile } }),
+        ...(aggregate.level === undefined ? {} : { level: aggregate.level }),
         ...childOutputs,
       }
     : { kind: aggregate.kind, units: aggregate.units, ...childOutputs };
@@ -153,7 +155,7 @@ function copySelection(selection: FieldSelection): FieldSelection {
     return { kind: 'scalar', output: 'amplitude', projection: { ...selection.projection } };
   }
   if (selection.output === 'velocity') {
-    return { kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } };
+    return { kind: 'scalar', output: 'velocity', projection: { kind: selection.projection.kind } };
   }
   return { kind: 'scalar', output: selection.output };
 }
@@ -208,7 +210,17 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
   if (root.kind !== 'group') {
     throw Error('Recipe requires a group root');
   }
-  const canonical: FieldDocument = { format: 'field-explorer', version: 2, root };
+  if (document.symmetry !== undefined) {
+    validateFieldSymmetry(document.symmetry);
+  }
+  const canonical: FieldDocument = {
+    format: 'nablab',
+    version: 2,
+    root,
+    ...(document.symmetry
+      ? { symmetry: { mirrors: document.symmetry.mirrors, twins: document.symmetry.twins } }
+      : {}),
+  };
   const customCode: { id: string; code: string }[] = [];
   const visit = (node: FieldObjectDefinition): void => {
     if (node.kind === 'group') {
@@ -228,9 +240,12 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
 export function encodeFieldRecipe(document: FieldDocument, workspace: MainWorkspace): string {
   const recipe = admittedRecipe(document, workspace);
   const text = JSON.stringify({
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
-    scene: { root: recipe.document.root },
+    scene: {
+      root: recipe.document.root,
+      ...(recipe.document.symmetry ? { symmetry: recipe.document.symmetry } : {}),
+    },
     workspace: recipe.workspace,
   } satisfies FieldRecipe);
   if (new TextEncoder().encode(text).byteLength > maxRecipeBytes) {
@@ -366,14 +381,22 @@ function migrateViews(workspace: unknown): void {
 
 function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
   const recipe = value as FieldRecipe;
-  if (!recipe || recipe.format !== 'field-explorer' || recipe.version !== 2 || !recipe.scene) {
+  if (!recipe || recipe.format !== 'nablab' || recipe.version !== 2 || !recipe.scene) {
     throw Error('Unsupported field recipe format/version');
   }
   retireLegacyUnits(recipe.scene.root);
   migrateSavedMotion(recipe.scene.root);
   migrateAutoTimes(recipe.workspace);
   migrateViews(recipe.workspace);
-  return admittedRecipe({ format: 'field-explorer', version: 2, root: recipe.scene.root }, recipe.workspace);
+  return admittedRecipe(
+    {
+      format: 'nablab',
+      version: 2,
+      root: recipe.scene.root,
+      ...(recipe.scene.symmetry === undefined ? {} : { symmetry: recipe.scene.symmetry }),
+    },
+    recipe.workspace,
+  );
 }
 
 export function decodeFieldRecipe(text: string): DecodedFieldRecipe {
@@ -383,7 +406,7 @@ export function decodeFieldRecipe(text: string): DecodedFieldRecipe {
 /** Legacy imports remain distinguishable until the controller merges them with retained experiments. */
 export function decodeExplorerRecipe(text: string): DecodedExplorerRecipe {
   const value = parseRecipe(text) as { format?: unknown; version?: unknown } | null;
-  if (value?.format === 'field-explorer' && value.version === 1) {
+  if (value?.format === 'nablab' && value.version === 1) {
     return { kind: 'scalar-v1', ...decodeScalarRecipeValue(value) };
   }
   return { kind: 'field-v2', ...decodeFieldRecipeValue(value) };

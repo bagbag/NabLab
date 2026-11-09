@@ -3,6 +3,7 @@
 const EM_C0 = 0.25; // open-space wave speed, world units per scene second
 const EM_RAMP_PERIODS = 2.5;
 const EM_SOFTENING_WAVELENGTHS = 0.17;
+const EM_TABLE_NEAR = 8.0; // spacings around the emitter that skip the distance table (emitterTableNear)
 const EM_PI = 3.141592653589793;
 const EM_TAU = 6.283185307179586;
 
@@ -90,4 +91,14 @@ fn emitter_field(e: Emitter, r: f32, t: f32, carrierTime: f32, detail: f32) -> v
   let radius = emitter_radius(e, r);
   if (e.waveform == 0u && t - radius / EM_C0 > e.window) { return emitter_steady(e, radius, carrierTime); }
   return emitter_time_integral(e, radius, t, detail);
+}
+
+// A moving emitter's field at offset d from its retarded position, left by an emitter then moving at v (zero at or
+// above c0) and `age` ago: the still field at R' = (R − d·v/c0)/(1 − M²) and time τ + R'/c0, over √(1 − M²). Exact for
+// uniform motion, any waveform. t is time since the emitter started; the carrier time shifts with it.
+fn emitter_doppler(e: Emitter, d: vec2<f32>, v: vec2<f32>, age: f32, t: f32, carrierTime: f32, detail: f32) -> vec2<f32> {
+  let m2 = dot(v, v) / (EM_C0 * EM_C0);
+  let mapped = (length(d) - dot(d, v) / EM_C0) / (1.0 - m2);
+  let shift = mapped / EM_C0 - age;
+  return emitter_field(e, mapped, t + shift, carrierTime + shift, detail) / sqrt(1.0 - m2);
 }

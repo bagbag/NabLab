@@ -116,7 +116,7 @@ export function migrateScalarRecipe(
   };
   const root = remapFieldSubtree(convert(imported.document.root) as FieldGroupDefinition, remapped);
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: {
       ...retainedDocument.root,

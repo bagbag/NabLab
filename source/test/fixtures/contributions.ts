@@ -1,5 +1,5 @@
 import { identityCompositionFrame } from '../../composition';
-import { createCombiner, sourceFormulas, type CombineMethod } from '../../field';
+import { createCombiner, sourceFormulas, type CombineMethod, type CombineSettings } from '../../field';
 import type { NativeInfluenceId } from '../../fields/native-influence';
 import {
   validateFieldDocument,
@@ -33,7 +33,8 @@ type Group = Readonly<{
   gain: number;
   offset: number;
   children: readonly Node[];
-}>;
+}> &
+  CombineSettings;
 type Node = (Leaf | Group) & Readonly<{ enabled?: false }>;
 
 const leaf = (
@@ -90,6 +91,56 @@ export const contributionsDocumentA: Group = {
   ],
 };
 
+/** Saturating sum over a blended Max, a blended Min and a Strongest group with a negative lobe. */
+export const contributionsDocumentC: Group = {
+  id: '$scalar',
+  method: 'saturate',
+  level: 0.8,
+  gain: 1.2,
+  offset: 0.05,
+  children: [
+    leaf('A', 'blob', 0.45, 0.5, 0.9, 0.05),
+    {
+      id: 'P',
+      method: 'max',
+      blend: { width: 0.6, profile: 'circular' },
+      gain: 1,
+      offset: 0,
+      // Close values, so every sample point lies inside the blend band and the kernel matters.
+      children: [leaf('B', 'blob', 0.5, 0.5, 0.8, 0), leaf('C', 'blob', 0.52, 0.5, 0.85, 0)],
+    },
+    {
+      id: 'R',
+      method: 'min',
+      blend: { width: 0.5, profile: 'cubic' },
+      gain: 1,
+      offset: 0,
+      children: [leaf('F', 'blob', 0.45, 0.45, 0.9, 0), leaf('G', 'blob', 0.55, 0.5, 0.8, 0)],
+    },
+    {
+      id: 'Q',
+      method: 'strongest',
+      gain: 0.9,
+      offset: 0,
+      children: [leaf('D', 'diamond', 0.4, 0.4, 0.6, 0.1), leaf('E', 'cone', 0.6, 0.6, -1.4, 0)],
+    },
+  ],
+};
+
+export const contributionsDocumentD: Group = {
+  id: '$scalar',
+  method: 'strongest',
+  gain: 1,
+  offset: 0,
+  children: [
+    leaf('A', 'blob', 0.45, 0.5, 0.9, 0.05),
+    leaf('B', 'ring', 0.55, 0.45, -1.3, 0.1),
+    // C and T tie in magnitude at every point with opposite signs: the first child, C, must win.
+    leaf('C', 'square', 0.5, 0.55, 2, 0),
+    leaf('T', 'square', 0.5, 0.55, -2, 0),
+  ],
+};
+
 export const contributionsDocumentB: Group = {
   id: '$scalar',
   method: 'max',
@@ -132,6 +183,8 @@ function definition(node: Node): ScalarFieldObject | FieldGroupDefinition {
       units: 'dimensionless',
       gain: node.gain,
       offset: node.offset,
+      ...(node.blend === undefined ? {} : { blend: node.blend }),
+      ...(node.level === undefined ? {} : { level: node.level }),
     },
   };
 }
@@ -153,7 +206,7 @@ export function contributionsProgram(root: Group) {
     aggregate: null,
   };
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: {
       ...base('$document'),
@@ -188,5 +241,5 @@ export function oracleValue(node: Node, [x, y]: readonly [number, number]): numb
   if (node.method === 'subtract' && node.children[0]?.enabled === false) {
     values.unshift(0);
   }
-  return f32(node.gain) * (createCombiner(node.method)(values) + f32(node.offset));
+  return f32(node.gain) * (createCombiner(node.method, node)(values) + f32(node.offset));
 }

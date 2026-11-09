@@ -1,5 +1,5 @@
 import { identityCompositionFrame, validateCompositionFrame, type CompositionFrame } from '../composition';
-import { createCombiner, influenceSizeGain, type CombineMethod } from '../field';
+import { createCombiner, influenceSizeGain, shapeCombineMethods, type CombineMethod } from '../field';
 import {
   nativeInfluenceIds,
   nativeWaveInfluenceIds,
@@ -9,7 +9,7 @@ import {
 import { shapeKinds, type BlendProfile, type ShapeKind } from '../fields/shape-field';
 import { vectorVelocityKernels, type VectorVelocityKernel } from '../fields/vector-field';
 import { copyEmitterProducer, type ComplexProducer, type EmitterProducer } from '../model/complex-field';
-import { emitterLattice, maxEmitterLatticeNodes } from '../model/emitter';
+import { emitterTable, emitterTiming, type EmitterTable } from '../model/emitter';
 import {
   fieldOutputUnits,
   nativeSelection as nodeNativeSelection,
@@ -19,7 +19,13 @@ import {
   type FieldObjectDefinition,
   type GridFieldObject,
 } from '../model/field-document';
-import type { FieldRef, ScalarUnit, AmplitudeUnit } from '../model/field-output';
+import {
+  velocityReadings,
+  type AmplitudeUnit,
+  type FieldRef,
+  type ScalarUnit,
+  type VelocityReading,
+} from '../model/field-output';
 import {
   gridCellTransform,
   gridLattice,
@@ -29,7 +35,9 @@ import {
   type GridEdges,
 } from '../model/grid-field';
 import type { Lattice } from '../model/lattice';
+import { mirrorImages, type MirrorImage } from '../model/symmetry';
 import { emitterClocks } from './complex-plan';
+import { emitterWindow, type EmitterHistory } from './emitter-history';
 import type { SpatialRuntimeState } from './spatial-state';
 import { spatialStrength, spatialWorldFrames } from './spatial-state';
 
@@ -42,7 +50,7 @@ export type FieldInstructionOutput = Readonly<{
 export type FieldSelectionShape =
   | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
   | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: 'density' | 'phase' | 'signed-amplitude' }>
-  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: 'magnitude' }>
+  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: VelocityReading }>
   | Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>
   | Readonly<{ kind: 'complex'; output: 'amplitude' }>;
 export type OrderedOperand = Readonly<{
@@ -82,7 +90,7 @@ export type ScalarReducerInstruction = InstructionBase &
   Readonly<{
     kind: 'scalar-reducer';
     method: CombineMethod;
-    /** The blend profile of a shape method, which is code; its width is a parameter word. */
+    /** The blend profile of a shape method or a blended Max/Min, which is code; its width is a parameter word. */
     profile?: BlendProfile;
     operands: readonly OrderedOperand[];
   }>;
@@ -105,6 +113,17 @@ export type GridSampleInstruction = InstructionBase &
     /** The bound input of the solver's mask role, evaluated per pixel; empty when unbound or disabled. */
     operands: readonly OrderedOperand[];
   }>;
+/**
+ * A Flow's divergence or curl by central differences of its velocity at ±`h` world units along each axis (half the
+ * root lattice's spacing, a parameter word). The one operand is the Flow: a vector leaf, or its typed zero.
+ */
+export type VelocityReadingInstruction = InstructionBase &
+  Readonly<{
+    kind: 'velocity-reading';
+    selection: Extract<FieldSelectionShape, { output: 'velocity'; kind: 'scalar' }>;
+    h: number;
+    operands: readonly OrderedOperand[];
+  }>;
 export type TypedZeroInstruction = InstructionBase &
   Readonly<{
     kind: 'typed-zero';
@@ -122,6 +141,7 @@ export type FieldProgramInstruction =
   | CoherentReducerInstruction
   | IncoherentReducerInstruction
   | GridSampleInstruction
+  | VelocityReadingInstruction
   | TypedZeroInstruction;
 
 export type FieldProgramRoot = Readonly<{
@@ -177,8 +197,8 @@ export type OrderedFieldProgram = Readonly<{
    * generator executes each closure individually.
    */
   closure: readonly number[];
-  /** Objects a merge removed (running state): absent with their subtrees, exactly like disabled ones. None when
-   * omitted. */
+  /** Objects a merge removed (running state) that the program leaves out, with their subtrees, like disabled ones;
+   * see `mergeDropped`. None when omitted. */
   removed?: readonly string[];
 }>;
 
@@ -231,6 +251,7 @@ export type FieldNumericDescriptor =
       scale: number;
       seed: number;
     }>
+  | Readonly<{ instruction: number; id: string; kind: 'velocity-reading' }>
   | Readonly<{
       instruction: number;
       id: string;
@@ -256,8 +277,13 @@ export type FieldNumericDescriptor =
       frame: CompositionFrame;
       producer: EmitterProducer;
       sceneTime: number;
-      /** The time integral's Detail lattice, two words per node in `gridOutputs`; absent where none is needed or fits. */
-      lattice?: EmitterLatticePlacement;
+      /** The exact view's distance table, two words per node in `gridOutputs`; absent where no view point needs it. */
+      table?: EmitterTablePlacement;
+      /**
+       * A moving emitter's recorded path: (age, x, y) per pose, newest first, at a word of `gridOutputs`. Absent where it
+       * has stayed still. `fast`: some stretch moves at or above the wave speed.
+       */
+      history?: Readonly<{ wordOffset: number; samples: Float32Array; fast: boolean }>;
     }>
   | Readonly<{
       instruction: number;
@@ -266,8 +292,10 @@ export type FieldNumericDescriptor =
       frame: CompositionFrame;
       gain: number;
       offset: number;
-      /** A shape method's blend width. */
+      /** The blend width of a shape method or a blended Max/Min. */
       blendWidth?: number;
+      /** The bound of `saturate`. */
+      level?: number;
     }>
   | Readonly<{
       instruction: number;
@@ -309,6 +337,8 @@ export type PreparedFieldProgram = Readonly<{
   program: OrderedFieldProgram;
   descriptors: readonly FieldNumericDescriptor[];
   residentInputs: readonly ResidentInputDescriptor[];
+  /** The mirror images of the document's symmetry, written as parameter words; none (empty or absent) without symmetry or in Painted. */
+  images?: readonly MirrorImage[];
 }>;
 
 export type FieldScalarDiagnosticMember = Readonly<{
@@ -514,17 +544,47 @@ export function prepareFieldWavePhaseDiagnostics(
   });
 }
 
-/** Roots with unequal n/lattice remain separate spans and share only identical native output requests. `removed`
- * (a merge's running state, `removedObjects`) drops out with its subtree exactly like a disabled object. */
+/** Reducers whose result is unchanged by an operand of exactly zero. */
+const zeroIdentityMethods: readonly CombineMethod[] = ['sum', 'saturate', 'subtract', 'rss', 'strongest'];
+
+/**
+ * Which of `removed` (a merge's running state, `removedObjects`) the program leaves out, with their subtree, like a
+ * disabled object. A source under a reducer where zero is the identity stays: it packs zero strength
+ * (`spatialStrength`), so a merge changes parameter words and never the shader. Under mean, product, min, max or a
+ * shape method a zero operand would change the answer, so it stays out and the program recompiles.
+ */
+function mergeDropped(document: FieldDocument, removed: ReadonlySet<string>): ReadonlySet<string> {
+  const dropped = new Set<string>();
+  const visit = (node: FieldObjectDefinition, parent: FieldObjectDefinition | undefined): void => {
+    if (removed.has(node.id)) {
+      const zeroed =
+        node.kind === 'field' &&
+        parent?.kind === 'group' &&
+        parent.aggregate?.kind === 'scalar' &&
+        zeroIdentityMethods.includes(parent.aggregate.method);
+      if (!zeroed) {
+        dropped.add(node.id);
+      }
+    }
+    if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, node));
+    }
+  };
+  visit(document.root, undefined);
+  return dropped;
+}
+
+/** Roots with unequal n/lattice remain separate spans and share only identical native output requests. */
 export function createOrderedFieldProgram(
   document: FieldDocument,
   admittedFieldDocument: ReadonlyMap<string, FieldObjectDefinition>,
   experiments: ExperimentReferences,
   active: FieldProgramBranch,
   requestedFieldRefs: readonly RequestedFieldRef[],
-  removed: ReadonlySet<string> = new Set(),
+  removedByMerge: ReadonlySet<string> = new Set(),
 ): OrderedFieldProgram {
   assertAdmittedTree(document, admittedFieldDocument);
+  const removed = mergeDropped(document, removedByMerge);
   if (!Array.isArray(requestedFieldRefs)) {
     throw Error('Requested field references must be an array');
   }
@@ -788,7 +848,7 @@ export function createOrderedFieldProgram(
     }
     const output = nativeInfo(node).output;
     if (aggregate.kind === 'scalar') {
-      createCombiner(aggregate.method, aggregate.blend);
+      createCombiner(aggregate.method, { blend: aggregate.blend, level: aggregate.level });
       return push({
         id: node.id,
         kind: 'scalar-reducer',
@@ -847,8 +907,30 @@ export function createOrderedFieldProgram(
     rootByKey = new Map<string, number>();
   let outputOffset = 0;
   for (const item of requested) {
-    const instruction = getOrEmitZero(item.object, item.selection),
-      native = instructions[instruction];
+    let instruction = getOrEmitZero(item.object, item.selection);
+    if (
+      item.selection.kind === 'scalar' &&
+      item.selection.output === 'velocity' &&
+      item.selection.projection !== 'magnitude'
+    ) {
+      // Half the lattice spacing, so art, lattice and probes of one view difference at one step.
+      const h = item.lattice.h / 2;
+      instruction = push({
+        id: item.object,
+        kind: 'velocity-reading',
+        selection: item.selection,
+        h,
+        operands: [
+          {
+            instruction,
+            selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+            selectedOutput: instructions[instruction].output,
+          },
+        ],
+        output: { nativeKind: 'scalar', units: '1/scene-second' },
+      });
+    }
+    const native = instructions[instruction];
     const selection = nativeSelection(native),
       output = native.output;
     const key = JSON.stringify([item.object, selection, output, item.lattice]);
@@ -944,6 +1026,7 @@ const admittedScalarUnits: readonly ScalarUnit[] = [
   'a0^-3',
   'radian',
   'world/scene-second',
+  '1/scene-second',
   'world',
 ];
 const admittedAmplitudeUnits: readonly AmplitudeUnit[] = ['dimensionless', 'a0^-3/2'];
@@ -964,7 +1047,7 @@ function validSelection(value: unknown): value is FieldSelectionShape {
       ((value.output === 'value' || value.output === 'density') && value.projection === undefined) ||
       (value.output === 'amplitude' &&
         ['density', 'phase', 'signed-amplitude'].includes(String(value.projection))) ||
-      (value.output === 'velocity' && value.projection === 'magnitude')
+      (value.output === 'velocity' && velocityReadings.some((reading) => reading === value.projection))
     );
   }
   if (value.kind === 'vector') {
@@ -987,7 +1070,9 @@ function sameSelection(a: FieldSelectionShape, b: FieldSelectionShape): boolean 
 /** A shape group without operands: empty, or a Cut without its first child. */
 export function containsNoShape(instruction: FieldProgramInstruction): boolean {
   return (
-    instruction.kind === 'scalar-reducer' && instruction.profile !== undefined && !instruction.operands.length
+    instruction.kind === 'scalar-reducer' &&
+    (shapeCombineMethods as readonly CombineMethod[]).includes(instruction.method) &&
+    !instruction.operands.length
   );
 }
 function sameOutput(a: FieldInstructionOutput, b: FieldInstructionOutput): boolean {
@@ -997,7 +1082,7 @@ function nativeSelection(instruction: FieldProgramInstruction): FieldSelectionSh
   if (instruction.kind === 'typed-zero') {
     return instruction.nativeSelection;
   }
-  if (instruction.kind === 'grid-sample') {
+  if (instruction.kind === 'grid-sample' || instruction.kind === 'velocity-reading') {
     return instruction.selection;
   }
   if (
@@ -1134,7 +1219,7 @@ function admittedRef(selection: FieldSelectionShape, object: string): FieldRef {
     return { ...selection, projection: { kind: 'phase' }, object };
   }
   if (selection.kind === 'scalar' && selection.output === 'velocity') {
-    return { ...selection, projection: { kind: 'magnitude' }, object };
+    return { ...selection, projection: { kind: selection.projection }, object };
   }
   return { ...selection, object } as FieldRef;
 }
@@ -1149,7 +1234,7 @@ function toSelectionShape(ref: FieldRef): Readonly<{ shape: FieldSelectionShape;
     };
   }
   if (ref.kind === 'scalar' && ref.output === 'velocity') {
-    return { shape: { kind: 'scalar', output: 'velocity', projection: 'magnitude' } };
+    return { shape: { kind: 'scalar', output: 'velocity', projection: ref.projection.kind } };
   }
   if (ref.kind === 'scalar') {
     return { shape: { kind: 'scalar', output: ref.output } };
@@ -1199,7 +1284,7 @@ function assertAdmittedTree(
 ): void {
   if (
     !document ||
-    document.format !== 'field-explorer' ||
+    document.format !== 'nablab' ||
     document.version !== 2 ||
     !document.root ||
     document.root.kind !== 'group' ||
@@ -1270,7 +1355,12 @@ function copyOrbitalProducer(
 function instructionKey(instruction: FieldProgramInstruction): string {
   return instruction.kind === 'grid-sample'
     ? gridInstructionKey(instruction.id, instruction.selection?.output)
-    : instruction.id;
+    : instruction.kind === 'velocity-reading'
+      ? readingInstructionKey(instruction.id, instruction.selection.projection, instruction.h)
+      : instruction.id;
+}
+function readingInstructionKey(id: string, reading: VelocityReading, h: number): string {
+  return `${id}|${reading}|${h}`;
 }
 
 function gridInstructionKey(id: string, output: string | undefined): string {
@@ -1403,6 +1493,8 @@ export function validateOrderedFieldProgram(
             ...(instruction.profile === undefined
               ? {}
               : { blend: { width: 0, profile: instruction.profile } }),
+            // The level is a parameter word; any positive one stands in for the code-only check.
+            ...(instruction.method === 'saturate' ? { level: 1 } : {}),
           });
         } catch {
           throw Error(`Invalid scalar reducer output '${instruction.id}'`);
@@ -1455,6 +1547,22 @@ export function validateOrderedFieldProgram(
           validateOperands(instruction, index, instructions, 'scalar', operand.selectedOutput.units);
         }
         break;
+      case 'velocity-reading': {
+        const source = instructions[instruction.operands?.[0]?.instruction];
+        if (
+          !validSelection(instruction.selection) ||
+          instruction.selection.projection === 'magnitude' ||
+          output.nativeKind !== 'scalar' ||
+          output.units !== '1/scene-second' ||
+          !(instruction.h > 0 && Number.isFinite(instruction.h)) ||
+          instruction.operands.length !== 1 ||
+          (source?.kind !== 'vector' && source?.kind !== 'typed-zero')
+        ) {
+          throw Error(`Invalid velocity reading '${instruction.id}'`);
+        }
+        validateOperands(instruction, index, instructions, 'vector', 'world/scene-second');
+        break;
+      }
       case 'typed-zero':
         if (
           !validSelection(instruction.nativeSelection) ||
@@ -1670,6 +1778,9 @@ function validateAdmission(
     if (instruction.kind === 'grid-sample' && node.kind !== 'grid') {
       throw Error(`Grid sample on '${instruction.id}', which is not a grid`);
     }
+    if (instruction.kind === 'velocity-reading' && node.kind !== 'vector-field') {
+      throw Error(`Velocity reading on '${instruction.id}', which is not a Flow`);
+    }
     if (
       instruction.kind === 'vector' &&
       (node.kind !== 'vector-field' || node.producer.kernel !== instruction.kernel)
@@ -1712,9 +1823,29 @@ function validateAdmission(
   }
 }
 
-export type EmitterLatticePlacement = Lattice & Readonly<{ wordOffset: number }>;
-/** Where emitter lattices may go: the world rectangle the views span, and the first free word of `gridOutputs`. */
-export type EmitterLatticeSpace = Readonly<{
+/** The box around the extent's corners under every image about the scene centre. */
+function mirroredExtent(extent: EmitterTableSpace['extent'], images: readonly MirrorImage[]) {
+  if (images.length < 2) {
+    return extent;
+  }
+  const corners = [extent.left, extent.right].flatMap((x) =>
+    [extent.top, extent.bottom].map((y) => [x - 0.5, y - 0.5] as const),
+  );
+  const xs = images.flatMap(({ matrix: m }) => corners.map(([x, y]) => 0.5 + m[0] * x + m[1] * y)),
+    ys = images.flatMap(({ matrix: m }) => corners.map(([x, y]) => 0.5 + m[2] * x + m[3] * y));
+  return {
+    left: Math.min(...xs),
+    right: Math.max(...xs),
+    top: Math.min(...ys),
+    bottom: Math.max(...ys),
+  };
+}
+export type EmitterTablePlacement = EmitterTable & Readonly<{ wordOffset: number }>;
+/**
+ * Where emitter tables and recorded paths may go: the world rectangle the views span, and the first free word of
+ * `gridOutputs`.
+ */
+export type EmitterTableSpace = Readonly<{
   extent: Readonly<{ left: number; top: number; right: number; bottom: number }>;
   firstWord: number;
 }>;
@@ -1730,9 +1861,13 @@ export function prepareFieldProgram(
   state: SpatialRuntimeState,
   residentInputs: readonly ResidentInputBinding[],
   gridOutputs: ReadonlyMap<string, number> = new Map(),
-  emitterLattices?: EmitterLatticeSpace,
+  emitterTables?: EmitterTableSpace,
+  emitterHistory: EmitterHistory = new Map(),
 ): PreparedFieldProgram {
-  let latticeNodes = 0;
+  let emitterWords = 0;
+  const images = document.symmetry && program.branch === 'living' ? mirrorImages(document.symmetry) : [];
+  // Mirror twins read an emitter at pulled-back points, which can lie beyond the view: its windows and tables cover those.
+  const reach = emitterTables && mirroredExtent(emitterTables.extent, images);
   if (!Number.isFinite(state.time) || state.time < 0) {
     throw Error('Spatial state time must be finite and nonnegative');
   }
@@ -1772,7 +1907,9 @@ export function prepareFieldProgram(
       continue;
     }
     const frame = frameFor(instruction.id);
-    if (instruction.kind === 'grid-sample' && node.kind === 'grid') {
+    if (instruction.kind === 'velocity-reading') {
+      descriptors.push({ instruction: instructionIndex, id: instruction.id, kind: 'velocity-reading' });
+    } else if (instruction.kind === 'grid-sample' && node.kind === 'grid') {
       const wordOffset = gridOutputs.get(node.id),
         lattice = gridLattice(node.grid, node.frame);
       if (wordOffset === undefined) {
@@ -1902,18 +2039,31 @@ export function prepareFieldProgram(
         producer,
         sceneTime: state.time,
       };
-      const lattice =
-        emitterLattices &&
-        emitterLattice(
-          producer,
+      const window =
+        emitterTables &&
+        emitterWindow(
+          emitterHistory.get(instruction.id) ?? [],
+          state.time,
           frame,
-          emitterClocks(producer, state.time).sinceStart,
-          emitterLattices.extent,
+          reach!,
+          emitterTiming(producer),
         );
-      // Lattices take the budget in program order; one that no longer fits evaluates per point instead.
-      if (lattice && latticeNodes + lattice.nx * lattice.ny <= maxEmitterLatticeNodes) {
-        descriptor.lattice = { ...lattice, wordOffset: emitterLattices!.firstWord + 2 * latticeNodes };
-        latticeNodes += lattice.nx * lattice.ny;
+      // A moving emitter is solved per point on its path; a still one reads its distance table about the current pose.
+      const table =
+        emitterTables &&
+        !window &&
+        emitterTable(producer, frame, emitterClocks(producer, state.time).sinceStart, reach!);
+      if (table) {
+        descriptor.table = { ...table, wordOffset: emitterTables!.firstWord + emitterWords };
+        emitterWords += 2 * table.count;
+      }
+      if (window) {
+        descriptor.history = {
+          wordOffset: emitterTables!.firstWord + emitterWords,
+          samples: Float32Array.from(window.samples.flatMap(({ age, x, y }) => [age, x, y])),
+          fast: window.fast,
+        };
+        emitterWords += descriptor.history.samples.length;
       }
       descriptors.push(descriptor);
     } else if (
@@ -1929,6 +2079,7 @@ export function prepareFieldProgram(
         gain: node.aggregate.gain,
         offset: node.aggregate.offset,
         ...(node.aggregate.blend ? { blendWidth: node.aggregate.blend.width } : {}),
+        ...(node.aggregate.level === undefined ? {} : { level: node.aggregate.level }),
       });
     } else if (
       instruction.kind === 'coherent-amplitude-reducer' &&
@@ -2013,6 +2164,7 @@ export function prepareFieldProgram(
   }
   return Object.freeze({
     program,
+    images: Object.freeze(images),
     descriptors: Object.freeze(descriptors.map((value) => Object.freeze(value))),
     residentInputs: Object.freeze(
       preparedInputs.map((value) =>

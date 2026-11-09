@@ -3,6 +3,7 @@ import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { defaultMotionSettings } from '../../field';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
 
 let host: HTMLDivElement | undefined;
@@ -19,9 +20,9 @@ const widths = [
   ['narrow', 390, 844],
 ] as const;
 
-async function mount(width: number, height: number) {
+async function mount(width: number, height: number, scene?: string) {
   await page.viewport(width, height);
-  const initial = initialMainRecipe();
+  const initial = initialMainRecipe(scene);
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   host = document.createElement('div');
   host.style.width = '100%';
@@ -59,60 +60,81 @@ function expectInside(element: Element, width: number) {
 }
 
 for (const [name, width, height] of widths) {
-  test(`${name}: the Motion tab's member motion restarts the members and undoes by name`, async () => {
-    const controller = await mount(width, height);
+  test(`${name}: member motion edits continue the playing members, on Undo and Redo too`, async () => {
+    const controller = await mount(width, height, 'vortex');
     const aggregate = controller.workspace.value.experiments.scalarAggregate!;
-    const memberMotion = () => {
-      const node = find(controller.acceptedView.document.root, aggregate);
-      return node?.kind === 'group' ? node.memberMotion.mode : undefined;
-    };
-    const inheriting = (
-      find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition
-    ).children
-      .filter((child) => child.motion.mode === 'inherit')
+    const members = () => find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition;
+    const inheriting = members()
+      .children.filter((child) => child.motion.mode === 'inherit')
       .map(({ id }) => id);
     expect(inheriting.length).toBeGreaterThan(0);
-    // Only a restart stamps a pose with the scene time its motion starts from; the scene keeps playing, so
-    // each restart stamps a later time.
-    const epoch = () => {
-      const epochs = inheriting.map((id) => controller.committed.value?.poses[id]?.motionEpochTime);
-      return epochs.every((time) => time === epochs[0]) ? epochs[0] : 'mixed';
-    };
-    const later = async (previous: number | undefined) => {
-      await expect.poll(epoch).not.toBe(previous);
-      expect(epoch()).toBeGreaterThan(previous ?? -1);
+    expect(members().memberMotion.mode).toBe('vortex');
+    // Each step is in world units under the 0.3 speed cap; a restart would also stamp the scene time its motion
+    // starts from, so a continuing member has none (fx-9khvq).
+    const continues = async (act: () => unknown, accepted: () => boolean) => {
+      const before = controller.committed.value!;
+      await act();
+      await expect.poll(accepted).toBe(true);
       const update = controller.acceptedView.commit!.generation.update;
       await expect.poll(() => controller.acceptedView.commit!.generation.update).toBeGreaterThan(update);
-      return epoch() as number;
+      const after = controller.committed.value!;
+      for (const id of inheriting) {
+        const from = before.poses[id].frame,
+          to = after.poses[id].frame;
+        expect(after.poses[id].motionEpochTime, id).toBeUndefined();
+        expect(Math.hypot(to.x - from.x, to.y - from.y), id).toBeLessThan(
+          0.45 * (after.time - before.time) + 0.002,
+        );
+      }
+      expect(controller.error.value).toBe('');
     };
-    expect(memberMotion()).toBe('drift');
-    expect(epoch()).toBeUndefined();
 
     namedButton('Play').click();
-    await expect.poll(() => controller.acceptedView.commit?.generation.update ?? 0).toBeGreaterThan(2);
+    // Long enough for the members to swirl well away from their authored setup.
+    await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 5000 }).toBeGreaterThan(1.5);
     Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
       .find((tab) => tab.textContent === 'Motion')!
       .click();
-    const select = Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
-      .find((label) => label.textContent?.startsWith('Field member motion'))!
-      .querySelector('select')!;
-    await expect.poll(() => select.getBoundingClientRect().width).toBeGreaterThan(0);
-    expectInside(select, width);
-    await userEvent.selectOptions(select, 'wander');
+    const control = (label: string, tag: 'select' | 'input') =>
+      Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
+        .find((candidate) => candidate.textContent?.includes(label))
+        ?.querySelector(tag);
+    await expect.poll(() => control('swirl', 'input')?.getBoundingClientRect().width).toBeGreaterThan(0);
+    expectInside(control('swirl', 'input')!, width);
+    const swirl = members().memberMotion.settings!.swirl;
+    await continues(
+      async () => {
+        await userEvent.fill(control('swirl', 'input')!, String(swirl + 2));
+        control('swirl', 'input')!.blur();
+      },
+      () => members().memberMotion.settings?.swirl === swirl + 2,
+    );
 
-    await expect.poll(memberMotion).toBe('wander');
-    const edited = await later(undefined);
-    expect(controller.error.value).toBe('');
-
-    namedButton('Undo').click();
-    await expect.poll(toast).toBe('Undo: Field member motion');
-    await expect.poll(memberMotion).toBe('drift');
-    const undone = await later(edited);
-    namedButton('Redo').click();
-    await expect.poll(toast).toBe('Redo: Field member motion');
-    await expect.poll(memberMotion).toBe('wander');
-    await later(undone);
-    expect(controller.error.value).toBe('');
+    await expect.poll(() => namedButton('Undo').disabled).toBe(false);
+    await continues(
+      () => namedButton('Undo').click(),
+      () => members().memberMotion.settings?.swirl === swirl,
+    );
+    expect(toast()).toBe('Undo: Field member motion');
+    await continues(
+      () => namedButton('Redo').click(),
+      () => members().memberMotion.settings?.swirl === swirl + 2,
+    );
+    expect(toast()).toBe('Redo: Field member motion');
+    await continues(
+      () => namedButton('Undo').click(),
+      () => members().memberMotion.settings?.swirl === swirl,
+    );
+    const select = control('Field member motion', 'select')!;
+    await continues(
+      () => userEvent.selectOptions(select, 'drift'),
+      () => members().memberMotion.mode === 'drift',
+    );
+    select.blur();
+    await continues(
+      () => namedButton('Undo').click(),
+      () => members().memberMotion.mode === 'vortex',
+    );
   });
 
   test(`${name}: Sources edits Rotation, Softness and Color, each with a named Undo`, async () => {
@@ -224,3 +246,98 @@ test('a value typed into a motion setting is one Undo step', async () => {
   await expect.poll(() => members().memberMotion.mode).toBe('drift');
   expect(controller.error.value).toBe('');
 });
+
+for (const [name, width, height] of widths) {
+  test(`${name}: Sources edits an object's motion and a group's member motion, with Undo and Inherit`, async () => {
+    const controller = await mount(width, height);
+    const aggregate = controller.workspace.value.experiments.scalarAggregate!;
+    const node = (id: string) => find(controller.acceptedView.document.root, id)!;
+    const select = (...selection: string[]) =>
+      controller.setWorkspace({ ...controller.workspace.value, selection });
+    const row = (label: string) =>
+      Array.from(host!.querySelectorAll<HTMLLabelElement>('[aria-label="Sources"] .mc-motion label')).find(
+        (candidate) => candidate.textContent?.startsWith(label),
+      );
+    const mode = (label: string) => row(label)?.querySelector('select') as HTMLSelectElement | undefined;
+    const sources = ['source-1', 'source-2'];
+
+    // Under Pan nothing per-selection is editable: the Sources panel is not there.
+    select(sources[0]);
+    expect(host!.querySelector('[aria-label="Sources"]')).toBeNull();
+    namedButton('Edit').click();
+    await expect.poll(() => mode('Motion')).toBeTruthy();
+    expectInside(mode('Motion')!, width);
+    expect(row('Member motion')).toBeUndefined();
+    const inherited = node(sources[0]).motion;
+
+    await userEvent.selectOptions(mode('Motion')!, 'orbit');
+    await expect.poll(() => node(sources[0]).motion.mode).toBe('orbit');
+    expect(node(sources[1]).motion).not.toEqual(node(sources[0]).motion);
+    mode('Motion')!.blur();
+    await expect.poll(() => namedButton('Undo').disabled).toBe(false);
+    namedButton('Undo').click();
+    await expect.poll(toast).toBe('Undo: Motion');
+    await expect.poll(() => node(sources[0]).motion).toEqual(inherited);
+
+    // Motion and Rotation are separate steps, so Undo of a transform never replays a motion edit.
+    await userEvent.selectOptions(mode('Motion')!, 'wander');
+    await expect.poll(() => node(sources[0]).motion.mode).toBe('wander');
+    mode('Motion')!.blur();
+    await userEvent.fill(input('explorer-rotation'), '30');
+    input('explorer-rotation').blur();
+    await expect.poll(() => node(sources[0]).frame.rotation).toBeCloseTo(Math.PI / 6);
+    namedButton('Undo').click();
+    await expect.poll(toast).toBe('Undo: Rotation');
+    await expect.poll(() => node(sources[0]).frame.rotation).toBe(0);
+    expect(node(sources[0]).motion.mode).toBe('wander');
+    await expect.poll(() => namedButton('Undo').disabled).toBe(false);
+    namedButton('Undo').click();
+    await expect.poll(toast).toBe('Undo: Motion');
+    await expect.poll(() => node(sources[0]).motion).toEqual(inherited);
+
+    // Inherit hands the object back to its group's member motion.
+    await userEvent.selectOptions(mode('Motion')!, 'orbit');
+    await expect.poll(() => node(sources[0]).motion.mode).toBe('orbit');
+    mode('Motion')!.blur();
+    await userEvent.selectOptions(mode('Motion')!, 'inherit');
+    await expect.poll(() => node(sources[0]).motion).toEqual({ mode: 'inherit' });
+    mode('Motion')!.blur();
+
+    // A mixed selection shows only the common mode control.
+    await userEvent.selectOptions(mode('Motion')!, 'orbit');
+    await expect.poll(() => node(sources[0]).motion.mode).toBe('orbit');
+    mode('Motion')!.blur();
+    // Inherit stores no settings, and a mode pick on it pins none either.
+    expect(node(sources[0]).motion).toEqual({ mode: 'orbit' });
+    await controller.edit([
+      {
+        kind: 'patch-motion',
+        targets: [sources[1]],
+        patch: { motion: { mode: 'wander', settings: { ...defaultMotionSettings, wanderSpeed: 2 } } },
+      },
+    ]);
+    select(...sources);
+    await expect.poll(() => mode('Motion')?.value).toBe('');
+    expect(row('Motion')!.closest('.mc-motion')!.querySelectorAll('input')).toHaveLength(0);
+    expect(row('Member motion')).toBeUndefined();
+    // Picking a mode for the mixed selection sets only the mode; each keeps its own settings.
+    await userEvent.selectOptions(mode('Motion')!, 'orbit');
+    await expect.poll(() => node(sources[1]).motion.mode).toBe('orbit');
+    expect(node(sources[1]).motion.settings).toEqual({ ...defaultMotionSettings, wanderSpeed: 2 });
+    expect(node(sources[0]).motion).toEqual({ mode: 'orbit' });
+    mode('Motion')!.blur();
+
+    // A group's member motion has its own row.
+    select(aggregate);
+    await expect.poll(() => mode('Member motion')).toBeTruthy();
+    expectInside(mode('Member motion')!, width);
+    const before = (node(aggregate) as FieldGroupDefinition).memberMotion;
+    await userEvent.selectOptions(mode('Member motion')!, 'wander');
+    await expect.poll(() => (node(aggregate) as FieldGroupDefinition).memberMotion.mode).toBe('wander');
+    mode('Member motion')!.blur();
+    namedButton('Undo').click();
+    await expect.poll(toast).toBe('Undo: Member motion');
+    await expect.poll(() => (node(aggregate) as FieldGroupDefinition).memberMotion).toEqual(before);
+    expect(controller.error.value).toBe('');
+  });
+}

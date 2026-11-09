@@ -1,4 +1,4 @@
-import { type Supersampling } from '../display';
+import type { Supersampling } from '../display';
 import { MIN_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import type { EmitterProducer } from '../model/complex-field';
 import { maxEmitterDetail } from '../model/complex-field';

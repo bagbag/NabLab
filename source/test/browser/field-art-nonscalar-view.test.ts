@@ -216,6 +216,37 @@ const vortex = (u: number, v: number) => {
   return { x: local.x / 2, y: -local.y / 2 };
 };
 
+test('curl flow direction takes its hue from the CPU gradient-noise velocity', async () => {
+  const recipe = initialMainRecipe('field-vortex', 17);
+  const document = JSON.parse(
+    JSON.stringify(recipe.document).replace('"kernel":"vortex"', '"kernel":"curl"'),
+  ) as FieldDocument;
+  const draw = await setup(
+    document,
+    recipe.workspace.experiments,
+    recipe.workspace.modes.living.views[0].binding.output,
+  );
+  const size = 201;
+  const colorBounds = { min: 0, max: 1 };
+  const background = (await draw(size, { look: look('shadingNone'), colorBounds })).read(0, 0);
+  const picture = await draw(size, { look: look('direction'), colorBounds });
+  compareColors(
+    picture,
+    size,
+    (x, y) => {
+      const { x: u, y: v } = picture.world(x, y),
+        local = referenceVelocity((u - 0.5) * 2, (0.5 - v) * 2, {
+          kernel: 'curl',
+          strength: 1.2,
+          scale: 0.9,
+          seed: 17,
+        });
+      return directionColor(background, local.x / 2, -local.y / 2);
+    },
+    1,
+  );
+});
+
 const speed = (u: number, v: number) => Math.hypot(vortex(u, v).x, vortex(u, v).y);
 
 test('vector direction takes its hue and weight from the CPU velocity, across the window', async () => {
@@ -354,7 +385,7 @@ function blobDocument(): FieldDocument {
     producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
   } as ScalarFieldObject;
   return {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('document', [painted, group('living', [group('aggregate', [blob], true)], false)], false),
   };

@@ -45,6 +45,8 @@ export type CombineMethod =
   | 'product'
   | 'rss'
   | 'subtract'
+  | 'strongest'
+  | 'saturate'
   | 'union'
   | 'intersection'
   | 'cut';
@@ -164,13 +166,13 @@ export function isMotionRelease(value: unknown): value is MotionRelease {
   return motionReleases.includes(value as MotionRelease);
 }
 
-export type NoiseGrid = (column: number, row: number) => number;
-export type PreparedNoiseFormula = Formula & {
-  prepareGrid: (cx: number, cy: number, radius: number, n: number, t: number) => NoiseGrid | null;
+export type NoiseFormula = Formula & {
+  /** CPU twin of ni_gradient (omitted axis in bits 2+, signs in bits 0-1); the Flow reference fixture reads it. */
+  gradient: (ix: number, iy: number, iz: number) => number;
 };
 
-// One kernel owns scalar evaluation and regular-grid preparation; the factory itself is copyable.
-export function createNoiseEvaluator(octaves: number): PreparedNoiseFormula {
+// The factory itself is copyable: it is shown as the noise formula's expression, so it stays self-contained.
+export function createNoiseEvaluator(octaves: number): NoiseFormula {
   const period = 4294967296;
   const fade = (v: number): number => v * v * v * (10 + v * (6 * v - 15));
   const gradient = (ix: number, iy: number, iz: number): number => {
@@ -180,56 +182,29 @@ export function createNoiseEvaluator(octaves: number): PreparedNoiseFormula {
     // Two signs and the omitted axis encode the twelve gradient directions without allocations.
     return ((hash % 3) << 2) | (hash & 3);
   };
-  const cell = (
-    coefficients: Float64Array,
-    offset: number,
-    ix: number,
-    iy: number,
-    iz: number,
-    fz: number,
-    w: number,
-  ): void => {
-    for (let y = 0; y < 2; y++) {
-      for (let x = 0; x < 2; x++) {
-        const a = gradient(ix + x, iy + y, iz),
-          b = gradient(ix + x, iy + y, iz + 1),
-          at = offset + (y * 2 + x) * 3;
-        const axisA = a >>> 2,
-          axisB = b >>> 2,
-          signA = a & 1 ? -1 : 1,
-          signB = b & 1 ? -1 : 1;
-        const otherA = a & 2 ? -1 : 1,
-          otherB = b & 2 ? -1 : 1;
-        coefficients[at] = (axisA === 0 ? 0 : signA) * (1 - w) + (axisB === 0 ? 0 : signB) * w;
-        coefficients[at + 1] =
-          (axisA === 0 ? signA : axisA === 2 ? otherA : 0) * (1 - w) +
-          (axisB === 0 ? signB : axisB === 2 ? otherB : 0) * w;
-        coefficients[at + 2] =
-          (axisA === 2 ? 0 : otherA) * fz * (1 - w) + (axisB === 2 ? 0 : otherB) * (fz - 1) * w;
-      }
+  // Gradient component k (0 x, 1 y, 2 z) of a packed gradient; mirrors ni_gradient.
+  const component = (packed: number, k: number): number => {
+    const axis = packed >>> 2;
+    if (axis === k) {
+      return 0;
     }
-  };
-  const interpolate = (c: Float64Array, at: number, fx: number, fy: number, u: number, v: number): number => {
-    const a = (c[at] * fx + c[at + 1] * fy + c[at + 2]) * (1 - u) * (1 - v);
-    const b = (c[at + 3] * (fx - 1) + c[at + 4] * fy + c[at + 5]) * u * (1 - v);
-    const d = (c[at + 6] * fx + c[at + 7] * (fy - 1) + c[at + 8]) * (1 - u) * v;
-    const e = (c[at + 9] * (fx - 1) + c[at + 10] * (fy - 1) + c[at + 11]) * u * v;
-    return a + b + d + e;
+    const first = packed & 1 ? -1 : 1,
+      second = packed & 2 ? -1 : 1;
+    // The omitted axis shifts the signs: axis 0 -> (0, a, b), axis 1 -> (a, 0, b), axis 2 -> (a, b, 0).
+    return k === 0 || (k === 1 && axis === 0) ? first : second;
   };
   let normalization = 0;
   for (let octave = 0, amplitude = 1; octave < octaves; octave++, amplitude *= 0.5) {
     normalization += amplitude;
   }
-  const scalarCells = Array.from({ length: octaves }, () => ({
-    x: NaN,
-    y: NaN,
-    z: NaN,
-    coefficients: new Float64Array(12),
-  }));
   const evaluate = function coherentNoise(x: number, y: number, t: number): number {
-    let px = x % period,
-      py = y % period,
-      pz = (t * 0.2) % period,
+    // Fixed rotation (0.6 rad about x, then 0.4 rad about y) of (x, y, 0.2 t) takes the time axis off every
+    // lattice axis; otherwise a scene second slices through lattice points, where the noise is zero, and the
+    // contrast dips 12% every 5 s. Twin of ni_noiseAxes.
+    const z = t * 0.2;
+    let px = (0.9210609940028851 * x + 0.219882135986551 * y + 0.3214008270064177 * z) % period,
+      py = (0.8253356149096783 * y - 0.5646424733950354 * z) % period,
+      pz = (-0.3894183423086505 * x + 0.5200701578014789 * y + 0.7601844418546907 * z) % period,
       sum = 0,
       amplitude = 1;
     for (let octave = 0; octave < octaves; octave++) {
@@ -239,107 +214,29 @@ export function createNoiseEvaluator(octaves: number): PreparedNoiseFormula {
       const fx = px - ix,
         fy = py - iy,
         fz = pz - iz;
-      const cached = scalarCells[octave];
-      if (cached.x !== ix || cached.y !== iy || cached.z !== pz) {
-        cell(cached.coefficients, 0, ix, iy, iz, fz, fade(fz));
-        cached.x = ix;
-        cached.y = iy;
-        cached.z = pz;
+      const u = fade(fx),
+        v = fade(fy),
+        w = fade(fz);
+      let noise = 0;
+      for (let cy = 0; cy < 2; cy++) {
+        for (let cx = 0; cx < 2; cx++) {
+          const a = gradient(ix + cx, iy + cy, iz),
+            b = gradient(ix + cx, iy + cy, iz + 1);
+          const gx = component(a, 0) * (1 - w) + component(b, 0) * w,
+            gy = component(a, 1) * (1 - w) + component(b, 1) * w;
+          const gz = component(a, 2) * fz * (1 - w) + component(b, 2) * (fz - 1) * w;
+          noise += (gx * (fx - cx) + gy * (fy - cy) + gz) * (cx ? u : 1 - u) * (cy ? v : 1 - v);
+        }
       }
-      sum += amplitude * interpolate(cached.coefficients, 0, fx, fy, fade(fx), fade(fy));
+      sum += amplitude * noise;
       px *= 2;
       py *= 2;
       pz *= 2;
       amplitude *= 0.5;
     }
     return 0.5 + sum / (4 * normalization);
-  } as PreparedNoiseFormula;
-  evaluate.prepareGrid = (cx, cy, radius, n, t) => {
-    if (n < 16 || !Number.isFinite(t)) {
-      return null;
-    }
-    const px = new Float64Array(n),
-      py = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1) - cx) / radius,
-        y = (i / (n - 1) - cy) / radius;
-      if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e6 || Math.abs(y) > 1e6) {
-        return null;
-      }
-      px[i] = x % period;
-      py[i] = y % period;
-    }
-    const grids: {
-      fx: Float64Array;
-      fy: Float64Array;
-      u: Float64Array;
-      v: Float64Array;
-      x: Int32Array;
-      y: Int32Array;
-      coefficients: Float64Array;
-    }[] = [];
-    let pz = (t * 0.2) % period,
-      totalCells = 0;
-    for (let octave = 0; octave < octaves; octave++) {
-      const minX = Math.floor(px[0]),
-        minY = Math.floor(py[0]);
-      const width = Math.floor(px[n - 1]) - minX + 1,
-        height = Math.floor(py[n - 1]) - minY + 1;
-      const count = width * height;
-      totalCells += count;
-      // Avoid preparing a huge sparse lattice for tiny radii or extreme coordinates.
-      if (count <= 0 || count > (n * n) / 4 || totalCells > 16384) {
-        return null;
-      }
-      const fx = new Float64Array(n),
-        fy = new Float64Array(n),
-        u = new Float64Array(n),
-        v = new Float64Array(n);
-      const x = new Int32Array(n),
-        y = new Int32Array(n),
-        coefficients = new Float64Array(count * 12);
-      const iz = Math.floor(pz),
-        fz = pz - iz,
-        w = fade(fz);
-      for (let row = 0; row < height; row++) {
-        for (let column = 0; column < width; column++) {
-          cell(coefficients, (row * width + column) * 12, minX + column, minY + row, iz, fz, w);
-        }
-      }
-      for (let i = 0; i < n; i++) {
-        const ix = Math.floor(px[i]),
-          iy = Math.floor(py[i]);
-        fx[i] = px[i] - ix;
-        fy[i] = py[i] - iy;
-        u[i] = fade(fx[i]);
-        v[i] = fade(fy[i]);
-        x[i] = (ix - minX) * 12;
-        y[i] = (iy - minY) * width * 12;
-        px[i] *= 2;
-        py[i] *= 2;
-      }
-      grids.push({ fx, fy, u, v, x, y, coefficients });
-      pz *= 2;
-    }
-    return (column, row) => {
-      let sum = 0,
-        amplitude = 1;
-      for (const grid of grids) {
-        sum +=
-          amplitude *
-          interpolate(
-            grid.coefficients,
-            grid.x[column] + grid.y[row],
-            grid.fx[column],
-            grid.fy[row],
-            grid.u[column],
-            grid.v[row],
-          );
-        amplitude *= 0.5;
-      }
-      return 0.5 + sum / (4 * normalization);
-    };
-  };
+  } as NoiseFormula;
+  evaluate.gradient = gradient;
   return evaluate;
 }
 
@@ -772,11 +669,18 @@ export function compileJavaScript(code: string): Formula {
   };
 }
 
-/** Shape methods take the group's blend; they fold left in child order, since the smooth kernel is not associative. */
+/** The parameters a method takes: `blend` on the shape methods and Max/Min, `level` on `saturate`. */
+export type CombineSettings = Readonly<{ blend?: Blend; level?: number }>;
+
+/**
+ * Shape methods and a blended Max/Min fold left in child order, since the smooth kernel is not associative.
+ * Max and Min without a blend are hard; `saturate` is k·tanh(Σ/k) with k = `level`.
+ */
 export function createCombiner(
   method: CombineMethod,
-  blend: Blend = { width: 0, profile: 'cubic' },
+  { blend, level = 1 }: CombineSettings = {},
 ): (values: number[]) => number {
+  const shapeBlend: Blend = blend ?? { width: 0, profile: 'cubic' };
   let initial: number;
   let reduce: (result: number, value: number, count: number) => number;
   switch (method) {
@@ -784,7 +688,7 @@ export function createCombiner(
     case 'intersection':
     case 'cut': {
       const fold = (values: readonly number[], join: (a: number, b: number, blend: Blend) => number) =>
-        values.reduce((result, value) => join(result, value, blend));
+        values.reduce((result, value) => join(result, value, shapeBlend));
       return (values) => {
         if (values.length === 0) {
           return 0;
@@ -801,7 +705,7 @@ export function createCombiner(
         // The later children cut from the first: inside the first and outside every other.
         return values.length === 1
           ? values[0]
-          : smoothMin(values[0], -fold(values.slice(1), smoothMax), blend);
+          : smoothMin(values[0], -fold(values.slice(1), smoothMax), shapeBlend);
       };
     }
     case 'sum':
@@ -841,12 +745,24 @@ export function createCombiner(
       break;
     case 'max':
       initial = -Infinity;
-      reduce = (a, b) => Math.max(a, b);
+      reduce = blend ? (a, b) => smoothMax(a, b, blend) : (a, b) => Math.max(a, b);
       break;
     case 'min':
       initial = Infinity;
-      reduce = (a, b) => Math.min(a, b);
+      reduce = blend ? (a, b) => smoothMin(a, b, blend) : (a, b) => Math.min(a, b);
       break;
+    case 'strongest':
+      // The largest magnitude with its sign; a tie keeps the earlier child.
+      initial = 0;
+      reduce = (a, b) => (Math.abs(b) > Math.abs(a) ? b : a);
+      break;
+    case 'saturate': {
+      if (!(level > 0) || !Number.isFinite(level)) {
+        throw new Error('Saturating sum requires a finite level above 0');
+      }
+      const add = createCombiner('sum');
+      return (values) => level * Math.tanh(add(values) / level);
+    }
     case 'product':
       initial = 1;
       reduce = (a, b) => a * b;
@@ -971,14 +887,11 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
   }
   validateLeafSource(source);
   const blob = sourceFormulas.find((p) => p.id === 'blob')!.evaluate;
-  const noise = sourceFormulas.find((p) => p.id === 'noise')!.evaluate,
-    fractal = sourceFormulas.find((p) => p.id === 'fractal')!.evaluate;
   const cx = source.x,
     cy = source.y,
     radius = source.radius,
     evaluate = source.evaluate;
-  let axes: { x: number[]; y: number[] } | null = null,
-    grid: NoiseGrid | null = null;
+  let axes: { x: number[]; y: number[] } | null = null;
   if ((source.rotation ?? 0) === 0) {
     if (evaluate === blob) {
       // oxlint-disable-next-line unicorn/no-new-array -- filled by the loop below.
@@ -992,8 +905,6 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
         y[i] = Math.exp(-ly * ly);
       }
       axes = { x, y };
-    } else if (evaluate === noise || evaluate === fractal) {
-      grid = (evaluate as PreparedNoiseFormula).prepareGrid(cx, cy, radius, n, t);
     }
   }
   const scaling: Pick<FieldSource, 'strength' | 'offset'> = { strength: 0, offset: 0 },
@@ -1015,7 +926,7 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
       scaling.strength = source.strength * sizeGain;
       scaling.offset = source.offset === undefined ? undefined : source.offset / sizeGain;
       if (
-        (axes || grid) &&
+        axes &&
         (source.evaluate !== evaluate ||
           source.x !== cx ||
           source.y !== cy ||
@@ -1023,10 +934,9 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
           (source.rotation ?? 0) !== 0)
       ) {
         axes = null;
-        grid = null;
       }
       try {
-        const raw = axes ? axes.x[column] * axes.y[row] : grid ? grid(column, row) : direct(column, row);
+        const raw = axes ? axes.x[column] * axes.y[row] : direct(column, row);
         return scaleSourceValue(scaling, raw);
       } catch (error) {
         return contextual(error, column, row);
@@ -1800,18 +1710,53 @@ export function advancePairBodies(
           }
           continue;
         }
-        // Impulse along the contact normal with the pair's restitution, then split the overlap by mass.
-        const nx = d > 0 ? dx / d : 1,
-          ny = d > 0 ? dy / d : 0,
-          approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-        if (approach < 0) {
+        // Pushing the cores apart where they stand would raise the pair's potential and angular momentum without
+        // taking either from the motion, spinning a damped cluster up (fx-xctf5). So bounce as confine does at a
+        // wall: back along this drift to where the cores touched, impulse along that normal with the pair's
+        // restitution, then the rest of the drift at the new velocities.
+        const contact = a.core + b.core,
+          rvx = b.vx - a.vx,
+          rvy = b.vy - a.vy,
+          speed2 = rvx * rvx + rvy * rvy,
+          along = dx * rvx + dy * rvy,
+          since =
+            speed2 > 0
+              ? (along + Math.sqrt(along * along + speed2 * (contact * contact - d * d))) / speed2
+              : Infinity;
+        const bounce = (nx: number, ny: number, after: number): boolean => {
+          const approach = rvx * nx + rvy * ny;
+          if (approach >= 0) {
+            return false;
+          }
           const kick = (1 + (a.mover!.settings.restitution + b.mover!.settings.restitution) / 2) * approach;
           a.vx += ((kick * mb) / mass) * nx;
           a.vy += ((kick * mb) / mass) * ny;
           b.vx -= ((kick * ma) / mass) * nx;
           b.vy -= ((kick * ma) / mass) * ny;
+          a.x += ((kick * mb) / mass) * nx * after;
+          a.y += ((kick * mb) / mass) * ny * after;
+          b.x -= ((kick * ma) / mass) * nx * after;
+          b.y -= ((kick * ma) / mass) * ny * after;
+          return true;
+        };
+        if (since <= slice && bounce((dx - rvx * since) / contact, (dy - rvy * since) / contact, since)) {
+          continue;
         }
-        const overlap = a.core + b.core - d;
+        // Overlap this drift does not explain (a third body's bounce pushed them together): bounce where they
+        // stand, then split the overlap by mass, slowing their sideways relative motion by the same ratio so the
+        // pair keeps its angular momentum.
+        const nx = d > 0 ? dx / d : 1,
+          ny = d > 0 ? dy / d : 0;
+        bounce(nx, ny, 0);
+        const sideways = 1 - d / contact,
+          vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny,
+          tx = b.vx - a.vx - vn * nx,
+          ty = b.vy - a.vy - vn * ny;
+        a.vx += ((sideways * mb) / mass) * tx;
+        a.vy += ((sideways * mb) / mass) * ty;
+        b.vx -= ((sideways * ma) / mass) * tx;
+        b.vy -= ((sideways * ma) / mass) * ty;
+        const overlap = contact - d;
         a.x -= ((overlap * mb) / mass) * nx;
         a.y -= ((overlap * mb) / mass) * ny;
         b.x += ((overlap * ma) / mass) * nx;

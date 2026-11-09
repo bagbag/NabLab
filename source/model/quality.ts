@@ -20,6 +20,10 @@ type GridValues = Readonly<{ timeStep: Values<number>; params: Readonly<Record<s
 
 const wave = gridSolverRows.wave;
 const waveInitial = (key: string) => wave.params.find((setting) => setting.key === key)!.initial;
+const quantumInitial = (key: string) =>
+  gridSolverRows.quantum.params.find((setting) => setting.key === key)!.initial;
+const fluidInitial = (key: string) =>
+  gridSolverRows.fluid.params.find((setting) => setting.key === key)!.initial;
 
 /** Each setting's Fast, Default and Accurate values; Default is always the setting's own default. */
 export const qualityTable: Readonly<{
@@ -41,15 +45,54 @@ export const qualityTable: Readonly<{
   detail: { fast: approximateEmitterDetail, default: defaultEmitterDetail, accurate: maxEmitterDetail },
   grids: {
     wave: {
-      // Worst phase-speed error at 6 cells per wavelength (axis or diagonal): 1.3% at 0.9 for 0.63 times the slices,
-      // 0.40% at 0.57, 0.34% at 0.4 for 1.4 times the slices; finer grids gain more (fx-zz3lm dispersion relation).
-      timeStep: { fast: 0.9, default: wave.timeStep.initial, accurate: 0.4 },
+      // The 4-4 step's phase error falls as the step grows to its limit: worst over axis and diagonal at 6 cells per
+      // wavelength, 0.60% at 0.1, 0.35% at 0.9, 0.29% at 0.99 (fixtures/wave-dispersion.ts; 12 cells: 0.02%). So the
+      // largest stable step is both the cheapest and the most accurate for phase; Fast and Accurate coincide.
+      timeStep: { fast: 0.99, default: wave.timeStep.initial, accurate: 0.99 },
       params: {
         // Band cells scale with the width; a wider band echoes less.
         bandWidth: { fast: 1, default: waveInitial('bandWidth'), accurate: 3 },
         // Costs nothing: Fast follows edits quicker (shimmer about 1/(2ωτ), 5% at 3.1 Hz), Accurate is calmer (0.5%).
         averaging: { fast: 0.5, default: waveInitial('averaging'), accurate: 5 },
       },
+    },
+    // The explicit schemes' error is first order in the slice: Fast takes the largest, Accurate a third of the default.
+    heat: {
+      timeStep: { fast: 0.99, default: gridSolverRows.heat.timeStep.initial, accurate: 0.3 },
+      params: {},
+    },
+    barkley: {
+      timeStep: { fast: 0.99, default: gridSolverRows.barkley.timeStep.initial, accurate: 0.3 },
+      params: {},
+    },
+    'gray-scott': {
+      timeStep: { fast: 0.99, default: gridSolverRows['gray-scott'].timeStep.initial, accurate: 0.3 },
+      params: {},
+    },
+    // Forward-backward is leapfrog for linear waves, so its phase error shrinks towards the limit: -4.19% at 0.4, -3.19% at
+    // 0.8 and -2.44% at 0.99 at 6 cells per wavelength. The most accurate step is the largest, so Accurate equals Fast.
+    'shallow-water': {
+      timeStep: { fast: 0.99, default: gridSolverRows['shallow-water'].timeStep.initial, accurate: 0.99 },
+      params: {},
+    },
+    // Visscher's phase error is second order in E·dt, small beside the stencil's (quantum.test.ts); a wider band echoes less.
+    quantum: {
+      timeStep: { fast: 0.99, default: gridSolverRows.quantum.timeStep.initial, accurate: 0.5 },
+      params: { bandWidth: { fast: 1, default: quantumInitial('bandWidth'), accurate: 3 } },
+    },
+    // Wall hits make the energy drift first order in the slice: Accurate takes half the default.
+    gas: {
+      timeStep: { fast: 1, default: gridSolverRows.gas.timeStep.initial, accurate: 0.2 },
+      params: {},
+    },
+    // A sweep is a sweep: the time step does not apply, and no setting trades accuracy for cost.
+    ising: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    xy: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    fluid: {
+      // Cells the fastest authored speed moves per step: semi-Lagrangian error grows with it (`physics-ideas/probes/fluid-cfl.mjs`, 0.25 to 4).
+      timeStep: { fast: 1, default: gridSolverRows.fluid.timeStep.initial, accurate: 0.25 },
+      // Fewer than about 20 Jacobi iterations leave visible divergence (GPU Gems 3 ch. 38).
+      params: { pressureIterations: { fast: 20, default: fluidInitial('pressureIterations'), accurate: 80 } },
     },
   },
 };

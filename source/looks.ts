@@ -44,6 +44,7 @@ export const lookKeys = [
   'ribbonStart',
   'ribbonPoint',
   'ribbonLine',
+  'ribbonBirth',
   'offsetRings',
   'offsetRingSpacing',
   'offsetRingCount',
@@ -170,6 +171,8 @@ export const ribbonSettings = {
   /** Where Point and Line start when none was placed: the probes' defaults. */
   point: defaultProbePoint,
   line: defaultProbeLine,
+  /** A beam's speed in world units per scene second. */
+  birthSpeed: { value: 0.5, min: 0.01, max: 5 },
   /** World radius around a source or the point that births start in, at zoom 1; divides by zoom like a step. */
   spread: 0.02,
 } as const;
@@ -189,6 +192,20 @@ export const ribbonStarts = [
   { id: 'sources', name: 'Sources' },
   { id: 'point', name: 'Point' },
   { id: 'line', name: 'Line' },
+] as const;
+/**
+ * Beam direction in radians and orbit sense 1 both turn counter-clockwise on screen (90 degrees points up);
+ * speed in world units per scene second.
+ */
+export type RibbonBirth =
+  | Readonly<{ kind: 'none' }>
+  | Readonly<{ kind: 'beam'; direction: number; speed: number }>
+  | Readonly<{ kind: 'orbit'; sense: 1 | -1 }>;
+/** Fall births, in the order the shader indexes them. */
+export const ribbonBirths = [
+  { id: 'none', name: 'None' },
+  { id: 'beam', name: 'Beam' },
+  { id: 'orbit', name: 'Orbit' },
 ] as const;
 export const ribbonColorings = [
   { id: 'sign', name: 'Field sign' },
@@ -214,6 +231,7 @@ export type RibbonLook = Readonly<{
   start: 'random' | 'sources' | 'point' | 'line';
   point: readonly [number, number];
   line: readonly [readonly [number, number], readonly [number, number]];
+  birth: RibbonBirth;
 }>;
 /** Absent settings filled in. Flows default to true speed and no swirl; slopes to even speed and the prototype's
  * 0.8 swirl, a turn of atan(0.8). Fall on a Flow follows truly. Fall runs at speed 1, so falling ribbons advance
@@ -238,6 +256,7 @@ export function ribbonLook(look: LookSettings, output: FieldRef, sourceCount = 0
     start: look.ribbonStart === 'sources' && sourceCount === 0 ? 'random' : (look.ribbonStart ?? 'random'),
     point: look.ribbonPoint ?? ribbonSettings.point,
     line: look.ribbonLine ?? ribbonSettings.line,
+    birth: follow === 'fall' ? (look.ribbonBirth ?? { kind: 'none' }) : { kind: 'none' },
   };
 }
 /** What an absent offset ring setting means, and the range each may take. */
@@ -282,6 +301,7 @@ export function copyLook(profile: LookSettings): LookSettings {
     cyclicIntensity: profile.cyclicIntensity ?? 'magnitude',
     overlays: { ...profile.overlays },
     ...(profile.ribbonPoint ? { ribbonPoint: [...profile.ribbonPoint] } : {}),
+    ...(profile.ribbonBirth ? { ribbonBirth: { ...profile.ribbonBirth } } : {}),
     ...(profile.ribbonLine ? { ribbonLine: [[...profile.ribbonLine[0]], [...profile.ribbonLine[1]]] } : {}),
     ...(profile.fixedColorBounds ? { fixedColorBounds: { ...profile.fixedColorBounds } } : {}),
   } as LookSettings;

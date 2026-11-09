@@ -65,7 +65,7 @@ const meanDifference = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
   return sum / a.length;
 };
 
-test('signed amplitude opens in Berlin, says its slice, and inverts at reference phase pi', async () => {
+test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and inverts at reference phase pi', async () => {
   const controller = await orbitalScene();
   const view = () => controller.workspace.value.modes.living.views[0];
   const object = view().binding.output.object;
@@ -75,11 +75,20 @@ test('signed amplitude opens in Berlin, says its slice, and inverts at reference
       option.textContent ===
       `${nodes(controller.document.value.root).find((node) => node.id === object)!.name} · signed amplitude`,
   )!;
+  const before = view().look.palette;
+  expect(before).not.toBe('berlin');
   preview.value = signed.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await applied(controller);
   expect(view().binding.output).toMatchObject({ object, projection: { kind: 'signed-amplitude' } });
+  expect(view().look.palette).toBe(before);
+  const useBerlin = () =>
+    Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === 'Use Berlin');
+  await expect.poll(useBerlin).toBeTruthy();
+  useBerlin()!.click();
+  await applied(controller);
   expect(view().look.palette).toBe('berlin');
+  await expect.poll(useBerlin).toBeUndefined();
 
   controller.handle({ kind: 'look-settings', views: [view().id], changes: { colorScale: true } });
   await applied(controller);
@@ -114,7 +123,7 @@ test('signed amplitude opens in Berlin, says its slice, and inverts at reference
   const scale = Math.max(-atZero.min!, atZero.max!);
   expect(Math.abs(atPi.min! + atZero.max!) / scale).toBeLessThan(1e-4);
   expect(Math.abs(atPi.max! + atZero.min!) / scale).toBeLessThan(1e-4);
-  // The palette switch happens on arriving at signed amplitude, not again on a phase move.
+  // A phase move leaves the palette alone.
   expect(view().look.palette).toBe('berlin');
 
   // A drag is a run of input events on one slider: each phase is a new output, and the panel must not remount.
@@ -127,6 +136,58 @@ test('signed amplitude opens in Berlin, says its slice, and inverts at reference
   }
   expect(view().binding.output).toMatchObject({ projection: { referencePhase: 2 } });
   expect(controller.error.value).toBe('');
+}, 60_000);
+
+test('turning the reference phase keeps a typed threshold and the inspected cell; another output starts at Auto', async () => {
+  const controller = await orbitalScene();
+  const view = () => controller.workspace.value.modes.living.views[0];
+  const choose = async (match: (text: string) => boolean) => {
+    const preview = labelled<HTMLSelectElement>('Preview output', 'select');
+    const option = Array.from(preview.options).find((o) => match(o.textContent ?? ''))!;
+    preview.value = option.value;
+    preview.dispatchEvent(new Event('change', { bubbles: true }));
+    await applied(controller);
+  };
+  const policy = () => {
+    const { binding } = view();
+    if (binding.kind !== 'scalar') {
+      throw Error('expected a scalar view');
+    }
+    return binding.policy;
+  };
+  await choose((text) => text.endsWith('· signed amplitude'));
+  controller.setScalarThreshold([view().id], 0);
+  controller.inspectCell([32, 32], view().id);
+  await applied(controller);
+  await expect.poll(() => controller.cell.value?.observation.corners).toBeDefined();
+  const before = controller.cell.value!.observation.corners!;
+
+  const phase = labelled<HTMLInputElement>('Reference phase (rad)', 'input[type="number"]');
+  phase.value = String(Math.PI);
+  phase.dispatchEvent(new Event('input', { bubbles: true }));
+  await applied(controller);
+  expect(view().binding.output).toMatchObject({ projection: { referencePhase: Math.PI } });
+  expect(policy()).toMatchObject({ threshold: 0, autoThreshold: false, rangeMode: 'manual' });
+  expect(controller.workspace.value.modes.living.inspectedCell).toEqual({ view: view().id, cell: [32, 32] });
+  await expect
+    .poll(() => {
+      const cell = controller.cell.value;
+      return cell?.output.kind === 'scalar' &&
+        'projection' in cell.output &&
+        cell.output.projection.kind === 'signed-amplitude' &&
+        cell.output.projection.referencePhase === Math.PI
+        ? cell.observation.corners
+        : undefined;
+    })
+    .toBeDefined();
+  const after = controller.cell.value!.observation.corners!;
+  expect(after.some((corner, i) => Math.abs(corner - before[i]) > 1e-9)).toBe(true);
+  expect(controller.cell.value!.threshold).toBe(0);
+
+  await choose((text) => !text.endsWith('· signed amplitude'));
+  expect(controller.error.value).toBe('');
+  expect(view().binding.output).not.toMatchObject({ projection: { kind: 'signed-amplitude' } });
+  expect(policy()).toMatchObject({ autoThreshold: true, rangeMode: 'auto' });
 }, 60_000);
 
 test('phase × density with fit keeps its brightness when the density grows; typed bounds do not', async () => {

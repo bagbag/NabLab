@@ -2,9 +2,10 @@ import { sourceColorHex } from '../colors';
 import { wallWobble } from '../field';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
-import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
+import { enabledSourceLeaves, spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { SourceMarker } from './source-marker-overlay';
 
+/** Source type mark drawn before a marker's number; charges and walls have none. */
 const sourceGlyphs: Readonly<Record<string, string>> = {
   sink: '↓',
   vortex: '↻',
@@ -16,6 +17,36 @@ const sourceGlyphs: Readonly<Record<string, string>> = {
   box: '□',
   capsule: '⬭',
 };
+const sourceFormula = (node: Exclude<FieldObjectDefinition, { kind: 'group' }>) =>
+  node.kind === 'grid'
+    ? undefined
+    : node.producer.kind === 'influence'
+      ? node.producer.formula
+      : node.producer.kind === 'shape'
+        ? node.producer.shape
+        : undefined;
+
+/**
+ * The marked source types among the enabled Living leaves, as [type, mark] in mark-table order, for the marker key.
+ * Same leaves as planSourceMarkers draws.
+ */
+export function sourceMarkTypes(
+  document: FieldDocument,
+  state: Pick<SpatialRuntimeState, 'poses'> | undefined,
+  livingRootId: string,
+): (readonly [type: string, glyph: string])[] {
+  const enabled = new Set(enabledSourceLeaves(document.root, livingRootId, state).map(({ id }) => id));
+  const present = new Set<string>();
+  const visit = (node: FieldObjectDefinition): void => {
+    if (node.kind === 'group') {
+      node.children.forEach(visit);
+    } else if (enabled.has(node.id)) {
+      present.add(sourceFormula(node) ?? '');
+    }
+  };
+  visit(document.root);
+  return Object.entries(sourceGlyphs).filter(([type]) => present.has(type));
+}
 
 /** Parent owns active mode and layer visibility; geometry uses accepted runtime poses. */
 export function planSourceMarkers(
@@ -24,6 +55,7 @@ export function planSourceMarkers(
   livingRootId: string,
   selection: readonly string[],
   view: ViewTransform,
+  faint = false,
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const selected = new Set(selection);
@@ -41,19 +73,13 @@ export function planSourceMarkers(
       ordinal++;
       if (enabled) {
         const frame = frames.get(node.id)!;
-        const formula =
-          node.kind === 'grid'
-            ? undefined
-            : node.producer.kind === 'influence'
-              ? node.producer.formula
-              : node.producer.kind === 'shape'
-                ? node.producer.shape
-                : undefined;
+        const formula = sourceFormula(node);
         const marker: SourceMarker = {
           id: node.id,
           ...viewWorldToCss(view, { x: frame.x, y: frame.y }),
           color: sourceColorHex(node),
           selected: covered,
+          ...(faint ? { faint } : {}),
           label: String(ordinal),
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };

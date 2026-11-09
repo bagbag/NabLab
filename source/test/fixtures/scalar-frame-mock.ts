@@ -34,7 +34,12 @@ export function scalarFrameMock(events: string[]) {
       return {
         identity: capture.identity,
         revision: capture.revision,
-        effective: { threshold: capture.config.threshold, bounds: capture.config.bounds, step: 0.01 },
+        effective: {
+          threshold: capture.config.threshold,
+          level: capture.config.threshold,
+          bounds: capture.config.bounds,
+          step: 0.01,
+        },
         statistics: { available: false, validCount: 0, unavailableCount: 0 },
       };
     },

@@ -52,6 +52,7 @@ import {
   type FieldDisplayWgslPreparation,
 } from './field-wgsl';
 import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
+import { createPipelineCache } from './pipeline-cache';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
@@ -92,6 +93,8 @@ export type FieldViewRequest = Readonly<{
   supersampling?: Supersampling;
   /** Scene time of this frame, which paces particles. Absent means they do not advance. */
   simulationTime?: number;
+  /** Changes when the scene restarts, which starts the particles over even if time did not run back. */
+  simulationEpoch?: number;
   /** World positions of the scene's enabled sources, which the Sources ribbon start uses. Absent means none. */
   sources?: readonly (readonly [number, number])[];
   /** Optional flow presentation. */
@@ -127,7 +130,7 @@ function selection(ref: FieldRef): { selection: FieldSelectionShape; referencePh
     };
   }
   if (ref.kind === 'scalar' && ref.output === 'velocity') {
-    return { selection: { kind: 'scalar', output: 'velocity', projection: 'magnitude' } };
+    return { selection: { kind: 'scalar', output: 'velocity', projection: ref.projection.kind } };
   }
   if (ref.kind === 'scalar') {
     return { selection: { kind: 'scalar', output: ref.output } };
@@ -508,7 +511,7 @@ ${artValueWgsl}
 fn art_center(pixel:vec2<f32>)->ArtCenter {
  let world=v_world(pixel); let evaluated=fp_display(world); let v=evaluated.value; var mean=v.components.x;
  if(fp_artFilters && art_filters()) { mean=fp_art_filtered(world).components.x; }
- return ArtCenter(ArtValue(v.components,v.valid!=0u,v.margin),v_source_colors_of(evaluated),mean);
+ return ArtCenter(ArtValue(v.components,v.valid!=0u,v.margin),v_source_colors_of(evaluated,world),mean);
 }`;
 // The display library's buffers, at the bindings every art pipeline's layout declares.
 const displayBindingsWgsl = /* wgsl */ `
@@ -520,13 +523,45 @@ const borrowed = (payload: FieldAnalyticDisplay) => ({
   inputs: payload.inputs,
   gridOutputs: payload.gridOutputs,
 });
+function directArtCode(display: FieldDisplayWgslPreparation, rootKind: number): string {
+  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}
+${display.artCode}
+${displayBindingsWgsl}
+${rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? artScalarWgsl : artProjectedWgsl}`;
+}
 function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
   assertBorrowedDisplay(root, request, payload, 'Direct art');
-  const code = `${payload.preparation.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}
-${payload.preparation.artCode}
-${displayBindingsWgsl}
-${root.kind === FIELD_GPU_SAMPLE_ABI.scalarKind ? artScalarWgsl : artProjectedWgsl}`;
-  return { code, colors: new Float32Array(4), ...borrowed(payload) };
+  return {
+    code: directArtCode(payload.preparation, root.kind),
+    colors: new Float32Array(4),
+    ...borrowed(payload),
+  };
+}
+
+/**
+ * The display shader a view draws with, from the same builders `render` uses and without its buffer checks, so a
+ * program that is not drawing yet can compile ahead. Throws where `render` would refuse the display.
+ */
+export function analyticDisplayCode(
+  shading: LookSettings['shading'],
+  rootKind: number,
+  display: FieldDisplayWgslPreparation,
+): string {
+  if (shading === 'mix') {
+    const diagnostic = display.scalarDiagnostics;
+    if (!diagnostic?.eligible) {
+      throw Error('Source colors require an eligible native scalar influence root');
+    }
+    return sourceColorsCode(display, diagnostic.members);
+  }
+  if (shading === 'phase') {
+    const diagnostics = display.wavePhaseDiagnostics;
+    if (!diagnostics?.eligible || diagnostics.members.length === 0) {
+      throw Error('Wave phase shading needs an enabled wave source in this scalar field');
+    }
+    return wavePhaseCode(display, diagnostics);
+  }
+  return directArtCode(display, rootKind);
 }
 
 function assertBorrowedDisplay(
@@ -559,6 +594,60 @@ function assertBorrowedDisplay(
   }
 }
 
+type SourceColorMembers = Extract<
+  NonNullable<FieldDisplayWgslPreparation['scalarDiagnostics']>,
+  { eligible: true }
+>['members'];
+function sourceColorsCode(display: FieldDisplayWgslPreparation, members: SourceColorMembers): string {
+  const lines = members.flatMap((member, index) => {
+    const leaf = display.leaves[member.leafIndex],
+      wave =
+        leaf &&
+        nativeWaveSwing(
+          leaf.nativeFormula,
+          leaf.parameterWordOffset,
+          `evaluated.leaves[${member.leafIndex}u].nativePosition`,
+        );
+    return [
+      `var contribution${index}=evaluated.leaves[${member.leafIndex}u].value;`,
+      // The leaf is gain*(raw+offset): fading its swing leaves its local mean. Each twin fades at its own position.
+      ...(wave
+        ? display.mirror === undefined
+          ? [
+              `if(contribution${index}.valid!=0u && evaluated.leaves[${member.leafIndex}u].nativePositionValid!=0u) { contribution${index}.components.x-=(1.0-art_resolved(${wave.turn}))*fp_f(${leaf.parameterWordOffset}u)*${wave.swing}; }`,
+            ]
+          : (() => {
+              const table = display.mirror,
+                k = `k${index}`,
+                twin = nativeWaveSwing(leaf.nativeFormula, leaf.parameterWordOffset, `q${index}.components`)!;
+              return [
+                `for(var ${k}=0u;${k}<fp_u(${table}u);${k}++) { let q${index}=fp_affine(fp_image_at(world,${table}u,${k}),${leaf.parameterWordOffset + 5}u);`,
+                `  if(contribution${index}.valid!=0u && q${index}.valid!=0u) { contribution${index}.components.x-=fp_image_sign(${table}u,${k})*(1.0-art_resolved(${twin.turn}))*fp_f(${leaf.parameterWordOffset}u)*${twin.swing}; } }`,
+              ];
+            })()
+        : []),
+      ...member.groupGainWords.map(
+        (word) => `contribution${index}=fp_modify(contribution${index},fp_f(${word}u),0.0);`,
+      ),
+      `if(contribution${index}.valid==0u) { return view.background; }`,
+      `state=sc_add(state,contribution${index}.components.x,viewSourceColors[${index}u].xyz,${index}u,mode);`,
+    ];
+  });
+  // Display already owns the shared complex math: compose only the sampling records/functions here.
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
+${displayBindingsWgsl}
+@group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
+${artCenterFromDisplay}
+fn v_source_colors_of(evaluated:FpDisplayResult,world:vec2<f32>)->vec4<f32> {
+ if(evaluated.value.valid==0u) { return view.background; }
+ let mode=(view.controls.z>>8u)&7u;
+ var state=sc_begin(mode);
+ ${lines.join('\n')}
+ return vec4<f32>(sc_finish(state,mode).rgba)/255.0;
+}`;
+  return code;
+}
+
 function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) {
   const payload = request.analyticDisplay;
   const display = payload.preparation,
@@ -588,53 +677,14 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
       i * 4,
     );
   });
-  const lines = diagnostic.members.flatMap((member, index) => {
-    const leaf = display.leaves[member.leafIndex],
-      wave =
-        leaf &&
-        nativeWaveSwing(
-          leaf.nativeFormula,
-          leaf.parameterWordOffset,
-          `evaluated.leaves[${member.leafIndex}u].nativePosition`,
-        );
-    return [
-      `var contribution${index}=evaluated.leaves[${member.leafIndex}u].value;`,
-      // The leaf is gain*(raw+offset): fading its swing leaves its local mean.
-      ...(wave
-        ? [
-            `if(contribution${index}.valid!=0u && evaluated.leaves[${member.leafIndex}u].nativePositionValid!=0u) { contribution${index}.components.x-=(1.0-art_resolved(${wave.turn}))*fp_f(${leaf.parameterWordOffset}u)*${wave.swing}; }`,
-          ]
-        : []),
-      ...member.groupGainWords.map(
-        (word) => `contribution${index}=fp_modify(contribution${index},fp_f(${word}u),0.0);`,
-      ),
-      `if(contribution${index}.valid==0u) { return view.background; }`,
-      `state=sc_add(state,contribution${index}.components.x,viewSourceColors[${index}u].xyz,${index}u,mode);`,
-    ];
-  });
-  // Display already owns the shared complex math: compose only the sampling records/functions here.
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
-${displayBindingsWgsl}
-@group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
-${artCenterFromDisplay}
-fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
- if(evaluated.value.valid==0u) { return view.background; }
- let mode=(view.controls.z>>8u)&7u;
- var state=sc_begin(mode);
- ${lines.join('\n')}
- return vec4<f32>(sc_finish(state,mode).rgba)/255.0;
-}`;
+  const code = sourceColorsCode(display, diagnostic.members);
   return { code, colors, ...borrowed(payload) };
 }
 
-function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest) {
-  const payload = request.analyticDisplay;
-  const display = payload.preparation,
-    diagnostics = payload.wavePhaseDiagnostics ?? display.wavePhaseDiagnostics;
-  if (!diagnostics?.eligible || diagnostics.members.length === 0) {
-    throw Error('Wave phase shading needs an enabled wave source in this scalar field');
-  }
-  assertBorrowedDisplay(root, request, payload, 'Wave phase display');
+function wavePhaseCode(
+  display: FieldDisplayWgslPreparation,
+  diagnostics: FieldDisplayWavePhaseDiagnostics,
+): string {
   const seen = new Set<number>(),
     terms = diagnostics.members.map((member, index) => {
       const leaf = display.leaves[member.leafIndex];
@@ -660,9 +710,16 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
           throw Error('Wave phase metadata contains an invalid ancestor gain word');
         }
       }
-      const phase = `ni_${leaf.nativeFormula}_phase(evaluated.leaves[${member.leafIndex}u].nativePosition,fp_f(${base + 4}u))`;
+      const table = display.mirror;
+      // One phasor per twin, at the leaf's local position there and with the twin's sign; without symmetry, the leaf's own.
+      const at =
+        table === undefined
+          ? `evaluated.leaves[${member.leafIndex}u].nativePosition`
+          : `q${index}.components`;
+      const phase = `ni_${leaf.nativeFormula}_phase(${at},fp_f(${base + 4}u))`;
       // An unresolved wave's phasor shrinks toward its local mean, zero, so coherence fades the colour.
-      const resolved = `art_resolved(${nativeWaveSwing(leaf.nativeFormula, base, `evaluated.leaves[${member.leafIndex}u].nativePosition`)!.turn})`;
+      const resolved = `art_resolved(${nativeWaveSwing(leaf.nativeFormula, base, at)!.turn})`;
+      const phasor = `let waveAngle=${phase}; let waveResolved=waveWeight*${resolved}; let waveSwing=waveSign${index}*${table === undefined ? '' : `fp_image_sign(${table}u,k${index})*`}waveResolved; phaseReal+=waveSwing*cos(waveAngle); phaseImaginary+=waveSwing*sin(waveAngle); phaseTotal+=waveWeight; phaseResolved+=waveResolved;`;
       return [
         `let waveLeaf${index}=evaluated.leaves[${member.leafIndex}u];`,
         `let waveStrength${index}=fp_f(${base}u);`,
@@ -673,13 +730,13 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
           (word, gainIndex) =>
             `let waveGain${index}_${gainIndex}=fp_f(${word}u); if(waveGain${index}_${gainIndex}==0.0) { waveActive${index}=false; } else { waveLog${index}+=log(abs(waveGain${index}_${gainIndex})); waveSign${index}*=select(-1.0,1.0,waveGain${index}_${gainIndex}>0.0); }`,
         ),
-        `if(waveActive${index}) { if(waveLog${index}>phaseScale) { let ratio=exp(phaseScale-waveLog${index}); phaseReal*=ratio; phaseImaginary*=ratio; phaseTotal*=ratio; phaseResolved*=ratio; phaseScale=waveLog${index}; } let waveWeight=exp(waveLog${index}-phaseScale); let waveAngle=${phase}; let waveResolved=waveWeight*${resolved}; let waveSwing=waveSign${index}*waveResolved; phaseReal+=waveSwing*cos(waveAngle); phaseImaginary+=waveSwing*sin(waveAngle); phaseTotal+=waveWeight; phaseResolved+=waveResolved; }`,
+        `if(waveActive${index}) { if(waveLog${index}>phaseScale) { let ratio=exp(phaseScale-waveLog${index}); phaseReal*=ratio; phaseImaginary*=ratio; phaseTotal*=ratio; phaseResolved*=ratio; phaseScale=waveLog${index}; } let waveWeight=exp(waveLog${index}-phaseScale); ${table === undefined ? phasor : `for(var k${index}=0u;k${index}<fp_u(${table}u);k${index}++) { let q${index}=fp_affine(fp_image_at(world,${table}u,k${index}),${base + 5}u); if(q${index}.valid!=0u) { ${phasor} } }`} }`,
       ];
     });
   const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}\n${display.artCode}
 ${displayBindingsWgsl}
 ${artCenterFromDisplay}
-fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
+fn v_source_colors_of(evaluated:FpDisplayResult,world:vec2<f32>)->vec4<f32> {
  var phaseScale=-0x1.fffffep+127; var phaseReal=0.0; var phaseImaginary=0.0; var phaseTotal=0.0; var phaseResolved=0.0;
  ${terms.flat().join('\n')}
  if(phaseTotal==0.0) { return view.background; }
@@ -690,6 +747,18 @@ fn v_source_colors_of(evaluated:FpDisplayResult)->vec4<f32> {
  let intensity=select(smoothFade*(phaseResolved/phaseTotal),coherence,view.density.w!=0.0);
  return mix(view.background,v_cyclic(atan2(phaseImaginary,phaseReal)),intensity);
 }`;
+  return code;
+}
+
+function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest) {
+  const payload = request.analyticDisplay;
+  const display = payload.preparation,
+    diagnostics = payload.wavePhaseDiagnostics ?? display.wavePhaseDiagnostics;
+  if (!diagnostics?.eligible || diagnostics.members.length === 0) {
+    throw Error('Wave phase shading needs an enabled wave source in this scalar field');
+  }
+  assertBorrowedDisplay(root, request, payload, 'Wave phase display');
+  const code = wavePhaseCode(display, diagnostics);
   return { code, colors: new Float32Array(4), ...borrowed(payload) };
 }
 
@@ -740,14 +809,26 @@ fn field_scalar_frame_patch() {
     view[24] = bitcast<u32>(fitted.x);
     view[25] = bitcast<u32>(fitted.y);
   }
-  view[20] = bitcast<u32>(effective.threshold);
+  view[20] = bitcast<u32>(effective.level);
 }
 `;
 
 export type FieldWebGpuView = Readonly<{
-  /** Draws straight to the target, acquired just before submission: canvas textures expire across async work. */
-  render(root: FieldViewRoot, request: FieldViewRequest, acquireTarget: () => GPUTexture): Promise<void>;
+  /**
+   * Draws straight to the target, acquired just before submission: canvas textures expire across async work.
+   * `afterSubmit` runs synchronously after the submit: a WebGPU canvas reads back blank once presented in Chromium.
+   */
+  render(
+    root: FieldViewRoot,
+    request: FieldViewRequest,
+    acquireTarget: () => GPUTexture,
+    afterSubmit?: () => void,
+  ): Promise<void>;
   readonly stats: FieldViewStats;
+  /** Whether a render of a display with this code starts without waiting on a compile. */
+  ready(code: string): boolean;
+  /** Compiles a display's pipeline while the drawn one keeps rendering; rejects if the driver refuses it. */
+  compile(code: string): Promise<void>;
   /** Borrowed until the next render or disposal; undefined until particles have drawn. */
   inspectParticles(): FieldParticleInspection | undefined;
   dispose(): void;
@@ -840,8 +921,39 @@ export async function createFieldWebGpuView(
   let flowUniform: GPUBuffer, emptyStorage: GPUBuffer;
   let analyticColors: GPUBuffer | undefined;
   // Looks and scenes alternate between shader variants; one slot would recompile on every switch.
-  const analyticVariants = new Map<string, GPURenderPipeline>();
   let analyticLayout: GPUBindGroupLayout | undefined;
+  /** By display code, newest last; an edit's pipeline compiles ahead of the first frame that draws it. */
+  const analyticVariants = createPipelineCache(async (code) => {
+    const all = 'vertex|fragment|compute';
+    analyticLayout ??= createBindGroupLayout(shared.device, {
+      entries: [
+        bind.readonlyStorage(0, all, { minBindingSize: 16 }),
+        bind.uniform(1, all, { minBindingSize: 176 }),
+        bind.readonlyStorage(2, 'fragment', { minBindingSize: 8192 }),
+        bind.uniform(3, all, { minBindingSize: 64 }),
+        bind.uniform(4, all, { minBindingSize: 64 }),
+        bind.readonlyStorage(5, all, { minBindingSize: 4 }),
+        bind.readonlyStorage(6, all, { minBindingSize: 4 }),
+        bind.readonlyStorage(7, 'fragment', { minBindingSize: 16 }),
+        bind.readonlyStorage(8, all, { minBindingSize: 4 }),
+      ],
+    });
+    const shader = shared.device.createShader(code).gpu;
+    const pipeline = await gpu.createRenderPipelineAsync({
+      layout: gpu.createPipelineLayout({
+        bindGroupLayouts: [analyticLayout, rings!.layout, segmentsLayout, flowLayout],
+      }),
+      vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
+      fragment: {
+        module: shader,
+        entryPoint: 'field_art_fragment',
+        targets: [{ format: composeSceneFormat }],
+      },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+    });
+    counters.compileCount++;
+    return pipeline;
+  }, maxAnalyticVariants);
   let commonLayout: GPUBindGroupLayout, computeLayout: GPUBindGroupLayout, segmentsLayout: GPUBindGroupLayout;
   let scalarPatchLayout: GPUBindGroupLayout, scalarPatch: GPUComputePipeline | undefined;
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
@@ -983,6 +1095,11 @@ export async function createFieldWebGpuView(
   }
 
   return {
+    ready: (code) => analyticVariants.ready(code),
+    async compile(code) {
+      alive();
+      await analyticVariants.get(code);
+    },
     inspectParticles() {
       return particles?.inspect();
     },
@@ -994,7 +1111,7 @@ export async function createFieldWebGpuView(
         particleSteps: particles?.stats.steps ?? 0,
       };
     },
-    async render(root, request, acquireTarget) {
+    async render(root, request, acquireTarget, afterSubmit) {
       alive();
       const prepared = prepareFieldView(root, request);
       const width = request.raster.width,
@@ -1046,43 +1163,7 @@ export async function createFieldWebGpuView(
         ) {
           throw Error('Analytic display storage exceeds the borrowed Device limits');
         }
-        let analyticPipeline = analyticVariants.get(analytic.code);
-        if (!analyticPipeline) {
-          const all = 'vertex|fragment|compute';
-          analyticLayout ??= createBindGroupLayout(shared.device, {
-            entries: [
-              bind.readonlyStorage(0, all, { minBindingSize: 16 }),
-              bind.uniform(1, all, { minBindingSize: 176 }),
-              bind.readonlyStorage(2, 'fragment', { minBindingSize: 8192 }),
-              bind.uniform(3, all, { minBindingSize: 64 }),
-              bind.uniform(4, all, { minBindingSize: 64 }),
-              bind.readonlyStorage(5, all, { minBindingSize: 4 }),
-              bind.readonlyStorage(6, all, { minBindingSize: 4 }),
-              bind.readonlyStorage(7, 'fragment', { minBindingSize: 16 }),
-              bind.readonlyStorage(8, all, { minBindingSize: 4 }),
-            ],
-          });
-          const shader = shared.device.createShader(analytic.code).gpu;
-          analyticPipeline = await gpu.createRenderPipelineAsync({
-            layout: gpu.createPipelineLayout({
-              bindGroupLayouts: [analyticLayout, rings!.layout, segmentsLayout, flowLayout],
-            }),
-            vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
-            fragment: {
-              module: shader,
-              entryPoint: 'field_art_fragment',
-              targets: [{ format: composeSceneFormat }],
-            },
-            primitive: { topology: 'triangle-list', cullMode: 'none' },
-          });
-          counters.compileCount++;
-        }
-        // Most recently used last; the bound only matters for scenes edited over a long session.
-        analyticVariants.delete(analytic.code);
-        analyticVariants.set(analytic.code, analyticPipeline);
-        if (analyticVariants.size > maxAnalyticVariants) {
-          analyticVariants.delete(analyticVariants.keys().next().value!);
-        }
+        const analyticPipeline = await analyticVariants.get(analytic.code);
         if (!analyticColors || analyticColors.size !== analytic.colors.byteLength) {
           const next = buffer(analytic.colors.byteLength, ['storage', 'copy_dst']);
           if (analyticColors) {
@@ -1301,6 +1382,7 @@ export async function createFieldWebGpuView(
             encoder,
             analyticCommon,
             request.simulationTime ?? 0,
+            request.simulationEpoch ?? 0,
             request.camera.zoom,
             ribbonLook(prepared.look, request.output, request.sources?.length),
             request.sources ?? [],
@@ -1379,6 +1461,7 @@ export async function createFieldWebGpuView(
         }
         // Queue order carries the frame dependency into presentation without a CPU fence.
         shared.submit(encoder);
+        afterSubmit?.();
         if (computeContour) {
           counters.contourComputeCount++;
         }

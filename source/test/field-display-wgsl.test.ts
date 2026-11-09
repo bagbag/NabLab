@@ -22,7 +22,7 @@ test('display is a read-only callable library with the exact compute parameter s
 });
 
 test('all native formulas and reduction methods use the same instruction body in both consumers', () => {
-  for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss'] as const) {
+  for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'strongest', 'product', 'rss'] as const) {
     const prepared = displayFixture(nativeInfluenceIds, method);
     const compute = prepareFieldWgsl(prepared),
       display = prepareFieldDisplayWgsl(prepared, 0);

@@ -12,7 +12,16 @@ test('real compute and fragment consumers compile; scalar display matches numeri
   try {
     await context.run(async () => {
       const gpu = context.device.gpu;
-      for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss'] as const) {
+      for (const method of [
+        'sum',
+        'subtract',
+        'mean',
+        'min',
+        'max',
+        'strongest',
+        'product',
+        'rss',
+      ] as const) {
         const prepared = displayFixture(nativeInfluenceIds, method);
         const result = await probe(gpu, prepared);
         for (let i = 0; i < 9; i++) {

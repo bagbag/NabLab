@@ -12,6 +12,8 @@ export type FieldProbeProfile = Readonly<{
   generation: ScalarObservation['generation'];
   /** Null entries are unavailable samples and render as visible gaps in the profile. */
   values: readonly (number | null)[];
+  /** The line's few previous profiles, oldest first; drawn as fading ghosts behind this one. */
+  ghosts?: readonly FieldProbeProfile[];
 }>;
 export type FieldProbePanelProps = Readonly<{
   probes: ProbeWorkspace;
@@ -56,7 +58,10 @@ function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
     return { supported: true, label: 'density' };
   }
   if (ref.output === 'velocity') {
-    return { supported: true, label: 'velocity magnitude' };
+    return {
+      supported: true,
+      label: ref.projection.kind === 'magnitude' ? 'velocity magnitude' : `velocity ${ref.projection.kind}`,
+    };
   }
   if (!('projection' in ref)) {
     return { supported: false, label: 'Unsupported numeric probe projection: unprojected scalar output' };
@@ -128,17 +133,23 @@ function Plot({
   samples,
   xLabel,
   unit,
+  ghosts = [],
 }: {
   id: string;
   title: string;
   samples: readonly Readonly<{ x: number; value: number | null }>[];
   xLabel: string;
   unit?: ScalarUnit | AmplitudeUnit;
+  /** Earlier profiles on the same samples, oldest first; they share the scale. */
+  ghosts?: readonly (readonly (number | null)[])[];
 }) {
   if (!samples.length) {
     return null;
   }
-  const finite = samples.flatMap(({ value }) => (value !== null && Number.isFinite(value) ? [value] : []));
+  const kept = ghosts.filter((ghost) => ghost.length === samples.length);
+  const finiteOf = (values: readonly (number | null)[]) =>
+    values.flatMap((value) => (value !== null && Number.isFinite(value) ? [value] : []));
+  const finite = finiteOf(samples.map(({ value }) => value));
   if (!finite.length) {
     return (
       <figure class='field-probe-plot'>
@@ -159,33 +170,38 @@ function Plot({
       </figure>
     );
   }
-  const min = Math.min(...finite),
-    max = Math.max(...finite);
+  const scale = [...finite, ...kept.flatMap(finiteOf)];
+  const min = Math.min(...scale),
+    max = Math.max(...scale);
   const firstX = samples[0].x,
     lastX = samples.at(-1)!.x;
-  const coords = samples.map(({ x, value }) =>
+  const place = (x: number, value: number | null) =>
     value === null || !Number.isFinite(value)
       ? null
       : {
           x: firstX === lastX ? 160 : 8 + ((x - firstX) / (lastX - firstX)) * 304,
           y: max === min ? 56 : 104 - ((value - min) / (max - min)) * 96,
-        },
-  );
-  const paths: string[] = [];
-  let run: string[] = [];
-  for (const point of coords) {
-    if (!point) {
-      if (run.length) {
-        paths.push(run.join(' '));
+        };
+  const runsOf = (coords: readonly ({ x: number; y: number } | null)[]) => {
+    const paths: string[] = [];
+    let run: string[] = [];
+    for (const point of coords) {
+      if (!point) {
+        if (run.length) {
+          paths.push(run.join(' '));
+        }
+        run = [];
+      } else {
+        run.push(`${point.x},${point.y}`);
       }
-      run = [];
-    } else {
-      run.push(`${point.x},${point.y}`);
     }
-  }
-  if (run.length) {
-    paths.push(run.join(' '));
-  }
+    if (run.length) {
+      paths.push(run.join(' '));
+    }
+    return paths;
+  };
+  const coords = samples.map(({ x, value }) => place(x, value));
+  const paths = runsOf(coords);
   const latest = coords.findLast((point) => point !== null);
   return (
     <figure class='field-probe-plot'>
@@ -202,11 +218,25 @@ function Plot({
         aria-label={title}
         data-count={finite.length}
         data-gaps={samples.length - finite.length}
+        data-ghosts={kept.length}
       >
         <title>
           {title}, scalar values {formatSampleValue(min, unit)} to {formatSampleValue(max, unit)}
         </title>
         <line x1='8' y1='104' x2='312' y2='104' stroke='#35455e' />
+        {kept.map((ghost, age) =>
+          runsOf(ghost.map((value, index) => place(samples[index].x, value))).map((points, index) => (
+            <polyline
+              key={`ghost-${age}-${index}`}
+              class='field-probe-ghost'
+              points={points}
+              fill='none'
+              stroke='#72c9b1'
+              stroke-width='1.5'
+              stroke-opacity={(0.55 * (age + 1)) / (kept.length + 1)}
+            />
+          )),
+        )}
         {paths.map((points, index) => (
           <polyline key={index} points={points} fill='none' stroke='#72c9b1' stroke-width='2' />
         ))}
@@ -332,6 +362,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
               samples={lineReading.values.map((value, index) => ({ x: index, value }))}
               xLabel='Start → end'
               unit={lineUnit}
+              ghosts={lineReading.ghosts?.map((ghost) => ghost.values)}
             />
           )}
         </div>

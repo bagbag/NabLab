@@ -423,6 +423,7 @@ test('HDR in a browser without a float16 canvas keeps the 8-bit views and report
     headroom: 2,
     analysisCells: DEFAULT_ANALYSIS_CELL_BUDGET,
     supersampling: 1,
+    morphSeconds: 0,
   });
   await session.draw();
   const sdr = { format: 'rgba8unorm', colorSpace: 'srgb', toneMapping: 'standard' };
@@ -639,7 +640,8 @@ test('Source colors draws both views with the field parameter and input loans', 
   expect(render.events).not.toContain('field-evaluate');
   expect(render.stages).toHaveLength(2);
   for (const { root, request } of render.stages) {
-    expect(request.look.shading).toBe('phase');
+    // Wave phase is unavailable on this scene (see availability above): the view draws the plain field.
+    expect(request.look.shading).toBe('heatmap');
     expect(request.analyticDisplay.root).toBe(root);
     expect(request.analyticDisplay.parameters).toBe(render.parameters);
     expect(request.analyticDisplay.inputs).toBe(render.input);

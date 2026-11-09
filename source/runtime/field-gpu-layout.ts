@@ -19,14 +19,14 @@ export const fieldProgramSampleWgsl =
 
 /** Query-owned scalar state borrowed by views; the envelope, histogram and eased targets stay private. */
 export const FIELD_GPU_SCALAR_FRAME_ABI = Object.freeze({
-  effectiveBytes: 24,
+  effectiveBytes: 28,
   /** AutoSceneState in fields/field-auto-policy.wgsl: 15 scalar words and 64 histogram weights. */
   stateBytes: 316,
   statisticsHeaderBytes: 16,
   histogramBinCount: 64,
   statisticsBytes: 272,
-  controlsBytes: 40,
-  controlsWithHistogramBytes: 296,
+  controlsBytes: 44,
+  controlsWithHistogramBytes: 300,
   effective: Object.freeze({
     threshold: 0,
     minimum: 4,
@@ -34,6 +34,7 @@ export const FIELD_GPU_SCALAR_FRAME_ABI = Object.freeze({
     step: 12,
     fieldMinimum: 16,
     fieldMaximum: 20,
+    level: 24,
   }),
   statistics: Object.freeze({
     minimum: 0,
@@ -50,6 +51,8 @@ struct FieldScalarEffective {
   threshold: f32, minimum: f32, maximum: f32, step: f32,
   // The remembered field range for Fit field colors; 0, 0 until Auto has seen a usable frame.
   fieldMinimum: f32, fieldMaximum: f32,
+  // What views draw and classify against: threshold swept by Breathe; the threshold itself stays Auto's centre.
+  level: f32,
 }
 struct FieldScalarStatistics {
   minimum: f32, maximum: f32,

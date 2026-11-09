@@ -75,7 +75,7 @@ function fixture(): FieldDocument {
     ...group('root', { mode: 'still' }, { mode: 'still' }, [paint, living]),
     aggregate: null,
   };
-  const document = { format: 'field-explorer', version: 2, root } as const;
+  const document = { format: 'nablab', version: 2, root } as const;
   validateFieldDocument(document, { painted: 'paint', living: 'living', scalarAggregate: 'members' });
   return document;
 }
@@ -108,7 +108,7 @@ test('patch-motion sets member motion and its inverse restores the authored docu
   expect(own.spatialTargets).toEqual(['inherits']);
 });
 
-test('patch-motion refuses member motion on a source, motion on a wrapper or a moving grid; a no-op has no inverse or restart', () => {
+test('patch-motion refuses member motion on a source, motion on a wrapper or a moving grid; a no-op has no inverse or spatial target', () => {
   const document = fixture();
   expect(() =>
     applyFieldEdits(document, [
@@ -146,9 +146,10 @@ test('patch-motion refuses member motion on a source, motion on a wrapper or a m
   expect(unchanged.document).toBe(document);
 });
 
-// The open premise (fx-02pdg): restarting the group's inheriting members is not enough. Settings inherit
-// apart from the mode, so `ownMode` follows a settings change, and `grandchild` follows through `nested`.
-test('a member-motion change restarts every object whose resolved motion changes, and no other', () => {
+// The open premise (fx-02pdg): the group's inheriting members are not all the objects a member-motion edit
+// reaches. Settings inherit apart from the mode, so `ownMode` follows a settings change, and `grandchild` follows
+// through `nested`.
+test('a member-motion change targets every object whose resolved motion changes, and no other', () => {
   const document = fixture();
   const modeChange = applyFieldEdits(document, [memberMotion({ ...drift, mode: 'wander' })]);
   expect(modeChange.spatialTargets.toSorted()).toEqual(['grandchild', 'inherits']);
@@ -158,7 +159,51 @@ test('a member-motion change restarts every object whose resolved motion changes
   expect(settingsChange.spatialTargets.toSorted()).toEqual(['grandchild', 'inherits', 'ownMode']);
 });
 
-test('restart-affected puts exactly the restart list back at its authored setup on the running clock', () => {
+test('a member-motion edit, its Undo and its Redo continue exactly the affected members from where they are', () => {
+  const document = fixture();
+  let state = createSpatialState(document.root);
+  for (let step = 0; step < 4; step++) {
+    state = advanceSpatialState(document.root, state, 0.25);
+  }
+  const reconcile = (from: FieldDocument, operations: readonly FieldEditOperation[]) => {
+    const applied = applyFieldEdits(from, operations);
+    const index = new Map<string, SpatialObjectBase>();
+    const visit = (node: FieldObjectDefinition) => {
+      index.set(node.id, node);
+      if (node.kind === 'group') {
+        node.children.forEach(visit);
+      }
+    };
+    visit(applied.document.root);
+    const targets = applied.spatialTargets.map((id) => ({ before: index.get(id)!, after: index.get(id)! }));
+    return { applied, state: reconcileSpatialEdits(applied.document.root, state, targets) };
+  };
+  const forward = reconcile(document, [memberMotion({ ...drift, mode: 'vortex' })]);
+  expect(forward.applied.spatialTargets.toSorted()).toEqual(['grandchild', 'inherits']);
+  // Nothing restarts: the clock, every pose and its motion epoch stay as they were.
+  expect(forward.state).toBe(state);
+  const vortexStep = advanceSpatialState(forward.applied.document.root, forward.state, 1 / 60),
+    driftStep = advanceSpatialState(document.root, state, 1 / 60);
+  for (const id of ['inherits', 'grandchild']) {
+    expect(vortexStep.poses[id].frame).not.toEqual(driftStep.poses[id].frame);
+    expect(
+      Math.hypot(
+        vortexStep.poses[id].frame.x - state.poses[id].frame.x,
+        vortexStep.poses[id].frame.y - state.poses[id].frame.y,
+      ),
+    ).toBeLessThan(0.3 / 60);
+  }
+  const undone = reconcile(forward.applied.document, forward.applied.inverse);
+  expect(undone.applied.document).toEqual(document);
+  expect(undone.state).toBe(state);
+  const redone = reconcile(undone.applied.document, undone.applied.inverse);
+  expect(redone.applied.document).toEqual(forward.applied.document);
+  expect(redone.state).toBe(state);
+});
+
+// The replay pose Undo and Redo send (a motion edit no longer does): driven here by a member-motion target list
+// only because it reaches nested and inheriting members.
+test('the restart-affected replay puts exactly the listed targets back at their authored setup on the running clock', () => {
   const document = fixture();
   let state = createSpatialState(document.root);
   for (let step = 0; step < 4; step++) {

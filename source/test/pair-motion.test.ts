@@ -226,6 +226,104 @@ test('a bounce keeps momentum, returns the restitution share of the approach spe
   expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(0.06, 12);
 });
 
+/** Kinetic plus pair potential energy, the potential being the drawn mass well's (spline core of the larger body). */
+const pairEnergy = (bodies: readonly PairBody[]) => {
+  const well = sourceFormulas.find((item) => item.id === 'well')!.evaluate;
+  let energy = 0;
+  for (const [i, a] of bodies.entries()) {
+    energy += 0.5 * Math.abs(a.strength) * (a.vx ** 2 + a.vy ** 2);
+    for (const b of bodies.slice(i + 1)) {
+      const h = Math.max(a.core, b.core);
+      energy += Math.abs(a.strength * b.strength) * well(Math.hypot(b.x - a.x, b.y - a.y), 0, 0, h);
+    }
+  }
+  return energy;
+};
+const angularMomentum = (bodies: readonly PairBody[]) =>
+  bodies.reduce((sum, item) => sum + Math.abs(item.strength) * (item.x * item.vy - item.y * item.vx), 0);
+
+test('a damped bounce never gains energy: a pair spinning in contact loses angular momentum only to damping (fx-xctf5)', () => {
+  // Touching at 0.08 and turning at half the speed that would hold them apart: gravity presses the contact.
+  const speed = 0.5 * Math.sqrt(gravityConstant / 0.08 / 4),
+    bounce = { collision: 'bounce', restitution: 0.5, damping: 0.1 } as const;
+  const pair = [
+    body(0.46, 0.5, 0, -speed, 1, 0.04, 'gravity', bounce),
+    body(0.54, 0.5, 0, speed, 1, 0.04, 'gravity', bounce),
+  ];
+  const spin = angularMomentum(pair),
+    start = pairEnergy(pair);
+  let lowest = start,
+    rise = 0;
+  for (let step = 0; step < 3 * pairSlicesPerSecond; step++) {
+    advancePairBodies(pair, 1, slice, gravityConstant);
+    const energy = pairEnergy(pair);
+    rise = Math.max(rise, energy - lowest);
+    lowest = Math.min(lowest, energy);
+    expect(Math.hypot(pair[1].x - pair[0].x, pair[1].y - pair[0].y)).toBeGreaterThanOrEqual(0.08 - 1e-12);
+  }
+  // Only damping takes angular momentum away: contacts are central.
+  expect(angularMomentum(pair) / spin).toBeCloseTo(Math.exp(-0.1 * 3), 9);
+  expect(Math.hypot(momentum(pair).x, momentum(pair).y)).toBeLessThan(1e-12);
+  // Leapfrog leaves a wobble of about 1e-3 of the energy; pushing the cores apart in place climbed 6% in 3 s.
+  expect(rise).toBeLessThan(2e-3 * Math.abs(start));
+  expect(pairEnergy(pair)).toBeLessThan(start);
+});
+
+test('Falling wells clumps and stays clumped under its damped bounce, and keeps bouncing when elastic (fx-xctf5)', () => {
+  const root = convertSceneDefinition(createScene('falling-wells')).root,
+    ids = root.children.map((item) => item.id);
+  const wells = (state: SpatialRuntimeState) =>
+    root.children.map((item): PairBody => ({
+      x: state.poses[item.id].frame.x,
+      y: state.poses[item.id].frame.y,
+      vx: state.poses[item.id].velocity.x,
+      vy: state.poses[item.id].velocity.y,
+      strength: (item as ScalarFieldObject).gain,
+      core: 0.04,
+    }));
+  const spread = (state: SpatialRuntimeState) =>
+    Math.max(
+      ...ids.flatMap((a) =>
+        ids.map((b) =>
+          Math.hypot(
+            state.poses[a].frame.x - state.poses[b].frame.x,
+            state.poses[a].frame.y - state.poses[b].frame.y,
+          ),
+        ),
+      ),
+    );
+  let state = createSpatialState(root);
+  while (state.time < 15 - 1e-9) {
+    state = advanceSpatialState(root, state, 1 / 60);
+  }
+  const clumped = pairEnergy(wells(state));
+  expect(spread(state)).toBeLessThan(0.2);
+  let widest = 0,
+    highest = -Infinity;
+  while (state.time < 90 - 1e-9) {
+    state = advanceSpatialState(root, state, 1 / 60);
+    widest = Math.max(widest, spread(state));
+    highest = Math.max(highest, pairEnergy(wells(state)));
+  }
+  expect(widest).toBeLessThan(0.2);
+  expect(highest - clumped).toBeLessThan(1e-3 * Math.abs(clumped));
+  // Undamped at restitution 1 the same wells keep bouncing rather than settling into that clump.
+  const elastic = {
+    ...root,
+    memberMotion: {
+      ...root.memberMotion,
+      settings: { ...root.memberMotion.settings!, restitution: 1, damping: 0 },
+    },
+  } as MotionGroup;
+  let free = createSpatialState(elastic),
+    lowest = Infinity;
+  while (free.time < 60 - 1e-9) {
+    free = advanceSpatialState(elastic, free, 1 / 60);
+    lowest = Math.min(lowest, pairEnergy(wells(free)));
+  }
+  expect(lowest).toBeGreaterThan(clumped / 2);
+});
+
 const leaf = (id: string, overrides: Partial<ScalarFieldObject> = {}): ScalarFieldObject => ({
   ...scalarObjectDefaults(id),
   kind: 'field',
@@ -357,7 +455,7 @@ test('the mass well draws -G·m/d in world units outside its core, and its slope
     producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
   });
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: node('$document', [paint, node('$living', [scalar])]),
   };
@@ -399,7 +497,7 @@ test('saved Collapse opens as clumping Gravity, its blobs at the clump softness,
   const scene = createScene('holes'),
     living = convertSceneDefinition(scene).root;
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: node('$doc', [
       leaf('$paint', {
@@ -562,7 +660,7 @@ test('a massless body (a group or non-scalar source) passes through a mass under
 /** A living scalar group `$scalar` of `children` in a document, with its refs. */
 function scalarDocument(children: readonly FieldObjectDefinition[], patch: object) {
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: node('$document', [
       leaf('$painted', {
@@ -611,7 +709,44 @@ function runToMerge(root: MotionGroup): SpatialRuntimeState {
   return state;
 }
 
-test('a merged-away source drops out of every combine like a disabled one, so no group vanishes or floods', () => {
+test('under Saturate, RSS, Strongest and Subtract a merged-away source stays in the program, under Max it drops', () => {
+  for (const [method, sign, kept] of [
+    ['saturate', 1, ['a', 'b', 'far']],
+    ['rss', 1, ['a', 'b', 'far']],
+    ['strongest', 1, ['a', 'b', 'far']],
+    ['subtract', 1, ['a', 'b', 'far']],
+    ['max', -1, ['a', 'far']],
+  ] as const) {
+    const { document, refs } = scalarDocument(
+      [
+        leaf('a', { gain: sign * 2, frame: { x: 0.48, y: 0.5, size: 0.1, rotation: 0 } }),
+        leaf('b', { gain: sign, frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 } }),
+        leaf('far', {
+          gain: sign,
+          motion: { mode: 'still' },
+          frame: { x: 0.9, y: 0.9, size: 0.1, rotation: 0 },
+        }),
+      ],
+      {
+        aggregate: {
+          kind: 'scalar',
+          method,
+          units: 'dimensionless',
+          gain: 1,
+          offset: 0,
+          ...(method === 'saturate' ? { level: 4 } : {}),
+        },
+        memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
+      },
+    );
+    const removed = removedObjects(runToMerge(document.root as MotionGroup));
+    expect(removed, method).toEqual(new Set(['b']));
+    expect(reducerOperands(document, refs, '$scalar'), method).toEqual(['a', 'b', 'far']);
+    expect(reducerOperands(document, refs, '$scalar', removed), method).toEqual(kept);
+  }
+});
+
+test('a merged-away source drops out of a combine that a zero would change, like a disabled one, and keeps its place at zero under Sum', () => {
   for (const [method, sign] of [
     ['product', 1],
     ['min', 1],
@@ -657,7 +792,8 @@ test('a merged-away source drops out of every combine like a disabled one, so no
     ]);
     expect(prepareFieldWavePhaseDiagnostics(document, admitted, program, 0).members).toEqual([]);
   }
-  // Wave-phase attribution too: a merged-away wave source is no member rather than a missing instruction.
+  // Under Sum zero is the identity, so a merged-away source keeps its place at zero strength and the program never
+  // changes: wave-phase attribution keeps it as a member whose phasor is zero.
   const wave = (id: string, gain: number, x: number) =>
     leaf(id, {
       gain,
@@ -681,7 +817,15 @@ test('a merged-away source drops out of every combine like a disabled one, so no
   expect(removed).toEqual(new Set(['b']));
   expect(
     prepareFieldWavePhaseDiagnostics(document, admitted, program, 0).members.map((member) => member.object),
-  ).toEqual(['a']);
+  ).toEqual(['a', 'b']);
+  expect(reducerOperands(document, refs, '$scalar', removed)).toEqual(['a', 'b']);
+  const gains = prepareFieldProgram(
+    program,
+    document,
+    runToMerge(document.root as MotionGroup),
+    [],
+  ).descriptors;
+  expect(gains.map((item) => [item.id, 'gain' in item ? item.gain : undefined])).toContainEqual(['b', 0]);
 });
 
 test('two added shapes merging in a Gravity+Merge shape group leave the survivor; a removed first child of Cut drops it out', () => {

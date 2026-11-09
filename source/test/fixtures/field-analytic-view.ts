@@ -2,6 +2,7 @@ import { expect } from 'vite-plus/test';
 
 // Evaluated fields with the analytic display that the view requires, for tests that draw without a session.
 import type { CompositionFrame } from '../../composition';
+import type { VectorVelocityKernel } from '../../fields/vector-field';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -50,8 +51,6 @@ export async function paintedScalar(
   // The paint covers the lattice's extent.
   const size = (lattice.nx - 1) * lattice.h,
     frame = { x: lattice.i0 * lattice.h + size / 2, y: lattice.j0 * lattice.h + size / 2, size, rotation: 0 };
-  const evaluator = createFieldWebGpu(context),
-    inputs = createFieldWebGpuInputs(context);
   const paint: ScalarFieldObject = {
     ...still('paint'),
     kind: 'field',
@@ -60,6 +59,17 @@ export async function paintedScalar(
     frame,
     producer: { kind: 'painted', samples: Math.round(Math.sqrt(values.length)), values: [...values] },
   };
+  return scalarLeaves(context, [paint], lattice);
+}
+
+/** A scalar field that is the sum of `leaves` over a placeholder paint, evaluated analytically over `lattice`. */
+export async function scalarLeaves(
+  context: WebGpuContext,
+  leaves: readonly FieldObjectDefinition[],
+  lattice: Lattice = squareLattice(2),
+): Promise<AnalyticField> {
+  const evaluator = createFieldWebGpu(context),
+    inputs = createFieldWebGpuInputs(context);
   const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
     ({
       ...still(id),
@@ -71,18 +81,20 @@ export async function paintedScalar(
         : null,
     }) as FieldGroupDefinition;
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group(
       'document',
       [
         {
-          ...paint,
-          id: 'painted',
+          ...still('painted'),
+          kind: 'field',
+          gain: 1,
+          offset: 0,
           frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
           producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-        },
-        group('living', [group('aggregate', [paint], true)], false),
+        } as FieldObjectDefinition,
+        group('living', [group('aggregate', leaves, true)], false),
       ],
       false,
     ),
@@ -113,17 +125,25 @@ export async function paintedScalar(
   };
 }
 
-/** A vector field of constant velocity (`strength`, 0) in the chart of `frame`, sampled on a 2 by 2 `lattice`. */
+/**
+ * A vector field in the chart of `frame`, sampled on a 2 by 2 `lattice`: by default constant velocity (`strength`, 0);
+ * `kernel`, `scale` and `seed` pick another kernel.
+ */
 export async function uniformVector(
   context: WebGpuContext,
   frame: CompositionFrame,
   strength: number,
   lattice: Lattice = squareLattice(2),
+  {
+    kernel = 'uniform',
+    scale = 1,
+    seed = 0,
+  }: Readonly<{ kernel?: VectorVelocityKernel; scale?: number; seed?: number }> = {},
 ): Promise<AnalyticField<FieldRef<VelocitySelection>>> {
   const evaluator = createFieldWebGpu(context),
     selection: FieldSelectionShape = { kind: 'vector', output: 'velocity', meaning: 'velocity' },
     output = { nativeKind: 'vector', units: 'world/scene-second' } as const,
-    instruction: FieldProgramInstruction = { id: 'producer', kind: 'vector', kernel: 'uniform', output },
+    instruction: FieldProgramInstruction = { id: 'producer', kind: 'vector', kernel, output },
     root: FieldProgramRoot = {
       instruction: 0,
       object: 'producer',
@@ -153,8 +173,8 @@ export async function uniformVector(
       kind: 'vector',
       frame,
       strength,
-      scale: 1,
-      seed: 0,
+      scale,
+      seed,
     },
     prepared: PreparedFieldProgram = {
       program: {

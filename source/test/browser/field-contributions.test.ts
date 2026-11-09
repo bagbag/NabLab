@@ -8,6 +8,8 @@ import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-co
 import {
   contributionsDocumentA,
   contributionsDocumentB,
+  contributionsDocumentC,
+  contributionsDocumentD,
   contributionsProgram,
   oracleValue,
 } from '../fixtures/contributions';
@@ -99,5 +101,36 @@ test('max root: each source own value through every group, the largest marked', 
     );
     expect(rows.marked).toBe(['A', 'B', 'C'][own.indexOf(Math.max(...own))]);
     expect(Math.abs(rows.value! - oracleValue(B, point))).toBeLessThanOrEqual(3e-4);
+  }
+});
+
+test('strongest root: each source own value, the largest magnitude marked, signs kept', async () => {
+  const D = contributionsDocumentD;
+  for (const { point, rows } of await read(D)) {
+    expect(rows).toMatchObject({ additive: false, method: 'strongest', groupOffsets: null });
+    const own = ['A', 'B', 'C', 'T'].map((id) => oracleValue(child(D, id), point));
+    rows.terms.forEach((term, i) =>
+      expect(Math.abs(term.value! - own[i]), term.object).toBeLessThanOrEqual(3e-4),
+    );
+    // The tie goes to the first child, C, which has the positive sign.
+    expect(rows.marked).toBe('C');
+    expect(rows.value!).toBeGreaterThan(0);
+    expect(rows.marked).toBe(['A', 'B', 'C', 'T'][own.map(Math.abs).indexOf(Math.max(...own.map(Math.abs)))]);
+    expect(Math.abs(rows.value! - oracleValue(D, point))).toBeLessThanOrEqual(3e-4);
+  }
+});
+
+test('saturating root over a blended Max, a blended Min and a Strongest group: the GPU value matches the CPU twin', async () => {
+  const C = contributionsDocumentC;
+  for (const { point, rows } of await read(C)) {
+    expect(rows).toMatchObject({ additive: false, method: 'saturate', marked: null });
+    expect(rows.terms.map((term) => term.object)).toEqual(['A', 'B', 'C', 'F', 'G', 'D', 'E']);
+    // Inside the bands the blends differ from the hard results, so a GPU that ignored them would fail.
+    const P = child(C, 'P') as typeof C,
+      R = child(C, 'R') as typeof C,
+      own = (group: typeof C) => group.children.map((node) => oracleValue(node, point));
+    expect(oracleValue(P, point)).toBeGreaterThan(Math.max(...own(P)) + 1e-3);
+    expect(oracleValue(R, point)).toBeLessThan(Math.min(...own(R)) - 1e-3);
+    expect(Math.abs(rows.value! - oracleValue(C, point))).toBeLessThanOrEqual(3e-4);
   }
 });

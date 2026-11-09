@@ -15,6 +15,7 @@ import {
   viewZoomRange,
   type ViewPoint,
 } from '../model/view-transform';
+import { CursorReadout } from './cursor-readout';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import type { MainController } from './main-controller';
@@ -39,9 +40,14 @@ import { SpatialEditOverlay } from './spatial-edit-overlay';
 import {
   hitSpatialEditHandle,
   planSpatialEdit,
+  type SpatialEditHandleHit,
+  type SpatialEditPlan,
   type SpatialEditPlanRequest,
   type SpatialEditTarget,
 } from './spatial-edit-plan';
+
+/** A press on an unselected object becomes a drag after this much pointer travel, else it stays a click. */
+const dragStartCss = 4;
 
 const overlayRaster = (
   raster: Readonly<{ cssWidth: number; cssHeight: number; width: number; height: number }>,
@@ -76,6 +82,8 @@ export function CanvasStage({
   const surfaceReady = useSignal(false);
   const lineStart = useSignal<ProbePoint | null>(null);
   const lineStartKey = useRef<string | undefined>(undefined);
+  /** The latest Alt-click read; an older one that resolves late is dropped. */
+  const altRead = useRef(0);
   const measureText = useMemo(() => {
     const measurementContext = document.createElement('canvas').getContext('2d');
     if (measurementContext) {
@@ -87,6 +95,7 @@ export function CanvasStage({
     | { kind: 'pan'; pointer: number; x: number; y: number; cameraX: number; cameraY: number }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | SpatialCanvasGesture
+    | { kind: 'press'; pointer: number; startCss: ViewPoint; timeStamp: number }
     | {
         kind: 'slingshot';
         pointer: number;
@@ -122,13 +131,15 @@ export function CanvasStage({
     time: living.commit.time,
   };
   const markers =
-    living && spatial && livingLook?.overlays.markers
+    // In Edit every grabbable object shows, faint when the Look's Sources layer is off.
+    living && spatial && livingLook && (livingLook.overlays.markers || currentTool === 'edit')
       ? planSourceMarkers(
           living.document,
           spatial,
           living.workspace.experiments.living,
           living.workspace.selection,
           living.view,
+          !livingLook.overlays.markers,
         )
       : undefined;
   const orbitPaths =
@@ -175,15 +186,17 @@ export function CanvasStage({
     };
     // The ghost restarts from each accepted commit: the rest of the scene keeps moving while the pull is held.
   }, [pulled, living?.commit, surfaceView]);
-  const spatialContextKey = JSON.stringify([
-    activeWorkspace.experiments.active,
-    activeWorkspace.experiments.living,
-    activeWorkspace.selection,
-    currentTool,
-    replacementPending,
-    surfaceView?.camera,
-    surfaceView?.raster,
-  ]);
+  const contextKeyFor = (selection: readonly string[]) =>
+    JSON.stringify([
+      activeWorkspace.experiments.active,
+      activeWorkspace.experiments.living,
+      selection,
+      currentTool,
+      replacementPending,
+      surfaceView?.camera,
+      surfaceView?.raster,
+    ]);
+  const spatialContextKey = contextKeyFor(activeWorkspace.selection);
   useLayoutEffect(() => {
     if (lineStartKey.current !== interactionKey) {
       lineStart.value = null;
@@ -285,6 +298,85 @@ export function CanvasStage({
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
   }, []);
+  /** Starts a canvas drag on `plan`'s targets from the handle `hit`, pressed at `css`. */
+  const beginSpatialDrag = (
+    press: { pointerId: number; isTrusted: boolean; timeStamp: number },
+    plan: SpatialEditPlan,
+    hit: SpatialEditHandleHit,
+    css: ViewPoint,
+    /** The selection the drag is for; a press drags before the presented scene shows its selection. */
+    selection: readonly string[] = activeWorkspace.selection,
+  ): void => {
+    const centerCss = plan.centerCss ?? hit.handle.css,
+      initialDistance = Math.hypot(css.x - centerCss.x, css.y - centerCss.y);
+    if (initialDistance === 0 && hit.kind !== 'move') {
+      return;
+    }
+    const centerWorld = viewCssToWorld(surfaceView!, centerCss),
+      pointerWorld = viewCssToWorld(surfaceView!, css),
+      initialAngle = Math.atan2(pointerWorld.y - centerWorld.y, pointerWorld.x - centerWorld.x),
+      primary = plan.targets[0],
+      targetSize = primary.authoredFrame.size;
+    onIntent();
+    if (hit.kind === 'move' && slingshotTargets(plan.targets)) {
+      // Pulling back launches rather than moves: no edit, so no Undo step.
+      controller.holdObjects(heldTargets(plan.targets));
+      gesture.current = {
+        kind: 'slingshot',
+        pointer: press.pointerId,
+        targets: plan.targets,
+        centerWorld,
+        pullWorld: { x: 0, y: 0 },
+      };
+      pull.value = { center: centerWorld, pointer: centerWorld, targets: plan.targets };
+      if (press.isTrusted) {
+        host.current!.setPointerCapture(press.pointerId);
+      }
+      return;
+    }
+    controller.beginPropertyGesture(
+      'canvas-spatial-transform',
+      hit.kind === 'velocity' ? 'Velocity' : 'Move',
+    );
+    const velocity = compositionTransformVector(
+      primary.parentWorldFrame,
+      primary.authored.initialVelocity.x,
+      primary.authored.initialVelocity.y,
+    );
+    const active: SpatialCanvasGesture = {
+      kind: 'spatial',
+      pointer: press.pointerId,
+      targets: plan.targets.map(({ id }) => id),
+      handle: hit.kind,
+      contextKey: contextKeyFor(selection),
+      view: surfaceView!,
+      // The arrow measures from the centre shifted by where the tip was grabbed, so a press changes nothing.
+      centerCss:
+        hit.kind === 'velocity'
+          ? { x: centerCss.x + css.x - hit.handle.css.x, y: centerCss.y + css.y - hit.handle.css.y }
+          : centerCss,
+      startCss: css,
+      initialDistance: initialDistance || 1,
+      minimumSizeProgress: 0.02 / targetSize,
+      previousAngle: initialAngle,
+      sampleVersion: 0,
+      latestProgress: { moveX: 0, moveY: 0, ratio: 1, angle: 0, velocity },
+      consumed: { moveX: 0, moveY: 0, ratio: 1, angle: 0, velocity },
+      processing: false,
+      closing: false,
+      cancelled: false,
+      release: plan.targets,
+      samples: [{ time: press.timeStamp, world: pointerWorld }],
+    };
+    if (hit.kind === 'move' || hit.kind === 'velocity') {
+      controller.holdObjects(heldTargets(plan.targets));
+    }
+    gesture.current = active;
+    spatialGestureOwner.current = active;
+    if (press.isTrusted) {
+      host.current!.setPointerCapture(press.pointerId);
+    }
+  };
   const finishSpatialGesture = (active: SpatialCanvasGesture) => {
     if (gesture.current === active) {
       gesture.current = undefined;
@@ -425,15 +517,27 @@ export function CanvasStage({
         const selectMarkerAt = (pointer: {
           clientX: number;
           clientY: number;
+          altKey: boolean;
           shiftKey: boolean;
           ctrlKey: boolean;
           metaKey: boolean;
         }) => {
           const selected = hitSourceMarker(markers!, view!, logicalPoint(pointer.clientX, pointer.clientY));
           if (selected) {
-            controller.selectObject(selected, {
-              extend: pointer.shiftKey || pointer.ctrlKey || pointer.metaKey,
-            });
+            const extend = pointer.shiftKey || pointer.ctrlKey || pointer.metaKey;
+            controller.selectObject(selected, { extend });
+            if (!extend && !pointer.altKey && !spatialGestureOwner.current) {
+              // The press stays a click until it moves past dragStartCss, then it drags what it selected.
+              gesture.current = {
+                kind: 'press',
+                pointer: event.pointerId,
+                startCss: logicalPoint(pointer.clientX, pointer.clientY),
+                timeStamp: event.timeStamp,
+              };
+              if (event.isTrusted) {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }
+            }
           }
         };
         const workspace = controller.workspace.value;
@@ -442,7 +546,27 @@ export function CanvasStage({
           lineStart.value = null;
           lineStartKey.current = latestInteractionKey;
         }
-        if (workspace.tool === 'ribbon-point' || workspace.tool === 'ribbon-line') {
+        if (
+          (workspace.tool === 'inspect' || workspace.tool === 'point') &&
+          event.button === 0 &&
+          event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey
+        ) {
+          // Alt-click puts the view's contour through the clicked point: the threshold becomes the field's value there.
+          if (shownView.binding.kind !== 'scalar' || replacementPending) {
+            return;
+          }
+          const world = point(event.clientX, event.clientY),
+            read = ++altRead.current;
+          void controller.readValueAt(surface, [world.x, world.y]).then((value) => {
+            if (value !== null && read === altRead.current) {
+              onIntent();
+              controller.handle({ kind: 'scalar-threshold', views: [surface], threshold: value });
+            }
+          });
+        } else if (workspace.tool === 'ribbon-point' || workspace.tool === 'ribbon-line') {
           if (
             event.button !== 0 ||
             event.altKey ||
@@ -562,75 +686,7 @@ export function CanvasStage({
           const css = logicalPoint(event.clientX, event.clientY),
             hit = hitSpatialEditHandle(spatialPlan, css);
           if (hit) {
-            const centerCss = spatialPlan.centerCss ?? hit.handle.css,
-              initialDistance = Math.hypot(css.x - centerCss.x, css.y - centerCss.y);
-            if (initialDistance === 0 && hit.kind !== 'move') {
-              return;
-            }
-            const centerWorld = viewCssToWorld(surfaceView, centerCss),
-              pointerWorld = viewCssToWorld(surfaceView, css),
-              initialAngle = Math.atan2(pointerWorld.y - centerWorld.y, pointerWorld.x - centerWorld.x),
-              primary = spatialPlan.targets[0],
-              targetSize = primary.authoredFrame.size;
-            onIntent();
-            if (hit.kind === 'move' && slingshotTargets(spatialPlan.targets)) {
-              // Pulling back launches rather than moves: no edit, so no Undo step.
-              controller.holdObjects(heldTargets(spatialPlan.targets));
-              gesture.current = {
-                kind: 'slingshot',
-                pointer: event.pointerId,
-                targets: spatialPlan.targets,
-                centerWorld,
-                pullWorld: { x: 0, y: 0 },
-              };
-              pull.value = { center: centerWorld, pointer: centerWorld, targets: spatialPlan.targets };
-              if (event.isTrusted) {
-                event.currentTarget.setPointerCapture(event.pointerId);
-              }
-              return;
-            }
-            controller.beginPropertyGesture(
-              'canvas-spatial-transform',
-              hit.kind === 'velocity' ? 'Velocity' : 'Move',
-            );
-            const velocity = compositionTransformVector(
-              primary.parentWorldFrame,
-              primary.authored.initialVelocity.x,
-              primary.authored.initialVelocity.y,
-            );
-            const active: SpatialCanvasGesture = {
-              kind: 'spatial',
-              pointer: event.pointerId,
-              targets: spatialPlan.targets.map(({ id }) => id),
-              handle: hit.kind,
-              contextKey: spatialContextKey,
-              view: surfaceView,
-              // The arrow measures from the centre shifted by where the tip was grabbed, so a press changes nothing.
-              centerCss:
-                hit.kind === 'velocity'
-                  ? { x: centerCss.x + css.x - hit.handle.css.x, y: centerCss.y + css.y - hit.handle.css.y }
-                  : centerCss,
-              startCss: css,
-              initialDistance: initialDistance || 1,
-              minimumSizeProgress: 0.02 / targetSize,
-              previousAngle: initialAngle,
-              sampleVersion: 0,
-              latestProgress: { moveX: 0, moveY: 0, ratio: 1, angle: 0, velocity },
-              consumed: { moveX: 0, moveY: 0, ratio: 1, angle: 0, velocity },
-              processing: false,
-              closing: false,
-              cancelled: false,
-              release: spatialPlan.targets,
-              samples: [{ time: event.timeStamp, world: pointerWorld }],
-            };
-            if (hit.kind === 'move' || hit.kind === 'velocity') {
-              controller.holdObjects(heldTargets(spatialPlan.targets));
-            }
-            gesture.current = active;
-            spatialGestureOwner.current = active;
-            if (event.isTrusted) {
-              event.currentTarget.setPointerCapture(event.pointerId);
-            }
+            beginSpatialDrag(event, spatialPlan, hit, css);
             return;
           }
           // A selection makes the handle plan exist, so a press that misses every handle still picks a marker.
@@ -665,9 +721,49 @@ export function CanvasStage({
         }
       }}
       onPointerMove={(event) => {
-        const active = gesture.current;
+        let active = gesture.current;
         if (!active || active.pointer !== event.pointerId) {
           return;
+        }
+        if (active.kind === 'press') {
+          const css = logicalPoint(event.clientX, event.clientY),
+            { selection } = controller.workspace.value;
+          if (Math.hypot(css.x - active.startCss.x, css.y - active.startCss.y) < dragStartCss) {
+            return;
+          }
+          // The plan comes from the accepted scene and the press's new selection, not the presented one, which
+          // shows that selection only a pump pass and a render later.
+          const accepted = controller.acceptedView,
+            commit = accepted.commit,
+            plan =
+              commit && surfaceView && accepted.workspace.experiments.active === 'living'
+                ? planSpatialEdit({
+                    document: accepted.document,
+                    spatial: { poses: commit.poses, update: commit.generation.update, time: commit.time },
+                    livingRootId: accepted.workspace.experiments.living,
+                    active: 'living',
+                    selection,
+                    view: surfaceView,
+                  })
+                : undefined,
+            move = plan?.handles.find(({ kind }) => kind === 'move');
+          if (!plan || !move) {
+            return;
+          }
+          gesture.current = undefined;
+          beginSpatialDrag(
+            { pointerId: active.pointer, isTrusted: event.isTrusted, timeStamp: active.timeStamp },
+            plan,
+            { kind: 'move', targets: selection, handle: move },
+            active.startCss,
+            selection,
+          );
+          // beginSpatialDrag set a new gesture; reading through an alias skips the narrowing to the cleared value.
+          const current: typeof gesture = gesture;
+          active = current.current;
+          if (!active || active.pointer !== event.pointerId) {
+            return;
+          }
         }
         if (active.kind === 'paint') {
           active.latest = point(event.clientX, event.clientY);
@@ -685,6 +781,9 @@ export function CanvasStage({
           const world = point(event.clientX, event.clientY);
           active.pullWorld = { x: world.x - active.centerWorld.x, y: world.y - active.centerWorld.y };
           pull.value = { ...pull.value!, pointer: world };
+          return;
+        }
+        if (active.kind === 'press') {
           return;
         }
         const workspace = controller.workspace.value;
@@ -782,6 +881,7 @@ export function CanvasStage({
           view={view}
         />
       )}
+      <CursorReadout controller={controller} surface={surface} host={host} view={view} />
       {orbitPaths && view && <OrbitPathOverlay paths={orbitPaths} view={view} />}
       {markers && view && <SourceMarkerOverlay {...overlayRaster(view.raster)} markers={markers} />}
       {currentTool === 'edit' &&

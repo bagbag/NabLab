@@ -5,6 +5,7 @@ import { ProbeCoordinator, type ProbeHost } from '../app/probe-coordinator';
 import type { FieldGeneration } from '../model/field-generation';
 import type { FieldRef } from '../model/field-output';
 import { defaultViewBinding, viewGridKey, type MainWorkspace } from '../model/field-workspace';
+import { FIELD_GPU_SAMPLE_ABI } from '../runtime/field-gpu-layout';
 import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session';
 
 const generation: FieldGeneration = { session: 1, document: 1, update: 1 };
@@ -238,5 +239,242 @@ describe('contribution reads', () => {
     expect(kinds.filter((kind) => kind === 'contributions').length).toBeGreaterThan(5);
     // Nor may the rows starve the cell.
     expect(kinds.filter((kind) => kind === 'cell').length).toBeGreaterThan(5);
+  });
+});
+
+describe('cursor reads', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const sample = (value: number) => ({
+    kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+    nativeValid: true,
+    components: [value, 0],
+  });
+  const answer = (spec: { points: readonly (readonly [number, number])[] }) => ({
+    kind: 'samples',
+    generation,
+    time: 0,
+    output: ref,
+    latticeId: 5,
+    descriptor,
+    samples: spec.points.map(([x]) => sample(x)),
+  });
+  const at = (x: number) => ({ view: 0, position: [x, 0.5] as [number, number] });
+  const pointsOf = (observe: { mock: { calls: unknown[][] } }) =>
+    observe.mock.calls.map(([spec]) => (spec as { points: number[][] }).points[0][0]);
+
+  test('publishes the value under the target and clears when the target stops', async () => {
+    const observe = vi.fn(async (spec: never) => answer(spec) as never);
+    const { probes } = setup({ observe: observe as never });
+    probes.watchCursor(at(0.75));
+    await settle();
+    expect(probes.cursorValue.value).toEqual({ ...at(0.75), value: 0.75 });
+    probes.watchCursor(null);
+    expect(probes.cursorValue.value).toBeNull();
+  });
+  test('moves during a read coalesce into one read of the latest position', async () => {
+    const pending: (() => void)[] = [];
+    const observe = vi.fn(
+      (spec: { points: [number, number][] }) =>
+        new Promise((resolve) => pending.push(() => resolve(answer(spec)))),
+    );
+    const { probes } = setup({ observe: observe as never });
+    probes.watchCursor(at(0.1));
+    for (const x of [0.2, 0.3, 0.4]) {
+      probes.watchCursor(at(x));
+    }
+    pending.shift()!();
+    await settle();
+    expect(pointsOf(observe)).toEqual([0.1, 0.4]);
+    pending.shift()!();
+    await settle();
+    expect(probes.cursorValue.value?.value).toBe(0.4);
+  });
+  test('a still cursor re-reads each frame while playing and after a new field generation when paused', async () => {
+    let playing = true;
+    let current = commit;
+    const observe = vi.fn(
+      async (spec: never) => ({ ...answer(spec), generation: current.generation }) as never,
+    );
+    const { probes } = setup({
+      observe: observe as never,
+      commit: () => current,
+      workspace: () => ({ ...workspace, playback: { ...workspace.playback, playing } }),
+    });
+    probes.watchCursor(at(0.5));
+    await settle();
+    probes.frame();
+    void probes.capture();
+    await settle();
+    expect(observe).toHaveBeenCalledTimes(2);
+    playing = false;
+    probes.frame();
+    void probes.capture();
+    await settle();
+    expect(observe).toHaveBeenCalledTimes(2);
+    current = { ...commit, generation: { ...generation, update: 2 } } as unknown as FieldSessionCommit;
+    probes.frame();
+    void probes.capture();
+    await settle();
+    expect(observe).toHaveBeenCalledTimes(3);
+  });
+  test('a cursor re-armed while a read is in flight leaves turns to the probes', async () => {
+    const pending: (() => void)[] = [];
+    const observe = vi.fn(
+      (spec: { points: readonly (readonly [number, number])[] }) =>
+        new Promise((resolve) => pending.push(() => resolve(answer(spec)))),
+    );
+    const { probes } = setup({
+      observe: observe as never,
+      workspace: () => ({ ...workspace, probes: { ...workspace.probes, recording: false } }),
+    });
+    probes.watchCursor(at(0.9));
+    for (let frame = 0; frame < 12; frame++) {
+      // A move and a new capture request land while the previous read is still out, as each pump pass does.
+      probes.watchCursor(at(0.9));
+      probes.requestCapture();
+      pending.shift()?.();
+      await settle();
+    }
+    const read = pointsOf(observe);
+    expect(read.filter((x) => x === 0.25).length).toBeGreaterThan(3);
+    expect(read.filter((x) => x === 0.9).length).toBeGreaterThan(3);
+  });
+});
+
+describe('live line profile', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const lineWorkspace = (playing: boolean, end = 1): MainWorkspace => ({
+    ...workspace,
+    tool: 'inspect',
+    playback: { ...workspace.playback, playing },
+    probes: { point: null, line: { view: 0, start: [0, 0.5], end: [end, 0.5] }, recording: false },
+  });
+  const rig = (current: () => MainWorkspace) => {
+    let time = 0;
+    const observe = vi.fn(
+      async (spec: { points: readonly (readonly [number, number])[] }) =>
+        ({
+          kind: 'samples',
+          generation,
+          time,
+          output: ref,
+          latticeId: 5,
+          descriptor,
+          samples: spec.points.map(([x]) => ({
+            kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+            nativeValid: true,
+            components: [x + time, 0],
+          })),
+        }) as never,
+    );
+    const { probes } = setup({ observe: observe as never, workspace: current, acceptedWorkspace: current });
+    probes.setContributionsWanted(true);
+    probes.reconcile();
+    const tick = async (advance = true) => {
+      time += advance ? 1 : 0;
+      probes.frame();
+      await probes.capture();
+      await settle();
+    };
+    return { probes, observe, tick };
+  };
+
+  test('each frame while playing re-reads the line and keeps the last four profiles as ghosts', async () => {
+    const { probes, observe, tick } = rig(() => lineWorkspace(true));
+    await probes.capture();
+    await settle();
+    for (let frame = 0; frame < 6; frame++) {
+      await tick();
+    }
+    const reading = probes.lineReading.value!;
+    expect(observe.mock.calls.filter(([spec]) => !('contributionsAt' in spec)).length).toBeGreaterThanOrEqual(
+      7,
+    );
+    expect(reading.time).toBe(6);
+    expect(reading.ghosts.map(({ time }) => time)).toEqual([2, 3, 4, 5]);
+    expect(reading.ghosts[0].values[0]).toBe(0 + 2);
+  });
+  test('a paused scene keeps its profile and adds no ghost', async () => {
+    let playing = true;
+    const { probes, observe, tick } = rig(() => lineWorkspace(playing));
+    await probes.capture();
+    await settle();
+    await tick();
+    playing = false;
+    const reads = observe.mock.calls.length;
+    await tick();
+    await tick();
+    expect(observe.mock.calls.length).toBe(reads);
+    expect(probes.lineReading.value!.ghosts).toHaveLength(1);
+  });
+  test('moving the line drops the profile and its ghosts', async () => {
+    let end = 1;
+    const { probes, tick } = rig(() => lineWorkspace(true, end));
+    await probes.capture();
+    await settle();
+    await tick();
+    expect(probes.lineReading.value!.ghosts.length).toBeGreaterThan(0);
+    end = 0.5;
+    probes.reconcile();
+    expect(probes.lineReading.value).toBeNull();
+    await tick();
+    expect(probes.lineReading.value!.ghosts).toEqual([]);
+  });
+  test('a read of the same moment adds no ghost', async () => {
+    const { probes, observe, tick } = rig(() => lineWorkspace(true));
+    await probes.capture();
+    await settle();
+    await tick();
+    const reads = observe.mock.calls.length;
+    const ghosts = probes.lineReading.value!.ghosts.length;
+    await tick(false);
+    expect(observe.mock.calls.length).toBeGreaterThan(reads);
+    expect(probes.lineReading.value!.ghosts).toHaveLength(ghosts);
+  });
+  test('a line re-queued every frame leaves turns to the Contributions rows', async () => {
+    const current = lineWorkspace(true);
+    const both: MainWorkspace = {
+      ...current,
+      probes: { ...current.probes, point: { view: 0, position: [0.25, 0.5] } },
+    };
+    const pending: (() => void)[] = [];
+    const kinds: string[] = [];
+    const observe = vi.fn((spec: { points: readonly unknown[]; contributionsAt?: number }) => {
+      kinds.push(spec.contributionsAt === undefined ? 'probe' : 'rows');
+      return new Promise((resolve) =>
+        pending.push(() =>
+          resolve({
+            kind: 'samples',
+            generation,
+            time: 0,
+            output: ref,
+            latticeId: 5,
+            descriptor,
+            contributions: { value: 1, terms: [] },
+            samples: spec.points.map(() => ({
+              kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+              nativeValid: true,
+              components: [0, 0],
+            })),
+          }),
+        ),
+      );
+    });
+    const { probes } = setup({
+      observe: observe as never,
+      workspace: () => both,
+      acceptedWorkspace: () => both,
+    });
+    probes.setContributionsWanted(true);
+    probes.reconcile();
+    for (let frame = 0; frame < 20; frame++) {
+      probes.frame();
+      pending.shift()?.();
+      await settle();
+      void probes.capture();
+      await settle();
+    }
+    expect(kinds.filter((kind) => kind === 'rows').length).toBeGreaterThan(5);
+    expect(kinds.filter((kind) => kind === 'probe').length).toBeGreaterThan(5);
   });
 });

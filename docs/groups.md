@@ -8,10 +8,11 @@ subtree. Preserve static-site delivery, existing functions/layers/Looks, undoabl
 the final retained execution paths. The user accepts the measured interim native-CPU Terrain regression while
 the GPU production path is built. Temporary selection is distinct from persistent grouping.
 
-Walking cases: Holes has a stationary base and a cutout group swarming under damped Gravity. Carbon-12 has
-Core and Electrons groups inside Atom; core and electrons use independent defaults, while Atom can move as a
-unit. A wave/noise group can combine with another field. Charge dance retains its orbit default. Source
-offsets, enabling, palette bounds and Subtraction continue working.
+Walking cases: Holes is a stationary base minus a Max group of positive cutouts swarming under damped Gravity;
+where cutouts overlap the hole stays one flat-bottomed hole (fx-7jh). Carbon-12 has Core and Electrons groups
+inside Atom; core and electrons use independent defaults, while Atom can move as a unit. A wave/noise group
+can combine with another field. Charge dance retains its orbit default. Source offsets, enabling, palette
+bounds and Subtraction continue working.
 
 ## Ownership
 
@@ -41,6 +42,14 @@ arrays. Evaluate each leaf once per grid point; reduce node values without per-p
 matrix per leaf/group. Extract/reuse the existing native Gaussian/noise preparation kernel. Flat identity-root
 sampling retains the existing fast path and numerical behavior. Rotation zero preserves that path; rotated
 anisotropic/noise sources can use the generic path initially.
+
+Influence groups combine by Sum, Mean, Max, Min, Strongest, Saturating sum, Product, RSS or Subtract.
+Strongest takes the child of largest magnitude with its sign (the first on a tie). Saturating sum is
+k·tanh(Σ/k) with a Level k above 0 (slope 1 at zero, odd, bounded by k); a Level exists only on it, and the
+group's strength and offset apply after. Max and Min take an optional blend (width in the group's value units,
+profile cubic or circular, the smooth kernel of shape groups); without one, or at width 0, they are hard, and
+a blended group folds left in child order. There is no RMS: rss/√n gives the same picture under Auto. Nested
+subtraction (a base minus a Max or Sum group of cutters) needs no further method.
 
 Each node's scalar output is strength × (combined/function value + offset), with no numeric limit on the GPU
 (fx-i9w). Disabled subtrees never compile/evaluate their custom code and do not advance internally. For
@@ -75,17 +84,19 @@ Every controller reads the same immutable start-of-substep tree snapshot, propos
 targets and commits together. Pair interactions include enabled immediate siblings, including stationary
 neighbors. Gravity and Coulomb siblings are the exception: they step together in fixed slices through one pair
 loop (`advancePairBodies`), with the other siblings as fixed masses, and merges and bounces act between them
-by the collision setting (fx-80s96, built in fx-r9c). An object a merge removed drops out with its subtree
-exactly like a disabled one, from every combine, marker and ribbon seed, until Reset; massless members
-(groups, non-scalar sources) never collide, so a merge never takes a subtree. A target's controller may
-normalize sibling actors into that target's motion domain, but must never advance those neighbors
-hypothetically. Parent and child proposals use old transforms in the same substep; committing local poses then
-carries child motion with its parent. Reuse the current numerical kernels by exposing an actor/target
-boundary. Disabled subtrees freeze pose/path state while global simulation time continues; enabled ancestors
-may still carry their frames. A canvas drag holds its targets: a held object keeps its pose and a held mass
-only pulls, and on release the step sets running velocities by the Release setting (fx-oi6xf, built in
-fx-8p79r). The authored `initialVelocity`, in the parent's units, is a spatial transform property: the
-velocity arrow patches it with Undo, and the edit also sets the running velocity (fx-b4e7k).
+by the collision setting (fx-80s96, built in fx-r9c). An object a merge removed is gone from every marker and
+ribbon seed until Reset, and from every combine as a disabled one is, except under Sum, Saturate, Subtract,
+RSS and Strongest, where zero changes nothing: there it keeps its place in the program at zero strength, so
+the merge changes parameter words and never recompiles the shader (fx-nyt9u); massless members (groups,
+non-scalar sources) never collide, so a merge never takes a subtree. A target's controller may normalize
+sibling actors into that target's motion domain, but must never advance those neighbors hypothetically. Parent
+and child proposals use old transforms in the same substep; committing local poses then carries child motion
+with its parent. Reuse the current numerical kernels by exposing an actor/target boundary. Disabled subtrees
+freeze pose/path state while global simulation time continues; enabled ancestors may still carry their frames.
+A canvas drag holds its targets: a held object keeps its pose and a held mass only pulls, and on release the
+step sets running velocities by the Release setting (fx-oi6xf, built in fx-8p79r). The authored
+`initialVelocity`, in the parent's units, is a spatial transform property: the velocity arrow patches it with
+Undo, and the edit also sets the running velocity (fx-b4e7k).
 
 Canonical edits return a fresh tree, preserving untouched branches. Grouping selected nodes uses their lowest
 common parent and preserves world transforms and motion path geometry. A cycle, duplicate id, invalid

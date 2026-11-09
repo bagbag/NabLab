@@ -382,10 +382,16 @@ test('Fall on a slope offers its strength, sets swirl and speed aside and draws 
     return frame();
   };
   expect(control('Ribbon fall strength')).toBeUndefined();
+  expect(control('Ribbon birth')).toBeUndefined();
   await set('Ribbon follow', 'fall', 'ribbonFollow', 'fall');
   expect(control('Ribbon swirl')!.disabled).toBe(true);
   expect(control('Ribbon speed')!.disabled).toBe(true);
   await set('Ribbon fall strength', '3', 'ribbonStrength', 3);
+  const birth = control('Ribbon birth') as HTMLSelectElement;
+  birth.value = 'orbit';
+  birth.dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => presented()?.ribbonBirth).toEqual({ kind: 'orbit', sense: 1 });
+  expect(control('Ribbon orbit sense')).toBeDefined();
   await step();
   await step();
   const ribbons = await step();
@@ -479,15 +485,15 @@ test.each([
     // The point stays where it was put, for when Point is chosen again.
     expect(look()!.ribbonPoint![0]).toBeCloseTo(0.23, 6);
 
-    // With the ribbons off there is nothing to place.
+    // With the ribbons off the tools stay greyed but offer to turn Particles on (covered by the fix test below).
     host.querySelectorAll('label').forEach((label) => {
       if (label.textContent === 'Particles') {
         label.querySelector('input')!.click();
       }
     });
     await expect.poll(() => look()?.particles).toBe(false);
-    expect(button('Ribbon point').disabled).toBe(true);
-    expect(button('Ribbon line').disabled).toBe(true);
+    expect(button('Ribbon point').className).toBe('mc-fixable');
+    expect(button('Ribbon line').className).toBe('mc-fixable');
   },
   30_000,
 );
@@ -528,4 +534,53 @@ test.each(['field-vortex', 'orbital-superposition'])('%s presents every Preview 
     expect(chosen()).toBe(wanted);
     expect(controller.error.value).toBe('');
   }
+});
+
+test('a greyed Ribbon point offers its fix: one click turns on Particles and picks the tool', async () => {
+  const initial = initialMainRecipe('field-vortex', 17);
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    modes: {
+      ...initial.workspace.modes,
+      living: withLook(initial.workspace.modes.living, { particles: false }),
+    },
+  };
+  host = document.createElement('div');
+  host.style.width = '1000px';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const ribbon = () =>
+    Array.from(host!.querySelectorAll('button')).find((element) => element.textContent === 'Ribbon point')!;
+  expect(ribbon().disabled).toBe(false);
+  expect(ribbon().getAttribute('aria-label')).toBe('Ribbon point: Turn on Particles');
+  ribbon().click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('ribbon-point');
+  await expect
+    .poll(() => controller.presentedScene(0)?.workspace.modes.living.views[0].look.particles)
+    .toBe(true);
+  expect(ribbon().getAttribute('aria-label')).toBe('Ribbon point');
+});
+
+test('Edit marks the sources even when the Look hides them', async () => {
+  const initial = initialMainRecipe('field-vortex', 17);
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '1000px';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const look = () => controller.presentedScene(0)?.workspace.modes.living.views[0].look;
+  const overlays = () => host!.querySelectorAll('canvas[aria-hidden="true"]').length;
+  controller.handle({ kind: 'look-settings', views: [0], changes: { overlays: { markers: false } } });
+  controller.handle({ kind: 'tool', tool: 'pan' });
+  await expect.poll(() => look()?.overlays.markers).toBe(false);
+  const without = overlays();
+  controller.handle({ kind: 'tool', tool: 'edit' });
+  await expect.poll(overlays).toBe(without + 1);
 });

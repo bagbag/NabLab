@@ -18,6 +18,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
+import type { FieldSymmetry } from '../model/symmetry';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { scenePresets } from '../scenes';
 import { formatSampleValue } from '../visuals';
@@ -32,7 +33,8 @@ export type MainControlIntent =
   | { kind: 'scene'; id: string }
   | { kind: 'scene-seed'; seed: number }
   | { kind: 'random-scene' }
-  | { kind: 'remix' }
+  | { kind: 'mutate' }
+  | { kind: 'mutate-amount'; percent: number }
   | ({ kind: 'look'; id: string } & Views)
   | { kind: 'keep-look'; value: boolean }
   | { kind: 'tool'; tool: MainWorkspace['tool'] }
@@ -40,6 +42,10 @@ export type MainControlIntent =
   | { kind: 'step' }
   | { kind: 'reset'; mode: 'painted' | 'living' }
   | { kind: 'speed'; value: number }
+  /** Restart time: the current setup from time 0, edits kept (not a history entry). */
+  | { kind: 'restart-time' }
+  /** A lap in scene seconds; 0 = off. */
+  | { kind: 'loop'; value: number }
   | { kind: 'zoom'; value: number }
   | { kind: 'fit-camera' }
   | { kind: 'edit-handles'; value: boolean }
@@ -53,6 +59,8 @@ export type MainControlIntent =
   | ({ kind: 'select-output'; output: FieldRef } & Views)
   | ({ kind: 'reference-phase'; referencePhase: number } & Views)
   | { kind: 'combine'; object: string; method: CombineMethod }
+  /** Mirror lines of the scene; null removes them. */
+  | { kind: 'symmetry'; symmetry: FieldSymmetry | null }
   | { kind: 'member-motion'; object: string; motion: CompositionMotion }
   | ({ kind: 'scalar-policy'; changes: Partial<ScalarPolicy> } & Views)
   | ({ kind: 'scalar-threshold'; threshold: number } & Views)
@@ -100,6 +108,8 @@ export type FieldLookPanelProps = Readonly<{
     output: FieldRef<ScalarSelection>,
   ) => string | null;
   aggregate?: Readonly<{ method: CombineMethod; units: ScalarUnit; memberMotion: CompositionMotion }>;
+  /** The accepted document's mirror lines; absent is None. */
+  symmetry?: FieldSymmetry;
   paintDataSamples?: number;
   /** Enabled sources of the active scene; Sources ribbons start at random without any. */
   sourceCount?: number;
@@ -177,6 +187,8 @@ export function panelModel(props: FieldLookPanelProps) {
     policy,
     effectivePolicy: displayPolicy ?? policy,
     capturedRange,
+    /** The level Breathe draws at, from the same capture as the picture. */
+    capturedLevel: matchingControls?.level,
     statistics,
     /** The remembered field range Fit field colors use. */
     fieldRange: matchingControls?.fieldRange,

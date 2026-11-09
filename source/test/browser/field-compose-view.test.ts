@@ -1,6 +1,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
+import { influenceSizeGain, sourceFormulas } from '../../field';
 import { createLook, type LookSettings } from '../../looks';
 import {
   validateFieldDocument,
@@ -52,7 +53,10 @@ const wellValue = (u: number, v: number) =>
       sum + well.gain * Math.exp(-(((u - well.x) / well.size) ** 2 + ((v - well.y) / well.size) ** 2)),
     0,
   );
-function document(vortex = false, welled = false): FieldDocument {
+// One mass well as Falling wells draws it: size 0.1, softness 0.4, so its core is 0.04 world.
+const massWell = { x: 0.5, y: 0.5, size: 0.1, softness: 0.4 } as const;
+type Wells = 'none' | 'gaussian' | 'mass';
+function document(vortex = false, welled: Wells = 'none'): FieldDocument {
   const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
     ({
       ...base(id),
@@ -87,7 +91,7 @@ function document(vortex = false, welled = false): FieldDocument {
     producer: { kind: 'influence', formula: 'vortex', code: '', softness: 0.12 },
   } as ScalarFieldObject;
   return {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group(
       'document',
@@ -98,19 +102,29 @@ function document(vortex = false, welled = false): FieldDocument {
           [
             group(
               'aggregate',
-              welled
-                ? wells.map(
-                    (well, at) =>
-                      ({
-                        ...blob,
-                        id: `well-${at}`,
-                        frame: { x: well.x, y: well.y, size: well.size, rotation: 0 },
-                        gain: well.gain,
-                      }) as ScalarFieldObject,
-                  )
-                : vortex
-                  ? [blob, swirler]
-                  : [blob],
+              welled === 'mass'
+                ? [
+                    {
+                      ...blob,
+                      id: 'mass-well',
+                      frame: { x: massWell.x, y: massWell.y, size: massWell.size, rotation: 0 },
+                      gain: 1,
+                      producer: { kind: 'influence', formula: 'well', code: '', softness: massWell.softness },
+                    } as ScalarFieldObject,
+                  ]
+                : welled === 'gaussian'
+                  ? wells.map(
+                      (well, at) =>
+                        ({
+                          ...blob,
+                          id: `well-${at}`,
+                          frame: { x: well.x, y: well.y, size: well.size, rotation: 0 },
+                          gain: well.gain,
+                        }) as ScalarFieldObject,
+                    )
+                  : vortex
+                    ? [blob, swirler]
+                    : [blob],
               true,
             ),
           ],
@@ -141,7 +155,7 @@ function viridis(at: number, channel: number) {
 }
 
 const size = 256;
-async function setup(nodes = 9, vortex = false, welled = false) {
+async function setup(nodes = 9, vortex = false, welled: Wells = 'none') {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
@@ -726,6 +740,32 @@ function particled(
     },
   };
 }
+/** Each particle's newest run of one path, oldest point first; born when it reaches back to its birth. */
+async function newestPaths() {
+  const { values, count, points, head } = await particleRing();
+  const point = (id: number, back: number) => (id * points + ((head - back + points) % points)) * 4;
+  return Array.from({ length: count }, (_, id) => {
+    const path: [number, number][] = [];
+    let born = false;
+    for (let back = 0; back < points && !born; back++) {
+      const at = point(id, back);
+      if (back > 0 && values[at + 3] !== values[point(id, back - 1) + 3] - 1) {
+        break;
+      }
+      path.unshift([values[at], values[at + 1]]);
+      born = values[at + 3] === 1;
+    }
+    return { path, born };
+  });
+}
+/** Velocity at a path point by the 5-point central difference, accurate to the slice to the fourth. */
+function pathVelocity(path: readonly (readonly [number, number])[], at: number, slice: number) {
+  return [0, 1].map(
+    (axis) =>
+      (path[at - 2][axis] - 8 * path[at - 1][axis] + 8 * path[at + 1][axis] - path[at + 2][axis]) /
+      (12 * slice),
+  );
+}
 function zoomed(input: FieldViewRequest, zoom: number): FieldViewRequest {
   return { ...input, camera: { ...input.camera, zoom } };
 }
@@ -743,6 +783,18 @@ async function particleRing() {
   const values = new Float32Array(staging.getMappedRange().slice(0));
   staging.destroy();
   return { values, count, points, head };
+}
+
+// One classic RK4 step of h from (x, y) through a motion per unit of step, as the particle shader advances.
+function advanceRk4(x: number, y: number, h: number, motion: (x: number, y: number) => [number, number]) {
+  const k1 = motion(x, y),
+    k2 = motion(x + 0.5 * h * k1[0], y + 0.5 * h * k1[1]),
+    k3 = motion(x + 0.5 * h * k2[0], y + 0.5 * h * k2[1]),
+    k4 = motion(x + h * k3[0], y + h * k3[1]);
+  return [
+    x + (h / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]),
+    y + (h / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]),
+  ];
 }
 
 test('a particle step follows the field gradient, turned by the swirl, at a length that divides by zoom', async () => {
@@ -764,12 +816,18 @@ test('a particle step follows the field gradient, turned by the swirl, at a leng
         continue;
       }
       const [x, y] = [values[before], values[before + 1]];
-      const gx = (value(x + probe, y) - value(x - probe, y)) / (2 * probe),
-        gy = (value(x, y + probe) - value(x, y - probe)) / (2 * probe),
-        size = Math.hypot(gx, gy),
-        speed = (Math.min(1, (1.2 * size) / particleSpan) * (0.0065 / zoom)) / size,
-        vx = (gx * Math.cos(swirl) - gy * Math.sin(swirl)) * speed,
-        vy = (gx * Math.sin(swirl) + gy * Math.cos(swirl)) * speed;
+      const motion = (u: number, v: number): [number, number] => {
+        const gx = (value(u + probe, v) - value(u - probe, v)) / (2 * probe),
+          gy = (value(u, v + probe) - value(u, v - probe)) / (2 * probe),
+          size = Math.hypot(gx, gy),
+          speed = Math.min(1, (1.2 * size) / particleSpan) / size;
+        return [
+          (gx * Math.cos(swirl) - gy * Math.sin(swirl)) * speed,
+          (gx * Math.sin(swirl) + gy * Math.cos(swirl)) * speed,
+        ];
+      };
+      const [ax, ay] = advanceRk4(x, y, 0.0065 / zoom, motion),
+        [vx, vy] = [ax - x, ay - y];
       expect(values[after] - x).toBeCloseTo(vx, 5);
       expect(values[after + 1] - y).toBeCloseTo(vy, 5);
       compared++;
@@ -805,21 +863,29 @@ test('particles swirl around a vortex source on top of the gradient step', async
     if (values[after + 3] < 2) {
       continue;
     }
-    const [x, y] = [values[before], values[before + 1]],
-      gx = (field(x + probe, y) - field(x - probe, y)) / (2 * probe),
-      gy = (field(x, y + probe) - field(x, y - probe)) / (2 * probe),
-      size = Math.hypot(gx, gy),
-      speed = Math.min(1, (1.2 * size) / particleSpan) / size,
-      dx = x - 0.5,
-      dy = y - 0.5,
-      ring =
-        (vortexGain * Math.exp(-(dx * dx + dy * dy) / vortexSize ** 2) * 1.4) / (Math.hypot(dx, dy) + 0.015),
-      vx = (gx * Math.cos(turn) - gy * Math.sin(turn)) * speed - dy * ring,
-      vy = (gx * Math.sin(turn) + gy * Math.cos(turn)) * speed + dx * ring;
-    expect(values[after] - x).toBeCloseTo(vx * 0.0065, 5);
-    expect(values[after + 1] - y).toBeCloseTo(vy * 0.0065, 5);
+    const [x, y] = [values[before], values[before + 1]];
+    const motion = (u: number, v: number): [number, number] => {
+      const gx = (field(u + probe, v) - field(u - probe, v)) / (2 * probe),
+        gy = (field(u, v + probe) - field(u, v - probe)) / (2 * probe),
+        size = Math.hypot(gx, gy),
+        speed = Math.min(1, (1.2 * size) / particleSpan) / size,
+        dx = u - 0.5,
+        dy = v - 0.5,
+        ring =
+          (vortexGain * Math.exp(-(dx * dx + dy * dy) / vortexSize ** 2) * 1.4) /
+          (Math.hypot(dx, dy) + 0.015);
+      return [
+        (gx * Math.cos(turn) - gy * Math.sin(turn)) * speed - dy * ring,
+        (gx * Math.sin(turn) + gy * Math.cos(turn)) * speed + dx * ring,
+      ];
+    };
+    const [ax, ay] = advanceRk4(x, y, 0.0065, motion);
+    expect(values[after] - x).toBeCloseTo(ax - x, 5);
+    expect(values[after + 1] - y).toBeCloseTo(ay - y, 5);
     compared++;
-    swirled += Math.hypot(dy * ring, dx * ring) * 0.0065 > 5e-4 ? 1 : 0;
+    const at = Math.hypot(x - 0.5, y - 0.5),
+      ring = (vortexGain * Math.exp(-(at * at) / vortexSize ** 2) * 1.4) / (at + 0.015);
+    swirled += at * ring * 0.0065 > 5e-4 ? 1 : 0;
   }
   expect(compared).toBeGreaterThan(count / 2);
   expect(swirled).toBeGreaterThan(50);
@@ -1049,7 +1115,7 @@ test('ribbons are born at the chosen start: random, sources, the point, the line
 }, 90_000);
 
 test('a falling ribbon orbiting two wells keeps its energy', async () => {
-  const { request, draw } = await setup(9, false, true);
+  const { request, draw } = await setup(9, false, 'gaussian');
   const strength = 3,
     slice = 1 / 60,
     tail = 120;
@@ -1068,35 +1134,19 @@ test('a falling ribbon orbiting two wells keeps its energy', async () => {
       },
     });
   }
-  const { values, count, points, head } = await particleRing();
-  const point = (id: number, back: number) => (id * points + ((head - back + points) % points)) * 4;
   let orbits = 0,
     drift = 0,
     launch = 0;
-  for (let id = 0; id < count; id++) {
-    // The newest run of one path, oldest point first.
-    const path: [number, number][] = [];
-    for (let back = 0; back < points; back++) {
-      const at = point(id, back);
-      if (back > 0 && values[at + 3] !== values[point(id, back - 1) + 3] - 1) {
-        break;
-      }
-      path.unshift([values[at], values[at + 1]]);
-      if (values[at + 3] === 1) {
-        break;
-      }
-    }
+  for (const { path, born } of await newestPaths()) {
     // A path born in view starts at rest, so its first step is at most its force times the slice squared.
-    if (values[point(id, path.length - 1) + 3] === 1 && path.length > 1) {
+    if (born && path.length > 1) {
       launch = Math.max(launch, Math.hypot(path[1][0] - path[0][0], path[1][1] - path[0][1]));
     }
     if (path.length < 100) {
       continue;
     }
-    // Velocity at a point by the central difference of its neighbours, accurate to the slice squared.
-    const energies = path.slice(1, -1).map(([x, y], at) => {
-      const vx = (path[at + 2][0] - path[at][0]) / (2 * slice),
-        vy = (path[at + 2][1] - path[at][1]) / (2 * slice);
+    const energies = path.slice(2, -2).map(([x, y], at) => {
+      const [vx, vy] = pathVelocity(path, at + 2, slice);
       return 0.5 * (vx * vx + vy * vy) + strength * wellValue(x, y);
     });
     const travel = path
@@ -1113,9 +1163,206 @@ test('a falling ribbon orbiting two wells keeps its energy', async () => {
   expect(orbits).toBeGreaterThan(40);
   // Measured 0.0056; a respawn keeping its old velocity would step by its whole speed.
   expect(launch).toBeLessThan(0.01);
-  // Within 2% of the deeper well's depth; measured 1.1%, where explicit Euler drifts past 100%.
-  expect(drift).toBeLessThan(0.02 * strength);
+  // Within 1% of the deeper well's depth, where explicit Euler drifts past 100%. Measured 0.33%; a 3-point
+  // velocity reads 2% here, its own error at the substeps' accuracy (fx-1ivqm).
+  expect(drift).toBeLessThan(0.01 * strength);
 }, 60_000);
+
+test.each([
+  ['along an axis', 0],
+  ['diagonally', 45],
+])(
+  'a falling ribbon plunging %s through a mass well core swings through and keeps its energy (fx-1ivqm)',
+  async (_, degrees) => {
+    const { request, draw } = await setup(9, false, 'mass');
+    const slice = 1 / 60,
+      angle = (degrees * Math.PI) / 180,
+      start = [massWell.x + 0.2 * Math.cos(angle), massWell.y + 0.2 * Math.sin(angle)] as const;
+    const formula = sourceFormulas.find(({ id }) => id === 'well')!.evaluate,
+      gain = influenceSizeGain('well', massWell.size),
+      potential = (x: number, y: number) =>
+        gain *
+        formula((x - massWell.x) / massWell.size, (y - massWell.y) / massWell.size, 0, massWell.softness),
+      depth = -potential(massWell.x, massWell.y);
+    // Births at rest on a ring round the point fall straight through the core, the closest pass there is, and
+    // reach the far side about 0.7 s later. 118 steps cover the swing out to the far side's turn, and the tail
+    // (at most 120) still holds their births.
+    for (let frame = 0; frame <= 118; frame++) {
+      const input = particled(request(false, 32), frame / 60);
+      await draw({
+        ...input,
+        look: {
+          ...input.look,
+          ribbonFollow: 'fall',
+          ribbonStrength: 1,
+          ribbonStart: 'point',
+          ribbonPoint: start,
+          ribbonTail: 120,
+          ribbonLifetime: 10,
+        },
+      });
+    }
+    const distance = ([x, y]: readonly [number, number]) => Math.hypot(x - massWell.x, y - massWell.y);
+    let swings = 0,
+      drift = 0;
+    for (const { path, born } of await newestPaths()) {
+      if (!born || path.length < 90) {
+        continue;
+      }
+      const birth = potential(...path[0]);
+      // Through the core: on the far side of the well from its birth.
+      const [bx, by] = [path[0][0] - massWell.x, path[0][1] - massWell.y];
+      expect(path.some(([x, y]) => (x - massWell.x) * bx + (y - massWell.y) * by < -0.01)).toBe(true);
+      // Velocity from 1/60 s samples is only good a few cores out, where the path is gentle.
+      for (let at = 2; at + 2 < path.length; at++) {
+        if (path.slice(at - 2, at + 3).some((point) => distance(point) < 0.1)) {
+          continue;
+        }
+        const [vx, vy] = pathVelocity(path, at, slice);
+        drift = Math.max(drift, Math.abs(0.5 * (vx * vx + vy * vy) + potential(...path[at]) - birth));
+      }
+      swings++;
+    }
+    expect(swings).toBeGreaterThan(100);
+    // Measured 0.04% both ways. A fixed 1/60 s step read 8%; substeps counted from the Hessian's diagonal alone
+    // read 5% diagonally, where it sees half the well's pull.
+    expect(drift).toBeLessThan(0.01 * depth);
+  },
+  60_000,
+);
+
+test.each([
+  ['passes over', 5],
+  ['is turned back by', 12],
+])(
+  'a beam birth flies at its speed and %s a positive peak whose climb is %s times shy of its energy (fx-pe7dq)',
+  async (_, factor) => {
+    const { request, draw } = await setup(9, false, 'none');
+    const speed = 1.5,
+      // Measured: the peak's climb is about 8.6 times shy of blobGain; a factor of 5 clears it, 12 does not.
+      strength = (factor * (0.5 * speed * speed)) / (0.95 * blobGain);
+    for (let frame = 0; frame <= 100; frame++) {
+      const input = particled(request(false, 32), frame / 60);
+      await draw({
+        ...input,
+        look: {
+          ...input.look,
+          ribbonFollow: 'fall',
+          ribbonStrength: strength,
+          ribbonBirth: { kind: 'beam', direction: 0, speed },
+          ribbonStart: 'line',
+          ribbonLine: [
+            [0, 0.1],
+            [0, 0.9],
+          ],
+          ribbonTail: 120,
+          ribbonLifetime: 10,
+        },
+      });
+    }
+    let launch = 0,
+      turned = 0,
+      passed = 0;
+    for (const { path, born } of await newestPaths()) {
+      if (!born || path.length < 10) {
+        continue;
+      }
+      launch = Math.max(launch, Math.abs(path[1][0] - path[0][0] - speed / 60) / (speed / 60));
+      const reach = Math.max(...path.map(([x]) => x)),
+        last = path[path.length - 1][0];
+      turned += reach - last > 0.05 ? 1 : 0;
+      passed += last > 0.6 ? 1 : 0;
+    }
+    // The first step moves by the beam's speed over the slice, the field's pull being a fraction of it there.
+    expect(launch).toBeLessThan(0.05);
+    expect(factor > 8.6 ? turned : passed).toBeGreaterThan(50);
+    expect(factor > 8.6 ? passed : turned).toBe(0);
+  },
+  60_000,
+);
+
+test('a beam birth at 90 degrees flies up the screen (fx-pe7dq)', async () => {
+  const { request, draw } = await setup(9, false, 'none');
+  const speed = 1.5;
+  for (let frame = 0; frame <= 5; frame++) {
+    const input = particled(request(false, 32), frame / 60);
+    await draw({
+      ...input,
+      look: {
+        ...input.look,
+        ribbonFollow: 'fall',
+        ribbonStrength: 0.01,
+        ribbonBirth: { kind: 'beam', direction: Math.PI / 2, speed },
+        ribbonStart: 'point',
+        ribbonPoint: [0.5, 0.5],
+        ribbonTail: 120,
+        ribbonLifetime: 10,
+      },
+    });
+  }
+  let up = 0;
+  for (const { path, born } of await newestPaths()) {
+    if (born && path.length > 1) {
+      const [dx, dy] = [path[1][0] - path[0][0], path[1][1] - path[0][1]];
+      // The world is y down, so up the screen is a negative step; the field's pull is a fraction of the beam here.
+      up += Math.abs(dx) < (0.1 * speed) / 60 && Math.abs(dy + speed / 60) < (0.1 * speed) / 60 ? 1 : 0;
+    }
+  }
+  expect(up).toBeGreaterThan(10);
+}, 60_000);
+
+test.each([
+  ['along an axis', 0, 1],
+  ['along an axis', 0, -1],
+  ['diagonally', 45, 1],
+] as const)(
+  'orbit births %s of a mass well (%s deg) with sense %s circle it for their lives within 2 percent radius (fx-pe7dq)',
+  async (_, degrees, sense) => {
+    const { request, draw } = await setup(9, false, 'mass');
+    const angle = (degrees * Math.PI) / 180,
+      start = [massWell.x + 0.2 * Math.cos(angle), massWell.y + 0.2 * Math.sin(angle)] as const;
+    // Births on a ring round the point 0.2 from the well, so radii run 0.18 to 0.22. A diagonal needs the
+    // seventh read: without it Hxy is one-sided, the speed 3.2% off, and the radius swings about 6%.
+    for (let frame = 0; frame <= 300; frame++) {
+      const input = particled(request(false, 32), frame / 60);
+      await draw({
+        ...input,
+        look: {
+          ...input.look,
+          ribbonFollow: 'fall',
+          ribbonStrength: 1,
+          ribbonBirth: { kind: 'orbit', sense },
+          ribbonStart: 'point',
+          ribbonPoint: start,
+          ribbonTail: 120,
+          ribbonLifetime: 10,
+        },
+      });
+    }
+    let circling = 0,
+      drift = 0,
+      turning = 0;
+    for (const { path, born } of await newestPaths()) {
+      if (born && path.length > 1) {
+        const [x, y] = [path[0][0] - massWell.x, path[0][1] - massWell.y],
+          [dx, dy] = [path[1][0] - path[0][0], path[1][1] - path[0][1]];
+        // Counter-clockwise on screen, y down, is a negative cross product.
+        turning += Math.sign(x * dy - y * dx) === -sense ? 1 : 0;
+      }
+      if (path.length < 100) {
+        continue;
+      }
+      const radii = path.map(([x, y]) => Math.hypot(x - massWell.x, y - massWell.y)),
+        mean = radii.reduce((sum, r) => sum + r, 0) / radii.length;
+      drift = Math.max(drift, (Math.max(...radii) - Math.min(...radii)) / 2 / mean);
+      circling++;
+    }
+    expect(circling).toBeGreaterThan(40);
+    expect(turning).toBeGreaterThan(40);
+    expect(drift).toBeLessThan(0.02);
+  },
+  90_000,
+);
 
 test('particles step by simulation time: frame rate leaves trail length alone, and a pause stops them', async () => {
   const { request, draw } = await setup();

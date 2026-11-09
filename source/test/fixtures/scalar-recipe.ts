@@ -72,7 +72,7 @@ export function createGaussianDocument(): ScalarDocument {
     ],
   };
   return {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 1,
     samples: 64,
     selectedField: { object: 'root', output: 'value', kind: 'scalar' },

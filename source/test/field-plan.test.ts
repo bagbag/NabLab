@@ -107,7 +107,7 @@ function document(livingChildren: readonly FieldObjectDefinition[]): FieldDocume
     producer: { kind: 'painted' as const, samples: 2, values: [0, 1, 1, 0] },
   };
   return {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('$document', [paint, group('$living', livingChildren)], null),
   };
@@ -146,7 +146,7 @@ describe('production mixed field plan', () => {
     ).toThrow(/outside.*living/);
   });
   it('lowers all 29 existing converted scenes into one validated scalar program shape', () => {
-    expect(scenePresets).toHaveLength(29);
+    expect(scenePresets).toHaveLength(30);
     for (const scene of scenePresets) {
       const converted = convertSceneDefinition(createScene(scene.id, 123));
       const refs = refsFor(converted.root.id),

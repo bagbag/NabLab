@@ -17,6 +17,7 @@ import {
   type Vec3,
 } from './complex-field.ts';
 import type {
+  FieldAggregate,
   FieldDocument,
   FieldGroupDefinition,
   FieldObjectDefinition,
@@ -24,25 +25,35 @@ import type {
 } from './field-document.ts';
 import {
   fieldOutputUnits,
+  gridBindingRule,
   nativeSelection,
   validateFieldDocument,
   validateGridBindings,
+  validateGroupAggregate,
+  usesBlend,
   validateScalarReduction,
 } from './field-document.ts';
 import type { FieldSelection } from './field-output.ts';
 import { validateFlowDefinition } from './flow-field.ts';
 import {
   copyGridDefinition,
+  gridSolverRows,
   sameGridDefinition,
   validateGridDefinition,
   type GridDefinition,
 } from './grid-field.ts';
-import { validateScalarAggregate, validateScalarProducer, type ScalarProducer } from './scalar-document.ts';
+import {
+  livingLimits,
+  validateScalarAggregate,
+  validateScalarProducer,
+  type ScalarProducer,
+} from './scalar-document.ts';
 import {
   validateCompositionMotion,
   validateSpatialObjectBase,
   type SpatialTransformPatch,
 } from './spatial-document.ts';
+import { sameSymmetry, validateFieldSymmetry, type FieldSymmetry } from './symmetry.ts';
 
 export type PaintAddress = Readonly<{ column: number; row: number }>;
 export type PaintValuePatch = Readonly<{ address: PaintAddress; before: number; after: number }>;
@@ -70,7 +81,7 @@ export type FieldEditOperation =
         patch: Readonly<{ formula?: string; softness?: number; customCode?: string }>;
       }>)
   | Readonly<{ kind: 'patch-spatial-transform'; target: string; patch: SpatialTransformPatch }>
-  /** `memberMotion` applies to groups only. Every object whose resolved motion changes restarts. */
+  /** `memberMotion` applies to groups only. Objects whose resolved motion changes keep their pose and run on under the new settings. */
   | (EditTargets &
       Readonly<{
         kind: 'patch-motion';
@@ -80,8 +91,15 @@ export type FieldEditOperation =
   | Readonly<{ kind: 'patch-scalar-aggregate'; target: string; patch: ScalarAggregatePatch }>
   | Readonly<{ kind: 'replace-vector-producer'; target: string; producer: VectorVelocityDefinition }>
   | Readonly<{ kind: 'replace-complex-producer'; target: string; producer: ComplexProducer }>
+  /**
+   * A group's whole aggregate within its family (scalar or amplitude), `childOutputs` included. Operands are checked
+   * once at the batch's end, since a group and its parent's read of it are consistent only together.
+   */
+  | Readonly<{ kind: 'replace-aggregate'; target: string; aggregate: FieldAggregate }>
   | Readonly<{ kind: 'replace-grid'; target: string; grid: GridDefinition }>
-  | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>;
+  | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>
+  /** The first operation with no target: it sets the document's mirror lines, null removes them. */
+  | Readonly<{ kind: 'set-symmetry'; symmetry: FieldSymmetry | null }>;
 
 export type AcceptedPaintChange = Readonly<{
   id: string;
@@ -101,6 +119,89 @@ export type FieldEditResult = Readonly<{
   spatialTargets: readonly string[];
 }>;
 
+/**
+ * Switches an amplitude group between summing amplitudes (interference) and summing densities, with its scalar
+ * parent's read of it: a density group exposes only its density, which already has the parent's units.
+ * Returns no operation when the group already combines that way.
+ */
+export function combineAmplitudeGroupOperations(
+  document: FieldDocument,
+  groupId: string,
+  kind: 'coherent-amplitude' | 'incoherent-density',
+): readonly FieldEditOperation[] {
+  const { nodes, parents } = indexTree(document.root),
+    group = nodes.get(groupId);
+  if (group?.kind !== 'group' || !group.aggregate || group.aggregate.kind === 'scalar') {
+    throw Error(`Object '${groupId}' is not an amplitude group`);
+  }
+  if (group.aggregate.kind === kind) {
+    return [];
+  }
+  const operations: FieldEditOperation[] = [
+    { kind: 'replace-aggregate', target: groupId, aggregate: { ...group.aggregate, kind } },
+  ];
+  const parentId = parents.get(groupId),
+    parent = parentId === undefined ? undefined : nodes.get(parentId);
+  if (parent?.kind === 'group' && parent.aggregate?.kind === 'scalar') {
+    const { [groupId]: _read, ...others } = parent.aggregate.childOutputs ?? {};
+    const childOutputs =
+      kind === 'coherent-amplitude'
+        ? {
+            ...others,
+            [groupId]: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } } as const,
+          }
+        : others;
+    const { childOutputs: _before, ...rest } = parent.aggregate;
+    operations.push({
+      kind: 'replace-aggregate',
+      target: parent.id,
+      aggregate: Object.keys(childOutputs).length ? { ...rest, childOutputs } : rest,
+    });
+  }
+  return operations;
+}
+
+function copyAggregate(aggregate: FieldAggregate): FieldAggregate {
+  return structuredClone(aggregate) as FieldAggregate;
+}
+
+/** Why the switch would be refused, in plain words, or undefined when the edit admits it. */
+export function combineAmplitudeGroupRefusal(
+  document: FieldDocument,
+  groupId: string,
+  kind: 'coherent-amplitude' | 'incoherent-density',
+): string | undefined {
+  let operations: readonly FieldEditOperation[] = [];
+  try {
+    operations = combineAmplitudeGroupOperations(document, groupId, kind);
+    applyFieldEdits(document, operations);
+    return undefined;
+  } catch {
+    // A grid input bound to the group is refused by the grid's own rule, evaluated on the group as switched.
+    const nodes = new Map(indexTree(document.root).nodes),
+      switched = operations[0];
+    if (switched?.kind === 'replace-aggregate') {
+      nodes.set(groupId, { ...nodes.get(groupId)!, aggregate: switched.aggregate } as FieldNode);
+    }
+    const rule = gridBindingRule(nodes);
+    for (const node of nodes.values()) {
+      if (node.kind !== 'grid') {
+        continue;
+      }
+      for (const [role, input] of Object.entries(node.grid.inputs)) {
+        if (input!.object === groupId && rule(node, role, groupId)) {
+          const label =
+            gridSolverRows[node.grid.solver].roles.find((item) => item.key === role)?.label ?? role;
+          return `Not available: the grid ‘${node.name}’ reads this group as its ${label} input`;
+        }
+      }
+    }
+    return kind === 'incoherent-density'
+      ? 'Not available: the group above reads this group’s phase or signed amplitude, which a density sum does not have'
+      : 'Not available: the group above cannot read an amplitude sum';
+  }
+}
+
 export function fieldEditTargets(operations: readonly FieldEditOperation[]): readonly string[] {
   const targets = new Set<string>();
   for (const operation of operations) {
@@ -110,7 +211,7 @@ export function fieldEditTargets(operations: readonly FieldEditOperation[]): rea
       }
     } else if ('target' in operation) {
       targets.add(operation.target);
-    } else {
+    } else if ('parent' in operation) {
       targets.add(operation.parent);
     }
   }
@@ -153,7 +254,8 @@ type ScalarAggregatePatch = Readonly<{
   gain?: number;
   offset?: number;
   /** Either part alone keeps the other, so a width drag never undoes a profile pick still in flight. */
-  blend?: Partial<Blend>;
+  blend?: Partial<Blend> | null;
+  level?: number;
 }>;
 
 function finite(value: number, label: string): void {
@@ -423,7 +525,7 @@ function validateInsertedSubtree(inserted: FieldObjectDefinition): void {
     memberMotion: { mode: 'still' },
   };
   validateFieldDocument(
-    { format: 'field-explorer', version: 2, root },
+    { format: 'nablab', version: 2, root },
     { painted: paintedId, living: livingId, scalarAggregate: null },
   );
 }
@@ -433,18 +535,18 @@ function validateLivingBudget(living: FieldGroupDefinition): void {
     leaves = 0,
     paintedValues = 0;
   const visit = (node: FieldNode, depth: number): void => {
-    if (++content > 128 || depth > 32) {
+    if (++content > livingLimits.content || depth > livingLimits.depth) {
       throw Error('Living exceeds its object/depth budget');
     }
     if (node.kind === 'group') {
       node.children.forEach((child) => visit(child, depth + 1));
     } else {
-      if (++leaves > 32) {
-        throw Error('Living exceeds 32 field objects');
+      if (++leaves > livingLimits.fieldObjects) {
+        throw Error(`Living exceeds ${livingLimits.fieldObjects} field objects`);
       }
       if (node.kind === 'field' && node.producer.kind === 'painted') {
         paintedValues += node.producer.values.length;
-        if (paintedValues > 1024 ** 2) {
+        if (paintedValues > livingLimits.paintedValues) {
           throw Error('Painted data exceeds the living budget');
         }
       }
@@ -464,6 +566,10 @@ function livingWrapper(root: FieldGroupDefinition): FieldGroupDefinition {
     throw Error('Structural edits require the retained Painted and Living branches');
   }
   return living;
+}
+
+function withoutSymmetry({ symmetry: _symmetry, ...rest }: FieldDocument): FieldDocument {
+  return rest;
 }
 
 /**
@@ -489,7 +595,8 @@ export function applyFieldEdits(
   const recompileIds: string[] = [],
     revalidateAggregateIds: string[] = [];
   const spatialTargets: string[] = [];
-  let motionEdited = false;
+  let motionEdited = false,
+    symmetry = document.symmetry;
   const customCodeStagedIds: string[] = [],
     paintChanges: AcceptedPaintChange[] = [];
   const clonedPaintValues = new Map<string, number[]>();
@@ -541,6 +648,17 @@ export function applyFieldEdits(
   for (let operationIndex = 0; operationIndex < operations.length; operationIndex++) {
     const operation = operations[operationIndex],
       inverse = inverseByOperation[operationIndex];
+    if (operation.kind === 'set-symmetry') {
+      const next = operation.symmetry ?? undefined;
+      if (next) {
+        validateFieldSymmetry(next);
+      }
+      if (!sameSymmetry(symmetry, next)) {
+        inverse.push({ kind: 'set-symmetry', symmetry: symmetry ? { ...symmetry } : null });
+        symmetry = next && { mirrors: next.mirrors, twins: next.twins };
+      }
+      continue;
+    }
     if (operation.kind === 'insert-object') {
       if (typeof operation.parent !== 'string' || !operation.parent) {
         throw Error('Inserted objects require a Living group parent');
@@ -1119,7 +1237,7 @@ export function applyFieldEdits(
       if (!patch || Object.keys(patch).length === 0) {
         throw Error('Scalar aggregate patch is empty');
       }
-      assertPatchKeys(patch, ['method', 'gain', 'offset', 'blend'], 'Scalar aggregate patch');
+      assertPatchKeys(patch, ['method', 'gain', 'offset', 'blend', 'level'], 'Scalar aggregate patch');
       const node = current(operation.target);
       if (node.kind !== 'group' || node.aggregate?.kind !== 'scalar') {
         throw Error(`Object '${node.id}' has no scalar aggregate`);
@@ -1131,17 +1249,37 @@ export function applyFieldEdits(
         finite(patch.offset, 'Aggregate offset');
       }
       const before = node.aggregate,
-        aggregate = {
-          ...before,
-          ...patch,
-          ...(patch.blend === undefined
-            ? {}
+        method = patch.method ?? before.method,
+        methodChanged = method !== before.method,
+        use = usesBlend(method);
+      // A method change drops the parameters the new method does not take and defaults those it requires; `null`
+      // removes a Max/Min blend. Either part of a blend alone keeps the other.
+      let blend: Blend | undefined =
+        patch.blend === null
+          ? undefined
+          : patch.blend === undefined
+            ? before.blend
             : {
-                blend: {
-                  width: patch.blend.width ?? before.blend?.width,
-                  profile: patch.blend.profile ?? before.blend?.profile,
-                } as Blend,
-              }),
+                width: patch.blend.width ?? before.blend?.width ?? 0,
+                profile: patch.blend.profile ?? before.blend?.profile ?? 'cubic',
+              };
+      if (methodChanged && use === 'never') {
+        blend = undefined;
+      } else if (methodChanged && use === 'required') {
+        blend ??= { width: 0, profile: 'cubic' };
+      }
+      let level = patch.level ?? before.level;
+      if (methodChanged) {
+        level = method === 'saturate' ? (patch.level ?? 1) : undefined;
+      }
+      const { blend: _blend, level: _level, ...unblended } = before,
+        aggregate = {
+          ...unblended,
+          method,
+          ...(patch.gain === undefined ? {} : { gain: patch.gain }),
+          ...(patch.offset === undefined ? {} : { offset: patch.offset }),
+          ...(blend === undefined ? {} : { blend }),
+          ...(level === undefined ? {} : { level }),
         };
       validateScalarAggregate(aggregate);
       validateScalarReduction(aggregate);
@@ -1151,9 +1289,16 @@ export function applyFieldEdits(
         aggregate.method !== before.method ||
         aggregate.gain !== before.gain ||
         aggregate.offset !== before.offset ||
+        aggregate.level !== before.level ||
         blendChanged
       ) {
-        const inversePatch: { method?: CombineMethod; gain?: number; offset?: number; blend?: Blend } = {};
+        const inversePatch: {
+          method?: CombineMethod;
+          gain?: number;
+          offset?: number;
+          blend?: Blend | null;
+          level?: number;
+        } = {};
         if (aggregate.method !== before.method) {
           inversePatch.method = before.method;
         }
@@ -1163,8 +1308,11 @@ export function applyFieldEdits(
         if (aggregate.offset !== before.offset) {
           inversePatch.offset = before.offset;
         }
-        if (blendChanged && before.blend) {
-          inversePatch.blend = before.blend;
+        if (blendChanged) {
+          inversePatch.blend = before.blend ?? null;
+        }
+        if (aggregate.level !== before.level && before.level !== undefined) {
+          inversePatch.level = before.level;
         }
         inverse.push({ kind: 'patch-scalar-aggregate', target: node.id, patch: inversePatch });
         update(node.id, { ...node, aggregate });
@@ -1213,6 +1361,24 @@ export function applyFieldEdits(
       }
       update(node.id, { ...node, producer });
       needsCompile(node.id);
+      continue;
+    }
+
+    if (operation.kind === 'replace-aggregate') {
+      const node = current(operation.target);
+      if (node.kind !== 'group' || !node.aggregate) {
+        throw Error(`Object '${node.id}' has no aggregate`);
+      }
+      const aggregate = operation.aggregate && copyAggregate(operation.aggregate);
+      if (!aggregate || (aggregate.kind === 'scalar') !== (node.aggregate.kind === 'scalar')) {
+        throw Error(`Group '${node.id}' keeps its aggregate family`);
+      }
+      validateGroupAggregate({ ...node, aggregate });
+      if (JSON.stringify(aggregate) !== JSON.stringify(node.aggregate)) {
+        inverse.push({ kind: 'replace-aggregate', target: node.id, aggregate: node.aggregate });
+        update(node.id, { ...node, aggregate });
+        needsCompile(node.id);
+      }
       continue;
     }
 
@@ -1316,7 +1482,14 @@ export function applyFieldEdits(
     throw Error('Field document root must remain a group');
   }
   // Once for the batch's end state, so its order (insert a medium after its grid, remove one) never matters.
-  validateGridBindings(indexTree(root).nodes);
+  const endIndex = indexTree(root).nodes;
+  validateGridBindings(endIndex);
+  for (const id of revalidateAggregateIds) {
+    const group = endIndex.get(id);
+    if (group?.kind === 'group') {
+      validateAggregateChildren(group, endIndex);
+    }
+  }
   if (motionEdited) {
     // Settings inherit apart from the mode, and nested groups pass member motion down, so compare resolved
     // motion: inheriting `mode` alone misses explicit-mode members without settings and grandchildren.
@@ -1329,7 +1502,10 @@ export function applyFieldEdits(
     }
   }
   return {
-    document: root === document.root ? document : { ...document, root },
+    document:
+      root === document.root && symmetry === document.symmetry
+        ? document
+        : { ...withoutSymmetry(document), root, ...(symmetry ? { symmetry } : {}) },
     addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),
     removedIds: [...originalIds].filter((id) => !nodes.has(id)),
     recompileIds: recompileIds.filter((id) => nodes.has(id)),

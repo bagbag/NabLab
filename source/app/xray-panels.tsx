@@ -1,7 +1,8 @@
 import { sourceColorHex } from '../colors';
 import type { FieldObjectDefinition } from '../model/field-document';
 import type { AmplitudeUnit, ScalarUnit } from '../model/field-output';
-import type { FieldPointContributions } from '../runtime/field-contributions';
+import { contributionRows, type FieldPointContributions } from '../runtime/field-contributions';
+import type { SpatialRuntimeState } from '../runtime/spatial-state';
 import { formatSampleValue } from '../visuals';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
@@ -31,7 +32,7 @@ export function FieldHistogram(props: FieldLookPanelProps & { unit?: ScalarUnit 
   const { min, max } = statistics,
     span = max - min,
     bins = histogram.length,
-    threshold = effectivePolicy.threshold;
+    threshold = m.capturedLevel ?? effectivePolicy.threshold;
   const counts = Array.from(histogram),
     total = counts.reduce((sum, count) => sum + count, 0),
     scale = Math.log1p(Math.max(1, ...counts));
@@ -90,15 +91,17 @@ export function FieldHistogram(props: FieldLookPanelProps & { unit?: ScalarUnit 
 /**
  * What each source adds at the point probe (fx-toqsa), in Sources order. Linear roots: the rows plus Group offsets
  * make the Total. Max, min, product and rss roots: each source's own value, not shares. The Group offsets row
- * is hidden when it rounds to zero. Names and colours come from the live sources; a deleted one keeps its object id.
+ * is hidden when it rounds to zero. A source a merge removed has no row. Names and colours come from the live sources; a deleted one keeps its object id.
  */
 export function PointContributions({
   contributions,
   sources,
+  poses,
   unit,
 }: {
   contributions: FieldPointContributions | null;
   sources: readonly FieldObjectDefinition[];
+  poses?: SpatialRuntimeState['poses'];
   unit?: ScalarUnit | AmplitudeUnit;
 }) {
   if (!contributions?.terms.length) {
@@ -109,7 +112,7 @@ export function PointContributions({
     <section class='xray-contributions' aria-label='Contributions' data-method={method ?? undefined}>
       <h3>Contributions</h3>
       <ul>
-        {terms.map(({ object, value }) => {
+        {contributionRows(terms, poses).map(({ object, value }) => {
           const source = sources.find((node) => node.id === object);
           return (
             <li key={object} class={object === marked ? 'is-marked' : undefined} data-object={object}>

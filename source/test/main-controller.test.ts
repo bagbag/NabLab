@@ -11,6 +11,7 @@ import { sceneLookReference } from '../model/field-scenes';
 import {
   activeView,
   defaultViewBinding,
+  defaultViewSamples,
   scalarChannelKey,
   validateMainWorkspaceBindings,
   viewGridKey,
@@ -71,10 +72,13 @@ const boundary = vi.hoisted(() => ({
   holdWorkspace: undefined as Promise<void> | undefined,
   workspaceCalls: 0,
   gridInputs: [] as { id: string; restart?: boolean }[],
+  restartTimes: 0,
   workspacePolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
   workspaceSnaps: [] as (AutoSnap | undefined)[],
   editPolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
   holdEdit: undefined as Promise<void> | undefined,
+  /** Answers `editAhead` with `compiling` (shaders never ready) once `holdEdit` lets it. */
+  compileEdit: false,
   holdAdvance: undefined as Promise<void> | undefined,
   updateMs: 1,
   timings: undefined as { basis: 'update-wall'; observationCopyMs?: number; fieldMs?: number } | undefined,
@@ -211,6 +215,10 @@ vi.mock('../runtime/field-session', () => ({
       boundary.gridInputs.push({ id, ...input });
       return committed();
     }
+    async restartTime() {
+      boundary.restartTimes++;
+      return committed();
+    }
     async resetRecording() {
       return {
         kind: 'recording-reset' as const,
@@ -263,6 +271,20 @@ vi.mock('../runtime/field-session', () => ({
       boundary.workspace = workspace;
       boundary.needsDraw = true;
       return committed();
+    }
+    async editAhead(
+      operations: readonly FieldEditOperation[],
+      activate: boolean,
+      workspace?: MainWorkspace,
+      grants?: readonly FieldCustomCodeGrant[],
+      spatialReplay?: 'restart-affected',
+      policyUpdates?: readonly FieldScalarPolicyUpdate[],
+    ) {
+      if (boundary.compileEdit) {
+        await boundary.holdEdit;
+        return { kind: 'compiling' as const, ready: new Promise<void>(() => {}) };
+      }
+      return this.edit(operations, activate, workspace, grants, spatialReplay, policyUpdates);
     }
     resizeView(_surface: number, raster: ViewRaster) {
       boundary.raster = raster;
@@ -382,6 +404,7 @@ beforeEach(() => {
   boundary.workspaceSnaps.length = 0;
   boundary.editPolicyUpdates.length = 0;
   boundary.holdEdit = undefined;
+  boundary.compileEdit = false;
   boundary.holdAdvance = undefined;
   boundary.updateMs = 1;
   boundary.rejectReplacement = false;
@@ -454,7 +477,7 @@ function scalarControls(
   view: number,
   revision: number,
   policyRevision: number,
-  effective = { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 },
+  effective = { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 },
   generation = controller!.committed.value!.generation,
   capturedLatticeId?: number,
 ) {
@@ -857,7 +880,7 @@ function policyOf(controller: MainController, view: number, workspace = controll
 test('dragging Threshold under Auto freezes level and range at what is shown, and sends both', async () => {
   const controller = await setup(true);
   const channel = channelOf(controller, 0);
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 1, 0, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.setScalarThreshold([0], 0.8);
   await idle();
   expect(policyOf(controller, 0)).toMatchObject({
@@ -871,7 +894,7 @@ test('dragging Threshold under Auto freezes level and range at what is shown, an
   ]);
 
   // Once the GPU has it, later moves of the frozen range send the level alone.
-  scalarControls(0, 2, 1, { threshold: 0.8, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 2, 1, { threshold: 0.8, level: 0.8, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.setScalarThreshold([0], 0.9);
   await idle();
   expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ channel, revision: 2, threshold: 0.9 }]);
@@ -880,7 +903,7 @@ test('dragging Threshold under Auto freezes level and range at what is shown, an
 test('typing a bound keeps Auto level, so the level is not sent', async () => {
   const controller = await setup(true);
   const channel = channelOf(controller, 0);
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 1, 0, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.setScalarBounds([0], { min: -1, max: 0.5 });
   await idle();
   expect(policyOf(controller, 0)).toMatchObject({
@@ -897,7 +920,7 @@ test('typing a bound keeps Auto level, so the level is not sent', async () => {
 test('unticking Auto level holds the shown value and ticking resumes level and range', async () => {
   const controller = await setup(true);
   const channel = channelOf(controller, 0);
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 1, 0, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.handle({
     kind: 'scalar-policy',
     views: [0],
@@ -909,7 +932,7 @@ test('unticking Auto level holds the shown value and ticking resumes level and r
     { channel, revision: 1, threshold: 0.73, bounds: { min: -2, max: 2 } },
   ]);
 
-  scalarControls(0, 2, 1, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 2, 1, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.handle({
     kind: 'scalar-policy',
     views: [0],
@@ -923,7 +946,7 @@ test('unticking Auto level holds the shown value and ticking resumes level and r
 test('ticking Auto level before the GPU has read a drag leaves no stale level to draw', async () => {
   const controller = await setup(true);
   const channel = channelOf(controller, 0);
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 1, 0, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.setScalarThreshold([0], 0.8);
   controller.handle({
     kind: 'scalar-policy',
@@ -936,7 +959,7 @@ test('ticking Auto level before the GPU has read a drag leaves no stale level to
 
 test('a recipe saved after unticking at a read holds the shown level and range', async () => {
   const controller = await setup(true);
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 1, 0, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.handle({
     kind: 'scalar-policy',
     views: [0],
@@ -957,17 +980,22 @@ test('a recipe saved after unticking at a read holds the shown level and range',
 
 test('a typed bound keeps its exact value through a later drag', async () => {
   const controller = await setup(true);
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 1, 0, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.setScalarBounds([0], { min: -2, max: 2.1 });
   await idle();
-  scalarControls(0, 2, 1, { threshold: 0.73, bounds: { min: -2, max: 2.0999999046325684 }, step: 0.01 });
+  scalarControls(0, 2, 1, {
+    threshold: 0.73,
+    level: 0.73,
+    bounds: { min: -2, max: 2.0999999046325684 },
+    step: 0.01,
+  });
   controller.setScalarThreshold([0], 0.5);
   expect(policyOf(controller, 0).bounds).toEqual({ min: -2, max: 2.1 });
 });
 
 test('the Observed statistics hold through a Threshold drag', async () => {
   const controller = await setup(true);
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 1, 0, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.setScalarThreshold([0], 0.8);
   expect(controller.getDisplayControls(0)?.statistics.available).toBe(true);
   // The read from before the drag is still held, and the dock shows the dragged value, not its level.
@@ -989,7 +1017,7 @@ test('an old recipe with Auto range and a fixed level shows the level the range 
     },
   });
   await idle();
-  scalarControls(0, 2, 1, { threshold: 1.2, bounds: { min: 0, max: 1.2 }, step: 0.01 });
+  scalarControls(0, 2, 1, { threshold: 1.2, level: 1.2, bounds: { min: 0, max: 1.2 }, step: 0.01 });
   expect(policyOf(controller, 0, controller.displayWorkspace).threshold).toBe(1.2);
 });
 
@@ -1037,7 +1065,7 @@ test('Contour Lab starts with a fixed range, not Auto range beside a fixed level
 
 test('an old Auto range with a fixed level still loads and saves unchanged', async () => {
   const controller = await setup(true);
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
+  scalarControls(0, 1, 0, { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 });
   controller.setScalarThreshold([0], 0.8);
   const old = { ...policyOf(controller, 0), rangeMode: 'auto' as const, autoThreshold: false };
   controller.setWorkspace({
@@ -1144,7 +1172,13 @@ test('a delayed scalar-control capture from an earlier accepted tick remains eli
   await idle();
   expect(controller.committed.value!.generation.update).toBeGreaterThan(capturedGeneration.update);
 
-  scalarControls(0, 1, 0, { threshold: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 }, capturedGeneration);
+  scalarControls(
+    0,
+    1,
+    0,
+    { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 },
+    capturedGeneration,
+  );
 
   expect(controller.effectiveControls.value.has(channel)).toBe(true);
   expect(controller.getDisplayControls(0)?.identity.generation).toEqual(capturedGeneration);
@@ -1234,16 +1268,24 @@ test('Remove discards exactly one selected view with its probes and inspected ce
   expect(livingViews()).toEqual([a, c]);
   expect(controller.workspace.value.probes.point).toBeNull();
   expect(controller.workspace.value.modes.living.inspectedCell).toBeNull();
-  expect(controller.viewSelection).toEqual([a.id]);
+  // The view after the removed one is selected (fx-506xf).
+  expect(controller.viewSelection).toEqual([c.id]);
 
-  // A can go too; the next view keeps its id, and a new view takes the largest plus one.
+  // A new view takes the largest id plus one (here after a gap); removing the last of three selects the one before.
+  controller.handle({ kind: 'add-view' });
+  await idle();
+  expect(livingViews().map((view) => view.id)).toEqual([a.id, c.id, c.id + 1]);
+  expect(controller.viewSelection).toEqual([c.id + 1]);
+  controller.handle({ kind: 'remove-view' });
+  await idle();
+  expect(livingViews()).toEqual([a, c]);
+  expect(controller.viewSelection).toEqual([c.id]);
+  // The first of two goes: its successor, now alone, is selected.
+  controller.selectViews([a.id]);
   controller.handle({ kind: 'remove-view' });
   await idle();
   expect(livingViews()).toEqual([c]);
   expect(controller.viewSelection).toEqual([c.id]);
-  controller.handle({ kind: 'add-view' });
-  await idle();
-  expect(livingViews().map((view) => view.id)).toEqual([c.id, c.id + 1]);
   expect(controller.error.value).toBe('');
 });
 
@@ -1330,6 +1372,93 @@ test('with Keep current look, scene load keeps every view Look', async () => {
   });
 });
 
+/** The comparison scene's views as loading sets them: the exact field in A, the wave grid in B (fx-4udlg). */
+function expectCarriedRouterViews(views: readonly WorkspaceView[]) {
+  const reference = sceneLookReference('wifi-router', 17);
+  expect(views.map((view) => view.id)).toEqual([0, 1]);
+  expect(views.map((view) => view.binding.output)).toEqual([
+    { object: 'wifi-router-view', kind: 'scalar', output: 'value' },
+    { object: 'wifi-router-grid', kind: 'scalar', output: 'value' },
+  ]);
+  for (const view of views) {
+    expect(view).toMatchObject({ lookId: 'recommended', look: createLook('recommended', reference) });
+    expect(view.samples).toBe(defaultViewSamples);
+    expect(contourOf(view)).toBe('field');
+    expect(view.fixedGrid ?? false).toBe(false);
+    expect(view.xray ?? false).toBe(false);
+  }
+}
+const loadRouter = async (controller: MainController) => {
+  controller.handle({ kind: 'scene', id: 'wifi-router' });
+  await idle();
+  // Fixed seed, so the Look reference is reproducible; a re-seed is a fresh load too.
+  controller.handle({ kind: 'scene-seed', seed: 17 });
+  await idle();
+};
+
+test('a scene carrying views replaces yours with them, each with its output and Look (fx-4udlg)', async () => {
+  const controller = await setup();
+  await threeViews(controller);
+  await loadRouter(controller);
+  expectCarriedRouterViews(livingViews());
+  expect(controller.document.value.root.children[1]).toMatchObject({
+    children: [{ id: 'wifi-router-view' }, { id: 'wifi-router-grid', kind: 'grid' }],
+  });
+  expect(controller.error.value).toBe('');
+});
+
+test('a scene without views keeps the carried view count, each view showing its output (fx-4udlg)', async () => {
+  const controller = await setup();
+  await loadRouter(controller);
+  controller.handle({ kind: 'scene', id: 'wave-two-slits' });
+  await idle();
+  expect(livingViews().map((view) => view.binding.output)).toEqual([
+    { object: 'wave-two-slits-view', kind: 'scalar', output: 'value' },
+    { object: 'wave-two-slits-view', kind: 'scalar', output: 'value' },
+  ]);
+});
+
+test('with Keep current look, a scene carrying views keeps your views and their Looks (fx-4udlg)', async () => {
+  const controller = await setup();
+  const before = await threeViews(controller);
+  controller.handle({ kind: 'keep-look', value: true });
+  controller.handle({ kind: 'scene', id: 'wifi-router' });
+  await idle();
+  const after = livingViews();
+  expect(after).toHaveLength(3);
+  after.forEach((view, index) => {
+    expect(view).toMatchObject({
+      id: before[index].id,
+      lookId: before[index].lookId,
+      look: before[index].look,
+    });
+    expect(contourOf(view)).toBe(contourOf(before[index]));
+    expect(view.binding.output).toEqual({ object: 'wifi-router-view', kind: 'scalar', output: 'value' });
+  });
+});
+
+test('Reset of a scene carrying views restores them, and a save reopens with both (fx-4udlg)', async () => {
+  const controller = await setup();
+  await loadRouter(controller);
+  controller.handle({ kind: 'look', views: [1], id: 'outline' });
+  controller.handle({ kind: 'add-view' });
+  await idle();
+  expect(livingViews()).toHaveLength(3);
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expectCarriedRouterViews(livingViews());
+
+  const snapshot = controller.snapshotForRecipe();
+  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+  if (decoded.kind !== 'field-v2') {
+    throw Error('Expected a field-v2 recipe');
+  }
+  controller.replace(decoded.document, decoded.workspace, true);
+  await idle();
+  expectCarriedRouterViews(livingViews());
+  expect(controller.error.value).toBe('');
+});
+
 test('scalar-controls observations are accepted per channel, so B on its own grid and output leaves A alone', async () => {
   const controller = await setup(true);
   await addViewOfSource(controller);
@@ -1349,7 +1478,7 @@ test('scalar-controls observations are accepted per channel, so B on its own gri
   scalarControls(b.id, 5, 1, undefined, undefined, latticeOf(a));
   expect(controller.getDisplayControls(b.id)).toBeUndefined();
   expect(controller.effectiveControls.value.has(channelOf(controller, b.id))).toBe(false);
-  scalarControls(b.id, 6, 1, { threshold: 0.31, bounds: { min: 0, max: 3 }, step: 0.01 });
+  scalarControls(b.id, 6, 1, { threshold: 0.31, level: 0.31, bounds: { min: 0, max: 3 }, step: 0.01 });
   expect(controller.getDisplayControls(b.id)).toMatchObject({ threshold: 0.31, queryRevision: 6 });
   expect(controller.getDisplayControls(b.id)?.identity.latticeId).toBe(latticeOf(b));
   expect(controller.getDisplayControls(a.id)).toBeUndefined();
@@ -2066,6 +2195,28 @@ test('size history replay restarts only the edited target without changing scene
   expect(boundary.editSpatialReplay).toEqual([undefined, 'restart-affected', 'restart-affected']);
   expect(boundary.editSpatialTargets).toEqual([[target], [target], [target]]);
   expect(controller.committed.value!.time).toBe(time);
+});
+
+test('a member-motion edit, its Undo and its Redo continue instead of restarting (fx-9khvq)', async () => {
+  const controller = await setup();
+  const members = controller.workspace.value.experiments.scalarAggregate!;
+  const memberMotion = () =>
+    (
+      controller.document.value.root.children
+        .flatMap((node) => (node.kind === 'group' ? node.children : []))
+        .find((node) => node.id === members) as FieldGroupDefinition
+    ).memberMotion;
+  const original = memberMotion();
+  controller.handle({ kind: 'member-motion', object: members, motion: { mode: 'vortex' } });
+  await idle();
+  expect(memberMotion()).toEqual({ mode: 'vortex' });
+  controller.undo();
+  await idle();
+  expect(memberMotion()).toEqual(original);
+  controller.redo();
+  await idle();
+  expect(memberMotion()).toEqual({ mode: 'vortex' });
+  expect(boundary.editSpatialReplay).toEqual([undefined, undefined, undefined]);
 });
 
 test('a rejected canvas spatial suffix preserves the accepted gesture prefix for Undo', async () => {
@@ -3129,7 +3280,7 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
   await idle();
   const before = controller.document.value;
   const workspace = controller.acceptedView.workspace;
-  const expected = remixFieldDocument(before, workspace, 1000);
+  const expected = remixFieldDocument(before, workspace, 1000, { amount: 0.3 });
   const time = controller.committed.value!.time;
   const poses = controller.committed.value!.poses;
   const permissions = controller.activatedCustomCode.value;
@@ -3140,11 +3291,11 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
     return array;
   });
   try {
-    expect(controller.canRemix).toBe(true);
-    controller.handle({ kind: 'remix' });
-    expect(controller.remixStatus.value).toBe('Applying Remix · Seed 1000');
-    expect(controller.canRemix).toBe(false);
-    await frames(() => expect(controller.remixStatus.value).toBe('Applied Remix · Seed 1000'));
+    expect(controller.canMutate).toBe(true);
+    controller.handle({ kind: 'mutate' });
+    expect(controller.mutateStatus.value).toBe('Applying Mutate 30% · Seed 1000');
+    expect(controller.canMutate).toBe(false);
+    await frames(() => expect(controller.mutateStatus.value).toBe('Applied Mutate 30% · Seed 1000'));
     expect(random).toHaveBeenCalledTimes(1);
     expect(controller.document.value).toEqual(expected);
     expect(controller.document.value).not.toEqual(before);
@@ -3163,9 +3314,47 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
     expect(controller.document.value).toEqual(expected);
     controller.handle({ kind: 'experiment', mode: 'painted' });
     await idle();
-    expect(controller.canRemix).toBe(false);
-    controller.handle({ kind: 'remix' });
+    expect(controller.canMutate).toBe(false);
+    controller.handle({ kind: 'mutate' });
     expect(random).toHaveBeenCalledTimes(1);
+  } finally {
+    random.mockRestore();
+  }
+});
+
+test('Mutate varies only the selection, by the Amount, as one undo step', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children[1] as FieldGroupDefinition;
+  const fields = (living.children[0] as FieldGroupDefinition).children;
+  const before = controller.document.value;
+  const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+    (array as Uint32Array)[0] = 1000;
+    return array;
+  });
+  try {
+    controller.handle({ kind: 'mutate-amount', percent: 1000 });
+    expect(controller.mutateAmount.value).toBe(100);
+    controller.handle({ kind: 'mutate-amount', percent: 1 });
+    expect(controller.mutateAmount.value).toBe(5);
+    controller.handle({ kind: 'mutate-amount', percent: 100 });
+    controller.selectObject(fields[0].id);
+    const expected = remixFieldDocument(before, controller.acceptedView.workspace, 1000, {
+      amount: 1,
+      selection: [fields[0].id],
+    });
+    controller.handle({ kind: 'mutate' });
+    await frames(() => expect(controller.mutateStatus.value).toBe('Applied Mutate 100% · Seed 1000'));
+    expect(controller.document.value).toEqual(expected);
+    const after = (
+      (controller.document.value.root.children[1] as FieldGroupDefinition).children[0] as FieldGroupDefinition
+    ).children;
+    expect(after.map((field, index) => field !== fields[index])).toEqual(
+      fields.map((_, index) => index === 0),
+    );
+    controller.undo();
+    await idle();
+    expect(controller.document.value).toEqual(before);
+    expect(controller.canUndo).toBe(false);
   } finally {
     random.mockRestore();
   }
@@ -3180,12 +3369,12 @@ test('rejected Remix retains the accepted document and journal and reports its s
   });
   try {
     boundary.rejectEdit = true;
-    controller.handle({ kind: 'remix' });
-    await frames(() => expect(controller.remixStatus.value).toBe('Remix rejected · Seed 4294967295'));
+    controller.handle({ kind: 'mutate' });
+    await frames(() => expect(controller.mutateStatus.value).toBe('Mutate 30% rejected · Seed 4294967295'));
     expect(controller.document.value).toBe(before);
     expect(controller.canUndo).toBe(false);
     expect(controller.canRedo).toBe(false);
-    expect(controller.canRemix).toBe(true);
+    expect(controller.canMutate).toBe(true);
     expect(controller.error.value).toContain('Field candidate rejected');
   } finally {
     random.mockRestore();
@@ -3211,20 +3400,20 @@ test.each([
     boundary.holdEdit = held;
   }
   const calls = boundary.editFlags.length;
-  controller.handle({ kind: 'remix' });
+  controller.handle({ kind: 'mutate' });
   void controller.frame(0);
-  expect(controller.remixStatus.value).toMatch(/^Applying Remix · Seed \d+$/);
+  expect(controller.mutateStatus.value).toMatch(/^Applying Mutate 30% · Seed \d+$/);
   if (replacement === 'scene') {
     controller.handle({ kind: 'scene', id: 'orbital-superposition' });
   } else {
     const incoming = initialMainRecipe('orbital-superposition');
     controller.replace(incoming.document, incoming.workspace);
   }
-  expect(controller.remixStatus.value).toBe('');
-  expect(controller.canRemix).toBe(false);
+  expect(controller.mutateStatus.value).toBe('');
+  expect(controller.canMutate).toBe(false);
   release();
   await idle();
-  expect(controller.remixStatus.value).toBe('');
+  expect(controller.mutateStatus.value).toBe('');
   expect(boundary.editFlags).toHaveLength(calls + (timing === 'active' ? 1 : 0));
   expect(controller.workspace.value.modes.living.provenance).toMatchObject({ id: 'orbital-superposition' });
   expect(controller.canUndo).toBe(false);
@@ -3262,7 +3451,7 @@ test('Undo of an added selected source and Redo of a removal leave no dead selec
   await idle();
   expect(objectById(main.document.value.root, added)).toBeUndefined();
   expect(main.workspace.value.selection).toEqual([]);
-  expect(main.canRemix).toBeDefined();
+  expect(main.canMutate).toBeDefined();
   const before2 = ids();
   await main.addSource();
   const second = [...ids()].find((id) => !before2.has(id))!;
@@ -3625,6 +3814,17 @@ test('a halted grid stays in the notice until Restart, which reaches the session
   expect(boundary.gridInputs).toEqual([{ id: 'pond', restart: true }]);
 });
 
+test('Restart time reaches the session once on the next pass, and Loop is saved with the playback', async () => {
+  const controller = await setup();
+  boundary.restartTimes = 0;
+  controller.handle({ kind: 'restart-time' });
+  await idle();
+  await idle();
+  expect(boundary.restartTimes).toBe(1);
+  controller.handle({ kind: 'loop', value: 12 });
+  expect(controller.snapshotForRecipe().workspace.playback.loop).toBe(12);
+});
+
 test('a removed object and a scene load drop halted grids, so Undo or a new scene shows no stale notice', async () => {
   const controller = await setup();
   const living = controller.document.value.root.children.find(
@@ -3640,4 +3840,29 @@ test('a removed object and a scene load drop halted grids, so Undo or a new scen
   controller.handle({ kind: 'scene', id: 'droplets' });
   await idle();
   expect(controller.haltedGrids.value.size).toBe(0);
+});
+
+test('an edit answered "compiling" is rejected, not kept, when a replacement arrives meanwhile', async () => {
+  const controller = await setup();
+  const living = controller.document.value.root.children.find(
+    (node) => node.id === '$living',
+  ) as FieldGroupDefinition;
+  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
+  boundary.compileEdit = true;
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const edited = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
+  const rejected = expect(edited).rejects.toThrow('Scene replaced');
+  await frames(() => expect(controller.busy.value).toBe(true));
+  controller.replace(controller.document.value, controller.workspace.value);
+  release();
+  await rejected;
+  boundary.compileEdit = false;
+  boundary.holdEdit = undefined;
+  await idle();
+  // The old edit never runs on the new scene.
+  expect(boundary.editFlags).toHaveLength(0);
+  expect(controller.canUndo).toBe(false);
 });

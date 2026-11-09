@@ -108,7 +108,7 @@ function fieldFixture() {
       aggregate: null,
       children: [paint, live],
     },
-    document = { format: 'field-explorer', version: 2, root },
+    document = { format: 'nablab', version: 2, root },
     look = createLook('recommended', scene),
     workspace = defaultMainWorkspace(
       { painted: '$paint', living: '$live', scalarAggregate: liveRoot.id },

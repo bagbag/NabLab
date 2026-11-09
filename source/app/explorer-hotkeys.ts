@@ -17,12 +17,50 @@ export const toolShortcuts: Readonly<Record<string, MainWorkspace['tool'] | 'fli
 /** Fast-forward: tap for a burst, hold to boost (fx-2k31). The strip's Speed control shows it. */
 export const boostKey = 'b';
 
+/** The remaining keys the listener below handles, for the shortcut sheet (`?`). */
+export const helpKey = '?';
+/** Solo: show only the selected source's field until pressed again or Escape (fx-7pag4). */
+export const soloKey = 's';
+/** Mutate: vary the selection, else the whole scene, by the Amount (fx-tlz3j). */
+export const mutateKey = 'm';
+/** Snapshot slots 1-9 by `event.code`, so Shift+digit pins on layouts where Shift+1 is not `!` (fx-yimly). */
+export function slotOfCode(code: string): number | null {
+  const match = /^Digit([1-9])$/.exec(code);
+  return match ? Number(match[1]) : null;
+}
+export const generalShortcuts: readonly (readonly [keys: string, label: string])[] = [
+  ['Space', 'Play / pause'],
+  ['Ctrl/Cmd+Z', 'Undo'],
+  ['Shift+Ctrl/Cmd+Z', 'Redo'],
+  ['S', 'Solo the selected source in Edit; S or Esc returns'],
+  ['M', 'Mutate the selection, or the whole scene, by the Amount'],
+  ['Shift+1-9', 'Pin the setup to a slot'],
+  ['1-9', 'Tap recalls the slot, hold peeks at it'],
+  ['Alt+click', 'Threshold through the clicked point (Inspect, Point probe)'],
+  [helpKey, 'Show / hide this sheet'],
+];
+
 export type HotkeyActions = Readonly<{
   busy: boolean;
   living: boolean;
   comparing: boolean;
+  /** The shortcut sheet is open: Escape closes it. */
+  helpOpen: boolean;
+  toggleHelp: () => void;
+  closeHelp: () => void;
+  soloActive: boolean;
+  toggleSolo: () => void;
+  mutate: () => void;
+  pinSlot: (slot: number) => void;
+  slotPress: (slot: number) => void;
+  slotRelease: (slot: number) => void;
+  /** The window lost focus, so the key-up may never come. */
+  slotCancel: () => void;
+  endSolo: () => void;
   /** A reason string when the tool cannot be chosen now. */
   toolReason: (tool: MainWorkspace['tool']) => string | null;
+  /** Whether a greyed tool has a one-click fix; selectTool applies it. */
+  toolFixable: (tool: MainWorkspace['tool']) => boolean;
   undo: () => void;
   redo: () => void;
   togglePlaying: () => void;
@@ -52,6 +90,15 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     const key = event.key.toLowerCase();
+    if (actions.helpOpen) {
+      // The sheet is modal: only its own keys act.
+      if (key === helpKey) {
+        actions.toggleHelp();
+      } else if (key === 'escape') {
+        actions.closeHelp();
+      }
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && key === 'z') {
       event.preventDefault();
       if (event.shiftKey) {
@@ -64,6 +111,15 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
     if (event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
+    const slot = slotOfCode(event.code);
+    if (slot !== null) {
+      if (event.shiftKey) {
+        actions.pinSlot(slot);
+      } else {
+        actions.slotPress(slot);
+      }
+      return;
+    }
     if (key === ' ') {
       // On a focused button, tab or checkbox, Space belongs to its own activation.
       if (!target?.closest('button, a[href], summary, [role=tab], input[type=checkbox], input[type=radio]')) {
@@ -71,6 +127,26 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
         if (!actions.busy && actions.living) {
           actions.togglePlaying();
         }
+      }
+      return;
+    }
+    if (key === helpKey) {
+      actions.toggleHelp();
+      return;
+    }
+    if (key === soloKey) {
+      actions.toggleSolo();
+      return;
+    }
+    if (key === mutateKey) {
+      if (!actions.busy && actions.living) {
+        actions.mutate();
+      }
+      return;
+    }
+    if (key === 'escape') {
+      if (actions.soloActive) {
+        actions.endSolo();
       }
       return;
     }
@@ -85,7 +161,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       if (!actions.busy && actions.comparing) {
         actions.flip();
       }
-    } else if (tool && !actions.busy && !actions.toolReason(tool)) {
+    } else if (tool && !actions.busy && (!actions.toolReason(tool) || actions.toolFixable(tool))) {
       actions.selectTool(tool);
     }
   };
@@ -96,8 +172,15 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       if (event.key.toLowerCase() === boostKey) {
         latest.current.boostRelease();
       }
+      const slot = slotOfCode(event.code);
+      if (slot !== null) {
+        latest.current.slotRelease(slot);
+      }
     };
-    const cancel = () => latest.current.boostCancel();
+    const cancel = () => {
+      latest.current.boostCancel();
+      latest.current.slotCancel();
+    };
     window.addEventListener('keydown', listen);
     window.addEventListener('keyup', release);
     window.addEventListener('blur', cancel);

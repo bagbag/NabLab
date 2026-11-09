@@ -11,5 +11,5 @@ fn particle_motion(at: vec2<f32>) -> ParticleMotion {
     motion=particle_turned(select(velocity.components,velocity.components/size,particleStep.follow==PARTICLE_EVEN));
   }
   // A Flow has no sign: its side is the cool one.
-  return ParticleMotion(motion,-1.0,valid);
+  return ParticleMotion(motion,-1.0,valid,0.0,vec3<f32>(0.0));
 }

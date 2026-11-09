@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { sameFieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { activeView, viewSamples, type MainWorkspace, type ProbeWorkspace } from '../model/field-workspace';
-import { appendScalarObservation, type ScalarObservation } from '../model/scalar-probes';
+import { appendScalarObservation, type ProbePoint, type ScalarObservation } from '../model/scalar-probes';
 import type { FieldPointContributions } from '../runtime/field-contributions';
 import type {
   FieldSessionCapturedObservation,
@@ -48,6 +48,10 @@ type RecordingConsumerStream = {
   lastSequence: number;
   closed: boolean;
 };
+type LineProfile = NonNullable<FieldProbePlan['lineReading']>;
+export type LineReading = LineProfile & { readonly ghosts: readonly LineProfile[] };
+/** Previous profiles kept behind the live one. */
+const lineGhostCount = 4;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
@@ -57,9 +61,12 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  */
 export class ProbeCoordinator {
   readonly pointReading = signal<ScalarObservation | null>(null);
-  readonly lineReading = signal<FieldProbePlan['lineReading']>(null);
+  /** The line profile with the few before it, oldest first; ghosts clear whenever the reading is dropped. */
+  readonly lineReading = signal<LineReading | null>(null);
   /** The point probe's value split per source (fx-toqsa); null until read; empty terms where the probe has no split. */
   readonly pointContributions = signal<FieldPointContributions | null>(null);
+  /** The value under the cursor target, momentary; null until read or where it cannot be read. */
+  readonly cursorValue = signal<{ view: number; position: ProbePoint; value: number | null } | null>(null);
   readonly pointHistory = signal<readonly ScalarObservation[]>([]);
   readonly cell = signal<(FieldSessionCell & FieldSessionObservationStamp) | null>(null);
   private recordingConsumerStream: RecordingConsumerStream | undefined;
@@ -78,10 +85,20 @@ export class ProbeCoordinator {
   private probeRevision = { point: 0, line: 0 };
   private probeRead: object | undefined;
   private preferProbeCapture = false;
+  /** A probe read just ran: the rows go next even though a line re-queued every frame has requests waiting. */
+  private preferRows = false;
   private pendingProbes = { point: false, line: false };
   private contributionsWanted = false;
   private pendingContributions = false;
   private probeCapture: ProbeCapture | undefined;
+  private pendingValue:
+    | { view: number; position: ProbePoint; resolve: (value: number | null) => void }
+    | undefined;
+  /** The cursor chip's target (fx-n3qsh); one read takes the latest of it, armed by a move, a frame or a new field. */
+  private cursorTarget: { view: number; position: ProbePoint } | undefined;
+  private cursorArmed = false;
+  private cursorGeneration: string | undefined;
+  private cursorWentLast = false;
   private pendingCell: readonly [number, number] | undefined;
   private cellGeometryKey: string | undefined;
   private cellGeometryRevision = 0;
@@ -125,12 +142,69 @@ export class ProbeCoordinator {
     this.pendingProbes.point ||= !!probes.point && this.scalarProbe(probes.point.view);
     this.pendingProbes.line ||= !!probes.line && this.scalarProbe(probes.line.view);
   }
+  /**
+   * One GPU sample of the view's scalar output at a world point, taking the next probe turn and waiting on a
+   * paused scene as probes do; it moves no probe. Null when the point cannot be read (a newer request, a
+   * scene change or no scalar output).
+   */
+  readValueAt(view: number, position: ProbePoint): Promise<number | null> {
+    this.pendingValue?.resolve(null);
+    return new Promise((resolve) => {
+      this.pendingValue = { view, position, resolve };
+      void this.capture();
+    });
+  }
+  /**
+   * Reads the view's scalar output under the cursor for the chip, or stops with null. Unlike readValueAt it takes
+   * a normal turn in the alternation, so a cursor that keeps moving starves no probe, and a newer target
+   * replaces an unread one. It re-reads each frame while playing and after a new field generation.
+   */
+  watchCursor(target: { view: number; position: ProbePoint } | null) {
+    this.cursorTarget = target ?? undefined;
+    this.cursorArmed = !!target;
+    if (target) {
+      void this.capture();
+    } else {
+      this.cursorValue.value = null;
+    }
+  }
+  /** Moves the next cursor read into the value slot unless it just had a turn and other reads wait. */
+  private promoteCursor(commit: FieldSessionCommit) {
+    const target = this.cursorTarget;
+    if (
+      !target ||
+      !this.cursorArmed ||
+      this.pendingValue ||
+      (this.cursorWentLast &&
+        (this.pendingCell ||
+          this.pendingProbes.point ||
+          this.pendingProbes.line ||
+          this.probeCapture?.requests.length ||
+          (this.pendingContributions && this.contributionsWanted)))
+    ) {
+      return;
+    }
+    this.cursorArmed = false;
+    this.cursorWentLast = true;
+    this.cursorGeneration = JSON.stringify(commit.generation);
+    this.pendingValue = {
+      ...target,
+      resolve: (value) => {
+        if (this.cursorTarget === target) {
+          this.cursorValue.value = { ...target, value };
+        }
+      },
+    };
+  }
   /** Forgets readings and history. The controller queues the session-side recording reset. */
   clear() {
     this.probeRevision.point++;
     this.probeRevision.line++;
     this.probeCapture = undefined;
     this.pendingProbes = { point: false, line: false };
+    this.pendingValue?.resolve(null);
+    this.pendingValue = undefined;
+    this.cursorValue.value = null;
     this.pointReading.value = null;
     this.pointContributions.value = null;
     this.pendingContributions = false;
@@ -145,8 +219,23 @@ export class ProbeCoordinator {
   }
   /** One frame passed: playing refreshes the rows, a paused scene keeps them until placing, an edit or Capture. */
   frame() {
-    if (this.contributionsWanted && this.host.workspace().playback.playing) {
+    const workspace = this.host.workspace(),
+      playing = workspace.playback.playing;
+    if (this.contributionsWanted && playing) {
       this.pendingContributions = true;
+      // The probe panel shares the X-ray tab's visibility and needs the Inspect tool to show.
+      const line = workspace.probes.line;
+      if (workspace.tool === 'inspect' && line) {
+        this.pendingProbes.line ||= this.scalarProbe(line.view);
+      }
+    }
+    const commit = this.host.commit();
+    if (
+      this.cursorTarget &&
+      commit &&
+      (playing || JSON.stringify(commit.generation) !== this.cursorGeneration)
+    ) {
+      this.cursorArmed = true;
     }
   }
   /** After an accepted replacement, whose probe identities must not match the old scene's. */
@@ -397,6 +486,23 @@ export class ProbeCoordinator {
       }
     }
   }
+  /** A profile of another moment keeps the one it replaces as a ghost; a repeat of the same moment adds none. */
+  private acceptLine(profile: LineProfile | null) {
+    const previous = this.lineReading.value;
+    this.lineReading.value =
+      profile &&
+      ({
+        ...profile,
+        ghosts:
+          previous && previous.time !== profile.time
+            ? [...previous.ghosts, previous].slice(-lineGhostCount).map(({ time, generation, values }) => ({
+                time,
+                generation,
+                values,
+              }))
+            : (previous?.ghosts ?? []),
+      } satisfies LineReading);
+  }
   private prepareProbeCapture() {
     const { host } = this,
       commit = host.commit();
@@ -528,15 +634,22 @@ export class ProbeCoordinator {
     if (!commit) {
       return;
     }
+    this.promoteCursor(commit);
+    if (this.pendingValue) {
+      await this.readValue(commit);
+      return;
+    }
+    this.cursorWentLast = false;
     this.prepareProbeCapture();
-    // Rows take the turn after a cell read, so a cell re-armed every frame cannot starve them.
+    // Rows take the turn after a cell read or a probe read, so a cell or a line re-armed every frame cannot starve them.
     if (
       this.pendingContributions &&
-      (!this.pendingCell || this.preferProbeCapture) &&
-      !this.probeCapture?.requests.length
+      (!this.pendingCell || this.preferProbeCapture || this.preferRows) &&
+      (!this.probeCapture?.requests.length || this.preferRows)
     ) {
       this.pendingContributions = false;
       this.preferProbeCapture = false;
+      this.preferRows = false;
       if (this.contributionsWanted) {
         await this.readContributions(commit);
         return;
@@ -607,6 +720,7 @@ export class ProbeCoordinator {
     const token = {};
     this.probeRead = token;
     this.preferProbeCapture = !!cell;
+    this.preferRows = !cell;
     try {
       if (cell) {
         const policy = shown!.view.binding.kind === 'scalar' ? shown!.view.binding.policy : undefined;
@@ -662,6 +776,93 @@ export class ProbeCoordinator {
       }
       if (this.probeRead === token) {
         this.probeRead = undefined;
+      }
+      host.captureValueLabels();
+      void this.capture();
+    }
+  }
+  /** The `readValueAt` read, resolved through the probe plan so it takes the value a probe there would show. */
+  private async readValue(commit: FieldSessionCommit) {
+    const { host } = this,
+      request = this.pendingValue!,
+      accepted = host.acceptedWorkspace(),
+      probes: ProbeWorkspace = {
+        point: { view: request.view, position: request.position },
+        line: null,
+        recording: false,
+      };
+    this.pendingValue = undefined;
+    const shown = publishedViewOutput(accepted, commit.outputs, request.view);
+    const gather =
+      host.replacementPending() || shown?.output.kind !== 'scalar' || !shown.descriptor
+        ? undefined
+        : planFieldProbes({
+            probes,
+            viewOutput: (view) => publishedViewOutput(accepted, commit.outputs, view),
+            outputs: commit.outputs,
+            generation: commit.generation,
+            time: commit.time,
+          }).requests[0];
+    if (!gather) {
+      request.resolve(null);
+      void this.capture();
+      return;
+    }
+    const token = {};
+    this.probeRead = token;
+    let value: number | null = null;
+    try {
+      const captured = await host.observe({
+        kind: 'samples',
+        view: request.view,
+        points: gather.points,
+        output: gather.output,
+        latticeId: gather.latticeId,
+        policyRevision: host.policyRevision(request.view, gather.output),
+        geometryRevision: this.probeRevision.point,
+      });
+      host.recordReadback('probe', captured.readbackMs, captured.time);
+      if (captured.kind !== 'samples') {
+        throw Error('Value read requires captured samples');
+      }
+      if (host.disposed() || host.replacementPending()) {
+        // Resolves null below.
+      } else if (
+        !host.workspace().playback.playing &&
+        !sameFieldGeneration(captured.generation, host.commit()!.generation)
+      ) {
+        // A paused scene waits for a read of its current generation.
+        this.pendingValue ??= request;
+        return;
+      } else {
+        const input = {
+          probes,
+          viewOutput: (id: number) => (id === request.view ? { output: gather.output, grid: '' } : undefined),
+          outputs: [{ descriptor: captured.descriptor, grid: '' }],
+          generation: captured.generation,
+          time: captured.time,
+        };
+        const rebound = planFieldProbes(input).requests.find(
+          (entry) => fieldRefKey(entry.output) === fieldRefKey(gather.output),
+        );
+        if (rebound) {
+          const resolved = planFieldProbes({
+            ...input,
+            gathered: { request: rebound, result: { ...captured, kind: 'gather' } },
+          });
+          value = resolved.acceptedGather ? (resolved.pointReading?.value ?? null) : null;
+        }
+      }
+    } catch (error) {
+      if (!host.disposed() && !host.replacementPending()) {
+        host.reportFailure(messageOf(error), 'Probe measurements unavailable');
+      }
+    } finally {
+      if (this.probeRead === token) {
+        this.probeRead = undefined;
+      }
+      if (this.pendingValue !== request) {
+        request.resolve(value);
       }
       host.captureValueLabels();
       void this.capture();
@@ -778,7 +979,7 @@ export class ProbeCoordinator {
         this.pointReading.value = resolved.pointReading;
       }
       if (lineCurrent && plan.revision.line === this.probeRevision.line) {
-        this.lineReading.value = resolved.lineReading;
+        this.acceptLine(resolved.lineReading);
       }
     }
   }

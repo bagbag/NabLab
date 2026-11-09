@@ -1,4 +1,4 @@
-# Field Explorer
+# NabLab
 
 An interactive WebGPU explorer for 2D fields: a visual playground with nerdy views of what happens underneath,
 including how marching squares turns a scalar field into contours. WebGPU is required.
@@ -36,10 +36,18 @@ pnpm preview
 `pnpm check` runs type checks, unit tests, the format check and lint, and exits non-zero on the first failure.
 Run it before a commit; browser tests stay separate because they need the GPU.
 
-Every browser test run takes the GPU lock `/tmp/fx-gpu-lock` (a directory holding the holder's pid) in its
-global setup, so concurrent runs queue, print a waiting line, and give up after 25 minutes. A lock whose
-process is dead is cleared. `compare/run.sh` and by-hand GPU probes take the same lock by hand; while holding
-it by hand, do not run tests.
+`pnpm test:browser [--out <base>] [vitest args]` and `pnpm test:e2e [--out <base>] [playwright args]` build
+and run the browser or Playwright tests through `tooling/browser-run.sh`, which serializes build and run
+across sessions sharing this tree, first come, first served, so one run's build never replaces `dist/` under
+another's and e2e's fixed preview port never collides. Waiters print their queue position and the holder each
+minute; `pnpm test:browser:status` shows the holder and the queue. With `--out`, the build log, test log and
+JSON report go to `<base>.build.log`, `<base>.log` and `<base>.json` and only the summary prints. Start
+browser runs only through it.
+
+Every browser and e2e test run also takes the GPU lock `/tmp/fx-gpu-lock` (a directory holding the holder's
+pid) in its global setup, so concurrent runs queue, print a waiting line, and give up after 25 minutes. A lock
+whose process is dead is cleared. `compare/run.sh` and by-hand GPU probes take the same lock by hand; while
+holding it by hand, do not run tests.
 
 Vite+ (`vp build`) uses Vite to compile TypeScript modules, styles and the custom-input worker into `dist/`.
 The worker import uses Vite's supported `?worker` form with an external worker asset. There is no custom
@@ -63,13 +71,24 @@ recording and recipe actions.
 The page is a full-window field with a tool strip (top left), a threshold dock (bottom left) and a tabbed
 drawer (Scene, Look, Layers, Motion, Field, X-ray). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line
 probe, R Ribbon point, N Ribbon line, Space Play/Pause, B fast-forward (tap for a 5 s burst at Speed 100, hold
-to boost until release), Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo. Below 901 px the parts stack in page flow.
-Under Inspect, the X-ray tab shows the marching-squares Cell inspector and the point and line probes; **Record
-point** plots the point probe over simulation time, and the plot updates while recording. With a point probe
-placed, the X-ray tab's **Contributions** panel splits the point's value per source (rows plus a Group offsets
-row add up to its Total; under a max, min, product or rss root each row is the source's own value, not a
-share) and refreshes every frame while the scene plays. The shell is described in
-[docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
+to boost until release), S solos the one selected source in Edit and shows only its field with a "Solo: name"
+chip (S or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own
+output; loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Ctrl/Cmd+Z
+undo, Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a snapshot slot (a numbered thumbnail by the title
+card; by physical digit key, so any layout; kept for the browser session, not saved), a tap on 1-9 recalls the
+slot like opening a recipe (restarts at time 0, clears Undo, replaces Painted; browser settings stay; the old
+picture dissolves into the new scene over Morph time) and a hold peeks at its picture at half opacity over the
+canvas without recalling, Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens a
+sheet listing every key (? or Escape closes it). The title card under each scene's name carries one muted "try
+this" line for the scene. Below 901 px the parts stack in page flow. Under Inspect, the X-ray tab shows the
+marching-squares Cell inspector and the point and line probes; **Record point** plots the point probe over
+simulation time, and the plot updates while recording. With a point probe placed, the X-ray tab's
+**Contributions** panel splits the point's value per source (rows plus a Group offsets row add up to its
+Total; under a max, min, product or rss root each row is the source's own value, not a share) and refreshes
+every frame while the scene plays. A placed line probe's profile does too while the X-ray tab is open, with
+the previous four profiles as fading ghosts, so travelling and standing waves tell apart; Pause freezes it,
+and moving the line or switching its output or view clears the ghosts (nothing is saved or undoable). The
+shell is described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
@@ -133,6 +152,15 @@ Gain sliders fit imported/remixed values without clamping their thumbs. Their bo
 or dragged, then refit when editing ends or the scene changes. Only labels round; saved values and existing
 gesture Undo remain unchanged.
 
+**Mutate** (M, or the Scene tab's button in a Living scene) varies the selection, or the whole scene when
+nothing is selected, by the **Amount** beside it (5% to 100%, default 30%; the Amount is a view setting, never
+saved). Each press draws a fresh seed, shown in the status line with the Amount, and is one Undo step, so
+pressing M and undoing back is a random search you steer. It scales every enabled native influence's gain and
+edge softness by up to the Amount in either direction, and for objects that stay still (their own motion and
+their groups' resolve to still) also their size and position. Moving objects keep their size and pose until
+the pose-history contract (fx-fev). Disabled, custom, painted, vector and complex fields stay untouched, and
+the edit is validated like any other, so a rejected Mutate leaves the scene as it was.
+
 The retired preview's **Remix** varied enabled native gains and supported edge softness by up to20% in either
 direction per click. It showed the used seed, preserved object motion/time and recorded one property edit for
 Undo/Redo. Custom and painted fields stayed untouched; staged imports disabled the action. GPU rejection
@@ -190,14 +218,25 @@ frame rates; Memory 0 with Attack 0 follows each moment. Fit field colors and Fo
 remembered range. Auto starts afresh (snaps) on a scene load or reset, Undo and Redo, each finished edit, a
 rule change, ticking Auto level and Fit colors now, never mid-drag. The active threshold range is displayed.
 
-Dragging the threshold, or unticking Auto level, fixes level and range at what the dock shows. Typing a bound
-keeps Auto level, which stays inside the typed range. Ticking Auto level or picking Auto range resumes both. A
-saved recipe holds the values shown at the last edit; Auto replaces them on its first frame. Field settings
-also retain Full source bounds, Estimated sampled layouts, manual bounds, and Fit current range. Full bounds
-derive conservative native-function intervals; unknown custom functions use the estimator. Estimates examine
-reproducible layouts and are not guarantees about every future field. Fit current range includes padding and
-then stays fixed. Each field mode retains its own threshold/range. Thresholds and bounds keep full JavaScript
-numeric precision; the slider does not snap computed values to a decimal step. Only displayed labels round.
+Dragging the threshold, or unticking Auto level, fixes level and range at what the dock shows. Alt-click on a
+view in Inspect or Point probe does the same with the threshold set to the field's value at the clicked point,
+so the contour runs through it (a paused scene waits for the reading; views without a threshold ignore it).
+Typing a bound keeps Auto level, which stays inside the typed range. Ticking Auto level or picking Auto range
+resumes both. A saved recipe holds the values shown at the last edit; Auto replaces them on its first frame.
+Breathe in the dock sweeps the drawn level around the threshold in scene time, so contours and the Cell
+inspector follow it while the slider and Auto stay at the centre and the dock's Level line shows the swept
+value; Field > Threshold policy sets its amount (a share of half the range, default 0.45) and period (default
+7 s). It is saved with the view and is no Undo step. Field settings also retain Full source bounds, Estimated
+sampled layouts, manual bounds, and Fit current range. Full bounds derive conservative native-function
+intervals; unknown custom functions use the estimator. Estimates examine reproducible layouts and are not
+guarantees about every future field. Fit current range includes padding and then stays fixed. Each field mode
+retains its own threshold/range. Thresholds and bounds keep full JavaScript numeric precision; the slider does
+not snap computed values to a decimal step. Only displayed labels round.
+
+In Pan or Inspect a chip beside the cursor shows the shown scalar output's value there, whether it is above or
+below the threshold, and its slice or unit. It is one GPU point read through the probe path (exact when
+paused, at most one read old while playing, about 100 ms behind in Firefox), momentary, never saved or
+undoable; Layers > Cursor readout (per view, default on) hides it.
 
 Heatmap and level-contour colors share one value mapping. Fitted colors can use a separate range from the
 threshold control; Fit colors now re-fits Auto to the field as it is now, and Threshold range restores the
@@ -225,13 +264,15 @@ not select sources.
 Shape, size, strength, offset, rotation, softness and color edits apply live, changing only that property.
 Mixed values are indicated; mixed source/group selections expose compatible common controls. Groups own a
 uniform size, rotation, strength/offset and child combination. Source function/color controls apply to leaves.
-In Edit, selected-object handles change size, strength and rotation; a selected group has a center drag
-handle. Edit handles can be hidden. Dragging translates orbit/wander regions and respects active moving-object
-domains; letting go follows the motion's Release, and moving sources show a velocity arrow (see Motion below).
-Native functions include Gaussian, ellipse, ring, square, diamond, ripple, cone, heart, bat silhouette, star,
-flower, coherent noise, fractal noise, and horizontal/reverse/vertical/radial waves. Displayed code comes from
-the functions themselves. Soft silhouettes cross 0.5 at their outline and merge through continuous tails.
-Heart and radial silhouette distances are approximations, not uniformly Euclidean distances.
+In Edit every source centre and wall shows a marker in every Look (faint when Sources is off, numbered when
+on; outside Edit Sources decides), so what you can grab is visible. Selected-object handles change size,
+strength and rotation; a selected group has a center drag handle. Edit handles can be hidden. Dragging
+translates orbit/wander regions and respects active moving-object domains; letting go follows the motion's
+Release, and moving sources show a velocity arrow (see Motion below). Native functions include Gaussian,
+ellipse, ring, square, diamond, ripple, cone, heart, bat silhouette, star, flower, coherent noise, fractal
+noise, and horizontal/reverse/vertical/radial waves. Displayed code comes from the functions themselves. Soft
+silhouettes cross 0.5 at their outline and merge through continuous tails. Heart and radial silhouette
+distances are approximations, not uniformly Euclidean distances.
 
 Custom JavaScript accepts `(x, y, t, softness) => value`; three-argument functions remain compatible. x/y are
 local coordinates divided by source size; t is simulation time in seconds. Contribution is
@@ -259,9 +300,12 @@ shading, layers, playback, selection and camera together. Most scenes preserve t
 Reset restores the current scene. Reload starts with the complete Droplets profile, overriding
 browser-restored form values. Most scenes are scalar-field illustrations, not physical simulations; the Wi-Fi
 and Wave patterns scenes show the exact open-space wave field of their emitters
-([docs/field-experiments.md](docs/field-experiments.md#grid-foundation)). Nucleus now illustrates Carbon-12
-with six protons, six neutrons and six bounded wandering electrons; its core particles also move. Solar system
-has the Sun and eight planets with compressed distances and speeds.
+([docs/field-experiments.md](docs/field-experiments.md#grid-foundation)). Router in open space opens two views
+side by side, the exact field beside a wave grid the router drives, so the grid's front can be watched
+catching up; a scene that opens its own views replaces yours unless Keep current look is on, and other scenes
+keep your view count. Nucleus now illustrates Carbon-12 with six protons, six neutrons and six bounded
+wandering electrons; its core particles also move. Solar system has the Sun and eight planets with compressed
+distances and speeds.
 
 Scenes for the newer families, each opening with its recommended Look:
 
@@ -273,42 +317,67 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate
   sign and turn as the phase advances, and Reference phase turns them by hand. Moving orbital superposition
   shows phase × density with fit.
+- **Bonding orbital** and **Antibonding orbital** (Complex fields): two hydrogen 1s orbitals 1.5 a0 apart,
+  summed as amplitudes and shown as density. In phase the charge piles between the nuclei; with opposite signs
+  a node opens there. Drag a nucleus, or flip a coefficient's sign.
 - **Lens and crescent** (Shape fields): a circular-profile Intersection (a lens) and Cut (a crescent), filled
   at depth 0; the cutting disc swings through the moon, so the crescent waxes to full and wanes to a ring.
 
-The Motion tab sets Field member motion, how the scene's members move; the change restarts the members it
-affects from their authored setup and has Undo. Motion for a selected object or a selected group's members is
-in the document and recipes but has no control in this shell yet (fx-fqc6e). A group can move as a whole and
-independently supply member defaults; children can inherit or override motion/settings. Explicit Still differs
-from Inherit. Bounds travel with group frames; reparenting follows new inherited defaults while retaining
-explicit overrides. Motion includes drift/bounce, active Cluster, Gravity, Coulomb, Vortex, noise Flow,
-repulsion, Orbit, bounded Wander, cursor attraction and stationary sources. Gravity pulls every source by the
-size of its strength with an inverse-square law softened inside each source's core (softness × size); Coulomb
-pushes like signs apart and pulls opposite ones together, scaled by its Strength. Both step in fixed slices
-without a speed cap and expose Damping (default none) and Collision: off, bounce (with Restitution) or merge,
-where the larger source survives at the centre of mass with the strengths added by sign and a zero result
-vanishes. A merged-away source drops out like a disabled one. Merges are running state: Reset and scene load
-undo them, and they are never saved or in Undo. Saved Collapse opens as damped Gravity. Every motion but Orbit
-and Still has Release, what letting go of a dragged source does: Throw (default) keeps the pointer's speed
-over its last 100 ms, divided by Speed so a throw looks the same at any Speed; Stop leaves it at rest;
-Slingshot pulls back from the source instead of moving it and launches it the other way (2 per second per unit
-of pull) along a dotted aim line that steps a copy of the scene ahead 3 s. A dragged or pulled source is held
-still meanwhile; a held mass still pulls. Throws and launches are running state, like merges. Drift, Cluster,
-Repel, Vortex, Cursor, Gravity and Coulomb keep a starting velocity: a selected source in Edit shows it as an
-arrow from a rim around its grip, reaching where it goes in a second; dragging the tip sets it (inside the rim
-is zero), on the running source too, with Undo, saved with the scene and restored by Reset. Cluster exposes
-cohesion, spacing and activity; Vortex exposes circulation and radius; Flow exposes frequency and change rate.
-Activity zero permits a cluster to settle. Wander exposes speed, turning and confinement size. Turbulent flow
-uses a curling noise field; Flow and Turbulent flow expose strength and inertia as well as scale and
-evolution. Stationary source positions do not freeze time-dependent functions. Pause freezes time; Step
-advances 1/60 second independently of playback speed. Playing steps each display frame by its elapsed time, so
-motion follows the refresh rate. Hidden tabs and Painted mode do not advance the living simulation.
+The Motion tab sets Field member motion, how the scene's members move; the members it affects carry on from
+where they are under the new setting, on Undo and Redo too (Restart time, beside Reset scene, shows the new
+motion from the setup). Under Edit, Sources adds a Motion row for the selected objects and, for one selected
+group, a Member motion row, both with Undo; Inherit hands an object back to its group's member motion, a mixed
+selection shows only the mode, and a grid keeps Still. A group can move as a whole and independently supply
+member defaults; children can inherit or override motion/settings. Explicit Still differs from Inherit. Bounds
+travel with group frames; reparenting follows new inherited defaults while retaining explicit overrides.
+Motion includes drift/bounce, active Cluster, Gravity, Coulomb, Vortex, noise Flow, repulsion, Orbit, bounded
+Wander, cursor attraction and stationary sources. Gravity pulls every source by the size of its strength with
+an inverse-square law softened inside each source's core (softness × size); Coulomb pushes like signs apart
+and pulls opposite ones together, scaled by its Strength. Both step in fixed slices without a speed cap and
+expose Damping (default none) and Collision: off, bounce (with Restitution) or merge, where the larger source
+survives at the centre of mass with the strengths added by sign and a zero result vanishes. A merged-away
+source drops out like a disabled one. Merges are running state: Reset and scene load undo them, and they are
+never saved or in Undo. Saved Collapse opens as damped Gravity. Every motion but Orbit and Still has Release,
+what letting go of a dragged source does: Throw (default) keeps the pointer's speed over its last 100 ms,
+divided by Speed so a throw looks the same at any Speed; Stop leaves it at rest; Slingshot pulls back from the
+source instead of moving it and launches it the other way (2 per second per unit of pull) along a dotted aim
+line that steps a copy of the scene ahead 3 s. A dragged or pulled source is held still meanwhile; a held mass
+still pulls. Throws and launches are running state, like merges. Drift, Cluster, Repel, Vortex, Cursor,
+Gravity and Coulomb keep a starting velocity: a selected source in Edit shows it as an arrow from a rim around
+its grip, reaching where it goes in a second; dragging the tip sets it (inside the rim is zero), on the
+running source too, with Undo, saved with the scene and restored by Reset. Cluster exposes cohesion, spacing
+and activity; Vortex exposes circulation and radius; Flow exposes frequency and change rate. Activity zero
+permits a cluster to settle. Wander exposes speed, turning and confinement size. Turbulent flow uses a curling
+noise field; Flow and Turbulent flow expose strength and inertia as well as scale and evolution. Stationary
+source positions do not freeze time-dependent functions. Pause freezes time; Step advances 1/60 second
+independently of playback speed. Playing steps each display frame by its elapsed time, so motion follows the
+refresh rate. Hidden tabs and Painted mode do not advance the living simulation. Restart time, beside Reset
+scene, runs the current setup from time 0 with your edits kept and every grid restarted; Loop (s) beside Speed
+(off by default, quick picks 5, 10, 30 and 60 s) does the same each time scene time reaches its length.
+Neither is an Undo step; Loop is saved with the recipe.
 
 Shape fields (Circle, Box, Capsule) output signed depth in world units, positive inside, and live in shape
 groups (Add shape group) that combine by Union, Intersection or Cut with a Blend width (the reach, 0 hard) and
 a Cubic or Circular profile; the Smooth union and Lens and crescent scenes show them
 (docs/field-experiments.md#shape-fields). Selecting any group shows its Combine, blend, Strength and Offset in
-Sources.
+Sources. An amplitude group's Combine is Sum amplitudes (the waves interfere) or Sum densities (no
+interference); an option the group above or a grid input bound to the group could not read, such as Sum
+densities under a signed-amplitude read, shows disabled with the reason. On a wave scene, switching back to
+Sum amplitudes leaves the parent reading density, which still shows the interference; Undo restores the signed
+view.
+
+Symmetry (Field tab, Living): Mirror lines is None, 1 Mirror, 2 Quad, 3 to 5, 6 Kaleido or 7 to 12; Twins is
+Same sign or Alternating. Every source acts through its rotated and reflected images about the scene centre,
+one line vertical: with Same sign the lines behave like insulating walls, with Alternating like grounded ones
+(one charge near a line shows the classic image charge and the field is zero on the line). A dipole, wall or
+vortex twin is the whole reflection, orientation and spin included. Markers, handles, picking and motion stay
+on the real sources; dragging one moves its twins. The setting belongs to the scene: it is saved in recipes,
+one Undo step named Symmetry, and loading a scene takes that scene's lines (Kaleido Droplets opens with six).
+Not mirrored yet, and the Field tab says so: grids, their medium inputs and emitters driving them, and
+operands read through density, phase, signed amplitude or speed or under an incoherent-density group (they
+draw once; a source read on its own, as the root or one source in Preview output, is mirrored); shape
+distances keep their sign under Alternating. Cost grows with the lines: every source is evaluated 2 x lines
+times per point.
 
 Combine sources with sum, mean, maximum, minimum, product, root-sum-square or subtraction. Each group reduces
 its ordered direct children. Subtraction uses the original first child minus the rest; a disabled base remains
@@ -334,12 +403,16 @@ loads, with independent painted/living state.
 
 A complex output (an orbital, or a coherent group) offers four views in Preview output: phase × density,
 density, phase and signed amplitude. Signed amplitude is Re(ψ·e^(−iφ)) at a reference phase φ, set by the
-Reference phase slider under the select (0 to 2π rad; at π the picture inverts); picking it switches that
-view's palette to Berlin, whose zero pivot keeps the sign visible. Phase × density takes its brightness from
-the density's range, as Fit field colors do, while Fit density range is on (the default), else from the typed
+Reference phase slider under the select (0 to 2π rad; at π the picture inverts); picking it keeps the view's
+palette. On a one-sided or cyclic palette the Look tab's palette row says zero has no colour of its own and
+offers Use Berlin, whose zero pivot keeps the sign visible. Phase × density takes its brightness from the
+density's range, as Fit field colors do, while Fit density range is on (the default), else from the typed
 Density bounds, and typing bounds turns fit off. Orbitals are slices, not projections: the color scale's title
 and the probe label name the slice ("xy slice, z = 0 a0", "oblique slice", or "slices differ" for a group
-whose orbitals cut different planes).
+whose orbitals cut different planes). A group set to Sum densities has no phase or signed amplitude, so it
+offers only density: switching to it moves a view showing the group's phase or signed amplitude to density,
+and Undo (Combine) restores the amplitude group and moves such a view back to phase × density with default
+density bounds, not its earlier choice.
 
 The Look tab ends with the app's Display setting: Output is SDR, the 8-bit canvas, unless set to HDR, which
 draws on a float16 canvas where the browser accepts one, in Display P3 and with extended tone mapping when the
@@ -347,8 +420,12 @@ display reports them. In HDR, bloom and brightness may pass white, up to the HDR
 white, in powers of two on the slider, default 2). The setting is kept in this browser, and Looks, scenes and
 recipes do not hold it. Firefox rejects a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics
 line says HDR is unavailable. That line shows how the canvas is configured; it does not show that the display
-is HDR. Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4)
-and how long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
+is HDR. Morph time (seconds, 0 to 10, default 1.6, 0 = off) is kept in this browser too: a slot recall copies
+the picture showing into an overlay, holds it while the new scene compiles, then eases it out from the new
+scene's first frame (ease-in-out quadratic) with the new scene live under it. Other scene changes (scene
+choice, Reset, opening a recipe) still switch at once; a failed recall or a newer change removes the overlay.
+Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4) and how
+long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
 
 The Field tab's Quality section lists every quality setting, and its preset sets them together: Fast, Default
 (each setting's own default) or Accurate. The label shows the preset every value matches, else Custom.
@@ -362,6 +439,9 @@ The Field tab's Quality section lists every quality setting, and its preset sets
 | Grid time step      | every wave grid of the scene | 0.9    | 0.57    | 0.4      |
 | Grid band width     | every wave grid of the scene | 1      | 1.5     | 3        |
 | Grid averaging time | every wave grid of the scene | 0.5 s  | 2 s     | 5 s      |
+| Water time step     | each water grid of the scene | 0.99   | 0.8     | 0.99     |
+| Quantum time step   | each quantum grid            | 0.99   | 0.9     | 0.5      |
+| Quantum band width  | each quantum grid            | 1      | 1.5     | 3        |
 
 The device's limit caps Analysis cells, Accurate included. Values here edit at the same scope, so a value
 shows the first grid's or emitter's and notes when the others differ; each object's own panel still sets it
@@ -371,41 +451,43 @@ Scenes and Looks are independently selectable. Scenes initialize the field and r
 look retains appearance across scene changes. Looks configure shading, palette, color ranges, overlays and the
 Layers effects without changing sources or threshold policy. The Art group of Looks (Glow lines, Warm relief,
 Cool glass, Source flow; they keep the scene's palette) shows off the effects; the plain Looks keep effects
-that depart from the field's values off. Layers has checkboxes for Relief, Bloom, Particles and Color scale,
-plus Brightness and, while Relief is on, Relief strength (0 to 2, default 0.25). With Bloom on, its line,
-field, threshold, spread and level ring strengths, tint and whether Brightness applies before or after bloom
-are settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, Layers also sets
-the contour line's color (default teal #75f1d1), a Look setting in both contour modes. Particles draw ribbons:
-on a scalar they climb the slope at an even speed, and on a Flow's velocity (the Vortex flow scene) they ride
-it at its true speed across the whole window. While Particles is on, Layers sets the ribbons as Look settings,
-which presets and scenes can set too: Follow (even speed, or true speed: the Flow's velocity, or a pace
-growing with the slope; or, on a scalar, fall: ribbons keep a velocity and accelerate down the slope by a fall
-strength, default 1 from 0.01 to 100, so they orbit and swing through the field's lows in the scene's own
-time, swirl and speed not applying), speed (default 1), count (1400 over the view grown to 1.54 times its
-area), tail points (40), width (1 CSS px), opacity (0.6), lifetime (8/3 s, the longest of lives spread from
-50/160 of it), swirl (degrees up to 90, which follows contours; default 38.7, a turn of atan 0.8, on slopes
-and 0 on flows; plain Looks set 0 so ribbons follow the field), color (field sign: warm above zero and cool
-below, flows cool; speed bands; or one color) and glow (emission for Bloom, default 0, only with Bloom on).
-Start sets where ribbons are born: random (the whole view, the default), sources (in a ring around each
-enabled source; a scene without sources starts them at random, and Start says so), point or line. The **Ribbon
-point** tool (R) puts the point at a click and the **Ribbon line** tool (N) puts the line between two clicks,
-on the view clicked, and each also picks that start; both need Particles on and a scalar or Flow view. A new
-count or tail starts the ribbons over. Color scale draws a bar under the dock with the colors and the numbers
-they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π cycle for
-phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic palette with
-Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and Custom
-JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to
--0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and
-Noise blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time)
-sit under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the
-flux function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
-field lines and several sources sum; a wire is -ln r (circles), a dipole points along its source's rotation
-(extremes ±1). Mass well is the Newtonian potential -G·m/d of a mass the size of its strength, softened by a
-spline inside its core (softness × size) and exact outside it, the same law Gravity pulls with, so Fall
-ribbons at strength 1 feel what the masses feel. In Edit, the buttons beside Add source (Charge, Sink, Vortex,
-Wall, Noise blob, Wire, Dipole, Mass well) choose the type the next source is added as. Markers show ↓ for a
-sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass well before the
-number, and a wall gets a dashed line along its length.
+that depart from the field's values off. Layers groups its checkboxes under short headings (Lines, Art,
+Analysis, Objects, Legend), each with a one-line hint. It has checkboxes for Relief, Bloom, Particles and
+Color scale, plus Brightness and, while Relief is on, Relief strength (0 to 2, default 0.25). With Bloom on,
+its line, field, threshold, spread and level ring strengths, tint and whether Brightness applies before or
+after bloom are settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, Layers
+also sets the contour line's color (default teal #75f1d1), a Look setting in both contour modes. Particles
+draw ribbons: on a scalar they climb the slope at an even speed, and on a Flow's velocity (the Vortex flow
+scene) they ride it at its true speed across the whole window. While Particles is on, Layers sets the ribbons
+as Look settings, which presets and scenes can set too: Follow (even speed, or true speed: the Flow's
+velocity, or a pace growing with the slope; or, on a scalar, fall: ribbons keep a velocity and accelerate down
+the slope by a fall strength, default 1 from 0.01 to 100, so they orbit and swing through the field's lows in
+the scene's own time, swirl and speed not applying), speed (default 1), count (1400 over the view grown to
+1.54 times its area), tail points (40), width (1 CSS px), opacity (0.6), lifetime (8/3 s, the longest of lives
+spread from 50/160 of it), swirl (degrees up to 90, which follows contours; default 38.7, a turn of atan 0.8,
+on slopes and 0 on flows; plain Looks set 0 so ribbons follow the field), color (field sign: warm above zero
+and cool below, flows cool; speed bands; or one color) and glow (emission for Bloom, default 0, only with
+Bloom on). Start sets where ribbons are born: random (the whole view, the default), sources (in a ring around
+each enabled source; a scene without sources starts them at random, and Start says so), point or line. The
+**Ribbon point** tool (R) puts the point at a click and the **Ribbon line** tool (N) puts the line between two
+clicks, on the view clicked, and each also picks that start; both need Particles on and a scalar or Flow view.
+With Particles off they are greyed but a click (or R / N) turns Particles on in the selected views and picks
+the tool. A new count or tail starts the ribbons over. Color scale draws a bar under the dock with the colors
+and the numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to
+2π cycle for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic
+palette with Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and
+Custom JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time,
+down to -0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene
+time) and Noise blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with
+scene time) sit under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose
+value is the flux function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are
+the magnetic field lines and several sources sum; a wire is -ln r (circles), a dipole points along its
+source's rotation (extremes ±1). Mass well is the Newtonian potential -G·m/d of a mass the size of its
+strength, softened by a spline inside its core (softness × size) and exact outside it, the same law Gravity
+pulls with, so Fall ribbons at strength 1 feel what the masses feel. In Edit, the buttons beside Add source
+(Charge, Sink, Vortex, Wall, Noise blob, Wire, Dipole, Mass well) choose the type the next source is added as.
+Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass
+well before the number, and a wall gets a dashed line along its length.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope
@@ -424,7 +506,9 @@ levels applies off Color heatmap, where lines are white. The active contour is e
 uphill, suppress unreadable tiny marks and fade small arrows smoothly. Density is configurable. Point classes
 need at least 8 CSS pixels between nodes. Values show a readable subset, centered on their real nodes
 including the field edges. Sample values and sampled-range diagnostics use two decimals; tiny signed values
-display 0.00.
+display 0.00. A marker key under the dock (beside the Color scale) names the canvas marks while Sources (the
+marks of the source types present, named as in the Add menu; Living scenes only) or Critical points (▲ peak, ▽
+pit, × saddle) is on.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, follow
 their bilinear center, or use the asymptotic decider (the bilinear saddle value against the level). Inspect

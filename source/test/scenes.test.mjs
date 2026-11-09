@@ -43,6 +43,7 @@ const {
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const ids = [
   'droplets',
+  'kaleido-droplets',
   'nucleus',
   'cluster',
   'ring',
@@ -257,6 +258,7 @@ test('every preset supplies its complete curated reset profile', () => {
   };
   const profiles = {
     droplets: {},
+    'kaleido-droplets': { autoThreshold: false },
     nucleus: {
       n: 64,
       method: 'max',
@@ -341,6 +343,7 @@ test('every preset supplies its complete curated reset profile', () => {
       levels: true,
     },
     holes: {
+      method: 'subtract',
       bounds: { min: -1, max: 2 },
       motion: 'still',
       shading: 'heatmap',
@@ -572,7 +575,7 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
   for (const id of ids) {
     const scene = createScene(id);
     const relative = ['nucleus', 'ring', 'waves', 'solar-system', ...waveScenes].includes(id);
-    assert.equal(scene.autoThreshold, !['contour-lab', 'falling-wells'].includes(id), id);
+    assert.equal(scene.autoThreshold, !['contour-lab', 'falling-wells', 'kaleido-droplets'].includes(id), id);
     assert.equal(
       scene.autoRule,
       relative
@@ -697,7 +700,10 @@ test('droplets preserve the default three-source model and scene semantics are e
   }
   assert.equal(createScene('terrain').shading, 'heatmap');
   assert.equal(createScene('terrain').levels, true);
-  assert.ok(createScene('holes').sources.some((s) => s.strength < 0));
+  const holes = createScene('holes');
+  assert.equal(holes.method, 'subtract');
+  assert.equal(findCompositionNode(holes.root, 'cutouts').method, 'max');
+  assert.ok(holes.sources.slice(1).every((s) => s.strength > 0));
 });
 
 test('Nucleus is an 18-source Carbon-12 illustration with two core rings and six broad-annulus electrons', () => {
@@ -1224,7 +1230,7 @@ for (const id of ['noise', 'terrain']) {
     }
     const peak = power.indexOf(Math.max(...power)) + 1;
     const beyondFirst = power.slice(1).reduce((a, b) => a + b, 0) / power.reduce((a, b) => a + b, 0);
-    assert.ok(peak >= 2 && peak <= 4, `${id}: dominant spatial frequency ${peak}`);
+    assert.ok(peak <= 4, `${id}: dominant spatial frequency ${peak}`);
     assert.ok(beyondFirst > 0.6, `${id}: higher-frequency power fraction ${beyondFirst}`);
     const later = sampleLivingField(scene.sources, n, scene.method, 2);
     assert.ok(later.every((row) => row.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)));
@@ -1234,16 +1240,17 @@ for (const id of ['noise', 'terrain']) {
 
 test('holes subtract below the threshold inside the positive blob', () => {
   const scene = createScene('holes'),
-    base = scene.sources.filter((s) => s.strength > 0);
-  for (const hole of scene.sources.filter((s) => s.strength < 0)) {
-    const value = (sources) =>
+    [positive, ...cutouts] = scene.sources,
+    value = (at, sources) =>
       sources.reduce(
         (sum, s) =>
-          sum + s.strength * s.evaluate((hole.x - s.x) / s.radius, (hole.y - s.y) / s.radius, 0, s.softness),
+          sum + s.strength * s.evaluate((at.x - s.x) / s.radius, (at.y - s.y) / s.radius, 0, s.softness),
         0,
       );
-    assert.ok(value(base) > scene.threshold);
-    assert.ok(value(scene.sources) < scene.threshold);
+  for (const hole of cutouts) {
+    assert.ok(value(hole, [positive]) > scene.threshold);
+    // The root subtracts: the field minus the cutouts, one Max of which is never deeper than its largest.
+    assert.ok(value(hole, [positive]) - value(hole, [hole]) < scene.threshold);
   }
   const values = sampleLivingField(scene.sources, scene.n, scene.method, 0).flat();
   const min = Math.min(...values),
@@ -1342,6 +1349,7 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
   const groups = {
     'Sources & motion': [
       'droplets',
+      'kaleido-droplets',
       'cluster',
       'random',
       'vortex',

@@ -1,3 +1,5 @@
+import { useEffect } from 'preact/hooks';
+
 import { compositionMotionModes, type CompositionMotion } from '../composition';
 import {
   isPairLaw,
@@ -9,17 +11,21 @@ import {
   type MotionRelease,
 } from '../field';
 import { group, Numeric, option, select } from './control-fields';
-import { panelModel, type FieldLookPanelProps, type MainControlsCallback } from './main-controls';
+import { panelModel, type FieldLookPanelProps } from './main-controls';
 
-function MotionControls({
-  object,
+/** A motion's mode and the settings that mode uses; the Motion tab and the Sources rows both render it. */
+export function MotionControls({
+  label,
   motion,
-  emit,
+  mixed = false,
+  onChange,
   disabled,
 }: {
-  object: string;
+  label: string;
   motion: CompositionMotion;
-  emit: MainControlsCallback;
+  /** The selection's motions differ: only the mode shows, as Multiple values, until one is picked. */
+  mixed?: boolean;
+  onChange: (motion: CompositionMotion) => void;
   disabled: boolean;
 }) {
   const relevant: readonly string[] =
@@ -41,53 +47,50 @@ function MotionControls({
   return (
     <div class='mc-motion'>
       {select(
-        'Field member motion',
-        motion.mode,
-        (mode) =>
-          emit({
-            kind: 'member-motion',
-            object,
-            motion: { ...motion, mode: mode as MotionMode | 'inherit' },
-          }),
-        [option('inherit', 'Inherit'), ...compositionMotionModes.map((mode) => option(mode, mode))],
+        label,
+        mixed ? '' : motion.mode,
+        (mode) => onChange({ ...motion, mode: mode as MotionMode | 'inherit' }),
+        [
+          ...(mixed
+            ? [
+                <option key='' value='' disabled>
+                  Multiple values
+                </option>,
+              ]
+            : []),
+          option('inherit', 'Inherit'),
+          ...compositionMotionModes.map((mode) => option(mode, mode)),
+        ],
         disabled,
       )}
-      {motion.settings && isPairLaw(motion.mode) && (
+      {!mixed && motion.settings && isPairLaw(motion.mode) && (
         <div class='mc-parameter-row'>
           {select(
             'Collision',
             motion.settings.collision,
             (collision) =>
-              emit({
-                kind: 'member-motion',
-                object,
-                motion: {
-                  ...motion,
-                  settings: { ...motion.settings!, collision: collision as MotionCollision },
-                },
+              onChange({
+                ...motion,
+                settings: { ...motion.settings!, collision: collision as MotionCollision },
               }),
             motionCollisions.map((collision) => option(collision, collision)),
             disabled,
           )}
         </div>
       )}
-      {motion.settings && motion.mode !== 'orbit' && motion.mode !== 'still' && (
+      {!mixed && motion.settings && motion.mode !== 'orbit' && motion.mode !== 'still' && (
         <div class='mc-parameter-row'>
           {select(
             'Release',
             motion.settings.release,
             (release) =>
-              emit({
-                kind: 'member-motion',
-                object,
-                motion: { ...motion, settings: { ...motion.settings!, release: release as MotionRelease } },
-              }),
+              onChange({ ...motion, settings: { ...motion.settings!, release: release as MotionRelease } }),
             motionReleases.map((release) => option(release, release)),
             disabled,
           )}
         </div>
       )}
-      {motion.settings && (
+      {!mixed && motion.settings && (
         <div class='mc-parameter-row'>
           {motionSettingBounds
             .filter(([key]) => relevant.includes(key))
@@ -99,13 +102,7 @@ function MotionControls({
                 min={min}
                 max={max}
                 disabled={disabled}
-                change={(value) =>
-                  emit({
-                    kind: 'member-motion',
-                    object,
-                    motion: { ...motion, settings: { ...motion.settings!, [key]: value } },
-                  })
-                }
+                change={(value) => onChange({ ...motion, settings: { ...motion.settings!, [key]: value } })}
               />
             ))}
         </div>
@@ -125,6 +122,8 @@ export function MotionPanel(
   const { workspace: w, onIntent: emit, aggregate, beginGesture, endGesture } = props;
   const m = panelModel(props);
   const scalarAggregate = w.experiments.scalarAggregate;
+  // A focused control that unmounts fires no focusout in Firefox; the gesture must not outlive the panel (fx-02pdg R1).
+  useEffect(() => endGesture, []);
   return (
     <section
       class='main-controls mc-panel'
@@ -138,9 +137,9 @@ export function MotionPanel(
           'Members',
           'members',
           <MotionControls
-            object={scalarAggregate}
+            label='Field member motion'
             motion={aggregate.memberMotion}
-            emit={emit}
+            onChange={(motion) => emit({ kind: 'member-motion', object: scalarAggregate, motion })}
             disabled={m.busy}
           />,
         )

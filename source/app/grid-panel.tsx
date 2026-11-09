@@ -1,4 +1,6 @@
-import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
+import { Fragment } from 'preact';
+
+import { gridBindingRule, type FieldObjectDefinition, type GridFieldObject } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
 import {
   gridExtentRange,
@@ -6,6 +8,7 @@ import {
   gridSolverRows,
   type GridDefinition,
   type GridEdges,
+  type GridRole,
 } from '../model/grid-field';
 import { button, Numeric, option, select } from './control-fields';
 
@@ -16,17 +19,50 @@ const edgeLabels: Readonly<Record<GridEdges, string>> = {
 };
 
 /**
- * A grid's settings from its solver row: size (Refine), extent (Expand), edges, the time step and the row's params,
- * each a history edit that keeps the waves running, and Restart, which is not. Fields commit on Enter or blur, since
- * every value that reaches the grid resamples its running state.
+ * The steady emitters under the bound emitters group that are enabled with every ancestor, in tree order: the ones
+ * the runtime can pick as the lock-in reference (fx-84eip; `gridEmitters` in runtime/field-session.ts).
+ */
+function steadyEmitters(root: FieldObjectDefinition, group: string | undefined) {
+  const found: FieldObjectDefinition[] = [];
+  const visit = (node: FieldObjectDefinition, enabled: boolean, inside: boolean) => {
+    const on = enabled && node.enabled,
+      within = inside || node.id === group;
+    if (
+      within &&
+      on &&
+      node.kind === 'complex-field' &&
+      node.producer.kind === 'emitter' &&
+      node.producer.waveform.kind === 'steady'
+    ) {
+      found.push(node);
+    } else if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, on, within));
+    }
+  };
+  if (group !== undefined) {
+    visit(root, true, false);
+  }
+  return found;
+}
+
+/**
+ * A grid's settings from its solver row: size (Refine), extent (Expand), edges, the time step, the row's params, an
+ * input picker per role with its mapping values, and the lock-in reference, each a history edit that keeps the waves
+ * running, and Restart, which is not. Fields commit on Enter or blur, since every value that reaches the grid
+ * resamples its running state. The binding rule reads the whole document under `root`; the pickers offer the
+ * allowed targets among `nodes`, the shown branch's objects.
  */
 export function GridPanel({
   grid,
+  root,
+  nodes,
   onEdit,
   onRestart,
   disabled = false,
 }: {
   grid: GridFieldObject;
+  root: FieldObjectDefinition;
+  nodes: readonly FieldObjectDefinition[];
   onEdit: (operation: FieldEditOperation) => void;
   onRestart: () => void;
   disabled?: boolean;
@@ -35,6 +71,24 @@ export function GridPanel({
     row = gridSolverRows[definition.solver];
   const edit = (patch: Partial<GridDefinition>) =>
     onEdit({ kind: 'replace-grid', target: grid.id, grid: { ...definition, ...patch } });
+  const index = new Map<string, FieldObjectDefinition>();
+  const visit = (node: FieldObjectDefinition) => {
+    index.set(node.id, node);
+    if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(root);
+  const refusal = gridBindingRule(index);
+  /** Binds `role` to `object` keeping its mapping values, or unbinds it when `object` is empty. */
+  const bind = (role: GridRole, object: string) => {
+    const { [role.key]: prior, ...rest } = definition.inputs;
+    const mapping =
+      prior?.mapping ?? Object.fromEntries(role.mapping.map(({ key, initial }) => [key, initial]));
+    edit({ inputs: object ? { ...rest, [role.key]: { object, mapping } } : rest });
+  };
+  const emittersRole = row.roles.find((role) => role.kind === 'emitters'),
+    references = steadyEmitters(root, emittersRole && definition.inputs[emittersRole.key]?.object);
   return (
     <section class='main-controls grid-panel' aria-label='Grid settings'>
       <fieldset>
@@ -75,15 +129,17 @@ export function GridPanel({
           row.edges.map((edges) => option(edges, edgeLabels[edges])),
           disabled,
         )}
-        <Numeric
-          label={row.timeStep.label}
-          value={definition.timeStep}
-          min={row.timeStep.min}
-          max={row.timeStep.max}
-          commit='change'
-          disabled={disabled}
-          change={(timeStep) => edit({ timeStep })}
-        />
+        {row.timeStep.min < row.timeStep.max && (
+          <Numeric
+            label={row.timeStep.label}
+            value={definition.timeStep}
+            min={row.timeStep.min}
+            max={row.timeStep.max}
+            commit='change'
+            disabled={disabled}
+            change={(timeStep) => edit({ timeStep })}
+          />
+        )}
         {row.params.map((setting) => (
           <Numeric
             key={setting.key}
@@ -96,6 +152,74 @@ export function GridPanel({
             change={(value) => edit({ params: { ...definition.params, [setting.key]: value } })}
           />
         ))}
+        {row.roles.map((role) => {
+          const input = definition.inputs[role.key];
+          return (
+            <Fragment key={role.key}>
+              {select(
+                `${role.label} input`,
+                input?.object ?? '',
+                (object) => bind(role, object),
+                [
+                  option('', 'None'),
+                  ...nodes
+                    .filter((node) => node.id === input?.object || !refusal(grid, role.key, node.id))
+                    .map((node) => option(node.id, node.name)),
+                ],
+                disabled,
+              )}
+              {input &&
+                role.mapping.map((setting) => (
+                  <Numeric
+                    key={`${role.key}-${setting.key}`}
+                    label={`${role.label} ${setting.label.toLowerCase()}`}
+                    value={input.mapping[setting.key]}
+                    min={setting.min}
+                    max={setting.max}
+                    commit='change'
+                    disabled={disabled}
+                    change={(value) =>
+                      edit({
+                        inputs: {
+                          ...definition.inputs,
+                          [role.key]: { ...input, mapping: { ...input.mapping, [setting.key]: value } },
+                        },
+                      })
+                    }
+                  />
+                ))}
+            </Fragment>
+          );
+        })}
+        {emittersRole &&
+          definition.inputs[emittersRole.key] &&
+          select(
+            'Lock-in reference',
+            definition.reference ?? '',
+            (reference) => {
+              const { reference: _prior, ...rest } = definition;
+              onEdit({
+                kind: 'replace-grid',
+                target: grid.id,
+                grid: reference ? { ...rest, reference } : rest,
+              });
+            },
+            [
+              option('', 'Strongest steady emitter'),
+              ...references.map((node) => option(node.id, node.name)),
+              // A dangling, disabled or unsteady reference is valid: the strongest stands in until it names a driving steady
+              // emitter again.
+              ...(definition.reference && !references.some((node) => node.id === definition.reference)
+                ? [
+                    option(
+                      definition.reference,
+                      `${index.get(definition.reference)?.name ?? definition.reference} (off or not steady; strongest used)`,
+                    ),
+                  ]
+                : []),
+            ],
+            disabled,
+          )}
         <div class='mc-buttons'>{button('Restart', onRestart, disabled)}</div>
       </fieldset>
     </section>

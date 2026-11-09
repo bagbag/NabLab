@@ -80,7 +80,7 @@ function nativeDocument(formulas: readonly NativeInfluenceId[] = nativeInfluence
     memberMotion: { mode: 'still' },
     aggregate: null,
   };
-  return { format: 'field-explorer', version: 2, root };
+  return { format: 'nablab', version: 2, root };
 }
 
 async function readWavePhases(

@@ -56,7 +56,7 @@ function fixture(formula = 'blob', size = 0.2) {
     children,
   });
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('$document', [
       {

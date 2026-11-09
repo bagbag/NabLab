@@ -111,6 +111,53 @@
   color: #7c8aa3;
 }
 
+.main-explorer .explorer-title-try {
+  max-width: 16rem;
+  font-size: 0.72rem;
+  color: #7c8aa3;
+}
+
+.main-explorer .shortcut-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgb(5 8 16 / 55%);
+}
+
+.main-explorer .shortcut-sheet-card {
+  min-width: 16rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid rgb(148 163 184 / 24%);
+  border-radius: 0.75rem;
+  background: rgb(12 18 32 / 97%);
+}
+
+.main-explorer .shortcut-sheet h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+}
+
+.main-explorer .shortcut-sheet dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.3rem 1.2rem;
+  margin: 0;
+}
+
+.main-explorer .shortcut-sheet dt {
+  font:
+    0.8rem ui-monospace,
+    monospace;
+  color: #cbd5e1;
+}
+
+.main-explorer .shortcut-sheet dd {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 .main-explorer .explorer-dock-slot {
   padding: 0.6rem 0.85rem;
 }
@@ -273,6 +320,16 @@
   pointer-events: none;
 }
 
+.main-explorer .explorer-solo-chip {
+  align-self: flex-start;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: #5eead4;
+  color: #06231f;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
 .main-explorer .explorer-toast:empty {
   display: none;
 }
@@ -346,6 +403,20 @@
   inset: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+/* The old picture of a slot recall, above the views (not the panels, which come later in the DOM) until it dissolves; hidden, not removed, so it can be measured. */
+.main-explorer .explorer-morph {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.main-explorer .explorer-morph[data-morph] {
+  visibility: visible;
 }
 
 .main-explorer .explorer-side-tag {

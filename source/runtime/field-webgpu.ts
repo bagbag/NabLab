@@ -2,6 +2,7 @@ import { bind, createBindGroupLayout, type Buffer } from 'vgpu/core';
 
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, type FieldGpuRootSpan } from './field-gpu-layout';
 import { fieldDispatchWorkgroups, type FieldWgslPreparation } from './field-wgsl';
+import { createPipelineCache } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
 
 type FieldWebGpuMetadata = Readonly<{
@@ -35,6 +36,13 @@ export interface FieldWebGpu {
     residentInput?: GPUBuffer,
     gridOutputs?: GPUBuffer,
   ): Promise<void>;
+  /** Whether `evaluate` of a program with this code starts without waiting on a compile. */
+  ready(code: string): boolean;
+  /**
+   * Compiles a program's pipeline while the drawn one keeps evaluating. Resolves when it is ready and rejects if the
+   * driver refuses it; the next ask retries.
+   */
+  compile(code: string): Promise<void>;
   /** A fresh span per evaluation: view geometry treats a new span as new field values. */
   output(rootIndex: number): FieldGpuRootSpan;
   parameters(): GPUBuffer;
@@ -90,9 +98,24 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
   let output: Buffer | undefined;
   let spans: readonly FieldGpuRootSpan[] = [];
   let layout: GPUBindGroupLayout | undefined, pipelineLayout: GPUPipelineLayout | undefined;
-  let pipeline: GPUComputePipeline | undefined,
-    pipelineCode = '',
-    pipelineKey = '';
+  /** Newest few programs: the drawn one, and one or two edits compiling ahead of it. */
+  const pipelines = createPipelineCache(async (code) => {
+    layout ??= createBindGroupLayout(device, {
+      entries: [
+        bind.readonlyStorage(0, 'compute', { minBindingSize: 4 }),
+        bind.readonlyStorage(1, 'compute', { minBindingSize: 4 }),
+        bind.storage(2, 'compute', { minBindingSize: 16 }),
+        bind.readonlyStorage(3, 'compute', { minBindingSize: 4 }),
+      ],
+    });
+    pipelineLayout ??= gpu.createPipelineLayout({ bindGroupLayouts: [layout] });
+    const pipeline = await gpu.createComputePipelineAsync({
+      layout: pipelineLayout,
+      compute: { module: device.createShader(code).gpu, entryPoint: 'main' },
+    });
+    stats.compileCount++;
+    return pipeline;
+  }, 4);
   function alive() {
     if (disposed) {
       throw Error('Field GPU evaluator disposed');
@@ -125,9 +148,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     spans = [];
     params = dummy = output = undefined;
     layout = pipelineLayout = undefined;
-    pipeline = undefined;
-    pipelineCode = pipelineKey = '';
-    stats.livePipelines = 0;
+    pipelines.clear();
     detach();
   }
   detach = context.onDispose(() => {
@@ -252,7 +273,6 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     }
     return {
       code: preparation.code,
-      key: preparation.topologyKey,
       words,
       metadata,
       inputBytes: preparation.inputBufferByteLength,
@@ -264,37 +284,23 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
   }
   return {
     get stats() {
-      return { ...stats };
+      return { ...stats, livePipelines: pipelines.size };
     },
     get capabilities() {
       return capabilities;
+    },
+    ready(code) {
+      return !disposed && pipelines.ready(code);
+    },
+    async compile(code) {
+      alive();
+      await pipelines.get(code);
     },
     async evaluate(preparation, residentInput, gridOutputs) {
       alive();
       const prepared = snapshot(preparation, residentInput, gridOutputs);
       await context.run(async () => {
-        if (!layout) {
-          layout = createBindGroupLayout(device, {
-            entries: [
-              bind.readonlyStorage(0, 'compute', { minBindingSize: 4 }),
-              bind.readonlyStorage(1, 'compute', { minBindingSize: 4 }),
-              bind.storage(2, 'compute', { minBindingSize: 16 }),
-              bind.readonlyStorage(3, 'compute', { minBindingSize: 4 }),
-            ],
-          });
-          pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [layout] });
-        }
-        if (!pipeline || prepared.code !== pipelineCode || prepared.key !== pipelineKey) {
-          const shader = device.createShader(prepared.code);
-          pipeline = await gpu.createComputePipelineAsync({
-            layout: pipelineLayout!,
-            compute: { module: shader.gpu, entryPoint: 'main' },
-          });
-          pipelineCode = prepared.code;
-          pipelineKey = prepared.key;
-          stats.livePipelines = 1;
-          stats.compileCount++;
-        }
+        const pipeline = await pipelines.get(prepared.code);
         if (!output || output.options.size !== prepared.metadata.physicalOutputBufferByteLength) {
           drop(output);
           output = allocate(prepared.metadata.physicalOutputBufferByteLength);

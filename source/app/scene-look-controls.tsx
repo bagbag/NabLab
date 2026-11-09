@@ -1,5 +1,6 @@
 import { lookPresets } from '../looks';
 import type { MainWorkspace } from '../model/field-workspace';
+import { mutateAmountPercent } from '../model/scalar-remix';
 import { button, check, grouped, Numeric, option, select } from './control-fields';
 import {
   mainSceneCatalog,
@@ -14,10 +15,14 @@ export type SceneLookControlsProps = Readonly<{
   views: readonly number[];
   onIntent: MainControlsCallback;
   lookAvailability: MainControlsAvailability;
+  /** What the shown output's view cannot draw right now, for the reason line when the Look has no reason of its own. */
+  outputNote?: string | null;
   paintPatterns: readonly Readonly<{ id: string; name: string }>[];
   busy?: boolean;
-  canRemix?: boolean;
-  remixStatus?: string | null;
+  canMutate?: boolean;
+  mutateStatus?: string | null;
+  /** Mutate's Amount, in percent. */
+  mutateAmount?: number;
 }>;
 
 /** Scene tab: Field mode, scene, seed, Look preset. */
@@ -26,17 +31,19 @@ export function SceneLookControls({
   views,
   onIntent: emit,
   lookAvailability,
+  outputNote,
   paintPatterns,
   busy = false,
-  canRemix,
-  remixStatus,
+  canMutate,
+  mutateStatus,
+  mutateAmount = mutateAmountPercent.default,
 }: SceneLookControlsProps) {
   const mode = w.experiments.active,
     retained = w.modes[mode],
     provenance = retained.provenance,
     shown = selectedViews(w, views)[0] ?? retained.views[0];
   const sceneId = provenance.kind === 'preset' ? provenance.id : '';
-  const selectedReason = lookAvailability(shown.lookId);
+  const selectedReason = lookAvailability(shown.lookId) ?? outputNote;
   return (
     <div class='main-controls mc-scene-row'>
       {select(
@@ -83,11 +90,24 @@ export function SceneLookControls({
       )}
       {mode === 'living' && button('Random scene', () => emit({ kind: 'random-scene' }), busy)}
       {mode === 'living' &&
-        canRemix !== undefined &&
-        button('Remix', () => emit({ kind: 'remix' }), busy || !canRemix)}
-      {mode === 'living' && remixStatus && (
+        canMutate !== undefined &&
+        button('Mutate', () => emit({ kind: 'mutate' }), busy || !canMutate)}
+      {mode === 'living' && canMutate !== undefined && (
+        <Numeric
+          label='Amount'
+          note='%'
+          value={mutateAmount}
+          min={mutateAmountPercent.min}
+          max={mutateAmountPercent.max}
+          step={5}
+          slider
+          disabled={busy}
+          change={(percent) => emit({ kind: 'mutate-amount', percent })}
+        />
+      )}
+      {mode === 'living' && mutateStatus && (
         <small class='mc-explanation' role='status'>
-          {remixStatus}
+          {mutateStatus}
         </small>
       )}
       {select(

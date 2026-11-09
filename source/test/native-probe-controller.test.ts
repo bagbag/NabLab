@@ -125,6 +125,9 @@ vi.mock('../runtime/field-session', () => ({
       wire.document++;
       return publication();
     }
+    async editAhead() {
+      return this.edit();
+    }
     async observe(spec: FieldSessionObserveSpec): Promise<FieldSessionCapturedObservation> {
       wire.observations.push(structuredClone(spec));
       wire.active++;

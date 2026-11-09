@@ -9,12 +9,14 @@ import { LayersPanel } from '../../app/layers-panel';
 import { LookPanel } from '../../app/look-panel';
 import type { EffectiveScalarControls } from '../../app/main-controller';
 import type { MainControlIntent } from '../../app/main-controls';
+import { MarkerKey } from '../../app/marker-key';
 import { MotionPanel } from '../../app/motion-panel';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
 import { ToolStrip } from '../../app/tool-strip';
 import { copyLook, type LookSettings } from '../../looks';
 import {
+  defaultBreathe,
   defaultMainWorkspace,
   editedScalarPolicy,
   scalarChannelKey,
@@ -93,6 +95,7 @@ function mount(
   host = owner.createElement('div');
   owner.body.append(host);
   const intents: MainControlIntent[] = [];
+  let sourceMarks: readonly (readonly [string, string])[] | undefined;
   const update = (
     next: MainWorkspace,
     display = next,
@@ -104,6 +107,20 @@ function mount(
     capturedControls = controls;
     capturedStatistics = statistics;
     const onIntent = (intent: MainControlIntent) => intents.push(intent);
+    const panelProps = {
+      workspace: state,
+      views: [0],
+      displayWorkspace,
+      capturedControls,
+      capturedStatistics,
+      onIntent,
+      outputs: [{ label: 'Field', output: state.modes.living.views[0].binding.output }],
+      shadingAvailability: (shading: string) => (shading === 'phase' ? 'No compatible phase channel' : null),
+      rangeAvailability: () => null,
+      aggregate: { method: 'sum', units: 'dimensionless', memberMotion: { mode: 'still' } } as const,
+      beginGesture: () => {},
+      endGesture: () => {},
+    };
     render(
       h(
         'div',
@@ -122,21 +139,10 @@ function mount(
         h(DiagnosticsReadout, { diagnostics: { fps: 59.123456, timings: 'compute 2.34 ms' } }),
         ...[ThresholdDock, FieldPanel, LookPanel, LayersPanel, MotionPanel].map((Panel) =>
           h(Panel, {
-            workspace: state,
-            views: [0],
-            displayWorkspace,
-            capturedControls,
-            capturedStatistics,
-            onIntent,
-            outputs: [{ label: 'Field', output: state.modes.living.views[0].binding.output }],
-            shadingAvailability: (shading: string) =>
-              shading === 'phase' ? 'No compatible phase channel' : null,
-            rangeAvailability: () => null,
-            aggregate: { method: 'sum', units: 'dimensionless', memberMotion: { mode: 'still' } },
-            beginGesture: () => {},
-            endGesture: () => {},
+            ...panelProps,
           }),
         ),
+        h(MarkerKey, { ...panelProps, sourceMarks }),
       ),
       host!,
     );
@@ -157,7 +163,11 @@ function mount(
     element.value = value;
     element.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  return { intents, update, label, input, select, enter };
+  const setSourceMarks = (marks: typeof sourceMarks) => {
+    sourceMarks = marks;
+    update(state);
+  };
+  return { intents, update, label, input, select, enter, setSourceMarks };
 }
 
 test('grouped Scene/Look native selects respond to arrows and preserve native activation keys', () => {
@@ -234,6 +244,7 @@ test('captured controls display matching GPU values without issuing workspace in
       },
       queryRevision: 9,
       threshold: 0.375,
+      level: 0.375,
       bounds: { min: -2.25, max: 3.5 },
       step: 0.08984375,
       statistics: {
@@ -315,6 +326,59 @@ test('unticking Auto level sends the key alone and freezes the range as shown, a
   expect(
     editedScalarPolicy({ ...policyOf(requested), autoThreshold: false }, { rangeMode: 'auto' }).autoThreshold,
   ).toBe(true);
+});
+
+test('Breathe toggles from the dock, shows the captured level, and its amount and period sit in the Field tab', () => {
+  const { label, update, intents, input, enter } = mount();
+  const box = () => label('Breathe').querySelector<HTMLInputElement>('input')!;
+  expect(box().checked).toBe(false);
+  expect(host!.querySelector('[aria-label="Breathing level"]')).toBeNull();
+  expect(() => label('Breathe amount')).toThrow();
+  box().click();
+  expect(intents.at(-1)).toEqual({
+    kind: 'scalar-policy',
+    views: [0],
+    changes: { breathe: defaultBreathe },
+  });
+  const breathing = withPolicy(initial(), { breathe: defaultBreathe });
+  update(breathing);
+  expect(box().checked).toBe(true);
+  enter(input('Breathe amount'), '0.2');
+  expect(intents.at(-1)).toEqual({
+    kind: 'scalar-policy',
+    views: [0],
+    changes: { breathe: { amount: 0.2, period: defaultBreathe.period } },
+  });
+  enter(input('Breathe period (s)'), '12');
+  expect(intents.at(-1)).toEqual({
+    kind: 'scalar-policy',
+    views: [0],
+    changes: { breathe: { amount: defaultBreathe.amount, period: 12 } },
+  });
+  box().click();
+  expect(intents.at(-1)).toEqual({ kind: 'scalar-policy', views: [0], changes: { breathe: undefined } });
+});
+
+test('the strip has Restart time and Loop beside Play and Speed', () => {
+  const { intents, label, enter, input, update } = mount();
+  const strip = host!.querySelector<HTMLElement>('[aria-label="Explorer controls"]')!;
+  Array.from(strip.querySelectorAll('button'))
+    .find((button) => button.textContent === 'Restart time')!
+    .click();
+  expect(intents.at(-1)).toEqual({ kind: 'restart-time' });
+  expect(Number(input('Loop (s)').value)).toBe(0);
+  enter(input('Loop (s)'), '10');
+  expect(intents.at(-1)).toEqual({ kind: 'loop', value: 10 });
+  update({ ...initial(), playback: { ...initial().playback, loop: 10 } });
+  expect(Number(input('Loop (s)').value)).toBe(10);
+  const pick = (name: string) =>
+    Array.from(strip.querySelectorAll('button')).find((button) => button.textContent === name)!;
+  expect(pick('10 s').getAttribute('aria-pressed')).toBe('true');
+  pick('30 s').click();
+  expect(intents.at(-1)).toEqual({ kind: 'loop', value: 30 });
+  pick('Loop off').click();
+  expect(intents.at(-1)).toEqual({ kind: 'loop', value: 0 });
+  expect(label('Loop (s)')).toBeDefined();
 });
 
 test('same-value threshold and bounds edits still emit their intents', () => {
@@ -553,6 +617,53 @@ test('each control has one owner: Threshold only in the dock, layers only in Lay
       name,
     ).toBe(true);
   }
+});
+
+test('Layers falls into headed groups with a hint per toggle, and the marker key follows Sources and Critical points', () => {
+  const state = initial();
+  const { update, setSourceMarks } = mount(state);
+  const layers = host!.querySelector<HTMLElement>('[aria-label="Layers"]')!;
+  expect(Array.from(layers.querySelectorAll('h3'), (heading) => heading.textContent)).toEqual([
+    'Lines',
+    'Art',
+    'Analysis',
+    'Objects',
+    'Legend',
+  ]);
+  const toggles = layers.querySelectorAll('.mc-layer-grid .mc-check');
+  expect(toggles.length).toBeGreaterThan(10);
+  for (const toggle of toggles) {
+    expect(toggle.nextElementSibling?.className, toggle.textContent ?? '').toBe('mc-hint');
+    expect(toggle.nextElementSibling?.textContent).not.toBe('');
+  }
+  for (const toggle of toggles) {
+    const hint = toggle.nextElementSibling!;
+    expect(toggle.querySelector('input')?.getAttribute('aria-describedby'), toggle.textContent ?? '').toBe(
+      hint.id,
+    );
+  }
+  expect(
+    Array.from(
+      layers.querySelectorAll('section.mc-group')[2].querySelectorAll('.mc-check'),
+      (c) => c.textContent,
+    ),
+  ).toContain('Cell diagram');
+  const key = () => host!.querySelector<HTMLElement>('[aria-label="Marker key"]');
+  const overlays = (changes: Partial<LookSettings['overlays']>) =>
+    withLook(state, { overlays: { ...state.modes.living.views[0].look.overlays, ...changes } });
+  update(overlays({ markers: false, criticalPoints: false }));
+  expect(key()).toBeNull();
+  update(overlays({ markers: false, criticalPoints: true }));
+  expect(key()?.textContent).toContain('▲ Peak');
+  expect(key()?.textContent).not.toContain('Sources');
+  // Sources: Living lists the present types as the Add menu names them; Painted (no marks) lists none.
+  update(overlays({ markers: true, criticalPoints: false }));
+  expect(key()).toBeNull();
+  setSourceMarks([['well', '•']]);
+  expect(key()?.textContent).toContain('• Mass well');
+  expect(key()?.textContent).not.toContain('Peak');
+  setSourceMarks(undefined);
+  expect(key()).toBeNull();
 });
 
 test('bloom settings show under the Bloom checkbox only while it is on, and a change sends only the changed keys', () => {

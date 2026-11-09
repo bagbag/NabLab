@@ -100,7 +100,7 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
     ),
     living = group('living', [aggregate], null),
     document: FieldDocument = {
-      format: 'field-explorer',
+      format: 'nablab',
       version: 2,
       root: group('document', [painted, living], null),
     },

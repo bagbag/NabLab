@@ -1,9 +1,10 @@
 import { expect, test } from 'vite-plus/test';
 
 import { sourceColorHex } from '../colors';
-import type { FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { remapFieldRef, remapFieldSubtree, allocateFieldIds } from '../model/field-ids';
 import type { FieldRef } from '../model/field-output';
+import { defaultGridDefinition } from '../model/grid-field';
 import type { SpatialObjectBase } from '../model/spatial-document';
 
 const frame = { x: 0.25, y: 0.75, size: 0.4, rotation: 0.125 } as const;
@@ -145,4 +146,36 @@ test('remaps only child-output keys whose IDs are mapped', () => {
     explicit: { kind: 'scalar', output: 'value' },
   });
   expect(remapped.aggregate?.childOutputs).not.toBe(root.aggregate?.childOutputs);
+});
+
+test("remaps a grid node's input bindings and lock-in reference", () => {
+  const grid: GridFieldObject = {
+      ...base('pond'),
+      kind: 'grid',
+      grid: {
+        ...defaultGridDefinition('wave'),
+        inputs: {
+          walls: { object: 'wall', mapping: { level: 0.5 } },
+          emitters: { object: 'sources', mapping: {} },
+        },
+        reference: 'emitter',
+      },
+    },
+    root: FieldGroupDefinition = { ...subtree(), id: 'root', children: [grid], aggregate: null },
+    remapped = remapFieldSubtree(
+      root,
+      new Map([
+        ['wall', 'wall~import-1'],
+        ['sources', 'sources~import-1'],
+        ['emitter', 'emitter~import-1'],
+      ]),
+    ),
+    [node] = remapped.children as [GridFieldObject];
+  expect(node.id).toBe('pond');
+  expect(node.grid.inputs.walls).toEqual({ object: 'wall~import-1', mapping: { level: 0.5 } });
+  expect(node.grid.inputs.emitters?.object).toBe('sources~import-1');
+  expect(node.grid.reference).toBe('emitter~import-1');
+  expect(grid.grid.inputs.walls?.object).toBe('wall');
+  expect(grid.grid.reference).toBe('emitter');
+  expect(remapFieldSubtree(root, new Map([['other', 'x']]))).toBe(root);
 });

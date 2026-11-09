@@ -135,6 +135,19 @@ export class FieldCommandQueue {
    * structural edits run alone, since each owns its own history entry.
    */
   takeEditBatch(): PendingEdit[] {
+    return this.commands.splice(0, this.editBatchLength()).map((command) => {
+      if (command.kind !== 'edit') {
+        throw Error('History is an edit coalescing boundary');
+      }
+      return command;
+    });
+  }
+  /** The commands `takeEditBatch` would take now, left queued. */
+  peekEditBatch(): readonly PendingEdit[] {
+    return this.commands.slice(0, this.editBatchLength()).filter((command) => command.kind === 'edit');
+  }
+  /** How many commands `takeEditBatch` would take now. */
+  private editBatchLength(): number {
     const first = this.commands[0];
     if (first?.kind !== 'edit') {
       throw Error('The queue head is not an edit');
@@ -145,12 +158,11 @@ export class FieldCommandQueue {
         !sameEditSegment(edit, first) ||
         ((first.history === 'record' || first.history === 'structural') && index > 0),
     );
-    return this.commands.splice(0, end < 0 ? this.commands.length : end).map((command) => {
-      if (command.kind !== 'edit') {
-        throw Error('History is an edit coalescing boundary');
-      }
-      return command;
-    });
+    return end < 0 ? this.commands.length : end;
+  }
+  /** Returns a taken batch to the head, for an edit that waits for its shaders. */
+  putBack(edits: readonly PendingEdit[]) {
+    this.commands.unshift(...edits);
   }
   /** Fails everything queued; the running command stays with the pump. */
   rejectAll(error: unknown, onRecordingResetDropped: () => void) {

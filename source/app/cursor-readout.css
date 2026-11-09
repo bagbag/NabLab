@@ -1,0 +1,24 @@
+.cursor-readout {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  padding: 3px 7px;
+  color: #e0e6ee;
+  font:
+    12px/1.35 system-ui,
+    sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  background: rgb(12 16 23 / 88%);
+  border: 1px solid #35455e;
+  border-radius: 6px;
+}
+.cursor-readout[data-side='above'] strong {
+  color: #f8bc70;
+}
+.cursor-readout[data-side='below'] strong {
+  color: #72c9b1;
+}
+.cursor-readout small {
+  color: #9aa7ba;
+}

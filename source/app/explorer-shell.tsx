@@ -43,13 +43,14 @@ export function useToast(milliseconds = 1600) {
   return { message: message.value, flash };
 }
 
-/** Title card: product name, scene and seed, as in the prototype. */
-export function SceneTitle({ scene, seed }: { scene: string; seed?: number }) {
+/** Title card: product name, scene and seed, as in the prototype, plus the scene's one-line "try this". */
+export function SceneTitle({ scene, seed, tryThis }: { scene: string; seed?: number; tryThis?: string }) {
   return (
     <div class='explorer-title'>
-      <h1>Field Explorer</h1>
+      <h1>NabLab</h1>
       <div class='explorer-title-scene'>{scene}</div>
       {seed !== undefined && <div class='explorer-title-seed'>seed {seed}</div>}
+      {tryThis && <div class='explorer-title-try'>{tryThis}</div>}
     </div>
   );
 }
@@ -70,6 +71,7 @@ export function ExplorerShell({
   selector,
   onTab,
   toast,
+  overlay,
   collapsed: shared,
 }: {
   stage: ComponentChildren;
@@ -82,6 +84,8 @@ export function ExplorerShell({
   selector?: ComponentChildren;
   onTab: (id: string) => void;
   toast?: string | null;
+  /** Modal content over the whole window (the shortcut sheet). */
+  overlay?: ComponentChildren;
   /** The drawer's collapsed state, when the owner needs to know what is on screen. */
   collapsed?: Signal<boolean>;
 }) {
@@ -126,7 +130,7 @@ export function ExplorerShell({
         ref={panel}
         data-collapsed={collapsed.value}
         class={`explorer-floating-panel${collapsed.value ? ' explorer-floating-panel--collapsed' : ''}`}
-        aria-label='Field Explorer panel'
+        aria-label='NabLab panel'
       >
         <header class='main-controls explorer-floating-panel-header'>
           <div role='tablist' aria-label='Panel sections' hidden={collapsed.value} onKeyDown={moveTab}>
@@ -177,6 +181,7 @@ export function ExplorerShell({
       <div class='explorer-toast' aria-live='polite'>
         {toast}
       </div>
+      {overlay}
     </main>
   );
 }

@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
 
-import { type MainWorkspace, speedRange } from '../model/field-workspace';
+import { loopRange, type MainWorkspace, speedRange } from '../model/field-workspace';
 import { viewZoomRange } from '../model/view-transform';
 import { button, check, Numeric } from './control-fields';
 import { toolShortcuts } from './explorer-hotkeys';
-import type { MainControlsCallback } from './main-controls';
+import type { MainControlIntent, MainControlsCallback } from './main-controls';
 
 export type ToolStripProps = Readonly<{
   workspace: MainWorkspace;
@@ -15,6 +15,10 @@ export type ToolStripProps = Readonly<{
   /** The Speed a fast-forward boost is driving the control to; shown instead of the workspace's. */
   boostSpeed?: number | null;
   toolAvailability?: (tool: MainWorkspace['tool']) => string | null;
+  /** A greyed tool's one-click fix: its intents run, then the tool is picked. */
+  toolFix?: (
+    tool: MainWorkspace['tool'],
+  ) => Readonly<{ label: string; intents: readonly MainControlIntent[] }> | null;
   /** The history group, rendered last in the strip. */
   children?: ComponentChildren;
 }>;
@@ -33,6 +37,8 @@ const toolKey = (tool: MainWorkspace['tool']) =>
     .find(([, candidate]) => candidate === tool)![0]
     .toUpperCase();
 
+/** Seconds a Loop quick pick sets; 0 turns Loop off. */
+const loopPicks = [0, 5, 10, 30, 60] as const;
 /** The one pill over the stage: tools, transport, view and history; edit-only settings sit under it. */
 export function ToolStrip({
   workspace: w,
@@ -41,6 +47,7 @@ export function ToolStrip({
   reachedSpeed = null,
   boostSpeed = null,
   toolAvailability,
+  toolFix,
   children,
 }: ToolStripProps) {
   const mode = w.experiments.active;
@@ -50,18 +57,23 @@ export function ToolStrip({
         <div class='mc-buttons' role='group' aria-label='Interaction'>
           {(Object.keys(toolLabels) as MainWorkspace['tool'][]).map((tool) => {
             const reason = toolAvailability?.(tool) ?? null;
+            const fix = reason === null ? null : (toolFix?.(tool) ?? null);
             return (
               <button
                 type='button'
                 key={tool}
-                disabled={busy || reason !== null}
-                onClick={() => emit({ kind: 'tool', tool })}
+                disabled={busy || (reason !== null && !fix)}
+                class={fix ? 'mc-fixable' : undefined}
+                onClick={() => {
+                  fix?.intents.forEach(emit);
+                  emit({ kind: 'tool', tool });
+                }}
                 aria-pressed={w.tool === tool}
                 data-key={toolKey(tool)}
                 aria-keyshortcuts={toolKey(tool)}
                 // The badge is generated content, which would otherwise become part of the name.
-                aria-label={reason ? `${toolLabels[tool]}: ${reason}` : toolLabels[tool]}
-                title={reason || undefined}
+                aria-label={reason ? `${toolLabels[tool]}: ${fix?.label ?? reason}` : toolLabels[tool]}
+                title={fix ? `${fix.label}, then use ${toolLabels[tool]}` : reason || undefined}
               >
                 {toolLabels[tool]}
               </button>
@@ -85,6 +97,7 @@ export function ToolStrip({
             () => emit({ kind: 'reset', mode }),
             busy,
           )}
+          {button('Restart time', () => emit({ kind: 'restart-time' }), busy || mode === 'painted')}
           <Numeric
             label='Speed'
             value={boostSpeed ?? w.playback.speed}
@@ -94,6 +107,27 @@ export function ToolStrip({
             disabled={busy || mode === 'painted'}
             change={(value) => emit({ kind: 'speed', value })}
           />
+          <Numeric
+            label='Loop (s)'
+            value={w.playback.loop ?? 0}
+            min={loopRange.min}
+            max={loopRange.max}
+            disabled={busy || mode === 'painted'}
+            change={(value) => emit({ kind: 'loop', value })}
+          />
+          <div class='mc-buttons' role='group' aria-label='Loop quick picks'>
+            {loopPicks.map((seconds) => (
+              <button
+                type='button'
+                key={seconds}
+                disabled={busy || mode === 'painted'}
+                aria-pressed={(w.playback.loop ?? 0) === seconds}
+                onClick={() => emit({ kind: 'loop', value: seconds })}
+              >
+                {seconds === 0 ? 'Loop off' : `${seconds} s`}
+              </button>
+            ))}
+          </div>
         </div>
         <div class='mc-buttons' role='group' aria-label='View'>
           <Numeric

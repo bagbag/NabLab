@@ -157,7 +157,7 @@ test('Cut cuts a rounded notch from the first child', () => {
   const circle: Placed = { shape: 'circle', aspect: 1, x: 0.5, y: 0.5, size: 0.2, rotation: 0 },
     box: Placed = { shape: 'box', aspect: 1, x: 0.7, y: 0.5, size: 0.08, rotation: 0 },
     hard = createCombiner('cut'),
-    soft = createCombiner('cut', { width: 0.03, profile: 'circular' });
+    soft = createCombiner('cut', { blend: { width: 0.03, profile: 'circular' } });
   const at = (x: number, y: number) => [depth(circle, x, y), depth(box, x, y)];
   // Inside the circle away from the box stays inside; inside both is cut away; the box alone adds nothing.
   expect(hard(at(0.4, 0.5))).toBeCloseTo(depth(circle, 0.4, 0.5), 12);
@@ -173,8 +173,8 @@ test('Cut cuts a rounded notch from the first child', () => {
 });
 
 test('Union and Intersection fold left in child order', () => {
-  const union = createCombiner('union', cubic),
-    intersection = createCombiner('intersection', circular),
+  const union = createCombiner('union', { blend: cubic }),
+    intersection = createCombiner('intersection', { blend: circular }),
     values = [0.01, 0.015, 0.012];
   expect(union(values)).toBe(smoothMax(smoothMax(0.01, 0.015, cubic), 0.012, cubic));
   expect(intersection(values)).toBe(smoothMin(smoothMin(0.01, 0.015, circular), 0.012, circular));

@@ -102,6 +102,9 @@ vi.mock('../runtime/field-session', () => ({
       await boundary.holdEdit;
       return publication();
     }
+    async editAhead() {
+      return this.edit();
+    }
     resizeView(_surface: number, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;

@@ -69,9 +69,18 @@ fn ni_noiseCell(p: vec3<f32>) -> f32 {
   }
   return sum;
 }
+// Fixed rotation (0.6 rad about x, then 0.4 rad about y) that takes the time axis off every lattice axis, so a
+// scene second never slices through the lattice points where gradient noise is zero (a 12% contrast dip every
+// 5 s otherwise). CPU twin: coherentNoise in field.ts.
+fn ni_noiseAxes(v: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(
+    dot(v, vec3<f32>(0.9210609940028851, 0.219882135986551, 0.3214008270064177)),
+    dot(v, vec3<f32>(0.0, 0.8253356149096783, -0.5646424733950354)),
+    dot(v, vec3<f32>(-0.3894183423086505, 0.5200701578014789, 0.7601844418546907)));
+}
 fn ni_coherent(p: vec2<f32>, sceneTime: f32, octaves: u32) -> f32 {
   // Unlike GLSL mod, WGSL remainder already has JavaScript's dividend sign.
-  var q = vec3<f32>(p, sceneTime*0.2) % vec3<f32>(4294967296.0);
+  var q = ni_noiseAxes(vec3<f32>(p, sceneTime*0.2)) % vec3<f32>(4294967296.0);
   var sum = 0.0;
   var amplitude = 1.0;
   var normalization = 0.0;

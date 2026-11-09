@@ -38,6 +38,7 @@ import {
 import {
   activeView,
   activeViews,
+  breatheOffset,
   copyMainWorkspace,
   defaultScalarPolicy,
   scalarChannelKey,
@@ -61,7 +62,13 @@ import type {
   RawCustomInput,
 } from './custom-input';
 import { CustomInputSupervisor } from './custom-supervisor';
-import { createEmitterLatticeFill, type EmitterLatticeFill } from './emitter-lattice';
+import {
+  advanceEmitterHistory,
+  seedEmitterHistory,
+  shiftEmitterHistory,
+  type EmitterHistory,
+} from './emitter-history';
+import { createEmitterTableFill, type EmitterTableFill } from './emitter-table';
 import { pointContributions, type FieldPointContributions } from './field-contributions';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from './field-gpu-layout';
 import {
@@ -69,7 +76,7 @@ import {
   prepareFieldScalarDiagnostics,
   prepareFieldWavePhaseDiagnostics,
   prepareFieldProgram,
-  type EmitterLatticeSpace,
+  type EmitterTableSpace,
   type PreparedFieldProgram,
   type OrderedFieldProgram,
   type RequestedFieldRef,
@@ -98,6 +105,7 @@ import {
   type FieldWebGpuQueries,
 } from './field-webgpu-queries';
 import {
+  analyticDisplayCode,
   createFieldWebGpuView,
   type FieldAnalyticDisplay,
   type FieldViewRequest,
@@ -190,6 +198,8 @@ export type FieldSessionDiagnostics = Readonly<{
   liveBuffers: number;
 }>;
 export type FieldSessionOutput = Readonly<{
+  /** What the exact view cannot draw while an emitter in it moves faster than the waves; absent otherwise. */
+  note?: string;
   /** The analysis grid it is published on (`viewGridKey`); each output publishes once per grid. */
   grid: string;
   descriptor: FieldOutputDescriptor;
@@ -207,6 +217,11 @@ export type FieldSessionCommit = Readonly<{
   outputs: readonly FieldSessionOutput[];
   diagnostics: FieldSessionDiagnostics;
 }>;
+/**
+ * An edit sent to compile ahead whose new shaders are not ready: nothing changed, and `ready` settles when they are
+ * (rejecting if the driver refuses them). Send the edit again then; until it commits, the scene runs as it was.
+ */
+export type FieldSessionCompiling = Readonly<{ kind: 'compiling'; ready: Promise<void> }>;
 /** A surface whose draw failed; the frame still presents the others. */
 export type FieldDrawError = Readonly<{ surface: FieldSurfaceId; message: string }>;
 /** What one display frame drew: the views it submitted, their errors, and the draw's own wall time. */
@@ -364,9 +379,12 @@ type FieldSessionCommand =
       policyUpdates?: readonly FieldScalarPolicyUpdate[];
       /** Undo or Redo: the Auto policy snaps to the restored field so the picture matches the earlier one. */
       history?: true;
+      /** Commit only once the new program's pipelines are ready; otherwise answer `compiling` and change nothing. */
+      compileAhead?: true;
     }>
   | Readonly<{ kind: 'advance'; seconds: number; cursor?: WorldCursor; input?: SpatialMotionInput }>
   | Readonly<{ kind: 'grid-input'; id: string; restart: boolean; pokes: readonly GridPoke[] }>
+  | Readonly<{ kind: 'restart' }>
   | Readonly<{
       kind: 'workspace';
       workspace: MainWorkspace;
@@ -374,7 +392,11 @@ type FieldSessionCommand =
       snap?: AutoSnap;
     }>
   | Readonly<{ kind: 'reset-recording' }>;
-type CommandResult = FieldSessionCommit | FieldSessionWorkspaceResult | FieldSessionRecordingResetResult;
+type CommandResult =
+  | FieldSessionCommit
+  | FieldSessionWorkspaceResult
+  | FieldSessionRecordingResetResult
+  | FieldSessionCompiling;
 
 export type FieldSessionEvent =
   /** The canvas configuration the views draw into. Configured HDR does not prove the display shows HDR. */
@@ -443,7 +465,15 @@ type Scene = {
   state: SpatialRuntimeState;
   /** Fixed steps of simulated time owed to Flow and recording; the whole ones were taken. */
   owedSteps: number;
+  /** Restart times so far; a change restarts the particles even when time was already 0. */
+  restarts: number;
   program: OrderedFieldProgram;
+  /**
+   * The state the drawn program's merges come from (removed objects, absorbed strengths). A merge under a combine
+   * that changes the program inside `advance` takes effect here only once its pipelines are ready; until then the
+   * field is packed with the merges of this earlier state, so the picture stays the pre-merge field.
+   */
+  programState: SpatialRuntimeState;
   nativeRoots: ReadonlyMap<string, number>;
   analyticDisplays: ReadonlyMap<number, NativeAnalyticDisplayPreparation>;
   requestedSignature: string;
@@ -459,7 +489,31 @@ type Scene = {
   computeTopology: string;
   packedParameterBytes: number;
   packedInputBytes: number;
+  /** Where each emitter has been over the last minute; the exact view's Doppler solves on it. */
+  emitterHistory: EmitterHistory;
 };
+const fasterThanWavesNote =
+  "An emitter is moving faster than the waves: this view can't show its shock wave. A wave grid can.";
+/** Whether an emitter among these instructions has a stretch of its recorded path at or above the wave speed. */
+function fasterThanWaves(prepared: PreparedFieldProgram, closure: readonly number[]): boolean {
+  return prepared.descriptors.some(
+    (entry) => entry.kind === 'complex-emitter' && entry.history?.fast && closure.includes(entry.instruction),
+  );
+}
+/** Every emitter's world position, which its recorded path follows. */
+function emitterPositions(
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+): ReadonlyMap<string, Readonly<{ x: number; y: number }>> {
+  const positions = new Map<string, Readonly<{ x: number; y: number }>>();
+  for (const node of index.values()) {
+    const frame = frames.get(node.id);
+    if (frame && node.kind === 'complex-field' && node.producer.kind === 'emitter') {
+      positions.set(node.id, { x: frame.x, y: frame.y });
+    }
+  }
+  return positions;
+}
 /** Every grid in Living, whichever branch is active, and whether it and every ancestor are enabled. */
 function livingGrids(
   document: FieldDocument,
@@ -833,6 +887,26 @@ function prepareNativeAnalyticDisplays(
   });
   return displays;
 }
+function sameNames(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((name) => b.has(name));
+}
+/** `state` with the merges (removed objects, absorbed strengths) of `merged`: what a program packs while it lags. */
+function withMerges(state: SpatialRuntimeState, merged: SpatialRuntimeState): SpatialRuntimeState {
+  if (merged === state) {
+    return state;
+  }
+  const poses = { ...state.poses };
+  for (const [id, pose] of Object.entries(poses)) {
+    const { removed: _removed, absorbedStrength: _absorbed, ...rest } = pose,
+      then = merged.poses[id];
+    poses[id] = {
+      ...rest,
+      ...(then?.removed ? { removed: true } : {}),
+      ...(then?.absorbedStrength === undefined ? {} : { absorbedStrength: then.absorbedStrength }),
+    };
+  }
+  return { ...state, poses };
+}
 function canReuseAnalyticDisplays(
   current: Scene,
   prepared: ReturnType<typeof prepareFieldProgram>,
@@ -919,7 +993,8 @@ function appearanceAvailability(
 function channelPolicy(workspace: MainWorkspace, key: string): ScalarPolicy | undefined {
   return scalarChannels(workspace).find((channel) => channel.key === key)?.policy;
 }
-function sameAutoSettings(a: ScalarPolicy, b: ScalarPolicy) {
+/** Whether two policies finalize alike: Auto's settings and Breathe. */
+function sameFinalizeSettings(a: ScalarPolicy, b: ScalarPolicy) {
   return (
     a.autoThreshold === b.autoThreshold &&
     a.rangeMode === b.rangeMode &&
@@ -927,7 +1002,9 @@ function sameAutoSettings(a: ScalarPolicy, b: ScalarPolicy) {
     a.autoFraction === b.autoFraction &&
     a.attackSeconds === b.attackSeconds &&
     a.holdSeconds === b.holdSeconds &&
-    a.memorySeconds === b.memorySeconds
+    a.memorySeconds === b.memorySeconds &&
+    a.breathe?.amount === b.breathe?.amount &&
+    a.breathe?.period === b.breathe?.period
   );
 }
 /** A rule change or ticking Auto level re-fits at once, since the memory would otherwise belong to the old rule. */
@@ -960,6 +1037,7 @@ function policyUpdates(command: FieldSessionCommand): ReadonlyMap<string, FieldS
 }
 function scalarConfig(
   policy: ScalarPolicy,
+  time: number,
   sceneSeconds: number,
   reset: boolean,
   update?: FieldScalarPolicyUpdate,
@@ -973,6 +1051,7 @@ function scalarConfig(
     autoRange: policy.rangeMode === 'auto',
     autoLevel: policy.autoThreshold,
     sceneSeconds,
+    breatheOffset: breatheOffset(policy, time),
     reset,
     threshold: update?.threshold ?? policy.threshold,
     bounds: update?.bounds ?? policy.bounds,
@@ -1150,6 +1229,19 @@ export type FieldSessionApi = {
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
     history?: true,
   ): Promise<FieldSessionCommit>;
+  /**
+   * `edit` that does not wait for shaders: when the new program's pipelines are not compiled it starts them, changes
+   * nothing and answers `compiling`, so the caller keeps advancing and drawing the scene as it is and sends the edit
+   * again when `ready` settles.
+   */
+  editAhead(
+    operations: readonly FieldEditOperation[],
+    activateCustomCode?: boolean,
+    workspace?: MainWorkspace,
+    customCodeGrants?: readonly FieldCustomCodeGrant[],
+    spatialReplay?: 'restart-affected',
+    policyUpdates?: readonly FieldScalarPolicyUpdate[],
+  ): Promise<FieldSessionCommit | FieldSessionCompiling>;
   /** `snap` re-fits Auto to the field as it is now: after a finished edit, and for Fit colors now. */
   setWorkspace(
     workspace: MainWorkspace,
@@ -1166,9 +1258,20 @@ export type FieldSessionApi = {
     id: string,
     input: Readonly<{ restart?: boolean; pokes?: readonly GridPoke[] }>,
   ): Promise<FieldSessionCommit>;
+  /**
+   * Restart time: the current document and workspace from time 0. Poses start over, every grid restarts, Auto
+   * re-fits and recording starts a new stream. Adds no history. A Loop lap does the same inside `advance`.
+   */
+  restartTime(): Promise<FieldSessionCommit>;
   resetRecording(): Promise<FieldSessionRecordingResetResult>;
   /** Draws every visible surface if anything changed since the last draw; undefined when nothing did. */
   draw(): Promise<FieldFrame | undefined>;
+  /**
+   * Forces a draw of the scene showing and copies each view's canvas into `overlay` at its place over it, in the
+   * draw's own task after that view's submit. False when nothing was drawn. Serialised before later operations,
+   * so a replacement queued after it replaces the scene only once the copy is made.
+   */
+  captureNextDraw(overlay: HTMLCanvasElement): Promise<boolean>;
   /** The capture is serialised with every other operation; the read after it is not. */
   observe(spec: FieldSessionObserveSpec, basisDocument: number): Promise<FieldSessionCapturedObservation>;
   attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement): Promise<void>;
@@ -1198,6 +1301,9 @@ export class FieldSession implements FieldSessionApi {
   edit(...args: Parameters<FieldSessionApi['edit']>) {
     return this.instance.edit(...args);
   }
+  editAhead(...args: Parameters<FieldSessionApi['editAhead']>) {
+    return this.instance.editAhead(...args);
+  }
   setWorkspace(...args: Parameters<FieldSessionApi['setWorkspace']>) {
     return this.instance.setWorkspace(...args);
   }
@@ -1207,11 +1313,17 @@ export class FieldSession implements FieldSessionApi {
   gridInput(...args: Parameters<FieldSessionApi['gridInput']>) {
     return this.instance.gridInput(...args);
   }
+  restartTime() {
+    return this.instance.restartTime();
+  }
   resetRecording() {
     return this.instance.resetRecording();
   }
   draw() {
     return this.instance.draw();
+  }
+  captureNextDraw(...args: Parameters<FieldSessionApi['captureNextDraw']>) {
+    return this.instance.captureNextDraw(...args);
   }
   observe(...args: Parameters<FieldSessionApi['observe']>) {
     return this.instance.observe(...args);
@@ -1254,14 +1366,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let context: WebGpuContext | undefined,
     evaluator: FieldWebGpu | undefined,
     queries: FieldWebGpuQueries | undefined,
-    emitterLattices: EmitterLatticeFill | undefined;
+    emitterTables: EmitterTableFill | undefined;
   let inputs: ReturnType<typeof createFieldWebGpuInputs> | undefined, scene: Scene | undefined;
   let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>();
   /** One adapter per grid in Living, holding its running state; Painted keeps them frozen. */
   const grids = new Map<string, GridAdapter>();
   /**
-   * Every grid's published value, which `grid-sample` reads, then the emitters' Detail lattices; grown, never shrunk,
+   * Every grid's published value, which `grid-sample` reads, then the emitters' distance tables; grown, never shrunk,
    * after the planning boundary.
    */
   let gridOutputs: VgpuBuffer | undefined;
@@ -1322,6 +1434,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
 
   // One FIFO chain serialises every operation that touches the GPU or the scene: WebGpuContext.run refuses a
   // concurrent call, and an observation capture must not interleave with a step.
+  /** A merge program the driver refused, reported by the next advance that would have used it. */
+  let refusedProgram: unknown;
   let tail: Promise<void> = Promise.resolve(),
     queued = 0,
     idleQueued = false;
@@ -1575,7 +1689,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       root = program.roots[request.nativeRoot];
     const prior = previous?.outputs.get(key)?.value.descriptor;
     const instruction = program.instructions[root.instruction];
-    const derived = ref.kind === 'scalar' && (ref.output === 'amplitude' || ref.output === 'velocity');
+    // Speed and the amplitude's projections come after reconstruction; a Flow's divergence or curl is a native root.
+    const derived =
+      ref.kind === 'scalar' &&
+      (ref.output === 'amplitude' || (ref.output === 'velocity' && ref.projection.kind === 'magnitude'));
     return {
       ref,
       units: request.outputUnits,
@@ -2068,6 +2185,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         : {}),
       ...(binding.kind === 'phase-density' ? { gradient: false } : {}),
     };
+    // A carried Look whose appearance can't show here draws the plain field; the Look and its reason stay in the UI.
+    const appearance =
+      look.shading === 'mix' ? 'sourceColors' : look.shading === 'phase' ? 'wavePhase' : undefined;
+    if (appearance && output.value.appearanceAvailability[appearance]) {
+      look.shading = 'heatmap';
+    }
     const display = current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!;
     const residentInputs = inputs!.buffer();
     const analyticDisplay: FieldAnalyticDisplay = {
@@ -2095,6 +2218,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       headroom: appDisplay.headroom,
       supersampling: appDisplay.supersampling,
       simulationTime: current.state.time,
+      simulationEpoch: current.restarts,
       ...(workspace.experiments.active === 'living'
         ? {
             sources: enabledSourcePositions(
@@ -2111,6 +2235,46 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       raster,
     };
     return { root: output.query.root, request, revision: surface.revision };
+  }
+  /**
+   * Starts every pipeline a program needs that is not ready: the field's compute and each visible view's display.
+   * Undefined when all are ready; otherwise settles once they are, and rejects if the driver refuses one.
+   */
+  function compileAhead(
+    workspace: MainWorkspace,
+    requested: readonly RootRequest[],
+    planned: Readonly<{
+      program: OrderedFieldProgram;
+      prepared: Readonly<{ code: string }>;
+      analyticDisplays: ReadonlyMap<number, NativeAnalyticDisplayPreparation>;
+    }>,
+  ): Promise<void> | undefined {
+    const pending: Promise<void>[] = [];
+    if (!evaluator!.ready(planned.prepared.code)) {
+      pending.push(evaluator!.compile(planned.prepared.code));
+    }
+    const rootsOf = rootsByRef(requested);
+    for (const [id, surface] of surfaces) {
+      const view = surface.visible ? activeView(workspace, id) : undefined,
+        roots = view && rootsOf.get(publishedKey(viewGridKey(workspace, view), view.binding.output)),
+        display =
+          roots && planned.analyticDisplays.get(planned.program.requests[roots.view].nativeRoot)?.preparation;
+      if (!display) {
+        continue;
+      }
+      // The new program is drawn the way the drawn one is; a view whose look changes with the edit compiles at its draw.
+      let code: string;
+      try {
+        const drawn = planView(scene!, id, surface);
+        code = analyticDisplayCode(drawn!.request.look.shading, drawn!.root.kind, display);
+      } catch {
+        continue;
+      }
+      if (!surface.renderer.ready(code)) {
+        pending.push(surface.renderer.compile(code));
+      }
+    }
+    return pending.length ? Promise.all(pending).then(() => undefined) : undefined;
   }
   /**
    * Pan, zoom and resize move the range the view roots span, never the document or the state. This re-plans the same
@@ -2130,17 +2294,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       workspace.experiments,
       workspace.experiments.active,
       requested,
-      removedObjects(current.state),
+      removedObjects(current.programState),
     );
     const gridLayout = gridOutputLayout(current.document, workspace.experiments.living),
       layout = describeFieldInputs(program, current.index, inputSamples(workspace)),
       preparedProgram = prepareFieldProgram(
         program,
         current.document,
-        current.state,
+        withMerges(current.state, current.programState),
         layout.bindings,
         gridLayout.offsets,
-        emitterLatticeSpace(want, gridLayout.words),
+        emitterTableSpace(want, gridLayout.words),
+        current.emitterHistory,
       ),
       prepared = prepareFieldWgsl(preparedProgram),
       analyticDisplays = prepareNativeAnalyticDisplays(
@@ -2151,7 +2316,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       );
     const words = publishedWords(preparedProgram, gridLayout.words);
     if (words > gridLayout.words) {
-      emitterLattices!.fill(preparedProgram.descriptors, gridOutputBuffer(words));
+      const published = gridOutputBuffer(words);
+      emitterTables!.fill(preparedProgram.descriptors, published);
+      writeEmitterHistory(preparedProgram, published);
     }
     await evaluator!.evaluate(prepared, inputs!.buffer(), gridOutputs?.gpu);
     const outputs = new Map<string, PublishedOutput>(),
@@ -2211,6 +2378,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     surface.output = wanted;
   }
+  /** Set only while `captureNextDraw` draws: copies one view canvas into the overlay. */
+  let viewCapture: ((view: HTMLCanvasElement) => void) | undefined;
   async function renderViews(): Promise<FieldDrawError[]> {
     if (!scene || disposed) {
       return [];
@@ -2230,8 +2399,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         await followOutput(surface);
         const plan = planView(scene, id, surface);
         if (plan) {
-          await surface.renderer.render(plan.root, plan.request, () =>
-            presentationTarget(surface, plan.request.raster),
+          await surface.renderer.render(
+            plan.root,
+            plan.request,
+            () => presentationTarget(surface, plan.request.raster),
+            viewCapture && (() => viewCapture!(surface.canvas)),
           );
           submittedViews.set(id, {
             surface: id,
@@ -2263,11 +2435,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     return gridOutputs.gpu;
   }
-  /** The views' span, where emitter lattices go, after the grids' published values. */
-  function emitterLatticeSpace(
-    lattices: ReadonlyMap<string, Lattice>,
-    gridWords: number,
-  ): EmitterLatticeSpace {
+  /** The views' span, which emitter tables cover, and where they go: after the grids' published values. */
+  function emitterTableSpace(lattices: ReadonlyMap<string, Lattice>, gridWords: number): EmitterTableSpace {
     const spans = [...lattices.values()];
     return {
       extent: {
@@ -2279,16 +2448,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       firstWord: gridWords,
     };
   }
-  /** Words of `gridOutputs` the grids and the planned emitter lattices use. */
+  /** Words of `gridOutputs` the grids, the planned emitter tables and the recorded paths use. */
   function publishedWords(prepared: PreparedFieldProgram, gridWords: number): number {
     let words = gridWords;
     for (const entry of prepared.descriptors) {
-      if (entry.kind === 'complex-emitter' && entry.lattice) {
-        const { wordOffset, nx, ny } = entry.lattice;
-        words = Math.max(words, wordOffset + 2 * nx * ny);
+      if (entry.kind === 'complex-emitter' && entry.table) {
+        words = Math.max(words, entry.table.wordOffset + 2 * entry.table.count);
+      }
+      if (entry.kind === 'complex-emitter' && entry.history) {
+        words = Math.max(words, entry.history.wordOffset + entry.history.samples.length);
       }
     }
     return words;
+  }
+  /** Writes each moving emitter's recorded path where the plan put it, in queue order before the field evaluation. */
+  function writeEmitterHistory(prepared: PreparedFieldProgram, target: GPUBuffer): void {
+    for (const entry of prepared.descriptors) {
+      if (entry.kind === 'complex-emitter' && entry.history) {
+        context!.device.gpu.queue.writeBuffer(target, entry.history.wordOffset * 4, entry.history.samples);
+      }
+    }
   }
   async function execute(command: FieldSessionCommand): Promise<CommandResult> {
     const id = ++sequence;
@@ -2317,6 +2496,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const planningStarted = performance.now();
       let document: FieldDocument, workspace: MainWorkspace, state: SpatialRuntimeState;
       let index: ReadonlyMap<string, FieldObjectDefinition>;
+      let restarting = false;
       let spatialChanges: readonly SpatialDefinitionChange[] = [];
       if (command.kind === 'replace') {
         document = command.document;
@@ -2405,7 +2585,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       for (const { key, policy } of channels) {
         const dormant = command.kind === 'replace' ? undefined : scene?.dormantPolicies.get(key);
         validateScalarFrameConfig(
-          scalarConfig(policy, 0, false, mergePolicyUpdate(dormant?.update, updates.get(key))),
+          scalarConfig(policy, 0, 0, false, mergePolicyUpdate(dormant?.update, updates.get(key))),
         );
       }
       if (command.kind === 'workspace' && signature === scene!.requestedSignature) {
@@ -2419,14 +2599,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             snapping =
               autoSnapped(command.kind === 'workspace' ? command.snap : undefined, key) ||
               autoRefit(before, policy);
-          if (!updates.has(key) && sameAutoSettings(policy, before) && !snapping) {
+          if (!updates.has(key) && sameFinalizeSettings(policy, before) && !snapping) {
             continue;
           }
           scalarFrames.set(
             key,
             await queries!.updateScalarFrame(
               output.statsQuery,
-              scalarConfig(policy, 0, snapping, updates.get(key)),
+              scalarConfig(policy, scene!.state.time, 0, snapping, updates.get(key)),
               scalarIdentity(
                 key,
                 ref,
@@ -2466,10 +2646,23 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       // or several of them.
       let owedSteps = command.kind === 'replace' ? 0 : scene!.owedSteps,
         stepsTaken = 0;
-      if (command.kind === 'advance') {
+      if (command.kind === 'advance' || command.kind === 'restart') {
         if (workspace.experiments.active === 'painted') {
           throw new FieldSessionError('capability', 'Painted does not advance the simulation clock');
         }
+      }
+      // A lap is a cut: when the advance reaches the Loop length, the scene restarts instead and the overshoot,
+      // under one frame of scene time, is dropped.
+      restarting =
+        command.kind === 'restart' ||
+        (command.kind === 'advance' &&
+          !!workspace.playback.loop &&
+          state.time + command.seconds >= workspace.playback.loop);
+      if (restarting) {
+        // A fresh update number keeps matching observations to frames; the old time is gone with the old poses.
+        state = { ...createSpatialState(document.root), update: state.update + 1 };
+        owedSteps = 0;
+      } else if (command.kind === 'advance') {
         const owed = owedSteps + command.seconds * fixedStepsPerSecond;
         stepsTaken = takeFixedSteps(owed);
         owedSteps = owed - stepsTaken;
@@ -2530,16 +2723,83 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           permissions.set(grant.id, grant.code);
         }
       }
-      const program = createOrderedFieldProgram(
-        document,
-        index,
-        workspace.experiments,
-        workspace.experiments.active,
-        requested,
-        removedObjects(state),
-      );
-      const layout = describeFieldInputs(program, index, inputSamples(workspace)),
-        frames = spatialWorldFrames(document.root, state);
+      const frames = spatialWorldFrames(document.root, state);
+      const gridLayout = gridOutputLayout(document, workspace.experiments.living);
+      // Nothing was emitted before a restart or a replacement; an edit carries the past of every emitter it moved. The
+      // session keeps the result only if the update commits.
+      const emitterNow = emitterPositions(index, frames);
+      let emitterHistory: EmitterHistory =
+        command.kind === 'replace' || restarting ? new Map() : scene!.emitterHistory;
+      if (command.kind === 'edit') {
+        const earlier = emitterPositions(
+            scene!.index,
+            spatialWorldFrames(scene!.document.root, scene!.state),
+          ),
+          moved = new Map<string, { dx: number; dy: number }>();
+        for (const [id, at] of emitterNow) {
+          const was = earlier.get(id);
+          if (was && (was.x !== at.x || was.y !== at.y)) {
+            moved.set(id, { dx: at.x - was.x, dy: at.y - was.y });
+          }
+        }
+        emitterHistory = shiftEmitterHistory(emitterHistory, moved);
+      }
+      // The program for the merges of `merged` (a state): the shader and its parameter words, not yet written anywhere.
+      const planProgram = (merged: SpatialRuntimeState) => {
+        const program = createOrderedFieldProgram(
+          document,
+          index,
+          workspace.experiments,
+          workspace.experiments.active,
+          requested,
+          removedObjects(merged),
+        );
+        const layout = describeFieldInputs(program, index, inputSamples(workspace)),
+          preparedProgram = prepareFieldProgram(
+            program,
+            document,
+            withMerges(state, merged),
+            layout.bindings,
+            gridLayout.offsets,
+            emitterTableSpace(lattices, gridLayout.words),
+            emitterHistory,
+          ),
+          prepared = prepareFieldWgsl(preparedProgram);
+        const analyticDisplays =
+          (command.kind === 'advance' || command.kind === 'restart') &&
+          canReuseAnalyticDisplays(scene!, preparedProgram, prepared)
+            ? scene!.analyticDisplays
+            : prepareNativeAnalyticDisplays(document, index, program, preparedProgram);
+        return { program, layout, preparedProgram, prepared, analyticDisplays };
+      };
+      let programState = state;
+      let planned = planProgram(programState);
+      // A new program draws only once its pipelines exist. An edit waits for them without committing; a merge that
+      // changes the program inside an advance keeps the drawn field (the pre-merge strengths) until then, since time
+      // must keep advancing. Everything below the gate is the one committing update.
+      const lagging =
+        command.kind === 'advance' &&
+        !restarting &&
+        !sameNames(removedObjects(state), removedObjects(scene!.programState));
+      if (lagging && refusedProgram !== undefined) {
+        // The driver refused the merge program: report it like any refusal. Playback pauses, so nothing retries.
+        const refused = refusedProgram;
+        refusedProgram = undefined;
+        throw refused;
+      }
+      if ((command.kind === 'edit' && command.compileAhead) || lagging) {
+        const compiling = compileAhead(workspace, requested, planned);
+        if (compiling && lagging) {
+          compiling.catch((error) => {
+            refusedProgram ??= error ?? Error('Shader compilation failed');
+          });
+          programState = scene!.programState;
+          planned = planProgram(programState);
+        } else if (compiling) {
+          return { kind: 'compiling', ready: compiling };
+        }
+      }
+      const { program, layout, preparedProgram, prepared, analyticDisplays } = planned;
       addUpdateTiming(timings, 'planningMs', planningStarted);
       const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
         customStarted = performance.now();
@@ -2597,20 +2857,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         dropCustom('Custom input no longer enabled');
       }
       const fieldPlanningStarted = performance.now();
-      const gridLayout = gridOutputLayout(document, workspace.experiments.living);
-      const preparedProgram = prepareFieldProgram(
-          program,
-          document,
-          state,
-          layout.bindings,
-          gridLayout.offsets,
-          emitterLatticeSpace(lattices, gridLayout.words),
-        ),
-        prepared = prepareFieldWgsl(preparedProgram),
-        analyticDisplays =
-          command.kind === 'advance' && canReuseAnalyticDisplays(scene!, preparedProgram, prepared)
-            ? scene!.analyticDisplays
-            : prepareNativeAnalyticDisplays(document, index, program, preparedProgram);
       // New grids get an adapter at rest; kept ones resample their running state at `update` when their nodes move
       // (Refine, Expand, a band change, a frame move). The device limits are checked here, before anything is written.
       const sceneGrids = livingGrids(document, workspace.experiments.living),
@@ -2620,6 +2866,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const kept = command.kind === 'replace' ? undefined : grids.get(node.id);
         if (kept?.fits(node)) {
           checkGridLimits(context!, node, emitters.get(node.id));
+          await kept.reserve(node, emitters.get(node.id));
           nextGrids.set(node.id, kept);
         } else {
           const created = await createGridAdapter(
@@ -2671,6 +2918,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           target.poke(command.pokes, frames.get(command.id)!);
         }
       }
+      if (restarting) {
+        nextGrids.forEach((adapter) => adapter.restart(state.time));
+      }
       const inputStarted = performance.now();
       inputs!.upload(layout, returnedCustom);
       addUpdateTiming(timings, 'inputMs', inputStarted);
@@ -2681,7 +2931,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         nextGrids
           .get(node.id)!
           .advance(
-            command.kind === 'advance' && running ? command.seconds : 0,
+            command.kind === 'advance' && !restarting && running ? command.seconds : 0,
             publishedGrids!,
             gridLayout.offsets.get(node.id)!,
             {
@@ -2689,11 +2939,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               params: prepared.params,
               inputs: inputs!.buffer(),
               world: frames.get(node.id)!,
+              compiled: running && workspace.experiments.active === 'living',
             },
           );
       }
       if (publishedGrids) {
-        emitterLattices!.fill(preparedProgram.descriptors, publishedGrids);
+        emitterTables!.fill(preparedProgram.descriptors, publishedGrids);
+        writeEmitterHistory(preparedProgram, publishedGrids);
       }
       const fieldStarted = performance.now();
       await evaluator!.evaluate(prepared, inputs!.buffer(), publishedGrids);
@@ -2730,6 +2982,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             grid: roots.grid,
             descriptor: outputDescriptor,
             appearanceAvailability: appearanceAvailability(ref, outputDescriptor, analyticDisplay),
+            ...(fasterThanWaves(preparedProgram, program.roots[request.nativeRoot].closure)
+              ? { note: fasterThanWavesNote }
+              : {}),
           },
         });
       }
@@ -2759,10 +3014,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ) ||
           // A scene time that runs backwards (a replayed motion) is a new run.
           state.time < sceneAt ||
+          restarting ||
           (command.kind === 'workspace' && autoSnapped(command.snap, key)) ||
           (command.kind !== 'replace' && autoRefit(channelPolicy(scene!.workspace, key) ?? policy, policy));
         const config = scalarConfig(
           policy,
+          state.time,
           reset ? 0 : state.time - sceneAt,
           reset,
           mergePolicyUpdate(retained?.update, updates.get(key)),
@@ -2792,7 +3049,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         workspace,
         state,
         owedSteps,
+        restarts: (command.kind === 'replace' ? 0 : scene!.restarts) + (restarting ? 1 : 0),
         program,
+        programState,
         nativeRoots,
         analyticDisplays,
         requestedSignature: signature,
@@ -2806,10 +3065,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         computeTopology: prepared.topologyKey,
         packedParameterBytes: prepared.params.byteLength,
         packedInputBytes: prepared.inputBufferByteLength,
+        // A play advance adds the pose it reached; a restart, lap or replacement starts the paths over. Other commands
+        // leave time where it was; seeks (fx-8dj) must neither record nor drop.
+        emitterHistory:
+          command.kind === 'replace' || restarting
+            ? seedEmitterHistory(state.time, emitterNow)
+            : command.kind === 'advance'
+              ? advanceEmitterHistory(emitterHistory, state.time, emitterNow)
+              : new Map([...emitterHistory].filter(([id]) => emitterNow.has(id))),
       };
       alive();
       settleScalarPolicies(scene, nextScene, usedFrames, usedDormant, command.kind === 'replace', updates);
       scene = nextScene;
+      if (!lagging) {
+        // A refusal belongs to the lag it came from.
+        refusedProgram = undefined;
+      }
       for (const [gridId, adapter] of grids) {
         if (nextGrids.get(gridId) !== adapter) {
           adapter.dispose();
@@ -2820,10 +3091,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       createdGrids = [];
       announceGrid(workspace, lattices);
       generation = target;
-      await reconcileRecording(scene, command.kind === 'replace');
+      await reconcileRecording(scene, command.kind === 'replace' || restarting);
       // Only a fixed step adds a point. An advance without one records nothing; any other command records the field it
       // changed, flagged so the main side replaces the latest point with it.
-      if (command.kind !== 'advance' || stepsTaken > 0) {
+      if (command.kind !== 'advance' || restarting || stepsTaken > 0) {
         await appendRecordingSample(scene, generation, id, stepsTaken > 0);
       }
       if (recordingUnread()) {
@@ -2852,6 +3123,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           };
     } catch (error) {
       createdGrids.forEach((adapter) => adapter.dispose());
+      grids.forEach((adapter) => adapter.release());
       throw toError(error, 'execution');
     } finally {
       recycled = returnedCustom.map(({ id: inputId, values }) => ({ id: inputId, values }));
@@ -3080,6 +3352,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       observationPending = false;
     }
   }
+  function editCommand(
+    operations: readonly FieldEditOperation[],
+    activateCustomCode = false,
+    workspace?: MainWorkspace,
+    customCodeGrants?: readonly FieldCustomCodeGrant[],
+    spatialReplay?: 'restart-affected',
+    policyUpdates?: readonly FieldScalarPolicyUpdate[],
+    history?: true,
+  ) {
+    return {
+      kind: 'edit' as const,
+      operations,
+      activateCustomCode,
+      ...(customCodeGrants ? { customCodeGrants } : {}),
+      ...(workspace ? { workspace } : {}),
+      ...(spatialReplay ? { spatialReplay } : {}),
+      ...(policyUpdates?.length ? { policyUpdates } : {}),
+      ...(history ? { history } : {}),
+    };
+  }
   function submit<T extends CommandResult>(value: FieldSessionCommand): Promise<T> {
     return link(() => execute(value)) as Promise<T>;
   }
@@ -3127,7 +3419,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     inputs?.dispose();
     queries?.dispose();
     evaluator?.dispose();
-    emitterLattices?.dispose();
+    emitterTables?.dispose();
     context?.dispose();
   }
   function shutdown(error: Error) {
@@ -3160,7 +3452,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       evaluator = createFieldWebGpu(context);
       inputs = createFieldWebGpuInputs(context);
       queries = await createFieldWebGpuQueries(context);
-      emitterLattices = createEmitterLatticeFill(context);
+      emitterTables = createEmitterTableFill(context);
       await attach(0, canvas);
       context.onUncapturedError((error) => contextLost(failure(error, 'context-lost')));
       void context.device.gpu.lost.then((info) => {
@@ -3216,22 +3508,35 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }),
     edit: (
       operations,
-      activateCustomCode = false,
+      activateCustomCode,
       workspace,
       customCodeGrants,
       spatialReplay,
       policyUpdates,
       history,
     ) =>
+      submit(
+        editCommand(
+          operations,
+          activateCustomCode,
+          workspace,
+          customCodeGrants,
+          spatialReplay,
+          policyUpdates,
+          history,
+        ),
+      ),
+    editAhead: (operations, activateCustomCode, workspace, customCodeGrants, spatialReplay, policyUpdates) =>
       submit({
-        kind: 'edit',
-        operations,
-        activateCustomCode,
-        ...(customCodeGrants ? { customCodeGrants } : {}),
-        ...(workspace ? { workspace } : {}),
-        ...(spatialReplay ? { spatialReplay } : {}),
-        ...(policyUpdates?.length ? { policyUpdates } : {}),
-        ...(history ? { history } : {}),
+        ...editCommand(
+          operations,
+          activateCustomCode,
+          workspace,
+          customCodeGrants,
+          spatialReplay,
+          policyUpdates,
+        ),
+        compileAhead: true,
       }),
     setWorkspace: (workspace, policyUpdates, snap) =>
       submit({
@@ -3244,8 +3549,43 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       submit({ kind: 'advance', seconds, ...(cursor ? { cursor } : {}), ...(input ? { input } : {}) }),
     gridInput: (id, input) =>
       submit({ kind: 'grid-input', id, restart: input.restart === true, pokes: input.pokes ?? [] }),
+    restartTime: () => submit({ kind: 'restart' }),
     resetRecording: () => submit({ kind: 'reset-recording' }),
     draw: () => link(drawFrame),
+    captureNextDraw: (overlay) =>
+      link(async () => {
+        const place = overlay.getBoundingClientRect(),
+          context = overlay.getContext('2d');
+        if (!scene || !context || place.width === 0 || place.height === 0) {
+          return false;
+        }
+        overlay.width = Math.round(place.width * devicePixelRatio);
+        overlay.height = Math.round(place.height * devicePixelRatio);
+        const scaleX = overlay.width / place.width,
+          scaleY = overlay.height / place.height;
+        let copied = 0;
+        viewCapture = (view) => {
+          const box = view.getBoundingClientRect();
+          context.drawImage(
+            view,
+            (box.left - place.left) * scaleX,
+            (box.top - place.top) * scaleY,
+            box.width * scaleX,
+            box.height * scaleY,
+          );
+          copied++;
+        };
+        try {
+          // A view that failed to draw is simply missing from the copy; the replacement's own draw reports errors.
+          await renderViews();
+        } finally {
+          viewCapture = undefined;
+        }
+        // The next draw's acceptFrame must not see the old scene's views.
+        submittedViews.clear();
+        needsDraw = false;
+        return copied > 0;
+      }),
     observe,
     attachView: (surface, target) =>
       link(async () => {

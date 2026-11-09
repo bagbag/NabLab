@@ -1,6 +1,7 @@
 import type { CombineMethod } from '../field';
 import type { FieldGpuSample } from './field-gpu-layout';
 import type { FieldDisplayContributions } from './field-wgsl';
+import type { SpatialRuntimeState } from './spatial-state';
 
 /** What each source adds to the field at one point (docs/architecture.md#contributions). */
 export type FieldPointContributions = Readonly<{
@@ -14,7 +15,7 @@ export type FieldPointContributions = Readonly<{
   terms: readonly Readonly<{ object: string; value: number | null }>[];
   /** Additive only: what groups add as constants, `value - Σ terms`; null otherwise or when a part is unavailable. */
   groupOffsets: number | null;
-  /** The largest term under a max or Union root, the smallest under min or Intersection (first on ties); else null. */
+  /** The largest term under a max or Union root, the smallest under min or Intersection, the largest magnitude under Strongest (first on ties); else null. */
   marked: string | null;
 }>;
 
@@ -38,8 +39,13 @@ export function pointContributions(
   let marked: string | null = null;
   const largest = split.method === 'max' || split.method === 'union',
     smallest = split.method === 'min' || split.method === 'intersection';
-  if (!split.additive && (largest || smallest) && known.length) {
-    const better = largest ? (a: number, b: number) => a > b : (a: number, b: number) => a < b;
+  const strongest = split.method === 'strongest';
+  if (!split.additive && (largest || smallest || strongest) && known.length) {
+    const better = strongest
+      ? (a: number, b: number) => Math.abs(a) > Math.abs(b)
+      : largest
+        ? (a: number, b: number) => a > b
+        : (a: number, b: number) => a < b;
     marked = known.reduce((best, term) => (better(term.value, best.value) ? term : best)).object;
   }
   return Object.freeze({
@@ -50,4 +56,15 @@ export function pointContributions(
     groupOffsets,
     marked,
   });
+}
+
+/**
+ * The rows to show: a source a merge removed keeps its term (a zero the program still carries) but has no row,
+ * like a disabled one. Value, Total and Group offsets stay as read, since the dropped term is zero.
+ */
+export function contributionRows(
+  terms: FieldPointContributions['terms'],
+  poses: SpatialRuntimeState['poses'] | undefined,
+): FieldPointContributions['terms'] {
+  return terms.filter((term) => !poses?.[term.object]?.removed);
 }

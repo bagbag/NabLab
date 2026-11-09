@@ -126,7 +126,64 @@ function indexMotionTree(root: MotionGroup): ReadonlyMap<string, MotionNode> {
   return nodes;
 }
 
-/** Reconcile a definition edit against resident poses without advancing the shared scene clock. */
+function resolvedMotions(root: MotionGroup): ReadonlyMap<string, ResolvedCompositionMotion> {
+  const result = new Map<string, ResolvedCompositionMotion>();
+  const visit = (group: MotionGroup, inherited: ResolvedCompositionMotion): void => {
+    const members = resolveCompositionMotion(group.memberMotion, inherited);
+    for (const child of group.children) {
+      result.set(child.id, resolveCompositionMotion(child.motion, members));
+      if (isGroup(child)) {
+        visit(child, members);
+      }
+    }
+  };
+  visit(root, { mode: 'still', settings: defaultMotionSettings });
+  return result;
+}
+
+/** The orbit through where the object is, about its path's centre: phase from the current position and both radii
+ * scaled to reach it, as far as the ellipse still fits its motion box (fx-9khvq). Orbit steps by phase alone, so
+ * without this an object entering Orbit would jump onto its stale path. */
+function orbitThroughPose(node: MotionNode, pose: ObjectPose): OrbitPath | undefined {
+  const domain = node.domain ?? identityCompositionFrame,
+    inverse = inverseCompositionFrame(domain),
+    path = transformCompositionOrbit(pose.orbit!, inverse),
+    point = compositionTransformPoint(inverse, pose.frame.x, pose.frame.y);
+  if (path.rx === 0 || path.ry === 0) {
+    return undefined;
+  }
+  const cosine = Math.cos(path.angle),
+    sine = Math.sin(path.angle),
+    dx = point.x - path.cx,
+    dy = point.y - path.cy;
+  const along = (dx * cosine + dy * sine) / path.rx,
+    across = (-dx * sine + dy * cosine) / path.ry;
+  // Already on its path (still orbiting, or a setting other modes read): keep it exactly.
+  if (Math.hypot(along - Math.cos(path.phase), across - Math.sin(path.phase)) <= 1e-9) {
+    return undefined;
+  }
+  const reach = Math.hypot(along, across);
+  const extentX = Math.hypot(path.rx * cosine, path.ry * sine),
+    extentY = Math.hypot(path.rx * sine, path.ry * cosine);
+  const scale = Math.min(
+    reach,
+    Math.min(path.cx, 1 - path.cx) / extentX,
+    Math.min(path.cy, 1 - path.cy) / extentY,
+  );
+  return transformCompositionOrbit(
+    {
+      ...path,
+      rx: path.rx * scale,
+      ry: path.ry * scale,
+      phase: reach > 0 ? Math.atan2(across, along) : path.phase,
+    },
+    domain,
+  );
+}
+
+/** Reconcile a definition edit against resident poses without advancing the shared scene clock. A target whose
+ * spatial definition is unchanged (a motion edit) keeps its pose and runs on under its resolved motion (fx-9khvq);
+ * `restart-affected` puts every target back at its authored setup instead (pose Undo and Redo). */
 export function reconcileSpatialEdits(
   root: MotionGroup,
   state: SpatialRuntimeState,
@@ -138,7 +195,8 @@ export function reconcileSpatialEdits(
   }
   const nodes = indexMotionTree(root),
     poses: Record<string, ObjectPose> = { ...state.poses };
-  let changed = false;
+  let changed = false,
+    motions: ReadonlyMap<string, ResolvedCompositionMotion> | undefined;
   const seen = new Set<string>();
 
   for (const { before, after } of changes) {
@@ -159,6 +217,13 @@ export function reconcileSpatialEdits(
       continue;
     }
     if (!hasSpatialDifference(before, after)) {
+      if (pose.orbit && (motions ??= resolvedMotions(root)).get(after.id)?.mode === 'orbit') {
+        const orbit = orbitThroughPose(nodes.get(after.id)!, pose);
+        if (orbit) {
+          poses[after.id] = { ...pose, orbit };
+          changed = true;
+        }
+      }
       continue;
     }
 
@@ -310,12 +375,14 @@ export function spatialWorldFrames(
 }
 
 /** A source's strength as the running scene has it: merges add to the authored strength, so editing Strength
- * mid-run still takes effect. */
+ * mid-run still takes effect. A source a merge removed has none, which keeps it in the shader at zero. */
 export function spatialStrength(state: SpatialRuntimeState, id: string, authored: number): number {
-  return authored + (state.poses[id]?.absorbedStrength ?? 0);
+  const pose = state.poses[id];
+  return pose?.removed ? 0 : authored + (pose?.absorbedStrength ?? 0);
 }
 
-/** Objects a merge took away until Reset. Each drops out with its subtree, exactly like a disabled one. */
+/** Objects a merge took away until Reset: no strength, no pull, no marker, and gone from the program where a zero
+ * operand would change the answer (`createOrderedFieldProgram`). */
 export function removedObjects(state: SpatialRuntimeState): ReadonlySet<string> {
   return new Set(Object.keys(state.poses).filter((id) => state.poses[id].removed));
 }

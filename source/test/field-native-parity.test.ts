@@ -59,7 +59,7 @@ function nativeDocument(): FieldDocument {
     memberMotion: { mode: 'still' },
     aggregate: null,
   };
-  return { format: 'field-explorer', version: 2, root };
+  return { format: 'nablab', version: 2, root };
 }
 
 test('active field preparation packs all native formulas and wraps only wave phases', () => {

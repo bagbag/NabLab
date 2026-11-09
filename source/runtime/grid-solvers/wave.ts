@@ -2,8 +2,11 @@ import waveWgsl from '../../fields/grid-wave.wgsl?raw';
 import { waveSpeed, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
-/** c0·dt/h at the stability limit of kick-drift with the 4th-order Laplacian in 2D: √(4 / (2 · 64/12)). */
-export const waveStabilityLimit = Math.sqrt(0.375);
+/**
+ * c0·dt/h at the stability limit of the 4-4 step in 2D: with S4 = 32/3 and S2 = 8 the largest symbols of the 4th- and
+ * 2nd-order Laplacians, ν²·S4 − ν⁴·S2²/12 ≤ 4 holds up to ν² = 1/2.
+ */
+export const waveStabilityLimit = Math.SQRT1_2;
 
 /**
  * An emitter's footprint σ in cells (`WAVE_FOOTPRINT` in grid-wave.wgsl): a normalized Gaussian this wide ripples

@@ -66,7 +66,7 @@ function document(): FieldDocument {
       },
     ],
   };
-  return { format: 'field-explorer', version: 2, root };
+  return { format: 'nablab', version: 2, root };
 }
 
 test('structural edits stay outside property gesture collection', () => {

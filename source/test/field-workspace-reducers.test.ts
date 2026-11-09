@@ -208,11 +208,12 @@ const signedAt = (object: string, referencePhase: number): FieldRef => ({
   projection: { kind: 'signed-amplitude', referencePhase },
 });
 
-test('picking signed amplitude switches that view to Berlin, and a phase change keeps a palette picked later', () => {
+test("picking signed amplitude keeps that view's palette, and a phase change keeps a palette picked later", () => {
   const two = twoViews(),
     b = view(two, 1);
   const signed = withSelectedOutput(two, [b.id], signedAt('orb', 0));
-  expect(view(signed, 1)).toMatchObject({ lookId: 'custom', look: { palette: 'berlin' } });
+  expect(view(signed, 1).look).toEqual(b.look);
+  expect(view(signed, 1).lookId).toBe(b.lookId);
   expect(view(signed, 0)).toEqual(view(two, 0));
   const picked = withViewLookChanges(signed, [b.id], { palette: 'viridis' });
   const turned = withReferencePhase(picked, [b.id], Math.PI);
@@ -222,11 +223,16 @@ test('picking signed amplitude switches that view to Berlin, and a phase change 
   expect(view(withSelectedOutput(two, [b.id], density), 1).look.palette).toBe(b.look.palette);
 });
 
-test('the reference phase rewrites each signed view on its own object and starts its policy at Auto', () => {
+test('the reference phase rewrites each signed view on its own object and keeps its policy and inspected cell', () => {
   const two = twoViews(),
     b = view(two, 1);
   const signed = withSelectedOutput(two, [b.id], signedAt('orb', 0));
-  const pinned = withViewPolicy(signed, [b.id], (v) => ({ ...v.binding.policy, threshold: 0.4 }));
+  const pinned = withViewPolicy(signed, [b.id], (v) => ({
+    ...v.binding.policy,
+    threshold: 0.4,
+    autoThreshold: false,
+    rangeMode: 'manual',
+  }));
   const inspected: MainWorkspace = {
     ...pinned,
     modes: {
@@ -237,10 +243,10 @@ test('the reference phase rewrites each signed view on its own object and starts
   const next = withReferencePhase(inspected, [a.id, b.id], Math.PI);
   expect(view(next, 1).binding).toMatchObject({
     output: signedAt('orb', Math.PI),
-    policy: defaultScalarPolicy(),
+    policy: { ...defaultScalarPolicy(), threshold: 0.4, autoThreshold: false, rangeMode: 'manual' },
   });
   expect(view(next, 0)).toBe(view(inspected, 0));
-  expect(next.modes.living.inspectedCell).toBeNull();
+  expect(next.modes.living.inspectedCell).toEqual({ view: b.id, cell: [1, 2] });
   expect(withReferencePhase(next, [a.id, b.id], Math.PI)).toBe(next);
 });
 

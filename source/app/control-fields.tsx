@@ -114,12 +114,14 @@ export const check = (
   change: (value: boolean) => void,
   disabled = false,
   title?: string,
+  describedBy?: string,
 ) => (
   <label class='mc-check' title={title}>
     <input
       type='checkbox'
       checked={checked}
       disabled={disabled}
+      aria-describedby={describedBy}
       onChange={(event) => change((event.currentTarget as HTMLInputElement).checked)}
     />
     {label}

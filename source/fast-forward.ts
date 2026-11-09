@@ -12,7 +12,7 @@ export const fastForwardRanges = {
   holdSeconds: { min: 0.1, max: 2 },
   burstSeconds: { min: 1, max: 30 },
 } as const;
-const storageKey = 'field-explorer:fast-forward';
+const storageKey = 'nablab:fast-forward';
 
 function clampOne(value: number | undefined, key: keyof FastForwardSettings): number {
   const { min, max } = fastForwardRanges[key];

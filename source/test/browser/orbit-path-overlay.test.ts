@@ -74,7 +74,7 @@ function nestedPath(): PlannedOrbitPath {
     producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
   };
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: { ...group('root', [painted, living]), motion: { mode: 'still' }, memberMotion: { mode: 'still' } },
   };

@@ -1,4 +1,4 @@
-import { headroomRange, type DisplaySettings } from '../display';
+import { headroomRange, morphRange, type DisplaySettings } from '../display';
 import { group, Numeric, option, select } from './control-fields';
 
 /**
@@ -38,6 +38,16 @@ export function DisplayControls({
             change={(headroom) => onChange({ ...display, headroom })}
           />
         ),
+        <Numeric
+          label='Morph time (s)'
+          value={display.morphSeconds}
+          min={morphRange.min}
+          max={morphRange.max}
+          step={0.1}
+          commit='change'
+          disabled={disabled}
+          change={(morphSeconds) => onChange({ ...display, morphSeconds })}
+        />,
       )}
     </section>
   );

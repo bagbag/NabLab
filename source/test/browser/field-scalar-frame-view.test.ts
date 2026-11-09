@@ -37,6 +37,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   const effectiveBytes = new ArrayBuffer(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes),
     effectiveView = new DataView(effectiveBytes);
   effectiveView.setFloat32(0, 0.5, true);
+  effectiveView.setFloat32(FIELD_GPU_SCALAR_FRAME_ABI.effective.level, 0.5, true);
   effectiveView.setFloat32(4, -1, true);
   effectiveView.setFloat32(8, 1, true);
   effectiveView.setFloat32(12, 2 / 64, true);
@@ -152,6 +153,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
 
   const changedThreshold = new ArrayBuffer(effectiveBytes.byteLength);
   new DataView(changedThreshold).setFloat32(0, 0.1, true);
+  new DataView(changedThreshold).setFloat32(FIELD_GPU_SCALAR_FRAME_ABI.effective.level, 0.1, true);
   new DataView(changedThreshold).setFloat32(4, -1, true);
   new DataView(changedThreshold).setFloat32(8, 1, true);
   effectiveBuffer.write(changedThreshold);

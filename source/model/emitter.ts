@@ -1,7 +1,6 @@
 // CPU twin of fields/emitter.wgsl: the emitter signal, its timing and its exact open-space field. The shader
 // mirrors every formula here; the tests hold both to the closed form (docs/field-experiments.md#grid-foundation).
 import type { Complex, EmitterProducer } from './complex-field';
-import type { Lattice } from './lattice';
 
 /** Open-space wave speed c0, world units per scene second; the wave grid's model shares it. */
 export const openSpaceSpeed = 0.25;
@@ -200,47 +199,123 @@ export function emitterField(
 }
 
 /**
- * The exact view's lattices share this fixed node budget, deliberately apart from the analysis budget setting:
- * lowering that must not push emitters onto the slower per-point path.
+ * Points within this many table spacings of the emitter evaluate directly: the softening radius (0.17·Detail
+ * spacings) bends the field there faster than Catmull-Rom follows (about 0.3% at Detail 16), and r_s plus two taps
+ * stays inside it while Detail ≤ 32. fields/emitter.wgsl's EM_TABLE_NEAR mirrors it.
  */
-export const maxEmitterLatticeNodes = 2_000_000;
+export const emitterTableNear = 8;
+
+/** An emitter's exact view over distance: node k holds the field at r = (first + k)·h, for k < count. */
+export type EmitterTable = Readonly<{ first: number; count: number; h: number }>;
 
 /**
- * The Detail lattice for an emitter's time integral within a world rectangle: nodes at whole multiples of the
- * spacing (shortest emitted wavelength / Detail), covering the rectangle clipped to the front plus two Catmull-Rom
- * taps. Undefined before the start, outside the front, and for a steady emitter once the whole rectangle is past
- * its hand-over.
+ * A still emitter's field depends only on distance, so its exact view is a 1D table at spacing h = shortest emitted
+ * wavelength / Detail, read by Catmull-Rom. It covers the distances a world rectangle spans from the emitter, past
+ * the near zone and up to the front, plus the taps; for a steady emitter it starts at its hand-over, inside which
+ * the steady formula applies directly. Undefined before the start and where no point of the rectangle needs it.
  */
-export function emitterLattice(
+export function emitterTable(
   e: EmitterProducer,
   position: Readonly<{ x: number; y: number }>,
   sinceStart: number,
   extent: Readonly<{ left: number; top: number; right: number; bottom: number }>,
   timing = emitterTiming(e),
-): Lattice | undefined {
-  const h = openSpaceSpeed / timing.topFrequency / e.detail,
-    margin = 3 * h,
-    outer = openSpaceSpeed * sinceStart + margin;
+): EmitterTable | undefined {
   if (sinceStart <= 0) {
     return undefined;
   }
-  const left = Math.max(extent.left, position.x - outer),
-    right = Math.min(extent.right, position.x + outer),
-    top = Math.max(extent.top, position.y - outer),
-    bottom = Math.min(extent.bottom, position.y + outer);
-  if (left > right || top > bottom) {
+  const h = openSpaceSpeed / timing.topFrequency / e.detail,
+    dx = [extent.left - position.x, extent.right - position.x],
+    dy = [extent.top - position.y, extent.bottom - position.y],
+    nearest = Math.hypot(Math.max(0, dx[0], -dx[1]), Math.max(0, dy[0], -dy[1])),
+    farthest = Math.hypot(Math.max(-dx[0], dx[1]), Math.max(-dy[0], dy[1])),
+    inner = Math.max(
+      nearest,
+      emitterTableNear * h,
+      e.waveform.kind === 'steady' ? openSpaceSpeed * (sinceStart - timing.window) : 0,
+    ),
+    outer = Math.min(farthest, openSpaceSpeed * sinceStart);
+  if (inner > outer) {
     return undefined;
   }
-  if (e.waveform.kind === 'steady') {
-    const far = Math.hypot(
-      Math.max(Math.abs(left - position.x), Math.abs(right - position.x)),
-      Math.max(Math.abs(top - position.y), Math.abs(bottom - position.y)),
-    );
-    if (far < openSpaceSpeed * (sinceStart - timing.window) - margin) {
-      return undefined;
+  const first = Math.max(0, Math.floor(inner / h) - 1);
+  return { first, count: Math.ceil(outer / h) + 3 - first, h };
+}
+
+/** One recorded pose of a moving emitter: world position `age` scene seconds before now. */
+export type EmitterSample = Readonly<{ age: number; x: number; y: number }>;
+/** Where a view point's wave left the emitter: its age, position and velocity then (at or above c0, zero). */
+export type EmitterRetardedPoint = Readonly<{ age: number; x: number; y: number; vx: number; vy: number }>;
+
+/**
+ * The emitter's retarded point for a view point on its recorded path: `samples` newest first, strictly increasing age,
+ * the first at age 0, the path linear between them. Binary search for the bracketing pair, then the segment's exact
+ * root of c0·age = |x − p(age)|. Beyond the oldest sample the emitter is held still there. fp_emitter
+ * (runtime/field-wgsl.ts) mirrors this.
+ */
+export function emitterRetarded(
+  samples: readonly EmitterSample[],
+  x: number,
+  y: number,
+): EmitterRetardedPoint {
+  const c2 = openSpaceSpeed * openSpaceSpeed,
+    gap = (i: number) => openSpaceSpeed * samples[i].age - Math.hypot(x - samples[i].x, y - samples[i].y),
+    last = samples[samples.length - 1];
+  if (gap(samples.length - 1) < 0) {
+    return { age: Math.hypot(x - last.x, y - last.y) / openSpaceSpeed, x: last.x, y: last.y, vx: 0, vy: 0 };
+  }
+  let lo = 0,
+    hi = samples.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (gap(mid) < 0) {
+      lo = mid;
+    } else {
+      hi = mid;
     }
   }
-  const i0 = Math.floor(left / h) - 2,
-    j0 = Math.floor(top / h) - 2;
-  return { i0, j0, nx: Math.ceil(right / h) + 3 - i0, ny: Math.ceil(bottom / h) + 3 - j0, h };
+  const b = samples[lo],
+    span = samples[hi].age - b.age,
+    wx = (samples[hi].x - b.x) / span,
+    wy = (samples[hi].y - b.y) / span,
+    dx = x - b.x,
+    dy = y - b.y,
+    a = c2 - wx * wx - wy * wy,
+    half = c2 * b.age + dx * wx + dy * wy,
+    c = c2 * b.age * b.age - dx * dx - dy * dy,
+    // The segment bracketed a root, so a real one lies in [0, span]; the clamp holds a supersonic segment to it.
+    s = Math.min(span, Math.max(0, -c / Math.max(1e-12, half + Math.sqrt(Math.max(0, half * half - a * c))))),
+    supersonic = wx * wx + wy * wy >= c2;
+  return {
+    age: b.age + s,
+    x: b.x + wx * s,
+    y: b.y + wy * s,
+    vx: supersonic ? 0 : -wx,
+    vy: supersonic ? 0 : -wy,
+  };
+}
+
+/**
+ * A moving emitter's exact view at a world point, `sinceStart` scene seconds into its signal: the field of a still
+ * emitter at the mapped distance R' = (R − d·v/c0)/(1 − M²) and time τ + R'/c0, over √(1 − M²). R is measured from the
+ * retarded position, v its velocity: exact for uniform motion, for every waveform. fields/emitter.wgsl's
+ * emitter_doppler mirrors this.
+ */
+export function emitterDopplerField(
+  e: EmitterProducer,
+  samples: readonly EmitterSample[],
+  x: number,
+  y: number,
+  sinceStart: number,
+  detail = e.detail,
+  timing = emitterTiming(e),
+): Complex {
+  const q = emitterRetarded(samples, x, y),
+    dx = x - q.x,
+    dy = y - q.y,
+    m2 = (q.vx * q.vx + q.vy * q.vy) / (openSpaceSpeed * openSpaceSpeed),
+    mapped = (Math.hypot(dx, dy) - (dx * q.vx + dy * q.vy) / openSpaceSpeed) / (1 - m2),
+    [re, im] = emitterField(e, mapped, sinceStart - q.age + mapped / openSpaceSpeed, detail, timing),
+    gain = 1 / Math.sqrt(1 - m2);
+  return [re * gain, im * gain];
 }

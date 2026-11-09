@@ -53,7 +53,7 @@ function document(
   extras: readonly FieldObjectDefinition[] = [],
 ): FieldDocument {
   return {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('$document', [painted('$painted'), group('$living', [scalarRoot, ...extras])]),
   };

@@ -7,6 +7,7 @@ import {
   type FieldView,
   type LookSettings,
 } from '../looks';
+import { pivotsAtZero } from '../model/field-output';
 import { fieldPalettes } from '../palettes';
 import { Bounds, button, check, group, grouped, Numeric, option, select } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
@@ -25,6 +26,10 @@ export function LookPanel(props: FieldLookPanelProps) {
   const { onIntent: emit, shadingAvailability } = props;
   const m = panelModel(props);
   const { look, view, busy, scalarDisabled, changeLook } = m;
+  // Outputs that pivot at zero are marked only by a diverging palette (fx-cykp9). Twilight's ends meet.
+  const zeroUncoloured =
+    pivotsAtZero(view.output) &&
+    fieldPalettes.find((palette) => palette.id === look.palette)?.kind !== 'diverging';
   const selectedShadingReason = shadingAvailability(look.shading, view.output);
   return (
     <section class='main-controls mc-panel' aria-label='Look settings' key={`look:${m.draftContext}`}>
@@ -50,12 +55,6 @@ export function LookPanel(props: FieldLookPanelProps) {
           [option('validity', 'Color only'), option('magnitude', 'Color × magnitude')],
           scalarDisabled,
         ),
-        check(
-          'Fade unresolved',
-          look.fadeUnresolved !== false,
-          (fadeUnresolved) => changeLook({ fadeUnresolved }),
-          scalarDisabled,
-        ),
       )}
       {group(
         'Palette',
@@ -66,6 +65,12 @@ export function LookPanel(props: FieldLookPanelProps) {
           (palette) => changeLook({ palette }),
           grouped(fieldPalettes.map((palette) => ({ ...palette, group: palette.kind }))),
           scalarDisabled,
+        ),
+        zeroUncoloured && (
+          <p role='status'>
+            Zero has no colour of its own on this palette.{' '}
+            {button('Use Berlin', () => changeLook({ palette: 'berlin' }), scalarDisabled)}
+          </p>
         ),
         select(
           'Color mixing',

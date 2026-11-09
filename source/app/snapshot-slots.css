@@ -1,0 +1,53 @@
+.main-explorer .snapshot-strip {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.main-explorer .snapshot-slot {
+  position: relative;
+  width: 3.4rem;
+  height: 2.2rem;
+  overflow: hidden;
+  border: 1px solid rgb(148 163 184 / 24%);
+  border-radius: 0.4rem;
+  background: rgb(12 18 32 / 92%);
+}
+
+.main-explorer .snapshot-slot[data-peeking] {
+  border-color: #f8bc70;
+}
+
+.main-explorer .snapshot-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.main-explorer .snapshot-slot span {
+  position: absolute;
+  left: 0.25rem;
+  bottom: 0.1rem;
+  color: #e0e6ee;
+  font:
+    600 0.7rem ui-monospace,
+    monospace;
+  text-shadow: 0 0 3px #000;
+}
+
+/* The peek fills the canvas's cell, whose raster has the still's aspect. */
+.main-explorer .explorer-view-cell {
+  position: relative;
+}
+
+.main-explorer .snapshot-peek {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  opacity: 0.5;
+  pointer-events: none;
+}

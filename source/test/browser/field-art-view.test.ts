@@ -88,7 +88,7 @@ async function setup(
     producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
   };
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('document', [painted, group('living', [group('aggregate', sources, true)], false)], false),
   };
@@ -655,7 +655,7 @@ async function setupPainted(values: readonly number[]) {
         : null,
     }) as FieldGroupDefinition;
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group(
       'document',

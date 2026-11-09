@@ -20,7 +20,7 @@ import {
   fieldEditTargets,
   type FieldEditOperation,
 } from '../model/field-edits.ts';
-import type { ScalarProducer } from '../model/scalar-document.ts';
+import { livingLimits, type ScalarProducer } from '../model/scalar-document.ts';
 import type { SpatialObjectBase } from '../model/spatial-document.ts';
 
 const still: CompositionMotion = { mode: 'still' };
@@ -97,7 +97,7 @@ function fixture(paintValues: readonly number[] = [0, 1, 2, 3]): FieldDocument {
     memberMotion: still,
     aggregate: null,
   };
-  const document = { format: 'field-explorer', version: 2, root } as const;
+  const document = { format: 'nablab', version: 2, root } as const;
   validateFieldDocument(document, { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' });
   return document;
 }
@@ -480,6 +480,89 @@ test('rename target extraction grants only the explicitly addressed node and pre
   const admitted = validateFieldDocument(result.document, refs);
   expect([...admitted.keys()]).toEqual([...validateFieldDocument(full, refs).keys()]);
   expect([...admitted.values()].filter((node) => node.kind !== 'group').length).toBe(33);
+});
+
+test('the edit path and the document validator refuse Living at the same field-object count', () => {
+  const document = fixture(),
+    living = document.root.children[1];
+  if (living.kind !== 'group') {
+    throw new Error('Expected Living group');
+  }
+  const leaf = (id: string): FieldObjectDefinition => ({
+    ...base(id),
+    kind: 'vector-field',
+    producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 0 },
+  });
+  const existing = living.children.flatMap((child) => (child.kind === 'group' ? child.children : [child]));
+  const fill = Array.from({ length: livingLimits.fieldObjects - existing.length }, (_, i) =>
+    leaf(`fill-${i}`),
+  );
+  const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
+  const withLeaves = (extra: FieldObjectDefinition[]): FieldDocument => ({
+    ...document,
+    root: {
+      ...document.root,
+      children: [document.root.children[0], { ...living, children: [...living.children, ...extra] }],
+    },
+  });
+  const atLimit = withLeaves(fill);
+  expect(() => validateFieldDocument(atLimit, refs)).not.toThrow();
+  const insert = (id: string): FieldEditOperation => ({
+    kind: 'insert-object',
+    parent: 'living-branch',
+    index: 0,
+    object: leaf(id),
+  });
+  expect(() =>
+    applyFieldEdits(
+      document,
+      fill.map((_, i) => insert(`ins-${i}`)),
+    ),
+  ).not.toThrow();
+  const message = `Living exceeds ${livingLimits.fieldObjects} field objects`;
+  expect(() => validateFieldDocument(withLeaves([...fill, leaf('over')]), refs)).toThrow(message);
+  expect(() =>
+    applyFieldEdits(
+      document,
+      [...fill, leaf('over')].map((_, i) => insert(`ins-${i}`)),
+    ),
+  ).toThrow(message);
+});
+
+test('the edit path and the document validator agree at the Living painted-data boundary', () => {
+  const document = fixture(),
+    living = document.root.children[1];
+  if (living.kind !== 'group') {
+    throw new Error('Expected Living group');
+  }
+  const paintedField = (id: string, samples: number): FieldObjectDefinition => ({
+    ...base(id),
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'painted', samples, values: Array<number>(samples ** 2).fill(0) },
+  });
+  const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
+  const withLiving = (extra: FieldObjectDefinition[]): FieldDocument => ({
+    ...document,
+    root: {
+      ...document.root,
+      children: [document.root.children[0], { ...living, children: [...living.children, ...extra] }],
+    },
+  });
+  const insert = (object: FieldObjectDefinition): FieldEditOperation => ({
+    kind: 'insert-object',
+    parent: 'living-branch',
+    index: 0,
+    object,
+  });
+  const large = paintedField('large', 1025);
+  expect(livingLimits.paintedValues).toBe(1025 ** 2);
+  expect(() => validateFieldDocument(withLiving([large]), refs)).not.toThrow();
+  expect(() => applyFieldEdits(document, [insert(large)])).not.toThrow();
+  const over = [large, paintedField('over', 2)];
+  expect(() => validateFieldDocument(withLiving(over), refs)).toThrow(/Painted data exceeds/);
+  expect(() => applyFieldEdits(document, over.map(insert))).toThrow(/Painted data exceeds/);
 });
 
 test('invalid rename rejects the whole batch without changing accepted authored data', () => {

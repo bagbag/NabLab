@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
+import { withFollowedOutputs } from '../../app/output-choices';
 import type { OrbitalProducer, OrbitalTerm } from '../../model/complex-field';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
+import { applyFieldEdits, combineAmplitudeGroupOperations } from '../../model/field-edits';
 import { fieldRefKey } from '../../model/field-output';
 import type { FieldSession } from '../../runtime/field-session';
 import { TrackedSession, observeSamples } from '../fixtures/observe';
@@ -159,4 +161,90 @@ test('a 1s + 2s superposition density beats at the energy gap, scaled by the mod
   });
   expect(Math.abs(samples[8] - samples[0])).toBeLessThan(2e-3 * peak);
   expect(Math.abs(samples[4] - (a - b) ** 2)).toBeLessThan(2e-3 * peak);
+});
+
+const firstComplex = (node: FieldObjectDefinition): FieldObjectDefinition | undefined =>
+  node.kind === 'complex-field'
+    ? node
+    : node.kind === 'group'
+      ? node.children.map(firstComplex).find((child) => child)
+      : undefined;
+
+test('Combine: summing amplitudes minus summing densities is the interference term 2 Re(psi1 psi2*)', async () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const session = new TrackedSession(canvas);
+  sessions.push(session);
+  await session.ready;
+  // Two 1s orbitals 0.8 bohr apart on the axis-aligned slice (1 local unit = 4 bohr, frame size 1).
+  const scale = 4,
+    centers = [0.4, 0.6] as const;
+  const producer: OrbitalProducer = {
+    kind: 'orbital',
+    terms: [{ n: 1, l: 0, m: 0, coefficient: [1, 0] }],
+    slice: { originBohr: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], bohrPerLocalUnit: scale },
+    orientation: [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+    modelTimeRate: 1,
+  };
+  const orbitalAt = (cx: number, id: string): FieldObjectDefinition => {
+    const found = firstComplex(recipe.document.root);
+    return {
+      ...found!,
+      id,
+      name: id,
+      producer,
+      frame: { ...found!.frame, x: cx, y: 0.5, size: 1 },
+    } as FieldObjectDefinition;
+  };
+  const members = [orbitalAt(centers[0], 'orb-a'), orbitalAt(centers[1], 'orb-b')];
+  const withMembers = (node: FieldObjectDefinition): FieldObjectDefinition =>
+    node.kind !== 'group'
+      ? node
+      : node.id === 'orbital-superposition'
+        ? { ...node, children: members }
+        : { ...node, children: node.children.map(withMembers) };
+  const document2 = { ...recipe.document, root: withMembers(recipe.document.root) as FieldDocument['root'] };
+  const start = { ...recipe.workspace, selection: [] };
+  const first = await session.replace(document2, start, false);
+  const lattice = first.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output))!
+    .descriptor.lattice;
+  const points: (readonly [number, number])[] = [
+    [0.5, 0.5],
+    [0.45, 0.62],
+    [0.7, 0.4],
+  ];
+  const amplitudes = (await observeSamples(session, output, lattice.id, points)).samples.map(
+    (sample) => sample.components[0] ** 2 + sample.components[1] ** 2,
+  );
+
+  const operations = combineAmplitudeGroupOperations(
+      document2,
+      'orbital-superposition',
+      'incoherent-density',
+    ),
+    switched = applyFieldEdits(document2, operations);
+  const densityOutput = { object: 'orbital-superposition', kind: 'scalar', output: 'density' } as const;
+  const workspace = withFollowedOutputs(start, switched.document);
+  const edited = await session.edit(operations, false, workspace);
+  const densityLattice = edited.outputs.find(
+    (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(densityOutput),
+  )!.descriptor.lattice;
+  const densities = (await observeSamples(session, densityOutput, densityLattice.id, points)).samples.map(
+    (sample) => sample.components[0],
+  );
+
+  points.forEach(([u, v], i) => {
+    const relative = (cx: number): OrbitalPoint => [scale * (u - cx), scale * (0.5 - v), 0];
+    const [ar, ai] = orbitalReference(relative(centers[0]), [1, 0, 0]),
+      [br, bi] = orbitalReference(relative(centers[1]), [1, 0, 0]);
+    const interference = 2 * (ar * br + ai * bi),
+      incoherent = ar * ar + ai * ai + br * br + bi * bi;
+    expect(Math.abs(densities[i] - incoherent)).toBeLessThan(2e-3 * incoherent);
+    expect(Math.abs(amplitudes[i] - densities[i] - interference)).toBeLessThan(2e-3 * incoherent);
+  });
+  expect(Math.abs(amplitudes[0] - densities[0])).toBeGreaterThan(0.1 * densities[0]);
 });

@@ -5,7 +5,7 @@ import {
   validateCompositionFrame,
   type CompositionFrame,
 } from '../composition';
-import type { CombineMethod } from '../field';
+import { shapeCombineMethods, type CombineMethod } from '../field';
 import arithmeticWgsl from '../fields/field-program.wgsl?raw';
 import {
   nativeInfluenceIds,
@@ -21,6 +21,17 @@ import vectorWgsl from '../fields/vector-field.wgsl?raw';
 import { complexComputeWgsl } from './complex-compute';
 import { emitterClocks, packComplexProducer, wrapAtomicTime, wrapWaveTime } from './complex-plan';
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, fieldProgramSampleWgsl } from './field-gpu-layout';
+import {
+  addsTwins,
+  directFold,
+  mirrorImageCapacity,
+  mirrorImageWords,
+  mirrorUse,
+  mirrorWgsl,
+  partialFold,
+  twinLines,
+  type MirrorLeaf,
+} from './field-mirror-wgsl';
 import {
   type FieldScalarDiagnosticMembership,
   type FieldWavePhaseDiagnosticMembership,
@@ -255,28 +266,33 @@ function packInstruction(
       words.float(sceneTime);
       words.append(packed.records);
       if (descriptor.kind === 'complex-emitter') {
-        // fp_emitter's lattice: word offset, nodes, first node index and spacing; no nodes means none.
-        const lattice = descriptor.lattice;
-        words.uint(lattice?.wordOffset ?? 0);
-        words.uint(lattice?.nx ?? 0);
-        words.uint(lattice?.ny ?? 0);
-        words.uint((lattice?.i0 ?? 0) >>> 0);
-        words.uint((lattice?.j0 ?? 0) >>> 0);
-        words.float(lattice?.h ?? 1);
+        // fp_emitter's distance table: word offset, first node, nodes and spacing; no nodes means none.
+        const table = descriptor.table;
+        words.uint(table?.wordOffset ?? 0);
+        words.uint(table?.first ?? 0);
+        words.uint(table?.count ?? 0);
+        words.float(table?.h ?? 1);
+        // The recorded path of a moving emitter: word offset and poses in `gridOutputs`; no poses means still.
+        words.uint(descriptor.history?.wordOffset ?? 0);
+        words.uint(descriptor.history?.samples.length ? descriptor.history.samples.length / 3 : 0);
       }
       break;
     }
     case 'scalar-reducer':
       if (
         descriptor.kind !== 'scalar-reducer' ||
-        (instruction.profile !== undefined) !== (descriptor.blendWidth !== undefined)
+        (instruction.profile !== undefined) !== (descriptor.blendWidth !== undefined) ||
+        (instruction.method === 'saturate') !== (descriptor.level !== undefined)
       ) {
         throw Error('Scalar reducer payload kind mismatch');
       }
       words.float(descriptor.gain);
       words.float(descriptor.offset);
+      // The method's one parameter word: a blend width or the saturation level.
       if (descriptor.blendWidth !== undefined) {
         words.float(descriptor.blendWidth);
+      } else if (descriptor.level !== undefined) {
+        words.float(descriptor.level);
       }
       break;
     case 'grid-sample': {
@@ -293,8 +309,21 @@ function packInstruction(
       }
       words.float(descriptor.maskLevel);
       words.uint(descriptor.components);
+      // A vector output is published in the grid's own frame and turned into the world's; others stay as published.
+      const forward =
+        instruction.selection?.kind === 'vector'
+          ? compositionTransformVector(descriptor.frame, 1, 0)
+          : { x: 1, y: 0 };
+      words.float(forward.x);
+      words.float(forward.y);
       break;
     }
+    case 'velocity-reading':
+      if (descriptor.kind !== 'velocity-reading') {
+        throw Error('Velocity reading payload kind mismatch');
+      }
+      words.float(instruction.h);
+      break;
     case 'coherent-amplitude-reducer':
     case 'incoherent-density-reducer':
     case 'typed-zero':
@@ -319,6 +348,9 @@ function operandExpression(operand: OrderedOperand, phaseWord: number): string {
     return `fp_signed(${value},fp_f(${phaseWord}u))`;
   }
   if (selection.kind === 'scalar' && selection.output === 'velocity') {
+    if (selection.projection !== 'magnitude') {
+      throw Error("A group takes a Flow's speed, not its divergence or curl");
+    }
     return `fp_magnitude(${value})`;
   }
   return value;
@@ -329,9 +361,16 @@ function reduction(
   index: number,
   phases: readonly number[],
   base: number,
+  /** The operand's partial over its mirror images (field-mirror-wgsl.ts), where it has twins. */
+  partial?: (operand: number) => Readonly<{ lines: readonly string[]; name: string }> | undefined,
 ): string[] {
-  const operands = instruction.operands.map((operand, i) => operandExpression(operand, phases[i]));
-  const lines = operands.map((value, i) => `let o${index}_${i}=${value};`),
+  const twins: string[] = [];
+  const operands = instruction.operands.map((operand, i) => {
+    const mirrored = partial?.(i);
+    twins.push(...(mirrored?.lines ?? []));
+    return mirrored?.name ?? operandExpression(operand, phases[i]);
+  });
+  const lines = [...twins, ...operands.map((value, i) => `let o${index}_${i}=${value};`)],
     names = operands.map((_, i) => `o${index}_${i}`);
   const name = `v${index}`;
   if (instruction.kind !== 'scalar-reducer') {
@@ -345,10 +384,10 @@ function reduction(
   }
   const method = instruction.method;
   const profile = instruction.profile;
-  if (profile !== undefined) {
-    // Shape methods fold left in child order through the shared kernel, as createCombiner does.
-    const join = (kernel: 'sf_smin' | 'sf_smax', a: string, b: string, negateB = false) =>
-      `FpValue(vec2<f32>(${kernel}(${a}.components.x,${negateB ? '-' : ''}${b}.components.x,fp_f(${base + 2}u),${blendProfiles.indexOf(profile)}u),0.0),${a}.valid&${b}.valid,max(${a}.margin,${b}.margin))`;
+  // The shared smooth kernel, folded left in child order as createCombiner does; the width is parameter word base+2.
+  const join = (kernel: 'sf_smin' | 'sf_smax', a: string, b: string, negateB = false) =>
+    `FpValue(vec2<f32>(${kernel}(${a}.components.x,${negateB ? '-' : ''}${b}.components.x,fp_f(${base + 2}u),${blendProfiles.indexOf(profile!)}u),0.0),${a}.valid&${b}.valid,max(${a}.margin,${b}.margin))`;
+  if ((shapeCombineMethods as readonly CombineMethod[]).includes(method)) {
     // Empty: the parent dropped it, so only a view of the group itself reads this.
     lines.push(`var ${name}=${names.length ? names[0] : 'fp_unavailable()'};`);
     if (method === 'cut' && names.length > 1) {
@@ -375,13 +414,17 @@ function reduction(
       ? 'fp_scalar(0.0)'
       : method === 'product'
         ? 'fp_scalar(1.0)'
-        : method === 'min' || method === 'max'
+        : method === 'min' || method === 'max' || method === 'strongest'
           ? names[0]
           : 'fp_scalar(0.0)';
     lines.push(`var ${name}=${initial};`);
-    for (const operand of names) {
+    // A blended Max/Min folds the later children into the first; the kernel is not idempotent on a pair of equals.
+    for (const operand of profile !== undefined && (method === 'max' || method === 'min')
+      ? names.slice(1)
+      : names) {
       switch (method) {
         case 'sum':
+        case 'saturate':
           lines.push(`${name}=fp_add(${name},${operand});`);
           break;
         case 'mean':
@@ -395,13 +438,28 @@ function reduction(
             `${name}=fp_magnitude(FpValue(vec2<f32>(${name}.components.x,${operand}.components.x),${name}.valid&${operand}.valid,max(${name}.margin,${operand}.margin)));`,
           );
           break;
+        case 'strongest':
+          // The larger magnitude keeps its sign; a tie keeps the earlier child.
+          lines.push(
+            `${name}=FpValue(vec2<f32>(select(${name}.components.x,${operand}.components.x,abs(${operand}.components.x)>abs(${name}.components.x)),0.0),${name}.valid&${operand}.valid,max(${name}.margin,${operand}.margin));`,
+          );
+          break;
         case 'min':
         case 'max':
           lines.push(
-            `${name}=FpValue(vec2<f32>(${method}(${name}.components.x,${operand}.components.x),0.0),${name}.valid&${operand}.valid,max(${name}.margin,${operand}.margin));`,
+            profile === undefined
+              ? `${name}=FpValue(vec2<f32>(${method}(${name}.components.x,${operand}.components.x),0.0),${name}.valid&${operand}.valid,max(${name}.margin,${operand}.margin));`
+              : `${name}=${join(method === 'max' ? 'sf_smax' : 'sf_smin', name, operand)};`,
           );
           break;
       }
+    }
+    if (method === 'saturate') {
+      // The clamp keeps tanh finite where a backend computes it through exp.
+      const k = `fp_f(${base + 2}u)`;
+      lines.push(
+        `${name}=FpValue(vec2<f32>(${k}*tanh(clamp(${name}.components.x/${k},-15.0,15.0)),0.0),${name}.valid,${name}.margin);`,
+      );
     }
   }
   lines.push(`${name}=fp_modify(${name},fp_f(${base}u),fp_f(${base + 1}u));`);
@@ -440,9 +498,79 @@ export function nativeWaveSwing(
   return undefined;
 }
 
+/** Where the image table sits and which leaves are read on their own (an entry's value) rather than via a reducer. */
+type MirrorEmission = Readonly<{ table: number; forced: ReadonlySet<number> }>;
+
+/** A leaf's lines at point expression `at`, declaring `name` (its value) and, for framed leaves, `p` (its local position). */
+function leafLines(
+  leaf: MirrorLeaf,
+  i: number,
+  b: number,
+  at: string,
+  name: string,
+  p: string,
+  inputBases: ReadonlyMap<number, number>,
+  fadeWaves: boolean,
+  tableReads: boolean,
+): string[] {
+  switch (leaf.kind) {
+    case 'native-scalar': {
+      const clock = nativeWrappedClockInfluenceIds.some((id) => id === leaf.formula) ? b + 4 : b + 3;
+      // The leaf is gain*(raw+offset), so removing gain times the faded swing leaves its local mean; a
+      // resolved swing subtracts exactly zero.
+      const wave = fadeWaves ? nativeWaveSwing(leaf.formula, b, `${p}.components`) : undefined,
+        fade = wave
+          ? ` ${name}.components.x-=(1.0-art_resolved(${wave.turn}))*fp_f(${b}u)*${wave.swing};`
+          : '';
+      return [
+        `let ${p}=fp_affine(${at},${b + 5}u);`,
+        `var ${name}=${p};`,
+        `if(${p}.valid!=0u) { ${name}=fp_modify(fp_scalar(ni_${leaf.formula}(${p}.components,fp_f(${clock}u),fp_f(${b + 2}u))),fp_f(${b}u),fp_f(${b + 1}u));${fade} }`,
+      ];
+    }
+    case 'shape': {
+      const local = `${p}.components`,
+        half = `vec2<f32>(fp_f(${b + 2}u),1.0)`,
+        distance =
+          leaf.shape === 'circle'
+            ? `sf_circle(${local})`
+            : leaf.shape === 'box'
+              ? `sf_box(${local},${half})`
+              : `sf_capsule(${local},${half})`;
+      // Local distance times the frame size: exact under move, rotate and uniform scale.
+      return [
+        `let ${p}=fp_affine(${at},${b + 4}u);`,
+        `var ${name}=${p};`,
+        `if(${p}.valid!=0u) { ${name}=fp_modify(fp_scalar(fp_f(${b + 3}u)*${distance}),fp_f(${b}u),fp_f(${b + 1}u)); }`,
+      ];
+    }
+    case 'resident-input': {
+      const input = inputBases.get(i);
+      if (input === undefined) {
+        throw Error('Required resident input binding is missing');
+      }
+      return [`let ${name}=fp_modify(fp_painted(${at},${input}u),fp_f(${b}u),fp_f(${b + 1}u));`];
+    }
+    case 'vector':
+      return [
+        `let ${p}=fp_affine(${at},${b + 4}u);`,
+        `var ${name}=${p};`,
+        `if(${p}.valid!=0u) { ${name}=fp_complexProduct(fp_pair(vec2<f32>(fp_f(${b + 10}u),fp_f(${b + 11}u))),fp_pair(fv_velocity(${p}.components,fp_u(${b}u),fp_f(${b + 2}u),fp_f(${b + 3}u),fp_u(${b + 1}u)))); }`,
+      ];
+    case 'complex':
+      return [
+        leaf.family === 'emitter' && tableReads
+          ? `let ${name}=fp_emitter(${at},${b}u);`
+          : `let ${name}=fp_complex(${at},${b}u);`,
+      ];
+  }
+}
+
 /**
  * `fadeWaves`: each oscillating leaf keeps only the swing one art sample resolves (art_resolved, field-art.wgsl).
- * `latticeReads`: emitters read their Detail lattice from `gridOutputs` where they have one.
+ * `tableReads`: emitters read their distance table from `gridOutputs` where they have one.
+ * `mirror`: leaves also act through their images. A leaf read on its own is the sum of its twins; a leaf a reducer
+ * joins with twins appears only in that reducer's operand partial, unless it is `forced`.
  */
 function emitInstructions(
   instructions: readonly FieldProgramInstruction[],
@@ -451,9 +579,13 @@ function emitInstructions(
   phases: readonly (readonly number[])[],
   inputBases: ReadonlyMap<number, number>,
   fadeWaves = false,
-  latticeReads = true,
+  tableReads = true,
+  mirror?: MirrorEmission,
 ): string[] {
   const lines: string[] = [];
+  const use = mirror && mirrorUse(instructions, needed);
+  const leafAt = (leaf: MirrorLeaf, i: number, at: string, name: string, p: string) =>
+    leafLines(leaf, i, bases[i], at, name, p, inputBases, fadeWaves, tableReads);
   instructions.forEach((instruction, i) => {
     if (!needed.has(i)) {
       return;
@@ -467,74 +599,119 @@ function emitInstructions(
           `let ${name}=${instruction.output.units === 'world' ? 'fp_unavailable()' : 'fp_pair(vec2<f32>(0.0))'};`,
         );
         break;
-      case 'native-scalar': {
-        const clock = nativeWrappedClockInfluenceIds.some((id) => id === instruction.formula) ? b + 4 : b + 3;
-        // The leaf is gain*(raw+offset), so removing gain times the faded swing leaves its local mean; a
-        // resolved swing subtracts exactly zero.
-        const wave = fadeWaves ? nativeWaveSwing(instruction.formula, b, `p${i}.components`) : undefined,
-          fade = wave
-            ? ` ${name}.components.x-=(1.0-art_resolved(${wave.turn}))*fp_f(${b}u)*${wave.swing};`
-            : '';
-        lines.push(
-          `let p${i}=fp_affine(world,${b + 5}u);`,
-          `var ${name}=p${i};`,
-          `if(p${i}.valid!=0u) { ${name}=fp_modify(fp_scalar(ni_${instruction.formula}(p${i}.components,fp_f(${clock}u),fp_f(${b + 2}u))),fp_f(${b}u),fp_f(${b + 1}u));${fade} }`,
-        );
-        break;
-      }
-      case 'shape': {
-        const p = `p${i}.components`,
-          half = `vec2<f32>(fp_f(${b + 2}u),1.0)`,
-          local =
-            instruction.shape === 'circle'
-              ? `sf_circle(${p})`
-              : instruction.shape === 'box'
-                ? `sf_box(${p},${half})`
-                : `sf_capsule(${p},${half})`;
-        // Local distance times the frame size: exact under move, rotate and uniform scale.
-        lines.push(
-          `let p${i}=fp_affine(world,${b + 4}u);`,
-          `var ${name}=p${i};`,
-          `if(p${i}.valid!=0u) { ${name}=fp_modify(fp_scalar(fp_f(${b + 3}u)*${local}),fp_f(${b}u),fp_f(${b + 1}u)); }`,
-        );
-        break;
-      }
-      case 'resident-input': {
-        const input = inputBases.get(i);
-        if (input === undefined) {
-          throw Error('Required resident input binding is missing');
-        }
-        lines.push(`let ${name}=fp_modify(fp_painted(world,${input}u),fp_f(${b}u),fp_f(${b + 1}u));`);
-        break;
-      }
+      case 'native-scalar':
+      case 'shape':
+      case 'resident-input':
       case 'vector':
-        lines.push(
-          `let p${i}=fp_affine(world,${b + 4}u);`,
-          `var ${name}=p${i};`,
-          `if(p${i}.valid!=0u) { ${name}=fp_complexProduct(fp_pair(vec2<f32>(fp_f(${b + 10}u),fp_f(${b + 11}u))),fp_pair(fv_velocity(p${i}.components,fp_u(${b}u),fp_f(${b + 2}u),fp_f(${b + 3}u),fp_u(${b + 1}u)))); }`,
-        );
-        break;
       case 'complex':
-        lines.push(
-          instruction.family === 'emitter' && latticeReads
-            ? `let ${name}=fp_emitter(world,${b}u);`
-            : `let ${name}=fp_complex(world,${b}u);`,
-        );
+        if (!mirror || use!.alone.has(i)) {
+          lines.push(...leafAt(instruction, i, 'world', name, `p${i}`));
+        } else if (!use!.twinned.has(i) || mirror.forced.has(i)) {
+          lines.push(
+            ...twinLines(
+              instruction,
+              mirror.table,
+              name,
+              (a, c) => directFold(instruction, a, c),
+              (at, value, position) => leafAt(instruction, i, at, value, position),
+            ),
+          );
+          if (instruction.kind === 'native-scalar') {
+            // The display slot's position is the leaf's own, not a twin's.
+            lines.push(`let p${i}=fp_affine(world,${b + 5}u);`);
+          }
+        }
         break;
       case 'grid-sample': {
         // The mask applies after reconstruction: margin = input − level, positive inside a wall.
-        const mask = instruction.operands[0];
+        const mask = instruction.operands[0],
+          turn =
+            instruction.selection?.kind === 'vector'
+              ? ` ${name}.components=fp_complexProduct(fp_pair(vec2<f32>(fp_f(${b + 12}u),fp_f(${b + 13}u))),fp_pair(${name}.components)).components;`
+              : '';
         lines.push(
           mask
-            ? `var ${name}=fp_grid(world,${b}u); if(v${mask.instruction}.valid!=0u) { ${name}=fp_masked(${name},v${mask.instruction}.components.x-fp_f(${b + 10}u)); }`
-            : `let ${name}=fp_grid(world,${b}u);`,
+            ? `var ${name}=fp_grid(world,${b}u);${turn} if(v${mask.instruction}.valid!=0u) { ${name}=fp_masked(${name},v${mask.instruction}.components.x-fp_f(${b + 10}u)); }`
+            : `var ${name}=fp_grid(world,${b}u);${turn}`,
+        );
+        break;
+      }
+      case 'velocity-reading': {
+        // The Flow at ±h along each axis, mirrored like the Flow's own view. Divergence is vx,x + vy,y; curl is
+        // counterclockwise as drawn (world y is down): vx,y - vy,x.
+        const operand = instructions[instruction.operands[0].instruction],
+          at = instruction.operands[0].instruction,
+          h = `fp_f(${b}u)`,
+          offsets = [
+            `vec2<f32>(${h},0.0)`,
+            `vec2<f32>(-${h},0.0)`,
+            `vec2<f32>(0.0,${h})`,
+            `vec2<f32>(0.0,-${h})`,
+          ];
+        if (operand.kind !== 'vector') {
+          lines.push(`let ${name}=fp_scalar(0.0);`);
+          break;
+        }
+        offsets.forEach((offset, k) => {
+          lines.push(`var s${i}_${k}=fp_unavailable();`, `{ let world=world+${offset};`);
+          lines.push(
+            ...(mirror
+              ? twinLines(
+                  operand,
+                  mirror.table,
+                  `m${i}`,
+                  (a, c) => directFold(operand, a, c),
+                  (point, value, position) => leafAt(operand, at, point, value, position),
+                )
+              : leafAt(operand, at, 'world', `m${i}`, `mp${i}`)),
+            `s${i}_${k}=m${i}; }`,
+          );
+        });
+        const [px, nx, py, ny] = [0, 1, 2, 3].map((k) => `s${i}_${k}.components`);
+        const derivative =
+          instruction.selection.projection === 'divergence'
+            ? `((${px}.x-${nx}.x)+(${py}.y-${ny}.y))`
+            : `((${py}.x-${ny}.x)-(${px}.y-${nx}.y))`;
+        lines.push(
+          `var ${name}=fp_unavailable();`,
+          `if((s${i}_0.valid&s${i}_1.valid&s${i}_2.valid&s${i}_3.valid)!=0u) { ${name}=fp_scalar(${derivative}/(2.0*${h})); }`,
         );
         break;
       }
       case 'scalar-reducer':
       case 'coherent-amplitude-reducer':
       case 'incoherent-density-reducer':
-        lines.push(...reduction(instruction, i, phases[i], b));
+        lines.push(
+          ...reduction(
+            instruction,
+            i,
+            phases[i],
+            b,
+            mirror &&
+              ((operand) => {
+                const index = instruction.operands[operand].instruction,
+                  twinned = instructions[index] as MirrorLeaf;
+                if (!use!.twinned.has(index)) {
+                  return undefined;
+                }
+                // A summed leaf read on its own is already the sum of its twins.
+                if (mirror.forced.has(index) && addsTwins(instruction) && twinned.kind !== 'shape') {
+                  return { lines: [], name: `v${index}` };
+                }
+                const partial = `t${i}_${operand}`;
+                return {
+                  lines: twinLines(
+                    twinned,
+                    mirror.table,
+                    partial,
+                    (a, c) => partialFold(instruction, b, a, c),
+                    (at, value, position) => leafAt(twinned, index, at, value, position),
+                  ),
+                  name: partial,
+                };
+              }),
+          ),
+        );
         break;
     }
   });
@@ -596,7 +773,7 @@ fn fp_complex(world:vec2<f32>,base:u32)->FpValue {
   }
   return value;
 }
-`;
+${mirrorWgsl}`;
 
 // Declared only where a program samples a grid, so readers without the `gridOutputs` binding still compile.
 const gridSampleWgsl = /* wgsl */ `
@@ -613,32 +790,49 @@ fn fp_grid_at(base:u32,p:vec2<i32>)->vec2<f32> {
 fn fp_cubic(t:f32)->vec4<f32> {
   return vec4<f32>(t*(-0.5+t*(1.0-0.5*t)),1.0+t*t*(-2.5+1.5*t),t*(0.5+t*(2.0-1.5*t)),t*t*(-0.5+0.5*t));
 }
-// An emitter: the steady formula past its hand-over, else its Detail lattice by component Catmull-Rom where the
-// point lies inside it, else the time integral at the point. Lattice words follow the 20-word record. Within 8
-// lattice spacings of the emitter (half a shortest wavelength at Detail 16) the field curves too fast for
-// Catmull-Rom (1% at its centre), so those few points evaluate directly.
+// The recorded pose k of a moving emitter: (age, x, y) at word a of gridOutputs, newest first.
+fn fp_history(a:u32,k:u32)->vec3<f32> {
+  let j=a+3u*k;
+  return vec3<f32>(bitcast<f32>(gridOutputs.data[j]),bitcast<f32>(gridOutputs.data[j+1u]),bitcast<f32>(gridOutputs.data[j+2u]));
+}
+// A moving emitter at a world point on its n recorded poses (emitterRetarded and emitterDopplerField in model/emitter.ts):
+// binary search for the pair around the retarded age, then that segment's exact root. Older than the oldest pose it is held still.
+fn fp_emitterMoving(e:Emitter,world:vec2<f32>,a:u32,n:u32,carrierTime:f32,t:f32,detail:f32)->vec2<f32> {
+  let oldest=fp_history(a,n-1u); let far=length(world-oldest.yz);
+  if(EM_C0*oldest.x<far) { return emitter_field(e,far,t,carrierTime,detail); }
+  var lo=0u; var hi=n-1u;
+  loop {
+    if(hi-lo<=1u) { break; }
+    let mid=(lo+hi)/2u; let pose=fp_history(a,mid);
+    if(EM_C0*pose.x<length(world-pose.yz)) { lo=mid; } else { hi=mid; }
+  }
+  let b=fp_history(a,lo); let o=fp_history(a,hi); let span=o.x-b.x; let w=(o.yz-b.yz)/span; let d=world-b.yz;
+  let c2=EM_C0*EM_C0; let quad=c2-dot(w,w); let half=c2*b.x+dot(d,w); let low=c2*b.x*b.x-dot(d,d);
+  let along=clamp(-low/max(1e-12,half+sqrt(max(0.0,half*half-quad*low))),0.0,span);
+  let v=select(-w,vec2<f32>(0.0),dot(w,w)>=c2);
+  return emitter_doppler(e,world-(b.yz+w*along),v,b.x+along,t,carrierTime,detail);
+}
+// An emitter: on a recorded path (history words), the per-pixel solve; else the steady formula past its hand-over, else
+// its distance table by component Catmull-Rom where all four taps lie in it, else the exact view at the point: within
+// EM_TABLE_NEAR spacings of the emitter, beyond the front (zero at once) or outside the views. After the 20-word record
+// come the table words (offset, first node, nodes, spacing) and the history words (offset, poses; 0 poses: still).
 fn fp_emitter(world:vec2<f32>,base:u32)->FpValue {
   let term=fp_termAt(fp_u(base)); let e=cx_emitter(term);
-  let p=term.origin.xy+term.dx.xy*world.x+term.dy.xy*world.y;
-  let carrierTime=fp_f(base+2u); let t=fp_f(base+3u); let radius=emitter_radius(e,length(p));
+  let l=fp_u(base)+20u;
+  if(fp_u(l+5u)>0u) { return fp_pair(fp_emitterMoving(e,world,fp_u(l+4u),fp_u(l+5u),fp_f(base+2u),fp_f(base+3u),f32(term.l))); }
+  let p=term.origin.xy+term.dx.xy*world.x+term.dy.xy*world.y; let r=length(p);
+  let carrierTime=fp_f(base+2u); let t=fp_f(base+3u); let radius=emitter_radius(e,r);
   if(e.waveform==0u && t-radius/EM_C0>e.window) { return fp_pair(emitter_steady(e,radius,carrierTime)); }
-  let l=fp_u(base)+20u; let n=vec2<i32>(i32(fp_u(l+1u)),i32(fp_u(l+2u)));
-  let cell=world/fp_f(l+5u)-vec2<f32>(f32(bitcast<i32>(fp_u(l+3u))),f32(bitcast<i32>(fp_u(l+4u))));
-  if(length(p)>8.0*fp_f(l+5u) && all(cell>=vec2<f32>(1.0)) && all(cell<vec2<f32>(n-vec2<i32>(2)))) {
-    let corner=floor(cell); let i=vec2<i32>(corner);
-    let wx=fp_cubic(cell.x-corner.x); let wy=fp_cubic(cell.y-corner.y);
+  let h=fp_f(l+3u); let cell=r/h; let i=i32(floor(cell))-1-i32(fp_u(l+1u));
+  if(r>EM_TABLE_NEAR*h && i>=0 && i+4<=i32(fp_u(l+2u))) {
+    let w=fp_cubic(cell-floor(cell)); let a=fp_u(l)+2u*u32(i);
     var value=vec2<f32>(0.0);
-    for(var y=0;y<4;y++) {
-      var row=vec2<f32>(0.0);
-      for(var x=0;x<4;x++) {
-        let a=fp_u(l)+2u*u32((i.y+y-1)*n.x+i.x+x-1);
-        row+=wx[x]*vec2<f32>(bitcast<f32>(gridOutputs.data[a]),bitcast<f32>(gridOutputs.data[a+1u]));
-      }
-      value+=wy[y]*row;
+    for(var k=0u;k<4u;k++) {
+      value+=w[k]*vec2<f32>(bitcast<f32>(gridOutputs.data[a+2u*k]),bitcast<f32>(gridOutputs.data[a+2u*k+1u]));
     }
     return fp_pair(value);
   }
-  return fp_pair(emitter_field(e,length(p),t,carrierTime,f32(term.l)));
+  return fp_pair(emitter_field(e,r,t,carrierTime,f32(term.l)));
 }
 fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
   let cell=fp_affine(world,base+4u).components;
@@ -755,9 +949,14 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
         gridBytes,
         (descriptor.wordOffset + descriptor.components * descriptor.nodes[0] * descriptor.nodes[1]) * 4,
       );
-    } else if (descriptor.kind === 'complex-emitter' && descriptor.lattice) {
-      const { wordOffset, nx, ny } = descriptor.lattice;
-      gridBytes = Math.max(gridBytes, (wordOffset + 2 * nx * ny) * 4);
+    } else if (descriptor.kind === 'complex-emitter' && descriptor.table) {
+      gridBytes = Math.max(gridBytes, (descriptor.table.wordOffset + 2 * descriptor.table.count) * 4);
+    }
+    if (descriptor.kind === 'complex-emitter' && descriptor.history) {
+      gridBytes = Math.max(
+        gridBytes,
+        (descriptor.history.wordOffset + descriptor.history.samples.length) * 4,
+      );
     }
   }
   const jobBases = program.jobs.map((job) => {
@@ -774,9 +973,24 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
     words.float(h);
     return base;
   });
+  // The image table goes last, at a fixed capacity, so no base above depends on the number of images.
+  let mirror: number | undefined;
+  if (prepared.images?.length) {
+    mirror = words.length;
+    words.uint(prepared.images.length);
+    for (let k = 0; k < mirrorImageCapacity; k++) {
+      const image = prepared.images[k];
+      for (const value of image
+        ? [...image.matrix, image.sign]
+        : Array.from({ length: mirrorImageWords }, () => 0)) {
+        words.float(value);
+      }
+    }
+  }
   return {
     program,
     words: words.finish(),
+    mirror,
     count,
     invocationCount,
     jobClosures,
@@ -805,6 +1019,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
     gridBytes,
     allNeeded,
     jobBases,
+    mirror,
   } = prepareFieldEmission(prepared);
   const functions: string[] = [],
     branches: string[] = [];
@@ -815,7 +1030,16 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
     const base = jobBases[jobIndex];
     if (!evaluators.has(root.instruction)) {
       evaluators.add(root.instruction);
-      const lines = emitInstructions(program.instructions, jobClosures[jobIndex], bases, phases, inputBases);
+      const lines = emitInstructions(
+        program.instructions,
+        jobClosures[jobIndex],
+        bases,
+        phases,
+        inputBases,
+        false,
+        true,
+        mirror === undefined ? undefined : { table: mirror, forced: new Set([root.instruction]) },
+      );
       lines.push(`return v${root.instruction};`);
       functions.push(`fn fp_root${root.instruction}(world:vec2<f32>)->FpValue {\n${lines.join('\n')}\n}`);
     }
@@ -933,6 +1157,8 @@ export type FieldDisplayWgslPreparation = Readonly<{
   params: Uint32Array<ArrayBuffer>;
   inputBufferByteLength: number;
   gridOutputBufferByteLength: number;
+  /** Word of the mirror image table in `params` (field-mirror-wgsl.ts); absent without symmetry. */
+  mirror?: number;
   rootIndex: number;
   jobIndex: number;
   root: PreparedFieldProgram['program']['roots'][number];
@@ -1034,7 +1260,7 @@ export function prepareFieldDisplayWgsl(
     throw Error('Invalid display root index');
   }
   const emission = prepareFieldEmission(prepared);
-  const { program, words, bases, phases, inputBases, inputBytes, gridBytes } = emission;
+  const { program, words, bases, phases, inputBases, inputBytes, gridBytes, mirror } = emission;
   const root = program.roots[rootIndex];
   const jobIndex = program.jobs.findIndex((job) => job.nativeRoot === rootIndex);
   const needed = instructionClosure(program.instructions, [root.instruction]);
@@ -1116,7 +1342,32 @@ export function prepareFieldDisplayWgsl(
       ),
     });
   }
-  const evaluation = emitInstructions(program.instructions, needed, bases, phases, inputBases);
+  const mirrored = (forced: Iterable<number>): MirrorEmission | undefined =>
+    mirror === undefined ? undefined : { table: mirror, forced: new Set(forced) };
+  const evaluation = emitInstructions(
+    program.instructions,
+    needed,
+    bases,
+    phases,
+    inputBases,
+    false,
+    true,
+    mirrored([root.instruction]),
+  );
+  // The slots read every leaf on its own, which a mirrored art evaluation need not compute.
+  const slotted =
+    mirror === undefined
+      ? evaluation
+      : emitInstructions(
+          program.instructions,
+          needed,
+          bases,
+          phases,
+          inputBases,
+          false,
+          true,
+          mirrored([root.instruction, ...leaves.map((leaf) => leaf.instruction)]),
+        );
   const oscillates = program.instructions.some(
     (instruction, index) =>
       needed.has(index) &&
@@ -1132,10 +1383,10 @@ fn fp_radial_turn(p:vec2<f32>,base:u32)->f32 {
 }
 const fp_artFilters=${oscillates};
 fn fp_art_filtered(world:vec2<f32>)->FpValue {
-${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true).join('\n') : ''}
+${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true, true, mirrored([root.instruction])).join('\n') : ''}
   return ${oscillates ? `v${root.instruction}` : 'fp_art(world)'};
 }`;
-  const lines = [...evaluation];
+  const lines = [...slotted];
   leaves.forEach((leaf, slot) => {
     const position = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.components` : 'vec2<f32>(0.0)',
       positionValid = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.valid` : '0u';
@@ -1151,11 +1402,21 @@ ${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inp
     }
     const b = bases[index],
       a = (k: number) => `fp_f(${b + 5 + k}u)`;
-    return [
-      `{ let l=fp_affine(world,${b + 5}u); let det=${a(0)}*${a(4)}-${a(1)}*${a(3)};`,
+    // A vortex's twin swirls as s·M·swirl at the pulled-back point.
+    const one = (point: string, into: string) => [
+      `{ let l=fp_affine(${point},${b + 5}u); let det=${a(0)}*${a(4)}-${a(1)}*${a(3)};`,
       `  if(l.valid!=0u && det!=0.0) {`,
       `    let p=l.components; let d=vec2<f32>(${a(4)}*p.x-${a(1)}*p.y,${a(0)}*p.y-${a(3)}*p.x)/det;`,
-      `    swirl+=vec2<f32>(-d.y,d.x)/(length(d)+0.015)*fp_f(${b}u)*exp(-dot(p,p))*1.4; } }`,
+      `    ${into}+=vec2<f32>(-d.y,d.x)/(length(d)+0.015)*fp_f(${b}u)*exp(-dot(p,p))*1.4; } }`,
+    ];
+    if (mirror === undefined) {
+      return one('world', 'swirl');
+    }
+    const k = `k${index}`;
+    return [
+      `for(var ${k}=0u;${k}<fp_u(${mirror}u);${k}++) { var twin=vec2<f32>(0.0);`,
+      ...one(`fp_image_at(world,${mirror}u,${k})`, 'twin'),
+      `  swirl+=fp_image_turn(twin,${mirror}u,${k}); }`,
     ];
   });
   const code = `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
@@ -1186,6 +1447,7 @@ ${swirl.join('\n')}
     },
     inputBufferByteLength: inputBytes,
     gridOutputBufferByteLength: gridBytes,
+    ...(mirror === undefined ? {} : { mirror }),
     rootIndex,
     jobIndex,
     ...(scalarDiagnostics ? { scalarDiagnostics } : {}),

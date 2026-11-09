@@ -1,5 +1,5 @@
 import { sourceColorHex } from '../colors';
-import type { FieldAggregate, FieldObjectDefinition } from './field-document';
+import type { FieldAggregate, FieldObjectDefinition, GridFieldObject } from './field-document';
 import type { FieldRef } from './field-output';
 
 /** Allocate collision-free import IDs while preserving every available incoming ID. */
@@ -49,6 +49,20 @@ function remapAggregate(
   return changed ? { ...aggregate, childOutputs: remapped } : aggregate;
 }
 
+function remapGrid(node: GridFieldObject, ids: ReadonlyMap<string, string>): GridFieldObject['grid'] {
+  const { grid } = node,
+    reference = grid.reference === undefined ? undefined : (ids.get(grid.reference) ?? grid.reference);
+  let changed = reference !== grid.reference;
+  const inputs = Object.fromEntries(
+    Object.entries(grid.inputs).map(([role, input]) => {
+      const object = ids.get(input!.object) ?? input!.object;
+      changed ||= object !== input!.object;
+      return [role, object === input!.object ? input : { ...input!, object }];
+    }),
+  );
+  return changed ? { ...grid, inputs, ...(reference === undefined ? {} : { reference }) } : grid;
+}
+
 /** Remap one authored subtree, materializing id-derived identity only when its ID changes. */
 export function remapFieldSubtree<T extends FieldObjectDefinition>(
   root: T,
@@ -64,6 +78,16 @@ export function remapFieldSubtree<T extends FieldObjectDefinition>(
     }
     const renamed = { ...root, id, ...(motionKey === undefined ? {} : { motionKey }) };
     return (root.color === undefined ? { ...renamed, color: sourceColorHex(root) } : renamed) as T;
+  }
+  if (root.kind === 'grid') {
+    const grid = remapGrid(root, ids);
+    return idChanged || grid !== root.grid
+      ? ({
+          ...root,
+          ...(idChanged ? { id, ...(motionKey === undefined ? {} : { motionKey }) } : {}),
+          grid,
+        } as T)
+      : root;
   }
   if (root.kind !== 'group') {
     return idChanged ? ({ ...root, id, ...(motionKey === undefined ? {} : { motionKey }) } as T) : root;

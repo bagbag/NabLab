@@ -56,7 +56,7 @@ const motionControl = (label: string) =>
     ?.querySelector('select');
 
 /** Two resting mass wells as the scene's members, drifting until the Motion tab says otherwise. */
-function twoWellRecipe(lightGain = 1, extra: Partial<FieldGroupDefinition> = {}) {
+function twoWellRecipe(lightGain = 1, extra: Partial<FieldGroupDefinition> = {}, apart = 0.08) {
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   const aggregate = initial.workspace.experiments.scalarAggregate!;
@@ -77,7 +77,7 @@ function twoWellRecipe(lightGain = 1, extra: Partial<FieldGroupDefinition> = {})
             ...node,
             frame: scalarObjectDefaults(node.id).frame,
             motion: { mode: 'still' },
-            children: [well('heavy', 0.42, 2), well('light', 0.58, lightGain)],
+            children: [well('heavy', 0.5 - apart, 2), well('light', 0.5 + apart, lightGain)],
             ...extra,
           } as FieldGroupDefinition)
         : { ...node, children: node.children.map(retarget) };
@@ -144,6 +144,60 @@ test('Gravity with Merge from the Motion tab merges the wells in the running app
   await expect.poll(() => controller.committed.value?.poses.light).toBeUndefined();
   const poses = Object.values(controller.committed.value!.poses);
   expect(poses.some((item) => item.removed || item.absorbedStrength !== undefined)).toBe(false);
+  expect(controller.error.value).toBe('');
+});
+
+const compileCalls = [
+  'createShaderModule',
+  'createRenderPipeline',
+  'createComputePipeline',
+  'createRenderPipelineAsync',
+  'createComputePipelineAsync',
+] as const;
+/** Counts shader modules and pipelines created while `run` awaits, as emitter-session does for play. */
+async function countCompiles(run: () => Promise<void>) {
+  const proto = GPUDevice.prototype as unknown as Record<string, (...args: unknown[]) => unknown>,
+    originals = compileCalls.map((name) => proto[name]),
+    made: string[] = [];
+  compileCalls.forEach((name, i) => {
+    proto[name] = function (this: GPUDevice, ...args: unknown[]) {
+      made.push(name);
+      return originals[i].apply(this, args);
+    };
+  });
+  try {
+    await run();
+  } finally {
+    compileCalls.forEach((name, i) => (proto[name] = originals[i]));
+  }
+  return made;
+}
+
+test('a merge changes only parameter words: it creates no shader module or pipeline', async () => {
+  await page.viewport(1280, 900);
+  // Far apart, so the pair is still falling when counting starts and the merge happens inside the count.
+  const { initial } = twoWellRecipe(
+    1,
+    { memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings, collision: 'merge' } } },
+    0.3,
+  );
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.available.value).toBe(true);
+  const pose = (id: string) => controller.committed.value?.poses[id];
+  namedButton('Play').click();
+  await expect.poll(() => controller.committed.value?.time ?? 0).toBeGreaterThan(0.1);
+  expect(pose('light')?.removed).toBeFalsy();
+  const made = await countCompiles(async () => {
+    await expect.poll(() => pose('light')?.removed, { timeout: 10000 }).toBe(true);
+    const after = controller.committed.value!.time;
+    await expect.poll(() => controller.committed.value!.time).toBeGreaterThan(after + 0.3);
+  });
+  expect(made).toEqual([]);
   expect(controller.error.value).toBe('');
 });
 

@@ -83,6 +83,9 @@ vi.mock('../runtime/field-session', () => ({
       boundary.document = result.document;
       return committed();
     }
+    async editAhead(operations: readonly FieldEditOperation[]) {
+      return this.edit(operations);
+    }
     resizeView() {}
     async draw() {
       return undefined;

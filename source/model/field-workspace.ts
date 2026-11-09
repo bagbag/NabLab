@@ -8,6 +8,7 @@ import {
   levelSpacings,
   levelStyles,
   offsetRingSettings,
+  ribbonBirths,
   ribbonColorings,
   ribbonFollows,
   ribbonStarts,
@@ -53,8 +54,22 @@ export type ScalarPolicy = Readonly<
     attackSeconds: number;
     holdSeconds: number;
     memorySeconds: number;
+    /** Sweeps the drawn level around the threshold; absent = off. A view setting, never an Undo step. */
+    breathe?: Breathe;
   }
 >;
+/** `amount` is the share of half the threshold range the level swings by; `period` is in scene seconds. */
+export type Breathe = Readonly<{ amount: number; period: number }>;
+export const defaultBreathe: Breathe = Object.freeze({ amount: 0.45, period: 7 });
+export const breathePeriodRange = Object.freeze({ min: 0.5, max: 120 });
+/** The level's offset from the threshold in units of half the range, -amount..amount; 0 with Breathe off. */
+export function breatheOffset(policy: ScalarPolicy, time: number): number {
+  if (!policy.breathe) {
+    return 0;
+  }
+  const cycle = time / policy.breathe.period;
+  return policy.breathe.amount * Math.sin(2 * Math.PI * (cycle - Math.floor(cycle)));
+}
 export type ViewBinding =
   | Readonly<{
       kind: 'scalar';
@@ -104,7 +119,8 @@ export type MainWorkspace = Readonly<{
   analysisPresetOverride?: Readonly<{ preset: 'contour-lab'; samples: number }>;
   keepCurrentLook: boolean;
   camera: Readonly<{ x: number; y: number; zoom: number }>;
-  playback: Readonly<{ playing: boolean; speed: number }>;
+  /** `loop` is a lap in scene seconds; absent or 0 = off. Each lap is a Restart time (docs/architecture.md#scene-clock). */
+  playback: Readonly<{ playing: boolean; speed: number; loop?: number }>;
   tool: 'pan' | 'edit' | 'inspect' | 'point' | 'line' | 'ribbon-point' | 'ribbon-line';
   editHandles: boolean;
   diagram: boolean;
@@ -129,6 +145,7 @@ export function copyScalarPolicy(policy: ScalarPolicy): ScalarPolicy {
     attackSeconds: policy.attackSeconds,
     holdSeconds: policy.holdSeconds,
     memorySeconds: policy.memorySeconds,
+    ...(policy.breathe ? { breathe: { ...policy.breathe } } : {}),
   };
 }
 export function copyViewBinding(view: ViewBinding): ViewBinding {
@@ -201,7 +218,11 @@ export function copyMainWorkspace(workspace: MainWorkspace): MainWorkspace {
         }),
     keepCurrentLook: workspace.keepCurrentLook,
     camera: { x: workspace.camera.x, y: workspace.camera.y, zoom: workspace.camera.zoom },
-    playback: { playing: workspace.playback.playing, speed: workspace.playback.speed },
+    playback: {
+      playing: workspace.playback.playing,
+      speed: workspace.playback.speed,
+      ...(workspace.playback.loop === undefined ? {} : { loop: workspace.playback.loop }),
+    },
     tool: workspace.tool,
     editHandles: workspace.editHandles,
     diagram: workspace.diagram,
@@ -334,6 +355,11 @@ export function withPlaying(workspace: MainWorkspace, playing: boolean): MainWor
 export const speedRange = { min: 0.1, max: 100 } as const;
 export function withSpeed(workspace: MainWorkspace, speed: number): MainWorkspace {
   return { ...workspace, playback: { ...workspace.playback, speed } };
+}
+/** A lap in scene seconds, 0 = off. */
+export const loopRange = { min: 0, max: 3600 } as const;
+export function withLoop(workspace: MainWorkspace, loop: number): MainWorkspace {
+  return { ...workspace, playback: { ...workspace.playback, loop } };
 }
 export function withTool(workspace: MainWorkspace, tool: MainWorkspace['tool']): MainWorkspace {
   return { ...workspace, tool };
@@ -490,19 +516,15 @@ export function withViewAppearance(
 }
 /**
  * `view` shows `output` with that family's default binding, keeping its contour mode while it stays scalar; a new
- * output starts at Auto (fx-fztbj). Arriving at signed amplitude switches the palette to Berlin, whose zero pivot
- * keeps the sign a sequential palette would hide (fx-cfc).
+ * output starts at Auto (fx-fztbj). The palette is kept; the Look panel offers Berlin on outputs that pivot at
+ * zero (fx-cykp9).
  */
 function withOutput(view: WorkspaceView, output: FieldRef): WorkspaceView {
   const binding = defaultViewBinding(
     output,
     view.binding.kind === 'scalar' ? view.binding.contourMode : undefined,
   );
-  return referencePhaseOf(output) !== undefined &&
-    referencePhaseOf(view.binding.output) === undefined &&
-    view.look.palette !== 'berlin'
-    ? { ...view, binding, look: { ...copyLook(view.look), palette: 'berlin' }, lookId: 'custom' }
-    : { ...view, binding };
+  return { ...view, binding };
 }
 /** An inspected cell on a changed view goes. */
 function withoutInspectedCell(next: MainWorkspace, previous: MainWorkspace, targets: readonly number[]) {
@@ -529,22 +551,28 @@ export function withSelectedOutput(
   return withoutInspectedCell(next, workspace, targets);
 }
 /**
- * Each targeted view showing signed amplitude projects its own object at `referencePhase`. The phase is part of the
- * output, so the threshold policy starts at Auto as for any new output (fx-fztbj).
+ * Each targeted view showing signed amplitude projects its own object at `referencePhase`. Only the output turns:
+ * the threshold policy and an inspected cell stay, so a typed level follows the nodal lines (fx-p2s5n, fx-kad1u).
  */
 export function withReferencePhase(
   workspace: MainWorkspace,
   targets: readonly number[],
   referencePhase: number,
 ): MainWorkspace {
-  const next = withViews(workspace, targets, (view) => {
-    const output = view.binding.output,
+  return withViews(workspace, targets, (view) => {
+    const binding = view.binding,
+      output = binding.output,
       shown = referencePhaseOf(output);
-    return shown !== undefined && shown !== referencePhase
-      ? withOutput(view, atReferencePhase(output, referencePhase))
+    return binding.kind === 'scalar' &&
+      output.kind === 'scalar' &&
+      shown !== undefined &&
+      shown !== referencePhase
+      ? {
+          ...view,
+          binding: { ...binding, output: atReferencePhase(output, referencePhase) as typeof output },
+        }
       : view;
   });
-  return withoutInspectedCell(next, workspace, targets);
 }
 /** A policy edit over what a view shows: Auto level and Auto range resume together; unticking freezes the range. */
 export function editedScalarPolicy(shown: ScalarPolicy, changes: Partial<ScalarPolicy>): ScalarPolicy {
@@ -796,6 +824,19 @@ export function validateWorkspaceLook(look: LookSettings): void {
     }
     look.ribbonLine.forEach(validateProbePoint);
   }
+  if (look.ribbonBirth !== undefined) {
+    requireRecord(look.ribbonBirth);
+    oneOf(
+      look.ribbonBirth.kind,
+      ribbonBirths.map((birth) => birth.id),
+    );
+    if (look.ribbonBirth.kind === 'beam') {
+      finite(look.ribbonBirth.direction);
+      between(look.ribbonBirth.speed, ribbonSettings.birthSpeed.min, ribbonSettings.birthSpeed.max);
+    } else if (look.ribbonBirth.kind === 'orbit') {
+      oneOf(String(look.ribbonBirth.sense), ['1', '-1']);
+    }
+  }
   if (look.ribbonColoring !== undefined) {
     oneOf(
       look.ribbonColoring,
@@ -820,8 +861,10 @@ export function validateWorkspaceLook(look: LookSettings): void {
   for (const key of ['contour', 'grid', 'points', 'values', 'markers', 'orbitPaths'] as const) {
     boolean(look.overlays[key]);
   }
-  if (look.overlays.criticalPoints !== undefined) {
-    boolean(look.overlays.criticalPoints);
+  for (const key of ['criticalPoints', 'readout'] as const) {
+    if (look.overlays[key] !== undefined) {
+      boolean(look.overlays[key]);
+    }
   }
 }
 function validateScalarPolicy(policy: ScalarPolicy): void {
@@ -836,6 +879,11 @@ function validateScalarPolicy(policy: ScalarPolicy): void {
   between(policy.attackSeconds, 0, maxAttackSeconds);
   between(policy.holdSeconds, 0, maxHoldSeconds);
   between(policy.memorySeconds, 0, maxMemorySeconds);
+  if (policy.breathe !== undefined) {
+    requireRecord(policy.breathe);
+    between(policy.breathe.amount, 0, 1);
+    between(policy.breathe.period, breathePeriodRange.min, breathePeriodRange.max);
+  }
 }
 export function validateViewBinding(view: ViewBinding): void {
   requireRecord(view);
@@ -973,6 +1021,9 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   requireRecord(workspace.playback);
   boolean(workspace.playback.playing);
   between(workspace.playback.speed, speedRange.min, speedRange.max);
+  if (workspace.playback.loop !== undefined) {
+    between(workspace.playback.loop, loopRange.min, loopRange.max);
+  }
   oneOf(workspace.tool, ['pan', 'edit', 'inspect', 'point', 'line', 'ribbon-point', 'ribbon-line']);
   boolean(workspace.editHandles);
   boolean(workspace.diagram);

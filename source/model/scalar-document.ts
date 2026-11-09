@@ -38,7 +38,7 @@ export type ScalarGroupDefinition = ScalarObjectBase &
   }>;
 export type ScalarObjectDefinition = ScalarFieldDefinition | ScalarGroupDefinition;
 export type ScalarDocument = Readonly<{
-  format: 'field-explorer';
+  format: 'nablab';
   version: 1;
   root: ScalarGroupDefinition;
   selectedField: ScalarFieldRef;
@@ -64,7 +64,7 @@ export type ScalarWorkspace = Readonly<{
   probes?: ScalarProbeWorkspace;
 }>;
 export type ScalarRecipe = Readonly<{
-  format: 'field-explorer';
+  format: 'nablab';
   version: 1;
   scene: Omit<ScalarDocument, 'format' | 'version'>;
   workspace: ScalarWorkspace;
@@ -122,6 +122,8 @@ const methods = new Set<CombineMethod>([
   'product',
   'rss',
   'subtract',
+  'strongest',
+  'saturate',
   ...shapeCombineMethods,
 ]);
 const formulas = new Set(sourceFormulas.map((formula) => formula.id));
@@ -187,10 +189,17 @@ export function validateScalarAggregate(aggregate: NonNullable<ScalarGroupDefini
   finite(aggregate.offset, 'Group offset');
 }
 
+/**
+ * Owner of the Living budget, enforced by the v2 document validator, structural edits and the v1 scene
+ * validator. It lives here because field-document imports this file; the v1 check stays for its early
+ * 'Scene exceeds' rejection on decode, remix and migration. paintedValues allows one 1025-sample-a-side grid.
+ */
+export const livingLimits = { content: 128, depth: 32, fieldObjects: 32, paintedValues: 1025 ** 2 } as const;
+
 /** Structural validation never compiles imported custom code. */
 export function validateScalarDocument(document: ScalarDocument): void {
-  if (!document || document.format !== 'field-explorer' || document.version !== 1) {
-    throw new Error('Unsupported field-explorer recipe format/version');
+  if (!document || document.format !== 'nablab' || document.version !== 1) {
+    throw new Error('Unsupported nablab recipe format/version');
   }
   if (!Number.isSafeInteger(document.samples) || document.samples < 2 || document.samples > 1024) {
     throw new Error('Display samples must be 2–1024');
@@ -207,7 +216,7 @@ export function validateScalarDocument(document: ScalarDocument): void {
       throw new Error('Scene must be a single-parent tree without cycles');
     }
     objects.add(node);
-    if (depth > 32 || objects.size > 128) {
+    if (depth > livingLimits.depth || objects.size > livingLimits.content) {
       throw new Error('Scene exceeds its depth/object budget');
     }
     if (typeof node.id !== 'string' || !node.id || node.id.length > 128 || ids.has(node.id)) {
@@ -234,15 +243,15 @@ export function validateScalarDocument(document: ScalarDocument): void {
         throw new Error('A scalar aggregate cannot consume an organization-only group');
       }
     } else if (node.kind === 'field') {
-      if (++leaves > 32) {
-        throw new Error('Scene exceeds 32 field objects');
+      if (++leaves > livingLimits.fieldObjects) {
+        throw new Error(`Scene exceeds ${livingLimits.fieldObjects} field objects`);
       }
       finite(node.gain, 'Field gain');
       finite(node.offset, 'Field offset');
       const producer = node.producer;
       if (producer?.kind === 'painted' && Array.isArray(producer.values)) {
         paintedSamples += producer.values.length;
-        if (paintedSamples > 1025 ** 2) {
+        if (paintedSamples > livingLimits.paintedValues) {
           throw new Error('Painted data exceeds the sample budget');
         }
       }
@@ -290,8 +299,8 @@ export function decodeScalarRecipeValue(value: unknown): Readonly<{
   customCode: readonly { id: string; code: string }[];
 }> {
   const recipe = value as ScalarRecipe;
-  if (!recipe || recipe.format !== 'field-explorer' || recipe.version !== 1) {
-    throw new Error('Unsupported field-explorer recipe format/version');
+  if (!recipe || recipe.format !== 'nablab' || recipe.version !== 1) {
+    throw new Error('Unsupported nablab recipe format/version');
   }
   if (!recipe.scene) {
     throw new Error('Recipe requires a scene definition');

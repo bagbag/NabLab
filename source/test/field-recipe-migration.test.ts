@@ -37,7 +37,7 @@ function fixture(samples = 2) {
     producer: { kind: 'painted', samples, values: Array(samples ** 2).fill(0.123456789012345) },
   };
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('$doc', [painted, group('$live', [scalar])]),
   };

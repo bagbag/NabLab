@@ -594,10 +594,9 @@ and panel density in the final GUI pass; preserve full internal precision and ex
 
 ## Additional composition proposals
 
-- Demonstrate subtraction recipes using nested groups: first/base, mean or maximum base minus sum/mean/maximum
-  cutters. The current tree/reducers can express these; decide whether named recipes or extra flat modes add
-  useful clarity.
-- Strongest magnitude, smooth max/min with blend width, RMS and saturating sum remain proposed combinators.
+- Resolved by fx-7jh (committed by fx-u4bj): subtraction recipes are nested groups, shown by Holes (the field
+  minus a Max group of cutouts); no named recipes or flat modes. Strongest, Saturating sum (k·tanh(Σ/k) with a
+  Level) and a blend width on Max and Min are built (docs/groups.md); RMS is dropped (fx-cykyn).
   Distance-specific smooth Boolean operations belong to the distance-field semantics, not an ambiguous
   replacement for influence combination.
 - Arbitrary blending of all rendering modes is not a current commitment; explicit phase×magnitude,

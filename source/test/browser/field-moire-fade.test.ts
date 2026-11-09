@@ -95,7 +95,7 @@ async function waves(wavelength: number) {
       producer: { kind: 'painted', samples: 2, values: [0, 1, 1, 0] },
     },
     document: FieldDocument = {
-      format: 'field-explorer',
+      format: 'nablab',
       version: 2,
       root: group('document', [painted, group('living', [aggregate], null)], null),
     },

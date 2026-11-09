@@ -42,7 +42,7 @@ function fixture() {
     children,
   });
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('$document', [
       {

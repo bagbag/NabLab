@@ -1,8 +1,10 @@
 /** Test-only Number reference, ported from the accepted Flow experiment's core.js
- * (flow report, 2026-11-02). Value noise/derivatives and four prescribed velocity
+ * (flow report, 2026-11-02). Seeded gradient noise (curl kernel) and four prescribed velocity
  * equations are retained; the consumer maps an isotropic [-1,1]^2 local chart.
  * No production module imports this reference.
  */
+import { createNoiseEvaluator } from '../../field';
+
 export type ReferencePoint = Readonly<{ x: number; y: number }>;
 export type ReferenceVelocity = Readonly<{
   kernel: 'uniform' | 'vortex' | 'dipole' | 'curl';
@@ -10,11 +12,18 @@ export type ReferenceVelocity = Readonly<{
   scale: number;
   seed: number;
 }>;
-function lattice(x: number, y: number, seed: number): number {
-  let hash = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ (seed >>> 0);
-  hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
-  return (((hash ^ (hash >>> 16)) >>> 0) / 4294967295) * 2 - 1;
+// Retuned once so the median curl speed equals the former value-noise kernel's (gain 0.48; see the test).
+export const CURL_GAIN = 0.44;
+const gradients = createNoiseEvaluator(1).gradient;
+// ni_gradient's xy part on the z = seed plane, through the production CPU twin.
+function gradientXY(ix: number, iy: number, seed: number): [number, number] {
+  const packed = gradients(ix, iy, seed),
+    a = packed & 1 ? -1 : 1,
+    b = packed & 2 ? -1 : 1;
+  const axis = packed >>> 2;
+  return axis === 0 ? [0, a] : axis === 1 ? [a, 0] : [a, b];
 }
+/** Seeded 2D gradient noise: value and analytic derivative. */
 export function referenceNoise(
   x: number,
   y: number,
@@ -26,17 +35,23 @@ export function referenceNoise(
     ty = y - iy;
   const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
   const derivative = (t: number) => 30 * t * t * (t - 1) * (t - 1);
-  const u = smooth(tx),
-    v = smooth(ty);
-  const a = lattice(ix, iy, seed),
-    b = lattice(ix + 1, iy, seed),
-    c = lattice(ix, iy + 1, seed),
-    d = lattice(ix + 1, iy + 1, seed);
-  return {
-    value: (1 - v) * (a + (b - a) * u) + v * (c + (d - c) * u),
-    dx: derivative(tx) * ((b - a) * (1 - v) + (d - c) * v),
-    dy: derivative(ty) * ((c - a) * (1 - u) + (d - b) * u),
-  };
+  const wx = [1 - smooth(tx), smooth(tx)],
+    wy = [1 - smooth(ty), smooth(ty)],
+    dwx = [-derivative(tx), derivative(tx)],
+    dwy = [-derivative(ty), derivative(ty)];
+  let value = 0,
+    dx = 0,
+    dy = 0;
+  for (let j = 0; j < 2; j++) {
+    for (let i = 0; i < 2; i++) {
+      const [gx, gy] = gradientXY(ix + i, iy + j, seed),
+        corner = gx * (tx - i) + gy * (ty - j);
+      value += corner * wx[i] * wy[j];
+      dx += (gx * wx[i] + corner * dwx[i]) * wy[j];
+      dy += (gy * wy[j] + corner * dwy[j]) * wx[i];
+    }
+  }
+  return { value, dx, dy };
 }
 export function referenceVelocity(x: number, y: number, config: ReferenceVelocity): ReferencePoint {
   const k = config.strength,
@@ -66,7 +81,7 @@ export function referenceVelocity(x: number, y: number, config: ReferenceVelocit
     }
     case 'curl': {
       const noise = referenceNoise(x * 1.5 + 7.23, y * 1.5 - 3.17, config.seed);
-      return { x: (k * 0.48 * noise.dy) / scale, y: (-k * 0.48 * noise.dx) / scale };
+      return { x: (k * CURL_GAIN * noise.dy) / scale, y: (-k * CURL_GAIN * noise.dx) / scale };
     }
   }
 }

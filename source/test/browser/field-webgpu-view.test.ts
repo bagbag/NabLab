@@ -837,3 +837,59 @@ test('Even flow ribbons step by the velocity direction, turned by the swirl, at 
     expect(compared, `zoom ${zoom}`).toBeGreaterThan(count / 2);
   }
 });
+
+/** Critical marks on a 9x9 lattice (50 CSS px cells) of a quadratic whose stationary point is at `at`, in nodes. */
+async function criticalMarks(shape: (di: number, dj: number) => number, at: { i: number; j: number }) {
+  const { renderer } = await setup(),
+    n = 9,
+    values = Array.from({ length: n * n }, (_, k) => shape((k % n) - at.i, Math.floor(k / n) - at.j) / 40),
+    field = await scalar(values, squareLattice(n)),
+    input = request(field, 401),
+    texture = target(401),
+    look = {
+      ...input.look,
+      shading: 'solid' as const,
+      levels: false,
+      overlays: { ...input.look.overlays, contour: false, grid: false, points: false, criticalPoints: true },
+    };
+  await renderer.render(field.root, { ...input, look }, () => texture.gpu);
+  const view = createViewTransform(input.camera, input.raster),
+    css = (i: number, j: number) => viewWorldToCss(view, { x: i / (n - 1), y: j / (n - 1) }),
+    bytes = await texture.read({ mipLevel: 0, region: 'all' }),
+    // Pure white pixels: the glyph strokes, which nothing else on this render reaches.
+    whites: { x: number; y: number }[] = [];
+  for (let y = 0; y < 401; y++) {
+    for (let x = 0; x < 401; x++) {
+      const o = (y * 401 + x) * 4;
+      if (bytes[o] === 255 && bytes[o + 1] === 255 && bytes[o + 2] === 255) {
+        whites.push({ x: x + 0.5, y: y + 0.5 });
+      }
+    }
+  }
+  const near = (p: { x: number; y: number }, r: number) =>
+    whites.filter((w) => Math.hypot(w.x - p.x, w.y - p.y) <= r);
+  return { truth: css(at.i, at.j), node: css(Math.round(at.i), Math.round(at.j)), whites, near };
+}
+
+const peak = (di: number, dj: number) => -(di * di + dj * dj);
+
+test('a peak mark sits on its fitted stationary point, not on its grid node', async () => {
+  const { truth, node, near } = await criticalMarks(peak, { i: 3.3, j: 4.6 });
+  // The filled triangle covers the true point; the node 0.3-0.4 cell away is outside its reach.
+  expect(near(truth, 1.5).length).toBeGreaterThan(0);
+  expect(near(node, 3).length).toBe(0);
+});
+
+// Two like charges along an axis give the di^2 - dj^2 saddle, along a diagonal the di * dj one. The third is
+// almost halfway between four nodes, which all fit nearly the same point (an exact tie marks nothing).
+// A cross reaches 4 sqrt(2) + the stroke from its centre; 0.1 cell is 5 px.
+test.each([
+  ['an axis', (di: number, dj: number) => di * di - dj * dj, { i: 3.3, j: 4.6 }],
+  ['a diagonal', (di: number, dj: number) => di * dj, { i: 3.3, j: 4.6 }],
+  ['a diagonal, near midway', (di: number, dj: number) => di * dj, { i: 3.45, j: 4.55 }],
+] as const)('a saddle on %s draws one cross within 0.1 cell of the true point', async (_, shape, at) => {
+  const { truth, whites, near } = await criticalMarks(shape, at);
+  expect(near(truth, 5).length).toBeGreaterThan(0);
+  // No white beyond one cross's reach: a second mark would sit at least 0.2 cell away.
+  expect(near(truth, 7).length).toBe(whites.length);
+});

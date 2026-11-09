@@ -1,21 +1,28 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { sourceColorHex } from '../colors';
-import { sourceFormulas, type CombineMethod } from '../field';
+import {
+  resolveCompositionMotion,
+  type CompositionMotion,
+  type ResolvedCompositionMotion,
+} from '../composition';
+import { defaultMotionSettings, sourceFormulas, type CombineMethod } from '../field';
 import { shapeKinds, shapeNames, type BlendProfile } from '../fields/shape-field';
 import {
   scalarCombineMethods,
+  usesBlend,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../model/field-document';
-import type { FieldEditOperation } from '../model/field-edits';
+import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/field-edits';
 import { formatSampleValue } from '../visuals';
 import { CustomSourceEditor } from './custom-source-editor';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
 import { GainProperty, gainRange } from './gain-property';
 import { GridPanel } from './grid-panel';
 import type { MainController } from './main-controller';
+import { MotionControls } from './motion-panel';
 import { SourceName } from './source-name';
 
 type ScalarInfluenceField = ScalarFieldObject & {
@@ -25,7 +32,8 @@ type ScalarShapeField = ScalarFieldObject & {
   producer: Extract<ScalarFieldObject['producer'], { shape: 'box' | 'capsule' }>;
 };
 
-const addTypes = [
+/** The source types' names as the Add menu shows them; the marker key reads these too. */
+export const addTypes = [
   ['blob', 'Charge'],
   ['sink', 'Sink'],
   ['vortex', 'Vortex'],
@@ -36,10 +44,19 @@ const addTypes = [
   ['well', 'Mass well'],
   ...shapeKinds.map((shape) => [shape, shapeNames[shape]] as const),
 ] as const;
-const combineNames: Partial<Record<CombineMethod, string>> = {
+export const combineNames: Record<CombineMethod, string> = {
+  sum: 'Sum',
+  mean: 'Mean',
+  max: 'Max',
+  min: 'Min',
+  product: 'Product',
+  rss: 'RSS',
+  subtract: 'Subtract',
   union: 'Union',
   intersection: 'Intersection',
   cut: 'Cut',
+  strongest: 'Strongest',
+  saturate: 'Saturating sum',
 };
 
 function targetIdentity(targets: readonly string[]) {
@@ -49,6 +66,94 @@ function targetIdentity(targets: readonly string[]) {
 /** Shown without the float noise a trip through radians adds (30, not 29.999999999999996). */
 function degrees(radians: number) {
   return Math.round(((radians * 180) / Math.PI) * 1e9) / 1e9;
+}
+
+/** What each object inherits: its parent's resolved member motion, down from the Still defaults. */
+function inheritedMotions(root: FieldObjectDefinition) {
+  const inherited = new Map<string, ResolvedCompositionMotion>();
+  const visit = (node: FieldObjectDefinition, from: ResolvedCompositionMotion) => {
+    inherited.set(node.id, from);
+    if (node.kind === 'group') {
+      const members = resolveCompositionMotion(node.memberMotion, from);
+      node.children.forEach((child) => visit(child, members));
+    }
+  };
+  visit(root, { mode: 'still', settings: defaultMotionSettings });
+  return inherited;
+}
+
+/**
+ * A row of motion controls for objects' own motion or a group's member motion. A binding that names a mode without
+ * settings shows (and on a settings edit stores) the settings it inherits; Inherit stores neither mode nor settings of
+ * its own.
+ */
+function MotionRow({
+  label,
+  bindings,
+  inherited,
+  begin,
+  end,
+  change,
+}: {
+  label: string;
+  bindings: readonly CompositionMotion[];
+  inherited: readonly ResolvedCompositionMotion[];
+  begin: () => void;
+  end: () => void;
+  /** One binding per target, in `bindings` order. */
+  change: (motions: readonly CompositionMotion[]) => void;
+}) {
+  const shown = bindings.map((binding, index): CompositionMotion =>
+    binding.mode === 'inherit'
+      ? { mode: 'inherit' }
+      : { ...binding, settings: binding.settings ?? inherited[index].settings },
+  );
+  const modeMixed = shown.some(({ mode }) => mode !== shown[0].mode);
+  // Settings show only where every target agrees; a mode pick never touches them.
+  const settingsAgree = shown.every(
+    ({ settings }) => JSON.stringify(settings) === JSON.stringify(shown[0].settings),
+  );
+  const focused = useRef(false);
+  return (
+    <div
+      class='main-controls explorer-size-property'
+      onFocusIn={() => {
+        focused.current = true;
+        begin();
+      }}
+      onFocusOut={() => {
+        focused.current = false;
+        end();
+      }}
+    >
+      <MotionControls
+        label={label}
+        motion={settingsAgree && !modeMixed ? shown[0] : { mode: shown[0].mode }}
+        mixed={modeMixed}
+        disabled={false}
+        onChange={(motion) => {
+          // Inside the focus bracket the edit joins its gesture; otherwise it is a step of its own.
+          if (!focused.current) {
+            begin();
+          }
+          // A mode pick sets only the mode and keeps each target's own settings (Inherit drops them); a settings
+          // edit stores the full settings shown.
+          change(
+            modeMixed || motion.mode !== shown[0].mode
+              ? bindings.map(({ settings }) =>
+                  motion.mode === 'inherit' || !settings
+                    ? { mode: motion.mode }
+                    : { mode: motion.mode, settings },
+                )
+              : bindings.map(() => motion),
+          );
+          if (!focused.current) {
+            end();
+          }
+        }}
+      />
+    </div>
+  );
 }
 
 function SelectedScalarGainProperty({
@@ -183,7 +288,9 @@ function GroupRow({
     void patch(key, value);
     controller.endPropertyGesture();
   };
-  const blend = aggregate.blend,
+  // A Max or Min without a blend is hard, which shows as width 0 until the first edit.
+  const blended = usesBlend(aggregate.method) !== 'never',
+    blend = aggregate.blend ?? (blended ? { width: 0, profile: 'cubic' as const } : undefined),
     world = aggregate.units === 'world' ? aggregate.units : undefined;
   return (
     <div class='explorer-scalar-editor' role='group' aria-label='Group'>
@@ -198,7 +305,7 @@ function GroupRow({
         >
           {scalarCombineMethods(aggregate.units).map((method) => (
             <option key={method} value={method}>
-              {combineNames[method] ?? method}
+              {combineNames[method]}
             </option>
           ))}
         </select>
@@ -211,7 +318,7 @@ function GroupRow({
             value={blend.width}
             unit={aggregate.units}
             typicalMin={0}
-            typicalMax={0.1}
+            typicalMax={world ? 0.1 : 1}
             begin={() => controller.beginPropertyGesture('group-blend', 'Blend')}
             end={endUnlessHeld('explorer-group-blend')}
             change={(width) => {
@@ -235,7 +342,25 @@ function GroupRow({
               <option value='circular'>Circular</option>
             </select>
           </label>
+          {!world && <small>A band in the group's values: values closer than this blend. 0 is hard.</small>}
         </>
+      )}
+      {aggregate.level !== undefined && (
+        <GainProperty
+          id='explorer-group-level'
+          label='Level'
+          value={aggregate.level}
+          unit={aggregate.units}
+          typicalMin={0.05}
+          typicalMax={3}
+          begin={() => controller.beginPropertyGesture('group-level', 'Level')}
+          end={endUnlessHeld('explorer-group-level')}
+          change={(level) => {
+            if (level > 0) {
+              void patch('group-level', { level });
+            }
+          }}
+        />
       )}
       <GainProperty
         id='explorer-group-strength'
@@ -262,6 +387,48 @@ function GroupRow({
   );
 }
 
+type AmplitudeKind = 'coherent-amplitude' | 'incoherent-density';
+const amplitudeCombines: readonly (readonly [AmplitudeKind, string, string])[] = [
+  ['coherent-amplitude', 'Sum amplitudes', 'Coherent: the waves interfere before the density is taken'],
+  ['incoherent-density', 'Sum densities', 'Incoherent: no interference, the densities add'],
+];
+
+/** A selected amplitude group's Combine: sum its members' amplitudes (interference) or their densities. */
+function AmplitudeGroupRow({
+  kind,
+  disabled,
+  refusal,
+  pick,
+}: {
+  kind: AmplitudeKind;
+  disabled: boolean;
+  refusal: (kind: AmplitudeKind) => string | undefined;
+  pick: (kind: AmplitudeKind) => void;
+}) {
+  return (
+    <div class='explorer-scalar-editor' role='group' aria-label='Group'>
+      <label title={amplitudeCombines.find(([value]) => value === kind)![2]}>
+        Combine
+        <select
+          id='explorer-group-combine'
+          value={kind}
+          disabled={disabled}
+          onChange={(event) => pick(event.currentTarget.value as AmplitudeKind)}
+        >
+          {amplitudeCombines.map(([value, label, tip]) => {
+            const reason = value === kind ? undefined : refusal(value);
+            return (
+              <option key={value} value={value} disabled={!!reason} title={reason ?? tip}>
+                {label}
+              </option>
+            );
+          })}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 export function Sources({
   controller,
   nodes,
@@ -284,6 +451,7 @@ export function Sources({
   const selectedObjects = workspace.selection
     .map((id) => nodes.find((node) => node.id === id))
     .filter((node): node is FieldObjectDefinition => node !== undefined);
+  const inherited = inheritedMotions(controller.acceptedView.document.root);
   const parentById = new Map<string, string>();
   for (const node of nodes) {
     if (node.kind === 'group') {
@@ -342,7 +510,12 @@ export function Sources({
   /** The family editors' value controls hold one gesture from focus to blur, as the Motion panel's do. */
   const familyGesture = (id: string) => ({
     beginGesture: () => controller.beginPropertyGesture(`family:${id}`, 'Edit source'),
-    endGesture: () => controller.endPropertyGesture(),
+    // A press on a slider that takes no focus blurs the box first; the held pointer keeps the drag's gesture open.
+    endGesture: () => {
+      if (!propertyPointer.current) {
+        controller.endPropertyGesture();
+      }
+    },
   });
   const [addType, setAddType] = useState<string>('blob');
   const activeLiving = workspace.experiments.active === 'living';
@@ -354,6 +527,12 @@ export function Sources({
   const selectedGroup =
     selectedNode?.kind === 'group' && selectedNode.aggregate?.kind === 'scalar'
       ? { node: selectedNode, aggregate: selectedNode.aggregate }
+      : undefined;
+  const selectedAmplitudeGroup =
+    selectedNode?.kind === 'group' &&
+    (selectedNode.aggregate?.kind === 'coherent-amplitude' ||
+      selectedNode.aggregate?.kind === 'incoherent-density')
+      ? { node: selectedNode, kind: selectedNode.aggregate.kind }
       : undefined;
   const selectedShapes = selectedScalarNodes.filter(
     (node): node is ScalarShapeField => node.producer.kind === 'shape' && node.producer.shape !== 'circle',
@@ -403,13 +582,15 @@ export function Sources({
             target.id === 'explorer-softness' ||
             target.id === 'explorer-aspect' ||
             target.id === 'explorer-group-blend' ||
+            target.id === 'explorer-group-level' ||
             target.id === 'explorer-group-strength' ||
             target.id === 'explorer-group-offset'
           ) {
             propertyPointer.current = true;
           } else if (target.classList?.contains('ffe-range') && selectedNode) {
-            // Family editor sliders: one drag is one Undo step.
+            // Family editor sliders: one drag is one Undo step, apart from a value typed before it.
             propertyPointer.current = true;
+            controller.endPropertyGesture();
             familyGesture(selectedNode.id).beginGesture();
           }
         }}
@@ -541,6 +722,36 @@ export function Sources({
             endUnlessHeld={endUnlessHeld}
           />
         )}
+        {selectedAmplitudeGroup && (
+          <AmplitudeGroupRow
+            key={selectedAmplitudeGroup.node.id}
+            kind={selectedAmplitudeGroup.kind}
+            disabled={!canAddStructure}
+            refusal={(kind) =>
+              combineAmplitudeGroupRefusal(controller.document.value, selectedAmplitudeGroup.node.id, kind)
+            }
+            pick={(kind) =>
+              runStructural(() => controller.combineAmplitudeGroup(selectedAmplitudeGroup.node.id, kind))
+            }
+          />
+        )}
+        {selectedNode?.kind === 'group' && (
+          <MotionRow
+            key={`member:${selectedNode.id}`}
+            label='Member motion'
+            bindings={[selectedNode.memberMotion]}
+            inherited={[inherited.get(selectedNode.id)!]}
+            begin={() => controller.beginPropertyGesture('selection-member-motion', 'Member motion')}
+            end={() => controller.endPropertyGesture()}
+            change={([motion]) =>
+              edit(
+                [{ kind: 'patch-motion', targets: [selectedNode.id], patch: { memberMotion: motion } }],
+                false,
+                `member-motion:${selectedNode.id}`,
+              )
+            }
+          />
+        )}
         {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
           <div class='explorer-size-property'>
             {spatialTargets.length === 1 ? (
@@ -616,6 +827,27 @@ export function Sources({
             />
           </div>
         )}
+        {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
+          <MotionRow
+            key={targetIdentity(spatialTargets.map(({ id }) => id))}
+            label='Motion'
+            bindings={spatialTargets.map(({ motion }) => motion)}
+            inherited={spatialTargets.map(({ id }) => inherited.get(id)!)}
+            begin={() => controller.beginPropertyGesture('source-motion', 'Motion')}
+            end={() => controller.endPropertyGesture()}
+            change={(motions) =>
+              edit(
+                spatialTargets.map(({ id }, index) => ({
+                  kind: 'patch-motion' as const,
+                  targets: [id],
+                  patch: { motion: motions[index] },
+                })),
+                false,
+                `source-motion:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
+              )
+            }
+          />
+        )}
         {selectedNode?.kind === 'vector-field' && (
           <FlowFieldEditor
             key={selectedNode.id}
@@ -636,6 +868,8 @@ export function Sources({
           <GridPanel
             key={selectedNode.id}
             grid={selectedNode}
+            root={controller.acceptedView.document.root}
+            nodes={nodes}
             onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
             onRestart={() => controller.restartGrid(selectedNode.id)}
           />

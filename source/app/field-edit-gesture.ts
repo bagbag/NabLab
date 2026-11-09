@@ -103,6 +103,8 @@ function signature(
       case 'patch-painted-values':
       case 'insert-object':
       case 'remove-object':
+      case 'replace-aggregate':
+      case 'set-symmetry':
         return undefined;
       default: {
         const exhaustive: never = operation;

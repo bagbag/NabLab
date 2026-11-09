@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
-import { pointContributions } from '../runtime/field-contributions';
+import { contributionRows, pointContributions } from '../runtime/field-contributions';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
 import { prepareFieldDisplayWgsl } from '../runtime/field-wgsl';
 import {
@@ -86,4 +86,13 @@ test('rows carry group offsets when additive and the marked source under max or 
     marked: null,
   });
   expect(() => pointContributions(additive, [sample(1)])).toThrow();
+});
+
+test('a merge-removed source has no row and the Total and Group offsets are unchanged', () => {
+  const additive = { code: 'x', additive: true, method: 'sum', objects: ['a', 'b'] } as const,
+    rows = pointContributions(additive, [sample(3), sample(3), sample(0)]);
+  const poses = { a: { removed: false }, b: { removed: true } } as never;
+  expect(contributionRows(rows.terms, poses).map((term) => term.object)).toEqual(['a']);
+  expect(contributionRows(rows.terms, undefined)).toHaveLength(2);
+  expect(rows).toMatchObject({ value: 3, groupOffsets: 0 });
 });

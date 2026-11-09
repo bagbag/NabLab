@@ -2,9 +2,13 @@ import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-thre
 import { sourceFormulas, type CombineMethod } from '../field';
 import { scalarCombineMethods } from '../model/field-document';
 import { atReferencePhase, referencePhaseOf } from '../model/field-output';
-import { viewSamples, type ScalarPolicy } from '../model/field-workspace';
+import { breathePeriodRange, viewSamples, type ScalarPolicy } from '../model/field-workspace';
+import { maxMirrors, symmetryTwinNames, type FieldSymmetry } from '../model/symmetry';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
 import { panelModel, sameOutput, type FieldLookPanelProps } from './main-controls';
+import { combineNames } from './sources';
+
+const mirrorLineNames: Readonly<Record<number, string>> = { 1: 'Mirror', 2: 'Quad', 6: 'Kaleido' };
 
 /** Field tab: the analysis grid, the combined output and the rest of the threshold policy. */
 export function FieldPanel(props: FieldLookPanelProps) {
@@ -14,6 +18,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
     outputs,
     rangeAvailability,
     aggregate,
+    symmetry,
     paintDataSamples,
     drawnSamples,
   } = props;
@@ -55,7 +60,38 @@ export function FieldPanel(props: FieldLookPanelProps) {
                   object: scalarAggregate,
                   method: method as CombineMethod,
                 }),
-              scalarCombineMethods(aggregate.units).map((method) => option(method, method)),
+              scalarCombineMethods(aggregate.units).map((method) => option(method, combineNames[method])),
+              busy,
+            )}
+          {mode === 'living' &&
+            select(
+              'Mirror lines',
+              String(symmetry?.mirrors ?? 0),
+              (lines) =>
+                emit({
+                  kind: 'symmetry',
+                  symmetry: Number(lines)
+                    ? { mirrors: Number(lines), twins: symmetry?.twins ?? 'same' }
+                    : null,
+                }),
+              Array.from({ length: maxMirrors + 1 }, (_, lines) =>
+                option(
+                  String(lines),
+                  lines === 0
+                    ? 'None'
+                    : `${lines}${mirrorLineNames[lines] ? ` ${mirrorLineNames[lines]}` : ''}`,
+                ),
+              ),
+              busy,
+            )}
+          {mode === 'living' &&
+            symmetry &&
+            select(
+              'Twins',
+              symmetry.twins,
+              (twins) =>
+                emit({ kind: 'symmetry', symmetry: { ...symmetry, twins: twins as FieldSymmetry['twins'] } }),
+              Object.entries(symmetryTwinNames).map(([twins, name]) => option(twins, name)),
               busy,
             )}
           {select(
@@ -97,6 +133,14 @@ export function FieldPanel(props: FieldLookPanelProps) {
             disabled={busy}
             change={(referencePhase) => emit({ kind: 'reference-phase', views, referencePhase })}
           />
+        ),
+        mode === 'living' && symmetry && (
+          <small>
+            Mirrors not drawn yet: grids, their medium inputs and emitters driving them, and operands read
+            through density, phase, signed amplitude or speed or under an incoherent-density group. A source
+            read on its own (the root, or one source in Preview output) is mirrored. Under Alternating, shape
+            distances keep their sign.
+          </small>
         ),
         w.analysisPresetOverride && (
           <small>
@@ -183,6 +227,26 @@ export function FieldPanel(props: FieldLookPanelProps) {
                 disabled={busy}
                 change={(memorySeconds) => m.changePolicy({ memorySeconds })}
               />
+              {policy.breathe && (
+                <>
+                  <Numeric
+                    label='Breathe amount'
+                    value={policy.breathe.amount}
+                    min={0}
+                    max={1}
+                    disabled={busy}
+                    change={(amount) => m.changePolicy({ breathe: { ...policy.breathe!, amount } })}
+                  />
+                  <Numeric
+                    label='Breathe period (s)'
+                    value={policy.breathe.period}
+                    min={breathePeriodRange.min}
+                    max={breathePeriodRange.max}
+                    disabled={busy}
+                    change={(period) => m.changePolicy({ breathe: { ...policy.breathe!, period } })}
+                  />
+                </>
+              )}
               <Bounds
                 label='Threshold bounds'
                 value={effectivePolicy!.bounds}

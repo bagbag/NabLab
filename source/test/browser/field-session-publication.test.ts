@@ -37,7 +37,7 @@ function canvas() {
   return result;
 }
 /**
- * Holds real staging maps on the actual GPU: the one-word controls read of a scalar frame (40 bytes) from the
+ * Holds real staging maps on the actual GPU: the one-word controls read of a scalar frame (44 bytes) from the
  * start, and the whole 289-sample plan (4624 bytes) once asked. Everything else maps as usual.
  */
 function holdMaps() {

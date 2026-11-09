@@ -98,14 +98,16 @@ test('a preset sets every quality setting at its scope, follows the view selecto
 
   choose(preset(), 'fast');
   await expect.poll(() => details(c)).toEqual([8, 8]);
-  await expect.poll(() => pond(c)).toMatchObject({ timeStep: 0.9, params: { bandWidth: 1, averaging: 0.5 } });
+  await expect
+    .poll(() => pond(c))
+    .toMatchObject({ timeStep: 0.99, params: { bandWidth: 1, averaging: 0.5 } });
   expect(c.display.value).toMatchObject({ supersampling: 1, analysisCells: Math.min(500_000, cap) });
   expect(fades(c)).toEqual([false]);
   await expect.poll(() => preset().value).toBe('fast');
 
   choose(preset(), 'accurate');
   await expect.poll(() => details(c)).toEqual([32, 32]);
-  await expect.poll(() => pond(c)).toMatchObject({ timeStep: 0.4, params: { bandWidth: 3, averaging: 5 } });
+  await expect.poll(() => pond(c)).toMatchObject({ timeStep: 0.99, params: { bandWidth: 3, averaging: 5 } });
   expect(c.display.value).toMatchObject({ supersampling: 2, analysisCells: Math.min(8_000_000, cap) });
   expect(fades(c)).toEqual([true]);
   await expect.poll(() => preset().value).toBe('accurate');
@@ -142,9 +144,9 @@ test('scene quality settings save with the scene, and the budget and supersampli
   await wifiWithGrid(c);
   choose(preset(), 'accurate');
   await expect.poll(() => details(c)).toEqual([32, 32]);
-  await expect.poll(() => pond(c)?.timeStep).toBe(0.4);
+  await expect.poll(() => pond(c)?.timeStep).toBe(0.99);
   const saved = JSON.stringify(c.snapshotForRecipe());
-  expect(saved).toMatch(/"timeStep":0\.4/);
+  expect(saved).toMatch(/"timeStep":0\.99/);
   expect(saved).toMatch(/"bandWidth":3/);
   expect(saved).toMatch(/"averaging":5/);
   expect(saved).toMatch(/"detail":32/);

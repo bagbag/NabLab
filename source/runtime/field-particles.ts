@@ -4,7 +4,14 @@ import gradientWgsl from '../fields/field-particles-gradient.wgsl?raw';
 import ribbonWgsl from '../fields/field-particles-ribbon.wgsl?raw';
 import stepWgsl from '../fields/field-particles-step.wgsl?raw';
 import velocityWgsl from '../fields/field-particles-velocity.wgsl?raw';
-import { ribbonColorings, ribbonFollows, type RibbonLook, ribbonSettings, ribbonStarts } from '../looks';
+import {
+  ribbonBirths,
+  ribbonColorings,
+  ribbonFollows,
+  type RibbonLook,
+  ribbonSettings,
+  ribbonStarts,
+} from '../looks';
 import { composeSceneFormat } from './field-compose';
 import { fixedStepsPerSecond, stepFraction, takeFixedSteps } from './fixed-steps';
 import type { WebGpuContext } from './webgpu-context';
@@ -45,6 +52,7 @@ export type FieldParticles = Readonly<{
     encoder: GPUCommandEncoder,
     artGroup: GPUBindGroup,
     time: number,
+    epoch: number,
     zoom: number,
     ribbons: RibbonLook,
     sources: readonly (readonly [number, number])[],
@@ -71,12 +79,12 @@ export async function createFieldParticles(
   viewLayouts: readonly [GPUBindGroupLayout, GPUBindGroupLayout, GPUBindGroupLayout],
 ): Promise<FieldParticles> {
   const gpu = shared.device.gpu;
-  const stepUniform = shared.device.createBuffer({ size: 64, usage: ['uniform', 'copy_dst'] }),
+  const stepUniform = shared.device.createBuffer({ size: 80, usage: ['uniform', 'copy_dst'] }),
     seedBuffer = shared.device.createBuffer({ size: maxSeeds * 16, usage: ['storage', 'copy_dst'] }),
     ribbonUniform = shared.device.createBuffer({ size: 48, usage: ['uniform', 'copy_dst'] });
   const stepLayout = createBindGroupLayout(shared.device, {
     entries: [
-      bind.uniform(2, 'compute', { minBindingSize: 64 }),
+      bind.uniform(2, 'compute', { minBindingSize: 80 }),
       bind.storage(3, 'compute', { minBindingSize: 16 }),
       bind.storage(4, 'compute', { minBindingSize: 16 }),
       bind.readonlyStorage(5, 'compute', { minBindingSize: 16 }),
@@ -117,6 +125,7 @@ export async function createFieldParticles(
     last: number | undefined,
     owed = 0,
     restart = false,
+    lastEpoch = 0,
     glow = 0;
   // The ring and lives are sized by the count and tail settings, so they are replaced when those change.
   let count = 0,
@@ -158,7 +167,7 @@ export async function createFieldParticles(
     restart = true;
   };
   const stats = { steps: 0, compiles: 0 };
-  const stepData = new ArrayBuffer(64),
+  const stepData = new ArrayBuffer(80),
     stepWords = new Uint32Array(stepData),
     stepFloats = new Float32Array(stepData),
     ribbonData = new ArrayBuffer(48),
@@ -182,7 +191,9 @@ export async function createFieldParticles(
       following = field;
       restart = true;
     },
-    advance(encoder, artGroup, time, zoom, ribbons, sources, timestamps) {
+    advance(encoder, artGroup, time, epoch, zoom, ribbons, sources, timestamps) {
+      restart ||= epoch !== lastEpoch;
+      lastEpoch = epoch;
       if (ribbons.count !== count || ribbons.tail + 1 !== points) {
         // One point more than the tail setting: the drawn window slides along it by the step fraction.
         resize(ribbons.count, ribbons.tail + 1);
@@ -226,6 +237,17 @@ export async function createFieldParticles(
         stepWords[11] = ribbonStarts.findIndex((start) => start.id === ribbons.start);
         stepWords[12] = seeds.length / 4;
         stepFloats[13] = ribbonSettings.spread / zoom;
+        // Beam: the velocity itself; orbit: the sense in x. Only fall is born moving.
+        const birth = ribbons.birth;
+        stepWords[14] = ribbonBirths.findIndex((entry) => entry.id === birth.kind);
+        const beam = birth.kind === 'beam';
+        stepFloats[16] = beam
+          ? birth.speed * Math.cos(birth.direction)
+          : birth.kind === 'orbit'
+            ? birth.sense
+            : 0;
+        // The angle runs counter-clockwise on screen, so 90 degrees points up, against the y-down world.
+        stepFloats[17] = beam ? -birth.speed * Math.sin(birth.direction) : 0;
         shared.device.gpu.queue.writeBuffer(seedBuffer.gpu, 0, seeds);
         shared.device.gpu.queue.writeBuffer(stepUniform.gpu, 0, stepData);
         serial = (serial + steps) >>> 0;

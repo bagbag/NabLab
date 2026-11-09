@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import type { SourceMarker } from '../app/source-marker-overlay';
-import { hitSourceMarker, planSourceMarkers } from '../app/source-marker-plan';
+import { hitSourceMarker, planSourceMarkers, sourceMarkTypes } from '../app/source-marker-plan';
 import { sourceColorHex } from '../colors';
 import type {
   FieldDocument,
@@ -43,7 +43,7 @@ function group(
 }
 function fixture(children: readonly FieldObjectDefinition[] = [scalar('a'), scalar('b')]) {
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group(
       'root',
@@ -91,6 +91,14 @@ test('projects committed nested rotated/scaled leaf centers through the canonica
   expect(markers[0]).toMatchObject({ id: 'a', color: '#64b5f6', selected: true, label: '1' });
   expect(planSourceMarkers(document, state, 'living', [], cameraView)[0].x).not.toBeCloseTo(markers[0].x, 5);
   expect(JSON.stringify({ document, committed })).toBe(before);
+});
+
+test('marks every marker faint when asked, at the same places', () => {
+  const { document, state } = fixture([scalar('a')]);
+  const plain = planSourceMarkers(document, state, 'living', [], view);
+  const faint = planSourceMarkers(document, state, 'living', [], view, true);
+  expect(plain[0].faint).toBeUndefined();
+  expect(faint).toEqual(plain.map((entry) => ({ ...entry, faint: true })));
 });
 
 test('numbers all Living leaves stably across disabled subtrees while drawing only enabled descendants', () => {
@@ -303,4 +311,16 @@ test('a source a merge removed loses its marker until Reset and keeps the others
     ['a', '1'],
     ['d', '4'],
   ]);
+});
+
+test('the marker key lists the marked types among enabled Living sources only', () => {
+  const typed = (id: string, formula: 'well' | 'sink', patch: Partial<ScalarFieldObject> = {}) =>
+    scalar(id, { producer: { kind: 'influence', formula, code: '', softness: 0.2 }, ...patch });
+  const { document, state } = fixture([
+    scalar('charge'),
+    typed('w', 'well'),
+    typed('off', 'sink', { enabled: false }),
+  ]);
+  expect(sourceMarkTypes(document, state, 'living')).toEqual([['well', '•']]);
+  expect(sourceMarkTypes(document, state, 'painted')).toEqual([]);
 });

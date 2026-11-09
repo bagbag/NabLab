@@ -1,38 +1,34 @@
 // Prescribed analytic velocity, not a fluid solver or observation-grid lookup.
 // Compose after native/native-influence.wgsl (read-only dependency): ni_fade,
-// ni_lattice. No module loader, uniforms, bindings, entry point or renderer.
+// ni_lattice, ni_gradient. No module loader, uniforms, bindings, entry point or renderer.
 // Coordinates: world [0,1]^2 x-right/y-down; local [-1,1]^2 x-right/y-up.
 // World velocities are normalized world units / scene second.
 // Caller validates kernel 0..3, strength 0..3, scale .25..2.5, u32 seed.
 // Kernels extend analytically outside the square, so ribbons read them across the whole window.
-// The accepted seeded VALUE noise is stationary: there is no noise clock input.
+// The seeded gradient noise is stationary: there is no noise clock input.
 
-fn fv_hash(input: u32) -> u32 {
-  let h = (input ^ (input >> 13u)) * 1274126177u;
-  return h ^ (h >> 16u);
-}
-fn fv_lattice(cell: vec2<f32>, seed: u32) -> f32 {
-  // Integer-valued cell coordinates. Reuse native's signed wrapping conversion,
-  // but keep the distinct accepted value-noise hash and signed lattice weights.
-  let h = (ni_lattice(cell.x)*374761393u) ^ (ni_lattice(cell.y)*668265263u) ^ seed;
-  return f32(fv_hash(h)) / 4294967295.0 * 2.0 - 1.0;
-}
-// Returns (value, d/dx, d/dy) in the noise input chart; no finite differences.
-fn fv_noiseValueGradient(p: vec2<f32>, seed: u32) -> vec3<f32> {
-  let cell = floor(p);
-  let t = p-cell;
-  let u = vec2<f32>(ni_fade(t.x),ni_fade(t.y));
-  let d = 30.0*t*t*(t-vec2<f32>(1.0))*(t-vec2<f32>(1.0));
-  let a = fv_lattice(cell,seed);
-  let b = fv_lattice(cell+vec2<f32>(1.0,0.0),seed);
-  let c = fv_lattice(cell+vec2<f32>(0.0,1.0),seed);
-  let e = fv_lattice(cell+vec2<f32>(1.0,1.0),seed);
-  let value = (1.0-u.y)*(a+(b-a)*u.x) + u.y*(c+(e-c)*u.x);
-  let derivative = d*vec2<f32>((b-a)*(1.0-u.y)+(e-c)*u.y,(c-a)*(1.0-u.x)+(e-b)*u.x);
-  return vec3<f32>(value,derivative);
-}
+// Gradient of seeded 2D gradient noise (native's ni_gradient on the z = seed plane), analytic, no finite
+// differences. Unlike value noise it is non-zero at lattice nodes, so curl ribbons do not stall on the grid.
 fn fv_noiseDerivative(p: vec2<f32>, seed: u32) -> vec2<f32> {
-  return fv_noiseValueGradient(p,seed).yz;
+  let cell = floor(p);
+  let f = p-cell;
+  let lattice = vec3<u32>(ni_lattice(cell.x),ni_lattice(cell.y),seed);
+  let u = vec2<f32>(ni_fade(f.x),ni_fade(f.y));
+  let du = 30.0*f*f*(f-vec2<f32>(1.0))*(f-vec2<f32>(1.0));
+  var derivative = vec2<f32>(0.0);
+  for (var y = 0u; y < 2u; y++) {
+    for (var x = 0u; x < 2u; x++) {
+      let offset = vec2<f32>(f32(x),f32(y));
+      let g = ni_gradient(lattice+vec3<u32>(x,y,0u)).xy;
+      let corner = dot(g,f-offset);
+      let wx = select(u.x,1.0-u.x,x == 0u);
+      let wy = select(u.y,1.0-u.y,y == 0u);
+      let dwx = select(du.x,-du.x,x == 0u);
+      let dwy = select(du.y,-du.y,y == 0u);
+      derivative += vec2<f32>((g.x*wx+corner*dwx)*wy,(g.y*wy+corner*dwy)*wx);
+    }
+  }
+  return derivative;
 }
 fn fv_worldToLocal(world: vec2<f32>) -> vec2<f32> {
   return vec2<f32>((world.x-0.5)*2.0,(0.5-world.y)*2.0);
@@ -60,7 +56,7 @@ fn fv_localVelocity(local: vec2<f32>, kernel: u32, strength: f32, scale: f32, se
     return v*(0.15*strength);
   }
   let derivative = fv_noiseDerivative(p*1.5+vec2<f32>(7.23,-3.17),seed);
-  return strength*0.48*vec2<f32>(derivative.y,-derivative.x)/scale;
+  return strength*0.44*vec2<f32>(derivative.y,-derivative.x)/scale;
 }
 fn fv_velocity(world: vec2<f32>, kernel: u32, strength: f32, scale: f32, seed: u32) -> vec2<f32> {
   return fv_localVelocityToWorld(fv_localVelocity(fv_worldToLocal(world),kernel,strength,scale,seed));

@@ -48,7 +48,7 @@ function fixture(
     motion: { mode: 'orbit' },
   };
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: { ...group('root', [painted, living]), motion: { mode: 'still' }, memberMotion: { mode: 'still' } },
   };

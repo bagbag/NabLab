@@ -2,15 +2,17 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './source/test/e2e',
+  // The same GPU lock the vitest browser runs take; its teardown is the function it returns.
+  globalSetup: './source/test/browser/gpu-lock.setup.mjs',
   workers: 2,
   webServer: {
-    command: 'pnpm exec vp preview --host 127.0.0.1 --port 4173 --strictPort --base /field-explorer/',
-    url: 'http://127.0.0.1:4173/field-explorer/',
+    command: 'pnpm exec vp preview --host 127.0.0.1 --port 4173 --strictPort --base /NabLab/',
+    url: 'http://127.0.0.1:4173/NabLab/',
     reuseExistingServer: false,
   },
   use: {
     headless: true,
-    baseURL: 'http://127.0.0.1:4173/field-explorer/',
+    baseURL: 'http://127.0.0.1:4173/NabLab/',
     viewport: { width: 1280, height: 900 },
   },
   projects: [

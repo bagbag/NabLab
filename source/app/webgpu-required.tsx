@@ -8,8 +8,8 @@ export function WebGpuRequired() {
         <h1 id='webgpu-required-title'>WebGPU is required</h1>
         <p>This browser or device could not provide WebGPU.</p>
         <p>
-          Field Explorer uses WebGPU to calculate and render fields. Use a browser and device that provide
-          WebGPU to run it.
+          NabLab uses WebGPU to calculate and render fields. Use a browser and device that provide WebGPU to
+          run it.
         </p>
       </section>
     </main>

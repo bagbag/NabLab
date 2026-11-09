@@ -5,12 +5,21 @@ import {
   emitterField,
   emitterSignal,
   emitterSteadyField,
+  emitterTable,
+  emitterTableNear,
   emitterTimeIntegral,
   emitterTiming,
   hankel0,
   openSpaceSpeed,
   softenedRadius,
+  type EmitterTable,
 } from '../model/emitter';
+import type { FieldObjectDefinition } from '../model/field-document';
+import { createFieldScene } from '../model/field-scenes';
+import { validateMainWorkspaceBindings } from '../model/field-workspace';
+import { squareLattice } from '../model/lattice';
+import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
+import type { SpatialRuntimeState } from '../runtime/spatial-state';
 import { hankel0Reference } from './fixtures/bessel-reference';
 
 const c0 = openSpaceSpeed;
@@ -186,4 +195,121 @@ test('Detail 16 keeps the time integral within 1e-3 of a converged one', () => {
     }
   }
   console.log(rows.join('\n'));
+});
+
+/** fp_emitter's table read (runtime/field-wgsl.ts): Catmull-Rom over four nodes, undefined where it evaluates directly. */
+function readTable(table: EmitterTable, nodes: readonly Complex[], r: number): Complex | undefined {
+  const cell = r / table.h,
+    i = Math.floor(cell) - 1 - table.first,
+    t = cell - Math.floor(cell);
+  if (r <= emitterTableNear * table.h || i < 0 || i + 4 > table.count) {
+    return undefined;
+  }
+  const w = [
+    t * (-0.5 + t * (1 - 0.5 * t)),
+    1 + t * t * (-2.5 + 1.5 * t),
+    t * (0.5 + t * (2 - 1.5 * t)),
+    t * t * (-0.5 + 0.5 * t),
+  ];
+  return w.reduce<Complex>(
+    (sum, wk, k) => [sum[0] + wk * nodes[i + k][0], sum[1] + wk * nodes[i + k][1]],
+    [0, 0],
+  );
+}
+
+test('the distance table reproduces the exact view within 2e-3 of its peak and covers every view point it serves', () => {
+  const rows: string[] = [];
+  const position = { x: 0.2, y: -0.1 },
+    extent = { left: -1, top: -1, right: 1.5, bottom: 1 },
+    farthest = Math.hypot(
+      Math.max(position.x - extent.left, extent.right - position.x),
+      Math.max(position.y - extent.top, extent.bottom - position.y),
+    );
+  for (const base of [...waveforms, emitter({ kind: 'burst', cycles: 10 })]) {
+    for (const detail of [16, 32]) {
+      const e = { ...base, detail },
+        timing = emitterTiming(e);
+      for (const sinceStart of [0.4, 0.5 * timing.window, timing.window + 2, timing.window + 9]) {
+        const table = emitterTable(e, position, sinceStart, extent, timing);
+        // No table while the front is inside the near zone, or once a steady emitter's whole view is past its
+        // hand-over.
+        const handOver = e.waveform.kind === 'steady' ? openSpaceSpeed * (sinceStart - timing.window) : 0,
+          near = (emitterTableNear * openSpaceSpeed) / timing.topFrequency / detail;
+        if (!table) {
+          expect(
+            openSpaceSpeed * sinceStart < near || handOver > farthest,
+            `${e.waveform.kind} D${detail} t=${sinceStart}`,
+          ).toBe(true);
+          continue;
+        }
+        const nodes = Array.from({ length: table.count }, (_, k) =>
+          emitterField(e, (table.first + k) * table.h, sinceStart, detail, timing),
+        );
+        const front = openSpaceSpeed * sinceStart,
+          from = Math.max(handOver, emitterTableNear * table.h * 1.0001),
+          to = Math.min(front, farthest);
+        // The scale is the field's peak anywhere in view, as a picture shows it.
+        let peak = 0,
+          worst = 0;
+        for (let k = 0; k <= 300; k++) {
+          peak = Math.max(peak, abs(emitterField(e, (k / 300) * to, sinceStart, detail, timing)));
+        }
+        for (let k = 0; k <= 3000; k++) {
+          const r = from + (k / 3000) * (to - from),
+            exact = emitterField(e, r, sinceStart, detail, timing),
+            read = readTable(table, nodes, r);
+          // Every distance from the near zone (or hand-over) to the front within the view reads the table.
+          expect(read, `${e.waveform.kind} D${detail} t=${sinceStart} r=${r}`).toBeDefined();
+          peak = Math.max(peak, abs(exact));
+          worst = Math.max(worst, abs(minus(read!, exact)));
+        }
+        rows.push(
+          `${e.waveform.kind} ρ=${e.phaseRate} D${detail} t=${sinceStart.toFixed(2)}: ${(worst / Math.max(peak, 1e-12)).toExponential(1)}`,
+        );
+        expect(worst / Math.max(peak, 1e-12), rows.at(-1)).toBeLessThan(2e-3);
+      }
+    }
+  }
+  console.log(rows.join('\n'));
+});
+
+test('at Detail 32 every emitter of the pulse scene keeps a table over a large window', () => {
+  const withDetail = (node: FieldObjectDefinition): FieldObjectDefinition =>
+    node.kind === 'complex-field' && node.producer.kind === 'emitter'
+      ? { ...node, producer: { ...node.producer, detail: 32 } }
+      : node.kind === 'group'
+        ? { ...node, children: node.children.map(withDetail) }
+        : node;
+  const scene = createFieldScene('wave-pulses'),
+    document = { ...scene.document, root: withDetail(scene.document.root) as typeof scene.document.root },
+    index = validateMainWorkspaceBindings(document, scene.workspace),
+    program = createOrderedFieldProgram(document, index, scene.workspace.experiments, 'living', [
+      { ref: scene.workspace.modes.living.views[0].binding.output, lattice: squareLattice(65) },
+    ]);
+  const poses: Record<string, SpatialRuntimeState['poses'][string]> = {};
+  const visit = (node: FieldObjectDefinition): void => {
+    poses[node.id] = { frame: { ...node.frame }, velocity: { ...node.initialVelocity } };
+    if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(document.root);
+  // A window 40 world units across, 80 times the scene's, long after every pulse started.
+  const prepared = prepareFieldProgram(program, document, { time: 60, update: 1, poses }, [], new Map(), {
+    extent: { left: -20, top: -20, right: 20, bottom: 20 },
+    firstWord: 7,
+  });
+  const emitters = prepared.descriptors.filter((descriptor) => descriptor.kind === 'complex-emitter');
+  expect(emitters.length).toBe(3);
+  let next = 7;
+  for (const descriptor of emitters) {
+    expect(descriptor.table, descriptor.id).toBeDefined();
+    // Tables pack one after another, a few thousand nodes each.
+    expect(descriptor.table!.wordOffset).toBe(next);
+    expect(descriptor.table!.count).toBeLessThan(50_000);
+    next += 2 * descriptor.table!.count;
+  }
+  console.log(
+    `Detail 32, 40-unit window: ${emitters.map((d) => `${d.id} ${d.table!.count}`).join(', ')} nodes`,
+  );
 });

@@ -24,7 +24,12 @@ import {
   type FieldGroupDefinition,
   type FieldObjectDefinition,
 } from '../model/field-document';
-import { applyFieldEdits, fieldEditCustomCodeTargets, type FieldEditOperation } from '../model/field-edits';
+import {
+  applyFieldEdits,
+  combineAmplitudeGroupOperations,
+  fieldEditCustomCodeTargets,
+  type FieldEditOperation,
+} from '../model/field-edits';
 import { allocateFieldIds, remapFieldRef, remapFieldSubtree } from '../model/field-ids';
 import { fieldRefKey, type AmplitudeUnit, type FieldRef, type ScalarUnit } from '../model/field-output';
 import { hasRemixableFieldScalars, remixFieldDocument } from '../model/field-remix';
@@ -60,6 +65,7 @@ import {
   withViewSamples,
   withViewXray,
   speedRange,
+  withLoop,
   withSpeed,
   withTool,
   withZoom,
@@ -68,10 +74,14 @@ import {
   type ProbeWorkspace,
   type ScalarPolicy,
   type ViewBinding,
+  type WorkspaceView,
 } from '../model/field-workspace';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { scalarObjectDefaults } from '../model/scalar-document';
+import type { ProbePoint } from '../model/scalar-probes';
+import { mutateAmountPercent } from '../model/scalar-remix';
 import { convertSceneDefinition } from '../model/scene-document';
+import type { FieldSymmetry } from '../model/symmetry';
 import {
   createViewTransform,
   measuredViewRaster,
@@ -115,6 +125,7 @@ import { canCollectFieldEdit } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
 import { publishedViewOutput } from './field-probe-plan';
 import type { MainControlIntent } from './main-controls';
+import { withFollowedOutputs } from './output-choices';
 import { PaintController, type PaintedProducer } from './paint-controller';
 import type { PaintPoint } from './paint-stroke';
 import { ProbeCoordinator } from './probe-coordinator';
@@ -141,7 +152,7 @@ function withoutDanglingProbes(workspace: MainWorkspace): MainWorkspace {
 export function initialMainRecipe(
   sceneId = 'droplets',
   seed = 17,
-): { document: FieldDocument; workspace: MainWorkspace } {
+): { document: FieldDocument; workspace: MainWorkspace; carriesViews?: true } {
   const fieldPreset = fieldScenePresets.find((preset) => preset.id === sceneId);
   if (fieldPreset) {
     return createFieldScene(fieldPreset.id, seed);
@@ -157,8 +168,9 @@ export function initialMainRecipe(
     children,
   });
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
+    ...(sceneId === 'kaleido-droplets' ? { symmetry: { mirrors: 6, twins: 'same' as const } } : {}),
     root: group('$document', [
       {
         ...scalarObjectDefaults('$painted'),
@@ -180,7 +192,11 @@ export function initialMainRecipe(
     document,
     workspace: {
       ...base,
-      playback: { playing: scene.running, speed: scene.speed },
+      playback: {
+        playing: scene.running,
+        speed: scene.speed,
+        ...(scene.loop ? { loop: scene.loop } : {}),
+      },
       ...(sceneId === 'contour-lab'
         ? {
             analysisPresetOverride: { preset: 'contour-lab' as const, samples: 16 as const },
@@ -211,6 +227,7 @@ export function initialMainRecipe(
                       autoFraction: scene.autoFraction,
                       bounds: { ...scene.bounds },
                       ambiguity: scene.ambiguity,
+                      ...(scene.breathe ? { breathe: { ...scene.breathe } } : {}),
                     },
                   }
                 : view.binding,
@@ -273,6 +290,8 @@ export type EffectiveScalarControls = Readonly<{
   identity: FieldGpuScalarFrameIdentity;
   queryRevision: number;
   threshold: number;
+  /** The threshold swept by Breathe, as drawn; equals `threshold` with Breathe off. */
+  level: number;
   bounds: Readonly<{ min: number; max: number }>;
   step: number;
   fieldRange?: Readonly<{ min: number; max: number }>;
@@ -285,6 +304,7 @@ type PendingScalarPolicy = {
 };
 type SentScalarPolicy = { revision: number; thresholdRevision?: number; boundsRevision?: number };
 type RecipeSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
+export type SlotSetup = RecipeSnapshot & Readonly<{ customCodeGrants: readonly FieldCustomCodeGrant[] }>;
 type ExecutedScalarOutput = Readonly<{
   session: number;
   document: number;
@@ -358,6 +378,7 @@ export class MainController {
   readonly haltedGrids = signal<ReadonlySet<string>>(new Set());
   /** Grid ids whose Restart waits for the next pass. */
   private readonly pendingGridRestarts = new Set<string>();
+  private pendingRestartTime = false;
   /** Objects a canvas drag holds, and released velocities the next advance sets (fx-oi6xf): running state only. */
   private heldObjects: readonly string[] = [];
   private pendingLaunch: Record<string, Readonly<{ x: number; y: number }>> = {};
@@ -376,9 +397,23 @@ export class MainController {
   readonly activatedCustomCode = signal<ReadonlyMap<string, string>>(new Map());
   readonly painting = signal(false);
   readonly replacementPending = signal(false);
-  readonly remixStatus = signal('');
-  private readonly pendingRemix = signal<{ seed: number } | null>(null);
+  /** The canvas over the stage that holds the old picture while a replacement dissolves in; the explorer mounts it. */
+  morphOverlay: HTMLCanvasElement | undefined;
+  /** The dissolve in progress: from the capture to the end of the fade. `accepted` once its scene is committed. */
+  private fade: { revision: number; accepted: boolean; running: boolean; frame?: number } | undefined;
+  /** The soloed object's name while S shows only its field (fx-7pag4); runtime-only like ripples. */
+  readonly soloName = signal<string | null>(null);
+  private solo: {
+    output: FieldRef;
+    originals: ReadonlyMap<number, ViewBinding>;
+    inspectedCell: ModeWorkspace['inspectedCell'];
+  } | null = null;
+  readonly mutateStatus = signal('');
+  /** Mutate's Amount in percent (5 to 100); a view setting, never in history or a recipe. */
+  readonly mutateAmount = signal<number>(mutateAmountPercent.default);
+  private readonly pendingMutate = signal<{ seed: number } | null>(null);
   readonly pointReading = this.probes.pointReading;
+  readonly cursorValue = this.probes.cursorValue;
   readonly lineReading = this.probes.lineReading;
   readonly pointHistory = this.probes.pointHistory;
   readonly pointContributions = this.probes.pointContributions;
@@ -431,6 +466,11 @@ export class MainController {
   /** Scene seconds each advance took, stamped with the frame that took them; the window behind `reachedSpeed`. */
   private recentAdvances: { at: number; seconds: number }[] = [];
   private draining = false;
+  /**
+   * The queued edit batch whose shaders are compiling (`edits` long). The scene keeps advancing and drawing as it
+   * is; the edit commits in the first pass after they are ready, or fails with the error that refused them.
+   */
+  private compiling: { edits: readonly PendingEdit[]; done: boolean; error?: unknown } | undefined;
   private disposed = false;
   private terminalError: Error | undefined;
   private lastFrame: number | undefined;
@@ -681,6 +721,55 @@ export class MainController {
   setWorkspace(next: MainWorkspace) {
     this.updateWorkspace(next);
   }
+  /** Shows only `output` in the selected views until `endSolo`; it is never in history or a saved recipe. */
+  startSolo(output: FieldRef, name: string) {
+    this.endSolo();
+    const w = this.workspace.value,
+      views = this.viewSelection,
+      originals = new Map<number, ViewBinding>();
+    for (const id of views) {
+      const view = activeView(w, id);
+      if (view) {
+        originals.set(id, view.binding);
+      }
+    }
+    this.solo = { output, originals, inspectedCell: w.modes[w.experiments.active].inspectedCell };
+    this.soloName.value = name;
+    this.updateView(withSelectedOutput(w, views, output));
+  }
+  /** Returns every soloed view to the output it had. */
+  endSolo() {
+    const solo = this.solo;
+    if (!solo) {
+      return;
+    }
+    this.solo = null;
+    this.soloName.value = null;
+    this.updateView(this.withoutSolo(this.workspace.value, solo));
+  }
+  /** Ends the solo without restoring: the workspace is being replaced as a whole. */
+  private dropSolo() {
+    this.solo = null;
+    this.soloName.value = null;
+  }
+  private withoutSolo(w: MainWorkspace, solo: NonNullable<MainController['solo']>): MainWorkspace {
+    const active = w.experiments.active,
+      mode = w.modes[active];
+    // The whole binding goes back (threshold, bounds, arrows); a view the user pointed elsewhere keeps their choice.
+    const views = mode.views.map((view) => {
+      const original = solo.originals.get(view.id);
+      return original && fieldRefKey(view.binding.output) === fieldRefKey(solo.output)
+        ? { ...view, binding: original }
+        : view;
+    });
+    const inspectedCell =
+      mode.inspectedCell === null &&
+      solo.inspectedCell &&
+      views.some((v) => v.id === solo.inspectedCell?.view)
+        ? solo.inspectedCell
+        : mode.inspectedCell;
+    return { ...w, modes: { ...w.modes, [active]: { ...mode, views, inspectedCell } } };
+  }
   /** The active mode's scalar channel of a view showing `output`. */
   private channel(view: number, output: FieldRef): string {
     return scalarChannelKey(this.workspace.value.experiments.active, view, output);
@@ -731,8 +820,19 @@ export class MainController {
   snapshotForRecipe(): RecipeSnapshot {
     return {
       document: this.commands.latestReplacement?.document ?? this.document.value,
-      workspace: this.workspace.value,
+      workspace: this.solo ? this.withoutSolo(this.workspace.value, this.solo) : this.workspace.value,
     };
+  }
+  /** What a snapshot slot pins: the recipe snapshot and the custom code already activated in it. */
+  slotSetup(): SlotSetup {
+    const snapshot = this.snapshotForRecipe();
+    return { ...snapshot, customCodeGrants: this.activatedGrants(snapshot.document) };
+  }
+  /** The activated custom code that `document` still holds unchanged, optionally only for the ids given. */
+  private activatedGrants(document: FieldDocument, ids?: ReadonlySet<string>): FieldCustomCodeGrant[] {
+    return [...this.activatedCustomCode.value].flatMap(([id, code]) =>
+      (!ids || ids.has(id)) && findCustomCode(document, id) === code ? [{ id, code }] : [],
+    );
   }
   get displayWorkspace(): MainWorkspace {
     const workspace = this.workspace.value;
@@ -918,6 +1018,7 @@ export class MainController {
       identity,
       queryRevision: observation.revision,
       threshold: observation.effective.threshold,
+      level: observation.effective.level,
       bounds: { ...observation.effective.bounds },
       step: observation.effective.step,
       ...(observation.effective.fieldRange ? { fieldRange: { ...observation.effective.fieldRange } } : {}),
@@ -1186,8 +1287,21 @@ export class MainController {
       return undefined;
     }
   }
+  /** Switches an amplitude group between summing amplitudes and summing densities, with its parent's read. */
+  combineAmplitudeGroup(
+    id: string,
+    kind: 'coherent-amplitude' | 'incoherent-density',
+  ): Promise<FieldSessionCommit | undefined> {
+    const operations = combineAmplitudeGroupOperations(this.document.value, id, kind);
+    return operations.length ? this.queueStructuralEdit(operations, 'Combine') : Promise.resolve(undefined);
+  }
+  /** Sets the scene's mirror lines (null removes them) as one Undo step named Symmetry. */
+  setSymmetry(symmetry: FieldSymmetry | null): Promise<FieldSessionCommit> {
+    return this.queueStructuralEdit([{ kind: 'set-symmetry', symmetry }], 'Symmetry');
+  }
   removeSelection(): Promise<FieldSessionCommit> {
     this.endPropertyGesture();
+    this.endSolo();
     const workspace = this.workspace.value;
     if (workspace.experiments.active !== 'living') {
       return Promise.reject(Error('Structural edits require the Living experiment'));
@@ -1298,6 +1412,10 @@ export class MainController {
     this.pendingGridRestarts.add(id);
     this.haltedGrids.value = new Set([...this.haltedGrids.value].filter((halted) => halted !== id));
   }
+  /** Restarts the scene from time 0 at the next pass with its edits kept; never a history entry. */
+  restartTime() {
+    this.pendingRestartTime = true;
+  }
   /** A removed grid's halt goes with it: Undo restores the grid at rest. */
   private forgetHaltedGrids(removedIds: readonly string[]) {
     this.haltedGrids.value = new Set([...this.haltedGrids.value].filter((id) => !removedIds.includes(id)));
@@ -1358,7 +1476,18 @@ export class MainController {
       selection: workspace.selection.filter((id) => !removed.has(id)),
     };
   }
+  /** Views an accepted edit left on an output the document no longer offers move with it (`withFollowedOutputs`). */
+  private followLiveOutputs(document: FieldDocument) {
+    const followed = withFollowedOutputs(this.workspace.value, document);
+    if (followed !== this.workspace.value) {
+      this.workspace.value = followed;
+      this.workspaceRevision++;
+      this.labels.reconcile();
+      this.probes.reconcile();
+    }
+  }
   private rejectPendingEdits(error: unknown) {
+    this.compiling = undefined;
     this.commands.rejectAll(error, () => this.probes.recordingResetDropped());
   }
   private recordCustomActivation(
@@ -1416,12 +1545,11 @@ export class MainController {
       scalarAggregate: workspace.experiments.scalarAggregate,
       analysisPresetOverride: workspace.analysisPresetOverride,
       playback: { ...workspace.playback },
-      customCodeGrants: [...this.activatedCustomCode.value].flatMap(([id, code]) =>
-        ids.has(id) && findCustomCode(document, id) === code ? [{ id, code }] : [],
-      ),
+      customCodeGrants: this.activatedGrants(document, ids),
     };
   }
   private resetAuthoredLiving() {
+    this.endSolo();
     const baseline = this.authoredLivingBaseline,
       workspace = this.workspace.value,
       currentDocument = this.document.value;
@@ -1482,8 +1610,11 @@ export class MainController {
     workspace: MainWorkspace,
     activate = false,
     scope: 'all' | 'living' = 'all',
-  ) {
-    this.queueReplacement(document, workspace, activate, scope, 'file');
+    customCodeGrants?: readonly FieldCustomCodeGrant[],
+    fade = false,
+  ): Promise<void> | undefined {
+    this.dropSolo();
+    return this.queueReplacement(document, workspace, activate, scope, 'file', customCodeGrants, fade);
   }
   private queueReplacement(
     document: FieldDocument,
@@ -1492,9 +1623,17 @@ export class MainController {
     scope: 'all' | 'living',
     origin: Replacement['origin'],
     customCodeGrants?: readonly FieldCustomCodeGrant[],
-  ) {
-    this.pendingRemix.value = null;
-    this.remixStatus.value = '';
+    fade = false,
+  ): Promise<void> | undefined {
+    // The one hook: only a slot recall dissolves; any other replacement drops a dissolve in progress.
+    let captured: Promise<void> | undefined;
+    if (fade) {
+      captured = this.beginFade(this.workspaceRevision + 1);
+    } else {
+      this.endFade();
+    }
+    this.pendingMutate.value = null;
+    this.mutateStatus.value = '';
     this.endPropertyGesture();
     this.replacementPending.value = true;
     this.commands.queueReplacement({
@@ -1510,28 +1649,94 @@ export class MainController {
     this.pendingSeconds = 0;
     this.probes.dropPendingCell();
     this.updateWorkspace(workspace);
+    return captured;
   }
-  get canRemix(): boolean {
+  /**
+   * Captures the picture showing before the replacement of `revision` is queued behind the capture. The result settles
+   * once the capture is done: the caller changes the view layout only then, or the capture sees the new layout.
+   */
+  private beginFade(revision: number): Promise<void> | undefined {
+    this.endFade();
+    const overlay = this.morphOverlay;
+    if (!overlay || this.display.value.morphSeconds <= 0 || !this.committed.value) {
+      return;
+    }
+    const fade = (this.fade = { revision, accepted: false, running: false });
+    return this.session.captureNextDraw(overlay).then(
+      (captured) => {
+        if (this.fade !== fade) {
+          return;
+        }
+        if (captured) {
+          overlay.style.opacity = '1';
+          overlay.dataset.morph = '';
+        } else {
+          this.endFade();
+        }
+      },
+      () => {
+        if (this.fade === fade) {
+          this.endFade();
+        }
+      },
+    );
+  }
+  /** From the new scene's first frame the old picture eases out over Morph time. */
+  private runFade() {
+    const fade = this.fade,
+      overlay = this.morphOverlay;
+    if (!fade?.accepted || fade.running || !overlay) {
+      return;
+    }
+    fade.running = true;
+    const started = performance.now(),
+      milliseconds = this.display.value.morphSeconds * 1000;
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, now - started) / milliseconds);
+      if (t >= 1) {
+        this.endFade();
+        return;
+      }
+      // Ease-in-out quadratic.
+      overlay.style.opacity = String(t < 0.5 ? 1 - 2 * t * t : 2 * (1 - t) * (1 - t));
+      fade.frame = requestAnimationFrame(step);
+    };
+    fade.frame = requestAnimationFrame(step);
+  }
+  private endFade() {
+    if (this.fade?.frame !== undefined) {
+      cancelAnimationFrame(this.fade.frame);
+    }
+    this.fade = undefined;
+    if (this.morphOverlay) {
+      delete this.morphOverlay.dataset.morph;
+    }
+  }
+  get canMutate(): boolean {
     void this.historyRevision.value;
     return (
       this.available.value &&
       !this.replacementPending.value &&
-      !this.pendingRemix.value &&
+      !this.pendingMutate.value &&
       !this.painting.value &&
       !this.propertyGesture &&
       this.workspace.value.experiments.active === this.acceptedWorkspace.experiments.active &&
-      hasRemixableFieldScalars(this.document.value, this.acceptedWorkspace)
+      hasRemixableFieldScalars(this.document.value, this.acceptedWorkspace, this.workspace.value.selection)
     );
   }
-  private remix() {
-    if (!this.canRemix) {
+  private mutate() {
+    if (!this.canMutate) {
       return;
     }
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
       const before = this.document.value;
       const workspace = this.acceptedWorkspace;
-      const after = remixFieldDocument(before, workspace, seed);
+      const amount = this.mutateAmount.value;
+      const after = remixFieldDocument(before, workspace, seed, {
+        amount: amount / 100,
+        selection: this.workspace.value.selection,
+      });
       if (after === before) {
         return;
       }
@@ -1543,6 +1748,13 @@ export class MainController {
         if (previous.kind === 'group' && next.kind === 'group') {
           previous.children.forEach((child, index) => visit(child, next.children[index]));
         } else if (previous.kind === 'field' && next.kind === 'field') {
+          if (previous.frame !== next.frame) {
+            operations.push({
+              kind: 'patch-spatial-transform',
+              target: previous.id,
+              patch: { frame: { x: next.frame.x, y: next.frame.y, size: next.frame.size } },
+            });
+          }
           if (previous.gain !== next.gain) {
             operations.push({
               kind: 'patch-scalar-values',
@@ -1565,19 +1777,19 @@ export class MainController {
       };
       visit(before.root, after.root);
       const pending = { seed };
-      this.pendingRemix.value = pending;
-      this.remixStatus.value = `Applying Remix · Seed ${seed}`;
+      this.pendingMutate.value = pending;
+      this.mutateStatus.value = `Applying Mutate ${amount}% · Seed ${seed}`;
       void this.edit(operations, false, undefined, workspace.experiments.active).then(
         () => {
-          if (this.pendingRemix.value === pending) {
-            this.pendingRemix.value = null;
-            this.remixStatus.value = `Applied Remix · Seed ${seed}`;
+          if (this.pendingMutate.value === pending) {
+            this.pendingMutate.value = null;
+            this.mutateStatus.value = `Applied Mutate ${amount}% · Seed ${seed}`;
           }
         },
         () => {
-          if (this.pendingRemix.value === pending) {
-            this.pendingRemix.value = null;
-            this.remixStatus.value = `Remix rejected · Seed ${seed}`;
+          if (this.pendingMutate.value === pending) {
+            this.pendingMutate.value = null;
+            this.mutateStatus.value = `Mutate ${amount}% rejected · Seed ${seed}`;
           }
         },
       );
@@ -1617,11 +1829,13 @@ export class MainController {
   }
   undo() {
     if (this.canUndo) {
+      this.endSolo();
       this.requestHistory('undo');
     }
   }
   redo() {
     if (this.canRedo) {
+      this.endSolo();
       this.requestHistory('redo');
     }
   }
@@ -1809,6 +2023,14 @@ export class MainController {
       }
     }
   }
+  /** Feeds the cursor chip: reads the view's output under the cursor, or stops with null (see ProbeCoordinator.watchCursor). */
+  watchCursor(target: { view: number; position: ProbePoint } | null) {
+    this.probes.watchCursor(target);
+  }
+  /** One GPU reading of a view's scalar output at a world point; moves no probe (see ProbeCoordinator.readValueAt). */
+  readValueAt(view: number, position: ProbePoint): Promise<number | null> {
+    return this.probes.readValueAt(view, position);
+  }
   /** Inspects a cell of the view clicked, in that view's grid. */
   inspectCell(cell: readonly [number, number], view: number) {
     const workspace = this.workspace.value;
@@ -1937,6 +2159,15 @@ export class MainController {
     revision: number,
   ) {
     batch(() => {
+      // Time running back inside one document is a Restart time or a lap, which restart every grid.
+      if (
+        this.committed.value &&
+        this.committed.value.generation.document === result.generation.document &&
+        result.time < this.committed.value.time &&
+        this.haltedGrids.value.size
+      ) {
+        this.haltedGrids.value = new Set();
+      }
       if (this.committed.value && this.committed.value.generation.document !== result.generation.document) {
         // effectiveControls survives for display; getDisplayControls matches session and lattice.
         this.scalarControlRevisions.clear();
@@ -2107,6 +2338,7 @@ export class MainController {
     // A replacement recreates every grid at rest.
     this.haltedGrids.value = new Set();
     this.pendingGridRestarts.clear();
+    this.pendingRestartTime = false;
     this.pendingLaunch = {};
     this.gestures.finish();
     this.resetProbeContext();
@@ -2141,7 +2373,10 @@ export class MainController {
     const beforePermissions = this.activatedCustomCode.value;
     const applied = applyFieldEdits(before, operations);
     const workspace = structural
-      ? this.cleanRemovedWorkspaceReferences(edits[0].workspace, applied.removedIds)
+      ? withFollowedOutputs(
+          this.cleanRemovedWorkspaceReferences(edits[0].workspace, applied.removedIds),
+          applied.document,
+        )
       : switched
         ? edits[0].workspace
         : this.acceptedWorkspace;
@@ -2176,6 +2411,9 @@ export class MainController {
       this.reconcileCustomPermissions(applied.document);
     } else {
       this.recordCustomActivation(applied.document, false, activate, fieldEditCustomCodeTargets(operations));
+    }
+    if (structural) {
+      this.followLiveOutputs(applied.document);
     }
     this.accept(result, applied.document, plan.workspace, plan.revision);
     if (history === 'record') {
@@ -2226,6 +2464,8 @@ export class MainController {
     this.busy.value = true;
     let attemptedRevision = this.acceptedWorkspaceRevision;
     let activeEdits: PendingEdit[] = [];
+    // An edit waiting for its shaders holds back the stages that must follow it in order; advance and draw go on.
+    let held = false;
     try {
       // One bounded pass: each stage looks at the queue once, then the frame draws once. Work that arrives
       // while a stage awaits waits for the next frame, so a slow custom source cannot starve the draw.
@@ -2247,6 +2487,10 @@ export class MainController {
           this.replacementPending.value = this.commands.replacementQueued;
         }
         this.acceptReplacement(candidate, result);
+        this.compiling = undefined;
+        if (this.fade?.revision === candidate.revision) {
+          this.fade.accepted = true;
+        }
       }
       if (this.commands.head?.kind === 'recording-reset') {
         this.commands.shift();
@@ -2259,29 +2503,71 @@ export class MainController {
         }
       }
       if (this.commands.head?.kind === 'edit') {
-        const plan = this.planEditBatch((activeEdits = this.commands.takeEditBatch()));
-        attemptedRevision = plan.revision;
-        if (
-          plan.history === 'record' &&
-          plan.applied.inverse.length &&
-          !canCollectFieldEdit(plan.before, plan.operations)
-        ) {
-          throw Error('This edit requires its own history owner');
+        // The compile belongs to these very entries: a coalesced replacement or a longer batch asks again.
+        const edits = this.commands.peekEditBatch(),
+          compiling =
+            this.compiling?.edits.length === edits.length &&
+            this.compiling.edits.every((edit, index) => edit === edits[index])
+              ? this.compiling
+              : undefined;
+        this.compiling = compiling;
+        if (compiling?.error !== undefined) {
+          this.compiling = undefined;
+          activeEdits = this.commands.takeEditBatch();
+          throw compiling.error;
         }
-        const result = await this.session.edit(
-          plan.operations,
-          plan.activate,
-          plan.sendsWorkspace ? plan.workspace : undefined,
-          undefined,
-          // A motion edit restarts the affected objects from their authored setup (fx-wn5 D3); transforms
-          // keep motion running.
-          plan.operations.some((operation) => operation.kind === 'patch-motion')
-            ? 'restart-affected'
-            : undefined,
-          this.scalarPolicyUpdatesForDispatch(plan.workspace),
-        );
-        this.acceptEditBatch(plan, result);
-        activeEdits = [];
+        if (compiling && !compiling.done) {
+          held = true;
+        } else {
+          this.compiling = undefined;
+          const plan = this.planEditBatch((activeEdits = this.commands.takeEditBatch()));
+          attemptedRevision = plan.revision;
+          if (
+            plan.history === 'record' &&
+            plan.applied.inverse.length &&
+            !canCollectFieldEdit(plan.before, plan.operations)
+          ) {
+            throw Error('This edit requires its own history owner');
+          }
+          const result = await this.session.editAhead(
+            plan.operations,
+            plan.activate,
+            plan.sendsWorkspace ? plan.workspace : undefined,
+            undefined,
+            // Forward edits keep motion running: transforms move the running pose, and a motion edit lets the
+            // affected objects continue under the new settings (fx-9khvq).
+            undefined,
+            this.scalarPolicyUpdatesForDispatch(plan.workspace),
+          );
+          if (result.kind === 'compiling') {
+            const waiting: NonNullable<MainController['compiling']> = { edits, done: false };
+            this.compiling = waiting;
+            result.ready.then(
+              () => {
+                waiting.done = true;
+              },
+              (error) => {
+                waiting.done = true;
+                waiting.error = error ?? new Error('Shader compilation failed');
+              },
+            );
+            if (this.disposed || this.commands.replacementQueued) {
+              // The scene these edits were planned on is going away: they must not run on the next one.
+              this.compiling = undefined;
+              rejectEdits(
+                activeEdits,
+                new Error(this.disposed ? 'Controller is disposed' : 'Scene replaced'),
+              );
+            } else {
+              this.commands.putBack(activeEdits);
+              held = true;
+            }
+            activeEdits = [];
+          } else {
+            this.acceptEditBatch(plan, result);
+            activeEdits = [];
+          }
+        }
       }
       if (this.gestures.acceptedGesture && this.gestures.acceptedGesture !== this.propertyGesture) {
         this.gestures.finish();
@@ -2303,22 +2589,23 @@ export class MainController {
             const applied = applyFieldEdits(this.document.value, operations);
             // Removing objects (Undo of an add, Redo of a removal) drops selections and bindings to them.
             const removes = applied.removedIds.length > 0;
-            const sendsWorkspace = switched || removes;
-            const workspace = removes
+            const base = removes
               ? this.cleanRemovedWorkspaceReferences(request.workspace, applied.removedIds)
-              : switched
-                ? request.workspace
-                : this.acceptedWorkspace;
+              : request.workspace;
+            // Undo or Redo of a Combine changes the outputs a view may show: the views move with it.
+            const followed = withFollowedOutputs(base, applied.document);
+            const sendsWorkspace = switched || removes || followed !== base;
+            const workspace = sendsWorkspace ? followed : this.acceptedWorkspace;
             const revision = sendsWorkspace ? request.revision : this.acceptedWorkspaceRevision;
             attemptedRevision = revision;
             const grants =
               request.direction === 'undo'
                 ? token.entry.codeGrants?.inverse
                 : token.entry.codeGrants?.forward;
-            const spatialReplay = operations.some(
-              (operation) =>
-                operation.kind === 'patch-spatial-transform' || operation.kind === 'patch-motion',
-            )
+            // Pose Undo and Redo restart from the authored setup, since inverse pose deltas go stale; motion
+            // settings are no pose, so their Undo and Redo continue like the edit (fx-9khvq). A history entry is
+            // one gesture, never both kinds.
+            const spatialReplay = operations.some((operation) => operation.kind === 'patch-spatial-transform')
               ? 'restart-affected'
               : undefined;
             const result = await this.session.edit(
@@ -2353,6 +2640,7 @@ export class MainController {
               this.labels.reconcile();
               this.probes.reconcile();
             }
+            this.followLiveOutputs(applied.document);
             this.accept(result, applied.document, workspace, revision);
             const accepted =
               request.direction === 'undo'
@@ -2368,8 +2656,9 @@ export class MainController {
         }
       }
       // A replacement queued during an earlier stage carries its own workspace: wait for the next pass.
-      const snap = this.takeAutoSnap();
+      const snap = held ? undefined : this.takeAutoSnap();
       if (
+        !held &&
         !this.commands.replacementQueued &&
         (snap ||
           this.acceptedWorkspaceRevision !== this.workspaceRevision ||
@@ -2384,10 +2673,19 @@ export class MainController {
           revision,
         );
       }
-      for (const id of this.pendingGridRestarts) {
+      for (const id of held ? [] : this.pendingGridRestarts) {
         this.pendingGridRestarts.delete(id);
         const result = await this.session.gridInput(id, { restart: true });
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
+      }
+      if (this.pendingRestartTime && !held) {
+        this.pendingRestartTime = false;
+        this.accept(
+          await this.session.restartTime(),
+          this.document.value,
+          this.acceptedWorkspace,
+          this.acceptedWorkspaceRevision,
+        );
       }
       if (this.pendingSeconds > 0) {
         const seconds = this.pendingSeconds;
@@ -2402,8 +2700,12 @@ export class MainController {
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
       this.acceptFrame(await this.session.draw());
+      this.runFade();
     } catch (error) {
       rejectEdits(activeEdits, error);
+      if (!this.fade?.running && !this.commands.replacementQueued) {
+        this.endFade();
+      }
       if (this.disposed || this.terminalError) {
         return;
       }
@@ -2423,7 +2725,8 @@ export class MainController {
       ) {
         this.gestures.finish();
       }
-      this.busy.value = false;
+      // Busy until the waiting edit commits, as it was while the pass itself waited for the shaders.
+      this.busy.value = held && !this.disposed && !this.terminalError;
       this.probes.frame();
       void this.probes.capture();
       void this.labels.captureLabels();
@@ -2440,6 +2743,7 @@ export class MainController {
     return all ? 'all' : named.length ? named : undefined;
   }
   private loadScene(id: string, seed: number) {
+    this.endSolo();
     const replacement = this.commands.latestReplacement;
     const retainedDocument = replacement?.document ?? this.document.value;
     const previous = this.workspace.value;
@@ -2458,8 +2762,11 @@ export class MainController {
       source.children.flatMap(collectIds),
       new Set([retainedDocument.root.id, previous.experiments.painted, previous.experiments.living]),
     );
+    // The scene's mirror lines replace the retained ones: present sets them, absent removes them.
+    const { symmetry: _retainedSymmetry, ...retainedBase } = retainedDocument;
     const document: FieldDocument = {
-      ...retainedDocument,
+      ...retainedBase,
+      ...(incoming.document.symmetry ? { symmetry: incoming.document.symmetry } : {}),
       root: {
         ...retainedDocument.root,
         children: retainedDocument.root.children.map((node) =>
@@ -2481,22 +2788,28 @@ export class MainController {
       }
     };
     const { analysisPresetOverride: _override, ...retained } = previous;
-    const scene = incoming.workspace.modes.living.views[0],
-      sceneBinding = remapBinding(scene.binding),
+    const sceneViews = incoming.workspace.modes.living.views,
+      sceneBinding = remapBinding(sceneViews[0].binding),
       reference = sceneLookReference(id, seed);
-    // Views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with its
-    // policy. Without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
-    const views = previous.modes.living.views.map((view, index) => {
-      const binding = keepingContourMode(sceneBinding, view.binding);
-      const look = previous.keepCurrentLook
-        ? { look: view.look, lookId: view.lookId }
-        : index === 0
-          ? { look: createLook('recommended', reference), lookId: 'recommended' }
-          : lookPresets.some((preset) => preset.id === view.lookId)
-            ? { look: createLook(view.lookId, reference), lookId: view.lookId }
-            : { look: view.look, lookId: view.lookId };
-      return { ...view, binding: copyViewBinding(binding), ...look };
-    });
+    const rebuilt = (view: WorkspaceView) =>
+      lookPresets.some((preset) => preset.id === view.lookId)
+        ? { look: createLook(view.lookId, reference), lookId: view.lookId }
+        : { look: view.look, lookId: view.lookId };
+    // A scene carrying views sets them, each with its output and Look, unless Keep current look is on (fx-4udlg).
+    // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
+    // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
+    const views =
+      incoming.carriesViews && !previous.keepCurrentLook
+        ? sceneViews.map((view) => ({ ...view, binding: remapBinding(view.binding), ...rebuilt(view) }))
+        : previous.modes.living.views.map((view, index) => {
+            const binding = keepingContourMode(sceneBinding, view.binding);
+            const look = previous.keepCurrentLook
+              ? { look: view.look, lookId: view.lookId }
+              : index === 0
+                ? { look: createLook('recommended', reference), lookId: 'recommended' }
+                : rebuilt(view);
+            return { ...view, binding: copyViewBinding(binding), ...look };
+          });
     const mode: ModeWorkspace = {
       provenance: incoming.workspace.modes.living.provenance,
       views,
@@ -2537,12 +2850,19 @@ export class MainController {
       active = w.experiments.active,
       mode = w.modes[active];
     switch (intent.kind) {
-      case 'remix':
-        this.remix();
+      case 'mutate':
+        this.mutate();
+        return;
+      case 'mutate-amount':
+        this.mutateAmount.value = Math.min(
+          mutateAmountPercent.max,
+          Math.max(mutateAmountPercent.min, intent.percent),
+        );
         return;
       case 'experiment':
+        this.endSolo();
         this.pendingSeconds = 0;
-        this.updateWorkspace(withActiveExperiment(w, intent.mode));
+        this.updateWorkspace(withActiveExperiment(this.workspace.value, intent.mode));
         return;
       case 'scene':
         this.loadScene(intent.id, crypto.getRandomValues(new Uint32Array(1))[0]);
@@ -2568,6 +2888,12 @@ export class MainController {
           this.pendingSeconds + 1 / fixedStepsPerSecond,
         );
         return;
+      case 'restart-time':
+        this.restartTime();
+        return;
+      case 'loop':
+        this.updateWorkspace(withLoop(w, intent.value));
+        return;
       case 'speed':
         this.pressed = null;
         this.setBoost(null);
@@ -2584,7 +2910,8 @@ export class MainController {
         this.updateWorkspace(withFittedCamera(w));
         return;
       case 'add-view': {
-        const added = withAddedView(w, this.viewSelection[0]);
+        this.endSolo();
+        const added = withAddedView(this.workspace.value, this.viewSelection[0]);
         if (added) {
           this.updateWorkspace(added.workspace);
           this.selectViews([added.id]);
@@ -2592,11 +2919,16 @@ export class MainController {
         return;
       }
       case 'remove-view': {
-        const removed = removableView(mode.views, this.viewSelection);
+        this.endSolo();
+        const current = this.workspace.value,
+          views = current.modes[current.experiments.active].views;
+        const removed = removableView(views, this.viewSelection);
         if (removed !== undefined) {
-          const kept = mode.views.flatMap(({ id }) => (id === removed ? [] : id));
-          this.updateWorkspace(withRetainedViews(w, kept));
-          this.selectViews([kept[0]]);
+          const kept = views.flatMap(({ id }) => (id === removed ? [] : id)),
+            at = views.findIndex(({ id }) => id === removed);
+          this.updateWorkspace(withRetainedViews(current, kept));
+          // The next view, or the previous when the last went, as closing a browser tab does (fx-506xf).
+          this.selectViews([kept[Math.min(at, kept.length - 1)]]);
         }
         return;
       }
@@ -2654,6 +2986,11 @@ export class MainController {
           false,
           'combine',
         );
+        return;
+      case 'symmetry':
+        void this.setSymmetry(intent.symmetry).catch((error: unknown) => {
+          this.error.value = error instanceof Error ? error.message : String(error);
+        });
         return;
       case 'member-motion': {
         // Inside the Motion panel's focus bracket the edit joins its gesture, so a typed value is one Undo step;
@@ -2746,6 +3083,7 @@ export class MainController {
     this.pressed = null;
     this.setBoost(null);
     this.rejectPendingEdits(new Error('Controller is disposed'));
+    this.endFade();
     this.available.value = false;
     this.session.dispose();
   }

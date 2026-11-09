@@ -1,0 +1,83 @@
+import quantumWgsl from '../../fields/grid-quantum.wgsl?raw';
+import { quantumBandWavenumber, quantumHbarOverMass, type GridDefinition } from '../../model/grid-field';
+import type { GridSolverRecord } from '../grid-webgpu';
+
+/** The largest kinetic energy per ħ on the grid in rad per scene second: (α/2)·(32/3)/h², the 4th-order Laplacian's peak. */
+export function quantumKineticMax(definition: GridDefinition): number {
+  return (quantumHbarOverMass / 2) * (32 / 3) * definition.size ** 2;
+}
+
+/** The potential clamp's two ends in rad per scene second: the bound mapping's, else the row's defaults (unbound is 0). */
+export function quantumPotentialRange(definition: GridDefinition): Readonly<{ min: number; max: number }> {
+  const mapping = definition.inputs.potential?.mapping;
+  return definition.inputs.potential ? { min: mapping!.min, max: mapping!.max } : { min: 0, max: 0 };
+}
+
+/**
+ * Visscher is stable only while |dt·E| ≤ 2 over the spectrum of H, which spans from the potential's lowest value to the
+ * largest kinetic energy plus its highest: the slice is the time step as a fraction of 2 over the larger magnitude
+ * (fx-yino, fx-fjnux). A deep well bounds it as a high barrier does.
+ */
+export function quantumSlice(definition: GridDefinition): number {
+  const { min, max } = quantumPotentialRange(definition),
+    energy = Math.max(quantumKineticMax(definition) + Math.max(max, 0), -min);
+  return (definition.timeStep * 2) / energy;
+}
+
+/**
+ * The band's damping rate Γ at its outer nodes per scene second, for `band` cells: 12.5 v / band width with the group
+ * velocity v = α·k at the longest wavelength on the grid, the wave band's 25 c0 over its width as an amplitude decay
+ * (fields/grid-wave.wgsl), rising as the depth squared.
+ */
+export function quantumBandRate(definition: GridDefinition, band: number): number {
+  return band ? (12.5 * quantumHbarOverMass * quantumBandWavenumber(definition) * definition.size) / band : 0;
+}
+
+/** The packet's centre in cells of the extent: its fractions of the extent's span of nodes. */
+function packetCentre(definition: GridDefinition) {
+  const cells = (extent: number) => Math.max(2, Math.round(extent * definition.size));
+  return [
+    definition.params.packetX * (cells(definition.extent.width) - 1),
+    definition.params.packetY * (cells(definition.extent.height) - 1),
+  ];
+}
+
+export const quantumSolver: GridSolverRecord = {
+  wgsl: quantumWgsl,
+  // R and I interleaved.
+  components: 2,
+  slice: quantumSlice,
+  // Quantum's fields after the shape: α dt / (2 h²), dt, the band's rate, the packet's centre in cells of the extent, its
+  // σ in cells and its wavenumber in radians per cell.
+  pack: (definition, band) => {
+    const dt = quantumSlice(definition),
+      { size, params } = definition;
+    return new Float32Array([
+      (quantumHbarOverMass * dt * size ** 2) / 2,
+      dt,
+      quantumBandRate(definition, band),
+      ...packetCentre(definition),
+      params.packetWidth * size,
+      params.momentumX / size,
+      params.momentumY / size,
+    ]);
+  },
+  // Walls: input minus level, a wall node where positive. Potential: scale · input clamped to the range, in rad per
+  // scene second.
+  medium: ['v - m.x', 'clamp(m.x * v, m.y, m.z)'],
+  entries: {
+    step: 'quantum_kick',
+    poke: 'quantum_poke',
+    output: 'quantum_output',
+    init: 'quantum_init',
+    extra: ['quantum_drift'],
+  },
+  sequence: () => ['quantum_kick', 'quantum_drift'],
+  // A launched packet at the pointer, with the params' width and momentum; the amplitude scales it.
+  poke: (definition, cell, amplitude) => [
+    cell.x,
+    cell.y,
+    amplitude,
+    definition.params.packetWidth * definition.size,
+  ],
+};

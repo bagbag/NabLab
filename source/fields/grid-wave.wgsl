@@ -1,11 +1,13 @@
 // Wave equation u_tt + γ u_t = (c0 / n)² ∇²u + Re s(t)·δ, kick-drift written on displacement levels: v_n = (u_n −
-// u_{n−1}) / dt, so with a = e^(−γ dt), u_{n+1} = u_n + a (u_n − u_{n−1}) + √a ((c0 dt / h)² / n² L u_n + dt² Re s·g).
+// u_{n−1}) / dt, so with a = e^(−γ dt), u_{n+1} = u_n + a (u_n − u_{n−1}) + √a (ν²/n² L4 u_n + (ν⁴/12) c² L2(c² L2 u_n)
+// + dt² Re s·g), ν = c0 dt / h and c = 1/n: the modified-equation 4-4 scheme (Dablain), stable to ν = 1/√2. The drive
+// stays second order.
 // Three levels rotate: each slice reads `current` (u_n) and `previous` (u_{n−1}) and overwrites `third` (u_{n−2})
 // with u_{n+1}, so between slices they hold the last three states; the output pass demodulates the two held states
 // with their own v, which needs u_{n−2}. The index n ≥ 1 keeps c0 the fastest speed. Weighting the kick by the
 // half-slice decay √a keeps every mode stable at any γ and time step below the limit (√a·K < 2(1 + a) whenever
-// K < 4) and is second order in γ dt; an unweighted kick diverges above time step 1/√2 (fx-0ll review 4), so the
-// slice depends on c0 alone (fx-yino).
+// K < 4) and is second order in γ dt; an unweighted kick diverges once a < K_max/2 − 1, K_max = (16f² − 4f⁴)/3 at time
+// step f, which heavy loss reaches above f ≈ 0.647 (fx-0ll review 4), so the slice depends on c0 alone (fx-yino).
 // Open edges add graded damping in the band beyond the extent: γ = bandRate · depth², depth 0 at the extent to 1 at
 // the outer nodes, with bandRate = 25 c0 / band width (runtime/grid-solvers/wave.ts).
 // Composed after grid-common.wgsl, orbital.wgsl and emitter.wgsl (emitter_signal).
@@ -107,6 +109,14 @@ fn wave_drive(p: vec2i) -> f32 {
   return drive;
 }
 
+// One node of the 13-point neighbourhood: its value (0 at a wall node), 1 at a wall node else 0, and (1/n)².
+fn wave_tap(p: vec2i) -> vec3f {
+  let index = grid_index(wave.shape, p);
+  let wall = grid_wall(index);
+  let n = 1.0 + medium[wave.shape.nodes.x * wave.shape.nodes.y + index];
+  return vec3f(select(current[index], 0.0, wall), select(0.0, 1.0, wall), 1.0 / (n * n));
+}
+
 @compute @workgroup_size(8, 8)
 fn wave_step(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= wave.shape.nodes)) {
@@ -124,8 +134,32 @@ fn wave_step(@builtin(global_invocation_id) id: vec3u) {
   let n = 1.0 + medium[count + index];
   let depth = grid_band_depth(wave.shape, p);
   let keep = exp(-(medium[2u * count + index] + wave.bandRate * depth * depth) * wave.slice);
+  // The 13 nodes are loaded once. Walls follow grid_taps (grid-common.wgsl): a wall node reads 0, and behind one at
+  // distance 1 the distance-2 tap reads −u (odd image); L2 at a wall node is 0, so the correction also stays blocked.
+  let e = wave_tap(p + vec2i(1, 0));
+  let w = wave_tap(p - vec2i(1, 0));
+  let nn = wave_tap(p + vec2i(0, 1));
+  let s = wave_tap(p - vec2i(0, 1));
+  let ee = wave_tap(p + vec2i(2, 0)).x;
+  let ww = wave_tap(p - vec2i(2, 0)).x;
+  let nnn = wave_tap(p + vec2i(0, 2)).x;
+  let ss = wave_tap(p - vec2i(0, 2)).x;
+  let ne = wave_tap(p + vec2i(1, 1)).x;
+  let nw = wave_tap(p + vec2i(-1, 1)).x;
+  let se = wave_tap(p + vec2i(1, -1)).x;
+  let sw = wave_tap(p + vec2i(-1, -1)).x;
+  let far = select(ee, -u, e.y > 0.0) + select(ww, -u, w.y > 0.0) + select(nnn, -u, nn.y > 0.0) +
+    select(ss, -u, s.y > 0.0);
+  let l4 = (16.0 * (e.x + w.x + nn.x + s.x) - far - 60.0 * u) / 12.0;
+  // c² L2 u at the four neighbours (0 at a wall) and the centre, then L2 of it: the (ν⁴/12) c² L2(c² L2 u) term.
+  let le = select((ee + u + ne + se - 4.0 * e.x) * e.z, 0.0, e.y > 0.0);
+  let lw = select((ww + u + nw + sw - 4.0 * w.x) * w.z, 0.0, w.y > 0.0);
+  let ln = select((nnn + u + ne + nw - 4.0 * nn.x) * nn.z, 0.0, nn.y > 0.0);
+  let ls = select((ss + u + se + sw - 4.0 * s.x) * s.z, 0.0, s.y > 0.0);
+  let lc = (e.x + w.x + nn.x + s.x - 4.0 * u) / (n * n);
+  let correction = wave.courant2 * wave.courant2 / 12.0 * (le + lw + ln + ls - 4.0 * lc) / (n * n);
   let next = u + keep * (u - previous[index]) +
-    sqrt(keep) * (wave.courant2 / (n * n) * grid_laplacian(wave.shape, p) + wave_drive(p));
+    sqrt(keep) * (wave.courant2 / (n * n) * l4 + correction + wave_drive(p));
   third[index] = next;
   meanSquare[index] += wave.average * (2.0 * next * next - meanSquare[index]);
   if (grid_runaway(next)) {

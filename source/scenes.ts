@@ -16,7 +16,7 @@ import {
   sourceFormulas,
 } from './field.ts';
 import type { CombineMethod, FieldSource, MotionMode, MotionSettings, OrbitPath } from './field.ts';
-import type { FieldView } from './looks.ts';
+import type { FieldView, RibbonBirth } from './looks.ts';
 import type { AmbiguityRule } from './model/field-output.ts';
 export type SceneDefinition = {
   root: GroupNode;
@@ -31,6 +31,10 @@ export type SceneDefinition = {
   motion: MotionMode;
   motionSettings: MotionSettings;
   speed: number;
+  /** A lap in scene seconds; absent = no Loop. */
+  loop?: number;
+  /** Sweeps the drawn threshold level (docs/architecture.md); absent = off. */
+  breathe?: { amount: number; period: number };
   shading: FieldView;
   palette: string;
   colorRange: 'field' | 'threshold' | 'fixed';
@@ -87,6 +91,8 @@ export type SceneDefinition = {
   /** World positions the Point and Line starts use; absent means the defaults in `ribbonSettings`. */
   ribbonPoint?: readonly [number, number];
   ribbonLine?: readonly [readonly [number, number], readonly [number, number]];
+  /** How fall ribbons are born moving. Absent means none: at rest. */
+  ribbonBirth?: RibbonBirth;
   /** Rings at whole multiples of a world spacing from the Threshold outline. Absent means off. */
   offsetRings?: boolean;
   /** Offset ring settings. Absent means the value in `offsetRingSettings`. */
@@ -104,6 +110,8 @@ export type SceneDefinition = {
     points: boolean;
     /** Peaks, pits and saddles of the analysis lattice; absent is off. */
     criticalPoints?: boolean;
+    /** The value chip beside the cursor in Pan and Inspect; absent is on. */
+    readout?: boolean;
     values: boolean;
     markers: boolean;
     orbitPaths: boolean;
@@ -113,201 +121,246 @@ export type SceneDefinition = {
   description: string;
 };
 
-export const scenePresets: readonly { id: string; name: string; description: string; group: string }[] =
-  Object.freeze(
-    [
-      {
-        id: 'droplets',
-        group: 'Sources & motion',
-        name: 'Droplets',
-        description: 'Three drifting Gaussian droplets merge and separate at the threshold.',
-      },
-      {
-        id: 'nucleus',
-        group: 'Illustrations',
-        name: 'Nucleus',
-        description:
-          'A carbon-12 illustration: six protons, six neutrons and six electrons wander within separate bounded regions. Not a physical simulation.',
-      },
-      {
-        id: 'cluster',
-        group: 'Sources & motion',
-        name: 'Cluster',
-        description: 'Seven overlapping droplets form an attracting cluster with a visible field gradient.',
-      },
-      {
-        id: 'ring',
-        group: 'Cell study',
-        name: 'Ring',
-        description: 'A centered annular field exposes inner and outer contours and opposing gradients.',
-      },
-      {
-        id: 'noise',
-        group: 'Landscapes',
-        name: 'Noise',
-        description: 'A stationary noise source evolves through its function as simulation time advances.',
-      },
-      {
-        id: 'signed-noise',
-        group: 'Landscapes',
-        name: 'Signed noise',
-        description:
-          'Zero-centered coherent noise evolves through positive and negative regions with a zero contour.',
-      },
-      {
-        id: 'terrain',
-        group: 'Landscapes',
-        name: 'Terrain',
-        description: 'A stationary fractal field forms a colored landscape with topographic contours.',
-      },
-      {
-        id: 'signed-terrain',
-        group: 'Landscapes',
-        name: 'Signed terrain',
-        description:
-          'Zero-centered fractal terrain exposes signed elevations and a zero contour with topographic levels.',
-      },
-      {
-        id: 'waves',
-        group: 'Waves',
-        name: 'Waves',
-        description:
-          'A plane wave and a radial wave interfere; phase shading shows their combined wave angle while gradients show field direction.',
-      },
-      {
-        id: 'noisy-waves',
-        group: 'Waves',
-        name: 'Noisy waves',
-        description: 'A centered radial wave and stronger fine coherent noise reshape a shared zero contour.',
-      },
-      {
-        id: 'holes',
-        group: 'Signed fields',
-        name: 'Holes',
-        description: 'Negative Gaussian sources cut three holes into a positive Gaussian field.',
-      },
-      {
-        id: 'random',
-        group: 'Sources & motion',
-        name: 'Random',
-        description: 'A reproducible seeded arrangement of four to eight native sources.',
-      },
-      {
-        id: 'vortex',
-        group: 'Sources & motion',
-        name: 'Vortex',
-        description: 'Eight colored droplets circulate around a shared vortex.',
-      },
-      {
-        id: 'whirlpool',
-        group: 'Sources & motion',
-        name: 'Whirlpool',
-        description: 'A vortex with spiral arms sits between a positive and a negative charge.',
-      },
-      {
-        id: 'walls',
-        group: 'Sources & motion',
-        name: 'Walls',
-        description: 'Two swaying wall segments, a charge and a sink shape the signed field.',
-      },
-      {
-        id: 'nebula',
-        group: 'Sources & motion',
-        name: 'Nebula',
-        description:
-          'Two drifting noise blobs and a sink; the noise slides across each blob as time advances.',
-      },
-      {
-        id: 'field-lines',
-        group: 'Signed fields',
-        name: 'Field lines',
-        description:
-          'Two opposite wires and a magnetic dipole; the contours are their magnetic field lines (exact flux functions).',
-      },
-      {
-        id: 'flow-garden',
-        group: 'Sources & motion',
-        name: 'Flow garden',
-        description: 'Seven different soft shapes drift through an evolving noise flow.',
-      },
-      {
-        id: 'dipole',
-        group: 'Signed fields',
-        name: 'Dipole',
-        description:
-          'Equal positive and negative Gaussian fields form a signed dipole with a zero contour and gradient arrows.',
-      },
-      {
-        id: 'contour-lab',
-        group: 'Cell study',
-        name: 'Contour lab',
-        description:
-          'A 16 by 16 cell field exposes sample values, corner classes and saddle choices in Inspect.',
-      },
-      {
-        id: 'moving-dipole',
-        group: 'Signed fields',
-        name: 'Moving dipole',
-        description:
-          'Unequal positive and negative Gaussian fields follow different ellipses, bending and sweeping the zero contour.',
-      },
-      {
-        id: 'quadrupole',
-        group: 'Signed fields',
-        name: 'Quadrupole',
-        description:
-          'Four alternating charges flow from a square arrangement, reshaping signed lobes and zero-contour saddles.',
-      },
-      {
-        id: 'charge-dance',
-        group: 'Signed fields',
-        name: 'Charge dance',
-        description:
-          'Three positive and three negative charges follow opposing ellipses with different phases and speeds, reconnecting the zero contours.',
-      },
-      {
-        id: 'standing-waves',
-        group: 'Waves',
-        name: 'Standing waves',
-        description:
-          'Counter-propagating plane waves form stationary nodes and oscillating bands, with fitted colors and level contours.',
-      },
-      {
-        id: 'crossing-waves',
-        group: 'Waves',
-        name: 'Crossing waves',
-        description: 'Horizontal and vertical waves cross in a phase-colored interference grid.',
-      },
-      {
-        id: 'ripple-interference',
-        group: 'Waves',
-        name: 'Ripple interference',
-        description:
-          'Three stationary radial emitters create overlapping ripple fronts and phase-interference patterns.',
-      },
-      {
-        id: 'solar-system',
-        group: 'Illustrations',
-        name: 'Solar system',
-        description:
-          'The Sun and eight named planets follow compressed illustrative orbits. Sizes, distances and periods are not to scale; this is not a physical simulation.',
-      },
-      {
-        id: 'charge-merging',
-        group: 'Signed fields',
-        name: 'Charge merging',
-        description:
-          'Charges released at rest under Coulomb: like charges push apart, opposite ones pull together and merge, their charges adding by sign, until the leftover positive charges push apart.',
-      },
-      {
-        id: 'falling-wells',
-        group: 'Gravity',
-        name: 'Falling wells',
-        description:
-          'Five mass wells released at rest fall together under Gravity and bounce off each other into a jostling cluster; falling ribbons trace the pull.',
-      },
-    ].map((preset) => Object.freeze(preset)),
-  );
+type ScenePreset = {
+  id: string;
+  name: string;
+  description: string;
+  group: string;
+  /** One muted line on the title card saying what to try. */
+  tryThis?: string;
+};
+
+export const scenePresets: readonly ScenePreset[] = Object.freeze(
+  [
+    {
+      id: 'droplets',
+      group: 'Sources & motion',
+      name: 'Droplets',
+      tryThis: 'Drag the threshold in the dock and watch the droplets merge and split.',
+      description: 'Three drifting Gaussian droplets merge and separate at the threshold.',
+    },
+    {
+      id: 'kaleido-droplets',
+      group: 'Sources & motion',
+      name: 'Kaleido Droplets',
+      tryThis: 'Drag a droplet and watch its eleven twins follow; try Alternating in the Field tab.',
+      description:
+        'Droplets seen through six mirror lines: every droplet has eleven rotated and reflected twins that merge and split with it.',
+    },
+    {
+      id: 'nucleus',
+      group: 'Illustrations',
+      name: 'Nucleus',
+      tryThis: 'Press B to fast-forward and watch the electrons wander.',
+      description:
+        'A carbon-12 illustration: six protons, six neutrons and six electrons wander within separate bounded regions. Not a physical simulation.',
+    },
+    {
+      id: 'cluster',
+      group: 'Sources & motion',
+      name: 'Cluster',
+      tryThis: 'Raise the threshold in the dock until the cluster breaks into separate blobs.',
+      description: 'Seven overlapping droplets form an attracting cluster with a visible field gradient.',
+    },
+    {
+      id: 'ring',
+      group: 'Cell study',
+      name: 'Ring',
+      tryThis: 'Press I and click the ring to inspect its inner and outer contours.',
+      description: 'A centered annular field exposes inner and outer contours and opposing gradients.',
+    },
+    {
+      id: 'noise',
+      group: 'Landscapes',
+      name: 'Noise',
+      tryThis: 'Press Space to pause, then drag the threshold to carve the noise.',
+      description: 'A stationary noise source evolves through its function as simulation time advances.',
+    },
+    {
+      id: 'signed-noise',
+      group: 'Landscapes',
+      name: 'Signed noise',
+      tryThis: 'Lower the threshold through zero and watch the positive and negative regions swap.',
+      description:
+        'Zero-centered coherent noise evolves through positive and negative regions with a zero contour.',
+    },
+    {
+      id: 'terrain',
+      group: 'Landscapes',
+      name: 'Terrain',
+      tryThis: 'Open the Look tab and change the level lines to read the landscape.',
+      description: 'A stationary fractal field forms a colored landscape with topographic contours.',
+    },
+    {
+      id: 'signed-terrain',
+      group: 'Landscapes',
+      name: 'Signed terrain',
+      tryThis: 'Drag the threshold above and below zero to flood or drain the terrain.',
+      description:
+        'Zero-centered fractal terrain exposes signed elevations and a zero contour with topographic levels.',
+    },
+    {
+      id: 'waves',
+      group: 'Waves',
+      name: 'Waves',
+      tryThis: 'Open the Look tab and switch Shading between Wave phase and Field slope direction.',
+      description:
+        'A plane wave and a radial wave interfere; phase shading shows their combined wave angle while gradients show field direction.',
+    },
+    {
+      id: 'noisy-waves',
+      group: 'Waves',
+      name: 'Noisy waves',
+      tryThis: 'Press E and edit the noise to see how it bends the zero contour.',
+      description: 'A centered radial wave and stronger fine coherent noise reshape a shared zero contour.',
+    },
+    {
+      id: 'holes',
+      group: 'Signed fields',
+      name: 'Holes',
+      tryThis: 'Press E and drag a hole across the field.',
+      description:
+        'Three Gaussian cutouts, merged by Max, are subtracted from a positive Gaussian field; overlapping cutouts stay one flat-bottomed hole.',
+    },
+    {
+      id: 'random',
+      group: 'Sources & motion',
+      name: 'Random',
+      tryThis: 'Press E and drag a source to see how the arrangement reacts.',
+      description: 'A reproducible seeded arrangement of four to eight native sources.',
+    },
+    {
+      id: 'vortex',
+      group: 'Sources & motion',
+      name: 'Vortex',
+      tryThis: 'Press B to fast-forward and watch the droplets circulate.',
+      description: 'Eight colored droplets circulate around a shared vortex.',
+    },
+    {
+      id: 'whirlpool',
+      group: 'Sources & motion',
+      name: 'Whirlpool',
+      tryThis: 'Press E and move the charges to bend the spiral arms.',
+      description: 'A vortex with spiral arms sits between a positive and a negative charge.',
+    },
+    {
+      id: 'walls',
+      group: 'Sources & motion',
+      name: 'Walls',
+      tryThis: 'Press E and drag a wall to reshape the signed field.',
+      description: 'Two swaying wall segments, a charge and a sink shape the signed field.',
+    },
+    {
+      id: 'nebula',
+      group: 'Sources & motion',
+      name: 'Nebula',
+      tryThis: 'Press B to fast-forward and watch the noise slide across each blob.',
+      description: 'Two drifting noise blobs and a sink; the noise slides across each blob as time advances.',
+    },
+    {
+      id: 'field-lines',
+      group: 'Signed fields',
+      name: 'Field lines',
+      tryThis: 'Press E and move a wire to bend the field lines.',
+      description:
+        'Two opposite wires and a magnetic dipole; the contours are their magnetic field lines (exact flux functions).',
+    },
+    {
+      id: 'flow-garden',
+      group: 'Sources & motion',
+      name: 'Flow garden',
+      tryThis: 'Press Space to pause, then press E and drag a shape.',
+      description: 'Seven different soft shapes drift through an evolving noise flow.',
+    },
+    {
+      id: 'dipole',
+      group: 'Signed fields',
+      name: 'Dipole',
+      tryThis: 'Press P and click near each pole to probe the field value.',
+      description:
+        'Equal positive and negative Gaussian fields form a signed dipole with a zero contour and gradient arrows.',
+    },
+    {
+      id: 'contour-lab',
+      group: 'Cell study',
+      name: 'Contour lab',
+      tryThis: 'Press I and click a cell to see its corner classes and saddle choice.',
+      description:
+        'A 16 by 16 cell field exposes sample values, corner classes and saddle choices in Inspect.',
+    },
+    {
+      id: 'moving-dipole',
+      group: 'Signed fields',
+      name: 'Moving dipole',
+      tryThis: 'Press Space to pause at a moment, then press I to inspect the zero contour.',
+      description:
+        'Unequal positive and negative Gaussian fields follow different ellipses, bending and sweeping the zero contour.',
+    },
+    {
+      id: 'quadrupole',
+      group: 'Signed fields',
+      name: 'Quadrupole',
+      tryThis: 'Press P and probe the lobes to see the signs alternate.',
+      description:
+        'Four alternating charges flow from a square arrangement, reshaping signed lobes and zero-contour saddles.',
+    },
+    {
+      id: 'charge-dance',
+      group: 'Signed fields',
+      name: 'Charge dance',
+      tryThis: 'Press B to fast-forward and watch the zero contours reconnect.',
+      description:
+        'Three positive and three negative charges follow opposing ellipses with different phases and speeds, reconnecting the zero contours.',
+    },
+    {
+      id: 'standing-waves',
+      group: 'Waves',
+      name: 'Standing waves',
+      tryThis: 'Press P and probe a node, then an antinode, to see the difference.',
+      description:
+        'Counter-propagating plane waves form stationary nodes and oscillating bands, with fitted colors and level contours.',
+    },
+    {
+      id: 'crossing-waves',
+      group: 'Waves',
+      name: 'Crossing waves',
+      tryThis: 'Change Speed on the strip to slow the crossing waves.',
+      description: 'Horizontal and vertical waves cross in a phase-colored interference grid.',
+    },
+    {
+      id: 'ripple-interference',
+      group: 'Waves',
+      name: 'Ripple interference',
+      tryThis: 'Press E and move an emitter to shift the interference fronts.',
+      description:
+        'Three stationary radial emitters create overlapping ripple fronts and phase-interference patterns.',
+    },
+    {
+      id: 'solar-system',
+      group: 'Illustrations',
+      name: 'Solar system',
+      tryThis: 'Press B to fast-forward and watch the planets orbit.',
+      description:
+        'The Sun and eight named planets follow compressed illustrative orbits. Sizes, distances and periods are not to scale; this is not a physical simulation.',
+    },
+    {
+      id: 'charge-merging',
+      group: 'Signed fields',
+      name: 'Charge merging',
+      tryThis: 'Press B to fast-forward and watch opposite charges merge.',
+      description:
+        'Charges released at rest under Coulomb: like charges push apart, opposite ones pull together and merge, their charges adding by sign, until the leftover positive charges push apart.',
+    },
+    {
+      id: 'falling-wells',
+      group: 'Gravity',
+      name: 'Falling wells',
+      tryThis: 'Press B to fast-forward and watch the wells bounce into a cluster.',
+      description:
+        'Five mass wells released at rest fall together under Gravity and bounce off each other into a jostling cluster; falling ribbons trace the pull.',
+    },
+  ].map((preset) => Object.freeze(preset)),
+);
 
 export function createScene(id: string, seed = 1): SceneDefinition {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
@@ -317,6 +370,11 @@ export function createScene(id: string, seed = 1): SceneDefinition {
   if (!preset) {
     throw new Error(`Unknown scene '${String(id)}'`);
   }
+  const kaleidoStart = [
+    { x: 0.2, y: 0.25, radius: 0.09 },
+    { x: 0.82, y: 0.3, radius: 0.09 },
+    { x: 0.5, y: 0.85, radius: 0.09 },
+  ];
   const palette = [
     '#70dfc4',
     '#f8bc70',
@@ -448,8 +506,19 @@ export function createScene(id: string, seed = 1): SceneDefinition {
   }
   switch (id) {
     case 'droplets':
+    case 'kaleido-droplets':
+      // Kaleido starts the droplets off centre, but they drift back and their 12 images stack to a peak up to 12x
+      // a lone droplet's; Auto's level would hold that peak and blank the canvas, so Kaleido keeps a fixed level.
+      if (id === 'kaleido-droplets') {
+        scene.autoThreshold = false;
+        scene.threshold = 0.5;
+      }
       scene.root.children = createSources().map((source, index) =>
-        sourceNode({ ...source, color: palette[index % palette.length] }),
+        sourceNode({
+          ...source,
+          ...(id === 'kaleido-droplets' ? kaleidoStart[index] : {}),
+          color: palette[index % palette.length],
+        }),
       );
       break;
     case 'nucleus': {
@@ -609,6 +678,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       break;
     }
     case 'holes':
+      // The field minus a Max group of cutouts: the root subtracts, the group built below takes the Max.
+      scene.method = 'subtract';
       scene.bounds = { min: -1, max: 2 };
       scene.motion = 'still';
       scene.shading = 'heatmap';
@@ -624,7 +695,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
           0.5 + 0.13 * Math.cos(angle),
           0.5 + 0.13 * Math.sin(angle),
           0.075,
-          -1.5,
+          2.2,
         );
       }
       break;
@@ -1110,6 +1181,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         base,
         groupNode('cutouts', cutouts, {
           name: 'Cutouts',
+          method: 'max',
           memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings, damping: clumpDamping } },
         }),
       ],

@@ -1,0 +1,125 @@
+// The grid panel's input pickers and lock-in reference: each role offers exactly the targets the binding rule allows,
+// binds with the role's mapping values, unbinds with None, and the reference offers the bound group's enabled steady
+// emitters. Each mounts as Sources does: the whole document for the rule, the shown branch's objects as `nodes`.
+import { createElement, render } from 'preact';
+import { afterEach, expect, test } from 'vite-plus/test';
+
+import { GridPanel } from '../../app/grid-panel';
+import type { FieldObjectDefinition, GridFieldObject } from '../../model/field-document';
+import type { FieldEditOperation } from '../../model/field-edits';
+import { createGridScene } from '../../model/field-scenes';
+import type { GridDefinition } from '../../model/grid-field';
+
+const hosts: HTMLElement[] = [];
+afterEach(() =>
+  hosts.splice(0).forEach((host) => {
+    render(null, host);
+    host.remove();
+  }),
+);
+
+function flatten(node: FieldObjectDefinition): FieldObjectDefinition[] {
+  return [node, ...(node.kind === 'group' ? node.children.flatMap(flatten) : [])];
+}
+/** The shown (Living) branch's objects, as main-explorer passes them to Sources. */
+const living = (root: FieldObjectDefinition) =>
+  root.kind === 'group'
+    ? root.children
+        .filter((node) => node.id === '$living')
+        .flatMap((node) => (node.kind === 'group' ? node.children.flatMap(flatten) : []))
+    : [];
+/** The document root with the node `target` replaced by `change(target)`. */
+function patched(
+  root: FieldObjectDefinition,
+  target: string,
+  change: (node: FieldObjectDefinition) => FieldObjectDefinition,
+): FieldObjectDefinition {
+  const next = root.id === target ? change(root) : root;
+  return next.kind === 'group'
+    ? { ...next, children: next.children.map((child) => patched(child, target, change)) }
+    : next;
+}
+function mount(grid: GridFieldObject, root: FieldObjectDefinition) {
+  const nodes = living(root);
+  const edits: FieldEditOperation[] = [],
+    host = document.createElement('div');
+  document.body.append(host);
+  hosts.push(host);
+  render(
+    createElement(GridPanel, {
+      grid,
+      root,
+      nodes,
+      onEdit: (operation) => edits.push(operation),
+      onRestart: () => {},
+    }),
+    host,
+  );
+  const labelled = (text: string) =>
+    Array.from(host.querySelectorAll('label')).find((label) => label.textContent?.startsWith(text));
+  const picker = (text: string) => labelled(text)?.querySelector('select') ?? undefined;
+  const choose = (text: string, value: string) => {
+    const select = picker(text)!;
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const last = () => (edits.at(-1) as Extract<FieldEditOperation, { kind: 'replace-grid' }>).grid;
+  return { labelled, picker, choose, last, edits };
+}
+
+test('each role picks from the targets its binding rule allows, keeps its mapping and unbinds with None', () => {
+  const { root } = createGridScene('grid-double-slit').document,
+    grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!;
+  const { labelled, picker, choose, last } = mount(grid, root);
+  const options = (text: string) => Array.from(picker(text)!.options, (option) => option.value);
+  // Living's scalar fields and groups, never the grid, Living itself, the Painted branch or the coherent emitters.
+  expect(options('Walls input')).toEqual(['', 'walls', 'wall-low', 'wall-middle', 'wall-high']);
+  expect(options('Emitters input')).toEqual(['', 'grid-double-slit-emitters']);
+  expect(picker('Walls input')!.value).toBe('walls');
+  expect(picker('Index input')!.value).toBe('');
+  // Bound roles show their mapping values; unbound ones do not.
+  expect(Number(labelled('Walls level')?.querySelector('input')!.value)).toBe(0);
+  expect(labelled('Loss scale')).toBeUndefined();
+
+  choose('Loss input', 'wall-middle');
+  expect(last().inputs.loss).toEqual({ object: 'wall-middle', mapping: { scale: 1 } });
+  // Rebinding keeps the role's mapping values; None unbinds.
+  choose('Walls input', 'wall-low');
+  expect(last().inputs.walls).toEqual({ object: 'wall-low', mapping: { level: 0 } });
+  choose('Walls input', '');
+  expect(Object.keys(last().inputs)).toEqual(['emitters']);
+});
+
+test('the lock-in reference offers the enabled steady emitters of the bound group, and Strongest unsets it', () => {
+  const { root } = createGridScene('grid-glass-lens').document,
+    grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!;
+  const { picker, choose, last } = mount(grid, root);
+  const reference = picker('Lock-in reference')!;
+  expect(reference.value).toBe('');
+  expect(reference.options).toHaveLength(26);
+  choose('Lock-in reference', 'front-13');
+  expect(last().reference).toBe('front-13');
+
+  // A dangling reference stays shown; Strongest removes it.
+  const dangling: GridDefinition = { ...grid.grid, reference: 'gone' };
+  const again = mount({ ...grid, grid: dangling }, root);
+  const shown = Array.from(again.picker('Lock-in reference')!.options).at(-1)!;
+  expect([shown.value, shown.textContent]).toEqual(['gone', 'gone (off or not steady; strongest used)']);
+  again.choose('Lock-in reference', '');
+  expect('reference' in again.last()).toBe(false);
+
+  // Without a bound emitters group there is nothing to pick.
+  const { emitters: _emitters, ...unbound } = grid.grid.inputs;
+  expect(
+    mount({ ...grid, grid: { ...grid.grid, inputs: unbound } }, root).picker('Lock-in reference'),
+  ).toBeUndefined();
+
+  // A disabled emitter drives nothing, so it is no normal choice; named as the reference it reads as the runtime uses it.
+  const off = patched(root, 'front-13', (node) => ({ ...node, enabled: false }));
+  const disabled = mount({ ...grid, grid: { ...grid.grid, reference: 'front-13' } }, off);
+  const choices = Array.from(disabled.picker('Lock-in reference')!.options);
+  expect(choices).toHaveLength(26);
+  expect(choices.filter((item) => item.value === 'front-13').map((item) => item.textContent)).toEqual([
+    'Element 13 (off or not steady; strongest used)',
+  ]);
+});

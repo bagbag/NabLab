@@ -1,0 +1,55 @@
+import { expect, test } from 'vite-plus/test';
+
+import {
+  copyGridDefinition,
+  defaultGridDefinition,
+  gridMediumRoles,
+  gridOutputBlockWords,
+  validateGridDefinition,
+  waterGravity,
+} from '../model/grid-field';
+import {
+  deepestWater,
+  shallowWaterSlice,
+  shallowWaterSolver,
+  shallowWaterStabilityLimit,
+} from '../runtime/grid-solvers/shallow-water';
+
+const water = defaultGridDefinition('shallow-water');
+const bound = (deepest: number, seaLevel = 0) => ({
+  ...water,
+  params: { ...water.params, seaLevel },
+  inputs: { ground: { object: 'ground', mapping: { level: 0, scale: 0.5, deepest } } },
+});
+
+test('a water grid is valid by default and publishes one surface output through a ground role', () => {
+  validateGridDefinition(water);
+  expect(copyGridDefinition(bound(0.3))).toEqual(bound(0.3));
+  expect(gridMediumRoles('shallow-water').map(({ key }) => key)).toEqual(['ground']);
+  expect(gridOutputBlockWords(water, 100)).toBe(100);
+  expect(() => validateGridDefinition({ ...water, edges: 'open' })).toThrow('reflect or wrap');
+});
+
+const limit = (depth: number, size = 512, timeStep = 0.8) =>
+  (timeStep * shallowWaterStabilityLimit) / (size * Math.sqrt(waterGravity * depth));
+
+test('the slice is the time step of the 2D limit at sqrt(g·h) of the deepest water the clamp, sea and margin allow', () => {
+  // Unbound: the row's deepest 0.1, the margin 0.05.
+  expect(deepestWater(water)).toBeCloseTo(0.15, 12);
+  expect(shallowWaterSlice(water)).toBeCloseTo(limit(0.15), 12);
+  // A deeper clamp or a higher sea takes a finer slice; the ground bed above the sea never lengthens it.
+  expect(shallowWaterSlice(bound(0.4))).toBeCloseTo(limit(0.45), 12);
+  expect(shallowWaterSlice(bound(0.1, 0.2))).toBeCloseTo(limit(0.35), 12);
+  expect(shallowWaterSlice(bound(0.1, -0.5))).toBeCloseTo(limit(0.05), 12);
+  expect(shallowWaterSlice({ ...water, size: 1024 })).toBeCloseTo(limit(0.15, 1024), 12);
+  expect(shallowWaterSlice({ ...water, timeStep: 0.4 })).toBeCloseTo(limit(0.15, 512, 0.4), 12);
+});
+
+test('the kernel gets g·dt/h and dt/h, the clamp depth and the sea level, and drops raise by the drop width in cells', () => {
+  const definition = bound(0.2, 0.05),
+    k = shallowWaterSlice(definition) * definition.size;
+  expect([...shallowWaterSolver.pack(definition, 0)]).toEqual(
+    [k * waterGravity, k, 0.2, 0.05].map(Math.fround),
+  );
+  expect(shallowWaterSolver.poke(definition, { x: 3, y: 4 }, 0.1)).toEqual([3, 4, 0.1, 0.02 * 512]);
+});

@@ -274,6 +274,7 @@ struct FgScalarConfig {
   rule:u32, autoRange:u32, autoLevel:u32, flags:u32,
   fraction:f32, sceneSeconds:f32, attackSeconds:f32, holdSeconds:f32,
   threshold:f32, minimum:f32, maximum:f32, memorySeconds:f32,
+  breatheOffset:f32,
 }
 @group(0) @binding(0) var<storage,read> scalarStatistics:FieldScalarStatistics;
 @group(0) @binding(1) var<storage,read_write> scalarState:AutoSceneState;
@@ -290,7 +291,7 @@ struct FgScalarConfig {
     previous=AutoSceneState();
   }
   if(initialize) {
-    effective=FieldScalarEffective(scalarConfig.threshold,scalarConfig.minimum,scalarConfig.maximum,0.0,0.0,0.0);
+    effective=FieldScalarEffective(scalarConfig.threshold,scalarConfig.minimum,scalarConfig.maximum,0.0,0.0,0.0,0.0);
   }
   if(manualBounds) { effective.minimum=scalarConfig.minimum; effective.maximum=scalarConfig.maximum; }
   if(manualThreshold) { effective.threshold=scalarConfig.threshold; }
@@ -311,6 +312,8 @@ struct FgScalarConfig {
   }
   effective.threshold=clamp(effective.threshold,effective.minimum,effective.maximum);
   effective.step=auto_step(effective.maximum-effective.minimum);
+  // The sweep never feeds back: Auto and the stored threshold stay the centre.
+  effective.level=clamp(effective.threshold+scalarConfig.breatheOffset*(effective.maximum-effective.minimum)*0.5,effective.minimum,effective.maximum);
   scalarEffective=effective;
 }`;
 
@@ -353,6 +356,8 @@ export type FieldGpuScalarFrameConfig = Readonly<{
   holdSeconds: number;
   /** Let the range go, and the level's histogram age out, over this long; 0 follows each moment. */
   memorySeconds: number;
+  /** Breathe's share of half the range to sweep the drawn level by, -1..1; 0 draws the threshold. */
+  breatheOffset?: number;
   /** Admitted fallback settings; applied on initialization or explicit patch. */
   threshold: number;
   bounds: Readonly<{ min: number; max: number }>;
@@ -366,7 +371,7 @@ export type FieldGpuScalarFrameCapture = Readonly<{
   [scalarCaptureBrand]: true;
   identity: FieldGpuScalarFrameIdentity;
   revision: number;
-  byteLength: 40 | 296;
+  byteLength: 44 | 300;
 }>;
 declare const samplesCaptureBrand: unique symbol;
 export type FieldGpuSamplesCapture = Readonly<{ [samplesCaptureBrand]: true }>;
@@ -387,6 +392,8 @@ export type FieldGpuScalarFrameObservation = Readonly<{
   revision: number;
   effective: Readonly<{
     threshold: number;
+    /** The threshold swept by Breathe: what views draw and classify against. Equals `threshold` with Breathe off. */
+    level: number;
     bounds: Readonly<{ min: number; max: number }>;
     step: number;
     /** The range Fit field colors use: the remembered field range. Absent until Auto has a usable frame. */
@@ -503,11 +510,13 @@ export function validateScalarFrameConfig(config: FieldGpuScalarFrameConfig) {
       config.holdSeconds,
       config.memorySeconds,
       config.threshold,
+      config.breatheOffset ?? 0,
       config.bounds?.min,
       config.bounds?.max,
     ].every(f32Finite) ||
     config.fraction < 0 ||
     config.fraction > 1 ||
+    Math.abs(config.breatheOffset ?? 0) > 1 ||
     config.sceneSeconds < 0 ||
     config.attackSeconds < 0 ||
     config.attackSeconds > maxAttackSeconds ||
@@ -993,7 +1002,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     if (!pipelines.has('scalar-finalize')) {
       pipelines.set('scalar-finalize', await compile('fg_finalizeScalar', scalarFinalizerWgsl));
     }
-    const words = new Uint32Array(12),
+    const words = new Uint32Array(13),
       floats = new Float32Array(words.buffer);
     words.set([
       ['otsu', 'relative', 'zero'].indexOf(config.rule),
@@ -1014,6 +1023,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         config.bounds.min,
         config.bounds.max,
         config.memorySeconds,
+        config.breatheOffset ?? 0,
       ],
       4,
     );
@@ -1490,7 +1500,13 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         const encoder = gpu.createCommandEncoder();
         if (frame) {
           const bundle = frameBundle(frame);
-          encoder.copyBufferToBuffer(bundle.effective.gpu, 0, config!.gpu, 16, 4);
+          encoder.copyBufferToBuffer(
+            bundle.effective.gpu,
+            FIELD_GPU_SCALAR_FRAME_ABI.effective.level,
+            config!.gpu,
+            16,
+            4,
+          );
         }
         encodeDispatch(
           encoder,
@@ -1682,7 +1698,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       }
       const bytes = await mapCaptureBytes(token, 'scalar-frame'),
         view = new DataView(bytes),
-        validCount = view.getUint32(32, true),
+        statisticsAt = FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes,
+        validCount = view.getUint32(statisticsAt + 8, true),
         fieldMin = view.getFloat32(16, true),
         fieldMax = view.getFloat32(20, true);
       return Object.freeze({
@@ -1690,15 +1707,18 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         revision: token.revision,
         effective: Object.freeze({
           threshold: view.getFloat32(0, true),
+          level: view.getFloat32(FIELD_GPU_SCALAR_FRAME_ABI.effective.level, true),
           bounds: Object.freeze({ min: view.getFloat32(4, true), max: view.getFloat32(8, true) }),
           step: view.getFloat32(12, true),
           ...(fieldMax > fieldMin ? { fieldRange: Object.freeze({ min: fieldMin, max: fieldMax }) } : {}),
         }),
         statistics: Object.freeze({
           available: validCount !== 0,
-          ...(validCount ? { min: view.getFloat32(24, true), max: view.getFloat32(28, true) } : {}),
+          ...(validCount
+            ? { min: view.getFloat32(statisticsAt, true), max: view.getFloat32(statisticsAt + 4, true) }
+            : {}),
           validCount,
-          unavailableCount: view.getUint32(36, true),
+          unavailableCount: view.getUint32(statisticsAt + 12, true),
           ...(token.byteLength === FIELD_GPU_SCALAR_FRAME_ABI.controlsWithHistogramBytes
             ? { histogram: new Uint32Array(bytes.slice(FIELD_GPU_SCALAR_FRAME_ABI.controlsBytes)) }
             : {}),

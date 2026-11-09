@@ -11,6 +11,8 @@ export type SourceMarker = Readonly<{
   label: string;
   /** Source type mark drawn before the number; charges and walls have none. */
   glyph?: string;
+  /** Edit-only hint when the Look hides markers: a small translucent dot and wall line, no number. */
+  faint?: boolean;
   /** A wall's two ends in CSS pixels, drawn as a dashed segment. */
   wall?: readonly [ViewPoint, ViewPoint];
 }>;
@@ -58,6 +60,7 @@ export function SourceMarkerOverlay({
       if (!Number.isFinite(marker.x) || !Number.isFinite(marker.y)) {
         continue;
       }
+      context.globalAlpha = marker.faint ? 0.4 : 1;
       if (marker.wall) {
         context.beginPath();
         context.setLineDash([4, 4]);
@@ -69,12 +72,15 @@ export function SourceMarkerOverlay({
         context.setLineDash([]);
       }
       context.beginPath();
-      context.arc(marker.x, marker.y, 11, 0, Math.PI * 2);
+      context.arc(marker.x, marker.y, marker.faint ? 5 : 11, 0, Math.PI * 2);
       context.fillStyle = marker.color;
       context.fill();
       context.strokeStyle = marker.selected ? '#fff' : marker.color;
       context.lineWidth = marker.selected ? 2.5 : 1;
       context.stroke();
+      if (marker.faint) {
+        continue;
+      }
       const rgb = parseInt(marker.color.slice(1), 16);
       context.fillStyle =
         (rgb >> 16) * 0.299 + ((rgb >> 8) & 255) * 0.587 + (rgb & 255) * 0.114 > 145 ? '#101725' : '#fff';

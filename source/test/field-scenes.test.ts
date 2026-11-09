@@ -180,6 +180,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'field-vortex', name: 'Vortex flow', group: 'Flow fields' },
     { id: 'orbital-superposition', name: 'Moving orbital superposition', group: 'Complex fields' },
     { id: 'orbital-signed', name: 'Turning 3d orbital', group: 'Complex fields' },
+    { id: 'orbital-bonding', name: 'Bonding orbital', group: 'Complex fields' },
+    { id: 'orbital-antibonding', name: 'Antibonding orbital', group: 'Complex fields' },
     { id: 'wifi-router', name: 'Router in open space', group: 'Wi-Fi' },
     { id: 'wifi-dead-spots', name: 'Two routers and dead spots', group: 'Wi-Fi' },
     { id: 'wave-pulses', name: 'Pulse, burst and chirp', group: 'Wave patterns' },
@@ -189,6 +191,24 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'wave-chladni', name: 'Chladni mode', group: 'Wave patterns' },
     { id: 'shape-union', name: 'Smooth union', group: 'Shape fields' },
     { id: 'shape-lens-crescent', name: 'Lens and crescent', group: 'Shape fields' },
+    { id: 'grid-double-slit', name: 'Double slit in a wall', group: 'Wave grid' },
+    { id: 'grid-glass-lens', name: 'Glass lens', group: 'Wave grid' },
+    { id: 'grid-lensing', name: 'Gravitational lensing', group: 'Wave grid' },
+    { id: 'grid-talbot-carpet', name: 'Talbot carpet', group: 'Wave grid' },
+    { id: 'grid-heat-insulator', name: 'Heat round an insulator', group: 'Reaction-diffusion grid' },
+    { id: 'grid-barkley-spiral', name: 'Spiral from a broken front', group: 'Reaction-diffusion grid' },
+    { id: 'grid-gray-scott-coral', name: 'Gray-Scott coral', group: 'Reaction-diffusion grid' },
+    { id: 'grid-fluid-cylinder', name: 'Flow past a cylinder', group: 'Fluid grid' },
+    { id: 'grid-fluid-heater', name: 'Heater in a box', group: 'Fluid grid' },
+    { id: 'water-island', name: 'Waves round a low island', group: 'Water' },
+    { id: 'water-beach', name: 'Waves on a beach', group: 'Water' },
+    { id: 'quantum-tunnel', name: 'Tunnelling through a barrier', group: 'Quantum grid' },
+    { id: 'quantum-double-slit', name: 'Double slit for a wave packet', group: 'Quantum grid' },
+    { id: 'quantum-trap', name: 'Packet in a trap', group: 'Quantum grid' },
+    { id: 'spin-curie', name: 'Ising magnet through the Curie point', group: 'Spin grid' },
+    { id: 'spin-hysteresis', name: 'Hysteresis loop', group: 'Spin grid' },
+    { id: 'spin-kt', name: 'KT transition', group: 'Spin grid' },
+    { id: 'grid-gas-box', name: 'Gas through a gap', group: 'Gas grid' },
   ]);
   for (const preset of fieldScenePresets) {
     const scene = createFieldScene(preset.id, 321),
@@ -203,7 +223,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
 });
 
 test('legacy scene Look references remain sourced from createScene', () => {
-  expect(scenePresets).toHaveLength(29);
+  expect(scenePresets).toHaveLength(30);
   const legacy = createScene('ring', 51),
     reference = sceneLookReference('ring', 51);
   expect(reference.bounds).toEqual(legacy.bounds);
@@ -237,7 +257,7 @@ test('art Looks keep the scene palette, and the removed ones are no longer prese
   });
 });
 
-test('open-space wave scenes hold valid emitters and plane waves, and plan Detail lattices once they emit', () => {
+test('open-space wave scenes hold valid emitters and plane waves, and plan distance tables once they emit', () => {
   for (const preset of fieldScenePresets.filter(
     ({ group }) => group === 'Wi-Fi' || group === 'Wave patterns',
   )) {
@@ -257,10 +277,188 @@ test('open-space wave scenes hold valid emitters and plane waves, and plan Detai
       continue;
     }
     expect(emitters.length).toBeGreaterThan(0);
-    // Steady emitters past their hand-over everywhere in view need no lattice; everything else has one.
+    // Steady emitters past their hand-over everywhere in view need no table; everything else has one.
     expect(
-      emitters.some((descriptor) => descriptor.lattice),
+      emitters.some((descriptor) => descriptor.table),
       preset.id,
     ).toBe(true);
+  }
+});
+
+test('reaction-diffusion scenes bind their roles to groups beside the grid in an organization Living and survive a recipe round trip', () => {
+  for (const [id, solver, roles] of [
+    ['grid-heat-insulator', 'heat', { conductivity: 'insulator', initial: 'heater' }],
+    ['grid-barkley-spiral', 'barkley', { excited: 'front', refractory: 'recovery' }],
+    ['grid-gray-scott-coral', 'gray-scott', { seed: 'seeds' }],
+  ] as const) {
+    const { document, workspace } = createFieldScene(id),
+      index = validateMainWorkspaceBindings(document, workspace),
+      grid = index.get(`${id}-grid`)!;
+    if (grid.kind !== 'grid') {
+      throw Error('expected a grid');
+    }
+    expect(grid.grid.solver).toBe(solver);
+    expect(
+      Object.fromEntries(Object.entries(grid.grid.inputs).map(([role, input]) => [role, input!.object])),
+    ).toEqual(roles);
+    expect(workspace.experiments.scalarAggregate).toBeNull();
+    const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+    expect(decoded.document).toEqual(document);
+    expect(decoded.workspace).toEqual(workspace);
+  }
+});
+
+test('fluid scenes bind obstacles and dye sources beside the grid in an organization Living, the cylinder showing its velocity', () => {
+  for (const [id, edges, roles, binding] of [
+    ['grid-fluid-cylinder', 'open', { obstacles: 'cylinder', dyeSource: 'dye-bars' }, 'velocity'],
+    ['grid-fluid-heater', 'reflect', { dyeSource: 'heater' }, 'scalar'],
+  ] as const) {
+    const { document, workspace } = createFieldScene(id),
+      index = validateMainWorkspaceBindings(document, workspace),
+      grid = index.get(`${id}-grid`)!;
+    if (grid.kind !== 'grid') {
+      throw Error('expected a grid');
+    }
+    expect(grid.grid.solver).toBe('fluid');
+    expect(grid.grid.edges).toBe(edges);
+    expect(
+      Object.fromEntries(Object.entries(grid.grid.inputs).map(([role, input]) => [role, input!.object])),
+    ).toEqual(roles);
+    expect(workspace.experiments.scalarAggregate).toBeNull();
+    expect(workspace.modes.living.views[0].binding.kind).toBe(binding);
+    const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+    expect(decoded.document).toEqual(document);
+    expect(decoded.workspace).toEqual(workspace);
+  }
+  // Both looks are heatmaps, so a picked Dye shows its amount (fx-7cfy9); the cylinder's velocity binding
+  // forces direction shading regardless, and its particles follow the Flow.
+  expect(createFieldScene('grid-fluid-cylinder').workspace.modes.living.views[0].look).toMatchObject({
+    shading: 'heatmap',
+    particles: true,
+  });
+  expect(createFieldScene('grid-fluid-heater').workspace.modes.living.views[0].look.shading).toBe('heatmap');
+});
+
+test('the gas scene binds a wall and an initial density beside the grid, shows its density and survives a recipe round trip', () => {
+  const { document, workspace } = createFieldScene('grid-gas-box'),
+    index = validateMainWorkspaceBindings(document, workspace),
+    grid = index.get('grid-gas-box-grid')!;
+  if (grid.kind !== 'grid') {
+    throw Error('expected a grid');
+  }
+  expect(grid.grid.solver).toBe('gas');
+  expect(grid.grid.inputs.walls?.object).toBe('wall');
+  expect(grid.grid.inputs.initial?.object).toBe('left-half');
+  expect(workspace.modes.living.views[0].look.shading).toBe('heatmap');
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+  expect(decoded.document).toEqual(document);
+  expect(decoded.workspace).toEqual(workspace);
+});
+
+test('quantum scenes bind walls and potentials beside the grid, show its wave function and survive a recipe round trip', () => {
+  for (const [id, edges, roles] of [
+    ['quantum-tunnel', 'open', { potential: 'barrier' }],
+    ['quantum-double-slit', 'open', { walls: 'slit-wall' }],
+    ['quantum-trap', 'reflect', { potential: 'trap-well' }],
+  ] as const) {
+    const { document, workspace } = createFieldScene(id),
+      index = validateMainWorkspaceBindings(document, workspace),
+      grid = index.get(`${id}-grid`)!;
+    if (grid.kind !== 'grid') {
+      throw Error('expected a grid');
+    }
+    expect(grid.grid.solver).toBe('quantum');
+    expect(grid.grid.edges).toBe(edges);
+    expect(
+      Object.fromEntries(Object.entries(grid.grid.inputs).map(([role, input]) => [role, input!.object])),
+    ).toEqual(roles);
+    expect(workspace.experiments.scalarAggregate).toBeNull();
+    expect(workspace.modes.living.views[0].binding.kind).toBe('phase-density');
+    const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+    expect(decoded.document).toEqual(document);
+    expect(decoded.workspace).toEqual(workspace);
+  }
+});
+
+test('the Talbot carpet scene is a six-slit grating wall on a 320 grid, viewed as mean-square strength', () => {
+  const { document, workspace } = createFieldScene('grid-talbot-carpet'),
+    index = validateMainWorkspaceBindings(document, workspace),
+    grid = index.get('grid-talbot-carpet-grid')!,
+    walls = index.get('walls')!;
+  if (grid.kind !== 'grid' || walls.kind !== 'group') {
+    throw Error('expected a grid and a wall group');
+  }
+  expect(grid.grid.size).toBe(320);
+  expect(grid.grid.inputs.walls).toEqual({ object: 'walls', mapping: { level: 0 } });
+  // Seven pieces leave six slits.
+  expect(walls.children).toHaveLength(7);
+  expect(workspace.modes.living.views[0].binding.output).toMatchObject({ output: 'density' });
+});
+
+test('wave-grid scenes put an open-edged grid, its medium and a plane front side by side in an organization Living', () => {
+  for (const [id, role, medium] of [
+    ['grid-double-slit', 'walls', 'walls'],
+    ['grid-glass-lens', 'index', 'lens'],
+  ] as const) {
+    const scene = createFieldScene(id),
+      { document, workspace } = scene;
+    const index = validateMainWorkspaceBindings(document, workspace),
+      living = index.get(workspace.experiments.living)!;
+    expect(workspace.experiments.scalarAggregate).toBeNull();
+    expect(living.kind === 'group' && living.aggregate).toBe(null);
+    expect(living.kind === 'group' && living.children.map((child) => child.id)).toEqual([
+      `${id}-grid`,
+      medium,
+      `${id}-emitters`,
+    ]);
+    const grid = index.get(`${id}-grid`)!;
+    if (grid.kind !== 'grid') {
+      throw Error('expected a grid');
+    }
+    expect(grid.grid.edges).toBe('open');
+    // A wall is the boxes' inside, so its level is 0, not the role's 0.5.
+    expect(grid.grid.inputs).toEqual({
+      [role]: { object: medium, mapping: role === 'walls' ? { level: 0 } : {} },
+      emitters: { object: `${id}-emitters`, mapping: {} },
+    });
+    // The plane front: steady emitters half a wavelength apart across the whole extent, within the 64 per grid.
+    const front = index.get(`${id}-emitters`)!;
+    const ys = front.kind === 'group' ? front.children.map((child) => child.frame.y) : [];
+    expect(ys).toHaveLength(25);
+    expect(ys[0]).toBeCloseTo(0.02);
+    expect(ys[24]).toBeCloseTo(0.98);
+    expect(workspace.modes.living.views[0].binding.output).toEqual({
+      object: grid.id,
+      kind: 'scalar',
+      output: 'value',
+    });
+    // The medium is a bound entry of the program, evaluated through its group's reducer (gain included).
+    const program = createOrderedFieldProgram(document, index, workspace.experiments, 'living', [
+      { ref: workspace.modes.living.views[0].binding.output, lattice: squareLattice(65) },
+    ]);
+    expect(program.bound.map((entry) => program.instructions[entry.instruction])).toMatchObject([
+      { id: medium, kind: 'scalar-reducer' },
+    ]);
+    const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+    expect(decoded.document).toEqual(document);
+    expect(decoded.workspace).toEqual(workspace);
+  }
+});
+
+test('the spin scenes bind their temperature or field role to a source and start at their own T', () => {
+  for (const [id, solver, role, temperature] of [
+    ['spin-curie', 'ising', 'temperature', 3.4],
+    ['spin-hysteresis', 'ising', 'field', 1.9],
+    ['spin-kt', 'xy', 'temperature', 0.3],
+  ] as const) {
+    const { document, workspace } = createFieldScene(id),
+      index = validateMainWorkspaceBindings(document, workspace),
+      grid = index.get(`${id}-grid`)!;
+    if (grid.kind !== 'grid') {
+      throw Error('expected a grid');
+    }
+    expect(grid.grid.solver).toBe(solver);
+    expect(grid.grid.params.temperature).toBe(temperature);
+    expect(index.has(grid.grid.inputs[role]!.object)).toBe(true);
   }
 });

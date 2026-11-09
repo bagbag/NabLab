@@ -7,9 +7,15 @@ import type {
   ScalarFieldObject,
 } from '../model/field-document';
 import { hasRemixableFieldScalars, remixFieldDocument } from '../model/field-remix';
-import { createCoherentOrbitalScene, createFlowVortexScene } from '../model/field-scenes';
+import {
+  createCoherentOrbitalScene,
+  createFieldScene,
+  createFlowVortexScene,
+  fieldScenePresets,
+} from '../model/field-scenes';
 import { scalarObjectDefaults } from '../model/scalar-document';
 
+const legacy = { amount: 0.2 };
 const scalar = (id: string, gain = 1.25): ScalarFieldObject => ({
   ...scalarObjectDefaults(id),
   kind: 'field',
@@ -79,9 +85,9 @@ function find(document: FieldDocument, id: string): FieldObjectDefinition {
 test('seeded field Remix edits active scalar influences and preserves mixed-family nodes', () => {
   const { document, workspace } = mixedDocument();
   expect(hasRemixableFieldScalars(document, workspace)).toBe(true);
-  const result = remixFieldDocument(document, workspace, 1000),
-    repeated = remixFieldDocument(document, workspace, 1000),
-    different = remixFieldDocument(document, workspace, 0);
+  const result = remixFieldDocument(document, workspace, 1000, legacy),
+    repeated = remixFieldDocument(document, workspace, 1000, legacy),
+    different = remixFieldDocument(document, workspace, 0, legacy);
   expect(result).toEqual(repeated);
   expect(result).not.toEqual(different);
   for (const id of ['scalar-a', 'scalar-b']) {
@@ -114,15 +120,15 @@ test('Remix follows the active retained branch and painted-only scenes are exact
     selection: [],
   };
   expect(hasRemixableFieldScalars(document, paintedWorkspace)).toBe(false);
-  expect(remixFieldDocument(document, paintedWorkspace, 42)).toBe(document);
-  expect(() => remixFieldDocument(document, workspace, -1)).toThrow(/unsigned 32-bit/);
+  expect(remixFieldDocument(document, paintedWorkspace, 42, legacy)).toBe(document);
+  expect(() => remixFieldDocument(document, workspace, -1, legacy)).toThrow(/unsigned 32-bit/);
 });
 
 test('disabled document root blocks Remix and remains an exact no-op', () => {
   const { document: original, workspace } = mixedDocument(),
     document: FieldDocument = { ...original, root: { ...original.root, enabled: false } };
   expect(hasRemixableFieldScalars(document, workspace)).toBe(false);
-  expect(remixFieldDocument(document, workspace, 1000)).toBe(document);
+  expect(remixFieldDocument(document, workspace, 1000, legacy)).toBe(document);
 });
 
 test('disabled active Living wrapper blocks Remix and remains an exact no-op', () => {
@@ -136,5 +142,35 @@ test('disabled active Living wrapper blocks Remix and remains an exact no-op', (
     root: { ...original.root, children: [original.root.children[0], { ...living, enabled: false }] },
   };
   expect(hasRemixableFieldScalars(document, workspace)).toBe(false);
-  expect(remixFieldDocument(document, workspace, 1000)).toBe(document);
+  expect(remixFieldDocument(document, workspace, 1000, legacy)).toBe(document);
+});
+
+test('Mutate scopes to the selection and varies size and position only on stationary fields', () => {
+  const { document, workspace } = mixedDocument();
+  expect(hasRemixableFieldScalars(document, workspace, ['scalar-a'])).toBe(true);
+  expect(hasRemixableFieldScalars(document, workspace, ['disabled-scalar', 'vortex-flow'])).toBe(false);
+  expect(remixFieldDocument(document, workspace, 5, { amount: 1, selection: ['missing'] })).toBe(document);
+  const result = remixFieldDocument(document, workspace, 5, { amount: 1, selection: ['scalar-a'] });
+  expect(find(result, 'scalar-b')).toBe(find(document, 'scalar-b'));
+  const before = find(document, 'scalar-a'),
+    after = find(result, 'scalar-a');
+  expect(after.frame).not.toEqual(before.frame);
+  expect((after as ScalarFieldObject).gain).not.toBe((before as ScalarFieldObject).gain);
+
+  // The same field under a moving group keeps its size and position.
+  const moving: FieldDocument = JSON.parse(JSON.stringify(document));
+  const living = moving.root.children[1] as FieldGroupDefinition;
+  (living as { memberMotion: FieldGroupDefinition['memberMotion'] }).memberMotion = { mode: 'drift' };
+  const kept = remixFieldDocument(moving, workspace, 5, { amount: 1, selection: ['scalar-a'] });
+  expect(find(kept, 'scalar-a').frame).toEqual(find(moving, 'scalar-a').frame);
+  expect((find(kept, 'scalar-a') as ScalarFieldObject).gain).toBe((after as ScalarFieldObject).gain);
+});
+
+test('Mutate at the largest Amount keeps every catalog scene valid', () => {
+  for (const { id } of fieldScenePresets) {
+    const { document, workspace } = createFieldScene(id, 3);
+    for (const seed of [0, 1, 1000, 0xffffffff]) {
+      expect(() => remixFieldDocument(document, workspace, seed, { amount: 1 })).not.toThrow();
+    }
+  }
 });

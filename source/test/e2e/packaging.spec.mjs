@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 
 import { test, expect } from '@playwright/test';
 
-const siteRoot = 'http://127.0.0.1:4173/field-explorer/';
+const siteRoot = 'http://127.0.0.1:4173/NabLab/';
 
 function observeAssets(page) {
   const errors = [],
@@ -23,12 +23,12 @@ function observeAssets(page) {
   };
 }
 
-test('static project-subpath serves Field Explorer at desktop and narrow widths', async ({ page }) => {
+test('static project-subpath serves NabLab at desktop and narrow widths', async ({ page }) => {
   const observed = observeAssets(page);
   await observed.route();
   await page.goto('./');
-  await expect(page).toHaveTitle('Field Explorer');
-  await expect(page.getByRole('heading', { name: 'Field Explorer', exact: true })).toBeVisible();
+  await expect(page).toHaveTitle('NabLab');
+  await expect(page.getByRole('heading', { name: 'NabLab', exact: true })).toBeVisible();
   await expect(page.getByLabel('Diagnostics')).toContainText('Ready');
   // The preview's isolation headers give the timing panel sub-millisecond clocks.
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);

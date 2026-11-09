@@ -76,7 +76,7 @@ const contourSelect = () =>
     .find((candidate) => candidate.textContent?.startsWith('Contours'))
     ?.querySelector('select') ?? null;
 const fade = () =>
-  Array.from(host!.querySelectorAll('label'))
+  Array.from(host!.querySelectorAll('[aria-label="Quality settings"] label'))
     .find((label) => label.textContent?.trim() === 'Fade unresolved')!
     .querySelector('input')!;
 const toast = () => host!.querySelector('.explorer-toast')!.textContent;
@@ -840,4 +840,81 @@ test('a scene edit straight after Add view applies, and B gets its scalar contro
   // B's first policy waited for the follow-up workspace instead of being dropped.
   await expect.poll(() => controller.getDisplayControls(1)).toBeDefined();
   expect(controller.error.value).toBe('');
+});
+
+test('a scene carrying views opens them side by side, and a one-view scene after it keeps both (fx-4udlg)', async () => {
+  const controller = await mount();
+  controller.handle({ kind: 'scene', id: 'wifi-router' });
+  await expect
+    .poll(() => views(controller).map((view) => view.binding.output.object))
+    .toEqual(['wifi-router-view', 'wifi-router-grid']);
+  await expect.poll(() => host!.querySelectorAll('.explorer-stage').length).toBe(2);
+  await settled(controller);
+  const boxes = stageBoxes();
+  expect([distinct(boxes.map((box) => box.left)), distinct(boxes.map((box) => box.top))]).toEqual([2, 1]);
+  // Each view presents its own output: the exact field in A, the wave grid in B.
+  for (const [id, object] of [
+    [0, 'wifi-router-view'],
+    [1, 'wifi-router-grid'],
+  ] as const) {
+    await expect
+      .poll(
+        () =>
+          controller.presentedScene(id)?.workspace.modes.living.views.find((view) => view.id === id)?.binding
+            .output.object,
+      )
+      .toBe(object);
+  }
+  expect(controller.error.value).toBe('');
+
+  controller.handle({ kind: 'scene', id: 'wave-two-slits' });
+  await expect
+    .poll(() => views(controller).map((view) => view.binding.output.object))
+    .toEqual(['wave-two-slits-view', 'wave-two-slits-view']);
+  await settled(controller);
+  expect(host!.querySelectorAll('.explorer-stage').length).toBe(2);
+  expect(controller.error.value).toBe('');
+});
+
+test('with nine views, Remove selects the next view, or the previous when the last went (fx-506xf)', async () => {
+  const controller = await mount();
+  for (let i = 0; i < 8; i++) {
+    await addView(controller);
+  }
+  expect(views(controller).map((view) => view.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  namedButton('G', selector()!).click();
+  await expect.poll(pressed).toEqual(['G']);
+  await removeView(controller);
+  expect(views(controller).map((view) => view.id)).toEqual([0, 1, 2, 3, 4, 5, 7, 8]);
+  expect(controller.viewSelection).toEqual([7]);
+  namedButton('H', selector()!).click();
+  await expect.poll(pressed).toEqual(['H']);
+  await removeView(controller);
+  expect(controller.viewSelection).toEqual([7]);
+  await expect.poll(pressed).toEqual(['G']);
+}, 60_000);
+
+test('with all views selected, the R key turns Particles on in each and a Ribbon click places a ribbon on B', async () => {
+  const controller = await mount();
+  await addView(controller);
+  namedButton('All', selector()!).click();
+  await expect.poll(() => controller.viewSelection).toEqual([0, 1]);
+  const particles = () => views(controller).map((view) => view.look.particles === true);
+  expect(particles()).toEqual([false, false]);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
+  await expect.poll(() => controller.workspace.value.tool).toBe('ribbon-point');
+  await expect.poll(particles).toEqual([true, true]);
+  await settled(controller);
+  // The click handler reads the presented Look, which follows the requested one a frame later.
+  await expect
+    .poll(
+      () =>
+        controller.presentedScene(views(controller)[1].id)?.workspace.modes.living.views[1].look.particles,
+    )
+    .toBe(true);
+  await frames();
+  // The stage centre may sit under a floating panel: click where nothing overlaps.
+  const bounds = stage('B').getBoundingClientRect();
+  await userEvent.click(stage('B'), { position: { x: bounds.width * 0.5, y: bounds.height * 0.9 } });
+  await expect.poll(() => views(controller)[1].look.ribbonStart).toBe('point');
 });

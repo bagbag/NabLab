@@ -1,4 +1,4 @@
-# Field Explorer
+# NabLab
 
 ## Current direction: Field Explorer v2 (ratified 2026-11-03)
 
@@ -41,7 +41,9 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   counted against the source limit.
 - **Browsers:** Chromium and Firefox are automated. Safari is best effort: nothing is built to exclude it, and
   it is checked only when convenient, with no milestone checks.
-- **Name:** Field Explorer.
+- **Name:** NabLab (renamed from Field Explorer on 2026-11-09; repository github.com/bagbag/NabLab). The
+  saved-document format id is `nablab`. "Field Explorer v2" below names the ratified direction and its
+  prototype file.
 - **Tests:** engine, model and GPU tests keep running. UI tests are rewritten as each shell area replaces the
   old one. Held tests are fixed if their code stays and retired with it if it goes.
 - **Execution:** workers are allowed. Performance benchmarks and by-hand timing run alone on the GPU. A test

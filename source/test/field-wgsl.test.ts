@@ -498,7 +498,7 @@ test('velocity magnitude retains its units and analytic waves use scene seconds 
 });
 
 test('ordered subtraction preserves the disabled first zero, all methods emit finite guards, and legacy bound is unit-specific', () => {
-  const methods = ['sum', 'subtract', 'mean', 'max', 'min', 'product', 'rss'] as const;
+  const methods = ['sum', 'subtract', 'mean', 'max', 'min', 'strongest', 'product', 'rss'] as const;
   for (const method of methods) {
     const instructions: FieldProgramInstruction[] = [
       { id: 'disabled', kind: 'typed-zero', output: scalar, nativeSelection: select(scalar) },

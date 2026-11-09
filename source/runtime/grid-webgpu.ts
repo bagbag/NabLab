@@ -20,6 +20,19 @@ import {
 } from '../model/grid-field';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
 import { stepFraction, takeFixedSteps } from './fixed-steps';
+import {
+  createGridParticles,
+  gridParticlesBytes,
+  gridParticlesLayout,
+  particleDeposit,
+  particleSort,
+} from './grid-particles';
+import { fluidSolver } from './grid-solvers/fluid';
+import { gasSolver } from './grid-solvers/gas';
+import { quantumSolver } from './grid-solvers/quantum';
+import { barkleySolver, grayScottSolver, heatSolver } from './grid-solvers/reaction-diffusion';
+import { shallowWaterSolver } from './grid-solvers/shallow-water';
+import { isingSolver, xySolver } from './grid-solvers/spins';
 import { waveSolver } from './grid-solvers/wave';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -39,30 +52,75 @@ export type GridSolverRecord = Readonly<{
   components: number;
   /** Scene seconds per slice, from authored values only (fx-yino). */
   slice(definition: GridDefinition): number;
-  /** Four floats of solver parameters after the shape, for an open band of `band` cells. */
+  /** Up to eight floats of solver parameters after the shape, for an open band of `band` cells. */
   pack(definition: GridDefinition, band: number): Float32Array;
   /** An emitter's drive per unit source strength at carrier `omega`, which its footprint multiplies. */
-  drive(definition: GridDefinition, omega: number): number;
+  drive?(definition: GridDefinition, omega: number): number;
   /**
    * Per medium role of the solver's row, in order: a WGSL f32 expression of the input value `v` and the role's
    * mapping values `m` (a vec4f in the row's order), which the medium pass writes where the input has a value; 0
    * elsewhere and for an unbound role, so 0 must mean no effect.
    */
   medium: readonly string[];
-  /** `output` writes the published outputs, the value blended by the leftover slice fraction. */
-  entries: Readonly<{ step: string; poke: string; output: string }>;
-  /** One poke item for the poke entry, from its centre in cells. */
+  /**
+   * `output` writes the published outputs, the value blended by the leftover slice fraction. `init`, for solvers
+   * with initial roles, sets all three levels from the medium planes at creation and Restart; on the fill after a
+   * resample it runs over every node (the resampled ones are restored over it), so it must write the solver's rest state
+   * there, which it reads from the `fill` word after the solver's eight floats (1 on a fill, 0 at creation and Restart). Without `init` the state starts at zero, so rest must be zero.
+   */
+  entries: Readonly<{ step: string; poke: string; output: string; init?: string; extra?: readonly string[] }>;
+  /**
+   * The entry points one slice runs in order, for solvers whose slice takes several passes (`step` alone without it);
+   * `extra` lists those besides `step` that it names. Each pass sees the previous one's writes.
+   */
+  sequence?(definition: GridDefinition): readonly string[];
+  /**
+   * Solvers whose state includes particles (`runtime/grid-particles.ts`, fx-qbfee): their pipelines take the particle
+   * machinery as bind group 2, and the sequence may name `particleSort` and `particleDeposit`. Particles live in the
+   * grid's parent frame, so a resample remaps them instead of interpolating, and a changed `count` reallocates and
+   * reseeds them through `init`, which such a solver must have.
+   */
+  particles?: Readonly<{
+    count(definition: GridDefinition): number;
+    /** The bound on a particle's speed in node units per scene second, which the deposit scales its momentum by. */
+    speed(definition: GridDefinition): number;
+    /** The entries (init, poke, slice) that run once per particle rather than per node. */
+    perParticle: readonly string[];
+  }>;
+  /**
+   * The poke's items for the poke entry, four floats each, from its centre in cells and the stir's velocity in world
+   * units per scene second in the grid's own frame when the poke has one. The uniform holds at most 64 items.
+   */
   poke(
     definition: GridDefinition,
     cell: Readonly<{ x: number; y: number }>,
     amplitude: number,
-  ): readonly [number, number, number, number];
+    velocity?: Readonly<{ x: number; y: number }>,
+  ): readonly number[];
 }>;
 
 function solverOf(solver: GridSolver): GridSolverRecord {
   switch (solver) {
     case 'wave':
       return waveSolver;
+    case 'heat':
+      return heatSolver;
+    case 'barkley':
+      return barkleySolver;
+    case 'gray-scott':
+      return grayScottSolver;
+    case 'fluid':
+      return fluidSolver;
+    case 'shallow-water':
+      return shallowWaterSolver;
+    case 'quantum':
+      return quantumSolver;
+    case 'gas':
+      return gasSolver;
+    case 'ising':
+      return isingSolver;
+    case 'xy':
+      return xySolver;
   }
 }
 
@@ -72,8 +130,17 @@ export function gridOutputWords(node: GridFieldObject): number {
   return gridOutputBlockWords(node.grid, lattice.nx * lattice.ny);
 }
 
-/** A drop at a world position; its meaning (shape, width) is the solver's poke entry. */
-export type GridPoke = Readonly<{ x: number; y: number; amplitude: number }>;
+/**
+ * A drop at a world position; its meaning (shape, width) is the solver's poke entry. A stir carries the drag's
+ * velocity in world units per scene second, which the fluid applies in every slice of the frame (capped by its Stir
+ * speed) and the other solvers ignore.
+ */
+export type GridPoke = Readonly<{
+  x: number;
+  y: number;
+  amplitude: number;
+  velocity?: Readonly<{ x: number; y: number }>;
+}>;
 
 /** An emitter of the grid's bound `emitters` group, at its world pose now. */
 export type GridEmitter = Readonly<{ id: string; producer: EmitterProducer; world: CompositionFrame }>;
@@ -94,6 +161,12 @@ export type GridMedium = Readonly<{
   inputs: GPUBuffer | undefined;
   /** The grid's world frame now, which places its nodes and emitters. */
   world: CompositionFrame;
+  /**
+   * Whether the grid itself is compiled, so `roles` reflect its inputs: false while it or an ancestor is disabled or
+   * Painted is shown (unbound roles then say nothing). The `init` entry and the fill after a resample wait for true;
+   * absent means true.
+   */
+  compiled?: boolean;
 }>;
 
 export type GridAdapter = {
@@ -120,6 +193,14 @@ export type GridAdapter = {
    */
   update(node: GridFieldObject, emitters?: readonly GridEmitter[]): void;
   /**
+   * Allocates, ahead of the `update` that takes it, the state `update(node, emitters)` would resample onto, inside an
+   * out-of-memory error scope. Throws when the device has no memory for it, with the grid and the device untouched
+   * (fx-fttue). A call replaces the previous reservation; `update` without one allocates unscoped.
+   */
+  reserve(node: GridFieldObject, emitters?: readonly GridEmitter[]): Promise<void>;
+  /** Frees a reservation no `update` took, as when a later grid's reservation was refused. */
+  release(): void;
+  /**
    * Compiles the medium pass for these role libraries (`GridMedium.roles`) ahead of the `advance` that reads them, so
    * a compile failure refuses before anything is written. The last two calls' passes stay cached.
    */
@@ -127,7 +208,7 @@ export type GridAdapter = {
   /** Queued until the next `advance`, which applies them before its slices. */
   poke(pokes: readonly GridPoke[], world: CompositionFrame): void;
   /**
-   * Rest state, nothing owed, grid time at scene time plus one slice (fx-9g3nm), emitters fading in (fx-zm8vy), the
+   * Rest state (a solver with an `init` entry starts from its initial roles), nothing owed, grid time at scene time plus one slice (fx-9g3nm), emitters fading in (fx-zm8vy), the
    * halt and status cleared; the clear lands at `advance`.
    */
   restart(sceneTime: number): void;
@@ -152,13 +233,17 @@ export type GridAdapter = {
     meanSquare: GPUBuffer;
     medium: GPUBuffer;
     mediumStride: number;
+    /** The particles of a solver that has them: `particleStride` floats each (position, velocity, force). */
+    particles?: GPUBuffer;
   }>;
   dispose(): void;
 };
 
+// After the shape and the solver's eight floats: a word an init entry reads, 1 when it fills resampled-in nodes.
 const shapeBytes = 16,
-  paramBytes = shapeBytes + 16,
-  resampleBytes = 64,
+  fillOffset = shapeBytes + 32,
+  paramBytes = fillOffset + 16,
+  resampleBytes = 80,
   maxPokes = 64,
   pokeBytes = 16 + maxPokes * 16,
   // Records: each emitter's newest version and the one it cross-fades from.
@@ -188,11 +273,12 @@ fn grid_medium(@builtin(global_invocation_id) id: vec3u) {
 
 // The resample pass: each new state node's position in the old state's cells, bilinear between the old nodes where
 // it lies inside the old extent (up to half a cell past its end nodes, taps beyond them by the edge rule), rest
-// elsewhere; the older levels keep the velocity at the new slice, and the mean square carries over.
+// elsewhere; the older levels keep the velocity at the new slice, and the mean square carries over. A solver with an
+// init entry runs it afterwards (fill) from the held old state over the nodes outside the valid box.
 const resampleWgsl = /* wgsl */ `
 fn grid_value(index: u32) -> f32 { return 0.0; }
 fn grid_wall(index: u32) -> bool { return false; }
-struct GridResample { source: GridShape, nodes: vec2u, pad0: vec2u, scale: vec2f, offset: vec2f, ratio: f32, }
+struct GridResample { source: GridShape, nodes: vec2u, pad0: vec2u, scale: vec2f, offset: vec2f, ratio: f32, fill: u32, low: vec2f, high: vec2f, }
 @group(0) @binding(0) var<uniform> resample: GridResample;
 @group(0) @binding(1) var<storage, read> oldCurrent: array<f32>;
 @group(0) @binding(2) var<storage, read> oldPrevious: array<f32>;
@@ -209,34 +295,47 @@ fn grid_resample(@builtin(global_invocation_id) id: vec3u) {
   let x = resample.scale * vec2f(id.xy) + resample.offset;
   let band = f32(resample.source.band);
   let extent = vec2f(resample.source.nodes) - 2.0 * band;
+  let at0 = index * GRID_COMPONENTS;
+  // Fill mode (after the init entry): only the nodes inside the valid box take their resampled values.
+  if (resample.fill == 1u && (any(vec2f(id.xy) < resample.low) || any(vec2f(id.xy) > resample.high))) { return; }
   if (any(x - band < vec2f(-0.5)) || any(x - band > extent - 0.5)) {
-    newCurrent[index] = 0.0;
-    newPrevious[index] = 0.0;
-    newThird[index] = 0.0;
     newMeanSquare[index] = 0.0;
+    for (var q = 0u; q < GRID_COMPONENTS; q++) {
+      newCurrent[at0 + q] = 0.0;
+      newPrevious[at0 + q] = 0.0;
+      newThird[at0 + q] = 0.0;
+    }
     return;
   }
   let corner = floor(x);
   let t = x - corner;
   let p = vec2i(corner);
-  var c = 0.0;
-  var q = 0.0;
-  var o = 0.0;
   var m = 0.0;
+  var weights = array<f32, 4>();
+  var taps = array<u32, 4>();
   for (var k = 0; k < 4; k++) {
     let tap = vec2i(k & 1, k >> 1u);
-    let w = mix(1.0 - t.x, t.x, f32(tap.x)) * mix(1.0 - t.y, t.y, f32(tap.y));
-    let at = grid_index(resample.source, p + tap);
-    c += w * oldCurrent[at];
-    q += w * oldPrevious[at];
-    o += w * oldThird[at];
-    m += w * oldMeanSquare[at];
+    weights[k] = mix(1.0 - t.x, t.x, f32(tap.x)) * mix(1.0 - t.y, t.y, f32(tap.y));
+    taps[k] = grid_index(resample.source, p + tap);
+    m += weights[k] * oldMeanSquare[taps[k]];
   }
-  newCurrent[index] = c;
-  // c − ratio·(c − q): the backward difference at the new slice; exactly q at ratio 1. The third level likewise.
-  newPrevious[index] = mix(c, q, resample.ratio);
-  newThird[index] = mix(c, o, resample.ratio);
   newMeanSquare[index] = m;
+  // Each state component on its own, interleaved per node. New previous: c − ratio·(c − b), the backward difference at
+  // the new slice, exactly b at ratio 1; the third level likewise.
+  for (var q = 0u; q < GRID_COMPONENTS; q++) {
+    var c = 0.0;
+    var b = 0.0;
+    var o = 0.0;
+    for (var k = 0; k < 4; k++) {
+      let at = taps[k] * GRID_COMPONENTS + q;
+      c += weights[k] * oldCurrent[at];
+      b += weights[k] * oldPrevious[at];
+      o += weights[k] * oldThird[at];
+    }
+    newCurrent[at0 + q] = c;
+    newPrevious[at0 + q] = mix(c, b, resample.ratio);
+    newThird[at0 + q] = mix(c, o, resample.ratio);
+  }
 }`;
 
 /**
@@ -287,7 +386,20 @@ export function checkGridLimits(
   if (Math.ceil(Math.max(...nodes) / 8) > limits.maxComputeWorkgroupsPerDimension) {
     throw Error(`Grid '${node.id}' exceeds the device's dispatch size`);
   }
+  const particles = solverOf(node.grid.solver).particles;
+  if (
+    particles &&
+    gridParticlesBytes(nodes, particles.count(node.grid)) >
+      Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize)
+  ) {
+    throw Error(
+      `Grid '${node.id}' needs ${particles.count(node.grid)} particles on ${nodes[0]}×${nodes[1]} nodes, more than the device holds; lower its particles, size or extent`,
+    );
+  }
 }
+
+const outOfMemory = (id: string, nodes: readonly [number, number]) =>
+  `Grid '${id}' needs ${nodes[0]}×${nodes[1]} nodes (and any particles), more GPU memory than is free; lower its size or extent, its particle count, or its band or drop width. The grid keeps running unchanged`;
 
 /**
  * The lock-in reference (fx-84eip): the grid's setting while it names a steady emitter of its group, else the
@@ -484,10 +596,14 @@ export async function createGridAdapter(
       bind.storage(3, 'compute', { minBindingSize: 4 }),
     ],
   });
+  const skipLayout = createBindGroupLayout(context.device, { entries: [] });
   const module = context.device.createShader(
       `${gridCommonWgsl}\n${orbitalWgsl}\n${emitterWgsl}\n${solver.wgsl}`,
     ).gpu,
-    pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [layout] }),
+    // A particle solver's pipelines add the machinery as group 2, skipping the output pass's group 1.
+    pipelineLayout = gpu.createPipelineLayout({
+      bindGroupLayouts: solver.particles ? [layout, skipLayout, gridParticlesLayout(gpu)] : [layout],
+    }),
     outputPipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [outputStateLayout, outputLayout] }),
     mediumPipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [mediumLayout] });
   const [stepPipeline, pokePipeline, outputPipeline, resamplePipeline] = await Promise.all([
@@ -501,11 +617,48 @@ export async function createGridAdapter(
     gpu.createComputePipelineAsync({
       layout: gpu.createPipelineLayout({ bindGroupLayouts: [resampleLayout] }),
       compute: {
-        module: context.device.createShader(`${gridCommonWgsl}\n${resampleWgsl}`).gpu,
+        module: context.device.createShader(
+          `${gridCommonWgsl}\nconst GRID_COMPONENTS = ${solver.components}u;\n${resampleWgsl}`,
+        ).gpu,
         entryPoint: 'grid_resample',
       },
     }),
   ]);
+  // Every entry a slice may run, by name; the solver's sequence picks them per definition.
+  const slicePipelines = new Map([
+    [solver.entries.step, stepPipeline],
+    ...(await Promise.all(
+      (solver.entries.extra ?? []).map(
+        async (entryPoint) =>
+          [
+            entryPoint,
+            await gpu.createComputePipelineAsync({ layout: pipelineLayout, compute: { module, entryPoint } }),
+          ] as const,
+      ),
+    )),
+  ]);
+  // A particle solver's per-particle entries dispatch over its particles, the rest over the nodes; its group 2 comes
+  // with every pass.
+  const dispatch = (pass: GPUComputePassEncoder, entry: string) => {
+    if (solver.particles) {
+      pass.setBindGroup(2, sized.particles!.group);
+    }
+    if (solver.particles?.perParticle.includes(entry)) {
+      pass.dispatchWorkgroups(Math.ceil(sized.particles!.count / 64));
+    } else {
+      pass.dispatchWorkgroups(sized.groups[0], sized.groups[1]);
+    }
+  };
+  // Nodes that a resample leaves for the init entry to fill; a particle solver's init seeds its particles instead.
+  const nodeFill = solver.entries.init !== undefined && !solver.particles;
+  const sliceSequence = () => solver.sequence?.(current.grid) ?? [solver.entries.step];
+  const initPipeline =
+    solver.entries.init === undefined
+      ? undefined
+      : await gpu.createComputePipelineAsync({
+          layout: pipelineLayout,
+          compute: { module, entryPoint: solver.entries.init },
+        });
   const owned: VgpuBuffer[] = [];
   const buffer = (size: number, usage: Parameters<typeof context.device.createBuffer>[0]['usage']) => {
     const result = context.device.createBuffer({ size, usage });
@@ -547,15 +700,30 @@ export async function createGridAdapter(
   growIndex(1);
   // Everything sized by the state's nodes. New buffers are zero: the state starts at rest, and a zero medium is no
   // wall, index 1 and no loss.
-  const allocate = (nodes: readonly [number, number]) => {
-    const count = nodes[0] * nodes[1],
-      levels = [0, 1, 2].map(() =>
-        buffer(count * 4 * solver.components, ['storage', 'copy_dst', 'copy_src']),
-      ),
-      meanSquare = buffer(count * 4, ['storage', 'copy_dst', 'copy_src']),
-      medium = buffer(Math.max(1, roles.length) * count * 4, ['storage', 'copy_dst', 'copy_src']);
+  const stateBuffers = (nodes: readonly [number, number], definition: GridDefinition) => {
+    const count = nodes[0] * nodes[1];
+    return {
+      particles: solver.particles
+        ? createGridParticles(gpu, {
+            nodes,
+            count: solver.particles.count(definition),
+            speed: solver.particles.speed(definition),
+            prefix: [layout, skipLayout],
+          })
+        : undefined,
+      levels: [0, 1, 2].map(() => buffer(count * 4 * solver.components, ['storage', 'copy_dst', 'copy_src'])),
+      meanSquare: buffer(count * 4, ['storage', 'copy_dst', 'copy_src']),
+      medium: buffer(Math.max(1, roles.length) * count * 4, ['storage', 'copy_dst', 'copy_src']),
+    };
+  };
+  const allocate = (
+    nodes: readonly [number, number],
+    { levels, meanSquare, medium, particles }: ReturnType<typeof stateBuffers>,
+  ) => {
+    const count = nodes[0] * nodes[1];
     return {
       nodes,
+      particles,
       groups: [Math.ceil(nodes[0] / 8), Math.ceil(nodes[1] / 8)] as const,
       slicesPerSubmit: Math.max(1, Math.floor(nodeSlicesPerSubmit / count)),
       levels,
@@ -601,12 +769,36 @@ export async function createGridAdapter(
       });
     });
   };
-  let sized = allocate(lattice.nodes);
+  // The buffers are made inside an out-of-memory error scope and the bind groups after it: a buffer that failed is
+  // invalid, and a bind group over it would be a validation error, which fails the context. A failure frees what was
+  // made and leaves the device usable (fx-fttue).
+  const allocateScoped = async (nodes: readonly [number, number], definition: GridDefinition) => {
+    gpu.pushErrorScope('out-of-memory');
+    const made = stateBuffers(nodes, definition),
+      failed = await gpu.popErrorScope();
+    if (failed) {
+      made.levels.concat(made.meanSquare, made.medium).forEach((item) => {
+        owned.splice(owned.indexOf(item), 1);
+        item.destroy();
+      });
+      made.particles?.dispose();
+      throw Error(outOfMemory(node.id, nodes));
+    }
+    return allocate(nodes, made);
+  };
+  let sized: Awaited<ReturnType<typeof allocateScoped>>;
+  try {
+    sized = await allocateScoped(lattice.nodes, node.grid);
+  } catch (error) {
+    owned.splice(0).forEach((item) => item.destroy());
+    staging.destroy();
+    throw error;
+  }
   bindSteps(sized);
   const writeParams = () => {
     const bytes = new ArrayBuffer(paramBytes);
     new Uint32Array(bytes, 0, 4).set([...sized.nodes, gridEdgeCode(current.grid.edges), lattice.band]);
-    new Float32Array(bytes, shapeBytes, 4).set(solver.pack(current.grid, lattice.band));
+    new Float32Array(bytes, shapeBytes, 8).set(solver.pack(current.grid, lattice.band));
     gpu.queue.writeBuffer(params.gpu, 0, bytes);
   };
   writeParams();
@@ -615,6 +807,11 @@ export async function createGridAdapter(
     owed = 0,
     latest = 0,
     clear = false,
+    // The initial roles are applied at creation and Restart (after the medium pass), when the solver has them.
+    initialize = solver.entries.init !== undefined,
+    // Solvers with an init entry: the box of nodes (in state node coordinates) that hold resampled values; the rest were
+    // padded with zeros and wait for the init entry's rest state at the next compiled advance (undefined: all valid).
+    valid: Readonly<{ x0: number; x1: number; y0: number; y1: number }> | undefined,
     disposed = false,
     halted = false,
     reading = false,
@@ -660,6 +857,8 @@ export async function createGridAdapter(
         } else {
           fadeOutNewest(slot, t);
           slot.newest = joinVersion(item, t, false);
+          // A change waiting for a fade that has just ended is this one, now started.
+          slot.pending = undefined;
         }
       }
       if (slot.newest) {
@@ -682,7 +881,10 @@ export async function createGridAdapter(
       }
     }
   };
-  let pending: (readonly [number, number, number, number])[] = [];
+  // The queued poke items, four floats each, and whether the poke uniform still holds the last frame's (a stir acts in
+  // every slice, so the next frame without pokes clears it).
+  let pending: (readonly number[])[] = [],
+    pokesLive = false;
   // The output pass's bind group, kept while the session's output buffer stays the same.
   let outputGroup: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup }> | undefined;
   // Medium pass pipelines by their composed code and the field program's words they read.
@@ -840,7 +1042,7 @@ export async function createGridAdapter(
           timing.omegaEnd,
           producer.phaseRate,
           timing.window,
-          solver.drive(current.grid, timing.omega),
+          solver.drive?.(current.grid, timing.omega) ?? 0,
           a * pose.x + b * pose.y + c + band,
           d * pose.x + e * pose.y + f + band,
           signalClock(producer, t0, floor),
@@ -869,9 +1071,43 @@ export async function createGridAdapter(
   const fits = (next: GridFieldObject) => next.grid.solver === current.grid.solver;
   // Writes the running state onto `next`'s nodes, each at its own position in the parent frame, and the older levels
   // at the new slice.
-  const resample = (next: ReturnType<typeof stateLattice>, ratio: number) => {
+  let reserved: { nodes: readonly [number, number]; state: typeof sized } | undefined;
+  const release = () => {
+    if (reserved) {
+      const { levels, meanSquare, medium, particles } = reserved.state;
+      [...levels, meanSquare, medium].forEach((item) => {
+        owned.splice(owned.indexOf(item), 1);
+        item.destroy();
+      });
+      particles?.dispose();
+      reserved = undefined;
+    }
+  };
+  // Whether `update` to these resamples the running state onto new buffers.
+  const moves = (next: ReturnType<typeof stateLattice>, nextSlice: number, definition: GridDefinition) =>
+    nextSlice !== slice ||
+    (solver.particles !== undefined && solver.particles.count(definition) !== sized.particles?.count) ||
+    next.size !== lattice.size ||
+    next.band !== lattice.band ||
+    next.nodes.some((count, axis) => count !== sized.nodes[axis]) ||
+    next.origin.some((index, axis) => index !== lattice.origin[axis]);
+  // The old state a pending fill reads (levels as [current, previous, third]) and its resample uniform.
+  let held: { levels: VgpuBuffer[]; meanSquare: VgpuBuffer; words: ArrayBuffer } | undefined;
+  const dropHeld = () => {
+    if (held) {
+      retire([...held.levels, held.meanSquare]);
+      held = undefined;
+    }
+  };
+  const resample = (next: ReturnType<typeof stateLattice>, ratio: number, nextDefinition: GridDefinition) => {
     const old = sized;
-    sized = allocate(next.nodes);
+    const taken =
+      reserved && reserved.nodes.every((count, axis) => count === next.nodes[axis]) ? reserved : undefined;
+    if (!taken) {
+      release();
+    }
+    sized = taken?.state ?? allocate(next.nodes, stateBuffers(next.nodes, nextDefinition));
+    reserved = undefined;
     bindSteps(sized);
     const scale = lattice.size / next.size;
     const words = new ArrayBuffer(resampleBytes);
@@ -889,6 +1125,31 @@ export async function createGridAdapter(
       ratio,
     ]);
     gpu.queue.writeBuffer(resampleUniform.gpu, 0, words);
+    if (nodeFill) {
+      dropHeld();
+      const [ox, oy] = [
+          scale * next.origin[0] - lattice.origin[0],
+          scale * next.origin[1] - lattice.origin[1],
+        ],
+        band = lattice.band,
+        // A fill still pending: only the old nodes inside its box hold resampled values (the rest hold zeros, not the
+        // initial state), so the new box keeps to those nodes and no bilinear tap reads a zero across its rim.
+        before = valid
+          ? {
+              x0: Math.ceil(valid.x0),
+              x1: Math.floor(valid.x1),
+              y0: Math.ceil(valid.y0),
+              y1: Math.floor(valid.y1),
+            }
+          : { x0: -Infinity, x1: Infinity, y0: -Infinity, y1: Infinity };
+      // The new node i reads the old state at scale·i + offset, valid inside the old extent and the old valid box.
+      valid = {
+        x0: (Math.max(before.x0, band - 0.5) - ox) / scale,
+        x1: (Math.min(before.x1, old.nodes[0] - band - 0.5) - ox) / scale,
+        y0: (Math.max(before.y0, band - 0.5) - oy) / scale,
+        y1: (Math.min(before.y1, old.nodes[1] - band - 0.5) - oy) / scale,
+      };
+    }
     const encoder = gpu.createCommandEncoder(),
       pass = encoder.beginComputePass(),
       [now, before, third] = old.rotation(latest);
@@ -912,9 +1173,34 @@ export async function createGridAdapter(
     );
     pass.dispatchWorkgroups(sized.groups[0], sized.groups[1]);
     pass.end();
+    // The particles stay where they are in the parent frame: the new lattice reads the old as x_old = scale·x + offset. A
+    // changed count has nothing to carry over and reseeds at the next compiled advance.
+    if (sized.particles && old.particles && sized.particles.count === old.particles.count) {
+      sized.particles.adopt(
+        encoder,
+        old.particles,
+        { x: scale, y: scale },
+        {
+          x: scale * next.origin[0] - lattice.origin[0],
+          y: scale * next.origin[1] - lattice.origin[1],
+        },
+      );
+    } else if (sized.particles) {
+      initialize = true;
+    }
     context.submit(encoder);
     latest = 0;
-    retire([...old.levels, old.meanSquare, old.medium]);
+    if (old.particles) {
+      const stale = old.particles;
+      context.deferCleanup(() => stale.dispose());
+    }
+    if (nodeFill) {
+      // The fill re-reads the old levels, so they live until it runs; it allocates nothing.
+      held = { levels: [now, before, third], meanSquare: old.meanSquare, words };
+      retire([old.medium, ...old.levels.filter((level) => !held!.levels.includes(level))]);
+    } else {
+      retire([...old.levels, old.meanSquare, old.medium]);
+    }
   };
   const alive = () => {
     if (disposed) {
@@ -954,14 +1240,8 @@ export async function createGridAdapter(
         throw Error(`Grid '${node.id}' changed its solver`);
       }
       const nextSlice = solver.slice(next.grid);
-      if (
-        nextSlice !== slice ||
-        nextLattice.size !== lattice.size ||
-        nextLattice.band !== lattice.band ||
-        nextLattice.nodes.some((count, axis) => count !== sized.nodes[axis]) ||
-        nextLattice.origin.some((index, axis) => index !== lattice.origin[axis])
-      ) {
-        resample(nextLattice, nextSlice / slice);
+      if (moves(nextLattice, nextSlice, next.grid)) {
+        resample(nextLattice, nextSlice / slice, next.grid);
       }
       // Grid time leads scene time by slice·(1 − owed); keep that lead at one new slice (fx-9g3nm). Owed may go
       // below 0 (down to 1 − slice/nextSlice), and then no slices are taken until scene time catches up.
@@ -970,7 +1250,22 @@ export async function createGridAdapter(
       current = next;
       lattice = nextLattice;
       writeParams();
+      sized.particles?.setSpeed(solver.particles!.speed(next.grid));
     },
+    async reserve(next, emitters = sources) {
+      alive();
+      release();
+      const nextLattice = stateLattice(next, emitters);
+      if (!fits(next) || !moves(nextLattice, solver.slice(next.grid), next.grid)) {
+        return;
+      }
+      const state = await allocateScoped(nextLattice.nodes, next.grid);
+      reserved = { nodes: nextLattice.nodes, state };
+      if (disposed) {
+        release();
+      }
+    },
+    release,
     async prepareMedium(libraries) {
       alive();
       const codes = libraries.flatMap((library, k) =>
@@ -1010,19 +1305,32 @@ export async function createGridAdapter(
     },
     poke(pokes, world) {
       alive();
-      if (pending.length + pokes.length > maxPokes) {
-        throw Error(`A grid takes at most ${maxPokes} pokes a frame`);
-      }
       const [a, b, c, d, e, f] = gridCellTransform(current, world),
-        band = lattice.band;
-      for (const item of pokes) {
-        const cell = { x: a * item.x + b * item.y + c + band, y: d * item.x + e * item.y + f + band };
-        pending.push(solver.poke(current.grid, cell, item.amplitude));
+        band = lattice.band,
+        size = current.grid.size;
+      const items = pokes.map((item) =>
+        solver.poke(
+          current.grid,
+          { x: a * item.x + b * item.y + c + band, y: d * item.x + e * item.y + f + band },
+          item.amplitude,
+          // World to the grid's frame: the linear part of the cell map in cells per second, over the nodes per unit.
+          item.velocity && {
+            x: (a * item.velocity.x + b * item.velocity.y) / size,
+            y: (d * item.velocity.x + e * item.velocity.y) / size,
+          },
+        ),
+      );
+      if ([...pending, ...items].reduce((count, item) => count + item.length / 4, 0) > maxPokes) {
+        throw Error(`A grid takes at most ${maxPokes} poke items a frame (a fluid poke is two)`);
       }
+      pending.push(...items);
     },
     restart(at) {
       alive();
       clear = true;
+      initialize = solver.entries.init !== undefined;
+      valid = undefined;
+      dropHeld();
       halted = false;
       restarts++;
       pending = [];
@@ -1048,32 +1356,90 @@ export async function createGridAdapter(
         encoder.clearBuffer(status.gpu);
         clear = false;
       }
-      if (poked || slices) {
+      let fillDone = false;
+      // The initial state and the fill of resampled-in nodes read the medium, which is only meaningful once the grid
+      // itself is compiled; until then they wait (a frozen grid's roles are all unbound).
+      const filling = initPipeline && (initialize || valid) && input?.compiled !== false;
+      if (poked || slices || filling) {
         runMedium(encoder, input);
       }
-      if (pending.length) {
-        const words = new ArrayBuffer(pokeBytes);
-        new Uint32Array(words, 0, 1)[0] = pending.length;
-        new Float32Array(words, 16).set(pending.flat());
+      if (filling) {
+        gpu.queue.writeBuffer(params.gpu, fillOffset, new Uint32Array([initialize ? 0 : 1]));
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(initPipeline);
+        pass.setBindGroup(0, stepGroups[latest], [0]);
+        dispatch(pass, solver.entries.init!);
+        pass.end();
+        if (!initialize && held && valid) {
+          // The init entry overwrote every node: bring the resampled ones back over it.
+          const words = held.words.slice(0);
+          new Uint32Array(words, 52, 1)[0] = 1;
+          new Float32Array(words, 56, 4).set([valid.x0, valid.y0, valid.x1, valid.y1]);
+          gpu.queue.writeBuffer(resampleUniform.gpu, 0, words);
+          const fill = encoder.beginComputePass();
+          fill.setPipeline(resamplePipeline);
+          fill.setBindGroup(
+            0,
+            gpu.createBindGroup({
+              layout: resampleLayout,
+              entries: [
+                resampleUniform,
+                ...held.levels,
+                held.meanSquare,
+                sized.levels[0],
+                sized.levels[2],
+                sized.levels[1],
+                sized.meanSquare,
+              ].map((item, binding) => ({ binding, resource: { buffer: item.gpu } })),
+            }),
+          );
+          fill.dispatchWorkgroups(groups[0], groups[1]);
+          fill.end();
+        }
+        initialize = false;
+        valid = undefined;
+        // Retired once this advance's submit is queued.
+        fillDone = true;
+      }
+      if (pending.length || pokesLive) {
+        const items = pending.flat(),
+          words = new ArrayBuffer(pokeBytes);
+        new Uint32Array(words, 0, 1)[0] = items.length / 4;
+        new Float32Array(words, 16).set(items);
         gpu.queue.writeBuffer(pokeBuffer.gpu, 0, words);
+        pokesLive = pending.length > 0;
+      }
+      if (pending.length) {
         pending = [];
         const pass = encoder.beginComputePass();
         pass.setPipeline(pokePipeline);
         pass.setBindGroup(0, stepGroups[latest], [0]);
-        pass.dispatchWorkgroups(groups[0], groups[1]);
+        dispatch(pass, solver.entries.poke);
         pass.end();
       }
+      const sequence = sliceSequence().map((entry) => ({ entry, pipeline: slicePipelines.get(entry) }));
       for (let done = 0; done < slices;) {
         if (done > 0) {
           context.submit(encoder);
           encoder = gpu.createCommandEncoder();
         }
         const pass = encoder.beginComputePass(),
-          end = Math.min(slices, done + slicesPerSubmit);
-        pass.setPipeline(stepPipeline);
+          end = Math.min(slices, done + Math.max(1, Math.floor(slicesPerSubmit / sequence.length)));
         for (; done < end; done++) {
           pass.setBindGroup(0, stepGroups[latest], [done * indexStride]);
-          pass.dispatchWorkgroups(groups[0], groups[1]);
+          let active: GPUComputePipeline | undefined;
+          for (const { entry, pipeline } of sequence) {
+            if (entry === particleSort || entry === particleDeposit) {
+              (entry === particleSort ? sized.particles!.binSort : sized.particles!.deposit)(pass);
+              active = undefined;
+              continue;
+            }
+            if (pipeline !== active) {
+              pass.setPipeline(pipeline!);
+              active = pipeline;
+            }
+            dispatch(pass, entry);
+          }
           latest = (latest + 1) % 3;
         }
         pass.end();
@@ -1108,6 +1474,10 @@ export async function createGridAdapter(
         encoder.copyBufferToBuffer(status.gpu, 0, staging, 0, 4);
       }
       context.submit(encoder);
+      // The copies the merge read are free once their submit is queued.
+      if (fillDone) {
+        dropHeld();
+      }
       if (check) {
         reading = true;
         const issued = restarts;
@@ -1140,6 +1510,7 @@ export async function createGridAdapter(
         meanSquare: sized.meanSquare.gpu,
         medium: sized.medium.gpu,
         mediumStride: sized.nodes[0] * sized.nodes[1] * 4,
+        particles: sized.particles?.buffers.particles,
       };
     },
     dispose() {
@@ -1147,9 +1518,11 @@ export async function createGridAdapter(
         return;
       }
       disposed = true;
-      const retired = owned.splice(0);
+      const retired = owned.splice(0),
+        particles = [sized.particles, reserved?.state.particles];
       context.deferCleanup(() => {
         retired.forEach((item) => item.destroy());
+        particles.forEach((item) => item?.dispose());
         staging.destroy();
       });
     },

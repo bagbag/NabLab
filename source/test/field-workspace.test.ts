@@ -10,13 +10,17 @@ import type {
 } from '../model/field-document';
 import type { FieldRef, ScalarSelection } from '../model/field-output';
 import {
+  breatheOffset,
   copyMainWorkspace,
+  copyScalarPolicy,
+  defaultBreathe,
   defaultMainWorkspace,
   defaultScalarPolicy,
   defaultViewSamples,
   validateMainWorkspace,
   validateMainWorkspaceBindings,
   viewSamples,
+  withLoop,
   validateViewBinding,
   type MainWorkspace,
   type ScalarPolicy,
@@ -751,7 +755,7 @@ function jointDocument(
     producer: { kind: 'painted', samples: 2, values: [0, 1, 1, 0] },
   };
   return {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: jointGroup('document', [painted, jointGroup('living', [scalarRoot, ...extra])]),
   };
@@ -774,7 +778,7 @@ const jointOrbital: FieldObjectDefinition = {
 };
 
 test('joint admission accepts all 29 converted scene workspaces without changing retained settings', () => {
-  expect(scenePresets).toHaveLength(29);
+  expect(scenePresets).toHaveLength(30);
   for (const preset of scenePresets) {
     const scene = createScene(preset.id, 123);
     const converted = convertSceneDefinition(scene);
@@ -1039,4 +1043,48 @@ test('joint admission leaves effective cell bounds to runtime and paint data ind
     },
   };
   expect(() => validateMainWorkspaceBindings(invalidPaint, candidate)).toThrow(/painted sample layout/i);
+});
+
+test('Breathe sweeps from the centre by amount, once per period, and is off when absent', () => {
+  const off = defaultScalarPolicy(),
+    on = { ...off, breathe: { amount: 0.5, period: 8 } };
+  expect(breatheOffset(off, 3)).toBe(0);
+  expect(breatheOffset(on, 0)).toBe(0);
+  expect(breatheOffset(on, 2)).toBeCloseTo(0.5, 12);
+  expect(breatheOffset(on, 6)).toBeCloseTo(-0.5, 12);
+  expect(breatheOffset(on, 8)).toBeCloseTo(0, 12);
+  expect(breatheOffset(on, 1e6 + 2)).toBeCloseTo(0.5, 9);
+});
+
+test('a Breathe policy validates, copies and rejects out-of-range values', () => {
+  const policy = { ...defaultScalarPolicy(), breathe: defaultBreathe };
+  expect(copyScalarPolicy(policy).breathe).toEqual(defaultBreathe);
+  expect(copyScalarPolicy(policy).breathe).not.toBe(policy.breathe);
+  expect('breathe' in copyScalarPolicy({ ...policy, breathe: undefined })).toBe(false);
+  const binding = (breathe: ScalarPolicy['breathe']): ViewBinding => ({
+    kind: 'scalar',
+    output: scalar,
+    policy: { ...defaultScalarPolicy(), breathe },
+  });
+  expect(() => validateViewBinding(binding(defaultBreathe))).not.toThrow();
+  expect(() => validateViewBinding(binding(undefined))).not.toThrow();
+  for (const bad of [
+    { amount: 1.5, period: 7 },
+    { amount: -0.1, period: 7 },
+    { amount: 0.5, period: 0 },
+    { amount: 0.5, period: Number.NaN },
+  ]) {
+    expect(() => validateViewBinding(binding(bad))).toThrow();
+  }
+});
+
+test('Loop is a lap in seconds, absent or 0 = off, and validates its range', () => {
+  const base = workspace();
+  expect(base.playback.loop).toBeUndefined();
+  expect(() => validateMainWorkspace(withLoop(base, 10))).not.toThrow();
+  expect(withLoop(base, 10).playback).toEqual({ ...base.playback, loop: 10 });
+  expect(copyMainWorkspace(withLoop(base, 10)).playback.loop).toBe(10);
+  expect(() => validateMainWorkspace(withLoop(base, 0))).not.toThrow();
+  expect(() => validateMainWorkspace(withLoop(base, -1))).toThrow();
+  expect(() => validateMainWorkspace(withLoop(base, Number.NaN))).toThrow();
 });

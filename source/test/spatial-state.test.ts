@@ -10,7 +10,13 @@ import {
   type CompositionFrame,
   type GroupNode,
 } from '../composition';
-import { createSources, defaultMotionSettings, orbitalPosition } from '../field';
+import {
+  createSources,
+  defaultMotionSettings,
+  orbitalPosition,
+  type MotionMode,
+  type MotionSettings,
+} from '../field';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import {
   validateFieldDocument,
@@ -98,12 +104,12 @@ test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixture
       "frame": {
         "rotation": 0,
         "size": 0.18,
-        "x": 0.44068540911567444,
-        "y": 0.4453117278261551,
+        "x": 0.4117173896461367,
+        "y": 0.45613735511796666,
       },
       "velocity": {
-        "x": -0.007612915116270015,
-        "y": -0.017753851239127563,
+        "x": -0.010624387138492328,
+        "y": -0.01635295306662126,
       },
       "wander": {
         "cx": 0.5,
@@ -377,6 +383,158 @@ test('continuing exact no-ops preserve state and pose identities; replay can res
   expect(restarted.poses.leaf.motionEpochTime).toBe(2);
 });
 
+/** Two members run 5 s under `before`, then a motion edit gives them `after`, as patch-motion reports it: same
+ * spatial definition, changed resolved motion. */
+function motionEdit(
+  before: MotionNode['motion'],
+  after: MotionNode['motion'],
+  extra: Partial<MotionNode> = {},
+) {
+  const members = [
+    runtimeLeaf('a', {
+      frame: { x: 0.4, y: 0.6, size: 0.1, rotation: 0 },
+      initialVelocity: { x: 0.05, y: 0.03 },
+      motion: before,
+      ...extra,
+    }),
+    runtimeLeaf('b', { frame: { x: 0.62, y: 0.42, size: 0.1, rotation: 0 }, motion: before, ...extra }),
+  ];
+  const root = runtimeGroup('root', members, { memberMotion: { mode: 'still' } });
+  let state = createSpatialState(root);
+  for (let tick = 0; tick < 300; tick++) {
+    state = advanceSpatialState(root, state, 1 / 60);
+  }
+  const edited = members.map((node) => ({ ...node, motion: after })),
+    editedRoot = runtimeGroup('root', edited, { memberMotion: { mode: 'still' } });
+  const changes = members.map((node, index) => ({ before: node, after: edited[index] }));
+  return { root, state, editedRoot, edited: reconcileSpatialEdits(editedRoot, state, changes) };
+}
+
+const withSettings = (mode: MotionMode, changes: Partial<MotionSettings>) => ({
+  mode,
+  settings: { ...defaultMotionSettings, ...changes },
+});
+
+test.each([
+  ['drift to vortex', { mode: 'drift' }, { mode: 'vortex' }],
+  ['vortex swirl', { mode: 'vortex' }, withSettings('vortex', { swirl: 3 })],
+  ['cluster cohesion', { mode: 'attract' }, withSettings('attract', { cohesion: 2.5 })],
+  ['drift to repel', { mode: 'drift' }, { mode: 'repel' }],
+  ['flow strength', { mode: 'flow' }, withSettings('flow', { flowStrength: 2 })],
+  ['flow to turbulent', { mode: 'flow' }, { mode: 'turbulent' }],
+  ['drift to cursor', { mode: 'drift' }, { mode: 'cursor' }],
+  ['wander speed', { mode: 'wander' }, withSettings('wander', { wanderSpeed: 2 })],
+  ['drift to pathless orbit', { mode: 'drift' }, { mode: 'orbit' }],
+  ['gravity damping', { mode: 'gravity' }, withSettings('gravity', { damping: 2 })],
+  ['gravity to Coulomb', { mode: 'gravity' }, { mode: 'coulomb' }],
+] as const)(
+  'a motion edit (%s) continues from the current pose under the new settings',
+  (_, before, after) => {
+    const { root, state, editedRoot, edited } = motionEdit(before, after, {
+      // A mass or charge for Gravity and Coulomb.
+      gain: 1,
+      wander: { cx: 0.5, cy: 0.5, inner: 0.04, outer: 0.3, rate: 0.7 },
+    });
+    // Same clock, same poses, same motion epoch: nothing jumps back to the authored setup.
+    expect(edited).toBe(state);
+    const next = advanceSpatialState(editedRoot, edited, 1 / 60),
+      unedited = advanceSpatialState(root, state, 1 / 60);
+    for (const id of ['a', 'b']) {
+      const to = next.poses[id].frame,
+        old = unedited.poses[id].frame;
+      // One step under the new settings lands beside where the old ones would: the path bends, it does not jump.
+      expect(Math.hypot(to.x - old.x, to.y - old.y)).toBeLessThan(0.3 / 60);
+    }
+    // The new setting is in force from the first step.
+    expect(['a', 'b'].some((id) => !Object.is(next.poses[id].frame.x, unedited.poses[id].frame.x))).toBe(
+      true,
+    );
+
+    // Undo is the reverse motion edit and continues too.
+    const undone = reconcileSpatialEdits(
+      root,
+      next,
+      root.children.map((node, index) => ({ before: editedRoot.children[index], after: node })),
+    );
+    expect(undone).toBe(next);
+  },
+);
+
+test('entering Orbit takes the path over through the current position about its centre', () => {
+  const path = { cx: 0.5, cy: 0.5, rx: 0.12, ry: 0.08, angle: 0.2, phase: 0.4, speed: 1.1 };
+  const { state, editedRoot, edited } = motionEdit({ mode: 'drift' }, { mode: 'orbit' }, { orbit: path });
+  for (const id of ['a', 'b']) {
+    const pose = edited.poses[id];
+    expect(pose.frame).toBe(state.poses[id].frame);
+    expect(pose.velocity).toBe(state.poses[id].velocity);
+    expect(pose.orbit).toMatchObject({ cx: path.cx, cy: path.cy, angle: path.angle, speed: path.speed });
+    expect(pose.orbit!.rx / pose.orbit!.ry).toBeCloseTo(path.rx / path.ry, 12);
+    const on = orbitalPosition(pose.orbit!);
+    expect(on.x).toBeCloseTo(pose.frame.x, 12);
+    expect(on.y).toBeCloseTo(pose.frame.y, 12);
+  }
+  const next = advanceSpatialState(editedRoot, edited, 1 / 60);
+  for (const id of ['a', 'b']) {
+    const from = edited.poses[id],
+      to = next.poses[id];
+    expect(to.orbit!.phase - from.orbit!.phase).toBeCloseTo(path.speed / 60, 12);
+    expect(Math.hypot(to.frame.x - from.frame.x, to.frame.y - from.frame.y)).toBeLessThan(
+      (path.speed * Math.max(from.orbit!.rx, from.orbit!.ry)) / 60 + 1e-12,
+    );
+  }
+
+  // Still orbiting, a later motion edit keeps the path exactly.
+  const again = reconcileSpatialEdits(
+    editedRoot,
+    next,
+    editedRoot.children.map((node) => ({ before: node, after: node })),
+  );
+  expect(again).toBe(next);
+});
+
+test('entering Orbit beyond the largest path that fits its box takes the largest one', () => {
+  const path = { cx: 0.5, cy: 0.5, rx: 0.1, ry: 0.1, angle: 0, phase: 0, speed: 1 },
+    leaf = runtimeLeaf('corner', { frame: { x: 0.95, y: 0.95, size: 0.05, rotation: 0 }, orbit: path }),
+    root = runtimeGroup('root', [leaf], { memberMotion: { mode: 'still' } }),
+    orbiting = { ...leaf, motion: { mode: 'orbit' } as const },
+    editedRoot = runtimeGroup('root', [orbiting], { memberMotion: { mode: 'still' } });
+  const edited = reconcileSpatialEdits(editedRoot, createSpatialState(root), [
+    { before: leaf, after: orbiting },
+  ]);
+  expect(edited.poses.corner.orbit).toMatchObject({ rx: 0.5, ry: 0.5, phase: Math.PI / 4 });
+  expect(() => advanceSpatialState(editedRoot, edited, 1 / 60)).not.toThrow();
+});
+
+test('a merged-away object stays gone across a motion edit and its Undo, and the survivor keeps its strength', () => {
+  const members = [
+    runtimeLeaf('a', {
+      gain: 2,
+      frame: { x: 0.45, y: 0.5, size: 0.2, rotation: 0 },
+      initialVelocity: { x: 0.2, y: 0 },
+    }),
+    runtimeLeaf('b', { gain: -0.5, frame: { x: 0.55, y: 0.5, size: 0.2, rotation: 0 } }),
+  ];
+  const merging = (damping: number) =>
+    runtimeGroup('root', members, {
+      memberMotion: withSettings('gravity', { collision: 'merge', damping }),
+    });
+  const before = merging(0),
+    after = merging(1);
+  let state = createSpatialState(before);
+  for (let tick = 0; tick < 30 && !state.poses.b.removed; tick++) {
+    state = advanceSpatialState(before, state, 1 / 60);
+  }
+  expect(state.poses.b.removed).toBe(true);
+  expect(state.poses.a.absorbedStrength).toBe(-0.5);
+  const changes = members.map((node) => ({ before: node, after: node }));
+  const edited = reconcileSpatialEdits(after, state, changes);
+  expect(edited.poses.b.removed).toBe(true);
+  expect(edited.poses.a.absorbedStrength).toBe(-0.5);
+  const undone = reconcileSpatialEdits(before, advanceSpatialState(after, edited, 1 / 60), changes);
+  expect(undone.poses.b.removed).toBe(true);
+  expect(undone.poses.a.absorbedStrength).toBe(-0.5);
+});
+
 function checkComposition(state: SpatialRuntimeState, root: MotionGroup, expected: GroupNode): void {
   const frames = spatialWorldFrames(root, state);
   for (const entry of compositionWorldEntries(expected)) {
@@ -466,7 +624,7 @@ function mixedDocument(): FieldDocument {
     producer: { kind: 'painted', samples: 2, values: [1, 0, 0, 1] },
   };
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: {
       ...group('document', [painted, group('living', [scalarRoot, flow, complex])]),

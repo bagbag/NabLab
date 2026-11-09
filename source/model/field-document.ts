@@ -19,6 +19,7 @@ import {
   type GridDefinition,
 } from './grid-field';
 import {
+  livingLimits,
   validateScalarAggregate,
   validateScalarProducer,
   type ScalarFieldDefinition,
@@ -28,6 +29,7 @@ import {
   validateSpatialObjectBase,
   type SpatialObjectBase,
 } from './spatial-document';
+import { validateFieldSymmetry, type FieldSymmetry } from './symmetry';
 
 export type FieldAggregate = (
   | Readonly<{
@@ -36,8 +38,10 @@ export type FieldAggregate = (
       units: ScalarUnit;
       gain: number;
       offset: number;
-      /** Present exactly on the shape methods, which use it. */
+      /** Required on the shape methods; optional on Max and Min, where absent is hard (width 0). */
       blend?: Blend;
+      /** Present exactly on `saturate`: the bound k of k·tanh(Σ/k). */
+      level?: number;
     }>
   | Readonly<{ kind: 'coherent-amplitude' | 'incoherent-density'; units: AmplitudeUnit }>
 ) &
@@ -74,9 +78,11 @@ export type FieldObjectDefinition =
   | GridFieldObject
   | FieldGroupDefinition;
 export type FieldDocument = Readonly<{
-  format: 'field-explorer';
+  format: 'nablab';
   version: 2;
   root: FieldGroupDefinition;
+  /** Mirror lines through the scene centre; absent is None (model/symmetry.ts). */
+  symmetry?: FieldSymmetry;
 }>;
 
 /** References into the one tree, not a second membership structure. */
@@ -92,6 +98,7 @@ const scalarUnits: readonly ScalarUnit[] = [
   'a0^-3',
   'radian',
   'world/scene-second',
+  '1/scene-second',
   'world',
 ];
 const amplitudeUnits: readonly AmplitudeUnit[] = ['dimensionless', 'a0^-3/2'];
@@ -158,10 +165,10 @@ function outputUnits(
     return projectionUnit(ref, complexUnits(node.producer));
   }
   if (node.kind === 'vector-field') {
-    if (
-      (ref.kind === 'vector' && ref.output === 'velocity') ||
-      (ref.kind === 'scalar' && ref.output === 'velocity')
-    ) {
+    if (ref.kind === 'scalar' && ref.output === 'velocity') {
+      return ref.projection.kind === 'magnitude' ? 'world/scene-second' : '1/scene-second';
+    }
+    if (ref.kind === 'vector' && ref.output === 'velocity') {
       return 'world/scene-second';
     }
     throw Error(`Object '${node.id}' exposes velocity, not '${ref.output}'`);
@@ -224,13 +231,22 @@ export function scalarCombineMethods(units: ScalarUnit): readonly CombineMethod[
     return shapeCombineMethods;
   }
   return units === 'dimensionless'
-    ? ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']
-    : ['sum', 'mean', 'max', 'min', 'rss', 'subtract'];
+    ? ['sum', 'mean', 'max', 'min', 'strongest', 'saturate', 'product', 'rss', 'subtract']
+    : ['sum', 'mean', 'max', 'min', 'strongest', 'saturate', 'rss', 'subtract'];
 }
 
-/** Method against units, and `blend` exactly where the method uses it; the plan and edits check the same. */
+/** Methods whose group may carry a `blend`: the shape methods (required) and Max and Min (optional, hard without). */
+export function usesBlend(method: CombineMethod): 'required' | 'optional' | 'never' {
+  return (shapeCombineMethods as readonly CombineMethod[]).includes(method)
+    ? 'required'
+    : method === 'max' || method === 'min'
+      ? 'optional'
+      : 'never';
+}
+
+/** Method against units, `blend` and `level` exactly where the method uses them; the plan and edits check the same. */
 export function validateScalarReduction(
-  aggregate: Pick<Extract<FieldAggregate, { kind: 'scalar' }>, 'method' | 'units' | 'blend'>,
+  aggregate: Pick<Extract<FieldAggregate, { kind: 'scalar' }>, 'method' | 'units' | 'blend' | 'level'>,
 ): void {
   if (
     !scalarUnits.includes(aggregate.units) ||
@@ -238,11 +254,9 @@ export function validateScalarReduction(
   ) {
     throw Error(`Combine '${aggregate.method}' is not offered for '${aggregate.units}' groups`);
   }
-  const blend = aggregate.blend;
-  if (
-    (blend !== undefined) !==
-    (shapeCombineMethods as readonly CombineMethod[]).includes(aggregate.method)
-  ) {
+  const blend = aggregate.blend,
+    blendUse = usesBlend(aggregate.method);
+  if (blendUse === 'never' ? blend !== undefined : blendUse === 'required' && blend === undefined) {
     throw Error(`Combine '${aggregate.method}' ${blend === undefined ? 'requires' : 'takes no'} blend`);
   }
   if (
@@ -256,6 +270,45 @@ export function validateScalarReduction(
   ) {
     throw Error('Blend requires a finite width of at least 0 and a known profile');
   }
+  const level = aggregate.level;
+  if ((level !== undefined) !== (aggregate.method === 'saturate')) {
+    throw Error(`Combine '${aggregate.method}' ${level === undefined ? 'requires' : 'takes no'} level`);
+  }
+  if (level !== undefined && (typeof level !== 'number' || !Number.isFinite(level) || level <= 0)) {
+    throw Error('Level must be finite and above 0');
+  }
+}
+
+/** A group's own aggregate: its kind, units and child output selections; operands are checked against the tree. */
+export function validateGroupAggregate(node: FieldGroupDefinition): void {
+  const aggregate = node.aggregate;
+  if (aggregate === null) {
+    return;
+  }
+  if (!aggregate || !['scalar', 'coherent-amplitude', 'incoherent-density'].includes(aggregate.kind)) {
+    throw Error('Invalid group aggregate');
+  }
+  if (aggregate.kind === 'scalar') {
+    validateScalarAggregate(aggregate);
+    validateScalarReduction(aggregate);
+  } else if (!amplitudeUnits.includes(aggregate.units)) {
+    throw Error('Unsupported amplitude units');
+  }
+  if (aggregate.childOutputs !== undefined) {
+    if (
+      !aggregate.childOutputs ||
+      typeof aggregate.childOutputs !== 'object' ||
+      Array.isArray(aggregate.childOutputs)
+    ) {
+      throw Error('Invalid child output selections');
+    }
+    for (const [id, selection] of Object.entries(aggregate.childOutputs)) {
+      if (!node.children.some((child) => child?.id === id)) {
+        throw Error(`Group '${node.id}' selects a non-child '${id}'`);
+      }
+      validateFieldRef({ ...selection, object: id });
+    }
+  }
 }
 
 /** Whole-definition admission for load/structural edits; ordinary edits validate only changed payloads. */
@@ -265,11 +318,14 @@ export function validateFieldDocument(
 ): ReadonlyMap<string, FieldObjectDefinition> {
   if (
     !document ||
-    document.format !== 'field-explorer' ||
+    document.format !== 'nablab' ||
     document.version !== 2 ||
     document.root?.kind !== 'group'
   ) {
     throw Error('Unsupported field document');
+  }
+  if (document.symmetry !== undefined) {
+    validateFieldSymmetry(document.symmetry);
   }
   const root = document.root;
   if (!experiments || !Array.isArray(root.children) || root.children.length !== 2) {
@@ -322,7 +378,7 @@ export function validateFieldDocument(
       throw Error('Field objects require a single-parent acyclic tree');
     }
     seen.add(node);
-    if (scope === 'living' && counted && (++content > 128 || depth > 32)) {
+    if (scope === 'living' && counted && (++content > livingLimits.content || depth > livingLimits.depth)) {
       throw Error('Living exceeds its object/depth budget');
     }
     validateSpatialObjectBase(node);
@@ -335,37 +391,11 @@ export function validateFieldDocument(
       if (!Array.isArray(node.children)) {
         throw Error('Group requires ordered children');
       }
-      const aggregate = node.aggregate;
-      if (aggregate !== null) {
-        if (!aggregate || !['scalar', 'coherent-amplitude', 'incoherent-density'].includes(aggregate.kind)) {
-          throw Error('Invalid group aggregate');
-        }
-        if (aggregate.kind === 'scalar') {
-          validateScalarAggregate(aggregate);
-          validateScalarReduction(aggregate);
-        } else if (!amplitudeUnits.includes(aggregate.units)) {
-          throw Error('Unsupported amplitude units');
-        }
-        if (aggregate.childOutputs !== undefined) {
-          if (
-            !aggregate.childOutputs ||
-            typeof aggregate.childOutputs !== 'object' ||
-            Array.isArray(aggregate.childOutputs)
-          ) {
-            throw Error('Invalid child output selections');
-          }
-          for (const [id, selection] of Object.entries(aggregate.childOutputs)) {
-            if (!node.children.some((child) => child?.id === id)) {
-              throw Error(`Group '${node.id}' selects a non-child '${id}'`);
-            }
-            validateFieldRef({ ...selection, object: id });
-          }
-        }
-      }
+      validateGroupAggregate(node);
       node.children.forEach((child) => visit(child, scope, counted ? depth + 1 : 0, true));
     } else {
-      if (scope === 'living' && ++leaves > 32) {
-        throw Error('Living exceeds 32 field objects');
+      if (scope === 'living' && ++leaves > livingLimits.fieldObjects) {
+        throw Error(`Living exceeds ${livingLimits.fieldObjects} field objects`);
       }
       if (node.kind === 'field') {
         if (!Number.isFinite(node.gain) || !Number.isFinite(node.offset)) {
@@ -374,7 +404,7 @@ export function validateFieldDocument(
         sourceColorHex(node);
         if (node.producer?.kind === 'painted' && Array.isArray(node.producer.values)) {
           paintCounts[scope] += node.producer.values.length;
-          if (paintCounts[scope] > 1025 ** 2) {
+          if (paintCounts[scope] > livingLimits.paintedValues) {
             throw Error(`Painted data exceeds the ${scope} budget`);
           }
         }
@@ -411,10 +441,31 @@ export function validateFieldDocument(
 
 /**
  * Every grid input binds an existing object in the grid's own branch (field-experiments.md#grid-foundation, Medium
- * and initial inputs) with a scalar native output that is not itself a grid; the emitters role binds a coherent group. Whether the bound field depends on an
- * enabled grid's output is the compiler's check, since enabling decides it.
+ * and initial inputs) with a scalar native output that is not itself a grid; the emitters role binds a coherent
+ * group. Whether the bound field depends on an enabled grid's output is the compiler's check, since enabling decides
+ * it.
  */
 export function validateGridBindings(index: ReadonlyMap<string, FieldObjectDefinition>): void {
+  const refusal = gridBindingRule(index);
+  for (const node of index.values()) {
+    if (node.kind === 'grid') {
+      for (const [role, input] of Object.entries(node.grid.inputs)) {
+        const reason = refusal(node, role, input!.object);
+        if (reason) {
+          throw Error(reason);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The binding rule of `validateGridBindings` for one grid, role and target over `index`: why the binding is refused,
+ * or undefined when it is allowed. The grid panel's input pickers offer exactly the allowed targets.
+ */
+export function gridBindingRule(
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+): (grid: GridFieldObject, role: string, target: string) => string | undefined {
   const parents = new Map<string, string>();
   for (const node of index.values()) {
     if (node.kind === 'group') {
@@ -429,33 +480,27 @@ export function validateGridBindings(index: ReadonlyMap<string, FieldObjectDefin
     }
     return at;
   };
-  for (const node of index.values()) {
-    if (node.kind !== 'grid') {
-      continue;
+  return (grid, role, id) => {
+    const target = index.get(id);
+    if (!target || target.kind === 'grid' || target.id === grid.id) {
+      return `Grid '${grid.id}' ${role} input binds no usable object '${id}'`;
     }
-    for (const [role, input] of Object.entries(node.grid.inputs)) {
-      const target = index.get(input!.object);
-      if (!target || target.kind === 'grid' || target.id === node.id) {
-        throw Error(`Grid '${node.id}' ${role} input binds no usable object '${input!.object}'`);
-      }
-      if (branch(target.id) !== branch(node.id)) {
-        throw Error(`Grid '${node.id}' ${role} input '${target.id}' lies outside the grid's branch`);
-      }
-      if (target.kind === 'group' && target.aggregate === null) {
-        throw Error(`Grid '${node.id}' ${role} input binds organization group '${target.id}'`);
-      }
-      if (gridSolverRows[node.grid.solver].roles.find((item) => item.key === role)?.kind === 'emitters') {
-        // The coherent group an exact view shows; its emitters drive the grid.
-        if (target.kind !== 'group' || target.aggregate?.kind !== 'coherent-amplitude') {
-          throw Error(`Grid '${node.id}' ${role} input requires a coherent group, not '${target.id}'`);
-        }
-        continue;
-      }
-      if (nativeSelection(target).kind !== 'scalar') {
-        throw Error(`Grid '${node.id}' ${role} input requires a scalar field, not '${target.id}'`);
-      }
+    if (branch(target.id) !== branch(grid.id)) {
+      return `Grid '${grid.id}' ${role} input '${target.id}' lies outside the grid's branch`;
     }
-  }
+    if (target.kind === 'group' && target.aggregate === null) {
+      return `Grid '${grid.id}' ${role} input binds organization group '${target.id}'`;
+    }
+    if (gridSolverRows[grid.grid.solver].roles.find((item) => item.key === role)?.kind === 'emitters') {
+      // The coherent group an exact view shows; its emitters drive the grid.
+      return target.kind !== 'group' || target.aggregate?.kind !== 'coherent-amplitude'
+        ? `Grid '${grid.id}' ${role} input requires a coherent group, not '${target.id}'`
+        : undefined;
+    }
+    return nativeSelection(target).kind !== 'scalar'
+      ? `Grid '${grid.id}' ${role} input requires a scalar field, not '${target.id}'`
+      : undefined;
+  };
 }
 
 /** Availability/units for a structurally admitted document; no lattice or runtime evaluation. */

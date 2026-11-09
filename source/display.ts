@@ -10,6 +10,8 @@ export type DisplaySettings = Readonly<{
   analysisCells: number;
   /** Art samples per pixel along each axis: 1 is off, 2 and 4 cost 4 and 16 times the art. */
   supersampling: Supersampling;
+  /** Seconds a slot recall dissolves the old picture into the new scene; 0 switches at once. */
+  morphSeconds: number;
 }>;
 export const supersamplings = [1, 2, 4] as const;
 export type Supersampling = (typeof supersamplings)[number];
@@ -18,11 +20,13 @@ export const displayDefaults: DisplaySettings = {
   headroom: 2,
   analysisCells: DEFAULT_ANALYSIS_CELL_BUDGET,
   supersampling: 1,
+  morphSeconds: 1.6,
 };
+export const morphRange = { min: 0, max: 10 } as const;
 /** Powers of two: the control steps through 1, 2, 4, 8, 16. */
 export const headroomRange = { min: 1, max: 16 } as const;
 export type DisplayStorage = Pick<Storage, 'getItem' | 'setItem'>;
-const storageKey = 'field-explorer:display';
+const storageKey = 'nablab:display';
 
 /** `maxCells` is the device's cap on the analysis grid; absent until the session reports it. */
 export function clampDisplay(display: DisplaySettings, maxCells = Infinity): DisplaySettings {
@@ -35,7 +39,10 @@ export function clampDisplay(display: DisplaySettings, maxCells = Infinity): Dis
   const supersampling = supersamplings.includes(display.supersampling)
     ? display.supersampling
     : displayDefaults.supersampling;
-  return { hdr: display.hdr === true, headroom, analysisCells, supersampling };
+  const morphSeconds = Number.isFinite(display.morphSeconds)
+    ? Math.min(morphRange.max, Math.max(morphRange.min, display.morphSeconds))
+    : displayDefaults.morphSeconds;
+  return { hdr: display.hdr === true, headroom, analysisCells, supersampling, morphSeconds };
 }
 
 /** The browser's storage, absent where there is none or it is blocked. */

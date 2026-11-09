@@ -1,3 +1,5 @@
+import { defaultBreathe } from '../model/field-workspace';
+import { formatSampleValue } from '../visuals';
 import { check, Numeric } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
@@ -29,6 +31,18 @@ export function ThresholdDock(props: FieldLookPanelProps) {
         change={(threshold) => emit({ kind: 'scalar-threshold', views: m.targets, threshold })}
       />
       {check('Auto level', policy.autoThreshold, (autoThreshold) => m.changePolicy({ autoThreshold }), busy)}
+      {check(
+        'Breathe',
+        !!policy.breathe,
+        (on) => m.changePolicy({ breathe: on ? defaultBreathe : undefined }),
+        busy,
+        'Sweeps the drawn level around the threshold to show how the field is layered',
+      )}
+      {policy.breathe && m.capturedLevel !== undefined && (
+        <small class='mc-explanation' aria-label='Breathing level'>
+          {`Level ${formatSampleValue(m.capturedLevel, props.capturedUnit)}`}
+        </small>
+      )}
       <small
         class='mc-explanation mc-two-lines'
         aria-label={m.capturedRange ? 'Captured scalar statistics' : undefined}

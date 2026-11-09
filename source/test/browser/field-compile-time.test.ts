@@ -102,7 +102,7 @@ async function scene(count: number) {
     producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
   };
   const document: FieldDocument = {
-    format: 'field-explorer',
+    format: 'nablab',
     version: 2,
     root: group('document', [painted, group('living', [group('aggregate', sources, true)], false)], false),
   };

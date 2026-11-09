@@ -1,0 +1,107 @@
+// Ribbon births (fx-pe7dq): the orbit birth's CPU twin of field-particles-step.wgsl's particle_launch, fed by the same
+// six reads as fall's gradient and Hessian, and the Look setting's defaults and validation.
+import { expect, test } from 'vite-plus/test';
+
+import { influenceSizeGain, sourceFormulas } from '../field';
+import { createLook, copyLook, ribbonLook } from '../looks';
+import type { FieldRef } from '../model/field-output';
+import { defaultMainWorkspace, validateMainWorkspace } from '../model/field-workspace';
+
+const probe = 0.002,
+  well = { x: 0.5, y: 0.5, size: 0.1, softness: 0.4 },
+  formula = sourceFormulas.find(({ id }) => id === 'well')!.evaluate,
+  gain = influenceSizeGain('well', well.size),
+  potential = (x: number, y: number, up = 1) =>
+    up * gain * formula((x - well.x) / well.size, (y - well.y) / well.size, 0, well.softness);
+
+/** particle_launch for orbit: the seven reads of an orbit birth's first step, then sense·sqrt(S)·|g|/sqrt(Htt)·t. */
+function orbitVelocity(at: readonly [number, number], strength: number, sense: 1 | -1, up = 1) {
+  const [x, y] = at,
+    [e, w, s, n, c, d, m] = [
+      potential(x + probe, y, up),
+      potential(x - probe, y, up),
+      potential(x, y + probe, up),
+      potential(x, y - probe, up),
+      potential(x, y, up),
+      potential(x + probe, y + probe, up),
+      potential(x - probe, y - probe, up),
+    ];
+  const gx = (e - w) / (2 * probe),
+    gy = (s - n) / (2 * probe),
+    hxx = (e + w - 2 * c) / probe ** 2,
+    hyy = (s + n - 2 * c) / probe ** 2,
+    hxy = (d + m - e - w - s - n + 2 * c) / (2 * probe ** 2),
+    size = Math.hypot(gx, gy),
+    tx = gy / size,
+    ty = -gx / size,
+    along = tx * (hxx * tx + hxy * ty) + ty * (hxy * tx + hyy * ty);
+  if (!(size > 0 && along > 0)) {
+    return [0, 0];
+  }
+  const speed = (sense * Math.sqrt(strength) * size) / Math.sqrt(along);
+  return [speed * tx, speed * ty];
+}
+
+test.each([0.1, 0.2, 0.4])('orbit births at r = %s move at the circular speed sqrt(G·m/r)', (r) => {
+  for (const [angle, strength] of [
+    [0, 1],
+    [Math.PI / 4, 1],
+    [0.7, 1],
+    [2.4, 4],
+    [-2.2, 1],
+  ]) {
+    const [vx, vy] = orbitVelocity([well.x + r * Math.cos(angle), well.y + r * Math.sin(angle)], strength, 1);
+    // The well's pull is 0.02/r², scaled by the strength; the same speed, tangent to the circle.
+    expect(Math.hypot(vx, vy) / Math.sqrt((strength * 0.02) / r)).toBeCloseTo(1, 2);
+    expect(vx * Math.cos(angle) + vy * Math.sin(angle)).toBeCloseTo(0, 3);
+    // Sense 1 turns counter-clockwise on screen, where y is down.
+    expect(Math.cos(angle) * vy - Math.sin(angle) * vx).toBeLessThan(0);
+  }
+});
+
+test('orbit births rest on a peak', () => {
+  const [vx, vy] = orbitVelocity([well.x + 0.2, well.y], 1, 1);
+  expect(Math.hypot(vx, vy)).toBeGreaterThan(0);
+  expect(orbitVelocity([well.x + 0.2, well.y], 1, 1, -1)).toEqual([0, 0]);
+});
+
+test('ribbons are born at rest unless a Look sets a birth, and only fall uses one', () => {
+  const flow = { object: 'f', kind: 'vector', output: 'velocity' } as FieldRef,
+    slope = { object: 's', kind: 'scalar', output: 'value' } as FieldRef,
+    look = createLook('color-field'),
+    beam = { kind: 'beam', direction: 1, speed: 0.5 } as const;
+  expect(ribbonLook(look, slope).birth).toEqual({ kind: 'none' });
+  expect(ribbonLook({ ...look, ribbonFollow: 'fall', ribbonBirth: beam }, slope).birth).toEqual(beam);
+  expect(ribbonLook({ ...look, ribbonBirth: beam }, slope).birth).toEqual({ kind: 'none' });
+  expect(ribbonLook({ ...look, ribbonFollow: 'fall', ribbonBirth: beam }, flow).birth).toEqual({
+    kind: 'none',
+  });
+  // A copy owns its birth.
+  const chosen = { ...look, ribbonBirth: beam },
+    copy = copyLook(chosen);
+  expect(copy.ribbonBirth).toEqual(beam);
+  expect(copy.ribbonBirth).not.toBe(beam);
+});
+
+test('workspace validation accepts the birth settings and refuses bad ones', () => {
+  const roles = { painted: 'p', living: 'l', scalarAggregate: 's' },
+    make = (extra: object) => {
+      const chosen = { ...createLook('color-field'), ...extra };
+      return defaultMainWorkspace(roles, { painted: chosen, living: chosen });
+    };
+  for (const ribbonBirth of [
+    { kind: 'none' },
+    { kind: 'beam', direction: -2, speed: 0.5 },
+    { kind: 'orbit', sense: -1 },
+  ]) {
+    expect(() => validateMainWorkspace(make({ ribbonBirth })), JSON.stringify(ribbonBirth)).not.toThrow();
+  }
+  for (const ribbonBirth of [
+    { kind: 'spiral' },
+    { kind: 'beam', direction: Infinity, speed: 0.5 },
+    { kind: 'beam', direction: 0, speed: 0 },
+    { kind: 'orbit', sense: 2 },
+  ]) {
+    expect(() => validateMainWorkspace(make({ ribbonBirth })), JSON.stringify(ribbonBirth)).toThrow();
+  }
+});

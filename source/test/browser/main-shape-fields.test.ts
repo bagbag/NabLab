@@ -137,3 +137,41 @@ test('Looks that colour by source are unavailable on shape groups, with the reas
     expect(item.title, id).toContain('Source-color attribution is undefined');
   }
 });
+
+for (const [look, from, reason] of [
+  ['art-flow', 'charge-dance', 'Source-color attribution is undefined'],
+  ['wave-phase', 'wave-pulses', 'Wave phase shading needs an enabled wave source'],
+] as const) {
+  test(`a kept ${look} Look carried onto the shape scene draws the plain field and draws again where it can show`, async () => {
+    await page.viewport(1280, 900);
+    const initial = initialMainRecipe(from);
+    initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+    host = document.createElement('div');
+    host.style.width = '100%';
+    document.body.append(host);
+    mounted = mountMainExplorer(host, initial);
+    const controller = mounted.controller;
+    await controller.ready;
+    await expect.poll(() => controller.available.value).toBe(true);
+    controller.handle({ kind: 'keep-look', value: true });
+    controller.handle({ kind: 'look', views: [0], id: look });
+    await expect.poll(() => controller.workspace.value.modes.living.views[0].lookId).toBe(look);
+    controller.handle({ kind: 'scene', id: 'shape-union' });
+    await expect
+      .poll(() => controller.workspace.value.modes.living.provenance)
+      .toMatchObject({ id: 'shape-union' });
+    await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
+    expect(controller.workspace.value.modes.living.views[0].lookId).toBe(look);
+    expect(controller.error.value).toBe('');
+    const select = Array.from(host.querySelectorAll('label'))
+      .find((label) => label.textContent?.trim().startsWith('Look'))!
+      .querySelector('select')!;
+    expect(select.value).toBe(look);
+    expect(host.textContent).toContain(reason);
+    controller.handle({ kind: 'scene', id: from });
+    await expect.poll(() => controller.workspace.value.modes.living.provenance).toMatchObject({ id: from });
+    await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
+    expect(controller.workspace.value.modes.living.views[0].lookId).toBe(look);
+    expect(controller.error.value).toBe('');
+  });
+}

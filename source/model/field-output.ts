@@ -4,17 +4,30 @@ export type ComplexProjection =
 /** Marching squares saddle rules, in the shader's ambiguity order (ms_cell). */
 export const ambiguityRules = ['center', 'high', 'low', 'decider'] as const;
 export type AmbiguityRule = (typeof ambiguityRules)[number];
+/**
+ * Speed, and the divergence and curl of a Flow: central differences of its velocity at the analysis lattice's half
+ * spacing, in the program. Curl is positive counterclockwise as drawn (the screen is y down).
+ */
+export const velocityReadings = ['magnitude', 'divergence', 'curl'] as const;
+export type VelocityReading = (typeof velocityReadings)[number];
 export type ScalarSelection =
   | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
   | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: ComplexProjection }>
-  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: Readonly<{ kind: 'magnitude' }> }>;
+  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: Readonly<{ kind: VelocityReading }> }>;
 export type VelocitySelection = Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>;
 export type AmplitudeSelection = Readonly<{ kind: 'complex'; output: 'amplitude' }>;
 export type FieldSelection = ScalarSelection | VelocitySelection | AmplitudeSelection;
 export type FieldRef<S extends FieldSelection = FieldSelection> = S & Readonly<{ object: string }>;
 export type AmplitudeUnit = 'dimensionless' | 'a0^-3/2';
 /** `world` is a signed depth in world units, positive inside a shape (fx-wnf). */
-export type ScalarUnit = 'dimensionless' | 'a0^-3/2' | 'a0^-3' | 'radian' | 'world/scene-second' | 'world';
+export type ScalarUnit =
+  | 'dimensionless'
+  | 'a0^-3/2'
+  | 'a0^-3'
+  | 'radian'
+  | 'world/scene-second'
+  | '1/scene-second'
+  | 'world';
 
 /** The density's cell step in world units, and an id that changes only when it does; the grid's range is not published. */
 export type FieldLattice = Readonly<{ id: number; h: number }>;
@@ -46,6 +59,15 @@ export function referencePhaseOf(ref: FieldRef): number | undefined {
   return ref.kind === 'scalar' && ref.output === 'amplitude' && ref.projection.kind === 'signed-amplitude'
     ? ref.projection.referencePhase
     : undefined;
+}
+/** Whether the output is signed about zero (signed amplitude, divergence, curl), so a diverging palette marks it. */
+export function pivotsAtZero(ref: FieldRef): boolean {
+  return (
+    referencePhaseOf(ref) !== undefined ||
+    (ref.kind === 'scalar' &&
+      ref.output === 'velocity' &&
+      (ref.projection.kind === 'divergence' || ref.projection.kind === 'curl'))
+  );
 }
 /** A signed amplitude output projected at `referencePhase`; any other output as is. */
 export function atReferencePhase(ref: FieldRef, referencePhase: number): FieldRef {
@@ -90,7 +112,7 @@ export function validateFieldRef(value: unknown): asserts value is FieldRef {
     }
     const projection = value.projection;
     if (record(projection)) {
-      if (value.output === 'velocity' && projection.kind === 'magnitude') {
+      if (value.output === 'velocity' && velocityReadings.some((reading) => reading === projection.kind)) {
         return;
       }
       if (value.output === 'amplitude') {
