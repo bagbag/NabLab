@@ -39,10 +39,10 @@ export function prepareComplexCompute(
   if (typeof sceneTime !== 'number' || !Number.isFinite(sceneTime) || sceneTime < 0) {
     throw new Error('Complex scene time must be finite and nonnegative');
   }
-  const plan = packComplexProducer(producer, worldFrame);
-  let clocks: number[];
+  let clocks: number[], atomicTime: number | undefined;
   if (producer.kind === 'orbital') {
-    clocks = [wrapAtomicTime(producer.modelTimeRate * sceneTime), sceneTime];
+    atomicTime = wrapAtomicTime(producer.modelTimeRate * sceneTime);
+    clocks = [atomicTime, sceneTime];
   } else if (producer.kind === 'emitter') {
     const { carrier, sinceStart } = emitterClocks(producer, sceneTime);
     clocks = [carrier, sinceStart];
@@ -55,5 +55,5 @@ export function prepareComplexCompute(
       throw new Error('Complex clock is outside nonzero finite Float32 range');
     }
   }
-  return { ...plan, code: complexComputeWgsl, params };
+  return { ...packComplexProducer(producer, worldFrame, atomicTime), code: complexComputeWgsl, params };
 }

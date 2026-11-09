@@ -7,11 +7,7 @@ import { identityOrbitalOrientation, xyOrbitalSlice, type OrbitalProducer } from
 import { squareLattice } from '../model/lattice';
 import { complexComputeWgsl } from '../runtime/complex-compute';
 import { packComplexProducer } from '../runtime/complex-plan';
-import {
-  FIELD_GPU_SAMPLE_ABI,
-  fieldProgramSampleWgsl,
-  readFieldGpuSample,
-} from '../runtime/field-gpu-layout';
+import { FIELD_GPU_SAMPLE_ABI, readFieldGpuSample } from '../runtime/field-gpu-layout';
 import type {
   FieldInstructionOutput,
   FieldNumericDescriptor,
@@ -21,7 +17,7 @@ import type {
   OrderedOperand,
   PreparedFieldProgram,
 } from '../runtime/field-plan';
-import { FIELD_WGSL_ABI, prepareFieldWgsl } from '../runtime/field-wgsl';
+import { FIELD_WGSL_ABI, prepareFieldWgsl, pruneWgsl } from '../runtime/field-wgsl';
 
 const scalar = { nativeKind: 'scalar', units: 'dimensionless' } as const;
 const velocity = { nativeKind: 'vector', units: 'world/scene-second' } as const;
@@ -160,10 +156,14 @@ function mixed(): PreparedFieldProgram {
 
 test('one mixed program reuses exact libraries and materializes only root-major native components', () => {
   const prepared = prepareFieldWgsl(mixed());
-  for (const library of [nativeInfluenceWgsl, vectorWgsl, complexComputeWgsl]) {
-    expect(prepared.code.indexOf(library)).toBeGreaterThanOrEqual(0);
-    expect(prepared.code.indexOf(library)).toBe(prepared.code.lastIndexOf(library));
-  }
+  // The libraries ship pruned to what `main` reaches (fx-gn1cu): nothing unreachable, fewer functions than whole.
+  const pruned = pruneWgsl(prepared.code, ['main']);
+  const functions = (code: string) => code.match(/\bfn \w+/g)?.length ?? 0;
+  expect(functions(pruned)).toBeLessThan(
+    functions(nativeInfluenceWgsl) + functions(vectorWgsl) + functions(complexComputeWgsl),
+  );
+  expect(pruned).toContain('fn main');
+  expect(pruneWgsl(pruned, ['main'])).toBe(pruned);
   expect(prepared.sampleCount).toBe(17);
   expect(prepared.invocationCount).toBe(17);
   expect(prepared.outputBufferByteLength).toBe(17 * 16);
@@ -172,9 +172,7 @@ test('one mixed program reuses exact libraries and materializes only root-major 
   expect(prepared.code.match(/@binding\(/g)).toHaveLength(4);
   expect(prepared.code).toContain('components: vec2<f32>, flags: u32, kind: u32');
   expect(prepared.code).toContain('select(0u,value.valid,value.margin<=0.0)*1u,');
-  expect(prepared.code.indexOf(fieldProgramSampleWgsl)).toBe(
-    prepared.code.lastIndexOf(fieldProgramSampleWgsl),
-  );
+  expect(prepared.code.match(/struct FieldProgramSample\b/g)).toHaveLength(1);
   expect(FIELD_WGSL_ABI).toMatchObject({
     nativeValid: 1,
     scalarKind: 1,
@@ -219,7 +217,7 @@ test('integer seed and orbital headers preserve their word bits and exact accept
   expect(words[complexBase + 1]).toBe(1);
   expect(Array.from(words.slice(term, term + 4))).toEqual([0, 4, 3, 0xfffffffe]);
   expect(new Uint8Array(words.buffer, term * 4, 80)).toEqual(
-    new Uint8Array(packComplexProducer(producer, frame).records),
+    new Uint8Array(packComplexProducer(producer, frame, 4).records),
   );
   expect(preparation.code).toContain('bitcast<i32>(fp_u(b+3u))');
   expect(preparation.code).not.toContain('i32(fp_f(b+3u))');

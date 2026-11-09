@@ -33,6 +33,7 @@ import {
   type FieldGpuSamplingPreparation,
 } from './field-gpu-sampling';
 import type { FieldSelectionShape } from './field-plan';
+import { pruneWgsl } from './field-wgsl';
 import type { WebGpuContext } from './webgpu-context';
 
 export const FIELD_GPU_QUERY_LIMITS = Object.freeze({
@@ -709,10 +710,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         directPipelines.delete(oldest);
         stats.livePipelines--;
       }
-      pipeline = compile(
-        contributions === undefined ? 'fg_gatherDirect' : 'fg_gatherContributions',
-        source,
-      ).catch((error) => {
+      const entry = contributions === undefined ? 'fg_gatherDirect' : 'fg_gatherContributions';
+      pipeline = compile(entry, pruneWgsl(source, [entry])).catch((error) => {
         directPipelines.delete(source);
         throw error;
       });

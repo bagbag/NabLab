@@ -1,7 +1,7 @@
 import { bind, createBindGroupLayout, type Buffer } from 'vgpu/core';
 
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, type FieldGpuRootSpan } from './field-gpu-layout';
-import { fieldDispatchWorkgroups, type FieldWgslPreparation } from './field-wgsl';
+import { fieldDispatchWorkgroups, pruneWgsl, type FieldWgslPreparation } from './field-wgsl';
 import { createPipelineCache } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -111,7 +111,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     pipelineLayout ??= gpu.createPipelineLayout({ bindGroupLayouts: [layout] });
     const pipeline = await gpu.createComputePipelineAsync({
       layout: pipelineLayout,
-      compute: { module: device.createShader(code).gpu, entryPoint: 'main' },
+      compute: { module: device.createShader(pruneWgsl(code, ['main'])).gpu, entryPoint: 'main' },
     });
     stats.compileCount++;
     return pipeline;

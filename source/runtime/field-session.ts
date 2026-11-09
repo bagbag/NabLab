@@ -2266,7 +2266,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       let code: string;
       try {
         const drawn = planView(scene!, id, surface);
-        code = analyticDisplayCode(drawn!.request.look.shading, drawn!.root.kind, display);
+        code = analyticDisplayCode(
+          drawn!.request.look.shading,
+          drawn!.root.kind,
+          display,
+          drawn!.request.contourMode === 'marching-squares',
+        );
       } catch {
         continue;
       }

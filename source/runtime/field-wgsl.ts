@@ -231,8 +231,8 @@ function packInstruction(
         ) {
           throw Error('Orbital term payload does not match the plan');
         }
-        packed = packComplexProducer(descriptor.producer, descriptor.frame);
         atomicTime = wrapAtomicTime(descriptor.modelTime);
+        packed = packComplexProducer(descriptor.producer, descriptor.frame, atomicTime);
       } else if (
         instruction.family === 'complex-wave' &&
         descriptor.kind === 'complex-wave' &&
@@ -735,6 +735,58 @@ function instructionClosure(
   };
   entries.forEach(include);
   return needed;
+}
+
+/**
+ * A WGSL module without the top-level functions its entry points never reach. Every field module concatenates whole
+ * libraries of which 9-42% is reachable; Chromium drops the rest but Firefox compiles it (fx-gn1cu, 57-127 ms per
+ * edit). Declarations other than functions (structs, bindings, constants) stay, so bind-group layouts are unchanged.
+ * Comments go too. Callers are found as `name(` inside function bodies, which only over-keeps.
+ */
+export function pruneWgsl(code: string, entries: readonly string[]): string {
+  const source = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const declarations: { text: string; name?: string }[] = [];
+  let depth = 0,
+    start = 0;
+  const split = (end: number): void => {
+    const text = source.slice(start, end);
+    start = end;
+    if (text.trim() !== '' && text.trim() !== ';') {
+      declarations.push({
+        text,
+        name: /(?:^|\s)fn\s+(\w+)\s*\(/.exec(text.slice(0, text.indexOf('{') >>> 0))?.[1],
+      });
+    }
+  };
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '{') {
+      depth++;
+    } else if (ch === '}' && --depth === 0) {
+      split(i + 1);
+    } else if (ch === ';' && depth === 0) {
+      split(i + 1);
+    }
+  }
+  const bodies = new Map(
+    declarations.flatMap((d) => (d.name ? [[d.name, d.text.slice(d.text.indexOf('{'))]] : [])),
+  );
+  const reached = new Set<string>();
+  const reach = (name: string): void => {
+    const body = bodies.get(name);
+    if (body === undefined || reached.has(name)) {
+      return;
+    }
+    reached.add(name);
+    for (const call of body.matchAll(/\b(\w+)\s*\(/g)) {
+      reach(call[1]);
+    }
+  };
+  entries.forEach(reach);
+  return declarations
+    .filter((d) => !d.name || reached.has(d.name))
+    .map((d) => d.text.trim())
+    .join('\n');
 }
 
 const bufferWgsl = /* wgsl */ `

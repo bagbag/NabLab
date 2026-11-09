@@ -51,12 +51,26 @@ afterEach(() => {
   salted = 0;
 });
 
-function saltShaders() {
+async function openView() {
+  context = await createWebGpuContext();
+  renderer = await createFieldWebGpuView(context);
+  texture = context.device.createTexture({
+    kind: '2d',
+    size: [64, 64],
+    format: context.capabilities.canvasFormat,
+    usage: ['copy_dst', 'copy_src', 'render_attachment'],
+  });
+}
+
+function saltShaders(artModules?: string[]) {
   const original = GPUDevice.prototype.createShaderModule;
   vi.spyOn(GPUDevice.prototype, 'createShaderModule').mockImplementation(function (
     this: GPUDevice,
     descriptor: GPUShaderModuleDescriptor,
   ) {
+    if (descriptor.code.includes('fn field_art_fragment')) {
+      artModules?.push(descriptor.code);
+    }
     if (!descriptor.code.includes(saltedExpression)) {
       return original.call(this, descriptor);
     }
@@ -125,7 +139,11 @@ async function scene(count: number) {
     prepareFieldScalarDiagnostics(document, index, program, 0),
     prepareFieldWavePhaseDiagnostics(document, index, program, 0),
   );
-  const request = (look: Parameters<typeof createLook>[0]): FieldViewRequest => ({
+  const request = (
+    look: Parameters<typeof createLook>[0],
+    contourMode?: 'marching-squares',
+  ): FieldViewRequest => ({
+    ...(contourMode ? { contourMode } : {}),
     output: ref,
     look: createLook(look),
     colorBounds: { min: 0, max: 1 },
@@ -140,9 +158,9 @@ async function scene(count: number) {
       wavePhaseDiagnostics: preparation.wavePhaseDiagnostics,
     },
   });
-  const draw = async (look: Parameters<typeof createLook>[0]) => {
+  const draw = async (look: Parameters<typeof createLook>[0], contourMode?: 'marching-squares') => {
     const before = performance.now();
-    await renderer!.render(root, request(look), () => texture!.gpu);
+    await renderer!.render(root, request(look, contourMode), () => texture!.gpu);
     return performance.now() - before;
   };
   return { computeMs, draw };
@@ -153,14 +171,7 @@ test(
   { timeout: 300_000 },
   async () => {
     saltShaders();
-    context = await createWebGpuContext();
-    renderer = await createFieldWebGpuView(context);
-    texture = context.device.createTexture({
-      kind: '2d',
-      size: [64, 64],
-      format: context.capabilities.canvasFormat,
-      usage: ['copy_dst', 'copy_src', 'render_attachment'],
-    });
+    await openView();
     // The fixed view pipelines belong to the first draw of any scene, not to this program.
     await (await scene(1)).draw('color-field');
     salted = 0;
@@ -176,5 +187,25 @@ test(
     // One compute program and three art programs, or the salt stopped reaching the compiler and this proves nothing.
     expect(salted).toBeGreaterThanOrEqual(4);
     expect(Math.max(...Object.values(times))).toBeLessThan(coldCompileLimitMs);
+  },
+);
+
+test(
+  'only the Marching squares contour mode compiles the marching-squares branch into the art module',
+  { timeout: 300_000 },
+  async () => {
+    const modules: string[] = [];
+    saltShaders(modules);
+    await openView();
+    await (await scene(1)).draw('color-field');
+    modules.length = 0;
+    const { draw } = await scene(12);
+    const defaultMs = await draw('color-field');
+    const marchingMs = await draw('color-field', 'marching-squares');
+    console.log(`ART COMPILE ${JSON.stringify({ defaultMs, marchingMs })}`);
+    expect(modules.map((code) => /const ART_MARCHING_SQUARES = (\w+);/.exec(code)?.[1])).toEqual([
+      'false',
+      'true',
+    ]);
   },
 );

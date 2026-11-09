@@ -11,7 +11,16 @@ fn cx_emitter(term: ComplexTerm) -> Emitter {
   return Emitter(u32(term.n), term.coefficient, term.angularFrequency, term.wavenumber, term.origin.w, term.dx.w, term.dy.w);
 }
 
-// Caller supplies atomic time explicitly. No scene-second conversion is implied. An emitter reads sceneSeconds as
+// ho_amplitude with the host's normalization*scale^l (prefactor) and 2/n (scale), for a host-validated (n,l,m);
+// orbital.wgsl stays the accepted verbatim source.
+fn cx_orbitalAmplitude(p: vec3<f32>, n: i32, l: i32, m: i32, prefactor: f32, scale: f32) -> vec2<f32> {
+  let radius = length(p);
+  let radial = prefactor*exp(-radius/f32(n))*ho_laguerre(n-l-1,2*l+1,scale*radius);
+  return radial*ho_solidHarmonic(p,l,m);
+}
+
+// An orbital record (kind 0, packed by complex-plan.ts) holds coefficient*e^(-iEt) already, so timeAtomic is unused
+// for it. Caller supplies atomic time explicitly. No scene-second conversion is implied. An emitter reads sceneSeconds as
 // time since its start and timeAtomic as that time wrapped by its carrier period (emitterClocks).
 fn cx_term(term: ComplexTerm, world: vec2<f32>, timeAtomic: f32, sceneSeconds: f32) -> vec2<f32> {
   let p = term.origin.xyz + term.dx.xyz * world.x + term.dy.xyz * world.y;
@@ -19,7 +28,7 @@ fn cx_term(term: ComplexTerm, world: vec2<f32>, timeAtomic: f32, sceneSeconds: f
     return emitter_field(cx_emitter(term), length(p.xy), sceneSeconds, timeAtomic, f32(term.l));
   }
   if (term.kind == 0u) {
-    return ho_multiply(term.coefficient, ho_multiply(ho_amplitude(p, term.n, term.l, term.m), ho_phase(-ho_energy(term.n)*timeAtomic)));
+    return ho_multiply(term.coefficient, cx_orbitalAmplitude(p, term.n, term.l, term.m, term.angularFrequency, term.wavenumber));
   }
   var distance = p.x;
   if (term.kind == 2u) { distance = length(p.xy); }

@@ -13,6 +13,7 @@ import {
   ribbonStarts,
 } from '../looks';
 import { composeSceneFormat } from './field-compose';
+import { pruneWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, stepFraction, takeFixedSteps } from './fixed-steps';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -180,7 +181,7 @@ export async function createFieldParticles(
       if (code === program) {
         return;
       }
-      const module = shared.device.createShader(code).gpu;
+      const module = shared.device.createShader(pruneWgsl(code, ['field_particles_step'])).gpu;
       const empty = gpu.createBindGroupLayout({ entries: [] });
       step = await gpu.createComputePipelineAsync({
         layout: gpu.createPipelineLayout({ bindGroupLayouts: [artLayout, empty, empty, stepLayout] }),

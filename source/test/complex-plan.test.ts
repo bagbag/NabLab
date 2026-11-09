@@ -72,7 +72,7 @@ function sample(plan: ComplexComputePreparation, world: readonly [number, number
         l = view.getInt32(offset + 8, true),
         m = view.getInt32(offset + 12, true);
       value = orbitalReference(p, [n, l, m]);
-      phase = (0.5 / (n * n)) * plan.params[COMPLEX_COMPUTE_ABI.atomicTime];
+      phase = 0; // the host folded e^(-iEt) into the record's coefficient
     } else {
       value = [1, 0];
       phase =
@@ -90,22 +90,48 @@ function sample(plan: ComplexComputePreparation, world: readonly [number, number
 }
 
 test('80-byte term ABI exactly matches the accepted single-record fixture, including signed m and padding', () => {
-  const plan = packComplexProducer(orbital([{ n: 4, l: 3, m: -2, coefficient: [0, 1] }]), frame);
+  const plan = packComplexProducer(orbital([{ n: 4, l: 3, m: -2, coefficient: [0, 1] }]), frame, 0);
   // Captured from the accepted planner; the promotion evidence compares all 48 retained records.
   const acceptedHex =
     '000000000400000003000000feffffff000000000000803f0000000000000000000080bf0000803f00000000000000000000004000000000000000000000000000000000000000c00000000000000000';
-  expect(Array.from(bytes(plan), (byte) => byte.toString(16).padStart(2, '0')).join('')).toBe(acceptedHex);
+  // Lanes 24/28 held zero before the host packed an orbital's prefactor and scale there (checked below).
+  const hex = Array.from(bytes(plan), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  expect(hex.slice(0, 48) + hex.slice(64)).toBe(acceptedHex.slice(0, 48) + acceptedHex.slice(64));
   expect(complexTermBytes).toBe(80);
   expect(plan).toMatchObject({ count: 1, units: 'a0^-3/2' });
   const view = new DataView(plan.records);
-  for (const offset of [24, 28, 44, 60, 76]) {
+  for (const offset of [44, 60, 76]) {
     expect(view.getUint32(offset, true)).toBe(0);
   }
 });
 
+test('orbital records carry coefficient*e^(-iEt), normalization*scale^l and scale; no time throws', () => {
+  const terms = [
+    { n: 2, l: 1, m: 0, coefficient: [0.5, -0.25] as const },
+    { n: 3, l: 2, m: 1, coefficient: [1, 0] as const },
+  ];
+  const t = 37.5,
+    view = new DataView(packComplexProducer(orbital(terms), frame, t).records);
+  const fact = (k: number): number => (k <= 1 ? 1 : k * fact(k - 1));
+  terms.forEach(({ n, l, coefficient: [re, im] }, i) => {
+    const angle = (0.5 / (n * n)) * t,
+      scale = 2 / n;
+    const read = (lane: number): number => view.getFloat32(i * 80 + lane, true);
+    expect(read(16)).toBeCloseTo(re * Math.cos(angle) - im * Math.sin(angle), 6);
+    expect(read(20)).toBeCloseTo(re * Math.sin(angle) + im * Math.cos(angle), 6);
+    expect(read(24)).toBeCloseTo(
+      Math.sqrt((scale ** 3 * fact(n - l - 1)) / (2 * n * fact(n + l))) * scale ** l,
+      6,
+    );
+    expect(read(28)).toBeCloseTo(scale, 6);
+  });
+  expect(() => packComplexProducer(orbital(), frame)).toThrow(/atomic time/);
+  expect(() => packComplexProducer(orbital(), frame, Number.NaN)).toThrow(/atomic time/);
+});
+
 test('all 30 hydrogen states fit the accepted term budget with their exact headers and independent coordinates', () => {
   const producer = orbital(orbitalStates.map(([n, l, m]) => ({ n, l, m, coefficient: [0.5, -0.25] })));
-  const plan = packComplexProducer(producer, frame),
+  const plan = packComplexProducer(producer, frame, 0),
     view = new DataView(plan.records);
   expect(plan.count).toBe(30);
   expect(plan.records.byteLength).toBe(30 * 80);
@@ -168,7 +194,7 @@ test('resolved parent/child pose, oblique slice and inverse proper orientation r
     ],
     slice: { originBohr: [1, 2, 3], right: [0, 1, 0], up: [0, 0, 1], bohrPerLocalUnit: 3 },
   };
-  const p = pointOf(packComplexProducer(producer, resolved), [world.x, world.y]);
+  const p = pointOf(packComplexProducer(producer, resolved, 0), [world.x, world.y]);
   const chart = [1, 2 + 3 * q.x, 3 - 3 * q.y];
   const expected = [c * chart[0] + s * chart[1], -s * chart[0] + c * chart[1], chart[2]];
   p.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 6));
@@ -202,7 +228,7 @@ test('each orbital maps its saved rate to scene time and eigenstate density stay
     expect(Array.from(prepared.params)).toEqual([rate * 4, 4]);
     expect(density(sample(prepared, [0.6, 0.4]))).toBeCloseTo(
       density(sample(prepareComplexCompute(orbital(), frame, 0), [0.6, 0.4])),
-      12,
+      7, // the phased coefficient is rounded to f32 in the record
     );
   }
   const superposition = orbital([
@@ -327,7 +353,7 @@ test('invalid frames, quantum inputs, clocks and unrepresentable Float32 paramet
     { ...frame, rotation: Infinity },
     { ...frame, size: 1e-100 },
   ]) {
-    expect(() => packComplexProducer(orbital(), invalidFrame)).toThrow();
+    expect(() => packComplexProducer(orbital(), invalidFrame, 0)).toThrow();
   }
   for (const coefficient of [
     [1e39, 0],
@@ -336,7 +362,7 @@ test('invalid frames, quantum inputs, clocks and unrepresentable Float32 paramet
   ] as const) {
     expect(() => packComplexProducer({ ...wave(), coefficient }, frame)).toThrow();
   }
-  expect(() => packComplexProducer(orbital([{ n: 5, l: 0, m: 0, coefficient: [1, 0] }]), frame)).toThrow(
+  expect(() => packComplexProducer(orbital([{ n: 5, l: 0, m: 0, coefficient: [1, 0] }]), frame, 0)).toThrow(
     /Hydrogen/,
   );
   expect(() =>
@@ -358,7 +384,7 @@ test('invalid frames, quantum inputs, clocks and unrepresentable Float32 paramet
   expect(() => prepareComplexCompute({ ...orbital(), modelTimeRate: 1e308 }, frame, 1e10)).toThrow(/Float32/);
   expect(() => prepareComplexCompute({ ...orbital(), modelTimeRate: -1 }, frame, 2)).toThrow();
   expect(() =>
-    packComplexProducer({ ...orbital(), terms: sparseArray(2) } as ComplexProducer, frame),
+    packComplexProducer({ ...orbital(), terms: sparseArray(2) } as ComplexProducer, frame, 0),
   ).toThrow();
   expect(bytes(accepted)).toEqual(snapshot);
 });
@@ -370,10 +396,13 @@ test('composed production WGSL preserves both accepted byte pins and exposes bin
       (byte) => byte.toString(16).padStart(2, '0'),
     ).join('');
   expect(await hash(orbitalWgsl)).toBe('a1fce0cce8cc6405f0e02c92f9d54ef5224ee9130b8920627af09ada9ad150ab');
-  expect(await hash(adapterWgsl)).toBe('15760422b59624a355fbd900b79522caefbdd83120ceac1a56671599a131d40c');
+  expect(await hash(adapterWgsl)).toBe('00803206a7669496d37850f2bb79494532c79f7bf9c4d0ba721b32ac5f8c86d8');
   expect(complexComputeWgsl).toBe(`${orbitalWgsl}\n${emitterWgsl}\n${adapterWgsl}`);
   expect(complexComputeWgsl).not.toMatch(/@group|@binding|@compute|fn ni_/);
-  expect(adapterWgsl).toContain('ho_phase(-ho_energy(term.n)*timeAtomic)');
+  expect(adapterWgsl).toContain(
+    'cx_orbitalAmplitude(p, term.n, term.l, term.m, term.angularFrequency, term.wavenumber)',
+  );
+  expect(adapterWgsl).not.toContain('ho_energy');
   expect(adapterWgsl).toContain('term.angularFrequency*sceneSeconds');
   expect(orbitalWgsl).toContain('radians - 6.283185307179586 * round(');
   expect(adapterWgsl).toContain('all(psi == vec2<f32>(0.0))');

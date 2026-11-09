@@ -19,6 +19,7 @@ import {
   type GridSolver,
 } from '../model/grid-field';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
+import { pruneWgsl } from './field-wgsl';
 import { stepFraction, takeFixedSteps } from './fixed-steps';
 import {
   createGridParticles,
@@ -1273,7 +1274,7 @@ export async function createGridAdapter(
       );
       for (const code of codes) {
         if (!mediumPipelines.has(code)) {
-          const shader = context.device.createShader(code).gpu;
+          const shader = context.device.createShader(pruneWgsl(code, ['grid_medium'])).gpu;
           mediumPipelines.set(
             code,
             gpu

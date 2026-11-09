@@ -11,7 +11,9 @@ import {
 import { emitterTiming } from '../model/emitter';
 
 export type ComplexPlan = Readonly<{ units: ComplexUnits; records: ArrayBuffer; count: number }>;
-// Matches ComplexTerm in complex-field.wgsl: header, coefficient/frequencies, origin, dx, dy. An emitter
+// Matches ComplexTerm in complex-field.wgsl: header, coefficient/frequencies, origin, dx, dy. An orbital term
+// (kind 0) packs coefficient * e^(-iEt) in the coefficient lanes, normalization * scale^l in the angularFrequency
+// lane and scale (2/n) in the wavenumber lane, so the shader skips those per-pixel. An emitter
 // (kind 3) packs n = waveform, l = detail, angularFrequency/wavenumber = carrier/end carrier, and the w lanes
 // phase rate, window and softening (cx_emitter in complex-field.wgsl).
 export const complexTermBytes = 80;
@@ -45,9 +47,21 @@ export function emitterClocks(
   return { sinceStart, carrier: wrapWaveTime(sinceStart, emitterTiming(producer).omega) };
 }
 
-/** Frame is resolved by the sole spatial/runtime owner, not read from a second tree. */
-export function packComplexProducer(producer: ComplexProducer, worldFrame: CompositionFrame): ComplexPlan {
+const factorial = (k: number): number => (k <= 1 ? 1 : k * factorial(k - 1));
+
+/**
+ * Frame is resolved by the sole spatial/runtime owner, not read from a second tree. An orbital's records carry its
+ * phase at `atomicTime` (wrapAtomicTime of the model time), so the records are valid for that time only.
+ */
+export function packComplexProducer(
+  producer: ComplexProducer,
+  worldFrame: CompositionFrame,
+  atomicTime?: number,
+): ComplexPlan {
   validateComplexProducer(producer);
+  if (producer.kind === 'orbital' && (atomicTime === undefined || !Number.isFinite(atomicTime))) {
+    throw new Error('An orbital needs a finite atomic time to pack its phase');
+  }
   validateCompositionFrame(worldFrame);
   // An emitter measures distance in world units (k = ω/c0), so its frame's size does not scale it.
   const size = producer.kind === 'emitter' ? 1 : worldFrame.size;
@@ -126,15 +140,28 @@ export function packComplexProducer(producer: ComplexProducer, worldFrame: Compo
     view.setInt32(offset + 4, term?.n ?? 0, true);
     view.setInt32(offset + 8, term?.l ?? 0, true);
     view.setInt32(offset + 12, term?.m ?? 0, true);
-    const coefficient = term
+    let coefficient = term
       ? term.coefficient
       : producer.kind === 'complex-wave'
         ? producer.coefficient
         : [0, 0];
+    let lane24 = producer.kind === 'complex-wave' ? producer.angularFrequency : 0,
+      lane28 = producer.kind === 'complex-wave' ? producer.wavenumber : 0;
+    if (term) {
+      const { n, l } = term,
+        angle = (0.5 / (n * n)) * atomicTime!,
+        scale = 2 / n;
+      coefficient = [
+        term.coefficient[0] * Math.cos(angle) - term.coefficient[1] * Math.sin(angle),
+        term.coefficient[0] * Math.sin(angle) + term.coefficient[1] * Math.cos(angle),
+      ];
+      lane24 = Math.sqrt((scale ** 3 * factorial(n - l - 1)) / (2 * n * factorial(n + l))) * scale ** l;
+      lane28 = scale;
+    }
     f32(offset + 16, coefficient[0]);
     f32(offset + 20, coefficient[1]);
-    f32(offset + 24, producer.kind === 'complex-wave' ? producer.angularFrequency : 0);
-    f32(offset + 28, producer.kind === 'complex-wave' ? producer.wavenumber : 0);
+    f32(offset + 24, lane24);
+    f32(offset + 28, lane28);
     for (const [lane, vector] of [
       [32, origin],
       [48, dx],

@@ -635,9 +635,9 @@ differ" across a group). To build (fx-cv737): a projection view, the density sum
 beside the slices. Signed amplitude's reference phase is a per-view slider (`withReferencePhase`). Built
 (fx-p2s5n, fx-kad1u): a phase change replaces only the output and keeps the view's threshold policy and
 inspected cell, so a typed threshold such as 0 follows the nodal lines as they turn; picking another output
-still starts at Auto (fx-fztbj). Built (fx-cykp9): arriving at signed amplitude, divergence or curl keeps the palette; on a
-one-sided or cyclic palette the Look tab's palette row shows a hint with a one-click Use Berlin. A
-phase-density binding's `densityFit` makes brightness follow the density channel's remembered range on the
+still starts at Auto (fx-fztbj). Built (fx-cykp9): arriving at signed amplitude, divergence or curl keeps the
+palette; on a one-sided or cyclic palette the Look tab's palette row shows a hint with a one-click Use Berlin.
+A phase-density binding's `densityFit` makes brightness follow the density channel's remembered range on the
 GPU, as Fit field colors do (the scalar frame patch writes the density bounds); new bindings and the orbital
 scene fit, and a save without the key keeps its typed bounds.
 
@@ -817,26 +817,30 @@ inputs without recompiling shaders. Adding or removing a source, enabling or dis
 formula kind changes the generated program, so it compiles anew. A merge does not (fx-nyt9u): the source it
 removes keeps its place at zero strength (`spatialStrength`) under a combine where zero is the identity
 (`mergeDropped` in `field-plan.ts`: Sum, Saturate, Subtract, RSS, Strongest); under Mean, Product, Min, Max
-and the shape methods a zero operand would change the answer, so it drops out and the program compiles anew.
-A live edit never freezes the picture (fx-9zwh8): shaders are compiled ahead and the scene changes in one
+and the shape methods a zero operand would change the answer, so it drops out and the program compiles anew. A
+live edit never freezes the picture (fx-9zwh8): shaders are compiled ahead and the scene changes in one
 commit. The pump sends a forward edit with `editAhead`; when the new program's pipelines are not in the caches
 (`pipeline-cache.ts`: the evaluator's compute pipeline by code, each view's display pipeline by code), the
-session starts them and answers `compiling` before it touches the scene. The edit stays at the head of the queue,
-the stages that must follow it in order wait, and advance and draw go on with the drawn scene, so lattice,
-outputs, Auto, ribbons and grids (with their old bound entries) keep running on the old program. When the
-pipelines resolve, the next pass commits the edit, newer compatible edits joining it, so only the newest
+session starts them and answers `compiling` before it touches the scene. The edit stays at the head of the
+queue, the stages that must follow it in order wait, and advance and draw go on with the drawn scene, so
+lattice, outputs, Auto, ribbons and grids (with their old bound entries) keep running on the old program. When
+the pipelines resolve, the next pass commits the edit, newer compatible edits joining it, so only the newest
 program swaps in; the swap is the commit, atomic per scene. Recorded edits (property edits that each own an
 Undo step) stay sequential and never supersede one another: two quick adds each compile and appear in turn. A
 compile the driver refuses rejects the queued edit like any refusal, with the scene untouched. A merge under a
 combine that drops the absorbed source changes the program inside `advance`, which cannot wait: until the new
 program's pipelines are ready the scene packs the field with the merges of the last committed state
-(`programState`: removed set and absorbed strengths), so the picture is the pre-merge field while positions and
-time go on; a refused program is reported by the next advance as a rejection, which pauses playback, so nothing
-retries every frame.
-Not covered: Undo and Redo, workspace changes and replacements still compile at their commit; so do the particle
-step pipeline and a grid's medium pass. In Firefox the picture still holds while the display pipeline is built:
-measured with three sources, timers keep firing but the page's frame callback (rAF) is withheld until the render
-pipeline is ready, about 200 ms. The cause and what shortens it are open (spike fx-htus0).
+(`programState`: removed set and absorbed strengths), so the picture is the pre-merge field while positions
+and time go on; a refused program is reported by the next advance as a rejection, which pauses playback, so
+nothing retries every frame. Not covered: Undo and Redo, workspace changes and replacements still compile at
+their commit; so do the particle step pipeline and a grid's medium pass. In Firefox the picture still holds
+while a pipeline is built: Firefox withholds the page's frame callback (rAF) for the whole compile of any
+pipeline, compute or render, while the page presents a canvas; timers keep firing and compiles run one at a
+time (Mozilla bug 2083376, fx-htus0). The gap equals the compile time, about 200 ms for the art pipeline of a
+three-source scene, and the page cannot avoid it, only shorten it: compiling less per edit (the
+marching-squares gate and pruned WGSL) cuts about 45%, and issuing one pipeline per frame (measured, not
+built) would cap the gap at the longest single pipeline. Both together leave 80-120 ms on the five measured
+scenes, so Firefox does not reach 50 ms.
 
 The user's rule, 2026-11-04: we don't need to protect against unrealistic inputs. Code and tests carry no
 guards for them. Field programs check nothing numeric (fx-i9w): no finiteness test, no 1e6 limit. Guards on

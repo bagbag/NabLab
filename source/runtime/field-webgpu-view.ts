@@ -48,6 +48,7 @@ import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import {
   nativeWaveSwing,
+  pruneWgsl,
   type FieldDisplayWavePhaseDiagnostics,
   type FieldDisplayWgslPreparation,
 } from './field-wgsl';
@@ -523,8 +524,22 @@ const borrowed = (payload: FieldAnalyticDisplay) => ({
   inputs: payload.inputs,
   gridOutputs: payload.gridOutputs,
 });
-function directArtCode(display: FieldDisplayWgslPreparation, rootKind: number): string {
-  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}
+/** The analytic art pipeline's entry points. The code stays whole (the particle step shares it); only its shader module is pruned. */
+const artEntries = ['field_art_fragment', 'field_view_fullscreen'];
+/**
+ * The art library with the marching-squares branch baked in or out. Only the Marching squares contour mode takes it, so
+ * every other program skips compiling it (fx-ysegc: 40-100 ms per edit); the variant is part of the code the pipeline
+ * cache keys on.
+ */
+function artModuleWgsl(marchingSquares: boolean): string {
+  return `const ART_MARCHING_SQUARES = ${marchingSquares};\n${artWgsl}`;
+}
+function directArtCode(
+  display: FieldDisplayWgslPreparation,
+  rootKind: number,
+  marchingSquares: boolean,
+): string {
+  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
 ${rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? artScalarWgsl : artProjectedWgsl}`;
@@ -532,7 +547,7 @@ ${rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? artScalarWgsl : artProjectedWgs
 function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
   assertBorrowedDisplay(root, request, payload, 'Direct art');
   return {
-    code: directArtCode(payload.preparation, root.kind),
+    code: directArtCode(payload.preparation, root.kind, request.contourMode === 'marching-squares'),
     colors: new Float32Array(4),
     ...borrowed(payload),
   };
@@ -546,22 +561,23 @@ export function analyticDisplayCode(
   shading: LookSettings['shading'],
   rootKind: number,
   display: FieldDisplayWgslPreparation,
+  marchingSquares: boolean,
 ): string {
   if (shading === 'mix') {
     const diagnostic = display.scalarDiagnostics;
     if (!diagnostic?.eligible) {
       throw Error('Source colors require an eligible native scalar influence root');
     }
-    return sourceColorsCode(display, diagnostic.members);
+    return sourceColorsCode(display, diagnostic.members, marchingSquares);
   }
   if (shading === 'phase') {
     const diagnostics = display.wavePhaseDiagnostics;
     if (!diagnostics?.eligible || diagnostics.members.length === 0) {
       throw Error('Wave phase shading needs an enabled wave source in this scalar field');
     }
-    return wavePhaseCode(display, diagnostics);
+    return wavePhaseCode(display, diagnostics, marchingSquares);
   }
-  return directArtCode(display, rootKind);
+  return directArtCode(display, rootKind, marchingSquares);
 }
 
 function assertBorrowedDisplay(
@@ -598,7 +614,11 @@ type SourceColorMembers = Extract<
   NonNullable<FieldDisplayWgslPreparation['scalarDiagnostics']>,
   { eligible: true }
 >['members'];
-function sourceColorsCode(display: FieldDisplayWgslPreparation, members: SourceColorMembers): string {
+function sourceColorsCode(
+  display: FieldDisplayWgslPreparation,
+  members: SourceColorMembers,
+  marchingSquares: boolean,
+): string {
   const lines = members.flatMap((member, index) => {
     const leaf = display.leaves[member.leafIndex],
       wave =
@@ -634,7 +654,7 @@ function sourceColorsCode(display: FieldDisplayWgslPreparation, members: SourceC
     ];
   });
   // Display already owns the shared complex math: compose only the sampling records/functions here.
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
 ${displayBindingsWgsl}
 @group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
 ${artCenterFromDisplay}
@@ -677,13 +697,14 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
       i * 4,
     );
   });
-  const code = sourceColorsCode(display, diagnostic.members);
+  const code = sourceColorsCode(display, diagnostic.members, request.contourMode === 'marching-squares');
   return { code, colors, ...borrowed(payload) };
 }
 
 function wavePhaseCode(
   display: FieldDisplayWgslPreparation,
   diagnostics: FieldDisplayWavePhaseDiagnostics,
+  marchingSquares: boolean,
 ): string {
   const seen = new Set<number>(),
     terms = diagnostics.members.map((member, index) => {
@@ -733,7 +754,7 @@ function wavePhaseCode(
         `if(waveActive${index}) { if(waveLog${index}>phaseScale) { let ratio=exp(phaseScale-waveLog${index}); phaseReal*=ratio; phaseImaginary*=ratio; phaseTotal*=ratio; phaseResolved*=ratio; phaseScale=waveLog${index}; } let waveWeight=exp(waveLog${index}-phaseScale); ${table === undefined ? phasor : `for(var k${index}=0u;k${index}<fp_u(${table}u);k${index}++) { let q${index}=fp_affine(fp_image_at(world,${table}u,k${index}),${base + 5}u); if(q${index}.valid!=0u) { ${phasor} } }`} }`,
       ];
     });
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artWgsl}\n${offsetRingsArtWgsl}\n${display.artCode}
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}\n${display.artCode}
 ${displayBindingsWgsl}
 ${artCenterFromDisplay}
 fn v_source_colors_of(evaluated:FpDisplayResult,world:vec2<f32>)->vec4<f32> {
@@ -758,7 +779,7 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
     throw Error('Wave phase shading needs an enabled wave source in this scalar field');
   }
   assertBorrowedDisplay(root, request, payload, 'Wave phase display');
-  const code = wavePhaseCode(display, diagnostics);
+  const code = wavePhaseCode(display, diagnostics, request.contourMode === 'marching-squares');
   return { code, colors: new Float32Array(4), ...borrowed(payload) };
 }
 
@@ -938,7 +959,7 @@ export async function createFieldWebGpuView(
         bind.readonlyStorage(8, all, { minBindingSize: 4 }),
       ],
     });
-    const shader = shared.device.createShader(code).gpu;
+    const shader = shared.device.createShader(pruneWgsl(code, artEntries)).gpu;
     const pipeline = await gpu.createRenderPipelineAsync({
       layout: gpu.createPipelineLayout({
         bindGroupLayouts: [analyticLayout, rings!.layout, segmentsLayout, flowLayout],

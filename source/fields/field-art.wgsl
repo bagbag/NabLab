@@ -273,7 +273,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     let light=normalize(ART_LIGHT);
     color*=mix(1.0,clamp(0.35+0.65*max(dot(normal,light),0.0)/light.z,0.35,1.5),slopeShare);
   }
-  if((view.controls.z&2048u)!=0u) { return art_marching_squares(pixel,color,filled); }
+  if(ART_MARCHING_SQUARES && (view.controls.z&2048u)!=0u) { return art_marching_squares(pixel,color,filled); }
   if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
