@@ -2,6 +2,7 @@ import { expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import type { FieldRef, ScalarSelection } from '../model/field-output';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import {
   activeViews,
   copyViewBinding,
@@ -14,6 +15,7 @@ import {
   withFittedCamera,
   withFittedThreshold,
   withPlaying,
+  withReferencePhase,
   withRetainedViews,
   withSelectedOutput,
   withTool,
@@ -197,4 +199,63 @@ test('removing a view drops its probes and inspected cell, and keeps the others 
   expect(next.modes.living.inspectedCell).toBeNull();
   expect(next.probes).toEqual({ point: null, line: busy.probes.line, recording: false });
   expect(withRetainedViews(busy, [])).toBe(busy);
+});
+
+const signedAt = (object: string, referencePhase: number): FieldRef => ({
+  object,
+  kind: 'scalar',
+  output: 'amplitude',
+  projection: { kind: 'signed-amplitude', referencePhase },
+});
+
+test('picking signed amplitude switches that view to Berlin, and a phase change keeps a palette picked later', () => {
+  const two = twoViews(),
+    b = view(two, 1);
+  const signed = withSelectedOutput(two, [b.id], signedAt('orb', 0));
+  expect(view(signed, 1)).toMatchObject({ lookId: 'custom', look: { palette: 'berlin' } });
+  expect(view(signed, 0)).toEqual(view(two, 0));
+  const picked = withViewLookChanges(signed, [b.id], { palette: 'viridis' });
+  const turned = withReferencePhase(picked, [b.id], Math.PI);
+  expect(view(turned, 1).look.palette).toBe('viridis');
+  // Density keeps its palette.
+  const density: FieldRef = { ...signedAt('orb', 0), projection: { kind: 'density' } } as FieldRef;
+  expect(view(withSelectedOutput(two, [b.id], density), 1).look.palette).toBe(b.look.palette);
+});
+
+test('the reference phase rewrites each signed view on its own object and starts its policy at Auto', () => {
+  const two = twoViews(),
+    b = view(two, 1);
+  const signed = withSelectedOutput(two, [b.id], signedAt('orb', 0));
+  const pinned = withViewPolicy(signed, [b.id], (v) => ({ ...v.binding.policy, threshold: 0.4 }));
+  const inspected: MainWorkspace = {
+    ...pinned,
+    modes: {
+      ...pinned.modes,
+      living: { ...pinned.modes.living, inspectedCell: { view: b.id, cell: [1, 2] } },
+    },
+  };
+  const next = withReferencePhase(inspected, [a.id, b.id], Math.PI);
+  expect(view(next, 1).binding).toMatchObject({
+    output: signedAt('orb', Math.PI),
+    policy: defaultScalarPolicy(),
+  });
+  expect(view(next, 0)).toBe(view(inspected, 0));
+  expect(next.modes.living.inspectedCell).toBeNull();
+  expect(withReferencePhase(next, [a.id, b.id], Math.PI)).toBe(next);
+});
+
+test('phase x density fits its density range by default, typed bounds turn fit off, and both survive a save', () => {
+  const recipe = initialMainRecipe('orbital-superposition', 17),
+    scene = recipe.workspace.modes.living.views[0];
+  expect(scene.binding).toMatchObject({ kind: 'phase-density', densityFit: true });
+  const amplitude: FieldRef = { object: 'orb', kind: 'complex', output: 'amplitude' };
+  expect(view(withSelectedOutput(base, [a.id], amplitude), 0).binding).toMatchObject({ densityFit: true });
+  const typed = withViewAppearance(recipe.workspace, [scene.id], {
+    densityBounds: [0, 0.5],
+    densityFit: false,
+  });
+  expect(view(typed, 0).binding).toMatchObject({ densityBounds: [0, 0.5], densityFit: false });
+  expect(copyViewBinding(view(typed, 0).binding)).toEqual(view(typed, 0).binding);
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(recipe.document, typed));
+  expect(view(decoded.workspace, 0).binding).toMatchObject({ densityFit: false });
 });

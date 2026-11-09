@@ -66,8 +66,11 @@ export function colorScale(
   return { gradient: colors.join(), labels: [number(range.min, range), number(range.max, range)] };
 }
 
-/** Layers > Color scale: a bar under the dock whose ends read as the numbers the colors mean. */
-export function ColorScale(props: FieldLookPanelProps) {
+/**
+ * Layers > Color scale: a bar under the dock whose ends read as the numbers the colors mean, titled with the slice
+ * the picture is when it shows orbitals.
+ */
+export function ColorScale(props: FieldLookPanelProps & Readonly<{ caption?: string }>) {
   const m = panelModel(props);
   const scale = colorScale(m.look, m.view.output, m.effectivePolicy?.bounds, m.fieldRange);
   if (!scale) {
@@ -75,6 +78,7 @@ export function ColorScale(props: FieldLookPanelProps) {
   }
   return (
     <section class='main-controls mc-color-scale' aria-label='Color scale'>
+      {props.caption && <div class='mc-scale-title'>{props.caption}</div>}
       <div class='mc-scale-bar' style={{ background: `linear-gradient(to right, ${scale.gradient})` }} />
       <div class='mc-scale-labels'>
         {scale.labels.map((label) => (

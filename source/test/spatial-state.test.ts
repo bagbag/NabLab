@@ -390,8 +390,20 @@ function checkComposition(state: SpatialRuntimeState, root: MotionGroup, expecte
 }
 
 test('all existing scenes agree with the actual composition motion path', () => {
+  // The legacy path moves one object at a time; Gravity and Coulomb step their masses together (pair-law tests).
+  const pairLaw = (node: {
+    motion?: { mode: string };
+    memberMotion?: { mode: string };
+    children?: unknown[];
+  }): boolean =>
+    ['gravity', 'coulomb'].includes(node.motion?.mode ?? '') ||
+    ['gravity', 'coulomb'].includes(node.memberMotion?.mode ?? '') ||
+    (node.children ?? []).some((child) => pairLaw(child as Parameters<typeof pairLaw>[0]));
   for (const preset of scenePresets) {
     const scene = createScene(preset.id, 123);
+    if (pairLaw(scene.root)) {
+      continue;
+    }
     const converted = convertSceneDefinition(scene);
     let spatial = createSpatialState(converted.root),
       legacy = scene.root;
@@ -841,7 +853,8 @@ const pacedModes = [
   'attract',
   'repel',
   'orbit',
-  'collapse',
+  'gravity',
+  'coulomb',
   'vortex',
   'flow',
   'wander',

@@ -92,7 +92,11 @@ export type FlowAppearance = Readonly<{
   arrowDensity: number;
   arrowColor: string;
 }>;
-export type PhaseDensityAppearance = Readonly<{ densityBounds: readonly [number, number] }>;
+export type PhaseDensityAppearance = Readonly<{
+  densityBounds: readonly [number, number];
+  /** Brightness follows the density's remembered range (Fit field's) instead of the typed bounds; absent in older saves. */
+  densityFit?: boolean;
+}>;
 /** Copies only current keys, so the dot tracer settings of old recipes drop out. */
 export function copyFlowAppearance(appearance: FlowAppearance): FlowAppearance {
   return {
@@ -102,7 +106,10 @@ export function copyFlowAppearance(appearance: FlowAppearance): FlowAppearance {
   };
 }
 export function copyPhaseDensityAppearance(appearance: PhaseDensityAppearance): PhaseDensityAppearance {
-  return { densityBounds: [appearance.densityBounds[0], appearance.densityBounds[1]] };
+  return {
+    densityBounds: [appearance.densityBounds[0], appearance.densityBounds[1]],
+    ...(appearance.densityFit === undefined ? {} : { densityFit: appearance.densityFit }),
+  };
 }
 export const lookPresets = [
   { id: 'recommended', name: 'Scene recommended', group: 'Scene' },

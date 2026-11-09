@@ -1,7 +1,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 
-import { viewLetter, type ArtContourMode, type WorkspaceView } from '../model/field-workspace';
+import { removableView, viewLetter, type ArtContourMode, type WorkspaceView } from '../model/field-workspace';
 import type { FieldSurfaceId } from '../runtime/field-session';
 import type { MainController } from './main-controller';
 import type { MainControlIntent } from './main-controls';
@@ -14,7 +14,7 @@ export type ViewLayout = 'grid' | number;
  * and the selection follows; a layout naming a view that is gone falls back to the grid.
  */
 export function useViewLayout(controller: MainController, views: readonly WorkspaceView[]) {
-  // The layout belongs to the set of views it was chosen for: after Compare off and on it starts from the grid.
+  // The layout belongs to the set of views it was chosen for: after an Add or Remove it starts from the grid.
   const stored = useSignal<{ ids: string; layout: ViewLayout }>({ ids: '', layout: 'grid' });
   const ids = views.map((view) => view.id);
   const key = ids.join(',');
@@ -91,6 +91,42 @@ export function ViewSelector({
   );
 }
 
+/** Add and Remove, shown with any number of views (the selector beside them hides with one). */
+export function ViewActions({
+  views,
+  selected,
+  busy,
+  onIntent,
+}: {
+  views: readonly WorkspaceView[];
+  selected: readonly number[];
+  busy: boolean;
+  onIntent: (intent: MainControlIntent) => void;
+}) {
+  const removable = removableView(views, selected) !== undefined;
+  return (
+    <div class='main-controls explorer-view-actions' role='group' aria-label='Views'>
+      <button type='button' disabled={busy} onClick={() => onIntent({ kind: 'add-view' })}>
+        Add view
+      </button>
+      <button
+        type='button'
+        disabled={busy || !removable}
+        title={removable ? undefined : 'Select one view; the last view stays.'}
+        onClick={() => onIntent({ kind: 'remove-view' })}
+      >
+        Remove view
+      </button>
+    </div>
+  );
+}
+
+/** Columns and rows of the near-square grid that holds `count` views (fx-46o). */
+export function viewGridShape(count: number): Readonly<{ columns: number; rows: number }> {
+  const columns = Math.ceil(Math.sqrt(count));
+  return { columns, rows: Math.ceil(count / columns) };
+}
+
 /** The letter tag on a view, with that view's GPU total while profiling is on. */
 export function SideTag({
   controller,
@@ -163,9 +199,11 @@ export function SplitViewControls({
       {views.length > 1 && (
         <div class='explorer-split-layout' role='group' aria-label='View layout'>
           <span role='status'>
-            {index < 0
-              ? `Showing ${views.map((_, at) => viewLetter(at)).join(' and ')}`
-              : `Showing ${viewLetter(index)}`}
+            {index >= 0
+              ? `Showing ${viewLetter(index)}`
+              : views.length === 2
+                ? 'Showing A and B'
+                : `Showing all ${views.length} views`}
           </span>
           <button type='button' disabled={layout === 'grid'} onClick={() => onLayout('grid')}>
             Back to grid

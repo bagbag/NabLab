@@ -465,7 +465,7 @@ test('continuous cell refresh yields to pending probes before taking its next ca
 test('removing the queued second view read retires its plan and permits a later explicit capture', async () => {
   const c = await setup(),
     release = hold();
-  c.handle({ kind: 'comparison', enabled: true });
+  c.handle({ kind: 'add-view' });
   await idle();
   c.setProbes({ point: point(c), line: { view: 1, start: [0, 0.5], end: [1, 0.5] }, recording: false });
   await captured(1);

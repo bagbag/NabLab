@@ -7,6 +7,7 @@ import {
 } from '../composition.ts';
 import { defaultMotionSettings, sourceFormulas } from '../field.ts';
 import type { CombineMethod } from '../field.ts';
+import type { Blend } from '../fields/shape-field.ts';
 import type { VectorVelocityDefinition } from '../fields/vector-field.ts';
 import {
   copyEmitterProducer,
@@ -26,6 +27,7 @@ import {
   nativeSelection,
   validateFieldDocument,
   validateGridBindings,
+  validateScalarReduction,
 } from './field-document.ts';
 import type { FieldSelection } from './field-output.ts';
 import { validateFlowDefinition } from './flow-field.ts';
@@ -146,7 +148,13 @@ export function fieldEditCustomCodeTargets(operations: readonly FieldEditOperati
 }
 
 type FieldNode = FieldObjectDefinition;
-type ScalarAggregatePatch = Readonly<{ method?: CombineMethod; gain?: number; offset?: number }>;
+type ScalarAggregatePatch = Readonly<{
+  method?: CombineMethod;
+  gain?: number;
+  offset?: number;
+  /** Either part alone keeps the other, so a width drag never undoes a profile pick still in flight. */
+  blend?: Partial<Blend>;
+}>;
 
 function finite(value: number, label: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -208,6 +216,11 @@ function copyComplexProducer(producer: ComplexProducer): ComplexProducer {
 
 function copyScalarProducer(producer: ScalarProducer): ScalarProducer {
   validateScalarProducer(producer);
+  if (producer.kind === 'shape') {
+    return producer.shape === 'circle'
+      ? { kind: 'shape', shape: 'circle' }
+      : { kind: 'shape', shape: producer.shape, aspect: producer.aspect };
+  }
   return producer.kind === 'influence'
     ? { kind: producer.kind, formula: producer.formula, code: producer.code, softness: producer.softness }
     : { kind: producer.kind, samples: producer.samples, values: producer.values.slice() };
@@ -222,6 +235,9 @@ function sameScalarProducer(a: ScalarProducer, b: ScalarProducer): boolean {
   }
   if (a.kind === 'painted' && b.kind === 'painted') {
     return a.samples === b.samples && sameNumbers(a.values, b.values);
+  }
+  if (a.kind === 'shape' && b.kind === 'shape') {
+    return a.shape === b.shape && Object.is('aspect' in a && a.aspect, 'aspect' in b && b.aspect);
   }
   return false;
 }
@@ -740,7 +756,11 @@ export function applyFieldEdits(
       if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
         throw Error('Spatial transform patch must be an object');
       }
-      assertPatchKeys(patch, ['frame', 'orbitCenter', 'wanderCenter'], 'Spatial transform patch');
+      assertPatchKeys(
+        patch,
+        ['frame', 'orbitCenter', 'wanderCenter', 'initialVelocity'],
+        'Spatial transform patch',
+      );
       if (!Object.keys(patch).length) {
         throw Error('Spatial transform patch is empty');
       }
@@ -827,13 +847,36 @@ export function applyFieldEdits(
         }
       }
 
+      let nextVelocity = node.initialVelocity;
+      if (patch.initialVelocity !== undefined) {
+        const velocity = patch.initialVelocity;
+        if (!velocity || typeof velocity !== 'object' || Array.isArray(velocity)) {
+          throw Error('Initial velocity patch must be an object');
+        }
+        assertPatchKeys(velocity, ['x', 'y'], 'Initial velocity patch');
+        finite(velocity.x, 'Initial x velocity');
+        finite(velocity.y, 'Initial y velocity');
+        if (
+          !Object.is(velocity.x, node.initialVelocity.x) ||
+          !Object.is(velocity.y, node.initialVelocity.y)
+        ) {
+          nextVelocity = { x: velocity.x, y: velocity.y };
+        }
+      }
+
       if (node.kind === 'grid' && (nextFrame.size !== 1 || nextFrame.rotation !== 0)) {
         throw Error(`Grid '${node.id}' only moves: its frame keeps size 1 and rotation 0`);
       }
-      if (nextFrame !== node.frame || nextOrbit !== node.orbit || nextWander !== node.wander) {
+      if (
+        nextFrame !== node.frame ||
+        nextOrbit !== node.orbit ||
+        nextWander !== node.wander ||
+        nextVelocity !== node.initialVelocity
+      ) {
         const candidate = {
           ...node,
           frame: nextFrame,
+          initialVelocity: nextVelocity,
           ...(nextOrbit === undefined ? {} : { orbit: nextOrbit }),
           ...(nextWander === undefined ? {} : { wander: nextWander }),
         };
@@ -842,7 +885,11 @@ export function applyFieldEdits(
           frame?: { x?: number; y?: number; size?: number; rotation?: number };
           orbitCenter?: SpatialTransformPatch['orbitCenter'];
           wanderCenter?: SpatialTransformPatch['wanderCenter'];
+          initialVelocity?: SpatialTransformPatch['initialVelocity'];
         } = {};
+        if (nextVelocity !== node.initialVelocity) {
+          inversePatch.initialVelocity = { ...node.initialVelocity };
+        }
         if (frameInverse) {
           inversePatch.frame = frameInverse;
         }
@@ -1051,8 +1098,10 @@ export function applyFieldEdits(
           previous.kind === 'influence' &&
           producer.kind === 'influence' &&
           (previous.formula === 'custom' || producer.formula === 'custom') &&
-          previous.code !== producer.code;
-      if (familyChanged || producerLayoutChanged || formulaChanged || customCodeChanged) {
+          previous.code !== producer.code,
+        shapeChanged =
+          previous.kind === 'shape' && producer.kind === 'shape' && previous.shape !== producer.shape;
+      if (familyChanged || producerLayoutChanged || formulaChanged || customCodeChanged || shapeChanged) {
         needsCompile(node.id);
       }
       if (
@@ -1070,7 +1119,7 @@ export function applyFieldEdits(
       if (!patch || Object.keys(patch).length === 0) {
         throw Error('Scalar aggregate patch is empty');
       }
-      assertPatchKeys(patch, ['method', 'gain', 'offset'], 'Scalar aggregate patch');
+      assertPatchKeys(patch, ['method', 'gain', 'offset', 'blend'], 'Scalar aggregate patch');
       const node = current(operation.target);
       if (node.kind !== 'group' || node.aggregate?.kind !== 'scalar') {
         throw Error(`Object '${node.id}' has no scalar aggregate`);
@@ -1081,26 +1130,46 @@ export function applyFieldEdits(
       if (patch.offset !== undefined) {
         finite(patch.offset, 'Aggregate offset');
       }
-      const aggregate = { ...node.aggregate, ...patch };
+      const before = node.aggregate,
+        aggregate = {
+          ...before,
+          ...patch,
+          ...(patch.blend === undefined
+            ? {}
+            : {
+                blend: {
+                  width: patch.blend.width ?? before.blend?.width,
+                  profile: patch.blend.profile ?? before.blend?.profile,
+                } as Blend,
+              }),
+        };
       validateScalarAggregate(aggregate);
+      validateScalarReduction(aggregate);
+      const blendChanged =
+        aggregate.blend?.width !== before.blend?.width || aggregate.blend?.profile !== before.blend?.profile;
       if (
-        aggregate.method !== node.aggregate.method ||
-        aggregate.gain !== node.aggregate.gain ||
-        aggregate.offset !== node.aggregate.offset
+        aggregate.method !== before.method ||
+        aggregate.gain !== before.gain ||
+        aggregate.offset !== before.offset ||
+        blendChanged
       ) {
-        const inversePatch: { method?: CombineMethod; gain?: number; offset?: number } = {};
-        if (aggregate.method !== node.aggregate.method) {
-          inversePatch.method = node.aggregate.method;
+        const inversePatch: { method?: CombineMethod; gain?: number; offset?: number; blend?: Blend } = {};
+        if (aggregate.method !== before.method) {
+          inversePatch.method = before.method;
         }
-        if (aggregate.gain !== node.aggregate.gain) {
-          inversePatch.gain = node.aggregate.gain;
+        if (aggregate.gain !== before.gain) {
+          inversePatch.gain = before.gain;
         }
-        if (aggregate.offset !== node.aggregate.offset) {
-          inversePatch.offset = node.aggregate.offset;
+        if (aggregate.offset !== before.offset) {
+          inversePatch.offset = before.offset;
+        }
+        if (blendChanged && before.blend) {
+          inversePatch.blend = before.blend;
         }
         inverse.push({ kind: 'patch-scalar-aggregate', target: node.id, patch: inversePatch });
         update(node.id, { ...node, aggregate });
-        if (aggregate.method !== node.aggregate.method) {
+        // Method and profile are generated code; the width is a parameter word.
+        if (aggregate.method !== before.method || aggregate.blend?.profile !== before.blend?.profile) {
           needsCompile(node.id);
         }
       }

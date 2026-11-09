@@ -14,7 +14,7 @@ export type FieldPointContributions = Readonly<{
   terms: readonly Readonly<{ object: string; value: number | null }>[];
   /** Additive only: what groups add as constants, `value - Σ terms`; null otherwise or when a part is unavailable. */
   groupOffsets: number | null;
-  /** The largest term under a max root, the smallest under min (first on ties); null otherwise. */
+  /** The largest term under a max or Union root, the smallest under min or Intersection (first on ties); else null. */
   marked: string | null;
 }>;
 
@@ -36,8 +36,10 @@ export function pointContributions(
       ? value - known.reduce((sum, term) => sum + term.value, 0)
       : null;
   let marked: string | null = null;
-  if (!split.additive && (split.method === 'max' || split.method === 'min') && known.length) {
-    const better = split.method === 'max' ? (a: number, b: number) => a > b : (a: number, b: number) => a < b;
+  const largest = split.method === 'max' || split.method === 'union',
+    smallest = split.method === 'min' || split.method === 'intersection';
+  if (!split.additive && (largest || smallest) && known.length) {
+    const better = largest ? (a: number, b: number) => a > b : (a: number, b: number) => a < b;
     marked = known.reduce((best, term) => (better(term.value, best.value) ? term : best)).object;
   }
   return Object.freeze({

@@ -10,6 +10,7 @@ import type {
   FieldSubmittedView,
 } from '../runtime/field-session';
 import { frames as framesOf, settle as settleOf } from './fixtures/frame-pump';
+import { viewRaster } from './fixtures/view-raster';
 
 const wire = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
@@ -131,11 +132,11 @@ test('requested resize is not a confirmed viewport and there is no fallback befo
   c.resizeView(0, wire.raster);
   await settle();
   expect(c.presentedScene(0)).toBeUndefined();
-  expect(c.raster.value.width).toBe(0);
+  expect(viewRaster(c).width).toBe(0);
   wire.submit = true;
   await settle();
   expect(c.presentedScene(0)!.view.raster).toEqual(wire.raster);
-  expect(c.raster.value).toMatchObject(wire.raster);
+  expect(viewRaster(c)).toMatchObject(wire.raster);
 });
 
 test('the presented scene follows the committed field within the pass that accepted it', async () => {
@@ -195,5 +196,5 @@ test('a second view confirms its raster independently and cannot mutate view A l
   await settle();
   expect(c.presentedScene(1)!.view.raster).toEqual(wire.comparison);
   expect(c.presentedScene(0)!.view.raster).toEqual(primary!.view.raster);
-  expect(c.raster.value).toMatchObject(wire.raster);
+  expect(viewRaster(c)).toMatchObject(wire.raster);
 });

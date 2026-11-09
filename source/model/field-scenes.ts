@@ -1,3 +1,4 @@
+import { orbitalPosition, type OrbitPath } from '../field';
 import { createLook } from '../looks';
 import type { LookReference, LookSettings } from '../looks';
 import { createScene } from '../scenes';
@@ -11,12 +12,13 @@ import {
   type MainWorkspace,
   type ViewBinding,
 } from './field-workspace';
-import { scalarObjectDefaults } from './scalar-document';
+import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 
 export type FieldScene = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
 export const fieldScenePresets = [
   { id: 'field-vortex', name: 'Vortex flow', group: 'Flow fields' },
   { id: 'orbital-superposition', name: 'Moving orbital superposition', group: 'Complex fields' },
+  { id: 'orbital-signed', name: 'Turning 3d orbital', group: 'Complex fields' },
   { id: 'wifi-router', name: 'Router in open space', group: 'Wi-Fi' },
   { id: 'wifi-dead-spots', name: 'Two routers and dead spots', group: 'Wi-Fi' },
   { id: 'wave-pulses', name: 'Pulse, burst and chirp', group: 'Wave patterns' },
@@ -24,6 +26,8 @@ export const fieldScenePresets = [
   { id: 'wave-grating', name: 'Grating', group: 'Wave patterns' },
   { id: 'wave-beam-steering', name: 'Beam steering', group: 'Wave patterns' },
   { id: 'wave-chladni', name: 'Chladni mode', group: 'Wave patterns' },
+  { id: 'shape-union', name: 'Smooth union', group: 'Shape fields' },
+  { id: 'shape-lens-crescent', name: 'Lens and crescent', group: 'Shape fields' },
 ] as const;
 export type FieldSceneId = (typeof fieldScenePresets)[number]['id'];
 
@@ -115,7 +119,17 @@ function recommendedFieldLook(id: FieldSceneId): LookSettings {
   const { ribbonSwirl: _plain, ...base } = createLook('color-field');
   return id === 'field-vortex'
     ? { ...base, shading: 'direction', particles: true }
-    : { ...base, shading: 'heatmap' };
+    : id === 'orbital-signed'
+      ? { ...base, shading: 'heatmap', palette: 'berlin', levels: true }
+      : id.startsWith('shape-')
+        ? {
+            ...base,
+            shading: 'heatmap',
+            palette: 'berlin',
+            levels: true,
+            overlays: { ...base.overlays, contour: true },
+          }
+        : { ...base, shading: 'heatmap' };
 }
 
 /** A native prescribed vortex with ribbons riding its velocity, and its actual speed magnitude output. */
@@ -201,15 +215,72 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
     {
       kind: 'phase-density',
       output: { object: superposition.id, kind: 'complex', output: 'amplitude' },
-      // The normalized 1s component's density at the nucleus is a readable intensity reference.
+      // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
+      // are a readable intensity reference when fit is off.
       densityBounds: [0, 0.04 / Math.PI],
+      densityFit: true,
     },
     ['orbital-wavefunction'],
     recommendedFieldLook('orbital-superposition'),
   );
 }
 
-type WaveSceneId = Exclude<FieldSceneId, 'field-vortex' | 'orbital-superposition'>;
+/**
+ * A 3d (m = 2) eigenstate's signed amplitude Re(ψ·e^(−iθ)) ∝ cos(2φ − Et − θ): four lobes of alternating sign
+ * that turn at E/2 as its phase advances; the view's Reference phase θ turns them by hand.
+ */
+export function createSignedOrbitalScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const orbital = group(
+    'orbital-3d',
+    '3d orbital',
+    [
+      {
+        ...scalarObjectDefaults('orbital-3d-wavefunction'),
+        name: '3d (m = 2) wavefunction',
+        frame: { ...identityFrame },
+        motion: { mode: 'still' },
+        kind: 'complex-field',
+        producer: {
+          kind: 'orbital',
+          terms: [{ n: 3, l: 2, m: 2, coefficient: [1, 0] }],
+          slice: { ...xyOrbitalSlice, bohrPerLocalUnit: 28 },
+          orientation: copyAxes(identityOrbitalOrientation),
+          // E₃ = −1/18 hartree, so the lobes turn at 18/36 = 0.5 rad per scene second.
+          modelTimeRate: 18,
+        },
+      },
+    ],
+    { kind: 'coherent-amplitude', units: 'a0^-3/2' },
+  );
+  const signed = { kind: 'signed-amplitude', referencePhase: 0 } as const;
+  const scalarAggregate = group('orbital-3d-signed', '3d orbital signed amplitude', [orbital], {
+    kind: 'scalar',
+    method: 'sum',
+    units: 'a0^-3/2',
+    gain: 1,
+    offset: 0,
+    childOutputs: { [orbital.id]: { kind: 'scalar', output: 'amplitude', projection: signed } },
+  });
+  return recipe(
+    'orbital-signed',
+    seed,
+    scalarAggregate,
+    {
+      // The view reads the orbital's own amplitude, so the Field tab offers its Reference phase.
+      kind: 'scalar',
+      output: { object: orbital.id, kind: 'scalar', output: 'amplitude', projection: signed },
+      policy: { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.02, max: 0.02 } },
+    },
+    ['orbital-3d-wavefunction'],
+    recommendedFieldLook('orbital-signed'),
+  );
+}
+
+type WaveSceneId = Exclude<
+  FieldSceneId,
+  'field-vortex' | 'orbital-superposition' | 'orbital-signed' | 'shape-union' | 'shape-lens-crescent'
+>;
 type Member = Readonly<{
   id: string;
   name: string;
@@ -412,12 +483,145 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
   }
 }
 
+function shape(
+  id: string,
+  name: string,
+  frame: Readonly<{ x: number; y: number; size: number; rotation: number }>,
+  producer: ShapeProducer,
+): FieldObjectDefinition {
+  return {
+    ...scalarObjectDefaults(id),
+    name,
+    frame: { ...frame },
+    motion: { mode: 'still' },
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer,
+  };
+}
+
+/** Two circles rounded into one by a smooth union, and a box too far away to blend, filled at depth 0. */
+export function createShapeUnionScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const shapes = group(
+    'shapes',
+    'Shapes',
+    [
+      shape(
+        'circle-a',
+        'Circle A',
+        { x: 0.42, y: 0.48, size: 0.1, rotation: 0 },
+        { kind: 'shape', shape: 'circle' },
+      ),
+      shape(
+        'circle-b',
+        'Circle B',
+        { x: 0.57, y: 0.5, size: 0.07, rotation: 0 },
+        { kind: 'shape', shape: 'circle' },
+      ),
+      shape(
+        'box',
+        'Box',
+        { x: 0.52, y: 0.75, size: 0.05, rotation: 0.4 },
+        { kind: 'shape', shape: 'box', aspect: 1.6 },
+      ),
+    ],
+    {
+      kind: 'scalar',
+      method: 'union',
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width: 0.03, profile: 'cubic' },
+    },
+  );
+  return shapeScene('shape-union', seed, shapes);
+}
+
+/** A world-unit shape group as the view's output: filled at depth 0, depth levels on Berlin. */
+function shapeScene(id: FieldSceneId, seed: number, shapes: FieldGroupDefinition): FieldScene {
+  return recipe(
+    id,
+    seed,
+    shapes,
+    {
+      kind: 'scalar',
+      output: { object: shapes.id, kind: 'scalar', output: 'value' },
+      policy: { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.1, max: 0.1 } },
+    },
+    [],
+    recommendedFieldLook(id),
+  );
+}
+
+/**
+ * Circular-profile Intersection and Cut, each its own shape group, side by side under a hard Union. The bite
+ * swings through the moon on a flat orbit, so the crescent waxes to a full moon and wanes to a thin ring.
+ */
+export function createLensCrescentScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const circle = (id: string, name: string, x: number, y: number, size: number) =>
+    shape(id, name, { x, y, size, rotation: 0 }, { kind: 'shape', shape: 'circle' });
+  const shapeGroup = (
+    id: string,
+    name: string,
+    children: readonly FieldObjectDefinition[],
+    method: 'union' | 'intersection' | 'cut',
+    width: number,
+  ) =>
+    group(id, name, children, {
+      kind: 'scalar',
+      method,
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width, profile: 'circular' },
+    });
+  // Just clear of the moon (full) at the ends of the orbit, over its centre (a ring) in the middle; about 6 s a turn.
+  const orbit: OrbitPath = { cx: 0.68, cy: 0.5, rx: 0.27, ry: 0.06, angle: -0.3, phase: 0.8, speed: 1 };
+  const start = orbitalPosition(orbit);
+  const bite: FieldObjectDefinition = {
+    ...circle('bite', 'Bite', start.x, start.y, 0.13),
+    motion: { mode: 'orbit' },
+    orbit,
+  };
+  const shapes = shapeGroup(
+    'shapes',
+    'Shapes',
+    [
+      // Where two circles overlap; the blend rounds the lens's two points.
+      shapeGroup(
+        'lens',
+        'Lens',
+        [
+          circle('lens-left', 'Left circle', 0.27, 0.5, 0.15),
+          circle('lens-right', 'Right circle', 0.41, 0.5, 0.15),
+        ],
+        'intersection',
+        0.03,
+      ),
+      // The second circle cuts from the first; the blend rounds the crescent's horns.
+      shapeGroup('crescent', 'Crescent', [circle('moon', 'Moon', 0.68, 0.5, 0.16), bite], 'cut', 0.03),
+    ],
+    'union',
+    0,
+  );
+  return shapeScene('shape-lens-crescent', seed, shapes);
+}
+
 export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'shape-union':
+      return createShapeUnionScene(seed);
+    case 'shape-lens-crescent':
+      return createLensCrescentScene(seed);
     case 'field-vortex':
       return createFlowVortexScene(seed);
     case 'orbital-superposition':
       return createCoherentOrbitalScene(seed);
+    case 'orbital-signed':
+      return createSignedOrbitalScene(seed);
     case 'wifi-router':
     case 'wifi-dead-spots':
     case 'wave-pulses':

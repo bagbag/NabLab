@@ -1,5 +1,6 @@
 import { sourceColorHex } from '../colors';
 import type { FieldObjectDefinition } from '../model/field-document';
+import type { AmplitudeUnit, ScalarUnit } from '../model/field-output';
 import type { FieldPointContributions } from '../runtime/field-contributions';
 import { formatSampleValue } from '../visuals';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
@@ -13,7 +14,8 @@ const height = 32;
  * scene-area statistics grid, so it holds still under pan and zoom. Heights are log counts, since a flat
  * background otherwise flattens every other bin; bins above the threshold take the accent colour.
  */
-export function FieldHistogram(props: FieldLookPanelProps) {
+export function FieldHistogram(props: FieldLookPanelProps & { unit?: ScalarUnit | AmplitudeUnit }) {
+  const { unit } = props;
   const m = panelModel(props);
   const { statistics, effectivePolicy } = m;
   const histogram = statistics?.histogram;
@@ -44,7 +46,7 @@ export function FieldHistogram(props: FieldLookPanelProps) {
         viewBox={`0 0 ${bins} ${height}`}
         preserveAspectRatio='none'
         role='img'
-        aria-label={`Value histogram: ${total} samples from ${formatSampleValue(min)} to ${formatSampleValue(max)}, threshold ${formatSampleValue(threshold)}`}
+        aria-label={`Value histogram: ${total} samples from ${formatSampleValue(min, unit)} to ${formatSampleValue(max, unit)}, threshold ${formatSampleValue(threshold, unit)}`}
       >
         {counts.map((count, bin) => {
           const barHeight = (height * Math.log1p(count)) / scale;
@@ -73,9 +75,9 @@ export function FieldHistogram(props: FieldLookPanelProps) {
         )}
       </svg>
       <div class='xray-histogram-axis'>
-        <span>{formatSampleValue(min)}</span>
-        <span>threshold {formatSampleValue(threshold)}</span>
-        <span>{formatSampleValue(max)}</span>
+        <span>{formatSampleValue(min, unit)}</span>
+        <span>threshold {formatSampleValue(threshold, unit)}</span>
+        <span>{formatSampleValue(max, unit)}</span>
       </div>
       <small class='xray-histogram-note'>
         Scene area · {total.toLocaleString()} samples · log count
@@ -93,9 +95,11 @@ export function FieldHistogram(props: FieldLookPanelProps) {
 export function PointContributions({
   contributions,
   sources,
+  unit,
 }: {
   contributions: FieldPointContributions | null;
   sources: readonly FieldObjectDefinition[];
+  unit?: ScalarUnit | AmplitudeUnit;
 }) {
   if (!contributions?.terms.length) {
     return null;
@@ -119,21 +123,21 @@ export function PointContributions({
               />
               <span>{source?.name ?? object}</span>
               <output data-value={value ?? undefined}>
-                {value === null ? '–' : formatSampleValue(value)}
+                {value === null ? '–' : formatSampleValue(value, unit)}
               </output>
             </li>
           );
         })}
-        {groupOffsets !== null && formatSampleValue(groupOffsets) !== '0.00' && (
+        {groupOffsets !== null && formatSampleValue(groupOffsets, unit) !== formatSampleValue(0, unit) && (
           <li data-object='group-offsets'>
             <span>Group offsets</span>
-            <output data-value={groupOffsets}>{formatSampleValue(groupOffsets)}</output>
+            <output data-value={groupOffsets}>{formatSampleValue(groupOffsets, unit)}</output>
           </li>
         )}
         {additive && value !== null && (
           <li class='is-total' data-object='total'>
             <span>Total</span>
-            <output data-value={value}>{formatSampleValue(value)}</output>
+            <output data-value={value}>{formatSampleValue(value, unit)}</output>
           </li>
         )}
       </ul>

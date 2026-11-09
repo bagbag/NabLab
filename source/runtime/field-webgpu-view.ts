@@ -80,6 +80,8 @@ export type FieldViewRequest = Readonly<{
   /** Resolved by the existing policy/summary owner, independently of threshold bounds. */
   colorBounds: Readonly<{ min: number; max: number }>;
   phaseDensityBounds?: readonly [number, number];
+  /** Phase × density brightness follows the scalar frame's density range as Fit field colors do; the bounds stay the fallback. */
+  phaseDensityFit?: boolean;
   /** Borrowed query-owned scalar policy/statistics for same-frame GPU view normalization. */
   scalarFrame?: FieldGpuScalarFrame;
   /** Dither the 8-bit output against banding. Fixed per pixel; leaves scalar data and overlays alone. */
@@ -708,27 +710,35 @@ const maxAnalyticVariants = 8;
 
 const scalarFramePatchWgsl = /* wgsl */ `
 ${fieldScalarFrameWgsl}
-struct PatchConfig { colorSource: u32, _padding0: u32, _padding1: u32, _padding2: u32, }
+struct PatchConfig { colorSource: u32, densityFit: u32, _padding1: u32, _padding2: u32, }
 @group(0) @binding(0) var<storage, read> effective: FieldScalarEffective;
 @group(0) @binding(1) var<storage, read> statistics: FieldScalarStatistics;
 @group(0) @binding(2) var<storage, read_write> view: array<u32>;
 @group(0) @binding(3) var<uniform> config: PatchConfig;
+// Fit field: the remembered field range when it has width, else this frame's, else the effective one.
+fn fitted_range() -> vec2<f32> {
+  if (effective.fieldMaximum > effective.fieldMinimum) {
+    return vec2<f32>(effective.fieldMinimum, effective.fieldMaximum);
+  }
+  if (statistics.validCount > 0u && statistics.minimum < statistics.maximum) {
+    return vec2<f32>(statistics.minimum, statistics.maximum);
+  }
+  return vec2<f32>(effective.minimum, effective.maximum);
+}
 @compute @workgroup_size(1)
 fn field_scalar_frame_patch() {
+  let fitted = fitted_range();
   if (config.colorSource == 1u) {
     view[16] = bitcast<u32>(effective.minimum);
     view[17] = bitcast<u32>(effective.maximum);
   } else if (config.colorSource == 0u) {
-    if (effective.fieldMaximum > effective.fieldMinimum) {
-      view[16] = bitcast<u32>(effective.fieldMinimum);
-      view[17] = bitcast<u32>(effective.fieldMaximum);
-    } else if (statistics.validCount > 0u && statistics.minimum < statistics.maximum) {
-      view[16] = bitcast<u32>(statistics.minimum);
-      view[17] = bitcast<u32>(statistics.maximum);
-    } else {
-      view[16] = bitcast<u32>(effective.minimum);
-      view[17] = bitcast<u32>(effective.maximum);
-    }
+    view[16] = bitcast<u32>(fitted.x);
+    view[17] = bitcast<u32>(fitted.y);
+  }
+  // Phase x density brightness; the typed bounds stay only when the fitted range has no width or goes below 0.
+  if (config.densityFit == 1u && fitted.y > fitted.x && fitted.x >= 0.0) {
+    view[24] = bitcast<u32>(fitted.x);
+    view[25] = bitcast<u32>(fitted.y);
   }
   view[20] = bitcast<u32>(effective.threshold);
 }
@@ -1143,7 +1153,8 @@ export async function createFieldWebGpuView(
           ? (() => {
               const colorSource =
                 prepared.look.colorRange === 'fixed' ? 2 : prepared.look.colorRange === 'threshold' ? 1 : 0;
-              gpu.queue.writeBuffer(scalarPatchUniform, 0, new Uint32Array([colorSource, 0, 0, 0]));
+              const densityFit = prepared.mode === 3 && request.phaseDensityFit === true ? 1 : 0;
+              gpu.queue.writeBuffer(scalarPatchUniform, 0, new Uint32Array([colorSource, densityFit, 0, 0]));
               return gpu.createBindGroup({
                 layout: scalarPatchLayout,
                 entries: [

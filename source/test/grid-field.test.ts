@@ -1,9 +1,11 @@
 import { expect, test } from 'vite-plus/test';
 
 import { createLook } from '../looks';
+import type { EmitterProducer } from '../model/complex-field';
 import {
   fieldOutputUnits,
   validateFieldDocument,
+  type ComplexFieldObject,
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
@@ -13,11 +15,22 @@ import {
 import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { defaultMainWorkspace, defaultViewBinding } from '../model/field-workspace';
-import { defaultGridDefinition, gridLattice, type GridDefinition } from '../model/grid-field';
+import {
+  defaultGridDefinition,
+  gridBandCells,
+  gridEmitterWavelength,
+  gridLattice,
+  gridMediumRoles,
+  gridOutputBlockWords,
+  waveSpeed,
+  type GridDefinition,
+} from '../model/grid-field';
 import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import { prepareFieldWgsl } from '../runtime/field-wgsl';
+import { waveFootprint, waveFootprintGain, waveSlice, waveSolver } from '../runtime/grid-solvers/wave';
+import { gridLockInReference, type GridEmitter } from '../runtime/grid-webgpu';
 import { createSpatialState } from '../runtime/spatial-state';
 
 const references = { painted: '$paint', living: '$live', scalarAggregate: null };
@@ -106,8 +119,8 @@ test('a grid only moves, and its settings stay in the row ranges', () => {
   rejects(wave({}, { motion: { mode: 'drift' } }), /Still motion/);
   rejects(wave({ size: 4096 }), /Grid size/);
   rejects(wave({ timeStep: 1 }), /time step/);
-  rejects(wave({ params: {} }), /params requires exactly dropWidth, bandWidth/);
-  rejects(wave({ params: { dropWidth: 0.01, bandWidth: 0.1 } }), /Band width/);
+  rejects(wave({ params: {} }), /params requires exactly dropWidth, bandWidth, averaging/);
+  rejects(wave({ params: { dropWidth: 0.01, bandWidth: 0.1, averaging: 2 } }), /Band width/);
   rejects(wave({ inputs: { mass: { object: 'wall', mapping: {} } } }), /no 'mass' input/);
   rejects(wave({ inputs: { walls: { object: 'wall', mapping: {} } } }), /mapping requires exactly level/);
   rejects(bound('missing'), /binds no usable object/);
@@ -244,11 +257,79 @@ test('a grid compiles as a grid-sample of the output it is asked for, and only w
     // The walls input masks it per pixel.
     operands: [{ instruction: sampled.instructions.findIndex(({ id }) => id === 'wall') }],
   });
-  expect(() =>
-    createOrderedFieldProgram(source, index, references, 'living', [
-      { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'density' } },
-    ]),
-  ).toThrow(/publishes no density output yet/);
+  // Each output is its own instruction of the object, reading its own plane of the grid's block.
+  const all = createOrderedFieldProgram(source, index, references, 'living', [
+    { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'value' } },
+    { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'density' } },
+    { ...wall, ref: { object: 'pond', kind: 'complex', output: 'amplitude' } },
+  ]);
+  // A projected view (the lock-in phase) reads the native amplitude.
+  const phase = createOrderedFieldProgram(source, index, references, 'living', [
+    { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } } },
+  ]);
+  expect(phase.instructions[phase.roots[0].instruction]).toMatchObject({
+    kind: 'grid-sample',
+    selection: { kind: 'complex', output: 'amplitude' },
+  });
+  expect(all.roots.map((root) => all.instructions[root.instruction])).toMatchObject([
+    { id: 'pond', kind: 'grid-sample', selection: { kind: 'scalar', output: 'value' } },
+    { id: 'pond', kind: 'grid-sample', selection: { kind: 'scalar', output: 'density' } },
+    { id: 'pond', kind: 'grid-sample', selection: { kind: 'complex', output: 'amplitude' } },
+  ]);
+  const nodes = gridLattice(defaultGridDefinition('wave'), { x: 0.5, y: 0.5 }),
+    count = nodes.nx * nodes.ny,
+    prepared = prepareFieldProgram(all, source, createSpatialState(source.root), [], new Map([['pond', 7]]));
+  expect(
+    all.roots.map((root) => {
+      const descriptor = prepared.descriptors.find((item) => item.instruction === root.instruction);
+      return descriptor?.kind === 'grid-sample' && [descriptor.wordOffset, descriptor.components];
+    }),
+  ).toEqual([
+    [7, 1],
+    [7 + count, 1],
+    [7 + 2 * count, 2],
+  ]);
+  expect(gridOutputBlockWords(defaultGridDefinition('wave'), count)).toBe(4 * count);
+});
+
+const antenna: ComplexFieldObject = {
+  ...scalarObjectDefaults('antenna'),
+  kind: 'complex-field',
+  producer: {
+    kind: 'emitter',
+    waveform: { kind: 'chirp', endFrequency: 4, duration: 2 },
+    frequency: 2,
+    amplitude: [1, 0],
+    phaseRate: 0,
+    start: 0,
+    detail: 16,
+  },
+};
+const antennas = group('antennas', [antenna], { kind: 'coherent-amplitude', units: 'dimensionless' });
+
+test('the emitters role binds a coherent group, a dangling lock-in reference stays valid, and the band reaches the longest carrier', () => {
+  const pond = wave({ inputs: { emitters: { object: 'antennas', mapping: {} } }, reference: 'gone' }),
+    source = document(walls, antennas, pond),
+    index = validateFieldDocument(source, references);
+  expect((index.get('pond') as GridFieldObject).grid.reference).toBe('gone');
+  rejects(wave({ inputs: { emitters: { object: 'wall', mapping: {} } } }), /requires a coherent group/);
+  // The emitters role is no medium role: it never becomes a bound entry.
+  expect(createOrderedFieldProgram(source, index, references, 'living', []).bound).toEqual([]);
+  expect(gridMediumRoles('wave').map((role) => role.key)).toEqual(['walls', 'index', 'loss']);
+  // A chirp's longest wavelength is its lower end, c0/2 Hz = 0.125, which outgrows the drops' 8 · 0.01.
+  const open = { ...defaultGridDefinition('wave'), edges: 'open' as const },
+    wavelength = gridEmitterWavelength([antenna.producer as EmitterProducer]);
+  expect(wavelength).toBeCloseTo(0.125, 12);
+  expect(gridBandCells(open, wavelength)).toBe(Math.ceil(1.5 * 0.125 * 512));
+  expect(gridBandCells(open)).toBe(Math.ceil(1.5 * 0.08 * 512));
+  // The reference saves with the grid.
+  const look = createLook('color-field'),
+    workspace = defaultMainWorkspace(
+      references,
+      { painted: look, living: look },
+      defaultViewBinding({ object: 'pond', kind: 'scalar', output: 'value' }),
+    );
+  expect(decodeFieldRecipe(encodeFieldRecipe(source, workspace)).document).toEqual(source);
 });
 
 test('every input role binds only its own branch, refused at edit and load, and no enabled grid output, refused at compile whether or not the grid is shown', () => {
@@ -335,4 +416,60 @@ test("dragging a bound medium changes only the field program's words, so the med
   const [before, after] = [library(0.3), library(0.6)];
   expect(after.bound.get('wall')).toBe(before.bound.get('wall'));
   expect(after.params).not.toEqual(before.params);
+});
+
+test("an emitter's sampled footprint has the gain the grid divides by, wherever it sits in its cell", () => {
+  const definition = defaultGridDefinition('wave'),
+    sigma = waveFootprint,
+    nodes = 12;
+  for (const cells of [6, 8, 16]) {
+    // k in cells per radian; ω = c0·k in world units.
+    const kCell = (2 * Math.PI) / cells,
+      omega = (kCell * definition.size * waveSpeed) / 1,
+      gain = waveFootprintGain(definition, omega);
+    for (const angle of [0, Math.PI / 4]) {
+      for (const offset of [0, 0.25, 0.5, 0.73]) {
+        let re = 0,
+          im = 0,
+          total = 0;
+        for (let j = -nodes; j <= nodes; j++) {
+          for (let i = -nodes; i <= nodes; i++) {
+            const x = i - offset,
+              y = j - 0.4 * offset,
+              g = Math.exp(-(x * x + y * y) / (2 * sigma * sigma)) / (2 * Math.PI * sigma * sigma),
+              phase = kCell * (Math.cos(angle) * x + Math.sin(angle) * y);
+            total += g;
+            re += g * Math.cos(phase);
+            im += g * Math.sin(phase);
+          }
+        }
+        // The sampled alias ripple is about 0.2%; the far field sees the transform's magnitude.
+        expect(Math.abs(total - 1)).toBeLessThan(3e-3);
+        expect(Math.abs(Math.hypot(re, im) / gain - 1)).toBeLessThan(3e-3);
+      }
+    }
+  }
+  // The drive is dt² over the footprint's area in cells and its gain.
+  const omega = 2 * Math.PI * 3;
+  expect(
+    waveSolver.drive(definition, omega) * 2 * Math.PI * sigma ** 2 * waveFootprintGain(definition, omega),
+  ).toBeCloseTo((waveSlice(definition) * definition.size) ** 2, 12);
+});
+
+test('the lock-in reference is the setting while it names a steady emitter, else the strongest steady one', () => {
+  const at = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    steady = antenna.producer as EmitterProducer;
+  const emitter = (id: string, amplitude: number, kind: 'steady' | 'pulse' = 'steady'): GridEmitter => ({
+    id,
+    producer: { ...steady, waveform: { kind }, amplitude: [0, amplitude] },
+    world: at,
+  });
+  const emitters = [emitter('weak', 0.2), emitter('strong', 0.9), emitter('loud-pulse', 5, 'pulse')],
+    definition = defaultGridDefinition('wave');
+  expect(gridLockInReference(definition, emitters)?.id).toBe('strong');
+  expect(gridLockInReference({ ...definition, reference: 'weak' }, emitters)?.id).toBe('weak');
+  // Gone or no longer steady, it falls back to the strongest.
+  expect(gridLockInReference({ ...definition, reference: 'gone' }, emitters)?.id).toBe('strong');
+  expect(gridLockInReference({ ...definition, reference: 'loud-pulse' }, emitters)?.id).toBe('strong');
+  expect(gridLockInReference(definition, [emitter('loud-pulse', 5, 'pulse')])).toBeUndefined();
 });

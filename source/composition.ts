@@ -3,6 +3,8 @@ import {
   createCombiner,
   defaultMotionSettings,
   isSourceEnabled,
+  isMotionCollision,
+  isMotionRelease,
   motionSettingBounds,
   validateLeafSource,
 } from './field.ts';
@@ -160,7 +162,8 @@ export const compositionMotionModes: readonly string[] = [
   'orbit',
   'cursor',
   'still',
-  'collapse',
+  'gravity',
+  'coulomb',
   'vortex',
   'flow',
   'wander',
@@ -182,6 +185,12 @@ export function validateCompositionMotion(binding: CompositionMotion | undefined
       ) {
         throw new Error(`Motion setting '${key}' must be finite in [${min}, ${max}]`);
       }
+    }
+    if (!isMotionCollision(binding.settings.collision)) {
+      throw new Error('Motion setting collision must be off, bounce or merge');
+    }
+    if (!isMotionRelease(binding.settings.release)) {
+      throw new Error('Motion setting release must be stop, throw or slingshot');
     }
   }
 }

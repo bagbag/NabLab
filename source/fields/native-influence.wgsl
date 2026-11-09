@@ -222,6 +222,19 @@ fn ni_wire(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
 fn ni_dipole(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
   return 2.0*sqrt(0.12)*p.y/(dot(p,p)+0.12);
 }
+// Mass well: Newtonian potential times G = 0.02, Gadget-2 cubic spline softening with support = softness, exactly
+// -0.02/r beyond it. Keep in step with field.ts (gravityConstant, splineForceKernel).
+fn ni_well(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
+  let u = length(p)/softness;
+  let u2 = u*u;
+  var w = -1.0/max(u,1.0);
+  if (u < 0.5) {
+    w = (16.0/3.0)*u2-(48.0/5.0)*u2*u2+(32.0/5.0)*u2*u2*u-14.0/5.0;
+  } else if (u < 1.0) {
+    w = 1.0/(15.0*u)+(32.0/3.0)*u2-16.0*u2*u+(48.0/5.0)*u2*u2-(32.0/15.0)*u2*u2*u-16.0/5.0;
+  }
+  return 0.02*w/softness;
+}
 fn ni_noiseBlob(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
   let envelope = exp(-dot(p,p));
   if (envelope == 0.0) { return 0.0; }

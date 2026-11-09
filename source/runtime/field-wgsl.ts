@@ -14,6 +14,8 @@ import {
   type NativeInfluenceId,
 } from '../fields/native-influence';
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
+import { blendProfiles } from '../fields/shape-field';
+import shapeFieldWgsl from '../fields/shape-field.wgsl?raw';
 import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
 import { complexComputeWgsl } from './complex-compute';
@@ -169,6 +171,15 @@ function packInstruction(
       affine(words, descriptor.frame, true, true);
       break;
     }
+    case 'shape':
+      if (descriptor.kind !== 'shape') {
+        throw Error('Shape payload kind mismatch');
+      }
+      for (const value of [descriptor.gain, descriptor.offset, descriptor.aspect, descriptor.frame.size]) {
+        words.float(value);
+      }
+      affine(words, descriptor.frame, true, true);
+      break;
     case 'resident-input':
       if (descriptor.kind !== instruction.inputKind) {
         throw Error('Resident input payload kind mismatch');
@@ -256,11 +267,17 @@ function packInstruction(
       break;
     }
     case 'scalar-reducer':
-      if (descriptor.kind !== 'scalar-reducer') {
+      if (
+        descriptor.kind !== 'scalar-reducer' ||
+        (instruction.profile !== undefined) !== (descriptor.blendWidth !== undefined)
+      ) {
         throw Error('Scalar reducer payload kind mismatch');
       }
       words.float(descriptor.gain);
       words.float(descriptor.offset);
+      if (descriptor.blendWidth !== undefined) {
+        words.float(descriptor.blendWidth);
+      }
       break;
     case 'grid-sample': {
       const [nx, ny] = descriptor.kind === 'grid-sample' ? descriptor.nodes : [0, 0];
@@ -275,6 +292,7 @@ function packInstruction(
         words.float(value);
       }
       words.float(descriptor.maskLevel);
+      words.uint(descriptor.components);
       break;
     }
     case 'coherent-amplitude-reducer':
@@ -326,7 +344,25 @@ function reduction(
     return lines;
   }
   const method = instruction.method;
-  if (method === 'subtract' && names.length) {
+  const profile = instruction.profile;
+  if (profile !== undefined) {
+    // Shape methods fold left in child order through the shared kernel, as createCombiner does.
+    const join = (kernel: 'sf_smin' | 'sf_smax', a: string, b: string, negateB = false) =>
+      `FpValue(vec2<f32>(${kernel}(${a}.components.x,${negateB ? '-' : ''}${b}.components.x,fp_f(${base + 2}u),${blendProfiles.indexOf(profile)}u),0.0),${a}.valid&${b}.valid,max(${a}.margin,${b}.margin))`;
+    // Empty: the parent dropped it, so only a view of the group itself reads this.
+    lines.push(`var ${name}=${names.length ? names[0] : 'fp_unavailable()'};`);
+    if (method === 'cut' && names.length > 1) {
+      lines.push(`var rest${index}=${names[1]};`);
+      for (const operand of names.slice(2)) {
+        lines.push(`rest${index}=${join('sf_smax', `rest${index}`, operand)};`);
+      }
+      lines.push(`${name}=${join('sf_smin', name, `rest${index}`, true)};`);
+    } else if (method !== 'cut') {
+      for (const operand of names.slice(1)) {
+        lines.push(`${name}=${join(method === 'union' ? 'sf_smax' : 'sf_smin', name, operand)};`);
+      }
+    }
+  } else if (method === 'subtract' && names.length) {
     lines.push(`var rest${index}=fp_scalar(0.0);`);
     for (const operand of names.slice(1)) {
       lines.push(`rest${index}=fp_add(rest${index},${operand});`);
@@ -426,7 +462,10 @@ function emitInstructions(
       name = `v${i}`;
     switch (instruction.kind) {
       case 'typed-zero':
-        lines.push(`let ${name}=fp_pair(vec2<f32>(0.0));`);
+        // A disabled shape has no outline, so a view of it reads no valid samples rather than depth 0 everywhere.
+        lines.push(
+          `let ${name}=${instruction.output.units === 'world' ? 'fp_unavailable()' : 'fp_pair(vec2<f32>(0.0))'};`,
+        );
         break;
       case 'native-scalar': {
         const clock = nativeWrappedClockInfluenceIds.some((id) => id === instruction.formula) ? b + 4 : b + 3;
@@ -440,6 +479,23 @@ function emitInstructions(
           `let p${i}=fp_affine(world,${b + 5}u);`,
           `var ${name}=p${i};`,
           `if(p${i}.valid!=0u) { ${name}=fp_modify(fp_scalar(ni_${instruction.formula}(p${i}.components,fp_f(${clock}u),fp_f(${b + 2}u))),fp_f(${b}u),fp_f(${b + 1}u));${fade} }`,
+        );
+        break;
+      }
+      case 'shape': {
+        const p = `p${i}.components`,
+          half = `vec2<f32>(fp_f(${b + 2}u),1.0)`,
+          local =
+            instruction.shape === 'circle'
+              ? `sf_circle(${p})`
+              : instruction.shape === 'box'
+                ? `sf_box(${p},${half})`
+                : `sf_capsule(${p},${half})`;
+        // Local distance times the frame size: exact under move, rotate and uniform scale.
+        lines.push(
+          `let p${i}=fp_affine(world,${b + 4}u);`,
+          `var ${name}=p${i};`,
+          `if(p${i}.valid!=0u) { ${name}=fp_modify(fp_scalar(fp_f(${b + 3}u)*${local}),fp_f(${b}u),fp_f(${b + 1}u)); }`,
         );
         break;
       }
@@ -544,12 +600,14 @@ fn fp_complex(world:vec2<f32>,base:u32)->FpValue {
 
 // Declared only where a program samples a grid, so readers without the `gridOutputs` binding still compile.
 const gridSampleWgsl = /* wgsl */ `
-fn fp_grid_at(base:u32,p:vec2<i32>)->f32 {
+// One or two interleaved components per node (word 11).
+fn fp_grid_at(base:u32,p:vec2<i32>)->vec2<f32> {
   let n=vec2<i32>(i32(fp_u(base+1u)),i32(fp_u(base+2u)));
   var q=(p%n+n)%n;
   // Reflect mirrors about the face half a cell past the end nodes, as the solver's edges do (grid-common.wgsl).
   if(fp_u(base+3u)==0u) { q=select(select(p,2*n-1-p,p>=n),-1-p,p<vec2<i32>(0)); }
-  return bitcast<f32>(gridOutputs.data[fp_u(base)+u32(q.y*n.x+q.x)]);
+  let c=fp_u(base+11u); let a=fp_u(base)+c*u32(q.y*n.x+q.x);
+  return vec2<f32>(bitcast<f32>(gridOutputs.data[a]),select(0.0,bitcast<f32>(gridOutputs.data[a+1u]),c==2u));
 }
 // Catmull-Rom weights of the taps at -1, 0, 1 and 2 cells, for a position t past the second.
 fn fp_cubic(t:f32)->vec4<f32> {
@@ -589,15 +647,15 @@ fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
   if(any(cell<vec2<f32>(-0.5))||any(cell>n-vec2<f32>(0.5))) { return fp_unavailable(); }
   let corner=floor(cell); let i=vec2<i32>(corner);
   let wx=fp_cubic(cell.x-corner.x); let wy=fp_cubic(cell.y-corner.y);
-  var value=0.0;
+  var value=vec2<f32>(0.0);
   for(var y=0;y<4;y++) {
-    var row=0.0;
+    var row=vec2<f32>(0.0);
     for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,i+vec2<i32>(x-1,y-1)); }
     value+=wy[y]*row;
   }
   // Past the runaway bound |x| >= 2^64 (grid-common.wgsl) a grid has no value: it halts once the status read lands.
-  if((bitcast<u32>(value)&0x7f800000u)>=(191u<<23u)) { return fp_unavailable(); }
-  return fp_scalar(value);
+  if(any((bitcast<vec2<u32>>(value)&vec2<u32>(0x7f800000u))>=vec2<u32>(191u<<23u))) { return fp_unavailable(); }
+  return fp_pair(value);
 }
 `;
 const samplesGrids = (instructions: readonly FieldProgramInstruction[], needed: ReadonlySet<number>) =>
@@ -695,7 +753,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
     if (descriptor.kind === 'grid-sample') {
       gridBytes = Math.max(
         gridBytes,
-        (descriptor.wordOffset + descriptor.nodes[0] * descriptor.nodes[1]) * 4,
+        (descriptor.wordOffset + descriptor.components * descriptor.nodes[0] * descriptor.nodes[1]) * 4,
       );
     } else if (descriptor.kind === 'complex-emitter' && descriptor.lattice) {
       const { wordOffset, nx, ny } = descriptor.lattice;
@@ -773,7 +831,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
       return;
     }`);
   });
-  const code = `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${fieldProgramSampleWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n${samplesGrids(program.instructions, allNeeded) ? gridSampleWgsl : ''}\n@group(0) @binding(0) var<storage,read> fieldParams: FpWords;
+  const code = `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${fieldProgramSampleWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n${samplesGrids(program.instructions, allNeeded) ? gridSampleWgsl : ''}\n@group(0) @binding(0) var<storage,read> fieldParams: FpWords;
 @group(0) @binding(1) var<storage,read> fieldInputs: FpWords;
 @group(0) @binding(2) var<storage,read_write> fieldOutputs: array<FieldProgramSample>;
 @group(0) @binding(3) var<storage,read> gridOutputs: FpWords;\n${functions.join('\n')}
@@ -801,7 +859,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
       );
       return [
         entry.object,
-        `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
+        `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
 fn fp_bound(world:vec2<f32>)->FpValue {\n${lines.join('\n')}\nreturn v${entry.instruction};\n}`,
       ] as const;
     }),
@@ -920,7 +978,7 @@ function prepareContributions(
     terms: string[] = [];
   let method: CombineMethod | null = null,
     additive = true;
-  if (root.kind === 'native-scalar' || root.kind === 'resident-input') {
+  if (root.kind === 'native-scalar' || root.kind === 'shape' || root.kind === 'resident-input') {
     objects.push(root.id);
     terms.push(`v${rootInstruction}`);
   } else if (root.kind === 'scalar-reducer') {
@@ -1100,7 +1158,7 @@ ${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inp
       `    swirl+=vec2<f32>(-d.y,d.x)/(length(d)+0.015)*fp_f(${b}u)*exp(-dot(p,p))*1.4; } }`,
     ];
   });
-  const code = `${nativeInfluenceWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
+  const code = `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
 ${samplesGrids(program.instructions, needed) ? gridSampleWgsl : ''}
 struct FpDisplayLeaf { value:FpValue, nativePosition:vec2<f32>, nativePositionValid:u32, }
 struct FpDisplayResult { value:FpValue, leaves:array<FpDisplayLeaf,${Math.max(1, leaves.length)}>, }

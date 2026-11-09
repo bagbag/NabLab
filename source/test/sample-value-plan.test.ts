@@ -73,6 +73,18 @@ test('density uses the actual formatted sign/width and the legacy 40px spacing f
   expect(planSampleValues(request({ numericBounds: { min: 0, max: 0 } }))!.points).toHaveLength(289);
 });
 
+test('world-unit bounds measure with three decimals', () => {
+  const measureText = vi.fn((text: string) => text.length * 6);
+  planSampleValues(
+    request({
+      descriptor: { ...descriptor, units: 'world' },
+      numericBounds: { min: -1234.5, max: 1234.5 },
+      measureText,
+    }),
+  );
+  expect(measureText).toHaveBeenLastCalledWith('888888888');
+});
+
 test('zoom and pan select visible integer samples through the shared camera transform', () => {
   const base = request();
   const view = createViewTransform({ x: 0.625, y: 0.375, zoom: 2 }, base.view.raster);

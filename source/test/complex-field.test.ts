@@ -6,12 +6,16 @@ import {
   identityOrbitalOrientation,
   normalizeOrbitalProducer,
   orbitalNormalizationStatus,
+  outputSliceCaption,
   projectComplexObservation,
+  sliceCaption,
   validateOrbitalQuantumNumbers,
   validateComplexProducer,
   xyOrbitalSlice,
   type ComplexProducer,
   type OrbitalProducer,
+  type OrbitalSlice,
+  type Vec3,
 } from '../model/complex-field';
 
 const orbital = (
@@ -167,4 +171,49 @@ test('complex projections retain numeric meaning and mark zero-amplitude phase i
   expect(() =>
     projectComplexObservation([1, 0], { kind: 'signed-amplitude', referencePhase: Infinity }),
   ).toThrow(/finite/);
+});
+
+test('reference phase pi negates the signed amplitude at a point', () => {
+  const psi = [0.3, -0.7] as const,
+    at = (referencePhase: number) =>
+      projectComplexObservation(psi, { kind: 'signed-amplitude', referencePhase }).value;
+  expect(at(0)).toBeCloseTo(0.3, 12);
+  expect(at(Math.PI)).toBeCloseTo(-at(0), 12);
+  expect(at(Math.PI / 2)).toBeCloseTo(-0.7, 12);
+});
+
+test('the slice caption names an aligned plane and its depth, else oblique, and mixed slices differ', () => {
+  const slice = (right: Vec3, up: Vec3, originBohr: Vec3 = [0, 0, 0]): OrbitalSlice => ({
+    ...xyOrbitalSlice,
+    right,
+    up,
+    originBohr,
+  });
+  expect(sliceCaption([xyOrbitalSlice])).toBe('xy slice, z = 0 a0');
+  expect(sliceCaption([slice([1, 0, 0], [0, 0, 1], [2, 1.5, 9])])).toBe('xz slice, y = 1.5 a0');
+  // Swapped or negated axes cut the same plane.
+  expect(sliceCaption([slice([0, -1, 0], [1, 0, 0], [0, 0, -2])])).toBe('xy slice, z = -2 a0');
+  const tilted = slice([1, 0, 0], [0, Math.SQRT1_2, Math.SQRT1_2]);
+  expect(sliceCaption([tilted])).toBe('oblique slice');
+  expect(sliceCaption([xyOrbitalSlice, slice([0, 1, 0], [-1, 0, 0])])).toBe('xy slice, z = 0 a0');
+  expect(sliceCaption([xyOrbitalSlice, slice([1, 0, 0], [0, 1, 0], [0, 0, 1])])).toBe('slices differ');
+  expect(sliceCaption([xyOrbitalSlice, tilted])).toBe('slices differ');
+  expect(sliceCaption([])).toBeUndefined();
+});
+
+test("an output's slice caption reads the orbitals under the object it references", () => {
+  const leaf = (id: string, producer: ComplexProducer) => ({ id, kind: 'complex-field', producer }) as const;
+  const root = {
+    id: 'root',
+    kind: 'group',
+    children: [
+      leaf('a', orbital()),
+      leaf('wave', wave),
+      { id: 'g', kind: 'group', children: [leaf('b', orbital())] },
+    ],
+  } as unknown as Parameters<typeof outputSliceCaption>[0];
+  expect(outputSliceCaption(root, 'g')).toBe('xy slice, z = 0 a0');
+  expect(outputSliceCaption(root, 'root')).toBe('xy slice, z = 0 a0');
+  expect(outputSliceCaption(root, 'wave')).toBeUndefined();
+  expect(outputSliceCaption(root, 'missing')).toBeUndefined();
 });

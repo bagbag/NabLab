@@ -1,0 +1,765 @@
+import { expect, test } from 'vite-plus/test';
+
+import {
+  advancePairBodies,
+  clumpDamping,
+  defaultMotionSettings,
+  gravityConstant,
+  pairSlicesPerSecond,
+  sampleLivingField,
+  sourceFormulas,
+  splineForceKernel,
+  type MotionSettings,
+  type PairBody,
+  type PairLaw,
+} from '../field';
+import { createLook } from '../looks';
+import {
+  validateFieldDocument,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+  type ScalarFieldObject,
+} from '../model/field-document';
+import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
+import { createShapeUnionScene } from '../model/field-scenes';
+import { defaultMainWorkspace } from '../model/field-workspace';
+import { squareLattice } from '../model/lattice';
+import { scalarObjectDefaults } from '../model/scalar-document';
+import { convertSceneDefinition } from '../model/scene-document';
+import {
+  createOrderedFieldProgram,
+  prepareFieldProgram,
+  prepareFieldScalarDiagnostics,
+  prepareFieldWavePhaseDiagnostics,
+} from '../runtime/field-plan';
+import {
+  advanceSpatialState,
+  createSpatialState,
+  enabledSourcePositions,
+  removedObjects,
+  spatialStrength,
+  spatialWorldFrames,
+  type MotionGroup,
+  type SpatialRuntimeState,
+} from '../runtime/spatial-state';
+import { createScene } from '../scenes';
+import { createGaussianDocument, encodeScalarRecipe } from './fixtures/scalar-recipe';
+
+const slice = 1 / pairSlicesPerSecond;
+const settings = (overrides: Partial<MotionSettings> = {}): MotionSettings => ({
+  ...defaultMotionSettings,
+  ...overrides,
+});
+const body = (
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  strength: number,
+  core: number,
+  law?: PairLaw,
+  overrides: Partial<MotionSettings> = {},
+): PairBody => ({
+  x,
+  y,
+  vx,
+  vy,
+  strength,
+  core,
+  ...(law ? { mover: { law, settings: settings(overrides) } } : {}),
+});
+const momentum = (bodies: readonly PairBody[]) =>
+  bodies
+    .filter((item) => !item.removed)
+    .reduce(
+      (sum, item) => ({
+        x: sum.x + Math.abs(item.strength) * item.vx,
+        y: sum.y + Math.abs(item.strength) * item.vy,
+      }),
+      { x: 0, y: 0 },
+    );
+
+test('a Kepler ellipse keeps its orientation and shape outside the core', () => {
+  // A light mover about a fixed unit mass, starting at aphelion on +x with 0.75 of the circular speed.
+  const sun = body(0.5, 0.5, 0, 0, 1, 0.018),
+    planet = body(0.7, 0.5, 0, 0.75 * Math.sqrt(gravityConstant / 0.2), 0, 0, 'gravity');
+  // The eccentricity (Runge-Lenz) vector points at perihelion; any softening tail inside the orbit turns it.
+  const eccentricity = () => {
+    const x = planet.x - 0.5,
+      y = planet.y - 0.5,
+      r = Math.hypot(x, y),
+      l = x * planet.vy - y * planet.vx;
+    const ex = (planet.vy * l) / gravityConstant - x / r,
+      ey = (-planet.vx * l) / gravityConstant - y / r;
+    return { angle: (Math.atan2(ey, ex) * 180) / Math.PI, size: Math.hypot(ex, ey) };
+  };
+  const start = eccentricity(),
+    aphelia: { angle: number; size: number }[] = [];
+  let previous = 0.2,
+    rising = false,
+    closest = Infinity;
+  for (let step = 0; step < 1e5 && aphelia.length < 10; step++) {
+    advancePairBodies([sun, planet], 1, slice, gravityConstant);
+    const r = Math.hypot(planet.x - 0.5, planet.y - 0.5);
+    closest = Math.min(closest, r);
+    if (r > previous) {
+      rising = true;
+    } else if (rising && r < previous) {
+      aphelia.push(eccentricity());
+      rising = false;
+    }
+    previous = r;
+  }
+  expect(closest).toBeGreaterThan(0.018 * 3);
+  expect(aphelia).toHaveLength(10);
+  // Leapfrog's own error turns it about 0.02° an orbit; Plummer softening of the same core turns it 12°.
+  expect(Math.abs(Math.abs(aphelia[9].angle) - Math.abs(start.angle)) / 10).toBeLessThan(0.05);
+  for (const orbit of aphelia) {
+    expect(orbit.size).toBeCloseTo(start.size, 3);
+  }
+});
+
+test('energy of an eccentric binary stays bounded over many orbits', () => {
+  const a = body(0.35, 0.5, 0, -0.25 / 3, 1, 0.01, 'gravity'),
+    b = body(0.65, 0.5, 0, 0.5 / 3, 0.5, 0.01, 'gravity');
+  const energy = () => {
+    const r = Math.hypot(b.x - a.x, b.y - a.y);
+    return (
+      0.5 *
+        (Math.abs(a.strength) * (a.vx ** 2 + a.vy ** 2) + Math.abs(b.strength) * (b.vx ** 2 + b.vy ** 2)) -
+      (gravityConstant * Math.abs(a.strength * b.strength)) / r
+    );
+  };
+  const start = energy();
+  expect(start).toBeLessThan(0);
+  // About 60 orbits of 3.7 s; leapfrog's error swings within each orbit but does not grow (RK4's would).
+  const errors: number[] = [];
+  let closest = Infinity;
+  for (let step = 0; step < 220 * pairSlicesPerSecond; step++) {
+    advancePairBodies([a, b], 1, slice, gravityConstant);
+    errors.push(Math.abs(energy() / start - 1));
+    closest = Math.min(closest, Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  expect(closest).toBeGreaterThan(0.05);
+  const window = 20 * pairSlicesPerSecond,
+    early = Math.max(...errors.slice(0, window)),
+    late = Math.max(...errors.slice(-window));
+  expect(early).toBeLessThan(1e-3);
+  expect(late).toBeLessThan(early * 1.1);
+  const p = momentum([a, b]);
+  expect(Math.hypot(p.x, p.y)).toBeLessThan(1e-12);
+});
+
+test('Coulomb pushes like charges apart and pulls opposite charges together, by the same constant', () => {
+  const like = [body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb'), body(0.6, 0.5, 0, 0, 2, 0.01, 'coulomb')];
+  advancePairBodies(like, 1, slice, gravityConstant);
+  const like0 = like[0].vx;
+  // One slice from rest: v ≈ a·slice with a = G·q_other/r² away from the other charge.
+  expect(like[0].vx / ((-gravityConstant * 2) / 0.04 / pairSlicesPerSecond)).toBeCloseTo(1, 3);
+  advancePairBodies(like, pairSlicesPerSecond, slice, gravityConstant);
+  expect(like[1].x - like[0].x).toBeGreaterThan(0.25);
+  expect(Math.abs(momentum(like).x)).toBeLessThan(1e-12);
+  const opposite = [body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb'), body(0.6, 0.5, 0, 0, -1, 0.01, 'coulomb')];
+  advancePairBodies(opposite, pairSlicesPerSecond / 2, slice, gravityConstant);
+  expect(opposite[1].x - opposite[0].x).toBeLessThan(0.15);
+  // Coulomb Strength scales the push; its default 1 is the drawn well's slope above (fx-8wnfv).
+  const push = (coulombStrength: number) => {
+    const pair = [
+      body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb', { coulombStrength }),
+      body(0.6, 0.5, 0, 0, 2, 0.01, 'coulomb', { coulombStrength }),
+    ];
+    advancePairBodies(pair, 1, slice, gravityConstant);
+    return pair[0].vx;
+  };
+  expect(push(1)).toBe(like0);
+  // One leapfrog step: the second half kick sees the moved pair, hence not exact.
+  expect(push(2.5) / push(1)).toBeCloseTo(2.5, 3);
+  expect(push(0)).toBe(0);
+});
+
+test('a merge keeps momentum at the centre of mass, adds strength by sign, and a zero result vanishes', () => {
+  const collide = (sa: number, sb: number) => {
+    const a = body(0.45, 0.5, 0.1, 0, sa, 0.03, 'gravity', { collision: 'merge' }),
+      b = body(0.5, 0.5, -0.3, 0.05, sb, 0.03, 'gravity', { collision: 'merge' });
+    const before = momentum([a, b]),
+      ma = Math.abs(sa),
+      mb = Math.abs(sb),
+      centre = { x: (ma * a.x + mb * b.x) / (ma + mb), vx: (ma * 0.1 + mb * -0.3) / (ma + mb) };
+    advancePairBodies([a, b], 1, slice, 0);
+    return { a, b, before, centre: { ...centre, x: centre.x + centre.vx * slice } };
+  };
+  const same = collide(2, 1);
+  expect(same.b.removed).toBe(true);
+  expect(same.a.removed).toBeFalsy();
+  expect(same.a.strength).toBe(3);
+  expect(momentum([same.a, same.b]).x).toBeCloseTo(same.before.x, 12);
+  expect(momentum([same.a, same.b]).y).toBeCloseTo(same.before.y, 12);
+  expect(same.a.x).toBeCloseTo(same.centre.x, 12);
+  // Opposite signs: strength by sign, the survivor at the pair's centre-of-mass velocity (fx-79zny).
+  const mixed = collide(-1, 2);
+  expect(mixed.a.removed).toBe(true);
+  expect(mixed.b.strength).toBe(1);
+  expect(mixed.b.vx).toBeCloseTo(mixed.centre.vx, 12);
+  const cancel = collide(1, -1);
+  expect(cancel.a.removed && cancel.b.removed).toBe(true);
+  // Disagreeing collision settings pass through.
+  const pass = [
+    body(0.45, 0.5, 0, 0, 1, 0.03, 'gravity', { collision: 'merge' }),
+    body(0.5, 0.5, 0, 0, 1, 0.03, 'gravity', { collision: 'bounce' }),
+  ];
+  advancePairBodies(pass, 1, slice, 0);
+  expect(pass.some((item) => item.removed)).toBe(false);
+});
+
+test('a bounce keeps momentum, returns the restitution share of the approach speed and separates the cores', () => {
+  const a = body(0.45, 0.5, 0.2, 0, 2, 0.03, 'gravity', { collision: 'bounce', restitution: 0.5 }),
+    b = body(0.5, 0.5, -0.1, 0, 1, 0.03, 'gravity', { collision: 'bounce', restitution: 0.5 });
+  const before = momentum([a, b]),
+    approach = b.vx - a.vx;
+  advancePairBodies([a, b], 1, slice, 0);
+  expect(a.removed || b.removed).toBeFalsy();
+  expect(momentum([a, b]).x).toBeCloseTo(before.x, 12);
+  expect(momentum([a, b]).y).toBeCloseTo(before.y, 12);
+  expect(b.vx - a.vx).toBeCloseTo(-0.5 * approach, 12);
+  expect(a.vy).toBe(0);
+  expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(0.06, 12);
+});
+
+const leaf = (id: string, overrides: Partial<ScalarFieldObject> = {}): ScalarFieldObject => ({
+  ...scalarObjectDefaults(id),
+  kind: 'field',
+  gain: 1,
+  offset: 0,
+  producer: { kind: 'influence', formula: 'well', code: '', softness: 0.12 },
+  ...overrides,
+});
+const node = (id: string, children: readonly FieldObjectDefinition[], overrides: object = {}) =>
+  ({
+    ...scalarObjectDefaults(id),
+    kind: 'group',
+    motion: { mode: 'still' },
+    memberMotion: { mode: 'still' },
+    aggregate: null,
+    children,
+    ...overrides,
+  }) as FieldGroupDefinition;
+
+test('masses step together in fixed slices, so any frame pace gives one trajectory with momentum kept', () => {
+  const root = node('root', [
+    leaf('a', { frame: { x: 0.4, y: 0.5, size: 0.1, rotation: 0 }, initialVelocity: { x: 0, y: -0.05 } }),
+    leaf('b', {
+      gain: 0.5,
+      frame: { x: 0.6, y: 0.5, size: 0.1, rotation: 0 },
+      initialVelocity: { x: 0, y: 0.1 },
+    }),
+  ]) as MotionGroup;
+  const gravity = { ...root, memberMotion: { mode: 'gravity', settings: settings() } } as MotionGroup;
+  const play = (paces: readonly number[]) => {
+    let state = createSpatialState(gravity);
+    for (let frame = 0; frame < 600; frame++) {
+      state = advanceSpatialState(gravity, state, paces[frame % paces.length]);
+    }
+    return state;
+  };
+  const even = play([1 / 60]),
+    uneven = play([1 / 144, 1 / 30, 1 / 75, 0.05]);
+  const p = (state: SpatialRuntimeState) => ({
+    x: state.poses.a.velocity.x + 0.5 * state.poses.b.velocity.x,
+    y: state.poses.a.velocity.y + 0.5 * state.poses.b.velocity.y,
+  });
+  expect(Math.hypot(p(even).x, p(even).y)).toBeLessThan(1e-12);
+  expect(Math.hypot(p(uneven).x, p(uneven).y)).toBeLessThan(1e-12);
+  // Both run their whole slices up to their own end times: compare at a shared slice boundary.
+  const aligned = (paces: readonly number[], seconds: number) => {
+    let state = createSpatialState(gravity);
+    for (let frame = 0; state.time < seconds - 1e-9; frame++) {
+      state = advanceSpatialState(
+        gravity,
+        state,
+        Math.min(paces[frame % paces.length], seconds - state.time),
+      );
+    }
+    return state;
+  };
+  const left = aligned([1 / 60], 4),
+    right = aligned([1 / 144, 1 / 30, 1 / 75, 0.05], 4);
+  expect(Math.abs(left.poses.a.frame.x - right.poses.a.frame.x)).toBeLessThan(1e-9);
+  expect(Math.abs(left.poses.b.frame.y - right.poses.b.frame.y)).toBeLessThan(1e-9);
+});
+
+test('a circular orbit inside a scaled group keeps its period in world units', () => {
+  // World radius 0.2 inside a half-size group: local radius 0.4, local speed twice the world speed.
+  const speed = Math.sqrt(gravityConstant / 0.2),
+    period = (2 * Math.PI * 0.2) / speed;
+  const group = node(
+    'g',
+    [
+      leaf('sun', { motion: { mode: 'still' }, frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 } }),
+      leaf('planet', {
+        gain: 0,
+        frame: { x: 0.9, y: 0.5, size: 0.02, rotation: 0 },
+        initialVelocity: { x: 0, y: speed / 0.5 },
+      }),
+    ],
+    {
+      frame: { x: 0.5, y: 0.5, size: 0.5, rotation: 0 },
+      memberMotion: { mode: 'gravity', settings: settings() },
+    },
+  );
+  const root = node('root', [group]) as MotionGroup;
+  let state = createSpatialState(root);
+  while (state.time < period / 4 - 1e-9) {
+    state = advanceSpatialState(root, state, Math.min(1 / 60, period / 4 - state.time));
+  }
+  const planet = state.poses.planet.frame;
+  expect(Math.atan2(planet.y - 0.5, planet.x - 0.5)).toBeCloseTo(Math.PI / 2, 2);
+  expect(Math.hypot(planet.x - 0.5, planet.y - 0.5)).toBeCloseTo(0.4, 3);
+});
+
+test('a merge is running state: the drawn strength follows it, a removed source is gone, Reset restores', () => {
+  const root = node('root', [
+    leaf('a', {
+      gain: 2,
+      frame: { x: 0.45, y: 0.5, size: 0.2, rotation: 0 },
+      initialVelocity: { x: 0.2, y: 0 },
+    }),
+    leaf('b', { gain: -0.5, frame: { x: 0.55, y: 0.5, size: 0.2, rotation: 0 } }),
+  ]);
+  const merging = {
+    ...root,
+    memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
+  } as MotionGroup;
+  let state = createSpatialState(merging);
+  for (let frame = 0; frame < 30 && !state.poses.b.removed; frame++) {
+    state = advanceSpatialState(merging, state, 1 / 60);
+  }
+  expect(state.poses.b.removed).toBe(true);
+  expect(state.poses.a.absorbedStrength).toBe(-0.5);
+  expect(spatialStrength(state, 'a', 2)).toBe(1.5);
+  // An authored Strength edit still lands on top of the merge.
+  expect(spatialStrength(state, 'a', 3)).toBe(2.5);
+  expect(removedObjects(state)).toEqual(new Set(['b']));
+  expect(enabledSourcePositions(merging, state, 'root')).toHaveLength(1);
+  const next = advanceSpatialState(merging, state, 1);
+  expect(next.poses.b).toBe(state.poses.b);
+  expect(createSpatialState(merging).poses.b.removed).toBeUndefined();
+  expect(createSpatialState(merging).poses.a.absorbedStrength).toBeUndefined();
+});
+
+test('the mass well draws -G·m/d in world units outside its core, and its slope is the masses’ pull', () => {
+  const well = leaf('well', { gain: 1.5, offset: 0.25, frame: { x: 0.5, y: 0.5, size: 0.2, rotation: 0 } });
+  const scalar = node('$scalar', [well], {
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+  });
+  const paint = leaf('$painted', {
+    motion: { mode: 'still' },
+    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
+  });
+  const document: FieldDocument = {
+    format: 'field-explorer',
+    version: 2,
+    root: node('$document', [paint, node('$living', [scalar])]),
+  };
+  const refs = { painted: '$painted', living: '$living', scalarAggregate: '$scalar' };
+  const program = createOrderedFieldProgram(document, validateFieldDocument(document, refs), refs, 'living', [
+    { ref: { object: '$scalar', kind: 'scalar', output: 'value' }, lattice: squareLattice(8) },
+  ]);
+  const descriptor = (state: SpatialRuntimeState) =>
+    prepareFieldProgram(program, document, state, []).descriptors.find((item) => item.id === 'well') as {
+      gain: number;
+      offset: number;
+    };
+  const descriptorGain = (state: SpatialRuntimeState) => descriptor(state).gain;
+  const initial = createSpatialState(document.root as MotionGroup),
+    { gain, offset } = descriptor(initial),
+    formula = sourceFormulas.find((item) => item.id === 'well')!.evaluate;
+  // World value at distance d along +x, as the GPU draws it: gain·(raw + offset), raw in source-size units.
+  // The authored offset still shifts by strength × offset.
+  const value = (d: number) => gain * (formula(d / 0.2, 0, 0, 0.12) + offset) - 1.5 * 0.25;
+  const core = 0.12 * 0.2;
+  for (const d of [core * 1.5, 0.1, 0.4]) {
+    expect(value(d)).toBeCloseTo((-gravityConstant * 1.5) / d, 10);
+  }
+  // Ribbons fall down the slope: -dφ/dd must equal the pull Gravity gives a test mass, inside the core too.
+  for (const d of [core * 0.3, core * 0.7, core * 1.2, 0.2]) {
+    const h = 1e-6,
+      slope = (value(d + h) - value(d - h)) / (2 * h);
+    expect(slope).toBeCloseTo(gravityConstant * 1.5 * splineForceKernel(d, core) * d, 5);
+  }
+  expect(Number.isFinite(value(0))).toBe(true);
+  const merged: SpatialRuntimeState = {
+    ...initial,
+    poses: { ...initial.poses, well: { ...initial.poses.well, absorbedStrength: 0.5 } },
+  };
+  expect(descriptorGain(merged)).toBeCloseTo((gain * 2) / 1.5, 12);
+});
+
+test('saved Collapse opens as clumping Gravity, its blobs at the clump softness, and settings saved before take defaults', () => {
+  const scene = createScene('holes'),
+    living = convertSceneDefinition(scene).root;
+  const document: FieldDocument = {
+    format: 'field-explorer',
+    version: 2,
+    root: node('$doc', [
+      leaf('$paint', {
+        motion: { mode: 'still' },
+        producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
+      }),
+      node('$live', [living]),
+    ]),
+  };
+  const look = createLook('recommended', scene);
+  const workspace = defaultMainWorkspace(
+    { painted: '$paint', living: '$live', scalarAggregate: living.id },
+    { painted: look, living: look },
+  );
+  const saved = JSON.parse(encodeFieldRecipe(document, workspace));
+  const visit = (item: Record<string, any>): void => {
+    for (const key of ['motion', 'memberMotion']) {
+      if (item[key]?.mode === 'gravity') {
+        item[key].mode = 'collapse';
+      }
+      if (item[key]?.settings) {
+        delete item[key].settings.damping;
+        delete item[key].settings.coulombStrength;
+        delete item[key].settings.restitution;
+        delete item[key].settings.collision;
+      }
+    }
+    // Files from before fx-r9c held every blob at the default softness.
+    if (item.producer?.kind === 'influence') {
+      item.producer.softness = 0.12;
+    }
+    (item.children ?? []).forEach(visit);
+  };
+  visit(saved.scene.root);
+  expect(JSON.stringify(saved)).toContain('"collapse"');
+  const decoded = decodeFieldRecipe(JSON.stringify(saved));
+  const find = (item: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined =>
+    item.id === id
+      ? item
+      : item.kind === 'group'
+        ? item.children.map((child) => find(child, id)).find(Boolean)
+        : undefined;
+  const cutouts = find(decoded.document.root, 'cutouts') as FieldGroupDefinition;
+  expect(cutouts.memberMotion).toEqual({
+    mode: 'gravity',
+    settings: { ...defaultMotionSettings, damping: clumpDamping },
+  });
+  // The Collapse group's blobs take the clump softness; the Still base outside it keeps its own.
+  expect(cutouts.children.map((child) => (child as ScalarFieldObject).producer)).toEqual(
+    cutouts.children.map(() => expect.objectContaining({ formula: 'blob', softness: 1 })),
+  );
+  expect((find(decoded.document.root, living.children[0].id) as ScalarFieldObject).producer).toMatchObject({
+    softness: 0.12,
+  });
+  // So the migrated file clumps as Holes does.
+  expectLivelyClump(
+    decoded.document.root as MotionGroup,
+    cutouts.children.map((child) => child.id),
+  );
+});
+
+test('a version 1 recipe with Collapse members opens as Gravity with clump damping', () => {
+  const saved = JSON.parse(encodeScalarRecipe(createGaussianDocument()));
+  saved.scene.root.children[0].memberMotion = {
+    mode: 'collapse',
+    settings: {
+      cohesion: 1,
+      spacing: 1,
+      activity: 0.4,
+      swirl: 1,
+      vortexRadius: 0.26,
+      flowScale: 3,
+      flowChange: 1,
+      wanderSpeed: 1,
+      wanderTurning: 1,
+      wanderRadius: 1,
+      flowStrength: 1,
+      flowInertia: 1,
+    },
+  };
+  const decoded = decodeExplorerRecipe(JSON.stringify(saved));
+  expect(decoded.kind).toBe('scalar-v1');
+  const moving = decoded.document.root.children[0] as { memberMotion: unknown };
+  expect(moving.memberMotion).toEqual({
+    mode: 'gravity',
+    settings: { ...defaultMotionSettings, damping: clumpDamping },
+  });
+});
+
+/** Over 10 s from rest: from 3 s a clump that never flies apart and sits well inside the start ring, still jostling
+ * at 8-10 s rather than stacked still, and nothing merged. */
+function expectLivelyClump(root: MotionGroup, ids: readonly string[]): void {
+  expect(ids).toHaveLength(3);
+  const spread = (frames: ReturnType<typeof spatialWorldFrames>) =>
+    Math.max(
+      ...ids.flatMap((a) =>
+        ids.map((b) => Math.hypot(frames.get(a)!.x - frames.get(b)!.x, frames.get(a)!.y - frames.get(b)!.y)),
+      ),
+    );
+  let state = createSpatialState(root),
+    frames = spatialWorldFrames(root, state),
+    fastest = 0,
+    widest = 0,
+    total = 0;
+  const start = spread(frames);
+  for (let frame = 1; frame <= 60 * 10; frame++) {
+    state = advanceSpatialState(root, state, 1 / 60);
+    const next = spatialWorldFrames(root, state);
+    if (frame > 180) {
+      widest = Math.max(widest, spread(next));
+      total += spread(next);
+    }
+    if (frame > 480) {
+      fastest = Math.max(
+        fastest,
+        ...ids.map(
+          (id) => Math.hypot(next.get(id)!.x - frames.get(id)!.x, next.get(id)!.y - frames.get(id)!.y) * 60,
+        ),
+      );
+    }
+    frames = next;
+  }
+  expect(widest).toBeLessThan(start);
+  expect(total / (600 - 180)).toBeLessThan(start / 2);
+  expect(fastest).toBeGreaterThan(0.1);
+  expect(removedObjects(state).size).toBe(0);
+}
+
+test('Holes cutouts swarm into a lively clump over a few seconds and stay three holes', () => {
+  const scene = convertSceneDefinition(createScene('holes'));
+  const group = scene.root.children.find((item) => item.id === 'cutouts') as FieldGroupDefinition;
+  expectLivelyClump(
+    scene.root,
+    group.children.map((item) => item.id),
+  );
+});
+
+test('a massless body (a group or non-scalar source) passes through a mass under Merge instead of merging away', () => {
+  const mass = body(0.5, 0.5, 0, 0, 1, 0.03, 'gravity', { collision: 'merge' }),
+    ghost = body(0.51, 0.5, 0, 0, 0, 0.03, 'gravity', { collision: 'merge' });
+  advancePairBodies([ghost, mass], 1, slice, gravityConstant);
+  expect(ghost.removed).toBeFalsy();
+  expect(mass.removed).toBeFalsy();
+  expect(mass.strength).toBe(1);
+  // In a scene: a sub-group set to Inherit inside a Gravity+Merge group keeps its subtree.
+  const inner = node('inner', [leaf('child', { frame: { x: 0.5, y: 0.5, size: 0.5, rotation: 0 } })], {
+    frame: { x: 0.5, y: 0.5, size: 0.3, rotation: 0 },
+    motion: { mode: 'inherit' },
+  });
+  const root = node('root', [inner, leaf('mass', { frame: { x: 0.55, y: 0.5, size: 0.2, rotation: 0 } })], {
+    memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
+  }) as MotionGroup;
+  let state = createSpatialState(root);
+  for (let frame = 0; frame < 10; frame++) {
+    state = advanceSpatialState(root, state, 1 / 60);
+  }
+  expect(removedObjects(state).size).toBe(0);
+});
+
+/** A living scalar group `$scalar` of `children` in a document, with its refs. */
+function scalarDocument(children: readonly FieldObjectDefinition[], patch: object) {
+  const document: FieldDocument = {
+    format: 'field-explorer',
+    version: 2,
+    root: node('$document', [
+      leaf('$painted', {
+        motion: { mode: 'still' },
+        producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
+      }),
+      node('$living', [node('$scalar', children, patch)]),
+    ]),
+  };
+  return { document, refs: { painted: '$painted', living: '$living', scalarAggregate: '$scalar' } };
+}
+/** The operand object ids of `object`'s reducer, or its instruction kind when it has none. */
+function reducerOperands(
+  document: FieldDocument,
+  refs: { painted: string; living: string; scalarAggregate: string },
+  object: string,
+  removed?: ReadonlySet<string>,
+) {
+  const program = createOrderedFieldProgram(
+    document,
+    validateFieldDocument(document, refs),
+    refs,
+    'living',
+    [{ ref: { object, kind: 'scalar', output: 'value' }, lattice: squareLattice(8) }],
+    removed,
+  );
+  const reducer = program.instructions.find((instruction) => instruction.id === object)!;
+  return 'operands' in reducer
+    ? reducer.operands.map((operand) => program.instructions[operand.instruction].id)
+    : reducer.kind;
+}
+function disable(document: FieldDocument, ids: ReadonlySet<string>): FieldDocument {
+  const visit = (item: FieldObjectDefinition): FieldObjectDefinition => {
+    const own = ids.has(item.id) ? { ...item, enabled: false } : item;
+    return own.kind === 'group' ? { ...own, children: own.children.map(visit) } : own;
+  };
+  return { ...document, root: visit(document.root) as FieldDocument['root'] };
+}
+/** Steps until a merge removes something, at most 5 s. */
+function runToMerge(root: MotionGroup): SpatialRuntimeState {
+  let state = createSpatialState(root);
+  for (let frame = 0; frame < 300 && !removedObjects(state).size; frame++) {
+    state = advanceSpatialState(root, state, 1 / 60);
+  }
+  expect(removedObjects(state).size).toBe(1);
+  return state;
+}
+
+test('a merged-away source drops out of every combine like a disabled one, so no group vanishes or floods', () => {
+  for (const [method, sign] of [
+    ['product', 1],
+    ['min', 1],
+    ['mean', 1],
+    ['max', -1],
+  ] as const) {
+    const { document, refs } = scalarDocument(
+      [
+        leaf('a', { gain: sign * 2, frame: { x: 0.48, y: 0.5, size: 0.1, rotation: 0 } }),
+        leaf('b', { gain: sign, frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 } }),
+        leaf('far', {
+          gain: sign,
+          motion: { mode: 'still' },
+          frame: { x: 0.9, y: 0.9, size: 0.1, rotation: 0 },
+        }),
+      ],
+      {
+        aggregate: { kind: 'scalar', method, units: 'dimensionless', gain: 1, offset: 0 },
+        memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
+      },
+    );
+    const state = runToMerge(document.root as MotionGroup),
+      removed = removedObjects(state);
+    expect(removed, method).toEqual(new Set(['b']));
+    expect(reducerOperands(document, refs, '$scalar', removed), method).toEqual(['a', 'far']);
+    expect(reducerOperands(document, refs, '$scalar', removed)).toEqual(
+      reducerOperands(disable(document, removed), refs, '$scalar'),
+    );
+    // Source-colour attribution follows the program: the removed member is no member.
+    const admitted = validateFieldDocument(document, refs),
+      program = createOrderedFieldProgram(
+        document,
+        admitted,
+        refs,
+        'living',
+        [{ ref: { object: '$scalar', kind: 'scalar', output: 'value' }, lattice: squareLattice(8) }],
+        removed,
+      ),
+      membership = prepareFieldScalarDiagnostics(document, admitted, program, 0);
+    expect(membership.eligible && membership.members.map((member) => member.object), method).toEqual([
+      'a',
+      'far',
+    ]);
+    expect(prepareFieldWavePhaseDiagnostics(document, admitted, program, 0).members).toEqual([]);
+  }
+  // Wave-phase attribution too: a merged-away wave source is no member rather than a missing instruction.
+  const wave = (id: string, gain: number, x: number) =>
+    leaf(id, {
+      gain,
+      frame: { x, y: 0.5, size: 0.1, rotation: 0 },
+      producer: { kind: 'influence', formula: 'radialWave', code: '', softness: 0.12 },
+    });
+  const { document, refs } = scalarDocument([wave('a', 2, 0.48), wave('b', 1, 0.5)], {
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+    memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
+  });
+  const removed = removedObjects(runToMerge(document.root as MotionGroup)),
+    admitted = validateFieldDocument(document, refs),
+    program = createOrderedFieldProgram(
+      document,
+      admitted,
+      refs,
+      'living',
+      [{ ref: { object: '$scalar', kind: 'scalar', output: 'value' }, lattice: squareLattice(8) }],
+      removed,
+    );
+  expect(removed).toEqual(new Set(['b']));
+  expect(
+    prepareFieldWavePhaseDiagnostics(document, admitted, program, 0).members.map((member) => member.object),
+  ).toEqual(['a']);
+});
+
+test('two added shapes merging in a Gravity+Merge shape group leave the survivor; a removed first child of Cut drops it out', () => {
+  const scene = createShapeUnionScene(),
+    refs = scene.workspace.experiments as { painted: string; living: string; scalarAggregate: string };
+  const living = scene.document.root.children[1] as FieldGroupDefinition,
+    shapes = living.children[0] as FieldGroupDefinition,
+    [circle] = shapes.children;
+  // Two shapes as Add source makes them (Inherit motion); the second is heavier, so the first is merged away.
+  const added = (id: string, x: number, gain: number) =>
+    ({
+      ...circle,
+      id,
+      name: id,
+      gain,
+      motion: { mode: 'inherit' },
+      frame: { x, y: 0.5, size: 0.08, rotation: 0 },
+    }) as FieldObjectDefinition;
+  const scene2 = (method: 'union' | 'intersection' | 'cut'): FieldDocument => ({
+    ...scene.document,
+    root: {
+      ...scene.document.root,
+      children: [
+        scene.document.root.children[0],
+        {
+          ...living,
+          children: [
+            {
+              ...shapes,
+              aggregate: { ...shapes.aggregate!, method } as FieldGroupDefinition['aggregate'],
+              memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
+              children: [added('first', 0.49, 1), added('second', 0.51, 2)],
+            } as FieldGroupDefinition,
+          ],
+        },
+      ],
+    },
+  });
+  for (const method of ['union', 'intersection', 'cut'] as const) {
+    const document = scene2(method),
+      state = runToMerge(document.root as MotionGroup),
+      removed = removedObjects(state);
+    expect(removed, method).toEqual(new Set(['first']));
+    const merged = reducerOperands(document, refs, 'shapes', removed);
+    expect(merged, method).toEqual(reducerOperands(disable(document, removed), refs, 'shapes'));
+    // Union and Intersection keep the survivor rather than reading depth 0; Cut without its first child has
+    // nothing to cut from and drops out, as with the first child disabled.
+    expect(merged, method).toEqual(method === 'cut' ? [] : ['second']);
+    expect(spatialStrength(state, 'second', 2)).toBe(3);
+  }
+});
+
+test('the CPU sampler draws the mass well as the GPU does: -G·m/d in world units at any size (fx-895hb)', () => {
+  const formula = sourceFormulas.find((item) => item.id === 'well')!;
+  for (const size of [0.05, 0.3]) {
+    const well = {
+      id: 'well',
+      name: 'Well',
+      x: 0.5,
+      y: 0.5,
+      vx: 0,
+      vy: 0,
+      radius: size,
+      strength: 1.5,
+      offset: 0.25,
+      softness: 0.12,
+      shape: 'well',
+      code: formula.expression,
+      evaluate: formula.evaluate,
+    };
+    // n = 11 puts samples on tenths: column 9 of row 5 is 0.4 from the centre, column 7 is 0.2.
+    const row = sampleLivingField([well], 11, 'sum')[5];
+    for (const [column, d] of [
+      [9, 0.4],
+      [7, 0.2],
+    ]) {
+      // The authored offset shifts by strength × offset, as on the GPU.
+      expect(row[column]).toBeCloseTo((-gravityConstant * 1.5) / d + 1.5 * 0.25, 10);
+    }
+  }
+});

@@ -1,5 +1,7 @@
 import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-threshold';
 import { sourceFormulas, type CombineMethod } from '../field';
+import { scalarCombineMethods } from '../model/field-document';
+import { atReferencePhase, referencePhaseOf } from '../model/field-output';
 import { viewSamples, type ScalarPolicy } from '../model/field-workspace';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
 import { panelModel, sameOutput, type FieldLookPanelProps } from './main-controls';
@@ -21,7 +23,10 @@ export function FieldPanel(props: FieldLookPanelProps) {
   const scalarAggregate = w.experiments.scalarAggregate;
   const asked = viewSamples(w, m.shown),
     drawn = drawnSamples?.get(m.shown.id);
-  const selectedOutput = outputs.findIndex((choice) => sameOutput(choice.output, view.output));
+  // The signed amplitude choice stands for every reference phase, which has its own control.
+  const referencePhase = referencePhaseOf(view.output),
+    choiceOutput = atReferencePhase(view.output, 0);
+  const selectedOutput = outputs.findIndex((choice) => sameOutput(choice.output, choiceOutput));
   return (
     <section class='main-controls mc-panel' aria-label='Field settings' key={`field:${m.draftContext}`}>
       {group(
@@ -50,9 +55,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
                   object: scalarAggregate,
                   method: method as CombineMethod,
                 }),
-              ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract'].map((method) =>
-                option(method, method),
-              ),
+              scalarCombineMethods(aggregate.units).map((method) => option(method, method)),
               busy,
             )}
           {select(
@@ -84,6 +87,17 @@ export function FieldPanel(props: FieldLookPanelProps) {
             busy,
           )}
         </div>,
+        referencePhase !== undefined && (
+          <Numeric
+            label='Reference phase (rad)'
+            value={referencePhase}
+            min={0}
+            max={2 * Math.PI}
+            slider
+            disabled={busy}
+            change={(referencePhase) => emit({ kind: 'reference-phase', views, referencePhase })}
+          />
+        ),
         w.analysisPresetOverride && (
           <small>
             {`Scene analysis override: ${w.analysisPresetOverride.samples}. Editing Grid density clears it for every view.`}

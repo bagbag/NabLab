@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { DisplayStorage } from '../display';
 import { createLook, lookPresets, particlesApply, type FieldView } from '../looks';
+import { outputSliceCaption } from '../model/complex-field';
 import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
@@ -30,13 +31,21 @@ import { LookPanel } from './look-panel';
 import { MainController, initialMainRecipe } from './main-controller';
 import { mainSceneCatalog, selectedViews, shownScalarView, type OutputChoice } from './main-controls';
 import { MotionPanel } from './motion-panel';
+import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
 import { RecipeOpen } from './recipe-open';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
 import { SceneLookControls } from './scene-look-controls';
 import { Sources } from './sources';
 import type { SpatialCanvasGesture } from './spatial-canvas-gesture';
-import { SideTag, SplitViewControls, useViewLayout, ViewSelector } from './split-view';
+import {
+  SideTag,
+  SplitViewControls,
+  useViewLayout,
+  ViewActions,
+  viewGridShape,
+  ViewSelector,
+} from './split-view';
 import { DiagnosticsReadout, ThresholdDock } from './threshold-dock';
 import { ToolStrip } from './tool-strip';
 import { WebGpuRequired } from './webgpu-required';
@@ -132,7 +141,7 @@ function MainExplorer({
   };
   const locationHash = useSignal<string | null>(locationNavigation ? window.location.hash : null);
   const locationRevision = useSignal(0);
-  /** Canvases of views after A, kept by view id so a view that comes back reuses its canvas. */
+  /** Canvases of views other than view 0 (the controller's own), by view id while the view exists. */
   const viewCanvases = useRef(new Map<number, HTMLCanvasElement>());
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
   const startupUnavailable = useSignal(false);
@@ -187,6 +196,7 @@ function MainExplorer({
   const cell = controller.cell.value;
   const views = acceptedWorkspace.modes[activeMode].views;
   const layout = useViewLayout(controller, views);
+  const gridShape = viewGridShape(views.length);
   const provenance = acceptedWorkspace.modes[activeMode].provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
@@ -204,6 +214,11 @@ function MainExplorer({
       ? appearanceAvailability(commit?.outputs ?? [], shown.binding.output, 'wavePhase')
       : null;
   };
+  for (const id of viewCanvases.current.keys()) {
+    if (!views.some((view) => view.id === id)) {
+      viewCanvases.current.delete(id);
+    }
+  }
   const viewCanvas = (id: number) => {
     if (id === 0) {
       return canvas;
@@ -336,6 +351,7 @@ function MainExplorer({
     views: selection,
     displayWorkspace,
     capturedControls,
+    capturedUnit: controller.outputUnits(capturedControls?.identity.output),
     capturedStatistics,
     onIntent: handleIntent,
     drawnSamples: controller.drawnSamples.value,
@@ -350,11 +366,19 @@ function MainExplorer({
       ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null,
     aggregate:
       aggregate?.kind === 'group' && aggregate.aggregate?.kind === 'scalar'
-        ? { method: aggregate.aggregate.method, memberMotion: aggregate.memberMotion }
+        ? {
+            method: aggregate.aggregate.method,
+            units: aggregate.aggregate.units,
+            memberMotion: aggregate.memberMotion,
+          }
         : undefined,
     paintDataSamples:
       branch?.kind === 'field' && branch.producer.kind === 'painted' ? branch.producer.samples : undefined,
-    sourceCount: activeMode === 'living' && branch ? enabledSourceLeaves(document.root, branch.id).length : 0,
+    // Merged-away sources are gone until Reset, so they are not counted.
+    sourceCount:
+      activeMode === 'living' && branch
+        ? enabledSourceLeaves(document.root, branch.id, commit ?? undefined).length
+        : 0,
     busy,
   };
   const tabs: readonly DrawerTab[] = [
@@ -411,7 +435,6 @@ function MainExplorer({
           <DisplayControls
             display={controller.display.value}
             onChange={(display) => controller.setDisplay(display)}
-            maxAnalysisCells={controller.maxAnalysisCells.value}
           />
           <FastForwardControls
             settings={controller.fastForward.value}
@@ -438,6 +461,13 @@ function MainExplorer({
       content: (
         <>
           <FieldPanel {...panelProps} />
+          <QualityPanel
+            controller={controller}
+            nodes={nodes}
+            views={selection}
+            onIntent={markRecipeIntent}
+            disabled={busy || controller.replacementPending.value}
+          />
           {workspace.tool === 'edit' && (
             <Sources
               controller={controller}
@@ -457,7 +487,7 @@ function MainExplorer({
           {workspace.tool === 'inspect' && (
             <section class='explorer-panel' aria-label='Cell inspector'>
               <h2>Cell inspector</h2>
-              {workspace.diagram && <CellDiagram cell={cell} />}
+              {workspace.diagram && <CellDiagram cell={cell} unit={controller.outputUnits(cell?.output)} />}
               {cell ? (
                 <div>
                   <p>
@@ -476,9 +506,13 @@ function MainExplorer({
                       <p>
                         Cell {cell.cell.join(', ')} · case {cell.observation.code}
                         {' · threshold '}
-                        {formatSampleValue(cell.threshold)}
+                        {formatSampleValue(cell.threshold, controller.outputUnits(cell.output))}
                       </p>
-                      <p>{cell.observation.corners?.map(formatSampleValue).join(' · ')}</p>
+                      <p>
+                        {cell.observation.corners
+                          ?.map((corner) => formatSampleValue(corner, controller.outputUnits(cell.output)))
+                          .join(' · ')}
+                      </p>
                       <p>{cell.observation.segmentCount} marching-squares segments</p>
                     </>
                   ) : (
@@ -495,6 +529,8 @@ function MainExplorer({
                 <FieldProbePanel
                   probes={workspace.probes}
                   outputOf={(view) => views.find((candidate) => candidate.id === view)?.binding.output}
+                  unitsOf={(ref) => controller.outputUnits(ref)}
+                  sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
                   pointReading={controller.pointReading.value}
                   lineReading={controller.lineReading.value}
                   pointHistory={controller.pointHistory.value}
@@ -525,10 +561,16 @@ function MainExplorer({
             )}
             panels={
               <>
-                <FieldHistogram {...panelProps} />
+                <FieldHistogram
+                  {...panelProps}
+                  unit={controller.outputUnits(panelProps.capturedControls?.identity.output)}
+                />
                 <PointContributions
                   contributions={workspace.probes.point ? controller.pointContributions.value : null}
                   sources={nodes}
+                  unit={controller.outputUnits(
+                    views.find((view) => view.id === workspace.probes.point?.view)?.binding.output,
+                  )}
                 />
               </>
             }
@@ -579,8 +621,9 @@ function MainExplorer({
     <ExplorerShell
       stage={
         <div
-          class={`explorer-view-grid${views.length > 1 ? ' explorer-view-grid--comparison' : ''}`}
+          class='explorer-view-grid'
           data-layout={views.length > 1 ? (layout.layout === 'grid' ? 'grid' : 'single') : undefined}
+          style={`--view-columns: ${gridShape.columns}; --view-rows: ${gridShape.rows}`}
         >
           {views.map((view, index) => (
             <div key={view.id} class='explorer-view-cell' data-shown={layout.layout === view.id || undefined}>
@@ -645,7 +688,10 @@ function MainExplorer({
       dock={
         <>
           <ThresholdDock {...panelProps} />
-          <ColorScale {...panelProps} />
+          <ColorScale
+            {...panelProps}
+            caption={shown && outputSliceCaption(controller.document.value.root, shown.binding.output.object)}
+          />
           <DiagnosticsReadout
             diagnostics={{
               fps: controller.fps.value,
@@ -664,11 +710,19 @@ function MainExplorer({
       }
       tabs={tabs}
       selector={
-        <ViewSelector
-          views={workspace.modes[workspace.experiments.active].views}
-          selected={selection}
-          onSelect={(next) => controller.selectViews(next)}
-        />
+        <div class='explorer-view-bar'>
+          <ViewActions
+            views={workspace.modes[workspace.experiments.active].views}
+            selected={selection}
+            busy={busy}
+            onIntent={handleIntent}
+          />
+          <ViewSelector
+            views={workspace.modes[workspace.experiments.active].views}
+            selected={selection}
+            onSelect={(next) => controller.selectViews(next)}
+          />
+        </div>
       }
       tab={tab.value}
       collapsed={drawerCollapsed}

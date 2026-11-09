@@ -1,6 +1,7 @@
 import { sourceColorHex } from '../colors';
 import type { CompositionMotion } from '../composition';
-import type { CombineMethod } from '../field';
+import { shapeCombineMethods, type CombineMethod } from '../field';
+import { blendProfiles, type Blend } from '../fields/shape-field';
 import type { VectorVelocityDefinition } from '../fields/vector-field';
 import { complexUnits, validateComplexProducer, type ComplexProducer } from './complex-field';
 import {
@@ -29,7 +30,15 @@ import {
 } from './spatial-document';
 
 export type FieldAggregate = (
-  | Readonly<{ kind: 'scalar'; method: CombineMethod; units: ScalarUnit; gain: number; offset: number }>
+  | Readonly<{
+      kind: 'scalar';
+      method: CombineMethod;
+      units: ScalarUnit;
+      gain: number;
+      offset: number;
+      /** Present exactly on the shape methods, which use it. */
+      blend?: Blend;
+    }>
   | Readonly<{ kind: 'coherent-amplitude' | 'incoherent-density'; units: AmplitudeUnit }>
 ) &
   Readonly<{ childOutputs?: Readonly<Record<string, FieldSelection>> }>;
@@ -83,6 +92,7 @@ const scalarUnits: readonly ScalarUnit[] = [
   'a0^-3',
   'radian',
   'world/scene-second',
+  'world',
 ];
 const amplitudeUnits: readonly AmplitudeUnit[] = ['dimensionless', 'a0^-3/2'];
 const identity = (node: SpatialObjectBase) =>
@@ -158,7 +168,7 @@ function outputUnits(
   }
   if (node.kind === 'field') {
     if (ref.kind === 'scalar' && ref.output === 'value') {
-      return 'dimensionless';
+      return node.producer.kind === 'shape' ? 'world' : 'dimensionless';
     }
     throw Error(`Object '${node.id}' exposes scalar value, not '${ref.output}'`);
   }
@@ -206,6 +216,46 @@ function outputUnits(
     : aggregate.units === 'a0^-3/2'
       ? 'a0^-3'
       : 'dimensionless';
+}
+
+/** The reductions a scalar group of these units offers: distances keep their own menu (fx-uvyuu). */
+export function scalarCombineMethods(units: ScalarUnit): readonly CombineMethod[] {
+  if (units === 'world') {
+    return shapeCombineMethods;
+  }
+  return units === 'dimensionless'
+    ? ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']
+    : ['sum', 'mean', 'max', 'min', 'rss', 'subtract'];
+}
+
+/** Method against units, and `blend` exactly where the method uses it; the plan and edits check the same. */
+export function validateScalarReduction(
+  aggregate: Pick<Extract<FieldAggregate, { kind: 'scalar' }>, 'method' | 'units' | 'blend'>,
+): void {
+  if (
+    !scalarUnits.includes(aggregate.units) ||
+    !scalarCombineMethods(aggregate.units).includes(aggregate.method)
+  ) {
+    throw Error(`Combine '${aggregate.method}' is not offered for '${aggregate.units}' groups`);
+  }
+  const blend = aggregate.blend;
+  if (
+    (blend !== undefined) !==
+    (shapeCombineMethods as readonly CombineMethod[]).includes(aggregate.method)
+  ) {
+    throw Error(`Combine '${aggregate.method}' ${blend === undefined ? 'requires' : 'takes no'} blend`);
+  }
+  if (
+    blend !== undefined &&
+    (!blend ||
+      typeof blend.width !== 'number' ||
+      !Number.isFinite(blend.width) ||
+      blend.width < 0 ||
+      !blendProfiles.includes(blend.profile) ||
+      Object.keys(blend).length !== 2)
+  ) {
+    throw Error('Blend requires a finite width of at least 0 and a known profile');
+  }
 }
 
 /** Whole-definition admission for load/structural edits; ordinary edits validate only changed payloads. */
@@ -292,12 +342,7 @@ export function validateFieldDocument(
         }
         if (aggregate.kind === 'scalar') {
           validateScalarAggregate(aggregate);
-          if (
-            !scalarUnits.includes(aggregate.units) ||
-            (aggregate.method === 'product' && aggregate.units !== 'dimensionless')
-          ) {
-            throw Error('Unsupported scalar reduction units');
-          }
+          validateScalarReduction(aggregate);
         } else if (!amplitudeUnits.includes(aggregate.units)) {
           throw Error('Unsupported amplitude units');
         }
@@ -366,7 +411,7 @@ export function validateFieldDocument(
 
 /**
  * Every grid input binds an existing object in the grid's own branch (field-experiments.md#grid-foundation, Medium
- * and initial inputs) with a scalar native output that is not itself a grid. Whether the bound field depends on an
+ * and initial inputs) with a scalar native output that is not itself a grid; the emitters role binds a coherent group. Whether the bound field depends on an
  * enabled grid's output is the compiler's check, since enabling decides it.
  */
 export function validateGridBindings(index: ReadonlyMap<string, FieldObjectDefinition>): void {
@@ -398,6 +443,13 @@ export function validateGridBindings(index: ReadonlyMap<string, FieldObjectDefin
       }
       if (target.kind === 'group' && target.aggregate === null) {
         throw Error(`Grid '${node.id}' ${role} input binds organization group '${target.id}'`);
+      }
+      if (gridSolverRows[node.grid.solver].roles.find((item) => item.key === role)?.kind === 'emitters') {
+        // The coherent group an exact view shows; its emitters drive the grid.
+        if (target.kind !== 'group' || target.aggregate?.kind !== 'coherent-amplitude') {
+          throw Error(`Grid '${node.id}' ${role} input requires a coherent group, not '${target.id}'`);
+        }
+        continue;
       }
       if (nativeSelection(target).kind !== 'scalar') {
         throw Error(`Grid '${node.id}' ${role} input requires a scalar field, not '${target.id}'`);

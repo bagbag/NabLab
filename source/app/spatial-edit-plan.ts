@@ -1,15 +1,16 @@
 import {
   composeCompositionFrames,
+  compositionTransformVector,
   identityCompositionFrame,
   inverseCompositionFrame,
   resolveCompositionMotion,
   type ResolvedCompositionMotion,
   type CompositionFrame,
 } from '../composition';
-import { defaultMotionSettings } from '../field';
+import { defaultMotionSettings, startingVelocityModes } from '../field';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import type { SpatialObjectBase } from '../model/spatial-document';
-import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 
 const groupSizeHandleCss = 64;
@@ -17,8 +18,12 @@ const minLeafSizeHandleCss = 36;
 const maxLeafSizeHandleCss = 64;
 const rotationHandleGapCss = 20;
 export const spatialEditHandleHitRadiusCss = 14;
+/** The velocity arrow starts at this rim around the move grip, so its tip never covers the grip, and reaches as
+ * far past it as the object goes in `velocityArrowSeconds` of scene time. A tip inside the rim sets zero. */
+const velocityRimCss = 22;
+const velocityArrowSeconds = 1;
 
-export type SpatialEditHandleKind = 'move' | 'size' | 'rotate';
+export type SpatialEditHandleKind = 'move' | 'size' | 'rotate' | 'velocity';
 export type SpatialEditHandle = Readonly<{
   kind: SpatialEditHandleKind;
   world: ViewPoint;
@@ -102,6 +107,28 @@ export function spatialHandleAtCssLength(
     },
     css,
   };
+}
+
+/** The velocity arrow's tip for a world velocity; a zero velocity rests on the rim at `restAngle`. */
+export function velocityArrowTip(
+  view: ViewTransform,
+  centerCss: ViewPoint,
+  velocity: ViewPoint,
+  restAngle: number,
+) {
+  const speed = Math.hypot(velocity.x, velocity.y),
+    angle = speed > 0 ? Math.atan2(velocity.y, velocity.x) : restAngle,
+    length = velocityRimCss + speed * velocityArrowSeconds * view.pixelsPerWorld;
+  return { x: centerCss.x + Math.cos(angle) * length, y: centerCss.y + Math.sin(angle) * length };
+}
+
+/** The world velocity a velocity-arrow tip at `tipCss` sets: the inverse of `velocityArrowTip`. */
+export function velocityAtArrowTip(view: ViewTransform, centerCss: ViewPoint, tipCss: ViewPoint): ViewPoint {
+  const dx = tipCss.x - centerCss.x,
+    dy = tipCss.y - centerCss.y,
+    length = Math.hypot(dx, dy),
+    speed = Math.max(0, length - velocityRimCss) / view.pixelsPerWorld / velocityArrowSeconds;
+  return speed > 0 ? { x: (dx / length) * speed, y: (dy / length) * speed } : { x: 0, y: 0 };
 }
 
 /** Hit visible transform grips in CSS pixels, matching the source-marker hit radius. */
@@ -307,6 +334,18 @@ export function planSpatialEdit(request: SpatialEditPlanRequest): SpatialEditPla
           kind,
           ...position,
           line: { from: centerCss, to: position.css, lengthCss },
+        });
+      }
+      // The starting velocity (fx-b4e7k) for motions that keep one.
+      if (startingVelocityModes.includes(primary!.motion.mode)) {
+        const authored = primary!.authored.initialVelocity,
+          world = compositionTransformVector(primary!.parentWorldFrame, authored.x, authored.y),
+          css = velocityArrowTip(request.view, centerCss, world, axisAngle + Math.PI / 2);
+        handles.push({
+          kind: 'velocity',
+          world: viewCssToWorld(request.view, css),
+          css,
+          line: { from: centerCss, to: css, lengthCss: Math.hypot(css.x - centerCss.x, css.y - centerCss.y) },
         });
       }
     }

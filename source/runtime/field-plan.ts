@@ -1,28 +1,37 @@
 import { identityCompositionFrame, validateCompositionFrame, type CompositionFrame } from '../composition';
-import { createCombiner, type CombineMethod } from '../field';
+import { createCombiner, influenceSizeGain, type CombineMethod } from '../field';
 import {
   nativeInfluenceIds,
   nativeWaveInfluenceIds,
   nativeInfluenceWaveTime,
   type NativeInfluenceId,
 } from '../fields/native-influence';
+import { shapeKinds, type BlendProfile, type ShapeKind } from '../fields/shape-field';
 import { vectorVelocityKernels, type VectorVelocityKernel } from '../fields/vector-field';
 import { copyEmitterProducer, type ComplexProducer, type EmitterProducer } from '../model/complex-field';
 import { emitterLattice, maxEmitterLatticeNodes } from '../model/emitter';
 import {
   fieldOutputUnits,
   nativeSelection as nodeNativeSelection,
+  validateScalarReduction,
   type ExperimentReferences,
   type FieldDocument,
   type FieldObjectDefinition,
   type GridFieldObject,
 } from '../model/field-document';
 import type { FieldRef, ScalarUnit, AmplitudeUnit } from '../model/field-output';
-import { gridCellTransform, gridLattice, gridSolverRows, type GridEdges } from '../model/grid-field';
+import {
+  gridCellTransform,
+  gridLattice,
+  gridMediumRoles,
+  gridOutputPlane,
+  gridSolverRows,
+  type GridEdges,
+} from '../model/grid-field';
 import type { Lattice } from '../model/lattice';
 import { emitterClocks } from './complex-plan';
 import type { SpatialRuntimeState } from './spatial-state';
-import { spatialWorldFrames } from './spatial-state';
+import { spatialStrength, spatialWorldFrames } from './spatial-state';
 
 export type FieldProgramBranch = 'painted' | 'living';
 export type FieldNativeKind = 'scalar' | 'vector' | 'complex';
@@ -50,6 +59,8 @@ export type NativeScalarInstruction = InstructionBase &
     kind: 'native-scalar';
     formula: NativeInfluenceId;
   }>;
+/** A shape leaf's signed depth; the shape is code, aspect and placement are parameter words. */
+export type ShapeInstruction = InstructionBase & Readonly<{ kind: 'shape'; shape: ShapeKind }>;
 export type ResidentInputInstruction = InstructionBase &
   Readonly<{
     kind: 'resident-input';
@@ -71,6 +82,8 @@ export type ScalarReducerInstruction = InstructionBase &
   Readonly<{
     kind: 'scalar-reducer';
     method: CombineMethod;
+    /** The blend profile of a shape method, which is code; its width is a parameter word. */
+    profile?: BlendProfile;
     operands: readonly OrderedOperand[];
   }>;
 export type CoherentReducerInstruction = InstructionBase &
@@ -87,7 +100,7 @@ export type IncoherentReducerInstruction = InstructionBase &
 export type GridSampleInstruction = InstructionBase &
   Readonly<{
     kind: 'grid-sample';
-    /** The grid output it reads; only `value` is built, so ids stay one instruction per object. */
+    /** The grid output it reads; a program holds one instruction per object and output (`instructionKey`). */
     selection: FieldSelectionShape;
     /** The bound input of the solver's mask role, evaluated per pixel; empty when unbound or disabled. */
     operands: readonly OrderedOperand[];
@@ -101,6 +114,7 @@ export type TypedZeroInstruction = InstructionBase &
 /** Organization nodes are walked for ancestry/order but deliberately have no instruction. */
 export type FieldProgramInstruction =
   | NativeScalarInstruction
+  | ShapeInstruction
   | ResidentInputInstruction
   | VectorInstruction
   | ComplexInstruction
@@ -163,6 +177,9 @@ export type OrderedFieldProgram = Readonly<{
    * generator executes each closure individually.
    */
   closure: readonly number[];
+  /** Objects a merge removed (running state): absent with their subtrees, exactly like disabled ones. None when
+   * omitted. */
+  removed?: readonly string[];
 }>;
 
 export type FieldNumericDescriptor =
@@ -176,6 +193,16 @@ export type FieldNumericDescriptor =
       gain: number;
       offset: number;
       softness: number;
+    }>
+  | Readonly<{
+      instruction: number;
+      id: string;
+      kind: 'shape';
+      frame: CompositionFrame;
+      gain: number;
+      offset: number;
+      /** Width over height; 1 for a circle, which has none. */
+      aspect: number;
     }>
   | Readonly<{
       instruction: number;
@@ -239,6 +266,8 @@ export type FieldNumericDescriptor =
       frame: CompositionFrame;
       gain: number;
       offset: number;
+      /** A shape method's blend width. */
+      blendWidth?: number;
     }>
   | Readonly<{
       instruction: number;
@@ -251,8 +280,10 @@ export type FieldNumericDescriptor =
       id: string;
       kind: 'grid-sample';
       frame: CompositionFrame;
-      /** Word offset of the grid's published value in `gridOutputs`. */
+      /** Word offset of the output it reads in `gridOutputs` (`gridOutputPlane`). */
       wordOffset: number;
+      /** 2 for a complex output, its components interleaved. */
+      components: 1 | 2;
       nodes: readonly [number, number];
       edges: GridEdges;
       /** World position to cell coordinates, as `gridCellTransform` gives it. */
@@ -326,8 +357,10 @@ export function prepareFieldScalarDiagnostics(
     );
   }
   const selected = admitted.get(root.object)!;
+  const present = (node: FieldObjectDefinition): boolean =>
+    node.enabled && !program.removed?.includes(node.id);
   const enabledAt = (node: FieldObjectDefinition, ancestorEnabled: boolean): boolean | undefined => {
-    const enabled = ancestorEnabled && node.enabled;
+    const enabled = ancestorEnabled && present(node);
     if (node === selected) {
       return enabled;
     }
@@ -354,7 +387,7 @@ export function prepareFieldScalarDiagnostics(
     return index;
   };
   const visit = (node: FieldObjectDefinition, groups: readonly number[]): string | undefined => {
-    if (!node.enabled) {
+    if (!present(node)) {
       return;
     }
     if (node.kind === 'group') {
@@ -414,8 +447,10 @@ export function prepareFieldWavePhaseDiagnostics(
   if (!selected) {
     throw Error('Wave phase diagnostic root is outside the admitted document');
   }
+  const present = (node: FieldObjectDefinition): boolean =>
+    node.enabled && !program.removed?.includes(node.id);
   const enabledAt = (node: FieldObjectDefinition, inherited: boolean): boolean | undefined => {
-    const enabled = inherited && node.enabled;
+    const enabled = inherited && present(node);
     if (node === selected) {
       return enabled;
     }
@@ -442,7 +477,7 @@ export function prepareFieldWavePhaseDiagnostics(
     return instruction;
   };
   const visit = (node: FieldObjectDefinition, groups: readonly number[]): void => {
-    if (!node.enabled) {
+    if (!present(node)) {
       return;
     }
     if (node.kind === 'group') {
@@ -479,13 +514,15 @@ export function prepareFieldWavePhaseDiagnostics(
   });
 }
 
-/** Roots with unequal n/lattice remain separate spans and share only identical native output requests. */
+/** Roots with unequal n/lattice remain separate spans and share only identical native output requests. `removed`
+ * (a merge's running state, `removedObjects`) drops out with its subtree exactly like a disabled object. */
 export function createOrderedFieldProgram(
   document: FieldDocument,
   admittedFieldDocument: ReadonlyMap<string, FieldObjectDefinition>,
   experiments: ExperimentReferences,
   active: FieldProgramBranch,
   requestedFieldRefs: readonly RequestedFieldRef[],
+  removed: ReadonlySet<string> = new Set(),
 ): OrderedFieldProgram {
   assertAdmittedTree(document, admittedFieldDocument);
   if (!Array.isArray(requestedFieldRefs)) {
@@ -499,12 +536,13 @@ export function createOrderedFieldProgram(
   const branchMembers = new Set<string>(),
     ancestors = new Map<string, readonly string[]>(),
     enabled = new Map<string, boolean>();
+  const present = (node: FieldObjectDefinition): boolean => node.enabled && !removed.has(node.id);
   const collect = (node: FieldObjectDefinition, parentEnabled: boolean, parents: readonly string[]): void => {
     branchMembers.add(node.id);
     ancestors.set(node.id, parents);
-    enabled.set(node.id, parentEnabled && node.enabled);
+    enabled.set(node.id, parentEnabled && present(node));
     if (node.kind === 'group') {
-      node.children.forEach((child) => collect(child, parentEnabled && node.enabled, [...parents, node.id]));
+      node.children.forEach((child) => collect(child, parentEnabled && present(node), [...parents, node.id]));
     }
   };
   collect(branch, document.root.enabled, []);
@@ -543,13 +581,13 @@ export function createOrderedFieldProgram(
   const instructions: FieldProgramInstruction[] = [],
     instructionById = new Map<string, number>();
   const push = (instruction: FieldProgramInstruction): number => {
-    const prior = instructionById.get(instruction.id);
+    const prior = instructionById.get(instructionKey(instruction));
     if (prior !== undefined) {
       return prior;
     }
     const index = instructions.length;
     instructions.push(Object.freeze(instruction));
-    instructionById.set(instruction.id, index);
+    instructionById.set(instructionKey(instruction), index);
     return index;
   };
   const nativeInfo = (
@@ -599,12 +637,17 @@ export function createOrderedFieldProgram(
   };
   /** Bound medium entries by object id. */
   const bound = new Map<string, number>();
-  /** A grid's output read where `selection` asks; until step 8 of fx-0ll only its value is published. */
+  /** A grid's output read where `selection` asks: one instruction per object and output. */
   const emitGrid = (node: GridFieldObject, selection: FieldSelectionShape): number => {
-    if (selection.output !== 'value') {
-      throw Error(`Grid '${node.id}' publishes no ${selection.output} output yet`);
+    // A projected request (the phase or density of the lock-in amplitude) reads the native output it projects.
+    const published = gridSolverRows[node.grid.solver].outputs.find(
+      (item) => item.selection.output === selection.output,
+    );
+    if (!published) {
+      throw Error(`Grid '${node.id}' publishes no ${selection.output} output`);
     }
-    const existing = instructionById.get(node.id);
+    const native = published.selection as unknown as FieldSelectionShape;
+    const existing = instructionById.get(gridInstructionKey(node.id, selection.output));
     if (existing !== undefined) {
       return existing;
     }
@@ -621,9 +664,12 @@ export function createOrderedFieldProgram(
     return push({
       id: node.id,
       kind: 'grid-sample',
-      selection: { kind: 'scalar', output: 'value' },
+      selection: native,
       operands,
-      output: nativeInfo(node).output,
+      output: {
+        nativeKind: native.kind,
+        units: fieldOutputUnits(admittedFieldDocument, nativeRef(native, node.id)),
+      },
     });
   };
   const emit = (
@@ -631,7 +677,7 @@ export function createOrderedFieldProgram(
     ancestorEnabled = true,
     selected?: FieldSelectionShape,
   ): number | undefined => {
-    if (!ancestorEnabled || !node.enabled) {
+    if (!ancestorEnabled || !present(node)) {
       return undefined;
     }
     if (node.kind === 'field') {
@@ -645,6 +691,9 @@ export function createOrderedFieldProgram(
           outside: 'unavailable',
           output,
         });
+      }
+      if (node.producer.kind === 'shape') {
+        return push({ id: node.id, kind: 'shape', shape: node.producer.shape, output });
       }
       if (node.producer.formula === 'custom') {
         return push({
@@ -694,18 +743,27 @@ export function createOrderedFieldProgram(
 
     const aggregate = node.aggregate;
     const operands: OrderedOperand[] = [];
+    let firstDropped = false;
     for (let childIndex = 0; childIndex < node.children.length; childIndex++) {
       const child = node.children[childIndex];
       let childInstruction: number | undefined;
-      if (child.enabled) {
+      if (present(child)) {
         const chosen = aggregate?.childOutputs?.[child.id];
         childInstruction = emit(
           child,
-          ancestorEnabled && node.enabled,
+          ancestorEnabled && present(node),
           chosen && toSelectionShape({ ...chosen, object: child.id } as FieldRef).shape,
         );
       } else if (aggregate?.kind === 'scalar' && aggregate.method === 'subtract' && childIndex === 0) {
         childInstruction = typedZero(child);
+      }
+      // A group with no shape drops out as a disabled child does; an invalid operand would blank its parent, since
+      // validity ANDs through every reducer. Its own reducer stays, so a view of it reads no valid samples.
+      if (childInstruction !== undefined && containsNoShape(instructions[childInstruction])) {
+        childInstruction = undefined;
+      }
+      if (childIndex === 0 && childInstruction === undefined) {
+        firstDropped = true;
       }
       if (aggregate && childInstruction !== undefined) {
         const selection = aggregate.childOutputs?.[child.id] ?? nativeSelectionForNode(child);
@@ -730,8 +788,16 @@ export function createOrderedFieldProgram(
     }
     const output = nativeInfo(node).output;
     if (aggregate.kind === 'scalar') {
-      createCombiner(aggregate.method);
-      return push({ id: node.id, kind: 'scalar-reducer', method: aggregate.method, operands, output });
+      createCombiner(aggregate.method, aggregate.blend);
+      return push({
+        id: node.id,
+        kind: 'scalar-reducer',
+        method: aggregate.method,
+        ...(aggregate.blend ? { profile: aggregate.blend.profile } : {}),
+        // Cut without its first child has nothing to cut from.
+        operands: aggregate.method === 'cut' && firstDropped ? [] : operands,
+        output,
+      });
     }
     if (aggregate.kind === 'coherent-amplitude') {
       return push({ id: node.id, kind: 'coherent-amplitude-reducer', operands, output });
@@ -740,7 +806,7 @@ export function createOrderedFieldProgram(
   };
 
   const emitTree = (node: FieldObjectDefinition, ancestorEnabled = true): void => {
-    if (!ancestorEnabled || !node.enabled) {
+    if (!ancestorEnabled || !present(node)) {
       return;
     }
     if (node.kind === 'group' && node.aggregate === null) {
@@ -755,7 +821,7 @@ export function createOrderedFieldProgram(
     // While a grid runs, its medium pass evaluates each bound role at its nodes, wherever the grid sits.
     for (const node of admittedFieldDocument.values()) {
       if (node.kind === 'grid' && enabled.get(node.id)) {
-        for (const role of gridSolverRows[node.grid.solver].roles) {
+        for (const role of gridMediumRoles(node.grid.solver)) {
           const at = emitInput(node, role.key);
           if (at !== undefined) {
             bound.set(instructions[at].id, at);
@@ -840,6 +906,7 @@ export function createOrderedFieldProgram(
   );
   const result: OrderedFieldProgram = Object.freeze({
     branch: active,
+    removed: Object.freeze([...removed]),
     instructions: Object.freeze(instructions),
     roots: Object.freeze(
       roots.map((root) =>
@@ -877,6 +944,7 @@ const admittedScalarUnits: readonly ScalarUnit[] = [
   'a0^-3',
   'radian',
   'world/scene-second',
+  'world',
 ];
 const admittedAmplitudeUnits: readonly AmplitudeUnit[] = ['dimensionless', 'a0^-3/2'];
 function validInstructionOutput(value: unknown): value is FieldInstructionOutput {
@@ -916,6 +984,12 @@ function sameSelection(a: FieldSelectionShape, b: FieldSelectionShape): boolean 
   }
   return !('projection' in a) && !('projection' in b);
 }
+/** A shape group without operands: empty, or a Cut without its first child. */
+export function containsNoShape(instruction: FieldProgramInstruction): boolean {
+  return (
+    instruction.kind === 'scalar-reducer' && instruction.profile !== undefined && !instruction.operands.length
+  );
+}
 function sameOutput(a: FieldInstructionOutput, b: FieldInstructionOutput): boolean {
   return a.nativeKind === b.nativeKind && a.units === b.units;
 }
@@ -928,6 +1002,7 @@ function nativeSelection(instruction: FieldProgramInstruction): FieldSelectionSh
   }
   if (
     instruction.kind === 'native-scalar' ||
+    instruction.kind === 'shape' ||
     instruction.kind === 'resident-input' ||
     instruction.kind === 'scalar-reducer'
   ) {
@@ -1191,6 +1266,17 @@ function copyOrbitalProducer(
   };
 }
 
+/** An instruction's identity: its object, plus the output it reads for a grid, which publishes several. */
+function instructionKey(instruction: FieldProgramInstruction): string {
+  return instruction.kind === 'grid-sample'
+    ? gridInstructionKey(instruction.id, instruction.selection?.output)
+    : instruction.id;
+}
+
+function gridInstructionKey(id: string, output: string | undefined): string {
+  return `${id}|${output}`;
+}
+
 /** Generator-boundary verification for instruction order/families/units/jobs. The admitted index is optional. */
 export function validateOrderedFieldProgram(
   program: OrderedFieldProgram,
@@ -1215,12 +1301,12 @@ export function validateOrderedFieldProgram(
       !isRecord(rawInstruction) ||
       typeof rawInstruction.id !== 'string' ||
       !rawInstruction.id ||
-      ids.has(rawInstruction.id)
+      ids.has(instructionKey(rawInstruction as unknown as FieldProgramInstruction))
     ) {
       throw Error('Instruction ids must be unique nonempty strings');
     }
     const instruction = rawInstruction as unknown as FieldProgramInstruction;
-    ids.add(instruction.id);
+    ids.add(instructionKey(instruction));
     if (!validInstructionOutput(instruction.output)) {
       throw Error(`Invalid native output kind/units on '${instruction.id}'`);
     }
@@ -1232,6 +1318,15 @@ export function validateOrderedFieldProgram(
           output.nativeKind !== 'scalar'
         ) {
           throw Error(`Unsupported native scalar '${instruction.id}'`);
+        }
+        break;
+      case 'shape':
+        if (
+          !shapeKinds.includes(instruction.shape) ||
+          output.nativeKind !== 'scalar' ||
+          output.units !== 'world'
+        ) {
+          throw Error(`Invalid shape instruction '${instruction.id}'`);
         }
         break;
       case 'resident-input':
@@ -1298,10 +1393,18 @@ export function validateOrderedFieldProgram(
         } catch {
           throw Error(`Invalid scalar reducer '${instruction.id}'`);
         }
-        if (
-          output.nativeKind !== 'scalar' ||
-          (instruction.method === 'product' && output.units !== 'dimensionless')
-        ) {
+        if (output.nativeKind !== 'scalar') {
+          throw Error(`Invalid scalar reducer output '${instruction.id}'`);
+        }
+        try {
+          validateScalarReduction({
+            method: instruction.method,
+            units: output.units as ScalarUnit,
+            ...(instruction.profile === undefined
+              ? {}
+              : { blend: { width: 0, profile: instruction.profile } }),
+          });
+        } catch {
           throw Error(`Invalid scalar reducer output '${instruction.id}'`);
         }
         validateOperands(
@@ -1342,9 +1445,7 @@ export function validateOrderedFieldProgram(
       case 'grid-sample':
         if (
           !validSelection(instruction.selection) ||
-          instruction.selection.kind !== 'scalar' ||
-          instruction.selection.output !== 'value' ||
-          output.nativeKind !== 'scalar' ||
+          instruction.selection.kind !== output.nativeKind ||
           !Array.isArray(instruction.operands) ||
           instruction.operands.length > 1
         ) {
@@ -1547,11 +1648,17 @@ function validateAdmission(
       throw Error(`Native formula mismatch for '${instruction.id}'`);
     }
     if (
+      instruction.kind === 'shape' &&
+      (node.kind !== 'field' || node.producer.kind !== 'shape' || node.producer.shape !== instruction.shape)
+    ) {
+      throw Error(`Shape mismatch for '${instruction.id}'`);
+    }
+    if (
       instruction.kind === 'resident-input' &&
       (node.kind !== 'field' ||
         (node.producer.kind === 'painted'
           ? 'painted'
-          : node.producer.formula === 'custom'
+          : node.producer.kind === 'influence' && node.producer.formula === 'custom'
             ? 'custom'
             : '') !== instruction.inputKind ||
         (instruction.inputKind === 'custom' &&
@@ -1589,7 +1696,9 @@ function validateAdmission(
       }
       if (
         (instruction.kind === 'scalar-reducer' &&
-          (node.aggregate.kind !== 'scalar' || node.aggregate.method !== instruction.method)) ||
+          (node.aggregate.kind !== 'scalar' ||
+            node.aggregate.method !== instruction.method ||
+            node.aggregate.blend?.profile !== instruction.profile)) ||
         (instruction.kind === 'coherent-amplitude-reducer' && node.aggregate.kind !== 'coherent-amplitude') ||
         (instruction.kind === 'incoherent-density-reducer' && node.aggregate.kind !== 'incoherent-density')
       ) {
@@ -1669,13 +1778,15 @@ export function prepareFieldProgram(
       if (wordOffset === undefined) {
         throw Error(`Grid '${node.id}' has no published value`);
       }
-      const role = gridSolverRows[node.grid.solver].mask;
+      const role = gridSolverRows[node.grid.solver].mask,
+        plane = gridOutputPlane(node.grid, lattice.nx * lattice.ny, instruction.selection.output);
       descriptors.push({
         instruction: instructionIndex,
         id: instruction.id,
         kind: 'grid-sample',
         frame,
-        wordOffset,
+        wordOffset: wordOffset + plane.word,
+        components: plane.components,
         nodes: [lattice.nx, lattice.ny],
         edges: node.grid.edges,
         toCell: gridCellTransform(node, frame),
@@ -1695,9 +1806,20 @@ export function prepareFieldProgram(
         ...(nativeWaveInfluenceIds.includes(instruction.formula as (typeof nativeWaveInfluenceIds)[number])
           ? { wrappedWaveTime: nativeInfluenceWaveTime(state.time) }
           : {}),
-        gain: node.gain,
-        offset: node.offset,
+        // The leaf draws gain·(raw + offset); the well's size factor scales its raw value, not its offset.
+        gain: spatialStrength(state, node.id, node.gain) * influenceSizeGain(instruction.formula, frame.size),
+        offset: node.offset / influenceSizeGain(instruction.formula, frame.size),
         softness: node.producer.softness,
+      });
+    } else if (instruction.kind === 'shape' && node.kind === 'field' && node.producer.kind === 'shape') {
+      descriptors.push({
+        instruction: instructionIndex,
+        id: instruction.id,
+        kind: 'shape',
+        frame,
+        gain: spatialStrength(state, node.id, node.gain),
+        offset: node.offset,
+        aspect: node.producer.shape === 'circle' ? 1 : node.producer.aspect,
       });
     } else if (instruction.kind === 'resident-input' && node.kind === 'field') {
       if (node.producer.kind === 'painted' && instruction.inputKind === 'painted') {
@@ -1706,7 +1828,7 @@ export function prepareFieldProgram(
           id: instruction.id,
           kind: 'painted',
           frame,
-          gain: node.gain,
+          gain: spatialStrength(state, node.id, node.gain),
           offset: node.offset,
         });
       } else if (node.producer.kind === 'influence' && instruction.inputKind === 'custom') {
@@ -1716,7 +1838,7 @@ export function prepareFieldProgram(
           kind: 'custom',
           frame,
           time: state.time,
-          gain: node.gain,
+          gain: spatialStrength(state, node.id, node.gain),
           offset: node.offset,
           softness: node.producer.softness,
         });
@@ -1806,6 +1928,7 @@ export function prepareFieldProgram(
         frame,
         gain: node.aggregate.gain,
         offset: node.aggregate.offset,
+        ...(node.aggregate.blend ? { blendWidth: node.aggregate.blend.width } : {}),
       });
     } else if (
       instruction.kind === 'coherent-amplitude-reducer' &&

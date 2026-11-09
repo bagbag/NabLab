@@ -13,7 +13,8 @@ export type AmplitudeSelection = Readonly<{ kind: 'complex'; output: 'amplitude'
 export type FieldSelection = ScalarSelection | VelocitySelection | AmplitudeSelection;
 export type FieldRef<S extends FieldSelection = FieldSelection> = S & Readonly<{ object: string }>;
 export type AmplitudeUnit = 'dimensionless' | 'a0^-3/2';
-export type ScalarUnit = 'dimensionless' | 'a0^-3/2' | 'a0^-3' | 'radian' | 'world/scene-second';
+/** `world` is a signed depth in world units, positive inside a shape (fx-wnf). */
+export type ScalarUnit = 'dimensionless' | 'a0^-3/2' | 'a0^-3' | 'radian' | 'world/scene-second' | 'world';
 
 /** The density's cell step in world units, and an id that changes only when it does; the grid's range is not published. */
 export type FieldLattice = Readonly<{ id: number; h: number }>;
@@ -40,6 +41,18 @@ export type FieldOutputDescriptor = Readonly<{
   validity: 'finite' | 'phase-nonzero' | 'operand-validity';
 }>;
 
+/** The reference phase of a signed amplitude output; undefined for any other output. */
+export function referencePhaseOf(ref: FieldRef): number | undefined {
+  return ref.kind === 'scalar' && ref.output === 'amplitude' && ref.projection.kind === 'signed-amplitude'
+    ? ref.projection.referencePhase
+    : undefined;
+}
+/** A signed amplitude output projected at `referencePhase`; any other output as is. */
+export function atReferencePhase(ref: FieldRef, referencePhase: number): FieldRef {
+  return referencePhaseOf(ref) === undefined
+    ? ref
+    : ({ ...ref, projection: { kind: 'signed-amplitude', referencePhase } } as FieldRef);
+}
 /** Stable across object-key ordering; projection parameters are part of the output identity. */
 export function fieldRefKey(ref: FieldRef): string {
   return JSON.stringify([

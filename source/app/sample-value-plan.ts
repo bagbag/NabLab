@@ -51,8 +51,8 @@ export function planSampleValues({
   }
   const characters = Math.max(
     5,
-    numericBounds ? formatSampleValue(numericBounds.min).length : 0,
-    numericBounds ? formatSampleValue(numericBounds.max).length : 0,
+    numericBounds ? formatSampleValue(numericBounds.min, descriptor.units).length : 0,
+    numericBounds ? formatSampleValue(numericBounds.max, descriptor.units).length : 0,
   );
   const measuredWidth = measureText('8'.repeat(characters));
   if (!Number.isFinite(measuredWidth) || measuredWidth < 0) {

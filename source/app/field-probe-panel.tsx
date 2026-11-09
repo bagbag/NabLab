@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 
-import type { FieldRef } from '../model/field-output';
+import type { AmplitudeUnit, FieldRef, ScalarUnit } from '../model/field-output';
 import type { ProbeWorkspace } from '../model/field-workspace';
 import type { ScalarObservation } from '../model/scalar-probes';
 import { formatSampleValue } from '../visuals';
@@ -17,6 +17,10 @@ export type FieldProbePanelProps = Readonly<{
   probes: ProbeWorkspace;
   /** What a probe's view shows now: probes read their view's output. */
   outputOf: (view: number) => FieldRef | undefined;
+  /** Units of an output's values; omitted reads as unit-blind. */
+  unitsOf?: (ref: FieldRef | undefined) => ScalarUnit | AmplitudeUnit | undefined;
+  /** Which slice an output's orbitals are, appended to its label; omitted or undefined adds nothing. */
+  sliceOf?: (ref: FieldRef) => string | undefined;
   pointReading: ScalarObservation | null;
   lineReading: FieldProbeProfile | null;
   pointHistory: readonly ScalarObservation[];
@@ -33,7 +37,12 @@ type ProjectionInfo =
   | Readonly<{ supported: true; label: string }>
   | Readonly<{ supported: false; label: string }>;
 
-function projectionInfo(ref: FieldRef): ProjectionInfo {
+function projectionInfo(ref: FieldRef, sliceOf?: (ref: FieldRef) => string | undefined): ProjectionInfo {
+  const info = scalarProjectionInfo(ref),
+    slice = info.supported && sliceOf?.(ref);
+  return slice ? { ...info, label: `${info.label} · ${slice}` } : info;
+}
+function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
   if (ref.kind === 'complex') {
     return { supported: false, label: 'Unsupported numeric probe projection: complex amplitude' };
   }
@@ -118,11 +127,13 @@ function Plot({
   title,
   samples,
   xLabel,
+  unit,
 }: {
   id: string;
   title: string;
   samples: readonly Readonly<{ x: number; value: number | null }>[];
   xLabel: string;
+  unit?: ScalarUnit | AmplitudeUnit;
 }) {
   if (!samples.length) {
     return null;
@@ -181,7 +192,7 @@ function Plot({
       <figcaption>
         {title}
         <span>
-          {formatSampleValue(min)} … {formatSampleValue(max)}
+          {formatSampleValue(min, unit)} … {formatSampleValue(max, unit)}
         </span>
       </figcaption>
       <svg
@@ -193,7 +204,7 @@ function Plot({
         data-gaps={samples.length - finite.length}
       >
         <title>
-          {title}, scalar values {formatSampleValue(min)} to {formatSampleValue(max)}
+          {title}, scalar values {formatSampleValue(min, unit)} to {formatSampleValue(max, unit)}
         </title>
         <line x1='8' y1='104' x2='312' y2='104' stroke='#35455e' />
         {paths.map((points, index) => (
@@ -212,8 +223,10 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
     line = probes.line,
     pointOutput = point && props.outputOf(point.view),
     lineOutput = line && props.outputOf(line.view),
-    pointProjection = pointOutput ? projectionInfo(pointOutput) : null,
-    lineProjection = lineOutput ? projectionInfo(lineOutput) : null,
+    pointUnit = props.unitsOf?.(pointOutput || undefined),
+    lineUnit = props.unitsOf?.(lineOutput || undefined),
+    pointProjection = pointOutput ? projectionInfo(pointOutput, props.sliceOf) : null,
+    lineProjection = lineOutput ? projectionInfo(lineOutput, props.sliceOf) : null,
     hasSupportedProbe = !!((pointProjection?.supported ?? false) || (lineProjection?.supported ?? false));
   return (
     <section class='field-probe-panel' aria-label='Scalar probes'>
@@ -272,7 +285,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
               : pointReading
                 ? pointReading.value === null
                   ? `Unavailable · ${stamp(pointReading, currentGeneration)}`
-                  : `Value ${formatSampleValue(pointReading.value)} · ${stamp(pointReading, currentGeneration)}`
+                  : `Value ${formatSampleValue(pointReading.value, pointUnit)} · ${stamp(pointReading, currentGeneration)}`
                 : 'No point capture'}
           </output>
           {pointProjection!.supported && !pointReading && (
@@ -318,6 +331,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
               title='Line profile'
               samples={lineReading.values.map((value, index) => ({ x: index, value }))}
               xLabel='Start → end'
+              unit={lineUnit}
             />
           )}
         </div>
@@ -329,6 +343,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
             title='Point recording'
             samples={pointHistory.map((sample) => ({ x: sample.time, value: sample.value }))}
             xLabel='Time (s)'
+            unit={pointUnit}
           />
         )}
         {pointProjection?.supported && pointHistory.length > 0 && (

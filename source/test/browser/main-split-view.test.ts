@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
@@ -7,6 +7,7 @@ import { planOrbitPaths } from '../../app/orbit-path-plan';
 import type { FieldGroupDefinition } from '../../model/field-document';
 import { decodeExplorerRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import type { ArtContourMode, WorkspaceView } from '../../model/field-workspace';
+import { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -60,8 +61,7 @@ async function mount(width = 1600, initial = initialMainRecipe()) {
 
 const views = (controller: MainController) => controller.workspace.value.modes.living.views;
 const grid = () => host!.querySelector<HTMLElement>('.explorer-view-grid')!;
-const stage = (letter: 'A' | 'B') =>
-  host!.querySelector<HTMLElement>(`[aria-label="Field canvas ${letter}"]`)!;
+const stage = (letter: string) => host!.querySelector<HTMLElement>(`[aria-label="Field canvas ${letter}"]`)!;
 const isHidden = (element: HTMLElement) => getComputedStyle(element).visibility === 'hidden';
 const panel = () => host!.querySelector<HTMLElement>('.explorer-floating-panel')!;
 const namedButton = (name: string, within: ParentNode = host!) =>
@@ -88,35 +88,33 @@ function change(select: HTMLSelectElement, value: string) {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function compareBox() {
-  return Array.from(host!.querySelectorAll('label'))
-    .find((label) => label.textContent?.trim() === 'Compare')!
-    .querySelector('input')!;
+const viewActions = () => host!.querySelector<HTMLElement>('[aria-label="Views"]')!;
+const addButton = () => namedButton('Add view', viewActions());
+const removeButton = () => namedButton('Remove view', viewActions());
+
+/** Adds a view through the real control. */
+async function addView(controller: MainController) {
+  const count = views(controller).length;
+  addButton().click();
+  await expect.poll(() => views(controller).length).toBe(count + 1);
+  await settled(controller);
 }
 
-/** Compare on through the real control. */
-async function compare(controller: MainController, enabled = true) {
-  const checkbox = compareBox();
-  checkbox.checked = enabled;
-  checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => views(controller).length).toBe(enabled ? 2 : 1);
-  if (enabled) {
-    await settled(controller);
-  }
+/** Removes the selected view through the real control. */
+async function removeView(controller: MainController) {
+  const count = views(controller).length;
+  removeButton().click();
+  await expect.poll(() => views(controller).length).toBe(count - 1);
 }
 
 /** Every visible view has presented a frame at its stage's current size. */
 async function settled(controller: MainController) {
-  const sides = [
-    [0, () => stage('A')],
-    [1, () => stage('B')],
-  ] as const;
   await expect
     .poll(() =>
-      sides.every(([surface, at]) => {
-        const element = at(),
+      views(controller).every(({ id }) => {
+        const element = host!.querySelector<HTMLElement>(`.explorer-stage[data-view="${id}"]`)!,
           bounds = element.getBoundingClientRect(),
-          raster = controller.presentedScene(surface)?.submitted.raster;
+          raster = controller.presentedScene(id)?.submitted.raster;
         return (
           getComputedStyle(element).visibility === 'hidden' ||
           (raster &&
@@ -174,10 +172,173 @@ const press = (init: KeyboardEventInit & { target?: EventTarget }) => {
   return event;
 };
 
+/** Distinct values, to half a pixel. */
+const distinct = (values: readonly number[]) =>
+  values.filter((value, i) => values.findIndex((other) => Math.abs(other - value) < 0.5) === i).length;
+const stageBoxes = () =>
+  Array.from(host!.querySelectorAll<HTMLElement>('.explorer-stage')).map((element) =>
+    element.getBoundingClientRect(),
+  );
+
+test('Add and Remove keep the views in a near-square grid beside the open panel, one computation per grid', async () => {
+  const controller = await mount();
+  const opened = controller.snapshotForRecipe();
+  const singleOutputs = controller.committed.value!.outputs.length;
+  // One view: Add is there, Remove is not available.
+  expect(addButton().disabled).toBe(false);
+  expect(removeButton().disabled).toBe(true);
+  for (let i = 0; i < 4; i++) {
+    await addView(controller);
+  }
+  expect(Array.from(selector()!.querySelectorAll('button')).map((b) => b.textContent)).toEqual([
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'All',
+  ]);
+  expect(pressed()).toEqual(['E']);
+  // Five views: three columns, two rows, every one clear of the panel, presenting at its own size.
+  let boxes = stageBoxes();
+  expect([distinct(boxes.map((box) => box.left)), distinct(boxes.map((box) => box.top))]).toEqual([3, 2]);
+  expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(
+    panel().getBoundingClientRect().left,
+  );
+  expect(Math.max(...boxes.map((box) => box.bottom))).toBeLessThanOrEqual(window.innerHeight + 0.5);
+  expect(boxes.every((box) => box.width > 200 && box.height > 200)).toBe(true);
+  expect([distinct(boxes.map((box) => box.width)), distinct(boxes.map((box) => box.height))]).toEqual([1, 1]);
+  // Copies share a grid: the commit publishes their output once.
+  await applied(controller);
+  expect(controller.committed.value!.outputs.length).toBe(singleOutputs);
+  expect(new Set(controller.committed.value!.outputs.map((output) => output.grid)).size).toBe(1);
+
+  // Remove needs exactly one selected view.
+  expect(removeButton().disabled).toBe(false);
+  namedButton('All', selector()!).click();
+  await expect.poll(() => removeButton().disabled).toBe(true);
+  namedButton('C', selector()!).click();
+  await expect.poll(pressed).toEqual(['C']);
+  namedButton('D', selector()!).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+  await expect.poll(pressed).toEqual(['C', 'D']);
+  expect(removeButton().disabled).toBe(true);
+  namedButton('C', selector()!).click();
+  await expect.poll(() => removeButton().disabled).toBe(false);
+  await removeView(controller);
+  expect(views(controller).map((view) => view.id)).toEqual([0, 1, 3, 4]);
+  // Letters follow position: the old D is C now.
+  await expect.poll(() => host!.querySelectorAll('.explorer-stage').length).toBe(4);
+  expect(stage('C').dataset.view).toBe('3');
+  await settled(controller);
+  boxes = stageBoxes();
+  expect([distinct(boxes.map((box) => box.left)), distinct(boxes.map((box) => box.top))]).toEqual([2, 2]);
+
+  // A goes like any view; the views left keep drawing and a new one attaches.
+  namedButton('A', selector()!).click();
+  await expect.poll(pressed).toEqual(['A']);
+  await removeView(controller);
+  expect(views(controller).map((view) => view.id)).toEqual([1, 3, 4]);
+  await expect.poll(() => controller.presentedScene(0)).toBeUndefined();
+  await addView(controller);
+  expect(views(controller).map((view) => view.id)).toEqual([1, 3, 4, 5]);
+  controller.handle({ kind: 'zoom', value: 2 });
+  await expect
+    .poll(() => [1, 3, 4, 5].every((id) => controller.presentedScene(id)?.submitted.camera.zoom === 2))
+    .toBe(true);
+  // Down to one: Remove is unavailable again.
+  for (const letter of ['D', 'C', 'B']) {
+    namedButton(letter, selector()!).click();
+    await expect.poll(pressed).toEqual([letter]);
+    await removeView(controller);
+  }
+  expect(selector()).toBeNull();
+  expect(removeButton().disabled).toBe(true);
+  // A recipe that has view 0 again gives it a canvas that draws.
+  controller.replace(opened.document, opened.workspace);
+  await expect.poll(() => views(controller).map((view) => view.id)).toEqual([0]);
+  await settled(controller);
+  expect(controller.presentedScene(0)!.submitted.raster.cssWidth).toBeGreaterThan(200);
+  expect(controller.error.value).toBe('');
+});
+
+test('below 901 px many views stack or sit near-square in flow, and nothing scrolls sideways', async () => {
+  for (const width of [700, 860]) {
+    const controller = await mount(width);
+    for (let i = 0; i < 4; i++) {
+      await addView(controller);
+    }
+    const boxes = stageBoxes();
+    expect(boxes.every((box) => box.width > 150)).toBe(true);
+    expect(distinct(boxes.map((box) => box.left))).toBe(width <= 800 ? 1 : 3);
+    expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(width);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    expect(removeButton().disabled).toBe(false);
+    await removeView(controller);
+    await expect.poll(() => host!.querySelectorAll('.explorer-stage').length).toBe(4);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    expect(controller.error.value).toBe('');
+    closeMount();
+  }
+});
+
+test('F cycles through every view from the selected one and the selector follows', async () => {
+  const controller = await mount();
+  const status = () => host!.querySelector('.explorer-split-layout [role="status"]')?.textContent;
+  await addView(controller);
+  expect(status()).toBe('Showing A and B');
+  await addView(controller);
+  namedButton('B', selector()!).click();
+  await expect.poll(pressed).toEqual(['B']);
+  for (const letter of ['B', 'C', 'A', 'B']) {
+    press({ key: 'f' });
+    await expect.poll(() => toast()).toBe(`Showing ${letter}`);
+    expect(pressed()).toEqual([letter]);
+    expect(isHidden(stage(letter))).toBe(false);
+    expect(['A', 'B', 'C'].filter((other) => isHidden(stage(other)))).toHaveLength(2);
+    // The shown view fills the grid, whatever rows the grid had.
+    const shown = stage(letter).getBoundingClientRect(),
+      area = grid().getBoundingClientRect();
+    expect(Math.abs(shown.height - area.height)).toBeLessThan(1);
+    expect(Math.abs(shown.width - area.width)).toBeLessThan(1);
+  }
+  expect(status()).toBe('Showing B');
+  namedButton('Back to grid').click();
+  await expect.poll(() => grid().dataset.layout).toBe('grid');
+  expect(status()).toBe('Showing all 3 views');
+});
+
+test('view 0 draws on the startup canvas without attaching again, and returns on it after A was removed', async () => {
+  const attach = vi.spyOn(FieldSession.prototype, 'attachView');
+  try {
+    const controller = await mount();
+    const opened = controller.snapshotForRecipe();
+    const startup = host!.querySelector<HTMLCanvasElement>('.explorer-stage[data-view="0"] canvas')!;
+    await expect.poll(() => controller.presentedScene(0)?.submitted.raster.cssWidth).toBeGreaterThan(200);
+    // The session attached it at startup; the stage adopts that attachment.
+    expect(attach.mock.calls.filter(([surface]) => surface === 0)).toEqual([]);
+
+    await addView(controller);
+    namedButton('A', selector()!).click();
+    await expect.poll(pressed).toEqual(['A']);
+    await removeView(controller);
+    await expect.poll(() => controller.presentedScene(0)).toBeUndefined();
+
+    controller.replace(opened.document, opened.workspace);
+    await expect.poll(() => views(controller).map((view) => view.id)).toEqual([0]);
+    await settled(controller);
+    expect(attach.mock.calls.filter(([surface]) => surface === 0)).toEqual([[0, startup]]);
+    expect(host!.querySelector('.explorer-stage[data-view="0"] canvas')).toBe(startup);
+    expect(controller.presentedScene(0)!.submitted.raster.cssWidth).toBeGreaterThan(200);
+    expect(controller.error.value).toBe('');
+  } finally {
+    attach.mockRestore();
+  }
+});
+
 test('the selector has one entry per view plus All, hidden with one view, and Ctrl/Shift-click multi-selects', async () => {
   const controller = await mount();
   expect(selector()).toBeNull();
-  await compare(controller);
+  await addView(controller);
   // Add selects the new view (fx-4ovlx).
   expect(Array.from(selector()!.querySelectorAll('button')).map((b) => b.textContent)).toEqual([
     'A',
@@ -203,15 +364,17 @@ test('the selector has one entry per view plus All, hidden with one view, and Ct
   namedButton('All', selector()!).click();
   await expect.poll(pressed).toEqual(['All']);
 
-  // Compare off keeps A only (fx-qnfzl), and the selector goes.
-  await compare(controller, false);
+  // Removing B leaves A alone, and the selector goes.
+  namedButton('B', selector()!).click();
+  await expect.poll(pressed).toEqual(['B']);
+  await removeView(controller);
   await expect.poll(selector).toBeNull();
   expect(controller.viewSelection).toEqual([0]);
 });
 
 test('under All a typed threshold reaches every scalar view, whatever output it shows (fx-94gme)', async () => {
   const controller = await mount();
-  await compare(controller);
+  await addView(controller);
   const a = views(controller)[0],
     living = controller.workspace.value.experiments.living;
   const branch = (function find(node: FieldGroupDefinition): FieldGroupDefinition {
@@ -241,9 +404,9 @@ test('under All a typed threshold reaches every scalar view, whatever output it 
 test('each view draws its own contour mode and keeps it through a recipe save and reopen', async () => {
   const controller = await mount(1600, contoured());
   expect(contourSelect()).not.toBeNull();
-  await compare(controller);
+  await addView(controller);
 
-  // Compare opens B as a copy of A with the other contour mode, and the pictures differ by that alone.
+  // Add opens B as a copy of A with the other contour mode, and the pictures differ by that alone.
   const [a, b] = views(controller);
   expect(b.look).toEqual(a.look);
   expect(contourMode(a)).toBe('field');
@@ -288,7 +451,7 @@ test('each view draws its own contour mode and keeps it through a recipe save an
 
 test('F shows one view at a time in the same place on the same camera, selection follows, and a pan moves all', async () => {
   const controller = await mount(1600, contoured());
-  await compare(controller);
+  await addView(controller);
   const workspace = controller.workspace.value;
   const recipe = () => {
     const snapshot = controller.snapshotForRecipe();
@@ -358,7 +521,7 @@ test('F obeys the hotkey guards and does nothing with one view', async () => {
   expect(grid().dataset.layout).toBeUndefined();
   expect(toast()).toBe('');
 
-  await compare(controller);
+  await addView(controller);
   const typing = ['input', 'textarea', 'select'].map((tag) => {
     const element = document.createElement(tag);
     if (tag === 'input') {
@@ -394,7 +557,7 @@ test('F obeys the hotkey guards and does nothing with one view', async () => {
 
 test('in the grid no surface sits under the open panel and collapsing the drawer gives the area back', async () => {
   const controller = await mount();
-  await compare(controller);
+  await addView(controller);
   const presented = () => [0, 1].map((surface) => controller.presentedScene(surface)!.view);
   const right = (element: HTMLElement) => element.getBoundingClientRect().right;
 
@@ -426,7 +589,7 @@ test('in the grid no surface sits under the open panel and collapsing the drawer
 test('below 901 px the grid stacks or sits two-up in flow, one view fills the width, and nothing scrolls sideways', async () => {
   for (const width of [700, 860]) {
     const controller = await mount(width);
-    await compare(controller);
+    await addView(controller);
     const a = stage('A').getBoundingClientRect(),
       b = stage('B').getBoundingClientRect();
     expect([a.width, b.width].every((value) => value > 150)).toBe(true);
@@ -457,7 +620,7 @@ test('below 901 px the grid stacks or sits two-up in flow, one view fills the wi
 
 test('each view shows its letter, with its own GPU total only while profiling is on', async () => {
   const controller = await mount();
-  await compare(controller);
+  await addView(controller);
   const tags = () => Array.from(host!.querySelectorAll('.explorer-side-tag')).map((tag) => tag.textContent);
   await expect.poll(tags).toEqual(['A', 'B']);
   if (controller.gpuTimingSupported.value !== true) {
@@ -478,7 +641,7 @@ test('each view shows its letter, with its own GPU total only while profiling is
 
 test('a hidden view stops rendering and draws at once on show, paused, at the camera set meanwhile', async () => {
   const controller = await mount();
-  await compare(controller);
+  await addView(controller);
   const resizes: unknown[] = [];
   const resize = controller.resizeView.bind(controller);
   controller.resizeView = (...args: Parameters<typeof resize>) => {
@@ -547,7 +710,7 @@ test('a hidden view stops rendering and draws at once on show, paused, at the ca
 
 test('B shown alone has its own probes, value labels, source markers and orbit paths (fx-e9v)', async () => {
   const controller = await mount(1600, initialMainRecipe('charge-dance'));
-  await compare(controller);
+  await addView(controller);
   // Markers, orbit paths and sample values on B only.
   controller.handle({
     kind: 'look-settings',
@@ -598,13 +761,14 @@ test('B shown alone has its own probes, value labels, source markers and orbit p
   expect(controller.error.value).toBe('');
 });
 
-test('Compare off and straight back on reattaches B without an error', async () => {
+test('Remove and straight back Add reattaches B without an error', async () => {
   const controller = await mount();
-  // A frame between toggles lets B's stage mount and unmount, so a detach can land while its attach is pending.
+  // A frame between steps lets B's stage mount and unmount, so a detach can land while its attach is pending.
   const errors: string[] = [];
   controller.error.subscribe((value) => value && errors.push(value));
-  for (const enabled of [true, false, true, false, true]) {
-    controller.handle({ kind: 'comparison', enabled });
+  for (const kind of ['add-view', 'remove-view', 'add-view', 'remove-view', 'add-view'] as const) {
+    controller.selectViews([views(controller).at(-1)!.id]);
+    controller.handle({ kind });
     await frames(1);
   }
   await expect.poll(() => views(controller).length).toBe(2);
@@ -617,21 +781,25 @@ test('Compare off and straight back on reattaches B without an error', async () 
   expect(controller.error.value).toBe('');
 });
 
-test('Compare off and on starts from the grid, not the full-window layout left from before', async () => {
+test('Add and Remove start from the grid, not the full-window layout left from before', async () => {
   const controller = await mount(1600, contoured());
-  await compare(controller);
+  await addView(controller);
   press({ key: 'f' });
   await expect.poll(() => grid().dataset.layout).toBe('single');
-  await compare(controller, false);
-  await expect.poll(() => grid().dataset.layout).toBeUndefined();
-  await compare(controller);
+  await addView(controller);
   await expect.poll(() => grid().dataset.layout).toBe('grid');
+  expect(isHidden(stage('B'))).toBe(false);
+  press({ key: 'f' });
+  await expect.poll(() => grid().dataset.layout).toBe('single');
+  await removeView(controller);
+  await expect.poll(() => grid().dataset.layout).toBe('grid');
+  expect(isHidden(stage('A'))).toBe(false);
   expect(isHidden(stage('B'))).toBe(false);
 });
 
 test('Fade unresolved belongs to the selected view, saved with its Look through a recipe save and reopen', async () => {
   const controller = await mount();
-  await compare(controller);
+  await addView(controller);
   const presentedFade = (surface: number) =>
     controller.presentedScene(surface)?.workspace.modes.living.views.find((v) => v.id === surface)?.look
       .fadeUnresolved !== false;
@@ -652,4 +820,24 @@ test('Fade unresolved belongs to the selected view, saved with its Look through 
     workspace: decoded.workspace,
   } as ReturnType<typeof initialMainRecipe>);
   expect(views(reopened).map((view) => view.look.fadeUnresolved !== false)).toEqual([true, false]);
+});
+
+test('a scene edit straight after Add view applies, and B gets its scalar controls (fx-463rp)', async () => {
+  const controller = await mount();
+  const visit = (node: FieldGroupDefinition['children'][number]): (typeof node)[] => [
+    node,
+    ...(node.kind === 'group' ? node.children.flatMap(visit) : []),
+  ];
+  const source = visit(controller.acceptedView.document.root).find((node) => node.kind === 'field')!;
+  // Same task, no drain between: the edit runs on the accepted workspace, which does not have B yet.
+  controller.handle({ kind: 'add-view' });
+  await controller.edit([{ kind: 'patch-scalar-values', targets: [source.id], patch: { gain: 0.5 } }]);
+  expect(controller.error.value).toBe('');
+  const edited = visit(controller.acceptedView.document.root).find((node) => node.id === source.id);
+  expect(edited?.kind === 'field' && edited.gain).toBe(0.5);
+  await expect.poll(() => views(controller).length).toBe(2);
+  await settled(controller);
+  // B's first policy waited for the follow-up workspace instead of being dropped.
+  await expect.poll(() => controller.getDisplayControls(1)).toBeDefined();
+  expect(controller.error.value).toBe('');
 });

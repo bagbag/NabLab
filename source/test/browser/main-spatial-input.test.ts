@@ -10,6 +10,7 @@ import { applyFieldEdits } from '../../model/field-edits';
 import { fieldRefKey } from '../../model/field-output';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
+import { viewRaster } from '../fixtures/view-raster';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -29,17 +30,6 @@ function namedButton(name: string) {
     throw Error(`Missing button '${name}'`);
   }
   return button;
-}
-
-function labelInput(name: string) {
-  const label = Array.from(host!.querySelectorAll('label')).find((candidate) =>
-    candidate.textContent?.startsWith(name),
-  );
-  const input = label?.querySelector('input');
-  if (!input) {
-    throw Error(`Missing input '${name}'`);
-  }
-  return input;
 }
 
 function labelSelect(name: string) {
@@ -62,7 +52,7 @@ function currentPlan(ids: readonly string[]) {
     accepted = controller.acceptedView,
     canvas = host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
   const view = createViewTransform(accepted.workspace.camera, {
-    ...controller.raster.value,
+    ...viewRaster(controller),
     width: canvas.width,
     height: canvas.height,
   });
@@ -443,7 +433,7 @@ test('comparison canvas edits shared spatial history through its own raster plan
   await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  labelInput('Compare').click();
+  namedButton('Add view').click();
   await expect.poll(() => controller.acceptedView.workspace.modes.living.views.length).toBe(2);
   const comparisonStage = viewStage(1);
   await expect.poll(() => comparisonStage.dataset.surfaceReady).toBe('true');
@@ -521,7 +511,7 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   await applied(controller);
   namedButton('Edit').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
-  labelInput('Compare').click();
+  namedButton('Add view').click();
   await expect.poll(() => controller.acceptedView.workspace.modes.living.views.length).toBe(2);
   const comparisonStage = viewStage(1);
   await expect.poll(() => comparisonStage.dataset.surfaceReady).toBe('true');

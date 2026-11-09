@@ -24,11 +24,16 @@ import './field-family-editors.css';
 export type FlowFieldEditorProps = Readonly<{
   selected: Readonly<{ target: string; producer: VectorVelocityDefinition }>;
   onEdit: (intent: FieldEditOperation) => void;
+  /** Hold one Undo step open from a control's focus to its blur, so a typed value is one step. */
+  beginGesture?: () => void;
+  endGesture?: () => void;
   disabled?: boolean;
 }>;
 export type ComplexFieldEditorProps = Readonly<{
   selected: Readonly<{ target: string; producer: ComplexProducer }>;
   onEdit: (intent: FieldEditOperation) => void;
+  beginGesture?: () => void;
+  endGesture?: () => void;
   disabled?: boolean;
 }>;
 type NumberInputProps = Readonly<{
@@ -175,13 +180,31 @@ function Select({
   );
 }
 
-export function FlowFieldEditor({ selected, onEdit, disabled = false }: FlowFieldEditorProps) {
+/** Only a value control opens the gesture: a focused button would keep it open across presses. */
+const beginOnValueControl = (begin?: () => void) => (event: FocusEvent) => {
+  if ((event.target as Element).matches('input, select')) {
+    begin?.();
+  }
+};
+
+export function FlowFieldEditor({
+  selected,
+  onEdit,
+  beginGesture,
+  endGesture,
+  disabled = false,
+}: FlowFieldEditorProps) {
   const { target, producer } = selected;
   const producerEdit = (next: VectorVelocityDefinition) =>
     onEdit({ kind: 'replace-vector-producer', target, producer: next });
   return h(
     'section',
-    { class: 'field-family-editors', 'aria-label': 'Flow producer editor' },
+    {
+      class: 'field-family-editors',
+      'aria-label': 'Flow producer editor',
+      onFocusIn: beginOnValueControl(beginGesture),
+      onFocusOut: endGesture,
+    },
     h(
       'fieldset',
       {},
@@ -694,11 +717,22 @@ function EmitterControls({
   );
 }
 
-export function ComplexFieldEditor({ selected, onEdit, disabled = false }: ComplexFieldEditorProps) {
+export function ComplexFieldEditor({
+  selected,
+  onEdit,
+  beginGesture,
+  endGesture,
+  disabled = false,
+}: ComplexFieldEditorProps) {
   const producer = selected.producer;
   return h(
     'section',
-    { class: 'field-family-editors', 'aria-label': 'Complex producer editor' },
+    {
+      class: 'field-family-editors',
+      'aria-label': 'Complex producer editor',
+      onFocusIn: beginOnValueControl(beginGesture),
+      onFocusOut: endGesture,
+    },
     producer.kind === 'orbital'
       ? h(OrbitalControls, { producer, target: selected.target, onEdit, disabled })
       : producer.kind === 'emitter'

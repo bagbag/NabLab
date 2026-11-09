@@ -11,6 +11,10 @@ const sourceGlyphs: Readonly<Record<string, string>> = {
   noiseBlob: '~',
   wire: '⊙',
   dipole: '↔',
+  well: '•',
+  circle: '○',
+  box: '□',
+  capsule: '⬭',
 };
 
 /** Parent owns active mode and layer visibility; geometry uses accepted runtime poses. */
@@ -26,7 +30,8 @@ export function planSourceMarkers(
   const markers: SourceMarker[] = [];
   let ordinal = 0;
   const visit = (node: FieldObjectDefinition, enabled: boolean, covered: boolean, living: boolean): void => {
-    enabled = enabled && node.enabled;
+    // An object a merge removed is gone with its subtree until Reset, like a disabled one, ordinals kept.
+    enabled = enabled && node.enabled && !state.poses[node.id]?.removed;
     covered = covered || selected.has(node.id);
     living = living || node.id === livingRootId;
     if (node.kind === 'group') {
@@ -37,7 +42,13 @@ export function planSourceMarkers(
       if (enabled) {
         const frame = frames.get(node.id)!;
         const formula =
-          node.kind !== 'grid' && node.producer.kind === 'influence' ? node.producer.formula : undefined;
+          node.kind === 'grid'
+            ? undefined
+            : node.producer.kind === 'influence'
+              ? node.producer.formula
+              : node.producer.kind === 'shape'
+                ? node.producer.shape
+                : undefined;
         const marker: SourceMarker = {
           id: node.id,
           ...viewWorldToCss(view, { x: frame.x, y: frame.y }),

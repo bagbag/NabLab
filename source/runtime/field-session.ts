@@ -50,7 +50,7 @@ import {
   type ViewBinding,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { gridSolverRows } from '../model/grid-field';
+import { gridMediumRoles, gridSolverRows } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -110,6 +110,7 @@ import {
   createGridAdapter,
   gridOutputWords,
   type GridAdapter,
+  type GridEmitter,
   type GridPoke,
 } from './grid-webgpu';
 import {
@@ -118,8 +119,10 @@ import {
   enabledSourcePositions,
   reconcileSpatialEdits,
   reconcileSpatialTopology,
+  removedObjects,
   spatialWorldFrames,
   type SpatialDefinitionChange,
+  type SpatialMotionInput,
   type SpatialRuntimeState,
   type MotionGroup,
   type WorldCursor,
@@ -362,7 +365,7 @@ type FieldSessionCommand =
       /** Undo or Redo: the Auto policy snaps to the restored field so the picture matches the earlier one. */
       history?: true;
     }>
-  | Readonly<{ kind: 'advance'; seconds: number; cursor?: WorldCursor }>
+  | Readonly<{ kind: 'advance'; seconds: number; cursor?: WorldCursor; input?: SpatialMotionInput }>
   | Readonly<{ kind: 'grid-input'; id: string; restart: boolean; pokes: readonly GridPoke[] }>
   | Readonly<{
       kind: 'workspace';
@@ -477,7 +480,33 @@ function livingGrids(
   }
   return found;
 }
-/** Each Living grid's published value at a word offset of the shared `gridOutputs`, in tree order. */
+/**
+ * The emitters of a grid's bound `emitters` group that are enabled with every ancestor, at their world poses: the ones
+ * an exact view of the group shows.
+ */
+function gridEmitters(
+  document: FieldDocument,
+  node: GridFieldObject,
+  frames: ReadonlyMap<string, CompositionFrame>,
+): GridEmitter[] {
+  const role = gridSolverRows[node.grid.solver].roles.find((item) => item.kind === 'emitters'),
+    target = role && node.grid.inputs[role.key]?.object,
+    found: GridEmitter[] = [];
+  const visit = (item: FieldObjectDefinition, enabled: boolean, inside: boolean): void => {
+    const on = enabled && item.enabled,
+      within = inside || item.id === target;
+    if (within && on && item.kind === 'complex-field' && item.producer.kind === 'emitter') {
+      found.push({ id: item.id, producer: item.producer, world: frames.get(item.id)! });
+    } else if (item.kind === 'group') {
+      item.children.forEach((child) => visit(child, on, within));
+    }
+  };
+  if (target) {
+    visit(document.root, true, false);
+  }
+  return found;
+}
+/** Each Living grid's published outputs at a word offset of the shared `gridOutputs`, in tree order. */
 function gridOutputLayout(
   document: FieldDocument,
   livingId: string,
@@ -1127,7 +1156,8 @@ export type FieldSessionApi = {
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
     snap?: AutoSnap,
   ): Promise<FieldSessionWorkspaceResult>;
-  advance(seconds: number, cursor?: WorldCursor): Promise<FieldSessionCommit>;
+  /** `input` holds dragged objects and launches released ones (fx-oi6xf). */
+  advance(seconds: number, cursor?: WorldCursor, input?: SpatialMotionInput): Promise<FieldSessionCommit>;
   /**
    * Live input to a Living grid: Restart, then drops at world positions. It applies before the next slices, adds no
    * history and shows even while paused.
@@ -2075,6 +2105,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           }
         : {}),
       ...(binding.kind === 'phase-density' ? { phaseDensityBounds: binding.densityBounds } : {}),
+      ...(binding.kind === 'phase-density' && binding.densityFit ? { phaseDensityFit: true } : {}),
       ...(binding.kind === 'velocity' ? { flow: { appearance: binding.appearance } } : {}),
       camera: workspace.camera,
       raster,
@@ -2099,6 +2130,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       workspace.experiments,
       workspace.experiments.active,
       requested,
+      removedObjects(current.state),
     );
     const gridLayout = gridOutputLayout(current.document, workspace.experiments.living),
       layout = describeFieldInputs(program, current.index, inputSamples(workspace)),
@@ -2447,6 +2479,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           command.seconds,
           command.cursor,
           workspace.experiments.living,
+          command.input,
         );
       }
       const target: FieldGeneration = {
@@ -2503,6 +2536,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         workspace.experiments,
         workspace.experiments.active,
         requested,
+        removedObjects(state),
       );
       const layout = describeFieldInputs(program, index, inputSamples(workspace)),
         frames = spatialWorldFrames(document.root, state);
@@ -2580,15 +2614,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       // New grids get an adapter at rest; kept ones resample their running state at `update` when their nodes move
       // (Refine, Expand, a band change, a frame move). The device limits are checked here, before anything is written.
       const sceneGrids = livingGrids(document, workspace.experiments.living),
-        nextGrids = new Map<string, GridAdapter>();
+        nextGrids = new Map<string, GridAdapter>(),
+        emitters = new Map(sceneGrids.map(({ node }) => [node.id, gridEmitters(document, node, frames)]));
       for (const { node } of sceneGrids) {
         const kept = command.kind === 'replace' ? undefined : grids.get(node.id);
         if (kept?.fits(node)) {
-          checkGridLimits(context!, node);
+          checkGridLimits(context!, node, emitters.get(node.id));
           nextGrids.set(node.id, kept);
         } else {
-          const created = await createGridAdapter(context!, node, state.time, () =>
-            emit({ kind: 'grid-halted', id: node.id }),
+          const created = await createGridAdapter(
+            context!,
+            node,
+            state.time,
+            () => emit({ kind: 'grid-halted', id: node.id }),
+            emitters.get(node.id),
           );
           createdGrids.push(created);
           nextGrids.set(node.id, created);
@@ -2601,7 +2640,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const mediumRoles = new Map(
         sceneGrids.map(({ node }) => [
           node.id,
-          gridSolverRows[node.grid.solver].roles.map((role) => {
+          gridMediumRoles(node.grid.solver).map((role) => {
             const input = node.grid.inputs[role.key];
             return input && prepared.bound.get(input.object);
           }),
@@ -2621,7 +2660,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       // Everything above only plans, so a refusal so far leaves the running scene untouched. From here
       // on the GPU is written in place.
       for (const { node } of sceneGrids) {
-        nextGrids.get(node.id)!.update(node);
+        nextGrids.get(node.id)!.update(node, emitters.get(node.id));
       }
       if (command.kind === 'grid-input') {
         const target = nextGrids.get(command.id)!;
@@ -3201,7 +3240,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ...(policyUpdates?.length ? { policyUpdates } : {}),
         ...(snap ? { snap } : {}),
       }),
-    advance: (seconds, cursor) => submit({ kind: 'advance', seconds, ...(cursor ? { cursor } : {}) }),
+    advance: (seconds, cursor, input) =>
+      submit({ kind: 'advance', seconds, ...(cursor ? { cursor } : {}), ...(input ? { input } : {}) }),
     gridInput: (id, input) =>
       submit({ kind: 'grid-input', id, restart: input.restart === true, pokes: input.pokes ?? [] }),
     resetRecording: () => submit({ kind: 'reset-recording' }),

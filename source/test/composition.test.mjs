@@ -206,12 +206,12 @@ test('target-only actor boundary observes a stationary neighbor without advancin
   const a = { ...createSources()[0], x: 0.4, y: 0.5, vx: 0, vy: 0 },
     b = { ...createSources()[1], x: 0.6, y: 0.5, vx: 0.1, vy: 0.2 };
   const before = plain([a, b]),
-    proposed = advanceSourceTargets([a, b], [0], 1 / 30, 'collapse');
+    proposed = advanceSourceTargets([a, b], [0], 1 / 30, 'repel');
   assert.deepEqual(plain([a, b]), before);
   assert.deepEqual(plain(proposed[1]), before[1]);
-  assert.ok(proposed[0].x > a.x);
+  assert.ok(proposed[0].x < a.x);
   const root = groupNode('root', [
-      sourceNode(a, { motion: { mode: 'collapse' } }),
+      sourceNode(a, { motion: { mode: 'repel' } }),
       sourceNode(b, { motion: { mode: 'still' } }),
     ]),
     next = advanceComposition(root, 1 / 30);
@@ -227,7 +227,6 @@ test('flat motion compatibility uses shared kernels for every existing mode', ()
     'orbit',
     'cursor',
     'still',
-    'collapse',
     'vortex',
     'flow',
     'wander',
@@ -332,7 +331,7 @@ test('mutable edit callbacks work on isolated drafts and preserve rejected neste
 test('mixed moving controllers propose from a common unchanged sibling snapshot in their own domains', () => {
   const a = constant('a', 1, { x: 0.35, y: 0.4, vx: 0.03 }),
     b = constant('b', 1, { x: 0.7, y: 0.6, vy: -0.02 });
-  a.motion = { mode: 'collapse' };
+  a.motion = { mode: 'attract' };
   b.motion = { mode: 'repel' };
   b.domain = { x: 0.6, y: 0.6, size: 0.8, rotation: 0.3 };
   const root = groupNode('root', [a, b]),

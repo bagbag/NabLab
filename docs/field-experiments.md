@@ -14,6 +14,12 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   groups; each input binds its own field: wave speed and loss, water ground, heat conductivity, fluid
   obstacles. No separate wall or island tools. Walls act only in the simulation; the exact view stays open
   space.
+- **Units (fx-ixebx).** Wave grids share one convention: 1 world unit is 1 m and c0 (0.25 per second) stands
+  for light speed, so 1 scene Hz is 1.2 GHz. Emitter frequencies read in GHz and lengths in metres, and
+  material laws convert through it (carriers show at 2.0-5.9 Hz for 2.4-7.1 GHz). To build: the grid extent
+  range (0.05-4, `gridExtentRange`) grows to fit a real 10 × 6 m flat; the Wi-Fi floor plans are real size and
+  open sized for the 6 GHz band (about 285 cells per metre at 12 per wavelength, 4.9M nodes); size stays a
+  setting (fx-ah8i), and a frequency the size under-resolves is reported with the size it needs.
 - **Resolution (fx-tzqy).** Grid size is a setting. Walls draw per pixel from the medium field with sub-cell
   coverage, and waves are cubic-interpolated for display. No adaptive grid: waves fill the domain and every
   equation would pay; sub-wavelength scenes are reached by scale.
@@ -31,18 +37,61 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Stable Fluids (fx-2yjx), the medium as obstacles; its velocity is a Flow ribbons can follow.
   - Wire and magnetic dipole sources (fx-vcui), exact rather than gridded: the flux function, softened at the
     source centre so it stays finite, whose contours are the field lines.
-- **Gravity (fx-aity3, not built).** A scene group built from parts, like Waves: a mass well source, a Gravity
-  motion and falling ribbons.
+- **Gravity (fx-aity3; well, Gravity, Coulomb, merging and collisions built in fx-r9c).** A scene group built
+  from parts, like Waves: a mass well source, a Gravity motion and falling ribbons.
   - The well is 3D Newtonian with the inverse-square pull, spline-softened to the source's softness radius and
     exactly Newtonian outside it (fx-9cfd8, replacing Plummer); Gravity works on any source, mass the size of
     its strength, replacing Collapse (fx-hco7y); Coulomb is the same pair-force motion, pushing and pulling by
     the sign of strength (fx-8wnfv).
-  - Masses step in fixed slices on the scene clock with leapfrog, without the speed cap, damping a setting
+  - Masses step in fixed slices on the scene clock with leapfrog (to build: time-symmetric substeps on close
+    passes, fx-p70uk; the rate a Quality setting, fx-5qsqi; see architecture.md#scene-clock), without the speed cap, damping a setting
     defaulting to none. Merges keep momentum at the centre of mass, the larger source surviving; they are
     running state that Reset and scene load undo, never saved or in Undo (fx-2boih). Every merge, under any
     law, adds strength by sign, and a zero result is removed until Reset (fx-ab4g8, fx-79zny).
   - Motion settings: collision off, bounce or merge (fx-80s96); release Stop, Throw (default) or Slingshot
-    (fx-oi6xf); a velocity arrow sets the starting velocity, saved with the scene (fx-b4e7k).
+    (fx-oi6xf); a velocity arrow sets the starting velocity, saved with the scene (fx-b4e7k). Both built in
+    fx-8p79r, below.
+  - Built (fx-r9c): G = 0.02 in world units (`gravityConstant`; a strength-1 mass holds a radius-0.25 circular
+    orbit at about 5.5 s a turn), shared by the Mass well formula and the pull, so the well draws -G·m/d and
+    Fall ribbons at strength 1 feel the masses' pull (fx-pj263). The well's coordinates are in source sizes,
+    so the plan scales its value (not its offset) by 1/size. Masses step in 240 slices per scene second (the
+    default of the Quality slice rate, fx-5qsqi),
+    counted from the scene time so frame splits never change a path; the pull uses the group's world size, so
+    a scaled group keeps world-unit orbits. Only scalar sources have mass; groups and other kinds move as test
+    particles and never collide. The core (softness × size) is also the contact radius. Collision defaults to
+    off; a pair collides only when both move by Gravity or Coulomb and their collision settings agree; bounce
+    uses the Restitution setting (default 1). Damping is a setting from 0 to 2 per second. Coulomb Strength (0
+    to 3, default 1; to build: one Force strength shared by Gravity and Coulomb, fx-kkl65) scales the push; at 1 the push is the signed mass well's drawn slope, as fx-8wnfv's
+    point-charge premise needs. Merges live in the running poses (absorbed strength, removed); the program
+    builder drops a removed object out like a disabled one (so product, min, mean, max and shape groups stay
+    right, at one recompile per merge), and markers and ribbon seeds skip it with its subtree; editing
+    Strength mid-run still adds on top. Saved Collapse opens as Gravity with clump damping (`clumpDamping`,
+    0.15) and collision off, settings saved before take the new defaults, and Holes' cutouts use the same
+    (lead's choice, fx-r9c). Both also take the clump softness (`clumpSoftness`) for blob members (the
+    migrated object, or a migrated group's children): softness 1, so the core is the blob's size. A blob draws
+    without softness, so the picture is unchanged; at the default 0.12 the pinpoint cores slingshot the
+    symmetric infall apart (spread 0.4-0.7 world for 30 s) instead of clumping. That fling is the coarse slices'
+    energy gain on close passes, which substeps fix (fx-p70uk); the clump softness is retuned after them, with
+    the four scenes that go still (fx-lvbqy). A damped bounce also gains energy today (bug fx-xctf5). Other kinds keep their
+    softness, since it shapes what they draw; blobs in nested sub-groups keep theirs too and may scatter until
+    Softness is raised. The gravity scenes are fx-ism2l.
+  - Built (fx-8p79r): Release is a motion setting for every motion but Orbit and Still, which keep their own
+    motion. A drag holds its targets (a held mass only pulls, a held controller skips its step) and the
+    release sets running velocities at the next step, never saved or in Undo: Throw takes the pointer's mean
+    velocity over its last 100 ms in wall time divided by Speed, Stop zero, and a Slingshot target in a plain
+    move stops. With every target on Slingshot, the move grip pulls instead: the launch is 2/s per world unit
+    of pull, opposite it, and the dotted aim line steps a ghost copy of the accepted state with
+    `advanceSpatialState` for 3 s in 1/30 s steps, so its slices fall where the real run's do and a paused
+    launch follows it exactly. The velocity arrow shows for one selected non-grid target in drift, attract,
+    repel, vortex, cursor, Gravity or Coulomb (`startingVelocityModes`): it starts on a 22 px rim around the
+    move grip and reaches as far past it as one scene second carries the object, so a tip inside the rim is
+    zero; a zero arrow rests below the grip. It patches `initialVelocity` (a spatial transform, one Undo step
+    named Velocity) and the edit sets the running velocity too. Changing Release is a motion edit, so like
+    every motion setting it lets the members it affects continue under the new setting (fx-9khvq; to build,
+    today they restart per fx-wn5 D3). Choices where the rulings left gaps:
+    the 100 ms window, the 2/s gain, 3 s of aim, the 1 s arrow scale and rim, holding during the drag (the
+    premise that a drag zeroed velocity was a misread: the zeroed actor only validated geometry, and a dragged
+    mass kept flying).
   - Falling ribbons stay general and are the test particles (fx-dus9t); Follow's fall is built (fx-pj263,
     [ribbons](architecture.md#ribbons)), ribbons starting at rest. The physical Solar system replaces the
     drawing (fx-0vxf2); six scenes and a sandbox ship (fx-7cwoq).
@@ -53,7 +102,7 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
 - **Time.** Grids step in their own fixed slices on the one scene clock
   ([scene clock](architecture.md#scene-clock)).
 
-### <a id="grid-foundation"></a>Grid foundation (design fx-zz3lm; fx-0ll steps 1-7 built: grid kind, wave adapter, grid-sample, medium and walls, blow-up halt, resampling, open edges)
+### <a id="grid-foundation"></a>Grid foundation (design fx-zz3lm; fx-0ll steps 1-8 built: grid kind, wave adapter, grid-sample, medium and walls, blow-up halt, resampling, open edges, emitters and coverage)
 
 The foundation chiefly adds one object kind, one session adapter and one program instruction, plus the
 `grid-input` command and `grid-halted` event, the `gridOutputs` binding, bound program entries and the
@@ -112,10 +161,11 @@ value. There is no registry, plugin or general framework.
   - Session disposal and context loss dispose them all.
 
   Each adapter owns all of its grid's running state, so Restart and dispose are one call each:
-  - the state levels: the wave holds two displacement levels (u_n, u_{n−1}, v as their backward difference),
-    and its lock-in adds a third, u_{n−2}, since each held state is demodulated with its own v;
+  - the state levels: the wave holds three displacement levels (u_n, u_{n−1}, u_{n−2}; v is the backward
+    difference), rotating so each slice overwrites the oldest, because its lock-in demodulates each held state
+    with its own v;
   - the solver's scratch buffers (for example the fluid's pressure, or the wave's mean-square accumulator);
-  - one medium buffer per input role;
+  - one medium buffer with a plane per medium role;
   - owed slices, grid time and the halt;
   - one status word and its staging copy.
 
@@ -153,10 +203,11 @@ value. There is no registry, plugin or general framework.
     lags about 0.12 wavelength after 30 wavelengths, so the oracle runs at the default time step, and its
     phase tolerance covers the comparison distance or it compares at 8 or more cells per wavelength (0.27%).
   - Time step is a setting on every grid (fx-fjnux): the slice as a fraction of the solver's stability limit
-    for its clamps, 0.1 up to just under 1. Waves default to 0.57 (0.35·h over the fastest wave speed); other
+    for its clamps, 0.1 up to just under 1. Waves default to 0.57 (0.35·h over the fastest wave speed; to build:
+    0.9 of the 4-4 step's limit, fx-no7ux); other
     solvers default to their designed slice. It is an authored value, so the rule above holds. Fluid and
     SmoothLife have no stability limit to take a fraction of, so their basis differs (fx-03jul): fluid's step
-    is cells per step at the fastest of its authored speeds (inflow param, stir-speed param), 0.1 to 4,
+    is cells per step at the fastest of its authored speeds (inflow param, stir-speed cap), 0.1 to 4,
     default 0.5 (lead's choice, fx-zz3lm; the probe `physics-ideas/probes/fluid-cfl.mjs` covered 0.25 to 4),
     which stays the same under Refine; SmoothLife's is its model step (0.01 to 0.2). How its model time maps
     to scene seconds is fx-5zh6j's design.
@@ -166,9 +217,15 @@ value. There is no registry, plugin or general framework.
     link shows (fx-twqg9), and are listed in the [Quality section](architecture.md#quality). The wave grid's
     mean-square averaging time joins them as a setting (fx-sbh5s).
   - Drop width is a solver-row param (wave, and water where it uses the band) that both the drop poke and the
-    band unit read (lead's choice, fx-zz3lm), so a gesture never resizes the band. The fluid row's stir-speed
-    param works the same way: the stir poke uses it and the step basis reads it, so a drag never changes the
-    slice (lead's choice, fx-zz3lm).
+    band unit read (lead's choice, fx-zz3lm, ratified in fx-dsgoa), so the band follows the saved grid (fx-moouu,
+    fx-twqg9) and a gesture never resizes it. The fluid row's stir-speed param is a cap: the stir pushes at
+    your drag speed up to it (fx-ptn7w; to build) and the step basis reads it, so a drag never changes the
+    slice (fx-yino, fx-03jul).
+  - To build (fx-rt9v7): heat convection. A signed fluid-row Buoyancy setting β adds β·dye upward before the
+    pressure projection (Boussinesq, no ambient term): positive warm dye rises, negative dense dye sinks. Its
+    range is bounded (up to about 4 per unit box) and the step basis reads the bound, since the buoyant speed,
+    about 1.2·sqrt(β·L), is not authored (probe `.scratch/ui-v2/phase-1/round-r36/probe/buoyancy.mjs`: β 16
+    reaches 5.7 cells per step). The fluid gains a dye-source input role, so a heater shape warms dye steadily.
   - Owed slices are the adapter's, separate from `Scene.owedSteps`. Each advance adds seconds divided by the
     slice and takes `takeFixedSteps` whole slices (`runtime/fixed-steps.ts`). An edit that changes the slice
     (time step, Refine) rescales the owed slices so grid time stays scene time plus one new slice (owed may go
@@ -210,15 +267,30 @@ value. There is no registry, plugin or general framework.
     and slices, and only when there are some, so a moving or time-varying medium follows at once and a frozen
     grid costs nothing. An eight-shape medium costs about 0.5-0.6 ms per role at 2048², 0.03-0.05 ms at 512²,
     once a frame (`.scratch/ui-v2/phase-1/fx-0ll/step4/medium-measurements.md`).
-  - Each role writes one mapped f32 per node into its own buffer, the size of a state level, where 0 means no
-    effect, so an unbound, disabled or valueless role is a cleared buffer (lead to ratify): walls hold the
-    input minus the level, index s ≥ 0 with n = 1 + s (the role is named Index: a larger input slows waves),
-    and loss the damping rate γ = scale · max(0, input) per scene second. With a = e^(−γ·slice) the wave steps
-    u_tt + γ·u_t = (c0/n)²·∇²u as u + a·(u − u_prev) + √a·kick/n² (lead's choice, fx-0ll review 4): n never
-    lowers the stability limit, and the half-slice weight √a keeps every mode stable at any rate and any time
-    step below the limit (√a·K < 2(1 + a) whenever K < 4) and is second order in γ·slice. An unweighted kick
-    diverges at time step f once a falls below 2f² − 1, which a high loss reaches above f = 1/√2. So the slice
-    stays set by c0 alone (fx-yino).
+  - Each role writes one mapped f32 per node into its own plane of one merged medium buffer, each plane the
+    size of a state level, where 0 means no effect, so an unbound, disabled or valueless role is a cleared
+    plane (lead to ratify): walls hold the input minus the level, index s ≥ 0 with n = 1 + s (the role is
+    named Index: a larger input slows waves), and loss the damping rate γ = scale · max(0, input) per scene
+    second. With a = e^(−γ·slice) the wave steps u_tt + γ·u_t = (c0/n)²·∇²u as u + a·(u − u_prev) + √a·kick/n²
+    (lead's choice, fx-0ll review 4): n never lowers the stability limit, and the half-slice weight √a keeps
+    every mode stable at any rate and any time step below the limit (√a·K < 2(1 + a) whenever K < 4) and is
+    second order in γ·slice. An unweighted kick diverges at time step f once a falls below 2f² − 1, which a
+    high loss reaches above f = 1/√2. So the slice stays set by c0 alone (fx-yino).
+  - To build (fx-no7ux): the wave step becomes the modified-equation 4-4 scheme (Dablain), u+ = 2u − u− +
+    ν²L4u + (ν⁴/12)c²L2(c²L2u), fused into the same pass with the 13-point neighbourhood loaded once: 1.82x
+    fewer slices at equal or better accuracy for about today's cost per slice (1.73-1.99x net, Chromium and
+    Firefox, 512-2048). Its stability limit is a Courant number ν of 0.707; the time step setting starts at 0.9 of it (ν 0.636).
+    The loss weighting √a carries over, walls and index slabs stay bounded (probe wave-44-walls.mjs), the
+    lock-in stays exact (v is the backward difference) and the emitter drive stays second order (0.1-0.7% of
+    a fine-slice reference).
+  - To build (fx-mttmb): built-in wall materials respond to frequency inside the step, so walls react to
+    whatever wave reaches them (mixed bands, pulses, chirps) with no frequency read. Each carries one Debye
+    pole (strength Δε, relaxation time τ) plus a constant conductivity, fitted offline to its ITU-R P.2040-3
+    law over 2.4-7.1 GHz (within 0.3 dB of through-wall loss). The polarization P obeys τ·P_t + P = Δε·u,
+    updated semi-implicitly (trapezoidal, since τ is about 2 slices), and adds −P_tt/ε∞ to the step: two more
+    buffers per node. Inside the 4-4 step it stays bounded and within 1.2 dB at 12 cells per wavelength
+    (probes `.scratch/ui-v2/phase-1/round-r36/probe/dispersive-probe.mjs`, `pole-44.mjs`). Custom keeps a typed
+    index and loss with no pole.
   - A node is a wall where its mapped input exceeds the role's level. Wall nodes are pinned at 0 and a drop
     skips them. Sub-cell wall edges are a display matter (Per-pixel walls below).
   - In the 4th-order stencil (wave, quantum) a one-cell wall must block the 5-wide stencil, and the operator
@@ -304,14 +376,63 @@ value. There is no registry, plugin or general framework.
     never holds raw scene seconds. The exact view needs both clocks at once: the per-pixel hand-over and the
     time integral read time since start (f32 only compares it at large times), the steady formula reads the
     wrapped carrier time (fx-co0xb).
+  - Built (fx-0ll step 8):
+    - The `emitters` role (the row role of kind `emitters`, saved as
+      `inputs.emitters = {object, mapping: {}}`) binds a coherent-amplitude group of the grid's branch
+      (`validateGridBindings`). It is no medium role (`gridMediumRoles`), so it never becomes a bound entry.
+      The session packs the group's emitters that are enabled with every ancestor, with their world poses
+      (`gridEmitters` in `runtime/field-session.ts`); more than 64 per grid is refused in planning. Ideal
+      plane and ring waves in the group are not drawn into the grid; only its exact view shows them.
+    - The kick adds dt²·Re s(t)·g, g a normalized Gaussian of σ = 0.7 cells cut at 5σ, divided by ĝ at the
+      carrier (`waveFootprintGain`, `runtime/grid-solvers/wave.ts`). s is `emitter_signal` at slice k's grid
+      time t0 + k·slice, k read through a dynamic offset into a buffer of 0, 1, 2, …. The host writes each
+      emitter's time since its start at t0 in f64: a steady emitter's is kept between one and two carrier
+      periods past its ramp by whole periods of the f32 carrier, a transient's stops at its end.
+    - Restart, and a new adapter, fade in every steady emitter that started before them over the 2.5-period
+      half-cosine, from the first whole carrier period after the Restart: the carrier keeps the phase of its
+      start (the exact view's) and the fade has the shape of its own fresh switch-on. A transient that started
+      before the Restart stays silent: a pulse that already fired does not fire again, and a mid-play fade-in
+      is not zero-mean (lead's choice, fx-0ll step 8 review).
+    - A change never starts or stops a source term abruptly, which would leave a net impulse of up to |A|/ω
+      that drifts a closed lossless grid and biases its coverage. An emitter that joins (added, enabled,
+      bound), leaves, or has its signal edited (amplitude, frequency, phase rate, waveform, start; not its
+      pose) cross-fades: the old version fades out from where it is and the new one fades in at once, both
+      over the switch-on's half-cosine. A transient joining after its start stays silent, as after Restart.
+      While a fade runs (a fade-out, or a steady version's fade-in or own switch-on), further changes (a drag,
+      nudges, a leave) coalesce into one pending change that starts its cross-fade once both versions have
+      settled: fading out a version not yet fully in, or cutting one, leaves part of the abrupt impulse (up to
+      4% and 50%). The lag is at most one ramp. A rejoin after a leave starts at once, as nothing is faded.
+      Each emitter drives at most two versions, so the uniform holds 128 records and only churn through more
+      than 64 emitters within one fade cuts the faintest fades. The lock-in reference follows the versions
+      driving now (lead's choices, fx-0ll step 8 reviews 1-2).
+    - A transient edited or removed while it plays fades out mid-play without waiting, since a chirp can
+      outlast one ramp; that leaves 0.3-1.7% of its playing peak as a net impulse (lead's choice, review 2).
+    - A steady emitter's join fade-in starts no earlier than the end of its own switch-on (after a Restart,
+      the next whole carrier period), so the two ramps never multiply; a join within one ramp of the emitter's
+      start costs up to one ramp of silence (fx-ifegk).
+    - Storage: the step pass binds 6 of the 8 default storage buffers per stage (three levels, the medium, the
+      mean square, the status word), with the emitters, pokes, params and slice index in uniforms; the output
+      pass has its own layout with 5 (three levels, the mean square, `gridOutputs`), and the resample pass 8.
+      The merged medium is three node planes in one binding (12 B per node), so a device at the default 128
+      MiB binding limit takes about 11.2 million state nodes. The published outputs bind first: 16 B per node
+      in one `gridOutputs` buffer, about 8.4 million published nodes across all grids at the default limits;
+      desktops request the adapter maximum, where neither binds.
+    - Measured (`source/test/browser/grid-wave.test.ts`): ∫u's second difference follows dt²·Re s(t)/ĝ slice
+      by slice within 2e-4 of its peak through the switch-on, and so does the fade-in after Restart; after a
+      pulse, burst or chirp a closed lossless grid's ∫v stays within 2e-5 of its peak, and within the 2e-3 bar
+      after edits spaced past their fades, a 30-frame frequency drag and a removal. In open space at the
+      default time step and 12 cells per wavelength the steady field matches `emitterSteadyField` from 4 cells
+      to 3 wavelengths within 45% of a tolerance of 3% plus the diagonal lag (2π·0.0013 per wavelength), with
+      a best-fit amplitude of 1.003.
 - **Per-pixel walls and cubic display (fx-tzqy).**
   - A `grid-sample` program instruction reads the grid's published output from one new storage binding,
     `gridOutputs`. Every adapter's output pass writes it after that frame's slices, in queue order. The
     session owns the buffer (each grid at a word offset, grown and never shrunk) and every command rewrites
     it, after the resident input upload and before the field evaluation, since a buffer or offset may have
-    moved. Only the wave's `value` is published so far; its strength and lock-in outputs are refused at
-    compile until step 8, and program ids stay one instruction per object until a grid publishes a second
-    output.
+    moved. Each grid's block holds every output of its row in order: the value, the mean-square strength and
+    the complex lock-in amplitude (interleaved), four words per node for the wave (`gridOutputPlane` in
+    `model/grid-field.ts`). A `grid-sample` instruction reads one of them, and a program holds one instruction
+    per object and output (`instructionKey` in `runtime/field-plan.ts`).
   - The output pass writes the previous and current state mixed by the leftover fraction of a slice
     (fx-obwle), so a slowed grid moves smoothly and picture, contours and probes read one state, exactly one
     slice behind grid time. Stepping is untouched. At the default wave slice and 6 cells per wavelength that
@@ -351,10 +472,11 @@ value. There is no registry, plugin or general framework.
     wavelength for quantum. Drop wavelength comes from the drop-width param.
   - Built for the wave (fx-0ll step 7): Band width is a row param (0.5 to 4, default 1.5) and `gridBandCells`
     (`model/grid-field.ts`) sizes the band from the row's longest wavelength, so far 8 drop widths (σ) per
-    drop wavelength (`waveDropWavelength`; emitters' carriers join in step 8). The band adds γ = γmax·depth²
-    to the loss, depth 0 at the extent to 1 at the outer nodes, γmax = 25·c0 over the band's width; a
-    face-mirror reflect closes it behind. `grid-sample` reads only the extent and mirrors its last half cell,
-    as reflect does. New wave grids still default to reflect.
+    drop wavelength (`waveDropWavelength`), and the bound emitters' longest carrier wavelength
+    (`gridEmitterWavelength`: a chirp's lower end, a pulse's peak frequency; built in step 8). The band adds
+    γ = γmax·depth² to the loss, depth 0 at the extent to 1 at the outer nodes, γmax = 25·c0 over the band's
+    width; a face-mirror reflect closes it behind. `grid-sample` reads only the extent and mirrors its last
+    half cell, as reflect does. New wave grids still default to reflect.
   - Measured (lead's choices, fx-0ll step 7; `.scratch/ui-v2/phase-1/fx-0ll/steps5-7/band-measurements.md`): a
     carrier at 12 cells per wavelength sends back 9e-6 of its energy at normal incidence from 1.5 wavelengths
     of band, 1.6e-4 at 30° and 5e-4 at 45° (about 2% in amplitude), against 2e-3 to 7e-3 at 1 wavelength and
@@ -362,7 +484,8 @@ value. There is no registry, plugin or general framework.
     cells. The drop factor 8 is the smallest round one at which a drop's echo (about 2e-6) stays below that
     normal-incidence carrier's; 2π·σ sends back up to 1.4e-5. At the default drop width the band adds 54% to a
     grid's nodes; at the largest drop width (0.2) a unit extent's band holds 34× its nodes, which is allowed
-    up to the device's limits (about 2.8 GB at size 2048).
+    up to the device's limits (about 3.95 GB at size 2048, about 5.3 GB while changing width; to build
+    (fx-fttue): an allocation that fails refuses the change).
   - A band-width change (an emitter, frequency or drop-width edit, or the setting) resizes the cells outside
     the extent and resamples the running state in place as Expand does, never a restart; the new band starts
     at rest.
@@ -449,19 +572,29 @@ value. There is no registry, plugin or general framework.
   - Coverage: the wave grid outputs mean-square strength, 2·mean(u²), equal to |A|² under the shared
     calibration, for every waveform, and an instant lock-in amplitude from u and v (two-sample phasor, no time
     constant) at a reference setting picked from the steady emitters, default the strongest; with none the
-    output holds sqrt(mean-square) with zero phase, so |A|² stays the mean-square strength (fx-i3f9i,
-    fx-84eip). The reference is stored on the grid object as an emitter reference in the bound `emitters`
+    output holds sqrt(mean-square), so |A|² stays the mean-square strength (fx-i3f9i, fx-84eip), and a phase
+    view shows a 'no steady reference' reason instead of a flat zero phase (fx-bya7i; to build). The reference is stored on the grid object as an emitter reference in the bound `emitters`
     group, saved with it, so a frequency edit follows the emitter; unset, gone or no longer steady, it falls
     back to the strongest (lead's choice, fx-zz3lm).
     - The mean is a running mean (EMA) of 2u², kept in an accumulator buffer and updated every slice in grid
       time, so Speed does not change what it samples. It shimmers 8.1% at a 1-period window and 1.7% at 5
       (research-exact-view.md item 5), so its window is about 5 periods or longer. The window is a grid
       setting saved with the grid, and presets carry its default (fx-sbh5s).
+    - Built (fx-0ll step 8): the window is the wave row's Averaging time param, the EMA's time constant in
+      scene seconds (0.05 to 60, default 2, six periods of the scenes' 3.1 Hz carrier; lead's choice), updated
+      in the step kernel. Measured at a 5-period window: 1.6% shimmer (half the peak-to-peak over the mean, as
+      1/(2ωτ) predicts), the strength within 1.2% of |A|².
+    - Built (fx-0ll step 8): the lock-in reference is the grid's optional `reference` emitter id, neither
+      refused nor cascaded when it dangles. The lock-in demodulates on the reference's own clock, time since
+      its start wrapped by its period on the host, so A is the static phasor (i/4c0²)·H0(kr)·A_e, matched
+      within 56% of the oracle's tolerance after a Restart fade-in. No panel picks it yet: the grid panel's
+      input pickers come with fx-0ll step 9.
     - The lock-in solves Re Z = u and Re(Z·(1 − e^(iω·slice))/slice) = v for Z, then A = Z·e^(iωt). It is
       exact for the discrete steady state because kick-drift makes v the backward difference of u. The output
       pass demodulates each held state at its own slice time and then blends the two amplitudes (fx-obwle);
       blending u and v first would ripple by about (ω·slice)²/8, 1.7% at the default slice and 6 cells per
-      wavelength.
+      wavelength. A test on unrelated random levels holds the published amplitude to the per-state blend
+      (`grid-wave.test.ts`).
   - Exact view for every waveform: the time integral u = (1/2πc0²)∫s(t − (r_eff/c0)coshθ)dθ on the emitter's
     complex signal, with the same softened radius (a pulse's r_s uses the shortest emitted wavelength Detail
     uses), handed over per pixel to the steady formula once t − r_eff/c0 exceeds a 2.5-period half-cosine
@@ -469,7 +602,11 @@ value. There is no registry, plugin or general framework.
     evaluated on a lattice whose spacing is a tunable Detail of points per shortest emitted wavelength (1 to
     32, default 16, independent of Grid size, within a fixed 2 million node budget) and upscaled by component
     Catmull-Rom inside the emitter's own program instruction, as `grid-sample` does, with no new
-    reconstruction kind; below 8 it reads as approximate (fx-raoqd).
+    reconstruction kind; below 8 it reads as approximate (fx-raoqd). To build: since an emitter's field
+    depends only on distance, a 1D table over distance replaces the 2D lattice and its 2 million node cap and
+    per-point fallback (fx-l6hqb); pulse, burst and chirp skip the exact-in-time computation once the wave
+    has passed (wake cutoff, fx-pfj87); and a moving emitter's exact view reads each point's wave from where
+    the emitter was when it sent it, so it shows Doppler (fx-tp53o).
     - Built (fx-co0xb): each emitter's lattice is two words per node in the session's `gridOutputs`, after the
       grids' published values, filled every command before the field evaluation (`runtime/emitter-lattice.ts`)
       and read by `fp_emitter` (`runtime/field-wgsl.ts`). It covers the views' span clipped to the front; a
@@ -482,7 +619,7 @@ value. There is no registry, plugin or general framework.
       point. Per-point evaluation alone cost 17 to 72 ms per 4K frame for one pulse, burst or chirp at Detail
       16 (`.scratch/ui-v2/phase-1/fx-co0xb/per-pixel-cost.log`).
     - A moving emitter (Motion) evaluates at its current frame, so its whole pattern moves rigidly with it: no
-      retardation and no Doppler.
+      retardation and no Doppler (until fx-tp53o).
     - Lattice nodes sit at whole multiples of the spacing in world coordinates.
     - Detail also sets the time integral's samples: Detail midpoint samples per shortest emitted period of the
       signal window the integral covers. That window is at most the signal's length, and for a steady emitter
@@ -511,11 +648,12 @@ internal state to display decimals.
 - Shape fields: signed-distance primitives and explicit smooth union/intersection/subtraction, domain warping,
   and scalar hillshading. Clearly distinguish distance semantics from positive influence fields and mark
   blended distance approximations truthfully.
-  - <a id="shape-fields"></a>Rulings of 2026-11-08 (not built, fx-evz). Shapes output true distances in a new
-    `world` unit, zero on the outline and positive inside, named signed depth (fx-zajmw, fx-wnf). Distance
-    outputs label with three decimals. A lone circle, box or capsule moved, rotated or uniformly scaled is
-    exact; anything combined, blended, warped or non-uniformly scaled is approximate, shown in the probe and
-    colour-bar title. Warp shifts the sampling position by a world-unit displacement.
+  - <a id="shape-fields"></a>Rulings of 2026-11-08 (fx-evz; foundation built in fx-ozvmh, below). Shapes
+    output true distances in a new `world` unit, zero on the outline and positive inside, named signed depth
+    (fx-zajmw, fx-wnf). Distance outputs label with three decimals. A lone circle, box or capsule moved,
+    rotated or uniformly scaled is exact; anything combined, blended, warped or non-uniformly scaled is
+    approximate, shown in the probe and colour-bar title. Warp shifts the sampling position by a world-unit
+    displacement.
   - Distance groups have their own menu: Union, Intersection and Cut (the later children cut from the first),
     each with a blend width in world units, 0 hard (fx-uvyuu). The width is the reach: the outline rounds only
     where it lies within the width of the other shape, a fillet of that radius at a right angle with the
@@ -523,6 +661,25 @@ internal state to display decimals.
   - A distance child can be read as influence through the child-output selection, with the silhouette falloff
     1/(1+exp(−depth/softness)) and per-source Softness, outline at 0.5; raw mixing stays rejected and nothing
     converts back (fx-3wrzr).
+  - Built (fx-ozvmh, slices 1-3 of the fx-evz design): `fields/shape-field.wgsl` and its twin `shape-field.ts`
+    hold the primitives restored from 3bbe2c4^ sign-flipped, and the kernel with h = max(w − |a−b|, 0)/w
+    (cubic min − w·h³/6, circular min − w·(1 + h − √(1 − h(h−2)))/2, width 0 hard), shared with fx-7jh. A
+    shape is a scalar leaf with producer `{kind: 'shape', shape, aspect}` (no aspect on a circle; box
+    half-extents size × (aspect, 1); the capsule is the stadium inscribed in that box, so aspect < 1 stands it
+    upright). Its output is `value` in `world`: the local distance times the composed frame size. A shape
+    group is a scalar aggregate with `units: 'world'`, method `union | intersection | cut`, folded left in
+    child order, and a `blend: {width, profile}` that is required on those methods and refused on the rest
+    (`validateScalarReduction`, which the document, the plan and edits share). Width is a parameter word;
+    method and profile are code. A shape group that contains no shape (empty, or a Cut without its first
+    child) drops out of its parent's operands; a view of it alone reads no valid samples. Contributions treat
+    the methods as non-linear: Union marks the deepest shape, Intersection the shallowest, Cut none. World
+    values label with three decimals. Scene "Smooth union" (Shape fields) shows a blended pair and a separate
+    box with Auto rule zero. Sources offers Circle, Box and Capsule, Add shape group, Aspect, and a Group row
+    for any selected scalar group (Combine by unit, Blend width and Profile on shape methods, group Strength
+    and Offset), each with Undo coalesced per focus.
+  - Open on fx-evz: as-influence reading and Softness, so shapes cannot yet enter influence groups (shape adds
+    are disabled there, and influence adds inside shape groups); exactness labels; warp; offset rings on world
+    outputs; the D3 scenes. Source colours report shapes as unattributed until as-influence lands.
 - Flow fields: explicit vector fields with arrows and ribbons riding their velocity, plus
   scalar-gradient/contour-following ribbons. Distinguish vector velocity from scalar gradient. Keep
   integration and respawn controls useful and bounded.

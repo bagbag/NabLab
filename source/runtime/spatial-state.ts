@@ -13,18 +13,26 @@ import {
   type ResolvedCompositionMotion,
 } from '../composition';
 import {
+  advancePairBodies,
   advanceSourceTargets,
   defaultMotionSettings,
+  gravityConstant,
+  isPairLaw,
+  pairSlicesPerSecond,
   type MotionActor,
   type OrbitPath,
+  type PairBody,
   type WanderRegion,
 } from '../field';
 import type { SpatialObjectBase } from '../model/spatial-document';
 
-/** Admitted spatial structure only; family payloads never enter motion. */
+/** Admitted spatial structure. Of the family payloads only a scalar source's strength and softness enter motion:
+ * Gravity and Coulomb take them as mass or charge and core. */
 export interface MotionNode extends SpatialObjectBase {
   readonly children?: readonly MotionNode[];
   readonly memberMotion?: CompositionMotion;
+  readonly gain?: number;
+  readonly producer?: Readonly<{ kind: string; softness?: number }>;
 }
 export type MotionGroup = MotionNode &
   Readonly<{ children: readonly MotionNode[]; memberMotion: CompositionMotion }>;
@@ -40,6 +48,10 @@ export type ObjectPose = Readonly<{
   orbit?: OrbitPath;
   wander?: WanderRegion;
   motionEpochTime?: number;
+  /** Strength merges added to the authored strength: running state that Reset and scene load drop (fx-2boih). */
+  absorbedStrength?: number;
+  /** Absorbed by a merge or merged to zero strength: gone until Reset or a restart of this object. */
+  removed?: boolean;
 }>;
 export type SpatialRuntimeState = Readonly<{
   /** Advances taken since the scene loaded; identifies a state, where `time` says how far simulated time has run. */
@@ -79,12 +91,20 @@ export function createSpatialState(root: MotionGroup): SpatialRuntimeState {
   return { update: 0, time: 0, poses };
 }
 
+function velocityChanged(before: SpatialObjectBase, after: SpatialObjectBase): boolean {
+  return (
+    !Object.is(before.initialVelocity.x, after.initialVelocity.x) ||
+    !Object.is(before.initialVelocity.y, after.initialVelocity.y)
+  );
+}
+
 function hasSpatialDifference(before: SpatialObjectBase, after: SpatialObjectBase): boolean {
   return (
     !Object.is(before.frame.x, after.frame.x) ||
     !Object.is(before.frame.y, after.frame.y) ||
     !Object.is(before.frame.size, after.frame.size) ||
     !Object.is(before.frame.rotation, after.frame.rotation) ||
+    velocityChanged(before, after) ||
     (before.orbit !== undefined &&
       after.orbit !== undefined &&
       (!Object.is(before.orbit.cx, after.orbit.cx) || !Object.is(before.orbit.cy, after.orbit.cy))) ||
@@ -189,12 +209,15 @@ export function reconcileSpatialEdits(
       !Object.is(frame.y, pose.frame.y) ||
       !Object.is(frame.size, pose.frame.size) ||
       !Object.is(frame.rotation, pose.frame.rotation);
-    if (frameChanged || orbitChanged || wanderChanged) {
+    // The arrow sets the running velocity too, so a paused or playing scene goes the way it points.
+    const velocity = velocityChanged(before, after);
+    if (frameChanged || orbitChanged || wanderChanged || velocity) {
       poses[after.id] = {
         ...pose,
         ...(frameChanged ? { frame } : {}),
         ...(orbitChanged ? { orbit } : {}),
         ...(wanderChanged ? { wander } : {}),
+        ...(velocity ? { velocity: { ...after.initialVelocity } } : {}),
       };
       changed = true;
     }
@@ -286,11 +309,27 @@ export function spatialWorldFrames(
   return result;
 }
 
-/** The enabled sources (leaves) under the root `rootId`: the ones the source markers show. */
-export function enabledSourceLeaves(root: MotionGroup, rootId: string): MotionNode[] {
+/** A source's strength as the running scene has it: merges add to the authored strength, so editing Strength
+ * mid-run still takes effect. */
+export function spatialStrength(state: SpatialRuntimeState, id: string, authored: number): number {
+  return authored + (state.poses[id]?.absorbedStrength ?? 0);
+}
+
+/** Objects a merge took away until Reset. Each drops out with its subtree, exactly like a disabled one. */
+export function removedObjects(state: SpatialRuntimeState): ReadonlySet<string> {
+  return new Set(Object.keys(state.poses).filter((id) => state.poses[id].removed));
+}
+
+/** The enabled sources (leaves) under the root `rootId`; with `state`, also without those a merge removed, own or
+ * an ancestor: the ones the source markers show. */
+export function enabledSourceLeaves(
+  root: MotionGroup,
+  rootId: string,
+  state?: Pick<SpatialRuntimeState, 'poses'>,
+): MotionNode[] {
   const leaves: MotionNode[] = [];
   const visit = (node: MotionNode, enabled: boolean, inside: boolean): void => {
-    enabled &&= node.enabled;
+    enabled &&= node.enabled && !state?.poses[node.id]?.removed;
     inside ||= node.id === rootId;
     if (isGroup(node)) {
       node.children.forEach((child) => visit(child, enabled, inside));
@@ -309,11 +348,25 @@ export function enabledSourcePositions(
   rootId: string,
 ): [number, number][] {
   const frames = spatialWorldFrames(root, state);
-  return enabledSourceLeaves(root, rootId).map((node) => {
+  return enabledSourceLeaves(root, rootId, state).map((node) => {
     const frame = frames.get(node.id)!;
     return [frame.x, frame.y];
   });
 }
+
+/** Gravity and Coulomb slices since the scene started. The nudge keeps a boundary that sums of frame times reach
+ * within rounding. */
+function pairSliceAt(time: number): number {
+  return Math.floor(time * pairSlicesPerSecond + 1e-6);
+}
+
+/** Pointer input to a scene step: running state only, never saved or in Undo (fx-oi6xf). */
+export type SpatialMotionInput = Readonly<{
+  /** Objects a drag holds: they keep their pose while the rest moves, and a held mass still pulls. */
+  held?: readonly string[];
+  /** Running velocities, in each parent's units, set before the step: a throw, stop or slingshot launch. */
+  launch?: Readonly<Record<string, Readonly<{ x: number; y: number }>>>;
+}>;
 
 /** One scene step of `seconds`. Select a branch's member controllers by id while retaining
  * ancestor enablement, inherited motion and pre-tick world frames from the full root.
@@ -325,6 +378,7 @@ export function advanceSpatialState(
   seconds: number,
   cursor?: WorldCursor,
   activeRootId = root.id,
+  input: SpatialMotionInput = {},
 ): SpatialRuntimeState {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     throw Error('A scene step must advance a positive, finite time');
@@ -348,8 +402,93 @@ export function advanceSpatialState(
       throw Error(`Unknown active motion group '${activeRootId}'`);
     }
   }
-  const worldFrames = cursor === undefined ? undefined : spatialWorldFrames(root, state);
+  if (input.launch) {
+    // An id the scene no longer has (a load since the release) launches nothing.
+    const launched = { ...state.poses };
+    for (const [id, velocity] of Object.entries(input.launch)) {
+      if (launched[id]) {
+        launched[id] = { ...launched[id], velocity: { x: velocity.x, y: velocity.y } };
+      }
+    }
+    state = { ...state, poses: launched };
+  }
+  const held = new Set(input.held);
+  let worldFrames = cursor === undefined ? undefined : spatialWorldFrames(root, state);
   const poses: Record<string, ObjectPose> = { ...state.poses };
+  // Whole slices of the scene clock inside this step: consecutive steps share their boundary time, so frame
+  // splits never change a trajectory.
+  const slices = pairSliceAt(state.time + seconds) - pairSliceAt(state.time);
+  const advancePairs = (
+    group: MotionGroup,
+    siblings: readonly MotionNode[],
+    motions: readonly ResolvedCompositionMotion[],
+  ): void => {
+    worldFrames ??= spatialWorldFrames(root, state);
+    const boxes = new Map<PairBody, CompositionFrame>();
+    const bodies = siblings.map((node, index): PairBody => {
+      const pose = state.poses[node.id],
+        mode = motions[index].mode;
+      const body: PairBody = {
+        x: pose.frame.x,
+        y: pose.frame.y,
+        vx: pose.velocity.x,
+        vy: pose.velocity.y,
+        strength: node.gain === undefined ? 0 : node.gain + (pose.absorbedStrength ?? 0),
+        core: (node.producer?.kind === 'influence' ? node.producer.softness! : 0.12) * pose.frame.size,
+        ...(isPairLaw(mode) && !held.has(node.id)
+          ? { mover: { law: mode, settings: motions[index].settings } }
+          : {}),
+      };
+      if (body.mover) {
+        boxes.set(body, inverseCompositionFrame(node.domain ?? identityCompositionFrame));
+      }
+      return body;
+    });
+    // Reflect off the motion box like the other motions, clamped: an uncapped body may cross it in one slice.
+    const confine = (body: PairBody): void => {
+      const toBox = boxes.get(body)!,
+        point = compositionTransformPoint(toBox, body.x, body.y),
+        velocity = compositionTransformVector(toBox, body.vx, body.vy);
+      let hit = false;
+      for (const axis of ['x', 'y'] as const) {
+        if (point[axis] < 0.02 || point[axis] > 0.98) {
+          const low = point[axis] < 0.02;
+          point[axis] = Math.max(0.02, Math.min(0.98, low ? 0.04 - point[axis] : 1.96 - point[axis]));
+          velocity[axis] = low ? Math.abs(velocity[axis]) : -Math.abs(velocity[axis]);
+          hit = true;
+        }
+      }
+      if (hit) {
+        const fromBox = inverseCompositionFrame(toBox),
+          back = compositionTransformPoint(fromBox, point.x, point.y),
+          speed = compositionTransformVector(fromBox, velocity.x, velocity.y);
+        body.x = back.x;
+        body.y = back.y;
+        body.vx = speed.x;
+        body.vy = speed.y;
+      }
+    };
+    // Sibling poses are in the group's units; G scales by the cube of its world size so the pull matches the
+    // drawn well in world units.
+    const size = worldFrames.get(group.id)!.size;
+    advancePairBodies(bodies, slices, 1 / pairSlicesPerSecond, gravityConstant / size ** 3, confine);
+    bodies.forEach((body, index) => {
+      const node = siblings[index],
+        pose = state.poses[node.id];
+      if (body.removed) {
+        poses[node.id] = { ...pose, removed: true };
+      } else if (body.mover) {
+        const absorbed = node.gain === undefined ? 0 : body.strength - node.gain;
+        const { absorbedStrength: _, ...rest } = pose;
+        poses[node.id] = {
+          ...rest,
+          frame: { ...pose.frame, x: body.x, y: body.y },
+          velocity: { x: body.vx, y: body.vy },
+          ...(absorbed === 0 ? {} : { absorbedStrength: absorbed }),
+        };
+      }
+    });
+  };
   const radius = (node: MotionNode): number => {
     const frame = state.poses[node.id].frame;
     if (!isGroup(node)) {
@@ -389,15 +528,19 @@ export function advanceSpatialState(
       return;
     }
     const members = resolveCompositionMotion(group.memberMotion, inherited),
-      siblings = group.children.filter((node) => node.enabled);
+      siblings = group.children.filter((node) => node.enabled && !state.poses[node.id].removed),
+      motions = siblings.map((node) => resolveCompositionMotion(node.motion, members));
+    if (active && slices > 0 && motions.some((motion) => isPairLaw(motion.mode))) {
+      advancePairs(group, siblings, motions);
+    }
     const localCursor =
       cursor === undefined
         ? undefined
         : compositionTransformPoint(inverseCompositionFrame(worldFrames!.get(group.id)!), cursor.x, cursor.y);
-    for (const node of siblings) {
-      const motion = resolveCompositionMotion(node.motion, members),
+    for (const [nodeIndex, node] of siblings.entries()) {
+      const motion = motions[nodeIndex],
         pose = state.poses[node.id];
-      if (active && motion.mode !== 'still') {
+      if (active && motion.mode !== 'still' && !isPairLaw(motion.mode) && !held.has(node.id)) {
         const domain = node.domain ?? identityCompositionFrame;
         const actors = siblings.map((sibling) => actor(sibling, domain)),
           index = siblings.indexOf(node);
@@ -426,6 +569,7 @@ export function advanceSpatialState(
           ...(next.orbit ? { orbit: transformCompositionOrbit(next.orbit, domain) } : {}),
           ...(next.wander ? { wander: transformCompositionWander(next.wander, domain) } : {}),
           ...(pose.motionEpochTime === undefined ? {} : { motionEpochTime: pose.motionEpochTime }),
+          ...(pose.absorbedStrength === undefined ? {} : { absorbedStrength: pose.absorbedStrength }),
         };
       }
       if (isGroup(node)) {

@@ -2,11 +2,19 @@ import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
+import { compositionTransformVector } from '../composition';
 import { particlesApply } from '../looks';
 import { fieldRefKey } from '../model/field-output';
 import { activeView } from '../model/field-workspace';
 import type { ProbePoint } from '../model/scalar-probes';
-import { clampViewCenter, createViewTransform, viewCssToWorld, viewZoomRange } from '../model/view-transform';
+import {
+  clampViewCenter,
+  createViewTransform,
+  viewCssToWorld,
+  viewWorldToCss,
+  viewZoomRange,
+  type ViewPoint,
+} from '../model/view-transform';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import type { MainController } from './main-controller';
@@ -14,18 +22,27 @@ import { observeViewRaster } from './observe-view-raster';
 import { OrbitPathOverlay } from './orbit-path-overlay';
 import { planOrbitPaths } from './orbit-path-plan';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
+import {
+  heldTargets,
+  planAimPaths,
+  releaseLaunch,
+  slingshotTargets,
+  slingshotVelocity,
+  throwVelocity,
+} from './release-plan';
 import { SampleValueOverlay } from './sample-value-overlay';
 import { SourceMarkerOverlay } from './source-marker-overlay';
 import { hitSourceMarker, planSourceMarkers } from './source-marker-plan';
 import { spatialIntent, updateSpatialProgress, type SpatialCanvasGesture } from './spatial-canvas-gesture';
 import { materializeSpatialDrag } from './spatial-drag-plan';
 import { SpatialEditOverlay } from './spatial-edit-overlay';
-import { hitSpatialEditHandle, planSpatialEdit, type SpatialEditPlanRequest } from './spatial-edit-plan';
+import {
+  hitSpatialEditHandle,
+  planSpatialEdit,
+  type SpatialEditPlanRequest,
+  type SpatialEditTarget,
+} from './spatial-edit-plan';
 
-/**
- * One view's canvas (`surface` is the view id; view 0 owns the controller's own canvas, the rest attach their
- * own). Tools act on the canvas clicked, and its overlays draw from its own presented scene.
- */
 const overlayRaster = (
   raster: Readonly<{ cssWidth: number; cssHeight: number; width: number; height: number }>,
 ) => ({
@@ -33,6 +50,10 @@ const overlayRaster = (
   dpr: raster.width / raster.cssWidth,
 });
 
+/**
+ * One view's canvas (`surface` is the view id; view 0's is the controller's own canvas). Tools act on the canvas
+ * clicked, and its overlays draw from its own presented scene.
+ */
 export function CanvasStage({
   canvas,
   controller,
@@ -52,7 +73,7 @@ export function CanvasStage({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const panel = useContext(ExplorerPanelContext);
-  const surfaceReady = useSignal(surface === 0);
+  const surfaceReady = useSignal(false);
   const lineStart = useSignal<ProbePoint | null>(null);
   const lineStartKey = useRef<string | undefined>(undefined);
   const measureText = useMemo(() => {
@@ -66,8 +87,21 @@ export function CanvasStage({
     | { kind: 'pan'; pointer: number; x: number; y: number; cameraX: number; cameraY: number }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | SpatialCanvasGesture
+    | {
+        kind: 'slingshot';
+        pointer: number;
+        targets: readonly SpatialEditTarget[];
+        centerWorld: ViewPoint;
+        pullWorld: ViewPoint;
+      }
     | undefined
   >(undefined);
+  /** The slingshot being pulled, as world points: drawn with its aim line until let go. */
+  const pull = useSignal<{
+    center: ViewPoint;
+    pointer: ViewPoint;
+    targets: readonly SpatialEditTarget[];
+  } | null>(null);
   const presented = controller.presentedScene(surface);
   const activeWorkspace = presented?.workspace ?? controller.acceptedView.workspace;
   const activeMode = activeWorkspace.experiments.active;
@@ -123,6 +157,24 @@ export function CanvasStage({
     displayedSpatialRequest && currentTool === 'edit' && surfaceView
       ? planSpatialEdit({ ...displayedSpatialRequest, view: surfaceView })
       : undefined;
+  const pulled = pull.value;
+  const aim = useMemo(() => {
+    if (!pulled || !living || !spatial || !surfaceView) {
+      return undefined;
+    }
+    const launch = releaseLaunch(
+      pulled.targets,
+      slingshotVelocity({ x: pulled.pointer.x - pulled.center.x, y: pulled.pointer.y - pulled.center.y }),
+      'slingshot',
+    );
+    const paths = planAimPaths(living.document, spatial, living.workspace.experiments.living, launch);
+    return {
+      from: viewWorldToCss(surfaceView, pulled.center),
+      to: viewWorldToCss(surfaceView, pulled.pointer),
+      paths: [...paths.values()].map((path) => path.map((world) => viewWorldToCss(surfaceView, world))),
+    };
+    // The ghost restarts from each accepted commit: the rest of the scene keeps moving while the pull is held.
+  }, [pulled, living?.commit, surfaceView]);
   const spatialContextKey = JSON.stringify([
     activeWorkspace.experiments.active,
     activeWorkspace.experiments.living,
@@ -168,31 +220,23 @@ export function CanvasStage({
         panel?.current ? floatingPanelOcclusion(panel.current) : undefined,
       );
     };
-    if (surface === 0) {
-      observe();
-    } else {
-      const attach = async () => {
-        if (disposed) {
-          return;
-        }
-        await controller.attachView(surface, canvas, owner);
+    controller.attachView(surface, canvas, owner).then(
+      () => {
         if (!disposed) {
           surfaceReady.value = true;
           observe();
         }
-      };
-      void attach().catch((error: unknown) => {
+      },
+      (error: unknown) => {
         if (!disposed) {
           controller.error.value = error instanceof Error ? error.message : String(error);
         }
-      });
-    }
+      },
+    );
     return () => {
       disposed = true;
       stopObserving?.();
-      if (surface !== 0) {
-        void controller.detachView(surface, owner).catch(() => undefined);
-      }
+      void controller.detachView(surface, owner).catch(() => undefined);
     };
   }, [canvas, controller, panel, surface, surfaceReady]);
 
@@ -245,6 +289,14 @@ export function CanvasStage({
     if (gesture.current === active) {
       gesture.current = undefined;
     }
+    if (active.handle === 'move' || active.handle === 'velocity') {
+      // A finished move throws or stops each target by its Release setting; the arrow already set its velocity.
+      controller.releaseObjects(
+        active.handle === 'move' && !active.cancelled
+          ? releaseLaunch(active.release, throwVelocity(active.samples, controller.speed), 'throw')
+          : {},
+      );
+    }
     if (spatialGestureOwner.current === active) {
       spatialGestureOwner.current = undefined;
       controller.endPropertyGesture();
@@ -296,6 +348,8 @@ export function CanvasStage({
             result.acceptedPointerProgress.worldDelta.y !== 0;
           active.consumed.moveX += result.acceptedPointerProgress.worldDelta.x;
           active.consumed.moveY += result.acceptedPointerProgress.worldDelta.y;
+        } else if (result.acceptedPointerProgress.kind === 'velocity') {
+          active.consumed.velocity = result.acceptedPointerProgress.velocity;
         } else if (result.acceptedPointerProgress.kind === 'size') {
           madeProgress = result.acceptedPointerProgress.ratio !== 1;
           active.consumed.ratio *= result.acceptedPointerProgress.ratio;
@@ -350,6 +404,8 @@ export function CanvasStage({
       const active = gesture.current;
       if (active?.kind === 'spatial') {
         closeSpatialGesture(active, true);
+      } else if (active?.kind === 'slingshot') {
+        controller.releaseObjects();
       }
     },
     [controller],
@@ -514,9 +570,34 @@ export function CanvasStage({
             const centerWorld = viewCssToWorld(surfaceView, centerCss),
               pointerWorld = viewCssToWorld(surfaceView, css),
               initialAngle = Math.atan2(pointerWorld.y - centerWorld.y, pointerWorld.x - centerWorld.x),
-              targetSize = spatialPlan.targets[0].authoredFrame.size;
-            controller.beginPropertyGesture('canvas-spatial-transform', 'Move');
+              primary = spatialPlan.targets[0],
+              targetSize = primary.authoredFrame.size;
             onIntent();
+            if (hit.kind === 'move' && slingshotTargets(spatialPlan.targets)) {
+              // Pulling back launches rather than moves: no edit, so no Undo step.
+              controller.holdObjects(heldTargets(spatialPlan.targets));
+              gesture.current = {
+                kind: 'slingshot',
+                pointer: event.pointerId,
+                targets: spatialPlan.targets,
+                centerWorld,
+                pullWorld: { x: 0, y: 0 },
+              };
+              pull.value = { center: centerWorld, pointer: centerWorld, targets: spatialPlan.targets };
+              if (event.isTrusted) {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }
+              return;
+            }
+            controller.beginPropertyGesture(
+              'canvas-spatial-transform',
+              hit.kind === 'velocity' ? 'Velocity' : 'Move',
+            );
+            const velocity = compositionTransformVector(
+              primary.parentWorldFrame,
+              primary.authored.initialVelocity.x,
+              primary.authored.initialVelocity.y,
+            );
             const active: SpatialCanvasGesture = {
               kind: 'spatial',
               pointer: event.pointerId,
@@ -524,18 +605,27 @@ export function CanvasStage({
               handle: hit.kind,
               contextKey: spatialContextKey,
               view: surfaceView,
-              centerCss,
+              // The arrow measures from the centre shifted by where the tip was grabbed, so a press changes nothing.
+              centerCss:
+                hit.kind === 'velocity'
+                  ? { x: centerCss.x + css.x - hit.handle.css.x, y: centerCss.y + css.y - hit.handle.css.y }
+                  : centerCss,
               startCss: css,
               initialDistance: initialDistance || 1,
               minimumSizeProgress: 0.02 / targetSize,
               previousAngle: initialAngle,
               sampleVersion: 0,
-              latestProgress: { moveX: 0, moveY: 0, ratio: 1, angle: 0 },
-              consumed: { moveX: 0, moveY: 0, ratio: 1, angle: 0 },
+              latestProgress: { moveX: 0, moveY: 0, ratio: 1, angle: 0, velocity },
+              consumed: { moveX: 0, moveY: 0, ratio: 1, angle: 0, velocity },
               processing: false,
               closing: false,
               cancelled: false,
+              release: spatialPlan.targets,
+              samples: [{ time: event.timeStamp, world: pointerWorld }],
             };
+            if (hit.kind === 'move' || hit.kind === 'velocity') {
+              controller.holdObjects(heldTargets(spatialPlan.targets));
+            }
             gesture.current = active;
             spatialGestureOwner.current = active;
             if (event.isTrusted) {
@@ -585,8 +675,16 @@ export function CanvasStage({
           return;
         }
         if (active.kind === 'spatial') {
-          updateSpatialProgress(active, logicalPoint(event.clientX, event.clientY, active.view));
+          const css = logicalPoint(event.clientX, event.clientY, active.view);
+          active.samples.push({ time: event.timeStamp, world: viewCssToWorld(active.view, css) });
+          updateSpatialProgress(active, css);
           void pumpSpatialGesture(active);
+          return;
+        }
+        if (active.kind === 'slingshot') {
+          const world = point(event.clientX, event.clientY);
+          active.pullWorld = { x: world.x - active.centerWorld.x, y: world.y - active.centerWorld.y };
+          pull.value = { ...pull.value!, pointer: world };
           return;
         }
         const workspace = controller.workspace.value;
@@ -615,8 +713,15 @@ export function CanvasStage({
         if (active.kind === 'paint') {
           void controller.endPaint(point(event.clientX, event.clientY));
         } else if (active.kind === 'spatial') {
-          updateSpatialProgress(active, logicalPoint(event.clientX, event.clientY, active.view));
+          const css = logicalPoint(event.clientX, event.clientY, active.view);
+          active.samples.push({ time: event.timeStamp, world: viewCssToWorld(active.view, css) });
+          updateSpatialProgress(active, css);
           closeSpatialGesture(active, false);
+        } else if (active.kind === 'slingshot') {
+          controller.releaseObjects(
+            releaseLaunch(active.targets, slingshotVelocity(active.pullWorld), 'slingshot'),
+          );
+          pull.value = null;
         }
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
@@ -637,6 +742,9 @@ export function CanvasStage({
           void controller.endPaint(active.latest);
         } else if (active.kind === 'spatial') {
           closeSpatialGesture(active, true);
+        } else if (active.kind === 'slingshot') {
+          controller.releaseObjects();
+          pull.value = null;
         }
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
@@ -654,6 +762,9 @@ export function CanvasStage({
           void controller.endPaint(active.latest);
         } else if (active.kind === 'spatial') {
           closeSpatialGesture(active, true);
+        } else if (active.kind === 'slingshot') {
+          controller.releaseObjects();
+          pull.value = null;
         }
       }}
     >
@@ -661,6 +772,7 @@ export function CanvasStage({
         <SampleValueOverlay
           {...overlayRaster(surfaceView.raster)}
           labels={controller.valueLabels.value.get(surface) ?? []}
+          unit={controller.outputUnits(presented && activeView(presented.workspace, surface)?.binding.output)}
         />
       )}
       {view && (
@@ -676,7 +788,7 @@ export function CanvasStage({
         activeMode === 'living' &&
         !replacementPending &&
         surfaceView &&
-        spatialPlan && <SpatialEditOverlay plan={spatialPlan} view={surfaceView} />}
+        spatialPlan && <SpatialEditOverlay plan={spatialPlan} view={surfaceView} aim={aim} />}
       {tag}
     </div>
   );

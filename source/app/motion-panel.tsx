@@ -1,5 +1,13 @@
 import { compositionMotionModes, type CompositionMotion } from '../composition';
-import { motionSettingBounds, type MotionMode } from '../field';
+import {
+  isPairLaw,
+  motionCollisions,
+  motionReleases,
+  motionSettingBounds,
+  type MotionCollision,
+  type MotionMode,
+  type MotionRelease,
+} from '../field';
 import { group, Numeric, option, select } from './control-fields';
 import { panelModel, type FieldLookPanelProps, type MainControlsCallback } from './main-controls';
 
@@ -23,7 +31,13 @@ function MotionControls({
           ? ['wanderSpeed', 'wanderTurning', 'wanderRadius']
           : ['flow', 'turbulent'].includes(motion.mode)
             ? ['flowScale', 'flowChange', 'flowStrength', 'flowInertia']
-            : [];
+            : isPairLaw(motion.mode)
+              ? [
+                  'damping',
+                  ...(motion.mode === 'coulomb' ? ['coulombStrength'] : []),
+                  ...(motion.settings?.collision === 'bounce' ? ['restitution'] : []),
+                ]
+              : [];
   return (
     <div class='mc-motion'>
       {select(
@@ -37,6 +51,41 @@ function MotionControls({
           }),
         [option('inherit', 'Inherit'), ...compositionMotionModes.map((mode) => option(mode, mode))],
         disabled,
+      )}
+      {motion.settings && isPairLaw(motion.mode) && (
+        <div class='mc-parameter-row'>
+          {select(
+            'Collision',
+            motion.settings.collision,
+            (collision) =>
+              emit({
+                kind: 'member-motion',
+                object,
+                motion: {
+                  ...motion,
+                  settings: { ...motion.settings!, collision: collision as MotionCollision },
+                },
+              }),
+            motionCollisions.map((collision) => option(collision, collision)),
+            disabled,
+          )}
+        </div>
+      )}
+      {motion.settings && motion.mode !== 'orbit' && motion.mode !== 'still' && (
+        <div class='mc-parameter-row'>
+          {select(
+            'Release',
+            motion.settings.release,
+            (release) =>
+              emit({
+                kind: 'member-motion',
+                object,
+                motion: { ...motion, settings: { ...motion.settings!, release: release as MotionRelease } },
+              }),
+            motionReleases.map((release) => option(release, release)),
+            disabled,
+          )}
+        </div>
       )}
       {motion.settings && (
         <div class='mc-parameter-row'>

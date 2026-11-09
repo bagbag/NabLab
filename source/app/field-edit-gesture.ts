@@ -75,6 +75,7 @@ function signature(
           ...(patch.frame ? Object.keys(patch.frame).map((key) => `frame.${key}`) : []),
           ...(patch.orbitCenter ? ['orbitCenter'] : []),
           ...(patch.wanderCenter ? ['wanderCenter'] : []),
+          ...(patch.initialVelocity ? ['initialVelocity'] : []),
         ].toSorted();
         if (!properties.length) {
           return undefined;

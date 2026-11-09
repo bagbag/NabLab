@@ -45,3 +45,26 @@
 .spatial-edit-overlay__handle--rotate {
   fill: #a697ff;
 }
+.spatial-edit-overlay__line--velocity {
+  stroke: #ffc66d;
+  stroke-width: 2;
+}
+
+.spatial-edit-overlay__handle--velocity {
+  fill: #ffc66d;
+}
+
+.spatial-edit-overlay__pull {
+  stroke: #ffc66d88;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.spatial-edit-overlay__aim {
+  fill: none;
+  stroke: #ffc66d;
+  stroke-width: 2;
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}

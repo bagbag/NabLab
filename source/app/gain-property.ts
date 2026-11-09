@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 
+import type { AmplitudeUnit, ScalarUnit } from '../model/field-output';
 import { formatSampleValue } from '../visuals';
 
 type GainRange = Readonly<{ min: number; max: number }>;
@@ -29,6 +30,7 @@ export function GainProperty({
   end,
   typicalMin,
   typicalMax,
+  unit,
 }: {
   id: string;
   label: string;
@@ -38,6 +40,7 @@ export function GainProperty({
   end: () => void;
   typicalMin: number;
   typicalMax: number;
+  unit?: ScalarUnit | AmplitudeUnit;
 }) {
   const [editing, setEditing] = useState({ focused: false, pointer: false });
   const range = useRef<GainRange>({ min: typicalMin, max: typicalMax });
@@ -54,7 +57,7 @@ export function GainProperty({
     'label',
     {},
     label,
-    h('output', { id: `${id}-value`, for: id }, formatSampleValue(value)),
+    h('output', { id: `${id}-value`, for: id }, formatSampleValue(value, unit)),
     h('input', {
       id,
       type: 'range',

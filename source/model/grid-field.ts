@@ -4,6 +4,8 @@ import {
   inverseCompositionFrame,
   type CompositionFrame,
 } from '../composition';
+import type { EmitterProducer } from './complex-field';
+import { emitterTiming, openSpaceSpeed } from './emitter';
 import type { AmplitudeUnit, FieldSelection, ScalarUnit } from './field-output';
 
 /**
@@ -32,10 +34,24 @@ export type GridDefinition = Readonly<{
   edges: GridEdges;
   params: Readonly<Record<string, number>>;
   inputs: Readonly<Partial<Record<string, GridInput>>>;
+  /**
+   * The lock-in reference (fx-84eip): an emitter id in the bound `emitters` group. Unset, gone or no longer steady,
+   * the strongest steady emitter stands in, so a dangling id is valid.
+   */
+  reference?: string;
 }>;
 
 export type GridSetting = Readonly<{ key: string; label: string; min: number; max: number; initial: number }>;
-export type GridRole = Readonly<{ key: string; label: string; mapping: readonly GridSetting[] }>;
+export type GridRole = Readonly<{
+  key: string;
+  label: string;
+  mapping: readonly GridSetting[];
+  /**
+   * `emitters` binds a coherent group whose emitters drive the grid, packed each frame with their world poses; every
+   * other role is a medium role, mapped per node by the medium pass.
+   */
+  kind?: 'emitters';
+}>;
 export type GridOutput = Readonly<{
   selection: FieldSelection;
   label: string;
@@ -56,10 +72,11 @@ export type GridSolverRow = Readonly<{
   /** The first is a new grid's. */
   edges: readonly GridEdges[];
   /**
-   * The longest wavelength on the grid in world units, which open edges size their absorbing band by (fx-nfb76,
-   * fx-moouu); its multiple is the row's `bandWidth` param. Rows that allow open edges define both.
+   * The longest wavelength on the grid in world units, given the bound emitters' longest carrier wavelength (0
+   * without), which open edges size their absorbing band by (fx-nfb76, fx-moouu); its multiple is the row's
+   * `bandWidth` param. Rows that allow open edges define both.
    */
-  longestWavelength?: (definition: GridDefinition) => number;
+  longestWavelength?: (definition: GridDefinition, emitterWavelength: number) => number;
 }>;
 
 /**
@@ -83,6 +100,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'dropWidth', label: 'Drop width', min: 0.002, max: 0.2, initial: 0.01 },
       // Open edges' absorbing band beyond the extent, in the longest wavelength on the grid (fx-nfb76).
       { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
+      // The mean-square strength's EMA time constant in scene seconds (fx-sbh5s): it shimmers about 1/(2ωτ), under 2%
+      // from 5 periods; 2 s is 6 periods of the scenes' 3.1 Hz carrier.
+      { key: 'averaging', label: 'Averaging time', min: 0.05, max: 60, initial: 2 },
     ],
     // Index is the refractive index n = 1 + value, never below 1, so waves run at c0 / n, c0 is the fastest speed and
     // the slice needs no other clamp; loss is the damping rate scale · max(0, value) per scene second, stable at any
@@ -99,6 +119,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         label: 'Loss',
         mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
       },
+      { key: 'emitters', label: 'Emitters', mapping: [], kind: 'emitters' },
     ],
     mask: 'walls',
     outputs: [
@@ -116,8 +137,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
     ],
     edges: ['reflect', 'wrap', 'open'],
-    // Drops only until emitters land (step 8 adds their carriers).
-    longestWavelength: (definition) => waveDropWavelength * definition.params.dropWidth,
+    longestWavelength: (definition, emitterWavelength) =>
+      Math.max(waveDropWavelength * definition.params.dropWidth, emitterWavelength),
   },
 };
 
@@ -190,6 +211,12 @@ export function validateGridDefinition(definition: GridDefinition): void {
       inRange(input.mapping[setting.key], setting, `${role.label} ${setting.label}`);
     }
   }
+  if (
+    definition.reference !== undefined &&
+    (typeof definition.reference !== 'string' || !definition.reference)
+  ) {
+    throw Error('Grid lock-in reference must be an emitter id');
+  }
 }
 
 const pick = (settings: readonly GridSetting[], values: Readonly<Record<string, number>>) =>
@@ -212,6 +239,7 @@ export function copyGridDefinition(definition: GridDefinition): GridDefinition {
         return input ? [[key, { object: input.object, mapping: pick(mapping, input.mapping) }]] : [];
       }),
     ),
+    ...(definition.reference === undefined ? {} : { reference: definition.reference }),
   };
 }
 
@@ -257,13 +285,57 @@ export function gridLattice(
   };
 }
 
-/** Cells of absorbing band beyond each side of the extent: none unless the edges are open. */
-export function gridBandCells(definition: GridDefinition): number {
+/** The row's medium roles, in order: every role but `emitters`. */
+export function gridMediumRoles(solver: GridSolver): readonly GridRole[] {
+  return gridSolverRows[solver].roles.filter((role) => role.kind !== 'emitters');
+}
+
+/** The longest carrier wavelength among a grid's emitters in world units (a chirp's lower end, a pulse's peak); 0 without. */
+export function gridEmitterWavelength(emitters: readonly EmitterProducer[]): number {
+  return emitters.reduce((longest, emitter) => {
+    const { omega, omegaEnd } = emitterTiming(emitter);
+    return Math.max(longest, (2 * Math.PI * openSpaceSpeed) / Math.min(omega, omegaEnd));
+  }, 0);
+}
+
+/**
+ * Cells of absorbing band beyond each side of the extent: none unless the edges are open. `emitterWavelength` is
+ * `gridEmitterWavelength` of the bound emitters.
+ */
+export function gridBandCells(definition: GridDefinition, emitterWavelength = 0): number {
   const wavelength = gridSolverRows[definition.solver].longestWavelength;
   if (definition.edges !== 'open' || !wavelength) {
     return 0;
   }
-  return Math.ceil(definition.params.bandWidth * wavelength(definition) * definition.size);
+  return Math.ceil(definition.params.bandWidth * wavelength(definition, emitterWavelength) * definition.size);
+}
+
+/**
+ * Where each published output sits in a grid's block of `gridOutputs`: the row's outputs in order, each `nodes`
+ * words per component (a complex output interleaves its two). The solver's output kernel writes this layout.
+ */
+export function gridOutputPlane(
+  definition: GridDefinition,
+  nodes: number,
+  output: string,
+): Readonly<{ word: number; components: 1 | 2 }> {
+  let word = 0;
+  for (const item of gridSolverRows[definition.solver].outputs) {
+    const components = item.selection.kind === 'complex' ? 2 : 1;
+    if (item.selection.output === output) {
+      return { word, components };
+    }
+    word += components * nodes;
+  }
+  throw Error(`${gridSolverRows[definition.solver].label} grids publish no ${output} output`);
+}
+
+/** Words of a grid's block in `gridOutputs` for `nodes` published nodes: every output of its row. */
+export function gridOutputBlockWords(definition: GridDefinition, nodes: number): number {
+  return gridSolverRows[definition.solver].outputs.reduce(
+    (words, item) => words + (item.selection.kind === 'complex' ? 2 : 1) * nodes,
+    0,
+  );
 }
 
 /**

@@ -1,9 +1,10 @@
+import type { AmplitudeUnit, ScalarUnit } from '../model/field-output';
 import type { FieldSessionCell } from '../runtime/field-session';
 import { formatSampleValue } from '../visuals';
 
 import './cell-diagram.css';
 
-export type CellDiagramProps = Readonly<{ cell: FieldSessionCell | null }>;
+export type CellDiagramProps = Readonly<{ cell: FieldSessionCell | null; unit?: ScalarUnit | AmplitudeUnit }>;
 
 const corners = [
   { name: 'Top-left', x: 44, y: 44, labelY: 17, stateY: 30 },
@@ -18,7 +19,7 @@ function localPosition(point: readonly [number, number]) {
   return { x: 44 + point[0] * diagramSpan, y: 44 + point[1] * diagramSpan };
 }
 
-function displayData(cell: FieldSessionCell | null) {
+function displayData(cell: FieldSessionCell | null, unit?: ScalarUnit | AmplitudeUnit) {
   if (!cell) {
     return null;
   }
@@ -44,7 +45,7 @@ function displayData(cell: FieldSessionCell | null) {
     segments,
     resolution: `${connected} corners connected${
       cell.ambiguity === 'center'
-        ? ` (center ${observation.center!.toFixed(2)})`
+        ? ` (center ${formatSampleValue(observation.center!, unit)})`
         : cell.ambiguity === 'decider'
           ? ' (asymptotic decider)'
           : ''
@@ -52,8 +53,8 @@ function displayData(cell: FieldSessionCell | null) {
   };
 }
 
-export function CellDiagram({ cell }: CellDiagramProps) {
-  const data = displayData(cell);
+export function CellDiagram({ cell, unit }: CellDiagramProps) {
+  const data = displayData(cell, unit);
   const heading = data
     ? `Cell (${data.cell.cell[0]}, ${data.cell.cell[1]}) · case ${data.code}`
     : 'Cell diagram';
@@ -95,7 +96,7 @@ export function CellDiagram({ cell }: CellDiagramProps) {
                 <g class={`cell-diagram-corner is-${state}`} data-corner={corner.name} key={corner.name}>
                   <circle cx={corner.x} cy={corner.y} r='4' />
                   <text class='cell-diagram-value' x={corner.x} y={corner.labelY}>
-                    {formatSampleValue(value)}
+                    {formatSampleValue(value, unit)}
                   </text>
                   <text class='cell-diagram-state' x={corner.x} y={corner.stateY}>
                     {state}

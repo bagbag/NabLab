@@ -7,7 +7,14 @@ import {
   validateComposition,
 } from './composition.ts';
 import type { GroupNode, SourceNode } from './composition.ts';
-import { createSources, defaultMotionSettings, orbitalPosition, sourceFormulas } from './field.ts';
+import {
+  clumpDamping,
+  clumpSoftness,
+  createSources,
+  defaultMotionSettings,
+  orbitalPosition,
+  sourceFormulas,
+} from './field.ts';
 import type { CombineMethod, FieldSource, MotionMode, MotionSettings, OrbitPath } from './field.ts';
 import type { FieldView } from './looks.ts';
 import type { AmbiguityRule } from './model/field-output.ts';
@@ -284,6 +291,20 @@ export const scenePresets: readonly { id: string; name: string; description: str
         name: 'Solar system',
         description:
           'The Sun and eight named planets follow compressed illustrative orbits. Sizes, distances and periods are not to scale; this is not a physical simulation.',
+      },
+      {
+        id: 'charge-merging',
+        group: 'Signed fields',
+        name: 'Charge merging',
+        description:
+          'Charges released at rest under Coulomb: like charges push apart, opposite ones pull together and merge, their charges adding by sign, until the leftover positive charges push apart.',
+      },
+      {
+        id: 'falling-wells',
+        group: 'Gravity',
+        name: 'Falling wells',
+        description:
+          'Five mass wells released at rest fall together under Gravity and bounce off each other into a jostling cluster; falling ribbons trace the pull.',
       },
     ].map((preset) => Object.freeze(preset)),
   );
@@ -975,6 +996,91 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       }
       break;
     }
+    case 'charge-merging': {
+      scene.n = 128;
+      scene.threshold = 0;
+      scene.autoRule = 'zero';
+      scene.bounds = { min: -1.5, max: 1.5 };
+      scene.motion = 'coulomb';
+      // A gentler push and a slower clock stretch the merges over seconds; a little damping lets the survivors
+      // settle apart instead of ricocheting off the walls forever.
+      scene.speed = 0.5;
+      scene.motionSettings = {
+        ...defaultMotionSettings,
+        collision: 'merge',
+        coulombStrength: 0.3,
+        damping: 0.15,
+      };
+      scene.shading = 'heatmap';
+      scene.palette = 'berlin';
+      scene.colorRange = 'field';
+      scene.levels = true;
+      scene.overlays.markers = false;
+      // Net charge +1.5: merges leave a few positive charges, which end up pushing each other apart.
+      const charges = [
+        [0.22, 0.24, 1],
+        [0.5, 0.2, -1],
+        [0.8, 0.26, 1.3],
+        [0.2, 0.55, -0.5],
+        [0.5, 0.5, 0.8],
+        [0.8, 0.56, -0.4],
+        [0.3, 0.8, 0.9],
+        [0.7, 0.8, -0.6],
+      ];
+      for (const [i, [x, y, charge]] of charges.entries()) {
+        const source = add(
+          `${charge > 0 ? 'Positive' : 'Negative'} charge ${i + 1}`,
+          'blob',
+          x,
+          y,
+          0.05 + 0.025 * Math.abs(charge),
+          charge,
+        );
+        source.color = charge > 0 ? '#ef6655' : '#63b8ef';
+        // The core is the blob's size, so charges merge when their drawn blobs touch.
+        source.softness = clumpSoftness('blob', source.softness ?? 0.12);
+      }
+      break;
+    }
+    case 'falling-wells': {
+      scene.n = 128;
+      scene.autoThreshold = false;
+      // One outline per well that joins as they close in: below the saddles between wells (-0.28 to -0.40 at
+      // the start), above the shallowest well's floor.
+      scene.threshold = -0.5;
+      // Slower, so the infall reads before the cluster forms.
+      scene.speed = 0.6;
+      scene.bounds = { min: -1.5, max: 0 };
+      scene.motion = 'gravity';
+      scene.motionSettings = {
+        ...defaultMotionSettings,
+        collision: 'bounce',
+        restitution: 0.5,
+        damping: 0.1,
+      };
+      scene.shading = 'heatmap';
+      scene.palette = 'inferno';
+      scene.levels = true;
+      scene.overlays.markers = false;
+      // Fall ribbons at strength 1 feel the masses' own pull (fx-pj263), starting at rest.
+      scene.particles = true;
+      scene.ribbonFollow = 'fall';
+      scene.ribbonStrength = 1;
+      const wells = [
+        [0.5, 0.48, 1.5],
+        [0.24, 0.3, 1],
+        [0.78, 0.26, 0.8],
+        [0.3, 0.76, 0.6],
+        [0.74, 0.72, 0.5],
+      ];
+      for (const [i, [x, y, mass]] of wells.entries()) {
+        const source = add(`Well ${i + 1}`, 'well', x, y, 0.1, mass);
+        // Core and contact radius 0.04 world: the bodies touch rather than slingshot through each other.
+        source.softness = 0.4;
+        source.color = '#ffb35c';
+      }
+      break;
+    }
   }
   if (id === 'nucleus') {
     const leaves = scene.root.children;
@@ -995,13 +1101,16 @@ export function createScene(id: string, seed = 1): SceneDefinition {
   } else if (id === 'holes') {
     const [base, ...cutouts] = scene.root.children;
     base.motion = { mode: 'still' };
+    for (const cutout of cutouts as SourceNode[]) {
+      cutout.softness = clumpSoftness(cutout.shape, cutout.softness ?? 0.12);
+    }
     scene.root = {
       ...scene.root,
       children: [
         base,
         groupNode('cutouts', cutouts, {
           name: 'Cutouts',
-          memberMotion: { mode: 'collapse', settings: { ...defaultMotionSettings } },
+          memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings, damping: clumpDamping } },
         }),
       ],
     };

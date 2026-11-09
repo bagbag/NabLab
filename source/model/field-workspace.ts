@@ -27,7 +27,9 @@ import {
 } from './field-document';
 import {
   ambiguityRules,
+  atReferencePhase,
   fieldRefKey,
+  referencePhaseOf,
   validateFieldRef,
   type AmplitudeSelection,
   type FieldRef,
@@ -237,7 +239,7 @@ export function defaultViewBinding(output: FieldRef, contourMode?: ArtContourMod
         policy: defaultScalarPolicy(),
       }
     : output.kind === 'complex'
-      ? { kind: 'phase-density', output: copyRef(output), densityBounds: [0, 1] }
+      ? { kind: 'phase-density', output: copyRef(output), densityBounds: [0, 1], densityFit: true }
       : {
           kind: 'velocity',
           output: copyRef(output),
@@ -463,26 +465,57 @@ export function withViewPolicy(
       : view,
   );
 }
-/** Flow-arrow keys reach velocity views and density bounds reach phase-density views; other keys stay per view. */
+/** Flow-arrow keys reach velocity views and density keys reach phase-density views; other keys stay per view. */
 export type AppearanceChanges = Partial<FlowAppearance> & Partial<PhaseDensityAppearance>;
 export function withViewAppearance(
   workspace: MainWorkspace,
   targets: readonly number[],
   changes: AppearanceChanges,
 ): MainWorkspace {
-  const { densityBounds, ...flow } = changes;
+  const { densityBounds, densityFit, ...flow } = changes;
   return withViews(workspace, targets, (view) =>
     view.binding.kind === 'velocity'
       ? { ...view, binding: { ...view.binding, appearance: { ...view.binding.appearance, ...flow } } }
-      : view.binding.kind === 'phase-density' && densityBounds
-        ? { ...view, binding: { ...view.binding, densityBounds: [densityBounds[0], densityBounds[1]] } }
+      : view.binding.kind === 'phase-density' && (densityBounds || densityFit !== undefined)
+        ? {
+            ...view,
+            binding: {
+              ...view.binding,
+              ...(densityBounds ? { densityBounds: [densityBounds[0], densityBounds[1]] as const } : {}),
+              ...(densityFit === undefined ? {} : { densityFit }),
+            },
+          }
         : view,
   );
 }
 /**
- * Each targeted view shows `output` with that family's default binding, keeping its contour mode while it
- * stays scalar; a new output starts at Auto (fx-fztbj). An inspected cell on a changed view goes.
+ * `view` shows `output` with that family's default binding, keeping its contour mode while it stays scalar; a new
+ * output starts at Auto (fx-fztbj). Arriving at signed amplitude switches the palette to Berlin, whose zero pivot
+ * keeps the sign a sequential palette would hide (fx-cfc).
  */
+function withOutput(view: WorkspaceView, output: FieldRef): WorkspaceView {
+  const binding = defaultViewBinding(
+    output,
+    view.binding.kind === 'scalar' ? view.binding.contourMode : undefined,
+  );
+  return referencePhaseOf(output) !== undefined &&
+    referencePhaseOf(view.binding.output) === undefined &&
+    view.look.palette !== 'berlin'
+    ? { ...view, binding, look: { ...copyLook(view.look), palette: 'berlin' }, lookId: 'custom' }
+    : { ...view, binding };
+}
+/** An inspected cell on a changed view goes. */
+function withoutInspectedCell(next: MainWorkspace, previous: MainWorkspace, targets: readonly number[]) {
+  if (next === previous) {
+    return previous;
+  }
+  const active = next.experiments.active,
+    mode = next.modes[active];
+  return mode.inspectedCell && targets.includes(mode.inspectedCell.view)
+    ? { ...next, modes: { ...next.modes, [active]: { ...mode, inspectedCell: null } } }
+    : next;
+}
+/** Each targeted view shows `output` (`withOutput`). */
 export function withSelectedOutput(
   workspace: MainWorkspace,
   targets: readonly number[],
@@ -491,22 +524,27 @@ export function withSelectedOutput(
   const next = withViews(workspace, targets, (view) =>
     fieldRefKey(view.binding.output) === fieldRefKey(output) && view.binding.output.kind === output.kind
       ? view
-      : {
-          ...view,
-          binding: defaultViewBinding(
-            output,
-            view.binding.kind === 'scalar' ? view.binding.contourMode : undefined,
-          ),
-        },
+      : withOutput(view, output),
   );
-  if (next === workspace) {
-    return workspace;
-  }
-  const active = next.experiments.active,
-    mode = next.modes[active];
-  return mode.inspectedCell && targets.includes(mode.inspectedCell.view)
-    ? { ...next, modes: { ...next.modes, [active]: { ...mode, inspectedCell: null } } }
-    : next;
+  return withoutInspectedCell(next, workspace, targets);
+}
+/**
+ * Each targeted view showing signed amplitude projects its own object at `referencePhase`. The phase is part of the
+ * output, so the threshold policy starts at Auto as for any new output (fx-fztbj).
+ */
+export function withReferencePhase(
+  workspace: MainWorkspace,
+  targets: readonly number[],
+  referencePhase: number,
+): MainWorkspace {
+  const next = withViews(workspace, targets, (view) => {
+    const output = view.binding.output,
+      shown = referencePhaseOf(output);
+    return shown !== undefined && shown !== referencePhase
+      ? withOutput(view, atReferencePhase(output, referencePhase))
+      : view;
+  });
+  return withoutInspectedCell(next, workspace, targets);
 }
 /** A policy edit over what a view shows: Auto level and Auto range resume together; unticking freezes the range. */
 export function editedScalarPolicy(shown: ScalarPolicy, changes: Partial<ScalarPolicy>): ScalarPolicy {
@@ -559,6 +597,15 @@ export function withAddedView(
       modes: { ...workspace.modes, [active]: { ...mode, views: [...mode.views, { ...view, id, binding }] } },
     },
   };
+}
+/** The view Remove discards: the one selected, only while another view exists (fx-5ahfn). */
+export function removableView(
+  views: readonly WorkspaceView[],
+  selected: readonly number[],
+): number | undefined {
+  return selected.length === 1 && views.length > 1 && views.some((view) => view.id === selected[0])
+    ? selected[0]
+    : undefined;
 }
 /** Keeps only the views named, discarding the rest with the probes and inspected cell on them (fx-k1geg). */
 export function withRetainedViews(workspace: MainWorkspace, kept: readonly number[]): MainWorkspace {
@@ -828,6 +875,9 @@ export function validateViewBinding(view: ViewBinding): void {
       paletteValidateRange(view.densityBounds[0], view.densityBounds[1]);
       if (view.densityBounds[0] < 0) {
         throw Error('Density bounds must be nonnegative');
+      }
+      if (view.densityFit !== undefined && typeof view.densityFit !== 'boolean') {
+        throw Error('Density fit must be a boolean');
       }
       return;
     default:

@@ -7,6 +7,8 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { GridPanel } from '../../app/grid-panel';
 import { createLook } from '../../looks';
+import type { EmitterProducer } from '../../model/complex-field';
+import { emitterSignal, emitterSteadyField, emitterTiming, steadyRampPeriods } from '../../model/emitter';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -25,11 +27,12 @@ import {
 } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
+import { wrapWaveTime } from '../../runtime/complex-plan';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
 import { FieldSession, type FieldSessionCommit, type FieldSessionEvent } from '../../runtime/field-session';
 import { prepareFieldWgsl } from '../../runtime/field-wgsl';
-import { waveStabilityLimit } from '../../runtime/grid-solvers/wave';
-import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
+import { waveFootprintGain, waveStabilityLimit } from '../../runtime/grid-solvers/wave';
+import { createGridAdapter, type GridAdapter, type GridEmitter } from '../../runtime/grid-webgpu';
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
@@ -69,13 +72,24 @@ async function read(source: GPUBuffer): Promise<Float32Array> {
   context!.device.gpu.queue.submit([encoder.finish()]);
   return new Float32Array(await staging.read(source.size));
 }
+/** Writes medium role `role`'s plane. */
+function writePlane(wave: GridAdapter, role: number, values: Float32Array) {
+  const { medium, mediumStride } = wave.inspect();
+  context!.device.gpu.queue.writeBuffer(medium, role * mediumStride, values);
+}
+/** Medium role `role`'s plane. */
+async function readPlane(wave: GridAdapter, role: number): Promise<Float32Array> {
+  const { medium, mediumStride } = wave.inspect();
+  return (await read(medium)).slice((role * mediumStride) / 4, ((role + 1) * mediumStride) / 4);
+}
 const published = new Map<GridAdapter, GPUBuffer>();
 /** The adapter's published value, as the session's `gridOutputs` holds it at offset 0. */
 function output(wave: GridAdapter): GPUBuffer {
   let target = published.get(wave);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      size: wave.nodes[0] * wave.nodes[1] * 4,
+      // Value, mean square and lock-in amplitude (two words) per node.
+      size: wave.nodes[0] * wave.nodes[1] * 16,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -181,7 +195,7 @@ test('random data stays bounded over a long run at the largest time step, reflec
 
 test('a drop spreads evenly with zero mean, slices follow scene time, and Restart returns to rest one slice ahead', async () => {
   const wave = await adapter(
-    { size: 64, extent: { width: 1, height: 1 }, params: { dropWidth: 0.05, bandWidth: 1.5 } },
+    { size: 64, extent: { width: 1, height: 1 }, params: { dropWidth: 0.05, bandWidth: 1.5, averaging: 2 } },
     2,
   );
   expect(wave.time).toBeCloseTo(2 + wave.slice, 12);
@@ -245,7 +259,7 @@ test('wrap edges close the domain on itself: a periodic mode stays exact and a d
         size: 64,
         extent: { width: 1, height: 1 },
         edges,
-        params: { dropWidth: 0.03, bandWidth: 1.5 },
+        params: { dropWidth: 0.03, bandWidth: 1.5, averaging: 2 },
       }),
       [a, , c] = gridCellTransform(grid({ size: 64, extent: { width: 1, height: 1 } }), {
         x: 0.5,
@@ -289,7 +303,7 @@ test('slices beyond one submit keep the two levels in order, and the output blen
   ]);
   let worst = 0,
     moved = 0;
-  for (let k = 0; k < blended.length; k++) {
+  for (let k = 0; k < current.length; k++) {
     worst = Math.max(worst, Math.abs(blended[k] - (0.75 * previous[k] + 0.25 * current[k])));
     moved = Math.max(moved, Math.abs(current[k] - previous[k]));
   }
@@ -303,7 +317,7 @@ function wallNodes(wave: GridAdapter, nodes: readonly (readonly [number, number]
   const [nx, ny] = wave.nodes,
     walls = new Float32Array(nx * ny);
   nodes.forEach(([i, j]) => (walls[j * nx + i] = 1));
-  write(wave.inspect().medium[0], walls);
+  writePlane(wave, 0, walls);
   return walls;
 }
 
@@ -390,8 +404,8 @@ test('an index input slows a mode by its index, and a loss input damps it at its
     const wave = await adapter({ size: 64, extent: { width: 96 / 64, height: 3 / 64 } }),
       [nx, ny] = wave.nodes,
       theta = (Math.PI * 8) / nx;
-    write(wave.inspect().medium[1], new Float32Array(nx * ny).fill(index - 1));
-    write(wave.inspect().medium[2], new Float32Array(nx * ny).fill(rate));
+    writePlane(wave, 1, new Float32Array(nx * ny).fill(index - 1));
+    writePlane(wave, 2, new Float32Array(nx * ny).fill(rate));
     const mode = new Float32Array(nx * ny).map((_, k) => Math.cos(theta * ((k % nx) + 0.5)));
     write(wave.inspect().current, mode);
     write(wave.inspect().previous, mode);
@@ -416,8 +430,9 @@ test('a lossy patch stays bounded at the largest time step, whatever its rate', 
   for (const decay of [0.06, 0.5, 5, 100]) {
     const wave = await adapter({ size: 64, extent: { width: 1, height: 1 }, timeStep: 0.99 }),
       [nx, ny] = wave.nodes;
-    write(
-      wave.inspect().medium[2],
+    writePlane(
+      wave,
+      2,
       new Float32Array(nx * ny).map((_, k) =>
         k % nx >= 16 && k % nx < 48 && k >= 16 * nx && k < 48 * nx ? decay / wave.slice : 0,
       ),
@@ -491,7 +506,7 @@ test('the medium pass places a bound input on the nodes, maps each role and clea
     });
   await wave.prepareMedium([library, library, undefined]);
   wave.advance(wave.slice, output(wave), 0, medium([library, library, undefined]));
-  const [walls, index] = await Promise.all([read(wave.inspect().medium[0]), read(wave.inspect().medium[1])]);
+  const [walls, index] = await Promise.all([readPlane(wave, 0), readPlane(wave, 1)]);
   expect(walls.indexOf(Math.max(...walls))).toBe(40 * nx + 20);
   // Walls hold input − level, index holds max(0, input): one input read through both mappings.
   expect(walls.every((value, k) => Math.abs(index[k] - Math.max(0, value + 0.5)) < 1e-6)).toBe(true);
@@ -504,14 +519,14 @@ test('the medium pass places a bound input on the nodes, maps each role and clea
   // Unbound, the walls role reads zero again.
   await wave.prepareMedium([undefined, library, undefined]);
   wave.advance(wave.slice, output(wave), 0, medium([undefined, library, undefined]));
-  expect((await read(wave.inspect().medium[0])).every((value) => value === 0)).toBe(true);
+  expect((await readPlane(wave, 0)).every((value) => value === 0)).toBe(true);
   // Open edges put the band around the extent: the blob's node moves in by the band along each axis.
   const open = await adapter({ ...pond.grid, edges: 'open' }),
     band = open.band;
   expect(band).toBeGreaterThan(0);
   await open.prepareMedium([library, library, undefined]);
   open.advance(open.slice, output(open), 0, medium([library, library, undefined]));
-  const openWalls = await read(open.inspect().medium[0]);
+  const openWalls = await readPlane(open, 0);
   expect(openWalls.indexOf(Math.max(...openWalls))).toBe((40 + band) * open.nodes[0] + 20 + band);
   expect(context!.failure).toBeUndefined();
 });
@@ -861,8 +876,10 @@ test('an update that fails after creating a grid disposes it, and the running gr
         showPond,
       ),
     ).rejects.toThrow(/more than the device holds/);
-    // The lake's two state levels and three medium roles, 512² floats each, went back to the device.
-    await vi.waitFor(() => expect(destroyed.filter((size) => size === 512 * 512 * 4).length).toBe(5));
+    // The lake's three state levels and mean square, 512² floats each, and its three-plane medium went back to the
+    // device.
+    await vi.waitFor(() => expect(destroyed.filter((size) => size === 512 * 512 * 4).length).toBe(4));
+    expect(destroyed.filter((size) => size === 3 * 512 * 512 * 4).length).toBe(1);
     const before = await probe();
     await track(session.advance(0.1));
     expect(await probe()).not.toEqual(before);
@@ -1152,7 +1169,7 @@ test('open edges absorb: a drop and an oblique carrier send back a small measure
   const settings = {
     size: 64,
     extent: { width: 1, height: 1 },
-    params: { dropWidth: 2 / 64, bandWidth: 1.5 },
+    params: { dropWidth: 2 / 64, bandWidth: 1.5, averaging: 2 },
   };
   const dropped = await reflection(settings, 8, dropAt(0.5, 0.5));
   expect(dropped.band).toBe(Math.ceil(1.5 * waveDropWavelength * 2));
@@ -1162,7 +1179,7 @@ test('open edges absorb: a drop and an oblique carrier send back a small measure
     {
       ...settings,
       extent: { width: 3, height: 3 },
-      params: { dropWidth: 12 / 64 / waveDropWavelength, bandWidth: 1.5 },
+      params: { dropWidth: 12 / 64 / waveDropWavelength, bandWidth: 1.5, averaging: 2 },
     },
     14,
     carrierAt(12, Math.PI / 6),
@@ -1292,3 +1309,460 @@ test('after a slice change grid time stays one slice ahead of scene time', async
   }
   expect(context!.failure).toBeUndefined();
 });
+
+const tone = (frequency: number, patch: Partial<EmitterProducer> = {}): EmitterProducer => ({
+  kind: 'emitter',
+  waveform: { kind: 'steady' },
+  frequency,
+  amplitude: [1, 0],
+  phaseRate: 0,
+  start: 0,
+  detail: 16,
+  ...patch,
+});
+const placed = (producer: EmitterProducer, x: number, y: number, id = 'antenna'): GridEmitter => ({
+  id,
+  producer,
+  world: { x, y, size: 1, rotation: 0 },
+});
+async function emitting(
+  definition: Partial<GridDefinition>,
+  emitters: readonly GridEmitter[],
+  sceneTime = 0,
+) {
+  context ??= await createWebGpuContext();
+  const result = await createGridAdapter(context, grid(definition), sceneTime, undefined, emitters);
+  created.push(result);
+  return result;
+}
+/** ∫u over the whole state, Σ u·h²: with reflect edges and no loss the operator sums to 0, so only sources move it. */
+async function integral(source: GPUBuffer, size: number): Promise<number> {
+  return (await read(source)).reduce((sum, value) => sum + value, 0) / size ** 2;
+}
+
+test("an emitter's net drive is its signal at each slice's grid time over the footprint gain, through its switch-on and the fade-in after Restart", async () => {
+  // 8 cells per wavelength on a 64 grid, off a node: ∫u's second difference over a slice is dt²·Re s(t_n)/ĝ, the
+  // footprint summing to 1 within its 0.2% alias ripple.
+  const size = 64,
+    producer = tone(waveSpeed / (8 / size), { amplitude: [0.6, 0.8] }),
+    emitter = placed(producer, 0.5 + 0.3 / size, 0.5 + 0.45 / size),
+    wave = await emitting({ size, extent: { width: 1, height: 1 } }, [emitter]),
+    gain = waveFootprintGain(wave.definition, 2 * Math.PI * producer.frequency),
+    period = 1 / producer.frequency;
+  /** ∫u's second differences slice by slice against `drive(t)` at each slice's grid time. */
+  const follow = async (slices: number, drive: (t: number) => number) => {
+    let [before, now] = [0, await integral(wave.inspect().current, size)],
+      worst = 0,
+      largest = 0;
+    for (let k = 0; k < slices; k++) {
+      const t = wave.time,
+        expected = (wave.slice ** 2 * drive(t)) / gain;
+      expect(run(wave, wave.slice)).toBe(1);
+      const next = await integral(wave.inspect().current, size);
+      worst = Math.max(worst, Math.abs(next - 2 * now + before - expected));
+      largest = Math.max(largest, Math.abs(expected));
+      [before, now] = [now, next];
+    }
+    return worst / largest;
+  };
+  // A fresh start ramps over 2.5 periods: 70 slices take it past the ramp.
+  expect(await follow(70, (t) => emitterSignal(producer, t)[0])).toBeLessThan(5e-3);
+  // Restart at scene time 10.3: the running carrier fades in from its next whole period, 10.5, keeping its phase.
+  wave.restart(10.3);
+  // The clear lands at the next advance.
+  expect(run(wave, 0)).toBe(0);
+  const fadeFrom = Math.ceil(10.3 / period) * period,
+    ramp = steadyRampPeriods * period;
+  expect(
+    await follow(80, (t) => {
+      const since = t - fadeFrom,
+        fade = since <= 0 ? 0 : since >= ramp ? 1 : 0.5 - 0.5 * Math.cos((Math.PI * since) / ramp);
+      return fade * emitterSignal(producer, t)[0];
+    }),
+  ).toBeLessThan(5e-3);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
+test('every transient waveform drives with zero mean, so a closed lossless grid does not drift after it plays', async () => {
+  const size = 64,
+    f = waveSpeed / (8 / size);
+  for (const producer of [
+    tone(f, { waveform: { kind: 'pulse' } }),
+    tone(f, { waveform: { kind: 'burst', cycles: 4 } }),
+    tone(f, { waveform: { kind: 'chirp', endFrequency: 1.5 * f, duration: 2 } }),
+  ]) {
+    const wave = await emitting({ size, extent: { width: 1, height: 1 } }, [placed(producer, 0.52, 0.47)]),
+      end = emitterTiming(producer).window + 0.2;
+    // ∫v·dt peaks near A/ω while it plays and returns to 0 after a zero-mean signal.
+    let peak = 0,
+      velocity = 0;
+    for (let t = wave.time; t < end; t += wave.slice) {
+      velocity +=
+        (wave.slice * emitterSignal(producer, t)[0]) / waveFootprintGain(wave.definition, 2 * Math.PI * f);
+      peak = Math.max(peak, Math.abs(velocity));
+    }
+    run(wave, end);
+    const drift =
+      ((await integral(wave.inspect().current, size)) - (await integral(wave.inspect().previous, size))) /
+      wave.slice;
+    expect(Math.abs(drift)).toBeLessThan(2e-3 * peak);
+    // Without a steady emitter the lock-in holds sqrt(mean square) at zero phase.
+    const published = await read(output(wave)),
+      count = size * size;
+    for (const k of [0, 1000, 2080, count - 1]) {
+      expect(published[2 * count + 2 * k]).toBeCloseTo(Math.sqrt(published[count + k]), 6);
+      expect(published[2 * count + 2 * k + 1]).toBe(0);
+    }
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
+test('emitter edits, a drag and a removal cross-fade, so a closed lossless grid does not drift', async () => {
+  const size = 64,
+    f = waveSpeed / (8 / size),
+    node = grid({ size, extent: { width: 1, height: 1 } });
+  let emitters = [placed(tone(f, { amplitude: [0.6, 0.8] }), 0.52 + 0.3 / size, 0.47 + 0.45 / size)];
+  context ??= await createWebGpuContext();
+  const wave = await createGridAdapter(context, node, 0, undefined, emitters);
+  created.push(wave);
+  const edit = (patch: Partial<EmitterProducer>) => {
+    emitters = [{ ...emitters[0], producer: { ...emitters[0].producer, ...patch } }];
+    wave.update(node, emitters);
+  };
+  // Past the switch-on, then edits spaced past both fades: each would leave up to |A|/ω abruptly. A change may
+  // wait one ramp for a running fade, then cross-fades over another; f is the lowest carrier here.
+  const settle = () => run(wave, 3 * steadyRampPeriods * (1 / f));
+  settle();
+  for (const patch of [
+    { amplitude: [1, -0.4] },
+    { frequency: 1.3 * f },
+    { phaseRate: 3 },
+    { start: -0.123 },
+    { waveform: { kind: 'burst', cycles: 4 } },
+    { waveform: { kind: 'steady' } },
+  ] satisfies Partial<EmitterProducer>[]) {
+    edit(patch);
+    settle();
+  }
+  // Nudges 0.2 s apart, inside one fade (1.25 s): cutting a version half faded in would leave half the impulse.
+  for (const amplitude of [
+    [0.9, -0.3],
+    [0.8, -0.2],
+    [0.7, -0.1],
+  ] as const) {
+    edit({ amplitude });
+    run(wave, 0.2);
+  }
+  settle();
+  // Enabled, then disabled 0.15 s into its fade-in: fading it out from there would leave 3% of the impulse.
+  wave.update(node, []);
+  settle();
+  wave.update(node, emitters);
+  run(wave, 0.15);
+  wave.update(node, []);
+  settle();
+  wave.update(node, emitters);
+  settle();
+  // A frequency drag at 60 frames a second, and a pose drag, which is no signal change.
+  for (let frame = 0; frame < 30; frame++) {
+    edit({ frequency: (1.3 + 0.01 * frame) * f });
+    emitters = [{ ...emitters[0], world: { ...emitters[0].world, x: 0.52 + frame / size / 10 } }];
+    wave.update(node, emitters);
+    run(wave, 1 / 60);
+  }
+  // A downward drag right after it: each promoted version ramps longer than the one it replaces.
+  for (let frame = 0; frame < 30; frame++) {
+    edit({ frequency: (1.59 - 0.015 * frame) * f });
+    run(wave, 1 / 60);
+  }
+  settle();
+  wave.update(node, []);
+  settle();
+  // ∫v after the last fade-out is the net impulse; a full carrier swings ∫v by |A|/(ωĝ).
+  const swing = 1 / (2 * Math.PI * f * waveFootprintGain(wave.definition, 2 * Math.PI * f)),
+    drift =
+      ((await integral(wave.inspect().current, size)) - (await integral(wave.inspect().previous, size))) /
+      wave.slice;
+  expect(Math.abs(drift)).toBeLessThan(2e-3 * swing);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
+test('an emitter enabled within one ramp of its start fades in after its switch-on, so a closed lossless grid does not drift', async () => {
+  const size = 64,
+    f = waveSpeed / (8 / size),
+    node = grid({ size, extent: { width: 1, height: 1 } }),
+    emitters = [placed(tone(f, { amplitude: [0.6, 0.8] }), 0.52 + 0.3 / size, 0.47 + 0.45 / size)];
+  context ??= await createWebGpuContext();
+  const wave = await createGridAdapter(context, node, 0, undefined, []);
+  created.push(wave);
+  // Joining 0.2 s (0.16 of a ramp at f = 2 Hz) after the emitter's start would multiply two ramps, leaving ~3.6e-2 of
+  // the abrupt impulse; the fade-in waits for the end of its own switch-on.
+  run(wave, 0.2);
+  wave.update(node, emitters);
+  run(wave, 3 * steadyRampPeriods * (1 / f));
+  wave.update(node, []);
+  run(wave, 3 * steadyRampPeriods * (1 / f));
+  const swing = 1 / (2 * Math.PI * f * waveFootprintGain(wave.definition, 2 * Math.PI * f)),
+    drift =
+      ((await integral(wave.inspect().current, size)) - (await integral(wave.inspect().previous, size))) /
+      wave.slice;
+  expect(Math.abs(drift)).toBeLessThan(2e-3 * swing);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
+test('an emitter disabled during the silent wait before its fade-in never sounds', async () => {
+  const size = 64,
+    f = waveSpeed / (8 / size),
+    node = grid({ size, extent: { width: 1, height: 1 } }),
+    emitters = [placed(tone(f, { amplitude: [0.6, 0.8] }), 0.52 + 0.3 / size, 0.47 + 0.45 / size)];
+  context ??= await createWebGpuContext();
+  const wave = await createGridAdapter(context, node, 0, undefined, []);
+  created.push(wave);
+  // Enabled 0.2 s in, its fade-in waits until 2.5 periods (1.25 s); disabled at 0.4 s it has not sounded, so the
+  // change must not wait for a ramp that has not begun.
+  run(wave, 0.2);
+  wave.update(node, emitters);
+  run(wave, 0.2);
+  wave.update(node, []);
+  run(wave, 3 * steadyRampPeriods * (1 / f));
+  const peak = Math.max(...(await read(wave.inspect().current)).map(Math.abs)),
+    drift =
+      ((await integral(wave.inspect().current, size)) - (await integral(wave.inspect().previous, size))) /
+      wave.slice;
+  expect(peak).toBe(0);
+  expect(drift).toBe(0);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
+test('a transient that started before Restart or before it joined stays silent; a later one plays', async () => {
+  const size = 64,
+    f = waveSpeed / (8 / size),
+    burst = (start: number, id: string) =>
+      placed(tone(f, { waveform: { kind: 'burst', cycles: 4 }, start }), 0.52, 0.47, id),
+    node = grid({ size, extent: { width: 1, height: 1 } });
+  context ??= await createWebGpuContext();
+  const wave = await createGridAdapter(context, node, 0, undefined, [burst(0, 'early')]);
+  created.push(wave);
+  const loudest = async () => Math.max(...(await read(wave.inspect().current)).map(Math.abs));
+  run(wave, 1);
+  expect(await loudest()).toBeGreaterThan(0);
+  // Mid-play: Restart, then a second burst joins after its own start.
+  wave.restart(wave.time);
+  run(wave, 0);
+  wave.update(node, [burst(0, 'early'), burst(wave.time - 0.2, 'late')]);
+  run(wave, 3);
+  expect(await loudest()).toBe(0);
+  wave.update(node, [burst(0, 'early'), burst(wave.time + 0.2, 'next')]);
+  run(wave, 1);
+  expect(await loudest()).toBeGreaterThan(0);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
+test('the lock-in demodulates each held level at its own slice time and blends them by the leftover slice', async () => {
+  // Unrelated random levels, so latest-only and the blend differ by the levels' own size.
+  const size = 32,
+    f = waveSpeed / (8 / size),
+    wave = await emitting({ size, extent: { width: 1, height: 1 } }, [placed(tone(f), 0.5, 0.5)]),
+    { current, previous, third } = wave.inspect(),
+    count = wave.nodes[0] * wave.nodes[1],
+    random = [current, previous, third].map(() =>
+      Float32Array.from({ length: count }, () => Math.random() - 0.5),
+    );
+  [current, previous, third].forEach((target, k) => write(target, random[k]));
+  const blend = 0.4,
+    omega = Math.fround(2 * Math.PI * f),
+    clock = wrapWaveTime(wave.time, omega);
+  expect(run(wave, blend * wave.slice)).toBe(0);
+  const amplitudes = await read(output(wave)),
+    [u, before, older] = random;
+  /** wave_lock_in on the CPU: the phasor of (u, before) at `t`. */
+  const lockIn = (now: number, prior: number, t: number) => {
+    const w = omega * wave.slice,
+      [re, im] = [now, (now * (1 - Math.cos(w)) - (now - prior)) / -Math.sin(w)],
+      [c, s] = [Math.cos(omega * t), Math.sin(omega * t)];
+    return [re * c - im * s, re * s + im * c];
+  };
+  let worst = 0,
+    apart = 0;
+  for (let k = 0; k < count; k++) {
+    const latest = lockIn(u[k], before[k], clock),
+      held = lockIn(before[k], older[k], clock - wave.slice);
+    for (const part of [0, 1]) {
+      const expected = held[part] + blend * (latest[part] - held[part]),
+        got = amplitudes[2 * count + 2 * k + part];
+      worst = Math.max(worst, Math.abs(got - expected));
+      apart = Math.max(apart, Math.abs(got - latest[part]));
+    }
+  }
+  expect(worst).toBeLessThan(1e-3);
+  expect(apart).toBeGreaterThan(0.1);
+  expect(context!.failure).toBeUndefined();
+});
+
+/** An open 128 grid at the default time step with one steady emitter at 12 cells per wavelength, just off its centre. */
+async function openRoom(sceneTime: number, patch: Partial<EmitterProducer> = {}, averaging = 2) {
+  const size = 128,
+    wavelength = 12 / size,
+    producer = tone(waveSpeed / wavelength, patch),
+    at = [0.5 + 0.3 / size, 0.5 - 0.2 / size] as const,
+    wave = await emitting(
+      {
+        size,
+        extent: { width: 1, height: 1 },
+        edges: 'open',
+        params: { ...defaultGridDefinition('wave').params, averaging },
+      },
+      [placed(producer, ...at)],
+      sceneTime,
+    );
+  const lattice = gridLattice(wave.definition, { x: 0.5, y: 0.5 }),
+    [nx] = wave.nodes;
+  /** Extent nodes with their state index, published index and distance from the emitter, within `range`. */
+  const nodes = (range: readonly [number, number]) => {
+    const found: { state: number; published: number; r: number }[] = [];
+    for (let j = 0; j < lattice.ny; j++) {
+      for (let i = 0; i < lattice.nx; i++) {
+        const r = Math.hypot((lattice.i0 + i) / size - at[0], (lattice.j0 + j) / size - at[1]);
+        if (r >= range[0] && r <= range[1]) {
+          found.push({ state: (j + wave.band) * nx + i + wave.band, published: j * lattice.nx + i, r });
+        }
+      }
+    }
+    return found;
+  };
+  return { wave, producer, wavelength, size, nodes, count: lattice.nx * lattice.ny };
+}
+/**
+ * Grid against the exact view at one node, as a fraction of the exact field there: the band's reflection (about 2% in
+ * amplitude at 45°, band-measurements.md), the diagonal phase lag at 12 cells per wavelength (0.129%, so 2π·0.0013
+ * rad per wavelength travelled) and 1% for near-field stencil, Hankel and f32 error.
+ */
+const oracleTolerance = (r: number, wavelength: number) =>
+  0.02 + 0.01 + 2 * Math.PI * 0.0013 * (r / wavelength);
+
+test('in open space a steady emitter matches the exact view at the default time step outside its footprint', async () => {
+  const { wave, producer, wavelength, size, nodes } = await openRoom(0);
+  // Past the ramp, two periods and the farthest compared node's travel time: 3 wavelengths.
+  run(wave, emitterTiming(producer).window + (3 * wavelength) / waveSpeed + 0.5);
+  const [now, before] = await Promise.all([read(wave.inspect().current), read(wave.inspect().previous)]);
+  let worst = 0,
+    dot = 0,
+    norm = 0;
+  for (const { state, r } of nodes([4 / size, 3 * wavelength])) {
+    // Each level at its own grid time.
+    for (const [level, t] of [
+      [now, wave.time],
+      [before, wave.time - wave.slice],
+    ] as const) {
+      const exact = emitterSteadyField(producer, r, t - producer.start),
+        scale = Math.hypot(...exact);
+      worst = Math.max(worst, Math.abs(level[state] - exact[0]) / scale / oracleTolerance(r, wavelength));
+      dot += level[state] * exact[0];
+      norm += exact[0] * exact[0];
+    }
+  }
+  expect(worst).toBeLessThan(1);
+  // The phase lag and the band's reflection average out of the best-fit amplitude, which a missing gain moves by 7%.
+  expect(Math.abs(dot / norm - 1)).toBeLessThan(0.02);
+  expect(context!.failure).toBeUndefined();
+});
+
+test('the lock-in amplitude is the exact phasor after a Restart fade-in, and the mean square shimmers under 2% at a 5-period window', async () => {
+  // The emitter started at 0.37 s and the grid at 7.3 s, so it fades in mid-run; the lock-in demodulates on the
+  // emitter's own clock, so its phasor is the static (i/4c0²)·H0(kr)·A.
+  const period = 12 / 128 / waveSpeed,
+    { wave, producer, wavelength, size, nodes, count } = await openRoom(7.3, { start: 0.37 }, 5 * period);
+  run(wave, 3 * period + emitterTiming(producer).window + (3 * wavelength) / waveSpeed + 0.5);
+  const lockIn = await read(output(wave));
+  let worstPhase = 0,
+    worstSize = 0;
+  for (const { published, r } of nodes([4 / size, 3 * wavelength])) {
+    const exact = emitterSteadyField(producer, r, 0),
+      re = lockIn[2 * count + 2 * published],
+      im = lockIn[2 * count + 2 * published + 1],
+      tolerance = oracleTolerance(r, wavelength);
+    const turn = Math.atan2(im * exact[0] - re * exact[1], re * exact[0] + im * exact[1]);
+    worstPhase = Math.max(worstPhase, Math.abs(turn) / tolerance);
+    worstSize = Math.max(worstSize, Math.abs(Math.hypot(re, im) / Math.hypot(...exact) - 1) / tolerance);
+  }
+  expect(worstPhase).toBeLessThan(1);
+  expect(worstSize).toBeLessThan(1);
+  // The mean square needs about five windows to settle; then over one period its shimmer is about 1/(2ωτ) = 1.6%.
+  run(wave, 25 * period);
+  const ring = nodes([wavelength, 2.5 * wavelength]),
+    low = ring.map(() => Infinity),
+    high = ring.map(() => -Infinity);
+  for (let frame = 0; frame < 12; frame++) {
+    run(wave, period / 12);
+    const published = await read(output(wave));
+    ring.forEach(({ published: k }, i) => {
+      low[i] = Math.min(low[i], published[count + k]);
+      high[i] = Math.max(high[i], published[count + k]);
+    });
+  }
+  // Shimmer as half the peak-to-peak over the mean; the strength itself is |A|² of the exact field.
+  const shimmer = Math.max(...ring.map((_, i) => (high[i] - low[i]) / (high[i] + low[i])));
+  expect(shimmer).toBeLessThan(0.02);
+  expect(shimmer).toBeGreaterThan(0.005);
+  ring.forEach(({ r }, i) => {
+    const strength = (high[i] + low[i]) / 2,
+      exact = Math.hypot(...emitterSteadyField(producer, r, 0)) ** 2;
+    expect(Math.abs(strength / exact - 1)).toBeLessThan(2 * oracleTolerance(r, wavelength) + 0.02);
+  });
+  expect(context!.failure).toBeUndefined();
+});
+
+test('a session drives a grid from its bound coherent group and publishes the strength through grid-sample', async () => {
+  const wavelength = 12 / 128,
+    producer = tone(waveSpeed / wavelength),
+    antennas: FieldGroupDefinition = {
+      ...group('antennas', [
+        {
+          ...scalarObjectDefaults('router'),
+          frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+          motion: { mode: 'still' },
+          kind: 'complex-field',
+          producer,
+        },
+      ]),
+      aggregate: { kind: 'coherent-amplitude', units: 'dimensionless' },
+    },
+    pond = grid({
+      size: 128,
+      edges: 'open',
+      params: { ...defaultGridDefinition('wave').params, averaging: 1 },
+      inputs: { emitters: { object: 'antennas', mapping: {} } },
+    }),
+    { source } = scene(pond),
+    look = createLook('color-field');
+  const living = source.root.children[1] as FieldGroupDefinition,
+    withAntennas: FieldDocument = {
+      ...source,
+      root: {
+        ...source.root,
+        children: [source.root.children[0], { ...living, children: [...living.children, antennas] }],
+      },
+    };
+  const strength = defaultMainWorkspace(
+    { painted: '$painted', living: '$living', scalarAggregate: null },
+    { painted: look, living: look },
+    defaultViewBinding({ object: 'pond', kind: 'scalar', output: 'density' }),
+  );
+  const { session, samples, track } = await openSession(withAntennas, strength);
+  const point = [0.5 + 1.5 * wavelength, 0.5] as const;
+  for (let t = 0; t < 6; t += 0.5) {
+    await track(session.advance(0.5));
+  }
+  const [{ components }] = await samples([point]),
+    exact = Math.hypot(...emitterSteadyField(producer, 1.5 * wavelength, 0)) ** 2;
+  // The mean square of 2u² is |A|² of the exact field; six 1 s windows have not quite settled it.
+  expect(Math.abs(components[0] / exact - 1)).toBeLessThan(0.1);
+  // Disabling the group stops the drive: after Restart the grid stays at rest.
+  await track(
+    session.edit([{ kind: 'set-enabled', targets: ['antennas'], enabled: false }], false, strength),
+  );
+  await track(session.gridInput('pond', { restart: true }));
+  await track(session.advance(0.5));
+  expect((await samples([point]))[0].components[0]).toBe(0);
+  expect(context?.failure).toBeUndefined();
+}, 60_000);

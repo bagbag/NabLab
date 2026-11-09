@@ -227,11 +227,11 @@ Mixed values are indicated; mixed source/group selections expose compatible comm
 uniform size, rotation, strength/offset and child combination. Source function/color controls apply to leaves.
 In Edit, selected-object handles change size, strength and rotation; a selected group has a center drag
 handle. Edit handles can be hidden. Dragging translates orbit/wander regions and respects active moving-object
-domains. Native functions include Gaussian, ellipse, ring, square, diamond, ripple, cone, heart, bat
-silhouette, star, flower, coherent noise, fractal noise, and horizontal/reverse/vertical/radial waves.
-Displayed code comes from the functions themselves. Soft silhouettes cross 0.5 at their outline and merge
-through continuous tails. Heart and radial silhouette distances are approximations, not uniformly Euclidean
-distances.
+domains; letting go follows the motion's Release, and moving sources show a velocity arrow (see Motion below).
+Native functions include Gaussian, ellipse, ring, square, diamond, ripple, cone, heart, bat silhouette, star,
+flower, coherent noise, fractal noise, and horizontal/reverse/vertical/radial waves. Displayed code comes from
+the functions themselves. Soft silhouettes cross 0.5 at their outline and merge through continuous tails.
+Heart and radial silhouette distances are approximations, not uniformly Euclidean distances.
 
 Custom JavaScript accepts `(x, y, t, softness) => value`; three-argument functions remain compatible. x/y are
 local coordinates divided by source size; t is simulation time in seconds. Contribution is
@@ -247,11 +247,12 @@ scene and pauses playback. Correct the code, then resume.
 
 ## Scenes, motion and field composition
 
-Twenty-seven curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
+Twenty-nine curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
 experiments, holes, seeded random shapes, vortex, Whirlpool, Walls, Nebula, Field lines, flow garden, four
-signed-charge experiments, Contour Lab and a compressed solar system. Whirlpool, Walls and Nebula show the
-sink, vortex, wall and noise blob source types; Field lines shows two opposite wires and a dipole. Only the
-Soft shapes scene was removed; all its native shape functions remain available.
+signed-charge experiments, Contour Lab, a compressed solar system, Charge merging and Falling wells.
+Whirlpool, Walls and Nebula show the sink, vortex, wall and noise blob source types; Field lines shows two
+opposite wires and a dipole. Only the Soft shapes scene was removed; all its native shape functions remain
+available.
 
 Loading/resetting a scene restores its sources, time, combination, threshold policy, motion settings, palette,
 shading, layers, playback, selection and camera together. Most scenes preserve the user's sample preference.
@@ -262,19 +263,52 @@ and Wave patterns scenes show the exact open-space wave field of their emitters
 with six protons, six neutrons and six bounded wandering electrons; its core particles also move. Solar system
 has the Sun and eight planets with compressed distances and speeds.
 
+Scenes for the newer families, each opening with its recommended Look:
+
+- **Charge merging** (Signed fields): charges released at rest under Coulomb; like charges push apart,
+  opposite ones pull together and merge, their charges adding by sign, until the leftover positive charges
+  push apart.
+- **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a
+  jostling cluster, with Fall ribbons tracing the pull.
+- **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate
+  sign and turn as the phase advances, and Reference phase turns them by hand. Moving orbital superposition
+  shows phase × density with fit.
+- **Lens and crescent** (Shape fields): a circular-profile Intersection (a lens) and Cut (a crescent), filled
+  at depth 0; the cutting disc swings through the moon, so the crescent waxes to full and wanes to a ring.
+
 The Motion tab sets Field member motion, how the scene's members move; the change restarts the members it
 affects from their authored setup and has Undo. Motion for a selected object or a selected group's members is
 in the document and recipes but has no control in this shell yet (fx-fqc6e). A group can move as a whole and
 independently supply member defaults; children can inherit or override motion/settings. Explicit Still differs
 from Inherit. Bounds travel with group frames; reparenting follows new inherited defaults while retaining
-explicit overrides. Motion includes drift/bounce, active Cluster, Collapse, Vortex, noise Flow, repulsion,
-Orbit, bounded Wander, cursor attraction and stationary sources. Cluster exposes cohesion, spacing and
-activity; Vortex exposes circulation and radius; Flow exposes frequency and change rate. Activity zero permits
-a cluster to settle. Wander exposes speed, turning and confinement size. Turbulent flow uses a curling noise
-field; Flow and Turbulent flow expose strength and inertia as well as scale and evolution. Stationary source
-positions do not freeze time-dependent functions. Pause freezes time; Step advances 1/60 second independently
-of playback speed. Playing steps each display frame by its elapsed time, so motion follows the refresh rate.
-Hidden tabs and Painted mode do not advance the living simulation.
+explicit overrides. Motion includes drift/bounce, active Cluster, Gravity, Coulomb, Vortex, noise Flow,
+repulsion, Orbit, bounded Wander, cursor attraction and stationary sources. Gravity pulls every source by the
+size of its strength with an inverse-square law softened inside each source's core (softness × size); Coulomb
+pushes like signs apart and pulls opposite ones together, scaled by its Strength. Both step in fixed slices
+without a speed cap and expose Damping (default none) and Collision: off, bounce (with Restitution) or merge,
+where the larger source survives at the centre of mass with the strengths added by sign and a zero result
+vanishes. A merged-away source drops out like a disabled one. Merges are running state: Reset and scene load
+undo them, and they are never saved or in Undo. Saved Collapse opens as damped Gravity. Every motion but Orbit
+and Still has Release, what letting go of a dragged source does: Throw (default) keeps the pointer's speed
+over its last 100 ms, divided by Speed so a throw looks the same at any Speed; Stop leaves it at rest;
+Slingshot pulls back from the source instead of moving it and launches it the other way (2 per second per unit
+of pull) along a dotted aim line that steps a copy of the scene ahead 3 s. A dragged or pulled source is held
+still meanwhile; a held mass still pulls. Throws and launches are running state, like merges. Drift, Cluster,
+Repel, Vortex, Cursor, Gravity and Coulomb keep a starting velocity: a selected source in Edit shows it as an
+arrow from a rim around its grip, reaching where it goes in a second; dragging the tip sets it (inside the rim
+is zero), on the running source too, with Undo, saved with the scene and restored by Reset. Cluster exposes
+cohesion, spacing and activity; Vortex exposes circulation and radius; Flow exposes frequency and change rate.
+Activity zero permits a cluster to settle. Wander exposes speed, turning and confinement size. Turbulent flow
+uses a curling noise field; Flow and Turbulent flow expose strength and inertia as well as scale and
+evolution. Stationary source positions do not freeze time-dependent functions. Pause freezes time; Step
+advances 1/60 second independently of playback speed. Playing steps each display frame by its elapsed time, so
+motion follows the refresh rate. Hidden tabs and Painted mode do not advance the living simulation.
+
+Shape fields (Circle, Box, Capsule) output signed depth in world units, positive inside, and live in shape
+groups (Add shape group) that combine by Union, Intersection or Cut with a Blend width (the reach, 0 hard) and
+a Cubic or Circular profile; the Smooth union and Lens and crescent scenes show them
+(docs/field-experiments.md#shape-fields). Selecting any group shows its Combine, blend, Strength and Offset in
+Sources.
 
 Combine sources with sum, mean, maximum, minimum, product, root-sum-square or subtraction. Each group reduces
 its ordered direct children. Subtraction uses the original first child minus the rest; a disabled base remains
@@ -288,12 +322,24 @@ semantics.
 
 ## Layers and inspection
 
-Compare adds a second view, B, of the same committed field and camera: a copy of the selected view with the
-other contour mode. Each view owns its Look, output, threshold policy, density, Fix grid and X-ray; the
-selector at the top of the panels (A, B, All; Ctrl- or Shift-click for several) picks the views the panels
-edit, and F shows one view full window, then the next. Both canvases support editing, probes, inspection and
-zoom/pan; mobile layouts stack them. Optional phase/color buffers are requested only when a visible view needs
-them. Views survive scene loads, with independent painted/living state.
+Add view, at the top of the panels, adds a view of the same committed field and camera: a copy of the selected
+view with the other contour mode, selected. There is no fixed limit; the views sit in a near-square grid (two
+side by side, three or four 2 by 2, up to 16 as 4 by 4 and on). Remove view discards the selected view and
+needs exactly one selected while more than one exists. Each view owns its Look, output, threshold policy,
+density, Fix grid and X-ray; the selector beside the buttons (A, B, C, ..., All; Ctrl- or Shift-click for
+several) picks the views the panels edit, and F shows one view full window, then the next. Views on the same
+grid share one computation. Every canvas supports editing, probes, inspection and zoom/pan; below 801 px they
+stack. Optional phase/color buffers are requested only when a visible view needs them. Views survive scene
+loads, with independent painted/living state.
+
+A complex output (an orbital, or a coherent group) offers four views in Preview output: phase × density,
+density, phase and signed amplitude. Signed amplitude is Re(ψ·e^(−iφ)) at a reference phase φ, set by the
+Reference phase slider under the select (0 to 2π rad; at π the picture inverts); picking it switches that
+view's palette to Berlin, whose zero pivot keeps the sign visible. Phase × density takes its brightness from
+the density's range, as Fit field colors do, while Fit density range is on (the default), else from the typed
+Density bounds, and typing bounds turns fit off. Orbitals are slices, not projections: the color scale's title
+and the probe label name the slice ("xy slice, z = 0 a0", "oblique slice", or "slices differ" for a group
+whose orbitals cut different planes).
 
 The Look tab ends with the app's Display setting: Output is SDR, the 8-bit canvas, unless set to HDR, which
 draws on a float16 canvas where the browser accepts one, in Display P3 and with extended tone mapping when the
@@ -303,6 +349,23 @@ recipes do not hold it. Firefox rejects a float16 canvas, so it stays on the 8-b
 line says HDR is unavailable. That line shows how the canvas is configured; it does not show that the display
 is HDR. Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4)
 and how long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
+
+The Field tab's Quality section lists every quality setting, and its preset sets them together: Fast, Default
+(each setting's own default) or Accurate. The label shows the preset every value matches, else Custom.
+
+| Setting             | Where it lives               | Fast   | Default | Accurate |
+| ------------------- | ---------------------------- | ------ | ------- | -------- |
+| Analysis cells      | this browser                 | 500000 | 2000000 | 8000000  |
+| Supersampling       | this browser                 | Off    | Off     | 2x2      |
+| Fade unresolved     | the selected views' Looks    | off    | on      | on       |
+| Emitter detail      | every emitter of the scene   | 8      | 16      | 32       |
+| Grid time step      | every wave grid of the scene | 0.9    | 0.57    | 0.4      |
+| Grid band width     | every wave grid of the scene | 1      | 1.5     | 3        |
+| Grid averaging time | every wave grid of the scene | 0.5 s  | 2 s     | 5 s      |
+
+The device's limit caps Analysis cells, Accurate included. Values here edit at the same scope, so a value
+shows the first grid's or emitter's and notes when the others differ; each object's own panel still sets it
+alone. Scene settings save with the scene and links, and the two browser settings stay in this browser.
 
 Scenes and Looks are independently selectable. Scenes initialize the field and recommend a Look; Keep current
 look retains appearance across scene changes. Looks configure shading, palette, color ranges, overlays and the
@@ -337,9 +400,12 @@ Noise blob (a Gaussian envelope modulating coherent noise that also drifts acros
 sit under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the
 flux function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
 field lines and several sources sum; a wire is -ln r (circles), a dipole points along its source's rotation
-(extremes ±1). In Edit, a row of seven buttons beside Add source (Charge, Sink, Vortex, Wall, Noise blob,
-Wire, Dipole) chooses the type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a
-noise blob, ⊙ for a wire and ↔ for a dipole before the number, and a wall gets a dashed line along its length.
+(extremes ±1). Mass well is the Newtonian potential -G·m/d of a mass the size of its strength, softened by a
+spline inside its core (softness × size) and exact outside it, the same law Gravity pulls with, so Fall
+ribbons at strength 1 feel what the masses feel. In Edit, the buttons beside Add source (Charge, Sink, Vortex,
+Wall, Noise blob, Wire, Dipole, Mass well) choose the type the next source is added as. Markers show ↓ for a
+sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass well before the
+number, and a wall gets a dashed line along its length.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope
@@ -383,27 +449,8 @@ pending targets while displaying intermediate results and retaining the final po
 
 ## Performance
 
-The standard `index.html` entry currently uses Canvas 2D, cached grid/contour geometry, reusable image
-buffers, batched point/arrow drawing and idle redraw suppression. Paused level contours can reuse one raster
-across threshold changes; animated fields draw them directly. Native Gaussian and noise grids reuse repeated
-calculations. Field, color and phase results use transferable buffers; public field rows remain ordinary
-arrays. SharedArrayBuffer is not used; the default static deployment does not configure cross-origin
-isolation. Transfer avoids cloning large payloads, while packing/unpacking and drawing still cost time. This
-describes the earlier standard-entry implementation, not the greenfield product renderer.
-
-On this machine, Chromium Terrain at 512 samples reduced worker sampling from about 20.6 to 8.7 ms and
-round-trip time from 32.9 to 17 ms after native-grid reuse and packed transfers. These measurements exclude
-drawing; terrain levels still add substantial rendering cost. Firefox Canvas paths remain substantially slower
-in several dense scenes. Cold Waves startup and high-resolution animation remain performance investigation
-targets; no fixed FPS promise is made. The production target is GPU-native Float32 sampling with a main-thread
-WebGPU canvas and isolated CPU custom-JavaScript inputs, now integrated in the greenfield source. The old
-Canvas 2D implementation remains only in the current standard entry pending product acceptance and activation.
-Its measured Terrain regression remains an accepted intermediate, not a repaired result. Further CPU
-optimization targets only work retained on the CPU. The parallel
-[rendering experiment](docs/history/rendering-experiment.md). Broader
-[field experiments](docs/field-experiments.md) also run separately; the remaining work and proposals are owned
-by the board.
-
-The earlier Canvas 2D entry measured native Terrain512 sampling at about 10.2 ms versus 8.2 ms at the V3
-checkpoint. This regression remains accepted in that entry; it is not reported as fixed. The production GPU
-path is integrated in greenfield source. Further CPU optimization targets only work retained on the CPU.
+Frame timing is described under Diagnostics and X-ray above. GPU timestamps show in Chromium only; Firefox's
+are unreliable, so presented frames are its only measure. The dev and preview servers set cross-origin
+isolation for a finer clock. Measurements are single-machine and live with the mechanism they measure in
+[docs/architecture.md](docs/architecture.md), starting at
+[Measuring frame time](docs/architecture.md#measuring-frame-time); this README states none.

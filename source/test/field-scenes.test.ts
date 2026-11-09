@@ -8,6 +8,8 @@ import {
   createCoherentOrbitalScene,
   createFieldScene,
   createFlowVortexScene,
+  createLensCrescentScene,
+  createSignedOrbitalScene,
   fieldScenePresets,
   sceneLookReference,
 } from '../model/field-scenes';
@@ -158,8 +160,13 @@ test('coherent orbital scene links a normalized moving superposition and its den
   expect(fieldOutputUnits(index, { object: aggregate.id, kind: 'scalar', output: 'value' })).toBe('a0^-3');
 });
 
-test('both typed scenes survive the versioned recipe codec with all bindings intact', () => {
-  for (const scene of [createFlowVortexScene(987), createCoherentOrbitalScene()]) {
+test('typed scenes survive the versioned recipe codec with all bindings intact', () => {
+  for (const scene of [
+    createFlowVortexScene(987),
+    createCoherentOrbitalScene(),
+    createSignedOrbitalScene(),
+    createLensCrescentScene(),
+  ]) {
     const decoded = decodeFieldRecipe(encodeFieldRecipe(scene.document, scene.workspace));
     expect(decoded.document).toEqual(scene.document);
     expect(decoded.workspace).toEqual(scene.workspace);
@@ -172,6 +179,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
   expect(fieldScenePresets.map(({ id, name, group }) => ({ id, name, group }))).toEqual([
     { id: 'field-vortex', name: 'Vortex flow', group: 'Flow fields' },
     { id: 'orbital-superposition', name: 'Moving orbital superposition', group: 'Complex fields' },
+    { id: 'orbital-signed', name: 'Turning 3d orbital', group: 'Complex fields' },
     { id: 'wifi-router', name: 'Router in open space', group: 'Wi-Fi' },
     { id: 'wifi-dead-spots', name: 'Two routers and dead spots', group: 'Wi-Fi' },
     { id: 'wave-pulses', name: 'Pulse, burst and chirp', group: 'Wave patterns' },
@@ -179,6 +187,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'wave-grating', name: 'Grating', group: 'Wave patterns' },
     { id: 'wave-beam-steering', name: 'Beam steering', group: 'Wave patterns' },
     { id: 'wave-chladni', name: 'Chladni mode', group: 'Wave patterns' },
+    { id: 'shape-union', name: 'Smooth union', group: 'Shape fields' },
+    { id: 'shape-lens-crescent', name: 'Lens and crescent', group: 'Shape fields' },
   ]);
   for (const preset of fieldScenePresets) {
     const scene = createFieldScene(preset.id, 321),
@@ -193,7 +203,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
 });
 
 test('legacy scene Look references remain sourced from createScene', () => {
-  expect(scenePresets).toHaveLength(27);
+  expect(scenePresets).toHaveLength(29);
   const legacy = createScene('ring', 51),
     reference = sceneLookReference('ring', 51);
   expect(reference.bounds).toEqual(legacy.bounds);

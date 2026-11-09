@@ -1,7 +1,13 @@
 import type { CompositionMotion } from '../composition';
 import type { CombineMethod } from '../field';
 import type { FieldView } from '../looks';
-import type { FieldRef, ScalarSelection } from '../model/field-output';
+import {
+  atReferencePhase,
+  type AmplitudeUnit,
+  type FieldRef,
+  type ScalarSelection,
+  type ScalarUnit,
+} from '../model/field-output';
 import { fieldScenePresets } from '../model/field-scenes';
 import {
   activeViews,
@@ -45,6 +51,7 @@ export type MainControlIntent =
   | ({ kind: 'fixed-grid'; value: boolean } & Views)
   | { kind: 'paint-grid-samples'; samples: number }
   | ({ kind: 'select-output'; output: FieldRef } & Views)
+  | ({ kind: 'reference-phase'; referencePhase: number } & Views)
   | { kind: 'combine'; object: string; method: CombineMethod }
   | { kind: 'member-motion'; object: string; motion: CompositionMotion }
   | ({ kind: 'scalar-policy'; changes: Partial<ScalarPolicy> } & Views)
@@ -53,8 +60,10 @@ export type MainControlIntent =
   | ({ kind: 'fit-threshold' } & Views)
   | ({ kind: 'estimate-range' } & Views)
   | ({ kind: 'look-settings'; changes: LookChanges } & Views)
-  /** On: adds a copy of the first selected view and selects it. Off: keeps only A (fx-qnfzl). */
-  | { kind: 'comparison'; enabled: boolean }
+  /** Adds a copy of the first selected view with the other contour mode and selects it (fx-46o, fx-4ovlx). */
+  | { kind: 'add-view' }
+  /** Discards the selected view; does nothing unless exactly one is selected and more than one exists (fx-5ahfn). */
+  | { kind: 'remove-view' }
   | ({ kind: 'art-contour-mode'; mode: ArtContourMode } & Views)
   | ({ kind: 'view-appearance'; changes: AppearanceChanges } & Views)
   | ({ kind: 'fit-colors' } & Views);
@@ -75,6 +84,8 @@ export type FieldLookPanelProps = Readonly<{
   displayWorkspace: MainWorkspace;
   /** Captured GPU controls/statistics of the first selected scalar view. */
   capturedControls?: EffectiveScalarControls;
+  /** The unit of the captured output's values, for their labels. */
+  capturedUnit?: ScalarUnit | AmplitudeUnit;
   capturedStatistics?: Pick<
     FieldGpuScalarFrameObservation['statistics'],
     'available' | 'min' | 'max' | 'validCount' | 'histogram'
@@ -88,7 +99,7 @@ export type FieldLookPanelProps = Readonly<{
     rangeMode: ScalarPolicy['rangeMode'],
     output: FieldRef<ScalarSelection>,
   ) => string | null;
-  aggregate?: Readonly<{ method: CombineMethod; memberMotion: CompositionMotion }>;
+  aggregate?: Readonly<{ method: CombineMethod; units: ScalarUnit; memberMotion: CompositionMotion }>;
   paintDataSamples?: number;
   /** Enabled sources of the active scene; Sources ribbons start at random without any. */
   sourceCount?: number;
@@ -150,7 +161,7 @@ export function panelModel(props: FieldLookPanelProps) {
         statistics.max !== undefined &&
         Number.isFinite(statistics.min) &&
         Number.isFinite(statistics.max)
-        ? `Observed ${formatSampleValue(statistics.min)}–${formatSampleValue(statistics.max)}\n${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(matchingControls.identity.time)}`
+        ? `Observed ${formatSampleValue(statistics.min, props.capturedUnit)}–${formatSampleValue(statistics.max, props.capturedUnit)}\n${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(matchingControls.identity.time)}`
         : `No valid samples · t=${formatSampleValue(matchingControls.identity.time)}`
       : '';
   return {
@@ -171,8 +182,9 @@ export function panelModel(props: FieldLookPanelProps) {
     fieldRange: matchingControls?.fieldRange,
     busy: props.busy ?? false,
     scalarDisabled: (props.busy ?? false) || !scalarShown,
-    // Numeric drafts belong to this mode, view and output, including when accepted values happen to match.
-    draftContext: `${mode}:${shown.id}:${view.kind}:${JSON.stringify(view.output)}`,
+    // Numeric drafts belong to this mode, view and output, including when accepted values happen to match; the
+    // reference phase stays out so its slider survives its own drag.
+    draftContext: `${mode}:${shown.id}:${view.kind}:${JSON.stringify(atReferencePhase(view.output, 0))}`,
     changeLook: (changes: LookChanges) => props.onIntent({ kind: 'look-settings', views: targets, changes }),
     /** Edits what each selected view shows (`editedScalarPolicy`). */
     changePolicy: (changes: Partial<ScalarPolicy>) =>

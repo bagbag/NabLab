@@ -13,7 +13,7 @@ import {
 import { copyFlowDefinition } from './flow-field';
 import { copyGridDefinition } from './grid-field';
 import { decodeScalarRecipeValue, maxRecipeBytes } from './scalar-document';
-import type { SpatialObjectBase } from './spatial-document';
+import { migrateSavedMotion, type SpatialObjectBase } from './spatial-document';
 
 export type FieldRecipe = Readonly<{
   format: 'field-explorer';
@@ -134,6 +134,9 @@ function copyAggregate(aggregate: FieldAggregate | null): FieldAggregate | null 
         units: aggregate.units,
         gain: aggregate.gain,
         offset: aggregate.offset,
+        ...(aggregate.blend === undefined
+          ? {}
+          : { blend: { width: aggregate.blend.width, profile: aggregate.blend.profile } }),
         ...childOutputs,
       }
     : { kind: aggregate.kind, units: aggregate.units, ...childOutputs };
@@ -189,7 +192,11 @@ function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
                 code: producer.code,
                 softness: producer.softness,
               }
-            : { kind: 'painted', samples: producer.samples, values: producer.values.slice() },
+            : producer.kind === 'shape'
+              ? producer.shape === 'circle'
+                ? { kind: 'shape', shape: 'circle' }
+                : { kind: 'shape', shape: producer.shape, aspect: producer.aspect }
+              : { kind: 'painted', samples: producer.samples, values: producer.values.slice() },
       };
     }
   }
@@ -363,6 +370,7 @@ function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
     throw Error('Unsupported field recipe format/version');
   }
   retireLegacyUnits(recipe.scene.root);
+  migrateSavedMotion(recipe.scene.root);
   migrateAutoTimes(recipe.workspace);
   migrateViews(recipe.workspace);
   return admittedRecipe({ format: 'field-explorer', version: 2, root: recipe.scene.root }, recipe.workspace);

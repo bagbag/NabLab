@@ -13,6 +13,8 @@ export type Replacement = {
   customCodeGrants?: readonly FieldCustomCodeGrant[];
   revision: number;
   scope: 'all' | 'living';
+  /** A scene load from the catalogue, or a scene opened from a file; Reset follows it (fx-ljzav). */
+  origin: 'preset' | 'file';
 };
 export type PendingHistory = {
   kind: 'history';

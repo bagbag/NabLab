@@ -30,7 +30,7 @@ async function expectRasterMatchesStage(resize: { mock: { calls: unknown[][] } }
   await expect.poll(difference).toBeLessThan(0.005);
 }
 
-test('comparison measures its raster while playback continues', async () => {
+test('an added view measures its raster while playback continues', async () => {
   await page.viewport(1600, 1200);
   host = document.createElement('div');
   host.style.width = '1400px';
@@ -40,11 +40,9 @@ test('comparison measures its raster while playback continues', async () => {
   await controller.ready;
   await expect.poll(() => controller.acceptedView.commit!.generation.update).toBeGreaterThanOrEqual(7);
   const resize = vi.spyOn(controller, 'resizeView');
-  const checkbox = Array.from(host.querySelectorAll('label'))
-    .find((label) => label.textContent?.trim() === 'Compare')!
-    .querySelector('input')!;
-  checkbox.checked = true;
-  checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+  Array.from(host.querySelectorAll('button'))
+    .find((button) => button.textContent === 'Add view')!
+    .click();
   await expect.poll(() => controller.acceptedView.workspace.modes.living.views).toHaveLength(2);
   await expect
     .poll(() =>
@@ -59,7 +57,7 @@ test('comparison measures its raster while playback continues', async () => {
   expect(controller.error.value).toBe('');
 });
 
-test('pre-enabled comparison measures its raster without requiring UI idleness', async () => {
+test('a second view present from the start measures its raster without requiring UI idleness', async () => {
   await page.viewport(1600, 1200);
   host = document.createElement('div');
   host.style.width = '1400px';

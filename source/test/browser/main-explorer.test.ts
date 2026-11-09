@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
-import { page } from 'vite-plus/test/browser';
+import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
@@ -13,6 +13,7 @@ import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
+import { viewRaster } from '../fixtures/view-raster';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -129,7 +130,7 @@ function runtimeSnapshot(controller: ReturnType<typeof mountMainExplorer>['contr
     pending: controller.replacementPending.value,
     busy: controller.busy.value,
     probes: controller.workspace.value.probes,
-    raster: controller.raster.value,
+    raster: viewRaster(controller),
     valueLabelCount: controller.valueLabels.value.get(0)?.length ?? 0,
     status: controller.status.value,
     error: controller.error.value,
@@ -223,7 +224,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
 
   const selectMarker = async (id: string, modifier?: 'shift' | 'ctrl' | 'meta') => {
     const accepted = controller.acceptedView;
-    const currentRaster = controller.raster.value;
+    const currentRaster = viewRaster(controller);
     const transform = createViewTransform(accepted.workspace.camera, {
       ...currentRaster,
     });
@@ -271,7 +272,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
     controller.acceptedView.workspace.experiments.living,
     controller.acceptedView.workspace.selection,
     createViewTransform(controller.acceptedView.workspace.camera, {
-      ...controller.raster.value,
+      ...viewRaster(controller),
     }),
   ).find((marker) => marker.id !== leaf.id)!;
   const posesBeforeMarkerClicks = JSON.stringify(controller.acceptedView.commit!.poses);
@@ -417,7 +418,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(overlayBounds.top).toBeCloseTo(fieldBounds.top, 2);
   expect(overlayBounds.width).toBeCloseTo(fieldBounds.width, 2);
   expect(overlayBounds.height).toBeCloseTo(fieldBounds.height, 2);
-  const raster = controller.raster.value;
+  const raster = viewRaster(controller);
   expect(overlayCanvas.width).toBe(Math.round(raster.cssWidth * raster.dpr));
   expect(overlayCanvas.height).toBe(Math.round(raster.cssHeight * raster.dpr));
   sampleValues.click();
@@ -446,7 +447,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   const paintBounds = paintStage.getBoundingClientRect();
   // The floating drawer's inset shifts the scene, so the transform needs the live raster's insets.
   const transform = createViewTransform(controller.workspace.value.camera, {
-    ...controller.raster.value,
+    ...viewRaster(controller),
     cssWidth: paintBounds.width,
     cssHeight: paintBounds.height,
   });
@@ -1133,6 +1134,126 @@ test('a flow field Strength slider drag is one Undo step', async () => {
   expect(controller.canUndo).toBe(false);
 });
 
+test('a value typed into a flow field number box is one Undo step', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe('field-vortex');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await applied(controller);
+  namedButton('Edit').click();
+  const flow = nodes(controller.acceptedView.document.root).find((node) => node.kind === 'vector-field')!;
+  controller.selectObject(flow.id);
+  const box = () =>
+    Array.from(host!.querySelectorAll<HTMLLabelElement>('.ffe-number-label'))
+      .find((label) => label.textContent?.startsWith('Strength'))
+      ?.querySelector('input');
+  await expect.poll(() => box()).toBeTruthy();
+  const strength = () => {
+    const node = nodes(controller.acceptedView.document.root).find((candidate) => candidate.id === flow.id);
+    return node?.kind === 'vector-field' ? node.producer.strength : null;
+  };
+  const original = strength()!;
+  await userEvent.click(box()!);
+  box()!.select();
+  await userEvent.keyboard('1.25');
+  await expect.poll(strength).toBe(1.25);
+  box()!.blur();
+  await applied(controller);
+  namedButton('Undo').click();
+  await expect.poll(strength).toBe(original);
+  expect(controller.canUndo).toBe(false);
+});
+
+async function mountSelected(scene: string, kind: FieldObjectDefinition['kind']) {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe(scene);
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await applied(controller);
+  namedButton('Edit').click();
+  const id = nodes(controller.acceptedView.document.root).find((node) => node.kind === kind)!.id;
+  controller.selectObject(id);
+  const current = () => nodes(controller.acceptedView.document.root).find((node) => node.id === id)!;
+  const box = (prefix: string) =>
+    Array.from(host!.querySelectorAll<HTMLLabelElement>('.ffe-number-label'))
+      .find((label) => label.textContent?.startsWith(prefix))
+      ?.querySelector('input');
+  return { controller, current, box };
+}
+
+test('a value typed into a complex field number box is one Undo step', async () => {
+  const { controller, current, box } = await mountSelected('orbital-superposition', 'complex-field');
+  const real = () => {
+    const node = current();
+    return node.kind === 'complex-field' && node.producer.kind === 'orbital'
+      ? node.producer.terms[0].coefficient[0]
+      : null;
+  };
+  await expect.poll(() => box('Term 1 coefficient real')).toBeTruthy();
+  const original = real()!;
+  await userEvent.click(box('Term 1 coefficient real')!);
+  box('Term 1 coefficient real')!.select();
+  await userEvent.keyboard('0.375');
+  await expect.poll(real).toBe(0.375);
+  box('Term 1 coefficient real')!.blur();
+  await applied(controller);
+  namedButton('Undo').click();
+  await expect.poll(real).toBe(original);
+  expect(controller.canUndo).toBe(false);
+});
+
+test('two Add term presses are two Undo steps', async () => {
+  const { controller, current } = await mountSelected('orbital-superposition', 'complex-field');
+  const terms = () => {
+    const node = current();
+    return node.kind === 'complex-field' && node.producer.kind === 'orbital'
+      ? node.producer.terms.length
+      : null;
+  };
+  await expect.poll(() => namedButton('Add term')).toBeTruthy();
+  const before = terms()!;
+  await userEvent.click(namedButton('Add term'));
+  await expect.poll(terms).toBe(before + 1);
+  await userEvent.click(namedButton('Add term'));
+  await expect.poll(terms).toBe(before + 2);
+  (document.activeElement as HTMLElement | null)?.blur();
+  await applied(controller);
+  namedButton('Undo').click();
+  await expect.poll(terms).toBe(before + 1);
+});
+
+test('a typed flow value then a slider click are two Undo steps', async () => {
+  const { controller, current, box } = await mountSelected('field-vortex', 'vector-field');
+  const strength = () => {
+    const node = current();
+    return node.kind === 'vector-field' ? node.producer.strength : null;
+  };
+  await expect.poll(() => box('Strength')).toBeTruthy();
+  await userEvent.click(box('Strength')!);
+  box('Strength')!.select();
+  await userEvent.keyboard('1.25');
+  await expect.poll(strength).toBe(1.25);
+  const slider = host!.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
+  await userEvent.click(slider);
+  await expect.poll(strength).not.toBe(1.25);
+  const clicked = strength();
+  slider.blur();
+  await applied(controller);
+  namedButton('Undo').click();
+  await expect.poll(strength).not.toBe(clicked);
+  expect(strength()).toBe(1.25);
+});
+
 test('a gain of 2e6 renders without blank patches or a message, Auto adapts, and Undo restores the picture', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
@@ -1590,7 +1711,7 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
 
   const primaryCanvas = host.querySelector<HTMLCanvasElement>('canvas[aria-label="Rendered field"]')!;
   const secondViews = (workspace: typeof controller.workspace.value) => workspace.modes.living.views.slice(1);
-  labelInput('Compare').click();
+  namedButton('Add view').click();
   await expect.poll(() => secondViews(controller.workspace.value)).toHaveLength(1);
   await expect.poll(() => secondViews(controller.acceptedView.workspace)).toHaveLength(1);
   const secondId = controller.workspace.value.modes.living.views[1].id;
@@ -1705,18 +1826,19 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
   expect(primaryStage.querySelector('canvas')).toBe(primaryCanvas);
   expect(secondStage.querySelector('canvas')).toBe(secondCanvas);
 
-  labelInput('Compare').click();
+  namedButton('Remove view').click();
   await expect.poll(() => secondViews(controller.workspace.value)).toHaveLength(0);
   await expect.poll(() => secondViews(controller.acceptedView.workspace)).toHaveLength(0);
   await expect.poll(() => host!.querySelector('[aria-label="Field canvas B"]')).toBeNull();
   expect(host.querySelector('[aria-label="Field canvas"]')).toBe(primaryStage);
-  labelInput('Compare').click();
+  namedButton('Add view').click();
   await expect.poll(() => secondViews(controller.workspace.value)).toHaveLength(1);
   await expect.poll(() => secondViews(controller.acceptedView.workspace)).toHaveLength(1);
   const restoredStage = host.querySelector<HTMLElement>('[aria-label="Field canvas B"]')!;
   await expect.poll(() => restoredStage.dataset.surfaceReady).toBe('true');
   await expect.poll(() => restoredStage.getBoundingClientRect().width).toBeGreaterThan(0);
-  expect(restoredStage.querySelector('canvas')).toBe(secondCanvas);
+  // A removed view's canvas goes with it: the view added in its place draws on a fresh one.
+  expect(restoredStage.querySelector('canvas')).not.toBe(secondCanvas);
 
   await page.viewport(390, 844);
   await expect.poll(() => host!.getBoundingClientRect().width).toBeLessThan(500);
@@ -1800,11 +1922,11 @@ test('point and line tools create workspace probes through view coordinates and 
   const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
   // The resize redraw is idle work, outside busy: wait for the presented raster to match the stage.
   await expect
-    .poll(() => Math.abs(controller.raster.value.cssWidth - stage.getBoundingClientRect().width))
+    .poll(() => Math.abs(viewRaster(controller).cssWidth - stage.getBoundingClientRect().width))
     .toBeLessThan(1);
   const cssAt = (x: number, y: number) => {
     const accepted = controller.acceptedView;
-    const raster = controller.raster.value;
+    const raster = viewRaster(controller);
     const transform = createViewTransform(accepted.workspace.camera, {
       ...raster,
     });

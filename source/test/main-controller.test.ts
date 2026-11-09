@@ -40,6 +40,7 @@ import type {
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
 import { frames as framesOf, settle as settleOf, withDisplay } from './fixtures/frame-pump';
+import { viewRaster } from './fixtures/view-raster';
 
 const boundary = vi.hoisted(() => ({
   workspace: undefined as MainWorkspace | undefined,
@@ -1152,7 +1153,7 @@ test('a delayed scalar-control capture from an earlier accepted tick remains eli
 
 test('scalar-control query revisions are monotonic per channel when captures complete out of order', async () => {
   const controller = await setup();
-  controller.handle({ kind: 'comparison', enabled: true });
+  controller.handle({ kind: 'add-view' });
   await idle();
 
   scalarControls(0, 100, 0);
@@ -1168,10 +1169,10 @@ const livingViews = () => controller!.workspace.value.modes.living.views;
 const contourOf = (view: WorkspaceView) =>
   (view.binding.kind === 'scalar' ? view.binding.contourMode : undefined) ?? 'field';
 
-test('Compare adds B as a copy with the other contour mode and selects it; off keeps A and drops what B held', async () => {
+test('Add copies the first selected view with the other contour mode and selects it, with no fixed limit (fx-46o)', async () => {
   const controller = await setup();
   const [a] = livingViews();
-  controller.handle({ kind: 'comparison', enabled: true });
+  controller.handle({ kind: 'add-view' });
   await idle();
   expect(livingViews()).toHaveLength(2);
   const b = livingViews()[1];
@@ -1181,18 +1182,68 @@ test('Compare adds B as a copy with the other contour mode and selects it; off k
   expect(contourOf(b)).not.toBe(contourOf(a));
   expect(controller.viewSelection).toEqual([b.id]);
 
+  // Several selected: the copy is of the first in view order; ids keep growing past any count.
+  controller.handle({ kind: 'add-view' });
+  controller.handle({ kind: 'look-settings', views: [b.id], changes: { shading: 'shadingNone' } });
+  controller.selectViews([2, b.id]);
+  controller.handle({ kind: 'add-view' });
+  await idle();
+  expect(livingViews()[2].look.shading).not.toBe('shadingNone');
+  expect(livingViews()[3]).toMatchObject({ id: 3, look: { shading: 'shadingNone' } });
+  expect(contourOf(livingViews()[3])).toBe(contourOf(a));
+  for (let i = 0; i < 13; i++) {
+    controller.handle({ kind: 'add-view' });
+  }
+  await idle();
+  expect(livingViews().map((view) => view.id)).toEqual([...Array(17).keys()]);
+  expect(controller.viewSelection).toEqual([16]);
+  expect(controller.error.value).toBe('');
+});
+
+test('Remove discards exactly one selected view with its probes and inspected cell, and never the last (fx-5ahfn)', async () => {
+  const controller = await setup();
+  const [a] = livingViews();
+  // One view: nothing to remove.
+  controller.handle({ kind: 'remove-view' });
+  await idle();
+  expect(livingViews()).toEqual([a]);
+
+  controller.handle({ kind: 'add-view' });
+  controller.handle({ kind: 'add-view' });
+  await idle();
+  const [, b, c] = livingViews();
   controller.setProbes({ point: { view: b.id, position: [0.25, 0.75] }, line: null, recording: false });
   controller.inspectCell([1, 1], b.id);
   await idle();
   expect(controller.workspace.value.modes.living.inspectedCell).toEqual({ view: b.id, cell: [1, 1] });
 
-  controller.selectViews([a.id, b.id]);
-  controller.handle({ kind: 'comparison', enabled: false });
+  // Several selected, or All: Remove names no single view and does nothing.
+  for (const selected of [
+    [a.id, b.id],
+    [a.id, b.id, c.id],
+  ]) {
+    controller.selectViews(selected);
+    controller.handle({ kind: 'remove-view' });
+    await idle();
+    expect(livingViews()).toHaveLength(3);
+  }
+
+  controller.selectViews([b.id]);
+  controller.handle({ kind: 'remove-view' });
   await idle();
-  expect(livingViews()).toEqual([a]);
+  expect(livingViews()).toEqual([a, c]);
   expect(controller.workspace.value.probes.point).toBeNull();
   expect(controller.workspace.value.modes.living.inspectedCell).toBeNull();
   expect(controller.viewSelection).toEqual([a.id]);
+
+  // A can go too; the next view keeps its id, and a new view takes the largest plus one.
+  controller.handle({ kind: 'remove-view' });
+  await idle();
+  expect(livingViews()).toEqual([c]);
+  expect(controller.viewSelection).toEqual([c.id]);
+  controller.handle({ kind: 'add-view' });
+  await idle();
+  expect(livingViews().map((view) => view.id)).toEqual([c.id, c.id + 1]);
   expect(controller.error.value).toBe('');
 });
 
@@ -1586,7 +1637,7 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
     policyRevision: 0,
     geometryRevision: expect.any(Number),
   });
-  expect(controller.raster.value).toEqual({
+  expect(viewRaster(controller)).toEqual({
     cssWidth: 1200,
     cssHeight: 1200,
     width: 2400,
@@ -1798,11 +1849,11 @@ test('scene load remaps IDs and output references that collide with retained Pai
   expect(index.get('orbital-superposition~import-1')).toMatchObject({ motionKey: 'orbital-superposition' });
 });
 
-test('comparison retains linked sources and clock while adding a view that differs in its own Look', async () => {
+test('an added view retains linked sources and clock while it differs in its own Look that differs in its own Look', async () => {
   const controller = await setup();
   const authored = controller.document.value;
   const [first] = controller.workspace.value.modes.living.views;
-  controller.handle({ kind: 'comparison', enabled: true });
+  controller.handle({ kind: 'add-view' });
   await idle();
   const [a, b] = controller.workspace.value.modes.living.views;
   expect(b.binding).toMatchObject({ kind: 'scalar', output: first.binding.output });
@@ -1812,7 +1863,8 @@ test('comparison retains linked sources and clock while adding a view that diffe
   expect(controller.workspace.value.modes.living.views[0]).toBe(a);
   expect(controller.document.value).toBe(authored);
   expect(controller.committed.value!.time).toBe(0);
-  controller.handle({ kind: 'comparison', enabled: false });
+  controller.selectViews([b.id]);
+  controller.handle({ kind: 'remove-view' });
   await idle();
   expect(controller.workspace.value.modes.living.views).toEqual([a]);
   expect(controller.error.value).toBe('');
@@ -2350,7 +2402,7 @@ test('Reset of a file scene returns its density override and keeps the density, 
 test('Reset of a file scene keeps the view count and each contour mode, and a view the file never had keeps its Look (fx-00j9n)', async () => {
   const controller = await setup();
   await openFileScene(controller, 1);
-  controller.handle({ kind: 'comparison', enabled: true });
+  controller.handle({ kind: 'add-view' });
   await idle();
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
   controller.handle({ kind: 'look-settings', views: [1], changes: { overlays: { grid: true } } });
@@ -2388,6 +2440,191 @@ test('Reset of a file scene returns each saved Look by view id unless Keep curre
   controller.handle({ kind: 'reset', mode: 'living' });
   await idle();
   expect(livingViews().map((view) => view.look)).toEqual(edited);
+});
+
+test('Reset of an edited preset scene returns the preset in the same session, and the saved edits after save and reopen (fx-ljzav)', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await idle();
+  const preset = controller.document.value;
+  await controller.edit(
+    [
+      {
+        kind: 'patch-scalar-influence',
+        targets: [firstLivingSource().id],
+        patch: { formula: 'custom', customCode: '() => .5' },
+      },
+    ],
+    true,
+  );
+  const edited = controller.document.value;
+  expect(edited).not.toEqual(preset);
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(controller.document.value).toEqual(preset);
+
+  await controller.edit(
+    [
+      {
+        kind: 'patch-scalar-influence',
+        targets: [firstLivingSource().id],
+        patch: { formula: 'custom', customCode: '() => .5' },
+      },
+    ],
+    true,
+  );
+  const snapshot = controller.snapshotForRecipe();
+  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+  if (decoded.kind !== 'field-v2') {
+    throw Error('Expected a field-v2 recipe');
+  }
+  controller.replace(decoded.document, decoded.workspace, true);
+  await idle();
+  const reopened = controller.document.value;
+  expect(reopened).not.toEqual(preset);
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(controller.document.value).toEqual(reopened);
+});
+
+test('Reset of a preset scene after selecting an added source drops the source and the selection (fx-ljzav)', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await idle();
+  const preset = controller.document.value;
+  const ids = (document: FieldDocument): string[] =>
+    JSON.stringify(document.root).match(/"id":"[^"]+"/g) ?? [];
+  await controller.addSource();
+  await idle();
+  const added = ids(controller.document.value)
+    .find((id) => !ids(preset).includes(id))!
+    .slice(6, -1);
+  expect(controller.selectObject(added)).toBe(true);
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+
+  expect(controller.error.value).toBe('');
+  expect(controller.workspace.value.selection).toEqual([]);
+  expect(controller.document.value).toEqual(preset);
+});
+
+test('Reset of a preset scene returns its speed and playing state (fx-ljzav)', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'scene', id: 'cluster' });
+  await idle();
+  const loaded = controller.workspace.value.playback;
+  controller.handle({ kind: 'speed', value: 3 });
+  controller.handle({ kind: 'playing', value: !loaded.playing });
+  expect(controller.workspace.value.playback).not.toEqual(loaded);
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+
+  expect(controller.workspace.value.playback).toEqual(loaded);
+});
+
+test("Reset of a preset scene keeps a later view's preset Look, rebuilt for the scene (fx-ljzav)", async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'add-view' });
+  await idle();
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await idle();
+  controller.handle({ kind: 'look', id: 'outline', views: [1] });
+  const picked = livingViews()[1];
+  expect(picked.lookId).toBe('outline');
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+
+  expect(livingViews()[1].lookId).toBe('outline');
+  expect(livingViews()[1].look).toEqual(picked.look);
+});
+
+test("Reset of a preset scene keeps a later view's custom Look (fx-ljzav)", async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'add-view' });
+  await idle();
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await idle();
+  controller.handle({ kind: 'look-settings', views: [1], changes: { overlays: { grid: true } } });
+  const edited = livingViews()[1];
+
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+
+  expect(livingViews()[1].look).toEqual(edited.look);
+});
+
+async function reopenEditedPreset(controller: MainController, speed = 2) {
+  controller.handle({ kind: 'scene', id: 'cluster' });
+  await idle();
+  await controller.edit(
+    [
+      {
+        kind: 'patch-scalar-influence',
+        targets: [firstLivingSource().id],
+        patch: { formula: 'custom', customCode: '() => .5' },
+      },
+    ],
+    true,
+  );
+  controller.handle({ kind: 'speed', value: speed });
+  controller.handle({ kind: 'playing', value: true });
+  await idle();
+  const snapshot = controller.snapshotForRecipe();
+  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+  if (decoded.kind !== 'field-v2') {
+    throw Error('Expected a field-v2 recipe');
+  }
+  controller.replace(decoded.document, decoded.workspace, true);
+  await idle();
+  return { document: controller.document.value, playback: controller.workspace.value.playback };
+}
+
+test('Reset of a reopened save returns its saved playback, twice in a row, and a later scene load resets as a preset (fx-ljzav)', async () => {
+  const controller = await setup();
+  const reopened = await reopenEditedPreset(controller);
+  expect(reopened.playback).toEqual({ playing: true, speed: 2 });
+  for (const round of [1, 2]) {
+    await controller.edit(gainEdit(1.4));
+    controller.handle({ kind: 'speed', value: 5 });
+    controller.handle({ kind: 'playing', value: false });
+    controller.handle({ kind: 'reset', mode: 'living' });
+    await idle();
+    expect(controller.document.value, `round ${round} document`).toEqual(reopened.document);
+    expect(controller.workspace.value.playback, `round ${round} playback`).toEqual(reopened.playback);
+  }
+  controller.handle({ kind: 'scene', id: 'cluster' });
+  await idle();
+  const preset = controller.document.value;
+  const loaded = controller.workspace.value.playback;
+  await controller.edit(gainEdit(1.4));
+  controller.handle({ kind: 'speed', value: 5 });
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(controller.document.value).toEqual(preset);
+  expect(controller.workspace.value.playback).toEqual(loaded);
+});
+
+test('Reset of a reopened save after selecting an added source drops it (fx-ljzav)', async () => {
+  const controller = await setup();
+  const reopened = await reopenEditedPreset(controller);
+  const ids = (document: FieldDocument): string[] =>
+    JSON.stringify(document.root).match(/"id":"[^"]+"/g) ?? [];
+  await controller.addSource();
+  await idle();
+  const added = ids(controller.document.value)
+    .find((id) => !ids(reopened.document).includes(id))!
+    .slice(6, -1);
+  expect(controller.selectObject(added)).toBe(true);
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(controller.error.value).toBe('');
+  expect(controller.workspace.value.selection).toEqual([]);
+  expect(controller.document.value).toEqual(reopened.document);
 });
 
 test('a rejected authored Living Reset retains the accepted baseline and history', async () => {
@@ -2681,7 +2918,7 @@ test('discarding a later Undo preserves the earlier in-flight Painted barrier fo
 
 /** Adds view B (id 1) and has it show the first Living source's own output, so probes can read two outputs. */
 async function addViewOfSource(controller: MainController) {
-  controller.handle({ kind: 'comparison', enabled: true });
+  controller.handle({ kind: 'add-view' });
   controller.handle({
     kind: 'select-output',
     views: [1],

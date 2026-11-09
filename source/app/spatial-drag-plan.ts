@@ -23,7 +23,9 @@ const roundoffInset = 16 * Number.EPSILON;
 export type SpatialDragIntent =
   | Readonly<{ kind: 'move'; worldDelta: ViewPoint }>
   | Readonly<{ kind: 'size'; ratio: number }>
-  | Readonly<{ kind: 'rotate'; angleDelta: number }>;
+  | Readonly<{ kind: 'rotate'; angleDelta: number }>
+  /** The starting velocity in world units per scene second, absolute rather than a step. */
+  | Readonly<{ kind: 'velocity'; velocity: ViewPoint }>;
 export type SpatialDragPlan = Readonly<{
   operations: readonly FieldEditOperation[];
   acceptedPointerProgress: SpatialDragIntent;
@@ -218,6 +220,10 @@ function assertIntent(intent: SpatialDragIntent): void {
     if (!Number.isFinite(intent.ratio) || intent.ratio <= 0) {
       throw Error('Spatial size requires a finite positive ratio');
     }
+  } else if (intent.kind === 'velocity') {
+    if (![intent.velocity.x, intent.velocity.y].every(Number.isFinite)) {
+      throw Error('Spatial velocity requires a finite velocity');
+    }
   } else if (!Number.isFinite(intent.angleDelta)) {
     throw Error('Spatial rotation requires a finite angle delta');
   }
@@ -286,9 +292,26 @@ export function materializeSpatialDrag(
   }
 
   if (plan.targets.length !== 1) {
-    throw Error('Spatial Size and Rotate require one selected root');
+    throw Error('Spatial Size, Rotate and Velocity require one selected root');
   }
   const target = plan.targets[0];
+  if (intent.kind === 'velocity') {
+    const local = compositionTransformVector(
+        target.inverseParentWorldFrame,
+        intent.velocity.x,
+        intent.velocity.y,
+      ),
+      authored = target.authored.initialVelocity;
+    return {
+      operations:
+        Object.is(local.x, authored.x) && Object.is(local.y, authored.y)
+          ? []
+          : [{ kind: 'patch-spatial-transform', target: target.id, patch: { initialVelocity: local } }],
+      acceptedPointerProgress: { kind: 'velocity', velocity: { ...intent.velocity } },
+      appliedWorldDelta: { x: 0, y: 0 },
+      limited: false,
+    };
+  }
   if (intent.kind === 'size') {
     const maximum = target.kind === 'group' ? maxGroupSize : maxLeafSize,
       requested = target.authored.frame.size * intent.ratio,
@@ -453,7 +476,7 @@ function spatialTransformResult(
       ...(localDelta.y !== 0 ? { y: authoredFrame.y } : {}),
     },
     operations = translationPatch(target, localDelta, framePatch);
-  if (intent.kind === 'move') {
+  if (intent.kind === 'move' || intent.kind === 'velocity') {
     throw Error('Spatial transform result requires Size or Rotate intent');
   }
   return {

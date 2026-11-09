@@ -78,7 +78,7 @@ export function ExplorerShell({
   dock?: ComponentChildren;
   tabs: readonly DrawerTab[];
   tab: string;
-  /** The view selector, at the top of the panels: every tab edits the views it selects. */
+  /** The view bar (Add, Remove and the selector), at the top of the panels: every tab edits the views it selects. */
   selector?: ComponentChildren;
   onTab: (id: string) => void;
   toast?: string | null;

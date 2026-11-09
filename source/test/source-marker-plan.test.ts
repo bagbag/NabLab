@@ -280,3 +280,27 @@ test('sink, vortex, noise blob, wire and dipole markers carry their glyph and a 
   expect(at(Math.PI * 2.5)[3].wall![1].y).not.toBeCloseTo(start.y, 1);
   expect(at(0)[6].wall).toBeUndefined();
 });
+
+test('a source a merge removed loses its marker until Reset and keeps the others numbered as before', () => {
+  const { document, state } = fixture([scalar('a'), scalar('b'), scalar('c')]);
+  const merged = { ...state, poses: { ...state.poses, b: { ...state.poses.b, removed: true } } };
+  expect(planSourceMarkers(document, merged, 'living', [], view).map(({ id, label }) => [id, label])).toEqual(
+    [
+      ['a', '1'],
+      ['c', '3'],
+    ],
+  );
+  expect(planSourceMarkers(document, state, 'living', [], view)).toHaveLength(3);
+  // A removed group takes its subtree's markers with it, as a disabled one does.
+  const nested = fixture([scalar('a'), group('inner', [scalar('b'), scalar('c')]), scalar('d')]);
+  const gone = {
+    ...nested.state,
+    poses: { ...nested.state.poses, inner: { ...nested.state.poses.inner, removed: true } },
+  };
+  expect(
+    planSourceMarkers(nested.document, gone, 'living', [], view).map(({ id, label }) => [id, label]),
+  ).toEqual([
+    ['a', '1'],
+    ['d', '4'],
+  ]);
+});

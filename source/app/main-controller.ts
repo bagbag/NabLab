@@ -16,11 +16,17 @@ import {
   type FastForwardSettings,
 } from '../fast-forward';
 import { sourceFormulas } from '../field';
+import { shapeKinds, shapeNames } from '../fields/shape-field';
 import { copyLook, createLook, lookPresets } from '../looks';
-import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import {
+  fieldOutputUnits,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+} from '../model/field-document';
 import { applyFieldEdits, fieldEditCustomCodeTargets, type FieldEditOperation } from '../model/field-edits';
 import { allocateFieldIds, remapFieldRef, remapFieldSubtree } from '../model/field-ids';
-import { fieldRefKey, type FieldRef } from '../model/field-output';
+import { fieldRefKey, type AmplitudeUnit, type FieldRef, type ScalarUnit } from '../model/field-output';
 import { hasRemixableFieldScalars, remixFieldDocument } from '../model/field-remix';
 import { createFieldScene, fieldScenePresets, sceneLookReference } from '../model/field-scenes';
 import {
@@ -30,6 +36,7 @@ import {
   copyModeWorkspace,
   copyViewBinding,
   editedScalarPolicy,
+  removableView,
   scalarChannelKey,
   viewGridKey,
   withActiveExperiment,
@@ -42,6 +49,7 @@ import {
   withFittedThreshold,
   withKeepCurrentLook,
   withPlaying,
+  withReferencePhase,
   withRetainedViews,
   withSelectedOutput,
   withViewAppearance,
@@ -247,9 +255,11 @@ function findFieldObject(node: FieldObjectDefinition, id: string): FieldObjectDe
   return undefined;
 }
 type AuthoredLivingBaseline = {
+  origin: Replacement['origin'];
   branch: FieldGroupDefinition;
   mode: MainWorkspace['modes']['living'];
   scalarAggregate: string | null;
+  playback: MainWorkspace['playback'];
   analysisPresetOverride: MainWorkspace['analysisPresetOverride'];
   customCodeGrants: readonly FieldCustomCodeGrant[];
 };
@@ -348,6 +358,9 @@ export class MainController {
   readonly haltedGrids = signal<ReadonlySet<string>>(new Set());
   /** Grid ids whose Restart waits for the next pass. */
   private readonly pendingGridRestarts = new Set<string>();
+  /** Objects a canvas drag holds, and released velocities the next advance sets (fx-oi6xf): running state only. */
+  private heldObjects: readonly string[] = [];
+  private pendingLaunch: Record<string, Readonly<{ x: number; y: number }>> = {};
   private readonly displayStorage: DisplayStorage | undefined;
   /** How the fast-forward key behaves: kept in this browser like `display`. */
   readonly fastForward: Signal<FastForwardSettings>;
@@ -371,7 +384,6 @@ export class MainController {
   readonly pointContributions = this.probes.pointContributions;
   readonly valueLabels = this.labels.labels;
   readonly valueLabelCapture = this.labels.captureStamp;
-  readonly raster = signal({ cssWidth: 0, cssHeight: 0, width: 0, height: 0, dpr: 1 });
   readonly presentedScenes = signal<ReadonlyMap<FieldSurfaceId, PresentedFieldScene>>(new Map());
   /**
    * Selected view ids, explorer state never saved or in history; read it through `viewSelection`, which keeps
@@ -379,6 +391,7 @@ export class MainController {
    */
   private readonly selectedViews = signal<readonly number[]>([0]);
   private readonly viewOwners = new Map<FieldSurfaceId, object>();
+  private initialViewAdopted = false;
   private viewChanges: Promise<unknown> = Promise.resolve();
   private readonly history = new FieldHistory();
   private readonly historyRevision = signal(0);
@@ -488,7 +501,11 @@ export class MainController {
           return;
         }
         this.accept(result, initial.document, initial.workspace, initialRevision);
-        this.captureAuthoredLivingBaseline(initial.document, initial.workspace);
+        this.captureAuthoredLivingBaseline(
+          initial.document,
+          initial.workspace,
+          initial.workspace.modes.living.provenance.kind === 'preset' ? 'preset' : 'file',
+        );
         this.available.value = true;
       } catch (error) {
         this.retireGateway(error);
@@ -550,7 +567,8 @@ export class MainController {
     this.fastForward.value = settings;
   }
   /** The Speed the frame loop runs at: a boost's, else the workspace's. */
-  private get speed(): number {
+  /** The Speed the scene runs at now: a boost's, else the Speed setting. */
+  get speed(): number {
     return this.boost.value ?? this.workspace.value.playback.speed;
   }
   private setBoost(speed: number | null) {
@@ -844,11 +862,17 @@ export class MainController {
       this.pendingScalarPolicies.set(key, pending);
     }
   }
-  private scalarPolicyUpdatesForDispatch(): readonly FieldScalarPolicyUpdate[] {
+  /**
+   * The pending updates for a command that leaves the session on `dispatched`. The session rejects an update for a
+   * channel its workspace lacks, so one `dispatched` doesn't have yet (an edit sent on the accepted workspace right
+   * after Add view, fx-463rp) waits for the follow-up workspace.
+   */
+  private scalarPolicyUpdatesForDispatch(dispatched: MainWorkspace): readonly FieldScalarPolicyUpdate[] {
     const updates: FieldScalarPolicyUpdate[] = [];
-    const current = this.policyChannels(this.workspace.value);
+    const current = this.policyChannels(this.workspace.value),
+      target = this.policyChannels(dispatched);
     for (const [key, pending] of this.pendingScalarPolicies) {
-      if (!current.has(key)) {
+      if (!current.has(key) || !target.has(key)) {
         continue;
       }
       const update: FieldScalarPolicyUpdate = {
@@ -1077,33 +1101,90 @@ export class MainController {
     }
     return completion;
   }
-  async addSource(formula = 'blob'): Promise<FieldSessionCommit> {
-    const preset = sourceFormulas.find((item) => item.id === formula)!;
-    const id = this.allocateStructuralId('source'),
-      object: FieldObjectDefinition = {
+  /** `type` is an influence formula or a shape; a shape goes into a shape group, an influence into another group. */
+  async addSource(type: string = 'blob'): Promise<FieldSessionCommit> {
+    const shape = shapeKinds.find((kind) => kind === type);
+    const id = this.allocateStructuralId('source');
+    let object: FieldObjectDefinition;
+    if (shape) {
+      object = {
         ...scalarObjectDefaults(id),
         kind: 'field',
-        name: formula === 'blob' ? 'Source' : preset.name,
+        name: shapeNames[shape],
+        frame: { x: 0.5, y: 0.5, size: 0.08, rotation: 0 },
+        gain: 1,
+        offset: 0,
+        producer: shape === 'circle' ? { kind: 'shape', shape } : { kind: 'shape', shape, aspect: 1.6 },
+      };
+    } else {
+      const preset = sourceFormulas.find((item) => item.id === type)!;
+      object = {
+        ...scalarObjectDefaults(id),
+        kind: 'field',
+        name: type === 'blob' ? 'Source' : preset.name,
         frame: { x: 0.5, y: 0.5, size: 0.18, rotation: 0 },
         gain: 1,
         offset: 0,
-        producer: { kind: 'influence', formula, code: preset.expression, softness: 0.12 },
-      },
-      parent = this.structuralParent();
+        producer: { kind: 'influence', formula: type, code: preset.expression, softness: 0.12 },
+      };
+    }
+    const parent = this.structuralParent(shape ? 'world' : 'dimensionless');
     return this.queueStructuralEdit([{ kind: 'insert-object', parent, object }], 'Add source');
   }
-  async addGroup(): Promise<FieldSessionCommit> {
+  /** A shape group starts as a hard Union; adding one inside a shape group nests it. */
+  async addGroup(units: 'dimensionless' | 'world' = 'dimensionless'): Promise<FieldSessionCommit> {
     const id = this.allocateStructuralId('group'),
       object: FieldGroupDefinition = {
         ...scalarObjectDefaults(id),
         kind: 'group',
-        name: 'Group',
+        name: units === 'world' ? 'Shape group' : 'Group',
         memberMotion: { mode: 'still' },
-        aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+        aggregate:
+          units === 'world'
+            ? {
+                kind: 'scalar',
+                method: 'union',
+                units,
+                gain: 1,
+                offset: 0,
+                blend: { width: 0, profile: 'cubic' },
+              }
+            : { kind: 'scalar', method: 'sum', units, gain: 1, offset: 0 },
         children: [],
       },
-      parent = this.structuralParent();
-    return this.queueStructuralEdit([{ kind: 'insert-object', parent, object }], 'Add group');
+      parent = this.structuralParent(units);
+    return this.queueStructuralEdit(
+      [{ kind: 'insert-object', parent, object }],
+      units === 'world' ? 'Add shape group' : 'Add group',
+    );
+  }
+  /** Whether an object reading in `units` has a group to go into: the selected one, else the designated one. */
+  canAddInto(units: 'dimensionless' | 'world'): boolean {
+    try {
+      this.structuralParent(units);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** What a value of `output` reads in, for labels; undefined where the output is not admitted. */
+  outputUnits(output: FieldRef | undefined): ScalarUnit | AmplitudeUnit | undefined {
+    if (!output) {
+      return undefined;
+    }
+    const index = new Map<string, FieldObjectDefinition>();
+    const visit = (node: FieldObjectDefinition): void => {
+      index.set(node.id, node);
+      if (node.kind === 'group') {
+        node.children.forEach(visit);
+      }
+    };
+    visit(this.document.value.root);
+    try {
+      return fieldOutputUnits(index, output);
+    } catch {
+      return undefined;
+    }
   }
   removeSelection(): Promise<FieldSessionCommit> {
     this.endPropertyGesture();
@@ -1117,7 +1198,7 @@ export class MainController {
     const operations = workspace.selection.map((target) => ({ kind: 'remove-object' as const, target }));
     return this.queueStructuralEdit(operations, 'Remove objects', workspace);
   }
-  private structuralParent(): string {
+  private structuralParent(units: 'dimensionless' | 'world'): string {
     const workspace = this.workspace.value;
     if (workspace.experiments.active !== 'living') {
       throw Error('Structural edits require the Living experiment');
@@ -1150,7 +1231,7 @@ export class MainController {
     const compatible = (node: FieldObjectDefinition | undefined): node is FieldGroupDefinition =>
       node?.kind === 'group' &&
       node.aggregate?.kind === 'scalar' &&
-      node.aggregate.units === 'dimensionless' &&
+      node.aggregate.units === units &&
       designatedMembers.has(node.id);
     for (const selected of workspace.selection) {
       const node = index.get(selected);
@@ -1220,6 +1301,15 @@ export class MainController {
   /** A removed grid's halt goes with it: Undo restores the grid at rest. */
   private forgetHaltedGrids(removedIds: readonly string[]) {
     this.haltedGrids.value = new Set([...this.haltedGrids.value].filter((id) => !removedIds.includes(id)));
+  }
+  /** A canvas drag holds these objects still until `releaseObjects`. */
+  holdObjects(ids: readonly string[]) {
+    this.heldObjects = [...ids];
+  }
+  /** Lets the held objects go; `launch` sets running velocities (parent units) from the next step on. */
+  releaseObjects(launch: Readonly<Record<string, Readonly<{ x: number; y: number }>>> = {}) {
+    this.heldObjects = [];
+    this.pendingLaunch = { ...this.pendingLaunch, ...launch };
   }
   editSpatialTransform(operations: readonly FieldEditOperation[]): Promise<void> {
     if (operations.some((operation) => operation.kind !== 'patch-spatial-transform')) {
@@ -1302,7 +1392,11 @@ export class MainController {
     }
     this.activatedCustomCode.value = active;
   }
-  private captureAuthoredLivingBaseline(document: FieldDocument, workspace: MainWorkspace) {
+  private captureAuthoredLivingBaseline(
+    document: FieldDocument,
+    workspace: MainWorkspace,
+    origin: AuthoredLivingBaseline['origin'],
+  ) {
     const branch = document.root.children.find((node) => node.id === workspace.experiments.living);
     if (branch?.kind !== 'group') {
       throw Error('Accepted load has no Living baseline branch');
@@ -1316,10 +1410,12 @@ export class MainController {
     };
     collect(branch);
     this.authoredLivingBaseline = {
+      origin,
       branch: structuredClone(branch),
       mode: copyModeWorkspace(workspace.modes.living),
       scalarAggregate: workspace.experiments.scalarAggregate,
       analysisPresetOverride: workspace.analysisPresetOverride,
+      playback: { ...workspace.playback },
       customCodeGrants: [...this.activatedCustomCode.value].flatMap(([id, code]) =>
         ids.has(id) && findCustomCode(document, id) === code ? [{ id, code }] : [],
       ),
@@ -1367,18 +1463,19 @@ export class MainController {
     });
     const restoredWorkspace: MainWorkspace = withoutDanglingProbes({
       ...retained,
+      selection: workspace.selection.filter((id) => findFieldObject(document.root, id)),
       experiments: { ...workspace.experiments, active: 'living', scalarAggregate: baseline.scalarAggregate },
       modes: {
         ...workspace.modes,
         living: { provenance: baseline.mode.provenance, views, inspectedCell: null },
       },
-      playback: { ...workspace.playback, playing: false },
+      playback: { ...baseline.playback },
       ...(baseline.analysisPresetOverride
         ? { analysisPresetOverride: baseline.analysisPresetOverride, tool: 'inspect' }
         : {}),
     });
     const grants = baseline.customCodeGrants.filter(({ id, code }) => findCustomCode(document, id) === code);
-    this.queueReplacement(document, restoredWorkspace, false, 'living', grants);
+    this.queueReplacement(document, restoredWorkspace, false, 'living', baseline.origin, grants);
   }
   replace(
     document: FieldDocument,
@@ -1386,13 +1483,14 @@ export class MainController {
     activate = false,
     scope: 'all' | 'living' = 'all',
   ) {
-    this.queueReplacement(document, workspace, activate, scope);
+    this.queueReplacement(document, workspace, activate, scope, 'file');
   }
   private queueReplacement(
     document: FieldDocument,
     workspace: MainWorkspace,
     activate: boolean,
     scope: 'all' | 'living',
+    origin: Replacement['origin'],
     customCodeGrants?: readonly FieldCustomCodeGrant[],
   ) {
     this.pendingRemix.value = null;
@@ -1406,6 +1504,7 @@ export class MainController {
       ...(customCodeGrants ? { customCodeGrants } : {}),
       revision: this.workspaceRevision + 1,
       scope,
+      origin,
     });
     this.rejectPendingEdits(new Error('Edit superseded by scene replacement'));
     this.pendingSeconds = 0;
@@ -1726,12 +1825,17 @@ export class MainController {
     });
   }
   /**
-   * Gives a view after A its own canvas; the constructor's canvas is view 0's. The latest claim on a surface owns
-   * it: a stage can mount before the one it replaces has released the surface (seen in Firefox on a quick Compare
-   * off and on), so a release by a superseded owner does nothing.
+   * Gives a view its canvas. The session starts with the constructor's canvas attached as view 0, so the first claim
+   * on view 0 adopts that attachment; once view 0 is removed, a later view 0 attaches like any other. The latest
+   * claim on a surface owns it: a stage can mount before the one it replaces has released the surface (seen in
+   * Firefox on a quick remove and add), so a release by a superseded owner does nothing.
    */
   attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement, owner: object): Promise<void> {
     this.viewOwners.set(surface, owner);
+    if (surface === 0 && !this.initialViewAdopted) {
+      this.initialViewAdopted = true;
+      return Promise.resolve();
+    }
     return this.queueViewChange(async () => {
       if (this.viewOwners.get(surface) === owner) {
         // A superseded owner may still hold the surface; detaching first makes this claim's canvas the attached one.
@@ -1902,12 +2006,6 @@ export class MainController {
           view: createViewTransform(submitted.camera, submitted.raster),
           submitted,
         });
-        if (submitted.surface === 0) {
-          this.raster.value = {
-            ...submitted.raster,
-            dpr: submitted.raster.width / submitted.raster.cssWidth,
-          };
-        }
       }
       this.presentedScenes.value = next;
       const message = frame.drawErrors.map((error) => error.message).join('; ');
@@ -2009,6 +2107,7 @@ export class MainController {
     // A replacement recreates every grid at rest.
     this.haltedGrids.value = new Set();
     this.pendingGridRestarts.clear();
+    this.pendingLaunch = {};
     this.gestures.finish();
     this.resetProbeContext();
     this.recordCustomActivation(document, true, activate, [], customCodeGrants);
@@ -2031,7 +2130,7 @@ export class MainController {
     this.accept(result, document, workspace, revision);
     // An edit made while the scene loaded is stored but was never sent; send it with the follow-up workspace.
     this.captureScalarPolicyChanges(workspace, this.workspace.value);
-    this.captureAuthoredLivingBaseline(document, workspace);
+    this.captureAuthoredLivingBaseline(document, workspace, replacement.origin);
   }
   private planEditBatch(edits: readonly PendingEdit[]) {
     const { activate, scope, history } = edits[0];
@@ -2179,7 +2278,7 @@ export class MainController {
           plan.operations.some((operation) => operation.kind === 'patch-motion')
             ? 'restart-affected'
             : undefined,
-          this.scalarPolicyUpdatesForDispatch(),
+          this.scalarPolicyUpdatesForDispatch(plan.workspace),
         );
         this.acceptEditBatch(plan, result);
         activeEdits = [];
@@ -2228,7 +2327,7 @@ export class MainController {
               sendsWorkspace ? workspace : undefined,
               grants,
               spatialReplay,
-              this.scalarPolicyUpdatesForDispatch(),
+              this.scalarPolicyUpdatesForDispatch(workspace),
               true,
             );
             if (grants?.length) {
@@ -2280,7 +2379,7 @@ export class MainController {
           revision = this.workspaceRevision;
         attemptedRevision = revision;
         this.acceptWorkspace(
-          await this.session.setWorkspace(target, this.scalarPolicyUpdatesForDispatch(), snap),
+          await this.session.setWorkspace(target, this.scalarPolicyUpdatesForDispatch(target), snap),
           target,
           revision,
         );
@@ -2294,7 +2393,12 @@ export class MainController {
         const seconds = this.pendingSeconds;
         this.pendingSeconds = 0;
         this.recentAdvances.push({ at: this.lastFrame ?? 0, seconds });
-        const result = await this.session.advance(seconds);
+        const launch = this.pendingLaunch;
+        this.pendingLaunch = {};
+        const result = await this.session.advance(seconds, undefined, {
+          held: this.heldObjects,
+          ...(Object.keys(launch).length ? { launch } : {}),
+        });
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
       this.acceptFrame(await this.session.draw());
@@ -2414,7 +2518,13 @@ export class MainController {
         ? { analysisPresetOverride: incoming.workspace.analysisPresetOverride, tool: 'inspect' }
         : {}),
     };
-    this.replace(document, workspace, false, replacement?.scope === 'all' ? 'all' : 'living');
+    this.queueReplacement(
+      document,
+      workspace,
+      false,
+      replacement?.scope === 'all' ? 'all' : 'living',
+      'preset',
+    );
   }
   /** Applies a view reducer's result, skipping one that changed nothing. */
   private updateView(next: MainWorkspace) {
@@ -2473,18 +2583,23 @@ export class MainController {
       case 'fit-camera':
         this.updateWorkspace(withFittedCamera(w));
         return;
-      case 'comparison':
-        if (intent.enabled && mode.views.length === 1) {
-          const added = withAddedView(w, this.viewSelection[0]);
-          if (added) {
-            this.updateWorkspace(added.workspace);
-            this.selectViews([added.id]);
-          }
-        } else if (!intent.enabled) {
-          this.updateWorkspace(withRetainedViews(w, [mode.views[0].id]));
-          this.selectViews([mode.views[0].id]);
+      case 'add-view': {
+        const added = withAddedView(w, this.viewSelection[0]);
+        if (added) {
+          this.updateWorkspace(added.workspace);
+          this.selectViews([added.id]);
         }
         return;
+      }
+      case 'remove-view': {
+        const removed = removableView(mode.views, this.viewSelection);
+        if (removed !== undefined) {
+          const kept = mode.views.flatMap(({ id }) => (id === removed ? [] : id));
+          this.updateWorkspace(withRetainedViews(w, kept));
+          this.selectViews([kept[0]]);
+        }
+        return;
+      }
       case 'art-contour-mode':
         this.updateView(withArtContourMode(w, intent.views, intent.mode));
         return;
@@ -2584,6 +2699,9 @@ export class MainController {
       case 'select-output':
         this.updateView(withSelectedOutput(w, intent.views, intent.output));
         return;
+      case 'reference-phase':
+        this.updateView(withReferencePhase(w, intent.views, intent.referencePhase));
+        return;
       case 'fit-colors':
         for (const view of mode.views) {
           if (intent.views.includes(view.id) && view.binding.kind === 'scalar') {
@@ -2604,9 +2722,13 @@ export class MainController {
               ),
             );
           }
-        } else if (active === 'living' && mode.provenance.kind === 'preset') {
-          this.loadScene(mode.provenance.id, mode.provenance.seed);
         } else if (active === 'living') {
+          const origin = this.authoredLivingBaseline?.origin,
+            { provenance } = this.authoredLivingBaseline?.mode ?? {};
+          if (origin === 'preset' && provenance?.kind === 'preset') {
+            this.loadScene(provenance.id, provenance.seed);
+            return;
+          }
           this.resetAuthoredLiving();
         }
         return;

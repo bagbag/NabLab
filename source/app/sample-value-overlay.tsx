@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
+import type { AmplitudeUnit, ScalarUnit } from '../model/field-output';
 import { measuredViewRaster } from '../model/view-transform';
 import { formatSampleValue } from '../visuals';
 
@@ -11,6 +12,7 @@ export type SampleValueOverlayProps = Readonly<{
   width?: number;
   height?: number;
   labels: readonly SampleValueLabel[];
+  unit?: ScalarUnit | AmplitudeUnit;
 }>;
 
 export function SampleValueOverlay({
@@ -20,6 +22,7 @@ export function SampleValueOverlay({
   width,
   height,
   labels,
+  unit,
 }: SampleValueOverlayProps) {
   const raster = measuredViewRaster(
     cssWidth,
@@ -47,10 +50,10 @@ export function SampleValueOverlay({
     context.fillStyle = '#e2e9f5';
     for (const label of labels) {
       if (Number.isFinite(label.value) && Number.isFinite(label.x) && Number.isFinite(label.y)) {
-        context.fillText(formatSampleValue(label.value), label.x, label.y);
+        context.fillText(formatSampleValue(label.value, unit), label.x, label.y);
       }
     }
-  }, [cssWidth, cssHeight, dpr, raster.width, raster.height, labels]);
+  }, [cssWidth, cssHeight, dpr, raster.width, raster.height, labels, unit]);
 
   return (
     <canvas

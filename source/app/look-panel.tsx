@@ -24,7 +24,7 @@ const shadingChoices: readonly Readonly<{ id: FieldView; name: string }>[] = [
 export function LookPanel(props: FieldLookPanelProps) {
   const { onIntent: emit, shadingAvailability } = props;
   const m = panelModel(props);
-  const { look, view, retained, busy, scalarDisabled, changeLook } = m;
+  const { look, view, busy, scalarDisabled, changeLook } = m;
   const selectedShadingReason = shadingAvailability(look.shading, view.output);
   return (
     <section class='main-controls mc-panel' aria-label='Look settings' key={`look:${m.draftContext}`}>
@@ -42,7 +42,6 @@ export function LookPanel(props: FieldLookPanelProps) {
           scalarDisabled,
         ),
         selectedShadingReason && <p role='status'>{selectedShadingReason}</p>,
-        check('Compare', retained.views.length > 1, (enabled) => emit({ kind: 'comparison', enabled }), busy),
         select(
           'Cyclic shading',
           look.cyclicIntensity ?? 'magnitude',
@@ -191,19 +190,28 @@ export function LookPanel(props: FieldLookPanelProps) {
           </div>,
         )}
       {view.kind === 'phase-density' && (
-        <Bounds
-          label='Density bounds'
-          value={{ min: view.densityBounds[0], max: view.densityBounds[1] }}
-          nonnegative
-          disabled={busy}
-          change={(bounds) =>
-            emit({
-              kind: 'view-appearance',
-              views: m.targets,
-              changes: { densityBounds: [bounds.min, bounds.max] },
-            })
-          }
-        />
+        <>
+          {check(
+            'Fit density range',
+            view.densityFit === true,
+            (densityFit) => emit({ kind: 'view-appearance', views: m.targets, changes: { densityFit } }),
+            busy,
+            'Brightness follows the density’s range, as Fit field colors do; typed bounds turn it off',
+          )}
+          <Bounds
+            label='Density bounds'
+            value={{ min: view.densityBounds[0], max: view.densityBounds[1] }}
+            nonnegative
+            disabled={busy}
+            change={(bounds) =>
+              emit({
+                kind: 'view-appearance',
+                views: m.targets,
+                changes: { densityBounds: [bounds.min, bounds.max], densityFit: false },
+              })
+            }
+          />
+        </>
       )}
     </section>
   );

@@ -132,7 +132,7 @@ function mount(
             shadingAvailability: (shading: string) =>
               shading === 'phase' ? 'No compatible phase channel' : null,
             rangeAvailability: () => null,
-            aggregate: { method: 'sum', memberMotion: { mode: 'still' } },
+            aggregate: { method: 'sum', units: 'dimensionless', memberMotion: { mode: 'still' } },
             beginGesture: () => {},
             endGesture: () => {},
           }),

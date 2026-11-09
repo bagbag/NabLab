@@ -1,17 +1,16 @@
-import { headroomRange, type DisplaySettings, type Supersampling } from '../display';
-import { MIN_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
+import { headroomRange, type DisplaySettings } from '../display';
 import { group, Numeric, option, select } from './control-fields';
 
-/** App display settings: kept in this browser, the same for every scene and Look. */
+/**
+ * App display settings: kept in this browser, the same for every scene and Look. The analysis budget and supersampling
+ * are display settings too, shown in the Field tab's Quality section.
+ */
 export function DisplayControls({
   display,
   onChange,
-  maxAnalysisCells = Infinity,
   disabled = false,
 }: {
   display: DisplaySettings;
-  /** The device's cap on the analysis grid; absent until the session reports it. */
-  maxAnalysisCells?: number;
   onChange: (display: DisplaySettings) => void;
   disabled?: boolean;
 }) {
@@ -39,22 +38,6 @@ export function DisplayControls({
             change={(headroom) => onChange({ ...display, headroom })}
           />
         ),
-        select(
-          'Supersampling',
-          String(display.supersampling),
-          (samples) => onChange({ ...display, supersampling: Number(samples) as Supersampling }),
-          [option('1', 'Off'), option('2', '2x2'), option('4', '4x4')],
-          disabled,
-        ),
-        <Numeric
-          label='Analysis cells'
-          value={Math.min(display.analysisCells, maxAnalysisCells)}
-          min={MIN_ANALYSIS_CELL_BUDGET}
-          max={Number.isFinite(maxAnalysisCells) ? maxAnalysisCells : undefined}
-          integer
-          disabled={disabled}
-          change={(analysisCells) => onChange({ ...display, analysisCells })}
-        />,
       )}
     </section>
   );

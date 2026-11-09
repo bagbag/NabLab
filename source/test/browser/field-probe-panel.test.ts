@@ -89,6 +89,13 @@ test('shows explicit typed projections, current and stale committed readings, an
   expect(ui.element('#field-probe-point-reading').textContent).toContain('earlier field');
 });
 
+test('a probe label says which slice its orbital output is', () => {
+  mount(baseProps({ sliceOf: (ref) => (ref.object === 'wave' ? 'xy slice, z = 0 a0' : undefined) }));
+  expect(host!.textContent).toContain('Point: amplitude projected at 1.25 rad · xy slice, z = 0 a0');
+  expect(host!.textContent).toContain('Line: velocity magnitude');
+  expect(host!.textContent).not.toContain('velocity magnitude ·');
+});
+
 test('marks raw vector and complex probes unsupported without advertising scalar results', () => {
   const unsupported: ProbeWorkspace = {
     point: { view: 0, position: [0.25, 0.75] },

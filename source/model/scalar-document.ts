@@ -1,10 +1,12 @@
 import type { CompositionMotion } from '../composition';
-import { sourceFormulas, type CombineMethod } from '../field';
+import { shapeCombineMethods, sourceFormulas, type CombineMethod } from '../field';
+import { shapeKinds } from '../fields/shape-field';
 import { paletteDefaultBounds } from '../looks';
 import { fieldPalettes, paletteValidateRange } from '../palettes';
 import { ambiguityRules, type AmbiguityRule, type FieldRef, type ScalarSelection } from './field-output';
 import { validateScalarProbeWorkspace, type ScalarProbeWorkspace } from './scalar-probes';
 import {
+  migrateSavedMotion,
   validateSpatialObjectBase,
   validateCompositionMotion,
   type SpatialObjectBase,
@@ -14,7 +16,12 @@ export type ScalarFieldRef = FieldRef<ScalarSelection & Readonly<{ output: 'valu
 export type ScalarObjectBase = SpatialObjectBase;
 export type ScalarProducer =
   | Readonly<{ kind: 'influence'; formula: string; code: string; softness: number }>
-  | Readonly<{ kind: 'painted'; samples: number; values: readonly number[] }>;
+  | Readonly<{ kind: 'painted'; samples: number; values: readonly number[] }>
+  | ShapeProducer;
+/** A shape's signed depth in world units; `aspect` is width over height (shape-field.ts). */
+export type ShapeProducer =
+  | Readonly<{ kind: 'shape'; shape: 'circle' }>
+  | Readonly<{ kind: 'shape'; shape: 'box' | 'capsule'; aspect: number }>;
 export type ScalarFieldDefinition = ScalarObjectBase &
   Readonly<{
     kind: 'field';
@@ -107,7 +114,16 @@ export function validateScalarWorkspace(workspace: ScalarWorkspace): void {
   }
 }
 
-const methods = new Set<CombineMethod>(['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']);
+const methods = new Set<CombineMethod>([
+  'sum',
+  'mean',
+  'max',
+  'min',
+  'product',
+  'rss',
+  'subtract',
+  ...shapeCombineMethods,
+]);
 const formulas = new Set(sourceFormulas.map((formula) => formula.id));
 export const maxRecipeBytes = 64 * 1024 * 1024;
 
@@ -147,6 +163,16 @@ export function validateScalarProducer(producer: ScalarProducer): void {
     }
     for (const value of producer.values) {
       finite(value, 'Painted value');
+    }
+  } else if (producer.kind === 'shape') {
+    if (producer.shape === 'circle') {
+      if ('aspect' in producer) {
+        throw new Error('A circle has no aspect');
+      }
+    } else if (!shapeKinds.includes(producer.shape)) {
+      throw new Error(`Unknown shape '${String(producer.shape)}'`);
+    } else if (!Number.isFinite(producer.aspect) || producer.aspect <= 0) {
+      throw new Error('Shape aspect must be finite and positive');
     }
   } else {
     throw new Error('Unknown field producer');
@@ -270,6 +296,7 @@ export function decodeScalarRecipeValue(value: unknown): Readonly<{
   if (!recipe.scene) {
     throw new Error('Recipe requires a scene definition');
   }
+  migrateSavedMotion(recipe.scene.root);
   const document: ScalarDocument = { ...recipe.scene, format: recipe.format, version: recipe.version };
   validateScalarDocument(document);
   validateScalarWorkspace(recipe.workspace);

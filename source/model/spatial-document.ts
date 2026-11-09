@@ -1,10 +1,22 @@
 import { validateCompositionFrame, type CompositionFrame, type CompositionMotion } from '../composition';
-import { motionSettingBounds, type MotionMode, type OrbitPath, type WanderRegion } from '../field';
+import {
+  clumpDamping,
+  clumpSoftness,
+  defaultMotionSettings,
+  isMotionCollision,
+  isMotionRelease,
+  motionSettingBounds,
+  type MotionMode,
+  type OrbitPath,
+  type WanderRegion,
+} from '../field';
 
 export type SpatialTransformPatch = Readonly<{
   frame?: Readonly<Partial<CompositionFrame>>;
   orbitCenter?: Readonly<Pick<OrbitPath, 'cx' | 'cy'>>;
   wanderCenter?: Readonly<Pick<WanderRegion, 'cx' | 'cy'>>;
+  /** The starting velocity in the parent's units, set by the velocity arrow (fx-b4e7k). */
+  initialVelocity?: Readonly<{ x: number; y: number }>;
 }>;
 
 export type SpatialObjectBase = Readonly<{
@@ -28,12 +40,58 @@ const motions = new Set<MotionMode | 'inherit'>([
   'repel',
   'orbit',
   'cursor',
-  'collapse',
+  'gravity',
+  'coulomb',
   'vortex',
   'flow',
   'wander',
   'turbulent',
 ]);
+
+/**
+ * Saved trees before Gravity (fx-r9c): Collapse becomes Gravity with clump damping and no collision, its blob members
+ * (the object itself, or a group's children) taking the clump softness as Holes does, so its masses still swarm
+ * into a clump (fx-hco7y); settings saved before the pair-law settings take their defaults. Mutates the parsed
+ * value before admission.
+ */
+export function migrateSavedMotion(node: unknown): void {
+  const object = node as Record<string, unknown> | null;
+  if (!object || typeof object !== 'object') {
+    return;
+  }
+  for (const key of ['motion', 'memberMotion']) {
+    const binding = object[key] as { mode?: unknown; settings?: Record<string, unknown> } | undefined;
+    if (!binding || typeof binding !== 'object') {
+      continue;
+    }
+    if (binding.settings && typeof binding.settings === 'object') {
+      binding.settings = { ...defaultMotionSettings, ...binding.settings };
+    }
+    if (binding.mode === 'collapse') {
+      binding.mode = 'gravity';
+      binding.settings = {
+        ...defaultMotionSettings,
+        ...binding.settings,
+        collision: 'off',
+        damping: clumpDamping,
+      };
+      const members = key === 'motion' ? [object] : Array.isArray(object.children) ? object.children : [];
+      for (const member of members) {
+        const producer = (member as { producer?: Record<string, unknown> } | null)?.producer;
+        if (
+          producer?.kind === 'influence' &&
+          typeof producer.formula === 'string' &&
+          typeof producer.softness === 'number'
+        ) {
+          producer.softness = clumpSoftness(producer.formula, producer.softness);
+        }
+      }
+    }
+  }
+  if (Array.isArray(object.children)) {
+    object.children.forEach(migrateSavedMotion);
+  }
+}
 
 export function validateCompositionMotion(binding: CompositionMotion): void {
   if (!binding || !motions.has(binding.mode)) {
@@ -45,6 +103,12 @@ export function validateCompositionMotion(binding: CompositionMotion): void {
       if (!Number.isFinite(value) || value < min || value > max) {
         throw new Error(`Invalid motion setting '${key}'`);
       }
+    }
+    if (!isMotionCollision(binding.settings.collision)) {
+      throw new Error(`Invalid motion setting 'collision'`);
+    }
+    if (!isMotionRelease(binding.settings.release)) {
+      throw new Error(`Invalid motion setting 'release'`);
     }
   }
 }

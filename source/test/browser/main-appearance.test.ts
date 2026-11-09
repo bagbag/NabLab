@@ -7,6 +7,7 @@ import type { LookSettings } from '../../looks';
 import type { ModeWorkspace } from '../../model/field-workspace';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
+import { viewRaster } from '../fixtures/view-raster';
 
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
 let host: HTMLDivElement | undefined;
@@ -152,7 +153,7 @@ test('Relief and Bloom change the picture, and Relief waits for a shading it can
   const canvas = host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
   await expect
     .poll(() => {
-      const { width, height } = controller.raster.value;
+      const { width, height } = viewRaster(controller);
       return width > 0 && canvas.width === width && canvas.height === height;
     })
     .toBe(true);
@@ -183,7 +184,7 @@ test('Offset rings and their count reach the presented Look and the picture, and
   };
   const canvas = host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
   const plain = await shown(() => {
-    const { width, height } = controller.raster.value;
+    const { width, height } = viewRaster(controller);
     return width > 0 && canvas.width === width && canvas.height === height;
   });
   const box = () =>
@@ -216,7 +217,7 @@ test('Particles draw ribbons on the Vortex flow velocity, moving where the bare 
   const canvas = host.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
   await expect
     .poll(() => {
-      const { width, height } = controller.raster.value;
+      const { width, height } = viewRaster(controller);
       return width > 0 && canvas.width === width && canvas.height === height;
     })
     .toBe(true);
@@ -272,7 +273,7 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
   const canvas = host.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
   await expect
     .poll(() => {
-      const { width, height } = controller.raster.value;
+      const { width, height } = viewRaster(controller);
       return width > 0 && canvas.width === width && canvas.height === height;
     })
     .toBe(true);
@@ -351,7 +352,7 @@ test('Fall on a slope offers its strength, sets swirl and speed aside and draws 
   const canvas = host.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
   await expect
     .poll(() => {
-      const { width, height } = controller.raster.value;
+      const { width, height } = viewRaster(controller);
       return width > 0 && canvas.width === width && canvas.height === height;
     })
     .toBe(true);
@@ -441,11 +442,11 @@ test.each([
       Array.from(host!.querySelectorAll('button')).find((element) => element.textContent === name)!;
     const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
     await expect
-      .poll(() => Math.abs(controller.raster.value.cssWidth - stage.getBoundingClientRect().width))
+      .poll(() => Math.abs(viewRaster(controller).cssWidth - stage.getBoundingClientRect().width))
       .toBeLessThan(1);
     const clickWorld = (x: number, y: number) => {
       const css = viewWorldToCss(
-        createViewTransform(controller.acceptedView.workspace.camera, { ...controller.raster.value }),
+        createViewTransform(controller.acceptedView.workspace.camera, { ...viewRaster(controller) }),
         { x, y },
       );
       const bounds = stage.getBoundingClientRect();

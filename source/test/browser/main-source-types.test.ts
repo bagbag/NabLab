@@ -4,7 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { compositionTransformPoint, inverseCompositionFrame } from '../../composition';
-import { sourceFormulas } from '../../field';
+import { influenceSizeGain, sourceFormulas } from '../../field';
 import type {
   FieldGroupDefinition,
   FieldObjectDefinition,
@@ -136,11 +136,15 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
   const cpu = (formula: string, [wx, wy]: readonly [number, number]) => {
     const local = compositionTransformPoint(inverse, wx, wy);
     const preset = sourceFormulas.find((item) => item.id === formula)!;
-    return gain * (preset.evaluate(local.x - 0.5, local.y - 0.5, 0, 0.12) + offset);
+    return (
+      gain *
+      (influenceSizeGain(formula, frame.size) * preset.evaluate(local.x - 0.5, local.y - 0.5, 0, 0.12) +
+        offset)
+    );
   };
 
   const distinct = new Set<number>();
-  for (const formula of ['sink', 'vortex', 'wall', 'noiseBlob', 'wire', 'dipole']) {
+  for (const formula of ['sink', 'vortex', 'wall', 'noiseBlob', 'wire', 'dipole', 'well']) {
     await choose(formula);
     expect(accepted().code).toBe(sourceFormulas.find((item) => item.id === formula)!.expression);
     for (const position of probes) {
@@ -193,6 +197,7 @@ test('Add source adds the chosen type', async () => {
     ['Sink', 'sink'],
     ['Wire', 'wire'],
     ['Dipole', 'dipole'],
+    ['Mass well', 'well'],
   ] as const) {
     const before = formulas().filter((item) => item === formula).length;
     namedButton(label).click();

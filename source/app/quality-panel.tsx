@@ -1,0 +1,194 @@
+import { type Supersampling } from '../display';
+import { MIN_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
+import type { EmitterProducer } from '../model/complex-field';
+import { maxEmitterDetail } from '../model/complex-field';
+import type { FieldObjectDefinition } from '../model/field-document';
+import type { FieldEditOperation } from '../model/field-edits';
+import { gridSolverRows, type GridDefinition, type GridSetting } from '../model/grid-field';
+import {
+  qualityDisplay,
+  qualityEmitter,
+  qualityGrid,
+  qualityLabel,
+  qualityPresetNames,
+  qualityPresets,
+  qualityTable,
+  type QualityPreset,
+} from '../model/quality';
+import { check, group, Numeric, option, select } from './control-fields';
+import type { MainController } from './main-controller';
+import { selectedViews } from './main-controls';
+
+/**
+ * Field tab: every quality setting with the Fast, Default and Accurate presets (docs/architecture.md#quality). A preset
+ * or a value here is an edit at each setting's own scope: fade to the selected views, Detail to every emitter, grid
+ * settings to every grid, the budget and supersampling to this browser.
+ */
+export function QualityPanel({
+  controller,
+  nodes,
+  views,
+  onIntent,
+  disabled = false,
+}: {
+  controller: MainController;
+  /** Every object of the shown branch. */
+  nodes: readonly FieldObjectDefinition[];
+  /** The selected views. */
+  views: readonly number[];
+  /** Called before each scene or Look edit, so a shared link follows it. */
+  onIntent: () => void;
+  disabled?: boolean;
+}) {
+  const display = controller.display.value,
+    maxAnalysisCells = controller.maxAnalysisCells.value,
+    looks = selectedViews(controller.workspace.value, views).map((view) => view.look);
+  const grids = nodes.flatMap((node) => (node.kind === 'grid' ? [node] : []));
+  const emitters = nodes.flatMap((node) =>
+    node.kind === 'complex-field' && node.producer.kind === 'emitter'
+      ? [{ id: node.id, producer: node.producer }]
+      : [],
+  );
+  const label = qualityLabel({
+    looks,
+    grids: grids.map((node) => node.grid),
+    emitters: emitters.map((node) => node.producer),
+    display,
+    maxAnalysisCells,
+  });
+  const setFade = (fadeUnresolved: boolean) => {
+    onIntent();
+    controller.handle({ kind: 'look-settings', views, changes: { fadeUnresolved } });
+  };
+  // One Undo step for the scene part; objects already at their value are left out.
+  const editScene = (
+    grid: (definition: GridDefinition) => GridDefinition,
+    emitter: (producer: EmitterProducer) => EmitterProducer,
+    name: string,
+  ) => {
+    const operations: FieldEditOperation[] = [
+      ...grids.flatMap((node): FieldEditOperation[] => {
+        const next = grid(node.grid);
+        return JSON.stringify(next) === JSON.stringify(node.grid)
+          ? []
+          : [{ kind: 'replace-grid', target: node.id, grid: next }];
+      }),
+      ...emitters.flatMap((node): FieldEditOperation[] => {
+        const next = emitter(node.producer);
+        return next.detail === node.producer.detail
+          ? []
+          : [{ kind: 'replace-complex-producer', target: node.id, producer: next }];
+      }),
+    ];
+    if (operations.length) {
+      onIntent();
+      controller.beginPropertyGesture('quality', name);
+      void controller.edit(operations, false, 'quality');
+      controller.endPropertyGesture();
+    }
+  };
+  const apply = (preset: QualityPreset) => {
+    setFade(qualityTable.fadeUnresolved[preset]);
+    editScene(
+      (grid) => qualityGrid(grid, preset),
+      (emitter) => qualityEmitter(emitter, preset),
+      `Quality ${qualityPresetNames[preset]}`,
+    );
+    controller.setDisplay(qualityDisplay(display, preset, maxAnalysisCells));
+  };
+  // Grid and emitter values show the first object's; a note says when the others differ.
+  const firstGrid = grids[0]?.grid;
+  const gridSetting = (setting: GridSetting, read: (grid: GridDefinition) => number) => (
+    <Numeric
+      key={setting.key}
+      label={`Grid ${setting.label.toLowerCase()}`}
+      value={read(firstGrid!)}
+      min={setting.min}
+      max={setting.max}
+      commit='change'
+      disabled={disabled}
+      note={
+        grids.some((node) => node.grid.solver === firstGrid!.solver && read(node.grid) !== read(firstGrid!))
+          ? '(grids differ)'
+          : undefined
+      }
+      change={(value) =>
+        editScene(
+          (grid) =>
+            grid.solver !== firstGrid!.solver
+              ? grid
+              : setting.key === 'timeStep'
+                ? { ...grid, timeStep: value }
+                : { ...grid, params: { ...grid.params, [setting.key]: value } },
+          (emitter) => emitter,
+          `Grid ${setting.label.toLowerCase()}`,
+        )
+      }
+    />
+  );
+  const firstEmitter = emitters[0]?.producer;
+  return (
+    <section class='main-controls mc-panel' aria-label='Quality settings'>
+      {group(
+        'Quality',
+        'quality',
+        select(
+          'Quality preset',
+          label,
+          (preset) => apply(preset as QualityPreset),
+          [
+            ...qualityPresets.map((preset) => option(preset, qualityPresetNames[preset])),
+            label === 'custom' && option('custom', 'Custom', 'Some setting differs from every preset'),
+          ],
+          disabled,
+        ),
+        select(
+          'Supersampling',
+          String(display.supersampling),
+          (samples) => controller.setDisplay({ ...display, supersampling: Number(samples) as Supersampling }),
+          [option('1', 'Off'), option('2', '2x2'), option('4', '4x4')],
+          disabled,
+        ),
+        <Numeric
+          label='Analysis cells'
+          value={Math.min(display.analysisCells, maxAnalysisCells)}
+          min={MIN_ANALYSIS_CELL_BUDGET}
+          max={Number.isFinite(maxAnalysisCells) ? maxAnalysisCells : undefined}
+          integer
+          disabled={disabled}
+          change={(analysisCells) => controller.setDisplay({ ...display, analysisCells })}
+        />,
+        looks.length > 0 && check('Fade unresolved', looks[0].fadeUnresolved !== false, setFade, disabled),
+        firstEmitter && (
+          <Numeric
+            label='Emitter detail'
+            value={firstEmitter.detail}
+            min={1}
+            max={maxEmitterDetail}
+            integer
+            commit='change'
+            disabled={disabled}
+            note={
+              emitters.some((node) => node.producer.detail !== firstEmitter.detail)
+                ? '(emitters differ)'
+                : undefined
+            }
+            change={(detail) =>
+              editScene(
+                (grid) => grid,
+                (emitter) => ({ ...emitter, detail }),
+                'Emitter detail',
+              )
+            }
+          />
+        ),
+        firstGrid && [
+          gridSetting(gridSolverRows[firstGrid.solver].timeStep, (grid) => grid.timeStep),
+          ...gridSolverRows[firstGrid.solver].params
+            .filter((setting) => setting.key in qualityTable.grids[firstGrid.solver].params)
+            .map((setting) => gridSetting(setting, (grid) => grid.params[setting.key])),
+        ],
+      )}
+    </section>
+  );
+}

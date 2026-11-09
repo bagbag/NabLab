@@ -1,3 +1,4 @@
+import { smoothMax, smoothMin, type Blend } from './fields/shape-field';
 import type { SpatialObjectBase } from './model/spatial-document';
 
 export type Formula = (x: number, y: number, t: number, softness?: number) => number;
@@ -36,7 +37,23 @@ export type MotionActor = Pick<
   FieldSource,
   'id' | 'motionKey' | 'name' | 'x' | 'y' | 'vx' | 'vy' | 'radius' | 'enabled' | 'orbit' | 'wander'
 >;
-export type CombineMethod = 'sum' | 'mean' | 'max' | 'min' | 'product' | 'rss' | 'subtract';
+export type CombineMethod =
+  | 'sum'
+  | 'mean'
+  | 'max'
+  | 'min'
+  | 'product'
+  | 'rss'
+  | 'subtract'
+  | 'union'
+  | 'intersection'
+  | 'cut';
+/** Distance reductions with their own menu (fx-uvyuu): under positive inside, smooth max, smooth min and Cut. */
+export const shapeCombineMethods = [
+  'union',
+  'intersection',
+  'cut',
+] as const satisfies readonly CombineMethod[];
 export type MotionMode =
   | 'drift'
   | 'attract'
@@ -44,11 +61,34 @@ export type MotionMode =
   | 'orbit'
   | 'cursor'
   | 'still'
-  | 'collapse'
+  | 'gravity'
+  | 'coulomb'
   | 'vortex'
   | 'flow'
   | 'wander'
   | 'turbulent';
+/** Gravity and Coulomb move masses together in one pair loop; every other mode is a per-object controller. */
+export const pairLawModes = ['gravity', 'coulomb'] as const;
+export type PairLaw = (typeof pairLawModes)[number];
+export function isPairLaw(mode: string): mode is PairLaw {
+  return pairLawModes.includes(mode as PairLaw);
+}
+export const motionCollisions = ['off', 'bounce', 'merge'] as const;
+export type MotionCollision = (typeof motionCollisions)[number];
+/** What letting go of a dragged object does (fx-oi6xf); Orbit and Still always stop. */
+export const motionReleases = ['stop', 'throw', 'slingshot'] as const;
+export type MotionRelease = (typeof motionReleases)[number];
+/** Motions that keep a starting velocity, so a selected object shows its velocity arrow (fx-b4e7k); flow,
+ * turbulent and wander steer it away within moments, orbit and still have none. */
+export const startingVelocityModes: readonly MotionMode[] = [
+  'drift',
+  'attract',
+  'repel',
+  'vortex',
+  'cursor',
+  'gravity',
+  'coulomb',
+];
 export type MotionSettings = {
   cohesion: number;
   spacing: number;
@@ -62,6 +102,15 @@ export type MotionSettings = {
   wanderRadius: number;
   flowStrength: number;
   flowInertia: number;
+  /** Gravity and Coulomb: velocity decay per second. */
+  damping: number;
+  /** Coulomb: factor on the push; at 1 it is the signed mass well's drawn field (fx-8wnfv). */
+  coulombStrength: number;
+  /** Gravity and Coulomb bounce: the share of approach speed kept along the contact normal. */
+  restitution: number;
+  /** Gravity and Coulomb: what touching cores do (fx-80s96). */
+  collision: MotionCollision;
+  release: MotionRelease;
 };
 export const defaultMotionSettings: MotionSettings = {
   cohesion: 1,
@@ -76,7 +125,21 @@ export const defaultMotionSettings: MotionSettings = {
   wanderRadius: 1,
   flowStrength: 1,
   flowInertia: 1,
+  damping: 0,
+  coulombStrength: 1,
+  restitution: 1,
+  collision: 'off',
+  release: 'throw',
 };
+/** Damping that draws a Gravity swarm into a clump within a few seconds that keeps jostling, as Collapse did,
+ * rather than settling into a stack: Holes and migrated Collapse groups use it. */
+export const clumpDamping = 0.15;
+/** A clumping Gravity member's softness: a blob draws without softness, so there it only sets the core, and 1 makes
+ * the core the blob's size; pinpoint cores would slingshot the infall apart instead of clumping. Other kinds keep
+ * theirs, since it shapes what they draw. */
+export function clumpSoftness(formula: string, softness: number): number {
+  return formula === 'blob' ? 1 : softness;
+}
 export const motionSettingBounds = [
   ['cohesion', 0.1, 3],
   ['spacing', 0.3, 2],
@@ -90,7 +153,16 @@ export const motionSettingBounds = [
   ['wanderRadius', 0.25, 1.5],
   ['flowStrength', 0, 3],
   ['flowInertia', 0, 3],
+  ['damping', 0, 2],
+  ['coulombStrength', 0, 3],
+  ['restitution', 0, 1],
 ] as const;
+export function isMotionCollision(value: unknown): value is MotionCollision {
+  return motionCollisions.includes(value as MotionCollision);
+}
+export function isMotionRelease(value: unknown): value is MotionRelease {
+  return motionReleases.includes(value as MotionRelease);
+}
 
 export type NoiseGrid = (column: number, row: number) => number;
 export type PreparedNoiseFormula = Formula & {
@@ -596,6 +668,31 @@ export const sourceFormulas: {
       outputBounds: { min: -1, max: 1 },
       evaluate: (x, y) => (2 * Math.sqrt(0.12) * y) / (x * x + y * y + 0.12),
     },
+    {
+      id: 'well',
+      name: 'Mass well',
+      // Newtonian potential of a unit mass times the gravity constant 0.02 (gravityConstant), softened by the
+      // Gadget-2 cubic spline with support = softness and exactly -0.02/r beyond it (fx-9cfd8). Coordinates are
+      // in source sizes, so the plan scales the value by 1/size (influenceSizeGain) to a potential per world
+      // distance that Gravity's pull matches (pairAcceleration). Inlined because the code string must stand alone.
+      supportsSoftness: true,
+      outputBounds: { min: -Infinity, max: 0 },
+      evaluate: (x, y, _t, softness = 0.12) => {
+        const u = Math.hypot(x, y) / softness;
+        const w =
+          u >= 1
+            ? -1 / u
+            : u < 0.5
+              ? (16 / 3) * u * u - (48 / 5) * u ** 4 + (32 / 5) * u ** 5 - 14 / 5
+              : 1 / (15 * u) +
+                (32 / 3) * u * u -
+                16 * u ** 3 +
+                (48 / 5) * u ** 4 -
+                (32 / 15) * u ** 5 -
+                16 / 5;
+        return (0.02 * w) / softness;
+      },
+    },
   ] satisfies {
     id: string;
     name: string;
@@ -675,10 +772,38 @@ export function compileJavaScript(code: string): Formula {
   };
 }
 
-export function createCombiner(method: CombineMethod): (values: number[]) => number {
+/** Shape methods take the group's blend; they fold left in child order, since the smooth kernel is not associative. */
+export function createCombiner(
+  method: CombineMethod,
+  blend: Blend = { width: 0, profile: 'cubic' },
+): (values: number[]) => number {
   let initial: number;
   let reduce: (result: number, value: number, count: number) => number;
   switch (method) {
+    case 'union':
+    case 'intersection':
+    case 'cut': {
+      const fold = (values: readonly number[], join: (a: number, b: number, blend: Blend) => number) =>
+        values.reduce((result, value) => join(result, value, blend));
+      return (values) => {
+        if (values.length === 0) {
+          return 0;
+        }
+        if (!values.every(Number.isFinite)) {
+          throw new Error('Combined inputs must be finite');
+        }
+        if (method === 'union') {
+          return fold(values, smoothMax);
+        }
+        if (method === 'intersection') {
+          return fold(values, smoothMin);
+        }
+        // The later children cut from the first: inside the first and outside every other.
+        return values.length === 1
+          ? values[0]
+          : smoothMin(values[0], -fold(values.slice(1), smoothMax), blend);
+      };
+    }
     case 'sum':
       initial = 0;
       reduce = (a, b) => a + b;
@@ -885,8 +1010,10 @@ export function prepareLeafKernel(source: FieldSource, n: number, t = 0): Prepar
   return {
     gaussianAxes: axes ?? undefined,
     sample(column, row) {
-      scaling.strength = source.strength;
-      scaling.offset = source.offset;
+      // As the GPU plan scales it (field-plan.ts): the mass well's value per world distance, its offset unchanged.
+      const sizeGain = influenceSizeGain(source.shape, source.radius);
+      scaling.strength = source.strength * sizeGain;
+      scaling.offset = source.offset === undefined ? undefined : source.offset / sizeGain;
       if (
         (axes || grid) &&
         (source.evaluate !== evaluate ||
@@ -1079,14 +1206,17 @@ export function advanceSourceActors<T extends MotionActor>(
       'orbit',
       'cursor',
       'still',
-      'collapse',
       'vortex',
       'flow',
       'wander',
       'turbulent',
     ].includes(motion)
   ) {
-    throw new Error(`Unknown motion mode '${motion}'`);
+    throw new Error(
+      isPairLaw(motion)
+        ? `Motion '${motion}' steps all its masses together in advancePairBodies`
+        : `Unknown motion mode '${motion}'`,
+    );
   }
   const steps = Math.ceil(dt / (1 / 30));
   // Reject unbounded catch-up work rather than silently dropping elapsed time.
@@ -1474,13 +1604,13 @@ export function advanceSourceActors<T extends MotionActor>(
         forces[i].x = dx * factor;
         forces[i].y = dy * factor;
       }
-    } else if (motion === 'collapse' || motion === 'repel') {
+    } else if (motion === 'repel') {
       for (let i = 0; i < states.length; i++) {
         for (let j = i + 1; j < states.length; j++) {
           const dx = states[j].x - states[i].x,
             dy = states[j].y - states[i].y;
           const softened = dx * dx + dy * dy + 0.05 ** 2;
-          const factor = ((motion === 'collapse' ? 1 : -1) * 0.002) / (softened * Math.sqrt(softened));
+          const factor = -0.002 / (softened * Math.sqrt(softened));
           const fx = dx * factor,
             fy = dy * factor;
           forces[i].x += fx;
@@ -1549,4 +1679,171 @@ export function advanceSourceTargets<T extends MotionActor>(
     new Set(indices.map((i) => snapshots[i])),
   );
   return snapshots;
+}
+
+/** G in world units: a strength-1 mass holds a circular orbit of radius 0.25 at about 5.5 s per turn. The mass
+ * well's formula inlines it, so the drawn potential and the masses' pull are one law (fx-pj263). */
+export const gravityConstant = 0.02;
+/** Gravity and Coulomb step in these fixed slices of scene time (fx-2boih). */
+export const pairSlicesPerSecond = 240;
+
+/** Factor on a formula's value: the mass well's coordinates are in source sizes, its potential per world distance. */
+export function influenceSizeGain(formula: string, size: number): number {
+  return formula === 'well' ? 1 / size : 1;
+}
+
+/** Pull of a unit mass at distance r, as g in a = g·offset: 1/r³ beyond the core h, the Gadget-2 cubic spline
+ * force inside it; the negative gradient of the mass well's potential. */
+export function splineForceKernel(r: number, h: number): number {
+  if (r >= h) {
+    return 1 / (r * r * r);
+  }
+  const u = r / h,
+    h3 = h * h * h;
+  return u < 0.5
+    ? (32 / 3 - (192 / 5) * u * u + 32 * u * u * u) / h3
+    : (64 / 3 - 48 * u + (192 / 5) * u * u - (32 / 3) * u * u * u - 1 / (15 * u * u * u)) / h3;
+}
+
+export type PairBody = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Signed: the mass is its size (fx-hco7y) and the Coulomb charge its value (fx-8wnfv). */
+  strength: number;
+  /** Spline softening radius (the source's softness in world units), also the contact radius. */
+  core: number;
+  /** The law moving this body with its settings; absent for a body that only pulls (Still or another motion). */
+  mover?: Readonly<{ law: PairLaw; settings: MotionSettings }>;
+  /** Absorbed by a merge, or left with zero strength; removed bodies neither pull nor move until Reset. */
+  removed?: boolean;
+};
+
+/** Leapfrog (kick-drift-kick) over `slices` fixed slices; `constant` is G in the bodies' units. `confine` keeps a
+ * mover in its box after each drift. Merges and bounces act between movers whose collision settings agree. */
+export function advancePairBodies(
+  bodies: PairBody[],
+  slices: number,
+  slice: number,
+  constant: number,
+  confine?: (body: PairBody) => void,
+): void {
+  const ax = bodies.map(() => 0),
+    ay = bodies.map(() => 0);
+  const live = (body: PairBody): boolean => !body.removed;
+  const accelerate = (): void => {
+    for (let i = 0; i < bodies.length; i++) {
+      ax[i] = 0;
+      ay[i] = 0;
+      const body = bodies[i];
+      if (!body.mover || !live(body)) {
+        continue;
+      }
+      // Coulomb: like charges push. Dividing the charge force by the mass |q| leaves its sign.
+      const own =
+        body.mover.law === 'gravity' ? 1 : -Math.sign(body.strength) * body.mover.settings.coulombStrength;
+      for (let j = 0; j < bodies.length; j++) {
+        const other = bodies[j];
+        if (j === i || !live(other) || other.strength === 0 || own === 0) {
+          continue;
+        }
+        const dx = other.x - body.x,
+          dy = other.y - body.y,
+          r = Math.hypot(dx, dy);
+        if (r === 0) {
+          continue;
+        }
+        // The larger core keeps the pair force symmetric; a massless ribbon sees the drawn well's own core.
+        const g =
+          constant *
+          (body.mover.law === 'gravity' ? Math.abs(other.strength) : other.strength) *
+          own *
+          splineForceKernel(r, Math.max(body.core, other.core));
+        ax[i] += g * dx;
+        ay[i] += g * dy;
+      }
+    }
+  };
+  const collide = (): void => {
+    for (let i = 0; i < bodies.length; i++) {
+      for (let j = i + 1; j < bodies.length; j++) {
+        const a = bodies[i],
+          b = bodies[j];
+        const rule = a.mover?.settings.collision;
+        if (!rule || rule === 'off' || rule !== b.mover?.settings.collision || !live(a) || !live(b)) {
+          continue;
+        }
+        const dx = b.x - a.x,
+          dy = b.y - a.y,
+          d = Math.hypot(dx, dy),
+          ma = Math.abs(a.strength),
+          mb = Math.abs(b.strength),
+          mass = ma + mb;
+        // Massless bodies (groups, non-scalar sources) are test particles: they pass through rather than merge away.
+        if (d >= a.core + b.core || ma === 0 || mb === 0) {
+          continue;
+        }
+        if (rule === 'merge') {
+          // The larger survives at the centre of mass with the centre-of-mass velocity, strength added by sign
+          // (fx-2boih, fx-ab4g8, fx-79zny); a zero result vanishes too.
+          const [survivor, absorbed] = mb > ma ? [b, a] : [a, b];
+          survivor.x = (ma * a.x + mb * b.x) / mass;
+          survivor.y = (ma * a.y + mb * b.y) / mass;
+          survivor.vx = (ma * a.vx + mb * b.vx) / mass;
+          survivor.vy = (ma * a.vy + mb * b.vy) / mass;
+          const strength = a.strength + b.strength;
+          survivor.strength = Math.abs(strength) <= 1e-12 * Math.max(ma, mb) ? 0 : strength;
+          absorbed.removed = true;
+          if (survivor.strength === 0) {
+            survivor.removed = true;
+          }
+          continue;
+        }
+        // Impulse along the contact normal with the pair's restitution, then split the overlap by mass.
+        const nx = d > 0 ? dx / d : 1,
+          ny = d > 0 ? dy / d : 0,
+          approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (approach < 0) {
+          const kick = (1 + (a.mover!.settings.restitution + b.mover!.settings.restitution) / 2) * approach;
+          a.vx += ((kick * mb) / mass) * nx;
+          a.vy += ((kick * mb) / mass) * ny;
+          b.vx -= ((kick * ma) / mass) * nx;
+          b.vy -= ((kick * ma) / mass) * ny;
+        }
+        const overlap = a.core + b.core - d;
+        a.x -= ((overlap * mb) / mass) * nx;
+        a.y -= ((overlap * mb) / mass) * ny;
+        b.x += ((overlap * ma) / mass) * nx;
+        b.y += ((overlap * ma) / mass) * ny;
+      }
+    }
+  };
+  if (slices === 0) {
+    return;
+  }
+  accelerate();
+  const half = slice / 2;
+  for (let step = 0; step < slices; step++) {
+    for (let i = 0; i < bodies.length; i++) {
+      const body = bodies[i];
+      if (body.mover && live(body)) {
+        body.vx += ax[i] * half;
+        body.vy += ay[i] * half;
+        body.x += body.vx * slice;
+        body.y += body.vy * slice;
+        confine?.(body);
+      }
+    }
+    collide();
+    accelerate();
+    for (let i = 0; i < bodies.length; i++) {
+      const body = bodies[i];
+      if (body.mover && live(body)) {
+        const decay = body.mover.settings.damping === 0 ? 1 : Math.exp(-body.mover.settings.damping * slice);
+        body.vx = (body.vx + ax[i] * half) * decay;
+        body.vy = (body.vy + ay[i] * half) * decay;
+      }
+    }
+  }
 }

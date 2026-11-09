@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { sourceColorHex } from '../colors';
-import { sourceFormulas } from '../field';
-import type { FieldObjectDefinition, ScalarFieldObject } from '../model/field-document';
+import { sourceFormulas, type CombineMethod } from '../field';
+import { shapeKinds, shapeNames, type BlendProfile } from '../fields/shape-field';
+import {
+  scalarCombineMethods,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+  type ScalarFieldObject,
+} from '../model/field-document';
+import type { FieldEditOperation } from '../model/field-edits';
 import { formatSampleValue } from '../visuals';
 import { CustomSourceEditor } from './custom-source-editor';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
@@ -14,6 +21,9 @@ import { SourceName } from './source-name';
 type ScalarInfluenceField = ScalarFieldObject & {
   producer: Extract<ScalarFieldObject['producer'], { kind: 'influence' }>;
 };
+type ScalarShapeField = ScalarFieldObject & {
+  producer: Extract<ScalarFieldObject['producer'], { shape: 'box' | 'capsule' }>;
+};
 
 const addTypes = [
   ['blob', 'Charge'],
@@ -23,7 +33,14 @@ const addTypes = [
   ['noiseBlob', 'Noise blob'],
   ['wire', 'Wire'],
   ['dipole', 'Dipole'],
+  ['well', 'Mass well'],
+  ...shapeKinds.map((shape) => [shape, shapeNames[shape]] as const),
 ] as const;
+const combineNames: Partial<Record<CombineMethod, string>> = {
+  union: 'Union',
+  intersection: 'Intersection',
+  cut: 'Cut',
+};
 
 function targetIdentity(targets: readonly string[]) {
   return JSON.stringify(targets);
@@ -140,6 +157,111 @@ function SourceColor({
   );
 }
 
+type ScalarAggregate = Extract<NonNullable<FieldGroupDefinition['aggregate']>, { kind: 'scalar' }>;
+
+/** A selected scalar group's own reduction: Combine by unit, the blend of shape methods, Strength and Offset. */
+function GroupRow({
+  controller,
+  id,
+  aggregate,
+  edit,
+  endUnlessHeld,
+}: {
+  controller: MainController;
+  id: string;
+  aggregate: ScalarAggregate;
+  edit: (...args: Parameters<MainController['edit']>) => Promise<void>;
+  endUnlessHeld: (input: string) => () => void;
+}) {
+  const patch = (
+    key: string,
+    value: Extract<FieldEditOperation, { kind: 'patch-scalar-aggregate' }>['patch'],
+  ) => edit([{ kind: 'patch-scalar-aggregate', target: id, patch: value }], false, `${key}:${id}`);
+  /** A pick is one Undo step under the control's name. */
+  const pick = (key: string, label: string, value: Parameters<typeof patch>[1]) => {
+    controller.beginPropertyGesture(key, label);
+    void patch(key, value);
+    controller.endPropertyGesture();
+  };
+  const blend = aggregate.blend,
+    world = aggregate.units === 'world' ? aggregate.units : undefined;
+  return (
+    <div class='explorer-scalar-editor' role='group' aria-label='Group'>
+      <label>
+        Combine
+        <select
+          id='explorer-group-combine'
+          value={aggregate.method}
+          onChange={(event) =>
+            pick('group-combine', 'Combine', { method: event.currentTarget.value as CombineMethod })
+          }
+        >
+          {scalarCombineMethods(aggregate.units).map((method) => (
+            <option key={method} value={method}>
+              {combineNames[method] ?? method}
+            </option>
+          ))}
+        </select>
+      </label>
+      {blend && (
+        <>
+          <GainProperty
+            id='explorer-group-blend'
+            label='Blend width'
+            value={blend.width}
+            unit={aggregate.units}
+            typicalMin={0}
+            typicalMax={0.1}
+            begin={() => controller.beginPropertyGesture('group-blend', 'Blend')}
+            end={endUnlessHeld('explorer-group-blend')}
+            change={(width) => {
+              if (width >= 0) {
+                void patch('group-blend', { blend: { width } });
+              }
+            }}
+          />
+          <label>
+            Profile
+            <select
+              id='explorer-group-profile'
+              value={blend.profile}
+              onChange={(event) =>
+                pick('group-profile', 'Blend', {
+                  blend: { profile: event.currentTarget.value as BlendProfile },
+                })
+              }
+            >
+              <option value='cubic'>Cubic</option>
+              <option value='circular'>Circular</option>
+            </select>
+          </label>
+        </>
+      )}
+      <GainProperty
+        id='explorer-group-strength'
+        label='Group strength'
+        value={aggregate.gain}
+        typicalMin={-3}
+        typicalMax={3}
+        begin={() => controller.beginPropertyGesture('group-strength', 'Strength')}
+        end={endUnlessHeld('explorer-group-strength')}
+        change={(gain) => void patch('group-strength', { gain })}
+      />
+      <GainProperty
+        id='explorer-group-offset'
+        label='Group offset'
+        value={aggregate.offset}
+        unit={world}
+        typicalMin={world ? -0.1 : -1}
+        typicalMax={world ? 0.1 : 1}
+        begin={() => controller.beginPropertyGesture('group-offset', 'Offset')}
+        end={endUnlessHeld('explorer-group-offset')}
+        change={(offset) => void patch('group-offset', { offset })}
+      />
+    </div>
+  );
+}
+
 export function Sources({
   controller,
   nodes,
@@ -217,9 +339,25 @@ export function Sources({
     }
     controller.endPropertyGesture();
   };
-  const [addType, setAddType] = useState('blob');
+  /** The family editors' value controls hold one gesture from focus to blur, as the Motion panel's do. */
+  const familyGesture = (id: string) => ({
+    beginGesture: () => controller.beginPropertyGesture(`family:${id}`, 'Edit source'),
+    endGesture: () => controller.endPropertyGesture(),
+  });
+  const [addType, setAddType] = useState<string>('blob');
   const activeLiving = workspace.experiments.active === 'living';
   const canAddStructure = controller.available.value && activeLiving;
+  // Shapes go into shape groups and influences into the others; the target is the selected group or the scene's.
+  const canAddInfluence = canAddStructure && controller.canAddInto('dimensionless'),
+    canAddShape = canAddStructure && controller.canAddInto('world'),
+    addsShape = shapeKinds.some((shape) => shape === addType);
+  const selectedGroup =
+    selectedNode?.kind === 'group' && selectedNode.aggregate?.kind === 'scalar'
+      ? { node: selectedNode, aggregate: selectedNode.aggregate }
+      : undefined;
+  const selectedShapes = selectedScalarNodes.filter(
+    (node): node is ScalarShapeField => node.producer.kind === 'shape' && node.producer.shape !== 'circle',
+  );
   const selectedSet = new Set(workspace.selection);
   const designatedAggregate = workspace.experiments.scalarAggregate;
   const containsDesignatedAggregate = (node: FieldObjectDefinition): boolean =>
@@ -262,13 +400,17 @@ export function Sources({
             target.id === 'explorer-offset' ||
             target.id === 'explorer-size' ||
             target.id === 'explorer-rotation' ||
-            target.id === 'explorer-softness'
+            target.id === 'explorer-softness' ||
+            target.id === 'explorer-aspect' ||
+            target.id === 'explorer-group-blend' ||
+            target.id === 'explorer-group-strength' ||
+            target.id === 'explorer-group-offset'
           ) {
             propertyPointer.current = true;
           } else if (target.classList?.contains('ffe-range') && selectedNode) {
             // Family editor sliders: one drag is one Undo step.
             propertyPointer.current = true;
-            controller.beginPropertyGesture(`family:${selectedNode.id}`, 'Edit source');
+            familyGesture(selectedNode.id).beginGesture();
           }
         }}
         onPointerUpCapture={() => {
@@ -287,29 +429,50 @@ export function Sources({
         <div class='explorer-structure-controls' aria-label='Source structure'>
           <button
             type='button'
-            disabled={!canAddStructure}
+            disabled={addsShape ? !canAddShape : !canAddInfluence}
             onClick={() => runStructural(() => controller.addSource(addType))}
           >
             Add source
           </button>
           <div class='explorer-add-type' role='group' aria-label='Type of new source'>
-            {addTypes.map(([formula, label]) => (
-              <button
-                type='button'
-                key={formula}
-                aria-pressed={addType === formula}
-                onClick={() => setAddType(formula)}
-              >
-                {label}
-              </button>
-            ))}
+            {addTypes.map(([type, label]) => {
+              const shape = shapeKinds.some((kind) => kind === type);
+              return (
+                <button
+                  type='button'
+                  key={type}
+                  aria-pressed={addType === type}
+                  disabled={canAddStructure && (shape ? !canAddShape : !canAddInfluence)}
+                  title={
+                    !canAddStructure
+                      ? undefined
+                      : shape && !canAddShape
+                        ? 'Shapes go in a shape group'
+                        : !shape && !canAddInfluence
+                          ? 'Shape groups take shapes'
+                          : undefined
+                  }
+                  onClick={() => setAddType(type)}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
           <button
             type='button'
-            disabled={!canAddStructure}
+            disabled={!canAddInfluence}
             onClick={() => runStructural(() => controller.addGroup())}
           >
             Add group
+          </button>
+          <button
+            type='button'
+            disabled={!canAddShape}
+            title={canAddStructure && !canAddShape ? 'Shape groups go in a shape group' : undefined}
+            onClick={() => runStructural(() => controller.addGroup('world'))}
+          >
+            Add shape group
           </button>
           <button
             type='button'
@@ -366,6 +529,16 @@ export function Sources({
             key={selectedNode.id}
             value={selectedNode.name}
             onRename={(name) => edit([{ kind: 'rename-object', target: selectedNode.id, name }])}
+          />
+        )}
+        {selectedGroup && (
+          <GroupRow
+            key={selectedGroup.node.id}
+            controller={controller}
+            id={selectedGroup.node.id}
+            aggregate={selectedGroup.aggregate}
+            edit={edit}
+            endUnlessHeld={endUnlessHeld}
           />
         )}
         {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
@@ -446,6 +619,7 @@ export function Sources({
         {selectedNode?.kind === 'vector-field' && (
           <FlowFieldEditor
             key={selectedNode.id}
+            {...familyGesture(selectedNode.id)}
             selected={{ target: selectedNode.id, producer: selectedNode.producer }}
             onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
           />
@@ -453,6 +627,7 @@ export function Sources({
         {selectedNode?.kind === 'complex-field' && (
           <ComplexFieldEditor
             key={selectedNode.id}
+            {...familyGesture(selectedNode.id)}
             selected={{ target: selectedNode.id, producer: selectedNode.producer }}
             onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
           />
@@ -579,6 +754,29 @@ export function Sources({
                 }}
               />
             )}
+            {selectedShapes.length > 0 && (
+              <SelectedScalarGainProperty
+                id='explorer-aspect'
+                label='Aspect'
+                values={selectedShapes.map(({ producer }) => producer.aspect)}
+                typicalMin={0.25}
+                typicalMax={4}
+                minValue={Number.MIN_VALUE}
+                begin={() => controller.beginPropertyGesture('source-aspect', 'Shape')}
+                end={endUnlessHeld('explorer-aspect')}
+                change={(aspect) =>
+                  edit(
+                    selectedShapes.map(({ id, producer }) => ({
+                      kind: 'replace-scalar-producer' as const,
+                      target: id,
+                      producer: { kind: 'shape' as const, shape: producer.shape, aspect },
+                    })),
+                    false,
+                    `source-aspect:${targetIdentity(selectedShapes.map(({ id }) => id))}`,
+                  )
+                }
+              />
+            )}
             {(['gain', 'offset'] as const).map((property) => {
               const targets = selectedScalarNodes.map((node) => node.id);
               const values = selectedScalarNodes.map((node) => node[property]);
@@ -586,8 +784,11 @@ export function Sources({
               const label = strength ? 'Strength' : 'Offset';
               const id = strength ? 'explorer-strength' : 'explorer-offset';
               const gestureLabel = strength ? 'source-strength' : 'source-offset';
-              const typicalMin = strength ? -3 : -1;
-              const typicalMax = strength ? 3 : 1;
+              // A shape's Offset grows its outline by world units, so it reads at shape scale.
+              const worldOffset =
+                !strength && selectedScalarNodes.every((node) => node.producer.kind === 'shape');
+              const typicalMin = strength ? -3 : worldOffset ? -0.1 : -1;
+              const typicalMax = strength ? 3 : worldOffset ? 0.1 : 1;
               const begin = () => controller.beginPropertyGesture(gestureLabel, label);
               const end = endUnlessHeld(id);
               const change = (value: number) =>
@@ -608,6 +809,7 @@ export function Sources({
                   id={id}
                   label={label}
                   value={values[0]}
+                  unit={worldOffset ? 'world' : undefined}
                   typicalMin={typicalMin}
                   typicalMax={typicalMax}
                   begin={begin}

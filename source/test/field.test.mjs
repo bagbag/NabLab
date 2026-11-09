@@ -20,6 +20,7 @@ import {
   isSourceEnabled,
   prepareLeafKernel,
   advanceSourceTargets,
+  influenceSizeGain,
 } from '../field.ts';
 import { readLegacySource } from './legacy-source.mjs';
 
@@ -462,14 +463,14 @@ test('motion: drift, bounce, zero time, validation and atomic invalid-state reje
 });
 
 test('motion: attraction, repulsion, overlap stability, speed cap, bounds and determinism', () => {
-  for (const mode of ['collapse', 'repel']) {
+  for (const mode of ['repel']) {
     const pair = [source({ x: 0.4, vx: 0 }), source({ x: 0.6, vx: 0 })];
     advanceSourceActors(pair, 0.1, mode);
-    assert.ok(mode === 'collapse' ? pair[0].x > 0.4 : pair[0].x < 0.4);
+    assert.ok(pair[0].x < 0.4);
     near(pair[0].x + pair[1].x, 1);
     near(pair[0].vx + pair[1].vx, 0);
   }
-  for (const mode of ['drift', 'attract', 'collapse', 'repel']) {
+  for (const mode of ['drift', 'attract', 'repel']) {
     const a = [source({ x: 0, y: 1, vx: 1e300, vy: -1e300 }), source({ x: 0, y: 1 })];
     const b = a.map((s) => ({ ...s }));
     for (let frame = 0; frame < 100; frame++) {
@@ -503,12 +504,14 @@ function referenceSample(sources, n, method, t = 0) {
   return Array.from({ length: n }, (_, y) =>
     Array.from({ length: n }, (_, x) =>
       combineValues(
-        sources.map((s) =>
-          scaleSourceValue(
-            s,
+        sources.map((s) => {
+          // The mass well's value is per world distance, as the GPU plan scales it.
+          const gain = influenceSizeGain(s.shape, s.radius);
+          return scaleSourceValue(
+            { strength: s.strength * gain, offset: s.offset === undefined ? undefined : s.offset / gain },
             s.evaluate((x / (n - 1) - s.x) / s.radius, (y / (n - 1) - s.y) / s.radius, t, s.softness ?? 0.12),
-          ),
-        ),
+          );
+        }),
         method,
       ),
     ),
@@ -670,6 +673,7 @@ test('softness: catalog metadata, defaults, validation and fourth custom argumen
     'bat',
     'star',
     'flower',
+    'well',
   ]);
   assert.ok(createSources().every((s) => s.softness === 0.12));
   const custom = compileJavaScript('(x,y,t,softness) => x + y + t + softness');
@@ -761,7 +765,8 @@ test('softness: nonzero native tails merge across gaps outside the former hard b
 });
 
 test('softness: occupancy stays fixed across widths and heart preserves the implicit sign', () => {
-  for (const p of sourceFormulas.filter((p) => p.supportsSoftness)) {
+  // The mass well's softness is a gravitational core, not an edge width (mass-well tests).
+  for (const p of sourceFormulas.filter((p) => p.supportsSoftness && p.id !== 'well')) {
     for (let row = 0; row <= 60; row++) {
       for (let column = 0; column <= 60; column++) {
         const x = column / 20 - 1.5,
@@ -1087,22 +1092,6 @@ test('cluster: cohesion, size-based separation, deterministic overlap escape and
   }
 });
 
-test('collapse: retains the classic softened-gravity step without cluster damping', () => {
-  const a = source({ x: 0.3, y: 0.5, vx: 0, vy: 0 }),
-    b = source({ x: 0.7, y: 0.5, vx: 0, vy: 0 });
-  const dt = 1 / 60,
-    softened = 0.4 * 0.4 + 0.05 * 0.05,
-    acceleration = (0.4 * 0.002) / (softened * Math.sqrt(softened));
-  advanceSourceActors([a, b], dt, 'collapse');
-  near(a.vx, acceleration * dt);
-  near(b.vx, -acceleration * dt);
-  near(a.x, 0.3 + acceleration * dt * dt);
-  near(b.x, 0.7 - acceleration * dt * dt);
-  const overlap = [source({ vx: 0, vy: 0 }), source({ vx: 0, vy: 0 })];
-  advanceSourceActors(overlap, 1, 'collapse');
-  near(separation(...overlap), 0);
-});
-
 test('vortex: bounded continuous trajectories change radius, circulate and escape the center', () => {
   const sources = [source({ x: 0.5, y: 0.5, vx: 0, vy: 0 }), ...createSources()];
   const initial = sources.map((s) => ({ ...s })),
@@ -1159,17 +1148,7 @@ test('flow: native coherent motion varies smoothly with time and space and is de
 });
 
 test('motion: new time and cluster-size validation fail atomically; all force modes stay bounded', () => {
-  for (const mode of [
-    'drift',
-    'attract',
-    'collapse',
-    'repel',
-    'vortex',
-    'flow',
-    'orbit',
-    'cursor',
-    'still',
-  ]) {
+  for (const mode of ['drift', 'attract', 'repel', 'vortex', 'flow', 'orbit', 'cursor', 'still']) {
     const valid = source(),
       snapshot = { ...valid };
     for (const time of [-1, NaN, Infinity]) {
@@ -1187,7 +1166,7 @@ test('motion: new time and cluster-size validation fail atomically; all force mo
     );
     assert.deepEqual(valid, snapshot);
   }
-  for (const mode of ['attract', 'collapse', 'vortex', 'flow']) {
+  for (const mode of ['attract', 'repel', 'vortex', 'flow']) {
     const sources = [source({ x: 0, y: 1, vx: 1e300, vy: -1e300 }), source({ x: 1, y: 0 })];
     moveFor(sources, 5, mode);
     for (const s of sources) {
@@ -1239,6 +1218,11 @@ test('motion settings: full defaults and inclusive limits, invalid configuration
     wanderRadius: 1,
     flowStrength: 1,
     flowInertia: 1,
+    damping: 0,
+    coulombStrength: 1,
+    restitution: 1,
+    collision: 'off',
+    release: 'throw',
   });
   const limits = {
     cohesion: [0.1, 3],
@@ -1253,6 +1237,9 @@ test('motion settings: full defaults and inclusive limits, invalid configuration
     wanderRadius: [0.25, 1.5],
     flowStrength: [0, 3],
     flowInertia: [0, 3],
+    damping: [0, 2],
+    coulombStrength: [0, 3],
+    restitution: [0, 1],
   };
   for (const [key, [low, high]] of Object.entries(limits)) {
     for (const value of [low, high]) {
@@ -1378,7 +1365,7 @@ test('motion settings: unrelated modes ignore valid knobs and settings are never
     flowStrength: 3,
     flowInertia: 3,
   });
-  for (const mode of ['drift', 'repel', 'collapse', 'orbit', 'cursor', 'still']) {
+  for (const mode of ['drift', 'repel', 'orbit', 'cursor', 'still']) {
     const a = createSources(),
       b = createSources();
     advanceSourceActors(a, 0.1, mode, undefined, 2);
@@ -1964,17 +1951,7 @@ test('wander: metadata never leaks through tentative copies; zero time and unrel
     invalidBefore = { ...invalid };
   advanceSourceActors([invalid], 0, 'wander');
   assert.deepEqual(invalid, invalidBefore);
-  for (const mode of [
-    'drift',
-    'attract',
-    'repel',
-    'collapse',
-    'orbit',
-    'cursor',
-    'still',
-    'vortex',
-    'flow',
-  ]) {
+  for (const mode of ['drift', 'attract', 'repel', 'orbit', 'cursor', 'still', 'vortex', 'flow']) {
     const a = source({ wander: wanderRegion({ outer: NaN }) }),
       b = source();
     advanceSourceActors([a], 0.1, mode, undefined, 2);
@@ -2220,7 +2197,7 @@ test('new motion settings: extremes stay finite, derived annuli have width, and 
     flowStrength: 3,
     flowInertia: 0,
   };
-  for (const mode of ['drift', 'attract', 'repel', 'collapse', 'orbit', 'cursor', 'still', 'vortex']) {
+  for (const mode of ['drift', 'attract', 'repel', 'orbit', 'cursor', 'still', 'vortex']) {
     const a = createSources(),
       b = createSources();
     advanceSourceActors(a, 0.1, mode, undefined, 2);
@@ -2309,9 +2286,12 @@ test('catalog families derive from native identity metadata without changing fun
     assert.equal(p.family, expected);
     assert.deepEqual(
       { ...p.outputBounds },
-      { vortex: { min: -0.3, max: 1 }, wire: { min: -Infinity, max: 1 }, dipole: { min: -1, max: 1 } }[
-        p.id
-      ] ?? {
+      {
+        vortex: { min: -0.3, max: 1 },
+        wire: { min: -Infinity, max: 1 },
+        dipole: { min: -1, max: 1 },
+        well: { min: -Infinity, max: 0 },
+      }[p.id] ?? {
         min: 0,
         max: 1,
       },
@@ -2414,7 +2394,6 @@ test('enabled: every motion freezes disabled state and excludes disabled pair fo
     'orbit',
     'cursor',
     'still',
-    'collapse',
     'vortex',
     'flow',
     'wander',
@@ -2508,8 +2487,8 @@ test('motion targets: neighbor snapshots stay unadvanced and out-of-domain stati
   const a = source({ x: 0.5, y: 0.5, vx: 0, vy: 0 }),
     b = source({ id: 'neighbor', x: 2, y: 0.5, vx: 9, vy: 0, orbit: { phase: NaN } }),
     before = [{ ...a }, { ...b }];
-  const proposed = advanceSourceTargets([a, b], [0], 1 / 30, 'collapse');
-  assert.ok(proposed[0].x > 0.5);
+  const proposed = advanceSourceTargets([a, b], [0], 1 / 30, 'repel');
+  assert.ok(proposed[0].x < 0.5);
   assert.deepEqual(plain(proposed[1]), plain(b));
   assert.equal(proposed[1].evaluate, b.evaluate);
   assert.deepEqual([a, b], before);

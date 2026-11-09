@@ -1,3 +1,4 @@
+import type { FieldObjectDefinition } from './field-document';
 import type { AmplitudeUnit, ComplexProjection } from './field-output';
 
 export type { ComplexProjection } from './field-output';
@@ -295,6 +296,53 @@ export function normalizeOrbitalProducer(producer: OrbitalProducer): OrbitalProd
 
 export function complexUnits(producer: ComplexProducer): ComplexUnits {
   return producer.kind === 'orbital' ? 'a0^-3/2' : 'dimensionless';
+}
+
+/** The plane a slice cuts: unit normal with its first nonzero component positive, and the origin's depth along it. */
+function slicePlane(slice: OrbitalSlice): Readonly<{ normal: Vec3; depth: number }> {
+  const [r, u] = [slice.right, slice.up];
+  const cross = [r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0]],
+    length = Math.hypot(...cross),
+    sign = Math.sign(cross.find((c) => Math.abs(c) > 1e-9 * length) ?? 1),
+    normal = cross.map((c) => (sign * c) / length) as unknown as Vec3;
+  return { normal, depth: normal.reduce((sum, c, i) => sum + c * slice.originBohr[i], 0) };
+}
+/**
+ * What the picture of these orbitals is: "xy slice, z = 0 a0" for an axis-aligned plane, "oblique slice",
+ * "slices differ" when they cut different planes, undefined without orbitals. Slices, not projections, so the
+ * caption says so (docs/architecture.md "Typed composition").
+ */
+export function sliceCaption(slices: readonly OrbitalSlice[]): string | undefined {
+  if (!slices.length) {
+    return undefined;
+  }
+  const planes = slices.map(slicePlane),
+    [{ normal, depth }] = planes,
+    near = (a: number, b: number) => Math.abs(a - b) <= 1e-9;
+  if (
+    planes.some((plane) => !plane.normal.every((c, i) => near(c, normal[i])) || !near(plane.depth, depth))
+  ) {
+    return 'slices differ';
+  }
+  const axis = normal.findIndex((c) => near(Math.abs(c), 1));
+  if (axis < 0) {
+    return 'oblique slice';
+  }
+  const names = ['x', 'y', 'z'];
+  return `${names.filter((_, i) => i !== axis).join('')} slice, ${names[axis]} = ${Number(depth.toPrecision(3))} a0`;
+}
+/** The slice caption of the orbitals an output reads: the referenced object and everything under it. */
+export function outputSliceCaption(root: FieldObjectDefinition, object: string): string | undefined {
+  const find = (node: FieldObjectDefinition): FieldObjectDefinition | undefined =>
+    node.id === object ? node : node.kind === 'group' ? node.children.map(find).find(Boolean) : undefined;
+  const slices = (node: FieldObjectDefinition): OrbitalSlice[] =>
+    node.kind === 'group'
+      ? node.children.flatMap(slices)
+      : node.kind === 'complex-field' && node.producer.kind === 'orbital'
+        ? [node.producer.slice]
+        : [];
+  const node = find(root);
+  return node && sliceCaption(slices(node));
 }
 
 /** Projects one already-reconstructed complex observation; phase is invalid at zero amplitude. */

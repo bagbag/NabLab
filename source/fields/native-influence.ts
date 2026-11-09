@@ -22,6 +22,7 @@ export const nativeInfluenceIds = [
   'noiseBlob',
   'wire',
   'dipole',
+  'well',
 ] as const;
 export type NativeInfluenceId = (typeof nativeInfluenceIds)[number];
 

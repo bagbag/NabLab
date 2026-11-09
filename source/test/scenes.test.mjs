@@ -69,9 +69,12 @@ const ids = [
   'crossing-waves',
   'ripple-interference',
   'solar-system',
+  'charge-merging',
+  'falling-wells',
 ];
 const movingCharges = ['moving-dipole', 'quadrupole', 'charge-dance'];
 const waveScenes = ['standing-waves', 'crossing-waves', 'ripple-interference'];
+const pairLawScenes = ['charge-merging', 'falling-wells'];
 
 function signedRegions(field, high) {
   const n = field.length,
@@ -107,7 +110,7 @@ function signedRegions(field, high) {
   return count;
 }
 
-test('scene catalog covers twenty-six named presets with explicit baseline settings', () => {
+test('scene catalog covers its named presets with explicit baseline settings', () => {
   assert.deepEqual(plain(scenePresets.map((p) => p.id)), ids);
   for (const preset of scenePresets) {
     assert.ok(preset.name && preset.description);
@@ -145,21 +148,36 @@ test('scene catalog covers twenty-six named presets with explicit baseline setti
         'levels',
         'gradient',
         'description',
+        // Falling wells recommends Fall ribbons.
+        ...(preset.id === 'falling-wells' ? ['ribbonFollow', 'ribbonStrength'] : []),
       ].toSorted(),
     );
     assert.equal(scene.description, preset.description);
     assert.ok([17, 64, 128].includes(scene.n));
     assert.ok(['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract'].includes(scene.method));
     assert.ok(
-      ['drift', 'attract', 'repel', 'orbit', 'cursor', 'still', 'vortex', 'flow', 'wander'].includes(
-        scene.motion,
-      ),
+      [
+        'drift',
+        'attract',
+        'repel',
+        'orbit',
+        'cursor',
+        'still',
+        'vortex',
+        'flow',
+        'wander',
+        'gravity',
+        'coulomb',
+      ].includes(scene.motion),
     );
     assert.deepEqual(
       Object.keys(scene.motionSettings).toSorted(),
       Object.keys(defaultMotionSettings).toSorted(),
     );
-    assert.ok(Object.values(scene.motionSettings).every(Number.isFinite));
+    const { collision, release, ...numeric } = scene.motionSettings;
+    assert.ok(Object.values(numeric).every(Number.isFinite));
+    assert.ok(['off', 'bounce', 'merge'].includes(collision));
+    assert.ok(['stop', 'throw', 'slingshot'].includes(release));
     assert.ok(['solid', 'heatmap', 'mix', 'phase'].includes(scene.shading));
     assert.ok(Number.isFinite(scene.speed) && scene.speed > 0 && scene.speed <= 3);
     assert.ok(Number.isFinite(scene.bounds.min) && Number.isFinite(scene.bounds.max));
@@ -485,6 +503,44 @@ test('every preset supplies its complete curated reset profile', () => {
       palette: 'inferno',
       colorRange: 'field',
     },
+    'charge-merging': {
+      n: 128,
+      threshold: 0,
+      autoRule: 'zero',
+      bounds: { min: -1.5, max: 1.5 },
+      motion: 'coulomb',
+      motionSettings: {
+        ...plain(defaultMotionSettings),
+        collision: 'merge',
+        coulombStrength: 0.3,
+        damping: 0.15,
+      },
+      speed: 0.5,
+      shading: 'heatmap',
+      palette: 'berlin',
+      colorRange: 'field',
+      levels: true,
+    },
+    'falling-wells': {
+      n: 128,
+      threshold: -0.5,
+      autoThreshold: false,
+      speed: 0.6,
+      bounds: { min: -1.5, max: 0 },
+      motion: 'gravity',
+      motionSettings: {
+        ...plain(defaultMotionSettings),
+        collision: 'bounce',
+        restitution: 0.5,
+        damping: 0.1,
+      },
+      shading: 'heatmap',
+      palette: 'inferno',
+      levels: true,
+      particles: true,
+      ribbonFollow: 'fall',
+      ribbonStrength: 1,
+    },
   };
   for (const id of ids) {
     const { sources: _sources, root: _root, description: _description, ...actual } = createScene(id);
@@ -501,6 +557,7 @@ test('every preset supplies its complete curated reset profile', () => {
         'signed-noise',
         'signed-terrain',
         'noisy-waves',
+        ...pairLawScenes,
       ].includes(id),
       orbitPaths: id === 'solar-system',
     };
@@ -515,7 +572,7 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
   for (const id of ids) {
     const scene = createScene(id);
     const relative = ['nucleus', 'ring', 'waves', 'solar-system', ...waveScenes].includes(id);
-    assert.equal(scene.autoThreshold, id !== 'contour-lab', id);
+    assert.equal(scene.autoThreshold, !['contour-lab', 'falling-wells'].includes(id), id);
     assert.equal(
       scene.autoRule,
       relative
@@ -530,6 +587,7 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
               'walls',
               'nebula',
               'field-lines',
+              'charge-merging',
             ].includes(id)
           ? 'zero'
           : 'otsu',
@@ -567,12 +625,24 @@ test('motion knobs reset completely and never alias another scene or the field d
       'wanderRadius',
       'flowStrength',
       'flowInertia',
+      'damping',
+      'coulombStrength',
+      'restitution',
+      'collision',
+      'release',
     ].toSorted(),
   );
   assert.equal(new Set(settings).size, ids.length);
   for (const [i, id] of ids.entries()) {
     assert.notEqual(settings[i], defaultMotionSettings);
-    const expected = { ...baseline, ...(id === 'cluster' ? { spacing: 1.5, activity: 0.45 } : {}) };
+    const expected = {
+      ...baseline,
+      ...{
+        cluster: { spacing: 1.5, activity: 0.45 },
+        'charge-merging': { collision: 'merge', coulombStrength: 0.3, damping: 0.15 },
+        'falling-wells': { collision: 'bounce', restitution: 0.5, damping: 0.1 },
+      }[id],
+    };
     assert.deepEqual(plain(settings[i]), expected, id);
     for (const key of Object.keys(settings[i])) {
       settings[i][key] += 1;
@@ -1216,7 +1286,10 @@ test('mutating a scene or simulating it cannot alter a fresh baseline or catalog
         assert.notEqual(source.wander, fresh.sources[i].wander);
       }
     });
-    advanceSourceActors(scene.sources, 1 / 60, scene.motion, undefined, 0, scene.motionSettings);
+    // Gravity and Coulomb step in the runtime's pair loop, not per actor.
+    if (!pairLawScenes.includes(id)) {
+      advanceSourceActors(scene.sources, 1 / 60, scene.motion, undefined, 0, scene.motionSettings);
+    }
     scene.bounds.min = -999;
     scene.sources[0].x = 0.1;
     scene.sources[0].color = '#000000';
@@ -1277,7 +1350,16 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
       'nebula',
       'flow-garden',
     ],
-    'Signed fields': ['holes', 'field-lines', 'dipole', 'moving-dipole', 'quadrupole', 'charge-dance'],
+    'Signed fields': [
+      'holes',
+      'field-lines',
+      'dipole',
+      'moving-dipole',
+      'quadrupole',
+      'charge-dance',
+      'charge-merging',
+    ],
+    Gravity: ['falling-wells'],
     Waves: ['waves', 'noisy-waves', 'standing-waves', 'crossing-waves', 'ripple-interference'],
     Landscapes: ['noise', 'signed-noise', 'terrain', 'signed-terrain'],
     Illustrations: ['nucleus', 'solar-system'],
@@ -1456,20 +1538,15 @@ test('Atom owns independent Core and Electrons member motion while preserving th
   assert.equal(scene.sources[0].x, initial[0].x);
 });
 
-test('Holes holds its explicit Still base while grouped cutouts Collapse; Charge Dance keeps Orbit', () => {
+test('Holes holds its explicit Still base while grouped cutouts swarm under damped Gravity; Charge Dance keeps Orbit', () => {
   const scene = createScene('holes'),
     base = scene.root.children[0],
     cutouts = findCompositionNode(scene.root, 'cutouts');
   assert.equal(base.motion.mode, 'still');
-  assert.equal(cutouts.memberMotion.mode, 'collapse');
+  assert.equal(cutouts.memberMotion.mode, 'gravity');
+  assert.equal(cutouts.memberMotion.settings.collision, 'off');
+  assert.ok(cutouts.memberMotion.settings.damping > 0);
   assert.equal(cutouts.children.length, 3);
-  const next = advanceComposition(scene.root, 1, undefined, 0);
-  assert.equal(next.children[0], base);
-  assert.ok(
-    findCompositionNode(next, 'cutouts').children.some(
-      (s, i) => Math.hypot(s.x - cutouts.children[i].x, s.y - cutouts.children[i].y) > 1e-3,
-    ),
-  );
   const charge = createScene('charge-dance');
   assert.equal(charge.root.memberMotion.mode, 'orbit');
   assert.ok(charge.root.children.every((n) => n.kind === 'source' && n.orbit));

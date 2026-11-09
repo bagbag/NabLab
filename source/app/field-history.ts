@@ -51,7 +51,7 @@ function structuralPayload(
     } else if (node.kind === 'field') {
       if (node.producer.kind === 'painted') {
         paintValues += node.producer.values.length;
-      } else if (node.producer.formula === 'custom') {
+      } else if (node.producer.kind === 'influence' && node.producer.formula === 'custom') {
         customCodeBytes += encoder.encode(node.producer.code).byteLength;
       }
     }

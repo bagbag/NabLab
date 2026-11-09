@@ -19,3 +19,18 @@ test('sample readouts use two decimals and normalize signed display zero without
     assert.equal(formatSampleValue(value), text);
   }
 });
+
+test('world-unit readouts use three decimals; other units keep two', () => {
+  for (const [value, text] of [
+    [0, '0.000'],
+    [-0.0004, '0.000'],
+    [0.0005, '0.001'],
+    [-0.0005, '-0.001'],
+    [0.0213, '0.021'],
+    [-1.2345, '-1.234'],
+  ]) {
+    assert.equal(formatSampleValue(value, 'world'), text);
+  }
+  assert.equal(formatSampleValue(0.0213, 'dimensionless'), '0.02');
+  assert.equal(formatSampleValue(0.004, 'radian'), '0.00');
+});
