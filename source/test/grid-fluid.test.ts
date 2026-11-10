@@ -39,21 +39,27 @@ test('the fluid row validates, copies and publishes a vector velocity then the d
   expect(gridOutputBlockWords(definition, 100)).toBe(300);
 });
 
-test('the step reads the authored speeds and the Buoyancy bound, never the Buoyancy itself or a drag', () => {
+test('the step reads the authored speeds and the current Buoyancy, never a drag', () => {
   const unit = fluid({ params: { inflow: 0.5, stirSpeed: 1 } }),
     cells = unit.timeStep / unit.size;
-  // The bound is 1.2·sqrt(4·H) = 2.4 world units a second in a unit box, ahead of the slower authored speeds.
-  expect(fluidBuoyantSpeed(unit)).toBeCloseTo(2.4, 12);
-  expect(fluidSpeedBound(unit)).toBe(fluidBuoyantSpeed(unit));
-  expect(fluidBuoyantSpeed({ ...unit, extent: { width: 1, height: 4 } })).toBeCloseTo(4.8, 12);
-  expect(fluidSlice(unit)).toBeCloseTo(cells / 2.4, 12);
-  for (const buoyancy of [-4, 0, 4]) {
-    expect(fluidSlice(fluid({ params: { buoyancy } }))).toBe(fluidSlice(unit));
-  }
+  // Stir only: Buoyancy 0 adds no speed, so the slice comes from the stir cap.
+  expect(fluidBuoyantSpeed(unit)).toBe(0);
+  expect(fluidSpeedBound(unit)).toBe(1);
+  expect(fluidSlice(unit)).toBeCloseTo(cells / 1, 12);
+  // Mid: 1.2·sqrt(1·1) = 1.2 is ahead of the stir cap 1; the range end gives 2.4 as before; the sign does not matter.
+  const mid = fluid({ params: { inflow: 0.5, stirSpeed: 1, buoyancy: 1 } }),
+    max = fluid({ params: { inflow: 0.5, stirSpeed: 1, buoyancy: 4 } });
+  expect(fluidBuoyantSpeed(mid)).toBeCloseTo(1.2, 12);
+  expect(fluidSlice(mid)).toBeCloseTo(cells / 1.2, 12);
+  expect(fluidBuoyantSpeed(max)).toBeCloseTo(2.4, 12);
+  expect(fluidSlice(max)).toBeCloseTo(cells / 2.4, 12);
+  expect(fluidSlice(fluid({ params: { inflow: 0.5, stirSpeed: 1, buoyancy: -4 } }))).toBe(fluidSlice(max));
+  // The grid height scales it: H 4 doubles the speed.
+  expect(fluidBuoyantSpeed({ ...max, extent: { width: 1, height: 4 } })).toBeCloseTo(4.8, 12);
   // A faster authored speed takes over: cells per step at it stays the time step.
   expect(fluidSlice(fluid({ params: { stirSpeed: 4 } }))).toBeCloseTo(cells / 4, 12);
   // The inflow counts under open edges only.
-  expect(fluidSlice(fluid({ params: { inflow: 3 } }))).toBeCloseTo(cells / 2.4, 12);
+  expect(fluidSlice(fluid({ params: { inflow: 3 } }))).toBeCloseTo(cells / 1, 12);
   expect(fluidSlice({ ...fluid({ params: { inflow: 3 } }), edges: 'open' })).toBeCloseTo(cells / 3, 12);
   // Refine keeps the cells per step.
   expect(fluidSlice(fluid({ size: 1024 })) * 1024).toBeCloseTo(fluidSlice(unit) * unit.size, 12);

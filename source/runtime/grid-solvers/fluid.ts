@@ -1,21 +1,19 @@
 import fluidWgsl from '../../fields/grid-fluid.wgsl?raw';
-import { gridSolverRows, type GridDefinition } from '../../model/grid-field';
+import type { GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
 /** A stir relaxes the velocity toward your drag's with this time constant in scene seconds. */
 export const fluidStirTime = 0.05;
 
-const buoyancy = gridSolverRows.fluid.params.find(({ key }) => key === 'buoyancy')!;
-
 /**
- * The speed the Buoyancy range's end implies in world units per scene second: about 1.2·sqrt(β·H) for a box of height
- * H (`.scratch/ui-v2/phase-1/round-r36/probe/buoyancy.mjs`). It is not authored, so the slice reads the bound and a
- * Buoyancy edit never moves it (fx-rt9v7, fx-yino).
+ * The speed the current Buoyancy implies in world units per scene second: about 1.2·sqrt(|β|·H) for a box of height H
+ * (`.scratch/ui-v2/phase-1/round-r36/probe/buoyancy.mjs`). The slice reads it as it reads Inflow, so a Buoyancy edit
+ * moves the slice (fx-fo1kk).
  */
 export const fluidBuoyantSpeed = (definition: GridDefinition) =>
-  1.2 * Math.sqrt(Math.max(Math.abs(buoyancy.min), Math.abs(buoyancy.max)) * definition.extent.height);
+  1.2 * Math.sqrt(Math.abs(definition.params.buoyancy) * definition.extent.height);
 
-/** The fastest authored speed: the inflow (open edges only), the Stir speed cap or the Buoyancy bound's. A drag never changes it. */
+/** The fastest authored speed: the inflow (open edges only), the Stir speed cap or the current Buoyancy's. A drag never changes it. */
 export function fluidSpeedBound(definition: GridDefinition): number {
   return Math.max(
     definition.edges === 'open' ? definition.params.inflow : 0,
