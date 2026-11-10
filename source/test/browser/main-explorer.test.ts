@@ -2094,6 +2094,16 @@ test('point and line tools create workspace probes through view coordinates and 
   await expect.poll(() => shownPolicy()?.threshold).toBeCloseTo(valueAtInspect, 5);
   expect(shownPolicy()?.autoThreshold).toBe(false);
 
+  // Outside a typed range, Alt-click widens the range just enough to hold the value (fx-m11pm).
+  const typed = { min: valueAtInspect + 0.001, max: valueAtInspect + 0.002 };
+  controller.setScalarBounds([0], typed);
+  await expect.poll(() => shownPolicy()?.bounds).toEqual(typed);
+  altClickWorld(0.6, 0.3);
+  await expect.poll(() => shownPolicy()?.threshold).toBeCloseTo(valueAtElsewhere, 5);
+  expect(shownPolicy()?.bounds.min).toBeCloseTo(Math.min(typed.min, valueAtElsewhere), 5);
+  expect(shownPolicy()?.bounds.max).toBeCloseTo(Math.max(typed.max, valueAtElsewhere), 5);
+  expect(shownPolicy()?.rangeMode).toBe('manual');
+
   namedButton('Line probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('line');
   expect(controller.workspace.value.probes.line).toEqual({ view: 0, start: [0, 0.5], end: [1, 0.5] });
