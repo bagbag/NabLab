@@ -537,25 +537,7 @@ export function Sources({
   const selectedShapes = selectedScalarNodes.filter(
     (node): node is ScalarShapeField => node.producer.kind === 'shape' && node.producer.shape !== 'circle',
   );
-  const selectedSet = new Set(workspace.selection);
-  const designatedAggregate = workspace.experiments.scalarAggregate;
-  const containsDesignatedAggregate = (node: FieldObjectDefinition): boolean =>
-    node.id === designatedAggregate ||
-    (node.kind === 'group' && node.children.some(containsDesignatedAggregate));
-  const removableSelection =
-    controller.available.value &&
-    activeLiving &&
-    selectedObjects.length === workspace.selection.length &&
-    selectedObjects.every((node) => {
-      let parent = parentById.get(node.id);
-      while (parent) {
-        if (selectedSet.has(parent)) {
-          return false;
-        }
-        parent = parentById.get(parent);
-      }
-      return !containsDesignatedAggregate(node);
-    });
+  const removableSelection = controller.canRemoveSelection();
   useEffect(() => () => controller.endPropertyGesture(), [controller, selectionKey]);
   const select = (id: string, checked: boolean) =>
     controller.selectObject(id, { extend: true, selected: checked });
@@ -633,7 +615,11 @@ export function Sources({
                           ? 'Shape groups take shapes'
                           : undefined
                   }
-                  onClick={() => setAddType(type)}
+                  data-armed={controller.placement.value === type}
+                  onClick={() => {
+                    setAddType(type);
+                    controller.placement.value = type;
+                  }}
                 >
                   {label}
                 </button>
@@ -661,6 +647,13 @@ export function Sources({
             onClick={() => runStructural(() => controller.removeSelection())}
           >
             Remove selected
+          </button>
+          <button
+            type='button'
+            disabled={!controller.canDuplicateSelection()}
+            onClick={() => runStructural(() => controller.duplicateSelection())}
+          >
+            Duplicate selected
           </button>
         </div>
         <label>

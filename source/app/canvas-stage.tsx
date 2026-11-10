@@ -34,6 +34,7 @@ import {
 import { SampleValueOverlay } from './sample-value-overlay';
 import { SourceMarkerOverlay } from './source-marker-overlay';
 import { hitSourceMarker, planSourceMarkers } from './source-marker-plan';
+import { addTypes } from './sources';
 import { spatialIntent, updateSpatialProgress, type SpatialCanvasGesture } from './spatial-canvas-gesture';
 import { materializeSpatialDrag } from './spatial-drag-plan';
 import { SpatialEditOverlay } from './spatial-edit-overlay';
@@ -84,6 +85,8 @@ export function CanvasStage({
   const lineStartKey = useRef<string | undefined>(undefined);
   /** The latest Alt-click read; an older one that resolves late is dropped. */
   const altRead = useRef(0);
+  /** The pointer over this view in host pixels while a placement is armed: where the ghost is drawn. */
+  const ghost = useSignal<ViewPoint | null>(null);
   const measureText = useMemo(() => {
     const measurementContext = document.createElement('canvas').getContext('2d');
     if (measurementContext) {
@@ -505,13 +508,26 @@ export function CanvasStage({
 
   return (
     <div
-      class='explorer-stage'
+      class={controller.placement.value ? 'explorer-stage explorer-stage-placing' : 'explorer-stage'}
       ref={host}
       aria-label={label}
       data-view={surface}
       data-surface-ready={surfaceReady.value}
       onPointerDown={(event) => {
         if (gesture.current || !surfaceView) {
+          return;
+        }
+        const placing = controller.placement.value;
+        if (placing && event.button === 0) {
+          // An armed Add places on the click, in any tool; a pending replacement would drop the edit.
+          if (!replacementPending) {
+            onIntent();
+            const world = point(event.clientX, event.clientY);
+            void controller.addSource(placing, world).catch((error: unknown) => {
+              controller.error.value = error instanceof Error ? error.message : String(error);
+            });
+          }
+          ghost.value = null;
           return;
         }
         const selectMarkerAt = (pointer: {
@@ -720,7 +736,12 @@ export function CanvasStage({
           }
         }
       }}
+      onPointerLeave={() => (ghost.value = null)}
       onPointerMove={(event) => {
+        if (controller.placement.value) {
+          const bounds = host.current!.getBoundingClientRect();
+          ghost.value = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+        }
         let active = gesture.current;
         if (!active || active.pointer !== event.pointerId) {
           return;
@@ -889,6 +910,15 @@ export function CanvasStage({
         !replacementPending &&
         surfaceView &&
         spatialPlan && <SpatialEditOverlay plan={spatialPlan} view={surfaceView} aim={aim} />}
+      {controller.placement.value && ghost.value && (
+        <div
+          class='explorer-placement-ghost'
+          data-type={controller.placement.value}
+          style={{ left: `${ghost.value.x}px`, top: `${ghost.value.y}px` }}
+        >
+          {addTypes.find(([type]) => type === controller.placement.value)?.[1]}
+        </div>
+      )}
       {tag}
     </div>
   );
