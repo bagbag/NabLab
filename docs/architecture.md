@@ -139,11 +139,16 @@ path still describes the code until each step lands.
   still from `app/canvas-capture.ts`); a recall also dissolves the old picture over Morph time
   (`MainController.beginFade`: `captureNextDraw` copies each view after its submit into the `.explorer-morph`
   overlay before the layout changes, the replacement queues behind it, the overlay eases out from the new
-  scene's first frame; any other replacement drops it); they ignore key repeats and typing fields (text and
-  number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey
-  always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast
-  (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet (looks,
-  Zen, export, Tilt, Mutate) are absent, not disabled.
+  scene's first frame; any other replacement drops it). To build: every scene change morphs, not only a recall
+  (fx-ntrs3); startup never does, and Morph time 0 switches at once. Beneath the dissolve, objects of the same
+  formula pair in order across the two setups, within a scene or across scenes as the prototype's `stepMorph`
+  does, and glide to their new places over Morph time (fx-a5grw); motion holds during the glide and the new
+  setup starts from time 0 after it (fx-54phg). Slot 0 is the back slot: a recall or scene change first stores
+  the setup it leaves there, so 0 returns to it, and pressing 0 again swaps back (fx-d18eq). The hotkeys
+  ignore key repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a
+  focused button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused control,
+  focus moves to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads and
+  Undo/Redo. Controls for engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned
   Grid mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes,
@@ -411,8 +416,9 @@ path still describes the code until each step lands.
   range mode, density, Fix grid and X-ray (fx-ags, fx-7h8, fx-n6c, fx-1js28). Scene, sources, time and camera
   stay shared. A new view copies the selected one with the other contour mode, so it differs at once; removing
   a view discards its settings (fx-46o). Views with the same grid share one computation, and different
-  thresholds need no extra field work; different densities compute once per distinct grid. <a
-  id="view-shape"></a>Shape (design fx-dom.2, accepted fx-5ahfn, built in fx-3ti and fx-701):
+  thresholds need no extra field work; different densities compute once per distinct grid.
+
+  <a id="view-shape"></a>Shape (design fx-dom.2, accepted fx-5ahfn, built in fx-3ti and fx-701):
   - _What a view is._ Each mode has `views` (before fx-3ti, `primary` and `comparison`), an ordered list of at
     least one view: `{ id, binding, look, lookId, samples, fixedGrid?, xray? }`. `binding` is today's
     `ViewBinding` (output plus that family's appearance); a scalar binding also carries its contour mode and
@@ -443,9 +449,10 @@ path still describes the code until each step lands.
     threshold-policy edit applies over each view's own shown policy, so unticking Auto freezes each view at
     its own range); a preset pick replaces each view's Look; a control shows the first view it applies to. F
     shows the selected view full window (A under All), then cycles, and the selector follows it; X-ray keeps
-    the way back to the grid. Opening a recipe starts at A in the grid. Picking an output gives that view the
-    family's default binding, keeping its contour mode when it stays scalar. Add copies the selected view (A
-    under All) with a fresh id and the other contour mode and selects it; Remove discards the selected view
+    the way back to the grid. Opening a recipe, recalling a slot or loading a scene that brings its own views
+    starts at A in the grid, even when a view was full window (fx-4jjjf). Picking an output gives that view
+    the family's default binding, keeping its contour mode when it stays scalar. Add copies the selected view
+    (A under All) with a fresh id and the other contour mode and selects it; Remove discards the selected view
     and is unavailable unless exactly one view is selected and more than one exists (fx-4ovlx, fx-5ahfn). With
     one view the selector is hidden (fx-3j06x). The selection, one view or several, is explorer state; edits
     carry a set of view ids. Under All or several selected, a typed or dragged threshold, range bound or fixed
@@ -507,6 +514,7 @@ path still describes the code until each step lands.
     (p95 33.3 ms), with every view presenting and 1.4 to 1.7 ms per update. Measured: rAF and the app's
     presented FPS readout; commit intervals were not captured
     (`.scratch/ui-v2/phase-1/fx-701/pacing-*.jsonl`).
+
 - <a id="color"></a>**Color.** Field values stay Float32; composition is float16 with continuous palettes,
   mixed in linear: Oklab differs by under half a byte between adjacent entries of every palette, so it adds
   nothing. Dithering is fixed per pixel at the output stage only, leaving scalar data, classification and
@@ -600,11 +608,14 @@ custom samples, is skipped rather than blanking the field. Leaves read on their 
 loop the image table themselves, one position or phasor per twin. Contributions and probes read the reducer's
 operand expressions, which are the partials.
 
-Interim scope (open questions fx-khn19, fx-9awl1, fx-2wk9l): operands read through a projection (density,
-phase, signed amplitude, speed) and operands under an incoherent-density group draw without twins; grids,
-their medium inputs and emitters driving them draw without twins; distances (shape leaves) take s = 1 under
-Alternating. Cost is 2k evaluations per leaf per point in every entry; frame times are in the fx-z1b
-hand-over.
+Rules (rulings of 2026-11-10): twins add in the leaf's own kind before any projection, so an operand read
+through density, phase, signed amplitude or speed, or under an incoherent-density group, projects the sum of
+its twins, as a leaf read alone does (fx-khn19; to build in fx-kd6bb, which draws them without twins
+meanwhile). Alternating flips field values only: distances (shape leaves) and grid medium inputs reflect with
+s = 1, so every mirrored shape and wall stays solid (fx-2wk9l; built as s = 1 for distances). A grid runs with
+mirrored emitters: each emitter's images drive the simulation as real emitters, and walls and medium are
+mirrored inputs, not a mirrored picture (fx-9awl1; to build in fx-90i3v, grids draw without twins meanwhile).
+Cost is 2k evaluations per leaf per point in every entry; frame times are in the fx-z1b hand-over.
 
 ## Typed composition
 
@@ -838,15 +849,25 @@ while a pipeline is built: Firefox withholds the page's frame callback (rAF) for
 pipeline, compute or render, while the page presents a canvas; timers keep firing and compiles run one at a
 time (Mozilla bug 2083376, fx-htus0). The gap equals the compile time, about 200 ms for the art pipeline of a
 three-source scene, and the page cannot avoid it, only shorten it: compiling less per edit (the
-marching-squares gate and pruned WGSL) cuts about 45%, and issuing one pipeline per frame (measured, not
-built) would cap the gap at the longest single pipeline. Both together leave 80-120 ms on the five measured
-scenes, so Firefox does not reach 50 ms.
+marching-squares gate and pruned WGSL) cuts about 45%. An edit's pipelines compile all at once, not one per
+frame (fx-njw7e): pacing would cap Firefox's gap at the longest single pipeline, still 80-120 ms on the five
+measured scenes, and would delay every edit in Chromium by 74-129 ms. Firefox's under-50 ms edit target waits
+on Mozilla's fix (fx-3ir50); when Firefox ships it, re-measure and update this paragraph. Adding an object
+compiles like any structural edit; no spare object slots are compiled in ahead (fx-cfz0n). The field shader
+sums every object at every pixel; skipping far objects per tile was slower at every measured count (fx-328rq).
 
 The user's rule, 2026-11-04: we don't need to protect against unrealistic inputs. Code and tests carry no
 guards for them. Field programs check nothing numeric (fx-i9w): no finiteness test, no 1e6 limit. Guards on
 every sum and product made Metal compile for up to tens of seconds, because its compiler inlines them at each
 call site (`fx-re4.22`). Overflow arrives as a valid inf or NaN; the query kernels and `readFieldGpuSample`
 read a non-finite sample as no value, so statistics and Auto stay finite.
+
+A scene holds any number of objects, and a grid any number of emitters (fx-lvsgs): more only gets slower
+(frames grow linearly, each structural edit compiles about 2 ms longer per object, pair motion grows with the
+square). Real failures already stop cleanly: buffers past the device's limits are refused with a message, and
+a lost GPU pauses with a message until Reset. Nesting depth and painted values keep their limits. Until its
+task (fx-4ig87) lands, Living still refuses more than 32 field objects or 128 nodes, and a grid more than 64
+emitters.
 
 Submission replies name the generation, poses and descriptors; captured observations carry their own
 generation/time and cannot advance or rewind the scene clock.
@@ -904,34 +925,38 @@ slice splits into time-symmetric adaptive substeps where a pair passes close, th
 k the pair's effective constant (Force strength included) and η 0.02, at most 16 a slice or down to 1/3840 s
 at slower rates (fx-p70uk). Every other motion steps in the same fixed slices, and objects draw between the
 last two slices by the leftover fraction, snapping on jumps (drag, edit, launch, merge) and blending only
-objects in both slices (fx-5qsqi). The Time slider replays recorded states, about 30 a second over the last
-minute; an edit starts a fresh recording, so it reaches back to the later of one minute and the last edit
-(fx-5qsqi). On a scene with a running grid, a drag previews and release recomputes the grid exactly
-(fx-944fh). Loop is a seconds field with quick picks, off by default; a lap ends in a cut that is a Restart
-time, and the slider spans the current lap (fx-h3tqg, fx-whkvl). Restart time, beside Reset, restarts motion
-and grids and keeps your edits (fx-ntovi); Time and Loop sit in the tool strip beside Play and Speed
-(fx-v5mny). Built (fx-8dj): Restart time is the session command `restartTime()` (poses from the current
-document, every grid restarted, Auto re-fitted, a new recording stream, no history entry); `playback.loop`
-(seconds, absent or 0 = off) makes `advance` run it when a step reaches the lap length, dropping the
-overshoot. Particles restart with it through a restart count the view reads, so Restart at time 0 restarts
-them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its field, and a scene definition may set `loop`
-and `breathe`. Still to build: the Time slider and its timeline, after fx-wfhdx. Design: fx-8dj. Speed reaches
-about 100×; the per-part step caps (`maxStepsPerDraw`, `maxFlowSteps`) give way to one cap on scene time per
-frame for responsiveness, and Speed shows the rate actually reached when the cap binds (fx-9o26, fixing
-fx-os8a). Built: the cap is 2 scene seconds a frame, which reaches 100× down to 50 frames per second. Frames
-that arrive while a pass runs add at most 0.1 s of wall time, so a stall slips. Particles drop a backlog past
-their lifetime setting in steps (160 by default), the longest any of them lives. Particles and ribbons draw
-between their last two fixed steps by the leftover step fraction (built, fx-ay9ht), one step behind, so they
-glide at any refresh rate and Speed. Speed is a number field from 0.1 to 100 that reads "(reaching N×)" beside
-its value when the scene time taken per real second over the last 2 s is under 90% of it. A stall clears that
-window, so it reads as nothing, and the readout never shows below 10 frames per second. Fast-forward is tap
-for burst, hold to boost (fx-2k31; built, fx-rr1zr): the B key boosts at press; a release before the hold
-threshold (0.4 s) continues as a 5 s burst, a release after it stops, and a press during a burst ends it at
-release. The boost sets Speed to 100 on the one Speed control, held by the controller and never in the
-workspace, so a saved scene or link never carries it. Threshold and burst duration are browser-kept app
-settings (`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look tab. Blur ends a press
-still down and starts no burst, but a running burst runs out its time; dragging Speed ends the boost. Its
-button placement goes to the GUI revision round.
+objects in both slices (fx-5qsqi). Before building those slices, profile today's attract loop and the batched
+slice step (fx-68syp, the user's choice over building batched at once; the bench in
+`.scratch/ui-v2/phase-1/wave-r38/fx-wfhdx/` found batched slices cheaper than today in every measured case).
+Right after the slices land, an elastic bounce splits its slice at the contact time, so bounces keep their
+energy exactly and clusters stop gaining it; the close-pass substeps compose with this (fx-c1p92). The Time
+slider replays recorded states, about 30 a second over the last minute; an edit starts a fresh recording, so
+it reaches back to the later of one minute and the last edit (fx-5qsqi). On a scene with a running grid, a
+drag previews and release recomputes the grid exactly (fx-944fh). Loop is a seconds field with quick picks,
+off by default; a lap ends in a cut that is a Restart time, and the slider spans the current lap (fx-h3tqg,
+fx-whkvl). Restart time, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi); Time and
+Loop sit in the tool strip beside Play and Speed (fx-v5mny). Built (fx-8dj): Restart time is the session
+command `restartTime()` (poses from the current document, every grid restarted, Auto re-fitted, a new
+recording stream, no history entry); `playback.loop` (seconds, absent or 0 = off) makes `advance` run it when
+a step reaches the lap length, dropping the overshoot. Particles restart with it through a restart count the
+view reads, so Restart at time 0 restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its
+field, and a scene definition may set `loop` and `breathe`. Still to build: the Time slider and its timeline,
+after fx-wfhdx. Design: fx-8dj. Speed reaches about 100×; the per-part step caps (`maxStepsPerDraw`,
+`maxFlowSteps`) give way to one cap on scene time per frame for responsiveness, and Speed shows the rate
+actually reached when the cap binds (fx-9o26, fixing fx-os8a). Built: the cap is 2 scene seconds a frame,
+which reaches 100× down to 50 frames per second. Frames that arrive while a pass runs add at most 0.1 s of
+wall time, so a stall slips. Particles drop a backlog past their lifetime setting in steps (160 by default),
+the longest any of them lives. Particles and ribbons draw between their last two fixed steps by the leftover
+step fraction (built, fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed is a
+number field from 0.1 to 100 that reads "(reaching N×)" beside its value when the scene time taken per real
+second over the last 2 s is under 90% of it. A stall clears that window, so it reads as nothing, and the
+readout never shows below 10 frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31; built,
+fx-rr1zr): the B key boosts at press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a
+release after it stops, and a press during a burst ends it at release. The boost sets Speed to 100 on the one
+Speed control, held by the controller and never in the workspace, so a saved scene or link never carries it.
+Threshold and burst duration are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`),
+shown under Display on the Look tab. Blur ends a press still down and starts no burst, but a running burst
+runs out its time; dragging Speed ends the boost. Its button placement goes to the GUI revision round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
 without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable
@@ -1020,11 +1045,13 @@ member motion that includes members naming a mode without settings, which inheri
 nested groups that inherit. The pose, its velocity and its motion clock carry over and the new settings apply
 from the next step; an object entering Orbit takes its path over through where it is, phase from its position
 about the path's centre and both radii scaled to reach it, at most to the largest ellipse that still fits its
-motion box. Wander still projects an object outside its region onto it, so entering Wander from outside or
-lowering Wander radius jumps (question fx-y49gg). Restart time (fx-ntovi, built in fx-8dj) is the way to see
-the new motion from the setup. The other rules here still need implementation/tests. Moving-parent structural
-edits and transient forcing versus simulation-state Undo remain gated by the choices tracked on the project
-board.
+motion box; when even that ellipse cannot reach it, the orbit's centre moves instead so the path runs through
+where the object is, and the drawn path shows the moved centre (fx-jij45). An object outside its Wander
+region, on entering Wander or after the radius shrinks, returns into the region smoothly instead of snapping
+onto its edge (fx-y49gg). Both are to build in fx-9vxuu; today Wander still snaps and Orbit clamps. Restart
+time (fx-ntovi, built in fx-8dj) is the way to see the new motion from the setup. The other rules here still
+need implementation/tests. Moving-parent structural edits and transient forcing versus simulation-state Undo
+remain gated by the choices tracked on the project board.
 
 Built (fx-3r6): an amplitude group's Combine switches `coherent-amplitude` and `incoherent-density` as one
 undoable "Combine" batch of `replace-aggregate` operations (the group, and its scalar parent's read of it).
@@ -1112,6 +1139,9 @@ Opening a recipe replaces the document and workspace whole, and an obsolete scen
 workspace. Dragging the threshold or unticking Auto level fixes the range at what's shown; ticking Auto level
 or picking Auto range resumes both, dropping a typed range (fx-yihx). Typing a bound keeps Auto level
 (fx-cecu). The GPU clamps the effective threshold to the effective range, so a typed range limits Auto level.
+Alt-click sets the threshold to the value under the cursor (fx-gz4mr); when that value lies outside a typed
+range, the range widens just enough to include it, so the contour runs through the point, and Undo restores
+the bounds (fx-m11pm; to build in fx-rt6tn).
 
 Breathe (fx-8dj, built) is an optional `breathe: {amount, period}` on a scalar view's policy (absent = off;
 defaults 0.45 and 7 scene seconds); it is a view setting with no Undo step. Each update the session computes

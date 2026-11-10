@@ -39,6 +39,13 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     ([particle state](field-experiments.md#grid-particles)); walls from the medium, density and velocity
     published on the nodes. SPH water (fx-jf7t1) and plasma particle-in-cell (fx-y5nzt) are further rows on
     the same code.
+  - Poisson steady solve (fx-tcgex; scenes fx-gr376), to build: conductivity, charge and held conductors give
+    the potential, solved by conjugate gradients preconditioned with an aggregation multigrid cycle, warm
+    started each slice (fx-yhjro; plain V-cycles diverge at 100:1 conductivity jumps and plain aggregation
+    stalls on thin insulators, probes `.scratch/ui-v2/phase-1/ideas-plan/probes/pcg-*`). Outputs: the
+    potential and two vector outputs, Field −∇φ and Flux (conductivity times field: current in a plate, water
+    flow in soil), which agree wherever no conductivity is drawn (fx-dcp2y). Vector outputs carry their own
+    meaning and units, since the field is not a velocity.
   - <a id="spin-models"></a>Spin models (fx-yeqkn, ruling fx-adtj8): Ising and XY, Monte Carlo rather than
     differential equations; see Spin models below.
   - Wire and magnetic dipole sources (fx-vcui), exact rather than gridded: the flux function, softened at the
@@ -254,10 +261,11 @@ value. There is no registry, plugin or general framework.
     the 4-4 step's limit; fx-csu7u); other solvers default to their designed slice. It is an authored value,
     so the rule above holds. Fluid and SmoothLife have no stability limit to take a fraction of, so their
     basis differs (fx-03jul): fluid's step is cells per step at the fastest of its authored speeds (inflow
-    param under open edges only, stir-speed cap, and the Buoyancy bound 1.2·sqrt(4·H) for the extent's height
-    H), 0.1 to 4, default 0.5 (lead's choice, fx-zz3lm; the probe `physics-ideas/probes/fluid-cfl.mjs` covered
-    0.25 to 4), which stays the same under Refine; SmoothLife's is its model step (0.01 to 0.2). How its model
-    time maps to scene seconds is fx-5zh6j's design.
+    param under open edges only, stir-speed cap, and the Buoyancy bound 1.2·sqrt(β·H) for the current Buoyancy
+    β and the extent's height H, so a Buoyancy edit moves the slice as an Inflow edit does, fx-fo1kk; built
+    with the range end 4 in place of β until then), 0.1 to 4, default 0.5 (lead's choice, fx-zz3lm; the probe
+    `physics-ideas/probes/fluid-cfl.mjs` covered 0.25 to 4), which stays the same under Refine; SmoothLife's
+    is its model step (0.01 to 0.2). How its model time maps to scene seconds is fx-5zh6j's design.
   - Fluid pressure is solved by a set number of Jacobi iterations (fx-tj4tk), 1 to 200, default 40, each solve
     starting from the last step's pressure.
   - Time step, pressure iterations and band width save with the grid object, because they change the numbers a
@@ -273,9 +281,10 @@ value. There is no registry, plugin or general framework.
     rises, negative dense dye sinks. Its range is bounded to −4..4 and the step basis reads the bound, since
     the buoyant speed, about 1.2·sqrt(β·H) for the extent's height H, is not authored (probe
     `.scratch/ui-v2/phase-1/round-r36/probe/buoyancy.mjs`: β 16 reaches 5.7 cells per step): 2.4 world units a
-    second for a unit box, so a Buoyancy edit never moves the slice (whether it should read the current β is
-    fx-fo1kk). The fluid's `dyeSource` input role holds the dye inside its shape at least at min(1, scale ·
-    input), so a heater shape warms dye steadily.
+    second for a unit box, so a Buoyancy edit never moves the slice as built; fx-fo1kk rules that the basis
+    reads the current β instead, so a Buoyancy edit moves the slice as an Inflow edit does. The fluid's
+    `dyeSource` input role holds the dye inside its shape at least at min(1, scale · input), so a heater shape
+    warms dye steadily.
   - Owed slices are the adapter's, separate from `Scene.owedSteps`. Each advance adds seconds divided by the
     slice and takes `takeFixedSteps` whole slices (`runtime/fixed-steps.ts`). An edit that changes the slice
     (time step, Refine) rescales the owed slices so grid time stays scene time plus one new slice (owed may go
@@ -373,10 +382,11 @@ value. There is no registry, plugin or general framework.
     ratio of barrier to energy, so it is a different experiment, not a figure to match.
   - Scenes (`quantum-tunnel`, `quantum-double-slit`, `quantum-trap`) show the phase and density view of ψ. The
     trap is a Gaussian-blob influence well, harmonic near its bottom (a shape field is linear in depth).
-  - <a id="quantum-flux"></a>**Flux step (design fx-4vglz, ruling fx-01p4k; build fx-sdgox; scheme pending
-    question fx-6q21a).** Probed on a CPU twin (`ab-*.mjs` in `.scratch/ui-v2/phase-1/ideas-plan/probes/`;
-    review and its `rv-*.mjs` probes in `.scratch/ui-v2/phase-1/wave-r38/fx-4vglz-review/review.md`). Open and
-    reflect edges only: on a wrap edge the cut ends at the seam, so wrap is excluded.
+  - <a id="quantum-flux"></a>**Flux step (design fx-4vglz, ruling fx-01p4k; build fx-sdgox; scheme ruled by
+    fx-6q21a: B, the complex leapfrog, for every quantum grid, flux or not; its GPU cost is measured in the
+    build).** Probed on a CPU twin (`ab-*.mjs` in `.scratch/ui-v2/phase-1/ideas-plan/probes/`; review and its
+    `rv-*.mjs` probes in `.scratch/ui-v2/phase-1/wave-r38/fx-4vglz-review/review.md`). Open and reflect edges
+    only: on a wrap edge the cut ends at the seam, so wrap is excluded.
     - A, Visscher with cut-scaled taps plus an exact per-column rotation: reproduces the Aharonov-Bohm phase
       (fringe shift error ≤ 0.001 at fluxes 0.1 to 0.9), but its norm grows without bound except at multiples
       of 1/4 (flux 0.15, n 128: 2.9e-3 to 1.6e10 over 60000 slices). A plus a uniform potential offset was
@@ -690,15 +700,20 @@ value. There is no registry, plugin or general framework.
     at scene time, within the blend's amplitude dip of up to (ω·slice)²/8 (1.7% at the default) and the bounds
     above; coverage outputs carry no dip.
   - Each component (1 or 2) is reconstructed with Catmull-Rom bicubic. Outside the extent the output is
-    unavailable. A prefiltered cubic B-spline for wave, quantum and the exact view is decided by fx-0ll's A/B,
-    judged on relief shading (fx-te82v): it halves slope error at 6 cells per wavelength but rings beyond
-    walls (`.scratch/ui-v2/phase-1/r27/upscale-ab.mjs`).
+    unavailable. To build (fx-84vzq, after fx-0ll's A/B, fx-te82v; in fx-pblzl): wave and quantum pictures use
+    a prefiltered cubic B-spline, a prefilter pass turning each published plane into coefficients that every
+    reader evaluates through `fp_grid`; a Look setting switches back to Catmull-Rom's faceted relief.
+    Open-water slope error 0.6% vs 3.6% at 6 cells per wavelength, both about 10% next to a wall; the
+    B-spline's ringing sits inside the wall, which the mask covers
+    (`.scratch/ui-v2/phase-1/r42/upscale-err-results.txt`). Other grids keep Catmull-Rom.
   - A solver with a mask role (the row's `mask`, the wave's walls) makes that input an operand, evaluated per
     pixel and mapped by its role's mapping, under the branch and cycle rules of Medium and initial inputs. Its
     margin is the mapped input minus a reference. For walls (wave, fluid, quantum) the reference is the role's
-    level. For water's dry land the reference is open (fx-52ike, fx-hsiwm): the instruction as built measures
-    only the raw input against the level, and water shows dry land as a plateau meanwhile. The margin is
-    applied after reconstruction, so cubic overshoot never smears a wall or a shore.
+    level. A row may instead name one of its own published scalar planes as its mask source: shallow water
+    publishes Depth and masks where depth is below a fixed small internal threshold (not the Depth margin
+    param), so dry land reads as no value with an antialiased, moving shore (fx-52ike; to build in fx-hsiwm,
+    plateau meanwhile). The margin is applied after reconstruction, so cubic overshoot never smears a wall or
+    a shore.
   - `grid-sample` returns the margin beside its value, separate from `valid`: a masked pixel stays valid, so
     art's slope and coverage still run there. `FpValue` (`runtime/field-wgsl.ts`) and `ArtValue`
     (`fields/field-art.wgsl`) carry it; a value combined from several operands takes the largest margin, as
@@ -806,8 +821,13 @@ value. There is no registry, plugin or general framework.
       softness 1) in a group of gain −2 bound as index, so the negative well reads as n − 1 ≈ 0.04 / d (index
       about 1.45 at the centre) and the front bends into a focus behind the mass, about 6 times the open
       front's mean-square strength at x ≈ 0.79 (browser test `grid-scenes.test.ts`). A negative group gain
-      reaches Index like the glass lens's positive one. Drag the mass off-axis and the ring breaks into arcs;
-      probe behind it for the microlensing bump. Rays follow with the ray view (fx-cc6pj).
+      reaches Index like the glass lens's positive one. The plane front is a distant source: dragging the mass
+      shifts the focal line and the bands where the paths from either side cross, unchanged; a 2D field slice
+      shows caustics, not an Einstein ring, arcs or a microlensing bump (fx-yl24e). To build in fx-1dnvo: tune
+      the mass position, gain and view range by a look in both browsers so the focal line and bands sit well
+      inside the picture (fx-z9mxe), and add a second scene with a point source in front of the mass, where
+      moving the mass off the line reshapes the caustic and a probe behind it plots the brightening as the
+      mass drifts past (fx-yl24e). Rays follow with the ray view (fx-cc6pj).
     - Talbot carpet (`grid-talbot-carpet`, fx-ag43k, ruling fx-fye1u): a wall of seven box pieces bound as
       walls at level 0 leaves six slits a wavelength (0.025) wide and d = 4 wavelengths apart; 24 emitters
       0.95 wavelength apart (no side lobes) make the front. The grid is 320 nodes a side (8 cells per
@@ -850,9 +870,8 @@ value. There is no registry, plugin or general framework.
   - Scenes: Waves round a low island, Waves on a beach; nothing disturbs the water at load, so an orbiting
     shape in the ground is the wave maker (drops need fx-54n's gestures; a dam break needs an initial-surface
     role).
-  - Dry land is not masked yet: the row has no `mask`, so dry land publishes its ground and shows as a plateau
-    (run-up still draws). The per-pixel dry margin described under Per-pixel walls is not in `grid-sample` as
-    built, which measures the raw input minus the role's level; it moves to fx-hsiwm (question fx-52ike).
+  - Dry land is not masked yet: dry land publishes its ground and shows as a plateau (run-up still draws)
+    until fx-hsiwm builds the Depth mask source ruled by fx-52ike (Per-pixel walls above).
 - **Walking skeleton (fx-0ll), one path end to end:**
   1. A wave scene loads: a grid object, a wall group and an emitter group as siblings in an organization-only
      Living branch (Living, not Painted, until fx-2rq).
