@@ -867,6 +867,14 @@ test('a scene carrying views opens them side by side, and a one-view scene after
   }
   expect(controller.error.value).toBe('');
 
+  // From one view full window, a load that sets carried views opens them in the grid (fx-4jjjf), even with the same ids.
+  press({ key: 'f' });
+  await expect.poll(() => grid().dataset.layout).toBe('single');
+  controller.handle({ kind: 'scene', id: 'wifi-router' });
+  await expect.poll(() => grid().dataset.layout).toBe('grid');
+  await settled(controller);
+  expect(controller.viewSelection).toEqual([0]);
+
   controller.handle({ kind: 'scene', id: 'wave-two-slits' });
   await expect
     .poll(() => views(controller).map((view) => view.binding.output.object))

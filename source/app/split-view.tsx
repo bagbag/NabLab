@@ -15,16 +15,23 @@ export type ViewLayout = 'grid' | number;
  */
 export function useViewLayout(controller: MainController, views: readonly WorkspaceView[]) {
   // The layout belongs to the set of views it was chosen for: after an Add or Remove it starts from the grid.
-  const stored = useSignal<{ ids: string; layout: ViewLayout }>({ ids: '', layout: 'grid' });
+  // A scene load that sets carried views is a whole-view replacement too and starts from the grid (#view-shape).
+  const stored = useSignal<{ ids: string; loads: number; layout: ViewLayout }>({
+    ids: '',
+    loads: 0,
+    layout: 'grid',
+  });
   const ids = views.map((view) => view.id);
   const key = ids.join(',');
-  const chosen = stored.value.ids === key ? stored.value.layout : 'grid';
+  const loads = controller.carriedViewLoads.value;
+  const current = stored.value.ids === key && stored.value.loads === loads;
+  const chosen = current ? stored.value.layout : 'grid';
   const layout: ViewLayout = typeof chosen === 'number' && ids.includes(chosen) ? chosen : 'grid';
   useEffect(() => {
-    if (stored.value.ids !== key) {
-      stored.value = { ids: key, layout: 'grid' };
+    if (!current) {
+      stored.value = { ids: key, loads, layout: 'grid' };
     }
-  }, [stored, key]);
+  }, [stored, key, loads, current]);
   // A view the layout hides stops rendering; its stage keeps the full-window size (CSS), so showing it is a draw, not a resize.
   useEffect(() => {
     for (const id of key.split(',').map(Number)) {
@@ -37,12 +44,12 @@ export function useViewLayout(controller: MainController, views: readonly Worksp
     cycle(): string {
       const next =
         layout === 'grid' ? controller.viewSelection[0] : ids[(ids.indexOf(layout) + 1) % ids.length];
-      stored.value = { ids: key, layout: next };
+      stored.value = { ids: key, loads, layout: next };
       controller.selectViews([next]);
       return viewLetter(ids.indexOf(next));
     },
     show(next: ViewLayout) {
-      stored.value = { ids: key, layout: next };
+      stored.value = { ids: key, loads, layout: next };
     },
   };
 }
