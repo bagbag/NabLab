@@ -190,16 +190,13 @@ test('scalar composition uses only direct selected child outputs and cannot rela
   }
 });
 
-test('retained Painted data does not consume any of the 32 Living leaves or its painted-data allowance', () => {
+test('retained Painted data does not consume the Living painted-data allowance', () => {
   const root = group(
     'root',
     Array.from({ length: 32 }, (_, i) => scalar(`field-${i}`)),
     { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
   );
   expect(validateFieldDocument(document(root), references).size).toBe(36);
-  expect(() =>
-    validateFieldDocument(document({ ...root, children: [...root.children, scalar('extra')] }), references),
-  ).toThrow(/32 field/);
   const values = Array<number>(1025 ** 2).fill(0);
   const large = document(group('root', [painted('living-paint', 1025, values)], root.aggregate));
   const both: FieldDocument = {

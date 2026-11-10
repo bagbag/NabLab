@@ -365,8 +365,6 @@ export function validateFieldDocument(
   }
   const index = new Map<string, FieldObjectDefinition>(),
     seen = new Set<FieldObjectDefinition>();
-  let content = 0,
-    leaves = 0;
   const paintCounts = { painted: 0, living: 0 };
   const visit = (
     node: FieldObjectDefinition,
@@ -378,8 +376,8 @@ export function validateFieldDocument(
       throw Error('Field objects require a single-parent acyclic tree');
     }
     seen.add(node);
-    if (scope === 'living' && counted && (++content > livingLimits.content || depth > livingLimits.depth)) {
-      throw Error('Living exceeds its object/depth budget');
+    if (scope === 'living' && counted && depth > livingLimits.depth) {
+      throw Error('Living exceeds its depth budget');
     }
     validateSpatialObjectBase(node);
     if (index.has(node.id)) {
@@ -394,9 +392,6 @@ export function validateFieldDocument(
       validateGroupAggregate(node);
       node.children.forEach((child) => visit(child, scope, counted ? depth + 1 : 0, true));
     } else {
-      if (scope === 'living' && ++leaves > livingLimits.fieldObjects) {
-        throw Error(`Living exceeds ${livingLimits.fieldObjects} field objects`);
-      }
       if (node.kind === 'field') {
         if (!Number.isFinite(node.gain) || !Number.isFinite(node.offset)) {
           throw Error('Scalar modifiers must be finite');
