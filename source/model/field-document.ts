@@ -5,6 +5,7 @@ import { blendProfiles, type Blend } from '../fields/shape-field';
 import type { VectorVelocityDefinition } from '../fields/vector-field';
 import { complexUnits, validateComplexProducer, type ComplexProducer } from './complex-field';
 import {
+  outputName,
   validateFieldRef,
   type AmplitudeUnit,
   type FieldRef,
@@ -184,7 +185,7 @@ function outputUnits(
     const outputs = gridSolverRows[node.grid.solver].outputs;
     const direct = outputs.find(
       ({ selection }) =>
-        selection.kind === ref.kind && selection.output === ref.output && !('projection' in ref),
+        selection.kind === ref.kind && outputName(selection) === outputName(ref) && !('projection' in ref),
     );
     if (direct) {
       return direct.units;
@@ -193,7 +194,7 @@ function outputUnits(
     if (complex && ref.output === 'amplitude') {
       return projectionUnit(ref, complex.units as AmplitudeUnit);
     }
-    throw Error(`Grid '${node.id}' has no '${ref.output}' output`);
+    throw Error(`Grid '${node.id}' has no '${outputName(ref)}' output`);
   }
   const aggregate = node.aggregate;
   if (!aggregate) {

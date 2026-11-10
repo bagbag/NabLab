@@ -10,13 +10,25 @@ export type AmbiguityRule = (typeof ambiguityRules)[number];
  */
 export const velocityReadings = ['magnitude', 'divergence', 'curl'] as const;
 export type VelocityReading = (typeof velocityReadings)[number];
+/**
+ * A grid row's own output, picked by `name` (fx-1s5qp): `output` is only the tag. The row declares each name once;
+ * every other output keeps its fixed name in `output`, so saves that predate named outputs load unchanged.
+ */
+export type NamedScalarSelection = Readonly<{ kind: 'scalar'; output: 'named'; name: string }>;
+export type NamedVectorSelection = Readonly<{ kind: 'vector'; output: 'named'; name: string }>;
 export type ScalarSelection =
   | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
+  | NamedScalarSelection
   | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: ComplexProjection }>
   | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: Readonly<{ kind: VelocityReading }> }>;
 export type VelocitySelection = Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>;
 export type AmplitudeSelection = Readonly<{ kind: 'complex'; output: 'amplitude' }>;
-export type FieldSelection = ScalarSelection | VelocitySelection | AmplitudeSelection;
+export type FieldSelection = ScalarSelection | VelocitySelection | NamedVectorSelection | AmplitudeSelection;
+
+/** The name a grid row publishes an output under: the declared name of a named output, else its fixed `output`. */
+export function outputName(selection: Readonly<{ output: string; name?: string }>): string {
+  return selection.output === 'named' ? selection.name! : selection.output;
+}
 export type FieldRef<S extends FieldSelection = FieldSelection> = S & Readonly<{ object: string }>;
 export type AmplitudeUnit = 'dimensionless' | 'a0^-3/2';
 /** `world` is a signed depth in world units, positive inside a shape (fx-wnf). */
@@ -83,6 +95,8 @@ export function fieldRefKey(ref: FieldRef): string {
     ref.output,
     'projection' in ref ? ref.projection.kind : null,
     'projection' in ref && ref.projection.kind === 'signed-amplitude' ? ref.projection.referencePhase : null,
+    // Only named outputs add an element, so the keys of every other output are unchanged.
+    ...(ref.output === 'named' ? [ref.name] : []),
   ]);
 }
 
@@ -96,6 +110,16 @@ export function validateFieldRef(value: unknown): asserts value is FieldRef {
     throw Error('Output reference requires a nonempty object id of at most 128 characters');
   }
   if (value.kind === 'complex' && value.output === 'amplitude' && value.projection === undefined) {
+    return;
+  }
+  if (
+    (value.kind === 'scalar' || value.kind === 'vector') &&
+    value.output === 'named' &&
+    typeof value.name === 'string' &&
+    value.name &&
+    value.name.length <= 64 &&
+    value.projection === undefined
+  ) {
     return;
   }
   if (

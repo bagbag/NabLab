@@ -120,6 +120,9 @@ export function sameOutput(a: FieldRef, b: FieldRef): boolean {
   if (a.object !== b.object || a.kind !== b.kind || a.output !== b.output) {
     return false;
   }
+  if (a.output === 'named' && b.output === 'named' && a.name !== b.name) {
+    return false;
+  }
   if (!('projection' in a)) {
     return !('projection' in b);
   }

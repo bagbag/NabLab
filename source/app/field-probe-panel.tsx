@@ -57,6 +57,9 @@ function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
   if (ref.output === 'density') {
     return { supported: true, label: 'density' };
   }
+  if (ref.output === 'named') {
+    return { supported: true, label: ref.name };
+  }
   if (ref.output === 'velocity') {
     return {
       supported: true,

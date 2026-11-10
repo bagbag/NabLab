@@ -52,7 +52,10 @@ function projectionFor(nativeKind: FieldGpuSampleKind, selection: FieldSelection
   const abi = FIELD_GPU_SAMPLE_ABI,
     projection = FIELD_GPU_SAMPLING_PROJECTION;
   if (nativeKind === abi.scalarKind) {
-    if (selection.kind === 'scalar' && (selection.output === 'value' || selection.output === 'density')) {
+    if (
+      selection.kind === 'scalar' &&
+      (selection.output === 'value' || selection.output === 'density' || selection.output === 'named')
+    ) {
       return projection.native;
     }
     // A Flow's divergence or curl is a scalar root of its own (a velocity-reading instruction).
@@ -64,7 +67,10 @@ function projectionFor(nativeKind: FieldGpuSampleKind, selection: FieldSelection
       return projection.native;
     }
   } else if (nativeKind === abi.vectorKind) {
-    if (selection.kind === 'vector' && selection.output === 'velocity' && selection.meaning === 'velocity') {
+    if (
+      selection.kind === 'vector' &&
+      (selection.output === 'named' || (selection.output === 'velocity' && selection.meaning === 'velocity'))
+    ) {
       return projection.native;
     }
     if (

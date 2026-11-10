@@ -146,7 +146,9 @@ function copyAggregate(aggregate: FieldAggregate | null): FieldAggregate | null 
 
 function copySelection(selection: FieldSelection): FieldSelection {
   if (selection.kind === 'vector') {
-    return { kind: 'vector', output: 'velocity', meaning: 'velocity' };
+    return selection.output === 'named'
+      ? { kind: 'vector', output: 'named', name: selection.name }
+      : { kind: 'vector', output: 'velocity', meaning: 'velocity' };
   }
   if (selection.kind === 'complex') {
     return { kind: 'complex', output: 'amplitude' };
@@ -156,6 +158,9 @@ function copySelection(selection: FieldSelection): FieldSelection {
   }
   if (selection.output === 'velocity') {
     return { kind: 'scalar', output: 'velocity', projection: { kind: selection.projection.kind } };
+  }
+  if (selection.output === 'named') {
+    return { kind: 'scalar', output: 'named', name: selection.name };
   }
   return { kind: 'scalar', output: selection.output };
 }
