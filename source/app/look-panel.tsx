@@ -1,5 +1,6 @@
 import { sourceColorMixModes } from '../colors';
 import {
+  gridUpscales,
   levelDefaults,
   levelSpacings,
   levelStyles,
@@ -53,6 +54,13 @@ export function LookPanel(props: FieldLookPanelProps) {
           (cyclicIntensity) =>
             changeLook({ cyclicIntensity: cyclicIntensity as LookSettings['cyclicIntensity'] }),
           [option('validity', 'Color only'), option('magnitude', 'Color × magnitude')],
+          scalarDisabled,
+        ),
+        select(
+          'Grid upscale',
+          look.gridUpscale ?? gridUpscales[0].id,
+          (gridUpscale) => changeLook({ gridUpscale: gridUpscale as LookSettings['gridUpscale'] }),
+          gridUpscales.map((choice) => option(choice.id, choice.name)),
           scalarDisabled,
         ),
       )}

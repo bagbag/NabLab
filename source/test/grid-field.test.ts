@@ -296,7 +296,14 @@ test('a grid compiles as a grid-sample of the output it is asked for, and only w
     [7 + count, 1],
     [7 + 2 * count, 2],
   ]);
-  expect(gridOutputBlockWords(defaultGridDefinition('wave'), count)).toBe(4 * count);
+  // The block repeats as B-spline coefficients after the nodes, which the descriptors point at.
+  expect(gridOutputBlockWords(defaultGridDefinition('wave'), count)).toBe(8 * count);
+  expect(
+    all.roots.map((root) => {
+      const descriptor = prepared.descriptors.find((item) => item.instruction === root.instruction);
+      return descriptor?.kind === 'grid-sample' && descriptor.coefficientWord;
+    }),
+  ).toEqual([7 + 4 * count, 7 + 5 * count, 7 + 6 * count]);
 });
 
 const antenna: ComplexFieldObject = {

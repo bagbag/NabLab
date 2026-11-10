@@ -194,6 +194,7 @@ fn art_marching_squares(pixel: vec2<f32>, under: vec3<f32>, filled: bool) -> vec
 
 @fragment
 fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  fp_faceted=(view.controls.z&131072u)!=0u;
   let samples=art_samples();
   // Each sample shades as a whole pixel at its own offset, so lines keep their width and only edges soften.
   var sum=vec4<f32>(0.0);

@@ -598,6 +598,9 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.modes.painted.views[0].look.fadeUnresolved = 'yes';
     },
     (c) => {
+      c.modes.painted.views[0].look.gridUpscale = 'lanczos';
+    },
+    (c) => {
       c.modes.painted.views[0].look.reliefStrength = -0.1;
     },
     (c) => {

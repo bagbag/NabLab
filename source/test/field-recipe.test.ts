@@ -84,6 +84,24 @@ test('mixed recipes preserve both experiments, complex coefficients, independent
   expect(JSON.parse(saved).scene.format).toBeUndefined();
 });
 
+test('the grid upscale Look setting round-trips a recipe, an absent one stays absent, and an unknown one is refused', () => {
+  const { document, workspace } = fixture();
+  const withUpscale = (gridUpscale: string | undefined): MainWorkspace => {
+    const wire = JSON.parse(JSON.stringify(workspace));
+    wire.modes.living.views[0].look.gridUpscale = gridUpscale;
+    return wire;
+  };
+  const look = (decoded: ReturnType<typeof decodeFieldRecipe>) =>
+    decoded.workspace.modes.living.views[0].look;
+  expect(look(decodeFieldRecipe(encodeFieldRecipe(document, withUpscale('catmull-rom')))).gridUpscale).toBe(
+    'catmull-rom',
+  );
+  expect(
+    look(decodeFieldRecipe(encodeFieldRecipe(document, withUpscale(undefined)))).gridUpscale,
+  ).toBeUndefined();
+  expect(() => encodeFieldRecipe(document, withUpscale('lanczos'))).toThrow();
+});
+
 test('custom code remains inert data and includes disabled producers in the activation manifest', () => {
   const value = fixture();
   const text = JSON.parse(encodeFieldRecipe(value.document, value.workspace));

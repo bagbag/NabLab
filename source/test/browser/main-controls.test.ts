@@ -607,11 +607,11 @@ test('each control has one owner: Threshold only in the dock, layers only in Lay
       name,
     ).toBe(true);
     expect(
-      labels('Look settings').some((text) => text.startsWith(name)),
+      labels('Look settings').some((text) => text.startsWith(name) && !text.startsWith('Grid upscale')),
       name,
     ).toBe(false);
   }
-  for (const name of ['Shading', 'Scalar palette', 'Color range', 'Contour levels']) {
+  for (const name of ['Shading', 'Scalar palette', 'Color range', 'Contour levels', 'Grid upscale']) {
     expect(
       labels('Look settings').some((text) => text.startsWith(name)),
       name,
