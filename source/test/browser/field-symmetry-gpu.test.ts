@@ -380,6 +380,78 @@ for (const twins of ['same', 'alternating'] as const) {
   });
 }
 
+const flowPart = (): [FieldProgramInstruction, FieldNumericDescriptor] => [
+  { id: 'flow', kind: 'vector', kernel: 'vortex', output: velocity },
+  { instruction: 0, id: 'flow', kind: 'vector', frame: at(0.3, 0.6, 0.5), strength: 1.3, scale: 1, seed: 3 },
+];
+const waveParts = (): [FieldProgramInstruction, FieldNumericDescriptor] => [
+  { id: 'wave', kind: 'complex', family: 'complex-wave', geometry: 'plane', output: complex },
+  {
+    instruction: 0,
+    id: 'wave',
+    kind: 'complex-wave',
+    frame: { ...at(0.3, 0.55, 0.6), rotation: 0.7 },
+    coefficient: [0.2, 0.1],
+    wavenumber: 3,
+    angularFrequency: 1,
+    sceneTime: 0.4,
+  },
+];
+/** A one-operand group over leaf 0 reading it through `selection`. */
+const projectedGroup = (
+  leaf: [FieldProgramInstruction, FieldNumericDescriptor],
+  selection: FieldSelectionShape,
+  kind: 'scalar-reducer' | 'incoherent-density-reducer' = 'scalar-reducer',
+) => {
+  const [instruction, descriptor] = kind === 'scalar-reducer' ? reducer('sum', 1) : [undefined, undefined];
+  const operand = { instruction: 0, selection, selectedOutput: scalar };
+  return assemble([
+    leaf,
+    kind === 'scalar-reducer'
+      ? [{ ...instruction!, operands: [operand] } as FieldProgramInstruction, descriptor!]
+      : [
+          { id: 'group', kind, output: scalar, operands: [{ ...operand, selectedOutput: complex }] },
+          { instruction: -1, id: 'group', kind, frame: identityCompositionFrame },
+        ],
+  ]);
+};
+
+for (const twins of ['same', 'alternating'] as const) {
+  const symmetry: FieldSymmetry = { mirrors: 4, twins };
+  const density = (v: Sample[]) => v.map((sample) => ({ ...sample, x: sample.x ** 2 + sample.y ** 2, y: 0 }));
+
+  test(`${twins}: a Flow read as speed in a group is the speed of the summed twin field`, async () => {
+    const lone = assemble([flowPart()]);
+    const group = projectedGroup(flowPart(), { kind: 'scalar', output: 'velocity', projection: 'magnitude' });
+    const plain = (await run(program(lone.instructions, lone.descriptors, 0))).computed;
+    const result = await run(program(group.instructions, group.descriptors, 1, symmetry));
+    const summed = expected(plain, symmetry, total, true);
+    const speeds = summed.map((sample) => ({ ...sample, x: Math.hypot(sample.x, sample.y), y: 0 }));
+    expect(speeds.some((sample) => sample.x > 0.05)).toBe(true);
+    close(result.computed, speeds);
+    // Number first would add the twins' speeds instead; the two differ wherever the twins point apart.
+    const numberFirst = expected(
+      plain.map((sample) => ({ ...sample, x: Math.hypot(sample.x, sample.y), y: 0 })),
+      { ...symmetry, twins: 'same' },
+      total,
+    );
+    expect(numberFirst.some((sample, i) => Math.abs(sample.x - speeds[i].x) > 0.05)).toBe(true);
+  });
+
+  test(`${twins}: a complex wave read as density in a group is |sum of its twins|^2`, async () => {
+    const lone = assemble([waveParts()]);
+    const plain = (await run(program(lone.instructions, lone.descriptors, 0))).computed;
+    const reference = density(expected(plain, symmetry, total));
+    expect(reference.some((sample) => sample.x > 0.001)).toBe(true);
+    for (const group of [
+      projectedGroup(waveParts(), { kind: 'scalar', output: 'amplitude', projection: 'density' }),
+      projectedGroup(waveParts(), { kind: 'complex', output: 'amplitude' }, 'incoherent-density-reducer'),
+    ]) {
+      close((await run(program(group.instructions, group.descriptors, 1, symmetry))).computed, reference);
+    }
+  });
+}
+
 test('shape twins unite as distances, with sign +1 until the sign on distances is ruled', async () => {
   const symmetry: FieldSymmetry = { mirrors: 4, twins: 'alternating' };
   const lone = assemble([

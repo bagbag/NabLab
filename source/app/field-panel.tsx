@@ -136,10 +136,8 @@ export function FieldPanel(props: FieldLookPanelProps) {
         ),
         mode === 'living' && symmetry && (
           <small>
-            Mirrors not drawn yet: grids, their medium inputs and emitters driving them, and operands read
-            through density, phase, signed amplitude or speed or under an incoherent-density group. A source
-            read on its own (the root, or one source in Preview output) is mirrored. Under Alternating, shape
-            distances keep their sign.
+            Mirrors not drawn yet: grids, their medium inputs and emitters driving them. Under Alternating,
+            shape distances keep their sign.
           </small>
         ),
         w.analysisPresetOverride && (

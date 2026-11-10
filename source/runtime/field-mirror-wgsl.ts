@@ -38,20 +38,29 @@ export const isMirrorLeaf = (instruction: FieldProgramInstruction): instruction 
   instruction.kind === 'vector' ||
   instruction.kind === 'complex';
 
+/** A scalar selection that projects the leaf (density, phase, signed amplitude, speed) before the group reads it. */
+const isProjected = (operand: OrderedOperand): boolean =>
+  operand.selection.kind === 'scalar' &&
+  (operand.selection.output === 'amplitude' || operand.selection.output === 'velocity');
+
 /**
- * A reducer operand that takes twins: a leaf read unprojected by a scalar or coherent-amplitude group. Projected
- * operands and incoherent-density parents read the leaf alone until fx-kd6bb decides how twins join them.
+ * Twins add in the leaf's own kind, before any projection, when the operand is projected or its parent sums
+ * densities (fx-khn19); other operands fold by the parent's method.
  */
+export const addsInKind = (parent: FieldProgramInstruction, operand: OrderedOperand): boolean =>
+  parent.kind === 'incoherent-density-reducer' || isProjected(operand);
+
+/** A reducer operand that takes twins: a leaf read by a scalar, coherent-amplitude or incoherent-density group. */
 function takesTwins(
   parent: FieldProgramInstruction,
   operand: OrderedOperand,
   instructions: readonly FieldProgramInstruction[],
 ): boolean {
-  const selection = operand.selection;
   return (
-    (parent.kind === 'scalar-reducer' || parent.kind === 'coherent-amplitude-reducer') &&
-    isMirrorLeaf(instructions[operand.instruction]) &&
-    !(selection.kind === 'scalar' && (selection.output === 'amplitude' || selection.output === 'velocity'))
+    (parent.kind === 'scalar-reducer' ||
+      parent.kind === 'coherent-amplitude-reducer' ||
+      parent.kind === 'incoherent-density-reducer') &&
+    isMirrorLeaf(instructions[operand.instruction])
   );
 }
 
@@ -77,9 +86,10 @@ export function mirrorUse(
   return { twinned, alone };
 }
 
-/** The parent's own method folds a twin into the operand's partial; sums add, so a summed leaf is its own partial. */
-export function addsTwins(parent: FieldProgramInstruction): boolean {
+/** Whether the parent's method folds twins by adding; then a leaf read on its own (already summed) is the partial. */
+export function addsTwins(parent: FieldProgramInstruction, operand: OrderedOperand): boolean {
   return (
+    addsInKind(parent, operand) ||
     parent.kind === 'coherent-amplitude-reducer' ||
     (parent.kind === 'scalar-reducer' &&
       (parent.method === 'sum' ||
