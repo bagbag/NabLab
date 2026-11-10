@@ -1,5 +1,5 @@
 // The wave-grid scenes in a real session: the double slit's wall blocks and its two slits interfere, and the glass
-// lens focuses, which shows the lens group's gain reaches the unscaled index role (fx-rm0ag R2).
+// lens and the lensing scenes focus, which shows the lens group's gain reaches the unscaled index role (fx-rm0ag R2).
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
@@ -11,9 +11,9 @@ afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 /**
  * Opens `id` showing its grid's mean-square strength, with a short averaging time so the strength settles soon after
- * the front, and runs `seconds` of scene time.
+ * the front, and runs `seconds` of scene time. `massY` moves a lensing scene's mass there.
  */
-async function settled(id: Parameters<typeof createFieldScene>[0], seconds: number) {
+async function settled(id: Parameters<typeof createFieldScene>[0], seconds: number, massY?: number) {
   const scene = createFieldScene(id),
     gridId = `${id}-grid`;
   const document = {
@@ -33,7 +33,16 @@ async function settled(id: Parameters<typeof createFieldScene>[0], seconds: numb
                         params: { ...(node as GridFieldObject).grid.params, averaging: 0.5 },
                       },
                     }
-                  : node,
+                  : node.kind === 'group' && massY !== undefined
+                    ? {
+                        ...node,
+                        children: node.children.map((member) =>
+                          member.id === 'lens-mass'
+                            ? { ...member, frame: { ...member.frame, y: massY } }
+                            : member,
+                        ),
+                      }
+                    : node,
               ),
             }
           : branch,
@@ -121,12 +130,30 @@ test('the glass lens focuses the plane front well beyond its strength in open sp
   expect(peak).toBeGreaterThan(2.5 * open.components[0]);
 });
 
-test('the lensing mass well bends the plane front into a focus on the axis behind it', async () => {
+test('the lensing mass well bends the plane front into a focal line on the axis well inside the picture', async () => {
   const strength = await settled('grid-lensing', 6);
-  const axis = await strength(Array.from({ length: 21 }, (_, k) => [0.55 + 0.02 * k, 0.5] as const)),
+  const xs = Array.from({ length: 13 }, (_, k) => 0.4 + 0.05 * k),
+    axis = (await strength(xs.map((x) => [x, 0.5] as const))).map((sample) => sample.components[0]),
     [open] = await strength([[0.2, 0.5]]);
-  // Negative group gain reaches Index (n = 1 + value); the peak is about 5 times the open front's strength.
-  expect(Math.max(...axis.map((sample) => sample.components[0]))).toBeGreaterThan(2 * open.components[0]);
+  const peak = Math.max(...axis);
+  // Negative group gain reaches Index (n = 1 + value). Measured: the focal line runs x 0.5 to 0.7 at about 13 times
+  // the open front's mean-square strength, and the shadow behind it is dark.
+  expect(peak).toBeGreaterThan(8 * open.components[0]);
+  expect(xs[axis.indexOf(peak)]).toBeGreaterThan(0.45);
+  expect(xs[axis.indexOf(peak)]).toBeLessThan(0.75);
+  expect(axis[axis.length - 1]).toBeLessThan(0.5 * peak);
+});
+
+/** The point-source scene's strength at the probe behind the mass, with the mass at height `massY`. */
+const pointProbe = async (massY: number) =>
+  (await (await settled('grid-lensing-point', 6, massY))([[0.85, 0.5]]))[0];
+
+test('the lensing point source: the probe behind the mass brightens as the mass crosses the line to the source', async () => {
+  // The focus follows the mass, so the probe sees it only when the mass is on the line. Sweeps at mass x 0.45 and 0.35
+  // (the scene's is 0.4): 0.060 on the line, 0.018 to 0.023 at 0.05 off, 0.012 to 0.015 at 0.1 off.
+  const [far, near, on] = [await pointProbe(0.6), await pointProbe(0.55), await pointProbe(0.5)];
+  expect(on.components[0]).toBeGreaterThan(2.5 * near.components[0]);
+  expect(near.components[0]).toBeGreaterThan(far.components[0]);
 });
 
 /** Pearson correlation of two equally long series. */
