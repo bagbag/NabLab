@@ -1414,13 +1414,14 @@ export function advanceSourceActors<T extends MotionActor>(
         for (let j = i + 1; j < states.length; j++) {
           const dx = states[j].x - states[i].x,
             dy = states[j].y - states[i].y;
-          const distance = Math.hypot(dx, dy);
+          const squared = dx * dx + dy * dy,
+            distance = Math.sqrt(squared);
           const spacing =
             Math.max(0.04, Math.min(0.35, 0.8 * (sources[i].radius + sources[j].radius))) * settings.spacing;
           // A zero at the desired spacing joins long-range cohesion to soft core repulsion.
           const force =
             settings.cohesion *
-            (0.4 * distance - 0.4 * spacing * Math.E * Math.exp(-((distance / spacing) ** 2)));
+            (0.4 * distance - 0.4 * spacing * Math.E * Math.exp(-squared / (spacing * spacing)));
           // Opposed pair forces conserve the center and separate even exactly coincident sources.
           const angle = (i + 1) * 2.399963229728653 + (j + 1) * 1.618033988749895;
           const ux = distance > 0 ? dx / distance : Math.cos(angle),

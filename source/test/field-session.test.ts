@@ -1,13 +1,14 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
+import { pairSlicesPerSecond } from '../field';
 import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import { DEFAULT_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { defaultViewBinding, withViewLookChanges, withViewSamples } from '../model/field-workspace';
 import { FieldSession } from '../runtime/field-session';
-import { advanceSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
+import { advanceSpatialState, drawnPoses, type SpatialRuntimeState } from '../runtime/spatial-state';
 import { customSupervisors, presentationCanvas } from './fixtures/session-host';
 
 const render = vi.hoisted(() => ({
@@ -308,7 +309,13 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
   ]);
   expect(moved.generation.update).toBe(90);
   expect(moved.time).toBe(evolved.time);
-  expect(moved.poses[targetId].frame.x).toBe(evolved.poses[targetId].frame.x + (endpoint - authored.frame.x));
+  // The edit applies to the stepped pose; the commit before it drew one slice behind, so it snaps forward by at most
+  // a slice of motion.
+  expect(
+    Math.abs(
+      moved.poses[targetId].frame.x - (evolved.poses[targetId].frame.x + (endpoint - authored.frame.x)),
+    ),
+  ).toBeLessThanOrEqual(Math.abs(evolved.poses[targetId].velocity.x) / pairSlicesPerSecond + 1e-12);
   expect(moved.poses[targetId].velocity).toEqual(evolved.poses[targetId].velocity);
 
   const replayed = await session.edit(
@@ -359,7 +366,19 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
   expect(advanced.generation.document).toBe(replayed.generation.document);
   expect(advanced.generation.update).toBe(91);
   expect(advanced.time).toBeCloseTo(91 / 60, 9);
-  expect(advanced.poses).toEqual(expectedNext.poses);
+  // The commit draws one slice behind the stepped poses it replays from: frames agree to a slice of motion.
+  const expectedDrawn = drawnPoses(expectedNext);
+  expect(Object.keys(advanced.poses)).toEqual(Object.keys(expectedDrawn));
+  for (const [id, pose] of Object.entries(expectedDrawn)) {
+    const slice = 1 / pairSlicesPerSecond;
+    expect(Math.abs(advanced.poses[id].frame.x - pose.frame.x), id).toBeLessThanOrEqual(
+      Math.abs(pose.velocity.x) * slice + 1e-12,
+    );
+    expect(Math.abs(advanced.poses[id].frame.y - pose.frame.y), id).toBeLessThanOrEqual(
+      Math.abs(pose.velocity.y) * slice + 1e-12,
+    );
+    expect(advanced.poses[id].velocity, id).toEqual(pose.velocity);
+  }
 });
 
 test('a display media-query change draws a paused scene once, and dispose removes the listeners', async () => {

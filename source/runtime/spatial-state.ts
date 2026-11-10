@@ -20,6 +20,8 @@ import {
   isPairLaw,
   pairSlicesPerSecond,
   type MotionActor,
+  type MotionMode,
+  type MotionSettings,
   type OrbitPath,
   type PairBody,
   type WanderRegion,
@@ -58,6 +60,11 @@ export type SpatialRuntimeState = Readonly<{
   update: number;
   time: number;
   poses: Readonly<Record<string, ObjectPose>>;
+  /** The last two slices the poses stepped through, for `drawnPoses`: `after` is `poses` as the step left them. */
+  lastSlice?: Readonly<{
+    before: Readonly<Record<string, ObjectPose>>;
+    after: Readonly<Record<string, ObjectPose>>;
+  }>;
 }>;
 
 export type SpatialDefinitionChange = Readonly<{
@@ -414,11 +421,47 @@ export function enabledSourcePositions(
   state: SpatialRuntimeState,
   rootId: string,
 ): [number, number][] {
-  const frames = spatialWorldFrames(root, state);
+  const frames = spatialWorldFrames(root, drawnSpatialState(state));
   return enabledSourceLeaves(root, rootId, state).map((node) => {
     const frame = frames.get(node.id)!;
     return [frame.x, frame.y];
   });
+}
+
+/** Poses the picture shows: each object blended between the last two slices by the leftover fraction of the slice the
+ * scene time is in, one pose for every layer, marker, handle and orbit path. An object a drag, edit or merge replaced
+ * or removed, or one not in both slices, shows as it stands. Pause keeps the time, so it keeps the picture. */
+export function drawnPoses(state: SpatialRuntimeState): SpatialRuntimeState['poses'] {
+  const last = state.lastSlice;
+  if (!last) {
+    return state.poses;
+  }
+  const scaled = state.time * pairSlicesPerSecond,
+    fraction = Math.max(0, Math.min(1, scaled - pairSliceAt(state.time)));
+  let drawn: Record<string, ObjectPose> | undefined;
+  for (const [id, pose] of Object.entries(state.poses)) {
+    const earlier = last.before[id];
+    if (!earlier || pose !== last.after[id] || pose.removed) {
+      continue;
+    }
+    const to = pose.frame,
+      from = earlier.frame;
+    (drawn ??= { ...state.poses })[id] = {
+      ...pose,
+      frame: {
+        x: from.x + (to.x - from.x) * fraction,
+        y: from.y + (to.y - from.y) * fraction,
+        size: from.size + (to.size - from.size) * fraction,
+        rotation: from.rotation + (to.rotation - from.rotation) * fraction,
+      },
+    };
+  }
+  return drawn ?? state.poses;
+}
+
+/** `state` with `drawnPoses`: what the picture's frames and positions read. */
+export function drawnSpatialState(state: SpatialRuntimeState): SpatialRuntimeState {
+  return state.lastSlice ? { update: state.update, time: state.time, poses: drawnPoses(state) } : state;
 }
 
 /** Gravity and Coulomb slices since the scene started. The nudge keeps a boundary that sums of frame times reach
@@ -480,11 +523,50 @@ export function advanceSpatialState(
     state = { ...state, poses: launched };
   }
   const held = new Set(input.held);
+  // Whole slices of the scene clock inside this step: consecutive steps share their boundary time, so frame
+  // splits never change a trajectory. The leftover fraction of a slice only advances `time`.
+  const first = pairSliceAt(state.time),
+    slices = pairSliceAt(state.time + seconds) - first;
+  let before = state.poses,
+    poses = state.poses;
+  for (let slice = 0; slice < slices; slice++) {
+    before = poses;
+    poses = advanceSlice(
+      root,
+      { ...state, poses },
+      (first + slice) / pairSlicesPerSecond,
+      cursor,
+      activeRootId,
+      held,
+    );
+  }
+  const next = { update: state.update + 1, time: state.time + seconds, poses };
+  if (slices === 0) {
+    return state.lastSlice ? { ...next, lastSlice: state.lastSlice } : next;
+  }
+  // A merge moves the survivor and removes the absorbed object within a slice: they snap instead of gliding.
+  const stepped = { ...before };
+  for (const [id, pose] of Object.entries(poses)) {
+    if (pose.removed !== before[id]?.removed || pose.absorbedStrength !== before[id]?.absorbedStrength) {
+      delete stepped[id];
+    }
+  }
+  return { ...next, lastSlice: { before: stepped, after: poses } };
+}
+
+/** One slice of motion from `state`'s poses (the slice starts at scene time `time`), every group stepped together
+ * so the force loops read slice-start states. */
+function advanceSlice(
+  root: MotionGroup,
+  state: SpatialRuntimeState,
+  time: number,
+  cursor: WorldCursor | undefined,
+  activeRootId: string,
+  held: ReadonlySet<string>,
+): Record<string, ObjectPose> {
+  const seconds = 1 / pairSlicesPerSecond;
   let worldFrames = cursor === undefined ? undefined : spatialWorldFrames(root, state);
   const poses: Record<string, ObjectPose> = { ...state.poses };
-  // Whole slices of the scene clock inside this step: consecutive steps share their boundary time, so frame
-  // splits never change a trajectory.
-  const slices = pairSliceAt(state.time + seconds) - pairSliceAt(state.time);
   const advancePairs = (
     group: MotionGroup,
     siblings: readonly MotionNode[],
@@ -538,7 +620,7 @@ export function advanceSpatialState(
     // Sibling poses are in the group's units; G scales by the cube of its world size so the pull matches the
     // drawn well in world units.
     const size = worldFrames.get(group.id)!.size;
-    advancePairBodies(bodies, slices, 1 / pairSlicesPerSecond, gravityConstant / size ** 3, confine);
+    advancePairBodies(bodies, 1, seconds, gravityConstant / size ** 3, confine);
     bodies.forEach((body, index) => {
       const node = siblings[index],
         pose = state.poses[node.id];
@@ -597,53 +679,82 @@ export function advanceSpatialState(
     const members = resolveCompositionMotion(group.memberMotion, inherited),
       siblings = group.children.filter((node) => node.enabled && !state.poses[node.id].removed),
       motions = siblings.map((node) => resolveCompositionMotion(node.motion, members));
-    if (active && slices > 0 && motions.some((motion) => isPairLaw(motion.mode))) {
+    if (active && motions.some((motion) => isPairLaw(motion.mode))) {
       advancePairs(group, siblings, motions);
     }
     const localCursor =
       cursor === undefined
         ? undefined
         : compositionTransformPoint(inverseCompositionFrame(worldFrames!.get(group.id)!), cursor.x, cursor.y);
+    // Nodes sharing a motion, its settings, epoch and domain step as one batch: one actor list and one force loop
+    // per batch instead of per node.
+    const batches: {
+      mode: MotionMode;
+      settings: MotionSettings;
+      epoch: number;
+      domain: CompositionFrame;
+      indices: number[];
+    }[] = [];
     for (const [nodeIndex, node] of siblings.entries()) {
-      const motion = motions[nodeIndex],
-        pose = state.poses[node.id];
+      const motion = motions[nodeIndex];
       if (active && motion.mode !== 'still' && !isPairLaw(motion.mode) && !held.has(node.id)) {
-        const domain = node.domain ?? identityCompositionFrame;
-        const actors = siblings.map((sibling) => actor(sibling, domain)),
-          index = siblings.indexOf(node);
-        const target =
-          localCursor === undefined
-            ? undefined
-            : compositionTransformPoint(inverseCompositionFrame(domain), localCursor.x, localCursor.y);
-        if (target) {
-          target.x = Math.max(0, Math.min(1, target.x));
-          target.y = Math.max(0, Math.min(1, target.y));
+        const domain = node.domain ?? identityCompositionFrame,
+          epoch = state.poses[node.id].motionEpochTime ?? 0;
+        const batch = batches.find(
+          (candidate) =>
+            candidate.mode === motion.mode &&
+            candidate.settings === motion.settings &&
+            candidate.epoch === epoch &&
+            candidate.domain === domain,
+        );
+        if (batch) {
+          batch.indices.push(nodeIndex);
+        } else {
+          batches.push({ mode: motion.mode, settings: motion.settings, epoch, domain, indices: [nodeIndex] });
         }
-        const next = advanceSourceTargets(
-          actors,
-          [index],
-          seconds,
-          motion.mode,
-          target,
-          state.time - (pose.motionEpochTime ?? 0),
-          motion.settings,
-        )[index];
-        const point = compositionTransformPoint(domain, next.x, next.y),
-          velocity = compositionTransformVector(domain, next.vx, next.vy);
-        poses[node.id] = {
+      }
+    }
+    for (const batch of batches) {
+      const actors = siblings.map((sibling) => actor(sibling, batch.domain));
+      const target =
+        localCursor === undefined
+          ? undefined
+          : compositionTransformPoint(inverseCompositionFrame(batch.domain), localCursor.x, localCursor.y);
+      if (target) {
+        target.x = Math.max(0, Math.min(1, target.x));
+        target.y = Math.max(0, Math.min(1, target.y));
+      }
+      const next = advanceSourceTargets(
+        actors,
+        batch.indices,
+        seconds,
+        batch.mode,
+        target,
+        // An object added or restarted mid-slice has an epoch after the slice start: its clock starts at zero.
+        Math.max(0, time - batch.epoch),
+        batch.settings,
+      );
+      for (const index of batch.indices) {
+        const pose = state.poses[siblings[index].id],
+          result = next[index];
+        const point = compositionTransformPoint(batch.domain, result.x, result.y),
+          velocity = compositionTransformVector(batch.domain, result.vx, result.vy);
+        poses[siblings[index].id] = {
           frame: { ...pose.frame, ...point },
           velocity,
-          ...(next.orbit ? { orbit: transformCompositionOrbit(next.orbit, domain) } : {}),
-          ...(next.wander ? { wander: transformCompositionWander(next.wander, domain) } : {}),
+          ...(result.orbit ? { orbit: transformCompositionOrbit(result.orbit, batch.domain) } : {}),
+          ...(result.wander ? { wander: transformCompositionWander(result.wander, batch.domain) } : {}),
           ...(pose.motionEpochTime === undefined ? {} : { motionEpochTime: pose.motionEpochTime }),
           ...(pose.absorbedStrength === undefined ? {} : { absorbedStrength: pose.absorbedStrength }),
         };
       }
+    }
+    for (const node of siblings) {
       if (isGroup(node)) {
         visit(node, members, active || node.id === activeRootId);
       }
     }
   };
   visit(root, { mode: 'still', settings: defaultMotionSettings }, activeRootId === root.id);
-  return { update: state.update + 1, time: state.time + seconds, poses };
+  return poses;
 }

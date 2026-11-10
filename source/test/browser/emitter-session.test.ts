@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
-import { defaultMotionSettings } from '../../field';
+import { defaultMotionSettings, pairSlicesPerSecond } from '../../field';
 import type { Complex, EmitterProducer } from '../../model/complex-field';
 import { emitterDopplerField, emitterField, emitterTiming } from '../../model/emitter';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
@@ -243,8 +243,11 @@ test('Restart time starts the path over, and dragging a moving emitter carries i
     },
   ]);
   const before = run.pose();
-  expect(run.record(moved).x).toBeCloseTo(before.x + 0.1, 9);
-  run.shift(0.1, 0);
+  // The edit moves the stepped pose; the commit before it drew a slice behind (0.1 a second), so the drag
+  // carries the emitter by the step plus at most that slice.
+  const after = run.record(moved);
+  expect(Math.abs(after.x - before.x - 0.1)).toBeLessThanOrEqual(0.1 / pairSlicesPerSecond + 1e-9);
+  run.shift(after.x - before.x, after.y - before.y);
   await run.expectDoppler('right after the drag');
   await run.play(30);
   await run.expectDoppler('after the drag');
