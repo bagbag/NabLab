@@ -641,10 +641,14 @@ value. There is no registry, plugin or general framework.
     left column holds the equilibrium of the inflow velocity at the density of the node inside it, its speed
     easing in from rest at Restart (0.4% of the way a step, so the wind does not start as a shock); the right
     column copies the node inside it, behind a 32-column sponge that relaxes the populations towards density 1
-    (pressure waves from the impulsive start and the wake otherwise ring in the tunnel and blew up the runs,
-    an addition to the ruling's plain "zero-gradient" outflow); above and below are free-slip (specular)
-    walls. Periodic top and bottom is not built: `wrap` is both axes in the shared grid code; a separate
-    follow-up with per-axis wrap there (fx-cykm2, user, r44).
+    and, ramping with depth, towards the inflow velocity (pressure waves from the impulsive start and the wake
+    otherwise ring in the tunnel and blew up the runs, an addition to the ruling's plain "zero-gradient"
+    outflow). Relaxing the density alone left the velocity half of a pressure wave to reflect: the scenes'
+    velocity then held a standing wave at the quarter-wave period 4·L·√3/steps (0.887 s at 384 nodes and 3000
+    steps a second), in phase along the wake, instead of travelling structures (fx-825c1: the u spectrum at
+    that period fell from 71-112 to 1-7, the test below). Pinning the outlet density to 1 changed nothing;
+    above and below are free-slip (specular) walls. Periodic top and bottom is not built: `wrap` is both axes
+    in the shared grid code; a separate follow-up with per-axis wrap there (fx-cykm2, user, r44).
   - Units: a lattice step is 1/Steps scene seconds and a node 1/size world units, so velocity is lattice speed
     · steps / size and viscosity ν_lattice · steps / size². Params: Steps per second (default 2000), Inflow
     speed (its lattice speed is capped at 0.1), Viscosity (floored at lattice 1e-4), Smagorinsky constant
@@ -663,7 +667,10 @@ value. There is no registry, plugin or general framework.
     cylinder at Re 1000 that stays bounded, a population returning from a wall node and from the slip edge
     (single-node slices at relaxation time 1), a Re 10000 one that stays bounded with the eddy viscosity and
     runs away without it, and the scenes' upstream speed. A cylinder of 30 nodes in a channel 200 high; at 20
-    nodes it sheds at St 0.13 and Re 1000 is unstable.
+    nodes it sheds at St 0.13 and Re 1000 is unstable. `grid-lbm-ring.test.ts` steps the three scenes through
+    the session and reads the velocity at two wake stations each 0.01 s: no peak at the quarter-wave period,
+    and the wing's v phase-lagged between the stations. The Kármán scene's street is too weak to read there in
+    10 s.
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

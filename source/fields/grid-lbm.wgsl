@@ -155,13 +155,14 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
   }
   let q = sqrt(flux.x * flux.x + flux.y * flux.y + 2.0 * flux.z * flux.z);
   let tau = 0.5 * (lbm.a.x + sqrt(lbm.a.x * lbm.a.x + lbm.a.y * q / rho));
-  // The sponge: the last columns relax the populations towards the equilibrium at density 1, which absorbs the pressure
-  // waves and the wake that would otherwise ring in the tunnel and grow with the shedding.
+  // The sponge: the last columns relax the populations towards the equilibrium at density 1 and, deeper in, the inflow
+  // velocity. Relaxing the density alone leaves the velocity half of a pressure wave, which reflects and rings the tunnel
+  // at its quarter-wave period (4 L / c_s, 0.89 s at 384 nodes and 3000 steps a second) instead of letting the wake travel.
   let depth = clamp((f32(p.x) - f32(n.x - 1 - LBM_SPONGE)) / f32(LBM_SPONGE), 0.0, 1.0);
   let absorb = 0.3 * depth * depth;
   for (var i = 0u; i < LBM_Q; i++) {
     let collided = f[i] - neq[i] / tau;
-    f[i] = mix(collided, lbm_equilibrium(i, 0.0, u), absorb);
+    f[i] = mix(collided, lbm_equilibrium(i, 0.0, mix(u, vec2f(lbm.a.z, 0.0), depth)), absorb);
   }
   lbm_store(index, f);
   // Past the speed of sound the scheme has already failed, long before the populations overflow.
