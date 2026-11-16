@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { DisplayStorage } from '../display';
-import { createLook, lookPresets, particlesApply, type FieldView } from '../looks';
+import { createLook, lookPresets, particlesApply, shadingTypeReason, type FieldView } from '../looks';
 import { outputSliceCaption } from '../model/complex-field';
 import type { FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
@@ -153,18 +153,19 @@ function MainExplorer({
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
   const catalogScene = useMemo(() => sceneLookReference(presetId, presetSeed), [presetId, presetSeed]);
+  const shadingAvailability = (shading: FieldView, output: FieldRef) =>
+    shadingTypeReason(shading, output) ??
+    (shading === 'mix'
+      ? appearanceAvailability(commit?.outputs ?? [], output, 'sourceColors')
+      : shading === 'phase'
+        ? appearanceAvailability(commit?.outputs ?? [], output, 'wavePhase')
+        : null);
   const lookAvailability = (id: string) => {
     // 'custom' and ids of presets since removed (old saves) name no preset: a Custom look with its own settings.
     if (!lookPresets.some((item) => item.id === id)) {
       return null;
     }
-    const look = createLook(id, catalogScene);
-    if (look.shading === 'mix') {
-      return appearanceAvailability(commit?.outputs ?? [], shown.binding.output, 'sourceColors');
-    }
-    return look.shading === 'phase'
-      ? appearanceAvailability(commit?.outputs ?? [], shown.binding.output, 'wavePhase')
-      : null;
+    return shadingAvailability(createLook(id, catalogScene).shading, shown.binding.output);
   };
   for (const id of viewCanvases.current.keys()) {
     if (!views.some((view) => view.id === id)) {
@@ -440,12 +441,7 @@ function MainExplorer({
     onIntent: handleIntent,
     drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
-    shadingAvailability: (shading: FieldView, output: FieldRef) =>
-      shading === 'mix'
-        ? appearanceAvailability(commit?.outputs ?? [], output, 'sourceColors')
-        : shading === 'phase'
-          ? appearanceAvailability(commit?.outputs ?? [], output, 'wavePhase')
-          : null,
+    shadingAvailability,
     rangeAvailability: (range: ScalarPolicy['rangeMode']) =>
       ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null,
     aggregate:

@@ -733,7 +733,13 @@ lattice's spacing in world units (a parameter word, so zoom changes no shader), 
 one view agree. Under mirror lines the Flow is the twin sum, so the reading is of the symmetrised flow. Curl
 is positive counterclockwise as drawn (the screen is y down): ∂vx/∂y − ∂vy/∂x in world coordinates; a solid
 rotation Ω reads 2Ω. Arriving at either reading moves a view on a one-sided palette to Berlin (`withOutput`);
-a group takes a Flow's speed only. A grid's velocity output has no such reading yet.
+a group takes a Flow's speed only. A grid row's vector `velocity` output (not Poisson's named vectors) offers
+the same speed, divergence and curl (fx-nclrf; output picks `<grid> · Velocity · speed`, `· divergence`,
+`· curl`): the `velocity-reading` instruction differences the grid-sample instruction at ±h, reading the grid
+with the centre's mask margin, and the reading carries the largest margin of its four reads (`fp_masked`), so
+a wall or dry pixel is no value, as the solver's own outputs are there; neighbours across a wall edge see the
+solver's solid velocity. The LBM row lists Vorticity beside `· curl`; both are positive counterclockwise as
+drawn and agree to reconstruction.
 
 ## Main-page integration contract
 
@@ -885,41 +891,44 @@ planning, a limit, scalar bounds with no 32-bit value, a custom failure) leaves 
 no history. Past that point nothing is staged and a failure has nothing to restore; Undo or Reset is the
 recovery. A view that cannot draw reports as a draw error on the published scene, and its setting stays. A
 Flow velocity output forces direction shading and ignores contour, point classes, levels and gradient arrows;
-a phase-density output ignores gradient arrows, so neither draws an error for those flags. Bound pending jobs,
-buffers, shaders, trails, probes and instrumentation. Pose, gain and ordinary parameter changes update numeric
-inputs without recompiling shaders. Adding or removing a source, enabling or disabling one, or changing a
-formula kind changes the generated program, so it compiles anew. A merge does not (fx-nyt9u): the source it
-removes keeps its place at zero strength (`spatialStrength`) under a combine where zero is the identity
-(`mergeDropped` in `field-plan.ts`: Sum, Saturate, Subtract, RSS, Strongest); under Mean, Product, Min, Max
-and the shape methods a zero operand would change the answer, so it drops out and the program compiles anew. A
-live edit never freezes the picture (fx-9zwh8): shaders are compiled ahead and the scene changes in one
-commit. The pump sends a forward edit with `editAhead`; when the new program's pipelines are not in the caches
-(`pipeline-cache.ts`: the evaluator's compute pipeline by code, each view's display pipeline by code), the
-session starts them and answers `compiling` before it touches the scene. The edit stays at the head of the
-queue, the stages that must follow it in order wait, and advance and draw go on with the drawn scene, so
-lattice, outputs, Auto, ribbons and grids (with their old bound entries) keep running on the old program. When
-the pipelines resolve, the next pass commits the edit, newer compatible edits joining it, so only the newest
-program swaps in; the swap is the commit, atomic per scene. Recorded edits (property edits that each own an
-Undo step) stay sequential and never supersede one another: two quick adds each compile and appear in turn. A
-compile the driver refuses rejects the queued edit like any refusal, with the scene untouched. A merge under a
-combine that drops the absorbed source changes the program inside `advance`, which cannot wait: until the new
-program's pipelines are ready the scene packs the field with the merges of the last committed state
-(`programState`: removed set and absorbed strengths), so the picture is the pre-merge field while positions
-and time go on; a refused program is reported by the next advance as a rejection, which pauses playback, so
-nothing retries every frame. Every path that builds pipelines commits the same way (fx-k32ol): Undo and Redo,
-a scene load, and a workspace change that gives a view a new Look (a display variant, ribbons, Marching
-squares). The set compiled together is the field's compute, each visible view's display with its ribbon and
-particle step, the recording point probe's read and the medium pass of the grids that keep their adapter; a
-failure in any discards the set and keeps the drawn scene. Undo and Redo steps commit one after another, each
-its own step and each when its pipelines are ready (fx-pewd3; a request that waits stays at the head of the
-queue). Each program-keyed cache keeps the newest `programCacheLimit` (16) programs, so a held Undo through a
-realistic history replays older states from cache: only structural edits and formula changes change a program,
-property edits never do. A grid a commit creates has its solver's pipelines compiled in the same set (one
-shared set per solver per device). Memory: a cached program holds about 52 KiB of shader text in the page
-(measured: 999 KiB over 19 programs), so a full cache is about 0.8 MiB; there is one evaluator cache, a
-display and a particle-step cache per view, a medium cache per grid and one probe-read cache, so two views and
-a grid can hold about six full caches (~5 MiB) page-side. The driver's compiled-pipeline memory cannot be seen
-from the page and is unmeasured. In Firefox the picture still holds while a pipeline is built: Firefox
+a phase-density output ignores gradient arrows, so neither draws an error for those flags. The Look panel's
+Shading list disables, with the reason beside it, the drawings an output type does not accept
+(`acceptedShadings` in `looks.ts`, as Wave phase's availability is): a Flow accepts direction only, and its
+reason points to the speed, divergence or curl picks; the same check greys the look presets. Bound pending
+jobs, buffers, shaders, trails, probes and instrumentation. Pose, gain and ordinary parameter changes update
+numeric inputs without recompiling shaders. Adding or removing a source, enabling or disabling one, or
+changing a formula kind changes the generated program, so it compiles anew. A merge does not (fx-nyt9u): the
+source it removes keeps its place at zero strength (`spatialStrength`) under a combine where zero is the
+identity (`mergeDropped` in `field-plan.ts`: Sum, Saturate, Subtract, RSS, Strongest); under Mean, Product,
+Min, Max and the shape methods a zero operand would change the answer, so it drops out and the program
+compiles anew. A live edit never freezes the picture (fx-9zwh8): shaders are compiled ahead and the scene
+changes in one commit. The pump sends a forward edit with `editAhead`; when the new program's pipelines are
+not in the caches (`pipeline-cache.ts`: the evaluator's compute pipeline by code, each view's display pipeline
+by code), the session starts them and answers `compiling` before it touches the scene. The edit stays at the
+head of the queue, the stages that must follow it in order wait, and advance and draw go on with the drawn
+scene, so lattice, outputs, Auto, ribbons and grids (with their old bound entries) keep running on the old
+program. When the pipelines resolve, the next pass commits the edit, newer compatible edits joining it, so
+only the newest program swaps in; the swap is the commit, atomic per scene. Recorded edits (property edits
+that each own an Undo step) stay sequential and never supersede one another: two quick adds each compile and
+appear in turn. A compile the driver refuses rejects the queued edit like any refusal, with the scene
+untouched. A merge under a combine that drops the absorbed source changes the program inside `advance`, which
+cannot wait: until the new program's pipelines are ready the scene packs the field with the merges of the last
+committed state (`programState`: removed set and absorbed strengths), so the picture is the pre-merge field
+while positions and time go on; a refused program is reported by the next advance as a rejection, which pauses
+playback, so nothing retries every frame. Every path that builds pipelines commits the same way (fx-k32ol):
+Undo and Redo, a scene load, and a workspace change that gives a view a new Look (a display variant, ribbons,
+Marching squares). The set compiled together is the field's compute, each visible view's display with its
+ribbon and particle step, the recording point probe's read and the medium pass of the grids that keep their
+adapter; a failure in any discards the set and keeps the drawn scene. Undo and Redo steps commit one after
+another, each its own step and each when its pipelines are ready (fx-pewd3; a request that waits stays at the
+head of the queue). Each program-keyed cache keeps the newest `programCacheLimit` (16) programs, so a held
+Undo through a realistic history replays older states from cache: only structural edits and formula changes
+change a program, property edits never do. A grid a commit creates has its solver's pipelines compiled in the
+same set (one shared set per solver per device). Memory: a cached program holds about 52 KiB of shader text in
+the page (measured: 999 KiB over 19 programs), so a full cache is about 0.8 MiB; there is one evaluator cache,
+a display and a particle-step cache per view, a medium cache per grid and one probe-read cache, so two views
+and a grid can hold about six full caches (~5 MiB) page-side. The driver's compiled-pipeline memory cannot be
+seen from the page and is unmeasured. In Firefox the picture still holds while a pipeline is built: Firefox
 withholds the page's frame callback (rAF) for the whole compile of any pipeline, compute or render, while the
 page presents a canvas; timers keep firing and compiles run one at a time (Mozilla bug 2083376, fx-htus0). The
 gap equals the compile time, about 200 ms for the art pipeline of a three-source scene, and the page cannot

@@ -461,6 +461,19 @@ test('the one-particle double slit fires repeatedly at a screen near the right e
   expect(workspace.modes.living.views[1].binding.output).toMatchObject({ output: 'named', name: 'hits' });
 });
 
+test('the Lattice Boltzmann scenes open with the velocity ribbons in view A and the vorticity in view B', () => {
+  for (const id of ['grid-lbm-wind-tunnel', 'grid-lbm-karman', 'grid-lbm-car'] as const) {
+    const { document, workspace } = createFieldScene(id);
+    validateMainWorkspaceBindings(document, workspace);
+    const [a, b] = workspace.modes.living.views;
+    expect(workspace.modes.living.views).toHaveLength(2);
+    expect(a.binding.output).toMatchObject({ kind: 'vector', output: 'velocity' });
+    expect(a.look.particles).toBe(true);
+    expect(b.binding.output).toMatchObject({ object: `${id}-grid`, kind: 'scalar', output: 'value' });
+    expect(b.look.particles).toBe(false);
+  }
+});
+
 test('the Talbot carpet scene is a six-slit grating wall on a 320 grid, viewed as mean-square strength', () => {
   const { document, workspace } = createFieldScene('grid-talbot-carpet'),
     index = validateMainWorkspaceBindings(document, workspace),

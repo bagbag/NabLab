@@ -204,6 +204,9 @@ test('Preview output lists every declared output and a saved view of one round-t
   const choices = outputChoices(descendants(source.root).filter((node) => node.id === 'pond'));
   expect(choices.map((choice) => choice.label)).toEqual([
     'pond · Velocity',
+    'pond · Velocity · speed',
+    'pond · Velocity · divergence',
+    'pond · Velocity · curl',
     'pond · Dye',
     'pond · Pressure',
     'pond · Flux',
@@ -212,6 +215,9 @@ test('Preview output lists every declared output and a saved view of one round-t
   expect(choices.map((choice) => fieldRefKey(choice.output))).toEqual(
     [
       { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+      { kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
+      { kind: 'scalar', output: 'velocity', projection: { kind: 'divergence' } },
+      { kind: 'scalar', output: 'velocity', projection: { kind: 'curl' } },
       { kind: 'scalar', output: 'value' },
       pressure,
       flux,

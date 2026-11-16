@@ -668,6 +668,12 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Positive counterclockwise as drawn, like the Flow's curl reading.
       { selection: { kind: 'scalar', output: 'value' }, label: 'Vorticity', units: '1/scene-second' },
       { selection: { kind: 'scalar', output: 'density' }, label: 'Density', units: 'dimensionless' },
+      // p = c_s² (ρ − 1) in lattice units, the gauge pressure of the rest density 1: the physical name for Density.
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'pressure' },
+        label: 'Pressure',
+        units: 'dimensionless',
+      },
     ],
     // Open: inflow at the left, zero-gradient outflow at the right, slip walls above and below.
     edges: ['open'],

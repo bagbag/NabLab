@@ -148,6 +148,17 @@ export const lookPresets = [
   { id: 'art-cool', name: 'Cool glass', group: 'Art' },
   { id: 'art-flow', name: 'Source flow', group: 'Art' },
 ] as const;
+/**
+ * The drawings each output type accepts; a type not listed accepts all. A Flow is drawn by direction whatever its
+ * Look says (`drawnLook`, runtime/field-session.ts: keep the two in step), so the others would do nothing.
+ */
+const acceptedShadings: Partial<Record<FieldRef['kind'], readonly FieldView[]>> = { vector: ['direction'] };
+/** Why `shading` does nothing for `output`, or null when it applies. */
+export function shadingTypeReason(shading: FieldView, output: FieldRef): string | null {
+  return acceptedShadings[output.kind]?.includes(shading) === false
+    ? 'A Flow is drawn by direction. Pick its speed, divergence or curl to shade it.'
+    : null;
+}
 /** Relief lights a height. Colors that encode an angle would lose it, and a wrapped phase has no slope to light. */
 export function reliefApplies(shading: FieldView, output: FieldRef): boolean {
   return (

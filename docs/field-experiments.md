@@ -718,21 +718,38 @@ value. There is no registry, plugin or general framework.
     view setting, default 0.1) shows it for the capped inflow (`lbmReynolds`). The time step does not apply.
     No poke.
   - Outputs: Velocity (native, a Flow), Vorticity (positive counterclockwise as drawn, the curl of the
-    velocity), Density. A lift readout is not built.
+    velocity), Density, Pressure (p = c_s² (ρ − 1) = (ρ − 1)/3, lattice units, dimensionless: the gauge
+    pressure of the rest density; fx-04sz0).
+  - Force on the obstacles (fx-04sz0): the output pass also writes, per node, the momentum the bounce-back
+    links hand the obstacles, 2 c f over each link into a solid neighbour (momentum exchange, Krüger 5.3.4.2),
+    into the accumulator planes (`planes: 2`, x then y, lattice units per step, +y down as drawn; a gauge
+    force: the populations are deviations from the weights, so the rest pressure is left out).
+    `runtime/plane-sum.ts` sums any planes of a grid buffer over a node rectangle on the GPU (one word per
+    plane comes back), and `lbmCoefficients` turns the sum into C_d and C_l = F / (½ U² L), lift up as drawn.
+    `plane-sum` and `lbmCoefficients` await the display (layered view probes stage fx-o5zq0, loop probe
+    fx-k83ul). The data path stops there: no panel shows it yet, because probes read one view's single output
+    (`field-probe-plan.ts`) and a per-obstacle readout needs a probe or view that takes a region (fx-di2az's
+    layered view and fx-k83ul's loop probe, which can pass a polygon to the same sum). The region is the
+    caller's: obstacles share one medium plane, so touching parts (the car) sum together.
   - Scenes `grid-lbm-wind-tunnel` (a capsule wing tilted 10 degrees at Re 1000 on its chord),
     `grid-lbm-karman` (a cylinder at Re 100) and `grid-lbm-car` (Re 400 at inflow 0.3, lattice speed 0.04: its
     sharp corners blow up within a second at lattice speed 0.08, even with Smagorinsky 0.3, though the wing
     (0.08) and the cylinder (0.06) run clean at that speed; the browser test runs it 10 s in the app), 1 by
-    0.5 on 384 nodes per unit, 3000 steps a second (`createLbmScene`).
+    0.5 on 384 nodes per unit, 3000 steps a second (`createLbmScene`). Each opens with two views (the carried
+    views of fx-4udlg): A the velocity with ribbons, B the vorticity as a heatmap without ribbons.
   - Tests: `source/test/browser/grid-lbm.test.ts`: a channel profile within 1% of the parabola (the relaxation
     time at which bounce-back puts the wall exactly halfway), the Strouhal number of a cylinder at Re 100, a
     cylinder at Re 1000 that stays bounded, a population returning from a wall node and from the slip edge
     (single-node slices at relaxation time 1), a Re 10000 one that stays bounded with the eddy viscosity and
     runs away without it, and the scenes' upstream speed. A cylinder of 30 nodes in a channel 200 high; at 20
-    nodes it sheds at St 0.13 and Re 1000 is unstable. `grid-lbm-ring.test.ts` steps the three scenes through
-    the session and reads the velocity at two wake stations each 0.01 s: no peak at the quarter-wave period,
-    and the wing's v phase-lagged between the stations. The Kármán scene's street is too weak to read there in
-    10 s.
+    nodes it sheds at St 0.13 and Re 1000 is unstable. Pressure equals (Density − 1)/3 and is 0 at rest; the
+    same cylinder at Re 100 feels C_d 1.72 (15% blockage; the test accepts 1.2-2.4) and a lift swinging to
+    0.53 whose mean over nine periods is 0.01; at a steady Re 20 on the axis the force equals the x momentum
+    crossing two columns around it within 0.1% (0.03 accepted: the columns avoid the inflow column and the
+    sponge, which add momentum of their own) and the lift is 1e-6 of it. `grid-lbm-ring.test.ts` steps the
+    three scenes through the session and reads the velocity at two wake stations each 0.01 s: no peak at the
+    quarter-wave period, and the wing's v phase-lagged between the stations. The Kármán scene's street is too
+    weak to read there in 10 s.
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

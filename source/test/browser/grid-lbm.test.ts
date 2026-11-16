@@ -5,12 +5,17 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { descendants, outputChoices } from '../../app/output-choices';
 import type { GridFieldObject } from '../../model/field-document';
+import { fieldRefKey } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
+import { activeViews, withAddedView, withSelectedOutput } from '../../model/field-workspace';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
+import { lbmCoefficients } from '../../runtime/grid-solvers/lbm';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
+import { createPlaneSum } from '../../runtime/plane-sum';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
 const sessions: FieldSession[] = [];
@@ -80,7 +85,7 @@ function output(plate: GridAdapter): GPUBuffer {
   let target = published.get(plate);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      size: plate.nodes[0] * plate.nodes[1] * 4 * 4,
+      size: plate.nodes[0] * plate.nodes[1] * 5 * 4,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -323,3 +328,262 @@ test('the car scene runs in the app for its scene seconds without the grid blowi
     host.remove();
   }
 }, 300_000);
+
+test('a grid Flow reads its speed and curl: speed is |u|, and curl is positive counterclockwise as drawn, with Vorticity', async () => {
+  const { document, workspace: scene } = createFieldScene('grid-lbm-karman'),
+    grid = descendants(document.root).find((node) => node.kind === 'grid')!,
+    pick = (suffix: string) => outputChoices([grid]).find((choice) => choice.label.endsWith(suffix))!.output;
+  const outputs = [
+    pick(' · Velocity'),
+    pick(' · speed'),
+    pick(' · curl'),
+    pick(' · Vorticity'),
+    pick(' · divergence'),
+  ];
+  // One view per output: view 0 keeps the Flow and the others are copies re-pointed.
+  let workspace = scene;
+  const ids = [activeViews(scene)[0].id];
+  for (let k = 1; k < outputs.length; k++) {
+    const added = withAddedView(workspace, ids[0])!;
+    workspace = withSelectedOutput(added.workspace, [added.id], outputs[k]);
+    ids.push(added.id);
+  }
+  const canvas = window.document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  window.document.body.append(canvas);
+  const session = new FieldSession(canvas, {});
+  sessions.push(session);
+  await session.ready;
+  await session.replace(document, workspace, false);
+  await session.advance(0.5);
+  const commit = await session.advance(0.5);
+  // Just above the cylinder (y down), where the flow speeds up away from its wall, then just below, and the wake.
+  const points = [
+    [0.25, 0.453],
+    [0.25, 0.547],
+    [0.45, 0.47],
+    [0.45, 0.53],
+    [0.05, 0.4],
+    // Inside the cylinder.
+    [0.25, 0.5],
+  ] as const;
+  const at = async (k: number) => {
+    const descriptor = commit.outputs.find(
+        (item) => fieldRefKey(item.descriptor.ref) === fieldRefKey(outputs[k]),
+      )!.descriptor,
+      observed = await session.observe(
+        {
+          view: ids[k],
+          kind: 'samples',
+          output: descriptor.ref,
+          latticeId: descriptor.lattice.id,
+          policyRevision: 0,
+          geometryRevision: 0,
+          points,
+        },
+        commit.generation.document,
+      );
+    if (observed.kind !== 'samples') {
+      throw Error('Missing samples');
+    }
+    return observed.samples;
+  };
+  // One capture at a time.
+  const [flow, speed, curl, vorticity, divergence] = [
+    await at(0),
+    await at(1),
+    await at(2),
+    await at(3),
+    await at(4),
+  ];
+  const outside = points.slice(0, 5);
+  outside.forEach((_, p) => {
+    expect(speed[p].components[0]).toBeCloseTo(Math.hypot(...flow[p].components), 3);
+    expect(Number.isFinite(curl[p].components[0])).toBe(true);
+  });
+  expect(speed[4].components[0]).toBeGreaterThan(0.3);
+  // Counterclockwise as drawn: a wall below the flow shears it clockwise (negative), a wall above it the other way.
+  expect(curl[0].components[0]).toBeLessThan(-1);
+  expect(curl[1].components[0]).toBeGreaterThan(1);
+  // The solver's Vorticity is the same quantity, read from its own plane: the ratio is the central difference's
+  // against the solver's, which a factor 2 in the divisor would break.
+  for (const p of [0, 1]) {
+    expect(Math.sign(vorticity[p].components[0])).toBe(Math.sign(curl[p].components[0]));
+    expect(curl[p].components[0] / vorticity[p].components[0]).toBeGreaterThan(0.8);
+    expect(curl[p].components[0] / vorticity[p].components[0]).toBeLessThan(1.25);
+  }
+  // A reading in a wall is no value, like the solver's own output there.
+  expect(curl[5].nativeValid).toBe(false);
+  expect(divergence[5].nativeValid).toBe(false);
+  expect(curl[0].nativeValid && divergence[0].nativeValid).toBe(true);
+}, 120_000);
+
+test('the Pressure output is c_s² (ρ − 1) of the Density output, 0 at rest', async () => {
+  const plate = await adapter(lattice(32, 16, 0, 1 / 6, 0)),
+    [nx, ny] = plate.nodes,
+    count = nx * ny,
+    weights = [4 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 36, 1 / 36, 1 / 36, 1 / 36],
+    planes = async () => {
+      run(plate, 0);
+      const words = await read(output(plate));
+      return {
+        density: words.subarray(3 * count, 4 * count),
+        pressure: words.subarray(4 * count, 5 * count),
+      };
+    };
+  // The first advance restarts the grid, so the state is written after it: ρ = 1 + 0.001 x with no velocity, in all three
+  // levels (the output mixes the previous and the current).
+  expect((await planes()).pressure.every((p) => p === 0)).toBe(true);
+  const state = new Float32Array(count * 9);
+  for (let node = 0; node < count; node++) {
+    weights.forEach((w, i) => (state[node * 9 + i] = w * 0.001 * (node % nx)));
+  }
+  const { current, previous, third } = plate.inspect();
+  [current, previous, third].forEach((level) => context!.device.gpu.queue.writeBuffer(level, 0, state));
+  const { density, pressure } = await planes();
+  expect(density[nx - 1]).toBeCloseTo(1 + 0.001 * (nx - 1), 5);
+  for (let node = 0; node < count; node++) {
+    expect(pressure[node]).toBeCloseTo((density[node] - 1) / 3, 6);
+  }
+  expect(pressure[nx - 1]).toBeGreaterThan(0.01 / 3);
+}, 60_000);
+
+const mean = (values: number[]) => values.reduce((total, v) => total + v, 0) / values.length;
+
+/** Drag and lift coefficients of the cylinder at (cx, cy) read from the force plane, in a box around it. */
+function forceOn(
+  plate: GridAdapter,
+  sum: ReturnType<typeof createPlaneSum>,
+  cx: number,
+  cy: number,
+  diameter: number,
+) {
+  const reach = Math.ceil(diameter / 2) + 4;
+  return sum
+    .read(plate.inspect().meanSquare, plate.nodes, 2, {
+      x0: Math.floor(cx) - reach,
+      y0: Math.floor(cy) - reach,
+      x1: Math.floor(cx) + reach,
+      y1: Math.floor(cy) + reach,
+    })
+    .then(([x, y]) => lbmCoefficients(plate.definition, diameter / size, [x, y]));
+}
+
+test('a cylinder at Re 100 feels a drag coefficient of 1.2-2.4 and a lift that averages to nothing', async () => {
+  // The Strouhal test's cylinder (15% blockage lifts the free-stream 1.3 toward 1.7), sampled for about nine periods.
+  const diameter = 30,
+    speed = 0.06,
+    plate = await adapter(lattice(400, 200, speed, (speed * diameter) / 100)),
+    sum = createPlaneSum(context!.device.gpu);
+  owned.push({ destroy: () => sum.dispose() });
+  obstacles(plate, disc(80, 100.5, diameter / 2));
+  run(plate, 14000);
+  const drag: number[] = [],
+    lift: number[] = [];
+  for (let k = 0; k < 500; k++) {
+    run(plate, 50);
+    const coefficients = await forceOn(plate, sum, 80, 100.5, diameter);
+    drag.push(coefficients.drag);
+    lift.push(coefficients.lift);
+  }
+  const amplitude = Math.max(...lift.map(Math.abs)),
+    reading = `Cd ${mean(drag).toFixed(3)}, mean Cl ${mean(lift).toFixed(4)}, Cl peak ${amplitude.toFixed(3)}`;
+  expect(mean(drag), reading).toBeGreaterThan(1.2);
+  expect(mean(drag), reading).toBeLessThan(2.4);
+  // The street swings the lift by a few tenths of Cd; its mean over whole periods is a small part of that.
+  expect(amplitude, reading).toBeGreaterThan(0.1);
+  expect(Math.abs(mean(lift)), reading).toBeLessThan(0.1 * amplitude);
+}, 300_000);
+
+test('the force on a cylinder is the momentum the flow loses between two columns around it', async () => {
+  // A steady Re 20 flow past a cylinder on the channel's axis: the x momentum crossing the link between columns a and a + 1
+  // less that crossing the link between b and b + 1 is what the cylinder takes, and a symmetric body has no lift. Away from
+  // the inflow column and the sponge, which add momentum of their own.
+  const diameter = 30,
+    speed = 0.06,
+    plate = await adapter(lattice(400, 200, speed, (speed * diameter) / 20)),
+    sum = createPlaneSum(context!.device.gpu);
+  owned.push({ destroy: () => sum.dispose() });
+  obstacles(plate, disc(80, 99.5, diameter / 2));
+  run(plate, 40000);
+  const [nx, ny] = plate.nodes,
+    state = await read(plate.inspect().current),
+    // The x momentum crossing the link between columns x and x + 1, summed over the rows: the eastward populations of x
+    // and the westward ones of x + 1, full populations (the weights add the rest pressure 1/3 of each row).
+    flux = (x: number) => {
+      let total = 0;
+      for (let y = 0; y < ny; y++) {
+        for (const i of [1, 5, 8]) {
+          total += state[9 * (y * nx + x) + i] + 1 / (i === 1 ? 9 : 36);
+        }
+        for (const i of [3, 6, 7]) {
+          total += state[9 * (y * nx + x + 1) + i] + 1 / (i === 3 ? 9 : 36);
+        }
+      }
+      return total;
+    },
+    taken = flux(30) - flux(200),
+    [forceX, forceY] = await sum.read(plate.inspect().meanSquare, plate.nodes, 2, {
+      x0: 0,
+      y0: 0,
+      x1: nx,
+      y1: ny,
+    }),
+    scale = 0.5 * speed ** 2 * diameter,
+    reading = `momentum ${taken.toFixed(5)}, force ${forceX.toFixed(5)}, lift ${forceY.toExponential(2)}, Cd ${(forceX / scale).toFixed(3)}`;
+  expect(plate.halted).toBe(false);
+  expect(forceX, reading).toBeGreaterThan(0);
+  expect(Math.abs(forceX - taken) / forceX, reading).toBeLessThan(0.03);
+  expect(Math.abs(forceY), reading).toBeLessThan(1e-3 * forceX);
+}, 300_000);
+
+test('the force on a solid node is 2 c f of the population heading into it, and lift is up as drawn', async () => {
+  // A population of 0.01 at node (10, 5) heading east into a solid node, then south (+y, down as drawn) into another.
+  const plate = await adapter(lattice(64, 32, 0.03, 1 / 6, 0)),
+    sum = createPlaneSum(context!.device.gpu);
+  owned.push({ destroy: () => sum.dispose() });
+  const [nx, ny] = plate.nodes;
+  for (const [population, solid, expected] of [
+    [1, [11, 5], [0.02, 0]],
+    [2, [10, 6], [0, 0.02]],
+  ] as const) {
+    obstacles(plate, (x, y) => x === solid[0] && y === solid[1]);
+    const f = new Float32Array(9);
+    f[population] = 0.01;
+    context!.device.gpu.queue.writeBuffer(plate.inspect().current, (5 * nx + 10) * nodeBytes, f);
+    run(plate, 0);
+    const [fx, fy] = await sum.read(plate.inspect().meanSquare, plate.nodes, 2, {
+      x0: 0,
+      y0: 0,
+      x1: nx,
+      y1: ny,
+    });
+    expect(fx).toBeCloseTo(expected[0], 6);
+    expect(fy).toBeCloseTo(expected[1], 6);
+    // A body pushed down as drawn has negative lift.
+    const { drag, lift } = lbmCoefficients(plate.definition, 1, [fx, fy]);
+    expect(Math.sign(lift)).toBe(-Math.sign(fy));
+    expect(Math.sign(drag)).toBe(Math.sign(fx));
+  }
+}, 60_000);
+
+test('a plane sum clips its region to the plane and survives a dispose in flight', async () => {
+  const plate = await adapter(lattice(32, 16, 0, 1 / 6, 0)),
+    [nx, ny] = plate.nodes,
+    sum = createPlaneSum(context!.device.gpu);
+  run(plate, 0);
+  const plane = plate.inspect().meanSquare;
+  context!.device.gpu.queue.writeBuffer(plane, 0, new Float32Array(nx * ny * 2).fill(1));
+  const [all] = await sum.read(plane, plate.nodes, 2, { x0: 0, y0: 0, x1: nx, y1: ny });
+  expect(all).toBe(nx * ny);
+  // Past the plane on every side clips to it; a negative bound would have wrapped; an inverted or empty one is 0.
+  expect((await sum.read(plane, plate.nodes, 2, { x0: -5, y0: -5, x1: nx + 9, y1: ny + 9 }))[0]).toBe(
+    nx * ny,
+  );
+  expect((await sum.read(plane, plate.nodes, 2, { x0: 4, y0: 2, x1: 4, y1: 9 }))[0]).toBe(0);
+  expect((await sum.read(plane, plate.nodes, 2, { x0: 9, y0: 2, x1: 3, y1: 9 }))[0]).toBe(0);
+  const inFlight = sum.read(plane, plate.nodes, 2, { x0: 0, y0: 0, x1: nx, y1: ny });
+  sum.dispose();
+  expect((await inFlight)[0]).toBe(nx * ny);
+  await expect(sum.read(plane, plate.nodes, 2, { x0: 0, y0: 0, x1: nx, y1: ny })).rejects.toThrow('disposed');
+}, 60_000);

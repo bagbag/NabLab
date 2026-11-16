@@ -1195,7 +1195,7 @@ function gridMediumRolesOf(
     ]),
   );
 }
-/** The Look a view draws: the one it carries, adjusted for X-ray and for what Flow and phase-density views show. */
+/** The Look a view draws (a Flow's forced shading is `acceptedShadings` in looks.ts): the one it carries, adjusted for X-ray and for what Flow and phase-density views show. */
 function drawnLook(view: WorkspaceView) {
   const binding = view.binding,
     viewLook = view.look,

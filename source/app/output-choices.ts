@@ -9,6 +9,14 @@ export function descendants(node: FieldObjectDefinition): FieldObjectDefinition[
   return [node, ...(node.kind === 'group' ? node.children.flatMap(descendants) : [])];
 }
 
+/** Speed, divergence and curl of the object's `velocity` output, with the label each ends in. */
+function velocityReadings(object: string): [FieldRef, string][] {
+  return (['magnitude', 'divergence', 'curl'] as const).map((kind) => [
+    { object, kind: 'scalar', output: 'velocity', projection: { kind } },
+    { magnitude: ' · speed', divergence: ' · divergence', curl: ' · curl' }[kind],
+  ]);
+}
+
 /** The Preview-output picks of `nodes`, the first of each object being its default. */
 export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputChoice[] {
   return nodes.flatMap((node) => {
@@ -19,21 +27,17 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
     if (node.kind === 'vector-field') {
       return [
         add({ object: node.id, kind: 'vector', output: 'velocity', meaning: 'velocity' }, ' · velocity'),
-        add(
-          { object: node.id, kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
-          ' · speed',
-        ),
-        add(
-          { object: node.id, kind: 'scalar', output: 'velocity', projection: { kind: 'divergence' } },
-          ' · divergence',
-        ),
-        add({ object: node.id, kind: 'scalar', output: 'velocity', projection: { kind: 'curl' } }, ' · curl'),
+        ...velocityReadings(node.id).map(([ref, suffix]) => add(ref, suffix)),
       ];
     }
     if (node.kind === 'grid') {
-      return gridSolverRows[node.grid.solver].outputs.map(({ selection, label }) =>
+      // A row's Flow also offers its readings (the named vectors of Poisson do not).
+      return gridSolverRows[node.grid.solver].outputs.flatMap(({ selection, label }) => [
         add({ ...selection, object: node.id }, ` · ${label}`),
-      );
+        ...(selection.kind === 'vector' && selection.output === 'velocity'
+          ? velocityReadings(node.id).map(([ref, suffix]) => add(ref, ` · ${label}${suffix}`))
+          : []),
+      ]);
     }
     if (node.kind === 'group' && node.aggregate === null) {
       return [];

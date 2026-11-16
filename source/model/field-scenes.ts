@@ -468,7 +468,7 @@ function recommendedFieldLook(id: FieldSceneId): LookSettings {
 function withCarriedViews(
   scene: FieldScene,
   living: readonly FieldObjectDefinition[],
-  views: readonly Pick<WorkspaceView, 'binding' | 'lookId'>[],
+  views: readonly (Pick<WorkspaceView, 'binding' | 'lookId'> & Partial<Pick<WorkspaceView, 'look'>>)[],
 ): FieldScene {
   const { root } = scene.document,
     { workspace } = scene,
@@ -2328,18 +2328,35 @@ function lbmScene(
         inputs: { obstacles: { object: solid.id, mapping: { level: 0 } } },
       },
     };
-  return livingRecipe(
-    id,
-    seed,
-    [object, solid],
-    null,
-    {
-      kind: 'velocity',
-      output: { object: object.id, kind: 'vector', output: 'velocity', meaning: 'velocity' },
-      appearance: { arrows: false, arrowDensity: 3, arrowColor: '#75f1d1' },
-    },
+  const look = { ...recommendedFieldLook(id), particles: true },
+    scene = livingRecipe(
+      id,
+      seed,
+      [object, solid],
+      null,
+      {
+        kind: 'velocity',
+        output: { object: object.id, kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        appearance: { arrows: false, arrowDensity: 3, arrowColor: '#75f1d1' },
+      },
+      [],
+      look,
+    );
+  // View B is the vorticity (the same colour map, no ribbons), which the ribbons of view A do not show: where the flow turns.
+  return withCarriedViews(
+    scene,
     [],
-    { ...recommendedFieldLook(id), particles: true },
+    [
+      {
+        binding: {
+          kind: 'scalar',
+          output: { object: object.id, kind: 'scalar', output: 'value' },
+          policy: defaultScalarPolicy(),
+        },
+        lookId: 'custom',
+        look: { ...look, particles: false },
+      },
+    ],
   );
 }
 

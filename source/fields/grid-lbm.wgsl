@@ -34,6 +34,8 @@ struct GridPokes {
 // The obstacles input minus its level, solid where positive.
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
+// The force the fluid puts on the obstacles, per node (lbm_output): the x plane, then the y plane.
+@group(0) @binding(6) var<storage, read_write> force: array<f32>;
 // Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
@@ -177,8 +179,8 @@ fn lbm_poke(@builtin(global_invocation_id) id: vec3u) {
 }
 
 // The published outputs at word `offset` of the shared `gridOutputs`, in the row's order (gridOutputPlane in
-// model/grid-field.ts): the velocity interleaved, then the vorticity, then the density. The previous and current levels
-// are mixed by the leftover slice fraction, as the wave's are.
+// model/grid-field.ts): the velocity interleaved, then the vorticity, the density and the pressure. The previous and current
+// levels are mixed by the leftover slice fraction, as the wave's are.
 struct GridOutput {
   offset: u32,
   blend: f32,
@@ -223,4 +225,27 @@ fn lbm_output(@builtin(global_invocation_id) id: vec3u) {
   gridOutputs[output.offset + 2u * node + 1u] = here.z * lbm.a.w;
   gridOutputs[output.offset + 2u * count + node] = curl * lbm.b.x;
   gridOutputs[output.offset + 3u * count + node] = here.x;
+  // The pressure p = c_s² (ρ − 1) with c_s² = 1/3, in lattice units.
+  gridOutputs[output.offset + 4u * count + node] = (here.x - 1.0) / 3.0;
+  lbm_force(p);
+}
+
+// The force of the fluid at node p on the solid nodes around it, in lattice units of momentum per step, +x downstream and +y
+// down as drawn (lift is -y). Each link into a solid neighbour bounces its population back at the next step, so the wall takes
+// 2 c f of it (momentum exchange, Krüger section 5.3.4.2), f the deviation from the weights: a gauge force, the rest pressure left out.
+// The planes are `force` over the state nodes, of the latest level.
+fn lbm_force(p: vec2i) {
+  var total = vec2f(0.0);
+  let index = lbm_node(p);
+  let n = vec2i(lbm.shape.nodes);
+  if (!grid_wall(index)) {
+    for (var i = 1u; i < LBM_Q; i++) {
+      let q = p + LBM_C[i];
+      if (all(q >= vec2i(0)) && all(q < n) && grid_wall(lbm_node(q))) {
+        total += 2.0 * vec2f(LBM_C[i]) * current[index * LBM_Q + i];
+      }
+    }
+  }
+  force[index] = total.x;
+  force[lbm.shape.nodes.x * lbm.shape.nodes.y + index] = total.y;
 }

@@ -1570,7 +1570,9 @@ export function validateOrderedFieldProgram(
           output.units !== '1/scene-second' ||
           !(instruction.h > 0 && Number.isFinite(instruction.h)) ||
           instruction.operands.length !== 1 ||
-          (source?.kind !== 'vector' && source?.kind !== 'typed-zero')
+          (source?.kind !== 'vector' &&
+            source?.kind !== 'typed-zero' &&
+            !(source?.kind === 'grid-sample' && source.selection.kind === 'vector'))
         ) {
           throw Error(`Invalid velocity reading '${instruction.id}'`);
         }
@@ -1792,8 +1794,8 @@ function validateAdmission(
     if (instruction.kind === 'grid-sample' && node.kind !== 'grid') {
       throw Error(`Grid sample on '${instruction.id}', which is not a grid`);
     }
-    if (instruction.kind === 'velocity-reading' && node.kind !== 'vector-field') {
-      throw Error(`Velocity reading on '${instruction.id}', which is not a Flow`);
+    if (instruction.kind === 'velocity-reading' && node.kind !== 'vector-field' && node.kind !== 'grid') {
+      throw Error(`Velocity reading on '${instruction.id}', which is neither a Flow nor a grid`);
     }
     if (
       instruction.kind === 'vector' &&

@@ -28,10 +28,25 @@ export const lbmRelaxation = (definition: GridDefinition) =>
       minLatticeViscosity,
     );
 
+/**
+ * The drag and lift coefficients of a body `length` world units long from the force `[x, y]` on it, summed from the force
+ * plane (fields/grid-lbm.wgsl) in lattice units: F / (½ U² L) with U the lattice inflow speed. Lift is up as drawn.
+ */
+export function lbmCoefficients(
+  definition: GridDefinition,
+  length: number,
+  [x, y]: readonly [number, number],
+): Readonly<{ drag: number; lift: number }> {
+  const scale = 0.5 * lbmInflowSpeed(definition) ** 2 * length * definition.size;
+  return { drag: x / scale, lift: -y / scale };
+}
+
 export const lbmSolver: GridSolverRecord = {
   wgsl: lbmWgsl,
   // The nine D2Q9 populations of a node (fields/grid-lbm.wgsl).
   components: 9,
+  // The force on the obstacles, per node: x then y (the accumulator, rewritten by every output pass).
+  planes: 2,
   slice: lbmSlice,
   pack: (definition) =>
     new Float32Array([

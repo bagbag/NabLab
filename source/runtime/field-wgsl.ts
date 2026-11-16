@@ -578,6 +578,27 @@ function leafLines(
 }
 
 /**
+ * A grid output at the in-scope `world`, declared as `name`. A vector output turns with the view; the mask `wall`
+ * (the margin's variable) blanks a wall, and without one a dry point reads as no value.
+ */
+function gridReadLines(
+  instruction: Extract<FieldProgramInstruction, { kind: 'grid-sample' }>,
+  name: string,
+  b: number,
+  wall: string | undefined,
+): string[] {
+  const turn =
+    instruction.selection?.kind === 'vector'
+      ? ` ${name}.components=fp_complexProduct(fp_pair(vec2<f32>(fp_f(${b + 12}u),fp_f(${b + 13}u))),fp_pair(${name}.components)).components;`
+      : '';
+  return [
+    wall
+      ? `var ${name}=fp_grid(world,${b}u);${turn} if(${wall}.valid!=0u) { ${name}=fp_masked(${name},${wall}.components.x-fp_f(${b + 10}u)); }`
+      : `var ${name}=fp_dry(fp_grid(world,${b}u),world,${b}u);${turn}`,
+  ];
+}
+
+/**
  * `fadeWaves`: each oscillating leaf keeps only the swing one art sample resolves (art_resolved, field-art.wgsl).
  * `tableReads`: emitters read their distance table from `gridOutputs` where they have one.
  * `mirror`: leaves also act through their images. A leaf read on its own is the sum of its twins; a leaf a reducer
@@ -636,36 +657,29 @@ function emitInstructions(
         break;
       case 'grid-sample': {
         // The mask applies after reconstruction: margin = input − level, positive inside a wall.
-        const mask = instruction.operands[0],
-          turn =
-            instruction.selection?.kind === 'vector'
-              ? ` ${name}.components=fp_complexProduct(fp_pair(vec2<f32>(fp_f(${b + 12}u),fp_f(${b + 13}u))),fp_pair(${name}.components)).components;`
-              : '';
+        const mask = instruction.operands[0];
         // Under symmetry the mask is the walls the simulation saw: the mask input with unsigned twins, as `fp_bound`.
         const walls =
-            mask && mirror
-              ? [
-                  `var w${i}=fp_unavailable();`,
-                  '{',
-                  ...emitInstructions(
-                    instructions,
-                    instructionClosure(instructions, [mask.instruction]),
-                    bases,
-                    phases,
-                    inputBases,
-                    fadeWaves,
-                    tableReads,
-                    { table: mirror.table, forced: new Set([mask.instruction]), unsigned: true },
-                  ),
-                  `w${i}=v${mask.instruction}; }`,
-                ]
-              : [],
-          wall = mask && (mirror ? `w${i}` : `v${mask.instruction}`);
+          mask && mirror
+            ? [
+                `var w${i}=fp_unavailable();`,
+                '{',
+                ...emitInstructions(
+                  instructions,
+                  instructionClosure(instructions, [mask.instruction]),
+                  bases,
+                  phases,
+                  inputBases,
+                  fadeWaves,
+                  tableReads,
+                  { table: mirror.table, forced: new Set([mask.instruction]), unsigned: true },
+                ),
+                `w${i}=v${mask.instruction}; }`,
+              ]
+            : [];
         lines.push(
           ...walls,
-          mask
-            ? `var ${name}=fp_grid(world,${b}u);${turn} if(${wall}.valid!=0u) { ${name}=fp_masked(${name},${wall}.components.x-fp_f(${b + 10}u)); }`
-            : `var ${name}=fp_dry(fp_grid(world,${b}u),world,${b}u);${turn}`,
+          ...gridReadLines(instruction, name, b, mask && (mirror ? `w${i}` : `v${mask.instruction}`)),
         );
         break;
       }
@@ -681,23 +695,31 @@ function emitInstructions(
             `vec2<f32>(0.0,${h})`,
             `vec2<f32>(0.0,-${h})`,
           ];
-        if (operand.kind !== 'vector') {
+        if (operand.kind !== 'vector' && operand.kind !== 'grid-sample') {
           lines.push(`let ${name}=fp_scalar(0.0);`);
           break;
         }
         offsets.forEach((offset, k) => {
           lines.push(`var s${i}_${k}=fp_unavailable();`, `{ let world=world+${offset};`);
           lines.push(
-            ...(mirror
-              ? twinLines(
+            ...(operand.kind === 'grid-sample'
+              ? // The grid is read where it is, with the margin of the centre's mask (a wall blanks its neighbours).
+                gridReadLines(
                   operand,
-                  mirror.table,
-                  mirror.unsigned,
                   `m${i}`,
-                  (a, c) => directFold(operand, a, c),
-                  (point, value, position) => leafAt(operand, at, point, value, position),
+                  bases[at],
+                  operand.operands[0] && (mirror ? `w${at}` : `v${operand.operands[0].instruction}`),
                 )
-              : leafAt(operand, at, 'world', `m${i}`, `mp${i}`)),
+              : mirror
+                ? twinLines(
+                    operand,
+                    mirror.table,
+                    mirror.unsigned,
+                    `m${i}`,
+                    (a, c) => directFold(operand, a, c),
+                    (point, value, position) => leafAt(operand, at, point, value, position),
+                  )
+                : leafAt(operand, at, 'world', `m${i}`, `mp${i}`)),
             `s${i}_${k}=m${i}; }`,
           );
         });
@@ -708,7 +730,7 @@ function emitInstructions(
             : `((${py}.x-${ny}.x)-(${px}.y-${nx}.y))`;
         lines.push(
           `var ${name}=fp_unavailable();`,
-          `if((s${i}_0.valid&s${i}_1.valid&s${i}_2.valid&s${i}_3.valid)!=0u) { ${name}=fp_scalar(${derivative}/(2.0*${h})); }`,
+          `if((s${i}_0.valid&s${i}_1.valid&s${i}_2.valid&s${i}_3.valid)!=0u) { ${name}=fp_masked(fp_scalar(${derivative}/(2.0*${h})),max(max(s${i}_0.margin,s${i}_1.margin),max(s${i}_2.margin,s${i}_3.margin))); }`,
         );
         break;
       }

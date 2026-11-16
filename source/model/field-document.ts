@@ -190,6 +190,12 @@ function outputUnits(
     if (direct) {
       return direct.units;
     }
+    const flow = outputs.find(
+      ({ selection }) => selection.kind === 'vector' && selection.output === 'velocity',
+    );
+    if (flow && ref.kind === 'scalar' && ref.output === 'velocity') {
+      return ref.projection.kind === 'magnitude' ? flow.units : '1/scene-second';
+    }
     const complex = outputs.find(({ selection }) => selection.kind === 'complex');
     if (complex && ref.output === 'amplitude') {
       return projectionUnit(ref, complex.units as AmplitudeUnit);
