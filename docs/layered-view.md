@@ -14,7 +14,7 @@ Rulings (2026-11-16, the user):
 - **fx-cir1x:** the Look stores a layer list. One layer per kind and the canonical kind order are validation
   rules, not shape, so lifting them later needs no data migration.
 - **fx-6sq7c:** `FieldRef` names the output's own kind plus a `derive` chain, replacing per-output
-  projections.
+  projections. Dropping `kind` where the output fixes it would revise this wording, so it is open as Q9.
 - **fx-zf7nc:** view scale mapping (fx-1a4rl) and reverse palette (fx-ibb6r) land in stage 3 as fields of
   `Look.scales`.
 
@@ -25,22 +25,22 @@ A view shows a **subject**: the output picked under Show (today's Preview output
 a source output plus a typed derive chain, written relative to the subject (portable) or absolute
 (scene-specific). Threshold and Auto policy stay on the view, outside the Look, per scalar quantity.
 
-| Concept     | Meaning                                                              | Owner                              | Saved in   |
-| ----------- | -------------------------------------------------------------------- | ---------------------------------- | ---------- |
-| `FieldRef`  | the only absolute reference: object, native output, `derive` chain   | `model/field-output.ts`            | references |
-| Step        | a typed unary operator in a derive chain                             | `model/quantity.ts` (new)          | references |
-| Type        | `scalar`, `angle`, `vector`, `complex`, computed from output + steps | `model/quantity.ts`                | never      |
-| QuantityRef | a layer's quantity: `{ from: 'view', derive? }` or a `FieldRef`      | `model/quantity.ts`                | Look       |
-| Subject     | the view's main quantity, the base of view-relative refs             | `WorkspaceView.subject`            | view       |
-| Policy      | threshold, range mode, Auto, Breathe, ambiguity of a scalar quantity | `WorkspaceView.policies`           | view       |
-| Layer       | a drawing kind with its quantity and settings                        | `Look.layers`                      | Look       |
-| Scale       | colour encoding of one quantity: palette, range, bounds, boost       | `Look.scales`                      | Look       |
-| Effects     | data-free post-processing: bloom, brightness                         | `Look.effects`                     | Look       |
-| Frame       | grid upscale, markers, orbit paths, readout chip, legend             | `Look.frame`                       | Look       |
-| Available   | what the session can evaluate: source colors, wave phase             | session (`appearanceAvailability`) | never      |
+| Concept     | Meaning                                                               | Owner                              | Saved in   |
+| ----------- | --------------------------------------------------------------------- | ---------------------------------- | ---------- |
+| `FieldRef`  | the only absolute reference: object, native output, `derive` chain    | `model/field-output.ts`            | references |
+| Step        | a typed unary operator in a derive chain                              | `model/quantity.ts` (new)          | references |
+| Type        | `scalar`, `angle`, `vector`, `complex`, computed from output + steps  | `model/quantity.ts`                | never      |
+| QuantityRef | a layer's quantity: `{ from: 'view', derive? }` or a `FieldRef`       | `model/quantity.ts`                | Look       |
+| Subject     | the view's main quantity, the base of view-relative refs              | `WorkspaceView.subject`            | view       |
+| Policy      | threshold, value range (bounds, range mode, Auto), Breathe, ambiguity | `WorkspaceView.policies`           | view       |
+| Layer       | a drawing kind with its quantity and settings                         | `Look.layers`                      | Look       |
+| Scale       | colour mapping of one quantity: palette, colour range, boost          | `Look.scales`                      | Look       |
+| Effects     | data-free post-processing: bloom, brightness                          | `Look.effects`                     | Look       |
+| Frame       | grid upscale, markers, orbit paths, readout chip, legend              | `Look.frame`                       | Look       |
+| Available   | what the session can evaluate: source colors, wave phase              | session (`appearanceAvailability`) | never      |
 
 ```ts
-// model/field-output.ts: kind is the output's own kind; the result type is computed from derive.
+// model/field-output.ts: kind is the output's own kind (only `named` needs it: Q9); derive gives the result type.
 type FieldRef = { object: string; derive?: readonly Step[] } & (
   | { kind: 'scalar'; output: 'value' | 'density' }
   | { kind: 'scalar' | 'vector'; output: 'named'; name: string }
@@ -59,9 +59,13 @@ type QuantityRef = { from: 'view'; derive?: readonly Step[] } | FieldRef;
 type Look = {
   layers: readonly Layer[]; // one per kind, canonical order (validation rules)
   scales?: readonly Scale[];
-  effects?: { bloom?: BloomSettings; brightness?: { value?: number; at?: number } };
-  frame?: { gridUpscale?; markers?; orbitPaths?; readout?; legend? };
+  effects?: {
+    bloom?: { hidden?: true; line?; field?; threshold?; spread?; tint? };
+    brightness?: { value?: number; at?: number };
+  };
+  frame?: { gridUpscale?; markers?: true; orbitPaths?: true; readout?: true; legend?: true };
 };
+// Switches: a layer or part draws when present and not hidden (see Switches below).
 type Layer = { quantity?: QuantityRef; hidden?: true } & (
   | {
       kind: 'field';
@@ -80,10 +84,26 @@ type Layer = { quantity?: QuantityRef; hidden?: true } & (
   | { kind: 'arrows'; density?; color? }
   | { kind: 'ribbons' /* today's ribbon* settings, same meanings */ }
   | { kind: 'caustics'; depth?; index?; strength? }
-  | { kind: 'analysis'; grid?; points?; values?; criticalPoints?; phaseSingularities? }
+  | {
+      kind: 'analysis';
+      grid?: true;
+      points?: true;
+      values?: true;
+      criticalPoints?: true;
+      phaseSingularities?: true;
+    }
 );
-// Stage 3 adds mapping (fx-1a4rl) and reversed (fx-ibb6r).
-type Scale = { quantity: QuantityRef; palette?; range?; fixedBounds?; boost?; weightBounds?; weightFit? };
+// Matched to layers by the written quantity. colorRange picks the span: 'field' and 'threshold' read the policy,
+// 'fixed' reads fixedBounds. Stage 3 adds mapping (fx-1a4rl) and reversed (fx-ibb6r).
+type Scale = {
+  quantity: QuantityRef;
+  palette?;
+  colorRange?: 'field' | 'threshold' | 'fixed';
+  fixedBounds?;
+  boost?;
+  weightBounds?;
+  weightFit?;
+};
 // WorkspaceView: these replace `binding`; id, lookId, samples, contourMode, fixedGrid and xray stay.
 type ViewQuantities = {
   subject: FieldRef;
@@ -95,10 +115,14 @@ type ViewQuantities = {
   order. Draw order stays the renderer's fixed pass order (arrows draw in the overlays pass after compose).
   Decode and edits write layers in canonical order; validation rejects a second layer of a kind or an
   out-of-order list.
-- **Sparse:** an absent `quantity` means `{ from: 'view' }`, an absent setting means today's default, an
-  absent layer is off. `hidden` switches a layer or part off and keeps its tuning, as today's flags
-  (`particles`, `levels`, `relief`) keep theirs; view settings are outside Undo, so dropping the tuning would
-  be unrecoverable.
+- **Sparse:** an absent `quantity` means `{ from: 'view' }`; an absent setting means today's default.
+- **Switches, one rule:** everything a person switches on and off (a layer; Field `relief`; Contours
+  `threshold`, `levels`, `rings`; Effects `bloom`; the Analysis and Frame toggles) draws when it is present
+  and not `hidden`. Absent is off with default tuning; `hidden: true` is off with its tuning kept, as today's
+  flags (`particles`, `levels`, `relief`, `bloom`) keep theirs: view settings are outside Undo, so dropping
+  the tuning would be unrecoverable. A switch without tuning (Analysis and Frame toggles) is `true` or absent.
+  Switches that are on by default today (the scene threshold line, markers, the readout, whose absence means
+  on) are written explicitly by scenes, presets and migration.
 - **Resolution:** `resolve(view, q)` returns a `FieldRef`: a view-relative ref appends its steps to the
   subject's chain; an absolute ref is itself. Everything downstream (program requests, publication, policies,
   probes, legend) sees resolved refs keyed by `fieldRefKey`.
@@ -165,17 +189,29 @@ explicitly (Q4):
   panel's `scalarDisabled` gating, the forced direction drawing in `drawnLook` (`runtime/field-session.ts`)
   and the renderer's throws for type mismatches (`runtime/field-webgpu-view.ts`).
 - **Two named rules stay beside the table**, because they are not about type: availability (source colors and
-  wave phase need analytic sources) and `coloredLevelsApply` (palette-coloured levels vanish when the Field
-  layer paints the same scale with the same palette).
+  wave phase need analytic sources) and `coloredLevelsApply` (palette-coloured levels draw white where the
+  Field layer paints the palette on the same resolved quantity, since they would match the colour beneath;
+  today: on Color heatmap).
 - A wrapped phase is an angle, so relief, caustics and ribbons refuse it by type, not by special case.
 
 ## Scales, policies and legend
 
-- **Scales** live in the Look, one per quantity a palette or cyclic drawing uses. A layer uses the first scale
-  whose quantity resolves to its own key, and the panel edits that one; a subject change can make two entries
-  (a view-relative and an absolute speed) resolve to one quantity, and the first wins. Field and coloured
-  levels on one quantity share a scale, which keeps the ratified shared palette of levels and heatmap. Mapping
+- **Scales** live in the Look, one per quantity a palette or cyclic drawing uses, keyed by the quantity as
+  written (compared by a key over the written ref; an absent `derive` equals an empty chain). A layer uses the
+  scale written for its own `QuantityRef`, so a view-relative scale follows the subject as today's palette
+  follows Show, and layers with equal refs share one. That sharing keeps the ratified shared palette and value
+  mapping of levels and heatmap ([goals.md](goals.md), Curated experiments): levels use the palette only where
+  the Field does not paint it on the same quantity, so a palette picked on the heatmap carries to the levels
+  when the Field switches to threshold fill or off. Matching the written ref needs no tie-break: if a subject
+  change makes a view-relative and an absolute ref name one output, each keeps its scale, and since
+  `coloredLevelsApply` then draws the levels white under a painted Field, the legend shows the one drawn. A
+  scale no layer uses stays, like hidden tuning, and applies again when a layer uses that quantity. Mapping
   (log, gamma) and reverse are scale fields from stage 3 (fx-zf7nc).
+- **Ranges, one owner each:** the policy owns the quantity's value range on the scene (threshold bounds, range
+  mode, Auto memory). The scale owns how values map to colours and only reads that range: `colorRange` `field`
+  spans the policy's remembered Auto range, `threshold` its threshold bounds, `fixed` the scale's own
+  `fixedBounds` (`app/color-scale.tsx`). Fit colors now snaps the policy's Auto range (`fit-colors`,
+  `app/main-controller.ts`), so it acts on the policy of the scale's quantity.
 - **Policies** stay on the view (scene-carried), one per scalar quantity a layer draws, keyed by the resolved
   `FieldRef`. Absent means a fresh Auto. Changing the subject drops entries no layer resolves to, keeping
   today's rule that a newly picked output starts fresh. Auto memory is keyed per (mode, view, resolved
@@ -224,9 +260,9 @@ the Field tab, which keeps policy and threshold). Below is the layer stack in ca
 on/off toggle, a quantity chip ("Velocity · speed ▾": Same as view, the steps valid for the subject, then
 other outputs with their valid steps; read-only until stage 3) and its drawing controls. Drawings of the wrong
 type show disabled with the fix as their reason, and picking the fix applies it. A scale's controls sit in the
-first row using it; a second row on the same quantity says it shares that scale. Effects and Frame follow as
-groups. The Layers tab folds into this stack. Multi-view edits keep sending only changed settings to each
-selected view.
+first row using it; a second row with the same quantity ref says it shares that scale. Effects and Frame
+follow as groups. The Layers tab folds into this stack. Multi-view edits keep sending only changed settings to
+each selected view.
 
 ## Migration
 
@@ -246,8 +282,9 @@ selected view.
   `after-reconstruction` descriptor, `outputUnits`, `output-choices.ts`, the planner and GPU sampling. No
   saved data is keyed by `fieldRefKey`, but `migrateViews` matches legacy policies to legacy outputs with it,
   so that match keeps a legacy key: otherwise speed and curl of one Flow would collide.
-- **Sparse:** an absent key maps to an absent setting. A layer is written when its enabling key is set or it
-  holds tuning; with the key false it is written `hidden`.
+- **Sparse:** an absent key maps to an absent setting. Each switch follows the Switches rule: it is written
+  when its enabling key is on or it holds tuning, `hidden` when the key is off, and `readout` (absent means on
+  today) is written on unless it is `false`.
 
 | Today                                                                               | Home                                                                         |
 | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -255,7 +292,7 @@ selected view.
 | `shading: 'direction'` on a scalar                                                  | Field cyclic on `[gradient, direction]`                                      |
 | a Flow or complex subject drawn cyclic whatever the shading                         | Field cyclic on `[direction]` / `[phase]`, made explicit                     |
 | `cyclicIntensity` validity / magnitude                                              | Field `cyclicWeight` none / weight                                           |
-| `palette`, `colorRange`, `fixedColorBounds`, `colorBoost`                           | the Field quantity's scale                                                   |
+| `palette`, `colorRange`, `fixedColorBounds`, `colorBoost`                           | the scale under the ref migration writes for the palette drawing and levels  |
 | binding `densityBounds`, `densityFit`                                               | the phase scale's `weightBounds`, `weightFit`                                |
 | `overlays.contour`, `contourColor`                                                  | Contours `threshold`                                                         |
 | `levels`, `levelCount`, `levelSpacing`, `levelStyle`, `coloredLevels`, `bloomRings` | Contours `levels` (`bloomRings` is its glow)                                 |
@@ -284,14 +321,14 @@ Each stage lands working software.
    at ±h, and its sign agrees with the LBM Vorticity output (browser-tested). The type check is only
    `acceptedShadings` in `looks.ts` (a Flow accepts direction); the six applicability functions and
    `drawnLook` still stand alone. Poisson's named vectors have no readings yet.
-2. **fx-vtseo: shapes and migration, same pictures.** `FieldRef` with `derive`; `model/quantity.ts` and the
-   two tables replacing the functions listed under Types; `QuantityRef`, the layer list, `scales` with today's
-   fields, Effects and Frame; `subject` and `policies`; `migrateLayers`; scenes and presets rewritten;
-   `validateWorkspaceLook` per layer; the Look panel's layer stack with read-only chips; the session packing
-   the new Look into today's passes. Quantity editing, default readings and second evaluations wait for
-   stage 3. Color heatmap on a Flow stays disabled with stage 1's reason. Checks: migration fixtures and every
-   scene's opening picture unchanged (browser), Keep current look across a scalar and a Flow scene, gates
-   green.
+2. **fx-vtseo: shapes and migration, same pictures.** `FieldRef` with `derive` (its `kind` per Q9);
+   `model/quantity.ts` and the two tables replacing the functions listed under Types; `QuantityRef`, the layer
+   list, `scales` with today's fields, Effects and Frame; `subject` and `policies`; `migrateLayers`; scenes
+   and presets rewritten; `validateWorkspaceLook` per layer; the Look panel's layer stack with read-only
+   chips; the session packing the new Look into today's passes. Quantity editing, default readings and second
+   evaluations wait for stage 3. Color heatmap on a Flow stays disabled with stage 1's reason. Checks:
+   migration fixtures and every scene's opening picture unchanged (browser), Keep current look across a scalar
+   and a Flow scene, gates green.
 3. **fx-zmegu: per-layer quantities.** The multi-quantity renderer; editable chips (view-relative steps,
    absolute refs; Poisson's named vectors get their steps here, as any vector output does); default readings
    (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse (fx-ibb6r); the
@@ -310,10 +347,11 @@ To ask the user before the stage they block.
 
 - **Q4 (blocks stage 3): a preset or drawing needs another type than the subject's.** Options: store the
   default reading explicitly on apply (Color heatmap on a Flow stores `[magnitude]` and shows "Velocity ·
-  speed"); offer only valid drawings (most presets dead on Flows and quantum views); an implicit reading at
-  render (rejected: hidden semantics, the user's own objection in fx-nclrf). Lean (your call: whether presets
-  should work on every subject or the panel should refuse rather than add a step): stored explicitly, which
-  keeps presets usable on every subject and the quantity visible.
+  speed"; the preset's scale is written under the same stored ref); offer only valid drawings (most presets
+  dead on Flows and quantum views); an implicit reading at render (rejected: hidden semantics, the user's own
+  objection in fx-nclrf). Lean (your call: whether presets should work on every subject or the panel should
+  refuse rather than add a step): stored explicitly, which keeps presets usable on every subject and the
+  quantity visible.
 - **Q5 (blocks stage 4): what the line probe reads.** (a) the first scalar quantity in canonical order with a
   picker; (b) always the subject; (c) every quantity on its own axis. Lean (your call: whether the line probe
   follows what is drawn or always the subject): (a). The point readout lists all in every option.
@@ -324,6 +362,17 @@ To ask the user before the stage they block.
   such as a mean wake of the wind tunnel, then (b).
 - **Q8 (proposal, blocks nothing): ribbons coloured by a quantity** through a scale (pressure along the flow),
   beside sign, screen speed and one colour. Ask after stage 3.
+- **Q9 (blocks stage 2): `FieldRef.kind` where the output fixes it.** `value` and `density` are always scalar,
+  `velocity` a vector, `amplitude` complex; only `named` needs `kind`, which its grid row declares
+  (`model/grid-field.ts`). `validateFieldRef` already decodes by `output`, and `output` narrows the union, so
+  no decode or exhaustive check needs `kind` elsewhere. Options: (a) keep `kind` on every ref, the wording of
+  fx-6sq7c, with validation rejecting a `kind` that contradicts `output`; (b) `kind` only on `named`, and
+  `typeOf` in `model/quantity.ts` derives the rest: one owner per fact, one field fewer in every saved ref,
+  the same one migration; `fieldRefKey` changes, which the legacy-key note under Migration already covers.
+  Size (information): grid row output declarations (`model/grid-field.ts`) share the selection shape and
+  change too, and about 96 non-test `.kind` reads on refs and outputs need sorting into ref kind (to `typeOf`
+  or `output`) and projection or binding kind (unchanged). Lean (your call: revises the letter of fx-6sq7c,
+  whose point was the native rather than the result kind): (b).
 
 ## Unverified and risks
 
@@ -332,14 +381,22 @@ To ask the user before the stage they block.
   drawing explicit, so pictures stay); the Layers tab merges into Look, which the user should see before stage
   2 lands; Flow arrows and the phase-density bounds move from the scene-carried binding into the portable
   Look, so Keep current look carries them across scenes.
-- **Shared scale:** two layers on one quantity share palette and range; different palettes for the same
-  quantity are not served, and no consumer asks for them.
+- **Shared scale:** two layers on one quantity ref share palette and colour range; different palettes for one
+  quantity need differently written refs, and no consumer asks for them.
 
 ## Rejected
 
 - Quantities as document objects (fx-akvef), fixed slots (fx-cir1x), extending the projection union
   (fx-6sq7c).
 - Implicit coercion at render: Color heatmap silently showing speed hides the quantity.
-- Per-layer palettes without shared scales: breaks the shared palette of levels and heatmap or needs a "match
-  Field" special case.
+- A scale on each colouring layer, or a "same scale as <layer>" reference (re-checked 2026-11-17): one
+  palette, colour range and boost feed both heatmap and coloured levels today
+  (`runtime/field-webgpu-view.ts`), and levels use them only where the Field does not paint. A layer-owned
+  scale must borrow the Field's on the same quantity and keep a dormant one otherwise (a "match Field" case);
+  a reference can point at another quantity's bounds; and fixed bounds would follow a layer onto a quantity
+  they do not describe.
+- Scales and policies as one per-quantity record: presets and Keep current look carry palettes, while a
+  scene's threshold must not travel, so they live apart (Looks own palette, Scenes own threshold policy:
+  goals.md).
+- Matching scales by resolved quantity with "first wins": the written ref matches without a tie-break.
 - A generic time average on the view lattice: pan and zoom corrupt it.
