@@ -161,18 +161,18 @@ path still describes the code until each step lands.
   `step(ease)` as one coalescing `'preserve'` edit (no history) plus the camera; the scene clock does not
   advance meanwhile (`frame` and Step skip it), so the new setup plays from time 0 after. `document.value` and
   the camera are intermediates until the end; `finishGlide` lands the target at once (queues `step(1)`, drops
-  the overlay, sets Auto snap) at the chokepoints `edit` (not `'preserve'` edits), `requestHistory` and a
-  drain error; `snapshotForRecipe` (save, link, pin, slot 0) returns the target document and camera without
-  finishing; a new replacement drops the glide (`endFade`) and captures what is showing then. Slot 0 is the
-  back slot (fx-d18eq): `queueReplacement` captures the setup it leaves, with a still, when no replacement is
-  outstanding (a later one would capture a target never shown); once a replacement is accepted
-  `MainController.onLeave` hands it to the explorer, which pins it in slot 0, and a rejected one pins nothing,
-  so 0 returns to the setup left; the recall of 0 is itself a replacement, so it refills 0 with the setup it
-  leaves and 0 swaps back. Slot 0 cannot be pinned. The hotkeys ignore key repeats and typing fields (text and
-  number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey
-  always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast
-  (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. Controls for engines not built yet (looks,
-  Zen, export, Tilt, Mutate) are absent, not disabled.
+  the overlay, sets Auto snap) at the chokepoints `edit` (not `'preserve'` edits) and a drain error (Undo and
+  Redo cannot run mid-glide: a replacement clears the history); `snapshotForRecipe` (save, link, pin, slot 0)
+  returns the target document and camera without finishing; a new replacement drops the glide (`endFade`) and
+  captures what is showing then. Slot 0 is the back slot (fx-d18eq): `queueReplacement` captures the setup it
+  leaves, with a still, when no replacement is outstanding (a later one would capture a target never shown);
+  once a replacement is accepted `MainController.onLeave` hands it to the explorer, which pins it in slot 0,
+  and a rejected one pins nothing, so 0 returns to the setup left; the recall of 0 is itself a replacement, so
+  it refills 0 with the setup it leaves and 0 swaps back. Slot 0 cannot be pinned. The hotkeys ignore key
+  repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a focused
+  button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves
+  to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo.
+  Controls for engines not built yet (looks, Zen, export, Tilt, Mutate) are absent, not disabled.
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned
   Grid mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes,

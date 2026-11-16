@@ -440,10 +440,10 @@ holds it while the new scene compiles, then eases it out from the new scene's fi
 quadratic) with the new scene live under it. Under the dissolve, sources and other objects of the same kind
 and formula travel from where they showed to their places in the new scene, in tree order, whichever two
 scenes they come from (the rest switch under the dissolve); the scene's motion holds meanwhile and the new
-scene then plays from time 0. An edit (a slider drag, say), Undo or Redo during the glide lands the new scene
-first. Startup and Morph time 0 switch at once; a failed change removes the overlay and a newer one starts its
-own dissolve. Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default
-0.4) and how long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
+scene then plays from time 0. An edit (a slider drag, say) during the glide lands the new scene first. Startup
+and Morph time 0 switch at once; a failed change removes the overlay and a newer one starts its own dissolve.
+Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4) and how
+long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
 
 The Field tab's Quality section lists every quality setting, and its preset sets them together: Fast, Default
 (each setting's own default) or Accurate. The label shows the preset every value matches, else Custom.

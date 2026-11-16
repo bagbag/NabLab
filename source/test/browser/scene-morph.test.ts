@@ -408,3 +408,48 @@ test('an edit or a save snapshot mid-glide acts on the target', async () => {
   await expect.poll(shown).toBe(false);
   await expect.poll(() => (blobs(controller.document.value)[0] as { gain: number }).gain).toBe(2);
 });
+
+test('a scene pick mid-glide drops the first glide; the second dissolves its full time and lands its target', async () => {
+  const controller = await mount(3);
+  controller.handle({ kind: 'scene', id: 'cluster' });
+  await expect.poll(() => sceneId(controller)).toBe('cluster');
+  const start = firstBlobX(controller);
+  const firstDoc = controller.snapshotForRecipe().document,
+    first = blobs(firstDoc)[0];
+  expect(Math.abs(first.frame.x - start)).toBeGreaterThan(0.05);
+  await expect
+    .poll(() => blobs(controller.document.value).length, { timeout: 15000 })
+    .toBe(blobs(firstDoc).length);
+  // Halfway along the first glide: a stale first fade would end 1.5 s later, long before the second dissolve does.
+  await expect
+    .poll(() => (firstBlobX(controller) - start) / (first.frame.x - start), { timeout: 5000 })
+    .toBeGreaterThan(0.5);
+  const before = performance.now();
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await expect.poll(() => sceneId(controller)).toBe('droplets');
+  const target = blobs(controller.snapshotForRecipe().document).map((node) => node.frame);
+  await expect.poll(shown, { timeout: 8000 }).toBe(false);
+  expect(performance.now() - before).toBeGreaterThan(2800);
+  await expect.poll(() => blobs(controller.document.value).map((node) => node.frame)).toEqual(target);
+  await expect.poll(() => controller.committed.value!.time, { timeout: 5000 }).toBeGreaterThan(0);
+});
+
+test('a pin mid-glide stores the target camera', async () => {
+  const controller = await mount(3);
+  const w = () => controller.workspace.value;
+  const goal = { x: w().camera.x + 0.2, y: w().camera.y, zoom: w().camera.zoom * 2 };
+  const start = w().camera;
+  (controller as any).updateWorkspace({ ...w(), camera: goal });
+  await applied(controller);
+  tap('Digit1', true);
+  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  (controller as any).updateWorkspace({ ...w(), camera: start });
+  await applied(controller);
+  tap('Digit1');
+  await expect
+    .poll(() => w().camera.zoom !== start.zoom && w().camera.zoom !== goal.zoom, { timeout: 5000 })
+    .toBe(true);
+  expect(shown()).toBe(true);
+  expect(controller.snapshotForRecipe().workspace.camera).toEqual(goal);
+  expect(controller.slotSetup().workspace.camera).toEqual(goal);
+});

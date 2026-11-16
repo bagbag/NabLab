@@ -2101,7 +2101,6 @@ export class MainController {
     }
   }
   private requestHistory(direction: PendingHistory['direction']) {
-    this.finishGlide();
     if (this.commands.full) {
       this.error.value = 'Too many pending edits; wait for the current edit to finish';
       return;
@@ -3241,9 +3240,6 @@ export class MainController {
         this.updateWorkspace(withPlaying(w, intent.value));
         return;
       case 'step':
-        if (this.fade?.glide) {
-          return;
-        }
         this.pendingSeconds = Math.min(
           MAX_SCENE_SECONDS_PER_FRAME,
           this.pendingSeconds + 1 / fixedStepsPerSecond,
