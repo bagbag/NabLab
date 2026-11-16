@@ -45,14 +45,18 @@ struct GridPokes {
 // Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
-// Which component the shared Laplacian reads: 0 and 1 the current level's R and I, 2 and 3 the third level's.
+// Which component the shared Laplacian reads: 0 and 1 the current level's R and I, 2 and 3 the third level's, 4 and 5 the
+// poke batch's packets alone (`poke_delta`).
 var<private> laplacian_of: u32;
 
 fn grid_value(index: u32) -> f32 {
   if (laplacian_of < 2u) {
     return current[2u * index + laplacian_of];
   }
-  return third[2u * index + laplacian_of - 2u];
+  if (laplacian_of < 4u) {
+    return third[2u * index + laplacian_of - 2u];
+  }
+  return poke_delta(index)[laplacian_of - 4u];
 }
 
 fn grid_wall(index: u32) -> bool {
@@ -109,10 +113,42 @@ fn quantum_packet(p: vec2f, centre: vec2f, sigma: f32) -> vec2f {
   return exp(-dot(d, d) / (4.0 * sigma * sigma)) * vec2f(cos(phase), sin(phase));
 }
 
+// What the batch's launched packets add to node `index`: the same at every node the poke pass writes, so the start passes
+// can take its Laplacian. Wall nodes stay at rest; a hit item (negative σ) adds none.
+fn poke_delta(index: u32) -> vec2f {
+  var add = vec2f(0.0);
+  if (!grid_wall(index)) {
+    let at = vec2f(f32(index % quantum.shape.nodes.x), f32(index / quantum.shape.nodes.x));
+    for (var k = 0u; k < pokes.count; k++) {
+      let item = pokes.items[k];
+      if (item.w >= 0.0) {
+        add += item.z * quantum_packet(at, item.xy, item.w);
+      }
+    }
+  }
+  return add;
+}
+
 // The start of the leapfrog, run after a fresh init and after each poke batch (the record's `start`): the previous level
 // is the Taylor series of the current one a slice back, ψ + i dt Hψ − (dt H)²ψ/2. A free packet's phase turn would ignore
 // the potential, and the error is a (−1)^n time-reversed copy of the state that lives on in bound states (fx-mtg5x).
-// Pass 1 writes dt Hψ to the third level.
+// After a poke batch (`pokes.count` > 0) the series is of the batch's packets alone, added to the previous level the
+// leapfrog made: the series of the whole state would recast the leapfrog's own slice back at every poke, and its gain
+// sqrt(1 + (dt E)⁴/4) per poke compounds into blow-up at time step 0.9 (fx-p159h). After a fresh init (no batch) the
+// series is of the initial packet in the current level, which replaces the previous one. (A batch queued in the very
+// advance of an init therefore leaves the initial packet's previous level at the init's copy of it.)
+// δ is that source; pass 1 writes dt Hδ to the third level.
+fn start_source() -> u32 {
+  return select(4u, 0u, pokes.count == 0u);
+}
+
+fn start_delta(index: u32) -> vec2f {
+  if (pokes.count == 0u) {
+    return vec2f(current[2u * index], current[2u * index + 1u]);
+  }
+  return poke_delta(index);
+}
+
 @compute @workgroup_size(8, 8)
 fn quantum_start_h(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= quantum.shape.nodes)) {
@@ -124,16 +160,17 @@ fn quantum_start_h(@builtin(global_invocation_id) id: vec3u) {
   if (!grid_wall(index)) {
     let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
     let potential = quantum.slice * medium[count + index];
-    laplacian_of = 0u;
-    h.x = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * current[2u * index];
-    laplacian_of = 1u;
-    h.y = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * current[2u * index + 1u];
+    let delta = start_delta(index);
+    laplacian_of = start_source();
+    h.x = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * delta.x;
+    laplacian_of += 1u;
+    h.y = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * delta.y;
   }
   third[2u * index] = h.x;
   third[2u * index + 1u] = h.y;
 }
 
-// Pass 2: the previous level from ψ, dt Hψ (third) and dt H of it.
+// Pass 2: the previous level from δ, dt Hδ (third) and dt H of it.
 @compute @workgroup_size(8, 8)
 fn quantum_start_previous(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= quantum.shape.nodes)) {
@@ -150,7 +187,11 @@ fn quantum_start_previous(@builtin(global_invocation_id) id: vec3u) {
     let hh_r = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * h.x;
     laplacian_of = 3u;
     let hh_i = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * h.y;
-    back = vec2f(current[2u * index] - h.y - 0.5 * hh_r, current[2u * index + 1u] + h.x - 0.5 * hh_i);
+    let delta = start_delta(index);
+    back = vec2f(delta.x - h.y - 0.5 * hh_r, delta.y + h.x - 0.5 * hh_i);
+    if (pokes.count > 0u) {
+      back += vec2f(previous[2u * index], previous[2u * index + 1u]);
+    }
   }
   previous[2u * index] = back.x;
   previous[2u * index + 1u] = back.y;
@@ -183,15 +224,13 @@ fn quantum_poke(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
-  var add = vec2f(0.0);
+  let add = poke_delta(index);
   for (var k = 0u; k < pokes.count; k++) {
     let item = pokes.items[k];
     if (item.w < 0.0) {
       let d = vec2f(id.xy) - item.xy;
       accumulators[count + index] += item.z * exp(-dot(d, d) / (2.0 * item.w * item.w));
       accumulators[2u * count + index] = 0.0;
-    } else {
-      add += item.z * quantum_packet(vec2f(id.xy), item.xy, item.w);
     }
   }
   for (var k = 0u; k < 2u; k++) {

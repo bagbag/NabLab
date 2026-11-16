@@ -1813,9 +1813,6 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
         seed,
         {
           edges: 'open',
-          // At the default 0.9 repeated launches grow an unstable mode after a few dozen packets (docs: quantum
-          // screen; a launch re-derives the previous level, an open follow-up on the step); 0.5 holds for 200.
-          timeStep: 0.5,
           params: quantumParams({
             packetX: 0.17,
             packetWidth: 0.09,

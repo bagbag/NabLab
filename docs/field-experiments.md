@@ -414,10 +414,12 @@ value. There is no registry, plugin or general framework.
   1e-4 over 1e5 slices in f32 with a wall and a potential: worst drift 2.4e-7 in Chromium, 1.4e-7 in Firefox).
   The output mixes the previous and current levels by the slice blend. The previous level comes from a
   second-order start, the record's `start` passes (`quantum_start_h`, `quantum_start_previous`, third level as
-  scratch), run after a fresh init and after each poke batch: ψ + i·dt·Hψ − (dt·H)²ψ/2. A free packet's phase
-  turn ψ·e^(+iE·dt) ignores the potential and left a time-reversed (−1)^n copy of the state that lives on in
-  bound states instead of decaying (trap: odd-even ripple 4.3 to 4.9e-2, flat; a first-order start with H
-  still 4e-2 on a slab; second order 1e-5; reviewer's f64 twin
+  scratch), run after a fresh init and after each poke batch: ψ + i·dt·Hψ − (dt·H)²ψ/2 of the initial packet,
+  which replaces the previous level, or of the batch's packets alone, added to the previous level the leapfrog
+  made (the whole state's series at every poke compounded its gain, fx-p159h). A free packet's phase turn
+  ψ·e^(+iE·dt) ignores the potential and left a time-reversed (−1)^n copy of the state that lives on in bound
+  states instead of decaying (trap: odd-even ripple 4.3 to 4.9e-2, flat; a first-order start with H still 4e-2
+  on a slab; second order 1e-5; reviewer's f64 twin
   `.scratch/ui-v2/phase-1/wave-r44/fx-mtg5x/review/ghost.mjs`). The browser test holds the ripple of a trap,
   from the init and from a poke, under 1e-3.
   - Slice: `timeStep / max(K + V_max, −V_min)` with K = (α/2)(32/3)·size² and the clamp's ends, 0 while the
@@ -455,15 +457,15 @@ value. There is no registry, plugin or general framework.
     having no sum of an amplitude's density and a scalar (fx-xguxw, user, r44: a summed view of both outputs
     of the grid child is added, so one view shows the wave and the hits). Measured (Chromium and Firefox
     alike): 10 launches make 10 dots; 300 dots (2144 scene seconds at 128 cells, about 7 s a packet) correlate
-    0.879 with one packet's arrival density over 16 row bins; tests in
-    `source/test/browser/grid-quantum.test.ts` and `source/test/quantum-detector.test.ts`. The scene sets Time
-    step 0.5: at the default 0.9 a slit-wall grid that is launched into every few seconds grows an unstable
-    mode after about 50 launches (norm ×1e6 per 175 s; at 0.5, 200 launches 3 s apart held the norm). Review
-    probe: a single packet through the same wall at 0.9 decays steadily over 900 s, so the growth needs the
-    launches, not the wall; the suspect is the start passes re-deriving the whole previous level by a
-    second-order Taylor step at every poke batch (gain sqrt(1 + θ⁴/4) per poke for a mode at θ = dt·E, 1.08 at
-    0.9, 1.008 at 0.5; unproven; follow-up for fx-mtg5x's step). Saved grid definitions from before the two
-    params fail the exact-key check; the repo has no grid migration path.
+    0.878 with one packet's arrival density over 16 row bins (0.879 at time step 0.5); tests in
+    `source/test/browser/grid-quantum.test.ts` and `source/test/quantum-detector.test.ts`, at the scene's
+    default time step 0.9. Launches used to grow an unstable mode at 0.9 (fx-p159h: norm 7.7e2 after 50, 1.5e6
+    after 75, 9e10 after 100 launches 3 s apart, against 7.43e2 flat at 0.5): the start passes rebuilt the
+    whole previous level by the second-order Taylor step at every poke batch, a gain sqrt(1 + θ⁴/4) per poke
+    for a mode at θ = dt·E (1.08 at 0.9, 1.008 at 0.5). Now a poke batch adds the Taylor step of its own
+    packets to the previous level the leapfrog made (see the Quantum solver row above); the test holds the
+    norm after 75 launches at 0.9 within 10% of 0.5's. Saved grid definitions from before the two params fail
+    the exact-key check; the repo has no grid migration path.
   - <a id="quantum-flux"></a>**Flux step (design fx-4vglz, ruling fx-01p4k; build fx-sdgox; scheme ruled by
     fx-6q21a: B, the complex leapfrog, for every quantum grid, flux or not; the step itself is built,
     fx-mtg5x, the flux not yet).** Probed on a CPU twin (`ab-*.mjs` in

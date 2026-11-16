@@ -447,10 +447,10 @@ const slitParams = {
   momentumX: (2 * Math.PI) / 0.08,
   screenX: 0.9,
 };
-async function slits(fireRepeatedly: number, size = 128) {
+async function slits(fireRepeatedly: number, size = 128, timeStep = 0.9) {
   const plate = await adapter({
       size,
-      timeStep: 0.5,
+      timeStep,
       edges: 'open',
       params: { ...slitParams, fireRepeatedly },
     }),
@@ -504,7 +504,7 @@ const refined = (size: number, fireRepeatedly: number) => ({
   grid: {
     ...defaultGridDefinition('quantum'),
     size,
-    timeStep: 0.5,
+    timeStep: 0.9,
     edges: 'open' as const,
     params: { ...slitParams, fireRepeatedly },
   },
@@ -595,3 +595,22 @@ test('300 dots build the stripes: their histogram correlates above 0.8 with the 
   );
   expect(correlation).toBeGreaterThan(0.8);
 }, 1_800_000);
+
+test('repeated launches keep the norm bounded at the default time step as at 0.5 (fx-p159h)', async () => {
+  // Every launch used to rebuild the previous level of the whole state with the second-order start, whose gain
+  // sqrt(1 + (dt E)^4/4) per launch compounded at 0.9 (7.7e2 after 50 launches, 1.5e6 after 75, 9e10 after 100) and
+  // stayed flat at 0.5 (7.43e2).
+  const norms: number[] = [];
+  for (const timeStep of [0.5, 0.9]) {
+    const plate = await slits(0, 128, timeStep);
+    for (let launch = 0; launch < 75; launch++) {
+      plate.poke([{ x: 0.17, y: 0.5, amplitude: 1 }], scalarObjectDefaults('plate').frame);
+      run(plate, 3);
+    }
+    expect(plate.halted).toBe(false);
+    norms.push(await plainNorm(plate));
+    created.splice(0).forEach((item) => item.dispose());
+  }
+  console.info(`norm after 75 launches: 0.5 ${norms[0].toExponential(2)}, 0.9 ${norms[1].toExponential(2)}`);
+  expect(norms[1] / norms[0]).toBeLessThan(1.1);
+}, 600_000);
