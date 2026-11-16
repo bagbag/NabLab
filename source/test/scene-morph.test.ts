@@ -119,6 +119,19 @@ describe('planMorph', () => {
     expect(flat(start).find((node) => node.id === firstTarget.id)!.frame).toEqual(second.frame);
   });
 
+  test('a pair starts from the pose showing, not the document frame', () => {
+    const showing = showingOf('cluster'),
+      target = targetOf('cluster'),
+      first = flat(showing.document).find((node) => formulaOf(node, 'blob'))!;
+    const moved = { ...first.frame, x: first.frame.x + 0.3 };
+    const step = planMorph(
+      { ...showing, poses: { ...showing.poses, [first.id]: { frame: moved } } },
+      target,
+    )!;
+    const start = applyFieldEdits(target.document, step(0).operations).document;
+    expect(flat(start).find((node) => node.id === first.id)!.frame.x).toBeCloseTo(moved.x, 12);
+  });
+
   test('nothing moves for the same setup and camera', () => {
     const showing = showingOf('cluster'),
       target = targetOf('cluster');
