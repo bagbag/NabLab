@@ -286,10 +286,11 @@ path still describes the code until each step lands.
   `runtime/field-compose.ts` owns one float16 frame and one bloom chain per renderer and encodes into the
   canvas frame in the same submission as the draw (fx-nvr), with dither; canvas format and the capability
   message join it with `fx-81d`. Art and Marching squares write linear; X-ray overlays and arrows draw over
-  the encoded frame, so they neither glow nor take the bloom. Gradient and velocity arrows sit on world
-  positions, absolute multiples of a world stride chosen to keep today's on-screen spacing, so they pan with
-  the field (fx-ppm2, built in fx-xm88: the stride is a whole number of 1/256 world units,
-  `fields/field-webgpu-flow.wgsl`).
+  the encoded frame, so they neither glow nor take the bloom. [Caustics](#caustics) is its own pass in
+  `field-webgpu-view.ts` after art, additive into the same linear frame (before bloom). Gradient and velocity
+  arrows sit on world positions, absolute multiples of a world stride chosen to keep today's on-screen
+  spacing, so they pan with the field (fx-ppm2, built in fx-xm88: the stride is a whole number of 1/256 world
+  units, `fields/field-webgpu-flow.wgsl`).
 - <a id="relief-and-bloom"></a>**Relief and bloom** (design intent, validation-pending). Both are optional
   Look booleans, absent means off, so saved files stay valid. Bloom's settings are per view in the Look and
   presets set them: line strength, field strength, threshold, spread, tint and level ring strength (fx-re4.14,

@@ -2319,7 +2319,7 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
       'value',
       {
         colors: { min: -0.02, max: 0.02 },
-        look: { caustics: true, causticDepth: 0.15, causticStrength: 0.3 },
+        look: { caustics: true, causticDepth: 0.15, causticStrength: 0.12 },
       },
     );
   }

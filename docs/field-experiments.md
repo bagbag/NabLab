@@ -126,9 +126,11 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     or drag the nucleus.
   - Caustics scenes (fx-rh944, ruling fx-xiw14; `caustics-pool`, `caustics-lens`, `createCausticsScene`; layer
     in [architecture.md](architecture.md#caustics)): Sunny pool is a wave grid with four steady drips at rates
-    1, 1.13, 0.91 and 1.27 (wavelength 0.12, amplitude 0.004) so the surface keeps moving and the net dances;
-    Focusing bump is a Gaussian hill (size 0.12, gain 0.06) whose Look sets the floor depth to 0.48, near
-    where it gathers the light to a point. Try this: drag Caustic depth through the focus.
+    1, 1.13, 0.91 and 1.27 (wavelength 0.12, amplitude 0.004) so the surface keeps moving and the net dances
+    (floor depth 0.15, strength 0.12: at 0.3 the net washes out to white); Focusing bump is a Gaussian hill
+    (size 0.12, gain 0.06) whose Look sets the floor depth to 0.48 and strength 0.15, where it gathers the
+    light to a bright point with a soft halo (looked at in Chromium and Firefox). Try this: drag Caustic depth
+    through the focus.
 - **Blow-up (fx-igbl).** A per-cell exponent test in each step flags runaway values through a small async
   readback; the grid pauses and offers Restart.
 - **Undo (fx-5xpe).** Undo covers medium painting, emitters and grid parameters. Running state (drops,
