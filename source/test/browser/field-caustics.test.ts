@@ -189,6 +189,19 @@ test('a spherical bump focuses its light at n R / (n - 1) below it, for each ind
   expect(glass).toBeLessThan(water);
 });
 
+// At one node per pixel a focused triangle covers no pixel centre; its light must still land (it grows to a pixel).
+test('a focus finer than a pixel keeps its light', async () => {
+  const { request, draw } = await setup(1025, cap, 1024);
+  const dark = await draw(request());
+  const lit = await draw(request({ caustics: true, causticDepth: 0.8, causticStrength: 0.001 }));
+  let peak = 0;
+  for (let at = 0; at < 1024 * 1024; at++) {
+    peak = Math.max(peak, decode(lit[at * 4 + 1] / 255) - decode(dark[at * 4 + 1] / 255));
+  }
+  // The undisturbed floor adds 0.001; a pixel-sized focus gathers the light of dozens of cells.
+  expect(peak).toBeGreaterThan(0.02);
+});
+
 test('caustics cost at a 1024 lattice', async () => {
   const { request, draw } = await setup(1025, cap, 1024);
   const frames = 8;

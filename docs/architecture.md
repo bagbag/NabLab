@@ -307,7 +307,7 @@ path still describes the code until each step lands.
   size holds at any device pixel ratio. Compose screens it over the scene, which cannot pass 1, so there is no
   tone map and color bloom does not reach stays exact. Source flow stays the only art preset with particles
   until the full preset pass (fx-sbkz), with bloom line 2, field 0.05, threshold 0.3, spread 20 (fx-b3j2).
-- <a id="caustics"></a>**Caustics** (design intent, validation-pending; fx-rh944, ruling fx-xiw14). An
+- <a id="caustics"></a>**Caustics** (built and checked in Chromium and Firefox; fx-rh944, ruling fx-xiw14). An
   optional Look layer on scalar outputs (`causticsApply`; a wrapped phase has no height): `caustics`,
   `causticDepth` (floor depth below height 0, world units, 0.01 to 1, default 0.1), `causticIndex` (1.05 to
   2.5, default 1.33) and `causticStrength` (0 to 2, default 0.3). The shown value is a water surface height in
