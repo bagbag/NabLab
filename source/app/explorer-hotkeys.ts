@@ -23,9 +23,13 @@ export const helpKey = '?';
 export const soloKey = 's';
 /** Mutate: vary the selection, else the whole scene, by the Amount (fx-tlz3j). */
 export const mutateKey = 'm';
-/** Snapshot slots 1-9 by `event.code`, so Shift+digit pins on layouts where Shift+1 is not `!` (fx-yimly). */
+/** Duplicate the selection; the one place to rebind it (fx-oz2v9). Ctrl/Cmd+D stays the browser's. */
+export const duplicateKey = 'd';
+/** Remove the selection. */
+export const removeKeys: readonly string[] = ['delete', 'backspace'];
+/** Snapshot slots 0-9 by `event.code`, so Shift+digit pins on layouts where Shift+1 is not `!` (fx-yimly). */
 export function slotOfCode(code: string): number | null {
-  const match = /^Digit([1-9])$/.exec(code);
+  const match = /^Digit([0-9])$/.exec(code);
   return match ? Number(match[1]) : null;
 }
 export const generalShortcuts: readonly (readonly [keys: string, label: string])[] = [
@@ -34,8 +38,12 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['Shift+Ctrl/Cmd+Z', 'Redo'],
   ['S', 'Solo the selected source in Edit; S or Esc returns'],
   ['M', 'Mutate the selection, or the whole scene, by the Amount'],
+  ['Delete / Backspace', 'Remove the selected sources'],
+  [duplicateKey.toUpperCase(), 'Duplicate the selected sources'],
+  ['Esc', 'Cancel an armed Add (S or Esc also ends Solo)'],
   ['Shift+1-9', 'Pin the setup to a slot'],
   ['1-9', 'Tap recalls the slot, hold peeks at it'],
+  ['0', 'Back to the setup a recall or scene change left; again swaps back'],
   ['Alt+click', 'Threshold through the clicked point (Inspect, Point probe)'],
   [helpKey, 'Show / hide this sheet'],
 ];
@@ -51,6 +59,10 @@ export type HotkeyActions = Readonly<{
   soloActive: boolean;
   toggleSolo: () => void;
   mutate: () => void;
+  /** Disarms an armed Add (the next click would have placed a source); whether one was armed. */
+  cancelPlacement: () => boolean;
+  removeSelection: () => void;
+  duplicateSelection: () => void;
   pinSlot: (slot: number) => void;
   slotPress: (slot: number) => void;
   slotRelease: (slot: number) => void;
@@ -111,6 +123,19 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
     if (event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
+    if (key === duplicateKey) {
+      if (!actions.busy && actions.living) {
+        actions.duplicateSelection();
+      }
+      return;
+    }
+    if (removeKeys.includes(key)) {
+      if (!actions.busy && actions.living) {
+        event.preventDefault();
+        actions.removeSelection();
+      }
+      return;
+    }
     const slot = slotOfCode(event.code);
     if (slot !== null) {
       if (event.shiftKey) {
@@ -145,7 +170,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     if (key === 'escape') {
-      if (actions.soloActive) {
+      if (!actions.cancelPlacement() && actions.soloActive) {
         actions.endSolo();
       }
       return;

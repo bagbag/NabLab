@@ -182,6 +182,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'orbital-signed', name: 'Turning 3d orbital', group: 'Complex fields' },
     { id: 'orbital-bonding', name: 'Bonding orbital', group: 'Complex fields' },
     { id: 'orbital-antibonding', name: 'Antibonding orbital', group: 'Complex fields' },
+    { id: 'optical-vortices', name: 'Optical vortices', group: 'Complex fields' },
     { id: 'wifi-router', name: 'Router in open space', group: 'Wi-Fi' },
     { id: 'wifi-dead-spots', name: 'Two routers and dead spots', group: 'Wi-Fi' },
     { id: 'wave-pulses', name: 'Pulse, burst and chirp', group: 'Wave patterns' },
@@ -194,21 +195,35 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'grid-double-slit', name: 'Double slit in a wall', group: 'Wave grid' },
     { id: 'grid-glass-lens', name: 'Glass lens', group: 'Wave grid' },
     { id: 'grid-lensing', name: 'Gravitational lensing', group: 'Wave grid' },
+    { id: 'grid-lensing-point', name: 'Lensing a point source', group: 'Wave grid' },
     { id: 'grid-talbot-carpet', name: 'Talbot carpet', group: 'Wave grid' },
     { id: 'grid-heat-insulator', name: 'Heat round an insulator', group: 'Reaction-diffusion grid' },
     { id: 'grid-barkley-spiral', name: 'Spiral from a broken front', group: 'Reaction-diffusion grid' },
     { id: 'grid-gray-scott-coral', name: 'Gray-Scott coral', group: 'Reaction-diffusion grid' },
+    { id: 'grid-smoothlife-blobs', name: 'SmoothLife blobs', group: 'Reaction-diffusion grid' },
     { id: 'grid-fluid-cylinder', name: 'Flow past a cylinder', group: 'Fluid grid' },
     { id: 'grid-fluid-heater', name: 'Heater in a box', group: 'Fluid grid' },
     { id: 'water-island', name: 'Waves round a low island', group: 'Water' },
     { id: 'water-beach', name: 'Waves on a beach', group: 'Water' },
     { id: 'quantum-tunnel', name: 'Tunnelling through a barrier', group: 'Quantum grid' },
     { id: 'quantum-double-slit', name: 'Double slit for a wave packet', group: 'Quantum grid' },
+    { id: 'quantum-hits', name: 'Double slit one particle at a time', group: 'Quantum grid' },
     { id: 'quantum-trap', name: 'Packet in a trap', group: 'Quantum grid' },
     { id: 'spin-curie', name: 'Ising magnet through the Curie point', group: 'Spin grid' },
     { id: 'spin-hysteresis', name: 'Hysteresis loop', group: 'Spin grid' },
     { id: 'spin-kt', name: 'KT transition', group: 'Spin grid' },
     { id: 'grid-gas-box', name: 'Gas through a gap', group: 'Gas grid' },
+    { id: 'grid-gas-dynamics-sod', name: 'Sod shock tube', group: 'Gas dynamics grid' },
+    { id: 'grid-poisson-capacitor', name: 'Capacitor fringe field', group: 'Poisson grid' },
+    { id: 'grid-lbm-wind-tunnel', name: 'Wind tunnel', group: 'Lattice Boltzmann grid' },
+    { id: 'grid-lbm-karman', name: 'Kármán street', group: 'Lattice Boltzmann grid' },
+    { id: 'grid-lbm-car', name: 'Car silhouette', group: 'Lattice Boltzmann grid' },
+    { id: 'grid-elastic-earthquake', name: 'Earthquake in layered ground', group: 'Elastic grid' },
+    { id: 'grid-elastic-earth', name: 'Earth cross-section', group: 'Elastic grid' },
+    { id: 'grid-elastic-conversion', name: 'Mode conversion at a layer', group: 'Elastic grid' },
+    { id: 'gravity-rutherford', name: 'Rutherford scattering', group: 'Gravity' },
+    { id: 'caustics-pool', name: 'Sunny pool', group: 'Caustics' },
+    { id: 'caustics-lens', name: 'Focusing bump', group: 'Caustics' },
   ]);
   for (const preset of fieldScenePresets) {
     const scene = createFieldScene(preset.id, 321),
@@ -290,6 +305,7 @@ test('reaction-diffusion scenes bind their roles to groups beside the grid in an
     ['grid-heat-insulator', 'heat', { conductivity: 'insulator', initial: 'heater' }],
     ['grid-barkley-spiral', 'barkley', { excited: 'front', refractory: 'recovery' }],
     ['grid-gray-scott-coral', 'gray-scott', { seed: 'seeds' }],
+    ['grid-smoothlife-blobs', 'smoothlife', { seed: 'blobs' }],
   ] as const) {
     const { document, workspace } = createFieldScene(id),
       index = validateMainWorkspaceBindings(document, workspace),
@@ -339,6 +355,22 @@ test('fluid scenes bind obstacles and dye sources beside the grid in an organiza
   expect(createFieldScene('grid-fluid-heater').workspace.modes.living.views[0].look.shading).toBe('heatmap');
 });
 
+test('the Sod scene binds one region to the initial density and pressure, shows its density and probes along the tube', () => {
+  const { document, workspace } = createFieldScene('grid-gas-dynamics-sod'),
+    index = validateMainWorkspaceBindings(document, workspace),
+    grid = index.get('grid-gas-dynamics-sod-grid')!;
+  if (grid.kind !== 'grid') {
+    throw Error('expected a grid');
+  }
+  expect(grid.grid.solver).toBe('gas-dynamics');
+  expect(grid.grid.inputs.density?.object).toBe('left-gas');
+  expect(grid.grid.inputs.pressure?.object).toBe('left-gas');
+  expect(workspace.probes.line).toEqual({ view: 0, start: [0.05, 0.5], end: [0.95, 0.5] });
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+  expect(decoded.document).toEqual(document);
+  expect(decoded.workspace).toEqual(workspace);
+});
+
 test('the gas scene binds a wall and an initial density beside the grid, shows its density and survives a recipe round trip', () => {
   const { document, workspace } = createFieldScene('grid-gas-box'),
     index = validateMainWorkspaceBindings(document, workspace),
@@ -359,6 +391,7 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
   for (const [id, edges, roles] of [
     ['quantum-tunnel', 'open', { potential: 'barrier' }],
     ['quantum-double-slit', 'open', { walls: 'slit-wall' }],
+    ['quantum-hits', 'open', { walls: 'slit-wall' }],
     ['quantum-trap', 'reflect', { potential: 'trap-well' }],
   ] as const) {
     const { document, workspace } = createFieldScene(id),
@@ -378,6 +411,20 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
   }
+});
+
+test('the one-particle double slit fires repeatedly at a screen near the right edge and shows the hits in view B', () => {
+  const { document, workspace } = createFieldScene('quantum-hits'),
+    grid = validateMainWorkspaceBindings(document, workspace).get('quantum-hits-grid')!;
+  if (grid.kind !== 'grid') {
+    throw Error('expected a grid');
+  }
+  expect(grid.grid.params).toMatchObject({ screenX: 0.9, fireRepeatedly: 1 });
+  expect(workspace.modes.living.views.map(({ binding }) => binding.kind)).toEqual([
+    'phase-density',
+    'scalar',
+  ]);
+  expect(workspace.modes.living.views[1].binding.output).toMatchObject({ output: 'named', name: 'hits' });
 });
 
 test('the Talbot carpet scene is a six-slit grating wall on a 320 grid, viewed as mean-square strength', () => {
@@ -461,4 +508,34 @@ test('the spin scenes bind their temperature or field role to a source and start
     expect(grid.grid.params.temperature).toBe(temperature);
     expect(index.has(grid.grid.inputs[role]!.object)).toBe(true);
   }
+});
+
+test('the Optical vortices scene is three plane waves at 120 degrees in one coherent group, marked with Phase singularities', () => {
+  const { document, workspace } = createFieldScene('optical-vortices'),
+    index = validateMainWorkspaceBindings(document, workspace),
+    group = index.get('optical-vortices-waves')!,
+    view = workspace.modes.living.views[0];
+  if (group.kind !== 'group') {
+    throw Error('expected a group');
+  }
+  expect(group.aggregate).toMatchObject({ kind: 'coherent-amplitude' });
+  expect(
+    group.children.map((child) => [
+      child.kind === 'complex-field' && child.producer.kind,
+      child.frame.rotation,
+    ]),
+  ).toEqual([
+    ['complex-wave', 0],
+    ['complex-wave', (2 * Math.PI) / 3],
+    ['complex-wave', (4 * Math.PI) / 3],
+  ]);
+  expect(view.binding).toMatchObject({
+    kind: 'phase-density',
+    output: { object: group.id, kind: 'complex' },
+  });
+  // The vortex of a wave sum is also a density pit, so Critical points would mark every one a second time.
+  expect(view.look.overlays.phaseSingularities).toBe(true);
+  expect(view.look.overlays.criticalPoints).not.toBe(true);
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+  expect(decoded.workspace).toEqual(workspace);
 });

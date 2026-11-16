@@ -20,6 +20,7 @@ import {
   type GridFieldObject,
 } from '../model/field-document';
 import {
+  outputName,
   velocityReadings,
   type AmplitudeUnit,
   type FieldRef,
@@ -39,7 +40,7 @@ import { mirrorImages, type MirrorImage } from '../model/symmetry';
 import { emitterClocks } from './complex-plan';
 import { emitterWindow, type EmitterHistory } from './emitter-history';
 import type { SpatialRuntimeState } from './spatial-state';
-import { spatialStrength, spatialWorldFrames } from './spatial-state';
+import { drawnSpatialState, spatialStrength, spatialWorldFrames } from './spatial-state';
 
 export type FieldProgramBranch = 'painted' | 'living';
 export type FieldNativeKind = 'scalar' | 'vector' | 'complex';
@@ -49,6 +50,7 @@ export type FieldInstructionOutput = Readonly<{
 }>;
 export type FieldSelectionShape =
   | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
+  | Readonly<{ kind: 'scalar' | 'vector'; output: 'named'; name: string }>
   | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: 'density' | 'phase' | 'signed-amplitude' }>
   | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: VelocityReading }>
   | Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>
@@ -104,7 +106,7 @@ export type IncoherentReducerInstruction = InstructionBase &
     kind: 'incoherent-density-reducer';
     operands: readonly OrderedOperand[];
   }>;
-/** Reads a Living grid's published value from `gridOutputs`, reconstructed by component Catmull-Rom. */
+/** Reads a Living grid's published value from `gridOutputs`, reconstructed by component: B-spline of the coefficient plane for spline rows (unless the Look asks for Catmull-Rom), else Catmull-Rom of the nodes. */
 export type GridSampleInstruction = InstructionBase &
   Readonly<{
     kind: 'grid-sample';
@@ -318,6 +320,10 @@ export type FieldNumericDescriptor =
       toCell: readonly number[];
       /** The mask role's level, which its margin is measured from; 0 without a mask operand. */
       maskLevel: number;
+      /** Word offset of the plane's B-spline coefficients (`GridSolverRow.spline`); absent for rows that publish none. */
+      coefficientWord?: number;
+      /** The row's own wet-depth plane (`GridSolverRow.wet`): where it falls below `threshold` the point is dry, a masked no value. */
+      wet?: Readonly<{ word: number; threshold: number }>;
     }>
   | Readonly<{ instruction: number; id: string; kind: 'typed-zero' }>;
 
@@ -701,13 +707,13 @@ export function createOrderedFieldProgram(
   const emitGrid = (node: GridFieldObject, selection: FieldSelectionShape): number => {
     // A projected request (the phase or density of the lock-in amplitude) reads the native output it projects.
     const published = gridSolverRows[node.grid.solver].outputs.find(
-      (item) => item.selection.output === selection.output,
+      (item) => outputName(item.selection) === outputName(selection),
     );
     if (!published) {
-      throw Error(`Grid '${node.id}' publishes no ${selection.output} output`);
+      throw Error(`Grid '${node.id}' publishes no ${outputName(selection)} output`);
     }
     const native = published.selection as unknown as FieldSelectionShape;
-    const existing = instructionById.get(gridInstructionKey(node.id, selection.output));
+    const existing = instructionById.get(gridInstructionKey(node.id, outputName(selection)));
     if (existing !== undefined) {
       return existing;
     }
@@ -1038,6 +1044,9 @@ function validInstructionOutput(value: unknown): value is FieldInstructionOutput
     ? admittedAmplitudeUnits.includes(value.units as AmplitudeUnit)
     : admittedScalarUnits.includes(value.units as ScalarUnit);
 }
+function validNamed(value: Record<string, unknown>): boolean {
+  return value.output === 'named' && typeof value.name === 'string' && value.name !== '';
+}
 function validSelection(value: unknown): value is FieldSelectionShape {
   if (!isRecord(value)) {
     return false;
@@ -1045,19 +1054,23 @@ function validSelection(value: unknown): value is FieldSelectionShape {
   if (value.kind === 'scalar') {
     return (
       ((value.output === 'value' || value.output === 'density') && value.projection === undefined) ||
+      validNamed(value) ||
       (value.output === 'amplitude' &&
         ['density', 'phase', 'signed-amplitude'].includes(String(value.projection))) ||
       (value.output === 'velocity' && velocityReadings.some((reading) => reading === value.projection))
     );
   }
   if (value.kind === 'vector') {
-    return value.output === 'velocity' && value.meaning === 'velocity';
+    return (value.output === 'velocity' && value.meaning === 'velocity') || validNamed(value);
   }
   return value.kind === 'complex' && value.output === 'amplitude';
 }
 function sameSelection(a: FieldSelectionShape, b: FieldSelectionShape): boolean {
   if (a.kind !== b.kind || a.output !== b.output) {
     return false;
+  }
+  if (a.output === 'named' || b.output === 'named') {
+    return outputName(a) === outputName(b);
   }
   if (a.kind === 'vector' && b.kind === 'vector') {
     return a.meaning === b.meaning;
@@ -1236,6 +1249,9 @@ function toSelectionShape(ref: FieldRef): Readonly<{ shape: FieldSelectionShape;
   if (ref.kind === 'scalar' && ref.output === 'velocity') {
     return { shape: { kind: 'scalar', output: 'velocity', projection: ref.projection.kind } };
   }
+  if (ref.output === 'named') {
+    return { shape: { kind: ref.kind, output: 'named', name: ref.name } };
+  }
   if (ref.kind === 'scalar') {
     return { shape: { kind: 'scalar', output: ref.output } };
   }
@@ -1341,8 +1357,6 @@ function copyOrbitalProducer(
     })),
     slice: {
       originBohr: [...producer.slice.originBohr] as [number, number, number],
-      right: [...producer.slice.right] as [number, number, number],
-      up: [...producer.slice.up] as [number, number, number],
       bohrPerLocalUnit: producer.slice.bohrPerLocalUnit,
     },
     orientation: producer.orientation.map(
@@ -1354,7 +1368,7 @@ function copyOrbitalProducer(
 /** An instruction's identity: its object, plus the output it reads for a grid, which publishes several. */
 function instructionKey(instruction: FieldProgramInstruction): string {
   return instruction.kind === 'grid-sample'
-    ? gridInstructionKey(instruction.id, instruction.selection?.output)
+    ? gridInstructionKey(instruction.id, instruction.selection && outputName(instruction.selection))
     : instruction.kind === 'velocity-reading'
       ? readingInstructionKey(instruction.id, instruction.selection.projection, instruction.h)
       : instruction.id;
@@ -1882,7 +1896,7 @@ export function prepareFieldProgram(
     throw Error('Field document root is required');
   }
   document.root.children.forEach(visit);
-  const frames = spatialWorldFrames(document.root, state);
+  const frames = spatialWorldFrames(document.root, drawnSpatialState(state));
   const frameFor = (id: string): CompositionFrame => {
     const frame = frames.get(id);
     if (!frame) {
@@ -1915,8 +1929,8 @@ export function prepareFieldProgram(
       if (wordOffset === undefined) {
         throw Error(`Grid '${node.id}' has no published value`);
       }
-      const role = gridSolverRows[node.grid.solver].mask,
-        plane = gridOutputPlane(node.grid, lattice.nx * lattice.ny, instruction.selection.output);
+      const { mask: role, wet } = gridSolverRows[node.grid.solver],
+        plane = gridOutputPlane(node.grid, lattice.nx * lattice.ny, outputName(instruction.selection));
       descriptors.push({
         instruction: instructionIndex,
         id: instruction.id,
@@ -1928,6 +1942,17 @@ export function prepareFieldProgram(
         edges: node.grid.edges,
         toCell: gridCellTransform(node, frame),
         maskLevel: instruction.operands.length ? node.grid.inputs[role!]!.mapping.level : 0,
+        ...(plane.coefficientWord === undefined
+          ? {}
+          : { coefficientWord: wordOffset + plane.coefficientWord }),
+        ...(wet
+          ? {
+              wet: {
+                word: wordOffset + gridOutputPlane(node.grid, lattice.nx * lattice.ny, wet.output).word,
+                threshold: wet.threshold,
+              },
+            }
+          : {}),
       });
     } else if (
       instruction.kind === 'native-scalar' &&

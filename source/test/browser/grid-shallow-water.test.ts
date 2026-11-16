@@ -3,7 +3,7 @@
 // data stays bounded at the largest time step.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import type { GridFieldObject } from '../../model/field-document';
+import type { FieldObjectDefinition, GridFieldObject } from '../../model/field-document';
 import { createWaterScene } from '../../model/field-scenes';
 import { defaultGridDefinition, waterGravity, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
@@ -59,7 +59,8 @@ function output(plate: GridAdapter): GPUBuffer {
   let target = published.get(plate);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      size: plate.nodes[0] * plate.nodes[1] * 4,
+      // The surface and the depth.
+      size: plate.nodes[0] * plate.nodes[1] * 8,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -244,7 +245,20 @@ async function openWater(id: Parameters<typeof createWaterScene>[0]) {
         commit = await session.advance(0.25);
       }
     },
+    session,
+    scene,
+    gridId,
+    async edit(edits: Parameters<FieldSession['edit']>[0]) {
+      commit = await session.edit(edits, false, scene.workspace);
+    },
     async surface(points: readonly (readonly [number, number])[]) {
+      return (await this.read(points)).map((sample) => sample.components[0]);
+    },
+    /** Whether each point has a value: dry land reads as no value. */
+    async valid(points: readonly (readonly [number, number])[]) {
+      return (await this.read(points)).map((sample) => sample.nativeValid);
+    },
+    async read(points: readonly (readonly [number, number])[]) {
       const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === gridId)!.descriptor;
       const observed = await session.observe(
         {
@@ -261,7 +275,7 @@ async function openWater(id: Parameters<typeof createWaterScene>[0]) {
       if (observed.kind !== 'samples') {
         throw Error('Missing samples');
       }
-      return observed.samples.map((sample) => sample.components[0]);
+      return observed.samples;
     },
   };
 }
@@ -280,9 +294,9 @@ for (const id of ['water-island', 'water-beach'] as const) {
       await water.advance(0.5);
       history.push(await water.surface(points));
     }
-    // The ground is dry where it stands above the sea, and the water moves about the sea level without running away.
-    const dry = id === 'water-island' ? 0.03 : 0.05;
-    expect(Math.abs(history[history.length - 1][3] - dry)).toBeLessThan(0.01);
+    // The ground is dry where it stands above the sea: no value there, wet water everywhere else, and the water
+    // moves about the sea level without running away.
+    expect(await water.valid(points)).toEqual([true, true, true, false]);
     for (const column of [0, 1, 2]) {
       const series = history.map((row) => row[column]);
       expect(Math.max(...series) - Math.min(...series)).toBeGreaterThan(2e-3);
@@ -290,3 +304,30 @@ for (const id of ['water-island', 'water-beach'] as const) {
     }
   });
 }
+
+test('the wet threshold is fixed: the Depth margin setting moves no shore', async () => {
+  const water = await openWater('water-beach'),
+    points = [
+      [0.4, 0.5],
+      [0.5, 0.4],
+      [0.85, 0.5],
+    ] as const,
+    before = await water.valid(points);
+  const find = (entry: FieldObjectDefinition): GridFieldObject | undefined =>
+      entry.kind === 'grid'
+        ? entry
+        : entry.kind === 'group'
+          ? entry.children.map(find).find((found) => found !== undefined)
+          : undefined,
+    grid = find(water.scene.document.root)!;
+  expect(before).toContain(true);
+  expect(before).toContain(false);
+  await water.edit([
+    {
+      kind: 'replace-grid',
+      target: water.gridId,
+      grid: { ...grid.grid, params: { ...grid.grid.params, depthMargin: 0.5 } },
+    },
+  ]);
+  expect(await water.valid(points)).toEqual(before);
+});

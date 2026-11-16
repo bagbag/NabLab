@@ -69,13 +69,18 @@ export const qualityTable: Readonly<{
       timeStep: { fast: 0.99, default: gridSolverRows['gray-scott'].timeStep.initial, accurate: 0.3 },
       params: {},
     },
+    // The model step of a forward-Euler rule, in model time (its range is 0.01 to 0.2): Fast takes the largest, Accurate a third of the default.
+    smoothlife: {
+      timeStep: { fast: 0.2, default: gridSolverRows.smoothlife.timeStep.initial, accurate: 0.05 },
+      params: {},
+    },
     // Forward-backward is leapfrog for linear waves, so its phase error shrinks towards the limit: -4.19% at 0.4, -3.19% at
     // 0.8 and -2.44% at 0.99 at 6 cells per wavelength. The most accurate step is the largest, so Accurate equals Fast.
     'shallow-water': {
       timeStep: { fast: 0.99, default: gridSolverRows['shallow-water'].timeStep.initial, accurate: 0.99 },
       params: {},
     },
-    // Visscher's phase error is second order in E·dt, small beside the stencil's (quantum.test.ts); a wider band echoes less.
+    // The leapfrog's phase error is second order in E·dt, small beside the stencil's (quantum.test.ts); a wider band echoes less.
     quantum: {
       timeStep: { fast: 0.99, default: gridSolverRows.quantum.timeStep.initial, accurate: 0.5 },
       params: { bandWidth: { fast: 1, default: quantumInitial('bandWidth'), accurate: 3 } },
@@ -83,6 +88,23 @@ export const qualityTable: Readonly<{
     // Wall hits make the energy drift first order in the slice: Accurate takes half the default.
     gas: {
       timeStep: { fast: 1, default: gridSolverRows.gas.timeStep.initial, accurate: 0.2 },
+      params: {},
+    },
+    // The scheme is second order in space and time, so a smaller step only lowers the dissipation of its first-order fallback.
+    'gas-dynamics': {
+      timeStep: { fast: 0.8, default: gridSolverRows['gas-dynamics'].timeStep.initial, accurate: 0.3 },
+      params: {},
+    },
+    // CG steps per slice (fx-tcgex): more close a drag in fewer slices, at the cost of each.
+    poisson: {
+      timeStep: { fast: 1, default: 1, accurate: 1 },
+      params: { iterations: { fast: 2, default: gridSolverRows.poisson.params[0].initial, accurate: 8 } },
+    },
+    // A lattice step is a step: the time step does not apply, and the step rate is the scene's.
+    lbm: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    // The second-order step's dispersion is lowest at its limit, as the wave row's.
+    elastic: {
+      timeStep: { fast: 0.99, default: gridSolverRows.elastic.timeStep.initial, accurate: 0.99 },
       params: {},
     },
     // A sweep is a sweep: the time step does not apply, and no setting trades accuracy for cost.

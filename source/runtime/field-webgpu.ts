@@ -2,7 +2,7 @@ import { bind, createBindGroupLayout, type Buffer } from 'vgpu/core';
 
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, type FieldGpuRootSpan } from './field-gpu-layout';
 import { fieldDispatchWorkgroups, pruneWgsl, type FieldWgslPreparation } from './field-wgsl';
-import { createPipelineCache } from './pipeline-cache';
+import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
 
 type FieldWebGpuMetadata = Readonly<{
@@ -98,7 +98,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
   let output: Buffer | undefined;
   let spans: readonly FieldGpuRootSpan[] = [];
   let layout: GPUBindGroupLayout | undefined, pipelineLayout: GPUPipelineLayout | undefined;
-  /** Newest few programs: the drawn one, and one or two edits compiling ahead of it. */
+  /** Newest programs: the drawn one, the edit compiling ahead of it, and the ones a held Undo replays. */
   const pipelines = createPipelineCache(async (code) => {
     layout ??= createBindGroupLayout(device, {
       entries: [
@@ -115,7 +115,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     });
     stats.compileCount++;
     return pipeline;
-  }, 4);
+  }, programCacheLimit);
   function alive() {
     if (disposed) {
       throw Error('Field GPU evaluator disposed');

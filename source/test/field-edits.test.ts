@@ -15,7 +15,10 @@ import {
   type FieldObjectDefinition,
 } from '../model/field-document.ts';
 import {
+  addGroupPlacement,
+  addPlacement,
   applyFieldEdits,
+  duplicateObjectsOperations,
   fieldEditCustomCodeTargets,
   fieldEditTargets,
   type FieldEditOperation,
@@ -457,7 +460,7 @@ test('rename target extraction grants only the explicitly addressed node and pre
   const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
   expect([...validateFieldDocument(full, refs).values()].filter((node) => node.kind !== 'group').length).toBe(
     33,
-  ); // Includes Painted; the Living limit remains 32.
+  ); // Includes Painted.
 
   const operation: FieldEditOperation = {
     kind: 'rename-object',
@@ -482,7 +485,38 @@ test('rename target extraction grants only the explicitly addressed node and pre
   expect([...admitted.values()].filter((node) => node.kind !== 'group').length).toBe(33);
 });
 
-test('the edit path and the document validator refuse Living at the same field-object count', () => {
+test('Living still refuses nesting deeper than its depth limit', () => {
+  const document = fixture(),
+    living = document.root.children[1];
+  if (living.kind !== 'group') {
+    throw new Error('Expected Living group');
+  }
+  const nest = (levels: number): FieldGroupDefinition => {
+    let group: FieldGroupDefinition = {
+      ...base('d0'),
+      kind: 'group',
+      children: [],
+      aggregate: null,
+      memberMotion: { mode: 'still' },
+    };
+    for (let i = 1; i < levels; i++) {
+      group = { ...group, id: `d${i}`, children: [group] };
+    }
+    return group;
+  };
+  const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
+  const withNest = (levels: number): FieldDocument => ({
+    ...document,
+    root: {
+      ...document.root,
+      children: [document.root.children[0], { ...living, children: [...living.children, nest(levels)] }],
+    },
+  });
+  expect(() => validateFieldDocument(withNest(30), refs)).not.toThrow();
+  expect(() => validateFieldDocument(withNest(40), refs)).toThrow(/depth budget/);
+});
+
+test('Living takes any number of field objects through the validator and the edit path', () => {
   const document = fixture(),
     living = document.root.children[1];
   if (living.kind !== 'group') {
@@ -493,40 +527,31 @@ test('the edit path and the document validator refuse Living at the same field-o
     kind: 'vector-field',
     producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 0 },
   });
-  const existing = living.children.flatMap((child) => (child.kind === 'group' ? child.children : [child]));
-  const fill = Array.from({ length: livingLimits.fieldObjects - existing.length }, (_, i) =>
-    leaf(`fill-${i}`),
-  );
+  const many = Array.from({ length: 200 }, (_, i) => leaf(`fill-${i}`));
   const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
-  const withLeaves = (extra: FieldObjectDefinition[]): FieldDocument => ({
-    ...document,
-    root: {
-      ...document.root,
-      children: [document.root.children[0], { ...living, children: [...living.children, ...extra] }],
-    },
-  });
-  const atLimit = withLeaves(fill);
-  expect(() => validateFieldDocument(atLimit, refs)).not.toThrow();
-  const insert = (id: string): FieldEditOperation => ({
-    kind: 'insert-object',
-    parent: 'living-branch',
-    index: 0,
-    object: leaf(id),
-  });
   expect(() =>
-    applyFieldEdits(
-      document,
-      fill.map((_, i) => insert(`ins-${i}`)),
+    validateFieldDocument(
+      {
+        ...document,
+        root: {
+          ...document.root,
+          children: [document.root.children[0], { ...living, children: [...living.children, ...many] }],
+        },
+      },
+      refs,
     ),
   ).not.toThrow();
-  const message = `Living exceeds ${livingLimits.fieldObjects} field objects`;
-  expect(() => validateFieldDocument(withLeaves([...fill, leaf('over')]), refs)).toThrow(message);
   expect(() =>
     applyFieldEdits(
       document,
-      [...fill, leaf('over')].map((_, i) => insert(`ins-${i}`)),
+      many.map((object): FieldEditOperation => ({
+        kind: 'insert-object',
+        parent: 'living-branch',
+        index: 0,
+        object,
+      })),
     ),
-  ).toThrow(message);
+  ).not.toThrow();
 });
 
 test('the edit path and the document validator agree at the Living painted-data boundary', () => {
@@ -727,7 +752,7 @@ test('ordered edit inverses restore authored fields across every operation and p
       producer: {
         kind: 'orbital',
         terms: [{ n: 2, l: 1, m: -1, coefficient: [0.125, -0.75] }],
-        slice: { originBohr: [0.25, -0.5, 1], right: [1, 0, 0], up: [0, 1, 0], bohrPerLocalUnit: 12 },
+        slice: { originBohr: [0.25, -0.5, 1], bohrPerLocalUnit: 12 },
         orientation: [
           [0, 1, 0],
           [-1, 0, 0],
@@ -1131,4 +1156,190 @@ test('an inserted object removed later in the same batch is absent from final to
   expect(result.recompileIds).not.toContain(object.id);
   expect(result.inverse.map(({ kind }) => kind)).toEqual(['insert-object', 'remove-object']);
   expect(applyFieldEdits(result.document, result.inverse).document).toStrictEqual(document);
+});
+
+test('duplicating copies settings with fresh ids, offsets the copy and undoes as one batch', () => {
+  const document = fixture();
+  let next = 0;
+  const allocate = () => `copy-${next++}`;
+  const { operations, copies } = duplicateObjectsOperations(document, ['scalar-b', 'scalar-a'], allocate, {
+    x: 0.03,
+    y: 0.03,
+  });
+  expect(copies).toHaveLength(2);
+  const applied = applyFieldEdits(document, operations);
+  const group = find(applied.document.root, 'scalar') as FieldGroupDefinition;
+  // Each copy sits right after its original.
+  expect(group.children.map(({ id }) => id)).toEqual(['scalar-a', copies[0], 'scalar-b', copies[1]]);
+  const original = find(document.root, 'scalar-b') as FieldObjectDefinition;
+  const copy = find(applied.document.root, copies[1]) as FieldObjectDefinition;
+  expect(copy).toEqual({ ...original, id: copies[1], frame: { ...frame, x: 0.53, y: 0.53 } });
+  expect(applyFieldEdits(applied.document, applied.inverse).document).toEqual(document);
+});
+
+test('duplicating a group renames its descendants and child outputs; a selected descendant is not copied twice', () => {
+  const document = fixture();
+  let next = 0;
+  const { operations, copies } = duplicateObjectsOperations(
+    document,
+    ['scalar', 'scalar-a'],
+    (kind) => `${kind}-copy-${next++}`,
+    { x: 0.1, y: 0 },
+  );
+  expect(copies).toHaveLength(1);
+  const applied = applyFieldEdits(document, operations);
+  const copy = find(applied.document.root, copies[0]) as FieldGroupDefinition;
+  expect(copy.children.map(({ id }) => id)).toEqual(['source-copy-1', 'source-copy-2']);
+  expect(copy.frame.x).toBeCloseTo(0.6);
+  expect(() => duplicateObjectsOperations(document, ['missing'], allocateUnused, { x: 0, y: 0 })).toThrow(
+    'Unknown field object',
+  );
+});
+
+const allocateUnused = () => 'unused';
+
+const density = { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } } as const;
+const newOrbital = (id: string): FieldObjectDefinition => ({
+  ...base(id),
+  kind: 'complex-field',
+  producer: {
+    kind: 'orbital',
+    terms: [{ n: 1, l: 0, m: 0, coefficient: [1, 0] }],
+    slice: xyOrbitalSlice,
+    orientation: identityOrbitalOrientation,
+    modelTimeRate: defaultOrbitalModelTimeRate,
+  },
+});
+const newCharge = (id: string): FieldObjectDefinition => ({
+  ...base(id),
+  kind: 'field',
+  gain: 1,
+  offset: 0,
+  producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.12 },
+});
+/** An a0^-3 sum holding an amplitude group, as the orbital scenes are, beside a dimensionless sum. */
+function placementTree() {
+  const amplitude: FieldGroupDefinition = {
+    ...base('amplitudes'),
+    kind: 'group',
+    memberMotion: still,
+    aggregate: { kind: 'coherent-amplitude', units: 'a0^-3/2' },
+    children: [newOrbital('first')],
+  };
+  const sum: FieldGroupDefinition = {
+    ...base('sum'),
+    kind: 'group',
+    memberMotion: still,
+    aggregate: {
+      kind: 'scalar',
+      method: 'sum',
+      units: 'a0^-3',
+      gain: 1,
+      offset: 0,
+      childOutputs: { amplitudes: density },
+    },
+    children: [amplitude],
+  };
+  const plain: FieldGroupDefinition = {
+    ...base('plain'),
+    kind: 'group',
+    memberMotion: still,
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+    children: [],
+  };
+  return { sum, plain };
+}
+
+test('Add places an object in the first group that takes it, selected groups first, through its density if need be', () => {
+  const { sum, plain } = placementTree();
+  // Unselected: the amplitude group takes an orbital as it is.
+  expect(addPlacement(sum, [], newOrbital('new'))).toEqual({ parent: 'amplitudes' });
+  // The sum selected: it takes the orbital only read as density, and a selected group goes before the tree order.
+  expect(addPlacement(sum, ['sum'], newOrbital('new'))).toEqual({ parent: 'sum', childOutput: density });
+  expect(addPlacement(sum, ['amplitudes'], newOrbital('new'))).toEqual({ parent: 'amplitudes' });
+  // Nothing in an orbital subtree takes a charge, and nothing in a charge subtree takes an orbital.
+  expect(addPlacement(sum, [], newCharge('new'))).toBeUndefined();
+  expect(addPlacement(plain, [], newOrbital('new'))).toBeUndefined();
+  expect(addPlacement(plain, ['plain'], newCharge('new'))).toEqual({ parent: 'plain' });
+  // A selection outside the designated subtree is ignored.
+  expect(addPlacement(sum, ['plain'], newOrbital('new'))).toEqual({ parent: 'amplitudes' });
+});
+
+test('every placement the rule finds is one the insert edit admits', () => {
+  const { sum, plain } = placementTree();
+  for (const [tree, selection, object] of [
+    [sum, [], newOrbital('new')],
+    [sum, ['sum'], newOrbital('new')],
+    [plain, [], newCharge('new')],
+  ] as const) {
+    const placed = addPlacement(tree, selection, object)!;
+    const paint: FieldObjectDefinition = {
+      ...base('paint'),
+      kind: 'field',
+      gain: 1,
+      offset: 0,
+      producer: { kind: 'painted', samples: 2, values: [0, 1, 2, 3] },
+    };
+    const living: FieldGroupDefinition = {
+      ...base('living'),
+      kind: 'group',
+      memberMotion: still,
+      aggregate: null,
+      children: [tree],
+    };
+    const root: FieldGroupDefinition = {
+      ...base('root'),
+      kind: 'group',
+      memberMotion: still,
+      aggregate: null,
+      children: [paint, living],
+    };
+    expect(() =>
+      applyFieldEdits({ format: 'nablab', version: 2, root }, [
+        {
+          kind: 'insert-object',
+          parent: placed.parent,
+          object,
+          ...(placed.childOutput && { childOutput: placed.childOutput }),
+        },
+      ]),
+    ).not.toThrow();
+  }
+});
+
+test('Add group makes the kind of its parent: a sum in its units, or an amplitude group in its amplitude units', () => {
+  const { sum, plain } = placementTree();
+  expect(addGroupPlacement(plain, [])).toEqual({
+    parent: 'plain',
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+  });
+  expect(addGroupPlacement(sum, [])?.aggregate).toEqual({
+    kind: 'scalar',
+    method: 'sum',
+    units: 'a0^-3',
+    gain: 1,
+    offset: 0,
+  });
+  expect(addGroupPlacement(sum, ['amplitudes'])).toEqual({
+    parent: 'amplitudes',
+    aggregate: { kind: 'coherent-amplitude', units: 'a0^-3/2' },
+  });
+  const density: FieldGroupDefinition = {
+    ...sum,
+    aggregate: { kind: 'incoherent-density', units: 'a0^-3/2' },
+    children: [],
+  };
+  expect(addGroupPlacement(density, [])?.aggregate).toEqual({ kind: 'coherent-amplitude', units: 'a0^-3/2' });
+  const shapes: FieldGroupDefinition = {
+    ...plain,
+    aggregate: {
+      kind: 'scalar',
+      method: 'union',
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width: 0, profile: 'cubic' },
+    },
+  };
+  expect(addGroupPlacement(shapes, [])).toBeUndefined();
 });

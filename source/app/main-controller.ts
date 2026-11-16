@@ -19,15 +19,26 @@ import { sourceFormulas } from '../field';
 import { shapeKinds, shapeNames } from '../fields/shape-field';
 import { copyLook, createLook, lookPresets } from '../looks';
 import {
+  defaultOrbitalModelTimeRate,
+  newOrbitalScale,
+  orbitalPresets,
+  xyOrbitalSlice,
+  type Axes3,
+} from '../model/complex-field';
+import {
   fieldOutputUnits,
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
 } from '../model/field-document';
 import {
+  addGroupPlacement,
+  addPlacement,
   applyFieldEdits,
   combineAmplitudeGroupOperations,
+  duplicateObjectsOperations,
   fieldEditCustomCodeTargets,
+  type AddPlacement,
   type FieldEditOperation,
 } from '../model/field-edits';
 import { allocateFieldIds, remapFieldRef, remapFieldSubtree } from '../model/field-ids';
@@ -81,10 +92,12 @@ import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
 import { convertSceneDefinition } from '../model/scene-document';
+import { planMorph, type MorphCamera, type MorphShowing, type MorphStep } from '../model/scene-morph';
 import type { FieldSymmetry } from '../model/symmetry';
 import {
   createViewTransform,
   measuredViewRaster,
+  type ViewPoint,
   type ViewTransform,
   type ViewRaster,
 } from '../model/view-transform';
@@ -94,6 +107,7 @@ import {
   type FieldCustomCodeGrant,
   type FieldFrame,
   type FieldSessionCommit,
+  type FieldSessionCompiling,
   type FieldSessionDiagnostics,
   type FieldSessionObserveSpec,
   type FieldSessionUpdateTimings,
@@ -148,6 +162,13 @@ function withoutDanglingProbes(workspace: MainWorkspace): MainWorkspace {
           recording: keptPoint ? workspace.probes.recording : false,
         },
       };
+}
+function objectIn(root: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined {
+  return root.id === id
+    ? root
+    : root.kind === 'group'
+      ? root.children.map((child) => objectIn(child, id)).find(Boolean)
+      : undefined;
 }
 export function initialMainRecipe(
   sceneId = 'droplets',
@@ -327,6 +348,9 @@ const MAX_SCENE_SECONDS_PER_FRAME = 2;
 /** The rate reached is shown only under this share of Speed, so jitter does not flash it. */
 const REACHED_SHOWN_BELOW = 0.9;
 
+/** How far a duplicate sits from its original, in its parent's frame. */
+const duplicateOffset = { x: 0.03, y: 0.03 };
+
 export class MainController {
   readonly document;
   readonly workspace;
@@ -399,8 +423,30 @@ export class MainController {
   readonly replacementPending = signal(false);
   /** The canvas over the stage that holds the old picture while a replacement dissolves in; the explorer mounts it. */
   morphOverlay: HTMLCanvasElement | undefined;
-  /** The dissolve in progress: from the capture to the end of the fade. `accepted` once its scene is committed. */
-  private fade: { revision: number; accepted: boolean; running: boolean; frame?: number } | undefined;
+  /** The explorer's hooks for the back slot: `leaveStill` takes the picture of the setup being left at request time,
+   * `onLeave` receives that setup and still once the replacement is committed (never when it is rejected). */
+  leaveStill: (() => string | null) | undefined;
+  onLeave: ((setup: SlotSetup, still: string | null) => void) | undefined;
+  /** What the outstanding replacements leave, captured by the first of them: the setup and its still for the back
+   * slot, and what is showing for the glide. */
+  private leaving: { setup: SlotSetup; still: string | null; showing: MorphShowing } | undefined;
+  /**
+   * The dissolve in progress: from the capture to the end of the fade. `accepted` once its scene is committed.
+   * `glide` runs beneath it (fx-kngk2): paired objects travel from where they showed to the target's places while the
+   * scene clock holds. The target is the accepted document; `document.value` and the camera are intermediates until
+   * the glide finishes.
+   */
+  private fade:
+    | {
+        revision: number;
+        accepted: boolean;
+        running: boolean;
+        frame?: number;
+        glide?: { step: (e: number) => MorphStep; document: FieldDocument; camera: MorphCamera };
+      }
+    | undefined;
+  /** The source type a click on a view will place (armed by picking a type in Add); runtime-only, never in history. */
+  readonly placement = signal<string | null>(null);
   /** The soloed object's name while S shows only its field (fx-7pag4); runtime-only like ripples. */
   readonly soloName = signal<string | null>(null);
   private solo: {
@@ -425,6 +471,8 @@ export class MainController {
    * only the active mode's views and falls back to A.
    */
   private readonly selectedViews = signal<readonly number[]>([0]);
+  /** Counts scene loads that set carried views; the stage layout returns to the grid on each (fx-4jjjf). */
+  readonly carriedViewLoads = signal(0);
   private readonly viewOwners = new Map<FieldSurfaceId, object>();
   private initialViewAdopted = false;
   private viewChanges: Promise<unknown> = Promise.resolve();
@@ -467,10 +515,18 @@ export class MainController {
   private recentAdvances: { at: number; seconds: number }[] = [];
   private draining = false;
   /**
-   * The queued edit batch whose shaders are compiling (`edits` long). The scene keeps advancing and drawing as it
-   * is; the edit commits in the first pass after they are ready, or fails with the error that refused them.
+   * The command whose shaders are compiling: the queued edit batch, the history request, the replacement or the
+   * workspace. The scene keeps advancing and drawing as it is; the command commits in the first pass after they are
+   * ready, or fails with the error that refused them.
    */
-  private compiling: { edits: readonly PendingEdit[]; done: boolean; error?: unknown } | undefined;
+  private compiling:
+    | ({ done: boolean; error?: unknown } & (
+        | { edits: readonly PendingEdit[] }
+        | { history: PendingHistory }
+        | { replacement: Replacement }
+        | { workspace: true }
+      ))
+    | undefined;
   private disposed = false;
   private terminalError: Error | undefined;
   private lastFrame: number | undefined;
@@ -713,6 +769,9 @@ export class MainController {
       this.endPropertyGesture();
     }
     this.probes.noteInspectionIntent(this.workspace.value, next);
+    if (next.tool !== previous.tool) {
+      this.placement.value = null;
+    }
     this.workspace.value = next;
     this.workspaceRevision++;
     this.labels.reconcile();
@@ -794,12 +853,15 @@ export class MainController {
       this.updateWorkspace(next);
     }
   }
-  /** Dragging freezes level and range at what's shown. */
+  /** Dragging freezes level and range at what's shown; a typed range widens just enough to hold the level (fx-m11pm). */
   setScalarThreshold(views: readonly number[], threshold: number) {
     this.editShownPolicies(views, (shown) => ({
       ...shown,
       threshold,
-      bounds: { ...shown.bounds },
+      bounds:
+        shown.rangeMode === 'manual'
+          ? { min: Math.min(shown.bounds.min, threshold), max: Math.max(shown.bounds.max, threshold) }
+          : { ...shown.bounds },
       rangeMode: 'manual',
       autoThreshold: false,
     }));
@@ -818,9 +880,12 @@ export class MainController {
    * scene load sets the workspace at once but the document at commit, so the newest replacement's wins.
    */
   snapshotForRecipe(): RecipeSnapshot {
+    const glide = this.fade?.glide,
+      workspace = this.solo ? this.withoutSolo(this.workspace.value, this.solo) : this.workspace.value;
+    // Mid-glide the target is what is saved or pinned, not the intermediate on screen.
     return {
-      document: this.commands.latestReplacement?.document ?? this.document.value,
-      workspace: this.solo ? this.withoutSolo(this.workspace.value, this.solo) : this.workspace.value,
+      document: glide?.document ?? this.commands.latestReplacement?.document ?? this.document.value,
+      workspace: glide ? { ...workspace, camera: glide.camera } : workspace,
     };
   }
   /** What a snapshot slot pins: the recipe snapshot and the custom code already activated in it. */
@@ -1170,6 +1235,9 @@ export class MainController {
     scope = this.workspace.value.experiments.active,
     history: PendingEdit['history'] = 'record',
   ): Promise<void> {
+    if (history !== 'preserve') {
+      this.finishGlide();
+    }
     let resolve!: () => void;
     let reject!: (error: unknown) => void;
     const completion = new Promise<void>((accepted, failed) => {
@@ -1202,13 +1270,46 @@ export class MainController {
     }
     return completion;
   }
-  /** `type` is an influence formula or a shape; a shape goes into a shape group, an influence into another group. */
-  async addSource(type: string = 'blob'): Promise<FieldSessionCommit> {
-    const shape = shapeKinds.find((kind) => kind === type);
-    const id = this.allocateStructuralId('source');
-    let object: FieldObjectDefinition;
-    if (shape) {
+  /**
+   * `type` is an influence formula, a shape or an orbital preset; the one placement rule picks its group
+   * (`addPlacement`). `at` is the world point to place it on; without one it lands at the scene centre.
+   */
+  async addSource(type: string = 'blob', at?: ViewPoint): Promise<FieldSessionCommit> {
+    this.placement.value = null;
+    let object = this.newSource(type, this.allocateStructuralId('source'));
+    const placed = this.placementOf(object);
+    if (!placed) {
+      throw Error(`No group takes ${object.name}: ${this.addRefusal(type)}`);
+    }
+    const parent = objectIn(this.document.value.root, placed.parent) as FieldGroupDefinition;
+    if (object.kind === 'complex-field' && object.producer.kind === 'orbital') {
+      const { bohrPerLocalUnit, size } = newOrbitalScale(object.producer.terms, parent);
       object = {
+        ...object,
+        frame: { ...object.frame, size },
+        producer: { ...object.producer, slice: { ...object.producer.slice, bohrPerLocalUnit } },
+      };
+    }
+    if (at) {
+      object = { ...object, frame: { ...object.frame, ...this.worldToGroupFrame(placed.parent, at) } };
+    }
+    return this.queueStructuralEdit(
+      [
+        {
+          kind: 'insert-object',
+          parent: placed.parent,
+          object,
+          ...(placed.childOutput && { childOutput: placed.childOutput }),
+        },
+      ],
+      object.kind === 'complex-field' ? 'Add orbital' : `Add ${object.name}`,
+    );
+  }
+  /** What `type` is as a new object, before it has a group (an orbital's scale waits for its neighbours). */
+  private newSource(type: string, id: string): FieldObjectDefinition {
+    const shape = shapeKinds.find((kind) => kind === type);
+    if (shape) {
+      return {
         ...scalarObjectDefaults(id),
         kind: 'field',
         name: shapeNames[shape],
@@ -1217,53 +1318,146 @@ export class MainController {
         offset: 0,
         producer: shape === 'circle' ? { kind: 'shape', shape } : { kind: 'shape', shape, aspect: 1.6 },
       };
-    } else {
-      const preset = sourceFormulas.find((item) => item.id === type)!;
-      object = {
+    }
+    if (type in orbitalPresets) {
+      const preset = orbitalPresets[type as keyof typeof orbitalPresets];
+      return {
         ...scalarObjectDefaults(id),
-        kind: 'field',
-        name: type === 'blob' ? 'Source' : preset.name,
-        frame: { x: 0.5, y: 0.5, size: 0.18, rotation: 0 },
-        gain: 1,
-        offset: 0,
-        producer: { kind: 'influence', formula: type, code: preset.expression, softness: 0.12 },
+        kind: 'complex-field',
+        name: preset.name,
+        producer: {
+          kind: 'orbital',
+          terms: preset.terms.map((term) => ({ ...term, coefficient: [...term.coefficient] as const })),
+          slice: { ...xyOrbitalSlice },
+          orientation: preset.orientation.map((axis) => [...axis]) as unknown as Axes3,
+          modelTimeRate: defaultOrbitalModelTimeRate,
+        },
       };
     }
-    const parent = this.structuralParent(shape ? 'world' : 'dimensionless');
-    return this.queueStructuralEdit([{ kind: 'insert-object', parent, object }], 'Add source');
+    const preset = sourceFormulas.find((item) => item.id === type)!;
+    return {
+      ...scalarObjectDefaults(id),
+      kind: 'field',
+      name: type === 'blob' ? 'Source' : preset.name,
+      frame: { x: 0.5, y: 0.5, size: 0.18, rotation: 0 },
+      gain: 1,
+      offset: 0,
+      producer: { kind: 'influence', formula: type, code: preset.expression, softness: 0.12 },
+    };
   }
-  /** A shape group starts as a hard Union; adding one inside a shape group nests it. */
+  /** The designated aggregate the Living adds go into, or why there is none. */
+  private designatedGroup(): FieldGroupDefinition {
+    const workspace = this.workspace.value;
+    if (workspace.experiments.active !== 'living') {
+      throw Error('Structural edits require the Living experiment');
+    }
+    const living = this.document.value.root.children.find((node) => node.id === workspace.experiments.living);
+    if (living?.kind !== 'group') {
+      throw Error('The Living branch is unavailable');
+    }
+    const { scalarAggregate } = workspace.experiments,
+      designated = scalarAggregate ? objectIn(living, scalarAggregate) : undefined;
+    if (designated?.kind !== 'group') {
+      throw Error('No designated scalar aggregate is available for structural additions');
+    }
+    return designated;
+  }
+  private placementOf(object: FieldObjectDefinition): AddPlacement | undefined {
+    return addPlacement(this.designatedGroup(), this.workspace.value.selection, object);
+  }
+  /** Whether a new `type` has a group to go into, by the rule Add itself follows; false where Living is not open. */
+  canAddInto(type: string): boolean {
+    try {
+      return this.placementOf(this.newSource(type, 'probe')) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+  /** Why no group takes `type`, for the type row's title. */
+  addRefusal(type: string): string {
+    return type in orbitalPresets
+      ? 'orbitals need a group of orbitals; open an orbital scene'
+      : shapeKinds.some((kind) => kind === type)
+        ? 'shapes go in a shape group'
+        : 'sources need a group of plain values; shape groups take shapes';
+  }
+  /** `world` in the frame objects of group `parent` are authored in, as the group stands now. */
+  private worldToGroupFrame(parent: string, world: ViewPoint): ViewPoint {
+    const committed = this.committed.value;
+    if (!committed) {
+      return world;
+    }
+    const frames = spatialWorldFrames(this.document.value.root, {
+      poses: committed.poses,
+      update: committed.generation.update,
+      time: committed.time,
+    });
+    return compositionTransformPoint(inverseCompositionFrame(frames.get(parent)!), world.x, world.y);
+  }
+  /**
+   * A group copies its parent's kind: a sum in the parent's units under a value group, an amplitude group under an
+   * amplitude or density group. A shape group starts as a hard Union; adding one inside a shape group nests it.
+   */
   async addGroup(units: 'dimensionless' | 'world' = 'dimensionless'): Promise<FieldSessionCommit> {
     const id = this.allocateStructuralId('group'),
-      object: FieldGroupDefinition = {
+      base = {
         ...scalarObjectDefaults(id),
-        kind: 'group',
-        name: units === 'world' ? 'Shape group' : 'Group',
-        memberMotion: { mode: 'still' },
-        aggregate:
-          units === 'world'
-            ? {
-                kind: 'scalar',
-                method: 'union',
-                units,
-                gain: 1,
-                offset: 0,
-                blend: { width: 0, profile: 'cubic' },
-              }
-            : { kind: 'scalar', method: 'sum', units, gain: 1, offset: 0 },
+        kind: 'group' as const,
+        memberMotion: { mode: 'still' as const },
         children: [],
-      },
-      parent = this.structuralParent(units);
+      };
+    if (units === 'world') {
+      const object = this.emptyShapeGroup(id),
+        placed = this.placementOf(object);
+      if (!placed) {
+        throw Error('No group takes a shape group: shape groups go in a shape group');
+      }
+      return this.queueStructuralEdit(
+        [{ kind: 'insert-object', parent: placed.parent, object }],
+        'Add shape group',
+      );
+    }
+    const placed = this.groupPlacement();
+    if (!placed) {
+      throw Error('No group here can hold another group');
+    }
     return this.queueStructuralEdit(
-      [{ kind: 'insert-object', parent, object }],
-      units === 'world' ? 'Add shape group' : 'Add group',
+      [
+        {
+          kind: 'insert-object',
+          parent: placed.parent,
+          object: { ...base, name: 'Group', aggregate: placed.aggregate },
+        },
+      ],
+      'Add group',
     );
   }
-  /** Whether an object reading in `units` has a group to go into: the selected one, else the designated one. */
-  canAddInto(units: 'dimensionless' | 'world'): boolean {
+  private emptyShapeGroup(id: string): FieldGroupDefinition {
+    return {
+      ...scalarObjectDefaults(id),
+      kind: 'group',
+      name: 'Shape group',
+      memberMotion: { mode: 'still' },
+      aggregate: {
+        kind: 'scalar',
+        method: 'union',
+        units: 'world',
+        gain: 1,
+        offset: 0,
+        blend: { width: 0, profile: 'cubic' },
+      },
+      children: [],
+    };
+  }
+  private groupPlacement() {
+    return addGroupPlacement(this.designatedGroup(), this.workspace.value.selection);
+  }
+  /** Whether Add group has a parent that can hold one (the selected group, else the designated one). */
+  canAddGroup(units: 'dimensionless' | 'world'): boolean {
     try {
-      this.structuralParent(units);
-      return true;
+      return units === 'world'
+        ? this.placementOf(this.emptyShapeGroup('probe')) !== undefined
+        : this.groupPlacement() !== undefined;
     } catch {
       return false;
     }
@@ -1299,6 +1493,45 @@ export class MainController {
   setSymmetry(symmetry: FieldSymmetry | null): Promise<FieldSessionCommit> {
     return this.queueStructuralEdit([{ kind: 'set-symmetry', symmetry }], 'Symmetry');
   }
+  /** The selected objects inside Living with their parents, or undefined when a selection is outside it or empty. */
+  private selectedInLiving(): Map<string, FieldObjectDefinition> | undefined {
+    const workspace = this.workspace.value,
+      selected = new Map<string, FieldObjectDefinition>();
+    if (!this.available.value || workspace.experiments.active !== 'living') {
+      return undefined;
+    }
+    const wanted = new Set(workspace.selection);
+    const visit = (node: FieldObjectDefinition): void => {
+      if (wanted.has(node.id)) {
+        selected.set(node.id, node);
+      }
+      if (node.kind === 'group') {
+        node.children.forEach(visit);
+      }
+    };
+    const living = this.document.value.root.children.find((node) => node.id === workspace.experiments.living);
+    if (living?.kind === 'group') {
+      living.children.forEach(visit);
+    }
+    return selected.size > 0 && selected.size === wanted.size ? selected : undefined;
+  }
+  /** Whether Remove selected (and Delete) applies: Living objects, none inside another selected one, none holding the designated aggregate. */
+  canRemoveSelection(): boolean {
+    const selected = this.selectedInLiving();
+    if (!selected) {
+      return false;
+    }
+    const designated = this.workspace.value.experiments.scalarAggregate;
+    const holds = (node: FieldObjectDefinition): boolean =>
+      node.id === designated || (node.kind === 'group' && node.children.some(holds));
+    const nested = (node: FieldObjectDefinition): boolean =>
+      node.kind === 'group' && node.children.some((child) => selected.has(child.id) || nested(child));
+    return [...selected.values()].every((node) => !holds(node) && !nested(node));
+  }
+  /** Whether Duplicate selected (and D) applies: any selection of Living objects. */
+  canDuplicateSelection(): boolean {
+    return this.selectedInLiving() !== undefined;
+  }
   removeSelection(): Promise<FieldSessionCommit> {
     this.endPropertyGesture();
     this.endSolo();
@@ -1312,51 +1545,26 @@ export class MainController {
     const operations = workspace.selection.map((target) => ({ kind: 'remove-object' as const, target }));
     return this.queueStructuralEdit(operations, 'Remove objects', workspace);
   }
-  private structuralParent(units: 'dimensionless' | 'world'): string {
+  /** Copies the selection (D) a small step aside as one Undo step; the selection moves to the copies. */
+  async duplicateSelection(): Promise<FieldSessionCommit> {
+    this.endPropertyGesture();
+    this.endSolo();
     const workspace = this.workspace.value;
     if (workspace.experiments.active !== 'living') {
       throw Error('Structural edits require the Living experiment');
     }
-    const index = new Map<string, FieldObjectDefinition>();
-    const visit = (node: FieldObjectDefinition): void => {
-      index.set(node.id, node);
-      if (node.kind === 'group') {
-        node.children.forEach(visit);
-      }
-    };
-    const living = this.document.value.root.children.find((node) => node.id === workspace.experiments.living);
-    if (living?.kind !== 'group') {
-      throw Error('The Living branch is unavailable');
+    if (!workspace.selection.length) {
+      throw Error('Select an object to duplicate');
     }
-    visit(living);
-    const designated = workspace.experiments.scalarAggregate;
-    const designatedRoot = designated ? index.get(designated) : undefined;
-    if (designatedRoot?.kind !== 'group') {
-      throw Error('No designated scalar aggregate is available for structural additions');
-    }
-    const designatedMembers = new Set<string>();
-    const collectDesignated = (node: FieldObjectDefinition): void => {
-      designatedMembers.add(node.id);
-      if (node.kind === 'group') {
-        node.children.forEach(collectDesignated);
-      }
-    };
-    collectDesignated(designatedRoot);
-    const compatible = (node: FieldObjectDefinition | undefined): node is FieldGroupDefinition =>
-      node?.kind === 'group' &&
-      node.aggregate?.kind === 'scalar' &&
-      node.aggregate.units === units &&
-      designatedMembers.has(node.id);
-    for (const selected of workspace.selection) {
-      const node = index.get(selected);
-      if (compatible(node)) {
-        return node.id;
-      }
-    }
-    if (compatible(designatedRoot)) {
-      return designatedRoot.id;
-    }
-    throw Error('No compatible scalar group is available for structural additions');
+    const { operations, copies } = duplicateObjectsOperations(
+      this.document.value,
+      workspace.selection,
+      (kind) => this.allocateStructuralId(kind),
+      duplicateOffset,
+    );
+    const commit = await this.queueStructuralEdit(operations, 'Duplicate', workspace);
+    this.setWorkspace({ ...this.workspace.value, selection: copies });
+    return commit;
   }
   private allocateStructuralId(base: 'source' | 'group'): string {
     const reserved = new Set<string>();
@@ -1611,10 +1819,9 @@ export class MainController {
     activate = false,
     scope: 'all' | 'living' = 'all',
     customCodeGrants?: readonly FieldCustomCodeGrant[],
-    fade = false,
   ): Promise<void> | undefined {
     this.dropSolo();
-    return this.queueReplacement(document, workspace, activate, scope, 'file', customCodeGrants, fade);
+    return this.queueReplacement(document, workspace, activate, scope, 'file', customCodeGrants);
   }
   private queueReplacement(
     document: FieldDocument,
@@ -1623,15 +1830,23 @@ export class MainController {
     scope: 'all' | 'living',
     origin: Replacement['origin'],
     customCodeGrants?: readonly FieldCustomCodeGrant[],
-    fade = false,
   ): Promise<void> | undefined {
-    // The one hook: only a slot recall dissolves; any other replacement drops a dissolve in progress.
-    let captured: Promise<void> | undefined;
-    if (fade) {
-      captured = this.beginFade(this.workspaceRevision + 1);
-    } else {
-      this.endFade();
+    // The one hook for every scene change (fx-ntrs3): the setup left goes to the back slot once a replacement is
+    // committed (fx-d18eq), the showing picture dissolves into the new scene. Only the first outstanding replacement
+    // captures: a later one would capture a target never shown. Before the first commit there is nothing to leave.
+    const committed = this.committed.value;
+    if (committed && !this.replacementPending.value) {
+      this.leaving = {
+        setup: this.slotSetup(),
+        still: this.leaveStill?.() ?? null,
+        showing: {
+          document: this.document.value,
+          poses: committed.poses,
+          camera: this.workspace.value.camera,
+        },
+      };
     }
+    const captured = this.beginFade(this.workspaceRevision + 1);
     this.pendingMutate.value = null;
     this.mutateStatus.value = '';
     this.endPropertyGesture();
@@ -1694,14 +1909,60 @@ export class MainController {
     const step = (now: number) => {
       const t = Math.min(1, Math.max(0, now - started) / milliseconds);
       if (t >= 1) {
+        this.finishGlide();
         this.endFade();
         return;
       }
       // Ease-in-out quadratic.
-      overlay.style.opacity = String(t < 0.5 ? 1 - 2 * t * t : 2 * (1 - t) * (1 - t));
+      const eased = t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+      overlay.style.opacity = String(1 - eased);
+      this.applyGlide(eased);
       fade.frame = requestAnimationFrame(step);
     };
     fade.frame = requestAnimationFrame(step);
+  }
+  /** From acceptance, paired objects sit where they showed (`step(0)`); the fade's frames then ease them to the target. */
+  private startGlide(showing: MorphShowing, replacement: Replacement) {
+    const camera = replacement.workspace.camera,
+      step = planMorph(showing, { document: replacement.document, camera });
+    if (!this.fade || !step) {
+      return;
+    }
+    this.fade.glide = { step, document: replacement.document, camera };
+    this.pendingSeconds = 0;
+    this.applyGlide(0);
+  }
+  private applyGlide(e: number) {
+    const glide = this.fade?.glide;
+    if (!glide) {
+      return;
+    }
+    const { operations, camera } = glide.step(e);
+    if (operations.length) {
+      // Preserved edits keep no history and coalesce under their key; a refused one lands the target.
+      this.edit(operations, false, 'glide', 'living', 'preserve').catch(() => {
+        if (this.fade?.glide === glide) {
+          this.finishGlide();
+        }
+      });
+    }
+    const current = this.workspace.value.camera;
+    if (camera.x !== current.x || camera.y !== current.y || camera.zoom !== current.zoom) {
+      this.updateWorkspace({ ...this.workspace.value, camera });
+    }
+  }
+  /**
+   * Lands the target at once and drops the dissolve: the end of the glide, and the first step of anything that acts on
+   * the document (an edit, Undo or Redo). A scene change drops the glide through `endFade` instead.
+   */
+  private finishGlide() {
+    const glide = this.fade?.glide;
+    if (!glide) {
+      return;
+    }
+    this.applyGlide(1);
+    this.endFade();
+    this.autoSnapDue = true;
   }
   private endFade() {
     if (this.fade?.frame !== undefined) {
@@ -1840,6 +2101,7 @@ export class MainController {
     }
   }
   private requestHistory(direction: PendingHistory['direction']) {
+    this.finishGlide();
     if (this.commands.full) {
       this.error.value = 'Too many pending edits; wait for the current edit to finish';
       return;
@@ -2114,7 +2376,17 @@ export class MainController {
     }
     this.lastFrame = now;
     const workspace = this.workspace.value;
-    if (workspace.playback.playing && workspace.experiments.active === 'living' && this.available.value) {
+    // The clock holds while objects glide (fx-54phg); the new setup then plays from time 0.
+    const gliding = this.fade?.glide !== undefined;
+    if (gliding) {
+      this.pendingSeconds = 0;
+    }
+    if (
+      workspace.playback.playing &&
+      workspace.experiments.active === 'living' &&
+      this.available.value &&
+      !gliding
+    ) {
       // A pass still running (a compile, a readback) lets at most MAX_FRAME_SECONDS of wall time pile up, so a
       // stall slips instead of landing as one long advance.
       this.pendingSeconds = Math.min(
@@ -2469,27 +2741,55 @@ export class MainController {
     try {
       // One bounded pass: each stage looks at the queue once, then the frame draws once. Work that arrives
       // while a stage awaits waits for the next frame, so a slow custom source cannot starve the draw.
-      const replacement = this.commands.takeReplacement();
-      if (replacement) {
-        attemptedRevision = replacement.revision;
-        const candidate = this.withRetainedPainted(replacement);
+      const queued = this.commands.takeReplacement(),
+        waitingReplacement =
+          !queued && this.compiling && 'replacement' in this.compiling ? this.compiling : undefined;
+      if (waitingReplacement && !waitingReplacement.done) {
+        held = true;
+      } else if (queued || waitingReplacement) {
+        const candidate = queued ? this.withRetainedPainted(queued) : waitingReplacement!.replacement,
+          refused = waitingReplacement?.error;
+        attemptedRevision = candidate.revision;
+        this.compiling = undefined;
         this.commands.setRunningReplacement(candidate);
-        let result: FieldSessionCommit;
+        let result: FieldSessionCommit | FieldSessionCompiling | undefined;
         try {
-          result = await this.session.replace(
+          if (refused !== undefined) {
+            throw refused;
+          }
+          result = await this.session.replaceAhead(
             candidate.document,
             candidate.workspace,
             candidate.activate,
             candidate.customCodeGrants,
           );
         } finally {
-          this.commands.setRunningReplacement(undefined);
-          this.replacementPending.value = this.commands.replacementQueued;
+          if (result?.kind !== 'compiling') {
+            this.commands.setRunningReplacement(undefined);
+            this.replacementPending.value = this.commands.replacementQueued;
+            // Rejected and nothing queued behind it: the setup shown was never left.
+            if (!result && !this.commands.replacementQueued) {
+              this.leaving = undefined;
+            }
+          }
         }
-        this.acceptReplacement(candidate, result);
-        this.compiling = undefined;
-        if (this.fade?.revision === candidate.revision) {
-          this.fade.accepted = true;
+        if (result.kind === 'compiling') {
+          // The old scene keeps drawing; the replacement stays the running one until it commits or is superseded.
+          this.compiling = this.awaitCompile({ replacement: candidate }, result.ready);
+          held = true;
+        } else {
+          this.acceptReplacement(candidate, result);
+          const left = this.leaving;
+          this.leaving = undefined;
+          if (left) {
+            this.onLeave?.(left.setup, left.still);
+          }
+          if (this.fade?.revision === candidate.revision) {
+            this.fade.accepted = true;
+            if (left) {
+              this.startGlide(left.showing, candidate);
+            }
+          }
         }
       }
       if (this.commands.head?.kind === 'recording-reset') {
@@ -2502,13 +2802,14 @@ export class MainController {
           this.probes.recordingResetRejected(error);
         }
       }
-      if (this.commands.head?.kind === 'edit') {
+      if (!held && this.commands.head?.kind === 'edit') {
         // The compile belongs to these very entries: a coalesced replacement or a longer batch asks again.
         const edits = this.commands.peekEditBatch(),
+          waiting = this.compiling && 'edits' in this.compiling ? this.compiling : undefined,
           compiling =
-            this.compiling?.edits.length === edits.length &&
-            this.compiling.edits.every((edit, index) => edit === edits[index])
-              ? this.compiling
+            waiting?.edits.length === edits.length &&
+            waiting.edits.every((edit, index) => edit === edits[index])
+              ? waiting
               : undefined;
         this.compiling = compiling;
         if (compiling?.error !== undefined) {
@@ -2540,17 +2841,7 @@ export class MainController {
             this.scalarPolicyUpdatesForDispatch(plan.workspace),
           );
           if (result.kind === 'compiling') {
-            const waiting: NonNullable<MainController['compiling']> = { edits, done: false };
-            this.compiling = waiting;
-            result.ready.then(
-              () => {
-                waiting.done = true;
-              },
-              (error) => {
-                waiting.done = true;
-                waiting.error = error ?? new Error('Shader compilation failed');
-              },
-            );
+            this.compiling = this.awaitCompile({ edits }, result.ready);
             if (this.disposed || this.commands.replacementQueued) {
               // The scene these edits were planned on is going away: they must not run on the next one.
               this.compiling = undefined;
@@ -2573,11 +2864,24 @@ export class MainController {
         this.gestures.finish();
       }
       const historyHead = this.commands.head;
-      if (historyHead?.kind === 'history') {
+      const waitingHistory =
+        historyHead?.kind === 'history' &&
+        this.compiling &&
+        'history' in this.compiling &&
+        this.compiling.history === historyHead
+          ? this.compiling
+          : undefined;
+      if (!held && waitingHistory && !waitingHistory.done) {
+        held = true;
+      } else if (!held && historyHead?.kind === 'history') {
         const request = historyHead;
+        this.compiling = undefined;
         this.commands.shift();
         this.commands.startHistory(request);
         this.gestures.finish();
+        // Undo and Redo steps commit one after another, each when its shaders are ready (fx-pewd3): a request that
+        // must wait goes back to the head, and its own step is not taken until it commits.
+        let putBack = false;
         try {
           const token =
             request.direction === 'undo'
@@ -2608,7 +2912,10 @@ export class MainController {
             const spatialReplay = operations.some((operation) => operation.kind === 'patch-spatial-transform')
               ? 'restart-affected'
               : undefined;
-            const result = await this.session.edit(
+            if (waitingHistory?.error !== undefined) {
+              throw waitingHistory.error;
+            }
+            const result = await this.session.editAhead(
               operations,
               false,
               sendsWorkspace ? workspace : undefined,
@@ -2617,45 +2924,66 @@ export class MainController {
               this.scalarPolicyUpdatesForDispatch(workspace),
               true,
             );
-            if (grants?.length) {
-              this.activatedCustomCode.value = new Map([
-                ...this.activatedCustomCode.value,
-                ...grants.map(({ id, code }) => [id, code] as const),
-              ]);
+            if (result.kind === 'compiling') {
+              // A replay planned on a scene that is going away is dropped.
+              if (!this.disposed && !this.commands.replacementQueued) {
+                this.compiling = this.awaitCompile({ history: request }, result.ready);
+                this.commands.putBackHistory(request);
+                putBack = held = true;
+              }
+            } else {
+              if (grants?.length) {
+                this.activatedCustomCode.value = new Map([
+                  ...this.activatedCustomCode.value,
+                  ...grants.map(({ id, code }) => [id, code] as const),
+                ]);
+              }
+              if (
+                operations.some(
+                  (operation) => operation.kind === 'insert-object' || operation.kind === 'remove-object',
+                )
+              ) {
+                this.reconcileCustomPermissions(applied.document, grants);
+              }
+              if (removes) {
+                this.workspace.value = this.cleanRemovedWorkspaceReferences(
+                  this.workspace.value,
+                  applied.removedIds,
+                );
+                this.forgetHaltedGrids(applied.removedIds);
+                this.workspaceRevision++;
+                this.labels.reconcile();
+                this.probes.reconcile();
+              }
+              this.followLiveOutputs(applied.document);
+              this.accept(result, applied.document, workspace, revision);
+              const accepted =
+                request.direction === 'undo'
+                  ? this.history.acceptUndo(request.scope, token)
+                  : this.history.acceptRedo(request.scope, token);
+              if (!accepted) {
+                throw Error('History scope changed before its accepted edit');
+              }
+              this.historyRevision.value++;
             }
-            if (
-              operations.some(
-                (operation) => operation.kind === 'insert-object' || operation.kind === 'remove-object',
-              )
-            ) {
-              this.reconcileCustomPermissions(applied.document, grants);
-            }
-            if (removes) {
-              this.workspace.value = this.cleanRemovedWorkspaceReferences(
-                this.workspace.value,
-                applied.removedIds,
-              );
-              this.forgetHaltedGrids(applied.removedIds);
-              this.workspaceRevision++;
-              this.labels.reconcile();
-              this.probes.reconcile();
-            }
-            this.followLiveOutputs(applied.document);
-            this.accept(result, applied.document, workspace, revision);
-            const accepted =
-              request.direction === 'undo'
-                ? this.history.acceptUndo(request.scope, token)
-                : this.history.acceptRedo(request.scope, token);
-            if (!accepted) {
-              throw Error('History scope changed before its accepted edit');
-            }
-            this.historyRevision.value++;
           }
         } finally {
-          this.commands.settleHistory(request);
+          if (!putBack) {
+            this.commands.settleHistory(request);
+          }
         }
       }
       // A replacement queued during an earlier stage carries its own workspace: wait for the next pass.
+      const waitingWorkspace = this.compiling && 'workspace' in this.compiling ? this.compiling : undefined;
+      if (waitingWorkspace && !waitingWorkspace.done) {
+        held = true;
+      } else if (waitingWorkspace) {
+        this.compiling = undefined;
+        if (waitingWorkspace.error !== undefined) {
+          attemptedRevision = this.workspaceRevision;
+          throw waitingWorkspace.error;
+        }
+      }
       const snap = held ? undefined : this.takeAutoSnap();
       if (
         !held &&
@@ -2667,11 +2995,22 @@ export class MainController {
         const target = this.workspace.value,
           revision = this.workspaceRevision;
         attemptedRevision = revision;
-        this.acceptWorkspace(
-          await this.session.setWorkspace(target, this.scalarPolicyUpdatesForDispatch(target), snap),
+        const result = await this.session.setWorkspaceAhead(
           target,
-          revision,
+          this.scalarPolicyUpdatesForDispatch(target),
+          snap,
         );
+        if (result.kind === 'compiling') {
+          // A Look that needs a new display compiles while the picture goes on; the Auto snap is still owed.
+          this.autoSnapDue ||= snap === 'all';
+          if (typeof snap === 'object') {
+            snap.forEach((key) => this.autoSnapChannels.add(key));
+          }
+          this.compiling = this.awaitCompile({ workspace: true as const }, result.ready);
+          held = true;
+        } else {
+          this.acceptWorkspace(result, target, revision);
+        }
       }
       for (const id of held ? [] : this.pendingGridRestarts) {
         this.pendingGridRestarts.delete(id);
@@ -2704,6 +3043,7 @@ export class MainController {
     } catch (error) {
       rejectEdits(activeEdits, error);
       if (!this.fade?.running && !this.commands.replacementQueued) {
+        this.finishGlide();
         this.endFade();
       }
       if (this.disposed || this.terminalError) {
@@ -2731,6 +3071,20 @@ export class MainController {
       void this.probes.capture();
       void this.labels.captureLabels();
     }
+  }
+  /** Tracks a compile the session started for `owner`: the pump asks again once `done`, or throws `error`. */
+  private awaitCompile<Owner extends object>(owner: Owner, ready: Promise<void>) {
+    const waiting: Owner & { done: boolean; error?: unknown } = { ...owner, done: false };
+    ready.then(
+      () => {
+        waiting.done = true;
+      },
+      (error) => {
+        waiting.done = true;
+        waiting.error = error ?? new Error('Shader compilation failed');
+      },
+    );
+    return waiting;
   }
   /** What to re-fit now: everything after a finished edit with no gesture open, plus what Fit colors now named. */
   private takeAutoSnap(): AutoSnap | undefined {
@@ -2798,18 +3152,22 @@ export class MainController {
     // A scene carrying views sets them, each with its output and Look, unless Keep current look is on (fx-4udlg).
     // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
     // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
-    const views =
-      incoming.carriesViews && !previous.keepCurrentLook
-        ? sceneViews.map((view) => ({ ...view, binding: remapBinding(view.binding), ...rebuilt(view) }))
-        : previous.modes.living.views.map((view, index) => {
-            const binding = keepingContourMode(sceneBinding, view.binding);
-            const look = previous.keepCurrentLook
-              ? { look: view.look, lookId: view.lookId }
-              : index === 0
-                ? { look: createLook('recommended', reference), lookId: 'recommended' }
-                : rebuilt(view);
-            return { ...view, binding: copyViewBinding(binding), ...look };
-          });
+    const setsViews = incoming.carriesViews === true && !previous.keepCurrentLook;
+    const views = setsViews
+      ? sceneViews.map((view) => ({ ...view, binding: remapBinding(view.binding), ...rebuilt(view) }))
+      : previous.modes.living.views.map((view, index) => {
+          const binding = keepingContourMode(sceneBinding, view.binding);
+          const look = previous.keepCurrentLook
+            ? { look: view.look, lookId: view.lookId }
+            : index === 0
+              ? { look: createLook('recommended', reference), lookId: 'recommended' }
+              : rebuilt(view);
+          return { ...view, binding: copyViewBinding(binding), ...look };
+        });
+    if (setsViews) {
+      this.selectViews([views[0].id]);
+      this.carriedViewLoads.value += 1;
+    }
     const mode: ModeWorkspace = {
       provenance: incoming.workspace.modes.living.provenance,
       views,
@@ -2883,6 +3241,9 @@ export class MainController {
         this.updateWorkspace(withPlaying(w, intent.value));
         return;
       case 'step':
+        if (this.fade?.glide) {
+          return;
+        }
         this.pendingSeconds = Math.min(
           MAX_SCENE_SECONDS_PER_FRAME,
           this.pendingSeconds + 1 / fixedStepsPerSecond,

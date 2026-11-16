@@ -329,11 +329,10 @@ function MainExplorer({
     next: MainWorkspace,
     activate: boolean,
     grants?: readonly FieldCustomCodeGrant[],
-    fade = false,
   ) => {
     controller.selectViews([next.modes[next.experiments.active].views[0].id]);
     // A dissolve captures the picture first: the layout, hence view visibility and size, changes only after it.
-    const captured = controller.replace(document, next, activate, 'all', grants, fade);
+    const captured = controller.replace(document, next, activate, 'all', grants);
     if (captured) {
       void captured.then(() => layout.show('grid'));
     } else {
@@ -346,7 +345,7 @@ function MainExplorer({
       return;
     }
     markRecipeIntent();
-    replaceSetup(document, next, false, customCodeGrants, true);
+    replaceSetup(document, next, false, customCodeGrants);
     flash('Slot recalled');
   };
   /** The view on screen: the one shown full window, else the first. The slot's still and peek are of it. */
@@ -359,20 +358,51 @@ function MainExplorer({
       ),
     [controller],
   );
+  /** While a replacement is pending the canvas still shows the old scene, so the slot gets no still. */
+  const slotStill = () =>
+    controller.replacementPending.value ? null : captureCanvas(viewCanvas(shownViewId));
+  // Slot 0 is the back slot: every committed scene change stores the setup it left there (fx-d18eq); the still is
+  // taken when the change is requested, while the old picture is on the canvas.
+  useEffect(() => {
+    controller.leaveStill = slotStill;
+    controller.onLeave = (setup, still) => slots.pin(0, setup, still);
+    return () => {
+      controller.leaveStill = undefined;
+      controller.onLeave = undefined;
+    };
+  });
+  const structural = (allowed: boolean, action: () => Promise<unknown>) => {
+    if (allowed) {
+      markRecipeIntent();
+      void action().catch((error: unknown) => {
+        controller.error.value = error instanceof Error ? error.message : String(error);
+      });
+    }
+  };
   useExplorerHotkeys({
     busy,
     mutate,
+    cancelPlacement: () => {
+      const armed = controller.placement.value !== null;
+      controller.placement.value = null;
+      return armed;
+    },
+    removeSelection: () => structural(controller.canRemoveSelection(), () => controller.removeSelection()),
+    duplicateSelection: () =>
+      structural(controller.canDuplicateSelection(), () => controller.duplicateSelection()),
     pinSlot: (slot) => {
-      if (!busy) {
-        // While a replacement is pending the canvas still shows the old scene, so the slot gets no still.
-        const still = controller.replacementPending.value ? null : captureCanvas(viewCanvas(shownViewId));
-        slots.pin(slot, controller.slotSetup(), still);
+      if (slot === 0) {
+        flash('Slot 0 holds the setup you left; it cannot be pinned.');
+      } else if (!busy) {
+        slots.pin(slot, controller.slotSetup(), slotStill());
         flash(`Pinned slot ${slot}`);
       }
     },
     slotPress: (slot) => {
       if (!busy && !slots.press(slot) && !slots.slots.value.has(slot)) {
-        flash(`Slot ${slot} is empty. Shift+${slot} pins the setup.`);
+        flash(
+          slot === 0 ? 'Nothing to go back to yet.' : `Slot ${slot} is empty. Shift+${slot} pins the setup.`,
+        );
       }
     },
     slotRelease: (slot) => slots.release(slot),

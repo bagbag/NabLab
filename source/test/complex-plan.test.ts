@@ -7,7 +7,10 @@ import orbitalWgsl from '../fields/orbital.wgsl?raw';
 import {
   defaultOrbitalModelTimeRate,
   identityOrbitalOrientation,
+  orientationAngles,
+  orientationFromAngles,
   projectComplexObservation,
+  retiltOrbital,
   xyOrbitalSlice,
   type Complex,
   type ComplexProducer,
@@ -192,10 +195,10 @@ test('resolved parent/child pose, oblique slice and inverse proper orientation r
       [-s, c, 0],
       [0, 0, 1],
     ],
-    slice: { originBohr: [1, 2, 3], right: [0, 1, 0], up: [0, 0, 1], bohrPerLocalUnit: 3 },
+    slice: { originBohr: [1, 2, 3], bohrPerLocalUnit: 3 },
   };
   const p = pointOf(packComplexProducer(producer, resolved, 0), [world.x, world.y]);
-  const chart = [1, 2 + 3 * q.x, 3 - 3 * q.y];
+  const chart = [1 + 3 * q.x, 2 - 3 * q.y, 3];
   const expected = [c * chart[0] + s * chart[1], -s * chart[0] + c * chart[1], chart[2]];
   p.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 6));
 });
@@ -208,7 +211,12 @@ test('packed orbital reference retains radial/angular nodes and the positive ato
   const angular = prepareComplexCompute(
     {
       ...orbital([{ n: 2, l: 1, m: 0, coefficient: [1, 0] }]),
-      slice: { originBohr: [0, 0, 0], right: [1, 0, 0], up: [0, 0, 1], bohrPerLocalUnit: 2 },
+      // Side on: the atom's z axis lies along the screen's y axis.
+      orientation: [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0],
+      ] as const,
     },
     frame,
     0,
@@ -413,4 +421,35 @@ test('composed production WGSL preserves both accepted byte pins and exposes bin
     atomicTime: 0,
     sceneSeconds: 1,
   });
+});
+
+test('retilting an orbital with an in-plane spin moves the spin into the canvas rotation and keeps the picture', () => {
+  const spun: OrbitalProducer = {
+    ...orbital(),
+    orientation: orientationFromAngles({ tilt: 0.9, turn: -0.4, spin: 1.3 }),
+    slice: { originBohr: [1, -2, 0.5], bohrPerLocalUnit: 3 },
+  };
+  const world = { x: 0.35, y: 0.7, size: 0.8, rotation: 0.3 };
+  const records = (producer: OrbitalProducer, rotation: number) =>
+    new Float32Array(packComplexProducer(producer, { ...world, rotation }, 0).records, 32, 12);
+  const close = (a: Float32Array, b: Float32Array) =>
+    a.forEach((value, i) => expect(value).toBeCloseTo(b[i], 5));
+  // No edit: the same picture with the spin on the canvas.
+  const same = retiltOrbital(spun, world.rotation, {});
+  expect(same.rotation).toBeCloseTo(world.rotation + 1.3, 12);
+  expect(orientationAngles(same.producer.orientation).spin).toBe(0);
+  close(records(same.producer, same.rotation), records(spun, world.rotation));
+  // Editing Tilt changes only the tilt: the result is the spun orbital with that tilt and the same spin.
+  const tilted = retiltOrbital(spun, world.rotation, { tilt: 1.7 });
+  close(
+    records(tilted.producer, tilted.rotation),
+    records(
+      { ...spun, orientation: orientationFromAngles({ tilt: 1.7, turn: -0.4, spin: 1.3 }) },
+      world.rotation,
+    ),
+  );
+  // Without spin the edit leaves the canvas rotation and the offset alone.
+  const plain = retiltOrbital(same.producer, same.rotation, { turn: 0.2 });
+  expect(plain.rotation).toBe(same.rotation);
+  expect(plain.producer.slice).toBe(same.producer.slice);
 });

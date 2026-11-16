@@ -109,8 +109,6 @@ function copyComplex(producer: ComplexProducer): ComplexProducer {
     ],
     slice: {
       originBohr: copyVec(producer.slice.originBohr),
-      right: copyVec(producer.slice.right),
-      up: copyVec(producer.slice.up),
       bohrPerLocalUnit: producer.slice.bohrPerLocalUnit,
     },
   };
@@ -280,6 +278,43 @@ function retireLegacyUnits(node: unknown): void {
   }
 }
 
+/**
+ * Recipes saved before the screen became the slice (fx-9ednq) carry `slice.right` and `slice.up`. They fold into the
+ * one turn and the offset exactly: with S = [right, up, right × up] as columns, o' = Sᵀo and R' = R·S, so the
+ * orbital's axes in the screen chart are R's rows dotted with S's columns.
+ */
+function foldSlicePlanes(node: unknown): void {
+  const object = node as {
+    producer?: { kind?: unknown; slice?: Record<string, unknown>; orientation?: unknown };
+    children?: unknown;
+  } | null;
+  if (!object || typeof object !== 'object') {
+    return;
+  }
+  const { producer } = object;
+  if (
+    producer?.kind === 'orbital' &&
+    producer.slice &&
+    ('right' in producer.slice || 'up' in producer.slice)
+  ) {
+    const { right, up, originBohr, ...rest } = producer.slice as { right: Vec3; up: Vec3; originBohr: Vec3 };
+    const normal: Vec3 = [
+      right[1] * up[2] - right[2] * up[1],
+      right[2] * up[0] - right[0] * up[2],
+      right[0] * up[1] - right[1] * up[0],
+    ];
+    const columns = [right, up, normal];
+    const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    producer.slice = { ...rest, originBohr: columns.map((column) => dot(column, originBohr)) };
+    producer.orientation = (producer.orientation as Vec3[]).map((axis) =>
+      columns.map((column) => dot(axis, column)),
+    );
+  }
+  if (Array.isArray(object.children)) {
+    object.children.forEach(foldSlicePlanes);
+  }
+}
+
 /** Recipes saved before Auto remembered (fx-ziiy): `averagingSeconds` is now `attackSeconds`; hold and memory take their defaults. */
 function migrateAutoTimes(workspace: unknown): void {
   const policies = (workspace as { scalarPolicies?: unknown } | null)?.scalarPolicies;
@@ -390,6 +425,7 @@ function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
     throw Error('Unsupported field recipe format/version');
   }
   retireLegacyUnits(recipe.scene.root);
+  foldSlicePlanes(recipe.scene.root);
   migrateSavedMotion(recipe.scene.root);
   migrateAutoTimes(recipe.workspace);
   migrateViews(recipe.workspace);

@@ -286,6 +286,21 @@ vi.mock('../runtime/field-session', () => ({
       }
       return this.edit(operations, activate, workspace, grants, spatialReplay, policyUpdates);
     }
+    replaceAhead(
+      document: FieldDocument,
+      workspace: MainWorkspace,
+      activate?: boolean,
+      grants?: readonly FieldCustomCodeGrant[],
+    ) {
+      return this.replace(document, workspace, activate, grants);
+    }
+    setWorkspaceAhead(
+      workspace: MainWorkspace,
+      policyUpdates?: readonly FieldScalarPolicyUpdate[],
+      snap?: AutoSnap,
+    ) {
+      return this.setWorkspace(workspace, policyUpdates, snap);
+    }
     resizeView(_surface: number, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;
@@ -900,6 +915,24 @@ test('dragging Threshold under Auto freezes level and range at what is shown, an
   expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ channel, revision: 2, threshold: 0.9 }]);
 });
 
+test('Alt-click outside a typed range widens it to the value; Auto range keeps its bounds (fx-m11pm)', async () => {
+  const controller = await setup(true);
+  scalarControls(0, 1, 0, { threshold: 0.5, level: 0.5, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarBounds([0], { min: 0, max: 1 });
+  await idle();
+  controller.setScalarThreshold([0], 1.4);
+  await idle();
+  expect(policyOf(controller, 0)).toMatchObject({ threshold: 1.4, bounds: { min: 0, max: 1.4 } });
+  controller.setScalarThreshold([0], -0.2);
+  await idle();
+  expect(policyOf(controller, 0)).toMatchObject({ threshold: -0.2, bounds: { min: -0.2, max: 1.4 } });
+  controller.handle({ kind: 'scalar-policy', views: [0], changes: { rangeMode: 'auto' } });
+  scalarControls(0, 2, 1, { threshold: 0.3, level: 0.3, bounds: { min: -2, max: 2 }, step: 0.01 });
+  controller.setScalarThreshold([0], 3);
+  await idle();
+  expect(policyOf(controller, 0)).toMatchObject({ threshold: 3, bounds: { min: -2, max: 2 } });
+});
+
 test('typing a bound keeps Auto level, so the level is not sent', async () => {
   const controller = await setup(true);
   const channel = channelOf(controller, 0);
@@ -1399,8 +1432,10 @@ const loadRouter = async (controller: MainController) => {
 test('a scene carrying views replaces yours with them, each with its output and Look (fx-4udlg)', async () => {
   const controller = await setup();
   await threeViews(controller);
+  const loads = controller.carriedViewLoads.value;
   await loadRouter(controller);
   expectCarriedRouterViews(livingViews());
+  expect(controller.carriedViewLoads.value).toBeGreaterThan(loads);
   expect(controller.document.value.root.children[1]).toMatchObject({
     children: [{ id: 'wifi-router-view' }, { id: 'wifi-router-grid', kind: 'grid' }],
   });
@@ -1410,8 +1445,10 @@ test('a scene carrying views replaces yours with them, each with its output and 
 test('a scene without views keeps the carried view count, each view showing its output (fx-4udlg)', async () => {
   const controller = await setup();
   await loadRouter(controller);
+  const loads = controller.carriedViewLoads.value;
   controller.handle({ kind: 'scene', id: 'wave-two-slits' });
   await idle();
+  expect(controller.carriedViewLoads.value).toBe(loads);
   expect(livingViews().map((view) => view.binding.output)).toEqual([
     { object: 'wave-two-slits-view', kind: 'scalar', output: 'value' },
     { object: 'wave-two-slits-view', kind: 'scalar', output: 'value' },
@@ -3572,17 +3609,83 @@ test('successful structural deletion prunes a grant and Undo restores only its e
   expect(main.activatedCustomCode.value.has(target)).toBe(false);
 });
 
-test('structural additions reject scenes with no compatible scalar output instead of creating ignored sources', async () => {
+async function orbitalScene() {
   const initial = initialMainRecipe('orbital-superposition');
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
   await controller.ready;
   await idle();
-  const before = controller.document.value;
-  await expect(controller.addSource()).rejects.toThrow('No compatible scalar group');
-  await expect(controller.addGroup()).rejects.toThrow('No compatible scalar group');
-  expect(controller.document.value).toBe(before);
-  expect(controller.canUndo).toBe(false);
+  return controller;
+}
+const group = (main: MainController, id: string) =>
+  objectById(main.document.value.root, id) as FieldGroupDefinition;
+
+test('in an orbital scene a charge has no group: the type is refused and nothing is created', async () => {
+  const main = await orbitalScene();
+  const before = main.document.value;
+  expect(main.canAddInto('blob')).toBe(false);
+  expect(main.canAddInto('circle')).toBe(false);
+  await expect(main.addSource()).rejects.toThrow('No group takes Source');
+  expect(main.document.value).toBe(before);
+  expect(main.canUndo).toBe(false);
+});
+
+test('a new orbital lands in the amplitude group at the neighbour scale and Undo removes it', async () => {
+  const main = await orbitalScene();
+  expect(main.canAddInto('orbital-2p')).toBe(true);
+  await main.addSource('orbital-2p');
+  const orbitals = group(main, 'orbital-superposition').children;
+  expect(orbitals.map((child) => child.id)).toEqual(['orbital-wavefunction', 'source-1']);
+  expect(orbitals[1]).toMatchObject({
+    kind: 'complex-field',
+    name: '2p orbital',
+    frame: { x: 0.5, y: 0.5, size: 1 },
+    producer: {
+      kind: 'orbital',
+      terms: [{ n: 2, l: 1, m: 0, coefficient: [1, 0] }],
+      orientation: [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0],
+      ],
+      slice: { bohrPerLocalUnit: 5 },
+    },
+  });
+  expect(group(main, 'orbital-density').aggregate?.childOutputs).toEqual({
+    'orbital-superposition': { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+  });
+  main.undo();
+  await idle();
+  expect(group(main, 'orbital-superposition').children).toHaveLength(1);
+});
+
+test('an orbital added with the density sum selected goes there read as density', async () => {
+  const main = await orbitalScene();
+  expect(main.selectObject('orbital-density')).toBe(true);
+  await idle();
+  await main.addSource('orbital-1s');
+  const sum = group(main, 'orbital-density');
+  expect(sum.children.map((child) => child.id)).toEqual(['orbital-superposition', 'source-1']);
+  expect(sum.aggregate?.childOutputs?.['source-1']).toEqual({
+    kind: 'scalar',
+    output: 'amplitude',
+    projection: { kind: 'density' },
+  });
+});
+
+test('Add group copies its parent kind: a sum of its units, or an amplitude group under an amplitude group', async () => {
+  const main = await orbitalScene();
+  await main.addGroup();
+  expect(group(main, 'group-1')).toMatchObject({
+    aggregate: { kind: 'scalar', method: 'sum', units: 'a0^-3' },
+  });
+  expect(main.selectObject('orbital-superposition')).toBe(true);
+  await idle();
+  await main.addGroup();
+  expect(group(main, 'group-2')).toMatchObject({
+    aggregate: { kind: 'coherent-amplitude', units: 'a0^-3/2' },
+  });
+  expect(group(main, 'orbital-superposition').children.map((child) => child.id)).toContain('group-2');
 });
 
 test('structural acceptance retains a newer camera intent and dormant Painted history', async () => {

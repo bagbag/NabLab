@@ -1,6 +1,14 @@
 import { expect, test } from 'vite-plus/test';
 
-import { copyLook, createLook, lookKeys, ribbonLook, type FlowAppearance, type LookSettings } from '../looks';
+import {
+  causticsApply,
+  copyLook,
+  createLook,
+  lookKeys,
+  ribbonLook,
+  type FlowAppearance,
+  type LookSettings,
+} from '../looks';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import type {
   FieldDocument,
@@ -189,6 +197,35 @@ test('relief strength is optional, and its range ends validate and survive a cop
     expect(() => validateMainWorkspace(state)).not.toThrow();
     expect(copyMainWorkspace(state).modes.living.views[0].look.reliefStrength).toBe(reliefStrength);
   }
+});
+
+test('caustics settings are optional, and their range ends validate and survive a copy', () => {
+  expect(look().caustics).toBeUndefined();
+  for (const caustics of [
+    { caustics: true, causticDepth: 0.01, causticIndex: 1.05, causticStrength: 0 },
+    { caustics: false, causticDepth: 1, causticIndex: 2.5, causticStrength: 2 },
+  ]) {
+    const chosen = { ...look(), ...caustics };
+    const state = defaultMainWorkspace(
+      { painted: 'p', living: 'l', scalarAggregate: 's' },
+      { painted: chosen, living: chosen },
+    );
+    expect(() => validateMainWorkspace(state)).not.toThrow();
+    expect(copyMainWorkspace(state).modes.living.views[0].look).toMatchObject(caustics);
+  }
+});
+
+test('caustics apply to a scalar height, not a wrapped phase, a flow or a complex field', () => {
+  const object = 'o';
+  expect(causticsApply({ object, kind: 'scalar', output: 'value' })).toBe(true);
+  expect(
+    causticsApply({ object, kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } }),
+  ).toBe(true);
+  expect(causticsApply({ object, kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } })).toBe(
+    false,
+  );
+  expect(causticsApply({ object, kind: 'vector', output: 'velocity', meaning: 'velocity' })).toBe(false);
+  expect(causticsApply({ object, kind: 'complex', output: 'amplitude' })).toBe(false);
 });
 
 test('ribbon settings are optional, and a full set validates and survives a copy', () => {
@@ -602,6 +639,15 @@ test('reject malformed port shapes, mismatched presentations and malformed works
     },
     (c) => {
       c.modes.painted.views[0].look.reliefStrength = -0.1;
+    },
+    (c) => {
+      c.modes.painted.views[0].look.causticDepth = 0;
+    },
+    (c) => {
+      c.modes.painted.views[0].look.causticIndex = 1;
+    },
+    (c) => {
+      c.modes.painted.views[0].look.caustics = 1 as unknown as boolean;
     },
     (c) => {
       c.modes.painted.views[0].look.fixedColorBounds = { min: 0, max: 0 };

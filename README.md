@@ -73,22 +73,28 @@ drawer (Scene, Look, Layers, Motion, Field, X-ray). Hotkeys: H Pan, E Edit, I In
 probe, R Ribbon point, N Ribbon line, Space Play/Pause, B fast-forward (tap for a 5 s burst at Speed 100, hold
 to boost until release), S solos the one selected source in Edit and shows only its field with a "Solo: name"
 chip (S or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own
-output; loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Ctrl/Cmd+Z
-undo, Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a snapshot slot (a numbered thumbnail by the title
-card; by physical digit key, so any layout; kept for the browser session, not saved), a tap on 1-9 recalls the
-slot like opening a recipe (restarts at time 0, clears Undo, replaces Painted; browser settings stay; the old
+output; loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Delete or
+Backspace removes the selected sources, D duplicates them (copies a small step aside, selected, one Undo step;
+Ctrl/Cmd+D stays the browser's), picking a type in Sources' Add arms a placement: a ghost follows the pointer
+over a view and a click places the source there (Escape or another tool cancels), Ctrl/Cmd+Z undo,
+Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a snapshot slot (a numbered thumbnail by the title card; by
+physical digit key, so any layout; kept for the browser session, not saved), a tap on 1-9 recalls the slot
+like opening a recipe (restarts at time 0, clears Undo, replaces Painted; browser settings stay; the old
 picture dissolves into the new scene over Morph time) and a hold peeks at its picture at half opacity over the
-canvas without recalling, Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens a
-sheet listing every key (? or Escape closes it). The title card under each scene's name carries one muted "try
-this" line for the scene. Below 901 px the parts stack in page flow. Under Inspect, the X-ray tab shows the
-marching-squares Cell inspector and the point and line probes; **Record point** plots the point probe over
-simulation time, and the plot updates while recording. With a point probe placed, the X-ray tab's
-**Contributions** panel splits the point's value per source (rows plus a Group offsets row add up to its
-Total; under a max, min, product or rss root each row is the source's own value, not a share) and refreshes
-every frame while the scene plays. A placed line probe's profile does too while the X-ray tab is open, with
-the previous four profiles as fading ghosts, so travelling and standing waves tell apart; Pause freezes it,
-and moving the line or switching its output or view clears the ghosts (nothing is saved or undoable). The
-shell is described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
+canvas without recalling, 0 is the back slot: every recall or scene change (scene pick, dice, Reset, recipe
+open, link load) stores the setup it leaves there once the change is accepted (a refused one stores nothing),
+so 0 returns to it and 0 again swaps back (it cannot be pinned), Alt-click sets the threshold at the clicked
+point (Inspect, Point probe), ? opens a sheet listing every key (? or Escape closes it). The title card under
+each scene's name carries one muted "try this" line for the scene. Below 901 px the parts stack in page flow.
+Under Inspect, the X-ray tab shows the marching-squares Cell inspector and the point and line probes; **Record
+point** plots the point probe over simulation time, and the plot updates while recording. With a point probe
+placed, the X-ray tab's **Contributions** panel splits the point's value per source (rows plus a Group offsets
+row add up to its Total; under a max, min, product or rss root each row is the source's own value, not a
+share) and refreshes every frame while the scene plays. A placed line probe's profile does too while the X-ray
+tab is open, with the previous four profiles as fading ghosts, so travelling and standing waves tell apart;
+Pause freezes it, and moving the line or switching its output or view clears the ghosts (nothing is saved or
+undoable). The shell is described in
+[docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
@@ -220,18 +226,19 @@ rule change, ticking Auto level and Fit colors now, never mid-drag. The active t
 
 Dragging the threshold, or unticking Auto level, fixes level and range at what the dock shows. Alt-click on a
 view in Inspect or Point probe does the same with the threshold set to the field's value at the clicked point,
-so the contour runs through it (a paused scene waits for the reading; views without a threshold ignore it).
-Typing a bound keeps Auto level, which stays inside the typed range. Ticking Auto level or picking Auto range
-resumes both. A saved recipe holds the values shown at the last edit; Auto replaces them on its first frame.
-Breathe in the dock sweeps the drawn level around the threshold in scene time, so contours and the Cell
-inspector follow it while the slider and Auto stay at the centre and the dock's Level line shows the swept
-value; Field > Threshold policy sets its amount (a share of half the range, default 0.45) and period (default
-7 s). It is saved with the view and is no Undo step. Field settings also retain Full source bounds, Estimated
-sampled layouts, manual bounds, and Fit current range. Full bounds derive conservative native-function
-intervals; unknown custom functions use the estimator. Estimates examine reproducible layouts and are not
-guarantees about every future field. Fit current range includes padding and then stays fixed. Each field mode
-retains its own threshold/range. Thresholds and bounds keep full JavaScript numeric precision; the slider does
-not snap computed values to a decimal step. Only displayed labels round.
+so the contour runs through it (a paused scene waits for the reading; views without a threshold ignore it). A
+typed or dragged range that doesn't hold the value widens just enough to include it. Typing a bound keeps Auto
+level, which stays inside the typed range. Ticking Auto level or picking Auto range resumes both. A saved
+recipe holds the values shown at the last edit; Auto replaces them on its first frame. Breathe in the dock
+sweeps the drawn level around the threshold in scene time, so contours and the Cell inspector follow it while
+the slider and Auto stay at the centre and the dock's Level line shows the swept value; Field > Threshold
+policy sets its amount (a share of half the range, default 0.45) and period (default 7 s). It is saved with
+the view and is no Undo step. Field settings also retain Full source bounds, Estimated sampled layouts, manual
+bounds, and Fit current range. Full bounds derive conservative native-function intervals; unknown custom
+functions use the estimator. Estimates examine reproducible layouts and are not guarantees about every future
+field. Fit current range includes padding and then stays fixed. Each field mode retains its own
+threshold/range. Thresholds and bounds keep full JavaScript numeric precision; the slider does not snap
+computed values to a decimal step. Only displayed labels round.
 
 In Pan or Inspect a chip beside the cursor shows the shown scalar output's value there, whether it is above or
 below the threshold, and its slice or unit. It is one GPU point read through the probe path (exact when
@@ -302,10 +309,10 @@ browser-restored form values. Most scenes are scalar-field illustrations, not ph
 and Wave patterns scenes show the exact open-space wave field of their emitters
 ([docs/field-experiments.md](docs/field-experiments.md#grid-foundation)). Router in open space opens two views
 side by side, the exact field beside a wave grid the router drives, so the grid's front can be watched
-catching up; a scene that opens its own views replaces yours unless Keep current look is on, and other scenes
-keep your view count. Nucleus now illustrates Carbon-12 with six protons, six neutrons and six bounded
-wandering electrons; its core particles also move. Solar system has the Sun and eight planets with compressed
-distances and speeds.
+catching up; a scene that opens its own views replaces yours and shows them in the grid, even from a
+full-window view, unless Keep current look is on, and other scenes keep your view count. Nucleus now
+illustrates Carbon-12 with six protons, six neutrons and six bounded wandering electrons; its core particles
+also move. Solar system has the Sun and eight planets with compressed distances and speeds.
 
 Scenes for the newer families, each opening with its recommended Look:
 
@@ -320,6 +327,9 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Bonding orbital** and **Antibonding orbital** (Complex fields): two hydrogen 1s orbitals 1.5 a0 apart,
   summed as amplitudes and shown as density. In phase the charge piles between the nuclei; with opposite signs
   a node opens there. Drag a nucleus, or flip a coefficient's sign.
+- **Optical vortices** (Complex fields): three Ideal plane waves at 120 degrees in one coherent group, shown
+  as phase × density with Phase singularities on. The waves cancel on a honeycomb of points where the phase
+  winds once, + and − alternating; select a wave under Edit and turn it to drift the lattice.
 - **Lens and crescent** (Shape fields): a circular-profile Intersection (a lens) and Cut (a crescent), filled
   at depth 0; the cutting disc swings through the moon, so the crescent waxes to full and wanes to a ring.
 
@@ -409,10 +419,14 @@ offers Use Berlin, whose zero pivot keeps the sign visible. Phase × density tak
 density's range, as Fit field colors do, while Fit density range is on (the default), else from the typed
 Density bounds, and typing bounds turns fit off. Orbitals are slices, not projections: the color scale's title
 and the probe label name the slice ("xy slice, z = 0 a0", "oblique slice", or "slices differ" for a group
-whose orbitals cut different planes). A group set to Sum densities has no phase or signed amplitude, so it
-offers only density: switching to it moves a view showing the group's phase or signed amplitude to density,
-and Undo (Combine) restores the amplitude group and moves such a view back to phase × density with default
-density bounds, not its earlier choice.
+whose orbitals cut different planes). Add source offers three orbitals (a 2p seen side on, the 2p ring, a 1s):
+one lands in an amplitude group, or in a density sum selected as its read, and interferes with the orbitals
+there; a type no group takes is disabled with the reason. The screen is the slice, so an orbital's editor
+turns it with Tilt and Turn in degrees (XY, XZ and YZ are quick picks) and the canvas rotate handle spins it;
+the Origin's Z is its depth behind the screen. A group set to Sum densities has no phase or signed amplitude,
+so it offers only density: switching to it moves a view showing the group's phase or signed amplitude to
+density, and Undo (Combine) restores the amplitude group and moves such a view back to phase × density with
+default density bounds, not its earlier choice.
 
 The Look tab ends with the app's Display setting: Output is SDR, the 8-bit canvas, unless set to HDR, which
 draws on a float16 canvas where the browser accepts one, in Display P3 and with extended tone mapping when the
@@ -420,12 +434,16 @@ display reports them. In HDR, bloom and brightness may pass white, up to the HDR
 white, in powers of two on the slider, default 2). The setting is kept in this browser, and Looks, scenes and
 recipes do not hold it. Firefox rejects a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics
 line says HDR is unavailable. That line shows how the canvas is configured; it does not show that the display
-is HDR. Morph time (seconds, 0 to 10, default 1.6, 0 = off) is kept in this browser too: a slot recall copies
-the picture showing into an overlay, holds it while the new scene compiles, then eases it out from the new
-scene's first frame (ease-in-out quadratic) with the new scene live under it. Other scene changes (scene
-choice, Reset, opening a recipe) still switch at once; a failed recall or a newer change removes the overlay.
-Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4) and how
-long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
+is HDR. Morph time (seconds, 0 to 10, default 1.6, 0 = off) is kept in this browser too: every scene change
+(scene pick, dice, Reset, opening a recipe or link, slot recall) copies the picture showing into an overlay,
+holds it while the new scene compiles, then eases it out from the new scene's first frame (ease-in-out
+quadratic) with the new scene live under it. Under the dissolve, sources and other objects of the same kind
+and formula travel from where they showed to their places in the new scene, in tree order, whichever two
+scenes they come from (the rest switch under the dissolve); the scene's motion holds meanwhile and the new
+scene then plays from time 0. An edit (a slider drag, say), Undo or Redo during the glide lands the new scene
+first. Startup and Morph time 0 switch at once; a failed change removes the overlay and a newer one starts its
+own dissolve. Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default
+0.4) and how long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
 
 The Field tab's Quality section lists every quality setting, and its preset sets them together: Fast, Default
 (each setting's own default) or Accurate. The label shows the preset every value matches, else Custom.
@@ -452,29 +470,33 @@ look retains appearance across scene changes. Looks configure shading, palette, 
 Layers effects without changing sources or threshold policy. The Art group of Looks (Glow lines, Warm relief,
 Cool glass, Source flow; they keep the scene's palette) shows off the effects; the plain Looks keep effects
 that depart from the field's values off. Layers groups its checkboxes under short headings (Lines, Art,
-Analysis, Objects, Legend), each with a one-line hint. It has checkboxes for Relief, Bloom, Particles and
-Color scale, plus Brightness and, while Relief is on, Relief strength (0 to 2, default 0.25). With Bloom on,
-its line, field, threshold, spread and level ring strengths, tint and whether Brightness applies before or
-after bloom are settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, Layers
-also sets the contour line's color (default teal #75f1d1), a Look setting in both contour modes. Particles
-draw ribbons: on a scalar they climb the slope at an even speed, and on a Flow's velocity (the Vortex flow
-scene) they ride it at its true speed across the whole window. While Particles is on, Layers sets the ribbons
-as Look settings, which presets and scenes can set too: Follow (even speed, or true speed: the Flow's
-velocity, or a pace growing with the slope; or, on a scalar, fall: ribbons keep a velocity and accelerate down
-the slope by a fall strength, default 1 from 0.01 to 100, so they orbit and swing through the field's lows in
-the scene's own time, swirl and speed not applying), speed (default 1), count (1400 over the view grown to
-1.54 times its area), tail points (40), width (1 CSS px), opacity (0.6), lifetime (8/3 s, the longest of lives
-spread from 50/160 of it), swirl (degrees up to 90, which follows contours; default 38.7, a turn of atan 0.8,
-on slopes and 0 on flows; plain Looks set 0 so ribbons follow the field), color (field sign: warm above zero
-and cool below, flows cool; speed bands; or one color) and glow (emission for Bloom, default 0, only with
-Bloom on). Start sets where ribbons are born: random (the whole view, the default), sources (in a ring around
-each enabled source; a scene without sources starts them at random, and Start says so), point or line. The
-**Ribbon point** tool (R) puts the point at a click and the **Ribbon line** tool (N) puts the line between two
-clicks, on the view clicked, and each also picks that start; both need Particles on and a scalar or Flow view.
-With Particles off they are greyed but a click (or R / N) turns Particles on in the selected views and picks
-the tool. A new count or tail starts the ribbons over. Color scale draws a bar under the dock with the colors
-and the numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to
-2π cycle for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic
+Analysis, Objects, Legend), each with a one-line hint. It has checkboxes for Relief, Caustics, Bloom,
+Particles and Color scale, plus Brightness and, while Relief is on, Relief strength (0 to 2, default 0.25).
+Caustics on a scalar field treats the shown value as the height of a water surface, in world units, over a
+floor below it, and adds the bright net of the light the surface bends: depth of the floor (0.01 to 1, default
+0.1), refractive index (1.05 to 2.5, default 1.33) and strength (0 to 2, default 0.3, the brightness of an
+undisturbed floor). The Sunny pool and Focusing bump scenes show it. With Bloom on, its line, field,
+threshold, spread and level ring strengths, tint and whether Brightness applies before or after bloom are
+settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, Layers also sets the
+contour line's color (default teal #75f1d1), a Look setting in both contour modes. Particles draw ribbons: on
+a scalar they climb the slope at an even speed, and on a Flow's velocity (the Vortex flow scene) they ride it
+at its true speed across the whole window. While Particles is on, Layers sets the ribbons as Look settings,
+which presets and scenes can set too: Follow (even speed, or true speed: the Flow's velocity, or a pace
+growing with the slope; or, on a scalar, fall: ribbons keep a velocity and accelerate down the slope by a fall
+strength, default 1 from 0.01 to 100, so they orbit and swing through the field's lows in the scene's own
+time, swirl and speed not applying), speed (default 1), count (1400 over the view grown to 1.54 times its
+area), tail points (40), width (1 CSS px), opacity (0.6), lifetime (8/3 s, the longest of lives spread from
+50/160 of it), swirl (degrees up to 90, which follows contours; default 38.7, a turn of atan 0.8, on slopes
+and 0 on flows; plain Looks set 0 so ribbons follow the field), color (field sign: warm above zero and cool
+below, flows cool; speed bands; or one color) and glow (emission for Bloom, default 0, only with Bloom on).
+Start sets where ribbons are born: random (the whole view, the default), sources (in a ring around each
+enabled source; a scene without sources starts them at random, and Start says so), point or line. The **Ribbon
+point** tool (R) puts the point at a click and the **Ribbon line** tool (N) puts the line between two clicks,
+on the view clicked, and each also picks that start; both need Particles on and a scalar or Flow view. With
+Particles off they are greyed but a click (or R / N) turns Particles on in the selected views and picks the
+tool. A new count or tail starts the ribbons over. Color scale draws a bar under the dock with the colors and
+the numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π
+cycle for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic
 palette with Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and
 Custom JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time,
 down to -0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene
@@ -507,8 +529,12 @@ uphill, suppress unreadable tiny marks and fade small arrows smoothly. Density i
 need at least 8 CSS pixels between nodes. Values show a readable subset, centered on their real nodes
 including the field edges. Sample values and sampled-range diagnostics use two decimals; tiny signed values
 display 0.00. A marker key under the dock (beside the Color scale) names the canvas marks while Sources (the
-marks of the source types present, named as in the Add menu; Living scenes only) or Critical points (▲ peak, ▽
-pit, × saddle) is on.
+marks of the source types present, named as in the Add menu; Living scenes only), Critical points (▲ peak, ▽
+pit, × saddle) or Phase singularities (+ and −) is on. Phase singularities, a Layers key for complex outputs
+(off by default; per view, saved with the Look), marks every analysis cell whose phase winds: the wrapped
+phase differences round its four corners sum to a nonzero multiple of 2π. + is where the phase grows going
+from the x axis toward the y axis (clockwise on screen), − the reverse; the mark sits at the cell centre, so
+it is within one cell of the zero.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, follow
 their bilinear center, or use the asymptotic decider (the bilinear saddle value against the level). Inspect

@@ -161,8 +161,9 @@ fn water_poke(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
-// The surface (bed plus depth) at word `offset` of the shared `gridOutputs`, the extent's nodes only: the previous and
-// current states mixed by the leftover slice fraction, so the picture lands on scene time one slice behind grid time.
+// The surface (bed plus depth), then the depth, at word `offset` of the shared `gridOutputs`, the extent's nodes only:
+// the previous and current states mixed by the leftover slice fraction, so the picture lands on scene time one slice
+// behind grid time.
 struct GridOutput {
   offset: u32,
   blend: f32,
@@ -179,9 +180,7 @@ fn water_output(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let at = ((id.y + water.shape.band) * water.shape.nodes.x + id.x + water.shape.band) * 4u;
-  gridOutputs[output.offset + id.y * extent.x + id.x] = mix(
-    previous[at] + previous[at + 3u],
-    current[at] + current[at + 3u],
-    output.blend,
-  );
+  let k = output.offset + id.y * extent.x + id.x;
+  gridOutputs[k] = mix(previous[at] + previous[at + 3u], current[at] + current[at + 3u], output.blend);
+  gridOutputs[k + extent.x * extent.y] = mix(previous[at], current[at], output.blend);
 }

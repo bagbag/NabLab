@@ -215,6 +215,13 @@ export class FieldCommandQueue {
   startHistory(request: PendingHistory) {
     this.runningHistory = request;
   }
+  /** Returns the running replay to the head, for a request that waits for its shaders; it is not settled. */
+  putBackHistory(request: PendingHistory) {
+    this.commands.unshift(request);
+    if (this.runningHistory === request) {
+      this.runningHistory = undefined;
+    }
+  }
   settleHistory(request: PendingHistory) {
     request.settle();
     if (this.runningHistory === request) {

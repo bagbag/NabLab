@@ -2,7 +2,7 @@
 struct FieldViewUniform {
   transform0: vec4<f32>, transform1: vec4<f32>, transform2: vec4<f32>,
   // controls.z: overlay bits0..3, relief bit4, log level spacing bit5, level style bits6..7; source-color mode bits8..10;
-  // marching-squares contours bit11; fade unresolved bit12, art samples per axis 1<<bits13..14; critical points bit15.
+  // marching-squares contours bit11; fade unresolved bit12, art samples per axis 1<<bits13..14; critical points bit15, phase singularities bit16, faceted grid upscale bit17.
   controls: vec4<u32>, colors: vec4<f32>, threshold: vec4<f32>, density: vec4<f32>,
   background: vec4<f32>, contour: vec4<f32>,
   latticeX: vec4<f32>, latticeY: vec4<f32>,
@@ -155,7 +155,10 @@ const POINT_PER_CELL=0.12; const POINT_MIN=1.2; const POINT_MAX=6.0;
 // glyphs keep their CSS size down to cells of about 6-7 CSS px and clip below.
 const CRITICAL_REACH=7.0; const CRITICAL_RIM=1.0;
 // Class word: bits 0-1 the kind, bits 2-11 and 12-21 the mark's offset from its node along u and v, as
-// (offset + 0.5) * CRITICAL_STEPS rounded, so 0 stays "no mark".
+// (offset + 0.5) * CRITICAL_STEPS rounded, so 0 stays "no mark". Bits 22 and 23 mark the cell whose lowest corner
+// is the node as a phase singularity of winding + or -, drawn at the cell centre; they are separate from the kind
+// because a vortex is also a pit of the density.
+const WINDING_PLUS=4194304u; const WINDING_MINUS=8388608u;
 const CRITICAL_STEPS=1023.0;
 fn v_critical_pack(kind: u32, offset: vec2<f32>) -> u32 {
   let q=vec2<u32>(round((clamp(offset,vec2<f32>(-0.5),vec2<f32>(0.5))+0.5)*CRITICAL_STEPS));
@@ -222,11 +225,56 @@ fn v_critical_class(point: vec2<u32>) -> u32 {
   if(det!=0.0) { offset=-vec2<f32>(h.y*g.x-h.z*g.y,h.x*g.y-h.z*g.x)/det; }
   return v_critical_pack(kind,offset);
 }
+// Winding bit of the cell with lowest corner `point` on a complex output: the wrapped phase differences round its
+// corners, taken in node order (u, then v), divided by 2 pi. Positive means the phase grows the way u turns toward v.
+// A corner that is invalid or exactly zero leaves the cell unmarked.
+fn v_winding_bits(point: vec2<u32>) -> u32 {
+  if(viewNumeric.nativeKind!=FG_KIND_COMPLEX || point.x+1u>=viewNumeric.nx || point.y+1u>=viewNumeric.ny) { return 0u; }
+  let n=viewNumeric.nx; let base=point.y*n+point.x;
+  var corners=array<FieldProgramSample,4>(fg_native_sample(base,viewNumeric),fg_native_sample(base+1u,viewNumeric),
+    fg_native_sample(base+n+1u,viewNumeric),fg_native_sample(base+n,viewNumeric));
+  var phase=array<f32,4>();
+  for(var i=0u;i<4u;i++) {
+    if(!v_valid(corners[i]) || all(corners[i].components==vec2<f32>(0.0))) { return 0u; }
+    phase[i]=atan2(corners[i].components.y,corners[i].components.x);
+  }
+  let turn=2.0*3.141592653589793; var sum=0.0;
+  for(var i=0u;i<4u;i++) {
+    let step=phase[(i+1u)%4u]-phase[i];
+    sum+=step-turn*round(step/turn);
+  }
+  let winding=i32(round(sum/turn));
+  return select(select(0u,WINDING_MINUS,winding<0),WINDING_PLUS,winding>0);
+}
 @compute @workgroup_size(64)
 fn field_view_classify(@builtin(global_invocation_id) invocation: vec3<u32>) {
   let id=invocation.x;
   if(id>=viewNumeric.nx*viewNumeric.ny) { return; }
-  viewClassesOut[id]=v_critical_class(vec2<u32>(id%viewNumeric.nx,id/viewNumeric.nx));
+  let point=vec2<u32>(id%viewNumeric.nx,id/viewNumeric.nx);
+  viewClassesOut[id]=v_critical_class(point)|v_winding_bits(point);
+}
+// Signed distance in CSS px from `p` to the glyph of the node's critical point, far when it has none or is a duplicate.
+fn v_critical_glyph(at: vec2<u32>, node: vec2<f32>, word: u32, css: vec2<f32>) -> f32 {
+  let kind=word&3u;
+  if(kind==0u) { return 1.0e9; }
+  var p=css-v_css(v_lattice_world(node+v_critical_offset(word)));
+  if(max(abs(p.x),abs(p.y))>CRITICAL_REACH || v_critical_duplicate(at,word)) { return 1.0e9; }
+  if(kind==3u) {
+    return min(v_distance(p,vec2<f32>(-4.0,-4.0),vec2<f32>(4.0,4.0)),v_distance(p,vec2<f32>(4.0,-4.0),vec2<f32>(-4.0,4.0)))-0.65;
+  }
+  if(kind==2u) { p.y=-p.y; }
+  let d=max(max(dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(0.8854,-0.4660)),p.y-3.5),dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(-0.8854,-0.4660)));
+  if(kind==2u) { return abs(d)-0.65; }
+  return d;
+}
+// The same for the cell above and right of the node: a plus for winding +, a minus for winding -.
+fn v_winding_glyph(node: vec2<f32>, word: u32, css: vec2<f32>) -> f32 {
+  if((word&(WINDING_PLUS|WINDING_MINUS))==0u) { return 1.0e9; }
+  let p=css-v_css(v_lattice_world(node+vec2<f32>(0.5)));
+  if(max(abs(p.x),abs(p.y))>CRITICAL_REACH) { return 1.0e9; }
+  var d=v_distance(p,vec2<f32>(-4.0,0.0),vec2<f32>(4.0,0.0));
+  if((word&WINDING_PLUS)!=0u) { d=min(d,v_distance(p,vec2<f32>(0.0,-4.0),vec2<f32>(0.0,4.0))); }
+  return d-0.65;
 }
 // Grid lines and sample points of the analysis lattice, drawn over the encoded art frame.
 @fragment
@@ -267,29 +315,22 @@ fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @locat
       }
     }
   }
-  if((view.controls.z&32768u)!=0u) {
-    // Peak: filled triangle, pit: outlined inverted triangle, saddle: cross; white, 1.3 CSS px strokes (as the
-    // prototype), on a dark rim of CRITICAL_RIM so they read on palettes whose top is white. The glyph list in
-    // app/marker-key.tsx (criticalPointLegend) mirrors these shapes: change both together.
+  if((view.controls.z&98304u)!=0u) {
+    // Peak: filled triangle, pit: outlined inverted triangle, saddle: cross; phase singularity: plus (winding +) or
+    // minus (winding -); white, 1.3 CSS px strokes (as the prototype), on a dark rim of CRITICAL_RIM so they read on
+    // palettes whose top is white. The glyph lists in app/marker-key.tsx (criticalPointLegend, singularityLegend)
+    // mirror these shapes: change both together.
     let edge=view.transform1.w/view.transform1.y;
+    let critical=(view.controls.z&32768u)!=0u; let singular=(view.controls.z&65536u)!=0u;
     var white=0.0; var rim=0.0;
     for(var oy=-1;oy<=1;oy++) { for(var ox=-1;ox<=1;ox++) {
       let node=nearest+vec2<f32>(f32(ox),f32(oy));
       if(!v_inside(node)) { continue; }
       let at=vec2<u32>(node);
       let word=viewClasses[at.y*viewNumeric.nx+at.x];
-      let kind=word&3u;
-      if(kind==0u) { continue; }
-      var p=css-v_css(v_lattice_world(node+v_critical_offset(word)));
-      if(max(abs(p.x),abs(p.y))>CRITICAL_REACH || v_critical_duplicate(at,word)) { continue; }
-      var d=0.0;
-      if(kind==3u) {
-        d=min(v_distance(p,vec2<f32>(-4.0,-4.0),vec2<f32>(4.0,4.0)),v_distance(p,vec2<f32>(4.0,-4.0),vec2<f32>(-4.0,4.0)))-0.65;
-      } else {
-        if(kind==2u) { p.y=-p.y; }
-        d=max(max(dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(0.8854,-0.4660)),p.y-3.5),dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(-0.8854,-0.4660)));
-        if(kind==2u) { d=abs(d)-0.65; }
-      }
+      var d=1.0e9;
+      if(critical) { d=v_critical_glyph(at,node,word,css); }
+      if(singular) { d=min(d,v_winding_glyph(node,word,css)); }
       white=max(white,clamp(0.5-d/edge,0.0,1.0));
       rim=max(rim,clamp(0.5-(d-CRITICAL_RIM)/edge,0.0,1.0));
     } }

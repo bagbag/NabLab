@@ -7,17 +7,16 @@ export type Vec3 = readonly [number, number, number];
 export type Complex = readonly [number, number];
 export type Axes3 = readonly [Vec3, Vec3, Vec3];
 export type OrbitalTerm = Readonly<{ n: number; l: number; m: number; coefficient: Complex }>;
+/** Where the screen cuts the atom: the screen is the slice, so `originBohr` is the atom's offset in the screen's chart and its z the depth. */
 export type OrbitalSlice = Readonly<{
   originBohr: Vec3;
-  right: Vec3;
-  up: Vec3;
   bohrPerLocalUnit: number;
 }>;
 export type OrbitalProducer = Readonly<{
   kind: 'orbital';
   terms: readonly OrbitalTerm[];
   slice: OrbitalSlice;
-  /** Proper basis: orbital-local axes expressed in the slice's XYZ chart. */
+  /** Proper basis: orbital-local axes expressed in the screen's chart (x right, y up, z toward the viewer), the one 3D turn. */
   orientation: Axes3;
   /** Atomic model-time units advanced per scene second. */
   modelTimeRate: number;
@@ -69,12 +68,7 @@ export const identityOrbitalOrientation: Axes3 = [
   [0, 1, 0],
   [0, 0, 1],
 ];
-export const xyOrbitalSlice: OrbitalSlice = {
-  originBohr: [0, 0, 0],
-  right: [1, 0, 0],
-  up: [0, 1, 0],
-  bohrPerLocalUnit: 16,
-};
+export const xyOrbitalSlice: OrbitalSlice = { originBohr: [0, 0, 0], bohrPerLocalUnit: 16 };
 
 function finite(value: unknown, label = 'Complex parameters'): asserts value is number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -213,7 +207,6 @@ export function validateComplexProducer(producer: ComplexProducer): void {
     throw new Error('Missing orbital slice');
   }
   tuple(slice.originBohr, 3);
-  orthogonalUnit(slice.right, slice.up);
   finite(slice.bohrPerLocalUnit, 'Bohr sampling scale');
   if (slice.bohrPerLocalUnit <= 0) {
     throw new Error('Bohr sampling scale must be positive');
@@ -298,25 +291,129 @@ export function complexUnits(producer: ComplexProducer): ComplexUnits {
   return producer.kind === 'orbital' ? 'a0^-3/2' : 'dimensionless';
 }
 
-/** The plane a slice cuts: unit normal with its first nonzero component positive, and the origin's depth along it. */
-function slicePlane(slice: OrbitalSlice): Readonly<{ normal: Vec3; depth: number }> {
-  const [r, u] = [slice.right, slice.up];
-  const cross = [r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0]],
-    length = Math.hypot(...cross),
-    sign = Math.sign(cross.find((c) => Math.abs(c) > 1e-9 * length) ?? 1),
-    normal = cross.map((c) => (sign * c) / length) as unknown as Vec3;
-  return { normal, depth: normal.reduce((sum, c, i) => sum + c * slice.originBohr[i], 0) };
+/** Tilt, Turn and the in-plane remainder, in radians; `orientation` is Rz(turn)·Rx(tilt)·Rz(spin). */
+export type OrbitalAngles = Readonly<{ tilt: number; turn: number; spin: number }>;
+/** The orientation's rows are the orbital axes in the screen chart: Tilt tips the atom's axis out of the screen, Turn spins the atom about its own axis. */
+export function orientationFromAngles({ tilt, turn, spin }: OrbitalAngles): Axes3 {
+  const [ct, st, ca, sa, ce, se] = [
+    Math.cos(tilt),
+    Math.sin(tilt),
+    Math.cos(turn),
+    Math.sin(turn),
+    Math.cos(spin),
+    Math.sin(spin),
+  ];
+  const r0 = [ce, -se, 0],
+    r1 = [ct * se, ct * ce, -st];
+  // Quarter turns land on exact 0 and ±1, not on trig rounding (6e-17), so a pick is an aligned orientation.
+  const exact = (rows: number[][]) => rows.map((row) => row.map((v) => (Math.abs(v) < 1e-15 ? 0 : v)));
+  return exact([
+    [ca * r0[0] - sa * r1[0], ca * r0[1] - sa * r1[1], -sa * r1[2]],
+    [sa * r0[0] + ca * r1[0], sa * r0[1] + ca * r1[1], ca * r1[2]],
+    [st * se, st * ce, ct],
+  ]) as unknown as Axes3;
+}
+/** Inverse of `orientationFromAngles`: tilt in [0, π]; at tilt 0 or π Turn and spin are one angle, which Turn takes. */
+export function orientationAngles(axes: Axes3): OrbitalAngles {
+  const tilt = Math.acos(Math.max(-1, Math.min(1, axes[2][2])));
+  if (Math.sin(tilt) < 1e-9) {
+    return { tilt, turn: Math.atan2(axes[1][0], axes[0][0]), spin: 0 };
+  }
+  return { tilt, turn: Math.atan2(axes[0][2], -axes[1][2]), spin: Math.atan2(axes[2][0], axes[2][1]) };
+}
+
+/** The first pictures Add offers (fx-fj837): 2p m=0 side on (two lobes and a node line), the 2p m=+1 ring, a 1s blob. */
+export const orbitalPresets = {
+  'orbital-2p': {
+    name: '2p orbital',
+    terms: [{ n: 2, l: 1, m: 0, coefficient: [1, 0] }],
+    orientation: [
+      [1, 0, 0],
+      [0, 0, -1],
+      [0, 1, 0],
+    ],
+  },
+  'orbital-ring': {
+    name: '2p ring',
+    terms: [{ n: 2, l: 1, m: 1, coefficient: [1, 0] }],
+    orientation: identityOrbitalOrientation,
+  },
+  'orbital-1s': {
+    name: '1s orbital',
+    terms: [{ n: 1, l: 0, m: 0, coefficient: [1, 0] }],
+    orientation: identityOrbitalOrientation,
+  },
+} as const satisfies Record<
+  string,
+  Readonly<{ name: string; terms: readonly OrbitalTerm[]; orientation: Axes3 }>
+>;
+
+/**
+ * Bohr per local unit and frame size for a new orbital: beside other orbitals the first one's, else the scale that
+ * shows these terms whole, a view half-width of 3n² Bohr for the highest n (the mean radius is about n²).
+ */
+export function newOrbitalScale(
+  terms: readonly OrbitalTerm[],
+  among: FieldObjectDefinition,
+): Readonly<{ bohrPerLocalUnit: number; size: number }> {
+  const beside = (node: FieldObjectDefinition): FieldObjectDefinition | undefined =>
+    node.kind === 'group'
+      ? node.children.map(beside).find(Boolean)
+      : node.kind === 'complex-field' && node.producer.kind === 'orbital'
+        ? node
+        : undefined;
+  const found = beside(among);
+  if (found?.kind === 'complex-field' && found.producer.kind === 'orbital') {
+    return { bohrPerLocalUnit: found.producer.slice.bohrPerLocalUnit, size: found.frame.size };
+  }
+  return { bohrPerLocalUnit: 6 * Math.max(...terms.map((term) => term.n)) ** 2, size: 1 };
+}
+
+/**
+ * Sets Tilt and/or Turn and moves any in-plane spin out of the orientation into the canvas rotation, so the picture
+ * changes only by the angle edited (fx-0ghf8). Packing reads M·(o + Rz(rotation)·q): a spin σ in M = M0·Rz(σ) is
+ * M0·(Rz(σ)·o + Rz(σ + rotation)·q), so the offset turns by σ in the screen plane and the frame rotation gains σ.
+ */
+export function retiltOrbital(
+  producer: OrbitalProducer,
+  frameRotation: number,
+  next: Partial<Pick<OrbitalAngles, 'tilt' | 'turn'>>,
+): Readonly<{ producer: OrbitalProducer; rotation: number }> {
+  const angles = { ...orientationAngles(producer.orientation), ...next },
+    { spin } = angles,
+    [x, y, z] = producer.slice.originBohr,
+    [cos, sin] = [Math.cos(spin), Math.sin(spin)];
+  return {
+    producer: {
+      ...producer,
+      orientation: orientationFromAngles({ ...angles, spin: 0 }),
+      slice:
+        spin === 0
+          ? producer.slice
+          : { ...producer.slice, originBohr: [cos * x - sin * y, sin * x + cos * y, z] },
+    },
+    rotation: frameRotation + spin,
+  };
+}
+
+type SlicedOrbital = Pick<OrbitalProducer, 'slice' | 'orientation'>;
+/** The plane the screen cuts in the orbital's own axes: unit normal with its first nonzero component positive, and the depth along it. */
+function slicePlane({ slice, orientation }: SlicedOrbital): Readonly<{ normal: Vec3; depth: number }> {
+  const column = [orientation[0][2], orientation[1][2], orientation[2][2]],
+    sign = Math.sign(column.find((c) => Math.abs(c) > 1e-9) ?? 1),
+    normal = column.map((c) => sign * c) as unknown as Vec3;
+  return { normal, depth: sign * slice.originBohr[2] };
 }
 /**
- * What the picture of these orbitals is: "xy slice, z = 0 a0" for an axis-aligned plane, "oblique slice",
+ * What the picture of these orbitals is: "xy slice, z = 0 a0" for an axis-aligned cut of the atom, "oblique slice",
  * "slices differ" when they cut different planes, undefined without orbitals. Slices, not projections, so the
  * caption says so (docs/architecture.md "Typed composition").
  */
-export function sliceCaption(slices: readonly OrbitalSlice[]): string | undefined {
-  if (!slices.length) {
+export function sliceCaption(orbitals: readonly SlicedOrbital[]): string | undefined {
+  if (!orbitals.length) {
     return undefined;
   }
-  const planes = slices.map(slicePlane),
+  const planes = orbitals.map(slicePlane),
     [{ normal, depth }] = planes,
     near = (a: number, b: number) => Math.abs(a - b) <= 1e-9;
   if (
@@ -335,14 +432,14 @@ export function sliceCaption(slices: readonly OrbitalSlice[]): string | undefine
 export function outputSliceCaption(root: FieldObjectDefinition, object: string): string | undefined {
   const find = (node: FieldObjectDefinition): FieldObjectDefinition | undefined =>
     node.id === object ? node : node.kind === 'group' ? node.children.map(find).find(Boolean) : undefined;
-  const slices = (node: FieldObjectDefinition): OrbitalSlice[] =>
+  const orbitals = (node: FieldObjectDefinition): SlicedOrbital[] =>
     node.kind === 'group'
-      ? node.children.flatMap(slices)
+      ? node.children.flatMap(orbitals)
       : node.kind === 'complex-field' && node.producer.kind === 'orbital'
-        ? [node.producer.slice]
+        ? [node.producer]
         : [];
   const node = find(root);
-  return node && sliceCaption(slices(node));
+  return node && sliceCaption(orbitals(node));
 }
 
 /** Projects one already-reconstructed complex observation; phase is invalid at zero amplitude. */

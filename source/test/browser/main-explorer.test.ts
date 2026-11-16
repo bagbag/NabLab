@@ -1261,6 +1261,82 @@ test('a value typed into a complex field number box is one Undo step', async () 
   expect(controller.canUndo).toBe(false);
 });
 
+test('Add source adds a 2p orbital beside the first, Tilt changes the picture, and Undo restores each step', async () => {
+  const { controller, box } = await mountSelected('orbital-superposition', 'complex-field');
+  const orbitals = () =>
+    nodes(controller.acceptedView.document.root).filter(
+      (node) => node.kind === 'complex-field' && node.producer.kind === 'orbital',
+    );
+  const picture = async () => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${await page.screenshot({ element: host!.querySelector('canvas')!, base64: true, save: false })}`;
+    await image.decode();
+    const scratch = document.createElement('canvas');
+    scratch.width = image.width;
+    scratch.height = image.height;
+    const context = scratch.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    let hash = 2166136261;
+    for (const byte of context.getImageData(340, 200, 520, 480).data) {
+      hash = Math.imul(hash ^ byte, 16777619);
+    }
+    return hash;
+  };
+  const first = await picture();
+  const pick = Array.from(host!.querySelectorAll('button')).find(
+    (button) => button.textContent === '2p orbital',
+  )!;
+  expect(pick.disabled).toBe(false);
+  await userEvent.click(pick);
+  await userEvent.click(namedButton('Add source'));
+  await expect.poll(() => orbitals().length).toBe(2);
+  await applied(controller);
+  const added = orbitals()[1];
+  expect(await picture()).not.toBe(first);
+  controller.selectObject(added.id);
+  await expect.poll(() => box('Tilt')).toBeTruthy();
+  await applied(controller);
+  const beforeTilt = await picture();
+  // The atom axis's z component in the screen chart: cos(tilt).
+  const tilt = () => {
+    const node = orbitals().find(({ id }) => id === added.id);
+    return node?.kind === 'complex-field' && node.producer.kind === 'orbital'
+      ? node.producer.orientation[2][2]
+      : null;
+  };
+  expect(tilt()).toBeCloseTo(0, 12);
+  await userEvent.click(box('Tilt')!);
+  box('Tilt')!.select();
+  await userEvent.keyboard('45');
+  await expect.poll(tilt).toBeCloseTo(Math.SQRT1_2, 9);
+  box('Tilt')!.blur();
+  await applied(controller);
+  expect(await picture()).not.toBe(beforeTilt);
+  namedButton('Undo').click();
+  await expect.poll(tilt).toBeCloseTo(0, 12);
+  await applied(controller);
+  // No picture compare after Undo: Chromium differs by a few colour steps for about a second after any Undo (a size
+  // edit's too), which is not the Auto scale.
+  namedButton('Undo').click();
+  await expect.poll(() => orbitals().length).toBe(1);
+  await applied(controller);
+});
+
+test('Add source disables an orbital in a charge scene with the reason, and a charge in an orbital scene', async () => {
+  const type = (label: string) =>
+    Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === label)!;
+  await mountSelected('droplets', 'field');
+  expect(type('Charge').disabled).toBe(false);
+  expect(type('2p orbital').disabled).toBe(true);
+  expect(type('2p orbital').title).toContain('open an orbital scene');
+  mounted?.dispose();
+  host?.remove();
+  await mountSelected('orbital-superposition', 'complex-field');
+  expect(type('2p orbital').disabled).toBe(false);
+  expect(type('Charge').disabled).toBe(true);
+  expect(type('Charge').title).toContain('Not here');
+});
+
 test('two Add term presses are two Undo steps', async () => {
   const { controller, current } = await mountSelected('orbital-superposition', 'complex-field');
   const terms = () => {

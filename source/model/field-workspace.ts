@@ -2,11 +2,13 @@ import { defaultAutoTimes, maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } 
 import { isSourceColorMixMode, sourceColorHex } from '../colors';
 import {
   bloomSettings,
+  causticSettings,
   copyFlowAppearance,
   copyLook,
   copyPhaseDensityAppearance,
   levelSpacings,
   levelStyles,
+  gridUpscales,
   offsetRingSettings,
   ribbonBirths,
   ribbonColorings,
@@ -35,6 +37,7 @@ import {
   type AmplitudeSelection,
   type FieldRef,
   type ScalarSelection,
+  type NamedVectorSelection,
   type VelocitySelection,
 } from './field-output';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
@@ -77,7 +80,11 @@ export type ViewBinding =
       contourMode?: ArtContourMode;
       policy: ScalarPolicy;
     }>
-  | Readonly<{ kind: 'velocity'; output: FieldRef<VelocitySelection>; appearance: FlowAppearance }>
+  | Readonly<{
+      kind: 'velocity';
+      output: FieldRef<VelocitySelection | NamedVectorSelection>;
+      appearance: FlowAppearance;
+    }>
   | (Readonly<{ kind: 'phase-density'; output: FieldRef<AmplitudeSelection> }> & PhaseDensityAppearance);
 /**
  * One view of a mode (docs/architecture.md#view-shape). `id` is unique in its mode and stays with the view, so
@@ -128,7 +135,7 @@ export type MainWorkspace = Readonly<{
   probes: ProbeWorkspace;
 }>;
 
-function copyRef<S extends ScalarSelection | VelocitySelection | AmplitudeSelection>(
+function copyRef<S extends ScalarSelection | VelocitySelection | NamedVectorSelection | AmplitudeSelection>(
   ref: FieldRef<S>,
 ): FieldRef<S> {
   return { ...ref, ...('projection' in ref ? { projection: { ...ref.projection } } : {}) };
@@ -757,8 +764,15 @@ export function validateWorkspaceLook(look: LookSettings): void {
       levelStyles.map((style) => style.id),
     );
   }
+  if (look.gridUpscale !== undefined) {
+    oneOf(
+      look.gridUpscale,
+      gridUpscales.map((choice) => choice.id),
+    );
+  }
   for (const effect of [
     look.relief,
+    look.caustics,
     look.bloom,
     look.colorScale,
     look.particles,
@@ -777,6 +791,9 @@ export function validateWorkspaceLook(look: LookSettings): void {
     ['bloomRings', bloomSettings.rings],
     ['brightness', bloomSettings.brightness],
     ['reliefStrength', bloomSettings.relief],
+    ['causticDepth', causticSettings.depth],
+    ['causticIndex', causticSettings.index],
+    ['causticStrength', causticSettings.strength],
     ['ribbonSpeed', ribbonSettings.speed],
     ['ribbonCount', ribbonSettings.count],
     ['ribbonTail', ribbonSettings.tail],
@@ -861,7 +878,7 @@ export function validateWorkspaceLook(look: LookSettings): void {
   for (const key of ['contour', 'grid', 'points', 'values', 'markers', 'orbitPaths'] as const) {
     boolean(look.overlays[key]);
   }
-  for (const key of ['criticalPoints', 'readout'] as const) {
+  for (const key of ['criticalPoints', 'phaseSingularities', 'readout'] as const) {
     if (look.overlays[key] !== undefined) {
       boolean(look.overlays[key]);
     }

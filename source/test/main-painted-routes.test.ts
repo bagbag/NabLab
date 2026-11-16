@@ -86,6 +86,12 @@ vi.mock('../runtime/field-session', () => ({
     async editAhead(operations: readonly FieldEditOperation[]) {
       return this.edit(operations);
     }
+    replaceAhead(document: FieldDocument, workspace: MainWorkspace) {
+      return this.replace(document, workspace);
+    }
+    setWorkspaceAhead(workspace: MainWorkspace) {
+      return this.setWorkspace(workspace);
+    }
     resizeView() {}
     async draw() {
       return undefined;

@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { createLook } from '../../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
+import { applyFieldEdits, type FieldEditOperation } from '../../model/field-edits';
 import {
   defaultMainWorkspace,
   defaultViewBinding,
@@ -600,3 +601,44 @@ test('a session disposed during an operation destroys its device once the operat
   await expect(advancing).rejects.toThrow(/disposed/);
   await expect.poll(() => devices.live()).toBe(0);
 });
+
+for (const count of [64, 128]) {
+  test(`a scene of ${count} droplets loads, edits and undoes`, async () => {
+    const session = await setup(),
+      { document, workspace, leaf } = fixture(),
+      living = document.root.children[1] as FieldGroupDefinition,
+      scalar = living.children[0] as FieldGroupDefinition,
+      many: FieldDocument = {
+        ...document,
+        root: {
+          ...document.root,
+          children: [
+            document.root.children[0],
+            {
+              ...living,
+              children: [
+                {
+                  ...scalar,
+                  children: Array.from({ length: count }, (_, i) => ({
+                    ...leaf,
+                    id: `drop-${i}`,
+                    frame: { ...leaf.frame, x: (i % 16) / 16 + 0.03, y: Math.floor(i / 16) / 16 + 0.03 },
+                  })),
+                },
+                ...living.children.slice(1),
+              ],
+            },
+          ],
+        },
+      };
+    await session.replace(many, workspace, false);
+    expect((await session.advance(2 / 60)).outputs.length).toBeGreaterThan(0);
+    const operations: FieldEditOperation[] = [
+      { kind: 'patch-scalar-values', targets: ['drop-3'], patch: { gain: 0.5 } },
+    ];
+    await session.edit(operations);
+    const { inverse } = applyFieldEdits(many, operations);
+    await session.edit(inverse);
+    expect((await session.advance(1 / 60)).outputs.length).toBeGreaterThan(0);
+  }, 60_000);
+}

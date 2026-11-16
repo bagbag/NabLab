@@ -3,9 +3,11 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';
+import { gravityConstant } from '../../field';
 import { createLook, type LookSettings } from '../../looks';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
+import { createFieldScene } from '../../model/field-scenes';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createFieldWebGpuView, type FieldViewRequest } from '../../runtime/field-webgpu-view';
 import { createWebGpuContext } from '../../runtime/webgpu-context';
@@ -126,3 +128,96 @@ test.each([
   },
   120_000,
 );
+
+// Rutherford scattering (fx-zyjcb): the scene's beam of falling ribbons past its repelling nucleus. Tallied over 5 s of
+// scene time as distinct born runs, sampled every tenth of a second: a head-on ribbon turns at 0.02 and a beam of 0.6
+// holds about 3.3% of such ribbons (impact parameter under 0.01, either side), the rest bending slightly past.
+test('the Rutherford beam passes mostly and turns a rare few straight back', async () => {
+  const context = await createWebGpuContext();
+  disposers.push(() => context.dispose());
+  const scene = createFieldScene('gravity-rutherford'),
+    living = scene.document.root.children.find((node) => node.id === scene.workspace.experiments.living),
+    nucleus = (living as Extract<FieldObjectDefinition, { kind: 'group' }>).children[0],
+    look = scene.workspace.modes.living.views[0].look;
+  const field = await scalarLeaves(context, [nucleus]);
+  disposers.push(field.dispose);
+  const view = await createFieldWebGpuView(context);
+  disposers.push(() => view.dispose());
+  const texture = context.device.createTexture({
+    kind: '2d',
+    size: [512, 512],
+    format: context.capabilities.canvasFormat,
+    usage: ['copy_dst', 'copy_src', 'render_attachment'],
+  });
+  disposers.push(() => texture.destroy());
+  const request = (time: number): FieldViewRequest => ({
+    output: field.ref,
+    analyticDisplay: field.analyticDisplay,
+    look: { ...look, ribbonCount: 3000 } as LookSettings,
+    scalarPolicy: {
+      output: field.ref as FieldRef<ScalarSelection>,
+      threshold: 0.5,
+      bounds: { min: 0, max: 0.5 },
+      ambiguity: 'high',
+    },
+    colorBounds: { min: 0, max: 0.5 },
+    camera: { x: 0.5, y: 0.5, zoom: 1 },
+    raster: { cssWidth: 512, cssHeight: 512, width: 512, height: 512 },
+    simulationTime: time,
+  });
+  const beam = Math.sqrt((2 * gravityConstant) / 0.02),
+    seen = new Map<string, { reached: number; last: number; drift: number }>();
+  for (let frame = 1; frame <= 300; frame++) {
+    await view.render(field.root, request(frame / 60), () => texture.gpu);
+    if (frame % 6 !== 0) {
+      continue;
+    }
+    const { ring, count, points, head } = view.inspectParticles()!;
+    const staging = context.device.createBuffer({ size: ring.size, usage: ['copy_dst', 'copy_src'] }),
+      encoder = context.device.gpu.createCommandEncoder();
+    encoder.copyBufferToBuffer(ring, 0, staging.gpu, 0, ring.size);
+    context.device.gpu.queue.submit([encoder.finish()]);
+    const values = new Float32Array(await staging.read(ring.size));
+    staging.destroy();
+    for (let id = 0; id < count; id++) {
+      const at = (back: number) => (id * points + ((head - back + points) % points)) * 4;
+      const x = values[at(0)];
+      let reached = x,
+        birth = [0, 0],
+        born = false;
+      for (let back = 0; back < points && !born; back++) {
+        if (back > 0 && values[at(back) + 3] !== values[at(back - 1) + 3] - 1) {
+          break;
+        }
+        reached = Math.max(reached, values[at(back)]);
+        born = values[at(back) + 3] === 1;
+        birth = [values[at(back)], values[at(back) + 1]];
+      }
+      if (born) {
+        // Kinetic plus the nucleus's potential G/r (the chord at its midpoint) against the same at the birth.
+        const energy = (speed: number, from: readonly number[]) =>
+            0.5 * speed ** 2 + gravityConstant / Math.hypot(from[0] - 0.5, from[1] - 0.5),
+          y = values[at(0) + 1],
+          chord = Math.hypot(x - values[at(1)], y - values[at(1) + 1]) * 60;
+        seen.set(`${id}:${birth[1]}`, {
+          reached,
+          last: x,
+          drift:
+            energy(chord, [(x + values[at(1)]) / 2, (y + values[at(1) + 1]) / 2]) / energy(beam, birth) - 1,
+        });
+      }
+    }
+  }
+  const runs = [...seen.values()],
+    turned = runs.filter(({ reached, last }) => reached - last > 0.05).length,
+    passed = runs.filter(({ last }) => last > 0.6).length;
+  expect(runs.length).toBeGreaterThan(300);
+  expect(turned / runs.length).toBeGreaterThan(0.003);
+  expect(turned / runs.length).toBeLessThan(0.05);
+  expect(passed / runs.length).toBeGreaterThan(0.8);
+  // The turned ribbons keep the energy they were born with wherever they are on the way out: the core adds none.
+  const turnedDrift = runs
+    .filter(({ reached, last }) => reached - last > 0.05)
+    .map(({ drift }) => Math.abs(drift));
+  expect(Math.max(...turnedDrift)).toBeLessThan(0.01);
+}, 120_000);

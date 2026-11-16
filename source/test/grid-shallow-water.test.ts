@@ -22,11 +22,11 @@ const bound = (deepest: number, seaLevel = 0) => ({
   inputs: { ground: { object: 'ground', mapping: { level: 0, scale: 0.5, deepest } } },
 });
 
-test('a water grid is valid by default and publishes one surface output through a ground role', () => {
+test('a water grid is valid by default and publishes the surface and the depth through a ground role', () => {
   validateGridDefinition(water);
   expect(copyGridDefinition(bound(0.3))).toEqual(bound(0.3));
   expect(gridMediumRoles('shallow-water').map(({ key }) => key)).toEqual(['ground']);
-  expect(gridOutputBlockWords(water, 100)).toBe(100);
+  expect(gridOutputBlockWords(water, 100)).toBe(200);
   expect(() => validateGridDefinition({ ...water, edges: 'open' })).toThrow('reflect or wrap');
 });
 

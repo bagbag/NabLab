@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { createLook, lookPresets } from '../looks';
-import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
+import { identityOrbitalOrientation, xyOrbitalSlice, type Vec3 } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFlowVortexScene } from '../model/field-scenes';
@@ -16,6 +16,7 @@ import {
 } from '../model/field-workspace';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
+import { complexTermBytes, packComplexProducer } from '../runtime/complex-plan';
 import { createScene } from '../scenes';
 import { createGaussianDocument, encodeScalarRecipe } from './fixtures/scalar-recipe';
 
@@ -289,4 +290,96 @@ test('a recipe naming a removed preset loads as a Custom look with its settings 
   expect(lookPresets.some((preset) => preset.id === loaded.lookId)).toBe(false);
   expect(loaded.lookId).toBe('art-neon');
   expect(loaded.look).toMatchObject({ bloom: true, bloomLine: 22, bloomTint: '#ff00aa' });
+});
+
+/** The packing before the screen became the slice (fx-9ednq): slice axes and orientation as separate saved turns. */
+function oldRecords(
+  slice: { originBohr: Vec3; right: Vec3; up: Vec3; bohrPerLocalUnit: number },
+  orientation: readonly Vec3[],
+  frame: { x: number; y: number; size: number; rotation: number },
+): Float32Array {
+  const size = frame.size,
+    c = Math.cos(frame.rotation) / size,
+    s = Math.sin(frame.rotation) / size,
+    lo = [-c * frame.x - s * frame.y, s * frame.x - c * frame.y],
+    b = slice.bohrPerLocalUnit;
+  const back = (p: readonly number[]) =>
+    orientation.map((axis) => axis[0] * p[0] + axis[1] * p[1] + axis[2] * p[2]);
+  const along = (a: number, d: number) => [0, 1, 2].map((i) => b * (slice.right[i] * a + slice.up[i] * d));
+  const origin = back(
+      [0, 1, 2].map((i) => slice.originBohr[i] + b * (slice.right[i] * lo[0] - slice.up[i] * lo[1])),
+    ),
+    dx = back(along(c, s)),
+    dy = back(along(s, -c));
+  return Float32Array.from([...origin, 0, ...dx, 0, ...dy, 0]);
+}
+const packedVectors = (records: ArrayBuffer): Float32Array =>
+  new Float32Array(records, 32, 12).slice().map((value, i) => (i % 4 === 3 ? 0 : value));
+
+test('a recipe saved with a slice plane opens to the packing it had: exact when aligned, within f32 rounding when oblique', () => {
+  expect(complexTermBytes).toBe(80);
+  const turn = (a: number): Vec3[] => [
+    [Math.cos(a), Math.sin(a), 0],
+    [-Math.sin(a), Math.cos(a), 0],
+    [0, 0, 1],
+  ];
+  const aligned: Vec3[] = [
+      [0, 1, 0],
+      [0, 0, 1],
+      [1, 0, 0],
+    ],
+    oblique = { right: [2 / 3, 2 / 3, 1 / 3] as Vec3, up: [-1 / 3, 2 / 3, -2 / 3] as Vec3 };
+  const frames = [
+    { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    { x: 0.3, y: 0.6, size: 0.75, rotation: Math.PI / 2 },
+    { x: 0.7, y: 0.2, size: 0.5, rotation: 0.4 },
+  ];
+  const cases: { right: Vec3; up: Vec3; orientation: Vec3[]; exact: boolean }[] = [
+    {
+      right: [1, 0, 0],
+      up: [0, 0, 1],
+      orientation: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+      exact: true,
+    },
+    { right: [0, 1, 0], up: [0, 0, 1], orientation: aligned, exact: true },
+    { right: [0, -1, 0], up: [1, 0, 0], orientation: aligned, exact: true },
+    { ...oblique, orientation: turn(0.6), exact: false },
+    { ...oblique, orientation: aligned, exact: false },
+  ];
+  for (const { right, up, orientation, exact } of cases) {
+    const { document, workspace } = fixture();
+    const saved = JSON.parse(encodeFieldRecipe(document, workspace));
+    const old = { originBohr: [1, -2, 3] as Vec3, right, up, bohrPerLocalUnit: 3 };
+    const orbital = JSON.stringify(saved).includes('"orbital"');
+    expect(orbital).toBe(true);
+    const visit = (node: any) => {
+      if (node.producer?.kind === 'orbital') {
+        node.producer.slice = old;
+        node.producer.orientation = orientation;
+      }
+      node.children?.forEach(visit);
+    };
+    visit(saved.scene.root);
+    const decoded = decodeFieldRecipe(JSON.stringify(saved));
+    let producer: any;
+    const find = (node: any) => {
+      producer = node.producer?.kind === 'orbital' ? node.producer : producer;
+      node.children?.forEach(find);
+    };
+    find(decoded.document.root);
+    expect(producer.slice.right).toBeUndefined();
+    for (const frame of frames) {
+      const now = packedVectors(packComplexProducer(producer, frame, 0).records),
+        before = oldRecords(old, orientation, frame);
+      if (exact) {
+        expect([...now].map((v) => v + 0)).toEqual([...before].map((v) => v + 0));
+      } else {
+        before.forEach((value, i) => expect(now[i]).toBeCloseTo(value, 4));
+      }
+    }
+  }
 });

@@ -13,7 +13,7 @@ import {
 } from '../composition';
 import { clampDisplay, displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
-import { xrayLook } from '../looks';
+import { particlesApply, xrayLook } from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import {
   fieldOutputUnits,
@@ -51,9 +51,10 @@ import {
   type ViewBinding,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { gridMediumRoles, gridSolverRows } from '../model/grid-field';
+import { gridMediumRoles, gridSolverRows, type GridSolver } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
 import type { SpatialObjectBase } from '../model/spatial-document';
+import { mirrorImages, symmetryCenter } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import type {
   CustomInputDefinition,
@@ -70,7 +71,7 @@ import {
 } from './emitter-history';
 import { createEmitterTableFill, type EmitterTableFill } from './emitter-table';
 import { pointContributions, type FieldPointContributions } from './field-contributions';
-import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from './field-gpu-layout';
+import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, type FieldGpuSample } from './field-gpu-layout';
 import {
   createOrderedFieldProgram,
   prepareFieldScalarDiagnostics,
@@ -115,15 +116,20 @@ import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import {
   checkGridLimits,
+  compileGridSolver,
   createGridAdapter,
   gridOutputWords,
   type GridAdapter,
   type GridEmitter,
+  type GridMedium,
   type GridPoke,
+  gridSolverReady,
 } from './grid-webgpu';
 import {
   advanceSpatialState,
   createSpatialState,
+  drawnPoses,
+  drawnSpatialState,
   enabledSourcePositions,
   reconcileSpatialEdits,
   reconcileSpatialTopology,
@@ -368,6 +374,8 @@ type FieldSessionCommand =
       workspace: MainWorkspace;
       activateCustomCode: boolean;
       customCodeGrants?: readonly FieldCustomCodeGrant[];
+      /** Commit only once the new scene's pipelines are ready; otherwise answer `compiling` and change nothing. */
+      compileAhead?: true;
     }>
   | Readonly<{
       kind: 'edit';
@@ -390,6 +398,8 @@ type FieldSessionCommand =
       workspace: MainWorkspace;
       policyUpdates?: readonly FieldScalarPolicyUpdate[];
       snap?: AutoSnap;
+      /** Commit only once the pipelines the workspace's views need are ready; otherwise answer `compiling`. */
+      compileAhead?: true;
     }>
   | Readonly<{ kind: 'reset-recording' }>;
 type CommandResult =
@@ -536,21 +546,40 @@ function livingGrids(
 }
 /**
  * The emitters of a grid's bound `emitters` group that are enabled with every ancestor, at their world poses: the ones
- * an exact view of the group shows.
+ * an exact view of the group shows. Under symmetry each also drives the grid through its mirror images as real
+ * emitters (fx-9awl1): the image at c + M(p - c), id `id#k`, with the amplitude times the image's sign.
  */
-function gridEmitters(
+export function gridEmitters(
   document: FieldDocument,
   node: GridFieldObject,
   frames: ReadonlyMap<string, CompositionFrame>,
 ): GridEmitter[] {
   const role = gridSolverRows[node.grid.solver].roles.find((item) => item.kind === 'emitters'),
     target = role && node.grid.inputs[role.key]?.object,
-    found: GridEmitter[] = [];
+    found: GridEmitter[] = [],
+    images = mirrorImages(document.symmetry);
   const visit = (item: FieldObjectDefinition, enabled: boolean, inside: boolean): void => {
     const on = enabled && item.enabled,
       within = inside || item.id === target;
     if (within && on && item.kind === 'complex-field' && item.producer.kind === 'emitter') {
-      found.push({ id: item.id, producer: item.producer, world: frames.get(item.id)! });
+      const { producer } = item,
+        world = frames.get(item.id)!;
+      images.forEach(({ matrix: [a, b, c, d], sign }, k) => {
+        const x = world.x - symmetryCenter,
+          y = world.y - symmetryCenter;
+        found.push(
+          k === 0
+            ? { id: item.id, producer, world }
+            : {
+                id: `${item.id}#${k}`,
+                producer:
+                  sign === 1
+                    ? producer
+                    : { ...producer, amplitude: [-producer.amplitude[0], -producer.amplitude[1]] },
+                world: { ...world, x: symmetryCenter + a * x + b * y, y: symmetryCenter + c * x + d * y },
+              },
+        );
+      });
     } else if (item.kind === 'group') {
       item.children.forEach((child) => visit(child, on, within));
     }
@@ -897,8 +926,12 @@ function withMerges(state: SpatialRuntimeState, merged: SpatialRuntimeState): Sp
   }
   const poses = { ...state.poses };
   for (const [id, pose] of Object.entries(poses)) {
-    const { removed: _removed, absorbedStrength: _absorbed, ...rest } = pose,
-      then = merged.poses[id];
+    const then = merged.poses[id];
+    // An unchanged pose keeps its identity: `drawnPoses` blends only poses the last slice produced.
+    if (pose.removed === then?.removed && pose.absorbedStrength === then?.absorbedStrength) {
+      continue;
+    }
+    const { removed: _removed, absorbedStrength: _absorbed, ...rest } = pose;
     poses[id] = {
       ...rest,
       ...(then?.removed ? { removed: true } : {}),
@@ -1122,6 +1155,73 @@ function mergePolicyUpdate(
   };
 }
 /** What a view shows, as published on its grid. */
+/** What decides the display shaders of the active views: their Look, X-ray and contour mode. */
+function drawnShading(workspace: MainWorkspace): string {
+  return JSON.stringify(
+    activeViews(workspace).map((view) => [
+      view.id,
+      view.look,
+      view.xray,
+      view.binding.kind === 'scalar' ? view.binding.contourMode : undefined,
+    ]),
+  );
+}
+/** What a program needs compiled before it can draw (`compileAhead`). */
+type CompileTarget = Readonly<{
+  workspace: MainWorkspace;
+  requested: readonly RootRequest[];
+  program: OrderedFieldProgram;
+  analyticDisplays: ReadonlyMap<number, NativeAnalyticDisplayPreparation>;
+  /** The evaluator's code; absent where the drawn program stays. */
+  evaluatorCode?: string;
+  rootKind(nativeRoot: number): number;
+  /** Each grid's bound role libraries, for the grids that keep their adapter. */
+  mediumRoles?: ReadonlyMap<string, GridMedium['roles']>;
+  /** The solvers of grids the commit creates, whose pipelines the new adapters take. */
+  newSolvers?: readonly GridSolver[];
+}>;
+/** Each role's bound library per grid, absent where it is unbound, disabled or the grid is not compiled (frozen, Painted). */
+function gridMediumRolesOf(
+  grids: ReturnType<typeof livingGrids>,
+  prepared: Readonly<{ bound: ReadonlyMap<string, string> }>,
+): Map<string, GridMedium['roles']> {
+  return new Map(
+    grids.map(({ node }) => [
+      node.id,
+      gridMediumRoles(node.grid.solver).map((role) => {
+        const input = node.grid.inputs[role.key];
+        return input && prepared.bound.get(input.object);
+      }),
+    ]),
+  );
+}
+/** The Look a view draws: the one it carries, adjusted for X-ray and for what Flow and phase-density views show. */
+function drawnLook(view: WorkspaceView) {
+  const binding = view.binding,
+    viewLook = view.look,
+    xray = view.xray === true && binding.kind === 'scalar';
+  return {
+    ...(xray ? xrayLook(viewLook) : viewLook),
+    ...(binding.kind === 'velocity'
+      ? {
+          shading: 'direction' as const,
+          levels: false,
+          gradient: false,
+          overlays: {
+            ...viewLook.overlays,
+            contour: false,
+            points: false,
+            criticalPoints: false,
+            phaseSingularities: false,
+          },
+        }
+      : {}),
+    ...(binding.kind === 'phase-density' && viewLook.shading !== 'shadingNone'
+      ? { shading: 'heatmap' as const }
+      : {}),
+    ...(binding.kind === 'phase-density' ? { gradient: false } : {}),
+  };
+}
 function viewOutput(current: Scene, id: number) {
   const view = activeView(current.workspace, id);
   const published =
@@ -1220,6 +1320,13 @@ export type FieldSessionApi = {
     activateCustomCode: boolean,
     customCodeGrants?: readonly FieldCustomCodeGrant[],
   ): Promise<FieldSessionCommit>;
+  /** `replace` that does not wait for shaders; answers `compiling` like `editAhead`, and the caller asks again. */
+  replaceAhead(
+    document: FieldDocument,
+    workspace: MainWorkspace,
+    activateCustomCode: boolean,
+    customCodeGrants?: readonly FieldCustomCodeGrant[],
+  ): Promise<FieldSessionCommit | FieldSessionCompiling>;
   edit(
     operations: readonly FieldEditOperation[],
     activateCustomCode?: boolean,
@@ -1241,6 +1348,7 @@ export type FieldSessionApi = {
     customCodeGrants?: readonly FieldCustomCodeGrant[],
     spatialReplay?: 'restart-affected',
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
+    history?: true,
   ): Promise<FieldSessionCommit | FieldSessionCompiling>;
   /** `snap` re-fits Auto to the field as it is now: after a finished edit, and for Fit colors now. */
   setWorkspace(
@@ -1248,6 +1356,12 @@ export type FieldSessionApi = {
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
     snap?: AutoSnap,
   ): Promise<FieldSessionWorkspaceResult>;
+  /** `setWorkspace` that does not wait for the shaders its views' new Looks need; answers `compiling` like `editAhead`. */
+  setWorkspaceAhead(
+    workspace: MainWorkspace,
+    policyUpdates?: readonly FieldScalarPolicyUpdate[],
+    snap?: AutoSnap,
+  ): Promise<FieldSessionWorkspaceResult | FieldSessionCompiling>;
   /** `input` holds dragged objects and launches released ones (fx-oi6xf). */
   advance(seconds: number, cursor?: WorldCursor, input?: SpatialMotionInput): Promise<FieldSessionCommit>;
   /**
@@ -1303,6 +1417,12 @@ export class FieldSession implements FieldSessionApi {
   }
   editAhead(...args: Parameters<FieldSessionApi['editAhead']>) {
     return this.instance.editAhead(...args);
+  }
+  replaceAhead(...args: Parameters<FieldSessionApi['replaceAhead']>) {
+    return this.instance.replaceAhead(...args);
+  }
+  setWorkspaceAhead(...args: Parameters<FieldSessionApi['setWorkspaceAhead']>) {
+    return this.instance.setWorkspaceAhead(...args);
   }
   setWorkspace(...args: Parameters<FieldSessionApi['setWorkspace']>) {
     return this.instance.setWorkspace(...args);
@@ -2157,8 +2277,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       return undefined;
     }
     const binding = view.binding,
-      output = target.published,
-      viewLook = view.look;
+      output = target.published;
     const raster = surface.raster;
     if (Math.max(raster.width, raster.height) > context!.capabilities.limits.maxTextureDimension2D) {
       throw Error('View exceeds actual device texture limits');
@@ -2170,21 +2289,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
     const xray = view.xray === true && binding.kind === 'scalar';
-    const look = {
-      ...(xray ? xrayLook(viewLook) : viewLook),
-      ...(binding.kind === 'velocity'
-        ? {
-            shading: 'direction' as const,
-            levels: false,
-            gradient: false,
-            overlays: { ...viewLook.overlays, contour: false, points: false, criticalPoints: false },
-          }
-        : {}),
-      ...(binding.kind === 'phase-density' && viewLook.shading !== 'shadingNone'
-        ? { shading: 'heatmap' as const }
-        : {}),
-      ...(binding.kind === 'phase-density' ? { gradient: false } : {}),
-    };
+    const look = drawnLook(view);
     // A carried Look whose appearance can't show here draws the plain field; the Look and its reason stay in the UI.
     const appearance =
       look.shading === 'mix' ? 'sourceColors' : look.shading === 'phase' ? 'wavePhase' : undefined;
@@ -2237,46 +2342,66 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     return { root: output.query.root, request, revision: surface.revision };
   }
   /**
-   * Starts every pipeline a program needs that is not ready: the field's compute and each visible view's display.
-   * Undefined when all are ready; otherwise settles once they are, and rejects if the driver refuses one.
+   * Starts every pipeline a program needs that is not ready, all at once: the field's compute, each visible view's
+   * display with the ribbons its Look draws, the point probe's read and the medium pass of the grids that keep their
+   * adapter. Each view's display is the one its Look in `target.workspace` draws. Undefined when all are ready;
+   * otherwise settles once they are, and rejects if the driver refuses one.
    */
-  function compileAhead(
-    workspace: MainWorkspace,
-    requested: readonly RootRequest[],
-    planned: Readonly<{
-      program: OrderedFieldProgram;
-      prepared: Readonly<{ code: string }>;
-      analyticDisplays: ReadonlyMap<number, NativeAnalyticDisplayPreparation>;
-    }>,
-  ): Promise<void> | undefined {
-    const pending: Promise<void>[] = [];
-    if (!evaluator!.ready(planned.prepared.code)) {
-      pending.push(evaluator!.compile(planned.prepared.code));
+  function compileAhead(target: CompileTarget): Promise<void> | undefined {
+    const { workspace } = target,
+      pending: Promise<void>[] = [];
+    if (target.evaluatorCode !== undefined && !evaluator!.ready(target.evaluatorCode)) {
+      pending.push(evaluator!.compile(target.evaluatorCode));
     }
-    const rootsOf = rootsByRef(requested);
+    const rootsOf = rootsByRef(target.requested),
+      displayOf = (view: WorkspaceView) => {
+        const roots = rootsOf.get(publishedKey(viewGridKey(workspace, view), view.binding.output)),
+          nativeRoot = roots && target.program.requests[roots.view].nativeRoot;
+        return nativeRoot === undefined
+          ? undefined
+          : { nativeRoot, display: target.analyticDisplays.get(nativeRoot)?.preparation };
+      };
     for (const [id, surface] of surfaces) {
       const view = surface.visible ? activeView(workspace, id) : undefined,
-        roots = view && rootsOf.get(publishedKey(viewGridKey(workspace, view), view.binding.output)),
-        display =
-          roots && planned.analyticDisplays.get(planned.program.requests[roots.view].nativeRoot)?.preparation;
-      if (!display) {
+        shown = view && displayOf(view);
+      if (!view || !shown?.display) {
         continue;
       }
-      // The new program is drawn the way the drawn one is; a view whose look changes with the edit compiles at its draw.
+      const look = drawnLook(view),
+        rootKind = target.rootKind(shown.nativeRoot),
+        marching = view.binding.kind === 'scalar' && view.binding.contourMode === 'marching-squares';
+      // A shading the output cannot show draws the plain field, as `planView` does.
       let code: string;
       try {
-        const drawn = planView(scene!, id, surface);
-        code = analyticDisplayCode(
-          drawn!.request.look.shading,
-          drawn!.root.kind,
-          display,
-          drawn!.request.contourMode === 'marching-squares',
-        );
+        code = analyticDisplayCode(look.shading, rootKind, shown.display, marching);
       } catch {
-        continue;
+        code = analyticDisplayCode('heatmap', rootKind, shown.display, marching);
       }
-      if (!surface.renderer.ready(code)) {
-        pending.push(surface.renderer.compile(code));
+      const particles =
+        look.particles === true && particlesApply(view.binding.output)
+          ? view.binding.output.kind === 'vector'
+            ? 'velocity'
+            : 'gradient'
+          : undefined;
+      if (!surface.renderer.ready(code, particles)) {
+        pending.push(surface.renderer.compile(code, particles));
+      }
+    }
+    const point = workspace.probes.recording ? workspace.probes.point : undefined,
+      probed = point && activeView(workspace, point.view),
+      probeCode = probed && displayOf(probed)?.display?.code;
+    if (typeof probeCode === 'string' && !queries!.readyDirect(probeCode)) {
+      pending.push(queries!.compileDirect(probeCode));
+    }
+    for (const solver of new Set(target.newSolvers)) {
+      if (!gridSolverReady(context!, solver)) {
+        pending.push(compileGridSolver(context!, solver));
+      }
+    }
+    for (const [id, roles] of target.mediumRoles ?? []) {
+      const adapter = grids.get(id);
+      if (adapter && !adapter.mediumReady(roles)) {
+        pending.push(adapter.prepareMedium(roles));
       }
     }
     return pending.length ? Promise.all(pending).then(() => undefined) : undefined;
@@ -2594,6 +2719,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         );
       }
       if (command.kind === 'workspace' && signature === scene!.requestedSignature) {
+        // Same program; a Look or contour mode that changes what a view draws may still need its display compiled.
+        const compiling =
+          command.compileAhead && drawnShading(scene!.workspace) !== drawnShading(workspace)
+            ? compileAhead({
+                workspace,
+                requested,
+                program: scene!.program,
+                analyticDisplays: scene!.analyticDisplays,
+                rootKind: (root) => evaluator!.output(root).kind,
+              })
+            : undefined;
+        if (compiling) {
+          return { kind: 'compiling', ready: compiling };
+        }
         addUpdateTiming(timings, 'planningMs', planningStarted);
         const scalarFrames = new Map(scene!.scalarFrames),
           changedPolicies = new Set<string>();
@@ -2728,7 +2867,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           permissions.set(grant.id, grant.code);
         }
       }
-      const frames = spatialWorldFrames(document.root, state);
+      // The shader's emitter positions and the history behind its retarded times read the same drawn poses.
+      const frames = spatialWorldFrames(document.root, drawnSpatialState(state));
       const gridLayout = gridOutputLayout(document, workspace.experiments.living);
       // Nothing was emitted before a restart or a replacement; an edit carries the past of every emitter it moved. The
       // session keeps the result only if the update commits.
@@ -2738,7 +2878,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (command.kind === 'edit') {
         const earlier = emitterPositions(
             scene!.index,
-            spatialWorldFrames(scene!.document.root, scene!.state),
+            spatialWorldFrames(scene!.document.root, drawnSpatialState(scene!.state)),
           ),
           moved = new Map<string, { dx: number; dy: number }>();
         for (const [id, at] of emitterNow) {
@@ -2792,8 +2932,27 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         refusedProgram = undefined;
         throw refused;
       }
-      if ((command.kind === 'edit' && command.compileAhead) || lagging) {
-        const compiling = compileAhead(workspace, requested, planned);
+      const ahead =
+        (command.kind === 'edit' || command.kind === 'replace' || command.kind === 'workspace') &&
+        command.compileAhead === true;
+      if (ahead || lagging) {
+        const compiling = compileAhead({
+          workspace,
+          requested,
+          program: planned.program,
+          analyticDisplays: planned.analyticDisplays,
+          evaluatorCode: planned.prepared.code,
+          rootKind: (root) => fieldGpuKindCode(planned.prepared.roots[root].nativeOutput.nativeKind),
+          newSolvers: livingGrids(document, workspace.experiments.living)
+            .filter(({ node }) => command.kind === 'replace' || !grids.get(node.id)?.fits(node))
+            .map(({ node }) => node.grid.solver),
+          mediumRoles: gridMediumRolesOf(
+            livingGrids(document, workspace.experiments.living).filter(
+              ({ node }) => command.kind !== 'replace' && grids.get(node.id)?.fits(node),
+            ),
+            planned.prepared,
+          ),
+        });
         if (compiling && lagging) {
           compiling.catch((error) => {
             refusedProgram ??= error ?? Error('Shader compilation failed');
@@ -2888,16 +3047,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (command.kind === 'grid-input' && !nextGrids.has(command.id)) {
         throw Error(`Grid input names no grid in Living ('${command.id}')`);
       }
-      // Each role's bound entry, absent where it is unbound, disabled or the grid is not compiled (frozen, Painted).
-      const mediumRoles = new Map(
-        sceneGrids.map(({ node }) => [
-          node.id,
-          gridMediumRoles(node.grid.solver).map((role) => {
-            const input = node.grid.inputs[role.key];
-            return input && prepared.bound.get(input.object);
-          }),
-        ]),
-      );
+      const mediumRoles = gridMediumRolesOf(sceneGrids, prepared);
       for (const { node } of sceneGrids) {
         await nextGrids.get(node.id)!.prepareMedium(mediumRoles.get(node.id)!);
       }
@@ -3122,7 +3272,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             kind: 'commit',
             generation,
             time: state.time,
-            poses: state.poses,
+            poses: drawnPoses(state),
             outputs: [...outputs.values()].map((output) => output.value),
             diagnostics: diagnostics(started, timings),
           };
@@ -3511,6 +3661,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         activateCustomCode,
         ...(customCodeGrants ? { customCodeGrants } : {}),
       }),
+    replaceAhead: (document, workspace, activateCustomCode, customCodeGrants) =>
+      submit({
+        kind: 'replace',
+        document,
+        workspace,
+        activateCustomCode,
+        ...(customCodeGrants ? { customCodeGrants } : {}),
+        compileAhead: true,
+      }),
     edit: (
       operations,
       activateCustomCode,
@@ -3531,7 +3690,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           history,
         ),
       ),
-    editAhead: (operations, activateCustomCode, workspace, customCodeGrants, spatialReplay, policyUpdates) =>
+    editAhead: (
+      operations,
+      activateCustomCode,
+      workspace,
+      customCodeGrants,
+      spatialReplay,
+      policyUpdates,
+      history,
+    ) =>
       submit({
         ...editCommand(
           operations,
@@ -3540,6 +3707,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           customCodeGrants,
           spatialReplay,
           policyUpdates,
+          history,
         ),
         compileAhead: true,
       }),
@@ -3549,6 +3717,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         workspace,
         ...(policyUpdates?.length ? { policyUpdates } : {}),
         ...(snap ? { snap } : {}),
+      }),
+    setWorkspaceAhead: (workspace, policyUpdates, snap) =>
+      submit({
+        kind: 'workspace',
+        workspace,
+        ...(policyUpdates?.length ? { policyUpdates } : {}),
+        ...(snap ? { snap } : {}),
+        compileAhead: true,
       }),
     advance: (seconds, cursor, input) =>
       submit({ kind: 'advance', seconds, ...(cursor ? { cursor } : {}), ...(input ? { input } : {}) }),

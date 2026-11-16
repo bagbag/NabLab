@@ -10,7 +10,8 @@ export type Slot = Readonly<{ setup: SlotSetup; still: string | null }>;
 /**
  * Snapshot slots 1-9 (fx-yimly): Shift+digit pins, a tap on the digit recalls, a hold (past the fast-forward
  * hold time) peeks at the slot's still until release. Held in memory for the browser session; browser settings
- * are not part of a slot.
+ * are not part of a slot. Slot 0 is the back slot (fx-d18eq): the controller pins the setup each scene change
+ * leaves, including a recall of 0 itself, so 0 toggles; the player cannot pin it.
  */
 export class SnapshotSlots {
   readonly slots = signal<ReadonlyMap<number, Slot>>(new Map());

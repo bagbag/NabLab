@@ -16,7 +16,12 @@ import {
   type GridFieldObject,
   type ScalarFieldObject,
 } from '../../model/field-document';
-import { defaultMainWorkspace, defaultViewBinding, type MainWorkspace } from '../../model/field-workspace';
+import {
+  defaultMainWorkspace,
+  defaultViewBinding,
+  withViewLookChanges,
+  type MainWorkspace,
+} from '../../model/field-workspace';
 import {
   defaultGridDefinition,
   gridCellTransform,
@@ -36,6 +41,7 @@ import { createGridAdapter, type GridAdapter, type GridEmitter } from '../../run
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
+import { splineNodes } from '../fixtures/spline-nodes';
 import { waveKick, waveOmegaDt } from '../fixtures/wave-dispersion';
 
 let context: WebGpuContext | undefined;
@@ -84,13 +90,13 @@ async function readPlane(wave: GridAdapter, role: number): Promise<Float32Array>
   return (await read(medium)).slice((role * mediumStride) / 4, ((role + 1) * mediumStride) / 4);
 }
 const published = new Map<GridAdapter, GPUBuffer>();
-/** The adapter's published value, as the session's `gridOutputs` holds it at offset 0. */
+/** The adapter's published block, as the session's `gridOutputs` holds it at offset 0: the node planes, then their B-spline coefficient planes. */
 function output(wave: GridAdapter): GPUBuffer {
   let target = published.get(wave);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      // Value, mean square and lock-in amplitude (two words) per node.
-      size: wave.nodes[0] * wave.nodes[1] * 16,
+      // Value, mean square and lock-in amplitude (two words) per node, twice: nodes, then coefficients.
+      size: wave.nodes[0] * wave.nodes[1] * 32,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -644,25 +650,20 @@ test('a session publishes its grid: drops show while paused, it steps only while
   const dropped = await probe();
   // The Mexican hat's peak, read exactly at a node.
   expect(dropped[0]).toBeCloseTo(1, 5);
-  // Between nodes the value is Catmull-Rom of the 4×4 nodes around it, where the drop curves most. The point sits
-  // at dyadic fractions of a cell, so its position is exact in f32.
+  // The B-spline passes through the nodes: the 4×4 around the drop read the Mexican hat (1 − s)·e^(−s) at the node,
+  // s = r²/2σ² with σ the drop width in cells; between them the value is the spline's (the slope test below).
   const taps = [-1, 0, 1, 2],
     nodes = (
       await samples(taps.flatMap((j) => taps.map((i) => [(64 + i) / 128, (64 + j) / 128] as const)))
     ).map((sample) => sample.components[0]),
-    [between] = await samples([[64.25 / 128, 64.625 / 128]]);
-  const catmullRom = (t: number) => [
-    t * (-0.5 + t * (1 - 0.5 * t)),
-    1 + t * t * (-2.5 + 1.5 * t),
-    t * (0.5 + t * (2 - 1.5 * t)),
-    t * t * (-0.5 + 0.5 * t),
-  ];
-  const weighted = (wx: number[], wy: number[]) =>
-    wy.reduce((sum, y, j) => sum + y * wx.reduce((row, x, i) => row + x * nodes[j * 4 + i], 0), 0);
-  const cubic = weighted(catmullRom(0.25), catmullRom(0.625)),
-    linear = weighted([0, 0.75, 0.25, 0], [0, 0.375, 0.625, 0]);
-  expect(Math.abs(between.components[0] - cubic)).toBeLessThan(1e-5);
-  expect(Math.abs(linear - cubic)).toBeGreaterThan(1e-2);
+    sigma = pond.grid.params.dropWidth * 128;
+  nodes.forEach((got, k) => {
+    const s = (((k % 4) - 1) ** 2 + (Math.floor(k / 4) - 1) ** 2) / (2 * sigma * sigma);
+    expect(Math.abs(got - (1 - s) * Math.exp(-s))).toBeLessThan(1e-5);
+  });
+  const [between] = await samples([[64.25 / 128, 64.625 / 128]]);
+  expect(between.components[0]).toBeGreaterThan(0.5);
+  expect(between.components[0]).toBeLessThan(1);
 
   await track(session.advance(0.2));
   const stepped = await probe();
@@ -703,6 +704,111 @@ test('a session publishes its grid: drops show while paused, it steps only while
   await expect(session.gridInput('missing', { pokes: drop })).rejects.toThrow(/names no grid/);
 });
 
+test('the publish pass writes B-spline coefficient planes whose splines pass through every published plane at every node, edges and corners included', async () => {
+  for (const edges of ['reflect', 'wrap'] as const) {
+    const wave = await adapter({ size: 32, edges }),
+      [nx, ny] = wave.nodes,
+      count = nx * ny;
+    let seed = 12345;
+    const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1;
+    const pattern = Float32Array.from({ length: count }, random),
+      strength = Float32Array.from({ length: count }, () => Math.abs(random()));
+    // The first advance clears the state; the pattern goes in after it.
+    run(wave, 0);
+    write(wave.inspect().current, pattern);
+    write(wave.inspect().previous, pattern);
+    write(wave.inspect().meanSquare, strength);
+    wave.advance(0, output(wave), 0);
+    const raw = await read(output(wave)),
+      wrap = edges === 'wrap',
+      // Value and strength are one component, the lock-in amplitude (without a steady reference: sqrt of the strength, zero phase) two.
+      // The coefficient planes follow the four node planes' words.
+      coefficients = 4 * count,
+      planes = [
+        { at: (k: number) => k, expected: pattern },
+        { at: (k: number) => count + k, expected: strength },
+        { at: (k: number) => 2 * count + 2 * k, expected: strength.map(Math.sqrt) },
+        { at: (k: number) => 2 * count + 2 * k + 1, expected: new Float32Array(count) },
+      ];
+    for (const { at, expected } of planes) {
+      // The node planes stay node values, and the coefficient planes' splines pass through them.
+      expect(expected.every((value, k) => Math.abs(raw[at(k)] - value) < 1e-6)).toBe(true);
+      const nodes = splineNodes(raw, (k) => coefficients + at(k), nx, ny, wrap);
+      let worst = 0;
+      nodes.forEach((value, k) => (worst = Math.max(worst, Math.abs(value - expected[k]))));
+      expect(worst).toBeLessThan(1e-5);
+    }
+  }
+});
+
+test('a wave picture reconstructs its drop with a smaller slope error than Catmull-Rom of the same nodes', async () => {
+  const size = 128,
+    sigma = 2,
+    pond = grid({ size, params: { ...defaultGridDefinition('wave').params, dropWidth: sigma / size } }),
+    { source, pond: showPond } = scene(pond),
+    { samples, track, session } = await openSession(source, showPond);
+  await track(session.gridInput('pond', { pokes: drop }));
+  const hat = (dx: number, dy: number) => {
+    const s = (dx * dx + dy * dy) / (2 * sigma * sigma);
+    return (1 - s) * Math.exp(-s);
+  };
+  const value = async (points: readonly (readonly [number, number])[]) =>
+    (await samples(points.map(([x, y]) => [x / size, y / size] as const))).map(
+      (sample) => sample.components[0],
+    );
+  // Nodes by the spline, which passes through them, then both interpolants at points between them.
+  const span = Array.from({ length: 17 }, (_, k) => k - 8),
+    nodeValues = await value(span.flatMap((j) => span.map((i) => [64 + i, 64 + j] as const)));
+  nodeValues.forEach((got, k) =>
+    expect(Math.abs(got - hat((k % 17) - 8, Math.floor(k / 17) - 8))).toBeLessThan(1e-5),
+  );
+  const node = (i: number, j: number) => nodeValues[(j + 8) * 17 + i + 8];
+  const catmullRom = (t: number) => [
+    t * (-0.5 + t * (1 - 0.5 * t)),
+    1 + t * t * (-2.5 + 1.5 * t),
+    t * (0.5 + t * (2 - 1.5 * t)),
+    t * t * (-0.5 + 0.5 * t),
+  ];
+  const faceted = (x: number, y: number) => {
+    const [i, j] = [Math.floor(x), Math.floor(y)],
+      wx = catmullRom(x - i),
+      wy = catmullRom(y - j);
+    let sum = 0;
+    for (let b = 0; b < 4; b++) {
+      for (let a = 0; a < 4; a++) {
+        sum += wx[a] * wy[b] * node(i - 1 + a, j - 1 + b);
+      }
+    }
+    return sum;
+  };
+  // Central differences over an eighth of a cell, in x and y, at dyadic points of the open water.
+  const h = 0.125,
+    points = span
+      .slice(2, 14)
+      .flatMap((j) => span.slice(2, 14).map((i) => [i + 0.3125, j + 0.6875] as const)),
+    probed = await value(
+      points.flatMap(
+        ([x, y]) =>
+          [
+            [64 + x + h, 64 + y],
+            [64 + x - h, 64 + y],
+            [64 + x, 64 + y + h],
+            [64 + x, 64 + y - h],
+          ] as const,
+      ),
+    );
+  let smooth = 0,
+    facets = 0;
+  points.forEach(([x, y], k) => {
+    const exact = [hat(x + h, y) - hat(x - h, y), hat(x, y + h) - hat(x, y - h)],
+      spline = [probed[4 * k] - probed[4 * k + 1], probed[4 * k + 2] - probed[4 * k + 3]],
+      cubic = [faceted(x + h, y) - faceted(x - h, y), faceted(x, y + h) - faceted(x, y - h)];
+    smooth += (spline[0] - exact[0]) ** 2 + (spline[1] - exact[1]) ** 2;
+    facets += (cubic[0] - exact[0]) ** 2 + (cubic[1] - exact[1]) ** 2;
+  });
+  expect(smooth).toBeLessThan(0.5 * facets);
+});
+
 async function canvasPixels(source: HTMLCanvasElement): Promise<Uint8ClampedArray> {
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const image = new Image();
@@ -715,6 +821,38 @@ async function canvasPixels(source: HTMLCanvasElement): Promise<Uint8ClampedArra
   context.drawImage(image, 0, 0);
   return context.getImageData(0, 0, source.width, source.height).data;
 }
+
+test('the Look picks the grid upscale: absent and b-spline draw the same smooth picture, catmull-rom the faceted one', async () => {
+  const pond = grid({ size: 64, params: { ...defaultGridDefinition('wave').params, dropWidth: 1.5 / 64 } }),
+    { source, pond: showPond } = scene(pond),
+    { session, canvas, track } = await openSession(source, showPond);
+  await track(session.gridInput('pond', { pokes: drop }));
+  const withUpscale = (gridUpscale?: 'b-spline' | 'catmull-rom') =>
+    // Zoomed in so a node spans 8 pixels and the two reconstructions part by more than a colour step.
+    ({ ...withViewLookChanges(showPond, [0], { gridUpscale }), camera: { x: 0.5, y: 0.5, zoom: 8 } });
+  // The frame reaches the page canvas through the compositor later than the draw resolves: take it once two reads agree.
+  const drawn = async (workspace: MainWorkspace) => {
+    await session.setWorkspace(workspace);
+    expect((await session.draw())?.drawErrors).toEqual([]);
+    let latest = await canvasPixels(canvas);
+    await expect
+      .poll(async () => {
+        const before = latest;
+        latest = await canvasPixels(canvas);
+        return before.every((value, k) => value === latest[k]);
+      })
+      .toBe(true);
+    return latest;
+  };
+  const smooth = await drawn(withUpscale()),
+    explicit = await drawn(withUpscale('b-spline')),
+    faceted = await drawn(withUpscale('catmull-rom'));
+  const apart = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
+    a.reduce((sum, v, k) => sum + Math.abs(v - b[k]), 0);
+  expect(new Set(smooth).size).toBeGreaterThan(8);
+  expect(apart(smooth, explicit)).toBe(0);
+  expect(apart(smooth, faceted)).toBeGreaterThan(0);
+});
 
 test('a walls input masks the published value: art covers the wall with the background and probes read no value there', async () => {
   // A disc wall of radius 0.083 (exp(−r²/0.01) above the level 0.5) in the middle of a half-unit pond.
@@ -839,7 +977,8 @@ test('in a running session a ring wall holds a drop inside, and a loss input dam
     damped = await reads({ loss: { object: 'fog', mapping: { scale: 2 } } });
   const peak = (values: number[]) => Math.max(...values.map(Math.abs));
   expect(peak(open.outside)).toBeGreaterThan(1e-3);
-  expect(walled.outside).toEqual([0, 0, 0]);
+  // The spline's tail leaks the ring's wall nodes to the far side by z^(distance) at most: nothing visible.
+  walled.outside.forEach((value) => expect(Math.abs(value)).toBeLessThan(1e-12));
   expect(peak(walled.inside)).toBeGreaterThan(1e-3);
   // About e^(−2·2.4/2) ≈ 0.09 of the open amplitude: γ ≈ 2 across the pond (the blob is about 1 there).
   expect(peak(damped.outside)).toBeLessThan(0.2 * peak(open.outside));
@@ -980,10 +1119,16 @@ test('in a session a blow-up halts the grid with an event and reads as no value,
   // A drop of 1e30 runs away at once, and the sampler shows no value past the bound.
   await track(session.gridInput('pond', { pokes: [{ x: 0.5, y: 0.5, amplitude: 1e30 }] }));
   await vi.waitFor(() => expect(events).toEqual(['pond']));
-  expect(await values()).toEqual(['none', 0]);
+  // The spline's recursive filter carries the runaway along its row: z^(25 cells) of 1e30, still far below the bound.
+  const atRunaway = async () => {
+    const [blown, far] = await values();
+    expect(blown).toBe('none');
+    expect(Math.abs(far as number)).toBeLessThan(1e16);
+  };
+  await atRunaway();
   // Halted, it no longer steps: the drop's ring never reaches 0.7.
   await track(session.advance(1));
-  expect(await values()).toEqual(['none', 0]);
+  await atRunaway();
 
   await track(session.gridInput('pond', { restart: true, pokes: drop }));
   const restarted = await values();
@@ -1264,7 +1409,7 @@ test('an open pond publishes its extent around the band: drops and walls land wh
   // wall) and a wall all round it.
   const walled = await reads('open', { walls: { object: 'ring', mapping: { level: 0.5 } } });
   expect(walled.dropped[0]).toBeCloseTo(1, 5);
-  expect(walled.outside).toEqual([0, 0]);
+  walled.outside.forEach((value) => expect(Math.abs(value)).toBeLessThan(1e-12));
 });
 
 test('typing a Size in the grid panel commits once, so the running grid resamples once and Undo has one step', async () => {
@@ -1676,7 +1821,14 @@ async function openRoom(sceneTime: number, patch: Partial<EmitterProducer> = {},
     }
     return found;
   };
-  return { wave, producer, wavelength, size, nodes, count: lattice.nx * lattice.ny };
+  return {
+    wave,
+    producer,
+    wavelength,
+    size,
+    nodes,
+    count: lattice.nx * lattice.ny,
+  };
 }
 /**
  * Grid against the exact view at one node, as a fraction of the exact field there: the band's reflection (about 2% in
@@ -1811,4 +1963,29 @@ test('a session drives a grid from its bound coherent group and publishes the st
   await track(session.advance(0.5));
   expect((await samples([point]))[0].components[0]).toBe(0);
   expect(context?.failure).toBeUndefined();
+}, 60_000);
+
+test('a grid drives 80 emitters, created with them or growing to them, and every one sounds', async () => {
+  const size = 128,
+    f = waveSpeed / (8 / 64),
+    node = grid({ size, extent: { width: 1, height: 1 } }),
+    emitters = Array.from({ length: 80 }, (_, k) =>
+      placed(tone(f), ((k % 10) + 0.5) / 10, (Math.floor(k / 10) + 0.5) / 8, `antenna-${k}`),
+    );
+  context ??= await createWebGpuContext();
+  const grown = await createGridAdapter(context, node, 0, undefined, emitters.slice(0, 1));
+  created.push(grown);
+  grown.update(node, emitters);
+  const direct = await emitting({ size, extent: { width: 1, height: 1 } }, emitters);
+  for (const wave of [grown, direct]) {
+    // A joining steady emitter waits out its own switch-on (1.25 s at 2 Hz) before it fades in.
+    run(wave, 3);
+    const [nx] = wave.nodes,
+      field = await read(wave.inspect().current);
+    for (const { world } of emitters) {
+      const cell = Math.round(world.y * size + wave.band) * nx + Math.round(world.x * size + wave.band);
+      expect(Math.abs(field[cell])).toBeGreaterThan(0);
+    }
+  }
+  expect(context!.failure).toBeUndefined();
 }, 60_000);

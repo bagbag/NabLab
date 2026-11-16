@@ -1,8 +1,10 @@
+import { effect } from '@preact/signals';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -105,13 +107,17 @@ function watchOverlay() {
   return { seen, stop: () => observer.disconnect() };
 }
 
+/** Pins the current setup on 1, then picks Standing waves at once (Morph time 0) so no fade is left running. */
 async function pinThenChange(controller: Awaited<ReturnType<typeof mount>>) {
+  const morphSeconds = controller.display.value.morphSeconds;
   tap('Digit1', true);
   await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  controller.setDisplay({ ...controller.display.value, morphSeconds: 0 });
   controller.handle({ kind: 'scene', id: 'waves' });
   await expect.poll(() => sceneId(controller)).toBe('waves');
   await applied(controller);
   await frames();
+  controller.setDisplay({ ...controller.display.value, morphSeconds });
 }
 
 test('recalling a slot shows the old picture over the new scene and removes it after Morph time', async () => {
@@ -168,26 +174,35 @@ test('with one view full window (F), the overlay holds that view full size, not 
   expect(litShare(0, 0, 1, 1)).toBeGreaterThan(0.9);
 });
 
-test('a scene pick during a fade removes the overlay', async () => {
-  const controller = await mount(5);
+test('a scene pick during a fade starts its own dissolve and ends on the pick, overlay gone', async () => {
+  const controller = await mount(1);
   await pinThenChange(controller);
   tap('Digit1');
   await expect.poll(() => sceneId(controller)).toBe('droplets');
   await expect.poll(() => shown() && Number(overlay().style.opacity) < 1, { timeout: 5000 }).toBe(true);
   controller.handle({ kind: 'scene', id: 'noise' });
   await expect.poll(() => sceneId(controller)).toBe('noise');
-  await expect.poll(shown).toBe(false);
+  await expect.poll(shown, { timeout: 8000 }).toBe(false);
+  expect(controller.replacementPending.value).toBe(false);
 });
 
 test('a failed replacement leaves no overlay', async () => {
   const controller = await mount(5);
   await pinThenChange(controller);
-  const session = (controller as unknown as { session: { replace: () => Promise<never> } }).session;
-  session.replace = () => Promise.reject(new Error('replace refused'));
+  const session = (
+    controller as unknown as {
+      session: { replace: () => Promise<never>; replaceAhead: () => Promise<never> };
+    }
+  ).session;
+  session.replace = session.replaceAhead = () => Promise.reject(new Error('replace refused'));
   const watch = watchOverlay();
+  // The refusal is shown for a frame or two; record every value instead of sampling it.
+  const errors: string[] = [];
+  const stopErrors = effect(() => void errors.push(controller.error.value));
   tap('Digit1');
   await expect.poll(() => watch.seen.appeared).toBeGreaterThan(0);
-  await expect.poll(() => controller.error.value).toContain('replace refused');
+  await expect.poll(() => errors.join('|')).toContain('replace refused');
+  stopErrors();
   await expect.poll(shown).toBe(false);
   watch.stop();
 });
@@ -196,7 +211,7 @@ test('two quick recalls end on the second, with the overlay gone', async () => {
   const controller = await mount();
   await pinThenChange(controller);
   tap('Digit2', true);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(2);
+  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(3);
   controller.handle({ kind: 'scene', id: 'noise' });
   await expect.poll(() => sceneId(controller)).toBe('noise');
   await applied(controller);
@@ -208,20 +223,188 @@ test('two quick recalls end on the second, with the overlay gone', async () => {
   expect(sceneId(controller)).toBe('waves');
 });
 
-test('Morph time 0 recalls with no overlay, and only a recall fades', async () => {
+test('Morph time 0 switches at once, with no overlay, for a recall and a scene pick', async () => {
   const controller = await mount(0);
   await pinThenChange(controller);
   const watch = watchOverlay();
   tap('Digit1');
   await expect.poll(() => sceneId(controller)).toBe('droplets');
   await applied(controller);
-  await frames(5);
-  expect(watch.seen.appeared).toBe(0);
-  controller.setDisplay({ ...controller.display.value, morphSeconds: 1 });
   controller.handle({ kind: 'scene', id: 'waves' });
   await expect.poll(() => sceneId(controller)).toBe('waves');
   await applied(controller);
   await frames(5);
   expect(watch.seen.appeared).toBe(0);
   watch.stop();
+});
+
+test('a scene pick and Reset dissolve the old picture', async () => {
+  const controller = await mount();
+  const watch = watchOverlay();
+  controller.handle({ kind: 'scene', id: 'waves' });
+  await expect.poll(() => watch.seen.appeared).toBeGreaterThan(0);
+  expect(watch.seen.lit[0]).toBeGreaterThan(0.05);
+  await expect.poll(shown, { timeout: 5000 }).toBe(false);
+  watch.stop();
+  const reset = watchOverlay();
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await expect.poll(() => reset.seen.appeared).toBeGreaterThan(0);
+  await expect.poll(shown, { timeout: 5000 }).toBe(false);
+  reset.stop();
+});
+
+test('slot 0 holds the setup a recall or scene pick left, and 0 swaps back and forth', async () => {
+  const controller = await mount(0);
+  tap('Digit3', true);
+  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  controller.handle({ kind: 'scene', id: 'waves' });
+  await expect.poll(() => sceneId(controller)).toBe('waves');
+  await applied(controller);
+  // The pick left Droplets: slot 0 exists and 0 returns to it.
+  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(2);
+  tap('Digit0');
+  await expect.poll(() => sceneId(controller)).toBe('droplets');
+  await applied(controller);
+  tap('Digit0');
+  await expect.poll(() => sceneId(controller)).toBe('waves');
+  await applied(controller);
+  // A recall of slot 3 (Droplets) leaves Standing waves in slot 0.
+  tap('Digit3');
+  await expect.poll(() => sceneId(controller)).toBe('droplets');
+  await applied(controller);
+  tap('Digit0');
+  await expect.poll(() => sceneId(controller)).toBe('waves');
+});
+
+test('startup shows no dissolve, with the default Morph time', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('droplets'));
+  const controller = mounted.controller;
+  controller.setDisplay({ ...controller.display.value, morphSeconds: 1.6 });
+  const watch = watchOverlay();
+  await controller.ready;
+  await applied(controller);
+  await frames(5);
+  expect(watch.seen.appeared).toBe(0);
+  watch.stop();
+});
+
+type Gate = { replaceAhead: (...args: unknown[]) => Promise<unknown> };
+const gateOf = (controller: Awaited<ReturnType<typeof mount>>) =>
+  (controller as unknown as { session: Gate }).session;
+
+test('a failed replacement leaves slot 0 holding the setup it had, so 0 goes back to that one', async () => {
+  const controller = await mount(0);
+  controller.handle({ kind: 'scene', id: 'waves' });
+  await expect.poll(() => sceneId(controller)).toBe('waves');
+  await applied(controller);
+  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  // Slot 0 holds Droplets. A refused pick of Noise leaves Standing waves showing and slot 0 alone.
+  const session = gateOf(controller),
+    replaceAhead = session.replaceAhead;
+  session.replaceAhead = () => Promise.reject(new Error('replace refused'));
+  controller.handle({ kind: 'scene', id: 'noise' });
+  await expect.poll(() => controller.error.value).toContain('replace refused');
+  await expect.poll(() => controller.replacementPending.value).toBe(false);
+  session.replaceAhead = replaceAhead;
+  tap('Digit0');
+  await expect.poll(() => sceneId(controller)).toBe('droplets');
+});
+
+test('a pick queued during a pending pick leaves slot 0 holding the setup shown before both', async () => {
+  const controller = await mount(0);
+  const session = gateOf(controller),
+    replaceAhead = session.replaceAhead;
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  session.replaceAhead = async (...args) => {
+    session.replaceAhead = replaceAhead;
+    await held;
+    return replaceAhead.apply(session, args);
+  };
+  controller.handle({ kind: 'scene', id: 'waves' });
+  await expect.poll(() => controller.replacementPending.value).toBe(true);
+  controller.handle({ kind: 'scene', id: 'noise' });
+  release();
+  await expect.poll(() => sceneId(controller)).toBe('noise');
+  await expect.poll(() => controller.replacementPending.value).toBe(false);
+  await applied(controller);
+  tap('Digit0');
+  await expect.poll(() => sceneId(controller)).toBe('droplets');
+});
+
+// Glide (fx-kngk2): paired objects travel beneath the dissolve, the clock holds, the new setup then plays from 0.
+const blobs = (document: FieldDocument) => {
+  const found: FieldObjectDefinition[] = [];
+  const visit = (node: FieldObjectDefinition) => {
+    if (node.kind === 'field' && node.producer.kind === 'influence' && node.producer.formula === 'blob') {
+      found.push(node);
+    }
+    if (node.kind === 'group') {
+      node.children.forEach(visit);
+    }
+  };
+  visit(document.root);
+  return found;
+};
+const firstBlobX = (controller: Awaited<ReturnType<typeof mount>>) =>
+  blobs(controller.document.value)[0].frame.x;
+
+test('Reset glides an edited source back, holding the clock, then plays from time 0', async () => {
+  const controller = await mount(1.5);
+  const first = blobs(controller.document.value)[0],
+    preset = first.frame.x;
+  await controller.edit([
+    { kind: 'patch-spatial-transform', target: first.id, patch: { frame: { x: preset + 0.3 } } },
+  ]);
+  await applied(controller);
+  expect(firstBlobX(controller)).toBeCloseTo(preset + 0.3, 6);
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await expect
+    .poll(() => firstBlobX(controller), { timeout: 5000 })
+    .toSatisfy((x: number) => x > preset + 0.01 && x < preset + 0.29);
+  expect(controller.committed.value!.time).toBe(0);
+  await expect.poll(shown, { timeout: 8000 }).toBe(false);
+  await expect.poll(() => firstBlobX(controller)).toBe(preset);
+  await expect.poll(() => controller.committed.value!.time, { timeout: 5000 }).toBeGreaterThan(0);
+});
+
+test('a scene pick glides same-formula sources in order and leaves the rest where the target has them', async () => {
+  const controller = await mount(1.5);
+  const before = blobs(controller.document.value).map((node) => node.frame);
+  controller.handle({ kind: 'scene', id: 'cluster' });
+  await expect.poll(() => sceneId(controller)).toBe('cluster');
+  const target = blobs(controller.snapshotForRecipe().document).map((node) => node.frame);
+  expect(target.length).toBeGreaterThan(before.length);
+  await expect.poll(() => blobs(controller.document.value).length, { timeout: 5000 }).toBe(target.length);
+  await expect
+    .poll(() => blobs(controller.document.value)[0].frame.x !== target[0].x, { timeout: 5000 })
+    .toBe(true);
+  // The unpaired source sits at its target place from the start; the paired ones travel.
+  const live = blobs(controller.document.value).map((node) => node.frame);
+  expect(live[before.length]).toEqual(target[before.length]);
+  await expect.poll(shown, { timeout: 8000 }).toBe(false);
+  await expect.poll(() => blobs(controller.document.value).map((node) => node.frame)).toEqual(target);
+});
+
+test('an edit or a save snapshot mid-glide acts on the target', async () => {
+  const controller = await mount(3);
+  controller.handle({ kind: 'scene', id: 'cluster' });
+  await expect.poll(() => sceneId(controller)).toBe('cluster');
+  const snapshot = controller.snapshotForRecipe();
+  const target = blobs(snapshot.document)[0];
+  // The target's sources are in the document only once the replacement is accepted, and then the glide runs.
+  await expect
+    .poll(() => blobs(controller.document.value).length, { timeout: 5000 })
+    .toBe(blobs(snapshot.document).length);
+  await expect.poll(() => firstBlobX(controller) !== target.frame.x, { timeout: 5000 }).toBe(true);
+  // The snapshot read mid-glide is the target while the screen shows the intermediate.
+  expect(blobs(controller.snapshotForRecipe().document)[0].frame.x).toBe(target.frame.x);
+  await controller.edit([{ kind: 'patch-scalar-values', targets: [target.id], patch: { gain: 2 } }]);
+  expect(firstBlobX(controller)).toBe(target.frame.x);
+  await expect.poll(shown).toBe(false);
+  await expect.poll(() => (blobs(controller.document.value)[0] as { gain: number }).gain).toBe(2);
 });

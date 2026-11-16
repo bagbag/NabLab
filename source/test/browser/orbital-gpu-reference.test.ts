@@ -19,10 +19,23 @@ if (output.kind !== 'complex') {
   throw Error('The orbital scene must publish a complex amplitude');
 }
 
-// Oblique orthonormal slice axes, so every Cartesian component of the shader's point is exercised.
+// An oblique orthonormal turn (the old slice axes, folded into the orientation), so every Cartesian component of the
+// shader's point is exercised: the atom's axis i in the screen chart is (right[i], up[i], normal[i]).
 const right = [2 / 3, 2 / 3, 1 / 3] as const,
   up = [-1 / 3, 2 / 3, -2 / 3] as const,
+  normal = [
+    right[1] * up[2] - right[2] * up[1],
+    right[2] * up[0] - right[0] * up[2],
+    right[0] * up[1] - right[1] * up[0],
+  ] as const,
   origin = [0.3, -0.2, 0.5] as const,
+  dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  chartOrigin = [dot(right, origin), dot(up, origin), dot(normal, origin)] as const,
+  orientation = [0, 1, 2].map((i) => [
+    right[i],
+    up[i],
+    normal[i],
+  ]) as unknown as OrbitalProducer['orientation'],
   bohrPerLocalUnit = 12;
 // The scene frame is the identity (centre 0.5, size 1): world (u, v) lies at origin + scale * (right * (u - 0.5) + up * (0.5 - v)).
 const bohr = (u: number, v: number): OrbitalPoint =>
@@ -40,7 +53,8 @@ const withProducer = (node: FieldObjectDefinition, producer: OrbitalProducer): F
 /** Replaces the scene's orbital with these terms and reads its amplitude at world points after each advance. */
 async function open(
   terms: readonly OrbitalTerm[],
-  slice: Pick<OrbitalProducer['slice'], 'originBohr' | 'right' | 'up'> = { originBohr: origin, right, up },
+  slice: Pick<OrbitalProducer['slice'], 'originBohr'> = { originBohr: chartOrigin },
+  turn: OrbitalProducer['orientation'] = orientation,
   rate = 1,
 ) {
   const canvas = document.createElement('canvas');
@@ -52,11 +66,7 @@ async function open(
     kind: 'orbital',
     terms,
     slice: { ...slice, bohrPerLocalUnit },
-    orientation: [
-      [1, 0, 0],
-      [0, 1, 0],
-      [0, 0, 1],
-    ],
+    orientation: turn,
     modelTimeRate: rate,
   };
   const edited: FieldDocument = {
@@ -115,7 +125,12 @@ test('real 2p_x (m=-1 minus m=+1) is positive along +x, negative along -x and re
       { n: 2, l: 1, m: -1, coefficient: [half, 0] },
       { n: 2, l: 1, m: 1, coefficient: [-half, 0] },
     ],
-    { originBohr: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0] },
+    { originBohr: [0, 0, 0] },
+    [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
   );
   const [plus, minus] = await read([
     [0.5 + 0.1, 0.5],
@@ -142,7 +157,8 @@ test('a 1s + 2s superposition density beats at the energy gap, scaled by the mod
       { n: 1, l: 0, m: 0, coefficient: [half, 0] },
       { n: 2, l: 0, m: 0, coefficient: [half, 0] },
     ],
-    { originBohr: origin, right, up },
+    { originBohr: chartOrigin },
+    orientation,
     rate,
   );
   const density = async () => {
@@ -182,7 +198,7 @@ test('Combine: summing amplitudes minus summing densities is the interference te
   const producer: OrbitalProducer = {
     kind: 'orbital',
     terms: [{ n: 1, l: 0, m: 0, coefficient: [1, 0] }],
-    slice: { originBohr: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], bohrPerLocalUnit: scale },
+    slice: { originBohr: [0, 0, 0], bohrPerLocalUnit: scale },
     orientation: [
       [1, 0, 0],
       [0, 1, 0],

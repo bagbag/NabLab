@@ -23,9 +23,8 @@ function store() {
 test('slots are found by physical digit key, not by the character it types', () => {
   expect(slotOfCode('Digit1')).toBe(1);
   expect(slotOfCode('Digit9')).toBe(9);
-  expect(['Digit0', 'Numpad1', 'KeyB']).toSatisfy((codes: string[]) =>
-    codes.every((c) => slotOfCode(c) === null),
-  );
+  expect(slotOfCode('Digit0')).toBe(0);
+  expect(['Numpad1', 'KeyB']).toSatisfy((codes: string[]) => codes.every((c) => slotOfCode(c) === null));
 });
 
 test('a tap recalls the pinned setup and a later pin overwrites it', () => {

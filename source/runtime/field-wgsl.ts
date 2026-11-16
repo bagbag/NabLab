@@ -22,6 +22,7 @@ import { complexComputeWgsl } from './complex-compute';
 import { emitterClocks, packComplexProducer, wrapAtomicTime, wrapWaveTime } from './complex-plan';
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, fieldProgramSampleWgsl } from './field-gpu-layout';
 import {
+  addsInKind,
   addsTwins,
   directFold,
   mirrorImageCapacity,
@@ -316,6 +317,13 @@ function packInstruction(
           : { x: 1, y: 0 };
       words.float(forward.x);
       words.float(forward.y);
+      // The coefficient plane's word, and 1 when the row publishes one.
+      words.uint(descriptor.coefficientWord ?? 0);
+      words.uint(descriptor.coefficientWord === undefined ? 0 : 1);
+      // The row's wet-depth plane and threshold, when its mask source is one of its own outputs.
+      words.uint(descriptor.wet?.word ?? 0);
+      words.uint(descriptor.wet ? 1 : 0);
+      words.float(descriptor.wet?.threshold ?? 0);
       break;
     }
     case 'velocity-reading':
@@ -335,9 +343,12 @@ function packInstruction(
   return base;
 }
 
-function operandExpression(operand: OrderedOperand, phaseWord: number): string {
-  const value = `v${operand.instruction}`,
-    selection = operand.selection;
+function operandExpression(
+  operand: OrderedOperand,
+  phaseWord: number,
+  value = `v${operand.instruction}`,
+): string {
+  const selection = operand.selection;
   if (selection.kind === 'scalar' && selection.output === 'amplitude') {
     if (selection.projection === 'density') {
       return `fp_density(${value})`;
@@ -368,7 +379,7 @@ function reduction(
   const operands = instruction.operands.map((operand, i) => {
     const mirrored = partial?.(i);
     twins.push(...(mirrored?.lines ?? []));
-    return mirrored?.name ?? operandExpression(operand, phases[i]);
+    return operandExpression(operand, phases[i], mirrored?.name);
   });
   const lines = [...twins, ...operands.map((value, i) => `let o${index}_${i}=${value};`)],
     names = operands.map((_, i) => `o${index}_${i}`);
@@ -499,7 +510,7 @@ export function nativeWaveSwing(
 }
 
 /** Where the image table sits and which leaves are read on their own (an entry's value) rather than via a reducer. */
-type MirrorEmission = Readonly<{ table: number; forced: ReadonlySet<number> }>;
+type MirrorEmission = Readonly<{ table: number; forced: ReadonlySet<number>; unsigned?: boolean }>;
 
 /** A leaf's lines at point expression `at`, declaring `name` (its value) and, for framed leaves, `p` (its local position). */
 function leafLines(
@@ -611,6 +622,7 @@ function emitInstructions(
             ...twinLines(
               instruction,
               mirror.table,
+              mirror.unsigned,
               name,
               (a, c) => directFold(instruction, a, c),
               (at, value, position) => leafAt(instruction, i, at, value, position),
@@ -629,10 +641,31 @@ function emitInstructions(
             instruction.selection?.kind === 'vector'
               ? ` ${name}.components=fp_complexProduct(fp_pair(vec2<f32>(fp_f(${b + 12}u),fp_f(${b + 13}u))),fp_pair(${name}.components)).components;`
               : '';
+        // Under symmetry the mask is the walls the simulation saw: the mask input with unsigned twins, as `fp_bound`.
+        const walls =
+            mask && mirror
+              ? [
+                  `var w${i}=fp_unavailable();`,
+                  '{',
+                  ...emitInstructions(
+                    instructions,
+                    instructionClosure(instructions, [mask.instruction]),
+                    bases,
+                    phases,
+                    inputBases,
+                    fadeWaves,
+                    tableReads,
+                    { table: mirror.table, forced: new Set([mask.instruction]), unsigned: true },
+                  ),
+                  `w${i}=v${mask.instruction}; }`,
+                ]
+              : [],
+          wall = mask && (mirror ? `w${i}` : `v${mask.instruction}`);
         lines.push(
+          ...walls,
           mask
-            ? `var ${name}=fp_grid(world,${b}u);${turn} if(v${mask.instruction}.valid!=0u) { ${name}=fp_masked(${name},v${mask.instruction}.components.x-fp_f(${b + 10}u)); }`
-            : `var ${name}=fp_grid(world,${b}u);${turn}`,
+            ? `var ${name}=fp_grid(world,${b}u);${turn} if(${wall}.valid!=0u) { ${name}=fp_masked(${name},${wall}.components.x-fp_f(${b + 10}u)); }`
+            : `var ${name}=fp_dry(fp_grid(world,${b}u),world,${b}u);${turn}`,
         );
         break;
       }
@@ -659,6 +692,7 @@ function emitInstructions(
               ? twinLines(
                   operand,
                   mirror.table,
+                  mirror.unsigned,
                   `m${i}`,
                   (a, c) => directFold(operand, a, c),
                   (point, value, position) => leafAt(operand, at, point, value, position),
@@ -695,7 +729,11 @@ function emitInstructions(
                   return undefined;
                 }
                 // A summed leaf read on its own is already the sum of its twins.
-                if (mirror.forced.has(index) && addsTwins(instruction) && twinned.kind !== 'shape') {
+                if (
+                  mirror.forced.has(index) &&
+                  addsTwins(instruction, instruction.operands[operand]) &&
+                  twinned.kind !== 'shape'
+                ) {
                   return { lines: [], name: `v${index}` };
                 }
                 const partial = `t${i}_${operand}`;
@@ -703,8 +741,12 @@ function emitInstructions(
                   lines: twinLines(
                     twinned,
                     mirror.table,
+                    mirror.unsigned,
                     partial,
-                    (a, c) => partialFold(instruction, b, a, c),
+                    (a, c) =>
+                      addsInKind(instruction, instruction.operands[operand])
+                        ? directFold(twinned, a, c)
+                        : partialFold(instruction, b, a, c),
                     (at, value, position) => leafAt(twinned, index, at, value, position),
                   ),
                   name: partial,
@@ -825,22 +867,30 @@ fn fp_complex(world:vec2<f32>,base:u32)->FpValue {
   }
   return value;
 }
+// The viewing pass's Look asks grid pictures for Catmull-Rom of the published nodes instead of the B-spline
+// (fx-84vzq); only the art fragment sets it, so every other reader takes the B-spline.
+var<private> fp_faceted=false;
 ${mirrorWgsl}`;
 
 // Declared only where a program samples a grid, so readers without the `gridOutputs` binding still compile.
 const gridSampleWgsl = /* wgsl */ `
 // One or two interleaved components per node (word 11).
-fn fp_grid_at(base:u32,p:vec2<i32>)->vec2<f32> {
+fn fp_grid_at(base:u32,first:u32,p:vec2<i32>)->vec2<f32> {
   let n=vec2<i32>(i32(fp_u(base+1u)),i32(fp_u(base+2u)));
   var q=(p%n+n)%n;
   // Reflect mirrors about the face half a cell past the end nodes, as the solver's edges do (grid-common.wgsl).
   if(fp_u(base+3u)==0u) { q=select(select(p,2*n-1-p,p>=n),-1-p,p<vec2<i32>(0)); }
-  let c=fp_u(base+11u); let a=fp_u(base)+c*u32(q.y*n.x+q.x);
+  let c=fp_u(base+11u); let a=first+c*u32(q.y*n.x+q.x);
   return vec2<f32>(bitcast<f32>(gridOutputs.data[a]),select(0.0,bitcast<f32>(gridOutputs.data[a+1u]),c==2u));
 }
 // Catmull-Rom weights of the taps at -1, 0, 1 and 2 cells, for a position t past the second.
 fn fp_cubic(t:f32)->vec4<f32> {
   return vec4<f32>(t*(-0.5+t*(1.0-0.5*t)),1.0+t*t*(-2.5+1.5*t),t*(0.5+t*(2.0-1.5*t)),t*t*(-0.5+0.5*t));
+}
+// Cubic B-spline weights of the taps at -1, 0, 1 and 2 cells, for a position t past the second.
+fn fp_bspline(t:f32)->vec4<f32> {
+  let u=1.0-t;
+  return vec4<f32>(u*u*u/6.0,(3.0*t*t*t-6.0*t*t+4.0)/6.0,(-3.0*t*t*t+3.0*t*t+3.0*t+1.0)/6.0,t*t*t/6.0);
 }
 // The recorded pose k of a moving emitter: (age, x, y) at word a of gridOutputs, newest first.
 fn fp_history(a:u32,k:u32)->vec3<f32> {
@@ -886,22 +936,38 @@ fn fp_emitter(world:vec2<f32>,base:u32)->FpValue {
   }
   return fp_pair(emitter_field(e,r,t,carrierTime,f32(term.l)));
 }
-fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
+// The grid read at a world point from the plane at word first: B-spline weights for a coefficient plane, else Catmull-Rom.
+fn fp_grid_plane(world:vec2<f32>,base:u32,first:u32,spline:bool)->FpValue {
   let cell=fp_affine(world,base+4u).components;
   let n=vec2<f32>(f32(fp_u(base+1u)),f32(fp_u(base+2u)));
   // The extent reaches half a cell past the end nodes; outside it the grid has no value.
   if(any(cell<vec2<f32>(-0.5))||any(cell>n-vec2<f32>(0.5))) { return fp_unavailable(); }
   let corner=floor(cell); let i=vec2<i32>(corner);
-  let wx=fp_cubic(cell.x-corner.x); let wy=fp_cubic(cell.y-corner.y);
+  let wx=select(fp_cubic(cell.x-corner.x),fp_bspline(cell.x-corner.x),spline);
+  let wy=select(fp_cubic(cell.y-corner.y),fp_bspline(cell.y-corner.y),spline);
   var value=vec2<f32>(0.0);
   for(var y=0;y<4;y++) {
     var row=vec2<f32>(0.0);
-    for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,i+vec2<i32>(x-1,y-1)); }
+    for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,first,i+vec2<i32>(x-1,y-1)); }
     value+=wy[y]*row;
   }
   // Past the runaway bound |x| >= 2^64 (grid-common.wgsl) a grid has no value: it halts once the status read lands.
   if(any((bitcast<vec2<u32>>(value)&vec2<u32>(0x7f800000u))>=vec2<u32>(191u<<23u))) { return fp_unavailable(); }
   return fp_pair(value);
+}
+fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
+  // The row's coefficient plane (words 14 and 15) takes the B-spline weights, unless the view's Look asks for
+  // Catmull-Rom of the nodes (fp_faceted).
+  let spline=fp_u(base+15u)!=0u && !fp_faceted;
+  return fp_grid_plane(world,base,select(fp_u(base),fp_u(base+14u),spline),spline);
+}
+// A row's own wet-depth plane (words 16 to 18: its word, 1, the threshold) turns dry points into a positive margin,
+// after reconstruction so overshoot near the shore never smears it.
+fn fp_dry(v:FpValue,world:vec2<f32>,base:u32)->FpValue {
+  if(fp_u(base+17u)==0u) { return v; }
+  let depth=fp_grid_plane(world,base,fp_u(base+16u),false);
+  if(depth.valid==0u) { return v; }
+  return fp_masked(v,fp_f(base+18u)-depth.components.x);
 }
 `;
 const samplesGrids = (instructions: readonly FieldProgramInstruction[], needed: ReadonlySet<number>) =>
@@ -999,7 +1065,9 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
     if (descriptor.kind === 'grid-sample') {
       gridBytes = Math.max(
         gridBytes,
-        (descriptor.wordOffset + descriptor.components * descriptor.nodes[0] * descriptor.nodes[1]) * 4,
+        (Math.max(descriptor.wordOffset, descriptor.coefficientWord ?? 0, descriptor.wet?.word ?? 0) +
+          descriptor.components * descriptor.nodes[0] * descriptor.nodes[1]) *
+          4,
       );
     } else if (descriptor.kind === 'complex-emitter' && descriptor.table) {
       gridBytes = Math.max(gridBytes, (descriptor.table.wordOffset + 2 * descriptor.table.count) * 4);
@@ -1132,6 +1200,10 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
         false,
         // A grid's medium pass has no `gridOutputs`: emitters evaluate there per point.
         false,
+        // Medium twins keep s = 1: a mirrored wall stays solid under Alternating (fx-2wk9l).
+        mirror === undefined
+          ? undefined
+          : { table: mirror, forced: new Set([entry.instruction]), unsigned: true },
       );
       return [
         entry.object,

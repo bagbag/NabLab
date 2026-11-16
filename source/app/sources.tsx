@@ -8,6 +8,7 @@ import {
 } from '../composition';
 import { defaultMotionSettings, sourceFormulas, type CombineMethod } from '../field';
 import { shapeKinds, shapeNames, type BlendProfile } from '../fields/shape-field';
+import { orbitalPresets } from '../model/complex-field';
 import {
   scalarCombineMethods,
   usesBlend,
@@ -43,6 +44,7 @@ export const addTypes = [
   ['dipole', 'Dipole'],
   ['well', 'Mass well'],
   ...shapeKinds.map((shape) => [shape, shapeNames[shape]] as const),
+  ...Object.entries(orbitalPresets).map(([type, preset]) => [type, preset.name] as const),
 ] as const;
 export const combineNames: Record<CombineMethod, string> = {
   sum: 'Sum',
@@ -520,10 +522,10 @@ export function Sources({
   const [addType, setAddType] = useState<string>('blob');
   const activeLiving = workspace.experiments.active === 'living';
   const canAddStructure = controller.available.value && activeLiving;
-  // Shapes go into shape groups and influences into the others; the target is the selected group or the scene's.
-  const canAddInfluence = canAddStructure && controller.canAddInto('dimensionless'),
-    canAddShape = canAddStructure && controller.canAddInto('world'),
-    addsShape = shapeKinds.some((shape) => shape === addType);
+  // One placement rule decides where each type goes, or that no group takes it (`addPlacement`).
+  const canAddType = (type: string) => canAddStructure && controller.canAddInto(type),
+    canAddGroup = canAddStructure && controller.canAddGroup('dimensionless'),
+    canAddShapeGroup = canAddStructure && controller.canAddGroup('world');
   const selectedGroup =
     selectedNode?.kind === 'group' && selectedNode.aggregate?.kind === 'scalar'
       ? { node: selectedNode, aggregate: selectedNode.aggregate }
@@ -592,29 +594,21 @@ export function Sources({
         <div class='explorer-structure-controls' aria-label='Source structure'>
           <button
             type='button'
-            disabled={addsShape ? !canAddShape : !canAddInfluence}
+            disabled={!canAddType(addType)}
             onClick={() => runStructural(() => controller.addSource(addType))}
           >
             Add source
           </button>
           <div class='explorer-add-type' role='group' aria-label='Type of new source'>
             {addTypes.map(([type, label]) => {
-              const shape = shapeKinds.some((kind) => kind === type);
+              const fits = canAddType(type);
               return (
                 <button
                   type='button'
                   key={type}
                   aria-pressed={addType === type}
-                  disabled={canAddStructure && (shape ? !canAddShape : !canAddInfluence)}
-                  title={
-                    !canAddStructure
-                      ? undefined
-                      : shape && !canAddShape
-                        ? 'Shapes go in a shape group'
-                        : !shape && !canAddInfluence
-                          ? 'Shape groups take shapes'
-                          : undefined
-                  }
+                  disabled={canAddStructure && !fits}
+                  title={canAddStructure && !fits ? `Not here: ${controller.addRefusal(type)}` : undefined}
                   data-armed={controller.placement.value === type}
                   onClick={() => {
                     setAddType(type);
@@ -628,15 +622,15 @@ export function Sources({
           </div>
           <button
             type='button'
-            disabled={!canAddInfluence}
+            disabled={!canAddGroup}
             onClick={() => runStructural(() => controller.addGroup())}
           >
             Add group
           </button>
           <button
             type='button'
-            disabled={!canAddShape}
-            title={canAddStructure && !canAddShape ? 'Shape groups go in a shape group' : undefined}
+            disabled={!canAddShapeGroup}
+            title={canAddStructure && !canAddShapeGroup ? 'Shape groups go in a shape group' : undefined}
             onClick={() => runStructural(() => controller.addGroup('world'))}
           >
             Add shape group
@@ -853,8 +847,12 @@ export function Sources({
           <ComplexFieldEditor
             key={selectedNode.id}
             {...familyGesture(selectedNode.id)}
-            selected={{ target: selectedNode.id, producer: selectedNode.producer }}
-            onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
+            selected={{
+              target: selectedNode.id,
+              producer: selectedNode.producer,
+              frameRotation: selectedNode.frame.rotation,
+            }}
+            onEdit={(operation) => edit([operation].flat(), false, `family:${selectedNode.id}`)}
           />
         )}
         {selectedNode?.kind === 'grid' && (

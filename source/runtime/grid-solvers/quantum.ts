@@ -1,6 +1,7 @@
 import quantumWgsl from '../../fields/grid-quantum.wgsl?raw';
 import { quantumBandWavenumber, quantumHbarOverMass, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
+import { createScreenWatch } from './quantum-detector';
 
 /** The largest kinetic energy per ħ on the grid in rad per scene second: (α/2)·(32/3)/h², the 4th-order Laplacian's peak. */
 export function quantumKineticMax(definition: GridDefinition): number {
@@ -14,14 +15,14 @@ export function quantumPotentialRange(definition: GridDefinition): Readonly<{ mi
 }
 
 /**
- * Visscher is stable only while |dt·E| ≤ 2 over the spectrum of H, which spans from the potential's lowest value to the
- * largest kinetic energy plus its highest: the slice is the time step as a fraction of 2 over the larger magnitude
- * (fx-yino, fx-fjnux). A deep well bounds it as a high barrier does.
+ * The complex leapfrog is stable only while |dt·E| < 1 over the spectrum of H, which spans from the potential's lowest
+ * value to the largest kinetic energy plus its highest: the slice is the time step as a fraction of 1 over the larger
+ * magnitude (fx-yino, fx-fjnux, fx-mtg5x). A deep well bounds it as a high barrier does.
  */
 export function quantumSlice(definition: GridDefinition): number {
   const { min, max } = quantumPotentialRange(definition),
     energy = Math.max(quantumKineticMax(definition) + Math.max(max, 0), -min);
-  return (definition.timeStep * 2) / energy;
+  return definition.timeStep / energy;
 }
 
 /**
@@ -42,13 +43,24 @@ function packetCentre(definition: GridDefinition) {
   ];
 }
 
+/** The detector screen's column in state nodes: its fraction of the extent's span of nodes, band included. */
+function screenColumn(definition: GridDefinition, band: number) {
+  return (
+    band +
+    definition.params.screenX * (Math.max(2, Math.round(definition.extent.width * definition.size)) - 1)
+  );
+}
+
 export const quantumSolver: GridSolverRecord = {
   wgsl: quantumWgsl,
+  // The average density, the hits and the screen's arrival (fields/grid-quantum.wgsl).
+  planes: 3,
   // R and I interleaved.
   components: 2,
   slice: quantumSlice,
   // Quantum's fields after the shape: α dt / (2 h²), dt, the band's rate, the packet's centre in cells of the extent, its
-  // σ in cells and its wavenumber in radians per cell.
+  // σ in cells and its wavenumber in radians per cell; then, after the fill word, the average density's weight (0: the row
+  // publishes none yet) and the screen's column in state nodes.
   pack: (definition, band) => {
     const dt = quantumSlice(definition),
       { size, params } = definition;
@@ -60,19 +72,20 @@ export const quantumSolver: GridSolverRecord = {
       params.packetWidth * size,
       params.momentumX / size,
       params.momentumY / size,
+      0,
+      Math.round(screenColumn(definition, band)),
     ]);
   },
   // Walls: input minus level, a wall node where positive. Potential: scale · input clamped to the range, in rad per
   // scene second.
   medium: ['v - m.x', 'clamp(m.x * v, m.y, m.z)'],
   entries: {
-    step: 'quantum_kick',
+    step: 'quantum_step',
     poke: 'quantum_poke',
     output: 'quantum_output',
     init: 'quantum_init',
-    extra: ['quantum_drift'],
   },
-  sequence: () => ['quantum_kick', 'quantum_drift'],
+  start: ['quantum_start_h', 'quantum_start_previous'],
   // A launched packet at the pointer, with the params' width and momentum; the amplitude scales it.
   poke: (definition, cell, amplitude) => [
     cell.x,
@@ -80,4 +93,17 @@ export const quantumSolver: GridSolverRecord = {
     amplitude,
     definition.params.packetWidth * definition.size,
   ],
+  screen: {
+    plane: 2,
+    column: (definition, band) => Math.round(screenColumn(definition, band)),
+    watch: () => createScreenWatch(1),
+    // A dot of σ one cell: the negative width marks a hit item (fields/grid-quantum.wgsl).
+    hit: (definition, band, row) => [Math.round(screenColumn(definition, band)), band + row, 1, -1],
+    launch: (definition, band) =>
+      definition.params.fireRepeatedly >= 0.5
+        ? (([x, y]) => [x + band, y + band, 1, definition.params.packetWidth * definition.size])(
+            packetCentre(definition),
+          )
+        : undefined,
+  },
 };

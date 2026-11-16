@@ -50,8 +50,15 @@ export type SceneDefinition = {
   /** Hill shading from the field's slope. Absent means off. */
   relief?: boolean;
   reliefStrength?: number;
+  /** Light refracted by the shown height draws its net on a floor below (fx-rh944). Absent means off; settings in `causticSettings`. */
+  caustics?: boolean;
+  causticDepth?: number;
+  causticIndex?: number;
+  causticStrength?: number;
   /** Colours of waves turning faster than about half a pixel fade to their local mean, against moire. Absent means on. */
   fadeUnresolved?: boolean;
+  /** How wave and quantum grid pictures reconstruct between nodes (fx-84vzq). Absent means `b-spline`; other grids always use Catmull-Rom. */
+  gridUpscale?: 'b-spline' | 'catmull-rom';
   /** Glow around lines and bright color. Absent means off. */
   bloom?: boolean;
   /** A legend of the colors and their values. Absent means off. */
@@ -110,6 +117,8 @@ export type SceneDefinition = {
     points: boolean;
     /** Peaks, pits and saddles of the analysis lattice; absent is off. */
     criticalPoints?: boolean;
+    /** + and - marks where a complex output's phase winds; absent is off. */
+    phaseSingularities?: boolean;
     /** The value chip beside the cursor in Pan and Inspect; absent is on. */
     readout?: boolean;
     values: boolean;

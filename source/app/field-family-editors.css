@@ -93,6 +93,11 @@
   gap: 0.35rem 0.5rem;
   min-width: 0;
 }
+.field-family-editors .ffe-picks {
+  display: flex;
+  gap: 0.35rem;
+  margin-block: 0.35rem;
+}
 .field-family-editors .ffe-exact {
   overflow-wrap: anywhere;
   font-size: 0.8rem;

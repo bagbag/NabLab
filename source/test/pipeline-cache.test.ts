@@ -40,3 +40,14 @@ test('the newest builds are kept, and asking again refreshes a key', async () =>
   await cache.get('c');
   expect([cache.ready('a'), cache.ready('b'), cache.ready('c')]).toEqual([true, false, true]);
 });
+
+test('peek returns a finished build and counts as a use, so the program being drawn is never the one dropped', async () => {
+  const cache = createPipelineCache(async (key) => `${key}!`, 2);
+  const pending = cache.get('a');
+  expect(cache.peek('a')).toBeUndefined();
+  await pending;
+  await cache.get('b');
+  expect(cache.peek('a')).toBe('a!');
+  await cache.get('c');
+  expect([cache.ready('a'), cache.ready('b'), cache.ready('c')]).toEqual([true, false, true]);
+});

@@ -15,6 +15,7 @@ import {
 import { composeSceneFormat } from './field-compose';
 import { pruneWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, stepFraction, takeFixedSteps } from './fixed-steps';
+import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
 
 // World length of a step and of the gradient probe at zoom 1; both shrink with zoom to stay the same on screen,
@@ -23,8 +24,8 @@ const stepWorld = 0.0065,
   probeWorld = 0.002,
   // The prototype's tail of 40 points faded by this per point; other tails fade as far over their length.
   fadePerPoint40 = 0.915,
-  // Seeds the start can use: sources past this many start nothing.
-  maxSeeds = 64;
+  // Seeds the buffer holds at first; it grows to a scene's source count.
+  initialSeeds = 64;
 
 /** What particles move along: up a scalar's slope, or with a Flow's velocity. */
 export type ParticleField = 'gradient' | 'velocity';
@@ -41,8 +42,12 @@ export type FieldParticleInspection = Readonly<{
  * Particles of one renderer, as view state. They read no GPU results back, so frames never wait on them.
  */
 export type FieldParticles = Readonly<{
-  /** Compiles the step for this art program and field; a new one starts the particles over. */
+  /** Takes the step for this art program and field, compiling it if no one has; a new one starts the particles over. */
   prepare(artCode: string, artLayout: GPUBindGroupLayout, field: ParticleField): Promise<void>;
+  /** Whether `prepare` and the first draw start without waiting on a compile. */
+  ready(artCode: string, field: ParticleField): boolean;
+  /** Compiles the ribbon and the step ahead of the frame that first draws them; the running particles are left be. */
+  compile(artCode: string, artLayout: GPUBindGroupLayout, field: ParticleField): Promise<void>;
   /**
    * Steps a fixed rate of simulation time, so trail length follows neither frame rate nor load.
    * `zoom` is the camera zoom, which scales a gradient or even step and the probe distance; true velocity and
@@ -71,17 +76,20 @@ function seedWords(ribbons: RibbonLook, sources: readonly (readonly [number, num
     return Float32Array.from([...ribbons.line[0], ...ribbons.line[1]]);
   }
   const positions = ribbons.start === 'point' ? [ribbons.point] : ribbons.start === 'sources' ? sources : [];
-  return Float32Array.from(positions.slice(0, maxSeeds).flatMap(([x, y]) => [x, y, 0, 0]));
+  return Float32Array.from(positions.flatMap(([x, y]) => [x, y, 0, 0]));
 }
 
-export async function createFieldParticles(
+export function createFieldParticles(
   shared: WebGpuContext,
   viewWgsl: string,
   viewLayouts: readonly [GPUBindGroupLayout, GPUBindGroupLayout, GPUBindGroupLayout],
-): Promise<FieldParticles> {
+): FieldParticles {
   const gpu = shared.device.gpu;
+  const seedsOf = (capacity: number) =>
+    shared.device.createBuffer({ size: capacity * 16, usage: ['storage', 'copy_dst'] });
+  let seedCapacity = initialSeeds,
+    seedBuffer = seedsOf(seedCapacity);
   const stepUniform = shared.device.createBuffer({ size: 80, usage: ['uniform', 'copy_dst'] }),
-    seedBuffer = shared.device.createBuffer({ size: maxSeeds * 16, usage: ['storage', 'copy_dst'] }),
     ribbonUniform = shared.device.createBuffer({ size: 48, usage: ['uniform', 'copy_dst'] });
   const stepLayout = createBindGroupLayout(shared.device, {
     entries: [
@@ -98,26 +106,43 @@ export async function createFieldParticles(
     ],
   });
   const ribbonModule = shared.device.createShader(`${viewWgsl}\n${ribbonWgsl}`).gpu;
-  const ribbon = await gpu.createRenderPipelineAsync({
-    layout: gpu.createPipelineLayout({ bindGroupLayouts: [...viewLayouts, ribbonLayout] }),
-    vertex: { module: ribbonModule, entryPoint: 'field_particle_ribbon_vertex' },
-    fragment: {
-      module: ribbonModule,
-      entryPoint: 'field_particle_ribbon_fragment',
-      targets: [
-        {
-          format: composeSceneFormat,
-          blend: {
-            color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-            // Scene alpha is line emission: a ribbon adds its glow, the blend constant, and covers what it crosses,
-            // so white trails without glow do not bloom into beads on level lines.
-            alpha: { srcFactor: 'constant', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-          },
+  const ribbons = createPipelineCache(
+    async () =>
+      gpu.createRenderPipelineAsync({
+        layout: gpu.createPipelineLayout({ bindGroupLayouts: [...viewLayouts, ribbonLayout] }),
+        vertex: { module: ribbonModule, entryPoint: 'field_particle_ribbon_vertex' },
+        fragment: {
+          module: ribbonModule,
+          entryPoint: 'field_particle_ribbon_fragment',
+          targets: [
+            {
+              format: composeSceneFormat,
+              blend: {
+                color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                // Scene alpha is line emission: a ribbon adds its glow, the blend constant, and covers what it crosses,
+                // so white trails without glow do not bloom into beads on level lines.
+                alpha: { srcFactor: 'constant', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              },
+            },
+          ],
         },
-      ],
-    },
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
-  });
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+      }),
+    1,
+  );
+  // The step by its whole code: the art program it reads and the field it follows.
+  const stepCode = (artCode: string, field: ParticleField) => `${artCode}\n${stepWgsl}\n${fieldWgsl[field]}`;
+  let artLayoutOf: GPUBindGroupLayout | undefined;
+  const steps = createPipelineCache(async (code) => {
+    const module = shared.device.createShader(pruneWgsl(code, ['field_particles_step'])).gpu;
+    const empty = gpu.createBindGroupLayout({ entries: [] });
+    const pipeline = await gpu.createComputePipelineAsync({
+      layout: gpu.createPipelineLayout({ bindGroupLayouts: [artLayoutOf!, empty, empty, stepLayout] }),
+      compute: { module, entryPoint: 'field_particles_step' },
+    });
+    stats.compiles++;
+    return pipeline;
+  }, programCacheLimit);
   let program: string | undefined,
     following: ParticleField = 'gradient',
     step: GPUComputePipeline | undefined,
@@ -135,6 +160,17 @@ export async function createFieldParticles(
     life: VgpuBuffer | undefined,
     stepGroup: GPUBindGroup | undefined,
     ribbonGroup: GPUBindGroup | undefined;
+  const bindStep = () => {
+    stepGroup = gpu.createBindGroup({
+      layout: stepLayout,
+      entries: [
+        { binding: 2, resource: { buffer: stepUniform.gpu } },
+        { binding: 3, resource: { buffer: ring!.gpu } },
+        { binding: 4, resource: { buffer: life!.gpu } },
+        { binding: 5, resource: { buffer: seedBuffer.gpu } },
+      ],
+    });
+  };
   const resize = (nextCount: number, nextPoints: number) => {
     const old = [ring, life];
     // A submitted frame may still read the old ones.
@@ -149,15 +185,7 @@ export async function createFieldParticles(
       lifeBuffer = shared.device.createBuffer({ size: count * 16, usage: ['storage', 'copy_dst'] });
     ring = ringBuffer;
     life = lifeBuffer;
-    stepGroup = gpu.createBindGroup({
-      layout: stepLayout,
-      entries: [
-        { binding: 2, resource: { buffer: stepUniform.gpu } },
-        { binding: 3, resource: { buffer: ringBuffer.gpu } },
-        { binding: 4, resource: { buffer: lifeBuffer.gpu } },
-        { binding: 5, resource: { buffer: seedBuffer.gpu } },
-      ],
-    });
+    bindStep();
     ribbonGroup = gpu.createBindGroup({
       layout: ribbonLayout,
       entries: [
@@ -176,18 +204,18 @@ export async function createFieldParticles(
     ribbonFloats = new Float32Array(ribbonData);
   return {
     stats,
+    ready: (artCode, field) => ribbons.ready('ribbon') && steps.ready(stepCode(artCode, field)),
+    async compile(artCode, artLayout, field) {
+      artLayoutOf = artLayout;
+      await Promise.all([ribbons.get('ribbon'), steps.get(stepCode(artCode, field))]);
+    },
     async prepare(artCode, artLayout, field) {
-      const code = `${artCode}\n${stepWgsl}\n${fieldWgsl[field]}`;
+      const code = stepCode(artCode, field);
       if (code === program) {
         return;
       }
-      const module = shared.device.createShader(pruneWgsl(code, ['field_particles_step'])).gpu;
-      const empty = gpu.createBindGroupLayout({ entries: [] });
-      step = await gpu.createComputePipelineAsync({
-        layout: gpu.createPipelineLayout({ bindGroupLayouts: [artLayout, empty, empty, stepLayout] }),
-        compute: { module, entryPoint: 'field_particles_step' },
-      });
-      stats.compiles++;
+      artLayoutOf = artLayout;
+      [step] = await Promise.all([steps.get(code), ribbons.get('ribbon')]);
       program = code;
       following = field;
       restart = true;
@@ -249,6 +277,14 @@ export async function createFieldParticles(
             : 0;
         // The angle runs counter-clockwise on screen, so 90 degrees points up, against the y-down world.
         stepFloats[17] = beam ? -birth.speed * Math.sin(birth.direction) : 0;
+        if (seeds.length / 4 > seedCapacity) {
+          // A submitted frame may still read the old buffer.
+          const old = seedBuffer;
+          shared.deferCleanup(() => old.destroy());
+          seedCapacity = seeds.length / 4;
+          seedBuffer = seedsOf(seedCapacity);
+          bindStep();
+        }
         shared.device.gpu.queue.writeBuffer(seedBuffer.gpu, 0, seeds);
         shared.device.gpu.queue.writeBuffer(stepUniform.gpu, 0, stepData);
         serial = (serial + steps) >>> 0;
@@ -279,7 +315,7 @@ export async function createFieldParticles(
       glow = ribbons.glow;
     },
     draw(pass) {
-      pass.setPipeline(ribbon);
+      pass.setPipeline(ribbons.peek('ribbon')!);
       pass.setBindGroup(3, ribbonGroup!);
       pass.setBlendConstant([0, 0, 0, glow]);
       pass.draw(6, count * (points - 1));

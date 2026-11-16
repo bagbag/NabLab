@@ -19,6 +19,7 @@ import {
   levelStyles,
   offsetRingLook,
   particlesApply,
+  causticsApply,
   reliefApplies,
   ribbonLook,
   type FlowAppearance,
@@ -33,6 +34,7 @@ import {
   type ViewRaster,
 } from '../model/view-transform';
 import { fieldPalette, paletteIndexer, paletteValidateRange } from '../palettes';
+import { createFieldCaustics, type FieldCaustics } from './field-caustics';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import {
   FIELD_GPU_SAMPLE_ABI,
@@ -42,7 +44,12 @@ import {
   type FieldGpuRootSpan,
 } from './field-gpu-layout';
 import { fieldGpuSamplingWgsl, prepareFieldGpuSampling } from './field-gpu-sampling';
-import { createFieldParticles, type FieldParticleInspection, type FieldParticles } from './field-particles';
+import {
+  createFieldParticles,
+  type FieldParticleInspection,
+  type FieldParticles,
+  type ParticleField,
+} from './field-particles';
 import type { FieldSelectionShape } from './field-plan';
 import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
@@ -53,7 +60,7 @@ import {
   type FieldDisplayWgslPreparation,
 } from './field-wgsl';
 import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
-import { createPipelineCache } from './pipeline-cache';
+import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
@@ -132,6 +139,9 @@ function selection(ref: FieldRef): { selection: FieldSelectionShape; referencePh
   }
   if (ref.kind === 'scalar' && ref.output === 'velocity') {
     return { selection: { kind: 'scalar', output: 'velocity', projection: ref.projection.kind } };
+  }
+  if (ref.output === 'named') {
+    return { selection: { kind: ref.kind, output: 'named', name: ref.name } };
   }
   if (ref.kind === 'scalar') {
     return { selection: { kind: 'scalar', output: ref.output } };
@@ -281,7 +291,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     look.levels ||
     look.overlays.contour ||
     look.overlays.points ||
-    look.overlays.criticalPoints === true;
+    look.overlays.criticalPoints === true ||
+    look.overlays.phaseSingularities === true;
   if (numericNeeded && (!policy || !numericOutput)) {
     throw Error('Numeric overlays/fill require a matching committed scalar policy');
   }
@@ -360,7 +371,9 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (marchingSquares ? 2048 : 0) |
     (look.fadeUnresolved !== false ? 4096 : 0) |
     (Math.log2(supersampling) << 13) |
-    (look.overlays.criticalPoints === true ? 32768 : 0);
+    (look.overlays.criticalPoints === true ? 32768 : 0) |
+    (look.overlays.phaseSingularities === true ? 65536 : 0) |
+    (look.gridUpscale === 'catmull-rom' ? 131072 : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
   const k = 10 ** (2 * look.colorBoost) - 1;
   f.set([min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))], 16);
@@ -796,8 +809,6 @@ export type FieldViewStats = Readonly<{
   nativeCpuSamples: 0;
 }>;
 
-const maxAnalyticVariants = 8;
-
 const scalarFramePatchWgsl = /* wgsl */ `
 ${fieldScalarFrameWgsl}
 struct PatchConfig { colorSource: u32, densityFit: u32, _padding1: u32, _padding2: u32, }
@@ -846,10 +857,13 @@ export type FieldWebGpuView = Readonly<{
     afterSubmit?: () => void,
   ): Promise<void>;
   readonly stats: FieldViewStats;
-  /** Whether a render of a display with this code starts without waiting on a compile. */
-  ready(code: string): boolean;
-  /** Compiles a display's pipeline while the drawn one keeps rendering; rejects if the driver refuses it. */
-  compile(code: string): Promise<void>;
+  /**
+   * Whether a render of a display with this code starts without waiting on a compile; `particles` names the field
+   * the Look's ribbons follow, whose pipelines the render needs too.
+   */
+  ready(code: string, particles?: ParticleField): boolean;
+  /** Compiles a display's pipelines while the drawn one keeps rendering; rejects if the driver refuses one. */
+  compile(code: string, particles?: ParticleField): Promise<void>;
   /** Borrowed until the next render or disposal; undefined until particles have drawn. */
   inspectParticles(): FieldParticleInspection | undefined;
   dispose(): void;
@@ -889,7 +903,8 @@ export async function createFieldWebGpuView(
     nativeCpuSamples: 0,
   };
   let geometry: { root: FieldViewRoot; key: string; segments: GPUBuffer; indirect: GPUBuffer } | undefined;
-  // Critical class of every node, rebuilt with the contour rules and kept only while the key is on.
+  // Class word of every node (critical point and phase singularity), rebuilt with the contour rules and kept only
+  // while either key is on.
   let classes: { root: FieldViewRoot; key: string; buffer: GPUBuffer } | undefined;
   // The geometry the rings last flooded from: a new contour pass replaces the object.
   let flooded: typeof geometry;
@@ -917,6 +932,7 @@ export async function createFieldWebGpuView(
       dropBuffer(resource);
     }
     compose?.dispose();
+    caustics?.dispose();
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -944,21 +960,22 @@ export async function createFieldWebGpuView(
   // Looks and scenes alternate between shader variants; one slot would recompile on every switch.
   let analyticLayout: GPUBindGroupLayout | undefined;
   /** By display code, newest last; an edit's pipeline compiles ahead of the first frame that draws it. */
-  const analyticVariants = createPipelineCache(async (code) => {
-    const all = 'vertex|fragment|compute';
-    analyticLayout ??= createBindGroupLayout(shared.device, {
+  const analyticLayoutOf = () =>
+    (analyticLayout ??= createBindGroupLayout(shared.device, {
       entries: [
-        bind.readonlyStorage(0, all, { minBindingSize: 16 }),
-        bind.uniform(1, all, { minBindingSize: 176 }),
+        bind.readonlyStorage(0, 'vertex|fragment|compute', { minBindingSize: 16 }),
+        bind.uniform(1, 'vertex|fragment|compute', { minBindingSize: 176 }),
         bind.readonlyStorage(2, 'fragment', { minBindingSize: 8192 }),
-        bind.uniform(3, all, { minBindingSize: 64 }),
-        bind.uniform(4, all, { minBindingSize: 64 }),
-        bind.readonlyStorage(5, all, { minBindingSize: 4 }),
-        bind.readonlyStorage(6, all, { minBindingSize: 4 }),
+        bind.uniform(3, 'vertex|fragment|compute', { minBindingSize: 64 }),
+        bind.uniform(4, 'vertex|fragment|compute', { minBindingSize: 64 }),
+        bind.readonlyStorage(5, 'vertex|fragment|compute', { minBindingSize: 4 }),
+        bind.readonlyStorage(6, 'vertex|fragment|compute', { minBindingSize: 4 }),
         bind.readonlyStorage(7, 'fragment', { minBindingSize: 16 }),
-        bind.readonlyStorage(8, all, { minBindingSize: 4 }),
+        bind.readonlyStorage(8, 'vertex|fragment|compute', { minBindingSize: 4 }),
       ],
-    });
+    }));
+  const analyticVariants = createPipelineCache(async (code) => {
+    const analyticLayout = analyticLayoutOf();
     const shader = shared.device.createShader(pruneWgsl(code, artEntries)).gpu;
     const pipeline = await gpu.createRenderPipelineAsync({
       layout: gpu.createPipelineLayout({
@@ -974,7 +991,7 @@ export async function createFieldWebGpuView(
     });
     counters.compileCount++;
     return pipeline;
-  }, maxAnalyticVariants);
+  }, programCacheLimit);
   let commonLayout: GPUBindGroupLayout, computeLayout: GPUBindGroupLayout, segmentsLayout: GPUBindGroupLayout;
   let scalarPatchLayout: GPUBindGroupLayout, scalarPatch: GPUComputePipeline | undefined;
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
@@ -983,7 +1000,11 @@ export async function createFieldWebGpuView(
   let emptyGroup: GPUBindGroup, emptySegmentsGroup: GPUBindGroup, flowGroup: GPUBindGroup;
   let emptyClassesGroup: GPUBindGroup;
   let compose: FieldCompose | undefined;
+  // Built by the first frame that draws caustics.
+  let caustics: FieldCaustics | undefined;
   let particles: FieldParticles | undefined;
+  const newParticles = () =>
+    createFieldParticles(shared, fieldWebGpuViewWgsl, [commonLayout, emptyLayout, segmentsLayout]);
   let rings: OffsetRings | undefined;
   let latticeOverlay: GPURenderPipeline, sceneContour: GPURenderPipeline, compute: GPUComputePipeline;
   let flowArrows: GPURenderPipeline;
@@ -1116,10 +1137,14 @@ export async function createFieldWebGpuView(
   }
 
   return {
-    ready: (code) => analyticVariants.ready(code),
-    async compile(code) {
+    ready: (code, field) =>
+      analyticVariants.ready(code) && (field === undefined || !!particles?.ready(code, field)),
+    async compile(code, field) {
       alive();
-      await analyticVariants.get(code);
+      await Promise.all([
+        analyticVariants.get(code),
+        field && (particles ??= newParticles()).compile(code, analyticLayoutOf(), field),
+      ]);
     },
     inspectParticles() {
       return particles?.inspect();
@@ -1185,6 +1210,11 @@ export async function createFieldWebGpuView(
           throw Error('Analytic display storage exceeds the borrowed Device limits');
         }
         const analyticPipeline = await analyticVariants.get(analytic.code);
+        const causticsDrawn = prepared.look.caustics === true && causticsApply(request.output);
+        if (causticsDrawn && !caustics) {
+          caustics = await createFieldCaustics(shared, commonLayout, fieldWebGpuViewWgsl);
+          counters.compileCount++;
+        }
         if (!analyticColors || analyticColors.size !== analytic.colors.byteLength) {
           const next = buffer(analytic.colors.byteLength, ['storage', 'copy_dst']);
           if (analyticColors) {
@@ -1195,14 +1225,10 @@ export async function createFieldWebGpuView(
         gpu.queue.writeBuffer(analyticColors, 0, analytic.colors);
         const particlesDrawn = prepared.look.particles === true && particlesApply(request.output);
         if (particlesDrawn) {
-          particles ??= await createFieldParticles(shared, fieldWebGpuViewWgsl, [
-            commonLayout,
-            emptyLayout,
-            segmentsLayout,
-          ]);
+          particles ??= newParticles();
           await particles.prepare(
             analytic.code,
-            analyticLayout!,
+            analyticLayoutOf(),
             request.output.kind === 'vector' ? 'velocity' : 'gradient',
           );
         }
@@ -1294,7 +1320,9 @@ export async function createFieldWebGpuView(
               ],
             })
           : undefined;
-        const criticalNeeded = prepared.look.overlays.criticalPoints === true;
+        const criticalNeeded =
+          prepared.look.overlays.criticalPoints === true ||
+          prepared.look.overlays.phaseSingularities === true;
         const classifyNodes =
           criticalNeeded && (!classes || classes.root !== root || classes.key !== prepared.geometryKey);
         let classifyGroup: GPUBindGroup | undefined;
@@ -1431,6 +1459,16 @@ export async function createFieldWebGpuView(
           particles!.draw(art);
         }
         art.end();
+        if (causticsDrawn) {
+          // Light over the art, in the same linear frame, so bloom takes it too.
+          const light = encoder.beginRenderPass({
+            colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'load', storeOp: 'store' }],
+            timestampWrites: shared.profiling.timestampWrites(encoder, `view.caustics.${surface}`),
+          });
+          light.setBindGroup(0, common);
+          caustics!.draw(light, root.lattice, prepared.look);
+          light.end();
+        }
         compose!.encode(
           encoder,
           renderTarget,
@@ -1452,7 +1490,8 @@ export async function createFieldWebGpuView(
         const lattice =
           prepared.look.overlays.grid ||
           prepared.look.overlays.points ||
-          prepared.look.overlays.criticalPoints === true;
+          prepared.look.overlays.criticalPoints === true ||
+          prepared.look.overlays.phaseSingularities === true;
         const overlays = lattice || prepared.gradient || drawFlowArrows;
         if (overlays) {
           const pass = encoder.beginRenderPass({

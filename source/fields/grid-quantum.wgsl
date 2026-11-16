@@ -1,10 +1,11 @@
-// Schrödinger equation i ψ_t = H ψ with H = −(α/2)∇² + V (ħ = 1, α = ħ/m, V a rate per scene second), Visscher's
-// staggered leapfrog on ψ = R + iI. A state level holds (R_n, I_{n−1/2}) per node, interleaved; a slice is two passes:
-//   quantum_kick   I_{n+1/2} = I_{n−1/2} − dt H R_n         (writes the third level's I)
-//   quantum_drift  R_{n+1}   = R_n + dt H I_{n+1/2}         (reads that I, writes the third level's R)
-// The scheme conserves R_n² + I_{n−1/2} I_{n+1/2}, not R² + I². It is stable while |dt E| ≤ 2 over H's spectrum
-// (runtime/grid-solvers/quantum.ts). Wall nodes are pinned at ψ = 0 under the shared odd-image closure. The open band
-// is a complex absorbing potential: each update is damped by e^(−Γ dt / 2), Γ = bandRate · depth².
+// Schrödinger equation i ψ_t = H ψ with H = −(α/2)∇² + V (ħ = 1, α = ħ/m, V a rate per scene second), stepped by the
+// three-level complex leapfrog ψ_{n+1} = ψ_{n−1} − 2i dt H ψ_n (Askar and Cakmak 1978) on ψ = R + iI. A state level holds
+// (R, I) per node at its own time, interleaved; a slice is one pass reading the current and previous levels and writing
+// the third:
+//   R_{n+1} = R_{n−1} + 2 dt H I_n        I_{n+1} = I_{n−1} − 2 dt H R_n
+// The scheme conserves Re⟨ψ_n|ψ_{n+1}⟩ exactly, not the plain norm, which ripples by a percent or so. It is stable while
+// |dt E| < 1 over H's spectrum (runtime/grid-solvers/quantum.ts). Wall nodes are pinned at ψ = 0 under the shared odd-image
+// closure. The open band is a complex absorbing potential: each update is damped by e^(−Γ dt), Γ = bandRate · depth².
 // Composed after grid-common.wgsl.
 
 struct Quantum {
@@ -18,8 +19,11 @@ struct Quantum {
   momentumX: f32, // the packet's wavenumber in radians per cell
   momentumY: f32,
   fill: u32, // init entry only: 1 fills resampled-in nodes (rest), 0 is a first run
+  average: f32, // the average density EMA's weight per slice, 1 − e^(−dt / averaging time)
+  screen: f32, // the detector screen's column in state nodes (the band included)
 }
-// A packet per item: centre in cells, amplitude, σ in cells.
+// A packet per item: centre in cells, amplitude, σ in cells. A negative σ makes it a detector hit instead: a dot of
+// amplitude and σ −w cells in the hits plane, and the arrival plane cleared.
 struct GridPokes {
   count: u32,
   pad0: u32,
@@ -34,14 +38,21 @@ struct GridPokes {
 // Plane 0: the walls input minus its level (a wall node where positive); plane 1: the potential V per scene second.
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
+// Accumulator planes of one word per node (the solver's `planes`): 0 the running mean (EMA) of the conserved density
+// Re(ψ_n* ψ_n+1) in grid time, updated every slice (the average density); 1 the hits, dots the detector screen has taken;
+// 2 the arrival, ∫ Re(ψ_n* ψ_n+1) dt at the screen column since the last hit (zero elsewhere).
+@group(0) @binding(6) var<storage, read_write> accumulators: array<f32>;
 // Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
-// Which component the shared Laplacian reads: 0 the current level's R, 1 the third level's new I.
+// Which component the shared Laplacian reads: 0 and 1 the current level's R and I, 2 and 3 the third level's.
 var<private> laplacian_of: u32;
 
 fn grid_value(index: u32) -> f32 {
-  return select(current[2u * index], third[2u * index + 1u], laplacian_of == 1u);
+  if (laplacian_of < 2u) {
+    return current[2u * index + laplacian_of];
+  }
+  return third[2u * index + laplacian_of - 2u];
 }
 
 fn grid_wall(index: u32) -> bool {
@@ -50,32 +61,11 @@ fn grid_wall(index: u32) -> bool {
 
 fn quantum_keep(p: vec2i) -> f32 {
   let depth = grid_band_depth(quantum.shape, p);
-  return exp(-0.5 * quantum.bandRate * depth * depth * quantum.slice);
+  return exp(-quantum.bandRate * depth * depth * quantum.slice);
 }
 
 @compute @workgroup_size(8, 8)
-fn quantum_kick(@builtin(global_invocation_id) id: vec3u) {
-  if (any(id.xy >= quantum.shape.nodes)) {
-    return;
-  }
-  let p = vec2i(id.xy);
-  let index = id.y * quantum.shape.nodes.x + id.x;
-  if (grid_wall(index)) {
-    third[2u * index + 1u] = 0.0;
-    return;
-  }
-  laplacian_of = 0u;
-  let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
-  let h = -quantum.kinetic * grid_laplacian(quantum.shape, p) + quantum.slice * medium[count + index] * current[2u * index];
-  let next = quantum_keep(p) * (current[2u * index + 1u] - h);
-  third[2u * index + 1u] = next;
-  if (grid_runaway(next)) {
-    atomicOr(&status, 1u);
-  }
-}
-
-@compute @workgroup_size(8, 8)
-fn quantum_drift(@builtin(global_invocation_id) id: vec3u) {
+fn quantum_step(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= quantum.shape.nodes)) {
     return;
   }
@@ -83,14 +73,26 @@ fn quantum_drift(@builtin(global_invocation_id) id: vec3u) {
   let index = id.y * quantum.shape.nodes.x + id.x;
   if (grid_wall(index)) {
     third[2u * index] = 0.0;
+    third[2u * index + 1u] = 0.0;
+    accumulators[index] = 0.0;
     return;
   }
-  laplacian_of = 1u;
   let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
-  let h = -quantum.kinetic * grid_laplacian(quantum.shape, p) + quantum.slice * medium[count + index] * third[2u * index + 1u];
-  let next = quantum_keep(p) * (current[2u * index] + h);
-  third[2u * index] = next;
-  if (grid_runaway(next)) {
+  let potential = quantum.slice * medium[count + index];
+  laplacian_of = 0u;
+  let hr = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * current[2u * index];
+  laplacian_of = 1u;
+  let hi = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * current[2u * index + 1u];
+  let keep = quantum_keep(p);
+  let next = keep * (vec2f(previous[2u * index], previous[2u * index + 1u]) + 2.0 * vec2f(hi, -hr));
+  third[2u * index] = next.x;
+  third[2u * index + 1u] = next.y;
+  let density = current[2u * index] * next.x + current[2u * index + 1u] * next.y;
+  accumulators[index] += quantum.average * (density - accumulators[index]);
+  if (f32(p.x) == quantum.screen) {
+    accumulators[2u * count + index] += quantum.slice * density;
+  }
+  if (grid_runaway(next.x) || grid_runaway(next.y)) {
     atomicOr(&status, 1u);
   }
 }
@@ -107,14 +109,55 @@ fn quantum_packet(p: vec2f, centre: vec2f, sigma: f32) -> vec2f {
   return exp(-dot(d, d) / (4.0 * sigma * sigma)) * vec2f(cos(phase), sin(phase));
 }
 
-// The state a packet adds: R at the level's time and I half a slice earlier, ψ·e^(+iE dt/2) with E = α k²/2 the free
-// packet's energy, so the staggered scheme starts consistent.
-fn quantum_level(psi: vec2f) -> vec2f {
-  let turn = 0.5 * quantum.kinetic * (quantum.momentumX * quantum.momentumX + quantum.momentumY * quantum.momentumY);
-  return vec2f(psi.x, psi.x * sin(turn) + psi.y * cos(turn));
+// The start of the leapfrog, run after a fresh init and after each poke batch (the record's `start`): the previous level
+// is the Taylor series of the current one a slice back, ψ + i dt Hψ − (dt H)²ψ/2. A free packet's phase turn would ignore
+// the potential, and the error is a (−1)^n time-reversed copy of the state that lives on in bound states (fx-mtg5x).
+// Pass 1 writes dt Hψ to the third level.
+@compute @workgroup_size(8, 8)
+fn quantum_start_h(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= quantum.shape.nodes)) {
+    return;
+  }
+  let p = vec2i(id.xy);
+  let index = id.y * quantum.shape.nodes.x + id.x;
+  var h = vec2f(0.0);
+  if (!grid_wall(index)) {
+    let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
+    let potential = quantum.slice * medium[count + index];
+    laplacian_of = 0u;
+    h.x = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * current[2u * index];
+    laplacian_of = 1u;
+    h.y = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * current[2u * index + 1u];
+  }
+  third[2u * index] = h.x;
+  third[2u * index + 1u] = h.y;
 }
 
-// The initial packet from the packet params, in all three levels (0 at walls); on a fill of resampled-in nodes, rest (0).
+// Pass 2: the previous level from ψ, dt Hψ (third) and dt H of it.
+@compute @workgroup_size(8, 8)
+fn quantum_start_previous(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= quantum.shape.nodes)) {
+    return;
+  }
+  let p = vec2i(id.xy);
+  let index = id.y * quantum.shape.nodes.x + id.x;
+  var back = vec2f(0.0);
+  if (!grid_wall(index)) {
+    let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
+    let potential = quantum.slice * medium[count + index];
+    let h = vec2f(third[2u * index], third[2u * index + 1u]);
+    laplacian_of = 2u;
+    let hh_r = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * h.x;
+    laplacian_of = 3u;
+    let hh_i = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * h.y;
+    back = vec2f(current[2u * index] - h.y - 0.5 * hh_r, current[2u * index + 1u] + h.x - 0.5 * hh_i);
+  }
+  previous[2u * index] = back.x;
+  previous[2u * index + 1u] = back.y;
+}
+
+// The initial packet from the packet params, in all three levels (0 at walls; the start passes then set the previous);
+// on a fill of resampled-in nodes, rest (0).
 @compute @workgroup_size(8, 8)
 fn quantum_init(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= quantum.shape.nodes)) {
@@ -123,7 +166,7 @@ fn quantum_init(@builtin(global_invocation_id) id: vec3u) {
   let index = id.y * quantum.shape.nodes.x + id.x;
   var level = vec2f(0.0);
   if (quantum.fill == 0u && !grid_wall(index)) {
-    level = quantum_level(quantum_packet(vec2f(id.xy), vec2f(quantum.centreX, quantum.centreY) + f32(quantum.shape.band), quantum.width));
+    level = quantum_packet(vec2f(id.xy), vec2f(quantum.centreX, quantum.centreY) + f32(quantum.shape.band), quantum.width);
   }
   for (var k = 0u; k < 2u; k++) {
     current[2u * index + k] = level[k];
@@ -132,31 +175,36 @@ fn quantum_init(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
-// A launched packet per item, with the params' momentum, added to every level; wall nodes stay at rest.
+// A launched packet per item, with the params' momentum, added to the current level; wall nodes stay at rest.
 @compute @workgroup_size(8, 8)
 fn quantum_poke(@builtin(global_invocation_id) id: vec3u) {
   let index = id.y * quantum.shape.nodes.x + id.x;
   if (any(id.xy >= quantum.shape.nodes) || grid_wall(index)) {
     return;
   }
+  let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
   var add = vec2f(0.0);
   for (var k = 0u; k < pokes.count; k++) {
     let item = pokes.items[k];
-    add += item.z * quantum_level(quantum_packet(vec2f(id.xy), item.xy, item.w));
+    if (item.w < 0.0) {
+      let d = vec2f(id.xy) - item.xy;
+      accumulators[count + index] += item.z * exp(-dot(d, d) / (2.0 * item.w * item.w));
+      accumulators[2u * count + index] = 0.0;
+    } else {
+      add += item.z * quantum_packet(vec2f(id.xy), item.xy, item.w);
+    }
   }
   for (var k = 0u; k < 2u; k++) {
     current[2u * index + k] += add[k];
-    previous[2u * index + k] += add[k];
-    third[2u * index + k] += add[k];
   }
   if (grid_runaway(current[2u * index]) || grid_runaway(current[2u * index + 1u])) {
     atomicOr(&status, 1u);
   }
 }
 
-// The published ψ at word `offset` of the shared `gridOutputs`, the extent's nodes only, interleaved (R, I). The levels
-// hold I half a slice behind R, so each level's I at its own time is the mean with the next level's (extrapolated for
-// the latest); the picture lands on scene time one slice behind grid time by the leftover slice fraction.
+// The published outputs at word `offset` of the shared `gridOutputs`, the extent's nodes only, in the row's order
+// (gridOutputPlane in model/grid-field.ts): ψ interleaved (R, I), the previous and current levels' ψ mixed by the
+// leftover slice fraction; then the hits. The average density (accumulator plane 0) follows them once the row publishes it.
 struct GridOutput {
   offset: u32,
   blend: f32,
@@ -173,10 +221,15 @@ fn quantum_output(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let index = (id.y + quantum.shape.band) * quantum.shape.nodes.x + id.x + quantum.shape.band;
-  let before = vec2f(previous[2u * index], 0.5 * (previous[2u * index + 1u] + current[2u * index + 1u]));
-  let now = vec2f(current[2u * index], 1.5 * current[2u * index + 1u] - 0.5 * previous[2u * index + 1u]);
-  let psi = mix(before, now, output.blend);
+  let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
+  let psi = mix(
+    vec2f(previous[2u * index], previous[2u * index + 1u]),
+    vec2f(current[2u * index], current[2u * index + 1u]),
+    output.blend,
+  );
   let pair = output.offset + 2u * (id.y * extent.x + id.x);
   gridOutputs[pair] = psi.x;
   gridOutputs[pair + 1u] = psi.y;
+  let at = id.y * extent.x + id.x;
+  gridOutputs[output.offset + 2u * extent.x * extent.y + at] = accumulators[count + index];
 }

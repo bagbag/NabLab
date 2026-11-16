@@ -75,6 +75,7 @@ export function packComplexProducer(
     dx: Vec3 = [c, -s, 0],
     dy: Vec3 = [s, c, 0];
   if (producer.kind === 'orbital') {
+    // The screen is the slice: a pixel (u, v) is the chart point offset + scale * (u, -v, 0), turned into the orbital's axes.
     const { slice, orientation } = producer,
       scale = slice.bohrPerLocalUnit;
     const rotateBack = (p: Vec3): Vec3 => [
@@ -82,20 +83,13 @@ export function packComplexProducer(
       dot3(p, orientation[1]),
       dot3(p, orientation[2]),
     ];
-    const coordinate = (i: number): number =>
-      slice.originBohr[i] + scale * (slice.right[i] * localOrigin[0] - slice.up[i] * localOrigin[1]);
-    const point: Vec3 = [coordinate(0), coordinate(1), coordinate(2)];
-    origin = rotateBack(point);
-    dx = rotateBack([
-      scale * (slice.right[0] * c + slice.up[0] * s),
-      scale * (slice.right[1] * c + slice.up[1] * s),
-      scale * (slice.right[2] * c + slice.up[2] * s),
+    origin = rotateBack([
+      slice.originBohr[0] + scale * localOrigin[0],
+      slice.originBohr[1] - scale * localOrigin[1],
+      slice.originBohr[2],
     ]);
-    dy = rotateBack([
-      scale * (slice.right[0] * s - slice.up[0] * c),
-      scale * (slice.right[1] * s - slice.up[1] * c),
-      scale * (slice.right[2] * s - slice.up[2] * c),
-    ]);
+    dx = rotateBack([scale * c, scale * s, 0]);
+    dy = rotateBack([scale * s, -scale * c, 0]);
   }
   const f32 = (offset: number, value: number): void => {
     const packed = Math.fround(value);

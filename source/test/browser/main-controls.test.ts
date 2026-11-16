@@ -707,6 +707,24 @@ test('Relief strength waits for Relief, shows the default when absent, and a cha
   expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { reliefStrength: 1.5 } }]);
 });
 
+test('Caustic settings show with Caustics on, start at their defaults, and a change sends only its key', () => {
+  const state = initial();
+  const withCaustics = (caustics: boolean) => withLook(state, { shading: 'heatmap', caustics });
+  const { intents, update } = mount(withCaustics(false));
+  const slider = (name: string) =>
+    host!.querySelector<HTMLInputElement>(`[aria-label="Layers"] input[aria-label="${name} slider"]`);
+  expect(slider('Caustic depth')).toBeNull();
+  update(withCaustics(true));
+  expect(
+    [0, 1, 2].map((at) =>
+      Number(slider(['Caustic depth', 'Caustic refractive index', 'Caustic strength'][at])!.value),
+    ),
+  ).toEqual([0.1, 1.33, 0.3]);
+  slider('Caustic depth')!.value = '0.4';
+  slider('Caustic depth')!.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { causticDepth: 0.4 } }]);
+});
+
 test('Palette-colored levels is disabled with a reason on Color heatmap, and keeps its saved value', () => {
   const state = initial();
   const shaded = (shading: 'heatmap' | 'solid') => withLook(state, { shading, coloredLevels: true });

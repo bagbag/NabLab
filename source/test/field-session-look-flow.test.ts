@@ -4,7 +4,10 @@ import { createFlowVortexScene } from '../model/field-scenes';
 import { FieldSession } from '../runtime/field-session';
 import { presentationCanvas } from './fixtures/session-host';
 
-type ViewRequest = { look: { palette: string; particles?: boolean }; flow?: { appearance: unknown } };
+type ViewRequest = {
+  look: { palette: string; particles?: boolean; overlays: Record<string, boolean | undefined> };
+  flow?: { appearance: unknown };
+};
 const view = vi.hoisted(() => ({
   presented: [] as ViewRequest[],
 }));
@@ -110,4 +113,28 @@ test('replace and advance on a Flow scene request no scalar summary', async () =
   await session.replace(recipe.document, recipe.workspace, false);
   const advanced = await session.advance(1 / 60);
   expect(advanced.time).toBeCloseTo(1 / 60, 9);
+});
+
+test('a Flow view draws no numeric overlays even when its Look carries the point marks', async () => {
+  const session = await boot();
+  const recipe = createFlowVortexScene(71),
+    living = recipe.workspace.modes.living,
+    look = living.views[0].look,
+    overlays = { ...look.overlays, criticalPoints: true, phaseSingularities: true };
+  await session.replace(
+    recipe.document,
+    {
+      ...recipe.workspace,
+      modes: {
+        ...recipe.workspace.modes,
+        living: { ...living, views: [{ ...living.views[0], look: { ...look, overlays } }] },
+      },
+    },
+    false,
+  );
+  await session.draw();
+  expect(view.presented.at(-1)?.look.overlays).toMatchObject({
+    criticalPoints: false,
+    phaseSingularities: false,
+  });
 });

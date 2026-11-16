@@ -7,7 +7,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { GridPanel } from '../../app/grid-panel';
 import type { FieldObjectDefinition, GridFieldObject } from '../../model/field-document';
 import type { FieldEditOperation } from '../../model/field-edits';
-import { createGridScene } from '../../model/field-scenes';
+import { createFieldScene, createGridScene } from '../../model/field-scenes';
 import type { GridDefinition } from '../../model/grid-field';
 
 const hosts: HTMLElement[] = [];
@@ -122,4 +122,17 @@ test('the lock-in reference offers the enabled steady emitters of the bound grou
   expect(choices.filter((item) => item.value === 'front-13').map((item) => item.textContent)).toEqual([
     'Element 13 (off or not steady; strongest used)',
   ]);
+});
+
+test('a Lattice Boltzmann grid reads its Reynolds number for a chosen length', async () => {
+  // The Kármán scene is Re 100 at its 0.07 cylinder: ν = 0.469 · 0.07 / 100.
+  const { root } = createFieldScene('grid-lbm-karman').document,
+    grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!;
+  const { labelled } = mount(grid, root);
+  expect(labelled('Reynolds length')?.textContent).toContain('Re 143');
+  const input = labelled('Reynolds length')!.querySelector('input')!;
+  input.value = '0.07';
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(labelled('Reynolds length')?.textContent).toContain('Re 100');
 });

@@ -80,6 +80,12 @@ vi.mock('../runtime/field-session', () => ({
       wire.workspace = workspace;
       return { ...publication(), kind: 'workspace' };
     }
+    replaceAhead(document: unknown, workspace: MainWorkspace) {
+      return this.replace(document, workspace);
+    }
+    setWorkspaceAhead(workspace: MainWorkspace) {
+      return this.setWorkspace(workspace);
+    }
     async advance(seconds: number) {
       wire.update++;
       wire.time += seconds;

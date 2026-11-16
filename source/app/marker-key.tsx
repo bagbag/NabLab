@@ -8,6 +8,12 @@ export const criticalPointLegend: readonly Readonly<{ glyph: string; name: strin
   { glyph: '×', name: 'Saddle' },
 ];
 
+/** The phase-singularity marks (plus for winding +, minus for winding −); + is where the phase grows from the x axis toward the y axis (clockwise on screen). */
+export const singularityLegend: readonly Readonly<{ glyph: string; name: string }>[] = [
+  { glyph: '+', name: 'Winding +' },
+  { glyph: '−', name: 'Winding −' },
+];
+
 const entries = (legend: readonly Readonly<{ glyph: string; name: string }>[]) =>
   legend.map(({ glyph, name }) => (
     <span key={name}>
@@ -16,7 +22,7 @@ const entries = (legend: readonly Readonly<{ glyph: string; name: string }>[]) =
   ));
 
 /**
- * Under the dock beside the color scale: what the canvas marks mean while Sources or Critical points is on.
+ * Under the dock beside the color scale: what the canvas marks mean while Sources, Critical points or Phase singularities is on.
  * `sourceMarks` are the marked types among the enabled Living sources ([type, glyph]); undefined outside Living.
  */
 export function MarkerKey(
@@ -24,8 +30,9 @@ export function MarkerKey(
 ) {
   const { overlays } = panelModel(props).look;
   const sources = overlays.markers === true && props.sourceMarks !== undefined,
-    critical = overlays.criticalPoints === true;
-  if (!sources && !critical) {
+    critical = overlays.criticalPoints === true,
+    singular = overlays.phaseSingularities === true;
+  if (!sources && !critical && !singular) {
     return null;
   }
   const names = new Map<string, string>(addTypes);
@@ -41,6 +48,12 @@ export function MarkerKey(
         <div>
           <span>Critical points</span>
           {entries(criticalPointLegend)}
+        </div>
+      )}
+      {singular && (
+        <div>
+          <span>Phase singularities</span>
+          {entries(singularityLegend)}
         </div>
       )}
     </section>

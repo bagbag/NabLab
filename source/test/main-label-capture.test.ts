@@ -95,6 +95,12 @@ vi.mock('../runtime/field-session', () => ({
       boundary.workspace = workspace;
       return { ...publication(), kind: 'workspace' };
     }
+    replaceAhead(document: FieldDocument, workspace: MainWorkspace) {
+      return this.replace(document, workspace);
+    }
+    setWorkspaceAhead(workspace: MainWorkspace) {
+      return this.setWorkspace(workspace);
+    }
     resizeView(_surface: number, raster: ViewRaster) {
       boundary.raster = raster;
       boundary.rasterRevision++;

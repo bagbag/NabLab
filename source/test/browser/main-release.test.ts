@@ -298,6 +298,8 @@ test('the velocity arrow sets the starting velocity, which saves, reopens and re
   await expect.poll(() => pose(controller, 'probe').velocity.x !== saved.x).toBe(true);
   namedButton('Reset scene').click();
   await expect.poll(() => pose(controller, 'probe').velocity).toEqual(saved);
-  expect(pose(controller, 'probe').frame.y).toBe(0.25);
+  // Reset glides the shown pose to the initial one over Morph time, 1.6 s (fx-kngk2); the velocity is the target's from the
+  // first frame, the position lands exactly when the glide finishes.
+  await expect.poll(() => pose(controller, 'probe').frame.y, { timeout: 5000 }).toBe(0.25);
   expect(controller.error.value).toBe('');
 });

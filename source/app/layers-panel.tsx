@@ -3,6 +3,8 @@ import type { ComponentChildren } from 'preact';
 import {
   bloomSettings,
   bloomTintDefault,
+  causticSettings,
+  causticsApply,
   contourColorDefault,
   coloredLevelsApply,
   colorScaleKind,
@@ -16,6 +18,7 @@ import {
   ribbonLook,
   ribbonSettings,
   ribbonStarts,
+  singularitiesApply,
   type LookSettings,
   type RibbonBirth,
 } from '../looks';
@@ -40,6 +43,7 @@ const layerGroups = [
     title: 'Art',
     layers: [
       ['Relief', 'Light the field as a raised surface.'],
+      ['Caustics', 'Light bent by the field as a water surface draws its bright net on a floor below.'],
       ['Bloom', 'A soft glow around bright lines and areas.'],
       ['Particles', 'Ribbons that drift along the field.'],
     ],
@@ -51,6 +55,7 @@ const layerGroups = [
       ['Grid', 'The sample lattice the contour is traced on.'],
       ['Point classes', 'Each sample node marked inside or outside.'],
       ['Critical points', 'Peaks, pits and saddles of the field.'],
+      ['Phase singularities', 'Plus and minus marks where a complex field vanishes and its phase winds.'],
       ['Sample values', 'The field value at readable nodes.'],
       ['Cursor readout', 'A chip by the cursor with the value there and its side of the threshold.'],
       ['Cell diagram', 'The enlarged diagram of the inspected cell.'],
@@ -119,6 +124,12 @@ export function LayersPanel(props: FieldLookPanelProps) {
       (relief) => changeLook({ relief }),
       busy || !reliefApplies(look.shading, view.output),
     ),
+    Caustics: toggle(
+      'Caustics',
+      look.caustics === true,
+      (caustics) => changeLook({ caustics }),
+      busy || !causticsApply(view.output),
+    ),
     Bloom: toggle('Bloom', look.bloom === true, (bloom) => changeLook({ bloom }), busy),
     Particles: toggle(
       'Particles',
@@ -135,6 +146,12 @@ export function LayersPanel(props: FieldLookPanelProps) {
     Grid: overlay('Grid', 'grid'),
     'Point classes': overlay('Point classes', 'points'),
     'Critical points': overlay('Critical points', 'criticalPoints'),
+    'Phase singularities': toggle(
+      'Phase singularities',
+      look.overlays.phaseSingularities === true,
+      (phaseSingularities) => changeLook({ overlays: { phaseSingularities } }),
+      busy || !singularitiesApply(view.output),
+    ),
     'Sample values': overlay('Sample values', 'values'),
     'Cursor readout': toggle(
       'Cursor readout',
@@ -180,6 +197,28 @@ export function LayersPanel(props: FieldLookPanelProps) {
         disabled={busy || look.relief !== true || !reliefApplies(look.shading, view.output)}
         change={(reliefStrength) => changeLook({ reliefStrength })}
       />
+      {look.caustics === true && causticsApply(view.output) && (
+        <div class='mc-caustics' role='group' aria-label='Caustics settings'>
+          {(
+            [
+              ['Caustic depth', 'causticDepth', 'depth'],
+              ['Caustic refractive index', 'causticIndex', 'index'],
+              ['Caustic strength', 'causticStrength', 'strength'],
+            ] as const
+          ).map(([label, key, setting]) => (
+            <Numeric
+              key={key}
+              label={label}
+              value={look[key] ?? causticSettings[setting].value}
+              min={causticSettings[setting].min}
+              max={causticSettings[setting].max}
+              slider
+              disabled={busy}
+              change={(value) => changeLook({ [key]: value })}
+            />
+          ))}
+        </div>
+      )}
       {!coloredLevelsApply(look.shading) && <p role='status'>{coloredLevelsReason}</p>}
       <Numeric
         label='Brightness'

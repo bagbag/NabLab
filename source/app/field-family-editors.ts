@@ -5,7 +5,9 @@ import { vectorVelocityKernels, type VectorVelocityDefinition } from '../fields/
 import {
   normalizeOrbitalProducer,
   orbitalNormalizationStatus,
-  type Axes3,
+  orientationAngles,
+  retiltOrbital,
+  type OrbitalAngles,
   approximateEmitterDetail,
   validateEmitterProducer,
   type ComplexProducer,
@@ -30,8 +32,10 @@ export type FlowFieldEditorProps = Readonly<{
   disabled?: boolean;
 }>;
 export type ComplexFieldEditorProps = Readonly<{
-  selected: Readonly<{ target: string; producer: ComplexProducer }>;
-  onEdit: (intent: FieldEditOperation) => void;
+  /** `frameRotation` is the object's canvas rotation, which an orbital's in-plane spin moves into. */
+  selected: Readonly<{ target: string; producer: ComplexProducer; frameRotation: number }>;
+  /** An edit that must stay one Undo step may be several operations. */
+  onEdit: (intent: FieldEditOperation | readonly FieldEditOperation[]) => void;
   beginGesture?: () => void;
   endGesture?: () => void;
   disabled?: boolean;
@@ -252,49 +256,14 @@ export function FlowFieldEditor({
   );
 }
 
-const orientedPlanes: readonly Readonly<{ label: string; right: Vec3; up: Vec3 }>[] = [
-  { label: 'XY plane', right: [1, 0, 0], up: [0, 1, 0] },
-  { label: 'XZ plane', right: [1, 0, 0], up: [0, 0, 1] },
-  { label: 'YZ plane', right: [0, 1, 0], up: [0, 0, 1] },
+const degrees = (radians: number) => (radians * 180) / Math.PI;
+/** Quick picks for the screen's cut of the atom: [tilt, turn] in degrees (the atom's xy, xz and yz planes). */
+export const planePicks: readonly Readonly<{ label: string; tilt: number; turn: number }>[] = [
+  { label: 'XY', tilt: 0, turn: 0 },
+  { label: 'XZ', tilt: 90, turn: 0 },
+  { label: 'YZ', tilt: 90, turn: 90 },
 ];
-const permutations = [
-  [0, 1, 2],
-  [0, 2, 1],
-  [1, 0, 2],
-  [1, 2, 0],
-  [2, 0, 1],
-  [2, 1, 0],
-] as const;
-const signs = [-1, 1] as const;
-function determinant(axes: Axes3): number {
-  const [a, b, c] = axes;
-  return (
-    a[0] * (b[1] * c[2] - b[2] * c[1]) -
-    a[1] * (b[0] * c[2] - b[2] * c[0]) +
-    a[2] * (b[0] * c[1] - b[1] * c[0])
-  );
-}
-export const alignedOrbitalOrientations: readonly Axes3[] = permutations
-  .flatMap((permutation) =>
-    signs.flatMap((sx) =>
-      signs.flatMap((sy) =>
-        signs.map((sz) => {
-          const axes = [sx, sy, sz].map((sign, row) =>
-            [0, 1, 2].map((column) => (column === permutation[row] ? sign : 0)),
-          ) as unknown as Axes3;
-          return determinant(axes) === 1 ? [axes] : [];
-        }),
-      ),
-    ),
-  )
-  .flat();
-
-function sameAxes(a: Axes3, b: Axes3): boolean {
-  return a.every((axis, i) => axis.every((value, j) => value === b[i][j]));
-}
-function sameVec(a: Vec3, b: Vec3): boolean {
-  return a.every((value, i) => value === b[i]);
-}
+const radians = (angle: number) => (angle * Math.PI) / 180;
 function tupleText(value: readonly number[]): string {
   return value.map((item) => String(item)).join(', ');
 }
@@ -317,34 +286,91 @@ function vectorEditor(label: string, value: Vec3, change: (next: Vec3) => void, 
     ),
   );
 }
-function sliceControls(slice: OrbitalSlice, change: (next: OrbitalSlice) => void, disabled: boolean) {
-  const matched = orientedPlanes.findIndex(
-    (plane) => sameVec(plane.right, slice.right) && sameVec(plane.up, slice.up),
+/**
+ * The one 3D turn as Tilt and Turn in degrees. Spin is the canvas rotate handle: an in-plane part saved in the
+ * orientation (a later tumble) moves into the canvas rotation by the first edit, in the same Undo step (`retiltOrbital`).
+ */
+function orientationControls(
+  producer: OrbitalProducer,
+  frameRotation: number,
+  target: string,
+  onEdit: ComplexFieldEditorProps['onEdit'],
+  disabled: boolean,
+) {
+  const angles = orientationAngles(producer.orientation),
+    set = (next: Partial<Pick<OrbitalAngles, 'tilt' | 'turn'>>) => {
+      const turned = retiltOrbital(producer, frameRotation, next),
+        edit = { kind: 'replace-complex-producer', target, producer: turned.producer } as const;
+      onEdit(
+        turned.rotation === frameRotation
+          ? edit
+          : [
+              edit,
+              {
+                kind: 'patch-spatial-transform',
+                target,
+                patch: { frame: { rotation: turned.rotation } },
+              },
+            ],
+      );
+    };
+  return h(
+    'fieldset',
+    {},
+    h('legend', {}, 'Orbital orientation'),
+    h(
+      'div',
+      { class: 'ffe-grid' },
+      h(NumberInput, {
+        label: 'Tilt',
+        value: degrees(angles.tilt),
+        min: 0,
+        max: 180,
+        slider: true,
+        disabled,
+        change: (tilt) => set({ tilt: radians(tilt) }),
+      }),
+      h(NumberInput, {
+        label: 'Turn',
+        value: degrees(angles.turn),
+        min: -180,
+        max: 180,
+        slider: true,
+        disabled,
+        change: (turn) => set({ turn: radians(turn) }),
+      }),
+    ),
+    h(
+      'div',
+      { class: 'ffe-picks', role: 'group', 'aria-label': 'Slice plane' },
+      ...planePicks.map((pick) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            key: pick.label,
+            disabled,
+            'aria-pressed':
+              Math.abs(degrees(angles.tilt) - pick.tilt) < 1e-6 &&
+              Math.abs(degrees(angles.turn) - pick.turn) < 1e-6,
+            onClick: () => set({ tilt: radians(pick.tilt), turn: radians(pick.turn) }),
+          },
+          pick.label,
+        ),
+      ),
+    ),
+    h(
+      'small',
+      { class: 'ffe-exact', 'aria-label': 'Current orbital orientation' },
+      `Current axes: ${producer.orientation.map((axis) => `[${tupleText(axis)}]`).join(' ')}`,
+    ),
   );
+}
+function sliceControls(slice: OrbitalSlice, change: (next: OrbitalSlice) => void, disabled: boolean) {
   return h(
     'fieldset',
     {},
     h('legend', {}, 'Orbital slice'),
-    h(Select, {
-      label: 'Aligned slice orientation',
-      value: matched < 0 ? 'custom' : String(matched),
-      disabled,
-      choices: [
-        ...(matched < 0 ? [{ value: 'custom', label: 'Custom · retained values' }] : []),
-        ...orientedPlanes.map((plane, i) => ({ value: String(i), label: plane.label })),
-      ],
-      change: (value) => {
-        const plane = orientedPlanes[Number(value)];
-        if (plane) {
-          change({ ...slice, right: plane.right, up: plane.up });
-        }
-      },
-    }),
-    h(
-      'small',
-      { class: 'ffe-exact', 'aria-label': 'Current slice axes' },
-      `Current right [${tupleText(slice.right)}] · up [${tupleText(slice.up)}]`,
-    ),
     vectorEditor(
       'Origin in Bohr',
       slice.originBohr,
@@ -378,11 +404,13 @@ function addOrbitalTerm(terms: readonly OrbitalTerm[]): OrbitalTerm[] {
 
 function OrbitalControls({
   producer,
+  frameRotation,
   target,
   onEdit,
   disabled,
 }: {
   producer: OrbitalProducer;
+  frameRotation: number;
   target: string;
   onEdit: ComplexFieldEditorProps['onEdit'];
   disabled: boolean;
@@ -409,32 +437,8 @@ function OrbitalControls({
         disabled,
         change: (modelTimeRate) => emit({ ...producer, modelTimeRate }),
       }),
-      h(Select, {
-        label: 'Aligned orbital orientation',
-        value: String(alignedOrbitalOrientations.findIndex((axes) => sameAxes(axes, producer.orientation))),
-        disabled,
-        choices: [
-          ...(alignedOrbitalOrientations.some((axes) => sameAxes(axes, producer.orientation))
-            ? []
-            : [{ value: '-1', label: 'Custom · retained values' }]),
-          ...alignedOrbitalOrientations.map((_, index) => ({
-            value: String(index),
-            label: `Aligned orientation ${String(index + 1).padStart(2, '0')}`,
-          })),
-        ],
-        change: (value) => {
-          const orientation = alignedOrbitalOrientations[Number(value)];
-          if (orientation) {
-            emit({ ...producer, orientation });
-          }
-        },
-      }),
     ),
-    h(
-      'small',
-      { class: 'ffe-exact', 'aria-label': 'Current orbital orientation' },
-      `Current axes: ${producer.orientation.map((axis) => `[${tupleText(axis)}]`).join(' ')}`,
-    ),
+    orientationControls(producer, frameRotation, target, onEdit, disabled),
     sliceControls(producer.slice, (slice) => emit({ ...producer, slice }), disabled),
     h(
       'div',
@@ -734,7 +738,13 @@ export function ComplexFieldEditor({
       onFocusOut: endGesture,
     },
     producer.kind === 'orbital'
-      ? h(OrbitalControls, { producer, target: selected.target, onEdit, disabled })
+      ? h(OrbitalControls, {
+          producer,
+          frameRotation: selected.frameRotation,
+          target: selected.target,
+          onEdit,
+          disabled,
+        })
       : producer.kind === 'emitter'
         ? h(EmitterControls, { producer, target: selected.target, onEdit, disabled })
         : h(WaveControls, { producer, target: selected.target, onEdit, disabled }),

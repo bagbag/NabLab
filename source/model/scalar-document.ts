@@ -194,7 +194,7 @@ export function validateScalarAggregate(aggregate: NonNullable<ScalarGroupDefini
  * validator. It lives here because field-document imports this file; the v1 check stays for its early
  * 'Scene exceeds' rejection on decode, remix and migration. paintedValues allows one 1025-sample-a-side grid.
  */
-export const livingLimits = { content: 128, depth: 32, fieldObjects: 32, paintedValues: 1025 ** 2 } as const;
+export const livingLimits = { depth: 32, paintedValues: 1025 ** 2 } as const;
 
 /** Structural validation never compiles imported custom code. */
 export function validateScalarDocument(document: ScalarDocument): void {
@@ -209,15 +209,14 @@ export function validateScalarDocument(document: ScalarDocument): void {
   }
   const ids = new Map<string, ScalarObjectDefinition>();
   const objects = new Set<ScalarObjectDefinition>();
-  let leaves = 0;
   let paintedSamples = 0;
   const visit = (node: ScalarObjectDefinition, depth: number): void => {
     if (!node || typeof node !== 'object' || objects.has(node)) {
       throw new Error('Scene must be a single-parent tree without cycles');
     }
     objects.add(node);
-    if (depth > livingLimits.depth || objects.size > livingLimits.content) {
-      throw new Error('Scene exceeds its depth/object budget');
+    if (depth > livingLimits.depth) {
+      throw new Error('Scene exceeds its depth budget');
     }
     if (typeof node.id !== 'string' || !node.id || node.id.length > 128 || ids.has(node.id)) {
       throw new Error('Duplicate or invalid object id');
@@ -243,9 +242,6 @@ export function validateScalarDocument(document: ScalarDocument): void {
         throw new Error('A scalar aggregate cannot consume an organization-only group');
       }
     } else if (node.kind === 'field') {
-      if (++leaves > livingLimits.fieldObjects) {
-        throw new Error(`Scene exceeds ${livingLimits.fieldObjects} field objects`);
-      }
       finite(node.gain, 'Field gain');
       finite(node.offset, 'Field offset');
       const producer = node.producer;

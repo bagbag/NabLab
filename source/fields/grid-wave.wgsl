@@ -42,7 +42,7 @@ struct GridSources {
   lockIn: u32, // 1 when the lock-in has a steady reference emitter
   omega: f32, // the reference's carrier
   clock: f32, // the reference's signal clock at the current level, wrapped by its period on the host
-  items: array<GridSource, 128>, // each emitter's newest version and the one it cross-fades from
+  items: array<GridSource>, // each emitter's newest version and the one it cross-fades from
 }
 // Slice k of the frame, through a dynamic offset into a buffer of 0, 1, 2, …: every writeBuffer lands before the
 // submit, so the per-slice time cannot be written between dispatches.
@@ -66,7 +66,7 @@ struct GridSlice {
 @group(0) @binding(6) var<storage, read_write> meanSquare: array<f32>;
 // Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
-@group(0) @binding(8) var<uniform> sources: GridSources;
+@group(0) @binding(8) var<storage, read> sources: GridSources;
 @group(0) @binding(9) var<uniform> sliceIndex: GridSlice;
 
 const WAVE_FOOTPRINT = 0.7; // σ in cells (waveFootprint in runtime/grid-solvers/wave.ts)

@@ -12,6 +12,7 @@ import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import type { FieldGeneration } from '../model/field-generation';
 import {
   ambiguityRules,
+  outputName,
   validateFieldRef,
   type AmbiguityRule,
   type FieldRef,
@@ -34,6 +35,7 @@ import {
 } from './field-gpu-sampling';
 import type { FieldSelectionShape } from './field-plan';
 import { pruneWgsl } from './field-wgsl';
+import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
 
 export const FIELD_GPU_QUERY_LIMITS = Object.freeze({
@@ -441,6 +443,10 @@ export type FieldGpuCellObservation = Readonly<{
 }>;
 export interface FieldWebGpuQueries {
   readonly stats: Readonly<FieldGpuQueryStats>;
+  /** Whether a point read of a field with this display code starts without waiting on a compile. */
+  readyDirect(code: string): boolean;
+  /** Compiles the point read for this display code ahead of the first read; rejects if the driver refuses it. */
+  compileDirect(code: string): Promise<void>;
   captureSamples(
     input: FieldGpuQueryInput,
     points: readonly FieldGpuPoint[],
@@ -597,8 +603,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
   const gpu = context.device.gpu,
     device = context.device;
   const buffers = new Set<Buffer>(),
-    pipelines = new Map<string, GPUComputePipeline>(),
-    directPipelines = new Map<string, Promise<GPUComputePipeline>>();
+    pipelines = new Map<string, GPUComputePipeline>();
   let emptyInputs: Buffer | undefined;
   const scalarFrames = new WeakMap<FieldGpuScalarFrame, ScalarBundle>(),
     scalarPolicies = new WeakMap<FieldGpuScalarPolicyState, DormantScalarPolicy>(),
@@ -628,8 +633,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     recordingRings.clear();
     pipelines.clear();
     directPipelines.clear();
+    contributionPipelines.clear();
     emptyInputs?.destroy();
-    stats.livePipelines = 0;
   };
   const removeDisposeHook = context.onDispose(cleanup);
 
@@ -694,31 +699,21 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       layout: 'auto',
       compute: { module: module.gpu, entryPoint },
     });
-    stats.livePipelines++;
     return pipeline;
   }
-  /** Compiled once per display code, which changes only with the field's structure; the newest few are kept. */
-  function directPipeline(code: string, contributions?: string): Promise<GPUComputePipeline> {
-    const source =
-      contributions === undefined
-        ? `${code}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${directKernel}`
-        : `${code}\n${contributions}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${contributionsKernel}`;
-    let pipeline = directPipelines.get(source);
-    if (!pipeline) {
-      if (directPipelines.size >= 8) {
-        const [oldest] = directPipelines.keys();
-        directPipelines.delete(oldest);
-        stats.livePipelines--;
-      }
-      const entry = contributions === undefined ? 'fg_gatherDirect' : 'fg_gatherContributions';
-      pipeline = compile(entry, pruneWgsl(source, [entry])).catch((error) => {
-        directPipelines.delete(source);
-        throw error;
-      });
-      directPipelines.set(source, pipeline);
-    }
-    return pipeline;
-  }
+  /** Compiled once per display code, which changes only with the field's structure; the newest are kept. */
+  const programPipelines = (entry: string) =>
+    createPipelineCache((source) => compile(entry, pruneWgsl(source, [entry])), programCacheLimit);
+  const directPipelines = programPipelines('fg_gatherDirect'),
+    contributionPipelines = programPipelines('fg_gatherContributions');
+  const directSource = (code: string) =>
+    `${code}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${directKernel}`;
+  const directPipeline = (code: string, contributions?: string) =>
+    contributions === undefined
+      ? directPipelines.get(directSource(code))
+      : contributionPipelines.get(
+          `${code}\n${contributions}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${contributionsKernel}`,
+        );
   function directEntries(direct: FieldGpuDirectRead): DispatchEntry[] {
     emptyInputs ??= device.createBuffer({ size: 16, usage: ['storage'] });
     return [
@@ -950,7 +945,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     if (
       !prepared.scalar ||
       identity.output.kind !== 'scalar' ||
-      identity.output.output !== input.selection.output ||
+      outputName(identity.output) !== outputName(input.selection) ||
       ('projection' in identity.output ? identity.output.projection.kind : undefined) !==
         ('projection' in input.selection ? input.selection.projection : undefined) ||
       ('projection' in identity.output &&
@@ -1550,8 +1545,16 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
   }
 
   return {
+    readyDirect: (code) => !disposed && directPipelines.ready(directSource(code)),
+    async compileDirect(code) {
+      alive();
+      await directPipelines.get(directSource(code));
+    },
     get stats() {
-      return Object.freeze({ ...stats });
+      return Object.freeze({
+        ...stats,
+        livePipelines: pipelines.size + directPipelines.size + contributionPipelines.size,
+      });
     },
     captureSamples(input, points, direct) {
       return captureSamples(input, points, direct);

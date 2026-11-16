@@ -6,8 +6,10 @@ import type { VectorVelocityDefinition } from '../../fields/vector-field';
 import {
   defaultOrbitalModelTimeRate,
   identityOrbitalOrientation,
+  orientationFromAngles,
   xyOrbitalSlice,
   type EmitterProducer,
+  type OrbitalProducer,
 } from '../../model/complex-field';
 import type { FieldEditOperation } from '../../model/field-edits';
 
@@ -51,7 +53,7 @@ test('Flow producer edits emit typed intents; incomplete numbers emit nothing', 
   mount(
     h(FlowFieldEditor, {
       selected: { target: 'flow', producer },
-      onEdit: (intent) => intents.push(intent),
+      onEdit: (intent) => intents.push(...[intent].flat()),
     }),
   );
   type(input('Strength'), '');
@@ -76,7 +78,7 @@ test('idle family values round to two decimals; focus restores exact values with
         target: 'flow',
         producer: { kind: 'velocity', kernel: 'uniform', strength, scale: 1.2345678901234567, seed: 4 },
       },
-      onEdit: (intent) => intents.push(intent),
+      onEdit: (intent) => intents.push(...[intent].flat()),
     }),
   );
   const strengthInput = input('Strength');
@@ -106,7 +108,7 @@ test('bounded Flow strength and scale sliders preserve precision; seed displays 
   mount(
     h(FlowFieldEditor, {
       selected: { target: 'flow', producer },
-      onEdit: (intent) => intents.push(intent),
+      onEdit: (intent) => intents.push(...[intent].flat()),
     }),
   );
   const strength = input('Strength');
@@ -135,6 +137,7 @@ test('complex wave controls preserve full precision and orbital Normalize uses c
   mount(
     h(ComplexFieldEditor, {
       selected: {
+        frameRotation: 0,
         target: 'wave',
         producer: {
           kind: 'complex-wave',
@@ -144,7 +147,7 @@ test('complex wave controls preserve full precision and orbital Normalize uses c
           angularFrequency: 0.5,
         },
       },
-      onEdit: (intent) => intents.push(intent),
+      onEdit: (intent) => intents.push(...[intent].flat()),
     }),
   );
   type(input('Wavenumber'), '2.123456789012345');
@@ -157,6 +160,7 @@ test('complex wave controls preserve full precision and orbital Normalize uses c
   render(
     h(ComplexFieldEditor, {
       selected: {
+        frameRotation: 0,
         target: 'orbital',
         producer: {
           kind: 'orbital',
@@ -166,7 +170,7 @@ test('complex wave controls preserve full precision and orbital Normalize uses c
           modelTimeRate: defaultOrbitalModelTimeRate,
         },
       },
-      onEdit: (intent) => intents.push(intent),
+      onEdit: (intent) => intents.push(...[intent].flat()),
     }),
     host!,
   );
@@ -200,7 +204,7 @@ test('orbital term removal cannot transfer an active numeric draft to a survivin
   };
   const show = (terms: typeof producer.terms) =>
     h(ComplexFieldEditor, {
-      selected: { target: 'orbital', producer: { ...producer, terms } },
+      selected: { target: 'orbital', producer: { ...producer, terms }, frameRotation: 0 },
       onEdit: () => {},
     });
   mount(show(producer.terms));
@@ -211,6 +215,90 @@ test('orbital term removal cannot transfer an active numeric draft to a survivin
   await expect.poll(() => input('Term 1 n').value).toBe('');
   render(show(producer.terms.slice(1)), host!);
   await expect.poll(() => input('Term 1 n').value).toBe('2');
+});
+
+test('orbital Tilt and Turn write one proper rotation, the plane picks set it, and the 24 aligned picks are gone', async () => {
+  const intents: FieldEditOperation[] = [];
+  const producer = {
+    kind: 'orbital' as const,
+    terms: [{ n: 2, l: 1, m: 0, coefficient: [1, 0] as const }],
+    slice: xyOrbitalSlice,
+    orientation: identityOrbitalOrientation,
+    modelTimeRate: defaultOrbitalModelTimeRate,
+  };
+  const show = (next: typeof producer) =>
+    render(
+      h(ComplexFieldEditor, {
+        selected: { target: 'orbital', producer: next, frameRotation: 0 },
+        onEdit: (i) => intents.push(...[i].flat()),
+      }),
+      host!,
+    );
+  mount(null);
+  show(producer);
+  expect(host!.querySelector('select[aria-label*="orientation" i], label select')).toBeNull();
+  const picks = () =>
+    Array.from(host!.querySelectorAll<HTMLButtonElement>('[aria-label="Slice plane"] button'));
+  expect(picks().map((pick) => [pick.textContent, pick.getAttribute('aria-pressed')])).toEqual([
+    ['XY', 'true'],
+    ['XZ', 'false'],
+    ['YZ', 'false'],
+  ]);
+  type(input('Tilt'), '90');
+  const turned = intents.at(-1) as Extract<FieldEditOperation, { kind: 'replace-complex-producer' }>;
+  const axes = (turned.producer as typeof producer).orientation;
+  expect(axes[2][1]).toBeCloseTo(1, 12);
+  expect(axes[1][2]).toBeCloseTo(-1, 12);
+  show({ ...producer, orientation: axes });
+  expect(picks().map((pick) => pick.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+  expect(input('Tilt').value).toBe('90');
+  type(input('Turn'), '90');
+  show({
+    ...producer,
+    orientation: ((intents.at(-1) as typeof turned).producer as typeof producer).orientation,
+  });
+  expect(picks().map((pick) => pick.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true']);
+  picks()[0].click();
+  expect((intents.at(-1) as typeof turned).producer).toMatchObject({
+    orientation: [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+  });
+});
+
+test('editing Tilt on an orbital with an in-plane spin moves the spin into the canvas rotation in one edit', async () => {
+  const batches: (FieldEditOperation | readonly FieldEditOperation[])[] = [];
+  const spun = orientationFromAngles({ tilt: 0.5, turn: 0.2, spin: 0.7 });
+  mount(
+    h(ComplexFieldEditor, {
+      selected: {
+        target: 'orbital',
+        frameRotation: 0.25,
+        producer: {
+          kind: 'orbital',
+          terms: [{ n: 2, l: 1, m: 0, coefficient: [1, 0] }],
+          slice: { originBohr: [2, 0, 1], bohrPerLocalUnit: 5 },
+          orientation: spun,
+          modelTimeRate: defaultOrbitalModelTimeRate,
+        },
+      },
+      onEdit: (batch) => batches.push(batch),
+    }),
+  );
+  type(input('Tilt'), '60');
+  const batch = batches.at(-1) as readonly FieldEditOperation[];
+  expect(batch).toHaveLength(2);
+  expect(batch[0]).toMatchObject({ kind: 'replace-complex-producer', target: 'orbital' });
+  expect(batch[1]).toMatchObject({ kind: 'patch-spatial-transform', target: 'orbital' });
+  const patch = batch[1] as Extract<FieldEditOperation, { kind: 'patch-spatial-transform' }>;
+  expect(patch.patch.frame?.rotation).toBeCloseTo(0.25 + 0.7, 12);
+  const producer = (batch[0] as Extract<FieldEditOperation, { kind: 'replace-complex-producer' }>)
+    .producer as OrbitalProducer;
+  expect(producer.slice.originBohr[0]).toBeCloseTo(2 * Math.cos(0.7), 12);
+  expect(producer.slice.originBohr[1]).toBeCloseTo(2 * Math.sin(0.7), 12);
+  expect(producer.orientation[2][2]).toBeCloseTo(0.5, 12);
 });
 
 test('emitter controls edit the waveform and its settings, refusing a value that breaks the emitter', async () => {
@@ -227,8 +315,8 @@ test('emitter controls edit the waveform and its settings, refusing a value that
   const show = (next: EmitterProducer) =>
     render(
       h(ComplexFieldEditor, {
-        selected: { target: 'emitter', producer: next },
-        onEdit: (i) => intents.push(i),
+        selected: { target: 'emitter', producer: next, frameRotation: 0 },
+        onEdit: (i) => intents.push(...[i].flat()),
       }),
       host!,
     );

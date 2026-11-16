@@ -6,7 +6,7 @@ import {
 } from '../composition';
 import type { EmitterProducer } from './complex-field';
 import { emitterTiming, openSpaceSpeed } from './emitter';
-import type { AmplitudeUnit, FieldSelection, ScalarUnit } from './field-output';
+import { outputName, type AmplitudeUnit, type FieldSelection, type ScalarUnit } from './field-output';
 
 /**
  * Open-space wave speed c0 in world units per scene second, a constant of the wave model so the exact view
@@ -21,10 +21,15 @@ export const gridSolvers = [
   'heat',
   'barkley',
   'gray-scott',
+  'smoothlife',
   'fluid',
   'shallow-water',
   'quantum',
   'gas',
+  'gas-dynamics',
+  'poisson',
+  'lbm',
+  'elastic',
   'ising',
   'xy',
 ] as const;
@@ -63,6 +68,10 @@ export type GridRole = Readonly<{
    */
   kind?: 'emitters';
 }>;
+/**
+ * One published output. A row declares extra scalar or vector outputs as `{ kind: 'scalar' | 'vector', output: 'named',
+ * name }` with their own label and units; each `outputName` is unique within the row.
+ */
 export type GridOutput = Readonly<{
   selection: FieldSelection;
   label: string;
@@ -79,6 +88,18 @@ export type GridSolverRow = Readonly<{
    * `level` mapping, applied after reconstruction so cubic overshoot never smears a wall.
    */
   mask?: string;
+  /**
+   * A row that names one of its own published scalar planes as its mask source (fx-52ike): where that plane is below
+   * `threshold`, a fixed internal value and no authored setting, the point is dry and reads as no value, with the
+   * margin applied after reconstruction. `output` is the plane's `outputName`.
+   */
+  wet?: Readonly<{ output: string; threshold: number }>;
+  /**
+   * Wave and quantum pictures reconstruct with a prefiltered cubic B-spline (fx-84vzq): the publish pass writes each
+   * published plane's coefficients into a second block after the nodes (`gridOutputPlane`), which `fp_grid` evaluates
+   * unless the view's Look asks for Catmull-Rom of the nodes. Other rows read the nodes by Catmull-Rom.
+   */
+  spline?: true;
   outputs: readonly GridOutput[];
   /** The first is a new grid's. */
   edges: readonly GridEdges[];
@@ -165,6 +186,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'emitters', label: 'Emitters', mapping: [], kind: 'emitters' },
     ],
     mask: 'walls',
+    spline: true,
     outputs: [
       { selection: { kind: 'scalar', output: 'value' }, label: 'Wave', units: 'dimensionless' },
       // 2·mean(u²), |A|² under the shared calibration, as an incoherent density is.
@@ -271,6 +293,35 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [{ selection: { kind: 'scalar', output: 'value' }, label: 'V', units: 'dimensionless' }],
     edges: ['reflect', 'wrap'],
   },
+  smoothlife: {
+    label: 'SmoothLife',
+    // The model step dt of f' = f + dt (2s − 1) (fx-03jul); the slice is dt / Rate (runtime/grid-solvers/smoothlife.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.01, max: 0.2, initial: 0.15 },
+    // The accepted rule of Rafler 2011 (.scratch/explorer/webgpu-kernels/smoothlife/): a disc of R/3 and an annulus of R
+    // cells fill the transition between a birth and a death interval. The radius is in cells, as the rule is a lattice
+    // one, so Refine does not keep the picture's scale. An interval must increase (low < high), or nothing is born.
+    params: [
+      // Model time units per scene second: 5 at the default step is about 33 steps a second.
+      { key: 'rate', label: 'Rate', min: 0.5, max: 30, initial: 5 },
+      { key: 'radius', label: 'Radius (cells)', min: 4, max: 8, initial: 6 },
+      { key: 'birthLow', label: 'Birth from', min: 0, max: 1, initial: 0.278 },
+      { key: 'birthHigh', label: 'Birth to', min: 0, max: 1, initial: 0.365 },
+      { key: 'deathLow', label: 'Death from', min: 0, max: 1, initial: 0.267 },
+      { key: 'deathHigh', label: 'Death to', min: 0, max: 1, initial: 0.445 },
+      // A poke seeds a noise disc of this radius in world units.
+      { key: 'dropWidth', label: 'Seed radius', min: 0.005, max: 0.2, initial: 0.03 },
+    ],
+    // Seeds, read at Restart: occupancy starts as the clamped input times uniform noise, so a blob grows spots.
+    roles: [
+      {
+        key: 'seed',
+        label: 'Seeds',
+        mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
+      },
+    ],
+    outputs: [{ selection: { kind: 'scalar', output: 'value' }, label: 'Occupancy', units: 'dimensionless' }],
+    edges: ['wrap'],
+  },
   fluid: {
     label: 'Fluid',
     // Cells the fastest authored speed moves per step (fx-03jul), not a fraction of a limit: Stable Fluids has none.
@@ -284,7 +335,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // A stir or dye poke is a Gaussian of this σ in world units.
       { key: 'dropWidth', label: 'Stir width', min: 0.005, max: 0.2, initial: 0.03 },
       // Signed upward acceleration per unit of dye in world units per second² (fx-rt9v7, Boussinesq without an ambient
-      // term). The slice reads the range's end, since the speed it reaches, about 1.2·sqrt(β·L), is not authored.
+      // term). The slice reads the current value: the speed it reaches is about 1.2·sqrt(|β|·H) (fx-fo1kk).
       { key: 'buoyancy', label: 'Buoyancy', min: -4, max: 4, initial: 0 },
       // Dye decays at this rate per scene second, so a source that holds dye does not fill the box for good.
       { key: 'dyeFade', label: 'Dye fade', min: 0, max: 2, initial: 0 },
@@ -341,13 +392,22 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         ],
       },
     ],
-    // The surface (ground plus depth) in the ground's datum; dry land publishes its ground.
-    outputs: [{ selection: { kind: 'scalar', output: 'value' }, label: 'Surface', units: 'dimensionless' }],
+    // The surface (ground plus depth) in the ground's datum, and the depth itself: below the wet threshold a point is dry,
+    // no value, so the shore antialiases and moves with the swash.
+    outputs: [
+      { selection: { kind: 'scalar', output: 'value' }, label: 'Surface', units: 'dimensionless' },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'depth' },
+        label: 'Depth',
+        units: 'dimensionless',
+      },
+    ],
+    wet: { output: 'depth', threshold: 1e-3 },
     edges: ['reflect', 'wrap'],
   },
   quantum: {
     label: 'Quantum',
-    // Visscher's limit |dt·E| ≤ 2 for the potential clamp and the grid's kinetic peak (runtime/grid-solvers/quantum.ts).
+    // The complex leapfrog's limit |dt·E| < 1 for the potential clamp and the grid's kinetic peak (runtime/grid-solvers/quantum.ts).
     timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 0.99, initial: 0.9 },
     params: [
       // The packet at Restart (and every launch): its centre as a fraction of the extent, the σ of its density in world
@@ -359,6 +419,10 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'momentumY', label: 'Momentum y', min: -1e3, max: 1e3, initial: 0 },
       // Open edges' absorbing band beyond the extent, in the longest de Broglie wavelength on the grid (fx-nfb76).
       { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
+      // The detector screen (fx-htpl1): its column as a fraction of the extent, and whether each hit launches the next
+      // packet (0 or 1; from 0.5 up).
+      { key: 'screenX', label: 'Screen x', min: 0, max: 1, initial: 0.9 },
+      { key: 'fireRepeatedly', label: 'Fire repeatedly', min: 0, max: 1, initial: 0 },
     ],
     // Walls pin ψ = 0 (opaque slits and boxes cost no slice). The potential V = clamp(scale · input, min, max) in rad per
     // scene second is the finite barrier or well; both ends of the clamp bound the slice, and an unbound role is V = 0.
@@ -379,8 +443,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
     ],
     mask: 'walls',
+    spline: true,
     outputs: [
       { selection: { kind: 'complex', output: 'amplitude' }, label: 'Wave function', units: 'dimensionless' },
+      // The detector screen's dots: one Gaussian of σ one cell per packet that arrived, kept until Restart.
+      { selection: { kind: 'scalar', output: 'named', name: 'hits' }, label: 'Hits', units: 'dimensionless' },
     ],
     edges: ['open', 'reflect', 'wrap'],
     // The packet's de Broglie wavelength 2π/k, floored by its width's own spread (1/σ) so a packet at rest has a band.
@@ -430,6 +497,239 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
     ],
     edges: ['reflect'],
+  },
+  'gas-dynamics': {
+    label: 'Gas dynamics',
+    // The step as a fraction of the signal speed bound S (runtime/grid-solvers/gas-dynamics.ts): unsplit 2D MUSCL-Hancock
+    // is stable to a Courant number near 1 summed over the axes, and S already carries the margin param.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 1, initial: 0.5 },
+    // An ideal gas, gamma 1.4, in world units and scene seconds. The ambient state fills the grid except where the
+    // initial roles say otherwise. The inflow state enters at the left edge of open edges when its speed is above 0
+    // (else open edges copy the edge cell).
+    params: [
+      { key: 'density', label: 'Density', min: 1e-3, max: 1e3, initial: 1 },
+      { key: 'pressure', label: 'Pressure', min: 1e-3, max: 1e4, initial: 1 },
+      { key: 'inflowSpeed', label: 'Inflow speed', min: 0, max: 100, initial: 0 },
+      { key: 'inflowDensity', label: 'Inflow density', min: 1e-3, max: 1e3, initial: 1 },
+      { key: 'inflowPressure', label: 'Inflow pressure', min: 1e-3, max: 1e4, initial: 1 },
+      // The slice assumes no signal outruns this multiple of the fastest the authored states allow; a flow that does
+      // runs away and halts the grid.
+      { key: 'margin', label: 'Speed margin', min: 1, max: 8, initial: 2 },
+    ],
+    // Walls reflect where the input exceeds the level. An initial region holds its value where the input exceeds its
+    // level (the ambient state elsewhere); the slice's speed bound reads these values.
+    roles: [
+      {
+        key: 'walls',
+        label: 'Walls',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0.5 }],
+      },
+      {
+        key: 'density',
+        label: 'Initial density',
+        mapping: [
+          { key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 },
+          { key: 'value', label: 'Density', min: 1e-3, max: 1e3, initial: 1 },
+        ],
+      },
+      {
+        key: 'pressure',
+        label: 'Initial pressure',
+        mapping: [
+          { key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 },
+          { key: 'value', label: 'Pressure', min: 1e-3, max: 1e4, initial: 1 },
+        ],
+      },
+    ],
+    mask: 'walls',
+    // Pressure, the Mach number |u|/c and the schlieren exp(-8·|∇ρ|h/ρ), 1 in uniform gas and dark at a density jump
+    // (fields/grid-gas-dynamics.wgsl). The planes are in this order.
+    outputs: [
+      { selection: { kind: 'scalar', output: 'value' }, label: 'Density', units: 'dimensionless' },
+      {
+        selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
+      },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'pressure' },
+        label: 'Pressure',
+        units: 'dimensionless',
+      },
+      { selection: { kind: 'scalar', output: 'named', name: 'mach' }, label: 'Mach', units: 'dimensionless' },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'schlieren' },
+        label: 'Schlieren',
+        units: 'dimensionless',
+      },
+    ],
+    // Open edges copy the edge cell, with the authored inflow at the left.
+    edges: ['reflect', 'open', 'wrap'],
+  },
+  poisson: {
+    label: 'Poisson',
+    // A steady solve has no time step: a slice is 1/60 scene second (runtime/grid-solvers/poisson.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Preconditioned conjugate-gradient steps in each slice, warm-started from the last (fx-yhjro). One step per slice
+      // stalls (restarted CG at 512² never reaches 1e-4); 4 reaches it from cold in 6-13 slices and after a 5-cell drag in
+      // 1-5 (.scratch/ui-v2/phase-1/wave-r44/fx-tcgex/pcg-slices-f32-n512.txt).
+      { key: 'iterations', label: 'Iterations per slice', min: 2, max: 16, initial: 4 },
+    ],
+    // -div(k grad phi) = rho. Conductivity k = clamp(1 + gain · max(input, 0), min, max) between nodes by harmonic mean;
+    // charge rho = scale · max(input, 0). A conductor holds phi at `held` and a ground at 0 where its input exceeds the
+    // level: a shape's input is its depth, so the potential is a constant of the role, not the input, and two potentials
+    // need two roles.
+    roles: [
+      {
+        key: 'conductivity',
+        label: 'Conductivity',
+        mapping: [
+          { key: 'gain', label: 'Gain', min: -1e3, max: 1e3, initial: 1 },
+          { key: 'min', label: 'Smallest', min: 0, max: 1, initial: 0 },
+          { key: 'max', label: 'Largest', min: 1, max: 100, initial: 4 },
+        ],
+      },
+      {
+        key: 'charge',
+        label: 'Charge',
+        mapping: [{ key: 'scale', label: 'Scale', min: -1e3, max: 1e3, initial: 1 }],
+      },
+      {
+        key: 'conductor',
+        label: 'Conductor',
+        mapping: [
+          { key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0.5 },
+          { key: 'held', label: 'Potential', min: -1e3, max: 1e3, initial: 1 },
+        ],
+      },
+      {
+        key: 'ground',
+        label: 'Ground',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0.5 }],
+      },
+    ],
+    // phi in the units of the conductor potentials and charge; Field −∇phi and Flux k·Field (current in a plate, water
+    // flow in soil) per world unit (fx-dcp2y). The native output stays first.
+    outputs: [
+      { selection: { kind: 'scalar', output: 'value' }, label: 'Potential', units: 'dimensionless' },
+      {
+        selection: { kind: 'vector', output: 'named', name: 'field' },
+        label: 'Field',
+        units: 'dimensionless',
+      },
+      { selection: { kind: 'vector', output: 'named', name: 'flux' }, label: 'Flux', units: 'dimensionless' },
+    ],
+    edges: ['reflect', 'wrap'],
+  },
+  lbm: {
+    label: 'Lattice Boltzmann',
+    // A slice is one lattice step and the basis is the Steps param: the time step does not apply (runtime/grid-solvers/lbm.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    // D2Q9 in lattice units mapped to the world by the step rate and the size: a lattice step is 1/steps scene seconds and
+    // a node 1/size world units. Speeds are world units per scene second and the viscosity world units² per second, so
+    // Re = speed · length / viscosity for any length in world units.
+    params: [
+      { key: 'steps', label: 'Steps per second', min: 60, max: 20000, initial: 2000 },
+      // Entering at the left edge; the lattice speed it makes, inflow · size / steps, is capped at 0.1 (low Mach).
+      { key: 'inflow', label: 'Inflow speed', min: 0, max: 4, initial: 0.2 },
+      // Kinematic viscosity before the eddy viscosity, floored at lattice 1e-4 (relaxation time 0.5003).
+      { key: 'viscosity', label: 'Viscosity', min: 1e-6, max: 0.1, initial: 2e-4 },
+      // The Smagorinsky constant of the eddy viscosity that keeps a low viscosity stable; 0 is plain BGK.
+      { key: 'smagorinsky', label: 'Smagorinsky constant', min: 0, max: 0.3, initial: 0.1 },
+    ],
+    // Obstacles are solid where the input exceeds the level (the walls' rule), with halfway bounce-back at their per-node
+    // staircase and the mask applied per pixel in display.
+    roles: [
+      {
+        key: 'obstacles',
+        label: 'Obstacles',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0.5 }],
+      },
+    ],
+    mask: 'obstacles',
+    outputs: [
+      {
+        selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
+      },
+      // Positive counterclockwise as drawn, like the Flow's curl reading.
+      { selection: { kind: 'scalar', output: 'value' }, label: 'Vorticity', units: '1/scene-second' },
+      { selection: { kind: 'scalar', output: 'density' }, label: 'Density', units: 'dimensionless' },
+    ],
+    // Open: inflow at the left, zero-gradient outflow at the right, slip walls above and below.
+    edges: ['open'],
+  },
+  elastic: {
+    label: 'Elastic waves',
+    // The staggered velocity-stress step's limit is dt = h / (√2 · vp), in fractions of it at the authored maximum P speed
+    // (runtime/grid-solvers/elastic.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 0.99, initial: 0.9 },
+    // Speeds in world units per scene second, the density in any mass unit (only ratios matter). The ambient medium fills
+    // the grid except where a role's region says otherwise; an S speed of 0 is a liquid. The source is an isotropic stress
+    // (explosion, 0) or a shear stress (fault slip, 1; from 0.5 up) in a Gaussian of the drop width, set at Restart at the
+    // fractions of the extent (y down) and by every poke. Its strength is in ambient P moduli, 0 for none at Restart.
+    params: [
+      { key: 'pSpeed', label: 'P speed', min: 1e-3, max: 10, initial: 0.6 },
+      // sqrt(3) apart is Poisson's ratio 0.25 (a surface wave at 0.92 of the S speed). Above 0.7071 of the P speed it is
+      // held there (a Lamé λ of 0).
+      { key: 'sSpeed', label: 'S speed', min: 0, max: 10, initial: 0.3464 },
+      { key: 'density', label: 'Density', min: 1e-3, max: 1e3, initial: 1 },
+      { key: 'dropWidth', label: 'Source width', min: 0.002, max: 0.2, initial: 0.02 },
+      // Open edges' absorbing band beyond the extent, in the longest wavelength on the grid (8 source widths).
+      { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
+      { key: 'sourceKind', label: 'Source kind', min: 0, max: 1, initial: 0 },
+      { key: 'sourceX', label: 'Source x', min: 0, max: 1, initial: 0.5 },
+      { key: 'sourceY', label: 'Source y', min: 0, max: 1, initial: 0.5 },
+      { key: 'sourceStrength', label: 'Source strength', min: -1e3, max: 1e3, initial: 1 },
+    ],
+    // A region holds its role's value where the input exceeds the level (the ambient parameter elsewhere); the slice's
+    // speed bound reads the P speed values.
+    roles: [
+      {
+        key: 'pSpeed',
+        label: 'P speed',
+        mapping: [
+          { key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 },
+          { key: 'value', label: 'P speed', min: 1e-3, max: 10, initial: 0.6 },
+        ],
+      },
+      {
+        key: 'sSpeed',
+        label: 'S speed',
+        mapping: [
+          { key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 },
+          { key: 'value', label: 'S speed', min: 0, max: 10, initial: 0.3464 },
+        ],
+      },
+      {
+        key: 'density',
+        label: 'Density',
+        mapping: [
+          { key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 },
+          { key: 'value', label: 'Density', min: 1e-3, max: 1e3, initial: 1 },
+        ],
+      },
+    ],
+    // The divergence of the velocity (P waves) first, then the curl (S waves, positive counterclockwise as drawn) and the
+    // velocity (fields/grid-elastic.wgsl).
+    outputs: [
+      { selection: { kind: 'scalar', output: 'value' }, label: 'Divergence (P)', units: '1/scene-second' },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'curl' },
+        label: 'Curl (S)',
+        units: '1/scene-second',
+      },
+      {
+        selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
+      },
+    ],
+    // Open: the top edge is a free surface (stress imaging), the others absorb in a graded band.
+    edges: ['open'],
+    longestWavelength: (definition) => waveDropWavelength * definition.params.dropWidth,
   },
   ising: spinRow('Ising', 'Spin', 2.269, 'ising'),
   xy: spinRow('XY', 'Spin angle', 0.5, 'xy'),
@@ -706,30 +1006,40 @@ export function gridBandCells(definition: GridDefinition, emitterWavelength = 0)
 
 /**
  * Where each published output sits in a grid's block of `gridOutputs`: the row's outputs in order, each `nodes`
- * words per component (a complex output interleaves its two). The solver's output kernel writes this layout.
+ * words per component (a complex output interleaves its two). The solver's output kernel writes this layout. A row
+ * with `spline` repeats the block after it as B-spline coefficients: `coefficientWord` is the output's plane there.
  */
 export function gridOutputPlane(
   definition: GridDefinition,
   nodes: number,
   output: string,
-): Readonly<{ word: number; components: 1 | 2 }> {
+): Readonly<{ word: number; components: 1 | 2; coefficientWord?: number }> {
+  const row = gridSolverRows[definition.solver];
   let word = 0;
-  for (const item of gridSolverRows[definition.solver].outputs) {
+  if (output === 'named') {
+    throw Error('A named output is found by its name (outputName)');
+  }
+  for (const item of row.outputs) {
     const components = item.selection.kind === 'scalar' ? 1 : 2;
-    if (item.selection.output === output) {
-      return { word, components };
+    if (outputName(item.selection) === output) {
+      return row.spline
+        ? { word, components, coefficientWord: nodeWords(definition, nodes) + word }
+        : { word, components };
     }
     word += components * nodes;
   }
-  throw Error(`${gridSolverRows[definition.solver].label} grids publish no ${output} output`);
+  throw Error(`${row.label} grids publish no ${output} output`);
 }
 
-/** Words of a grid's block in `gridOutputs` for `nodes` published nodes: every output of its row. */
-export function gridOutputBlockWords(definition: GridDefinition, nodes: number): number {
-  return gridSolverRows[definition.solver].outputs.reduce(
+const nodeWords = (definition: GridDefinition, nodes: number) =>
+  gridSolverRows[definition.solver].outputs.reduce(
     (words, item) => words + (item.selection.kind === 'scalar' ? 1 : 2) * nodes,
     0,
   );
+
+/** Words of a grid's block in `gridOutputs` for `nodes` published nodes: every output of its row, and its coefficients. */
+export function gridOutputBlockWords(definition: GridDefinition, nodes: number): number {
+  return nodeWords(definition, nodes) * (gridSolverRows[definition.solver].spline ? 2 : 1);
 }
 
 /**

@@ -145,11 +145,12 @@ export function directFold(leaf: MirrorLeaf, a: string, b: string): string {
 /**
  * Declares `acc`, the leaf folded over its twins. A twin with no value at its pulled-back point (outside Paint,
  * custom or grid extents) is left out, so the partial has a value wherever any twin does. Distances take sign +1
- * under every setting until fx-4ylgm rules on the sign of world-unit outputs.
+ * (fx-2wk9l), and so does every leaf when `unsigned` (a grid's medium inputs).
  */
 export function twinLines(
   leaf: MirrorLeaf,
   table: number,
+  unsigned: boolean | undefined,
   acc: string,
   fold: (a: string, b: string) => string,
   leafLines: (at: string, value: string, position: string) => string[],
@@ -159,8 +160,10 @@ export function twinLines(
     x = `x${acc}`;
   const twin =
     leaf.kind === 'vector'
-      ? `fp_turn(${l},${table}u,${k})`
-      : leaf.kind === 'shape'
+      ? unsigned
+        ? `fp_scale(fp_turn(${l},${table}u,${k}),fp_image_sign(${table}u,${k}))`
+        : `fp_turn(${l},${table}u,${k})`
+      : leaf.kind === 'shape' || unsigned
         ? l
         : `fp_scale(${l},fp_image_sign(${table}u,${k}))`;
   return [

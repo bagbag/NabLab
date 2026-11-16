@@ -161,6 +161,75 @@ export function combineAmplitudeGroupOperations(
   return operations;
 }
 
+/**
+ * Copies of the objects `ids` (a selection), each inserted right after its original with every setting, fresh ids
+ * for it and its descendants, and a top-level frame shifted by `offset` in its parent's frame (a grid stays put:
+ * its frame is fixed). An object whose ancestor is also in `ids` is copied with that ancestor. Returns the
+ * operations and the copies' ids in document order.
+ */
+export function duplicateObjectsOperations(
+  document: FieldDocument,
+  ids: readonly string[],
+  allocateId: (kind: 'source' | 'group') => string,
+  offset: Readonly<{ x: number; y: number }>,
+): Readonly<{ operations: readonly FieldEditOperation[]; copies: readonly string[] }> {
+  const { nodes, parents } = indexTree(document.root),
+    wanted = new Set(ids);
+  for (const id of wanted) {
+    if (!nodes.has(id)) {
+      throw Error(`Unknown field object '${id}'`);
+    }
+  }
+  const topmost = subtreeNodes(document.root).filter((node) => {
+    for (let up = parents.get(node.id); up !== undefined; up = parents.get(up)) {
+      if (wanted.has(up)) {
+        return false;
+      }
+    }
+    return wanted.has(node.id);
+  });
+  const copyOf = (node: FieldObjectDefinition): FieldObjectDefinition => {
+    const id = allocateId(node.kind === 'group' ? 'group' : 'source');
+    if (node.kind !== 'group') {
+      return { ...structuredClone(node), id };
+    }
+    const children = node.children.map(copyOf),
+      renamed = new Map(node.children.map((child, index) => [child.id, children[index].id])),
+      outputs = node.aggregate?.childOutputs,
+      aggregate =
+        node.aggregate && outputs
+          ? {
+              ...structuredClone(node.aggregate),
+              childOutputs: Object.fromEntries(
+                Object.entries(outputs).map(([child, output]) => [renamed.get(child) ?? child, output]),
+              ),
+            }
+          : node.aggregate;
+    return { ...structuredClone(node), id, children, aggregate };
+  };
+  // Later siblings first, so an earlier original's index is still valid when its copy goes in.
+  const operations: FieldEditOperation[] = [],
+    copies = new Map<string, string>();
+  for (const original of topmost.toReversed()) {
+    const parent = nodes.get(parents.get(original.id)!) as FieldGroupDefinition,
+      copy = copyOf(original),
+      moved =
+        original.kind === 'grid'
+          ? copy.frame
+          : { ...copy.frame, x: copy.frame.x + offset.x, y: copy.frame.y + offset.y },
+      output = parent.aggregate?.childOutputs?.[original.id];
+    copies.set(original.id, copy.id);
+    operations.push({
+      kind: 'insert-object',
+      parent: parent.id,
+      index: parent.children.indexOf(original) + 1,
+      object: { ...copy, frame: moved },
+      ...(output === undefined ? {} : { childOutput: structuredClone(output) }),
+    });
+  }
+  return { operations, copies: topmost.map(({ id }) => copies.get(id)!) };
+}
+
 function copyAggregate(aggregate: FieldAggregate): FieldAggregate {
   return structuredClone(aggregate) as FieldAggregate;
 }
@@ -200,6 +269,91 @@ export function combineAmplitudeGroupRefusal(
       ? 'Not available: the group above reads this group’s phase or signed amplitude, which a density sum does not have'
       : 'Not available: the group above cannot read an amplitude sum';
   }
+}
+
+export type AddPlacement = Readonly<{ parent: string; childOutput?: FieldSelection }>;
+/** The one read that lets a complex object join a scalar group: its density. */
+const densityRead: FieldSelection = { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } };
+
+/**
+ * The one placement rule for an Add: the group of `designated`'s subtree that takes `object`, with the read it needs.
+ * Selected groups come before the rest of the subtree in tree order; in each pool a group that takes the object
+ * natively comes before one that takes it through its density (an orbital into an `a0^-3` sum). "Takes" is the
+ * document's own unit function, so a group that fits here is one the edit admits.
+ */
+export function addPlacement(
+  designated: FieldGroupDefinition,
+  selection: readonly string[],
+  object: FieldObjectDefinition,
+): AddPlacement | undefined {
+  const groups = new Map<string, FieldGroupDefinition>();
+  const visit = (node: FieldObjectDefinition): void => {
+    if (node.kind === 'group') {
+      groups.set(node.id, node);
+      node.children.forEach(visit);
+    }
+  };
+  visit(designated);
+  const alone = new Map<string, FieldNode>([[object.id, object]]);
+  const takes = (group: FieldGroupDefinition, read: FieldSelection): boolean => {
+    const aggregate = group.aggregate;
+    if (aggregate === null || read.kind !== (aggregate.kind === 'scalar' ? 'scalar' : 'complex')) {
+      return false;
+    }
+    try {
+      return fieldOutputUnits(alone, { ...read, object: object.id }) === aggregate.units;
+    } catch {
+      return false;
+    }
+  };
+  const reads = [nativeSelection(object), ...(object.kind === 'complex-field' ? [densityRead] : [])];
+  const selected = selection.flatMap((id) => groups.get(id) ?? []);
+  for (const pool of [selected, [...groups.values()]]) {
+    for (const [index, read] of reads.entries()) {
+      const group = pool.find((candidate) => takes(candidate, read));
+      if (group) {
+        return { parent: group.id, ...(index === 0 ? {} : { childOutput: read }) };
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Where an empty group goes and what it is: the first selected group of `designated`'s subtree, else `designated`,
+ * that sums values, amplitudes or densities, and the same kind in the same units. Shape groups are not parents here.
+ */
+export function addGroupPlacement(
+  designated: FieldGroupDefinition,
+  selection: readonly string[],
+): Readonly<{ parent: string; aggregate: FieldAggregate }> | undefined {
+  const members = new Map<string, FieldGroupDefinition>();
+  const visit = (node: FieldObjectDefinition): void => {
+    if (node.kind === 'group') {
+      members.set(node.id, node);
+      node.children.forEach(visit);
+    }
+  };
+  visit(designated);
+  const like = (group: FieldGroupDefinition | undefined) => {
+    const aggregate = group?.aggregate;
+    if (!group || !aggregate || (aggregate.kind === 'scalar' && aggregate.units === 'world')) {
+      return undefined;
+    }
+    return {
+      parent: group.id,
+      aggregate: (aggregate.kind === 'scalar'
+        ? { kind: 'scalar', method: 'sum', units: aggregate.units, gain: 1, offset: 0 }
+        : { kind: 'coherent-amplitude', units: aggregate.units }) satisfies FieldAggregate,
+    };
+  };
+  for (const id of selection) {
+    const found = like(members.get(id));
+    if (found) {
+      return found;
+    }
+  }
+  return like(designated);
 }
 
 export function fieldEditTargets(operations: readonly FieldEditOperation[]): readonly string[] {
@@ -309,8 +463,6 @@ function copyComplexProducer(producer: ComplexProducer): ComplexProducer {
     slice: {
       ...producer.slice,
       originBohr: [...producer.slice.originBohr] as [number, number, number],
-      right: [...producer.slice.right] as [number, number, number],
-      up: [...producer.slice.up] as [number, number, number],
     },
     orientation: producer.orientation.map((axis) => [...axis] as Vec3) as unknown as Axes3,
   };
@@ -378,8 +530,6 @@ function sameComplexProducer(a: ComplexProducer, b: ComplexProducer): boolean {
     ) &&
     sameNumbers(a.orientation.flat(), b.orientation.flat()) &&
     sameNumbers(a.slice.originBohr, b.slice.originBohr) &&
-    sameNumbers(a.slice.right, b.slice.right) &&
-    sameNumbers(a.slice.up, b.slice.up) &&
     Object.is(a.slice.bohrPerLocalUnit, b.slice.bohrPerLocalUnit)
   );
 }
@@ -531,19 +681,14 @@ function validateInsertedSubtree(inserted: FieldObjectDefinition): void {
 }
 
 function validateLivingBudget(living: FieldGroupDefinition): void {
-  let content = 0,
-    leaves = 0,
-    paintedValues = 0;
+  let paintedValues = 0;
   const visit = (node: FieldNode, depth: number): void => {
-    if (++content > livingLimits.content || depth > livingLimits.depth) {
-      throw Error('Living exceeds its object/depth budget');
+    if (depth > livingLimits.depth) {
+      throw Error('Living exceeds its depth budget');
     }
     if (node.kind === 'group') {
       node.children.forEach((child) => visit(child, depth + 1));
     } else {
-      if (++leaves > livingLimits.fieldObjects) {
-        throw Error(`Living exceeds ${livingLimits.fieldObjects} field objects`);
-      }
       if (node.kind === 'field' && node.producer.kind === 'painted') {
         paintedValues += node.producer.values.length;
         if (paintedValues > livingLimits.paintedValues) {

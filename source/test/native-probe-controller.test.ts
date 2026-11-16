@@ -128,6 +128,12 @@ vi.mock('../runtime/field-session', () => ({
     async editAhead() {
       return this.edit();
     }
+    replaceAhead(document: unknown, workspace: MainWorkspace) {
+      return this.replace(document, workspace);
+    }
+    setWorkspaceAhead(workspace: MainWorkspace) {
+      return this.setWorkspace(workspace);
+    }
     async observe(spec: FieldSessionObserveSpec): Promise<FieldSessionCapturedObservation> {
       wire.observations.push(structuredClone(spec));
       wire.active++;

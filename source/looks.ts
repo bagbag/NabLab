@@ -16,7 +16,12 @@ export const lookKeys = [
   'levelStyle',
   'relief',
   'reliefStrength',
+  'caustics',
+  'causticDepth',
+  'causticIndex',
+  'causticStrength',
   'fadeUnresolved',
+  'gridUpscale',
   'bloom',
   'colorScale',
   'bloomLine',
@@ -67,6 +72,11 @@ export const levelStyles = [
   { id: 'strength', name: 'Strength by size' },
   { id: 'thicker', name: 'Thicker toward the centre' },
 ] as const;
+/** Grid upscale choices (wave and quantum pictures); an absent setting means the first. */
+export const gridUpscales = [
+  { id: 'b-spline', name: 'Smooth (B-spline)' },
+  { id: 'catmull-rom', name: 'Faceted (Catmull-Rom)' },
+] as const;
 export const levelDefaults = { spacing: 'threshold', style: 'contrast' } as const;
 /** Level lines are white on Color heatmap, where the palette color would match the field beneath. */
 export function coloredLevelsApply(shading: FieldView): boolean {
@@ -84,6 +94,15 @@ export const bloomSettings = {
   brightness: { value: 1, min: 0, max: 3 },
   /** How steep relief makes the field look: 0 is flat. */
   relief: { value: 0.25, min: 0, max: 2 },
+} as const;
+/** What an absent caustics setting means, and the range each may take. */
+export const causticSettings = {
+  /** How far under the zero height the floor lies, in world units. */
+  depth: { value: 0.1, min: 0.01, max: 1 },
+  /** Refractive index of the medium under the surface; 1.33 is water. */
+  index: { value: 1.33, min: 1.05, max: 2.5 },
+  /** Brightness of an undisturbed floor; a focus is brighter by the area it gathers. */
+  strength: { value: 0.3, min: 0, max: 2 },
 } as const;
 export const bloomTintDefault = '#ffffff';
 /** The threshold contour line's color when a Look sets none. */
@@ -136,6 +155,10 @@ export function reliefApplies(shading: FieldView, output: FieldRef): boolean {
     (shading === 'heatmap' || shading === 'mix') &&
     !(output.output === 'amplitude' && output.projection.kind === 'phase')
   );
+}
+/** Caustics bend light through a height. A wrapped phase is no height, and other outputs have none. */
+export function causticsApply(output: FieldRef): boolean {
+  return output.kind === 'scalar' && !(output.output === 'amplitude' && output.projection.kind === 'phase');
 }
 /** The scale shows a palette's range, or the cycle of an angle. Solid and Source colors have none. */
 export function colorScaleKind(shading: FieldView, output: FieldRef): 'range' | 'cyclic' | undefined {
@@ -287,6 +310,10 @@ export function particlesApply(output: FieldRef): boolean {
     output.kind === 'vector' ||
     (output.kind === 'scalar' && !(output.output === 'amplitude' && output.projection.kind === 'phase'))
   );
+}
+/** Phase singularities are marked on complex outputs. */
+export function singularitiesApply(output: FieldRef): boolean {
+  return output.kind === 'complex';
 }
 /**
  * What X-ray adds to a scalar view's Look: the analysis grid, point classes and sample values. The renderer adds

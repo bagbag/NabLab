@@ -1,7 +1,8 @@
-// The quantum grid on the real GPU: Visscher's staggered norm is conserved (walls, a potential slab, reflecting edges),
-// the kernel matches a 1D CPU twin of the scheme and the exact tunnelling of a rectangular barrier, a one-cell wall
-// blocks, the open band absorbs, the free packet's phase speed is as accurate as the stencil promises, and random data
-// stays bounded at the largest time step.
+// The quantum grid on the real GPU: the complex leapfrog's norm Re<ψ_n|ψ_n+1> is conserved over 1e5 slices (walls, a
+// potential slab, reflecting edges), the kernel matches a 1D CPU twin of the scheme and the exact tunnelling of a rectangular barrier, a one-cell wall
+// blocks, the open band absorbs, the free packet's phase speed is as accurate as the stencil promises, random data
+// stays bounded at the largest time step, and the detector screen makes one hit per packet that survives edits, clears on
+// Restart and builds the arrival density's stripes.
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
@@ -49,7 +50,8 @@ function output(plate: GridAdapter): GPUBuffer {
   let target = published.get(plate);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      size: plate.nodes[0] * plate.nodes[1] * 8,
+      // The nodes' ψ (2 words) and hits (1), then the same again as B-spline coefficients.
+      size: plate.nodes[0] * plate.nodes[1] * 24,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -64,9 +66,13 @@ function writePlane(plate: GridAdapter, role: number, values: Float32Array) {
   const { medium, mediumStride } = plate.inspect();
   context!.device.gpu.queue.writeBuffer(medium, role * mediumStride, values);
 }
-function writeState(plate: GridAdapter, values: Float32Array) {
-  const { current, previous, third } = plate.inspect();
-  [current, previous, third].forEach((level) => context!.device.gpu.queue.writeBuffer(level, 0, values));
+/** The state ψ_n in the current and third levels and ψ_n−1 in the previous one. */
+function writeState(plate: GridAdapter, values: Float32Array, before: Float32Array) {
+  const { current, previous, third } = plate.inspect(),
+    { queue } = context!.device.gpu;
+  queue.writeBuffer(current, 0, values);
+  queue.writeBuffer(previous, 0, before);
+  queue.writeBuffer(third, 0, values);
 }
 const plane = (plate: GridAdapter, f: (x: number, y: number) => number) => {
   const [nx, ny] = plate.nodes;
@@ -74,13 +80,13 @@ const plane = (plate: GridAdapter, f: (x: number, y: number) => number) => {
 };
 const random = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
 
-/** Visscher's conserved sum over the latest two levels: R_n² + I_{n−1/2}·I_{n+1/2} of the older level and the latest I. */
-async function staggeredNorm(plate: GridAdapter): Promise<number> {
+/** The leapfrog's conserved sum over the latest two levels: Re<ψ_n−1|ψ_n>, the plain norm's rippling stand-in. */
+async function leapfrogNorm(plate: GridAdapter): Promise<number> {
   const { current, previous } = plate.inspect(),
     [now, before] = await Promise.all([read(current), read(previous)]);
   let total = 0;
-  for (let k = 0; k < now.length; k += 2) {
-    total += before[k] * before[k] + before[k + 1] * now[k + 1];
+  for (let k = 0; k < now.length; k++) {
+    total += before[k] * now[k];
   }
   return total;
 }
@@ -89,7 +95,7 @@ async function plainNorm(plate: GridAdapter): Promise<number> {
   return now.reduce((total, value) => total + value * value, 0);
 }
 
-test('the staggered norm is conserved to rounding over thousands of slices with a one-cell wall and a potential slab', async () => {
+test('the leapfrog norm holds within 1e-4 over 1e5 slices in f32 with a one-cell wall and a potential slab', async () => {
   const plate = await adapter({
     size: 64,
     edges: 'reflect',
@@ -106,16 +112,77 @@ test('the staggered norm is conserved to rounding over thousands of slices with 
     1,
     plane(plate, (x) => (x >= 40 && x < 44 ? 30 : x < 10 ? -20 : 0)),
   );
-  // The init sets all three levels alike, which is not yet the staggered pair: the norm is conserved from the first slices on.
   run(plate, 3 * plate.slice);
-  const start = await staggeredNorm(plate);
+  const start = await leapfrogNorm(plate);
   expect(start).toBeGreaterThan(10);
-  for (let step = 0; step < 4; step++) {
-    run(plate, 10);
-    expect(Math.abs((await staggeredNorm(plate)) / start - 1)).toBeLessThan(1e-4);
+  let slices = 0,
+    worst = 0;
+  for (let step = 0; step < 10; step++) {
+    slices += run(plate, 1e4 * plate.slice);
+    worst = Math.max(worst, Math.abs((await leapfrogNorm(plate)) / start - 1));
   }
+  console.info(`leapfrog norm: worst relative drift ${worst.toExponential(2)} over ${slices} slices`);
+  expect(slices).toBeGreaterThanOrEqual(1e5 - 10);
+  expect(worst).toBeLessThan(1e-4);
   expect(plate.halted).toBe(false);
   expect(context!.failure).toBeUndefined();
+}, 300_000);
+
+/** Max |ρ_n − (ρ_n−1 + ρ_n+1)/2| over the grid as a share of the peak ρ, from three consecutive slices. */
+async function ripple(plate: GridAdapter): Promise<number> {
+  const density: Float32Array[] = [];
+  for (let k = 0; k < 3; k++) {
+    let done = 0;
+    while (!done) {
+      done = run(plate, plate.slice);
+    }
+    const now = await read(plate.inspect().current);
+    density.push(
+      Float32Array.from({ length: now.length / 2 }, (_, j) => now[2 * j] ** 2 + now[2 * j + 1] ** 2),
+    );
+  }
+  let worst = 0,
+    peak = 0;
+  for (let j = 0; j < density[1].length; j++) {
+    worst = Math.max(worst, Math.abs(density[1][j] - (density[0][j] + density[2][j]) / 2));
+    peak = Math.max(peak, density[1][j]);
+  }
+  return worst / peak;
+}
+
+test('a packet in a trap, from the init and from a poke, carries no odd-even ghost: consecutive slices differ smoothly', async () => {
+  const plate = await adapter({
+    size: 128,
+    edges: 'reflect',
+    params: {
+      ...defaultGridDefinition('quantum').params,
+      packetX: 0.3,
+      packetWidth: 0.03,
+      momentumX: 0,
+      momentumY: 0,
+    },
+    inputs: potential(-40, 0),
+  });
+  writePlane(
+    plate,
+    1,
+    plane(plate, (x, y) => -40 * Math.exp(-((x - 63.5) ** 2 + (y - 63.5) ** 2) / 32 ** 2)),
+  );
+  run(plate, 0);
+  const results: number[] = [await ripple(plate)];
+  run(plate, 1.5);
+  results.push(await ripple(plate));
+  // A poke into the running state rebuilds the previous level too.
+  plate.poke([{ x: 0.7, y: 0.5, amplitude: 0.5 }], scalarObjectDefaults('plate').frame);
+  run(plate, 0);
+  results.push(await ripple(plate));
+  run(plate, 1.5);
+  results.push(await ripple(plate));
+  console.info(`odd-even ripple of the trap: ${results.map((value) => value.toExponential(2)).join(' ')}`);
+  // Measured in f32 on the GPU (both browsers alike): the second-order start 7e-5 to 5.6e-4, a first-order one with H
+  // 7e-3 to 1e-2; the old free-packet phase turn 4e-2 (f64 twin).
+  results.forEach((value) => expect(value).toBeLessThan(1e-3));
+  expect(plate.halted).toBe(false);
 }, 60_000);
 
 /** The same scheme on a 1D line of `n` nodes with mirrored ends, in f64: the kernel's twin. */
@@ -127,30 +194,38 @@ function twin(
   slices: number,
   r: Float64Array,
   i: Float64Array,
+  pr: Float64Array,
+  pi: Float64Array,
 ) {
   const at = (u: Float64Array, j: number) => u[j < 0 ? -1 - j : j >= n ? 2 * n - 1 - j : j];
   const lap = (u: Float64Array, j: number) =>
     (-at(u, j - 2) + 16 * at(u, j - 1) - 30 * u[j] + 16 * at(u, j + 1) - at(u, j + 2)) / 12;
   for (let s = 0; s < slices; s++) {
-    const kick = i.map((value, j) => value - (-kinetic * lap(r, j) + dt * v[j] * r[j]));
-    i.set(kick);
-    const drift = r.map((value, j) => value + (-kinetic * lap(i, j) + dt * v[j] * i[j]));
-    r.set(drift);
+    const nr = pr.map((value, j) => value + 2 * (-kinetic * lap(i, j) + dt * v[j] * i[j])),
+      ni = pi.map((value, j) => value - 2 * (-kinetic * lap(r, j) + dt * v[j] * r[j]));
+    pr.set(r);
+    pi.set(i);
+    r.set(nr);
+    i.set(ni);
   }
 }
 
-/** A 1D Gaussian packet (density σ in cells) as the init writes it: R, and I half a slice back. */
+/** A 1D Gaussian packet (density σ in cells) as the init writes it: ψ, and ψ·e^(+iE dt) one slice back. */
 function packet(n: number, centre: number, sigma: number, k: number, kinetic: number) {
   const r = new Float64Array(n),
     i = new Float64Array(n),
-    turn = 0.5 * kinetic * k * k;
+    pr = new Float64Array(n),
+    pi = new Float64Array(n),
+    turn = kinetic * k * k;
   for (let j = 0; j < n; j++) {
     const g = Math.exp(-((j - centre) ** 2) / (4 * sigma * sigma)),
       phase = k * (j - centre);
     r[j] = g * Math.cos(phase);
-    i[j] = g * Math.sin(phase + turn);
+    i[j] = g * Math.sin(phase);
+    pr[j] = g * Math.cos(phase + turn);
+    pi[j] = g * Math.sin(phase + turn);
   }
-  return { r, i };
+  return { r, i, pr, pi };
 }
 
 /** Transmission of a rectangular barrier of height v0 and width a for energy e (ħ = 1): the exact tunnelling. */
@@ -178,12 +253,13 @@ test('a packet tunnels through a barrier at 1.3 times its energy as the CPU twin
     kinetic = (quantumHbarOverMass * plate.slice * size * size) / 2,
     v = Float64Array.from({ length: nx }, (_, j) => (j >= first && j < first + cells ? height : 0)),
     start = packet(nx, 0.2 * (nx - 1), sigma, k / size, kinetic),
-    state = new Float32Array(2 * nx * ny);
+    state = new Float32Array(2 * nx * ny),
+    back = new Float32Array(2 * nx * ny);
   expect([nx, ny]).toEqual([256, 13]);
   for (let y = 0; y < ny; y++) {
     for (let x = 0; x < nx; x++) {
-      state[2 * (y * nx + x)] = start.r[x];
-      state[2 * (y * nx + x) + 1] = start.i[x];
+      state.set([start.r[x], start.i[x]], 2 * (y * nx + x));
+      back.set([start.pr[x], start.pi[x]], 2 * (y * nx + x));
     }
   }
   writePlane(
@@ -193,9 +269,9 @@ test('a packet tunnels through a barrier at 1.3 times its energy as the CPU twin
   );
   // The first advance applies the params' packet; the written 1D packet replaces it.
   run(plate, 0);
-  writeState(plate, state);
+  writeState(plate, state, back);
   const slices = run(plate, 2.8);
-  twin(nx, kinetic, plate.slice, v, slices, start.r, start.i);
+  twin(nx, kinetic, plate.slice, v, slices, start.r, start.i, start.pr, start.pi);
   const now = await read(plate.inspect().current),
     share = (r: ArrayLike<number>, i: ArrayLike<number>) => {
       let beyond = 0,
@@ -267,7 +343,7 @@ test('the open band absorbs a packet that leaves: little norm is left and the gr
   run(plate, 7);
   const left = (await plainNorm(plate)) / start;
   console.info(`open band: ${left.toExponential(2)} of the norm left after 7 s`);
-  expect(left).toBeLessThan(0.01);
+  expect(left).toBeLessThan(1e-3);
   expect(plate.halted).toBe(false);
 });
 
@@ -308,23 +384,24 @@ test('the free packet keeps its phase speed to the stencil: the published phase 
     }),
     [nx, ny] = plate.nodes,
     state = new Float32Array(2 * nx * ny),
+    back = new Float32Array(2 * nx * ny),
     kinetic = (quantumHbarOverMass * plate.slice * size * size) / 2,
-    turn = 0.5 * kinetic * k * k;
+    turn = kinetic * k * k;
   // ψ = e^(ikx) over the whole wrapping grid: an exact mode, so only the time and space discretisations move it.
   for (let y = 0; y < ny; y++) {
     for (let x = 0; x < nx; x++) {
-      state[2 * (y * nx + x)] = Math.cos(k * x);
-      state[2 * (y * nx + x) + 1] = Math.sin(k * x + turn);
+      state.set([Math.cos(k * x), Math.sin(k * x)], 2 * (y * nx + x));
+      back.set([Math.cos(k * x + turn), Math.sin(k * x + turn)], 2 * (y * nx + x));
     }
   }
   run(plate, 0);
-  writeState(plate, state);
+  writeState(plate, state, back);
   const slices = run(plate, 1),
-    [now, before] = await Promise.all([read(plate.inspect().current), read(plate.inspect().previous)]),
+    before = await read(plate.inspect().previous),
     exact = (quantumHbarOverMass * k * k * size * size) / 2,
-    // The older level's ψ at its own time: R, and I as the mean of the two I levels around it.
+    // The older level's ψ at its own time.
     t = (slices - 1) * plate.slice,
-    measured = Math.atan2((before[1] + now[1]) / 2, before[0]),
+    measured = Math.atan2(before[1], before[0]),
     wrapped = Math.atan2(Math.sin(measured + exact * t), Math.cos(measured + exact * t)),
     // The phase error as a share of the phase turned (E·t radians).
     error = wrapped / (exact * t);
@@ -332,7 +409,7 @@ test('the free packet keeps its phase speed to the stencil: the published phase 
     `phase error ${(100 * error).toFixed(3)}% of ${(exact * t).toFixed(1)} rad at ${slices} slices`,
   );
   expect(Math.abs(error)).toBeLessThan(0.01);
-  expect(Math.hypot(before[0], (before[1] + now[1]) / 2)).toBeCloseTo(1, 2);
+  expect(Math.hypot(before[0], before[1])).toBeCloseTo(1, 2);
 });
 
 test('random data stays bounded at the largest time step around a one-cell wall, a corner and a potential well', async () => {
@@ -352,10 +429,8 @@ test('random data stays bounded at the largest time step around a one-cell wall,
     plane(plate, (x, y) => (Math.hypot(x - 32, y - 20) < 6 ? -40 : x > 54 ? 40 : 0)),
   );
   run(plate, 0);
-  writeState(
-    plate,
-    Float32Array.from({ length: 2 * nx * ny }, () => next() - 0.5),
-  );
+  const noise = Float32Array.from({ length: 2 * nx * ny }, () => next() - 0.5);
+  writeState(plate, noise, noise);
   for (let step = 0; step < 5; step++) {
     run(plate, 20);
   }
@@ -363,3 +438,160 @@ test('random data stays bounded at the largest time step around a one-cell wall,
   expect(Math.max(...now.map(Math.abs))).toBeLessThan(10);
   expect(plate.halted).toBe(false);
 }, 120_000);
+
+// The detector screen (fx-htpl1). The scene's double slit at 128: packet at 0.17, wall at 0.4, screen at 0.9.
+const slitParams = {
+  ...defaultGridDefinition('quantum').params,
+  packetX: 0.17,
+  packetWidth: 0.09,
+  momentumX: (2 * Math.PI) / 0.08,
+  screenX: 0.9,
+};
+async function slits(fireRepeatedly: number, size = 128) {
+  const plate = await adapter({
+      size,
+      timeStep: 0.5,
+      edges: 'open',
+      params: { ...slitParams, fireRepeatedly },
+    }),
+    band = plate.band;
+  // Wall columns 0.39 to 0.41 of the extent, slits at 0.3 to 0.38 and 0.62 to 0.7.
+  writePlane(
+    plate,
+    0,
+    plane(plate, (x, y) => {
+      const u = (x - band) / (size - 1),
+        v = (y - band) / (size - 1);
+      return Number(u >= 0.39 && u <= 0.41 && !(v > 0.3 && v < 0.38) && !(v > 0.62 && v < 0.7));
+    }),
+  );
+  run(plate, 0);
+  return plate;
+}
+/** The hits plane of the published output, the extent's rows. */
+async function hitRows(plate: GridAdapter): Promise<Float32Array> {
+  const cells = (plate.nodes[0] - 2 * plate.band) * (plate.nodes[1] - 2 * plate.band);
+  return read(output(plate), 2 * cells, cells);
+}
+/** Dots on the plate: a dot of σ one cell sums to 2π, and a refined one to 2π times the cells' ratio squared. */
+const dots = (hits: Float32Array, ratio = 1) =>
+  hits.reduce((sum, value) => sum + value, 0) / (2 * Math.PI * ratio * ratio);
+/** Grid time of each dot `hitsUntil` saw. */
+const hitTimes: number[] = [];
+/**
+ * Advances by half a scene second until `count` more dots have landed, and returns what each added to the plane's sum
+ * (1, or less for a dot clipped by the extent's edge). Never two in one step: one dot per packet.
+ */
+async function hitsUntil(plate: GridAdapter, count: number, limit: number): Promise<number[]> {
+  const added: number[] = [];
+  hitTimes.length = 0;
+  let before = dots(await hitRows(plate));
+  for (let t = 0; t < limit && added.length < count; t += 0.5) {
+    run(plate, 0.5);
+    const now = dots(await hitRows(plate));
+    if (now - before > 0.3) {
+      added.push(now - before);
+      hitTimes.push(plate.time);
+    }
+    before = now;
+  }
+  return added;
+}
+const refined = (size: number, fireRepeatedly: number) => ({
+  ...scalarObjectDefaults('plate'),
+  motion: { mode: 'still' as const },
+  kind: 'grid' as const,
+  grid: {
+    ...defaultGridDefinition('quantum'),
+    size,
+    timeStep: 0.5,
+    edges: 'open' as const,
+    params: { ...slitParams, fireRepeatedly },
+  },
+});
+
+test('each launch makes one dot, 10 launches in a row; the dots survive a refine and clear on Restart', async () => {
+  const plate = await slits(1),
+    added = await hitsUntil(plate, 10, 200);
+  expect(added).toHaveLength(10);
+  expect(Math.max(...added)).toBeLessThan(1.05);
+  // A packet takes 3.7 s to reach the screen: a dot never comes sooner than that after the last (a hit that left the
+  // arrival uncleared would fire the next at once).
+  expect(Math.min(...hitTimes.slice(1).map((time, k) => time - hitTimes[k]))).toBeGreaterThan(5);
+  expect(plate.halted).toBe(false);
+  // Refine to 1.5 times the nodes: the dots carry over, 1.5 cells to their σ.
+  const total = dots(await hitRows(plate));
+  plate.update(refined(192, 0));
+  run(plate, 0);
+  expect(dots(await hitRows(plate), 1.5)).toBeGreaterThan(0.9 * total);
+  expect(dots(await hitRows(plate), 1.5)).toBeLessThan(1.1 * total);
+  plate.restart(0);
+  run(plate, 0);
+  expect(Math.max(...(await hitRows(plate)))).toBe(0);
+}, 600_000);
+
+test('without Fire repeatedly one launch makes one dot and then none; a launch poke makes the next', async () => {
+  const plate = await slits(0);
+  expect(await hitsUntil(plate, 1, 60)).toHaveLength(1);
+  // 20 scene seconds on: no second dot.
+  expect(await hitsUntil(plate, 1, 20)).toHaveLength(0);
+  plate.poke([{ x: 0.17, y: 0.5, amplitude: 1 }], { x: 0.5, y: 0.5, size: 1, rotation: 0 });
+  expect(await hitsUntil(plate, 1, 60)).toHaveLength(1);
+}, 300_000);
+
+test('300 dots build the stripes: their histogram correlates above 0.8 with the arrival density of one packet', async () => {
+  // The arrival column of one packet, the largest it reaches before its hit clears it.
+  const reference = await slits(0),
+    band = reference.band,
+    rows = reference.nodes[1] - 2 * band,
+    column = async () => {
+      const [nx, ny] = reference.nodes,
+        accumulator = await read(reference.inspect().meanSquare, 2 * nx * ny),
+        x = band + Math.round(0.9 * (nx - 2 * band - 1));
+      return Float32Array.from({ length: rows }, (_, row) => accumulator[(row + band) * nx + x]);
+    };
+  let arrival = new Float32Array(rows),
+    total = 0;
+  for (let t = 0; t < 30; t += 0.5) {
+    run(reference, 0.5);
+    const next = await column(),
+      sum = next.reduce((a, b) => a + b, 0);
+    if (sum < total) {
+      break;
+    }
+    [arrival, total] = [next, sum];
+  }
+  expect(total).toBeGreaterThan(0);
+  const plate = await slits(1);
+  // 2 s steps: each awaited read costs Firefox about 0.1 s, so half-second steps took 7.6 minutes there.
+  while (dots(await hitRows(plate)) < 290 && plate.time < 6000) {
+    run(plate, 2);
+  }
+  expect(dots(await hitRows(plate))).toBeGreaterThanOrEqual(290);
+  const hits = await hitRows(plate),
+    width = hits.length / rows,
+    [bins, per] = [16, rows / 16],
+    histogram = new Float64Array(bins),
+    density = new Float64Array(bins);
+  for (let row = 0; row < rows; row++) {
+    density[Math.floor(row / per)] += Math.max(arrival[row], 0);
+    for (let x = 0; x < width; x++) {
+      histogram[Math.floor(row / per)] += hits[row * width + x];
+    }
+  }
+  const mean = (values: Float64Array) => values.reduce((a, b) => a + b, 0) / bins,
+    [mh, md] = [mean(histogram), mean(density)];
+  let cov = 0,
+    vh = 0,
+    vd = 0;
+  for (let k = 0; k < bins; k++) {
+    cov += (histogram[k] - mh) * (density[k] - md);
+    vh += (histogram[k] - mh) ** 2;
+    vd += (density[k] - md) ** 2;
+  }
+  const correlation = cov / Math.sqrt(vh * vd);
+  console.info(
+    `300 dots against the arrival density: correlation ${correlation.toFixed(3)} at ${plate.time.toFixed(0)} s`,
+  );
+  expect(correlation).toBeGreaterThan(0.8);
+}, 1_800_000);

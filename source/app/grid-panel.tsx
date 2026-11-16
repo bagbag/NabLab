@@ -1,4 +1,5 @@
 import { Fragment } from 'preact';
+import { useState } from 'preact/hooks';
 
 import { gridBindingRule, type FieldObjectDefinition, type GridFieldObject } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
@@ -10,6 +11,7 @@ import {
   type GridEdges,
   type GridRole,
 } from '../model/grid-field';
+import { lbmReynolds } from '../runtime/grid-solvers/lbm';
 import { button, Numeric, option, select } from './control-fields';
 
 const edgeLabels: Readonly<Record<GridEdges, string>> = {
@@ -69,6 +71,8 @@ export function GridPanel({
 }) {
   const definition = grid.grid,
     row = gridSolverRows[definition.solver];
+  // The length the Lattice Boltzmann readout takes its Reynolds number for: a view setting, not part of the grid.
+  const [reynoldsLength, setReynoldsLength] = useState(0.1);
   const edit = (patch: Partial<GridDefinition>) =>
     onEdit({ kind: 'replace-grid', target: grid.id, grid: { ...definition, ...patch } });
   const index = new Map<string, FieldObjectDefinition>();
@@ -126,7 +130,14 @@ export function GridPanel({
           'Edges',
           definition.edges,
           (edges) => edit({ edges: edges as GridEdges }),
-          row.edges.map((edges) => option(edges, edgeLabels[edges])),
+          row.edges.map((edges) =>
+            option(
+              edges,
+              edges === 'open' && definition.solver === 'lbm'
+                ? 'Open (inflow left, outflow right)'
+                : edgeLabels[edges],
+            ),
+          ),
           disabled,
         )}
         {row.timeStep.min < row.timeStep.max && (
@@ -152,6 +163,18 @@ export function GridPanel({
             change={(value) => edit({ params: { ...definition.params, [setting.key]: value } })}
           />
         ))}
+        {definition.solver === 'lbm' && (
+          <Numeric
+            label='Reynolds length'
+            value={reynoldsLength}
+            min={0.001}
+            max={gridExtentRange.max}
+            note={`(Re ${Math.round(lbmReynolds(definition, reynoldsLength))})`}
+            commit='change'
+            disabled={disabled}
+            change={setReynoldsLength}
+          />
+        )}
         {row.roles.map((role) => {
           const input = definition.inputs[role.key];
           return (

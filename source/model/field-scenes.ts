@@ -1,4 +1,4 @@
-import { orbitalPosition, type OrbitPath } from '../field';
+import { gravityConstant, orbitalPosition, type OrbitPath } from '../field';
 import { createLook } from '../looks';
 import type { LookReference, LookSettings } from '../looks';
 import { createScene } from '../scenes';
@@ -6,6 +6,7 @@ import { identityOrbitalOrientation, xyOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from './field-document';
+import type { ScalarSelection } from './field-output';
 import {
   defaultMainWorkspace,
   defaultScalarPolicy,
@@ -53,6 +54,12 @@ export const fieldScenePresets = [
     group: 'Complex fields',
     tryThis:
       'Press E and drag a nucleus to move the node, then flip the sign of one coefficient to let the charge pile up.',
+  },
+  {
+    id: 'optical-vortices',
+    name: 'Optical vortices',
+    group: 'Complex fields',
+    tryThis: 'Press E, select a plane wave and turn it to watch the lattice of vortices drift.',
   },
   {
     id: 'wifi-router',
@@ -125,7 +132,13 @@ export const fieldScenePresets = [
     name: 'Gravitational lensing',
     group: 'Wave grid',
     tryThis:
-      'Press E and drag the mass off-axis to split the ring into two arcs, and press P to probe behind it.',
+      'Press E and drag the mass up or down and watch the focus follow it, and press P to probe behind it.',
+  },
+  {
+    id: 'grid-lensing-point',
+    name: 'Lensing a point source',
+    group: 'Wave grid',
+    tryThis: 'Press E and drag the mass across the line to the source, and press P to probe behind it.',
   },
   {
     id: 'grid-talbot-carpet',
@@ -150,6 +163,12 @@ export const fieldScenePresets = [
     name: 'Gray-Scott coral',
     group: 'Reaction-diffusion grid',
     tryThis: 'Press E and drag the seeds, then Restart to grow from new places.',
+  },
+  {
+    id: 'grid-smoothlife-blobs',
+    name: 'SmoothLife blobs',
+    group: 'Reaction-diffusion grid',
+    tryThis: 'Press E and drag the blobs, then Restart to seed new noise; poke the grid to drop a fresh one.',
   },
   {
     id: 'grid-fluid-cylinder',
@@ -188,6 +207,13 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the wall between the slits, then Restart to send the packet again.',
   },
   {
+    id: 'quantum-hits',
+    name: 'Double slit one particle at a time',
+    group: 'Quantum grid',
+    tryThis:
+      'Watch view B: each packet makes one dot, and the dots slowly build the double slit stripes. Restart clears them.',
+  },
+  {
     id: 'quantum-trap',
     name: 'Packet in a trap',
     group: 'Quantum grid',
@@ -220,6 +246,78 @@ export const fieldScenePresets = [
     group: 'Gas grid',
     tryThis:
       'Press E and drag the wall to open or close the gap, or poke the right half and watch the gas spread.',
+  },
+  {
+    id: 'grid-gas-dynamics-sod',
+    name: 'Sod shock tube',
+    group: 'Gas dynamics grid',
+    tryThis:
+      'Watch the shock, the contact and the expansion fan run down the tube; the line probe along it reads the density profile.',
+  },
+  {
+    id: 'grid-poisson-capacitor',
+    name: 'Capacitor fringe field',
+    group: 'Poisson grid',
+    tryThis: 'Press E and drag a plate to move or tilt it and watch the equipotentials re-form.',
+  },
+  {
+    id: 'grid-lbm-wind-tunnel',
+    name: 'Wind tunnel',
+    group: 'Lattice Boltzmann grid',
+    tryThis:
+      "Press E and drag the wing's rotate handle: tilted far enough the flow lets go of its top and the wing stalls.",
+  },
+  {
+    id: 'grid-lbm-karman',
+    name: 'Kármán street',
+    group: 'Lattice Boltzmann grid',
+    tryThis: 'Watch the cylinder shed its street of vortices; press E and drag it, or lower the Viscosity.',
+  },
+  {
+    id: 'grid-lbm-car',
+    name: 'Car silhouette',
+    group: 'Lattice Boltzmann grid',
+    tryThis: 'Press E and drag the car, or tilt its cabin, to see the wake it drags behind it change.',
+  },
+  {
+    id: 'grid-elastic-earthquake',
+    name: 'Earthquake in layered ground',
+    group: 'Elastic grid',
+    tryThis:
+      'The point probe on the surface records the P wave first, then the S wave, then the slow surface wave rolling along the soft layer; press E and drag the layer, or poke the ground.',
+  },
+  {
+    id: 'grid-elastic-earth',
+    name: 'Earth cross-section',
+    group: 'Elastic grid',
+    tryThis:
+      'The curl shows S waves only: they cannot cross the liquid core, which leaves a shadow behind it. Press E and drag the core.',
+  },
+  {
+    id: 'grid-elastic-conversion',
+    name: 'Mode conversion at a layer',
+    group: 'Elastic grid',
+    tryThis:
+      'The curl is zero in a pure P wave: the S waves it shows are born where the P wave meets the stiffer layer.',
+  },
+  {
+    id: 'gravity-rutherford',
+    name: 'Rutherford scattering',
+    group: 'Gravity',
+    tryThis:
+      'Narrow the beam in the Ribbons panel, or press E, raise the nucleus strength and drag it across the beam.',
+  },
+  {
+    id: 'caustics-pool',
+    name: 'Sunny pool',
+    group: 'Caustics',
+    tryThis: 'Open Layers and drag Caustic depth to see the net sharpen and blur as the floor moves.',
+  },
+  {
+    id: 'caustics-lens',
+    name: 'Focusing bump',
+    group: 'Caustics',
+    tryThis: 'Drag Caustic depth until the light gathers to a point, then press E and reshape the bump.',
   },
 ] as const;
 export type FieldSceneId = (typeof fieldScenePresets)[number]['id'];
@@ -327,6 +425,9 @@ function recommendedFieldLook(id: FieldSceneId): LookSettings {
   // The cylinder opens on velocity, which forces direction shading; heatmap is what a picked Dye shows.
   if (id === 'grid-fluid-cylinder') {
     return { ...base, shading: 'heatmap', palette: 'berlin', particles: true };
+  }
+  if (id === 'optical-vortices') {
+    return { ...base, shading: 'heatmap', overlays: { ...base.overlays, phaseSingularities: true } };
   }
   return id === 'field-vortex'
     ? { ...base, shading: 'direction', particles: true }
@@ -478,6 +579,57 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
 }
 
 /**
+ * Three Ideal plane waves at 120 degrees in one coherent group. Their sum vanishes on a hexagonal lattice of
+ * points where the phase winds alternately + and -; turning one wave moves the lattice.
+ */
+export function createOpticalVorticesScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const sources = sourceGroup(
+    'optical-vortices-waves',
+    'Plane waves',
+    [0, 1, 2].map((i) => ({
+      id: `wave-${i + 1}`,
+      name: `Plane wave ${i + 1}`,
+      x: 0.5,
+      y: 0.5,
+      rotation: (i * 2 * Math.PI) / 3,
+      producer: {
+        kind: 'complex-wave' as const,
+        geometry: 'plane' as const,
+        coefficient: [0.2, 0] as const,
+        wavenumber: opticalVortexWavenumber,
+        angularFrequency: 2 * Math.PI * 0.5,
+      },
+    })),
+  );
+  const scalarAggregate = group('optical-vortices-density', 'Intensity', [sources], {
+    kind: 'scalar',
+    method: 'sum',
+    units: 'dimensionless',
+    gain: 1,
+    offset: 0,
+    childOutputs: {
+      [sources.id]: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+    },
+  });
+  return recipe(
+    'optical-vortices',
+    seed,
+    scalarAggregate,
+    {
+      kind: 'phase-density',
+      output: { object: sources.id, kind: 'complex', output: 'amplitude' },
+      densityBounds: [0, 0.36],
+      densityFit: false,
+    },
+    ['wave-1', 'wave-2', 'wave-3'],
+    recommendedFieldLook('optical-vortices'),
+  );
+}
+/** Radians per world unit of the three waves; same-sign vortices sit 4π/(3k) = 1/12 of the scene apart. */
+export const opticalVortexWavenumber = 2 * Math.PI * 8;
+
+/**
  * A 3d (m = 2) eigenstate's signed amplitude Re(ψ·e^(−iθ)) ∝ cos(2φ − Et − θ): four lobes of alternating sign
  * that turn at E/2 as its phase advances; the view's Reference phase θ turns them by hand.
  */
@@ -586,6 +738,7 @@ type WaveSceneId = Exclude<
   | 'field-vortex'
   | 'orbital-superposition'
   | 'orbital-signed'
+  | 'optical-vortices'
   | BondingSceneId
   | 'shape-union'
   | 'shape-lens-crescent'
@@ -595,14 +748,35 @@ type WaveSceneId = Exclude<
   | FluidSceneId
   | QuantumSceneId
   | GasSceneId
+  | GasDynamicsSceneId
+  | PoissonSceneId
+  | LbmSceneId
+  | ElasticSceneId
   | SpinSceneId
+  | RutherfordSceneId
+  | CausticsSceneId
 >;
-type GridSceneId = 'grid-double-slit' | 'grid-glass-lens' | 'grid-lensing' | 'grid-talbot-carpet';
+type GridSceneId =
+  | 'grid-double-slit'
+  | 'grid-glass-lens'
+  | 'grid-lensing'
+  | 'grid-lensing-point'
+  | 'grid-talbot-carpet';
 type WaterSceneId = 'water-island' | 'water-beach';
-type ReactionSceneId = 'grid-heat-insulator' | 'grid-barkley-spiral' | 'grid-gray-scott-coral';
+type ReactionSceneId =
+  | 'grid-heat-insulator'
+  | 'grid-barkley-spiral'
+  | 'grid-gray-scott-coral'
+  | 'grid-smoothlife-blobs';
 type FluidSceneId = 'grid-fluid-cylinder' | 'grid-fluid-heater';
-type QuantumSceneId = 'quantum-tunnel' | 'quantum-double-slit' | 'quantum-trap';
+type QuantumSceneId = 'quantum-tunnel' | 'quantum-double-slit' | 'quantum-hits' | 'quantum-trap';
 type GasSceneId = 'grid-gas-box';
+type GasDynamicsSceneId = 'grid-gas-dynamics-sod';
+type PoissonSceneId = 'grid-poisson-capacitor';
+type LbmSceneId = 'grid-lbm-wind-tunnel' | 'grid-lbm-karman' | 'grid-lbm-car';
+type ElasticSceneId = 'grid-elastic-earthquake' | 'grid-elastic-earth' | 'grid-elastic-conversion';
+type RutherfordSceneId = 'gravity-rutherford';
+type CausticsSceneId = 'caustics-pool' | 'caustics-lens';
 type SpinSceneId = 'spin-curie' | 'spin-hysteresis' | 'spin-kt';
 type Member = Readonly<{
   id: string;
@@ -981,14 +1155,22 @@ type GridMedium = Readonly<{
  * strength. fx-dshrp's floor plans reuse it.
  */
 function gridScene(
-  id: GridSceneId,
+  id: GridSceneId | CausticsSceneId,
   seed: number,
   media: readonly GridMedium[],
   members: readonly Member[],
   output: 'value' | 'density',
   // `size` sets the grid's nodes per unit; `colors` fixes the colour range, for a scene whose emitters' near field
   // would otherwise set the fitted one.
-  { size, colors }: Readonly<{ size?: number; colors?: Readonly<{ min: number; max: number }> }> = {},
+  {
+    size,
+    colors,
+    look,
+  }: Readonly<{
+    size?: number;
+    colors?: Readonly<{ min: number; max: number }>;
+    look?: Partial<LookSettings>;
+  }> = {},
 ): FieldScene {
   validateSeed(seed);
   const emitters = sourceGroup(`${id}-emitters`, 'Emitters', members);
@@ -1023,9 +1205,11 @@ function gridScene(
       },
     },
     [],
-    colors
-      ? { ...recommendedFieldLook(id), colorRange: 'fixed', fixedColorBounds: { ...colors } }
-      : recommendedFieldLook(id),
+    {
+      ...recommendedFieldLook(id),
+      ...(colors ? { colorRange: 'fixed' as const, fixedColorBounds: { ...colors } } : {}),
+      ...look,
+    },
   );
 }
 
@@ -1089,34 +1273,31 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       );
       return gridScene(id, seed, [{ role: 'index', medium: lens, mapping: {} }], front, 'value');
     }
-    case 'grid-lensing': {
-      // The well is negative, so the group's negative gain turns it into n - 1 > 0 (n = 1 + value), about
-      // 2 · 0.02 / d from the mass, and the front bends into a focus behind it.
-      const mass: FieldObjectDefinition = {
-        ...scalarObjectDefaults('lens-mass'),
-        name: 'Mass',
-        frame: { x: 0.45, y: 0.5, size: 0.25, rotation: 0 },
-        motion: { mode: 'still' },
-        kind: 'field',
-        gain: 1,
-        offset: 0,
-        producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
-      };
-      const well = group('lens', 'Mass well', [mass], {
-        kind: 'scalar',
-        method: 'sum',
-        units: 'dimensionless',
-        gain: -2,
-        offset: 0,
-      });
-      return gridScene(id, seed, [{ role: 'index', medium: well, mapping: {} }], front, 'density');
-    }
+    case 'grid-lensing':
+      return gridScene(
+        id,
+        seed,
+        [{ role: 'index', medium: lensWell(0.3, -3), mapping: {} }],
+        front,
+        'density',
+      );
+    case 'grid-lensing-point':
+      return gridScene(
+        id,
+        seed,
+        [{ role: 'index', medium: lensWell(0.4, -2), mapping: {} }],
+        [{ id: 'star', name: 'Star', x: 0.1, y: 0.5, producer: emitter(frequencyFor(wavelength)) }],
+        'density',
+        // The source's near field would set the fitted range and leave the focus dark.
+        { colors: { min: 0, max: 0.08 } },
+      );
     case 'grid-talbot-carpet': {
       // Six slits a wavelength (0.025) wide, d = 4 wavelengths apart. Behind the wall the mean-square strength repeats
       // the slits' image every Talbot length 2d²/λ = 32 wavelengths = 0.8, at 8 cells per wavelength (320 nodes a
-      // side), with the image shifted half a period at half of it. Six slits, not ten: a Living holds 32 leaves, and
-      // the grid, seven wall pieces and a front of 24 emitters spaced 0.95 wavelength (under one, so no side lobes)
-      // fill them. The outer pieces run past the extent so nothing slips round.
+      // side), with the image shifted half a period at half of it. Six slits, not ten: ten need 11 wall pieces and
+      // about 40 emitters at a wavelength apart, where six take the grid, seven wall pieces and a front of 24 emitters
+      // spaced 0.95 wavelength (under one, so no side lobes). The outer pieces run past the extent so nothing slips
+      // round.
       const lambda = 0.025,
         period = 4 * lambda,
         left = 0.1,
@@ -1142,6 +1323,30 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       );
     }
   }
+}
+
+/**
+ * A mass as a well bound as index. The well is negative, so the group's negative gain turns it into n - 1 > 0 (n = 1 +
+ * value), about |gain| · 0.02 / d from the mass, and a wave passing it bends toward the mass and focuses behind it.
+ */
+function lensWell(x: number, gain: number) {
+  const mass: FieldObjectDefinition = {
+    ...scalarObjectDefaults('lens-mass'),
+    name: 'Mass',
+    frame: { x, y: 0.5, size: 0.25, rotation: 0 },
+    motion: { mode: 'still' },
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
+  };
+  return group('lens', 'Mass well', [mass], {
+    kind: 'scalar',
+    method: 'sum',
+    units: 'dimensionless',
+    gain,
+    offset: 0,
+  });
 }
 
 /** A box strip of `from` to `to` along y at x in `[left, right]`, a medium source whose inside is its value. */
@@ -1172,7 +1377,7 @@ const mediumGroup = (groupId: string, name: string, shapes: readonly FieldObject
 function reactionScene(
   id: ReactionSceneId,
   seed: number,
-  solver: 'heat' | 'barkley' | 'gray-scott',
+  solver: 'heat' | 'barkley' | 'gray-scott' | 'smoothlife',
   name: string,
   grid: Partial<GridDefinition>,
   media: readonly GridMedium[],
@@ -1275,6 +1480,34 @@ export function createReactionScene(id: ReactionSceneId, seed = 17): FieldScene 
         { edges: 'wrap' },
         [{ role: 'seed', medium: seeds, mapping: { scale: 200 } }],
         { min: 0, max: 0.35 },
+      );
+    }
+    case 'grid-smoothlife-blobs': {
+      // Three blobs of noise: the rule turns each into spots that move and divide.
+      const blobs = mediumGroup(
+        'blobs',
+        'Blobs',
+        [
+          ['blob-a', 'Blob A', 0.5, 0.5],
+          ['blob-b', 'Blob B', 0.25, 0.7],
+          ['blob-c', 'Blob C', 0.72, 0.3],
+        ].map(([blobId, name, x, y]) =>
+          shape(
+            blobId as string,
+            name as string,
+            { x: x as number, y: y as number, size: 0.1, rotation: 0 },
+            { kind: 'shape', shape: 'circle' },
+          ),
+        ),
+      );
+      return reactionScene(
+        id,
+        seed,
+        'smoothlife',
+        'SmoothLife grid',
+        { edges: 'wrap' },
+        [{ role: 'seed', medium: blobs, mapping: { scale: 200 } }],
+        { min: 0, max: 1 },
       );
     }
   }
@@ -1526,6 +1759,14 @@ const quantumParams = (patch: Record<string, number>) => ({
   ...patch,
 });
 
+/** The slit wall of the double-slit scenes: opaque, 0.02 thick, two slits a wavelength (0.08) wide and four apart. */
+const slitWall = () =>
+  mediumGroup('slit-wall', 'Wall', [
+    strip('wall-low', 'Lower wall', 0.39, 0.41, -0.3, 0.3),
+    strip('wall-middle', 'Wall between the slits', 0.39, 0.41, 0.38, 0.62),
+    strip('wall-high', 'Upper wall', 0.39, 0.41, 0.7, 1.3),
+  ]);
+
 export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'quantum-tunnel': {
@@ -1551,11 +1792,7 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
     case 'quantum-double-slit': {
       // An opaque wall (pinned nodes) 0.02 thick with two slits a wavelength (0.08) wide and four apart, as in Double
       // slit in a wall; the packet is wide enough to light both.
-      const wall = mediumGroup('slit-wall', 'Wall', [
-        strip('wall-low', 'Lower wall', 0.39, 0.41, -0.3, 0.3),
-        strip('wall-middle', 'Wall between the slits', 0.39, 0.41, 0.38, 0.62),
-        strip('wall-high', 'Upper wall', 0.39, 0.41, 0.7, 1.3),
-      ]);
+      const wall = slitWall();
       return quantumScene(
         id,
         seed,
@@ -1566,6 +1803,43 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
         [{ role: 'walls', object: wall, mapping: { level: 0 } }],
         // The fringes carry about a tenth of the packet's peak density, so the packet itself saturates.
         0.15,
+      );
+    }
+    case 'quantum-hits': {
+      // The double slit's packet and wall with the detector screen at 0.9 firing packet after packet: view A the wave
+      // function, view B the dots (fx-htpl1). The views cannot be summed, so the dots have a view of their own.
+      const scene = quantumScene(
+        id,
+        seed,
+        {
+          edges: 'open',
+          // At the default 0.9 repeated launches grow an unstable mode after a few dozen packets (docs: quantum
+          // screen; a launch re-derives the previous level, an open follow-up on the step); 0.5 holds for 200.
+          timeStep: 0.5,
+          params: quantumParams({
+            packetX: 0.17,
+            packetWidth: 0.09,
+            momentumX: (2 * Math.PI) / 0.08,
+            screenX: 0.9,
+            fireRepeatedly: 1,
+          }),
+        },
+        [{ role: 'walls', object: slitWall(), mapping: { level: 0 } }],
+        0.15,
+      );
+      return withCarriedViews(
+        scene,
+        [],
+        [
+          {
+            binding: {
+              kind: 'scalar',
+              output: { object: `${id}-grid`, kind: 'scalar', output: 'named', name: 'hits' },
+              policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
+            },
+            lookId: 'recommended',
+          },
+        ],
       );
     }
     case 'quantum-trap': {
@@ -1632,6 +1906,55 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
     [],
     { ...recommendedFieldLook(id), palette: 'viridis' },
   );
+}
+
+/**
+ * Gas-dynamics scenes (fx-0maku): the grid and its initial regions as siblings under an organization-only Living, the
+ * view on the density with a line probe along the tube. The Sod shock tube is a closed channel 1 long and 0.2 high with
+ * a membrane mid-channel: the gas on the left is eight times as dense and ten times the pressure of the gas on the
+ * right (the ambient state). Both pressures are a hundredth of Sod's, which slows every wave tenfold so the shock
+ * takes a few seconds to cross; at t seconds the tube shows Sod's solution at t / 10.
+ */
+export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): FieldScene {
+  validateSeed(seed);
+  const left = mediumGroup('left-gas', 'Left gas', [strip('left-strip', 'Left gas', 0, 0.5, 0, 1)]),
+    object: FieldObjectDefinition = {
+      ...scalarObjectDefaults(`${id}-grid`),
+      name: 'Gas grid',
+      motion: { mode: 'still' },
+      kind: 'grid',
+      grid: {
+        ...defaultGridDefinition('gas-dynamics'),
+        size: 400,
+        extent: { width: 1, height: 0.2 },
+        edges: 'reflect',
+        params: { ...defaultGridDefinition('gas-dynamics').params, density: 0.125, pressure: 0.001 },
+        inputs: {
+          density: { object: left.id, mapping: { level: 0, value: 1 } },
+          pressure: { object: left.id, mapping: { level: 0, value: 0.01 } },
+        },
+      },
+    },
+    scene = livingRecipe(
+      id,
+      seed,
+      [object, left],
+      null,
+      {
+        kind: 'scalar',
+        output: { object: object.id, kind: 'scalar', output: 'value' },
+        policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
+      },
+      [],
+      { ...recommendedFieldLook(id), palette: 'viridis' },
+    );
+  return {
+    ...scene,
+    workspace: {
+      ...scene.workspace,
+      probes: { ...scene.workspace.probes, line: { view: 0, start: [0.05, 0.5], end: [0.95, 0.5] } },
+    },
+  };
 }
 
 /**
@@ -1709,6 +2032,73 @@ const sweepGroup = (groupId: string, name: string, phase: number, gain: number, 
     { kind: 'scalar', method: 'sum', units: 'dimensionless', gain, offset },
   );
 
+/** Rutherford's head-on closest approach, in world units. */
+const rutherfordApproach = 0.02;
+
+/**
+ * Rutherford scattering (fx-zyjcb): a beam of falling ribbons fired along +x past a repelling nucleus, a mass well
+ * of strength 1 under a group of gain -1 (a peak G/r, Still, as the lensing scenes flip theirs) whose 0.01 core lies
+ * inside the approach. A ribbon of fall strength S and speed v turns at r = 2·S·G/v² head-on, so the beam's speed is
+ * set for `rutherfordApproach`; one with impact parameter below half of it (a share of 0.02/0.6 of the line) turns
+ * back.
+ */
+export function createRutherfordScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const id = 'gravity-rutherford',
+    nucleus: FieldObjectDefinition = {
+      ...scalarObjectDefaults('nucleus'),
+      name: 'Nucleus',
+      frame: { x: 0.5, y: 0.5, size: 0.01, rotation: 0 },
+      motion: { mode: 'still' },
+      kind: 'field',
+      gain: 1,
+      offset: 0,
+      producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
+    },
+    view = group('nucleus-view', 'Nucleus potential', [nucleus], {
+      kind: 'scalar',
+      method: 'sum',
+      units: 'dimensionless',
+      gain: -1,
+      offset: 0,
+    });
+  return recipe(
+    id,
+    seed,
+    view,
+    {
+      kind: 'scalar',
+      output: { object: view.id, kind: 'scalar', output: 'value' },
+      policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
+    },
+    [nucleus.id],
+    {
+      ...recommendedFieldLook(id),
+      palette: 'inferno',
+      colorRange: 'fixed',
+      fixedColorBounds: { min: 0, max: 0.5 },
+      particles: true,
+      ribbonFollow: 'fall',
+      ribbonStrength: 1,
+      ribbonStart: 'line',
+      ribbonLine: [
+        [0.02, 0.2],
+        [0.02, 0.8],
+      ],
+      ribbonBirth: {
+        kind: 'beam',
+        direction: 0,
+        speed: Math.sqrt((2 * gravityConstant) / rutherfordApproach),
+      },
+      ribbonLifetime: 10,
+      ribbonTail: 120,
+      ribbonWidth: 0.5,
+      ribbonColoring: 'single',
+      ribbonColor: '#ffb35c',
+    },
+  );
+}
+
 export function createSpinScene(id: SpinSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'spin-curie': {
@@ -1738,16 +2128,394 @@ export function createSpinScene(id: SpinSceneId, seed = 17): FieldScene {
   }
 }
 
+/**
+ * A Poisson scene (fx-tcgex): the grid and its conductor and ground groups as siblings under an organization-only Living,
+ * the view on the potential in `bounds` with its equipotentials drawn.
+ */
+function poissonScene(
+  id: PoissonSceneId,
+  seed: number,
+  name: string,
+  grid: Partial<GridDefinition>,
+  media: readonly GridMedium[],
+  bounds: Readonly<{ min: number; max: number }>,
+): FieldScene {
+  validateSeed(seed);
+  const object: FieldObjectDefinition = {
+    ...scalarObjectDefaults(`${id}-grid`),
+    name,
+    motion: { mode: 'still' },
+    kind: 'grid',
+    grid: {
+      ...defaultGridDefinition('poisson'),
+      size: 256,
+      ...grid,
+      inputs: Object.fromEntries(
+        media.map(({ role, medium, mapping }) => [role, { object: medium.id, mapping }]),
+      ),
+    },
+  };
+  const look = recommendedFieldLook(id);
+  return livingRecipe(
+    id,
+    seed,
+    [object, ...media.map(({ medium }) => medium)],
+    null,
+    {
+      kind: 'scalar',
+      output: { object: object.id, kind: 'scalar', output: 'value' },
+      policy: { ...defaultScalarPolicy(), bounds: { ...bounds } },
+    },
+    [],
+    { ...look, palette: 'viridis', levels: true, overlays: { ...look.overlays, contour: true } },
+  );
+}
+
+export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
+  switch (id) {
+    case 'grid-poisson-capacitor': {
+      // Two plates 0.7 long, 0.15 apart (a gap-to-length ratio of about 1:5, so the middle of the gap holds V/d to
+      // well under 1%): the right one held at 1, the left grounded, in a closed box. Both are solid inside at level 0.
+      const live = mediumGroup('live-plate', 'Plate at 1', [
+        strip('live-strip', 'Plate', 0.575, 0.595, 0.15, 0.85),
+      ]);
+      const ground = mediumGroup('ground-plate', 'Grounded plate', [
+        strip('ground-strip', 'Plate', 0.405, 0.425, 0.15, 0.85),
+      ]);
+      return poissonScene(
+        id,
+        seed,
+        'Poisson grid',
+        { edges: 'reflect' },
+        [
+          { role: 'conductor', medium: live, mapping: { level: 0, held: 1 } },
+          { role: 'ground', medium: ground, mapping: { level: 0 } },
+        ],
+        { min: 0, max: 1 },
+      );
+    }
+  }
+}
+
+/**
+ * Lattice Boltzmann scenes: the grid and its obstacles as siblings under an organization-only Living, the view on the
+ * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, 3000 lattice steps a second:
+ * a lattice speed of u gives u · 3000 / 384 world units a second, and the viscosity sets the Reynolds number
+ * Re = speed · length / viscosity. Obstacles are solid inside at level 0.
+ */
+function lbmScene(
+  id: LbmSceneId,
+  seed: number,
+  inflow: number,
+  reynolds: number,
+  length: number,
+  obstacles: readonly FieldObjectDefinition[],
+): FieldScene {
+  validateSeed(seed);
+  const solid = mediumGroup('obstacles', 'Obstacles', obstacles),
+    object: FieldObjectDefinition = {
+      ...scalarObjectDefaults(`${id}-grid`),
+      name: 'Lattice Boltzmann grid',
+      motion: { mode: 'still' },
+      kind: 'grid',
+      grid: {
+        ...defaultGridDefinition('lbm'),
+        size: 384,
+        extent: { width: 1, height: 0.5 },
+        params: {
+          ...defaultGridDefinition('lbm').params,
+          steps: 3000,
+          inflow,
+          viscosity: (inflow * length) / reynolds,
+        },
+        inputs: { obstacles: { object: solid.id, mapping: { level: 0 } } },
+      },
+    };
+  return livingRecipe(
+    id,
+    seed,
+    [object, solid],
+    null,
+    {
+      kind: 'velocity',
+      output: { object: object.id, kind: 'vector', output: 'velocity', meaning: 'velocity' },
+      appearance: { arrows: false, arrowDensity: 3, arrowColor: '#75f1d1' },
+    },
+    [],
+    { ...recommendedFieldLook(id), particles: true },
+  );
+}
+
+export function createLbmScene(id: LbmSceneId, seed = 17): FieldScene {
+  switch (id) {
+    case 'grid-lbm-wind-tunnel': {
+      // A capsule wing 0.2 long and 0.04 thick (77 cells of chord) at Re 1000 on its chord, tilted 10 degrees (nose up on
+      // the screen); the lattice speed is 0.08.
+      const wing = shape(
+        'wing',
+        'Wing',
+        { x: 0.3, y: 0.5, size: 0.02, rotation: -Math.PI / 18 },
+        { kind: 'shape', shape: 'capsule', aspect: 5 },
+      );
+      return lbmScene(id, seed, 0.625, 1000, 0.2, [wing]);
+    }
+    case 'grid-lbm-karman':
+      // A cylinder 0.07 across (27 cells) at Re 100 and a lattice speed of 0.06, which sheds at a Strouhal number near
+      // 0.18, a period of about 0.8 s.
+      return lbmScene(id, seed, 0.469, 100, 0.07, [
+        shape(
+          'cylinder',
+          'Cylinder',
+          { x: 0.25, y: 0.5 + 0.5 / 384, size: 0.035, rotation: 0 },
+          { kind: 'shape', shape: 'circle' },
+        ),
+      ]);
+    case 'grid-lbm-car': {
+      // A body, a cabin and two wheels on the floor, 0.3 long: Re 400 on its length. Its sharp corners need a lattice speed
+      // near 0.04 (inflow 0.3): at 0.08 Re 400 blows up within a second, and the Smagorinsky constant only delays it.
+      const box = (boxId: string, name: string, left: number, right: number, from: number, to: number) =>
+        strip(boxId, name, left, right, from, to);
+      return lbmScene(id, seed, 0.3, 400, 0.3, [
+        box('car-body', 'Body', 0.15, 0.45, 0.62, 0.71),
+        box('car-cabin', 'Cabin', 0.23, 0.38, 0.54, 0.62),
+        ...[0.21, 0.39].map((x, k) =>
+          shape(
+            `car-wheel-${k}`,
+            `Wheel ${k + 1}`,
+            { x, y: 0.72, size: 0.03, rotation: 0 },
+            { kind: 'shape', shape: 'circle' },
+          ),
+        ),
+      ]);
+    }
+  }
+}
+
+/**
+ * Caustics scenes (fx-rh944). The pool is a wave grid whose steady drips at slightly different rates keep the
+ * surface moving; the bump is a Gaussian hill whose refraction gathers to a point at the floor depth set in the Look.
+ */
+export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene {
+  validateSeed(seed);
+  if (id === 'caustics-pool') {
+    const wavelength = 0.12,
+      drips = [
+        [0.28, 0.32, 1],
+        [0.7, 0.4, 1.13],
+        [0.45, 0.72, 0.91],
+        [0.82, 0.78, 1.27],
+      ] as const;
+    return gridScene(
+      id,
+      seed,
+      [],
+      drips.map(([x, y, rate], at) => ({
+        id: `drip-${at + 1}`,
+        name: `Drip ${at + 1}`,
+        x,
+        y,
+        producer: emitter(rate * frequencyFor(wavelength), { amplitude: [0.004, 0] }),
+      })),
+      'value',
+      {
+        colors: { min: -0.02, max: 0.02 },
+        look: { caustics: true, causticDepth: 0.15, causticStrength: 0.3 },
+      },
+    );
+  }
+  const bump: FieldObjectDefinition = {
+    ...scalarObjectDefaults('bump'),
+    name: 'Bump',
+    frame: { x: 0.5, y: 0.5, size: 0.12, rotation: 0 },
+    motion: { mode: 'still' },
+    kind: 'field',
+    gain: 0.06,
+    offset: 0,
+    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  };
+  const surface = group('surface', 'Surface', [bump], {
+    kind: 'scalar',
+    method: 'sum',
+    units: 'dimensionless',
+    gain: 1,
+    offset: 0,
+  });
+  return recipe(
+    id,
+    seed,
+    surface,
+    {
+      kind: 'scalar',
+      output: { object: surface.id, kind: 'scalar', output: 'value' },
+      policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.06 } },
+    },
+    [],
+    {
+      ...recommendedFieldLook(id),
+      palette: 'viridis',
+      caustics: true,
+      causticDepth: 0.48,
+      causticStrength: 0.15,
+    },
+  );
+}
+
+/**
+ * Elastic scenes: the grid and the region its three roles bind as siblings under an organization-only Living. The grids are
+ * 1 wide and 0.6 high at 320 nodes per unit (the extent's top edge is the free surface, at y = 0.2); the rock runs P at 0.6
+ * and S at 0.6/√3 (Poisson's ratio 0.25) world units a second. A region holds its three values inside it (level 0).
+ */
+function elasticScene(
+  id: ElasticSceneId,
+  seed: number,
+  name: string,
+  params: Record<string, number>,
+  region: Readonly<{
+    shapes: readonly FieldObjectDefinition[];
+    pSpeed: number;
+    sSpeed: number;
+    density: number;
+  }>,
+  view: Readonly<{ output: ScalarSelection; bounds: number; point?: readonly [number, number] }>,
+): FieldScene {
+  validateSeed(seed);
+  const medium = mediumGroup('region', name, region.shapes),
+    object: FieldObjectDefinition = {
+      ...scalarObjectDefaults(`${id}-grid`),
+      name: 'Elastic grid',
+      motion: { mode: 'still' },
+      kind: 'grid',
+      grid: {
+        ...defaultGridDefinition('elastic'),
+        size: 320,
+        extent: { width: 1, height: 0.6 },
+        params: { ...defaultGridDefinition('elastic').params, ...params },
+        inputs: {
+          pSpeed: { object: medium.id, mapping: { level: 0, value: region.pSpeed } },
+          sSpeed: { object: medium.id, mapping: { level: 0, value: region.sSpeed } },
+          density: { object: medium.id, mapping: { level: 0, value: region.density } },
+        },
+      },
+    },
+    scene = livingRecipe(
+      id,
+      seed,
+      [object, medium],
+      null,
+      {
+        kind: 'scalar',
+        output: { object: object.id, ...view.output },
+        policy: { ...defaultScalarPolicy(), bounds: { min: -view.bounds, max: view.bounds } },
+      },
+      [],
+      recommendedFieldLook(id),
+    );
+  return view.point
+    ? {
+        ...scene,
+        workspace: {
+          ...scene.workspace,
+          probes: {
+            ...scene.workspace.probes,
+            point: { view: 0, position: [...view.point] },
+            recording: true,
+          },
+        },
+      }
+    : scene;
+}
+
+export function createElasticScene(id: ElasticSceneId, seed = 17): FieldScene {
+  const curl = { kind: 'scalar', output: 'named', name: 'curl' } as const;
+  switch (id) {
+    case 'grid-elastic-earthquake':
+      // A fault slip 0.05 under the surface at the left, just below a soft layer 0.04 thick over the rock; the divergence at the surface
+      // probe on the right shows all three waves (the S wave through the horizontal motion of the free surface).
+      return elasticScene(
+        id,
+        seed,
+        'Soft layer',
+        { sourceKind: 1, sourceX: 0.1, sourceY: 0.085, dropWidth: 0.015 },
+        {
+          shapes: [strip('layer', 'Soft layer', -0.2, 1.2, 0.1, 0.24)],
+          pSpeed: 0.36,
+          sSpeed: 0.2078,
+          density: 0.7,
+        },
+        {
+          output: { kind: 'scalar', output: 'value' },
+          bounds: 1,
+          point: [0.85, 0.2016],
+        },
+      );
+    case 'grid-elastic-earth':
+      // A quake at the left surface; the liquid outer core (no S speed, slower P, denser) casts a shadow in the curl.
+      return elasticScene(
+        id,
+        seed,
+        'Outer core',
+        { sourceKind: 1, sourceX: 0.08, sourceY: 0.05, dropWidth: 0.015 },
+        {
+          shapes: [
+            shape(
+              'core',
+              'Outer core',
+              { x: 0.55, y: 0.5, size: 0.17, rotation: 0 },
+              { kind: 'shape', shape: 'circle' },
+            ),
+          ],
+          pSpeed: 0.45,
+          sSpeed: 0,
+          density: 1.5,
+        },
+        { output: curl, bounds: 8 },
+      );
+    case 'grid-elastic-conversion':
+      // A P wave from an explosion meets a stiffer half-space: the curl shows only the S waves it converts to.
+      return elasticScene(
+        id,
+        seed,
+        'Stiff layer',
+        { sourceKind: 0, sourceX: 0.2, sourceY: 0.3, dropWidth: 0.015 },
+        {
+          shapes: [strip('stiff', 'Stiff layer', -0.2, 1.2, 0.5, 1)],
+          pSpeed: 0.9,
+          sSpeed: 0.52,
+          density: 1.4,
+        },
+        { output: curl, bounds: 2.5 },
+      );
+  }
+}
+
 export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'caustics-pool':
+    case 'caustics-lens':
+      return createCausticsScene(id, seed);
+    case 'grid-lbm-wind-tunnel':
+    case 'grid-lbm-karman':
+    case 'grid-lbm-car':
+      return createLbmScene(id, seed);
+    case 'grid-elastic-earthquake':
+    case 'grid-elastic-earth':
+    case 'grid-elastic-conversion':
+      return createElasticScene(id, seed);
+    case 'grid-poisson-capacitor':
+      return createPoissonScene(id, seed);
     case 'spin-curie':
     case 'spin-hysteresis':
     case 'spin-kt':
       return createSpinScene(id, seed);
+    case 'gravity-rutherford':
+      return createRutherfordScene(seed);
     case 'grid-gas-box':
       return createGasScene(id, seed);
+    case 'grid-gas-dynamics-sod':
+      return createGasDynamicsScene(id, seed);
     case 'quantum-tunnel':
     case 'quantum-double-slit':
+    case 'quantum-hits':
     case 'quantum-trap':
       return createQuantumScene(id, seed);
     case 'water-island':
@@ -1759,10 +2527,12 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-heat-insulator':
     case 'grid-barkley-spiral':
     case 'grid-gray-scott-coral':
+    case 'grid-smoothlife-blobs':
       return createReactionScene(id, seed);
     case 'grid-double-slit':
     case 'grid-glass-lens':
     case 'grid-lensing':
+    case 'grid-lensing-point':
     case 'grid-talbot-carpet':
       return createGridScene(id, seed);
     case 'shape-union':
@@ -1778,6 +2548,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'orbital-bonding':
     case 'orbital-antibonding':
       return createBondingScene(id, seed);
+    case 'optical-vortices':
+      return createOpticalVorticesScene(seed);
     case 'wifi-router':
     case 'wifi-dead-spots':
     case 'wave-pulses':

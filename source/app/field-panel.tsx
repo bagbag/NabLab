@@ -134,12 +134,6 @@ export function FieldPanel(props: FieldLookPanelProps) {
             change={(referencePhase) => emit({ kind: 'reference-phase', views, referencePhase })}
           />
         ),
-        mode === 'living' && symmetry && (
-          <small>
-            Mirrors not drawn yet: grids, their medium inputs and emitters driving them. Under Alternating,
-            shape distances keep their sign.
-          </small>
-        ),
         w.analysisPresetOverride && (
           <small>
             {`Scene analysis override: ${w.analysisPresetOverride.samples}. Editing Grid density clears it for every view.`}
