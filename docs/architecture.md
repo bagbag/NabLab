@@ -6,7 +6,8 @@ migration preview with packed sparse GPU observations, adaptive gain controls, a
 scalar measurements, independent color bounds, cached Grid and seeded native Remix. Its archive files were
 retired on 2026-11-03; this paragraph records historical scope only. The project board owns progress,
 outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope;
-[groups.md](groups.md) owns existing spatial/motion behavior.
+[groups.md](groups.md) owns existing spatial/motion behavior; [layered-view.md](layered-view.md) owns the
+layered view design (Look layers, quantities, staged migration).
 
 Development is greenfield and evergreen on `app/main-*` and `runtime/field-*`. The old runtime (legacy main,
 scalar/WebGL2 and the GPU preview, with their pages and tests) is deleted; git history keeps it. Shared
@@ -310,9 +311,9 @@ path still describes the code until each step lands.
 - <a id="caustics"></a>**Caustics** (built and checked in Chromium and Firefox; fx-rh944, ruling fx-xiw14). An
   optional Look layer on scalar outputs (`causticsApply`; a wrapped phase has no height): `caustics`,
   `causticDepth` (floor depth below height 0, world units, 0.01 to 1, default 0.1), `causticIndex` (1.05 to
-  2.5, default 1.33) and `causticStrength` (0 to 2, default 0.3). The shown value is a water surface height in
-  world units; a vertical ray at every analysis node refracts once, air to the medium (Snell, n_air/n) through
-  the normal from central differences, and moves the node to where it meets the floor.
+  2.5, default 1.33) and `causticStrength` (0 to 2, default 0.15). The shown value is a water surface height
+  in world units; a vertical ray at every analysis node refracts once, air to the medium (Snell, n_air/n)
+  through the normal from central differences, and moves the node to where it meets the floor.
   `runtime/field-caustics.ts` draws the mesh (one vertex per node, two triangles per cell,
   `fields/field-caustics.wgsl`) in its own pass after art, additively into the linear scene frame
   (`view.caustics.<surface>` in the GPU timings), so the light bends nothing, takes bloom, and is built on the

@@ -719,7 +719,7 @@ test('Caustic settings show with Caustics on, start at their defaults, and a cha
     [0, 1, 2].map((at) =>
       Number(slider(['Caustic depth', 'Caustic refractive index', 'Caustic strength'][at])!.value),
     ),
-  ).toEqual([0.1, 1.33, 0.3]);
+  ).toEqual([0.1, 1.33, 0.15]);
   slider('Caustic depth')!.value = '0.4';
   slider('Caustic depth')!.dispatchEvent(new Event('input', { bubbles: true }));
   expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { causticDepth: 0.4 } }]);

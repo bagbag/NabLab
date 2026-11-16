@@ -102,7 +102,7 @@ export const causticSettings = {
   /** Refractive index of the medium under the surface; 1.33 is water. */
   index: { value: 1.33, min: 1.05, max: 2.5 },
   /** Brightness of an undisturbed floor; a focus is brighter by the area it gathers. */
-  strength: { value: 0.3, min: 0, max: 2 },
+  strength: { value: 0.15, min: 0, max: 2 },
 } as const;
 export const bloomTintDefault = '#ffffff';
 /** The threshold contour line's color when a Look sets none. */
