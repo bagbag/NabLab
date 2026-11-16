@@ -14,7 +14,8 @@ Rulings (2026-11-16, the user):
 - **fx-cir1x:** the Look stores a layer list. One layer per kind and the canonical kind order are validation
   rules, not shape, so lifting them later needs no data migration.
 - **fx-6sq7c:** `FieldRef` names the output's own kind plus a `derive` chain, replacing per-output
-  projections. Dropping `kind` where the output fixes it would revise this wording, so it is open as Q9.
+  projections. The user ruled (r52, Q9) that `kind` is stored only on `named` outputs; every other output
+  fixes its kind.
 - **fx-zf7nc:** view scale mapping (fx-1a4rl) and reverse palette (fx-ibb6r) land in stage 3 as fields of
   `Look.scales`.
 
@@ -40,12 +41,12 @@ a source output plus a typed derive chain, written relative to the subject (port
 | Available   | what the session can evaluate: source colors, wave phase              | session (`appearanceAvailability`) | never      |
 
 ```ts
-// model/field-output.ts: kind is the output's own kind (only `named` needs it: Q9); derive gives the result type.
+// model/field-output.ts: only `named` stores `kind` (r52 Q9); every other output fixes it; derive gives the result type.
 type FieldRef = { object: string; derive?: readonly Step[] } & (
-  | { kind: 'scalar'; output: 'value' | 'density' }
+  | { output: 'value' | 'density' } // scalar
   | { kind: 'scalar' | 'vector'; output: 'named'; name: string }
-  | { kind: 'vector'; output: 'velocity'; meaning: 'velocity' }
-  | { kind: 'complex'; output: 'amplitude' }
+  | { output: 'velocity'; meaning: 'velocity' } // vector
+  | { output: 'amplitude' } // complex
 );
 // model/quantity.ts
 type Step =
@@ -321,7 +322,7 @@ Each stage lands working software.
    at ±h, and its sign agrees with the LBM Vorticity output (browser-tested). The type check is only
    `acceptedShadings` in `looks.ts` (a Flow accepts direction); the six applicability functions and
    `drawnLook` still stand alone. Poisson's named vectors have no readings yet.
-2. **fx-vtseo: shapes and migration, same pictures.** `FieldRef` with `derive` (its `kind` per Q9);
+2. **fx-vtseo: shapes and migration, same pictures.** `FieldRef` with `derive` (`kind` only on `named`);
    `model/quantity.ts` and the two tables replacing the functions listed under Types; `QuantityRef`, the layer
    list, `scales` with today's fields, Effects and Frame; `subject` and `policies`; `migrateLayers`; scenes
    and presets rewritten; `validateWorkspaceLook` per layer; the Look panel's layer stack with read-only
@@ -362,17 +363,11 @@ To ask the user before the stage they block.
   such as a mean wake of the wind tunnel, then (b).
 - **Q8 (proposal, blocks nothing): ribbons coloured by a quantity** through a scale (pressure along the flow),
   beside sign, screen speed and one colour. Ask after stage 3.
-- **Q9 (blocks stage 2): `FieldRef.kind` where the output fixes it.** `value` and `density` are always scalar,
-  `velocity` a vector, `amplitude` complex; only `named` needs `kind`, which its grid row declares
-  (`model/grid-field.ts`). `validateFieldRef` already decodes by `output`, and `output` narrows the union, so
-  no decode or exhaustive check needs `kind` elsewhere. Options: (a) keep `kind` on every ref, the wording of
-  fx-6sq7c, with validation rejecting a `kind` that contradicts `output`; (b) `kind` only on `named`, and
-  `typeOf` in `model/quantity.ts` derives the rest: one owner per fact, one field fewer in every saved ref,
-  the same one migration; `fieldRefKey` changes, which the legacy-key note under Migration already covers.
-  Size (information): grid row output declarations (`model/grid-field.ts`) share the selection shape and
-  change too, and about 96 non-test `.kind` reads on refs and outputs need sorting into ref kind (to `typeOf`
-  or `output`) and projection or binding kind (unchanged). Lean (your call: revises the letter of fx-6sq7c,
-  whose point was the native rather than the result kind): (b).
+- **Q9 (ruled r52): `FieldRef.kind` only on `named` outputs.** The output fixes the kind of every other ref,
+  and `typeOf` in `model/quantity.ts` derives it: one owner per fact, one field fewer in saved refs. Size
+  (information): grid row output declarations (`model/grid-field.ts`) change too, and 100 to 150 non-test
+  `.kind` reads need sorting into ref kind (to `typeOf` or `output`) and projection or binding kind
+  (unchanged).
 
 ## Unverified and risks
 
