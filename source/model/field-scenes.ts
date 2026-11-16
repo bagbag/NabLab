@@ -2408,7 +2408,12 @@ function elasticScene(
         policy: { ...defaultScalarPolicy(), bounds: { min: -view.bounds, max: view.bounds } },
       },
       [],
-      recommendedFieldLook(id),
+      // Fixed at the authored bounds: a fitted range follows the surface strip and leaves the bulk P wave near-black.
+      {
+        ...recommendedFieldLook(id),
+        colorRange: 'fixed' as const,
+        fixedColorBounds: { min: -view.bounds, max: view.bounds },
+      },
     );
   return view.point
     ? {

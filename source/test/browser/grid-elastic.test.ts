@@ -8,7 +8,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
-import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
+import { defaultGridDefinition, gridLattice, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession } from '../../runtime/field-session';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
@@ -205,6 +205,37 @@ test('random state stays bounded over a long run at the default step, in rock an
     expect(result.after).toBeLessThan(3 * result.before);
   }
 }, 180_000);
+
+test('a poke lands under the click: an explosion makes divergence there, a slip makes curl', async () => {
+  const [x0, y0] = [80, 50],
+    world = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
+  // Where the largest |value| of one published plane lies after a few slices, in extent nodes.
+  const peak = async (sourceKind: number, plane: 'divergence' | 'curl') => {
+    const extent = { width: 1.6, height: 1 },
+      plate = await adapter({ extent }, { sourceStrength: 0, sourceKind, dropWidth: 0.03 }),
+      lattice = gridLattice({ ...defaultGridDefinition('elastic'), size, extent }, world),
+      [nx, ny] = extentNodes(plate);
+    run(plate, 0);
+    plate.poke([{ x: (lattice.i0 + x0) / size, y: (lattice.j0 + y0) / size, amplitude: 1 }], world);
+    run(plate, 5);
+    const words = await read(output(plate), 0, 4 * nx * ny * 2),
+      values = Array.from(
+        words.subarray(plane === 'divergence' ? 0 : nx * ny, plane === 'divergence' ? nx * ny : 2 * nx * ny),
+        Math.abs,
+      ),
+      best = values.indexOf(Math.max(...values));
+    return { at: [best % nx, Math.floor(best / nx)], peak: values[best] };
+  };
+  const [explosion, slip, quiet] = [
+    await peak(0, 'divergence'),
+    await peak(1, 'curl'),
+    await peak(0, 'curl'),
+  ];
+  expect(Math.hypot(explosion.at[0] - x0, explosion.at[1] - y0)).toBeLessThan(8);
+  expect(Math.hypot(slip.at[0] - x0, slip.at[1] - y0)).toBeLessThan(8);
+  expect(slip.peak).toBeGreaterThan(0.1);
+  expect(quiet.peak).toBeLessThan(1e-3 * slip.peak);
+}, 60_000);
 
 test('S waves do not enter a liquid and its curl stays zero', async () => {
   // A fault slip beside a block of vs = 0: inside it the velocity is a gradient, whose staggered curl is exactly 0.

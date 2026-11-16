@@ -694,8 +694,8 @@ value. There is no registry, plugin or general framework.
     region; a second kind of rock needs a second grid.
   - Outputs: Divergence of the velocity (native, P; at the free surface from σyy = 0, so a surface probe sees
     the S wave through the surface's horizontal motion too), Curl (named `curl`, S; positive counterclockwise
-    as drawn, the mean of the four corners around the node) and Velocity (a Flow; the vertical component of
-    the top row is the face's).
+    as drawn, the mean of the four corners around the node, the two below on the surface row) and Velocity (a
+    Flow; the vertical component of the top row is the face's).
   - Scenes (`createElasticScene`; 1 by 0.6 on 320 nodes per unit, rock P 0.6 and S 0.3464, the surface at y =
     0.2): `grid-elastic-earthquake` (a fault slip 0.05 under the surface at the left, just below a soft layer
     0.04 thick, vp 0.36 vs 0.2078 density 0.7, on the divergence; the point probe on the surface at x = 0.85
@@ -706,8 +706,9 @@ value. There is no registry, plugin or general framework.
   - Tests: `source/test/browser/grid-elastic.test.ts`: P and S front speeds within 1% of vp and vs (measured
     0.5% and 0.05% at 40 and 80 cells), the surface wave at 0.920 of vs (Rayleigh 0.9194), a random state in
     rock and round a liquid core bounded over 6000 slices at the default and the largest step (the largest
-    value grows to 1.5-1.9 times its start), no curl inside a liquid, and the scenes (the earthquake probe's
-    three arrivals, the core's shadow, no curl before the P wave meets a boundary).
+    value grows to 1.5-1.9 times its start), a poke landing under the click (an explosion's divergence, a
+    slip's curl), no curl inside a liquid, and the scenes (the earthquake probe's three arrivals, the core's
+    shadow, no curl before the P wave meets a boundary).
 
 - **Spin models (fx-yeqkn, ruling fx-adtj8).** Two rows, `ising` and `xy`, in `runtime/grid-solvers/spins.ts`
   and `fields/grid-spins.wgsl` (one pair, as reaction-diffusion shares one). J = 1, edges wrap (an odd node
