@@ -6,6 +6,7 @@ import {
   gridBandCells,
   gridMediumRoles,
   gridOutputBlockWords,
+  gridOutputPlane,
   quantumHbarOverMass,
   validateGridDefinition,
 } from '../model/grid-field';
@@ -23,12 +24,17 @@ const bound = (min: number, max: number, size = 512) => ({
   inputs: { potential: { object: 'potential', mapping: { scale: 1, min, max } } },
 });
 
-test('a quantum grid is valid by default and publishes the wave function and the hits through walls and a potential', () => {
+test('a quantum grid is valid by default and publishes the wave function, the hits and the average density through walls and a potential', () => {
   validateGridDefinition(quantum);
   expect(copyGridDefinition(bound(-10, 20))).toEqual(bound(-10, 20));
   expect(gridMediumRoles('quantum').map(({ key }) => key)).toEqual(['walls', 'potential']);
-  // ψ (2 words a node) and the hits, then the same again as spline coefficients.
-  expect(gridOutputBlockWords(quantum, 100)).toBe(600);
+  // ψ (2 words a node), the hits and the average density, then the same again as spline coefficients.
+  expect(gridOutputBlockWords(quantum, 100)).toBe(800);
+  expect(gridOutputPlane(quantum, 100, 'density')).toEqual({
+    word: 300,
+    components: 1,
+    coefficientWord: 700,
+  });
   expect(quantum.edges).toBe('open');
   expect(() => validateGridDefinition({ ...quantum, params: { ...quantum.params, packetX: 2 } })).toThrow(
     'Packet x',
@@ -72,8 +78,9 @@ test('the kernel gets α dt / 2h², dt, the band rate, the packet in cells and i
       0.04 * 256,
       80 / 256,
       -40 / 256,
-      // The average density's weight (unpublished) and the screen's column: 0.9 of the 255 spans, 12 cells of band on.
-      0,
+      // The average density's weight per slice, 1 − e^(−dt / 10 s), and the screen's column: 0.9 of the 255 spans, 12
+      // cells of band on.
+      1 - Math.exp(-dt / 10),
       230,
     ].map(Math.fround),
   );

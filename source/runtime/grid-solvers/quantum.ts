@@ -59,8 +59,8 @@ export const quantumSolver: GridSolverRecord = {
   components: 2,
   slice: quantumSlice,
   // Quantum's fields after the shape: α dt / (2 h²), dt, the band's rate, the packet's centre in cells of the extent, its
-  // σ in cells and its wavenumber in radians per cell; then, after the fill word, the average density's weight (0: the row
-  // publishes none yet) and the screen's column in state nodes.
+  // σ in cells and its wavenumber in radians per cell; then, after the fill word, the average density's EMA weight per slice and the
+  // screen's column in state nodes.
   pack: (definition, band) => {
     const dt = quantumSlice(definition),
       { size, params } = definition;
@@ -72,7 +72,7 @@ export const quantumSolver: GridSolverRecord = {
       params.packetWidth * size,
       params.momentumX / size,
       params.momentumY / size,
-      0,
+      -Math.expm1(-dt / params.averaging),
       Math.round(screenColumn(definition, band)),
     ]);
   },

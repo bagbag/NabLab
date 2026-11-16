@@ -423,6 +423,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // packet (0 or 1; from 0.5 up).
       { key: 'screenX', label: 'Screen x', min: 0, max: 1, initial: 0.9 },
       { key: 'fireRepeatedly', label: 'Fire repeatedly', min: 0, max: 1, initial: 0 },
+      // The average density's EMA time constant in scene seconds (fx-gouyx): long enough to cover several crossings of
+      // the packet's orbit, or the picture follows the packet instead of its paths.
+      { key: 'averaging', label: 'Averaging time', min: 0.05, max: 60, initial: 10 },
     ],
     // Walls pin ψ = 0 (opaque slits and boxes cost no slice). The potential V = clamp(scale · input, min, max) in rad per
     // scene second is the finite barrier or well; both ends of the clamp bound the slice, and an unbound role is V = 0.
@@ -448,6 +451,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { selection: { kind: 'complex', output: 'amplitude' }, label: 'Wave function', units: 'dimensionless' },
       // The detector screen's dots: one Gaussian of σ one cell per packet that arrived, kept until Restart.
       { selection: { kind: 'scalar', output: 'named', name: 'hits' }, label: 'Hits', units: 'dimensionless' },
+      // The EMA of the conserved density Re(ψ_n* ψ_n+1) in grid time: a packet's long-time paths, scars in a stadium.
+      { selection: { kind: 'scalar', output: 'density' }, label: 'Average density', units: 'dimensionless' },
     ],
     edges: ['open', 'reflect', 'wrap'],
     // The packet's de Broglie wavelength 2π/k, floored by its width's own spread (1/σ) so a packet at rest has a band.

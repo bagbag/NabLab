@@ -2,7 +2,8 @@
 // potential slab, reflecting edges), the kernel matches a 1D CPU twin of the scheme and the exact tunnelling of a rectangular barrier, a one-cell wall
 // blocks, the open band absorbs, the free packet's phase speed is as accurate as the stencil promises, random data
 // stays bounded at the largest time step, and the detector screen makes one hit per packet that survives edits, clears on
-// Restart and builds the arrival density's stripes.
+// Restart and builds the arrival density's stripes. The average density is the EMA of the conserved density
+// (the stadium scars scene is in grid-scenes.test.ts).
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
@@ -50,8 +51,8 @@ function output(plate: GridAdapter): GPUBuffer {
   let target = published.get(plate);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      // The nodes' ψ (2 words) and hits (1), then the same again as B-spline coefficients.
-      size: plate.nodes[0] * plate.nodes[1] * 24,
+      // The nodes' ψ (2 words), hits (1) and average density (1), then the same again as B-spline coefficients.
+      size: plate.nodes[0] * plate.nodes[1] * 32,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -614,3 +615,39 @@ test('repeated launches keep the norm bounded at the default time step as at 0.5
   console.info(`norm after 75 launches: 0.5 ${norms[0].toExponential(2)}, 0.9 ${norms[1].toExponential(2)}`);
   expect(norms[1] / norms[0]).toBeLessThan(1.1);
 }, 600_000);
+
+/** The mean of the average density (accumulator plane 0) over the nodes `inside` selects. */
+async function averageOf(plate: GridAdapter, inside: (x: number, y: number) => boolean) {
+  const [nx, ny] = plate.nodes,
+    average = await read(plate.inspect().meanSquare, 0, nx * ny);
+  let total = 0,
+    nodes = 0;
+  for (let y = 0; y < ny; y++) {
+    for (let x = 0; x < nx; x++) {
+      if (inside(x, y)) {
+        total += average[y * nx + x];
+        nodes++;
+      }
+    }
+  }
+  return total / nodes;
+}
+
+const everywhere = () => true;
+
+test('the average density of a constant density is 1 − e^(−t/τ) of it and converges to it', async () => {
+  const plate = await adapter({
+    size: 64,
+    edges: 'wrap',
+    params: { ...defaultGridDefinition('quantum').params, averaging: 0.5 },
+  });
+  run(plate, 0);
+  const uniform = Float32Array.from({ length: 2 * plate.nodes[0] * plate.nodes[1] }, (_, k) => 1 - (k % 2));
+  writeState(plate, uniform, uniform);
+  run(plate, 0.5);
+  // The EMA starts at 0, so one time constant in it stands at 1 − 1/e, to the slice that has not yet run.
+  expect(await averageOf(plate, everywhere)).toBeCloseTo(1 - Math.exp(-1), 2);
+  run(plate, 10);
+  expect(await averageOf(plate, everywhere)).toBeCloseTo(1, 4);
+  expect(plate.halted).toBe(false);
+});

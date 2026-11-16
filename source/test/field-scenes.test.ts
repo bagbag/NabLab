@@ -209,6 +209,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'quantum-double-slit', name: 'Double slit for a wave packet', group: 'Quantum grid' },
     { id: 'quantum-hits', name: 'Double slit one particle at a time', group: 'Quantum grid' },
     { id: 'quantum-trap', name: 'Packet in a trap', group: 'Quantum grid' },
+    { id: 'quantum-scars', name: 'Stadium scars', group: 'Quantum grid' },
     { id: 'spin-curie', name: 'Ising magnet through the Curie point', group: 'Spin grid' },
     { id: 'spin-hysteresis', name: 'Hysteresis loop', group: 'Spin grid' },
     { id: 'spin-kt', name: 'KT transition', group: 'Spin grid' },
@@ -393,6 +394,7 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
     ['quantum-double-slit', 'open', { walls: 'slit-wall' }],
     ['quantum-hits', 'open', { walls: 'slit-wall' }],
     ['quantum-trap', 'reflect', { potential: 'trap-well' }],
+    ['quantum-scars', 'reflect', { walls: 'stadium-wall' }],
   ] as const) {
     const { document, workspace } = createFieldScene(id),
       index = validateMainWorkspaceBindings(document, workspace),
@@ -406,11 +408,25 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
       Object.fromEntries(Object.entries(grid.grid.inputs).map(([role, input]) => [role, input!.object])),
     ).toEqual(roles);
     expect(workspace.experiments.scalarAggregate).toBeNull();
-    expect(workspace.modes.living.views[0].binding.kind).toBe('phase-density');
+    expect(workspace.modes.living.views[0].binding.kind).toBe(
+      id === 'quantum-scars' ? 'scalar' : 'phase-density',
+    );
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
   }
+});
+
+test('the stadium scars scene launches the packet down the bouncing-ball orbit and views the average density', () => {
+  const { document, workspace } = createFieldScene('quantum-scars'),
+    grid = validateMainWorkspaceBindings(document, workspace).get('quantum-scars-grid')!;
+  if (grid.kind !== 'grid') {
+    throw Error('expected a grid');
+  }
+  expect(grid.grid.params).toMatchObject({ packetX: 0.5, momentumX: 0, momentumY: 100 });
+  // An orbit takes 4 s: a time constant of the same order would show the packet, not its paths (the browser test cannot tell).
+  expect(grid.grid.params.averaging).toBeGreaterThanOrEqual(10);
+  expect(workspace.modes.living.views[0].binding.output).toMatchObject({ kind: 'scalar', output: 'density' });
 });
 
 test('the one-particle double slit fires repeatedly at a screen near the right edge and shows the hits in view B', () => {

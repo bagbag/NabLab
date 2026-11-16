@@ -243,7 +243,7 @@ fn quantum_poke(@builtin(global_invocation_id) id: vec3u) {
 
 // The published outputs at word `offset` of the shared `gridOutputs`, the extent's nodes only, in the row's order
 // (gridOutputPlane in model/grid-field.ts): ψ interleaved (R, I), the previous and current levels' ψ mixed by the
-// leftover slice fraction; then the hits. The average density (accumulator plane 0) follows them once the row publishes it.
+// leftover slice fraction; then the hits; then the average density.
 struct GridOutput {
   offset: u32,
   blend: f32,
@@ -271,4 +271,5 @@ fn quantum_output(@builtin(global_invocation_id) id: vec3u) {
   gridOutputs[pair + 1u] = psi.y;
   let at = id.y * extent.x + id.x;
   gridOutputs[output.offset + 2u * extent.x * extent.y + at] = accumulators[count + index];
+  gridOutputs[output.offset + 3u * extent.x * extent.y + at] = accumulators[index];
 }

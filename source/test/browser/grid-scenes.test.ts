@@ -178,3 +178,60 @@ test('the Talbot carpet: the slits image repeats one Talbot length behind the wa
   // At half the length the image sits half a period over, so it no longer matches the slits' image.
   expect(correlation(behind, half)).toBeLessThan(0.1);
 }, 60_000);
+
+const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+test('stadium scars: after 30 s the average density along the bouncing-ball orbit is over 1.5 times the stadium mean', async () => {
+  const scene = createFieldScene('quantum-scars'),
+    canvas = window.document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  window.document.body.append(canvas);
+  const session = new FieldSession(canvas, {});
+  sessions.push(session);
+  await session.ready;
+  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+  for (let t = 0; t < 30; t += 0.5) {
+    commit = await session.advance(0.5);
+  }
+  const descriptor = commit.outputs.find(
+    (item) => item.descriptor.ref.object === 'quantum-scars-grid' && item.descriptor.ref.output === 'density',
+  )!.descriptor;
+  const average = async (points: readonly (readonly [number, number])[]) => {
+    const observed = await session.observe(
+      {
+        view: 0,
+        kind: 'samples',
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points,
+      },
+      commit.generation.document,
+    );
+    if (observed.kind !== 'samples') {
+      throw Error('Missing samples');
+    }
+    return observed.samples.map(({ components }) => components[0]);
+  };
+  // The orbit: x = 0.5, down the straight section; the mean: a grid of points through the stadium's inside.
+  const orbit = Array.from({ length: 9 }, (_, k) => [0.5, 0.3 + 0.05 * k] as const),
+    inside = [] as (readonly [number, number])[];
+  for (let x = 0.1; x < 0.9; x += 0.04) {
+    for (let y = 0.26; y < 0.75; y += 0.04) {
+      if (Math.hypot(x - Math.min(Math.max(x, 0.3), 0.7), y - 0.5) < 0.24) {
+        inside.push([x, y]);
+      }
+    }
+  }
+  const onOrbit = mean(await average(orbit)),
+    overall = mean(await average(inside));
+  console.info(
+    `stadium scars: ${inside.length} points, orbit ${onOrbit.toExponential(3)}, mean ${overall.toExponential(3)}, ratio ${(onOrbit / overall).toFixed(2)}`,
+  );
+  expect(onOrbit / overall).toBeGreaterThan(1.5);
+  // Along the whole orbit, from wall to wall: a packet that stayed in the middle would not light its ends.
+  const along = await average(orbit);
+  expect(Math.min(...along) / Math.max(...along)).toBeGreaterThan(0.6);
+}, 120_000);

@@ -220,6 +220,13 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the trap to catch the packet off centre, then Restart.',
   },
   {
+    id: 'quantum-scars',
+    name: 'Stadium scars',
+    group: 'Quantum grid',
+    tryThis:
+      "Wait half a minute: the average density gathers along the packet's orbit. Press E and move the packet, then Restart.",
+  },
+  {
     id: 'spin-curie',
     name: 'Ising magnet through the Curie point',
     group: 'Spin grid',
@@ -769,7 +776,12 @@ type ReactionSceneId =
   | 'grid-gray-scott-coral'
   | 'grid-smoothlife-blobs';
 type FluidSceneId = 'grid-fluid-cylinder' | 'grid-fluid-heater';
-type QuantumSceneId = 'quantum-tunnel' | 'quantum-double-slit' | 'quantum-hits' | 'quantum-trap';
+type QuantumSceneId =
+  | 'quantum-tunnel'
+  | 'quantum-double-slit'
+  | 'quantum-hits'
+  | 'quantum-trap'
+  | 'quantum-scars';
 type GasSceneId = 'grid-gas-box';
 type GasDynamicsSceneId = 'grid-gas-dynamics-sod';
 type PoissonSceneId = 'grid-poisson-capacitor';
@@ -1722,6 +1734,8 @@ function quantumScene(
     mapping: Readonly<Record<string, number>>;
   }>[],
   densityMax = 1,
+  // The view shows the average density (scalar) instead of the wave function's phase and density.
+  average = false,
 ): FieldScene {
   validateSeed(seed);
   const object: FieldObjectDefinition = {
@@ -1743,12 +1757,18 @@ function quantumScene(
     seed,
     [object, ...media.map(({ object: medium }) => medium)],
     null,
-    {
-      kind: 'phase-density',
-      output: { object: object.id, kind: 'complex', output: 'amplitude' },
-      densityBounds: [0, densityMax],
-      densityFit: false,
-    },
+    average
+      ? {
+          kind: 'scalar',
+          output: { object: object.id, kind: 'scalar', output: 'density' },
+          policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: densityMax } },
+        }
+      : {
+          kind: 'phase-density',
+          output: { object: object.id, kind: 'complex', output: 'amplitude' },
+          densityBounds: [0, densityMax],
+          densityFit: false,
+        },
     [],
     recommendedFieldLook(id),
   );
@@ -1860,6 +1880,49 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
           params: quantumParams({ packetX: 0.3, packetWidth: 0.03, momentumX: 0 }),
         },
         [{ role: 'potential', object: well, mapping: { scale: -40, min: -40, max: 0 } }],
+      );
+    }
+    case 'quantum-scars': {
+      // A stadium 0.9 long and 0.5 across (two straight walls 0.4 long and a half circle at each end), walled all
+      // round: the walls are a box with the stadium cut out. The packet leaves the middle straight down, the
+      // bouncing-ball orbit between the straight walls (k = 100, speed 0.25: a bounce every 2 s).
+      const stadium = group(
+        'stadium-wall',
+        'Wall',
+        [
+          shape(
+            'wall-box',
+            'Outside',
+            { x: 0.5, y: 0.5, size: 0.6, rotation: 0 },
+            { kind: 'shape', shape: 'box', aspect: 1 },
+          ),
+          shape(
+            'wall-hole',
+            'Stadium',
+            { x: 0.5, y: 0.5, size: 0.25, rotation: 0 },
+            { kind: 'shape', shape: 'capsule', aspect: 1.8 },
+          ),
+        ],
+        {
+          kind: 'scalar',
+          method: 'cut',
+          units: 'world',
+          gain: 1,
+          offset: 0,
+          blend: { width: 0, profile: 'circular' },
+        },
+      );
+      return quantumScene(
+        id,
+        seed,
+        {
+          edges: 'reflect',
+          params: quantumParams({ packetX: 0.5, packetY: 0.5, momentumX: 0, momentumY: 100, averaging: 15 }),
+        },
+        [{ role: 'walls', object: stadium, mapping: { level: 0 } }],
+        // The orbit's average reaches 0.1 to 0.14.
+        0.15,
+        true,
       );
     }
   }
@@ -2519,6 +2582,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'quantum-double-slit':
     case 'quantum-hits':
     case 'quantum-trap':
+    case 'quantum-scars':
       return createQuantumScene(id, seed);
     case 'water-island':
     case 'water-beach':

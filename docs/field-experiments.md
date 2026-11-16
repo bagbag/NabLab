@@ -170,19 +170,19 @@ value. There is no registry, plugin or general framework.
   does validation and copying for Flow. `field-document.ts` hands validation and output units to it. The model
   never imports runtime. Each solver publishes outputs from the existing selections:
 
-  | Solver                    | Published outputs                                                                    |
-  | ------------------------- | ------------------------------------------------------------------------------------ |
-  | Wave                      | scalar `value` (u), plus scalar mean-square strength and complex lock-in amplitude   |
-  | Quantum                   | complex `amplitude` ψ (density and phase views) and named scalar `hits` (the screen) |
-  | Shallow water             | scalar `value` (surface) and named scalar `depth`, which masks dry land (fx-hsiwm)   |
-  | Heat, Barkley, Gray–Scott | scalar `value`: T, u and V                                                           |
-  | SmoothLife                | scalar `value`                                                                       |
-  | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)          |
-  | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                    |
-  | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)           |
-  | Elastic                   | scalar `value` (divergence of v, P), named scalar `curl` (S) and vector `velocity`   |
-  | Ising                     | scalar `value` (spin ±1)                                                             |
-  | XY                        | complex `amplitude` e^(iθ), so the phase view shows vortices, and vector `velocity`  |
+  | Solver                    | Published outputs                                                                      |
+  | ------------------------- | -------------------------------------------------------------------------------------- |
+  | Wave                      | scalar `value` (u), plus scalar mean-square strength and complex lock-in amplitude     |
+  | Quantum                   | complex `amplitude` ψ, named scalar `hits` (the screen) and scalar `density` (average) |
+  | Shallow water             | scalar `value` (surface) and named scalar `depth`, which masks dry land (fx-hsiwm)     |
+  | Heat, Barkley, Gray–Scott | scalar `value`: T, u and V                                                             |
+  | SmoothLife                | scalar `value`                                                                         |
+  | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)            |
+  | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                      |
+  | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)             |
+  | Elastic                   | scalar `value` (divergence of v, P), named scalar `curl` (S) and vector `velocity`     |
+  | Ising                     | scalar `value` (spin ±1)                                                               |
+  | XY                        | complex `amplitude` e^(iθ), so the phase view shows vortices, and vector `velocity`    |
 
   For grid nodes the row's outputs replace the one-native-selection rule: the first output is the native one,
   used by groups without `childOutputs`. `grid-sample` carries the output it reads, so the fluid's two outputs
@@ -439,10 +439,25 @@ value. There is no registry, plugin or general framework.
     per cell, a different ratio of barrier to energy, so it is a different experiment, not a figure to match.
   - Scenes (`quantum-tunnel`, `quantum-double-slit`, `quantum-trap`) show the phase and density view of ψ. The
     trap is a Gaussian-blob influence well, harmonic near its bottom (a shape field is linear in depth).
+  - <a id="quantum-average"></a>**Average density (fx-gouyx, ruling fx-fye1u; built).** The row publishes the
+    scalar `density`, "Average density": an EMA of the conserved density Re(ψ_n\*ψ_n+1) (the staggered norm
+    form, which the leapfrog conserves, so a bound state's average is steady) in grid time, updated every
+    slice in `quantum_step` into accumulator plane 0 (zero at walls, cleared by Restart), with weight 1 −
+    e^(−dt/τ) as the wave's mean square; τ is the param `averaging`, "Averaging time" (0.05 to 60 scene
+    seconds, default 10; ninth solver float, packed before the screen's column). Published after the hits
+    (word 3·nodes). Scene `quantum-scars` (Stadium scars): a stadium of straight walls 0.4 long and radius
+    0.25 (the walls role is a cut group, a box minus a capsule), a packet (k = 100, σ 0.05) launched straight
+    down the middle, the bouncing-ball orbit, τ = 15 s, the view on the average density; the packet's wave
+    spreads across the section but the average gathers in a vertical stripe with bounce fringes. Measured
+    (Chromium and Firefox alike, 256 cells, time step 0.9): after 30 s the average along the orbit (x = 0.5)
+    is 2.9 times the stadium's mean (0.101 against 0.0345); the EMA of a constant density reaches 1 − 1/e
+    after τ and 1 at 20 τ. Tests: the scene in `source/test/browser/grid-scenes.test.ts`, the EMA in
+    `source/test/browser/grid-quantum.test.ts`. A bow-tie orbit (unstable) is not launched. Saved quantum
+    grids from before the param fail the exact-key check.
   - <a id="quantum-screen"></a>**Detector screen (fx-htpl1, ruling fx-4pb8p; built).** Every quantum grid has
     a screen at the param `screenX` (a fraction of the extent) and publishes the scalar `hits`. The
-    accumulator (`planes: 3`: average density, reserved for fx-gouyx; hits; arrival) gets, in `quantum_step`,
-    ∫ Re(ψ_n\*ψ_n+1) dt at the screen's column into the arrival plane. The adapter watches it
+    accumulator (`planes: 3`: average density; hits; arrival) gets, in `quantum_step`, ∫ Re(ψ_n\*ψ_n+1) dt at
+    the screen's column into the arrival plane. The adapter watches it
     (`runtime/grid-solvers/quantum-detector.ts`): armed by the initial packet, Restart and every launch, it
     copies the column's rows into a mapped buffer every 0.5 s of grid time without waiting for the map, so no
     frame blocks. Once the column's total grew by less than 1% of itself over a window it draws one row by
