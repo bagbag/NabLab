@@ -11,7 +11,7 @@ import {
   type MainWorkspace,
 } from './field-workspace';
 import { copyFlowDefinition } from './flow-field';
-import { copyGridDefinition } from './grid-field';
+import { copyGridDefinition, gridSolverRows } from './grid-field';
 import { decodeScalarRecipeValue, maxRecipeBytes } from './scalar-document';
 import { migrateSavedMotion, type SpatialObjectBase } from './spatial-document';
 import { validateFieldSymmetry } from './symmetry';
@@ -333,6 +333,26 @@ function migrateAutoTimes(workspace: unknown): void {
   }
 }
 
+/** Quantum grids saved before the detector screen, averaging and flux params (fx-htpl1, fx-gouyx, fx-sdgox) take their defaults. */
+const quantumParamsAdded = ['screenX', 'fireRepeatedly', 'averaging', 'flux', 'solenoidX', 'solenoidY'];
+function migrateQuantumParams(node: unknown): void {
+  const object = node as { kind?: unknown; grid?: Raw | null; children?: unknown } | null;
+  if (!object || typeof object !== 'object') {
+    return;
+  }
+  const params = object.kind === 'grid' && object.grid?.solver === 'quantum' ? object.grid.params : undefined;
+  if (params && typeof params === 'object') {
+    for (const { key, initial } of gridSolverRows.quantum.params) {
+      if (quantumParamsAdded.includes(key)) {
+        (params as Raw)[key] ??= initial;
+      }
+    }
+  }
+  if (Array.isArray(object.children)) {
+    object.children.forEach(migrateQuantumParams);
+  }
+}
+
 type Raw = Record<string, unknown>;
 /**
  * Workspaces saved before views (fx-3ti): A (id 0) takes `primary`, the mode's Look, its output's policy and the
@@ -427,6 +447,7 @@ function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
   retireLegacyUnits(recipe.scene.root);
   foldSlicePlanes(recipe.scene.root);
   migrateSavedMotion(recipe.scene.root);
+  migrateQuantumParams(recipe.scene.root);
   migrateAutoTimes(recipe.workspace);
   migrateViews(recipe.workspace);
   return admittedRecipe(

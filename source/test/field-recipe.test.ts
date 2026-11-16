@@ -4,7 +4,7 @@ import { createLook, lookPresets } from '../looks';
 import { identityOrbitalOrientation, xyOrbitalSlice, type Vec3 } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
-import { createFlowVortexScene } from '../model/field-scenes';
+import { createFlowVortexScene, createQuantumScene } from '../model/field-scenes';
 import {
   defaultMainWorkspace,
   defaultScalarPolicy,
@@ -382,4 +382,37 @@ test('a recipe saved with a slice plane opens to the packing it had: exact when 
       }
     }
   }
+});
+
+/** A quantum scene's recipe as saved before the detector screen, averaging and flux params (fx-qvlq2). */
+function savedQuantum(mutate?: (params: Record<string, unknown>) => void) {
+  const scene = createQuantumScene('quantum-double-slit');
+  const wire = JSON.parse(encodeFieldRecipe(scene.document, scene.workspace));
+  const visit = (node: {
+    kind?: string;
+    grid?: { params: Record<string, unknown> };
+    children?: unknown[];
+  }) => {
+    if (node.kind === 'grid') {
+      for (const key of ['screenX', 'fireRepeatedly', 'averaging', 'flux', 'solenoidX', 'solenoidY']) {
+        delete node.grid!.params[key];
+      }
+      mutate?.(node.grid!.params);
+    }
+    (node.children as (typeof node)[] | undefined)?.forEach(visit);
+  };
+  visit(wire.scene.root);
+  return { scene, saved: JSON.stringify(wire) };
+}
+
+test('a quantum grid saved before the screen, averaging and flux params opens with their defaults', () => {
+  const { scene, saved } = savedQuantum();
+  expect(decodeFieldRecipe(saved).document).toEqual(scene.document);
+});
+
+test('a quantum grid with an unknown param still fails to open', () => {
+  const { saved } = savedQuantum((params) => {
+    params.bogus = 1;
+  });
+  expect(() => decodeFieldRecipe(saved)).toThrow(/Quantum params requires exactly/);
 });
