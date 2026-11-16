@@ -20,10 +20,10 @@ const widths = [
   ['narrow', 390, 844],
 ] as const;
 
-async function mount(width: number, height: number, scene?: string, speed = 1) {
+async function mount(width: number, height: number, scene?: string) {
   await page.viewport(width, height);
   const initial = initialMainRecipe(scene);
-  initial.workspace = { ...initial.workspace, playback: { playing: false, speed } };
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
@@ -167,7 +167,7 @@ for (const [name, width, height] of widths) {
   // The Droplets members carry no authored path; these ones do, and a strong wide swirl carries some beyond the
   // largest ellipse that fits their box (fx-jij45).
   test(`${name}: Orbit takes members beyond their largest fitting path over without a jump`, async () => {
-    const controller = await mount(width, height, 'charge-dance', 4);
+    const controller = await mount(width, height, 'charge-dance');
     const aggregate = controller.workspace.value.experiments.scalarAggregate!;
     const members = () => find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition;
     const ids = members().children.map(({ id }) => id);
@@ -197,7 +197,7 @@ for (const [name, width, height] of widths) {
       control(label, 'input')!.blur();
     }
     await expect.poll(() => members().memberMotion.settings?.vortexRadius).toBe(0.45);
-    // Wait until a member is beyond the largest ellipse of its path that fits: the takeover then has to move it.
+    // Wait until a member is well beyond the largest ellipse of its path that fits.
     const beyond = () =>
       members().children.some((child) => {
         const { cx, cy, rx, ry, angle } = child.orbit!,
@@ -209,7 +209,8 @@ for (const [name, width, height] of widths) {
             Math.min(cx, 1 - cx) / Math.hypot(rx * cos, ry * sin),
             Math.min(cy, 1 - cy) / Math.hypot(rx * sin, ry * cos),
           );
-        return reach > fit;
+        // Far enough beyond it that the old clamp onto the largest fitting path would move the member 0.1 or more.
+        return (reach - fit) * Math.min(rx, ry) > 0.12;
       });
     await expect.poll(beyond, { timeout: 20_000 }).toBe(true);
     await continues(
