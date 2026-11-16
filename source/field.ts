@@ -1661,7 +1661,7 @@ export function advancePairBodies(
         }
         const dx = other.x - body.x,
           dy = other.y - body.y,
-          r = Math.hypot(dx, dy);
+          r = Math.sqrt(dx * dx + dy * dy);
         if (r === 0) {
           continue;
         }
@@ -1687,7 +1687,7 @@ export function advancePairBodies(
         }
         const dx = b.x - a.x,
           dy = b.y - a.y,
-          d = Math.hypot(dx, dy),
+          d = Math.sqrt(dx * dx + dy * dy),
           ma = Math.abs(a.strength),
           mb = Math.abs(b.strength),
           mass = ma + mb;
