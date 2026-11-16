@@ -1218,12 +1218,24 @@ export function advanceSourceActors<T extends MotionActor>(
         state.vy = (state.vy / scale) * (speed / norm);
       }
     };
-    const constrain = (state: (typeof states)[number], item: (typeof data)[number]): void => {
+    // An object already outside the outer edge is not projected onto it: it returns under the restoring term
+    // alone (fx-y49gg), so a motion edit that leaves it outside never moves it more than a step's velocity.
+    const constrain = (
+      state: (typeof states)[number],
+      item: (typeof data)[number],
+      returning = false,
+    ): void => {
       const region = item.region,
         dx = state.x - region.cx,
         dy = state.y - region.cy,
         radius = Math.hypot(dx, dy);
       if (radius >= region.inner && radius <= region.outer) {
+        return;
+      }
+      if (returning && radius > region.outer) {
+        // The scene box still holds.
+        state.x = Math.max(0, Math.min(1, state.x));
+        state.y = Math.max(0, Math.min(1, state.y));
         return;
       }
       const ux = radius > 0 ? dx / radius : Math.cos(item.phase),
@@ -1240,7 +1252,7 @@ export function advanceSourceActors<T extends MotionActor>(
     for (let i = 0; i < states.length; i++) {
       if (selected[i]) {
         limit(states[i], data[i].speed);
-        constrain(states[i], data[i]);
+        constrain(states[i], data[i], true);
       }
     }
     const noise = sourceFormulas.find((preset) => preset.id === 'noise')!.evaluate;
@@ -1274,33 +1286,41 @@ export function advanceSourceActors<T extends MotionActor>(
                     item.phase,
                 ));
         const restoring = (0.9 * (preferred - radius)) / region.outer;
+        // Outside the region only the restoring term acts: noise could carry the object further out.
+        const returning = radius > region.outer;
         const heading =
           scaledMotionTime(currentTime, settings.wanderTurning, (2 * Math.PI) / 0.7) * 0.7 + item.phase;
         // Per-ID noise and a moving heading keep cores alive without prescribing an orbit.
         const vx =
           item.speed *
-          (1.6 *
-            (noise(dx / region.outer + item.offsetX, dy / region.outer + item.offsetY, sampleTime) - 0.5) +
-            0.2 * Math.cos(heading) +
+          ((returning
+            ? 0
+            : 1.6 *
+                (noise(dx / region.outer + item.offsetX, dy / region.outer + item.offsetY, sampleTime) -
+                  0.5) +
+              0.2 * Math.cos(heading)) +
             restoring * ux);
         const vy =
           item.speed *
-          (1.6 *
-            (noise(
-              dx / region.outer + item.offsetY + 17.3,
-              dy / region.outer - item.offsetX - 11.7,
-              sampleTime,
-            ) -
-              0.5) +
-            0.2 * Math.sin(heading) +
+          ((returning
+            ? 0
+            : 1.6 *
+                (noise(
+                  dx / region.outer + item.offsetY + 17.3,
+                  dy / region.outer - item.offsetX - 11.7,
+                  sampleTime,
+                ) -
+                  0.5) +
+              0.2 * Math.sin(heading)) +
             restoring * uy);
         state.vx += (vx - state.vx) * steering;
         state.vy += (vy - state.vy) * steering;
         limit(state, item.speed);
         state.x += state.vx * step;
         state.y += state.vy * step;
-        // Soft restoring acts first; projection only enforces the hard annular constraint.
-        constrain(state, item);
+        // Soft restoring acts first; projection only enforces the hard annular constraint on an object that
+        // was inside the region at the start of this step.
+        constrain(state, item, returning);
       }
     }
     for (let i = 0; i < sources.length; i++) {

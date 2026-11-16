@@ -20,10 +20,10 @@ const widths = [
   ['narrow', 390, 844],
 ] as const;
 
-async function mount(width: number, height: number, scene?: string) {
+async function mount(width: number, height: number, scene?: string, speed = 1) {
   await page.viewport(width, height);
   const initial = initialMainRecipe(scene);
-  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed } };
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
@@ -50,6 +50,28 @@ function find(node: FieldObjectDefinition, id: string): FieldObjectDefinition | 
       ? node.children.map((child) => find(child, id)).find(Boolean)
       : undefined;
 }
+/** Runs `act`, waits for the next commit and asserts no listed member jumped. Each step is in world units under
+ * the 0.3 speed cap; a restart would also stamp the scene time its motion starts from, so a continuing member
+ * has none (fx-9khvq). */
+function continuing(controller: Awaited<ReturnType<typeof mount>>, ids: readonly string[]) {
+  return async (act: () => unknown, accepted: () => boolean) => {
+    const before = controller.committed.value!;
+    await act();
+    await expect.poll(accepted).toBe(true);
+    const update = controller.acceptedView.commit!.generation.update;
+    await expect.poll(() => controller.acceptedView.commit!.generation.update).toBeGreaterThan(update);
+    const after = controller.committed.value!;
+    for (const id of ids) {
+      const from = before.poses[id].frame,
+        to = after.poses[id].frame;
+      expect(after.poses[id].motionEpochTime, id).toBeUndefined();
+      expect(Math.hypot(to.x - from.x, to.y - from.y), id).toBeLessThan(
+        0.45 * (after.time - before.time) + 0.002,
+      );
+    }
+    expect(controller.error.value).toBe('');
+  };
+}
 const input = (id: string) => host!.querySelector<HTMLInputElement>(`#${id}`)!;
 const toast = () => host!.querySelector('.explorer-toast')?.textContent;
 function expectInside(element: Element, width: number) {
@@ -69,25 +91,7 @@ for (const [name, width, height] of widths) {
       .map(({ id }) => id);
     expect(inheriting.length).toBeGreaterThan(0);
     expect(members().memberMotion.mode).toBe('vortex');
-    // Each step is in world units under the 0.3 speed cap; a restart would also stamp the scene time its motion
-    // starts from, so a continuing member has none (fx-9khvq).
-    const continues = async (act: () => unknown, accepted: () => boolean) => {
-      const before = controller.committed.value!;
-      await act();
-      await expect.poll(accepted).toBe(true);
-      const update = controller.acceptedView.commit!.generation.update;
-      await expect.poll(() => controller.acceptedView.commit!.generation.update).toBeGreaterThan(update);
-      const after = controller.committed.value!;
-      for (const id of inheriting) {
-        const from = before.poses[id].frame,
-          to = after.poses[id].frame;
-        expect(after.poses[id].motionEpochTime, id).toBeUndefined();
-        expect(Math.hypot(to.x - from.x, to.y - from.y), id).toBeLessThan(
-          0.45 * (after.time - before.time) + 0.002,
-        );
-      }
-      expect(controller.error.value).toBe('');
-    };
+    const continues = continuing(controller, inheriting);
 
     namedButton('Play').click();
     // Long enough for the members to swirl well away from their authored setup.
@@ -135,7 +139,84 @@ for (const [name, width, height] of widths) {
       () => namedButton('Undo').click(),
       () => members().memberMotion.mode === 'vortex',
     );
+    // The smallest Wander radius leaves the swirled members outside their region (0.19 or more): they return
+    // instead of snapping onto its edge (fx-y49gg).
+    await continues(
+      () => userEvent.selectOptions(select, 'wander'),
+      () => members().memberMotion.mode === 'wander',
+    );
+    select.blur();
+    await expect.poll(() => control('Radius', 'input')).toBeTruthy();
+    await continues(
+      async () => {
+        await userEvent.fill(control('Radius', 'input')!, '0.25');
+        control('Radius', 'input')!.blur();
+      },
+      () => members().memberMotion.settings?.wanderRadius === 0.25,
+    );
+    await continues(
+      () => namedButton('Undo').click(),
+      () => members().memberMotion.settings?.wanderRadius === 1,
+    );
+    await continues(
+      () => namedButton('Undo').click(),
+      () => members().memberMotion.mode === 'vortex',
+    );
   });
+
+  // The Droplets members carry no authored path; these ones do, and a strong wide swirl carries some beyond the
+  // largest ellipse that fits their box (fx-jij45).
+  test(`${name}: Orbit takes members beyond their largest fitting path over without a jump`, async () => {
+    const controller = await mount(width, height, 'charge-dance', 4);
+    const aggregate = controller.workspace.value.experiments.scalarAggregate!;
+    const members = () => find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition;
+    const ids = members().children.map(({ id }) => id);
+    expect(members().memberMotion.mode).toBe('orbit');
+    const continues = continuing(controller, ids);
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
+      .find((tab) => tab.textContent === 'Motion')!
+      .click();
+    const control = (label: string, tag: 'select' | 'input') =>
+      Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
+        .find((candidate) => candidate.textContent?.includes(label))
+        ?.querySelector(tag);
+    await expect
+      .poll(() => control('Field member motion', 'select')?.getBoundingClientRect().width)
+      .toBeGreaterThan(0);
+    namedButton('Play').click();
+    await expect.poll(() => controller.committed.value?.time ?? 0).toBeGreaterThan(0.3);
+    await continues(
+      () => userEvent.selectOptions(control('Field member motion', 'select')!, 'vortex'),
+      () => members().memberMotion.mode === 'vortex',
+    );
+    for (const [label, value] of [
+      ['swirl', '3'],
+      ['Radius', '0.45'],
+    ] as const) {
+      await userEvent.fill(control(label, 'input')!, value);
+      control(label, 'input')!.blur();
+    }
+    await expect.poll(() => members().memberMotion.settings?.vortexRadius).toBe(0.45);
+    // Wait until a member is beyond the largest ellipse of its path that fits: the takeover then has to move it.
+    const beyond = () =>
+      members().children.some((child) => {
+        const { cx, cy, rx, ry, angle } = child.orbit!,
+          frame = controller.committed.value!.poses[child.id].frame,
+          [dx, dy] = [frame.x - cx, frame.y - cy],
+          [cos, sin] = [Math.cos(angle), Math.sin(angle)],
+          reach = Math.hypot((dx * cos + dy * sin) / rx, (-dx * sin + dy * cos) / ry),
+          fit = Math.min(
+            Math.min(cx, 1 - cx) / Math.hypot(rx * cos, ry * sin),
+            Math.min(cy, 1 - cy) / Math.hypot(rx * sin, ry * cos),
+          );
+        return reach > fit;
+      });
+    await expect.poll(beyond, { timeout: 20_000 }).toBe(true);
+    await continues(
+      () => userEvent.selectOptions(control('Field member motion', 'select')!, 'orbit'),
+      () => members().memberMotion.mode === 'orbit',
+    );
+  }, 40_000);
 
   test(`${name}: Sources edits Rotation, Softness and Color, each with a named Undo`, async () => {
     const controller = await mount(width, height);

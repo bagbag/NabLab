@@ -148,41 +148,64 @@ function resolvedMotions(root: MotionGroup): ReadonlyMap<string, ResolvedComposi
   return result;
 }
 
-/** The orbit through where the object is, about its path's centre: phase from the current position and both radii
- * scaled to reach it, as far as the ellipse still fits its motion box (fx-9khvq). Orbit steps by phase alone, so
- * without this an object entering Orbit would jump onto its stale path. */
+/** The orbit through where the object is, on its path's ellipse shape: phase from the current position, both
+ * radii scaled to reach it about the path's centre. Where that ellipse would leave the motion box, the radii
+ * shrink just enough and the centre moves so the path still runs through the object (fx-9khvq, fx-jij45); the
+ * runtime orbit is drawn from the pose, and Restart time returns the authored one. A path with a zero radius
+ * cannot scale: it keeps its radii and phase and moves (and shrinks, to fit) to pass through the object. Orbit
+ * steps by phase alone, so without this an object entering Orbit would jump onto its stale path. */
 function orbitThroughPose(node: MotionNode, pose: ObjectPose): OrbitPath | undefined {
   const domain = node.domain ?? identityCompositionFrame,
     inverse = inverseCompositionFrame(domain),
     path = transformCompositionOrbit(pose.orbit!, inverse),
     point = compositionTransformPoint(inverse, pose.frame.x, pose.frame.y);
-  if (path.rx === 0 || path.ry === 0) {
-    return undefined;
-  }
   const cosine = Math.cos(path.angle),
     sine = Math.sin(path.angle),
-    dx = point.x - path.cx,
+    // Offset from the centre of the path point at `phase`, on the authored radii, rotated into the domain.
+    offsetAt = (phase: number, scale: number): { x: number; y: number } => {
+      const x = path.rx * scale * Math.cos(phase),
+        y = path.ry * scale * Math.sin(phase);
+      return { x: x * cosine - y * sine, y: x * sine + y * cosine };
+    };
+  // Already on its path (still orbiting, or a setting other modes read): keep it exactly.
+  const current = offsetAt(path.phase, 1);
+  if (Math.hypot(path.cx + current.x - point.x, path.cy + current.y - point.y) <= 1e-9) {
+    return undefined;
+  }
+  const dx = point.x - path.cx,
     dy = point.y - path.cy;
   const along = (dx * cosine + dy * sine) / path.rx,
     across = (-dx * sine + dy * cosine) / path.ry;
-  // Already on its path (still orbiting, or a setting other modes read): keep it exactly.
-  if (Math.hypot(along - Math.cos(path.phase), across - Math.sin(path.phase)) <= 1e-9) {
-    return undefined;
-  }
-  const reach = Math.hypot(along, across);
-  const extentX = Math.hypot(path.rx * cosine, path.ry * sine),
+  const flat = path.rx === 0 || path.ry === 0,
+    reach = flat ? 1 : Math.hypot(along, across),
+    phase = flat || reach === 0 ? path.phase : Math.atan2(across, along);
+  // The centre through the object is point - scale * offset; keep the largest scale <= reach whose ellipse
+  // fits the box about that centre. Each fit bound is linear in scale and holds at scale 0.
+  const offset = offsetAt(phase, 1),
+    extentX = Math.hypot(path.rx * cosine, path.ry * sine),
     extentY = Math.hypot(path.rx * sine, path.ry * cosine);
-  const scale = Math.min(
-    reach,
-    Math.min(path.cx, 1 - path.cx) / extentX,
-    Math.min(path.cy, 1 - path.cy) / extentY,
-  );
+  let scale = reach;
+  const limit = (position: number, shift: number, extent: number): void => {
+    for (const [room, slope] of [
+      [position, shift + extent],
+      [1 - position, extent - shift],
+    ] as const) {
+      if (slope > 0 && room / slope < scale) {
+        // Hair under the bound: the fit check in orbitalPosition has no rounding tolerance.
+        scale = (room / slope) * (1 - 1e-12);
+      }
+    }
+  };
+  limit(point.x, offset.x, extentX);
+  limit(point.y, offset.y, extentY);
   return transformCompositionOrbit(
     {
       ...path,
+      cx: point.x - offset.x * scale,
+      cy: point.y - offset.y * scale,
       rx: path.rx * scale,
       ry: path.ry * scale,
-      phase: reach > 0 ? Math.atan2(across, along) : path.phase,
+      phase,
     },
     domain,
   );

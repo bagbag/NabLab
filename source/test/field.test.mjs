@@ -1913,8 +1913,15 @@ test('wander: deterministic time and ID steering, rate control, fallback region 
   assert.deepEqual(stopped, snapshot);
   const fallback = source({ x: 1, y: 1, vx: 1e300, vy: -1e300 });
   advanceSourceActors([fallback], 0.1, 'wander');
-  assert.ok(Math.hypot(fallback.x - 0.5, fallback.y - 0.5) <= 0.4 + 1e-12);
+  // Outside the region it is not snapped onto the edge: it returns at no more than the wander speed (fx-y49gg).
+  const start = Math.hypot(0.5, 0.5),
+    stepped = Math.hypot(fallback.x - 0.5, fallback.y - 0.5);
+  assert.ok(stepped < start && stepped > start - 0.1 * 0.2 - 1e-9);
   assert.equal(fallback.wander, undefined);
+  for (let i = 0; i < 600; i++) {
+    advanceSourceActors([fallback], 1 / 60, 'wander');
+  }
+  assert.ok(Math.hypot(fallback.x - 0.5, fallback.y - 0.5) <= 0.4 + 1e-12);
   const batch = make(),
     split = make();
   advanceSourceActors([batch], 1, 'wander', undefined, 5);
@@ -2039,12 +2046,19 @@ test('wander controls: speed, turning and radius affect derived motion without m
     const s = source({ x: 0.35, y: 0.5, wander: metadata });
     const outer = Math.min(0.18 * multiplier, 0.2),
       inner = 0.06 * (outer / 0.18);
+    // A shrunk region leaves the source outside it: it returns without a jump, then stays inside (fx-y49gg).
+    let returned = false,
+      previous = Math.hypot(s.x - 0.2, s.y - 0.5);
     for (let i = 0; i < 600; i++) {
       advanceSourceActors([s], 1 / 60, 'wander', undefined, i / 60, config({ wanderRadius: multiplier }));
       const r = Math.hypot(s.x - 0.2, s.y - 0.5);
-      assert.ok(r >= inner - 1e-12 && r <= outer + 1e-12);
+      returned ||= r <= outer + 1e-12;
+      assert.ok(r >= inner - 1e-12 && (!returned || r <= outer + 1e-12));
+      assert.ok(Math.abs(r - previous) < 0.01);
       assert.ok(s.x >= 0 && s.x <= 1 && s.y >= 0 && s.y <= 1);
+      previous = r;
     }
+    assert.ok(returned);
     assert.equal(s.wander, metadata);
     assert.deepEqual(metadata, wanderRegion({ cx: 0.2, cy: 0.5, inner: 0.06, outer: 0.18, rate: 1 }));
   }

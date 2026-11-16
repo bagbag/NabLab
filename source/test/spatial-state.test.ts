@@ -494,7 +494,7 @@ test('entering Orbit takes the path over through the current position about its 
   expect(again).toBe(next);
 });
 
-test('entering Orbit beyond the largest path that fits its box takes the largest one', () => {
+test('entering Orbit beyond the largest fitting path moves the centre so the path runs through the object', () => {
   const path = { cx: 0.5, cy: 0.5, rx: 0.1, ry: 0.1, angle: 0, phase: 0, speed: 1 },
     leaf = runtimeLeaf('corner', { frame: { x: 0.95, y: 0.95, size: 0.05, rotation: 0 }, orbit: path }),
     root = runtimeGroup('root', [leaf], { memberMotion: { mode: 'still' } }),
@@ -503,8 +503,102 @@ test('entering Orbit beyond the largest path that fits its box takes the largest
   const edited = reconcileSpatialEdits(editedRoot, createSpatialState(root), [
     { before: leaf, after: orbiting },
   ]);
-  expect(edited.poses.corner.orbit).toMatchObject({ rx: 0.5, ry: 0.5, phase: Math.PI / 4 });
+  const orbit = edited.poses.corner.orbit!;
+  expect(orbit.phase).toBeCloseTo(Math.PI / 4, 12);
+  expect(orbit.cx).not.toBeCloseTo(0.5, 2);
+  const on = orbitalPosition(orbit);
+  expect(on.x).toBeCloseTo(0.95, 9);
+  expect(on.y).toBeCloseTo(0.95, 9);
+  const next = advanceSpatialState(editedRoot, edited, 1 / 60).poses.corner;
+  expect(Math.hypot(next.frame.x - 0.95, next.frame.y - 0.95)).toBeLessThan(orbit.speed * orbit.rx * 0.02);
+});
+
+test('a rotated path shrunk to fit stays inside the box the orbit check enforces without rounding slack', () => {
+  // Without the hair under the bound, rounding puts this ellipse a ulp outside and orbitalPosition throws.
+  const path = {
+      cx: 0.4741945111761917,
+      cy: 0.5466426369038712,
+      rx: 0.1808390390826389,
+      ry: 0.19147718700114638,
+      angle: 2.8457829755265265,
+      phase: 2.1640494377352297,
+    },
+    leaf = runtimeLeaf('tilted', {
+      frame: { x: 0.12255512760020792, y: 0.18401726777665317, size: 0.05, rotation: 0 },
+      orbit: { ...path, speed: 1 },
+    }),
+    root = runtimeGroup('root', [leaf], { memberMotion: { mode: 'still' } }),
+    orbiting = { ...leaf, motion: { mode: 'orbit' } as const },
+    editedRoot = runtimeGroup('root', [orbiting], { memberMotion: { mode: 'still' } });
+  const edited = reconcileSpatialEdits(editedRoot, createSpatialState(root), [
+    { before: leaf, after: orbiting },
+  ]);
+  expect(() => orbitalPosition(edited.poses.tilted.orbit!)).not.toThrow();
   expect(() => advanceSpatialState(editedRoot, edited, 1 / 60)).not.toThrow();
+});
+
+test('an authored path of zero radius takes over through the object', () => {
+  const path = { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0, angle: 0, phase: 0.3, speed: 1 },
+    leaf = runtimeLeaf('flat', { frame: { x: 0.3, y: 0.7, size: 0.05, rotation: 0 }, orbit: path }),
+    root = runtimeGroup('root', [leaf], { memberMotion: { mode: 'still' } }),
+    orbiting = { ...leaf, motion: { mode: 'orbit' } as const },
+    editedRoot = runtimeGroup('root', [orbiting], { memberMotion: { mode: 'still' } });
+  const edited = reconcileSpatialEdits(editedRoot, createSpatialState(root), [
+    { before: leaf, after: orbiting },
+  ]);
+  const on = orbitalPosition(edited.poses.flat.orbit!);
+  expect(on.x).toBeCloseTo(0.3, 9);
+  expect(on.y).toBeCloseTo(0.7, 9);
+  expect(() => advanceSpatialState(editedRoot, edited, 1 / 60)).not.toThrow();
+});
+
+function wanderFrom(frame: { x: number; y: number }, edit: (node: MotionNode) => MotionNode) {
+  const region = { cx: 0.5, cy: 0.5, inner: 0.04, outer: 0.2, rate: 0.8 },
+    leaf = runtimeLeaf('w', {
+      frame: { ...frame, size: 0.05, rotation: 0 },
+      motion: { mode: 'drift' },
+      wander: region,
+    }),
+    root = runtimeGroup('root', [leaf], { memberMotion: { mode: 'still' } }),
+    after = edit(leaf),
+    editedRoot = runtimeGroup('root', [after], { memberMotion: { mode: 'still' } });
+  let state = reconcileSpatialEdits(editedRoot, createSpatialState(root), [{ before: leaf, after }]);
+  const track = [state.poses.w.frame];
+  for (let tick = 0; tick < 600; tick++) {
+    state = advanceSpatialState(editedRoot, state, 1 / 60);
+    track.push(state.poses.w.frame);
+  }
+  return { track, region };
+}
+
+test('Wander from outside its region returns over several steps, never in one jump', () => {
+  // 0.19 outside the outer edge, as when switching to Wander from a drift.
+  const { track, region } = wanderFrom({ x: 0.89, y: 0.5 }, (node) => ({
+    ...node,
+    motion: { mode: 'wander' },
+  }));
+  const steps = track.slice(1).map((frame, i) => Math.hypot(frame.x - track[i].x, frame.y - track[i].y));
+  expect(Math.max(...steps)).toBeLessThan(0.02);
+  const radii = track.map((frame) => Math.hypot(frame.x - region.cx, frame.y - region.cy));
+  expect(radii[0]).toBeCloseTo(0.39, 9);
+  expect(radii[5]).toBeGreaterThan(region.outer);
+  expect(radii[radii.findIndex((radius) => radius <= region.outer)]).toBeLessThanOrEqual(region.outer);
+  expect(radii.slice(-60).every((radius) => radius <= region.outer + 1e-9 && radius >= region.inner)).toBe(
+    true,
+  );
+});
+
+test('lowering the Wander radius brings an object outside the smaller region in smoothly', () => {
+  const { track } = wanderFrom({ x: 0.68, y: 0.5 }, (node) => ({
+    ...node,
+    motion: { mode: 'wander', settings: { ...defaultMotionSettings, wanderRadius: 0.5 } },
+  }));
+  const steps = track.slice(1).map((frame, i) => Math.hypot(frame.x - track[i].x, frame.y - track[i].y));
+  // The region shrinks to outer 0.1; the object sits 0.08 outside it.
+  expect(Math.hypot(track[0].x - 0.5, track[0].y - 0.5)).toBeCloseTo(0.18, 9);
+  expect(Math.max(...steps)).toBeLessThan(0.02);
+  const last = track[track.length - 1];
+  expect(Math.hypot(last.x - 0.5, last.y - 0.5)).toBeLessThanOrEqual(0.1 + 1e-9);
 });
 
 test('a merged-away object stays gone across a motion edit and its Undo, and the survivor keeps its strength', () => {
