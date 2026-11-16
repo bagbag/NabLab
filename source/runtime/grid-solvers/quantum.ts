@@ -34,21 +34,38 @@ export function quantumBandRate(definition: GridDefinition, band: number): numbe
   return band ? (12.5 * quantumHbarOverMass * quantumBandWavenumber(definition) * definition.size) / band : 0;
 }
 
+/** The extent's span of nodes along an axis of world length `extent`. */
+const spanNodes = (definition: GridDefinition, extent: number) =>
+  Math.max(2, Math.round(extent * definition.size));
+
 /** The packet's centre in cells of the extent: its fractions of the extent's span of nodes. */
 function packetCentre(definition: GridDefinition) {
-  const cells = (extent: number) => Math.max(2, Math.round(extent * definition.size));
   return [
-    definition.params.packetX * (cells(definition.extent.width) - 1),
-    definition.params.packetY * (cells(definition.extent.height) - 1),
+    definition.params.packetX * (spanNodes(definition, definition.extent.width) - 1),
+    definition.params.packetY * (spanNodes(definition, definition.extent.height) - 1),
   ];
 }
 
 /** The detector screen's column in state nodes: its fraction of the extent's span of nodes, band included. */
 function screenColumn(definition: GridDefinition, band: number) {
-  return (
-    band +
-    definition.params.screenX * (Math.max(2, Math.round(definition.extent.width * definition.size)) - 1)
-  );
+  return band + definition.params.screenX * (spanNodes(definition, definition.extent.width) - 1);
+}
+
+/**
+ * The solenoid's branch cut in state nodes: its first column and the row j0 it runs below (between j0 and j0 + 1), from the
+ * solenoid's fractions of the extent as the packet's. The row stays 3 nodes clear of both edges of the state, where
+ * the shared edge mirror would fold a tap across the cut back onto it.
+ */
+function quantumCut(definition: GridDefinition, band: number) {
+  const rows = spanNodes(definition, definition.extent.height) + 2 * band,
+    { solenoidX, solenoidY } = definition.params;
+  return {
+    column: Math.round(band + solenoidX * (spanNodes(definition, definition.extent.width) - 1)),
+    row: Math.min(
+      Math.max(Math.floor(band + solenoidY * (spanNodes(definition, definition.extent.height) - 1)), 3),
+      rows - 5,
+    ),
+  };
 }
 
 export const quantumSolver: GridSolverRecord = {
@@ -59,11 +76,12 @@ export const quantumSolver: GridSolverRecord = {
   components: 2,
   slice: quantumSlice,
   // Quantum's fields after the shape: α dt / (2 h²), dt, the band's rate, the packet's centre in cells of the extent, its
-  // σ in cells and its wavenumber in radians per cell; then, after the fill word, the average density's EMA weight per slice and the
-  // screen's column in state nodes.
+  // σ in cells and its wavenumber in radians per cell; then, after the fill word, the average density's EMA weight per slice,
+  // the screen's column in state nodes, the flux's phase 2π flux and the cut's column and row in state nodes.
   pack: (definition, band) => {
     const dt = quantumSlice(definition),
-      { size, params } = definition;
+      { size, params } = definition,
+      cut = quantumCut(definition, band);
     return new Float32Array([
       (quantumHbarOverMass * dt * size ** 2) / 2,
       dt,
@@ -74,6 +92,9 @@ export const quantumSolver: GridSolverRecord = {
       params.momentumY / size,
       -Math.expm1(-dt / params.averaging),
       Math.round(screenColumn(definition, band)),
+      2 * Math.PI * params.flux,
+      cut.column,
+      cut.row,
     ]);
   },
   // Walls: input minus level, a wall node where positive. Potential: scale · input clamped to the range, in rad per

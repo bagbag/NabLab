@@ -82,10 +82,27 @@ test('the kernel gets α dt / 2h², dt, the band rate, the packet in cells and i
       // cells of band on.
       1 - Math.exp(-dt / 10),
       230,
+      // No flux: the phase 2π flux and the cut's column and row (the solenoid's 0.5 of the 255 spans: 127.5 floors to 127).
+      0,
+      128,
+      127,
     ].map(Math.fround),
   );
   expect(quantumSolver.pack(definition, 12)[9]).toBe(242);
   expect(quantumSolver.poke(definition, { x: 3, y: 4 }, 1)).toEqual([3, 4, 1, 0.04 * 256]);
+});
+
+test('the flux packs as its phase and the cut as state nodes of the solenoid, kept 3 nodes clear of both edges', () => {
+  const flux = (params: Record<string, number>, band = 12) =>
+    [
+      ...quantumSolver.pack({ ...bound(-10, 20), size: 256, params: { ...quantum.params, ...params } }, band),
+    ].slice(10);
+  expect(flux({ flux: 0.25, solenoidX: 0.25, solenoidY: 0.5 })).toEqual(
+    [Math.PI / 2, 12 + 64, 12 + 127].map(Math.fround),
+  );
+  expect(flux({ flux: -1.5 })[0]).toBe(Math.fround(-3 * Math.PI));
+  expect(flux({ solenoidY: 0 }, 0)[2]).toBe(3);
+  expect(flux({ solenoidY: 1 }, 0)[2]).toBe(256 - 5);
 });
 
 test('a hit is a one-cell dot at the screen column and the row; a launch fires the packet at its centre only when repeating', () => {

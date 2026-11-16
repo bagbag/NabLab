@@ -6,6 +6,9 @@
 // The scheme conserves Re⟨ψ_n|ψ_{n+1}⟩ exactly, not the plain norm, which ripples by a percent or so. It is stable while
 // |dt E| < 1 over H's spectrum (runtime/grid-solvers/quantum.ts). Wall nodes are pinned at ψ = 0 under the shared odd-image
 // closure. The open band is a complex absorbing potential: each update is damped by e^(−Γ dt), Γ = bandRate · depth².
+// An Aharonov-Bohm solenoid (fx-sdgox) is a branch cut: every Laplacian tap that crosses the boundary between rows
+// cutRow and cutRow + 1 at a column from cutX on carries the Peierls phase, a tap reading a node below the cut from above
+// e^(+iθ) and the reverse e^(−iθ), θ = 2π flux; H stays Hermitian, so the leapfrog's conserved sum and stability hold.
 // Composed after grid-common.wgsl.
 
 struct Quantum {
@@ -21,6 +24,9 @@ struct Quantum {
   fill: u32, // init entry only: 1 fills resampled-in nodes (rest), 0 is a first run
   average: f32, // the average density EMA's weight per slice, 1 − e^(−dt / averaging time)
   screen: f32, // the detector screen's column in state nodes (the band included)
+  flux: f32, // θ = 2π flux, the Peierls phase of the branch cut in radians
+  cutX: f32, // the cut's first column in state nodes
+  cutRow: f32, // the cut's row j0 in state nodes: it runs between rows j0 and j0 + 1
 }
 // A packet per item: centre in cells, amplitude, σ in cells. A negative σ makes it a detector hit instead: a dot of
 // amplitude and σ −w cells in the hits plane, and the arrival plane cleared.
@@ -63,6 +69,54 @@ fn grid_wall(index: u32) -> bool {
   return medium[index] > 0.0;
 }
 
+fn quantum_pair(index: u32, base: u32) -> vec2f {
+  laplacian_of = base;
+  let re = grid_value(index);
+  laplacian_of = base + 1u;
+  return vec2f(re, grid_value(index));
+}
+
+// The Peierls correction to the Laplacian at p over the components base and base + 1 (as complex numbers): (e^(±iθ) − 1)
+// times the weight and value of each tap that crosses the cut. Only rows cutRow − 1 to cutRow + 2 have such taps: the
+// distance-1 tap across the boundary and the distance-2 taps from the rows next to it. A wall tap contributes nothing,
+// as in grid_taps. The cut stays 3 rows clear of a reflecting edge (quantumCut), so no tap is mirrored.
+fn quantum_cut(p: vec2i, base: u32) -> vec2f {
+  let rel = p.y - i32(quantum.cutRow);
+  if (quantum.flux == 0.0 || f32(p.x) < quantum.cutX || rel < -1 || rel > 2) {
+    return vec2f(0.0);
+  }
+  var sum = vec2f(0.0);
+  for (var k = 0; k < 2; k++) {
+    let d = select(-1, 1, k == 1);
+    let down = d > 0;
+    let far_crosses = select(rel >= 1, rel <= 0, down);
+    if (!far_crosses || grid_wall(grid_index(quantum.shape, p + vec2i(0, d)))) {
+      continue;
+    }
+    let w = vec2f(cos(quantum.flux) - 1.0, f32(d) * sin(quantum.flux));
+    if (rel == select(1, 0, down)) {
+      let near = quantum_pair(grid_index(quantum.shape, p + vec2i(0, d)), base);
+      sum += (16.0 / 12.0) * vec2f(w.x * near.x - w.y * near.y, w.x * near.y + w.y * near.x);
+    }
+    let far_index = grid_index(quantum.shape, p + vec2i(0, 2 * d));
+    if (!grid_wall(far_index)) {
+      let far = quantum_pair(far_index, base);
+      sum -= (1.0 / 12.0) * vec2f(w.x * far.x - w.y * far.y, w.x * far.y + w.y * far.x);
+    }
+  }
+  return sum;
+}
+
+// dt H ψ at free node p for the state in components base and base + 1 (laplacian_of), whose value there is psi: the
+// kinetic term with the cut's phases, plus the potential. The one owner of H for the step and both start passes.
+fn quantum_h(p: vec2i, base: u32, psi: vec2f, potential: f32) -> vec2f {
+  laplacian_of = base;
+  let re = grid_laplacian(quantum.shape, p);
+  laplacian_of = base + 1u;
+  let lap = vec2f(re, grid_laplacian(quantum.shape, p)) + quantum_cut(p, base);
+  return -quantum.kinetic * lap + potential * psi;
+}
+
 fn quantum_keep(p: vec2i) -> f32 {
   let depth = grid_band_depth(quantum.shape, p);
   return exp(-quantum.bandRate * depth * depth * quantum.slice);
@@ -83,12 +137,9 @@ fn quantum_step(@builtin(global_invocation_id) id: vec3u) {
   }
   let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
   let potential = quantum.slice * medium[count + index];
-  laplacian_of = 0u;
-  let hr = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * current[2u * index];
-  laplacian_of = 1u;
-  let hi = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * current[2u * index + 1u];
+  let h = quantum_h(p, 0u, vec2f(current[2u * index], current[2u * index + 1u]), potential);
   let keep = quantum_keep(p);
-  let next = keep * (vec2f(previous[2u * index], previous[2u * index + 1u]) + 2.0 * vec2f(hi, -hr));
+  let next = keep * (vec2f(previous[2u * index], previous[2u * index + 1u]) + 2.0 * vec2f(h.y, -h.x));
   third[2u * index] = next.x;
   third[2u * index + 1u] = next.y;
   let density = current[2u * index] * next.x + current[2u * index + 1u] * next.y;
@@ -161,10 +212,7 @@ fn quantum_start_h(@builtin(global_invocation_id) id: vec3u) {
     let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
     let potential = quantum.slice * medium[count + index];
     let delta = start_delta(index);
-    laplacian_of = start_source();
-    h.x = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * delta.x;
-    laplacian_of += 1u;
-    h.y = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * delta.y;
+    h = quantum_h(p, start_source(), delta, potential);
   }
   third[2u * index] = h.x;
   third[2u * index + 1u] = h.y;
@@ -183,12 +231,9 @@ fn quantum_start_previous(@builtin(global_invocation_id) id: vec3u) {
     let count = quantum.shape.nodes.x * quantum.shape.nodes.y;
     let potential = quantum.slice * medium[count + index];
     let h = vec2f(third[2u * index], third[2u * index + 1u]);
-    laplacian_of = 2u;
-    let hh_r = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * h.x;
-    laplacian_of = 3u;
-    let hh_i = -quantum.kinetic * grid_laplacian(quantum.shape, p) + potential * h.y;
+    let hh = quantum_h(p, 2u, h, potential);
     let delta = start_delta(index);
-    back = vec2f(delta.x - h.y - 0.5 * hh_r, delta.y + h.x - 0.5 * hh_i);
+    back = vec2f(delta.x - h.y - 0.5 * hh.x, delta.y + h.x - 0.5 * hh.y);
     if (pokes.count > 0u) {
       back += vec2f(previous[2u * index], previous[2u * index + 1u]);
     }

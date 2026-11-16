@@ -22,6 +22,7 @@ import {
   gridLattice,
   gridMediumRoles,
   gridOutputBlockWords,
+  validateGridDefinition,
   waveSpeed,
   type GridDefinition,
 } from '../model/grid-field';
@@ -133,6 +134,18 @@ test('a grid only moves, and its settings stay in the row ranges', () => {
   rejects(bound('missing'), /binds no usable object/);
   rejects(bound('pond'), /binds no usable object/);
   rejects(bound('$live'), /binds no usable object|organization group/);
+});
+
+test('quantum flux is refused on wrap edges and kept within three quanta', () => {
+  const quantum = (edges: GridDefinition['edges'], flux: number): GridDefinition => {
+    const base = defaultGridDefinition('quantum');
+    return { ...base, edges, params: { ...base.params, flux } };
+  };
+  expect(() => validateGridDefinition(quantum('wrap', 0))).not.toThrow();
+  expect(() => validateGridDefinition(quantum('open', 0.25))).not.toThrow();
+  expect(() => validateGridDefinition(quantum('reflect', -3))).not.toThrow();
+  expect(() => validateGridDefinition(quantum('wrap', 0.25))).toThrow(/flux needs open or reflecting edges/);
+  expect(() => validateGridDefinition(quantum('open', 3.5))).toThrow(/Flux/);
 });
 
 test('a recipe keeps exactly the authored grid and drops anything else', () => {

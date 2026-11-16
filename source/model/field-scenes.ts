@@ -227,6 +227,13 @@ export const fieldScenePresets = [
       "Wait half a minute: the average density gathers along the packet's orbit. Press E and move the packet, then Restart.",
   },
   {
+    id: 'quantum-flux-slit',
+    name: 'Aharonov-Bohm double slit',
+    group: 'Quantum grid',
+    tryThis:
+      "Turn the grid's Flux: the fringes slide with it though the packet never meets the solenoid, and one flux quantum brings them back. Restart to see them form.",
+  },
+  {
     id: 'spin-curie',
     name: 'Ising magnet through the Curie point',
     group: 'Spin grid',
@@ -781,7 +788,8 @@ type QuantumSceneId =
   | 'quantum-double-slit'
   | 'quantum-hits'
   | 'quantum-trap'
-  | 'quantum-scars';
+  | 'quantum-scars'
+  | 'quantum-flux-slit';
 type GasSceneId = 'grid-gas-box';
 type GasDynamicsSceneId = 'grid-gas-dynamics-sod';
 type PoissonSceneId = 'grid-poisson-capacitor';
@@ -1925,6 +1933,35 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
         true,
       );
     }
+    case 'quantum-flux-slit': {
+      // The double slit's packet and wall with a solenoid disc (0.03 radius, 7 cells) in the pier at (0.4, 0.5), half a
+      // flux quantum: the fringes sit half a period from the flux 0 scene's (fx-sdgox). The cut runs from the disc to
+      // the right edge; the disc keeps the packet off its start.
+      const disc = shape(
+        'solenoid',
+        'Solenoid',
+        { x: 0.4, y: 0.5, size: 0.03, rotation: 0 },
+        { kind: 'shape', shape: 'circle' },
+      );
+      const wall = mediumGroup('slit-wall', 'Wall', [...slitWall().children, disc]);
+      return quantumScene(
+        id,
+        seed,
+        {
+          edges: 'open',
+          params: quantumParams({
+            packetX: 0.17,
+            packetWidth: 0.09,
+            momentumX: (2 * Math.PI) / 0.08,
+            flux: 0.5,
+            solenoidX: 0.4,
+            solenoidY: 0.5,
+          }),
+        },
+        [{ role: 'walls', object: wall, mapping: { level: 0 } }],
+        0.15,
+      );
+    }
   }
 }
 
@@ -2583,6 +2620,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'quantum-hits':
     case 'quantum-trap':
     case 'quantum-scars':
+    case 'quantum-flux-slit':
       return createQuantumScene(id, seed);
     case 'water-island':
     case 'water-beach':

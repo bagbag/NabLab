@@ -287,10 +287,11 @@ export type GridAdapter = {
   dispose(): void;
 };
 
-// After the shape and the solver's eight floats: a word an init entry reads, 1 when it fills resampled-in nodes.
+// After the shape and the solver's eight floats: a word an init entry reads, 1 when it fills resampled-in nodes, then
+// the solver's remaining floats (up to seven).
 const shapeBytes = 16,
   fillOffset = shapeBytes + 32,
-  paramBytes = fillOffset + 16,
+  paramBytes = fillOffset + 32,
   resampleBytes = 80,
   maxPokes = 64,
   pokeBytes = 16 + maxPokes * 16,
@@ -1007,7 +1008,7 @@ export async function createGridAdapter(
     new Uint32Array(bytes, 0, 4).set([...sized.nodes, gridEdgeCode(current.grid.edges), lattice.band]);
     const packed = solver.pack(current.grid, lattice.band);
     new Float32Array(bytes, shapeBytes, 8).set(packed.subarray(0, 8));
-    new Float32Array(bytes, fillOffset + 4, 3).set(packed.subarray(8));
+    new Float32Array(bytes, fillOffset + 4, (paramBytes - fillOffset - 4) / 4).set(packed.subarray(8));
     gpu.queue.writeBuffer(params.gpu, 0, bytes);
   };
   writeParams();

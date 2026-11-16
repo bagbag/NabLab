@@ -426,6 +426,12 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // The average density's EMA time constant in scene seconds (fx-gouyx): long enough to cover several crossings of
       // the packet's orbit, or the picture follows the packet instead of its paths.
       { key: 'averaging', label: 'Averaging time', min: 0.05, max: 60, initial: 10 },
+      // The Aharonov-Bohm solenoid (fx-sdgox): its flux in flux quanta (0 is none) and its centre as a fraction of the
+      // extent. The wall that pins the packet off the solenoid is the scene's (the walls role); the branch cut of the
+      // Peierls phase runs from the centre's column to the +x edge, between the rows either side of the centre.
+      { key: 'flux', label: 'Flux', min: -3, max: 3, initial: 0 },
+      { key: 'solenoidX', label: 'Solenoid x', min: 0, max: 1, initial: 0.5 },
+      { key: 'solenoidY', label: 'Solenoid y', min: 0, max: 1, initial: 0.5 },
     ],
     // Walls pin ψ = 0 (opaque slits and boxes cost no slice). The potential V = clamp(scale · input, min, max) in rad per
     // scene second is the finite barrier or well; both ends of the clamp bound the slice, and an unbound role is V = 0.
@@ -889,6 +895,10 @@ export function validateGridDefinition(definition: GridDefinition): void {
   );
   for (const setting of row.params) {
     inRange(definition.params[setting.key], setting, setting.label);
+  }
+  // The flux's branch cut ends at the seam on wrap edges, which would leave a second solenoid of opposite flux there.
+  if (definition.solver === 'quantum' && definition.edges === 'wrap' && definition.params.flux !== 0) {
+    throw Error('Quantum flux needs open or reflecting edges');
   }
   if (!record(definition.inputs)) {
     throw Error('Grid inputs are required');

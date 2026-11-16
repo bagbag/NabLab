@@ -14,6 +14,7 @@ import {
   sceneLookReference,
 } from '../model/field-scenes';
 import { defaultScalarPolicy, validateMainWorkspaceBindings } from '../model/field-workspace';
+import { validateGridDefinition } from '../model/grid-field';
 import { squareLattice } from '../model/lattice';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
@@ -210,6 +211,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'quantum-hits', name: 'Double slit one particle at a time', group: 'Quantum grid' },
     { id: 'quantum-trap', name: 'Packet in a trap', group: 'Quantum grid' },
     { id: 'quantum-scars', name: 'Stadium scars', group: 'Quantum grid' },
+    { id: 'quantum-flux-slit', name: 'Aharonov-Bohm double slit', group: 'Quantum grid' },
     { id: 'spin-curie', name: 'Ising magnet through the Curie point', group: 'Spin grid' },
     { id: 'spin-hysteresis', name: 'Hysteresis loop', group: 'Spin grid' },
     { id: 'spin-kt', name: 'KT transition', group: 'Spin grid' },
@@ -395,6 +397,7 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
     ['quantum-hits', 'open', { walls: 'slit-wall' }],
     ['quantum-trap', 'reflect', { potential: 'trap-well' }],
     ['quantum-scars', 'reflect', { walls: 'stadium-wall' }],
+    ['quantum-flux-slit', 'open', { walls: 'slit-wall' }],
   ] as const) {
     const { document, workspace } = createFieldScene(id),
       index = validateMainWorkspaceBindings(document, workspace),
@@ -414,6 +417,21 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
+  }
+});
+
+test('the flux scene puts the solenoid disc in its wall, at the solenoid params, with a flux the row allows', () => {
+  for (const [id, flux, centre] of [['quantum-flux-slit', 0.5, [0.4, 0.5]]] as const) {
+    const { document, workspace } = createFieldScene(id),
+      index = validateMainWorkspaceBindings(document, workspace),
+      grid = index.get(`${id}-grid`)!,
+      disc = index.get('solenoid')!;
+    if (grid.kind !== 'grid') {
+      throw Error('expected a grid');
+    }
+    expect(grid.grid.params).toMatchObject({ flux, solenoidX: centre[0], solenoidY: centre[1] });
+    expect([disc.frame.x, disc.frame.y]).toEqual(centre);
+    expect(() => validateGridDefinition(grid.grid)).not.toThrow();
   }
 });
 

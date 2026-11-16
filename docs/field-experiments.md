@@ -437,6 +437,8 @@ value. There is no registry, plugin or general framework.
     leapfrog); the exact rectangular-barrier transmission averaged over the packet's momenta is 7.77% (the
     lattice barrier is not exactly 9 cells wide). `tunnel.mjs` says 6.6% with the 2nd-order stencil at k 0.8
     per cell, a different ratio of barrier to energy, so it is a different experiment, not a figure to match.
+  - Flux: the params `flux`, `solenoidX`, `solenoidY` put an Aharonov-Bohm branch cut into H (below,
+    fx-sdgox).
   - Scenes (`quantum-tunnel`, `quantum-double-slit`, `quantum-trap`) show the phase and density view of ψ. The
     trap is a Gaussian-blob influence well, harmonic near its bottom (a shape field is linear in depth).
   - <a id="quantum-average"></a>**Average density (fx-gouyx, ruling fx-fye1u; built).** The row publishes the
@@ -481,23 +483,66 @@ value. There is no registry, plugin or general framework.
     packets to the previous level the leapfrog made (see the Quantum solver row above); the test holds the
     norm after 75 launches at 0.9 within 10% of 0.5's. Saved grid definitions from before the two params fail
     the exact-key check; the repo has no grid migration path.
-  - <a id="quantum-flux"></a>**Flux step (design fx-4vglz, ruling fx-01p4k; build fx-sdgox; scheme ruled by
-    fx-6q21a: B, the complex leapfrog, for every quantum grid, flux or not; the step itself is built,
-    fx-mtg5x, the flux not yet).** Probed on a CPU twin (`ab-*.mjs` in
-    `.scratch/ui-v2/phase-1/ideas-plan/probes/`; review and its `rv-*.mjs` probes in
-    `.scratch/ui-v2/phase-1/wave-r38/fx-4vglz-review/review.md`). Open and reflect edges only: on a wrap edge
-    the cut ends at the seam, so wrap is excluded.
-    - A, Visscher with cut-scaled taps plus an exact per-column rotation: reproduces the Aharonov-Bohm phase
-      (fringe shift error ≤ 0.001 at fluxes 0.1 to 0.9), but its norm grows without bound except at multiples
-      of 1/4 (flux 0.15, n 128: 2.9e-3 to 1.6e10 over 60000 slices). A plus a uniform potential offset was
-      stable in the configurations tried; unproven (needs a full flux × n × edges scan).
-    - B, the complex leapfrog: keeps the norm at all fluxes tested. About 2.3 times the CPU twin's cost; the
-      GPU cost is measured on the GPU (fx-mtg5x): twice the slices of Visscher's step at one pass instead of
-      two, so about 2 times the GPU time per scene second on the shipped scenes (ms per scene second, 8 s
-      runs, best of 5 on a shared GPU, so noisy: Chromium 11 to 13 before and 20 to 31 after; Firefox ticks in
-      13 ms steps, 13 to 26 before and 26 to 39 after). Half a millisecond a frame at 60 Hz. The double slit's
-      fringe period at the detector is 30.02 rows in both browsers, the CPU twin's. Evidence:
-      `.scratch/ui-v2/phase-1/wave-r44/fx-mtg5x/`.
+  - <a id="quantum-flux"></a>**Aharonov-Bohm flux (design fx-4vglz, ruling fx-01p4k; built fx-sdgox; scheme
+    ruled by fx-6q21a: B, the complex leapfrog, for every quantum grid, flux or not; the step itself
+    fx-mtg5x).** Params `flux` (flux quanta, -3 to 3, default 0, the shipped step) and `solenoidX`,
+    `solenoidY` (the solenoid's centre as fractions of the extent, default the middle). The solenoid itself is
+    a pinned wall disc the scene puts in the walls role (at least 3 cells of radius, so the cut's start lies
+    inside it); the params only place the branch cut. The solenoid position (`solenoidX`, `solenoidY`) is
+    separate from the scene's wall disc: moving the disc (Edit) leaves the cut behind at the params' place, so
+    move both. The cut runs from the centre's column (state nodes, band included) to the +x edge, between rows
+    j0 = floor(centre row) and j0 + 1, and the Laplacian taps that cross it carry the Peierls phase: with θ =
+    2π flux, a tap that reads a node below the cut from above gets e^(+iθ) and the reverse e^(-iθ). That is
+    the three crossing taps of the fourth-order stencil (j0 to j0 + 1, j0 - 1 to j0 + 1, j0 to j0 + 2, and
+    their mirror images), added to `grid_laplacian` as a correction in `quantum_cut` for rows j0 - 1 to j0 + 2
+    only; wall taps contribute nothing, as in the closure. `quantum_h` is the one owner of H for the step and
+    both start passes (the start passes build the previous level with the same H). H stays Hermitian and its
+    Gershgorin bound is the flux-free one (32/3), so the slice and the stability limit are unchanged.
+    - Sign: positive flux moves the double slit's fringes by minus that many fringe periods (up the screen,
+      toward -y); flux 1 returns the zero-flux pattern, and flux 0.5 shifts half a period either way.
+    - Edges: open and reflect only. The row refuses wrap with a nonzero flux (`validateGridDefinition`: on a
+      torus the cut would end at the seam as a second solenoid of opposite flux); wrap with flux 0 stays. The
+      cut row is clamped to 3 nodes clear of both ends of the state (`quantumCut`), so the shared edge mirror
+      never folds a crossing tap back on the cut; a scene's solenoid lies well inside, so the clamp only
+      guards edited params; where it acts, it moves the cut away from the solenoid the params name.
+    - Cost: the correction touches only four rows of nodes and returns at once at flux 0 (`quantum.flux` is
+      tested first). The shared params buffer grew from 64 to 80 bytes for the three new floats (phase, cut
+      column, cut row; `runtime/grid-webgpu.ts` `paramBytes`), which every grid row binds; no other row
+      changed.
+    - Scene: `quantum-flux-slit` (Aharonov-Bohm double slit): the double slit's wall with a disc of radius
+      0.03 in the pier at (0.4, 0.5), flux 0.5. A circulating ring scene was dropped (fx-sdgox review): the
+      cut gauge leaves the kinetic momentum unchanged, so a packet circling a ring winds the same with or
+      without flux; flux shows only as the fringe shift (self-interference of paths either side of the
+      solenoid), not as a change of a single path's motion.
+    - The seam: the published ψ is the cut's gauge, so it jumps by e^(iθ) across the cut, a line from the
+      solenoid to the right edge in the phase view. Measured 1.5 cells either side of the cut at x = 0.75 in
+      the slit scene: ψ above the cut leads ψ below by phase (cos, sin) = (1.00, 0.01) at flux 0 and (-0.02,
+      1.00) at flux 0.25, so +π/2 as the convention says (at flux 0.5 the midline is a node). Where |ψ| is
+      small the seam hardly shows.
+    - Measured (GPU, Chromium and Firefox alike; `source/test/browser/grid-quantum.test.ts`): fringe shifts at
+      256 cells, time step 0.9, 6000 slices: flux 0.25 -0.2513, -0.25 +0.2513, 0.5 0.5000, 1 0.0000 (rms
+      difference of the pattern 2.4e-7); the CPU twin below gave -0.2510 and 0.5000. The leapfrog's conserved
+      sum drifts 4e-7 at most over 1e5 slices at flux 0.25 (64 cells, reflecting edges, a solenoid disc and a
+      potential slab; and with a wall across the cut). One slice and the previous level match an independent
+      f64 CPU H with the phases to 2e-5. Scene checks in `source/test/browser/grid-scenes.test.ts`, parameter
+      packing in `source/test/grid-quantum.test.ts`. An initial packet lying on the cut starts with a phase
+      jump across it, the physical gauge image of the field, which is high-energy content: its odd-even ripple
+      at the start is 2.5e-2 against 2e-4 without flux (not a start-pass defect: the previous level matches
+      the CPU H).
+    - Saved quantum grids from before the three params fail the exact-key check; fx-qvlq2 plans one migration
+      after this item.
+    - The design record and the twin it was ruled on:
+      - A, Visscher with cut-scaled taps plus an exact per-column rotation: reproduces the Aharonov-Bohm phase
+        (fringe shift error ≤ 0.001 at fluxes 0.1 to 0.9), but its norm grows without bound except at
+        multiples of 1/4 (flux 0.15, n 128: 2.9e-3 to 1.6e10 over 60000 slices). A plus a uniform potential
+        offset was stable in the configurations tried; unproven (needs a full flux × n × edges scan).
+      - B, the complex leapfrog: keeps the norm at all fluxes tested. About 2.3 times the CPU twin's cost; the
+        GPU cost is measured on the GPU (fx-mtg5x): twice the slices of Visscher's step at one pass instead of
+        two, so about 2 times the GPU time per scene second on the shipped scenes (ms per scene second, 8 s
+        runs, best of 5 on a shared GPU, so noisy: Chromium 11 to 13 before and 20 to 31 after; Firefox ticks
+        in 13 ms steps, 13 to 26 before and 26 to 39 after). Half a millisecond a frame at 60 Hz. The double
+        slit's fringe period at the detector is 30.02 rows in both browsers, the CPU twin's. Evidence:
+        `.scratch/ui-v2/phase-1/wave-r44/fx-mtg5x/`.
 - <a id="grid-particles"></a>**Particle state in grid solvers (fx-qbfee, ruling fx-9ag6c; built).** A row
   whose state includes particles has the optional `particles` field on its `GridSolverRecord` (count, speed
   bound, the entries that run once per particle) and uses `runtime/grid-particles.ts` with

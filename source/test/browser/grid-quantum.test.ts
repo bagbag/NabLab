@@ -129,6 +129,63 @@ test('the leapfrog norm holds within 1e-4 over 1e5 slices in f32 with a one-cell
   expect(context!.failure).toBeUndefined();
 }, 300_000);
 
+// The Aharonov-Bohm flux (fx-sdgox, ruling fx-01p4k): a solenoid (a pinned disc) with a branch cut to the +x edge, whose
+// crossing taps carry e^(±2πi flux). A tap reading a node below the cut from above gets e^(+iθ).
+/**
+ * The solenoid disc at (32, 31.5) of a 64 grid (the cut runs below row 31 from column 32), and optionally walls on the
+ * cut: a vertical wall with a gap across it, or short horizontal walls on rows 31, 32 and 33 along it (the taps of the
+ * cut band that read a wall).
+ */
+const solenoidWalls = (plate: GridAdapter, onCut: 'none' | 'across' | 'along') =>
+  plane(plate, (x, y) =>
+    Number(
+      Math.hypot(x - 32, y - 31.5) <= 3.3 ||
+        (onCut === 'across' && x === 44 && y >= 20 && y <= 44 && (y < 36 || y > 38)) ||
+        (onCut === 'along' &&
+          ((y === 31 && x >= 40 && x <= 50) || (y === 32 && x >= 52 && x <= 56) || (y === 33 && x >= 58))),
+    ),
+  );
+for (const onCut of ['none', 'across', 'along'] as const) {
+  test(`the leapfrog norm holds within 1e-4 over 1e5 slices at flux 0.25 with a solenoid${onCut === 'none' ? '' : ` and walls ${onCut} the cut`}`, async () => {
+    const plate = await adapter({
+      size: 64,
+      edges: 'reflect',
+      params: {
+        ...defaultGridDefinition('quantum').params,
+        packetWidth: 0.08,
+        momentumX: 40,
+        momentumY: 20,
+        flux: 0.25,
+        solenoidX: 0.5,
+        solenoidY: 0.5,
+      },
+      inputs: potential(-20, 30),
+    });
+    writePlane(plate, 0, solenoidWalls(plate, onCut));
+    writePlane(
+      plate,
+      1,
+      plane(plate, (x) => (x >= 50 && x < 54 ? 30 : x < 10 ? -20 : 0)),
+    );
+    run(plate, 3 * plate.slice);
+    const start = await leapfrogNorm(plate);
+    expect(start).toBeGreaterThan(10);
+    let slices = 0,
+      worst = 0;
+    for (let step = 0; step < 10; step++) {
+      slices += run(plate, 1e4 * plate.slice);
+      worst = Math.max(worst, Math.abs((await leapfrogNorm(plate)) / start - 1));
+    }
+    console.info(
+      `flux 0.25 norm, walls ${onCut} the cut: worst drift ${worst.toExponential(2)} over ${slices} slices`,
+    );
+    expect(slices).toBeGreaterThanOrEqual(1e5 - 10);
+    expect(worst).toBeLessThan(1e-4);
+    expect(plate.halted).toBe(false);
+    expect(context!.failure).toBeUndefined();
+  }, 300_000);
+}
+
 /** Max |ρ_n − (ρ_n−1 + ρ_n+1)/2| over the grid as a share of the peak ρ, from three consecutive slices. */
 async function ripple(plate: GridAdapter): Promise<number> {
   const density: Float32Array[] = [];
@@ -185,6 +242,119 @@ test('a packet in a trap, from the init and from a poke, carries no odd-even gho
   results.forEach((value) => expect(value).toBeLessThan(1e-3));
   expect(plate.halted).toBe(false);
 }, 60_000);
+
+/**
+ * dt H ψ of a complex ψ (interleaved) on an n × n reflecting grid: the 4th-order Laplacian with the wall closure of
+ * grid-common.wgsl (a wall tap is 0; behind a wall at distance 1 the distance-2 tap reads −ψ at the centre; wall nodes
+ * stay 0), whose vertical taps that cross the cut (columns from `column`, between rows `row` and `row + 1`) carry
+ * e^(iθ·(+1 reading downward, −1 upward)).
+ */
+function cutH(
+  psi: Float64Array,
+  n: number,
+  kinetic: number,
+  theta: number,
+  column: number,
+  row: number,
+  wall: (x: number, y: number) => boolean,
+) {
+  const out = new Float64Array(psi.length),
+    mirror = (j: number) => (j < 0 ? -1 - j : j >= n ? 2 * n - 1 - j : j),
+    value = (x: number, y: number, c: number) => psi[2 * (mirror(y) * n + mirror(x)) + c];
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (wall(x, y)) {
+        continue;
+      }
+      let re = (-60 / 12) * value(x, y, 0),
+        im = (-60 / 12) * value(x, y, 1);
+      for (const [dx, dy] of [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1],
+      ]) {
+        if (wall(mirror(x + dx), mirror(y + dy))) {
+          re += value(x, y, 0) / 12;
+          im += value(x, y, 1) / 12;
+          continue;
+        }
+        for (const k of [1, 2]) {
+          const [tx, ty] = [x + k * dx, y + k * dy],
+            weight = k === 1 ? 16 / 12 : -1 / 12,
+            crosses = dy !== 0 && x >= column && Math.min(y, ty) <= row && row < Math.max(y, ty),
+            [c, s] = crosses ? [Math.cos(theta), Math.sin(theta) * dy] : [1, 0];
+          if (k === 2 && wall(mirror(tx), mirror(ty))) {
+            continue;
+          }
+          const [r, i] = [value(tx, ty, 0), value(tx, ty, 1)];
+          re += weight * (c * r - s * i);
+          im += weight * (c * i + s * r);
+        }
+      }
+      out[2 * (y * n + x)] = -kinetic * re;
+      out[2 * (y * n + x) + 1] = -kinetic * im;
+    }
+  }
+  return out;
+}
+
+// Walls on the cut band: rows 8, 7 and 9 along it and a node beside it.
+const cutWalls = (x: number, y: number) =>
+  (y === 8 && x >= 6 && x <= 9) ||
+  (y === 7 && x >= 11 && x <= 13) ||
+  (y === 9 && x === 14) ||
+  (x === 5 && y === 6);
+for (const walled of [false, true]) {
+  test(`with flux the start passes and the step apply the cut H${walled ? ' with walls on the cut band' : ''}: previous level and one slice match a CPU H with the phases`, async () => {
+    const size = 16,
+      theta = 2 * Math.PI * 0.3,
+      plate = await adapter({
+        size,
+        edges: 'reflect',
+        params: {
+          ...defaultGridDefinition('quantum').params,
+          packetWidth: 0.1,
+          momentumX: 30,
+          momentumY: 40,
+          flux: 0.3,
+          solenoidX: 0.25,
+          solenoidY: 0.5,
+        },
+      }),
+      kinetic = (quantumHbarOverMass * plate.slice * size * size) / 2,
+      // The cut from column round(0.25 · 15) = 4, between rows floor(0.5 · 15) = 7 and 8.
+      h = (psi: Float64Array) => cutH(psi, size, kinetic, theta, 4, 7, (x, y) => walled && cutWalls(x, y)),
+      peak = (values: ArrayLike<number>) => Math.max(...Array.from(values, Math.abs)),
+      worst = (a: ArrayLike<number>, b: ArrayLike<number>) =>
+        Math.max(...Array.from(a, (value, k) => Math.abs(value - b[k]))) / peak(b);
+    if (walled) {
+      writePlane(
+        plate,
+        0,
+        plane(plate, (x, y) => Number(cutWalls(x, y))),
+      );
+    }
+    run(plate, 0);
+    const now = Float64Array.from(await read(plate.inspect().current)),
+      before = await read(plate.inspect().previous),
+      dh = h(now),
+      ddh = h(dh),
+      // ψ − 1 = ψ + i dt H ψ − (dt H)² ψ / 2
+      expected = Float64Array.from(now, (value, k) =>
+        k % 2 === 0 ? value - dh[k + 1] - ddh[k] / 2 : value + dh[k - 1] - ddh[k] / 2,
+      );
+    expect(worst(before, expected)).toBeLessThan(2e-5);
+    while (!run(plate, plate.slice)) {
+      // Less than a slice was owed: advance again.
+    }
+    // ψ + 1 = ψ − 1 − 2i dt H ψ, from the previous level the start made.
+    const after = await read(plate.inspect().current),
+      stepped = Float64Array.from(before, (value, k) => value + 2 * (k % 2 === 0 ? dh[k + 1] : -dh[k - 1]));
+    expect(worst(after, stepped)).toBeLessThan(2e-5);
+    expect(plate.halted).toBe(false);
+  }, 60_000);
+}
 
 /** The same scheme on a 1D line of `n` nodes with mirrored ends, in f64: the kernel's twin. */
 function twin(
@@ -448,12 +618,12 @@ const slitParams = {
   momentumX: (2 * Math.PI) / 0.08,
   screenX: 0.9,
 };
-async function slits(fireRepeatedly: number, size = 128, timeStep = 0.9) {
+async function slits(fireRepeatedly: number, size = 128, timeStep = 0.9, extra: Record<string, number> = {}) {
   const plate = await adapter({
       size,
       timeStep,
       edges: 'open',
-      params: { ...slitParams, fireRepeatedly },
+      params: { ...slitParams, fireRepeatedly, ...extra },
     }),
     band = plate.band;
   // Wall columns 0.39 to 0.41 of the extent, slits at 0.3 to 0.38 and 0.62 to 0.7.
@@ -596,6 +766,80 @@ test('300 dots build the stripes: their histogram correlates above 0.8 with the 
   );
   expect(correlation).toBeGreaterThan(0.8);
 }, 1_800_000);
+
+/** One packet's arrival density down the screen at 0.8 (the largest it reaches before its hit clears it), flux `flux`. */
+async function arrivalAt(flux: number): Promise<Float64Array> {
+  const plate = await slits(0, 256, 0.9, { screenX: 0.8, flux, solenoidX: 0.4, solenoidY: 0.5 }),
+    band = plate.band,
+    [nx, ny] = plate.nodes,
+    x = band + Math.round(0.8 * (nx - 2 * band - 1));
+  let best = new Float64Array(ny - 2 * band),
+    total = 0;
+  for (let t = 0; t < 40; t += 0.5) {
+    run(plate, 0.5);
+    const accumulator = await read(plate.inspect().meanSquare, 2 * nx * ny),
+      next = Float64Array.from({ length: ny - 2 * band }, (_, row) => accumulator[(row + band) * nx + x]),
+      sum = next.reduce((a, b) => a + b, 0);
+    if (sum < total) {
+      break;
+    }
+    [best, total] = [next, sum];
+  }
+  return best;
+}
+
+/** The fringes' complex amplitude at `frequency` (cycles per row) over the central half of the rows, Hann-windowed. */
+function demodulate(profile: Float64Array, frequency: number): [number, number] {
+  const lo = Math.round(profile.length / 4),
+    hi = Math.round((3 * profile.length) / 4);
+  let re = 0,
+    im = 0;
+  for (let row = lo; row < hi; row++) {
+    const weight = 0.5 - 0.5 * Math.cos((2 * Math.PI * (row - lo + 0.5)) / (hi - lo));
+    re += weight * profile[row] * Math.cos(2 * Math.PI * frequency * row);
+    im -= weight * profile[row] * Math.sin(2 * Math.PI * frequency * row);
+  }
+  return [re, im];
+}
+
+test('flux slides the double slit fringes by -flux periods and repeats every quantum, as the CPU twin says', async () => {
+  const fluxes = [0, 0.25, -0.25, 0.5, 1],
+    profiles = new Map<number, Float64Array>();
+  for (const flux of fluxes) {
+    profiles.set(flux, await arrivalAt(flux));
+  }
+  const base = profiles.get(0)!;
+  // The fringe frequency: the strongest line of the flux 0 pattern around the geometric period (λL/d = 26 rows, 30 measured).
+  let strongest = 0,
+    frequency = 0;
+  for (let f = 1 / 60; f <= 1 / 15; f += 1e-4) {
+    const magnitude = Math.hypot(...demodulate(base, f));
+    if (magnitude > strongest) {
+      [strongest, frequency] = [magnitude, f];
+    }
+  }
+  const [z0r, z0i] = demodulate(base, frequency),
+    shift = (flux: number) => {
+      const [zr, zi] = demodulate(profiles.get(flux)!, frequency);
+      return Math.atan2(zi * z0r - zr * z0i, zr * z0r + zi * z0i) / (2 * Math.PI);
+    },
+    rms = (a: Float64Array, b: Float64Array) =>
+      Math.sqrt(a.reduce((sum, value, k) => sum + (value - b[k]) ** 2, 0) / a.length) /
+      Math.sqrt(a.reduce((sum, value) => sum + value ** 2, 0) / a.length);
+  console.info(
+    `fringe period ${(1 / frequency).toFixed(2)} rows; shifts ${fluxes.map((flux) => `${flux}: ${shift(flux).toFixed(4)}`).join(', ')}; flux 1 rms difference ${rms(profiles.get(1)!, base).toExponential(2)}`,
+  );
+  expect(1 / frequency).toBeGreaterThan(25);
+  expect(1 / frequency).toBeLessThan(35);
+  // The twin: -0.2510 at 0.25 and +0.2510 at -0.25 (the sign is the gauge: a hop up across the cut gets e^(+iθ)); half a
+  // quantum is half a period either way.
+  expect(Math.abs(shift(0.25) + 0.25)).toBeLessThan(0.025);
+  expect(Math.abs(shift(-0.25) - 0.25)).toBeLessThan(0.025);
+  expect(Math.abs(Math.abs(shift(0.5)) - 0.5)).toBeLessThan(0.05);
+  // A flux quantum is a gauge transformation: the pattern returns (a hair of f32 rounding).
+  expect(rms(profiles.get(1)!, base)).toBeLessThan(0.02);
+  expect(rms(profiles.get(0.5)!, base)).toBeGreaterThan(0.3);
+}, 600_000);
 
 test('repeated launches keep the norm bounded at the default time step as at 0.5 (fx-p159h)', async () => {
   // Every launch used to rebuild the previous level of the whole state with the second-order start, whose gain

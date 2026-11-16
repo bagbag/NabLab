@@ -235,3 +235,83 @@ test('stadium scars: after 30 s the average density along the bouncing-ball orbi
   const along = await average(orbit);
   expect(Math.min(...along) / Math.max(...along)).toBeGreaterThan(0.6);
 }, 120_000);
+
+test('Aharonov-Bohm double slit: half a flux quantum changes the pattern behind the slits, the disc alone only a little', async () => {
+  const column = async (id: 'quantum-double-slit' | 'quantum-flux-slit', flux: number) => {
+    const scene = createFieldScene(id),
+      canvas = window.document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    window.document.body.append(canvas);
+    const session = new FieldSession(canvas, {});
+    sessions.push(session);
+    await session.ready;
+    const grid = scene.document.root.children
+        .flatMap((branch) => (branch.kind === 'group' ? branch.children : [branch]))
+        .find((node) => node.id === `${id}-grid`) as GridFieldObject,
+      document = JSON.parse(
+        JSON.stringify(scene.document).replaceAll(`"flux":${grid.grid.params.flux}`, `"flux":${flux}`),
+      ),
+      commit = await session.replace(document, scene.workspace, false);
+    let latest = commit;
+    for (let t = 0; t < 4.5; t += 0.5) {
+      latest = await session.advance(0.5);
+    }
+    const descriptor = latest.outputs.find(
+      (item) => item.descriptor.ref.object === `${id}-grid` && item.descriptor.ref.output === 'amplitude',
+    )!.descriptor;
+    const observed = await session.observe(
+      {
+        view: 0,
+        kind: 'samples',
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points: [
+          ...Array.from({ length: 160 }, (_, k) => [0.75, 0.3 + 0.4 * (k / 159)] as const),
+          // Two points a cell and a half either side of the cut.
+          [0.75, 0.494],
+          [0.75, 0.506],
+        ],
+      },
+      latest.generation.document,
+    );
+    if (observed.kind !== 'samples') {
+      throw Error('Missing samples');
+    }
+    const psi = observed.samples.map(({ components }) => components),
+      [above, below] = psi.slice(160);
+    return Object.assign(
+      psi.slice(0, 160).map((c) => c[0] ** 2 + c[1] ** 2),
+      // The phase of ψ above the cut against ψ below it, as (cos, sin): (1, 0) for a smooth ψ.
+      {
+        seam: [
+          (above[0] * below[0] + above[1] * below[1]) / Math.hypot(...above) / Math.hypot(...below),
+          (above[1] * below[0] - above[0] * below[1]) / Math.hypot(...above) / Math.hypot(...below),
+        ],
+      },
+    );
+  };
+  const [plain, turned, back, quarter] = [
+    await column('quantum-double-slit', 0),
+    await column('quantum-flux-slit', 0.5),
+    await column('quantum-flux-slit', 0),
+    await column('quantum-flux-slit', 0.25),
+  ];
+  const difference = (a: number[], b: number[]) =>
+    Math.sqrt(mean(a.map((value, k) => (value - b[k]) ** 2))) / Math.sqrt(mean(a.map((value) => value ** 2)));
+  console.info(
+    `flux slit: half-quantum vs plain ${difference(turned, plain).toFixed(3)}, flux 0 vs plain ${difference(back, plain).toFixed(3)}`,
+  );
+  console.info(
+    `psi above against below the cut (cos, sin): flux 0 ${back.seam.map((v) => v.toFixed(2))}, flux 0.25 ${quarter.seam.map((v) => v.toFixed(2))}, flux 0.5 ${turned.seam.map((v) => v.toFixed(2))}`,
+  );
+  expect(difference(turned, back)).toBeGreaterThan(0.3);
+  // The gauge's seam: ψ above the cut leads ψ below it by θ = π/2 at a quarter quantum (the tap above reading below gets
+  // e^(+iθ)); at half a quantum the midline is a node, so only the quarter quantum is read.
+  expect(back.seam[0]).toBeGreaterThan(0.9);
+  expect(quarter.seam[1]).toBeGreaterThan(0.7);
+  // With the flux off the scene is the double slit's but for the solenoid disc in the pier (0.15 measured).
+  expect(difference(back, plain)).toBeLessThan(0.3);
+}, 300_000);
