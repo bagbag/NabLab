@@ -324,6 +324,108 @@ test('Falling wells clumps and stays clumped under its damped bounce, and keeps 
   expect(lowest).toBeGreaterThan(clumped / 2);
 });
 
+const elastic = { collision: 'bounce', restitution: 1, damping: 0 } as const;
+
+test('two equal bodies meeting head-on elastically swap velocities and keep their energy (fx-imupa)', () => {
+  const pair = [
+    body(0.3, 0.5, 0.2, 0, 1, 0.04, 'gravity', elastic),
+    body(0.7, 0.5, -0.2, 0, 1, 0.04, 'gravity', elastic),
+  ];
+  advancePairBodies(pair, 2 * pairSlicesPerSecond, slice, 0);
+  expect(pair[0].vx).toBeCloseTo(-0.2, 12);
+  expect(pair[1].vx).toBeCloseTo(0.2, 12);
+});
+
+test('a touching pair moving apart does not hide a contact at the start of the slice (fx-imupa)', () => {
+  const speed = 0.3;
+  // The pair meeting at time 0 is listed first; the touching, separating pair after it must not read as a contact
+  // at time 0 too and shadow it.
+  const bodies = [
+    body(0.46, 0.7, speed, 0, 1, 0.04, 'gravity', elastic),
+    body(0.54 - 1e-12, 0.7, -speed, 0, 1, 0.04, 'gravity', elastic),
+    body(0.46, 0.2, -0.01, 0, 1, 0.04, 'gravity', elastic),
+    body(0.54 - 1e-12, 0.2, 0.01, 0, 1, 0.04, 'gravity', elastic),
+  ];
+  advancePairBodies(bodies, 1, slice, 0);
+  // It bounced at time 0 and flew back the whole slice, rather than drifting in and being pushed out afterwards.
+  expect(bodies[0].x).toBeCloseTo(0.46 - speed * slice, 9);
+  expect(bodies[1].x).toBeCloseTo(0.54 + speed * slice, 9);
+});
+
+test('a single elastic bounce under gravity keeps its energy within 1e-3 at any phase of the slice (fx-imupa)', () => {
+  let worst = 0;
+  for (let k = 0; k < 40; k++) {
+    const gap = 0.3 + (k / 40) * 0.01;
+    const pair = [
+      body(0.5 - gap / 2, 0.5, 0, 0, 1, 0.04, 'gravity', elastic),
+      body(0.5 + gap / 2, 0.5, 0, 0, 1, 0.04, 'gravity', elastic),
+    ];
+    const start = pairEnergy(pair);
+    // Fall together, bounce once, and fly apart again to the gap the energy allows.
+    for (let step = 0, bounced = false; step < 20 * pairSlicesPerSecond && !bounced; step++) {
+      const approaching = pair[1].vx < pair[0].vx;
+      advancePairBodies(pair, 1, slice, gravityConstant);
+      bounced = approaching && pair[1].vx > pair[0].vx;
+    }
+    advancePairBodies(pair, 24, slice, gravityConstant);
+    worst = Math.max(worst, Math.abs(pairEnergy(pair) - start) / Math.abs(start));
+  }
+  expect(worst).toBeLessThan(1e-3);
+});
+
+test('resting elastic clusters gain no energy over 30 s (fx-imupa)', () => {
+  const h = (0.08 * Math.sqrt(3)) / 2;
+  const mass = (x: number, y: number) => body(x, y, 0, 0, 1, 0.04, 'gravity', elastic);
+  const cases: Record<string, () => PairBody[]> = {
+    row: () => [mass(0.42, 0.5), mass(0.5, 0.5), mass(0.58, 0.5)],
+    triangle: () => [mass(0.46, 0.5), mass(0.54, 0.5), mass(0.5, 0.5 + h)],
+    diamond: () => [mass(0.46, 0.5), mass(0.54, 0.5), mass(0.5, 0.5 + h), mass(0.5, 0.5 - h)],
+  };
+  for (const [name, make] of Object.entries(cases)) {
+    const bodies = make(),
+      start = pairEnergy(bodies);
+    let highest = -Infinity;
+    for (let step = 0; step < 30 * pairSlicesPerSecond; step++) {
+      advancePairBodies(bodies, 1, slice, gravityConstant);
+      highest = Math.max(highest, pairEnergy(bodies) - start);
+    }
+    // Measured peak gain is under 0.2% of |E0|, creeping to 0.3% by 300 s (it was +27% for the diamond before
+    // contacts split the slice).
+    expect(highest, name).toBeLessThan(0.005 * Math.abs(start));
+  }
+});
+
+test('elastic Falling wells stays bound over 300 s (fx-imupa)', () => {
+  const base = convertSceneDefinition(createScene('falling-wells')).root;
+  const root = {
+    ...base,
+    memberMotion: {
+      ...base.memberMotion,
+      settings: { ...base.memberMotion.settings!, restitution: 1, damping: 0 },
+    },
+  } as MotionGroup;
+  const wells = (state: SpatialRuntimeState) =>
+    root.children.map((item): PairBody => ({
+      x: state.poses[item.id].frame.x,
+      y: state.poses[item.id].frame.y,
+      vx: state.poses[item.id].velocity.x,
+      vy: state.poses[item.id].velocity.y,
+      strength: (item as ScalarFieldObject).gain,
+      core: 0.04,
+    }));
+  let state = createSpatialState(root);
+  const start = pairEnergy(wells(state));
+  let highest = -Infinity;
+  while (state.time < 300 - 1e-9) {
+    state = advanceSpatialState(root, state, 1 / 10);
+    highest = Math.max(highest, pairEnergy(wells(state)) - start);
+  }
+  // Close passes still wander the energy by a few percent either way (leapfrog; fx-o7pit's substeps); it was
+  // +117% of |E0| and unbound before contacts split the slice.
+  expect(highest).toBeLessThan(0.1 * Math.abs(start));
+  expect(start + highest).toBeLessThan(0);
+});
+
 const leaf = (id: string, overrides: Partial<ScalarFieldObject> = {}): ScalarFieldObject => ({
   ...scalarObjectDefaults(id),
   kind: 'field',

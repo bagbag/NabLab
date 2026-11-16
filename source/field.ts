@@ -1676,13 +1676,111 @@ export function advancePairBodies(
       }
     }
   };
+  // The collision rule a pair acts under, or undefined while it does not collide. Massless bodies (groups,
+  // non-scalar sources) are test particles: they pass through rather than merge away.
+  const ruleOf = (a: PairBody, b: PairBody): MotionCollision | undefined => {
+    const rule = a.mover?.settings.collision;
+    return !rule ||
+      rule === 'off' ||
+      rule !== b.mover?.settings.collision ||
+      !live(a) ||
+      !live(b) ||
+      a.strength === 0 ||
+      b.strength === 0
+      ? undefined
+      : rule;
+  };
+  // Impulse along the normal with the pair's restitution; false when they are not approaching.
+  const bounce = (a: PairBody, b: PairBody, nx: number, ny: number): boolean => {
+    const approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (approach >= 0) {
+      return false;
+    }
+    const ma = Math.abs(a.strength),
+      mb = Math.abs(b.strength),
+      mass = ma + mb,
+      kick = (1 + (a.mover!.settings.restitution + b.mover!.settings.restitution) / 2) * approach;
+    a.vx += ((kick * mb) / mass) * nx;
+    a.vy += ((kick * mb) / mass) * ny;
+    b.vx -= ((kick * ma) / mass) * nx;
+    b.vy -= ((kick * ma) / mass) * ny;
+    return true;
+  };
+  // The earliest time within `rest` that a bouncing pair's cores touch, moving as the next kick-drift-kick segment
+  // moves them: d(s) = d0 + rv·s + arel·s²/2, so a pair at rest that gravity pulls together is found too. A pair
+  // already inside the contact radius is the overlap fallback's. Eight samples bracket the first entry, bisection
+  // pins it.
+  const firstContact = (rest: number): { a: PairBody; b: PairBody; time: number } | undefined => {
+    let found: { a: PairBody; b: PairBody; time: number } | undefined;
+    for (let i = 0; i < bodies.length; i++) {
+      if (bodies[i].mover?.settings.collision !== 'bounce') {
+        continue;
+      }
+      for (let j = i + 1; j < bodies.length; j++) {
+        const a = bodies[i],
+          b = bodies[j];
+        if (ruleOf(a, b) !== 'bounce') {
+          continue;
+        }
+        const dx = b.x - a.x,
+          dy = b.y - a.y,
+          rvx = b.vx - a.vx,
+          rvy = b.vy - a.vy,
+          arx = ax[j] - ax[i],
+          ary = ay[j] - ay[i],
+          contact = a.core + b.core,
+          slack = 1e-9 * contact * contact,
+          horizon = found?.time ?? rest;
+        const reach =
+          Math.sqrt(dx * dx + dy * dy) -
+          horizon * (Math.sqrt(rvx * rvx + rvy * rvy) + (horizon * Math.sqrt(arx * arx + ary * ary)) / 2);
+        if (reach >= contact) {
+          continue;
+        }
+        const gap = (s: number): number => {
+          const x = dx + (rvx + (arx * s) / 2) * s,
+            y = dy + (rvy + (ary * s) / 2) * s;
+          return x * x + y * y - contact * contact;
+        };
+        if (gap(0) < -slack) {
+          continue;
+        }
+        // A pair that has just bounced is touching and moving apart: it must leave before it can touch again, else
+        // it reads as a contact at time 0 and shadows the real next one.
+        let before = gap(0) <= 0 && dx * rvx + dy * rvy > 0 ? -1 : 0;
+        for (let k = 1; k <= 8; k++) {
+          const s = (horizon * k) / 8;
+          if (gap(s) > 0) {
+            before = s;
+            continue;
+          }
+          if (before < 0) {
+            continue;
+          }
+          let outside = before,
+            inside = s;
+          for (let n = 0; n < 30; n++) {
+            const mid = (outside + inside) / 2;
+            if (gap(mid) > 0) {
+              outside = mid;
+            } else {
+              inside = mid;
+            }
+          }
+          found = { a, b, time: inside };
+          break;
+        }
+      }
+    }
+    return found;
+  };
   const collide = (): void => {
     for (let i = 0; i < bodies.length; i++) {
       for (let j = i + 1; j < bodies.length; j++) {
         const a = bodies[i],
           b = bodies[j];
-        const rule = a.mover?.settings.collision;
-        if (!rule || rule === 'off' || rule !== b.mover?.settings.collision || !live(a) || !live(b)) {
+        const rule = ruleOf(a, b);
+        if (!rule) {
           continue;
         }
         const dx = b.x - a.x,
@@ -1691,8 +1789,8 @@ export function advancePairBodies(
           ma = Math.abs(a.strength),
           mb = Math.abs(b.strength),
           mass = ma + mb;
-        // Massless bodies (groups, non-scalar sources) are test particles: they pass through rather than merge away.
-        if (d >= a.core + b.core || ma === 0 || mb === 0) {
+        const contact = a.core + b.core;
+        if (d >= contact) {
           continue;
         }
         if (rule === 'merge') {
@@ -1711,44 +1809,12 @@ export function advancePairBodies(
           }
           continue;
         }
-        // Pushing the cores apart where they stand would raise the pair's potential and angular momentum without
-        // taking either from the motion, spinning a damped cluster up (fx-xctf5). So bounce as confine does at a
-        // wall: back along this drift to where the cores touched, impulse along that normal with the pair's
-        // restitution, then the rest of the drift at the new velocities.
-        const contact = a.core + b.core,
-          rvx = b.vx - a.vx,
-          rvy = b.vy - a.vy,
-          speed2 = rvx * rvx + rvy * rvy,
-          along = dx * rvx + dy * rvy,
-          since =
-            speed2 > 0
-              ? (along + Math.sqrt(along * along + speed2 * (contact * contact - d * d))) / speed2
-              : Infinity;
-        const bounce = (nx: number, ny: number, after: number): boolean => {
-          const approach = rvx * nx + rvy * ny;
-          if (approach >= 0) {
-            return false;
-          }
-          const kick = (1 + (a.mover!.settings.restitution + b.mover!.settings.restitution) / 2) * approach;
-          a.vx += ((kick * mb) / mass) * nx;
-          a.vy += ((kick * mb) / mass) * ny;
-          b.vx -= ((kick * ma) / mass) * nx;
-          b.vy -= ((kick * ma) / mass) * ny;
-          a.x += ((kick * mb) / mass) * nx * after;
-          a.y += ((kick * mb) / mass) * ny * after;
-          b.x -= ((kick * ma) / mass) * nx * after;
-          b.y -= ((kick * ma) / mass) * ny * after;
-          return true;
-        };
-        if (since <= slice && bounce((dx - rvx * since) / contact, (dy - rvy * since) / contact, since)) {
-          continue;
-        }
-        // Overlap this drift does not explain (a third body's bounce pushed them together): bounce where they
-        // stand, then split the overlap by mass, slowing their sideways relative motion by the same ratio so the
-        // pair keeps its angular momentum.
+        // Overlap that contact splitting did not catch (a wall or merge moved a body into another, or the event cap
+        // ran out): bounce where they stand, then split the overlap by mass, slowing their sideways relative
+        // motion by the same ratio so the pair keeps its angular momentum.
         const nx = d > 0 ? dx / d : 1,
           ny = d > 0 ? dy / d : 0;
-        bounce(nx, ny, 0);
+        bounce(a, b, nx, ny);
         const sideways = 1 - d / contact,
           vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny,
           tx = b.vx - a.vx - vn * nx,
@@ -1769,27 +1835,46 @@ export function advancePairBodies(
     return;
   }
   accelerate();
-  const half = slice / 2;
   for (let step = 0; step < slices; step++) {
-    for (let i = 0; i < bodies.length; i++) {
-      const body = bodies[i];
-      if (body.mover && live(body)) {
-        body.vx += ax[i] * half;
-        body.vy += ay[i] * half;
-        body.x += body.vx * slice;
-        body.y += body.vy * slice;
-        confine?.(body);
+    // Kick-drift-kick, split at each bounce contact: the segment closes with the acceleration at the contact, the
+    // impulse flips the approach, and the next segment opens with that same acceleration. The slice's merges and
+    // overlap fallback run at its end.
+    let rest = slice;
+    for (let events = 0; ; events++) {
+      const hit = events < 4 * bodies.length ? firstContact(rest) : undefined,
+        span = hit ? hit.time : rest,
+        half = span / 2;
+      for (let i = 0; i < bodies.length; i++) {
+        const body = bodies[i];
+        if (body.mover && live(body)) {
+          body.vx += ax[i] * half;
+          body.vy += ay[i] * half;
+          body.x += body.vx * span;
+          body.y += body.vy * span;
+          confine?.(body);
+        }
       }
-    }
-    collide();
-    accelerate();
-    for (let i = 0; i < bodies.length; i++) {
-      const body = bodies[i];
-      if (body.mover && live(body)) {
-        const decay = body.mover.settings.damping === 0 ? 1 : Math.exp(-body.mover.settings.damping * slice);
-        body.vx = (body.vx + ax[i] * half) * decay;
-        body.vy = (body.vy + ay[i] * half) * decay;
+      if (!hit) {
+        collide();
       }
+      accelerate();
+      for (let i = 0; i < bodies.length; i++) {
+        const body = bodies[i];
+        if (body.mover && live(body)) {
+          const decay =
+            hit || body.mover.settings.damping === 0 ? 1 : Math.exp(-body.mover.settings.damping * slice);
+          body.vx = (body.vx + ax[i] * half) * decay;
+          body.vy = (body.vy + ay[i] * half) * decay;
+        }
+      }
+      if (!hit) {
+        break;
+      }
+      const dx = hit.b.x - hit.a.x,
+        dy = hit.b.y - hit.a.y,
+        d = Math.sqrt(dx * dx + dy * dy);
+      bounce(hit.a, hit.b, dx / d, dy / d);
+      rest -= span;
     }
   }
 }
