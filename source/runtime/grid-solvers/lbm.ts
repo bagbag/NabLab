@@ -2,31 +2,34 @@ import lbmWgsl from '../../fields/grid-lbm.wgsl?raw';
 import type { GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
-/** The fastest flow the scheme keeps near incompressible, in lattice units (a Mach number of about 0.17). */
-export const lbmMaxSpeed = 0.1;
 /** The smallest lattice viscosity, a relaxation time of 0.5003: below it the collision is its own inverse. */
 const minLatticeViscosity = 1e-4;
+/** The fewest lattice steps a scene second gets: a slow inflow at a fixed lattice speed would otherwise stall the flow. */
+export const lbmMinStepsPerSecond = 60;
 
-/** Scene seconds per slice: one lattice step. */
-export const lbmSlice = (definition: GridDefinition) => 1 / definition.params.steps;
+/**
+ * Scene seconds per slice, one lattice step: the one that makes the authored inflow the `latticeSpeed` (dimensionless),
+ * floored at 1 / `lbmMinStepsPerSecond`. Below the floor (or with no inflow) the lattice speed is lower than asked.
+ */
+export const lbmSlice = ({ params, size }: GridDefinition) =>
+  Math.min(params.latticeSpeed / (params.inflow * size), 1 / lbmMinStepsPerSecond);
 
-/** The lattice speed of the authored inflow, at most `lbmMaxSpeed`. */
+/** Lattice steps per scene second. */
+export const lbmStepsPerSecond = (definition: GridDefinition) => 1 / lbmSlice(definition);
+
+/** The lattice speed of the authored inflow: `latticeSpeed`, or less at the step floor. */
 export const lbmInflowSpeed = (definition: GridDefinition) =>
-  Math.min((definition.params.inflow * definition.size) / definition.params.steps, lbmMaxSpeed);
+  definition.params.inflow * definition.size * lbmSlice(definition);
 
 /** Re = speed · length / viscosity of the inflow past a body `length` world units long, before the eddy viscosity. */
 export const lbmReynolds = (definition: GridDefinition, length: number) =>
-  (((lbmInflowSpeed(definition) * definition.params.steps) / definition.size) * length) /
-  definition.params.viscosity;
+  (definition.params.inflow * length) / definition.params.viscosity;
 
-/** The relaxation time of the viscosity before the eddy viscosity, τ = 3ν + ½ with ν = viscosity · size² / steps. */
+/** The relaxation time of the viscosity before the eddy viscosity, τ = 3ν + ½ with ν = viscosity · size² · slice. */
 export const lbmRelaxation = (definition: GridDefinition) =>
   0.5 +
   3 *
-    Math.max(
-      (definition.params.viscosity * definition.size ** 2) / definition.params.steps,
-      minLatticeViscosity,
-    );
+    Math.max(definition.params.viscosity * definition.size ** 2 * lbmSlice(definition), minLatticeViscosity);
 
 /**
  * The drag and lift coefficients of a body `length` world units long from the force `[x, y]` on it, summed from the force
@@ -53,8 +56,8 @@ export const lbmSolver: GridSolverRecord = {
       lbmRelaxation(definition),
       18 * Math.SQRT2 * definition.params.smagorinsky ** 2,
       lbmInflowSpeed(definition),
-      definition.params.steps / definition.size,
-      definition.params.steps,
+      lbmStepsPerSecond(definition) / definition.size,
+      lbmStepsPerSecond(definition),
     ]),
   // Obstacles: input minus level, solid where positive.
   medium: ['v - m.x'],

@@ -2,7 +2,6 @@ import type { Buffer } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { squareLattice } from '../../model/lattice';
-import { thresholdStep } from '../../ranges';
 import { FIELD_GPU_SCALAR_FRAME_ABI, type FieldGpuRootSpan } from '../../runtime/field-gpu-layout';
 import {
   createFieldWebGpuQueries,
@@ -12,7 +11,7 @@ import {
   type FieldGpuScalarFrameObservation,
 } from '../../runtime/field-webgpu-queries';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
-import { stepAuto, type AutoOracleState } from '../fixtures/auto-threshold';
+import { stepAuto, thresholdStep, type AutoOracleState } from '../fixtures/auto-threshold';
 
 const contexts: WebGpuContext[] = [],
   queries: FieldWebGpuQueries[] = [],

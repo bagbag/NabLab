@@ -26,7 +26,7 @@ export const poissonSolver: GridSolverRecord = {
   },
   sequence: (definition) => {
     const { nx, ny } = gridLattice(definition, { x: 0, y: 0 });
-    return poissonSolveSequence([nx, ny], Math.round(definition.params.iterations));
+    return poissonSolveSequence([nx, ny], definition.params.iterations);
   },
   poke: () => [],
 };

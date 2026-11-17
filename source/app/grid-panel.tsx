@@ -11,7 +11,7 @@ import {
   type GridEdges,
   type GridRole,
 } from '../model/grid-field';
-import { lbmReynolds } from '../runtime/grid-solvers/lbm';
+import { lbmReynolds, lbmStepsPerSecond } from '../runtime/grid-solvers/lbm';
 import { button, Numeric, option, select } from './control-fields';
 
 const edgeLabels: Readonly<Record<GridEdges, string>> = {
@@ -103,7 +103,6 @@ export function GridPanel({
           min={gridSizeRange.min}
           max={gridSizeRange.max}
           integer
-          step={64}
           commit='change'
           disabled={disabled}
           change={(size) => edit({ size })}
@@ -158,6 +157,8 @@ export function GridPanel({
             value={definition.params[setting.key]}
             min={setting.min}
             max={setting.max}
+            integer={setting.integer}
+            step={setting.step}
             commit='change'
             disabled={disabled}
             change={(value) => edit({ params: { ...definition.params, [setting.key]: value } })}
@@ -174,6 +175,9 @@ export function GridPanel({
             disabled={disabled}
             change={setReynoldsLength}
           />
+        )}
+        {definition.solver === 'lbm' && (
+          <small class='grid-steps'>{Math.round(lbmStepsPerSecond(definition))} steps/s</small>
         )}
         {row.roles.map((role) => {
           const input = definition.inputs[role.key];

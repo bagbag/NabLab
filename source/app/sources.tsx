@@ -17,10 +17,9 @@ import {
   type ScalarFieldObject,
 } from '../model/field-document';
 import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/field-edits';
-import { formatSampleValue } from '../visuals';
+import { Numeric } from './control-fields';
 import { CustomSourceEditor } from './custom-source-editor';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
-import { GainProperty, gainRange } from './gain-property';
 import { GridPanel } from './grid-panel';
 import type { MainController } from './main-controller';
 import { MotionControls } from './motion-panel';
@@ -158,79 +157,11 @@ function MotionRow({
   );
 }
 
-function SelectedScalarGainProperty({
-  id,
-  label,
-  values,
-  typicalMin,
-  typicalMax,
-  minValue,
-  begin,
-  end,
-  change,
-}: {
-  id: string;
-  label: string;
-  values: readonly number[];
-  typicalMin: number;
-  typicalMax: number;
-  minValue?: number;
-  begin: () => void;
-  end: () => void;
-  change: (value: number) => void;
-}) {
-  const commonValue = values.length > 0 && values.every((value) => value === values[0]);
-  const value = values[0] ?? 0;
-  const range = values.reduce(
-    (result, item) => gainRange(item, { min: typicalMin, max: typicalMax }, result),
-    { min: typicalMin, max: typicalMax },
-  );
-  const update = (raw: string) => {
-    const next = Number(raw);
-    if (raw.trim() !== '' && Number.isFinite(next) && (minValue === undefined || next >= minValue)) {
-      begin();
-      change(next);
-    }
-  };
-
-  return (
-    <div class='explorer-selected-scalar-property'>
-      <label>
-        {label}
-        <output id={`${id}-value`}>{commonValue ? formatSampleValue(value) : 'Mixed values'}</output>
-        <input
-          id={id}
-          type='number'
-          step='any'
-          min={range.min}
-          max={range.max}
-          value={commonValue ? value : ''}
-          placeholder={commonValue ? undefined : 'Mixed'}
-          onFocus={begin}
-          onInput={(event) => update(event.currentTarget.value)}
-          onBlur={end}
-        />
-      </label>
-      {commonValue && (
-        <input
-          type='range'
-          aria-label={`${label} slider`}
-          step='any'
-          min={range.min}
-          max={range.max}
-          value={value}
-          onFocus={begin}
-          onPointerDown={begin}
-          onInput={(event) => update(event.currentTarget.value)}
-          onPointerUp={end}
-          onPointerCancel={end}
-          onBlur={end}
-          onChange={end}
-        />
-      )}
-    </div>
-  );
-}
+/** What a property shows for the values of the selected sources: the first, and whether they disagree. */
+const shared = (values: readonly number[]) => ({
+  value: values[0] ?? 0,
+  mixed: values.length === 0 || values.some((value) => value !== values[0]),
+});
 
 /** The picker fires input while open and change once on close: one pick is one Undo step. */
 function SourceColor({
@@ -295,7 +226,7 @@ function GroupRow({
     blend = aggregate.blend ?? (blended ? { width: 0, profile: 'cubic' as const } : undefined),
     world = aggregate.units === 'world' ? aggregate.units : undefined;
   return (
-    <div class='explorer-scalar-editor' role='group' aria-label='Group'>
+    <div class='main-controls explorer-scalar-editor' role='group' aria-label='Group'>
       <label>
         Combine
         <select
@@ -314,13 +245,14 @@ function GroupRow({
       </label>
       {blend && (
         <>
-          <GainProperty
+          <Numeric
+            slider
             id='explorer-group-blend'
             label='Blend width'
             value={blend.width}
             unit={aggregate.units}
-            typicalMin={0}
-            typicalMax={world ? 0.1 : 1}
+            min={0}
+            sliderRange={{ min: 0, max: world ? 0.1 : 1 }}
             begin={() => controller.beginPropertyGesture('group-blend', 'Blend')}
             end={endUnlessHeld('explorer-group-blend')}
             change={(width) => {
@@ -348,13 +280,14 @@ function GroupRow({
         </>
       )}
       {aggregate.level !== undefined && (
-        <GainProperty
+        <Numeric
+          slider
           id='explorer-group-level'
           label='Level'
           value={aggregate.level}
           unit={aggregate.units}
-          typicalMin={0.05}
-          typicalMax={3}
+          min={Number.MIN_VALUE}
+          sliderRange={{ min: 0.05, max: 3 }}
           begin={() => controller.beginPropertyGesture('group-level', 'Level')}
           end={endUnlessHeld('explorer-group-level')}
           change={(level) => {
@@ -364,23 +297,23 @@ function GroupRow({
           }}
         />
       )}
-      <GainProperty
+      <Numeric
+        slider
         id='explorer-group-strength'
         label='Group strength'
         value={aggregate.gain}
-        typicalMin={-3}
-        typicalMax={3}
+        sliderRange={{ min: -3, max: 3 }}
         begin={() => controller.beginPropertyGesture('group-strength', 'Strength')}
         end={endUnlessHeld('explorer-group-strength')}
         change={(gain) => void patch('group-strength', { gain })}
       />
-      <GainProperty
+      <Numeric
+        slider
         id='explorer-group-offset'
         label='Group offset'
         value={aggregate.offset}
         unit={world}
-        typicalMin={world ? -0.1 : -1}
-        typicalMax={world ? 0.1 : 1}
+        sliderRange={{ min: world ? -0.1 : -1, max: world ? 0.1 : 1 }}
         begin={() => controller.beginPropertyGesture('group-offset', 'Offset')}
         end={endUnlessHeld('explorer-group-offset')}
         change={(offset) => void patch('group-offset', { offset })}
@@ -408,7 +341,7 @@ function AmplitudeGroupRow({
   pick: (kind: AmplitudeKind) => void;
 }) {
   return (
-    <div class='explorer-scalar-editor' role='group' aria-label='Group'>
+    <div class='main-controls explorer-scalar-editor' role='group' aria-label='Group'>
       <label title={amplitudeCombines.find(([value]) => value === kind)![2]}>
         Combine
         <select
@@ -504,7 +437,11 @@ export function Sources({
   const propertyPointer = useRef(false);
   /** Ends a row's gesture unless its slider is still held or its input still has focus. */
   const endUnlessHeld = (id: string) => () => {
-    if (propertyPointer.current || document.activeElement?.id === id) {
+    // The row's box and slider share one Numeric: focus on either holds it.
+    if (
+      propertyPointer.current ||
+      document.getElementById(id)?.closest('.mc-number')?.contains(document.activeElement)
+    ) {
       return;
     }
     controller.endPropertyGesture();
@@ -558,20 +495,22 @@ export function Sources({
         disabled={replacementPending}
         onPointerDownCapture={(event) => {
           const target = event.target as HTMLInputElement;
+          // A slider has no id of its own: its row's number box has.
+          const owner = target.id || target.closest?.('.mc-number')?.querySelector('input[type=number]')?.id;
           if (
-            target.id === 'explorer-strength' ||
-            target.id === 'explorer-offset' ||
-            target.id === 'explorer-size' ||
-            target.id === 'explorer-rotation' ||
-            target.id === 'explorer-softness' ||
-            target.id === 'explorer-aspect' ||
-            target.id === 'explorer-group-blend' ||
-            target.id === 'explorer-group-level' ||
-            target.id === 'explorer-group-strength' ||
-            target.id === 'explorer-group-offset'
+            owner === 'explorer-strength' ||
+            owner === 'explorer-offset' ||
+            owner === 'explorer-size' ||
+            owner === 'explorer-rotation' ||
+            owner === 'explorer-softness' ||
+            owner === 'explorer-aspect' ||
+            owner === 'explorer-group-blend' ||
+            owner === 'explorer-group-level' ||
+            owner === 'explorer-group-strength' ||
+            owner === 'explorer-group-offset'
           ) {
             propertyPointer.current = true;
-          } else if (target.classList?.contains('ffe-range') && selectedNode) {
+          } else if (target.type === 'range' && selectedNode) {
             // Family editor sliders: one drag is one Undo step, apart from a value typed before it.
             propertyPointer.current = true;
             controller.endPropertyGesture();
@@ -740,15 +679,17 @@ export function Sources({
           />
         )}
         {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
-          <div class='explorer-size-property'>
+          <div class='main-controls explorer-size-property'>
             {spatialTargets.length === 1 ? (
-              <GainProperty
+              <Numeric
+                slider
                 key={spatialTargets[0].id}
                 id='explorer-size'
                 label='Size'
                 value={spatialTargets[0].frame.size}
-                typicalMin={Number.MIN_VALUE}
-                typicalMax={4}
+                sliderRange={{ min: 0.01, max: 4 }}
+                logarithmic
+                min={Number.MIN_VALUE}
                 begin={() => controller.beginPropertyGesture('source-size', 'Size')}
                 end={endUnlessHeld('explorer-size')}
                 change={(value) =>
@@ -766,13 +707,14 @@ export function Sources({
                 }
               />
             ) : (
-              <SelectedScalarGainProperty
+              <Numeric
+                slider
                 id='explorer-size'
                 label={`Size · ${spatialTargets.length} sources`}
-                values={spatialTargets.map(({ frame }) => frame.size)}
-                typicalMin={Number.MIN_VALUE}
-                typicalMax={4}
-                minValue={Number.MIN_VALUE}
+                {...shared(spatialTargets.map(({ frame }) => frame.size))}
+                sliderRange={{ min: 0.01, max: 4 }}
+                logarithmic
+                min={Number.MIN_VALUE}
                 begin={() => controller.beginPropertyGesture('source-size', 'Size')}
                 end={endUnlessHeld('explorer-size')}
                 change={(value) =>
@@ -791,13 +733,13 @@ export function Sources({
           </div>
         )}
         {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
-          <div class='explorer-size-property'>
-            <SelectedScalarGainProperty
+          <div class='main-controls explorer-size-property'>
+            <Numeric
+              slider
               id='explorer-rotation'
               label='Rotation (degrees)'
-              values={spatialTargets.map(({ frame }) => degrees(frame.rotation))}
-              typicalMin={-180}
-              typicalMax={180}
+              {...shared(spatialTargets.map(({ frame }) => degrees(frame.rotation)))}
+              sliderRange={{ min: -180, max: 180 }}
               begin={() => controller.beginPropertyGesture('source-rotation', 'Rotation')}
               end={endUnlessHeld('explorer-rotation')}
               change={(value) =>
@@ -866,7 +808,7 @@ export function Sources({
           />
         )}
         {selectedScalarNodes.length > 0 && (
-          <div class='explorer-scalar-editor'>
+          <div class='main-controls explorer-scalar-editor'>
             {workspace.selection.length > 1 && (
               <p aria-label='Selected scalar source summary'>
                 {selectedScalarNodes.length} scalar sources selected. Shape changes apply to the{' '}
@@ -980,13 +922,14 @@ export function Sources({
               />
             )}
             {selectedShapes.length > 0 && (
-              <SelectedScalarGainProperty
+              <Numeric
+                slider
                 id='explorer-aspect'
                 label='Aspect'
-                values={selectedShapes.map(({ producer }) => producer.aspect)}
-                typicalMin={0.25}
-                typicalMax={4}
-                minValue={Number.MIN_VALUE}
+                {...shared(selectedShapes.map(({ producer }) => producer.aspect))}
+                sliderRange={{ min: 0.25, max: 4 }}
+                logarithmic
+                min={Number.MIN_VALUE}
                 begin={() => controller.beginPropertyGesture('source-aspect', 'Shape')}
                 end={endUnlessHeld('explorer-aspect')}
                 change={(aspect) =>
@@ -1029,26 +972,26 @@ export function Sources({
                   `${gestureLabel}:${targetIdentity(targets)}`,
                 );
               return selectedScalarNodes.length === 1 ? (
-                <GainProperty
+                <Numeric
+                  slider
                   key={property}
                   id={id}
                   label={label}
                   value={values[0]}
                   unit={worldOffset ? 'world' : undefined}
-                  typicalMin={typicalMin}
-                  typicalMax={typicalMax}
+                  sliderRange={{ min: typicalMin, max: typicalMax }}
                   begin={begin}
                   end={end}
                   change={change}
                 />
               ) : (
-                <SelectedScalarGainProperty
+                <Numeric
+                  slider
                   key={property}
                   id={id}
                   label={label}
-                  values={values}
-                  typicalMin={typicalMin}
-                  typicalMax={typicalMax}
+                  {...shared(values)}
+                  sliderRange={{ min: typicalMin, max: typicalMax }}
                   begin={begin}
                   end={end}
                   change={change}
@@ -1056,13 +999,13 @@ export function Sources({
               );
             })}
             {selectedInfluences.length > 0 && (
-              <SelectedScalarGainProperty
+              <Numeric
+                slider
                 id='explorer-softness'
                 label='Softness'
-                values={selectedInfluences.map(({ producer }) => producer.softness)}
-                typicalMin={0.01}
-                typicalMax={1}
-                minValue={Number.MIN_VALUE}
+                {...shared(selectedInfluences.map(({ producer }) => producer.softness))}
+                sliderRange={{ min: 0.01, max: 1 }}
+                min={Number.MIN_VALUE}
                 begin={() => controller.beginPropertyGesture('source-softness', 'Softness')}
                 end={endUnlessHeld('explorer-softness')}
                 change={(value) => {

@@ -50,5 +50,6 @@ test('numeric fields stay compact in the dock while strip inputs retain useful w
   expect(threshold!.getBoundingClientRect().height).toBeLessThan(80);
   const toolbarInput = host.querySelector<HTMLElement>('.mc-strip .mc-number input');
   expect(toolbarInput).not.toBeNull();
-  expect(toolbarInput!.getBoundingClientRect().width).toBeGreaterThan(80);
+  // Chrome sizes a number box by the digits of its min, max and step (the explorer pins 4.2rem), so a bare strip only guarantees a few characters.
+  expect(toolbarInput!.getBoundingClientRect().width).toBeGreaterThan(60);
 });

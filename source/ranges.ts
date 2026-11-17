@@ -135,15 +135,3 @@ export function analyzeThresholdHistogram(
   }
   return { min, max, level, flat: false };
 }
-
-export function thresholdStep(span: number): number {
-  if (!Number.isFinite(span) || span <= 0) {
-    throw new Error('Threshold span must be finite and positive');
-  }
-  if (span >= 0.5) {
-    return 0.01;
-  }
-  const target = span / 50;
-  const step = target > 0 ? 10 ** Math.floor(Math.log10(target)) : 0;
-  return step > 0 ? step : Number.MIN_VALUE;
-}

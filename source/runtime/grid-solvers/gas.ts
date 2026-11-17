@@ -42,7 +42,7 @@ export const gasSolver: GridSolverRecord = {
   },
   sequence: () => ['gas_drift', particleSort, 'gas_force', particleDeposit, 'gas_publish'],
   particles: {
-    count: (definition) => Math.min(Math.max(1, Math.round(definition.params.count)), particleCount.max),
+    count: (definition) => Math.min(Math.max(1, definition.params.count), particleCount.max),
     speed: gasSpeedBound,
     perParticle: ['gas_init', 'gas_poke', 'gas_drift', 'gas_force'],
   },

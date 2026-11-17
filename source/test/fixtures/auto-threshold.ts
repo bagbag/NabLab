@@ -1,7 +1,6 @@
 // CPU oracle for fields/field-auto-policy.wgsl: the same mechanism in Float64, so the GPU tests have
 // something to compare against. Runtime code does not import it.
 import type { AutoThresholdRule } from '../../auto-threshold';
-import { thresholdStep } from '../../ranges';
 
 export type AutoTimes = Readonly<{ attackSeconds: number; holdSeconds: number; memorySeconds: number }>;
 /** Today's moment-by-moment fit, with no easing. */
@@ -27,6 +26,19 @@ export type AutoOracleState = {
   maximumHeld: number;
   weights: number[];
 };
+
+/** The slider step the policy shader's auto_step (fields/field-auto-policy.wgsl) computes for a span. */
+export function thresholdStep(span: number): number {
+  if (!Number.isFinite(span) || span <= 0) {
+    throw new Error('Threshold span must be finite and positive');
+  }
+  if (span >= 0.5) {
+    return 0.01;
+  }
+  const target = span / 50;
+  const step = target > 0 ? 10 ** Math.floor(Math.log10(target)) : 0;
+  return step > 0 ? step : Number.MIN_VALUE;
+}
 
 const binOf = (value: number, min: number, max: number) =>
   max <= min

@@ -1,8 +1,11 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { useRef } from 'preact/hooks';
 
+import type { AmplitudeUnit, ScalarUnit } from '../model/field-output';
 import { formatSampleValue } from '../visuals';
 import type { MainControlsAvailability } from './main-controls';
+import { gainRange, typedStep, type GainRange } from './number-step';
 
 import './main-controls.css';
 
@@ -136,79 +139,125 @@ export type NumericProps = Readonly<{
   label: string;
   value: number;
   change: (value: number) => void;
+  /** The box's id; the rounded value shown beside the label gets `${id}-value`. */
+  id?: string;
+  /** The accepted values: typed text outside is invalid. The slider's track is this range unless `sliderRange` says otherwise. */
   min?: number;
   max?: number;
+  /** Whole numbers: the box rejects fractions and steps by 1; a slider rounds. */
   integer?: boolean;
   disabled?: boolean;
   slider?: boolean;
+  /**
+   * The slider's typical track, for a setting with no natural bounds: it widens (10% headroom, on the slider's scale) to hold
+   * a value outside it and stays put while the setting is being edited. `min` and `max` still decide what is accepted.
+   */
+  sliderRange?: Readonly<{ min: number; max: number }>;
   /** The slider steps through powers of two (min and max are powers of two); typing still takes any value. */
   powersOfTwo?: boolean;
-  /** The slider is continuous on a log scale (min above 0), so a small default does not crowd one end of the track. */
+  /** The slider is continuous on a log scale (its range above 0), so a small default does not crowd one end of the track. */
   logarithmic?: boolean;
   /** Text after the value, for what the control's setting did not reach. */
   note?: string;
+  /** Formats the value shown beside the label. */
+  unit?: ScalarUnit | AmplitudeUnit;
+  /** The targets disagree: no value or slider is shown, and typing sets all of them. */
+  mixed?: boolean;
+  /** Typed text parses but the setting refuses it (a constraint with other settings). */
+  valid?: (value: number) => boolean;
   /**
    * When typed text reaches `change`: 'input' on every keystroke that parses (default), 'change' only on Enter, blur or
    * a spinner click, for settings where each intermediate value costs something (a grid's resample).
    */
   commit?: 'input' | 'change';
-  /** The spinner's step; 1 for integers and any otherwise by default. */
+  /** Overrides the spinner's (and a linear slider's) step; see `numberStep` for the default. */
   step?: number;
+  /** A gesture opens on focus, a slider press or a change, and closes on blur, release or the end of a slider move. */
+  begin?: () => void;
+  end?: () => void;
 }>;
 export function Numeric({
   label,
   value,
   change,
+  id,
   min,
   max,
   integer = false,
   disabled = false,
   slider = false,
+  sliderRange,
   powersOfTwo = false,
   logarithmic = false,
   note,
+  unit,
+  mixed = false,
+  valid,
   commit = 'input',
   step,
+  begin,
+  end,
 }: NumericProps) {
   const activeDraft = useSignal<string | null>(null);
   const activeSliderDraft = useSignal<number | null>(null);
-  const draft = activeDraft.value ?? (integer ? String(value) : formatSampleValue(value));
+  const pointer = useSignal(false);
+  const held = useRef<GainRange | null>(null);
+  const draft = activeDraft.value ?? (mixed ? '' : integer ? String(value) : formatSampleValue(value, unit));
   const parsed = parseControlNumber(draft, min, max, integer);
+  const accepted = parsed !== null && (valid?.(parsed) ?? true);
   const scale = powersOfTwo ? Math.log2 : logarithmic ? Math.log : (x: number) => x;
-  const showSlider = slider && !integer && Number.isFinite(min) && Number.isFinite(max) && max! > min!;
+  const unscale = powersOfTwo ? (x: number) => 2 ** x : logarithmic ? Math.exp : (x: number) => x;
+  const typical =
+    sliderRange ?? (Number.isFinite(min) && Number.isFinite(max) ? { min: min!, max: max! } : null);
+  const scaledTypical = typical && { min: scale(typical.min), max: scale(typical.max) };
+  const showSlider = slider && !mixed && !!scaledTypical && scaledTypical.max > scaledTypical.min;
+  let track = scaledTypical;
+  if (sliderRange && scaledTypical && Number.isFinite(scale(value))) {
+    const editing = activeDraft.value !== null || activeSliderDraft.value !== null || pointer.value;
+    track = gainRange(scale(value), scaledTypical, editing ? (held.current ?? undefined) : undefined);
+    held.current = track;
+  }
   const setFromTrack = (text: string) => {
-    const parsed = parseControlNumber(text, scale(min!), scale(max!));
-    if (parsed !== null) {
-      const next = powersOfTwo
-        ? 2 ** parsed
-        : logarithmic
-          ? Math.min(max!, Math.max(min!, Math.exp(parsed)))
-          : parsed;
+    const onTrack = parseControlNumber(text, track!.min, track!.max);
+    if (onTrack !== null) {
+      const raw = powersOfTwo ? 2 ** onTrack : unscale(onTrack),
+        next = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, integer ? Math.round(raw) : raw));
       activeSliderDraft.value = next;
+      begin?.();
       change(next);
     }
   };
+  // A linear slider steps by an explicit step or by 1 for integers; otherwise it is continuous and arrow keys move it
+  // 1/100 of the track below, since Firefox moves a step='any' range by 1 slider unit per arrow key.
+  const nativeSliderStep = powersOfTwo ? 1 : logarithmic ? undefined : (step ?? (integer ? 1 : undefined));
+  const spin = typedStep({ min, max, integer, logarithmic }, activeDraft.value ?? '', value);
   return (
     <div class='mc-control mc-number'>
       <label class='mc-number-label'>
         <span>
-          {label} <output>{integer ? String(value) : formatSampleValue(value)}</output>
+          {label}{' '}
+          <output id={id && `${id}-value`} for={id}>
+            {mixed ? 'Mixed values' : integer ? String(value) : formatSampleValue(value, unit)}
+          </output>
           {note && ` ${note}`}
         </span>
         <input
           class='mc-number-input'
+          id={id}
           type='number'
-          step={step ?? (integer ? '1' : 'any')}
+          step={step ?? spin.step}
           value={draft}
-          min={min}
-          max={max}
+          placeholder={mixed ? 'Mixed' : undefined}
+          min={step === undefined ? spin.min : min}
+          max={step === undefined ? spin.max : max}
           disabled={disabled}
-          aria-invalid={parsed === null}
+          aria-invalid={mixed && activeDraft.value === null ? false : !accepted}
           onInput={(event) => {
             const text = (event.currentTarget as HTMLInputElement).value;
             activeDraft.value = text;
             const next = parseControlNumber(text, min, max, integer);
-            if (next !== null && commit === 'input') {
+            if (next !== null && (valid?.(next) ?? true) && commit === 'input') {
+              begin?.();
               change(next);
             }
           }}
@@ -219,18 +268,19 @@ export function Numeric({
               max,
               integer,
             );
-            if (next !== null && commit === 'change') {
+            if (next !== null && (valid?.(next) ?? true) && commit === 'change') {
               change(next);
             }
           }}
           onFocus={(event) => {
+            begin?.();
             if (activeDraft.value !== null) {
               return;
             }
             // The draft replaces the rounded display text; rewrite it before the re-render so the browser's
             // focus selection (Tab) survives instead of collapsing and appending typed text to the old value.
             const input = event.currentTarget as HTMLInputElement;
-            const text = String(value);
+            const text = mixed ? '' : String(value);
             if (input.value !== text) {
               input.value = text;
               input.select();
@@ -239,6 +289,7 @@ export function Numeric({
           }}
           onBlur={() => {
             activeDraft.value = null;
+            end?.();
           }}
         />
       </label>
@@ -247,30 +298,55 @@ export function Numeric({
           class='mc-range'
           type='range'
           aria-label={`${label} slider`}
-          min={scale(min!)}
-          max={scale(max!)}
-          step={powersOfTwo ? '1' : 'any'}
+          min={track!.min}
+          max={track!.max}
+          step={nativeSliderStep ?? 'any'}
           value={scale(activeSliderDraft.value ?? value)}
           disabled={disabled}
           onFocus={() => {
             activeSliderDraft.value ??= value;
+            begin?.();
+          }}
+          onPointerDown={() => {
+            pointer.value = true;
+            begin?.();
+          }}
+          onPointerUp={() => {
+            pointer.value = false;
+            end?.();
+          }}
+          onPointerCancel={() => {
+            pointer.value = false;
+            end?.();
           }}
           onKeyDown={(event) => {
-            // Firefox moves a step='any' range by 1 slider unit per arrow key (a jump to the end on 0-1), and a finite
-            // step would snap the value and cap drag precision; so arrows step 1/100 of the track here.
             const direction = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
-            if (powersOfTwo || !direction || event.altKey || event.ctrlKey || event.metaKey) {
+            if (
+              powersOfTwo ||
+              (step !== undefined && !logarithmic) ||
+              !direction ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey
+            ) {
               return;
             }
             event.preventDefault();
-            const track = Number((event.currentTarget as HTMLInputElement).value),
-              low = scale(min!),
-              high = scale(max!);
-            setFromTrack(String(Math.min(high, Math.max(low, track + (direction * (high - low)) / 100))));
+            const at = Number((event.currentTarget as HTMLInputElement).value);
+            let next = Math.min(
+              track!.max,
+              Math.max(track!.min, at + (direction * (track!.max - track!.min)) / 100),
+            );
+            if (integer && Math.round(unscale(next)) === Math.round(unscale(at))) {
+              next = scale(Math.round(unscale(at)) + direction);
+            }
+            setFromTrack(String(next));
           }}
           onInput={(event) => setFromTrack((event.currentTarget as HTMLInputElement).value)}
+          onChange={() => end?.()}
           onBlur={() => {
             activeSliderDraft.value = null;
+            end?.();
           }}
         />
       )}
@@ -312,7 +388,7 @@ export function Bounds({
           {`${label} ${key === 'min' ? 'minimum' : 'maximum'}`}
           <input
             type='number'
-            step='any'
+            step={typedStep({}, activeDraft.value?.[key] ?? '', value[key]).step}
             value={draft[key]}
             disabled={disabled}
             aria-invalid={invalid}

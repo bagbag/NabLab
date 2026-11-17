@@ -1,4 +1,3 @@
-import { useSignal } from '@preact/signals';
 import { h } from 'preact';
 
 import { vectorVelocityKernels, type VectorVelocityDefinition } from '../fields/vector-field';
@@ -18,8 +17,7 @@ import {
   type Vec3,
 } from '../model/complex-field';
 import type { FieldEditOperation } from '../model/field-edits';
-import { formatSampleValue } from '../visuals';
-import { focusedSelectValue, parseControlNumber } from './control-fields';
+import { focusedSelectValue, Numeric } from './control-fields';
 
 import './field-family-editors.css';
 
@@ -40,102 +38,6 @@ export type ComplexFieldEditorProps = Readonly<{
   endGesture?: () => void;
   disabled?: boolean;
 }>;
-type NumberInputProps = Readonly<{
-  label: string;
-  value: number;
-  min?: number;
-  max?: number;
-  integer?: boolean;
-  slider?: boolean;
-  disabled?: boolean;
-  valid?: (value: number) => boolean;
-  change: (value: number) => void;
-}>;
-function NumberInput({
-  label,
-  value,
-  min,
-  max,
-  integer = false,
-  slider = false,
-  disabled = false,
-  valid,
-  change,
-}: NumberInputProps) {
-  const activeDraft = useSignal<string | null>(null);
-  const draft = activeDraft.value ?? (integer ? String(value) : formatSampleValue(value));
-  const parsed = parseControlNumber(draft, min, max, integer);
-  const isValid = parsed !== null && (valid?.(parsed) ?? true);
-  const activeSliderDraft = useSignal<number | null>(null);
-  const showSlider = slider && !integer && Number.isFinite(min) && Number.isFinite(max) && max! > min!;
-  return h(
-    'div',
-    { class: 'ffe-control' },
-    h(
-      'label',
-      { class: 'ffe-number-label' },
-      h(
-        'span',
-        {},
-        label,
-        ' ',
-        h(
-          'output',
-          { 'aria-label': `${label} rounded display` },
-          integer ? String(value) : formatSampleValue(value),
-        ),
-      ),
-      h('input', {
-        type: 'number',
-        step: integer ? '1' : 'any',
-        value: draft,
-        min,
-        max,
-        disabled,
-        'aria-invalid': !isValid,
-        onInput: (event: Event) => {
-          const text = (event.currentTarget as HTMLInputElement).value;
-          activeDraft.value = text;
-          const next = parseControlNumber(text, min, max, integer);
-          if (next !== null && (valid?.(next) ?? true)) {
-            change(next);
-          }
-        },
-        onFocus: () => {
-          activeDraft.value ??= String(value);
-        },
-        onBlur: () => {
-          activeDraft.value = null;
-        },
-      }),
-    ),
-    showSlider &&
-      h('input', {
-        class: 'ffe-range',
-        type: 'range',
-        'aria-label': `${label} slider`,
-        min,
-        max,
-        step: 'any',
-        value: activeSliderDraft.value ?? value,
-        disabled,
-        onFocus: () => {
-          activeSliderDraft.value ??= value;
-        },
-        onInput: (event: Event) => {
-          const next = parseControlNumber((event.currentTarget as HTMLInputElement).value, min, max);
-          if (next !== null) {
-            activeSliderDraft.value = next;
-            change(next);
-          }
-        },
-        onBlur: () => {
-          activeSliderDraft.value = null;
-        },
-      }),
-  );
-}
-
 function Select({
   label,
   value,
@@ -204,7 +106,7 @@ export function FlowFieldEditor({
   return h(
     'section',
     {
-      class: 'field-family-editors',
+      class: 'main-controls field-family-editors',
       'aria-label': 'Flow producer editor',
       onFocusIn: beginOnValueControl(beginGesture),
       onFocusOut: endGesture,
@@ -224,7 +126,7 @@ export function FlowFieldEditor({
       h(
         'div',
         { class: 'ffe-grid' },
-        h(NumberInput, {
+        h(Numeric, {
           label: 'Strength',
           value: producer.strength,
           min: 0,
@@ -233,7 +135,7 @@ export function FlowFieldEditor({
           disabled,
           change: (strength) => producerEdit({ ...producer, strength }),
         }),
-        h(NumberInput, {
+        h(Numeric, {
           label: 'Scale',
           value: producer.scale,
           min: 0.25,
@@ -242,12 +144,13 @@ export function FlowFieldEditor({
           disabled,
           change: (scale) => producerEdit({ ...producer, scale }),
         }),
-        h(NumberInput, {
+        h(Numeric, {
           label: 'Seed',
           value: producer.seed,
           min: 0,
           max: 0xffffffff,
           integer: true,
+          step: 1,
           disabled,
           change: (seed) => producerEdit({ ...producer, seed }),
         }),
@@ -272,7 +175,7 @@ function vectorEditor(label: string, value: Vec3, change: (next: Vec3) => void, 
     'div',
     { class: 'ffe-grid', role: 'group', 'aria-label': label },
     ...(['X', 'Y', 'Z'] as const).map((axis, index) =>
-      h(NumberInput, {
+      h(Numeric, {
         key: axis,
         label: `${label} ${axis}`,
         value: value[index],
@@ -321,7 +224,7 @@ function orientationControls(
     h(
       'div',
       { class: 'ffe-grid' },
-      h(NumberInput, {
+      h(Numeric, {
         label: 'Tilt',
         value: degrees(angles.tilt),
         min: 0,
@@ -330,7 +233,7 @@ function orientationControls(
         disabled,
         change: (tilt) => set({ tilt: radians(tilt) }),
       }),
-      h(NumberInput, {
+      h(Numeric, {
         label: 'Turn',
         value: degrees(angles.turn),
         min: -180,
@@ -377,7 +280,7 @@ function sliceControls(slice: OrbitalSlice, change: (next: OrbitalSlice) => void
       (originBohr) => change({ ...slice, originBohr }),
       disabled,
     ),
-    h(NumberInput, {
+    h(Numeric, {
       label: 'Bohr per local unit',
       value: slice.bohrPerLocalUnit,
       min: Number.MIN_VALUE,
@@ -430,7 +333,7 @@ function OrbitalControls({
     h(
       'div',
       { class: 'ffe-grid' },
-      h(NumberInput, {
+      h(Numeric, {
         label: 'Model-time rate',
         value: producer.modelTimeRate,
         min: 0,
@@ -466,7 +369,7 @@ function OrbitalControls({
         h(
           'div',
           { class: 'ffe-grid' },
-          h(NumberInput, {
+          h(Numeric, {
             label: `Term ${index + 1} n`,
             value: term.n,
             min: 1,
@@ -480,7 +383,7 @@ function OrbitalControls({
                 terms: producer.terms.map((item, i) => (i === index ? { ...item, n } : item)),
               }),
           }),
-          h(NumberInput, {
+          h(Numeric, {
             label: `Term ${index + 1} l`,
             value: term.l,
             min: 0,
@@ -494,7 +397,7 @@ function OrbitalControls({
                 terms: producer.terms.map((item, i) => (i === index ? { ...item, l } : item)),
               }),
           }),
-          h(NumberInput, {
+          h(Numeric, {
             label: `Term ${index + 1} m`,
             value: term.m,
             min: -3,
@@ -508,7 +411,7 @@ function OrbitalControls({
                 terms: producer.terms.map((item, i) => (i === index ? { ...item, m } : item)),
               }),
           }),
-          h(NumberInput, {
+          h(Numeric, {
             label: `Term ${index + 1} coefficient real`,
             value: term.coefficient[0],
             disabled,
@@ -520,7 +423,7 @@ function OrbitalControls({
                 ),
               }),
           }),
-          h(NumberInput, {
+          h(Numeric, {
             label: `Term ${index + 1} coefficient imaginary`,
             value: term.coefficient[1],
             disabled,
@@ -587,26 +490,26 @@ function WaveControls({
         ],
         change: (geometry) => emit({ ...producer, geometry: geometry as typeof producer.geometry }),
       }),
-      h(NumberInput, {
+      h(Numeric, {
         label: 'Coefficient real',
         value: producer.coefficient[0],
         disabled,
         change: (real) => emit({ ...producer, coefficient: [real, producer.coefficient[1]] }),
       }),
-      h(NumberInput, {
+      h(Numeric, {
         label: 'Coefficient imaginary',
         value: producer.coefficient[1],
         disabled,
         change: (imaginary) => emit({ ...producer, coefficient: [producer.coefficient[0], imaginary] }),
       }),
-      h(NumberInput, {
+      h(Numeric, {
         label: 'Wavenumber',
         value: producer.wavenumber,
         min: 0,
         disabled,
         change: (wavenumber) => emit({ ...producer, wavenumber }),
       }),
-      h(NumberInput, {
+      h(Numeric, {
         label: 'Angular frequency radians per scene second',
         value: producer.angularFrequency,
         disabled,
@@ -646,7 +549,7 @@ function EmitterControls({
     onEdit({ kind: 'replace-complex-producer', target, producer: next });
   // A field takes a value only when the whole emitter stays admissible (a chirp's length, a reversed carrier).
   const field = (label: string, value: number, patch: (value: number) => EmitterProducer, integer = false) =>
-    h(NumberInput, {
+    h(Numeric, {
       label,
       value,
       integer,
@@ -732,7 +635,7 @@ export function ComplexFieldEditor({
   return h(
     'section',
     {
-      class: 'field-family-editors',
+      class: 'main-controls field-family-editors',
       'aria-label': 'Complex producer editor',
       onFocusIn: beginOnValueControl(beginGesture),
       onFocusOut: endGesture,

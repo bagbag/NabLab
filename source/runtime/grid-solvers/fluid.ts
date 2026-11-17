@@ -33,7 +33,7 @@ export function fluidSlice(definition: GridDefinition): number {
  * buffer the last one wrote, and the rim.
  */
 export function fluidSequence(definition: GridDefinition): readonly string[] {
-  const iterations = Math.round(definition.params.pressureIterations);
+  const iterations = definition.params.pressureIterations;
   return [
     'fluid_advect',
     'fluid_divergence',

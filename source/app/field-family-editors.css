@@ -59,29 +59,10 @@
   min-width: 0;
   font-size: 0.86rem;
 }
-.field-family-editors .ffe-number-label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 0;
-}
-.field-family-editors .ffe-number-label > span {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.25rem;
-}
 .field-family-editors .ffe-control input,
 .field-family-editors .ffe-control select {
   width: 100%;
   min-width: 0;
-}
-.field-family-editors .ffe-control input[type='range'] {
-  min-height: 1rem;
-  height: 1rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
 }
 .field-family-editors .ffe-control output {
   color: var(--ffe-accent);

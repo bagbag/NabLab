@@ -84,6 +84,7 @@ export function SceneLookControls({
           min={0}
           max={0xffffffff}
           integer
+          step={1}
           disabled={busy}
           change={(seed) => emit({ kind: 'scene-seed', seed })}
         />

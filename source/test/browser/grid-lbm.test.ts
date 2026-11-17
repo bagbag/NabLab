@@ -6,14 +6,14 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { descendants, outputChoices } from '../../app/output-choices';
-import type { GridFieldObject } from '../../model/field-document';
+import type { FieldGroupDefinition, GridFieldObject } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
 import { activeViews, withAddedView, withSelectedOutput } from '../../model/field-workspace';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
-import { lbmCoefficients } from '../../runtime/grid-solvers/lbm';
+import { lbmCoefficients, lbmMinStepsPerSecond, lbmReynolds, lbmSlice } from '../../runtime/grid-solvers/lbm';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createPlaneSum } from '../../runtime/plane-sum';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
@@ -45,14 +45,16 @@ function lattice(
   viscosity: number,
   smagorinsky = 0.1,
 ): Partial<GridDefinition> {
+  const slice = speed ? 1 / steps : 1 / lbmMinStepsPerSecond;
   return {
     size,
     extent: { width: width / size, height: height / size },
     params: {
       ...defaultGridDefinition('lbm').params,
-      steps,
+      // A fluid at rest has no inflow to set a rate by: its slice is the floor's.
+      latticeSpeed: speed || defaultGridDefinition('lbm').params.latticeSpeed,
       inflow: (speed * steps) / size,
-      viscosity: (viscosity * steps) / size ** 2,
+      viscosity: viscosity / (size ** 2 * slice),
       smagorinsky,
     },
   };
@@ -94,8 +96,15 @@ function output(plate: GridAdapter): GPUBuffer {
   }
   return target;
 }
-/** `lattice steps` slices. */
-const run = (plate: GridAdapter, count: number) => plate.advance(count / steps, output(plate), 0);
+const replaceGrid = (node: FieldGroupDefinition, grid: GridDefinition): FieldGroupDefinition => ({
+  ...node,
+  children: node.children.map((child) =>
+    child.kind === 'grid' ? { ...child, grid } : child.kind === 'group' ? replaceGrid(child, grid) : child,
+  ),
+});
+/** `count` slices (a fluid at rest, with no inflow to set a rate, runs at the floor's). */
+const run = (plate: GridAdapter, count: number) =>
+  plate.advance(count * lbmSlice(plate.definition), output(plate), 0);
 /** Solid where `solid(x, y)`, written to the obstacles plane before the first slice. */
 function obstacles(plate: GridAdapter, solid: (x: number, y: number) => boolean) {
   const [nx, ny] = plate.nodes;
@@ -494,6 +503,90 @@ test('a cylinder at Re 100 feels a drag coefficient of 1.2-2.4 and a lift that a
   expect(amplitude, reading).toBeGreaterThan(0.1);
   expect(Math.abs(mean(lift)), reading).toBeLessThan(0.1 * amplitude);
 }, 300_000);
+
+/** The Re 100 cylinder of the tests above at a fixed world inflow, run at lattice speed `latticeSpeed`: its mean drag. */
+async function dragAtLatticeSpeed(latticeSpeed: number) {
+  // World inflow 1.2 on 100 nodes a unit is lattice speed 0.06 at 2000 steps a second; ν = 0.3 · 1.2 / 100 is Re 100 on 0.3.
+  const diameter = 30,
+    definition = lattice(400, 200, 0.06, (0.06 * diameter) / 100),
+    plate = await adapter({ ...definition, params: { ...definition.params, latticeSpeed } }),
+    sum = createPlaneSum(context!.device.gpu);
+  owned.push({ destroy: () => sum.dispose() });
+  obstacles(plate, disc(80, 100.5, diameter / 2));
+  plate.advance(7, output(plate), 0);
+  const drag: number[] = [];
+  for (let k = 0; k < 400; k++) {
+    plate.advance(0.025, output(plate), 0);
+    drag.push((await forceOn(plate, sum, 80, 100.5, diameter)).drag);
+  }
+  return { reynolds: lbmReynolds(plate.definition, 0.3), drag: mean(drag), halted: plate.halted };
+}
+
+test('one Re 100 cylinder at two lattice speeds has the same Reynolds number and a mean drag within 3%', async () => {
+  const slow = await dragAtLatticeSpeed(0.04),
+    fast = await dragAtLatticeSpeed(0.06);
+  expect(slow.reynolds).toBeCloseTo(100, 6);
+  expect(fast.reynolds).toBe(slow.reynolds);
+  expect(slow.halted || fast.halted).toBe(false);
+  const reading = `Cd ${slow.drag.toFixed(3)} at 0.04, ${fast.drag.toFixed(3)} at 0.06`;
+  expect(fast.drag, reading).toBeGreaterThan(1.2);
+  expect(Math.abs(slow.drag - fast.drag) / fast.drag, reading).toBeLessThan(0.03);
+}, 600_000);
+
+test('raising the inflow live from 0.2 to 1 on a developed car flow does not halt the grid', async () => {
+  // The lattice speed is held, so the faster inflow runs 5 times the steps a second instead of a 5 times faster lattice flow.
+  const { document, workspace } = createFieldScene('grid-lbm-car'),
+    grid = (descendants(document.root).find((node) => node.id === 'grid-lbm-car-grid') as GridFieldObject)
+      .grid,
+    // 1024 nodes a unit, where the fixed-rate flow halted: the finer the grid, the less viscosity a lattice step carries.
+    withInflow = (inflow: number): GridDefinition => ({
+      ...grid,
+      size: 1024,
+      params: { ...grid.params, inflow },
+    }),
+    canvas = window.document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  window.document.body.append(canvas);
+  let halted = false;
+  const session = new FieldSession(canvas, { onEvent: (event) => (halted ||= event.kind === 'grid-halted') });
+  sessions.push(session);
+  await session.ready;
+  let commit = await session.replace(
+    { ...document, root: replaceGrid(document.root, withInflow(0.2)) },
+    workspace,
+    false,
+  );
+  const descriptor = commit.outputs.find(
+    (item) => item.descriptor.ref.object === 'grid-lbm-car-grid',
+  )!.descriptor;
+  /** Runs `seconds` in quarter-second steps, each ended by a read of the wake: the GPU has caught up and a halt has landed. */
+  const runCar = async (seconds: number) => {
+    let speed = 0;
+    for (let t = 0; t < seconds; t += 0.25) {
+      commit = await session.advance(0.25);
+      const observed = await session.observe(
+        {
+          view: 0,
+          kind: 'samples',
+          output: descriptor.ref,
+          latticeId: descriptor.lattice.id,
+          policyRevision: 0,
+          geometryRevision: 0,
+          points: [[0.8, 0.4]],
+        },
+        commit.generation.document,
+      );
+      speed = observed.kind === 'samples' ? Math.hypot(...observed.samples[0].components) : NaN;
+    }
+    return speed;
+  };
+  expect(await runCar(3)).toBeGreaterThan(0.05);
+  expect(halted).toBe(false);
+  await session.edit([{ kind: 'replace-grid', target: 'grid-lbm-car-grid', grid: withInflow(1) }]);
+  // The wake moves at about the inflow: 1, five times the first. A halted grid reads 0.
+  expect(await runCar(4)).toBeGreaterThan(0.3);
+  expect(halted).toBe(false);
+}, 600_000);
 
 test('the force on a cylinder is the momentum the flow loses between two columns around it', async () => {
   // A steady Re 20 flow past a cylinder on the channel's axis: the x momentum crossing the link between columns a and a + 1

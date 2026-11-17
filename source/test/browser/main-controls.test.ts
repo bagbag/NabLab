@@ -837,6 +837,128 @@ test('one ArrowRight moves a linear and a logarithmic slider by a small step in 
   }
 });
 
+/** A Numeric that feeds each accepted value back, so the next press starts from it. */
+function numericRow(props: Partial<Parameters<typeof Numeric>[0]> & { value: number }) {
+  host = document.createElement('div');
+  document.body.append(host);
+  const accepted: number[] = [];
+  const paint = (value: number) =>
+    render(
+      h(Numeric, {
+        label: 'Probe',
+        ...props,
+        value,
+        change: (next: number) => {
+          accepted.push(next);
+          paint(next);
+        },
+      }),
+      host!,
+    );
+  paint(props.value);
+  const input = host!.querySelector<HTMLInputElement>('input.mc-number-input')!;
+  // The spinner buttons run the browser's stepUp and then fire input and change, as ArrowUp does.
+  const spin = (direction: 'up' | 'down') => {
+    input.focus();
+    if (direction === 'up') {
+      input.stepUp();
+    } else {
+      input.stepDown();
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  return { accepted, input, spin };
+}
+
+test('a linear row steps about a hundredth of its range per spinner press and ArrowUp, never by 1 (fx-6si1y)', async () => {
+  const { accepted, input, spin } = numericRow({ value: 0.5, min: 0, max: 1 });
+  expect(input.step).toBe('0.01');
+  spin('up');
+  expect(accepted).toEqual([0.51]);
+  input.focus();
+  await userEvent.keyboard('{ArrowUp}');
+  expect(accepted).toEqual([0.51, 0.52]);
+  spin('down');
+  expect(accepted.at(-1)).toBe(0.51);
+});
+
+test('a wide-ratio row steps a few percent of its value, from the bottom to the top of five decades (fx-6si1y)', async () => {
+  const { accepted, input, spin } = numericRow({ value: 2e-4, min: 1e-6, max: 0.1 });
+  spin('up');
+  expect(accepted).toEqual([2.2e-4]);
+  input.focus();
+  await userEvent.keyboard('{ArrowDown}');
+  expect(accepted).toEqual([2.2e-4, 2e-4]);
+  // Typed values stay exact, and the next press steps from them.
+  await page.getByRole('spinbutton').fill('0.0003');
+  expect(accepted.at(-1)).toBe(0.0003);
+  expect(input.value).toBe('0.0003');
+  await userEvent.keyboard('{ArrowUp}');
+  expect(accepted.at(-1)).toBeCloseTo(0.00032, 12);
+});
+
+test('an integer row steps by whole numbers, refuses fractions and gets a slider (fx-6si1y)', async () => {
+  const { accepted, input, spin } = numericRow({ value: 40, min: 1, max: 200, integer: true, slider: true });
+  spin('up');
+  expect(accepted).toEqual([41]);
+  input.focus();
+  await userEvent.keyboard('{ArrowDown}');
+  expect(accepted).toEqual([41, 40]);
+  await page.getByRole('spinbutton').fill('3.5');
+  expect(accepted).toHaveLength(2);
+  expect(input.getAttribute('aria-invalid')).toBe('true');
+  const slider = host!.querySelector<HTMLInputElement>('input[type="range"]')!;
+  expect(slider.step).toBe('1');
+});
+
+test('a wide integer row steps by a 1-2-5 step of its range, not by 1 (fx-6si1y)', () => {
+  const { accepted, input, spin } = numericRow({ value: 520, min: 64, max: 2048, integer: true });
+  expect(input.step).toBe('10');
+  spin('up');
+  // The browser steps from the minimum: 64 + 10k.
+  expect(accepted).toEqual([524]);
+});
+
+test('a logarithmic integer slider rounds what the track gives (fx-6si1y)', () => {
+  const { accepted } = numericRow({
+    value: 40,
+    min: 1,
+    max: 200,
+    integer: true,
+    slider: true,
+    logarithmic: true,
+  });
+  const slider = host!.querySelector<HTMLInputElement>('input[type="range"]')!;
+  slider.value = String(Math.log(100.6));
+  slider.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(accepted).toEqual([101]);
+});
+
+test('a row unbounded below steps by 0.1 from 0.5, reaches 0 and crosses the sign (fx-6si1y)', () => {
+  const { accepted, spin } = numericRow({ value: 0.5 });
+  for (let i = 0; i < 6; i++) {
+    spin('down');
+  }
+  expect(accepted).toEqual([0.4, 0.3, 0.2, 0.1, 0, -0.1]);
+});
+
+test('an explicit step overrides the derived one on a wide integer row (a seed steps by 1)', () => {
+  const { accepted, input, spin } = numericRow({ value: 7, min: 0, max: 0xffffffff, integer: true, step: 1 });
+  expect(input.step).toBe('1');
+  spin('up');
+  expect(accepted).toEqual([8]);
+});
+
+test('a slider with an explicit step moves by it, as the box does (Mutate amount)', () => {
+  const { accepted } = numericRow({ value: 20, min: 5, max: 100, step: 5, slider: true });
+  const slider = host!.querySelector<HTMLInputElement>('input[type="range"]')!;
+  expect(slider.step).toBe('5');
+  slider.stepUp();
+  slider.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(accepted).toEqual([25]);
+});
+
 test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 samples read as size 1 (fx-5zkl)', () => {
   const base = initial(),
     state = { ...base, experiments: { ...base.experiments, active: 'painted' as const } };

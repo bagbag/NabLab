@@ -4,6 +4,7 @@ import type { AmplitudeUnit, FieldRef, ScalarUnit } from '../model/field-output'
 import type { ProbeWorkspace } from '../model/field-workspace';
 import type { ScalarObservation } from '../model/scalar-probes';
 import { formatSampleValue } from '../visuals';
+import { typedStep } from './number-step';
 
 import './field-probe-panel.css';
 
@@ -100,7 +101,7 @@ function Coordinate({
       <input
         id={id}
         type='number'
-        step='any'
+        step={typedStep({}, draft.value ?? '', value).step}
         value={draft.value ?? String(value)}
         onInput={(event) => {
           const input = event.currentTarget as HTMLInputElement;

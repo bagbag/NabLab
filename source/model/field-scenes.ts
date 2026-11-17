@@ -2296,14 +2296,15 @@ export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
 
 /**
  * Lattice Boltzmann scenes: the grid and its obstacles as siblings under an organization-only Living, the view on the
- * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, 3000 lattice steps a second:
- * a lattice speed of u gives u · 3000 / 384 world units a second, and the viscosity sets the Reynolds number
+ * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, lattice speed u:
+ * the inflow is u · 3000 / 384 so each runs 3000 lattice steps a second, and the viscosity sets the Reynolds number
  * Re = speed · length / viscosity. Obstacles are solid inside at level 0.
  */
 function lbmScene(
   id: LbmSceneId,
   seed: number,
   inflow: number,
+  latticeSpeed: number,
   reynolds: number,
   length: number,
   obstacles: readonly FieldObjectDefinition[],
@@ -2321,7 +2322,7 @@ function lbmScene(
         extent: { width: 1, height: 0.5 },
         params: {
           ...defaultGridDefinition('lbm').params,
-          steps: 3000,
+          latticeSpeed,
           inflow,
           viscosity: (inflow * length) / reynolds,
         },
@@ -2371,12 +2372,12 @@ export function createLbmScene(id: LbmSceneId, seed = 17): FieldScene {
         { x: 0.3, y: 0.5, size: 0.02, rotation: -Math.PI / 18 },
         { kind: 'shape', shape: 'capsule', aspect: 5 },
       );
-      return lbmScene(id, seed, 0.625, 1000, 0.2, [wing]);
+      return lbmScene(id, seed, 0.625, 0.08, 1000, 0.2, [wing]);
     }
     case 'grid-lbm-karman':
       // A cylinder 0.07 across (27 cells) at Re 100 and a lattice speed of 0.06, which sheds at a Strouhal number near
       // 0.18, a period of about 0.8 s.
-      return lbmScene(id, seed, 0.469, 100, 0.07, [
+      return lbmScene(id, seed, 0.46875, 0.06, 100, 0.07, [
         shape(
           'cylinder',
           'Cylinder',
@@ -2389,7 +2390,7 @@ export function createLbmScene(id: LbmSceneId, seed = 17): FieldScene {
       // near 0.04 (inflow 0.3): at 0.08 Re 400 blows up within a second, and the Smagorinsky constant only delays it.
       const box = (boxId: string, name: string, left: number, right: number, from: number, to: number) =>
         strip(boxId, name, left, right, from, to);
-      return lbmScene(id, seed, 0.3, 400, 0.3, [
+      return lbmScene(id, seed, 0.3, 0.0384, 400, 0.3, [
         box('car-body', 'Body', 0.15, 0.45, 0.62, 0.71),
         box('car-cabin', 'Cabin', 0.23, 0.38, 0.54, 0.62),
         ...[0.21, 0.39].map((x, k) =>

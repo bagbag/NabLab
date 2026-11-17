@@ -105,6 +105,8 @@ export function QualityPanel({
       value={read(firstGrid!)}
       min={setting.min}
       max={setting.max}
+      integer={setting.integer}
+      step={setting.step}
       commit='change'
       disabled={disabled}
       note={

@@ -1149,6 +1149,46 @@ test('source strength slider groups focused edits and closes history on blur or 
   expect(controller.canUndo).toBe(false);
 });
 
+test('arrow keys on a focused source Strength slider are one Undo step until blur (fx-6si1y)', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe();
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await applied(controller);
+  namedButton('Edit').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+  const livingBranch = controller.acceptedView.document.root.children.find(
+    (node) => node.id === controller.acceptedView.workspace.experiments.living,
+  )!;
+  const field = nodes(livingBranch).find((node): node is ScalarFieldObject => node.kind === 'field')!;
+  const row = Array.from(host.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
+    (candidate) => candidate.querySelector('label')?.textContent?.trim() === field.name,
+  );
+  row?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+  await expect.poll(() => controller.workspace.value.selection).toEqual([field.id]);
+  await applied(controller);
+  const gain = () => {
+    const node = nodes(controller.acceptedView.document.root).find((candidate) => candidate.id === field.id);
+    return node?.kind === 'field' ? node.gain : null;
+  };
+  const slider = host.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
+  slider.focus();
+  for (let i = 0; i < 3; i++) {
+    await userEvent.keyboard('{ArrowRight}');
+  }
+  await expect.poll(gain).toBeGreaterThan(field.gain + 0.1);
+  slider.blur();
+  await applied(controller);
+  namedButton('Undo').click();
+  await expect.poll(gain).toBe(field.gain);
+  expect(controller.canUndo).toBe(false);
+});
+
 test('a flow field Strength slider drag is one Undo step', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe('field-vortex');
@@ -1198,7 +1238,7 @@ test('a value typed into a flow field number box is one Undo step', async () => 
   const flow = nodes(controller.acceptedView.document.root).find((node) => node.kind === 'vector-field')!;
   controller.selectObject(flow.id);
   const box = () =>
-    Array.from(host!.querySelectorAll<HTMLLabelElement>('.ffe-number-label'))
+    Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-number-label'))
       .find((label) => label.textContent?.startsWith('Strength'))
       ?.querySelector('input');
   await expect.poll(() => box()).toBeTruthy();
@@ -1234,7 +1274,7 @@ async function mountSelected(scene: string, kind: FieldObjectDefinition['kind'])
   controller.selectObject(id);
   const current = () => nodes(controller.acceptedView.document.root).find((node) => node.id === id)!;
   const box = (prefix: string) =>
-    Array.from(host!.querySelectorAll<HTMLLabelElement>('.ffe-number-label'))
+    Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-number-label'))
       .find((label) => label.textContent?.startsWith(prefix))
       ?.querySelector('input');
   return { controller, current, box };
@@ -2523,13 +2563,14 @@ test('Sources Size edits a leaf, group, and mixed selection through spatial tran
   await selectNode(leaf);
   const leafNext = 0.31;
   const singleSizeInput = host.querySelector<HTMLInputElement>('#explorer-size')!;
-  expect(singleSizeInput.type).toBe('range');
+  expect(singleSizeInput.type).toBe('number');
+  expect(host.querySelector('input[aria-label="Size slider"]')).not.toBeNull();
   await editSize(leafNext);
   await expect.poll(() => sizeOf(leaf.id)).toBe(leafNext);
 
   await selectNode(group!);
   const groupNext = 0.73;
-  expect(host.querySelector<HTMLInputElement>('#explorer-size')?.type).toBe('range');
+  expect(host.querySelector<HTMLInputElement>('#explorer-size')?.type).toBe('number');
   await editSize(groupNext);
   await expect.poll(() => sizeOf(group!.id)).toBe(groupNext);
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 
 import { sourceFormulas, createSources, sampleLivingField } from '../field.ts';
-import { analyzeThresholdField, thresholdStep } from '../ranges.ts';
+import { analyzeThresholdField } from '../ranges.ts';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) <= 1e-12, `${a} ≈ ${b}`);
 const source = (overrides = {}) => ({ ...createSources()[0], ...overrides });
@@ -124,26 +124,4 @@ test('threshold analysis: 512 grid reads are bounded by the stratified budget pl
   assert.ok(reads <= 4096);
   field[511] = [1];
   assert.throws(() => analyzeThresholdField(field), /rectangular/i);
-});
-
-test('threshold step: finite positive nice steps refine tiny spans down to representable subnormals', () => {
-  for (const span of [0.5, 1, 100, Number.MAX_VALUE]) {
-    assert.equal(thresholdStep(span), 0.01);
-  }
-  for (const [span, expected] of [
-    [0.1, 0.001],
-    [0.01, 0.0001],
-    [0.001, 0.00001],
-    [1e-14, 1e-16],
-    [1e-300, 1e-302],
-  ]) {
-    assert.equal(thresholdStep(span), expected);
-  }
-  for (const span of [1e-320, Number.MIN_VALUE, Number.MIN_VALUE * 2]) {
-    const step = thresholdStep(span);
-    assert.ok(Number.isFinite(step) && step > 0 && step <= span);
-  }
-  for (const span of [0, -1, NaN, Infinity, -Infinity, '1', null]) {
-    assert.throws(() => thresholdStep(span), /span|finite|positive/i);
-  }
 });

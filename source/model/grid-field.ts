@@ -57,7 +57,17 @@ export type GridDefinition = Readonly<{
   reference?: string;
 }>;
 
-export type GridSetting = Readonly<{ key: string; label: string; min: number; max: number; initial: number }>;
+/** `integer`: a whole number; a fraction is refused, not rounded. */
+export type GridSetting = Readonly<{
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  initial: number;
+  integer?: true;
+  /** What the spinner and arrow keys move by; by default one derived from the range (`numberStep`). */
+  step?: number;
+}>;
 export type GridRole = Readonly<{
   key: string;
   label: string;
@@ -340,7 +350,14 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Dye decays at this rate per scene second, so a source that holds dye does not fill the box for good.
       { key: 'dyeFade', label: 'Dye fade', min: 0, max: 2, initial: 0 },
       // Jacobi iterations of each slice's pressure solve, warm-started from the last slice (fx-tj4tk).
-      { key: 'pressureIterations', label: 'Pressure iterations', min: 1, max: 200, initial: 40 },
+      {
+        key: 'pressureIterations',
+        label: 'Pressure iterations',
+        min: 1,
+        max: 200,
+        initial: 40,
+        integer: true,
+      },
     ],
     // Obstacles are solid where the input exceeds the level (the walls' rule). A dye source holds the dye at least at
     // min(1, scale · input) inside its shape, under the same medium mappings.
@@ -472,7 +489,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // Lengths are in cells and speeds in cells per scene second, so the gas is the lattice's, not the world's.
     params: [
       // Particles in the box; a change reseeds them. Up to particleCount.max in runtime/grid-particles.ts.
-      { key: 'count', label: 'Particles', min: 100, max: 200000, initial: 20000 },
+      { key: 'count', label: 'Particles', min: 100, max: 200000, initial: 20000, integer: true },
       // The contact distance in cells; the neighbour search covers one cell around, so it stops there.
       { key: 'radius', label: 'Radius', min: 0.05, max: 1, initial: 0.5 },
       // Acceleration of a pair in contact at zero separation, cells per second squared.
@@ -585,7 +602,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Preconditioned conjugate-gradient steps in each slice, warm-started from the last (fx-yhjro). One step per slice
       // stalls (restarted CG at 512² never reaches 1e-4); 4 reaches it from cold in 6-13 slices and after a 5-cell drag in
       // 1-5 (.scratch/ui-v2/phase-1/wave-r44/fx-tcgex/pcg-slices-f32-n512.txt).
-      { key: 'iterations', label: 'Iterations per slice', min: 2, max: 16, initial: 4 },
+      { key: 'iterations', label: 'Iterations per slice', min: 2, max: 16, initial: 4, integer: true },
     ],
     // -div(k grad phi) = rho. Conductivity k = clamp(1 + gain · max(input, 0), min, max) between nodes by harmonic mean;
     // charge rho = scale · max(input, 0). A conductor holds phi at `held` and a ground at 0 where its input exceeds the
@@ -635,14 +652,14 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   },
   lbm: {
     label: 'Lattice Boltzmann',
-    // A slice is one lattice step and the basis is the Steps param: the time step does not apply (runtime/grid-solvers/lbm.ts).
+    // A slice is one lattice step and the rate follows the Lattice speed param: the time step does not apply (runtime/grid-solvers/lbm.ts).
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
-    // D2Q9 in lattice units mapped to the world by the step rate and the size: a lattice step is 1/steps scene seconds and
+    // D2Q9 in lattice units mapped to the world by the step rate and the size: a lattice step is a slice (lbmSlice) and
     // a node 1/size world units. Speeds are world units per scene second and the viscosity world units² per second, so
     // Re = speed · length / viscosity for any length in world units.
     params: [
-      { key: 'steps', label: 'Steps per second', min: 60, max: 20000, initial: 2000 },
-      // Entering at the left edge; the lattice speed it makes, inflow · size / steps, is capped at 0.1 (low Mach).
+      { key: 'latticeSpeed', label: 'Lattice speed', min: 0.01, max: 0.3, initial: 0.04 },
+      // Entering at the left edge; the Lattice speed sets the steps a second, latticeSpeed / (inflow · size), at least 60.
       { key: 'inflow', label: 'Inflow speed', min: 0, max: 4, initial: 0.2 },
       // Kinematic viscosity before the eddy viscosity, floored at lattice 1e-4 (relaxation time 0.5003).
       { key: 'viscosity', label: 'Viscosity', min: 1e-6, max: 0.1, initial: 2e-4 },
@@ -780,7 +797,7 @@ function spinRow(
       // XY only: a proposal turns the angle by up to ±π times this.
       ...(ising ? [] : [{ key: 'step', label: 'Step width', min: 0.01, max: 1, initial: 0.5 }]),
       // Whole numbers: the random stream's seed, the same start at every Restart.
-      { key: 'seed', label: 'Seed', min: 0, max: 65535, initial: 1 },
+      { key: 'seed', label: 'Seed', min: 0, max: 65535, initial: 1, integer: true, step: 1 },
       // A poke sets (Ising) or randomizes (XY) a disc of this radius in world units.
       { key: 'dropWidth', label: 'Poke radius', min: 0.005, max: 0.3, initial: 0.04 },
     ],
@@ -824,9 +841,12 @@ function spinRow(
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-function inRange(value: unknown, setting: Pick<GridSetting, 'min' | 'max'>, label: string): void {
+function inRange(value: unknown, setting: Pick<GridSetting, 'min' | 'max' | 'integer'>, label: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < setting.min || value > setting.max) {
     throw Error(`${label} must be between ${setting.min} and ${setting.max}`);
+  }
+  if (setting.integer && !Number.isInteger(value)) {
+    throw Error(`${label} must be a whole number`);
   }
 }
 

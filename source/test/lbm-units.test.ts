@@ -1,0 +1,57 @@
+import { expect, test } from 'vite-plus/test';
+
+import { createFieldScene } from '../model/field-scenes';
+import { validateMainWorkspaceBindings } from '../model/field-workspace';
+import { defaultGridDefinition, validateGridDefinition, type GridDefinition } from '../model/grid-field';
+import { lbmInflowSpeed, lbmReynolds, lbmSlice, lbmStepsPerSecond } from '../runtime/grid-solvers/lbm';
+
+const grid = (params: Record<string, number>, size = 384): GridDefinition => {
+  const base = defaultGridDefinition('lbm');
+  return { ...base, size, params: { ...base.params, ...params } };
+};
+
+test('the slice makes the authored inflow the lattice speed: steps a second = inflow · size / latticeSpeed', () => {
+  const definition = grid({ inflow: 0.3, latticeSpeed: 0.0384 });
+  expect(lbmStepsPerSecond(definition)).toBeCloseTo(3000, 9);
+  expect(lbmInflowSpeed(definition)).toBeCloseTo(0.0384, 12);
+  // No clamp: a lattice speed past the old 0.1 cap is taken as asked.
+  expect(lbmInflowSpeed(grid({ inflow: 1, latticeSpeed: 0.25 }))).toBeCloseTo(0.25, 12);
+});
+
+test('below 60 steps a second the slice is floored and the effective lattice speed falls under the asked one', () => {
+  const slow = grid({ inflow: 0.01, latticeSpeed: 0.1 }, 384);
+  expect(lbmStepsPerSecond(slow)).toBe(60);
+  expect(lbmInflowSpeed(slow)).toBeCloseTo((0.01 * 384) / 60, 12);
+  expect(lbmInflowSpeed(slow)).toBeLessThan(0.1);
+  // No inflow: no division by zero, the floor rate.
+  expect(lbmSlice(grid({ inflow: 0 }))).toBe(1 / 60);
+  expect(lbmInflowSpeed(grid({ inflow: 0 }))).toBe(0);
+});
+
+test('Re = inflow · length / viscosity does not depend on the lattice speed', () => {
+  const a = lbmReynolds(grid({ inflow: 0.3, viscosity: 1e-3, latticeSpeed: 0.02 }), 0.3),
+    b = lbmReynolds(grid({ inflow: 0.3, viscosity: 1e-3, latticeSpeed: 0.08 }), 0.3);
+  expect(a).toBeCloseTo(90, 9);
+  expect(b).toBe(a);
+  // Also below the floor, where the lattice speed is not the asked one.
+  expect(lbmReynolds(grid({ inflow: 0.01, viscosity: 1e-3, latticeSpeed: 0.3 }), 0.3)).toBeCloseTo(3, 9);
+});
+
+test('the lattice scenes keep 3000 steps a second', () => {
+  for (const id of ['grid-lbm-wind-tunnel', 'grid-lbm-karman', 'grid-lbm-car'] as const) {
+    const { document, workspace } = createFieldScene(id),
+      object = validateMainWorkspaceBindings(document, workspace).get(`${id}-grid`);
+    if (object?.kind !== 'grid') {
+      throw new Error(`${id} has no grid`);
+    }
+    expect(lbmStepsPerSecond(object.grid)).toBeCloseTo(3000, 6);
+  }
+});
+
+test('a recipe carrying the old steps param is refused', () => {
+  const { latticeSpeed: _speed, ...params } = defaultGridDefinition('lbm').params;
+  expect(() =>
+    validateGridDefinition({ ...defaultGridDefinition('lbm'), params: { ...params, steps: 2000 } }),
+  ).toThrow();
+  expect(() => validateGridDefinition(defaultGridDefinition('lbm'))).not.toThrow();
+});

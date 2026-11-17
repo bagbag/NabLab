@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
-import { gainRange } from '../app/gain-property.ts';
+import { gainRange } from '../app/number-step.ts';
 import { formatSampleValue } from '../visuals.ts';
 
 const typical = { min: -3, max: 3 };

@@ -709,12 +709,16 @@ value. There is no registry, plugin or general framework.
     that period fell from 71-112 to 1-7, the test below). Pinning the outlet density to 1 changed nothing;
     above and below are free-slip (specular) walls. Periodic top and bottom is not built: `wrap` is both axes
     in the shared grid code; a separate follow-up with per-axis wrap there (fx-cykm2, user, r44).
-  - Units: a lattice step is 1/Steps scene seconds and a node 1/size world units, so velocity is lattice speed
-    · steps / size and viscosity ν_lattice · steps / size². Params: Steps per second (default 2000), Inflow
-    speed (its lattice speed is capped at 0.1), Viscosity (floored at lattice 1e-4), Smagorinsky constant
-    (0.1). Re = speed · length / viscosity for any length in world units; the panel's Reynolds length field (a
-    view setting, default 0.1) shows it for the capped inflow (`lbmReynolds`). The time step does not apply.
-    No poke.
+  - Units: the Lattice speed param (dimensionless, 0.01-0.3) is the lattice speed of the authored inflow, and
+    the slice follows from it: `lbmSlice` = latticeSpeed / (inflow · size) scene seconds per lattice step,
+    floored at 1/60 (below 60 steps a second the lattice speed falls under the asked one; the panel shows the
+    derived "N steps/s"). There is no speed clamp: the runaway halt is the only guard, and a live inflow edit
+    keeps the lattice speed (and so the stability) while the steps a second follow. Velocity is lattice speed
+    · steps / size and the lattice viscosity viscosity · size² · slice. Params: Lattice speed (default 0.04),
+    Inflow speed, Viscosity (floored at lattice 1e-4), Smagorinsky constant (0.1). Re = inflow · length /
+    viscosity for any length in world units, independent of the lattice speed; the panel's Reynolds length
+    field (a view setting, default 0.1) shows it (`lbmReynolds`). The time step does not apply. Recipes
+    carrying the old `steps` param are refused as an unknown param. No poke.
   - Outputs: Velocity (native, a Flow), Vorticity (positive counterclockwise as drawn, the curl of the
     velocity), Density, Pressure (p = c_s² (ρ − 1) = (ρ − 1)/3, lattice units, dimensionless: the gauge
     pressure of the rest density; fx-04sz0).
