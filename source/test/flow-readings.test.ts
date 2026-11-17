@@ -12,7 +12,7 @@ const velocity = (kind: 'magnitude' | 'divergence' | 'curl'): FieldRef => ({
   object: 'flow',
   kind: 'scalar',
   output: 'velocity',
-  projection: { kind },
+  derive: [{ op: kind }],
 });
 
 test('a Flow lists its divergence and curl beside speed', () => {
@@ -30,7 +30,7 @@ test('outputs signed about zero pivot at zero; speed and density do not', () => 
       object: 'wave',
       kind: 'scalar',
       output: 'amplitude',
-      projection: { kind: 'signed-amplitude', referencePhase: 0 },
+      derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
     }),
   ).toBe(true);
   expect(pivotsAtZero(velocity('magnitude'))).toBe(false);

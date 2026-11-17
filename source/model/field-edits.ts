@@ -148,7 +148,7 @@ export function combineAmplitudeGroupOperations(
       kind === 'coherent-amplitude'
         ? {
             ...others,
-            [groupId]: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } } as const,
+            [groupId]: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } as const,
           }
         : others;
     const { childOutputs: _before, ...rest } = parent.aggregate;
@@ -273,7 +273,7 @@ export function combineAmplitudeGroupRefusal(
 
 export type AddPlacement = Readonly<{ parent: string; childOutput?: FieldSelection }>;
 /** The one read that lets a complex object join a scalar group: its density. */
-const densityRead: FieldSelection = { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } };
+const densityRead: FieldSelection = { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] };
 
 /**
  * The one placement rule for an Add: the group of `designated`'s subtree that takes `object`, with the read it needs.

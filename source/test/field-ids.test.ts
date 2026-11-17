@@ -112,11 +112,11 @@ test('remaps subtree IDs, child-output keys, references, fallback color and impl
       object: 'painted',
       kind: 'scalar',
       output: 'amplitude',
-      projection: { kind: 'phase' },
+      derive: [{ op: 'phase' }],
     },
     remappedRef = remapFieldRef(ref, ids);
   expect(remappedRef).toEqual({ ...ref, object: 'painted~import-1' });
-  expect(remappedRef.projection).toBe(ref.projection);
+  expect(remappedRef.derive).toBe(ref.derive);
   expect(ref.object).toBe('painted');
 });
 

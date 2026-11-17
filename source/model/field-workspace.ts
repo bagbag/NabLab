@@ -138,7 +138,7 @@ export type MainWorkspace = Readonly<{
 function copyRef<S extends ScalarSelection | VelocitySelection | NamedVectorSelection | AmplitudeSelection>(
   ref: FieldRef<S>,
 ): FieldRef<S> {
-  return { ...ref, ...('projection' in ref ? { projection: { ...ref.projection } } : {}) };
+  return { ...ref, ...('derive' in ref ? { derive: [{ ...ref.derive[0] }] } : {}) };
 }
 export function copyScalarPolicy(policy: ScalarPolicy): ScalarPolicy {
   return {

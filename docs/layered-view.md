@@ -1,10 +1,11 @@
 # Layered view
 
-Durable design for how a view's picture is specified (board fx-di2az). Status: stage 1 built (fx-nclrf);
-stages 2 to 4 are planned on the board (fx-vtseo, fx-zmegu, fx-o5zq0). Until a stage lands, the code and
-[architecture.md](architecture.md#view-shape) describe what exists; this document describes the target and its
-rules. It obeys the playground rule in [goals.md](goals.md): parts below exist because a picture, preset,
-saved link or probe needs them.
+Durable design for how a view's picture is specified (board fx-di2az). Status: stage 1 built (fx-nclrf); stage
+2a built (fx-y64eb: `FieldRef.projection` is now `derive: [{ op }]`, `typeOf` in `model/quantity.ts`; the
+stored `kind` stays until fx-hynys); stages 2 to 4 are planned on the board (fx-vtseo, fx-zmegu, fx-o5zq0).
+Until a stage lands, the code and [architecture.md](architecture.md#view-shape) describe what exists; this
+document describes the target and its rules. It obeys the playground rule in [goals.md](goals.md): parts below
+exist because a picture, preset, saved link or probe needs them.
 
 Rulings (2026-11-16, the user):
 

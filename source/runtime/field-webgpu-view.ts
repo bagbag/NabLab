@@ -131,14 +131,12 @@ function float(value: number): number {
 function selection(ref: FieldRef): { selection: FieldSelectionShape; referencePhase?: number } {
   if (ref.kind === 'scalar' && ref.output === 'amplitude') {
     return {
-      selection: { kind: 'scalar', output: 'amplitude', projection: ref.projection.kind },
-      ...(ref.projection.kind === 'signed-amplitude'
-        ? { referencePhase: ref.projection.referencePhase }
-        : {}),
+      selection: { kind: 'scalar', output: 'amplitude', projection: ref.derive[0].op },
+      ...(ref.derive[0].op === 'signed-amplitude' ? { referencePhase: ref.derive[0].referencePhase } : {}),
     };
   }
   if (ref.kind === 'scalar' && ref.output === 'velocity') {
-    return { selection: { kind: 'scalar', output: 'velocity', projection: ref.projection.kind } };
+    return { selection: { kind: 'scalar', output: 'velocity', projection: ref.derive[0].op } };
   }
   if (ref.output === 'named') {
     return { selection: { kind: ref.kind, output: 'named', name: ref.name } };
@@ -257,7 +255,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     if (output.kind !== 'scalar') {
       throw Error('Gradient arrows require a native scalar output');
     }
-    if (output.output === 'amplitude' && output.projection.kind === 'phase') {
+    if (output.output === 'amplitude' && output.derive[0].op === 'phase') {
       throw Error('Phase-gradient arrows require wrap-aware differentiation activation');
     }
     const spacing = [80, 54, 36, 26, 18][look.arrowDensity - 1];
@@ -314,7 +312,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     look.shading === 'direction' &&
     output.kind === 'scalar' &&
     output.output === 'amplitude' &&
-    output.projection.kind === 'phase'
+    output.derive[0].op === 'phase'
   ) {
     throw Error('Phase-gradient direction requires wrap-aware differentiation activation');
   }
@@ -414,13 +412,13 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     object: output.object,
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'phase' },
+    derive: [{ op: 'phase' }],
   };
   const densityRef: FieldRef = {
     object: output.object,
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'density' },
+    derive: [{ op: 'density' }],
   };
   if (
     mode === 3 &&

@@ -80,7 +80,7 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
   preview.value = signed.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await applied(controller);
-  expect(view().binding.output).toMatchObject({ object, projection: { kind: 'signed-amplitude' } });
+  expect(view().binding.output).toMatchObject({ object, derive: [{ op: 'signed-amplitude' }] });
   expect(view().look.palette).toBe(before);
   const useBerlin = () =>
     Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === 'Use Berlin');
@@ -100,10 +100,10 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
     const controls = controller.getDisplayControls(view().id);
     return controls &&
       controls.identity.output.kind === 'scalar' &&
-      'projection' in controls.identity.output &&
-      controls.identity.output.projection.kind === 'signed-amplitude' &&
+      'derive' in controls.identity.output &&
+      controls.identity.output.derive[0].op === 'signed-amplitude' &&
       controls.statistics.available
-      ? { phase: controls.identity.output.projection.referencePhase, ...controls.statistics }
+      ? { phase: controls.identity.output.derive[0].referencePhase, ...controls.statistics }
       : undefined;
   };
   await expect.poll(() => statistics()?.phase).toBe(0);
@@ -134,7 +134,7 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
     await applied(controller);
     expect(slider.isConnected).toBe(true);
   }
-  expect(view().binding.output).toMatchObject({ projection: { referencePhase: 2 } });
+  expect(view().binding.output).toMatchObject({ derive: [{ referencePhase: 2 }] });
   expect(controller.error.value).toBe('');
 }, 60_000);
 
@@ -166,16 +166,16 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
   phase.value = String(Math.PI);
   phase.dispatchEvent(new Event('input', { bubbles: true }));
   await applied(controller);
-  expect(view().binding.output).toMatchObject({ projection: { referencePhase: Math.PI } });
+  expect(view().binding.output).toMatchObject({ derive: [{ referencePhase: Math.PI }] });
   expect(policy()).toMatchObject({ threshold: 0, autoThreshold: false, rangeMode: 'manual' });
   expect(controller.workspace.value.modes.living.inspectedCell).toEqual({ view: view().id, cell: [32, 32] });
   await expect
     .poll(() => {
       const cell = controller.cell.value;
       return cell?.output.kind === 'scalar' &&
-        'projection' in cell.output &&
-        cell.output.projection.kind === 'signed-amplitude' &&
-        cell.output.projection.referencePhase === Math.PI
+        'derive' in cell.output &&
+        cell.output.derive[0].op === 'signed-amplitude' &&
+        cell.output.derive[0].referencePhase === Math.PI
         ? cell.observation.corners
         : undefined;
     })
@@ -186,7 +186,7 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
 
   await choose((text) => !text.endsWith('· signed amplitude'));
   expect(controller.error.value).toBe('');
-  expect(view().binding.output).not.toMatchObject({ projection: { kind: 'signed-amplitude' } });
+  expect(view().binding.output).not.toMatchObject({ derive: [{ op: 'signed-amplitude' }] });
   expect(policy()).toMatchObject({ autoThreshold: true, rangeMode: 'auto' });
 }, 60_000);
 
@@ -238,7 +238,7 @@ test('phase × density with fit keeps its brightness when the density grows; typ
       object: view().binding.output.object,
       kind: 'scalar',
       output: 'amplitude',
-      projection: { kind: 'density' },
+      derive: [{ op: 'density' }],
     },
   });
   await applied(controller);

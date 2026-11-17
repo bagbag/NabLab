@@ -227,7 +227,7 @@ test('geometry identity covers output/projection, lattice, camera, CSS size and 
       object: 'wave',
       kind: 'scalar' as const,
       output: 'amplitude' as const,
-      projection: { kind: 'signed-amplitude' as const, referencePhase: 0.3 },
+      derive: [{ op: 'signed-amplitude' as const, referencePhase: 0.3 }] as const,
     },
   };
   expect(planSampleValues({ ...base, descriptor: phase })!.geometryKey).not.toBe(
@@ -235,7 +235,7 @@ test('geometry identity covers output/projection, lattice, camera, CSS size and 
       ...base,
       descriptor: {
         ...phase,
-        ref: { ...phase.ref, projection: { kind: 'signed-amplitude', referencePhase: 0.4 } },
+        ref: { ...phase.ref, derive: [{ op: 'signed-amplitude', referencePhase: 0.4 }] },
       },
     })!.geometryKey,
   );

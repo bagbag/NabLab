@@ -112,7 +112,7 @@ test('native velocity and complex projections retain their units and reject unav
       object: 'flow',
       kind: 'scalar',
       output: 'velocity',
-      projection: { kind: 'magnitude' },
+      derive: [{ op: 'magnitude' }],
     }),
   ).toBe('world/scene-second');
   expect(fieldOutputUnits(index, { object: 'cloud', kind: 'complex', output: 'amplitude' })).toBe('a0^-3/2');
@@ -121,7 +121,12 @@ test('native velocity and complex projections retain their units and reject unav
     ['phase', 'radian'],
   ] as const) {
     expect(
-      fieldOutputUnits(index, { object: 'cloud', kind: 'scalar', output: 'amplitude', projection: { kind } }),
+      fieldOutputUnits(index, {
+        object: 'cloud',
+        kind: 'scalar',
+        output: 'amplitude',
+        derive: [{ op: kind }],
+      }),
     ).toBe(unit);
   }
   expect(() => fieldOutputUnits(index, { object: 'cloud', kind: 'scalar', output: 'value' })).toThrow();
@@ -148,7 +153,7 @@ test('coherent amplitudes and incoherent densities expose different ports and en
           object: 'clouds',
           kind: 'scalar',
           output: 'amplitude',
-          projection: { kind: 'phase' },
+          derive: [{ op: 'phase' }],
         }),
       ).toThrow();
     }
@@ -165,8 +170,8 @@ test('scalar composition uses only direct selected child outputs and cannot rela
     gain: 0.7,
     offset: -0.2,
     childOutputs: {
-      a: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
-      b: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+      a: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
+      b: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
     },
   });
   expect(

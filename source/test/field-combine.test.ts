@@ -81,7 +81,7 @@ test('a density group inside an amplitude group is refused at the edit, naming t
               aggregate: {
                 ...scalarParent.aggregate!,
                 childOutputs: {
-                  outer: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+                  outer: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
                 },
               } as FieldGroupDefinition['aggregate'],
             },

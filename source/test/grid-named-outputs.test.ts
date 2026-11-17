@@ -104,7 +104,7 @@ test('a named reference needs a name and takes no projection', () => {
   expect(() => validateFieldRef(ref({ kind: 'scalar', output: 'named' }))).toThrow(/Unsupported output/);
   expect(() => validateFieldRef(ref({ ...pressure, name: '' }))).toThrow(/Unsupported output/);
   expect(() => validateFieldRef(ref({ ...pressure, name: 'x'.repeat(65) }))).toThrow(/Unsupported output/);
-  expect(() => validateFieldRef(ref({ ...pressure, projection: { kind: 'magnitude' } }))).toThrow(
+  expect(() => validateFieldRef(ref({ ...pressure, derive: [{ op: 'magnitude' }] }))).toThrow(
     /Unsupported output/,
   );
 });
@@ -215,9 +215,9 @@ test('Preview output lists every declared output and a saved view of one round-t
   expect(choices.map((choice) => fieldRefKey(choice.output))).toEqual(
     [
       { kind: 'vector', output: 'velocity', meaning: 'velocity' },
-      { kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
-      { kind: 'scalar', output: 'velocity', projection: { kind: 'divergence' } },
-      { kind: 'scalar', output: 'velocity', projection: { kind: 'curl' } },
+      { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
+      { kind: 'scalar', output: 'velocity', derive: [{ op: 'divergence' }] },
+      { kind: 'scalar', output: 'velocity', derive: [{ op: 'curl' }] },
       { kind: 'scalar', output: 'value' },
       pressure,
       flux,

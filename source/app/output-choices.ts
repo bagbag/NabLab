@@ -12,7 +12,7 @@ export function descendants(node: FieldObjectDefinition): FieldObjectDefinition[
 /** Speed, divergence and curl of the object's `velocity` output, with the label each ends in. */
 function velocityReadings(object: string): [FieldRef, string][] {
   return (['magnitude', 'divergence', 'curl'] as const).map((kind) => [
-    { object, kind: 'scalar', output: 'velocity', projection: { kind } },
+    { object, kind: 'scalar', output: 'velocity', derive: [{ op: kind }] },
     { magnitude: ' · speed', divergence: ' · divergence', curl: ' · curl' }[kind],
   ]);
 }
@@ -54,19 +54,16 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
     return [
       add({ object: node.id, kind: 'complex', output: 'amplitude' }, ' · phase × density'),
       add(
-        { object: node.id, kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+        { object: node.id, kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
         ' · density',
       ),
-      add(
-        { object: node.id, kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
-        ' · phase',
-      ),
+      add({ object: node.id, kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] }, ' · phase'),
       add(
         {
           object: node.id,
           kind: 'scalar',
           output: 'amplitude',
-          projection: { kind: 'signed-amplitude', referencePhase: 0 },
+          derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
         },
         ' · signed amplitude',
       ),

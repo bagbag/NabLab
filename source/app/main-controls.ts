@@ -123,15 +123,15 @@ export function sameOutput(a: FieldRef, b: FieldRef): boolean {
   if (a.output === 'named' && b.output === 'named' && a.name !== b.name) {
     return false;
   }
-  if (!('projection' in a)) {
-    return !('projection' in b);
+  if (!('derive' in a)) {
+    return !('derive' in b);
   }
-  if (!('projection' in b) || a.projection.kind !== b.projection.kind) {
+  if (!('derive' in b) || a.derive[0].op !== b.derive[0].op) {
     return false;
   }
   return (
-    a.projection.kind !== 'signed-amplitude' ||
-    (b.projection.kind === 'signed-amplitude' && a.projection.referencePhase === b.projection.referencePhase)
+    a.derive[0].op !== 'signed-amplitude' ||
+    (b.derive[0].op === 'signed-amplitude' && a.derive[0].referencePhase === b.derive[0].referencePhase)
   );
 }
 /** The selected views of the active mode, in view order. */

@@ -81,7 +81,7 @@ test('Turning 3d orbital opens on signed amplitude with its Reference phase cont
   expect(view.binding.output).toMatchObject({
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'signed-amplitude', referencePhase: 0 },
+    derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
   });
   expect(view.look.palette).toBe('berlin');
   const statistics = controller.getDisplayControls(view.id)!.statistics;

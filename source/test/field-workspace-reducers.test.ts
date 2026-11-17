@@ -205,7 +205,7 @@ const signedAt = (object: string, referencePhase: number): FieldRef => ({
   object,
   kind: 'scalar',
   output: 'amplitude',
-  projection: { kind: 'signed-amplitude', referencePhase },
+  derive: [{ op: 'signed-amplitude', referencePhase }],
 });
 
 test("picking signed amplitude keeps that view's palette, and a phase change keeps a palette picked later", () => {
@@ -219,7 +219,7 @@ test("picking signed amplitude keeps that view's palette, and a phase change kee
   const turned = withReferencePhase(picked, [b.id], Math.PI);
   expect(view(turned, 1).look.palette).toBe('viridis');
   // Density keeps its palette.
-  const density: FieldRef = { ...signedAt('orb', 0), projection: { kind: 'density' } } as FieldRef;
+  const density: FieldRef = { ...signedAt('orb', 0), derive: [{ op: 'density' }] } as FieldRef;
   expect(view(withSelectedOutput(two, [b.id], density), 1).look.palette).toBe(b.look.palette);
 });
 

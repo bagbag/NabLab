@@ -727,7 +727,7 @@ Organization-only groups expose no arithmetic output. Coherent reductions requir
 scalar reductions preserve the existing modifier and disabled-operand rules.
 
 Built (fx-q529z, ruling fx-k83ul): a Flow (a vector-field object) offers its divergence and curl beside its
-speed, as the scalar `velocity` selection's projections `divergence` and `curl` (unit 1/scene-second). Unlike
+speed, as the scalar `velocity` selection's derive steps `divergence` and `curl` (unit 1/scene-second). Unlike
 speed, which projects the lattice's velocity after reconstruction, each is a native scalar root: a
 `velocity-reading` instruction differences the Flow's own program at ±h along each axis, h half the root
 lattice's spacing in world units (a parameter word, so zoom changes no shader), so art, lattice and probes of
@@ -1217,8 +1217,9 @@ without probes remain valid.
 
 Probe presentation is scalar-valued. Raw complex-amplitude and raw velocity-vector references remain
 unsupported in the probe panel and must show an explicit unsupported status; do not silently choose a
-component or reduction. Scalar projections, including complex density/phase/signed-amplitude and velocity
-magnitude, remain supported. Invalid samples are unavailable readings or profile gaps.
+component or reduction. Scalar derive steps (`derive: [{ op }]` on a ref, owned by `model/quantity.ts`),
+including complex density/phase/signed-amplitude and velocity magnitude, remain supported. Invalid samples are
+unavailable readings or profile gaps.
 
 The line profile also re-reads every frame while the scene plays, the X-ray tab is open and the tool is
 Inspect, sharing the probe turn (one read in flight, alternating with rows and cell reads); the previous four

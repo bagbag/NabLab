@@ -517,7 +517,7 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     gain: 1,
     offset: 0,
     childOutputs: {
-      [flow.id]: { kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
+      [flow.id]: { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
     },
   });
   return recipe(
@@ -571,7 +571,7 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
       [superposition.id]: {
         kind: 'scalar',
         output: 'amplitude',
-        projection: { kind: 'density' },
+        derive: [{ op: 'density' }],
       },
     },
   });
@@ -623,7 +623,7 @@ export function createOpticalVorticesScene(seed = 17): FieldScene {
     gain: 1,
     offset: 0,
     childOutputs: {
-      [sources.id]: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+      [sources.id]: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
     },
   });
   return recipe(
@@ -671,14 +671,14 @@ export function createSignedOrbitalScene(seed = 17): FieldScene {
     ],
     { kind: 'coherent-amplitude', units: 'a0^-3/2' },
   );
-  const signed = { kind: 'signed-amplitude', referencePhase: 0 } as const;
+  const signed = [{ op: 'signed-amplitude', referencePhase: 0 }] as const;
   const scalarAggregate = group('orbital-3d-signed', '3d orbital signed amplitude', [orbital], {
     kind: 'scalar',
     method: 'sum',
     units: 'a0^-3/2',
     gain: 1,
     offset: 0,
-    childOutputs: { [orbital.id]: { kind: 'scalar', output: 'amplitude', projection: signed } },
+    childOutputs: { [orbital.id]: { kind: 'scalar', output: 'amplitude', derive: signed } },
   });
   return recipe(
     'orbital-signed',
@@ -687,7 +687,7 @@ export function createSignedOrbitalScene(seed = 17): FieldScene {
     {
       // The view reads the orbital's own amplitude, so the Field tab offers its Reference phase.
       kind: 'scalar',
-      output: { object: orbital.id, kind: 'scalar', output: 'amplitude', projection: signed },
+      output: { object: orbital.id, kind: 'scalar', output: 'amplitude', derive: signed },
       policy: { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.02, max: 0.02 } },
     },
     ['orbital-3d-wavefunction'],
@@ -730,7 +730,7 @@ export function createBondingScene(id: BondingSceneId, seed = 17): FieldScene {
     units: 'a0^-3',
     gain: 1,
     offset: 0,
-    childOutputs: { [orbitals.id]: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } } },
+    childOutputs: { [orbitals.id]: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } },
   });
   return recipe(
     id,
@@ -860,7 +860,7 @@ function waveScene(
       [sources.id]: {
         kind: 'scalar',
         output: 'amplitude',
-        projection: show === 'signed' ? { kind: 'signed-amplitude', referencePhase: 0 } : { kind: 'density' },
+        derive: show === 'signed' ? [{ op: 'signed-amplitude', referencePhase: 0 }] : [{ op: 'density' }],
       },
     },
   });

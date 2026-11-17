@@ -152,10 +152,10 @@ function copySelection(selection: FieldSelection): FieldSelection {
     return { kind: 'complex', output: 'amplitude' };
   }
   if (selection.output === 'amplitude') {
-    return { kind: 'scalar', output: 'amplitude', projection: { ...selection.projection } };
+    return { kind: 'scalar', output: 'amplitude', derive: [{ ...selection.derive[0] }] };
   }
   if (selection.output === 'velocity') {
-    return { kind: 'scalar', output: 'velocity', projection: { kind: selection.projection.kind } };
+    return { kind: 'scalar', output: 'velocity', derive: [{ op: selection.derive[0].op }] };
   }
   if (selection.output === 'named') {
     return { kind: 'scalar', output: 'named', name: selection.name };

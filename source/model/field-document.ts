@@ -141,10 +141,10 @@ function projectionUnit(ref: FieldRef, amplitude: AmplitudeUnit): ScalarUnit | A
     return amplitude;
   }
   if (ref.kind === 'scalar' && ref.output === 'amplitude') {
-    if (ref.projection.kind === 'density') {
+    if (ref.derive[0].op === 'density') {
       return amplitude === 'a0^-3/2' ? 'a0^-3' : 'dimensionless';
     }
-    if (ref.projection.kind === 'phase') {
+    if (ref.derive[0].op === 'phase') {
       return 'radian';
     }
     return amplitude;
@@ -167,7 +167,7 @@ function outputUnits(
   }
   if (node.kind === 'vector-field') {
     if (ref.kind === 'scalar' && ref.output === 'velocity') {
-      return ref.projection.kind === 'magnitude' ? 'world/scene-second' : '1/scene-second';
+      return ref.derive[0].op === 'magnitude' ? 'world/scene-second' : '1/scene-second';
     }
     if (ref.kind === 'vector' && ref.output === 'velocity') {
       return 'world/scene-second';
@@ -185,7 +185,7 @@ function outputUnits(
     const outputs = gridSolverRows[node.grid.solver].outputs;
     const direct = outputs.find(
       ({ selection }) =>
-        selection.kind === ref.kind && outputName(selection) === outputName(ref) && !('projection' in ref),
+        selection.kind === ref.kind && outputName(selection) === outputName(ref) && !('derive' in ref),
     );
     if (direct) {
       return direct.units;
@@ -194,7 +194,7 @@ function outputUnits(
       ({ selection }) => selection.kind === 'vector' && selection.output === 'velocity',
     );
     if (flow && ref.kind === 'scalar' && ref.output === 'velocity') {
-      return ref.projection.kind === 'magnitude' ? flow.units : '1/scene-second';
+      return ref.derive[0].op === 'magnitude' ? flow.units : '1/scene-second';
     }
     const complex = outputs.find(({ selection }) => selection.kind === 'complex');
     if (complex && ref.output === 'amplitude') {

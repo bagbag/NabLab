@@ -34,7 +34,7 @@ const reading = (object: string, kind: 'divergence' | 'curl'): FieldRef => ({
   object,
   kind: 'scalar',
   output: 'velocity',
-  projection: { kind },
+  derive: [{ op: kind }],
 });
 
 /** Every lattice node of the Flow's divergence and curl, row-major, as the program computes them. */

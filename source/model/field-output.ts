@@ -1,3 +1,5 @@
+import { isStep, typeOf, type ComplexStep, type VelocityStep } from './quantity';
+
 export type ComplexProjection =
   | Readonly<{ kind: 'density' | 'phase' }>
   | Readonly<{ kind: 'signed-amplitude'; referencePhase: number }>;
@@ -19,8 +21,8 @@ export type NamedVectorSelection = Readonly<{ kind: 'vector'; output: 'named'; n
 export type ScalarSelection =
   | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
   | NamedScalarSelection
-  | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: ComplexProjection }>
-  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: Readonly<{ kind: VelocityReading }> }>;
+  | Readonly<{ kind: 'scalar'; output: 'amplitude'; derive: readonly [ComplexStep] }>
+  | Readonly<{ kind: 'scalar'; output: 'velocity'; derive: readonly [VelocityStep] }>;
 export type VelocitySelection = Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>;
 export type AmplitudeSelection = Readonly<{ kind: 'complex'; output: 'amplitude' }>;
 export type FieldSelection = ScalarSelection | VelocitySelection | NamedVectorSelection | AmplitudeSelection;
@@ -48,12 +50,12 @@ export type FieldReconstruction =
   | Readonly<{
       kind: 'after-reconstruction';
       source: FieldRef<AmplitudeSelection>;
-      projection: ComplexProjection;
+      derive: readonly [ComplexStep];
     }>
   | Readonly<{
       kind: 'after-reconstruction';
       source: FieldRef<VelocitySelection>;
-      projection: Readonly<{ kind: 'magnitude' }>;
+      derive: readonly [Readonly<{ op: 'magnitude' }>];
     }>
   | Readonly<{ kind: 'ordered-reduction' }>;
 export type FieldOutputDescriptor = Readonly<{
@@ -68,33 +70,29 @@ export type FieldOutputDescriptor = Readonly<{
 
 /** The reference phase of a signed amplitude output; undefined for any other output. */
 export function referencePhaseOf(ref: FieldRef): number | undefined {
-  return ref.kind === 'scalar' && ref.output === 'amplitude' && ref.projection.kind === 'signed-amplitude'
-    ? ref.projection.referencePhase
-    : undefined;
+  const step = 'derive' in ref ? ref.derive[0] : undefined;
+  return step?.op === 'signed-amplitude' ? step.referencePhase : undefined;
 }
 /** Whether the output is signed about zero (signed amplitude, divergence, curl), so a diverging palette marks it. */
 export function pivotsAtZero(ref: FieldRef): boolean {
-  return (
-    referencePhaseOf(ref) !== undefined ||
-    (ref.kind === 'scalar' &&
-      ref.output === 'velocity' &&
-      (ref.projection.kind === 'divergence' || ref.projection.kind === 'curl'))
-  );
+  const op = 'derive' in ref ? ref.derive[0].op : undefined;
+  return op === 'signed-amplitude' || op === 'divergence' || op === 'curl';
 }
 /** A signed amplitude output projected at `referencePhase`; any other output as is. */
 export function atReferencePhase(ref: FieldRef, referencePhase: number): FieldRef {
   return referencePhaseOf(ref) === undefined
     ? ref
-    : ({ ...ref, projection: { kind: 'signed-amplitude', referencePhase } } as FieldRef);
+    : ({ ...ref, derive: [{ op: 'signed-amplitude', referencePhase }] } as FieldRef);
 }
-/** Stable across object-key ordering; projection parameters are part of the output identity. */
+/** Stable across object-key ordering; derive parameters are part of the output identity. */
 export function fieldRefKey(ref: FieldRef): string {
+  const step = 'derive' in ref ? ref.derive[0] : undefined;
   return JSON.stringify([
     ref.object,
     ref.kind,
     ref.output,
-    'projection' in ref ? ref.projection.kind : null,
-    'projection' in ref && ref.projection.kind === 'signed-amplitude' ? ref.projection.referencePhase : null,
+    step?.op ?? null,
+    step?.op === 'signed-amplitude' ? step.referencePhase : null,
     // Only named outputs add an element, so the keys of every other output are unchanged.
     ...(ref.output === 'named' ? [ref.name] : []),
   ]);
@@ -109,49 +107,28 @@ export function validateFieldRef(value: unknown): asserts value is FieldRef {
   if (!record(value) || typeof value.object !== 'string' || !value.object || value.object.length > 128) {
     throw Error('Output reference requires a nonempty object id of at most 128 characters');
   }
-  if (value.kind === 'complex' && value.output === 'amplitude' && value.projection === undefined) {
-    return;
+  const { kind, output, derive } = value;
+  if ((kind !== 'scalar' && kind !== 'vector' && kind !== 'complex') || value.projection !== undefined) {
+    throw Error('Unsupported output kind, port or derive chain');
   }
-  if (
-    (value.kind === 'scalar' || value.kind === 'vector') &&
-    value.output === 'named' &&
+  // Named outputs take no steps yet; every other output takes at most one, whose result type is the stored kind.
+  const steps = derive === undefined ? [] : derive;
+  const named =
+    output === 'named' &&
+    kind !== 'complex' &&
     typeof value.name === 'string' &&
     value.name &&
     value.name.length <= 64 &&
-    value.projection === undefined
-  ) {
-    return;
+    derive === undefined;
+  const fixed =
+    (output === 'value' || output === 'density' || output === 'velocity' || output === 'amplitude') &&
+    Array.isArray(steps) &&
+    // A present chain is exactly one step (readers take `derive[0]`); an absent one is the output as is.
+    (derive === undefined || steps.length === 1) &&
+    steps.every(isStep) &&
+    (kind !== 'vector' || (output === 'velocity' && value.meaning === 'velocity')) &&
+    typeOf({ output, kind, derive: steps }) === (steps.length && steps[0].op === 'phase' ? 'angle' : kind);
+  if (!named && !fixed) {
+    throw Error('Unsupported output kind, port or derive chain');
   }
-  if (
-    value.kind === 'vector' &&
-    value.output === 'velocity' &&
-    value.meaning === 'velocity' &&
-    value.projection === undefined
-  ) {
-    return;
-  }
-  if (value.kind === 'scalar') {
-    if ((value.output === 'value' || value.output === 'density') && value.projection === undefined) {
-      return;
-    }
-    const projection = value.projection;
-    if (record(projection)) {
-      if (value.output === 'velocity' && velocityReadings.some((reading) => reading === projection.kind)) {
-        return;
-      }
-      if (value.output === 'amplitude') {
-        if (projection.kind === 'density' || projection.kind === 'phase') {
-          return;
-        }
-        if (
-          projection.kind === 'signed-amplitude' &&
-          typeof projection.referencePhase === 'number' &&
-          Number.isFinite(projection.referencePhase)
-        ) {
-          return;
-        }
-      }
-    }
-  }
-  throw Error('Unsupported output kind, port or scalar projection');
 }

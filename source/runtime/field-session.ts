@@ -802,7 +802,7 @@ function viewScalar(binding: ViewBinding): FieldRef<ScalarSelection> | undefined
           object: binding.output.object,
           kind: 'scalar',
           output: 'amplitude',
-          projection: { kind: 'density' },
+          derive: [{ op: 'density' }],
         }
       : undefined;
 }
@@ -1812,7 +1812,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // Speed and the amplitude's projections come after reconstruction; a Flow's divergence or curl is a native root.
     const derived =
       ref.kind === 'scalar' &&
-      (ref.output === 'amplitude' || (ref.output === 'velocity' && ref.projection.kind === 'magnitude'));
+      (ref.output === 'amplitude' || (ref.output === 'velocity' && ref.derive[0].op === 'magnitude'));
     return {
       ref,
       units: request.outputUnits,
@@ -1824,16 +1824,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ? {
               kind: 'after-reconstruction',
               source: { object: ref.object, kind: 'complex', output: 'amplitude' },
-              projection: { ...ref.projection },
+              derive: [{ ...ref.derive[0] }],
             }
           : {
               kind: 'after-reconstruction',
               source: { object: ref.object, kind: 'vector', output: 'velocity', meaning: 'velocity' },
-              projection: { kind: 'magnitude' },
+              derive: [{ op: 'magnitude' }],
             }
         : { kind: 'component-bilinear', components: root.nativeOutput.nativeKind === 'scalar' ? 1 : 2 },
       validity:
-        ref.kind === 'scalar' && ref.output === 'amplitude' && ref.projection.kind === 'phase'
+        ref.kind === 'scalar' && ref.output === 'amplitude' && ref.derive[0].op === 'phase'
           ? 'phase-nonzero'
           : 'operand-validity',
       outside: 'unavailable',

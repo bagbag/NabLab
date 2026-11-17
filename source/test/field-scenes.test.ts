@@ -71,7 +71,7 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
   expect(aggregate.aggregate).toMatchObject({
     kind: 'scalar',
     units: 'world/scene-second',
-    childOutputs: { [flow.id]: { kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } } },
+    childOutputs: { [flow.id]: { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] } },
   });
   expect(fieldOutputUnits(index, workspace.modes.living.views[0].binding.output)).toBe('world/scene-second');
   expect(workspace.playback.playing).toBe(true);
@@ -124,7 +124,7 @@ test('coherent orbital scene links a normalized moving superposition and its den
     kind: 'scalar',
     units: 'a0^-3',
     childOutputs: {
-      [superposition.id]: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+      [superposition.id]: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
     },
   });
   expect(workspace.modes.living.views[0].binding).toMatchObject({

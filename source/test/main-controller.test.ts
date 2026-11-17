@@ -3652,7 +3652,7 @@ test('a new orbital lands in the amplitude group at the neighbour scale and Undo
     },
   });
   expect(group(main, 'orbital-density').aggregate?.childOutputs).toEqual({
-    'orbital-superposition': { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+    'orbital-superposition': { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
   });
   main.undo();
   await idle();
@@ -3669,7 +3669,7 @@ test('an orbital added with the density sum selected goes there read as density'
   expect(sum.aggregate?.childOutputs?.['source-1']).toEqual({
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'density' },
+    derive: [{ op: 'density' }],
   });
 });
 

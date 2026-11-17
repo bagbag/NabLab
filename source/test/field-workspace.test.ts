@@ -43,7 +43,7 @@ const scalar: FieldRef<ScalarSelection> = {
   object: 'orbital',
   kind: 'scalar',
   output: 'amplitude',
-  projection: { kind: 'signed-amplitude', referencePhase: 0.12345678901234566 },
+  derive: [{ op: 'signed-amplitude', referencePhase: 0.12345678901234566 }],
 };
 const flow: FlowAppearance = {
   arrows: true,
@@ -218,10 +218,10 @@ test('caustics settings are optional, and their range ends validate and survive 
 test('caustics apply to a scalar height, not a wrapped phase, a flow or a complex field', () => {
   const object = 'o';
   expect(causticsApply({ object, kind: 'scalar', output: 'value' })).toBe(true);
-  expect(
-    causticsApply({ object, kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } }),
-  ).toBe(true);
-  expect(causticsApply({ object, kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } })).toBe(
+  expect(causticsApply({ object, kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] })).toBe(
+    true,
+  );
+  expect(causticsApply({ object, kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] })).toBe(
     false,
   );
   expect(causticsApply({ object, kind: 'vector', output: 'velocity', meaning: 'velocity' })).toBe(false);
@@ -516,7 +516,7 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       object: 'a',
       kind: 'scalar',
       output: 'amplitude',
-      projection: { kind: 'signed-amplitude', referencePhase: Infinity },
+      derive: [{ op: 'signed-amplitude', referencePhase: Infinity }],
     },
     { object: 'a', kind: 'scalar', output: 'amplitude' },
   ]) {
@@ -930,7 +930,7 @@ test('joint admission resolves real family ports for views and the inspected cel
             object: 'flow',
             kind: 'scalar',
             output: 'velocity',
-            projection: { kind: 'magnitude' },
+            derive: [{ op: 'magnitude' }],
           }),
         ),
       ],
@@ -968,7 +968,7 @@ test('joint admission rejects unavailable scalar ports in any view, inactive mod
     object: 'orbital',
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'phase' },
+    derive: [{ op: 'phase' }],
   };
   for (const active of ['painted', 'living'] as const) {
     for (const output of [scalar, phaseOutput]) {
@@ -977,7 +977,7 @@ test('joint admission rejects unavailable scalar ports in any view, inactive mod
     for (const output of [
       { object: 'missing', kind: 'scalar', output: 'value' },
       { object: 'orbital', kind: 'scalar', output: 'density' },
-      { object: 'a', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
+      { object: 'a', kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] },
       { object: 'living', kind: 'scalar', output: 'value' },
     ] as const) {
       expect(() => validateMainWorkspaceBindings(doc, withLiving(output, active))).toThrow();
@@ -1029,7 +1029,7 @@ test('joint admission delegates dimensional compatibility and definition validit
     units: 'a0^-3',
     gain: 1,
     offset: 0,
-    childOutputs: { orbital: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } } },
+    childOutputs: { orbital: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } },
   });
   validateMainWorkspaceBindings(jointDocument(undefined, [dimensional]), state);
   const relabelled = {

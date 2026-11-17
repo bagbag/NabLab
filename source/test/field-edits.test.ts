@@ -1198,7 +1198,7 @@ test('duplicating a group renames its descendants and child outputs; a selected 
 
 const allocateUnused = () => 'unused';
 
-const density = { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } } as const;
+const density = { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } as const;
 const newOrbital = (id: string): FieldObjectDefinition => ({
   ...base(id),
   kind: 'complex-field',

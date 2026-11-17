@@ -63,13 +63,13 @@ function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
   if (ref.output === 'velocity') {
     return {
       supported: true,
-      label: ref.projection.kind === 'magnitude' ? 'velocity magnitude' : `velocity ${ref.projection.kind}`,
+      label: ref.derive[0].op === 'magnitude' ? 'velocity magnitude' : `velocity ${ref.derive[0].op}`,
     };
   }
-  if (!('projection' in ref)) {
+  if (!('derive' in ref)) {
     return { supported: false, label: 'Unsupported numeric probe projection: unprojected scalar output' };
   }
-  switch (ref.projection.kind) {
+  switch (ref.derive[0].op) {
     case 'density':
       return { supported: true, label: 'amplitude projected to density' };
     case 'phase':
@@ -77,7 +77,7 @@ function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
     case 'signed-amplitude':
       return {
         supported: true,
-        label: `amplitude projected at ${formatSampleValue(ref.projection.referencePhase)} rad`,
+        label: `amplitude projected at ${formatSampleValue(ref.derive[0].referencePhase)} rad`,
       };
   }
 }

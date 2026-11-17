@@ -134,7 +134,7 @@ test('separates distinct scalar projections and explicitly rejects non-scalar wo
     object: 'field',
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'phase' },
+    derive: [{ op: 'phase' }],
   };
   const distinct = planFieldProbes(
     input({

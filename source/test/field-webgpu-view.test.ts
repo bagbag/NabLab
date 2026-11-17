@@ -173,7 +173,7 @@ test('complex phase-density uses the common phase/density projection codes after
   expect(() => prepareFieldView({ ...root, kind: FIELD_GPU_SAMPLE_ABI.scalarKind }, input)).toThrow();
   const magnitude: Omit<FieldViewRequest, 'analyticDisplay'> = {
     ...request(),
-    output: { object: 'v', kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
+    output: { object: 'v', kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
     scalarPolicy: undefined,
   };
   expect(

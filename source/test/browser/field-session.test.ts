@@ -494,7 +494,7 @@ test('a probe read between nodes and far outside the unit square is the true fie
     object: 'wave',
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'phase' },
+    derive: [{ op: 'phase' }],
   } as const;
   const living = source.workspace.modes.living,
     workspace: MainWorkspace = {
@@ -526,7 +526,7 @@ test('Flow and complex projections share the session publication clock', async (
     object: 'wave',
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'phase' },
+    derive: [{ op: 'phase' }],
   } as const;
   const living = source.workspace.modes.living,
     flow = { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' } as const,

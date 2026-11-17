@@ -191,11 +191,11 @@ describe('production mixed field plan', () => {
       },
       { ref: { object: '$coherent', kind: 'complex', output: 'amplitude' }, lattice: squareLattice(19) },
       {
-        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
         lattice: squareLattice(19),
       },
       {
-        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
+        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] },
         lattice: squareLattice(19),
       },
       { ref: { object: '$incoherent', kind: 'scalar', output: 'density' }, lattice: squareLattice(21) },
@@ -251,7 +251,7 @@ describe('production mixed field plan', () => {
       childOutputs: Object.fromEntries(
         ['orbital-a', 'orbital-b'].map((id) => [
           id,
-          { kind: 'scalar' as const, output: 'amplitude' as const, projection: { kind: 'density' as const } },
+          { kind: 'scalar' as const, output: 'amplitude' as const, derive: [{ op: 'density' as const }] },
         ]),
       ),
     });
@@ -273,7 +273,7 @@ describe('production mixed field plan', () => {
       units: 'radian',
       gain: 1,
       offset: 0,
-      childOutputs: { 'phase-wave': { kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } } },
+      childOutputs: { 'phase-wave': { kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] } },
     });
     const phaseProgram = plan(document([phaseGroup]), [
       { ref: scalarRef('$scalar'), lattice: squareLattice(8) },
@@ -325,11 +325,11 @@ describe('production mixed field plan', () => {
     const program = plan(doc, [
       { ref: request, lattice: squareLattice(16) },
       {
-        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } },
+        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
         lattice: squareLattice(16),
       },
       {
-        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } },
+        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] },
         lattice: squareLattice(16),
       },
       { ref: request, lattice: { ...squareLattice(16), i0: 1 } },

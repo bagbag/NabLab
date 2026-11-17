@@ -276,7 +276,7 @@ const magnitude = {
   object: 'vortex-flow',
   kind: 'scalar',
   output: 'velocity',
-  projection: { kind: 'magnitude' },
+  derive: [{ op: 'magnitude' }],
 } as const;
 test.each([
   ['inside the lattice', 0.3],
@@ -343,7 +343,7 @@ test('complex phase and density color from the CPU amplitude, and the density li
     object: output.object,
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'density' },
+    derive: [{ op: 'density' }],
   } as const;
   const bounds = { min: 0, max: 0.05 };
   const threshold = 0.002;

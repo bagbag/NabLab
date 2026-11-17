@@ -4,7 +4,7 @@ import { createLook, lookPresets } from '../looks';
 import { identityOrbitalOrientation, xyOrbitalSlice, type Vec3 } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
-import { createFlowVortexScene, createQuantumScene } from '../model/field-scenes';
+import { createFlowVortexScene, createQuantumScene, createSignedOrbitalScene } from '../model/field-scenes';
 import {
   defaultMainWorkspace,
   defaultScalarPolicy,
@@ -415,4 +415,22 @@ test('a quantum grid with an unknown param still fails to open', () => {
     params.bogus = 1;
   });
   expect(() => decodeFieldRecipe(saved)).toThrow(/Quantum params requires exactly/);
+});
+
+test('derive refs round-trip through a recipe, and a saved projection ref is refused', () => {
+  const signed = createSignedOrbitalScene(17),
+    flow = createFlowVortexScene(17);
+  for (const { document, workspace } of [signed, flow]) {
+    const text = encodeFieldRecipe(document, workspace);
+    const decoded = decodeFieldRecipe(text);
+    expect(decoded.workspace).toEqual(workspace);
+    expect(encodeFieldRecipe(decoded.document, decoded.workspace)).toBe(text);
+  }
+  const text = encodeFieldRecipe(signed.document, signed.workspace);
+  expect(text).toContain('"derive":[{"op":"signed-amplitude","referencePhase":0}]');
+  const old = text.replaceAll(
+    '"derive":[{"op":"signed-amplitude","referencePhase":0}]',
+    '"projection":{"kind":"signed-amplitude","referencePhase":0}',
+  );
+  expect(() => decodeFieldRecipe(old)).toThrow();
 });

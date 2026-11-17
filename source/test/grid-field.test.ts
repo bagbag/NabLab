@@ -101,7 +101,7 @@ test('a wave grid with a bound wall field admits and publishes its row outputs, 
       object: 'pond',
       kind: 'scalar',
       output: 'amplitude',
-      projection: { kind: 'phase' },
+      derive: [{ op: 'phase' }],
     }),
   ).toBe('radian');
   expect(() =>
@@ -285,7 +285,7 @@ test('a grid compiles as a grid-sample of the output it is asked for, and only w
   ]);
   // A projected view (the lock-in phase) reads the native amplitude.
   const phase = createOrderedFieldProgram(source, index, references, 'living', [
-    { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'amplitude', projection: { kind: 'phase' } } },
+    { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] } },
   ]);
   expect(phase.instructions[phase.roots[0].instruction]).toMatchObject({
     kind: 'grid-sample',

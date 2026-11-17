@@ -164,12 +164,12 @@ export function reliefApplies(shading: FieldView, output: FieldRef): boolean {
   return (
     output.kind === 'scalar' &&
     (shading === 'heatmap' || shading === 'mix') &&
-    !(output.output === 'amplitude' && output.projection.kind === 'phase')
+    !(output.output === 'amplitude' && output.derive[0].op === 'phase')
   );
 }
 /** Caustics bend light through a height. A wrapped phase is no height, and other outputs have none. */
 export function causticsApply(output: FieldRef): boolean {
-  return output.kind === 'scalar' && !(output.output === 'amplitude' && output.projection.kind === 'phase');
+  return output.kind === 'scalar' && !(output.output === 'amplitude' && output.derive[0].op === 'phase');
 }
 /** The scale shows a palette's range, or the cycle of an angle. Solid and Source colors have none. */
 export function colorScaleKind(shading: FieldView, output: FieldRef): 'range' | 'cyclic' | undefined {
@@ -319,7 +319,7 @@ export function offsetRingLook(look: LookSettings): OffsetRingLook | undefined {
 export function particlesApply(output: FieldRef): boolean {
   return (
     output.kind === 'vector' ||
-    (output.kind === 'scalar' && !(output.output === 'amplitude' && output.projection.kind === 'phase'))
+    (output.kind === 'scalar' && !(output.output === 'amplitude' && output.derive[0].op === 'phase'))
   );
 }
 /** Phase singularities are marked on complex outputs. */

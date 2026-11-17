@@ -1223,16 +1223,21 @@ function admittedRef(selection: FieldSelectionShape, object: string): FieldRef {
     selection.output === 'amplitude' &&
     selection.projection === 'signed-amplitude'
   ) {
-    return { ...selection, projection: { kind: 'signed-amplitude', referencePhase: 0 }, object };
+    return {
+      object,
+      kind: 'scalar',
+      output: 'amplitude',
+      derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
+    };
   }
   if (selection.kind === 'scalar' && selection.output === 'amplitude' && selection.projection === 'density') {
-    return { ...selection, projection: { kind: 'density' }, object };
+    return { object, kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] };
   }
   if (selection.kind === 'scalar' && selection.output === 'amplitude' && selection.projection === 'phase') {
-    return { ...selection, projection: { kind: 'phase' }, object };
+    return { object, kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] };
   }
   if (selection.kind === 'scalar' && selection.output === 'velocity') {
-    return { ...selection, projection: { kind: selection.projection }, object };
+    return { object, kind: 'scalar', output: 'velocity', derive: [{ op: selection.projection }] };
   }
   return { ...selection, object } as FieldRef;
 }
@@ -1240,14 +1245,12 @@ function admittedRef(selection: FieldSelectionShape, object: string): FieldRef {
 function toSelectionShape(ref: FieldRef): Readonly<{ shape: FieldSelectionShape; referencePhase?: number }> {
   if (ref.kind === 'scalar' && ref.output === 'amplitude') {
     return {
-      shape: { kind: 'scalar', output: 'amplitude', projection: ref.projection.kind },
-      ...(ref.projection.kind === 'signed-amplitude'
-        ? { referencePhase: ref.projection.referencePhase }
-        : {}),
+      shape: { kind: 'scalar', output: 'amplitude', projection: ref.derive[0].op },
+      ...(ref.derive[0].op === 'signed-amplitude' ? { referencePhase: ref.derive[0].referencePhase } : {}),
     };
   }
   if (ref.kind === 'scalar' && ref.output === 'velocity') {
-    return { shape: { kind: 'scalar', output: 'velocity', projection: ref.projection.kind } };
+    return { shape: { kind: 'scalar', output: 'velocity', projection: ref.derive[0].op } };
   }
   if (ref.output === 'named') {
     return { shape: { kind: ref.kind, output: 'named', name: ref.name } };

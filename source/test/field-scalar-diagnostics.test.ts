@@ -160,7 +160,7 @@ test('empty offset-only roots and disabled unsupported branches have no contribu
       gain: 0,
       offset: 0.4,
       method: 'sum',
-      childOutputs: { velocity: { kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } } },
+      childOutputs: { velocity: { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] } },
     },
   };
   const value = fixture([container], scalarRef('root'), 'root');
@@ -191,7 +191,7 @@ test('enabled incompatible families reject attribution without dropping the vali
             [unsupported.id]: {
               kind: 'scalar',
               output: 'velocity',
-              projection: { kind: 'magnitude' },
+              derive: [{ op: 'magnitude' }],
             } as const,
           }
         : unsupported.kind === 'complex-field'
@@ -199,7 +199,7 @@ test('enabled incompatible families reject attribution without dropping the vali
               [unsupported.id]: {
                 kind: 'scalar',
                 output: 'amplitude',
-                projection: { kind: 'density' },
+                derive: [{ op: 'density' }],
               } as const,
             }
           : undefined;
@@ -256,7 +256,7 @@ test('enabled coherent groups reject as a whole, and numeric gain edits only cha
       gain: 1,
       offset: 0,
       method: 'sum',
-      childOutputs: { coherent: { kind: 'scalar', output: 'amplitude', projection: { kind: 'density' } } },
+      childOutputs: { coherent: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } },
     },
   };
   const unsupported = fixture([selected], scalarRef('root'), 'root');

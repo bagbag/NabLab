@@ -22,9 +22,9 @@ const outputs: Record<number, FieldRef> = {
     object: 'wave',
     kind: 'scalar',
     output: 'amplitude',
-    projection: { kind: 'signed-amplitude', referencePhase: 1.25 },
+    derive: [{ op: 'signed-amplitude', referencePhase: 1.25 }],
   },
-  1: { object: 'velocity', kind: 'scalar', output: 'velocity', projection: { kind: 'magnitude' } },
+  1: { object: 'velocity', kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
   2: { object: 'field', kind: 'scalar', output: 'density' },
 };
 const probes: ProbeWorkspace = {
