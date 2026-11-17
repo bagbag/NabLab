@@ -37,14 +37,18 @@ test('Re = inflow · length / viscosity does not depend on the lattice speed', (
   expect(lbmReynolds(grid({ inflow: 0.01, viscosity: 1e-3, latticeSpeed: 0.3 }), 0.3)).toBeCloseTo(3, 9);
 });
 
-test('the lattice scenes keep 3000 steps a second', () => {
-  for (const id of ['grid-lbm-wind-tunnel', 'grid-lbm-karman', 'grid-lbm-car'] as const) {
+test('the lattice scenes run at their steps a second: 3000, and 1280 for the cars at lattice speed 0.09', () => {
+  for (const [id, rate] of [
+    ['grid-lbm-wind-tunnel', 3000],
+    ['grid-lbm-karman', 3000],
+    ['grid-lbm-car', 1280],
+  ] as const) {
     const { document, workspace } = createFieldScene(id),
       object = validateMainWorkspaceBindings(document, workspace).get(`${id}-grid`);
     if (object?.kind !== 'grid') {
       throw new Error(`${id} has no grid`);
     }
-    expect(lbmStepsPerSecond(object.grid)).toBeCloseTo(3000, 6);
+    expect(lbmStepsPerSecond(object.grid)).toBeCloseTo(rate, 6);
   }
 });
 

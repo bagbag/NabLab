@@ -1,4 +1,5 @@
 import { gravityConstant, orbitalPosition, type OrbitPath } from '../field';
+import type { Blend } from '../fields/shape-field';
 import { createLook } from '../looks';
 import type { LookReference, LookSettings } from '../looks';
 import { createScene } from '../scenes';
@@ -6,7 +7,7 @@ import { identityOrbitalOrientation, xyOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from './field-document';
-import type { ScalarSelection } from './field-output';
+import type { FieldRef, ScalarSelection } from './field-output';
 import {
   defaultMainWorkspace,
   defaultScalarPolicy,
@@ -289,9 +290,10 @@ export const fieldScenePresets = [
   },
   {
     id: 'grid-lbm-car',
-    name: 'Car silhouette',
+    name: 'Hatchbacks in a draft',
     group: 'Lattice Boltzmann grid',
-    tryThis: 'Press E and drag the car, or tilt its cabin, to see the wake it drags behind it change.',
+    tryThis:
+      "Press E and drag the second car closer or farther to change its draft, or tilt the first car's spoiler; view B colours the pressure.",
   },
   {
     id: 'grid-elastic-earthquake',
@@ -1379,14 +1381,19 @@ const strip = (stripId: string, name: string, left: number, right: number, from:
   );
 
 /** The union of shapes as a medium or initial group. */
-const mediumGroup = (groupId: string, name: string, shapes: readonly FieldObjectDefinition[]) =>
+const mediumGroup = (
+  groupId: string,
+  name: string,
+  shapes: readonly FieldObjectDefinition[],
+  blend: Blend = { width: 0, profile: 'circular' },
+) =>
   group(groupId, name, shapes, {
     kind: 'scalar',
     method: 'union',
     units: 'world',
     gain: 1,
     offset: 0,
-    blend: { width: 0, profile: 'circular' },
+    blend,
   });
 
 /**
@@ -2297,7 +2304,7 @@ export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
 /**
  * Lattice Boltzmann scenes: the grid and its obstacles as siblings under an organization-only Living, the view on the
  * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, lattice speed u:
- * the inflow is u · 3000 / 384 so each runs 3000 lattice steps a second, and the viscosity sets the Reynolds number
+ * the inflow is u · 3000 / 384 so each runs 3000 lattice steps a second (the car 1280), and the viscosity sets the Reynolds number
  * Re = speed · length / viscosity. Obstacles are solid inside at level 0.
  */
 function lbmScene(
@@ -2308,6 +2315,10 @@ function lbmScene(
   reynolds: number,
   length: number,
   obstacles: readonly FieldObjectDefinition[],
+  options: Readonly<{
+    smoke?: readonly [readonly [number, number], readonly [number, number]];
+    pressure?: boolean;
+  }> = {},
 ): FieldScene {
   validateSeed(seed);
   const solid = mediumGroup('obstacles', 'Obstacles', obstacles),
@@ -2329,7 +2340,23 @@ function lbmScene(
         inputs: { obstacles: { object: solid.id, mapping: { level: 0 } } },
       },
     };
-  const look = { ...recommendedFieldLook(id), particles: true },
+  const base = recommendedFieldLook(id),
+    // Smoke: ribbons born on a line, each carried at the local speed in one colour.
+    look = {
+      ...base,
+      particles: true,
+      ...(options.smoke
+        ? {
+            ribbonFollow: 'true' as const,
+            ribbonStart: 'line' as const,
+            ribbonLine: options.smoke,
+            ribbonLifetime: 4,
+            ribbonTail: 60,
+            ribbonColoring: 'single' as const,
+            ribbonColor: '#ffffff',
+          }
+        : {}),
+    },
     scene = livingRecipe(
       id,
       seed,
@@ -2343,20 +2370,21 @@ function lbmScene(
       [],
       look,
     );
-  // View B is the vorticity (the same colour map, no ribbons), which the ribbons of view A do not show: where the flow turns.
+  // The scalar views take the same colour map without ribbons. Pressure marks where the flow stops, the stagnation at a
+  // nose and the suction over a roof; the vorticity where the flow turns, which the ribbons of view A do not show.
+  const scalar = (output: FieldRef<ScalarSelection>) => ({
+    binding: { kind: 'scalar' as const, output, policy: defaultScalarPolicy() },
+    lookId: 'custom' as const,
+    look: { ...base, particles: false },
+  });
   return withCarriedViews(
     scene,
     [],
     [
-      {
-        binding: {
-          kind: 'scalar',
-          output: { object: object.id, kind: 'scalar', output: 'value' },
-          policy: defaultScalarPolicy(),
-        },
-        lookId: 'custom',
-        look: { ...look, particles: false },
-      },
+      ...(options.pressure
+        ? [scalar({ object: object.id, kind: 'scalar', output: 'named', name: 'pressure' })]
+        : []),
+      scalar({ object: object.id, kind: 'scalar', output: 'value' }),
     ],
   );
 }
@@ -2386,25 +2414,77 @@ export function createLbmScene(id: LbmSceneId, seed = 17): FieldScene {
         ),
       ]);
     case 'grid-lbm-car': {
-      // A body, a cabin and two wheels on the floor, 0.3 long: Re 400 on its length. Its sharp corners need a lattice speed
-      // near 0.04 (inflow 0.3): at 0.08 Re 400 blows up within a second, and the Smagorinsky constant only delays it.
-      const box = (boxId: string, name: string, left: number, right: number, from: number, to: number) =>
-        strip(boxId, name, left, right, from, to);
-      return lbmScene(id, seed, 0.3, 0.0384, 400, 0.3, [
-        box('car-body', 'Body', 0.15, 0.45, 0.62, 0.71),
-        box('car-cabin', 'Cabin', 0.23, 0.38, 0.54, 0.62),
-        ...[0.21, 0.39].map((x, k) =>
-          shape(
-            `car-wheel-${k}`,
-            `Wheel ${k + 1}`,
-            { x, y: 0.72, size: 0.03, rotation: 0 },
-            { kind: 'shape', shape: 'circle' },
-          ),
-        ),
-      ]);
+      // Two hatchbacks 0.24 long in a row, the second drafting in the wake of the first: Re 400 on the length, as the
+      // old car. Corners are capsule ends because a sharp corner blows the grid up at the lattice speed this runs at.
+      const leader = hatchback('leader', 'Leader', 0.1, true),
+        follower = hatchback('follower', 'Follower', 0.48, false);
+      return lbmScene(id, seed, 0.3, carLatticeSpeed, 400, 0.24, [leader, follower], {
+        // The smoke starts on a line across the leader's nose, a little upstream of it.
+        smoke: [
+          [0.06, 0.62],
+          [0.06, 0.74],
+        ],
+        pressure: true,
+      });
     }
   }
 }
+
+/** The lattice speed of the car scene: 75% of 0.12, the first value at which it halted in Chromium and Firefox (fx-60sfj). */
+const carLatticeSpeed = 0.09;
+
+/**
+ * A hatchback `x0` from the tunnel's inflow edge, its nose first: a rounded body, a cabin, a steep rounded tail and two
+ * wheels sunk into the body on the floor at y 0.75, 0.24 long and 0.125 high. The leader also carries a spoiler on the
+ * tail: a capsule on a strut whose rotation is the tilt (a trailing edge up presses the tail down).
+ */
+function hatchback(id: string, name: string, x0: number, spoiler: boolean) {
+  const capsule = (
+    part: string,
+    label: string,
+    x: number,
+    y: number,
+    halfLength: number,
+    halfHeight: number,
+    rotation = 0,
+  ) =>
+    shape(
+      `${id}-${part}`,
+      label,
+      { x: x0 + x, y, size: halfHeight, rotation },
+      { kind: 'shape', shape: 'capsule', aspect: halfLength / halfHeight },
+    );
+  return mediumGroup(
+    `${id}-car`,
+    name,
+    [
+      capsule('body', 'Body', 0.12, 0.71, 0.12, 0.03),
+      capsule('cabin', 'Cabin', 0.125, 0.655, 0.085, 0.03),
+      capsule('tail', 'Tail', 0.215, 0.675, 0.025, 0.05),
+      ...[0.05, 0.19].map((x, k) =>
+        shape(
+          `${id}-wheel-${k}`,
+          `Wheel ${k + 1}`,
+          { x: x0 + x, y: 0.725, size: 0.025, rotation: 0 },
+          { kind: 'shape', shape: 'circle' },
+        ),
+      ),
+      ...(spoiler
+        ? [
+            capsule('strut', 'Spoiler strut', 0.205, 0.612, 0.01, 0.03),
+            capsule('spoiler', 'Spoiler', 0.215, 0.585, 0.05, 0.012, carSpoilerTilt),
+          ]
+        : []),
+    ],
+    carBlend,
+  );
+}
+
+/** The width and profile of the smooth union that rounds each car's joints. */
+const carBlend: Blend = { width: 0.01, profile: 'circular' };
+
+/** The spoiler's rotation in radians; negative lifts the trailing (right) end on the screen. */
+const carSpoilerTilt = -0.3;
 
 /**
  * Caustics scenes (fx-rh944). The pool is a wave grid whose steady drips at slightly different rates keep the

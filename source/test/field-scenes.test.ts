@@ -220,7 +220,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'grid-poisson-capacitor', name: 'Capacitor fringe field', group: 'Poisson grid' },
     { id: 'grid-lbm-wind-tunnel', name: 'Wind tunnel', group: 'Lattice Boltzmann grid' },
     { id: 'grid-lbm-karman', name: 'Kármán street', group: 'Lattice Boltzmann grid' },
-    { id: 'grid-lbm-car', name: 'Car silhouette', group: 'Lattice Boltzmann grid' },
+    { id: 'grid-lbm-car', name: 'Hatchbacks in a draft', group: 'Lattice Boltzmann grid' },
     { id: 'grid-elastic-earthquake', name: 'Earthquake in layered ground', group: 'Elastic grid' },
     { id: 'grid-elastic-earth', name: 'Earth cross-section', group: 'Elastic grid' },
     { id: 'grid-elastic-conversion', name: 'Mode conversion at a layer', group: 'Elastic grid' },
@@ -466,12 +466,41 @@ test('the Lattice Boltzmann scenes open with the velocity ribbons in view A and 
     const { document, workspace } = createFieldScene(id);
     validateMainWorkspaceBindings(document, workspace);
     const [a, b] = workspace.modes.living.views;
-    expect(workspace.modes.living.views).toHaveLength(2);
+    // The car scene opens a pressure view before the vorticity, so the vorticity is the last view.
+    const vorticity = workspace.modes.living.views.at(-1)!;
+    expect(workspace.modes.living.views).toHaveLength(id === 'grid-lbm-car' ? 3 : 2);
     expect(a.binding.output).toMatchObject({ kind: 'vector', output: 'velocity' });
     expect(a.look.particles).toBe(true);
-    expect(b.binding.output).toMatchObject({ object: `${id}-grid`, kind: 'scalar', output: 'value' });
+    expect(vorticity.binding.output).toMatchObject({ object: `${id}-grid`, kind: 'scalar', output: 'value' });
+    expect(vorticity.look.particles).toBe(false);
     expect(b.look.particles).toBe(false);
   }
+});
+
+test('the car scene is two hatchbacks, a draggable follower and a spoiler on the leader, with smoke from the nose and a pressure view', () => {
+  const { document, workspace } = createFieldScene('grid-lbm-car'),
+    index = validateMainWorkspaceBindings(document, workspace),
+    obstacles = index.get('obstacles');
+  if (obstacles?.kind !== 'group') {
+    throw Error('expected the obstacle group');
+  }
+  expect(obstacles.children.map((child) => [child.id, child.kind])).toEqual([
+    ['leader-car', 'group'],
+    ['follower-car', 'group'],
+  ]);
+  // The follower moves as one by its group frame and the spoiler tilts by its own rotation.
+  const follower = index.get('follower-car'),
+    spoiler = index.get('leader-spoiler');
+  expect(follower?.kind === 'group' && follower.children.length).toBeGreaterThan(3);
+  expect(follower?.kind === 'group' && follower.children.some((child) => child.id.includes('spoiler'))).toBe(
+    false,
+  );
+  expect(spoiler?.kind).toBe('field');
+  expect(spoiler?.frame.rotation).not.toBe(0);
+  const [smoke, pressure] = workspace.modes.living.views;
+  expect(smoke.look).toMatchObject({ particles: true, ribbonStart: 'line' });
+  expect(smoke.look.ribbonLine![0][0]).toBeLessThan(0.1);
+  expect(pressure.binding.output).toMatchObject({ kind: 'scalar', output: 'named', name: 'pressure' });
 });
 
 test('the Talbot carpet scene is a six-slit grating wall on a 320 grid, viewed as mean-square strength', () => {

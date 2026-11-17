@@ -6,6 +6,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { descendants, outputChoices } from '../../app/output-choices';
+import { shapeDistance, smoothMax, type ShapeKind } from '../../fields/shape-field';
 import type { FieldGroupDefinition, GridFieldObject } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
@@ -13,7 +14,13 @@ import { activeViews, withAddedView, withSelectedOutput } from '../../model/fiel
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
-import { lbmCoefficients, lbmMinStepsPerSecond, lbmReynolds, lbmSlice } from '../../runtime/grid-solvers/lbm';
+import {
+  lbmCoefficients,
+  lbmMinStepsPerSecond,
+  lbmReynolds,
+  lbmSlice,
+  lbmStepsPerSecond,
+} from '../../runtime/grid-solvers/lbm';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createPlaneSum } from '../../runtime/plane-sum';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
@@ -314,7 +321,7 @@ test('the wind tunnel and Kármán scenes carry the inflow upstream of their obs
 });
 
 test('the car scene runs in the app for its scene seconds without the grid blowing up', async () => {
-  // Re 400 at a lattice speed of 0.08 halted at 0.6-1.0 s: the lattice speed, not the viscosity, keeps it stable.
+  // Both hatchbacks at Re 400 halt within 1.5 s at lattice speed 0.12 in Chromium; the scene runs at 75% of that.
   const host = window.document.createElement('div');
   window.document.body.append(host);
   const mounted = mountMainExplorer(host, initialMainRecipe('grid-lbm-car'));
@@ -533,6 +540,155 @@ test('one Re 100 cylinder at two lattice speeds has the same Reynolds number and
   expect(Math.abs(slow.drag - fast.drag) / fast.drag, reading).toBeLessThan(0.03);
 }, 600_000);
 
+/**
+ * The car scene's cars in a grid of its own definition: the obstacle plane solid where a car (moved and its spoiler
+ * tilted) covers a node; a car is its pieces' smooth union by the scene's blend, the cars a hard union.
+ */
+function carObstacles(follower: number, tilt: number) {
+  const { document } = createFieldScene('grid-lbm-car'),
+    tunnel = descendants(document.root),
+    grid = (tunnel.find((node) => node.id === 'grid-lbm-car-grid') as GridFieldObject).grid,
+    cars = tunnel.filter(
+      (node): node is FieldGroupDefinition => node.id.endsWith('-car') && node.kind === 'group',
+    ),
+    placed = cars.map((car) => ({
+      blend:
+        car.aggregate && 'blend' in car.aggregate
+          ? car.aggregate.blend!
+          : { width: 0, profile: 'circular' as const },
+      pieces: car.children.map((piece) => ({
+        // A group's frame shifts its pieces by how far it is from the middle.
+        dx: car.frame.x - 0.5 + (car.id === 'follower-car' ? follower : 0),
+        frame: piece.id === 'leader-spoiler' ? { ...piece.frame, rotation: tilt } : piece.frame,
+        producer: (piece as { producer: { shape: ShapeKind; aspect?: number } }).producer,
+      })),
+    })),
+    solid = (x: number, y: number) =>
+      placed.some(({ blend, pieces }) => {
+        // Node centres: columns at (i + ½)/size, rows from the grid's top edge at y = 0.25.
+        const depths = pieces.map(({ dx, frame, producer }) => {
+          const wx = (x + 0.5) / grid.size - frame.x - dx,
+            wy = 0.25 + (y + 0.5) / grid.size - frame.y,
+            c = Math.cos(-frame.rotation),
+            s = Math.sin(-frame.rotation);
+          return (
+            frame.size *
+            shapeDistance(
+              producer.shape,
+              producer.aspect ?? 1,
+              (c * wx - s * wy) / frame.size,
+              (s * wx + c * wy) / frame.size,
+            )
+          );
+        });
+        return depths.reduce((a, b) => smoothMax(a, b, blend)) > 0;
+      });
+  return { grid, solid };
+}
+
+/** Mean drag and lift coefficients of the leader and the follower of the car scene after 5 s, over the next 5 s. */
+async function carForces(follower: number, tilt: number) {
+  const { grid, solid } = carObstacles(follower, tilt),
+    plate = await adapter(grid),
+    sum = createPlaneSum(context!.device.gpu);
+  owned.push({ destroy: () => sum.dispose() });
+  obstacles(plate, solid);
+  const perSecond = lbmStepsPerSecond(grid);
+  plate.advance(5, output(plate), 0);
+  const read = async (from: number, to: number) => {
+      const [x, y] = await sum.read(plate.inspect().meanSquare, plate.nodes, 2, {
+        x0: Math.floor(from * grid.size),
+        y0: 0,
+        x1: Math.ceil(to * grid.size),
+        y1: plate.nodes[1],
+      });
+      return lbmCoefficients(grid, 0.24, [x, y]);
+    },
+    leader: { drag: number; lift: number }[] = [],
+    behind: { drag: number; lift: number }[] = [];
+  for (let k = 0; k < 100; k++) {
+    plate.advance(0.05, output(plate), 0);
+    leader.push(await read(0.09, 0.35));
+    behind.push(await read(0.47 + follower, 0.73 + follower));
+  }
+  return {
+    halted: plate.halted,
+    perSecond,
+    leader: { drag: mean(leader.map((f) => f.drag)), lift: mean(leader.map((f) => f.lift)) },
+    follower: { drag: mean(behind.map((f) => f.drag)), lift: mean(behind.map((f) => f.lift)) },
+  };
+}
+
+test('the follower drafts in the leader’s wake: its mean drag differs from the leader’s, rises as it drops back to clear air, and the spoiler’s tilt moves the lift', async () => {
+  // Cd and Cl on the car length, means over 5 s after 5 s. Measured at the scene's tilt -0.3 (trailing end up): leader 2.74 against follower
+  // -0.25 (the wake pushes it); follower 0.2 further back, its tail at the outflow sponge, 1.83; spoiler lift 1.79 against
+  // 2.22 untilted. The tolerances are half those differences or less.
+  const tilt = -0.3,
+    base = await carForces(0, tilt),
+    back = await carForces(0.2, tilt),
+    flat = await carForces(0, 0),
+    reading = JSON.stringify({ base, back, flat });
+  expect(base.halted || back.halted || flat.halted).toBe(false);
+  expect(base.leader.drag, reading).toBeGreaterThan(1.5);
+  expect(base.leader.drag - base.follower.drag, reading).toBeGreaterThan(1);
+  expect(back.follower.drag - base.follower.drag, reading).toBeGreaterThan(1);
+  expect(flat.leader.lift - base.leader.lift, reading).toBeGreaterThan(0.2);
+}, 900_000);
+
+test('moving the follower and tilting the spoiler as edits move the solid the grid feels', async () => {
+  const { document, workspace } = createFieldScene('grid-lbm-car'),
+    canvas = window.document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  window.document.body.append(canvas);
+  const session = new FieldSession(canvas, {});
+  sessions.push(session);
+  await session.ready;
+  let commit = await session.replace(document, workspace, false);
+  const descriptor = commit.outputs.find(
+      (item) => item.descriptor.ref.object === 'grid-lbm-car-grid',
+    )!.descriptor,
+    // Behind the follower (0.48-0.72), and under the spoiler's trailing end at its tilt -0.3, where a tilt of 0.3 puts it in.
+    points = [
+      [0.85, 0.7],
+      [0.355, 0.5975],
+    ] as const,
+    speeds = async () => {
+      commit = await session.advance(0.5);
+      const observed = await session.observe(
+        {
+          view: 0,
+          kind: 'samples',
+          output: descriptor.ref,
+          latticeId: descriptor.lattice.id,
+          policyRevision: 0,
+          geometryRevision: 0,
+          points: [...points],
+        },
+        commit.generation.document,
+      );
+      return observed.kind === 'samples'
+        ? observed.samples.map((sample) => Math.hypot(...sample.components))
+        : [];
+    };
+  await speeds();
+  const [wake, above] = await speeds();
+  expect(wake).toBeGreaterThan(0.005);
+  expect(above).toBeGreaterThan(0.01);
+  const follower = descendants(document.root).find((node) => node.id === 'follower-car')!.frame,
+    spoiler = descendants(document.root).find((node) => node.id === 'leader-spoiler')!.frame;
+  await session.edit([
+    { kind: 'patch-spatial-transform', target: 'follower-car', patch: { frame: { x: follower.x + 0.2 } } },
+    {
+      kind: 'patch-spatial-transform',
+      target: 'leader-spoiler',
+      patch: { frame: { rotation: -spoiler.rotation } },
+    },
+  ]);
+  const [inside, under] = await speeds();
+  expect(inside).toBeLessThan(0.002);
+  expect(under).toBeLessThan(0.002);
+}, 300_000);
+
 test('raising the inflow live from 0.2 to 1 on a developed car flow does not halt the grid', async () => {
   // The lattice speed is held, so the faster inflow runs 5 times the steps a second instead of a 5 times faster lattice flow.
   const { document, workspace } = createFieldScene('grid-lbm-car'),
@@ -542,7 +698,8 @@ test('raising the inflow live from 0.2 to 1 on a developed car flow does not hal
     withInflow = (inflow: number): GridDefinition => ({
       ...grid,
       size: 1024,
-      params: { ...grid.params, inflow },
+      // The lattice speed the old car ran at: at the scene's own 0.09, 5 times the inflow on 1024 nodes halts.
+      params: { ...grid.params, inflow, latticeSpeed: 0.04 },
     }),
     canvas = window.document.createElement('canvas');
   canvas.width = canvas.height = 64;

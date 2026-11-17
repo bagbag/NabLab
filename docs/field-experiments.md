@@ -734,11 +734,22 @@ value. There is no registry, plugin or general framework.
     layered view and fx-k83ul's loop probe, which can pass a polygon to the same sum). The region is the
     caller's: obstacles share one medium plane, so touching parts (the car) sum together.
   - Scenes `grid-lbm-wind-tunnel` (a capsule wing tilted 10 degrees at Re 1000 on its chord),
-    `grid-lbm-karman` (a cylinder at Re 100) and `grid-lbm-car` (Re 400 at inflow 0.3, lattice speed 0.04: its
-    sharp corners blow up within a second at lattice speed 0.08, even with Smagorinsky 0.3, though the wing
-    (0.08) and the cylinder (0.06) run clean at that speed; the browser test runs it 10 s in the app), 1 by
-    0.5 on 384 nodes per unit, 3000 steps a second (`createLbmScene`). Each opens with two views (the carried
-    views of fx-4udlg): A the velocity with ribbons, B the vorticity as a heatmap without ribbons.
+    `grid-lbm-karman` (a cylinder at Re 100) and `grid-lbm-car` (fx-60sfj: two hatchbacks 0.24 long at Re 400,
+    a leader at x 0.1 and a follower drafting at 0.48), 1 by 0.5 on 384 nodes per unit (`createLbmScene`).
+    Wing and cylinder run 3000 steps a second at lattice speed 0.08 and 0.06; the cars at lattice speed 0.09
+    (inflow 0.3), 1280 steps a second, 0.4 ms of GPU a frame at most. 0.09 is 75% of 0.12, the first lattice
+    speed at which the cars halted within 10 s in Chromium and Firefox (probed 0.07-0.12 in steps of 0.01; the
+    old sharp-cornered car halted at 0.082). Each car is a group (`leader-car`, `follower-car`) of rounded
+    capsule pieces (body, cabin, steep tail, two wheels sunk in the body) joined by a circular smooth union of
+    width 0.01 (`carBlend`; the group's blend, 0 in the other scenes' `mediumGroup`), which raised the first
+    halt from 0.11 to 0.12 and cubic or 0.02 did no better. Dragging the follower group moves the whole car
+    (its tail meets the outflow sponge past +0.2); the leader's `leader-spoiler` capsule on its strut tilts by
+    its rotation (-0.3 opens, trailing end up; ±0.6 and +0.7 ran clean at 0.09). Mean Cd and Cl on the car
+    length over 5 s after 5 s: leader 2.74, follower -0.25 (the wake pushes it), 1.83 with the follower 0.2
+    further back; leader lift 1.79 against 2.22 untilted. Each opens with three views (the carried views of
+    fx-4udlg): A the velocity with ribbons (the car scene's ribbons are smoke born on a line just upstream of
+    the nose), B the pressure (the nose's stagnation) in the car scene, and the vorticity as a heatmap without
+    ribbons last.
   - Tests: `source/test/browser/grid-lbm.test.ts`: a channel profile within 1% of the parabola (the relaxation
     time at which bounce-back puts the wall exactly halfway), the Strouhal number of a cylinder at Re 100, a
     cylinder at Re 1000 that stays bounded, a population returning from a wall node and from the slip edge
