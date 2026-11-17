@@ -434,7 +434,7 @@ display reports them. In HDR, bloom and brightness may pass white, up to the HDR
 white, in powers of two on the slider, default 2). The setting is kept in this browser, and Looks, scenes and
 recipes do not hold it. Firefox rejects a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics
 line says HDR is unavailable. That line shows how the canvas is configured; it does not show that the display
-is HDR. Morph time (seconds, 0 to 10, default 1.6, 0 = off) is kept in this browser too: every scene change
+is HDR. Morph time (seconds, 0 to 10, default 0.75, 0 = off) is kept in this browser too: every scene change
 (scene pick, dice, Reset, opening a recipe or link, slot recall) copies the picture showing into an overlay,
 holds it while the new scene compiles, then eases it out from the new scene's first frame (ease-in-out
 quadratic) with the new scene live under it. Under the dissolve, sources and other objects of the same kind

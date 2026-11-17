@@ -20,7 +20,7 @@ export const displayDefaults: DisplaySettings = {
   headroom: 2,
   analysisCells: DEFAULT_ANALYSIS_CELL_BUDGET,
   supersampling: 1,
-  morphSeconds: 1.6,
+  morphSeconds: 0.75,
 };
 export const morphRange = { min: 0, max: 10 } as const;
 /** Powers of two: the control steps through 1, 2, 4, 8, 16. */

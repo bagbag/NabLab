@@ -20,7 +20,7 @@ test('display settings default to SDR with 2x headroom, and survive a save and l
     headroom: 2,
     analysisCells: 2_000_000,
     supersampling: 1,
-    morphSeconds: 1.6,
+    morphSeconds: 0.75,
   });
   expect(loadDisplay(undefined)).toEqual(displayDefaults);
   const storage = memory();
@@ -41,7 +41,7 @@ test('unusable saved settings fall back to the defaults, and out-of-range headro
   expect(clampDisplay({ ...displayDefaults, hdr: true, headroom: 99 }).headroom).toBe(16);
   expect(clampDisplay({ ...displayDefaults, hdr: true, headroom: 0.2 }).headroom).toBe(1);
   expect(clampDisplay({ ...displayDefaults, morphSeconds: -1 }).morphSeconds).toBe(0);
-  expect(clampDisplay({ ...displayDefaults, morphSeconds: NaN }).morphSeconds).toBe(1.6);
+  expect(clampDisplay({ ...displayDefaults, morphSeconds: NaN }).morphSeconds).toBe(0.75);
 });
 
 test('the analysis cell budget clamps to the device cap and a floor, and a bad value falls back', () => {
