@@ -8,7 +8,7 @@ import {
 } from '../model/scalar-document';
 import { validateSpatialObjectBase } from '../model/spatial-document';
 import { advanceSpatialState, createSpatialState } from '../runtime/spatial-state';
-import { createGaussianDocument, encodeScalarRecipe } from './fixtures/scalar-recipe';
+import { createGaussianDocument } from './fixtures/scalar-recipe';
 
 test('shared metadata validates motion identity without coercing or rounding authored values', () => {
   const base = {
@@ -74,10 +74,4 @@ test('legacy group actor preserves topology identity and carries the separate mo
   expect(actor.id).toBe('renamed');
   expect(actor.motionKey).toBe('original');
   expect(compositionActor(groupNode('normal'), identityCompositionFrame).motionKey).toBeUndefined();
-});
-
-test('the v1 writer cannot silently downcast a motion identity override', () => {
-  expect(() => encodeScalarRecipe(wanderDocument('renamed', 'original'))).toThrow(/version 2/);
-  expect(() => encodeScalarRecipe(wanderDocument('same', 'same'))).not.toThrow();
-  expect(() => encodeScalarRecipe(wanderDocument('normal'))).not.toThrow();
 });

@@ -85,9 +85,8 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     needs. Merges live in the running poses (absorbed strength, removed); the program builder drops a removed
     object out like a disabled one (so product, min, mean, max and shape groups stay right, at one recompile
     per merge), and markers and ribbon seeds skip it with its subtree; editing Strength mid-run still adds on
-    top. Saved Collapse opens as Gravity with clump damping (`clumpDamping`, 0.15) and collision off, settings
-    saved before take the new defaults, and Holes' cutouts use the same (lead's choice, fx-r9c). Both also
-    take the clump softness (`clumpSoftness`) for blob members (the migrated object, or a migrated group's
+    top. Holes' cutouts use Gravity with clump damping (`clumpDamping`, 0.15) and collision off (lead's
+    choice, fx-r9c) and take the clump softness (`clumpSoftness`) for blob members (the object, or a group's
     children): softness 1, so the core is the blob's size. A blob draws without softness, so the picture is
     unchanged; at the default 0.12 the pinpoint cores slingshot the symmetric infall apart (spread 0.4-0.7
     world for 30 s) instead of clumping. That fling is the coarse slices' energy gain on close passes, which
@@ -482,7 +481,7 @@ value. There is no registry, plugin or general framework.
     for a mode at θ = dt·E (1.08 at 0.9, 1.008 at 0.5). Now a poke batch adds the Taylor step of its own
     packets to the previous level the leapfrog made (see the Quantum solver row above); the test holds the
     norm after 75 launches at 0.9 within 10% of 0.5's. Saved grid definitions from before the two params fail
-    the exact-key check; the repo has no grid migration path.
+    the exact-key check.
   - <a id="quantum-flux"></a>**Aharonov-Bohm flux (design fx-4vglz, ruling fx-01p4k; built fx-sdgox; scheme
     ruled by fx-6q21a: B, the complex leapfrog, for every quantum grid, flux or not; the step itself
     fx-mtg5x).** Params `flux` (flux quanta, -3 to 3, default 0, the shipped step) and `solenoidX`,
@@ -529,8 +528,7 @@ value. There is no registry, plugin or general framework.
       jump across it, the physical gauge image of the field, which is high-energy content: its odd-even ripple
       at the start is 2.5e-2 against 2e-4 without flux (not a start-pass defect: the previous level matches
       the CPU H).
-    - Saved quantum grids from before the three params fail the exact-key check; fx-qvlq2 plans one migration
-      after this item.
+    - Saved quantum grids from before the three params fail the exact-key check.
     - The design record and the twin it was ruled on:
       - A, Visscher with cut-scaled taps plus an exact per-column rotation: reproduces the Aharonov-Bohm phase
         (fringe shift error ≤ 0.001 at fluxes 0.1 to 0.9), but its norm grows without bound except at

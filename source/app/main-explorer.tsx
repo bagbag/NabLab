@@ -487,7 +487,6 @@ function MainExplorer({
           <section class='main-controls mc-group' aria-label='Recipes'>
             <h3>Recipes</h3>
             <RecipeOpen
-              getSnapshot={() => controller.snapshotForRecipe()}
               onReplace={(document, nextWorkspace, activateCustomCode) =>
                 replaceSetup(document, nextWorkspace, activateCustomCode)
               }

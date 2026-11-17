@@ -8,29 +8,9 @@ export const defaultProbeLine: readonly [ProbePoint, ProbePoint] = [
   [1, 0.5],
 ];
 export type ScalarObservation = Readonly<{ time: number; value: number | null; generation: FieldGeneration }>;
-export type ScalarProbeWorkspace = Readonly<{
-  point: ProbePoint | null;
-  line: readonly [ProbePoint, ProbePoint] | null;
-  recording: boolean;
-}>;
-
 export function validateProbePoint(point: ProbePoint): void {
   if (!Array.isArray(point) || point.length !== 2 || !Array.from(point).every(Number.isFinite)) {
     throw Error('Probe coordinates must be finite');
-  }
-}
-export function validateScalarProbeWorkspace(probes: ScalarProbeWorkspace): void {
-  if (!probes || typeof probes.recording !== 'boolean') {
-    throw Error('Invalid probe workspace');
-  }
-  if (probes.point !== null) {
-    validateProbePoint(probes.point);
-  }
-  if (probes.line !== null) {
-    if (!Array.isArray(probes.line) || probes.line.length !== 2) {
-      throw Error('Probe line requires two endpoints');
-    }
-    Array.from(probes.line).forEach(validateProbePoint);
   }
 }
 

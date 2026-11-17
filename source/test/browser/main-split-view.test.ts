@@ -5,7 +5,7 @@ import { initialMainRecipe, type MainController } from '../../app/main-controlle
 import { mountMainExplorer } from '../../app/main-explorer';
 import { planOrbitPaths } from '../../app/orbit-path-plan';
 import type { FieldGroupDefinition } from '../../model/field-document';
-import { decodeExplorerRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import type { ArtContourMode, WorkspaceView } from '../../model/field-workspace';
 import { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
@@ -435,8 +435,7 @@ test('each view draws its own contour mode and keeps it through a recipe save an
   expect(contourMode(views(controller)[1])).toBe('field');
 
   const snapshot = controller.snapshotForRecipe();
-  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  expect(decoded.kind).toBe('field-v2');
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   closeMount();
   const reopened = await mount(1600, {
     document: decoded.document,
@@ -813,7 +812,7 @@ test('Fade unresolved belongs to the selected view, saved with its Look through 
   expect(controller.error.value).toBe('');
 
   const snapshot = controller.snapshotForRecipe();
-  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   closeMount();
   const reopened = await mount(1600, {
     document: decoded.document,

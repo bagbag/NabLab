@@ -124,7 +124,7 @@ test('Copy link uses the canonical field recipe link and confirms clipboard succ
   const expected = createFieldRecipeLink(window.location.href, snapshot.document, snapshot.workspace);
   const link = writeText.mock.calls[0][0];
   expect(link).toBe(expected);
-  expect(decodeExplorerRecipeFragment(new URL(link).hash)?.kind).toBe('field-v2');
+  expect(decodeExplorerRecipeFragment(new URL(link).hash)?.document.version).toBe(2);
   expect(host!.querySelector('[role="status"]')?.textContent).toBe('Link copied.');
   expect(getSnapshot).toHaveBeenCalledTimes(1);
   expect(onError).toHaveBeenCalledWith(null);

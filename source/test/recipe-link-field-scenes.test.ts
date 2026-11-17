@@ -20,8 +20,8 @@ for (const [name, create] of scenes) {
     const link = new URL(createFieldRecipeLink('https://example.test/app/', scene.document, scene.workspace));
     expect(link.hash.length).toBeLessThanOrEqual(maxRecipeFragmentLength);
     const fromLink = decodeExplorerRecipeFragment(link.hash);
-    if (fromLink?.kind !== 'field-v2') {
-      throw Error('Link did not decode as a V2 recipe');
+    if (!fromLink) {
+      throw Error('Link did not decode');
     }
     const fromFile = decodeFieldRecipe(encodeFieldRecipe(scene.document, scene.workspace));
     for (const decoded of [fromLink, fromFile]) {

@@ -1,12 +1,8 @@
 import type { CompositionMotion } from '../composition';
 import { shapeCombineMethods, sourceFormulas, type CombineMethod } from '../field';
 import { shapeKinds } from '../fields/shape-field';
-import { paletteDefaultBounds } from '../looks';
-import { fieldPalettes, paletteValidateRange } from '../palettes';
-import { ambiguityRules, type AmbiguityRule, type FieldRef, type ScalarSelection } from './field-output';
-import { validateScalarProbeWorkspace, type ScalarProbeWorkspace } from './scalar-probes';
+import type { FieldRef, ScalarSelection } from './field-output';
 import {
-  migrateSavedMotion,
   validateSpatialObjectBase,
   validateCompositionMotion,
   type SpatialObjectBase,
@@ -44,76 +40,6 @@ export type ScalarDocument = Readonly<{
   selectedField: ScalarFieldRef;
   samples: number;
 }>;
-export type ScalarWorkspace = Readonly<{
-  palette: string;
-  shading: 'heatmap' | 'fill' | 'none';
-  threshold: Readonly<{
-    level: number;
-    min: number;
-    max: number;
-    automatic: boolean;
-    averagingSeconds: number;
-  }>;
-  contour: boolean;
-  ambiguity: AmbiguityRule;
-  speed: number;
-  playing: boolean;
-  grid?: boolean;
-  values?: boolean;
-  fixedColorBounds?: Readonly<{ min: number; max: number }>;
-  probes?: ScalarProbeWorkspace;
-}>;
-export type ScalarRecipe = Readonly<{
-  format: 'nablab';
-  version: 1;
-  scene: Omit<ScalarDocument, 'format' | 'version'>;
-  workspace: ScalarWorkspace;
-}>;
-
-export function validateScalarWorkspace(workspace: ScalarWorkspace): void {
-  if (
-    !workspace ||
-    !fieldPalettes.some((palette) => palette.kind === 'sequential' && palette.id === workspace.palette) ||
-    !['heatmap', 'fill', 'none'].includes(workspace.shading) ||
-    !ambiguityRules.includes(workspace.ambiguity) ||
-    typeof workspace.contour !== 'boolean' ||
-    typeof workspace.playing !== 'boolean'
-  ) {
-    throw new Error('Unsupported scalar workspace settings');
-  }
-  const threshold = workspace.threshold;
-  if (
-    !threshold ||
-    ![threshold.level, threshold.min, threshold.max, threshold.averagingSeconds].every(Number.isFinite) ||
-    threshold.min >= threshold.max ||
-    threshold.level < threshold.min ||
-    threshold.level > threshold.max ||
-    typeof threshold.automatic !== 'boolean' ||
-    threshold.averagingSeconds < 0 ||
-    threshold.averagingSeconds > 3
-  ) {
-    throw new Error('Invalid saved threshold settings');
-  }
-  if (!Number.isFinite(workspace.speed) || workspace.speed < 0.1 || workspace.speed > 3) {
-    throw new Error('Saved speed must be in [0.1, 3]');
-  }
-  if (workspace.grid !== undefined && typeof workspace.grid !== 'boolean') {
-    throw new Error('Saved grid visibility must be boolean');
-  }
-  if (workspace.values !== undefined && typeof workspace.values !== 'boolean') {
-    throw new Error('Saved sample-value visibility must be boolean');
-  }
-  if (workspace.fixedColorBounds !== undefined) {
-    if (!workspace.fixedColorBounds) {
-      throw new Error('Invalid fixed color bounds');
-    }
-    paletteValidateRange(workspace.fixedColorBounds.min, workspace.fixedColorBounds.max);
-  }
-  if (workspace.probes !== undefined) {
-    validateScalarProbeWorkspace(workspace.probes);
-  }
-}
-
 const methods = new Set<CombineMethod>([
   'sum',
   'mean',
@@ -275,52 +201,6 @@ export function validateScalarDocument(document: ScalarDocument): void {
   if (!selected || (selected.kind === 'group' && !selected.aggregate)) {
     throw new Error('Selected object has no scalar output');
   }
-}
-
-export function decodeScalarRecipe(text: string): Readonly<{
-  document: ScalarDocument;
-  workspace: ScalarWorkspace;
-  customCode: readonly { id: string; code: string }[];
-}> {
-  if (new TextEncoder().encode(text).byteLength > maxRecipeBytes) {
-    throw new Error('Recipe exceeds 64 MiB');
-  }
-  return decodeScalarRecipeValue(JSON.parse(text));
-}
-
-/** Shared version dispatch parses once; structural validation never evaluates custom code. */
-export function decodeScalarRecipeValue(value: unknown): Readonly<{
-  document: ScalarDocument;
-  workspace: ScalarWorkspace;
-  customCode: readonly { id: string; code: string }[];
-}> {
-  const recipe = value as ScalarRecipe;
-  if (!recipe || recipe.format !== 'nablab' || recipe.version !== 1) {
-    throw new Error('Unsupported nablab recipe format/version');
-  }
-  if (!recipe.scene) {
-    throw new Error('Recipe requires a scene definition');
-  }
-  migrateSavedMotion(recipe.scene.root);
-  const document: ScalarDocument = { ...recipe.scene, format: recipe.format, version: recipe.version };
-  validateScalarDocument(document);
-  validateScalarWorkspace(recipe.workspace);
-  const workspace: ScalarWorkspace = {
-    ...recipe.workspace,
-    grid: recipe.workspace.grid ?? false,
-    values: recipe.workspace.values ?? false,
-    fixedColorBounds: recipe.workspace.fixedColorBounds ?? paletteDefaultBounds(recipe.workspace.palette),
-  };
-  const customCode: { id: string; code: string }[] = [];
-  const visit = (node: ScalarObjectDefinition): void => {
-    if (node.kind === 'group') {
-      node.children.forEach(visit);
-    } else if (node.producer.kind === 'influence' && node.producer.formula === 'custom') {
-      customCode.push({ id: node.id, code: node.producer.code });
-    }
-  };
-  visit(document.root);
-  return { document, workspace, customCode };
 }
 
 export function scalarObjectDefaults(id: string): ScalarObjectBase {

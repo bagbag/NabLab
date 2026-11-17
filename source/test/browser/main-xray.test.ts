@@ -3,7 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { decodeExplorerRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -151,8 +151,8 @@ for (const width of [1600, 800]) {
 
     // It saves with the recipe, like the other view toggles.
     const snapshot = controller.snapshotForRecipe();
-    const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-    expect(decoded.kind === 'field-v2' && decoded.workspace.modes.living.views[0].xray).toBe(true);
+    const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+    expect(decoded.workspace.modes.living.views[0].xray).toBe(true);
 
     xrayCheckbox().click();
     await expect.poll(() => xrayOf(controller)).toBeUndefined();
@@ -224,10 +224,8 @@ for (const width of [1600, 800]) {
     expect(found.solid).toBeGreaterThan(0);
     expect(controller.workspace.value.modes.living.views[0].look.overlays.points).toBe(false);
     const snapshot = controller.snapshotForRecipe();
-    const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-    expect(
-      decoded.kind === 'field-v2' && decoded.workspace.modes.living.views[0].look.overlays.criticalPoints,
-    ).toBe(true);
+    const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
+    expect(decoded.workspace.modes.living.views[0].look.overlays.criticalPoints).toBe(true);
 
     // A new lattice reclassifies the nodes: the peak and the bound hold at another density, then at the first.
     for (const samples of [128, 64]) {

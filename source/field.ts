@@ -134,7 +134,7 @@ export const defaultMotionSettings: MotionSettings = {
   release: 'throw',
 };
 /** Damping that draws a Gravity swarm into a clump within a few seconds that keeps jostling, as Collapse did,
- * rather than settling into a stack: Holes and migrated Collapse groups use it. */
+ * rather than settling into a stack: Holes use it. */
 export const clumpDamping = 0.15;
 /** A clumping Gravity member's softness: a blob draws without softness, so there it only sets the core, and 1 makes
  * the core the blob's size; pinpoint cores would slingshot the infall apart instead of clumping. Other kinds keep

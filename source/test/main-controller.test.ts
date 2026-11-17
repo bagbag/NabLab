@@ -5,7 +5,7 @@ import { createLook } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
-import { decodeExplorerRecipe, encodeFieldRecipe } from '../model/field-recipe';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { remixFieldDocument } from '../model/field-remix';
 import { sceneLookReference } from '../model/field-scenes';
 import {
@@ -999,10 +999,7 @@ test('a recipe saved after unticking at a read holds the shown level and range',
     changes: { autoThreshold: false, rangeMode: 'manual' },
   });
   const snapshot = controller.snapshotForRecipe();
-  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  if (decoded.kind !== 'field-v2') {
-    throw Error('Expected a field-v2 recipe');
-  }
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   expect(policyOf(controller, 0, decoded.workspace)).toMatchObject({
     threshold: 0.73,
     bounds: { min: -2, max: 2 },
@@ -1065,8 +1062,7 @@ test('saving during a scene load writes the scene being loaded, whole', async ()
   const snapshot = controller.snapshotForRecipe();
   expect(snapshot.workspace.modes.living.provenance).toMatchObject({ id: 'contour-lab' });
   expect(snapshot.document).not.toBe(controller.document.value);
-  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  expect(decoded.kind).toBe('field-v2');
+  decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   release();
   await idle();
   expect(controller.document.value).toBe(snapshot.document);
@@ -1486,10 +1482,7 @@ test('Reset of a scene carrying views restores them, and a save reopens with bot
   expectCarriedRouterViews(livingViews());
 
   const snapshot = controller.snapshotForRecipe();
-  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  if (decoded.kind !== 'field-v2') {
-    throw Error('Expected a field-v2 recipe');
-  }
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   controller.replace(decoded.document, decoded.workspace, true);
   await idle();
   expectCarriedRouterViews(livingViews());
@@ -2663,10 +2656,7 @@ test('Reset of an edited preset scene returns the preset in the same session, an
     true,
   );
   const snapshot = controller.snapshotForRecipe();
-  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  if (decoded.kind !== 'field-v2') {
-    throw Error('Expected a field-v2 recipe');
-  }
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   controller.replace(decoded.document, decoded.workspace, true);
   await idle();
   const reopened = controller.document.value;
@@ -2763,10 +2753,7 @@ async function reopenEditedPreset(controller: MainController, speed = 2) {
   controller.handle({ kind: 'playing', value: true });
   await idle();
   const snapshot = controller.snapshotForRecipe();
-  const decoded = decodeExplorerRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  if (decoded.kind !== 'field-v2') {
-    throw Error('Expected a field-v2 recipe');
-  }
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   controller.replace(decoded.document, decoded.workspace, true);
   await idle();
   return { document: controller.document.value, playback: controller.workspace.value.playback };

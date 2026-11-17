@@ -6,11 +6,6 @@ import { RecipeOpen } from '../../app/recipe-open';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import { encodeFieldRecipe } from '../../model/field-recipe';
 import { createFieldRecipeLink } from '../../model/recipe-link';
-import {
-  createGaussianDocument,
-  defaultScalarWorkspace,
-  encodeScalarRecipe,
-} from '../fixtures/scalar-recipe';
 
 let host: HTMLDivElement | undefined;
 afterEach(() => {
@@ -44,7 +39,6 @@ test('V2 custom recipe stays inert until explicit review and activation', async 
   host = documentHost();
   render(
     h(RecipeOpen, {
-      getSnapshot: () => initial,
       onReplace: (...args) => replacements.push(args),
       onError: () => {},
     }),
@@ -62,41 +56,29 @@ test('V2 custom recipe stays inert until explicit review and activation', async 
   expect(replacements[0][2]).toBe(true);
 });
 
-test('V1 recipes are decoded and migrated as an inert staged document', async () => {
-  const initial = initialMainRecipe();
-  const json = encodeScalarRecipe(createGaussianDocument(), defaultScalarWorkspace());
-  const replacements: unknown[][] = [];
+test('a recipe in a retired format is refused with an error and stages nothing', async () => {
+  const errors: (string | null)[] = [];
   host = documentHost();
-  render(
-    h(RecipeOpen, {
-      getSnapshot: () => initial,
-      onReplace: (...args) => replacements.push(args),
-      onError: () => {},
-    }),
-    host,
-  );
-  await chooseFile(new File([json], 'legacy.json', { type: 'application/json' }));
-  expect(button('Open recipe').disabled).toBe(false);
-  expect(replacements).toHaveLength(0);
-  button('Open recipe').click();
-  await expect.poll(() => replacements).toHaveLength(1);
-  expect(replacements[0][2]).toBe(false);
-  expect((replacements[0][0] as { version: number }).version).toBe(2);
+  render(h(RecipeOpen, { onReplace: () => {}, onError: (message) => errors.push(message) }), host);
+  const json = JSON.stringify({ format: 'nablab', version: 1, scene: {}, workspace: {} });
+  dispatchFile(new File([json], 'old.json', { type: 'application/json' }));
+  await expect.poll(() => errors.at(-1)).toMatch(/Unsupported field recipe format\/version/);
+  expect(host.textContent).not.toContain('ready to open');
 });
 
 test('Cancel drops a staged recipe without opening it', async () => {
+  const initial = initialMainRecipe();
   const replacements: unknown[][] = [];
   host = documentHost();
   render(
     h(RecipeOpen, {
-      getSnapshot: () => initialMainRecipe(),
       onReplace: (...args) => replacements.push(args),
       onError: () => {},
     }),
     host,
   );
-  const json = encodeScalarRecipe(createGaussianDocument(), defaultScalarWorkspace());
-  await chooseFile(new File([json], 'legacy.json', { type: 'application/json' }));
+  const json = encodeFieldRecipe(initial.document, initial.workspace);
+  await chooseFile(new File([json], 'recipe.json', { type: 'application/json' }));
   expect(button('Open recipe').disabled).toBe(false);
   button('Cancel').click();
   await expect
@@ -114,7 +96,6 @@ test('the latest file read wins when earlier recipe reads finish out of order', 
   host = documentHost();
   render(
     h(RecipeOpen, {
-      getSnapshot: () => initial,
       onReplace: (...args) => replacements.push(args),
       onError: (message) => errors.push(message),
     }),
@@ -143,7 +124,6 @@ test('a stale read error leaves the newer staged recipe intact', async () => {
   host = documentHost();
   render(
     h(RecipeOpen, {
-      getSnapshot: () => initial,
       onReplace: () => {},
       onError: (message) => errors.push(message),
     }),
@@ -178,7 +158,6 @@ test('a shared V2 fragment is staged for explicit review and replacement', async
   host = documentHost();
   render(
     h(RecipeOpen, {
-      getSnapshot: () => initial,
       onReplace: (...args) => replacements.push(args),
       onError: () => {},
       locationHash: new URL(link).hash,
@@ -208,7 +187,6 @@ test('a newer document edit invalidates a staged URL recipe', async () => {
   const renderOpen = (intentRevision = 0) =>
     render(
       h(RecipeOpen, {
-        getSnapshot: () => initial,
         onReplace: (...args) => replacements.push(args),
         onError: () => {},
         locationHash: new URL(link).hash,

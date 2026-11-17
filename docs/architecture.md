@@ -7,7 +7,7 @@ scalar measurements, independent color bounds, cached Grid and seeded native Rem
 retired on 2026-11-03; this paragraph records historical scope only. The project board owns progress,
 outstanding semantic choices and activation gates. [goals.md](goals.md) owns product scope;
 [groups.md](groups.md) owns existing spatial/motion behavior; [layered-view.md](layered-view.md) owns the
-layered view design (Look layers, quantities, staged migration).
+layered view design (Look layers, quantities, stages).
 
 Development is greenfield and evergreen on `app/main-*` and `runtime/field-*`. The old runtime (legacy main,
 scalar/WebGL2 and the GPU preview, with their pages and tests) is deleted; git history keeps it. Shared
@@ -526,13 +526,8 @@ path still describes the code until each step lands.
     mode switch as today, and a view that changes output starts that output's Auto fresh instead of inheriting
     a same-unit range. The 64 by 64 statistics grid stays per output and is shared. Value labels read their
     view's session grid instead of building one from A's raster.
-  - _Recipes._ Format stays version 2; decode rewrites older workspaces, as `migrateAutoTimes` does. A (id 0)
-    gets `primary`, the mode's Look and `lookId`, its output's policy, and the global density and Fix grid; B
-    (id 1), when present, gets `comparison`, the same Look with `shadingOverride` as its shading (id `custom`
-    when that differs), its output's policy and the same grid. Policies for outputs no view shows are dropped.
-    An inspected cell or probe maps to the first view showing its output, else it is dropped. Version 1
-    imports build one view. A saved workspace-wide `xray` turns X-ray on for every view; Add copies the
-    selected view's X-ray (fx-1js28).
+  - _Recipes._ Format stays version 2; a workspace in an older shape is refused. Add copies the selected
+    view's X-ray (fx-1js28).
   - _Built (fx-3ti, fx-701)_: Add view and Remove view (`ViewActions` in `app/split-view.tsx`) sit at the top
     of the panels beside the selector (`ViewSelector`), and stay with one view, where the selector hides;
     Remove is disabled, with the reason as its tooltip, unless its rule holds. After a Remove the neighbouring
@@ -754,13 +749,12 @@ clears wall-time debt. Painted pauses the shared clock; returning to Living neit
 
 Living may be organization-only, without a designated scalar aggregate. Its workspace then supplies an
 explicit primary view binding; defaults add a scalar policy only for a scalar binding. Aggregate controls and
-aggregate-specific validation apply only when one is designated. V1 migration preserves the organization tree
-and selected output without adding arithmetic. Scene loads and imports share incoming-ID allocation and
-reference remapping, preserving ID-derived motion and scalar colors when a collision requires renaming. When a
-scene choice supersedes an import, compose it against the newest pending/in-flight replacement's matching
-document/workspace, preserving its intended Painted baseline. Document-bound UI reads the accepted
-document/workspace/commit pair until publication; desired controls must not relabel the old field. Source
-editors disable during replacement, not ordinary playback activity.
+aggregate-specific validation apply only when one is designated. Scene loads and imports share incoming-ID
+allocation and reference remapping, preserving ID-derived motion and scalar colors when a collision requires
+renaming. When a scene choice supersedes an import, compose it against the newest pending/in-flight
+replacement's matching document/workspace, preserving its intended Painted baseline. Document-bound UI reads
+the accepted document/workspace/commit pair until publication; desired controls must not relabel the old
+field. Source editors disable during replacement, not ordinary playback activity.
 
 Keep existing capacity semantics: no cap on Living objects (fx-lvsgs); nesting depth 32, excluding the fixed
 wrappers; a 1024² authored-paint-value allowance per experiment. Allocate ids against the whole tree,
@@ -768,7 +762,7 @@ remapping incoming collisions and all affected references atomically. Preserve i
 deterministic motion identity before renaming. The shared spatial metadata will carry an optional `motionKey`,
 defaulting to its own id, so topology-only remapping never reseeds Wander. Validate and serialize an override
 through the existing recipe owner; the actual motion adapter passes it to the existing hash owner in
-`field.ts`. No second registry or hash implementation. V1 export cannot discard a differing motion key.
+`field.ts`. No second registry or hash implementation.
 
 Preserve the complete existing `LookSettings`, source colors/mixes, scalar wave phase/coherence, camera,
 overlays and comparison. Each mode retains its views and inspected cell ([view shape](#view-shape)). What a
@@ -779,8 +773,8 @@ several outputs (fx-94gme). Family-specific appearance belongs to the existing L
 analysis density remains independent of paint-data and solver layouts; preserve painted resizing as an
 explicit Paint grid size edit.
 
-Catalog provenance distinguishes a preset id/seed from an authored/imported experiment; valid v1 files have no
-inferred preset. Retain an immutable authored baseline on successful creation/load, sharing unchanged data.
+Catalog provenance distinguishes a preset id/seed from an authored/imported experiment; an imported file has
+no inferred preset. Retain an immutable authored baseline on successful creation/load, sharing unchanged data.
 Reset restores that baseline or explicit preset; Restart time reinitializes current accepted authored
 settings. Save/reopen initializes the saved authored setup as the new baseline, without serializing redundant
 historical baselines or evolved state. Preserve all23 scene ids during parity; later curation is separate.
@@ -1088,8 +1082,8 @@ selecting defaults.
 The shared workspace owns one preferred analysis sample count. Effective lattices derive from that preference,
 a temporary scene override and family/device caps. Ordinary scenes preserve the preference; Contour Lab
 temporarily requests 16, and leaving restores it. Explicit sample edits clear the override. Recipe imports
-restore saved preference/override subject to later user intent; v1 sample counts migrate numerically without
-guessing a scene identity. Analysis changes never alter painted data or solver layout.
+restore saved preference/override subject to later user intent. Analysis changes never alter painted data or
+solver layout.
 
 Cross-family observations also identify their output/projection and a session-unique lattice id, which changes
 when the density step changes, even at the same field generation. A pan, zoom or resize moves the grid's
@@ -1212,8 +1206,7 @@ is full. Measured on one Mac playing Droplets (fx-69g, `.scratch/ui-v2/phase-1/f
 of one sample each, read latency 1.3 ms in Chromium and 3 ms (p95 7 ms) in Firefox, update time within 0.08 ms
 of not recording and frame pacing unchanged in both. View-only redraws do not record. Pending responses must
 match scene, geometry revision and committed generation. Workspace recipes optionally retain point/line
-geometry in world coordinates and recording preference; histories/readings are transient. Legacy recipes
-without probes remain valid.
+geometry in world coordinates and recording preference; histories/readings are transient.
 
 Probe presentation is scalar-valued. Raw complex-amplitude and raw velocity-vector references remain
 unsupported in the probe panel and must show an explicit unsupported status; do not silently choose a
@@ -1248,8 +1241,7 @@ centre; its Level line shows the swept value.
 
 Fixed scalar color bounds are a separate workspace setting. Their accepted pair drives view-only redraws;
 incomplete drafts and local errors remain editor state and are never serialized. Color edits do not advance
-the field, change threshold policy or append probe observations. Legacy recipes without saved bounds retain
-0…1 in the current sequential-palette preview.
+the field, change threshold policy or append probe observations.
 
 Preact owns controls and panels; Signals hold small document/workspace/status state. Semantic commands belong
 to the controller, whose one pump executes them. `app/field-command-queue.ts` owns what is queued,

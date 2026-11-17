@@ -2,7 +2,6 @@ import { expect, test } from 'vite-plus/test';
 
 import {
   advancePairBodies,
-  clumpDamping,
   defaultMotionSettings,
   gravityConstant,
   pairSlicesPerSecond,
@@ -13,7 +12,6 @@ import {
   type PairBody,
   type PairLaw,
 } from '../field';
-import { createLook } from '../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -21,9 +19,7 @@ import {
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../model/field-document';
-import { decodeExplorerRecipe, decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createShapeUnionScene } from '../model/field-scenes';
-import { defaultMainWorkspace } from '../model/field-workspace';
 import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
@@ -44,7 +40,6 @@ import {
   type SpatialRuntimeState,
 } from '../runtime/spatial-state';
 import { createScene } from '../scenes';
-import { createGaussianDocument, encodeScalarRecipe } from './fixtures/scalar-recipe';
 
 const slice = 1 / pairSlicesPerSecond;
 const settings = (overrides: Partial<MotionSettings> = {}): MotionSettings => ({
@@ -593,100 +588,6 @@ test('the mass well draws -G·m/d in world units outside its core, and its slope
     poses: { ...initial.poses, well: { ...initial.poses.well, absorbedStrength: 0.5 } },
   };
   expect(descriptorGain(merged)).toBeCloseTo((gain * 2) / 1.5, 12);
-});
-
-test('saved Collapse opens as clumping Gravity, its blobs at the clump softness, and settings saved before take defaults', () => {
-  const scene = createScene('holes'),
-    living = convertSceneDefinition(scene).root;
-  const document: FieldDocument = {
-    format: 'nablab',
-    version: 2,
-    root: node('$doc', [
-      leaf('$paint', {
-        motion: { mode: 'still' },
-        producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-      }),
-      node('$live', [living]),
-    ]),
-  };
-  const look = createLook('recommended', scene);
-  const workspace = defaultMainWorkspace(
-    { painted: '$paint', living: '$live', scalarAggregate: living.id },
-    { painted: look, living: look },
-  );
-  const saved = JSON.parse(encodeFieldRecipe(document, workspace));
-  const visit = (item: Record<string, any>): void => {
-    for (const key of ['motion', 'memberMotion']) {
-      if (item[key]?.mode === 'gravity') {
-        item[key].mode = 'collapse';
-      }
-      if (item[key]?.settings) {
-        delete item[key].settings.damping;
-        delete item[key].settings.coulombStrength;
-        delete item[key].settings.restitution;
-        delete item[key].settings.collision;
-      }
-    }
-    // Files from before fx-r9c held every blob at the default softness.
-    if (item.producer?.kind === 'influence') {
-      item.producer.softness = 0.12;
-    }
-    (item.children ?? []).forEach(visit);
-  };
-  visit(saved.scene.root);
-  expect(JSON.stringify(saved)).toContain('"collapse"');
-  const decoded = decodeFieldRecipe(JSON.stringify(saved));
-  const find = (item: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined =>
-    item.id === id
-      ? item
-      : item.kind === 'group'
-        ? item.children.map((child) => find(child, id)).find(Boolean)
-        : undefined;
-  const cutouts = find(decoded.document.root, 'cutouts') as FieldGroupDefinition;
-  expect(cutouts.memberMotion).toEqual({
-    mode: 'gravity',
-    settings: { ...defaultMotionSettings, damping: clumpDamping },
-  });
-  // The Collapse group's blobs take the clump softness; the Still base outside it keeps its own.
-  expect(cutouts.children.map((child) => (child as ScalarFieldObject).producer)).toEqual(
-    cutouts.children.map(() => expect.objectContaining({ formula: 'blob', softness: 1 })),
-  );
-  expect((find(decoded.document.root, living.children[0].id) as ScalarFieldObject).producer).toMatchObject({
-    softness: 0.12,
-  });
-  // So the migrated file clumps as Holes does.
-  expectLivelyClump(
-    decoded.document.root as MotionGroup,
-    cutouts.children.map((child) => child.id),
-  );
-});
-
-test('a version 1 recipe with Collapse members opens as Gravity with clump damping', () => {
-  const saved = JSON.parse(encodeScalarRecipe(createGaussianDocument()));
-  saved.scene.root.children[0].memberMotion = {
-    mode: 'collapse',
-    settings: {
-      cohesion: 1,
-      spacing: 1,
-      activity: 0.4,
-      swirl: 1,
-      vortexRadius: 0.26,
-      flowScale: 3,
-      flowChange: 1,
-      wanderSpeed: 1,
-      wanderTurning: 1,
-      wanderRadius: 1,
-      flowStrength: 1,
-      flowInertia: 1,
-    },
-  };
-  const decoded = decodeExplorerRecipe(JSON.stringify(saved));
-  expect(decoded.kind).toBe('scalar-v1');
-  const moving = decoded.document.root.children[0] as { memberMotion: unknown };
-  expect(moving.memberMotion).toEqual({
-    mode: 'gravity',
-    settings: { ...defaultMotionSettings, damping: clumpDamping },
-  });
 });
 
 /** Over 10 s from rest: from 3 s a clump that never flies apart and sits well inside the start ring, still jostling

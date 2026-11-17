@@ -3,14 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 
 import { sourceFormulas } from '../field.ts';
-import { validateScalarDocument, decodeScalarRecipe } from '../model/scalar-document.ts';
+import { validateScalarDocument } from '../model/scalar-document.ts';
 import { hasRemixableScalarFields, remixScalarDocument } from '../model/scalar-remix.ts';
 import { createSpatialState, advanceSpatialState } from '../runtime/spatial-state.ts';
-import {
-  createGaussianDocument,
-  createPaintedSaddleDocument,
-  encodeScalarRecipe,
-} from './fixtures/scalar-recipe.ts';
+import { createGaussianDocument, createPaintedSaddleDocument } from './fixtures/scalar-recipe.ts';
 
 const legacy = { amount: 0.2 };
 const leaf = (document) => document.root.children[0].children[0];
@@ -202,7 +198,7 @@ test('eligibility inspection shares ancestor/native/nonzero rules and leaves the
   assert.equal(hasRemixableScalarFields(freeze(negative)), true);
 });
 
-test('mixed imported custom code stays staged and painted authored data stays untouched', () => {
+test('mixed custom code stays untouched and painted authored data stays untouched', () => {
   const document = createGaussianDocument(),
     custom = structuredClone(leaf(document));
   custom.id = 'custom';
@@ -213,18 +209,16 @@ test('mixed imported custom code stays staged and painted authored data stays un
     code: '(()=>{throw Error("must remain staged")})()',
   };
   document.root.children.unshift(custom, createPaintedSaddleDocument().root.children[0]);
-  const decoded = decodeScalarRecipe(encodeScalarRecipe(document)),
-    before = structuredClone(decoded);
-  const result = remixScalarDocument(freeze(decoded.document), 1000, legacy);
-  assert.deepEqual(decoded, before);
-  assert.deepEqual(decoded.customCode, [{ id: 'custom', code: custom.producer.code }]);
-  assert.equal(result.root.children[0], decoded.document.root.children[0]);
-  assert.equal(result.root.children[1], decoded.document.root.children[1]);
+  const before = structuredClone(document);
+  const result = remixScalarDocument(freeze(document), 1000, legacy);
+  assert.deepEqual(document, before);
+  assert.equal(result.root.children[0], document.root.children[0]);
+  assert.equal(result.root.children[1], document.root.children[1]);
   assert.equal(
     result.root.children[2].children[0].gain,
     leaf(remixScalarDocument(createGaussianDocument(), 1000, legacy)).gain,
   );
-  assert.deepEqual(decodeScalarRecipe(encodeScalarRecipe(result)).document, result);
+  validateScalarDocument(result);
 });
 
 test('frames, domains, initialization, paths and motion trajectories remain unchanged', () => {

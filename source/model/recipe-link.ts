@@ -1,5 +1,5 @@
 import type { FieldDocument } from './field-document';
-import { decodeExplorerRecipe, encodeFieldRecipe } from './field-recipe';
+import { decodeFieldRecipe, encodeFieldRecipe, type DecodedFieldRecipe } from './field-recipe';
 import type { MainWorkspace } from './field-workspace';
 
 const prefix = '#field=';
@@ -27,9 +27,9 @@ function createLink(base: string, text: string): string {
   return url.href;
 }
 
-export function decodeExplorerRecipeFragment(hash: string): ReturnType<typeof decodeExplorerRecipe> | null {
+export function decodeExplorerRecipeFragment(hash: string): DecodedFieldRecipe | null {
   const text = decodeFragmentText(hash);
-  return text === null ? null : decodeExplorerRecipe(text);
+  return text === null ? null : decodeFieldRecipe(text);
 }
 
 function decodeFragmentText(hash: string): string | null {

@@ -12,11 +12,6 @@ import {
 import { scalarObjectDefaults } from '../model/scalar-document.ts';
 import { convertSceneDefinition } from '../model/scene-document.ts';
 import { createScene } from '../scenes.ts';
-import {
-  createGaussianDocument,
-  defaultScalarWorkspace,
-  encodeScalarRecipe,
-} from './fixtures/scalar-recipe.ts';
 
 test('field recipe links preserve V2 document, workspace, custom manifest, and precision', () => {
   const { document, workspace } = fieldFixture(),
@@ -32,27 +27,21 @@ test('field recipe links preserve V2 document, workspace, custom manifest, and p
   assert.equal(link.origin + link.pathname + link.search, 'https://example.test/project/?x=1');
   assert.match(link.hash, /^#field=[A-Za-z0-9_-]+$/);
   const decoded = decodeExplorerRecipeFragment(link.hash);
-  assert.equal(decoded.kind, 'field-v2');
   assert.deepEqual(decoded.document, document);
   assert.deepEqual(decoded.workspace, workspace);
   assert.deepEqual(decoded.customCode, [{ id: leaf.id, code: leaf.producer.code }]);
   assert.equal(firstField(decoded.document.root.children[1]).producer.softness, 0.12345678901234566);
 });
 
-test('explorer fragment decoder tags legacy V1 recipes', () => {
-  const document = createGaussianDocument(),
-    workspace = defaultScalarWorkspace(),
-    legacyHash =
-      '#field=' +
-      Buffer.from(encodeScalarRecipe(document, workspace))
-        .toString('base64')
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_')
-        .replace(/=+$/, ''),
-    decoded = decodeExplorerRecipeFragment(legacyHash);
-  assert.equal(decoded.kind, 'scalar-v1');
-  assert.deepEqual(decoded.document, document);
-  assert.deepEqual(decoded.workspace, workspace);
+test('a link carrying a retired recipe format is refused', () => {
+  const hash =
+    '#field=' +
+    Buffer.from(JSON.stringify({ format: 'nablab', version: 1, scene: {}, workspace: {} }))
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+  assert.throws(() => decodeExplorerRecipeFragment(hash), /Unsupported field recipe format\/version/);
 });
 
 test('explorer links share fragment size, encoding, and UTF-8 validation', () => {

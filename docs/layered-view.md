@@ -124,7 +124,7 @@ type ViewQuantities = {
   flags (`particles`, `levels`, `relief`, `bloom`) keep theirs: view settings are outside Undo, so dropping
   the tuning would be unrecoverable. A switch without tuning (Analysis and Frame toggles) is `true` or absent.
   Switches that are on by default today (the scene threshold line, markers, the readout, whose absence means
-  on) are written explicitly by scenes, presets and migration.
+  on) are written explicitly by scenes and presets.
 - **Resolution:** `resolve(view, q)` returns a `FieldRef`: a view-relative ref appends its steps to the
   subject's chain; an absolute ref is itself. Everything downstream (program requests, publication, policies,
   probes, legend) sees resolved refs keyed by `fieldRefKey`.
@@ -266,24 +266,13 @@ first row using it; a second row with the same quantity ref says it shares that 
 follow as groups. The Layers tab folds into this stack. Multi-view edits keep sending only changed settings to
 each selected view.
 
-## Migration
+## Where today's settings go
 
-- **Owner:** `decodeFieldRecipeValue` in `model/field-recipe.ts` gains `migrateLayers`, run after
-  `migrateViews`. The format stays `nablab` version 2; a view with `binding` is the old shape, detected as
-  `migrateViews` detects `primary`. `model/field-recipe-migration.ts` (version-1 import) builds the new shape
-  directly. Links (`model/recipe-link.ts`) decode the same way, so old links open; new links do not open in
-  older builds, which an evergreen static site accepts.
+Old saved shapes are refused, never converted (AGENTS.md); there is no migration step.
+
 - **Scenes and presets** (`model/field-scenes.ts`, `scenes.ts`, `lookPresets` in `looks.ts`) are rewritten in
-  source, not migrated at runtime: they are code. Presets hold view-relative refs only, so no preset sets a
-  quantity through a shading any more.
-- **Refs** (view outputs and group `childOutputs`, the only saved `FieldRef`/`FieldSelection` sites; grid
-  inputs, probes and the inspected cell store ids): `{scalar, velocity, projection: k}` becomes
-  `{vector, velocity, meaning, derive: [k]}`; `{scalar, amplitude, projection: p}` becomes
-  `{complex, amplitude, derive: [p]}` with `referencePhase` kept. Code that reads `projection` moves to
-  `derive`: `fieldRefKey`, `validateFieldRef`, `referencePhaseOf`, `pivotsAtZero`, `atReferencePhase`, the
-  `after-reconstruction` descriptor, `outputUnits`, `output-choices.ts`, the planner and GPU sampling. No
-  saved data is keyed by `fieldRefKey`, but `migrateViews` matches legacy policies to legacy outputs with it,
-  so that match keeps a legacy key: otherwise speed and curl of one Flow would collide.
+  source: they are code. Presets hold view-relative refs only, so no preset sets a quantity through a shading
+  any more.
 - **Sparse:** an absent key maps to an absent setting. Each switch follows the Switches rule: it is written
   when its enabling key is on or it holds tuning, `hidden` when the key is off, and `readout` (absent means on
   today) is written on unless it is `false`.
@@ -294,7 +283,7 @@ each selected view.
 | `shading: 'direction'` on a scalar                                                  | Field cyclic on `[gradient, direction]`                                      |
 | a Flow or complex subject drawn cyclic whatever the shading                         | Field cyclic on `[direction]` / `[phase]`, made explicit                     |
 | `cyclicIntensity` validity / magnitude                                              | Field `cyclicWeight` none / weight                                           |
-| `palette`, `colorRange`, `fixedColorBounds`, `colorBoost`                           | the scale under the ref migration writes for the palette drawing and levels  |
+| `palette`, `colorRange`, `fixedColorBounds`, `colorBoost`                           | the scale of the palette drawing and levels                                  |
 | binding `densityBounds`, `densityFit`                                               | the phase scale's `weightBounds`, `weightFit`                                |
 | `overlays.contour`, `contourColor`                                                  | Contours `threshold`                                                         |
 | `levels`, `levelCount`, `levelSpacing`, `levelStyle`, `coloredLevels`, `bloomRings` | Contours `levels` (`bloomRings` is its glow)                                 |
@@ -311,8 +300,8 @@ each selected view.
 - `ribbonColoring: 'speed'` stays a colouring by screen step length, not a quantity.
 - Threshold fill is the Field `threshold-fill` drawing, not a Contours option: today it is a shading,
   exclusive with the palette.
-- **Check:** a fixture per preset, plus phase-density, a Flow with arrows and a version-1 import, each
-  decoding to a Look that renders identically within the dither tolerance.
+- **Check:** a fixture per preset, plus phase-density, and a Flow with arrows, each decoding to a Look that
+  renders identically within the dither tolerance.
 
 ## Stages
 
@@ -323,14 +312,13 @@ Each stage lands working software.
    at ±h, and its sign agrees with the LBM Vorticity output (browser-tested). The type check is only
    `acceptedShadings` in `looks.ts` (a Flow accepts direction); the six applicability functions and
    `drawnLook` still stand alone. Poisson's named vectors have no readings yet.
-2. **fx-vtseo: shapes and migration, same pictures.** `FieldRef` with `derive` (`kind` only on `named`);
-   `model/quantity.ts` and the two tables replacing the functions listed under Types; `QuantityRef`, the layer
-   list, `scales` with today's fields, Effects and Frame; `subject` and `policies`; `migrateLayers`; scenes
-   and presets rewritten; `validateWorkspaceLook` per layer; the Look panel's layer stack with read-only
-   chips; the session packing the new Look into today's passes. Quantity editing, default readings and second
-   evaluations wait for stage 3. Color heatmap on a Flow stays disabled with stage 1's reason. Checks:
-   migration fixtures and every scene's opening picture unchanged (browser), Keep current look across a scalar
-   and a Flow scene, gates green.
+2. **fx-vtseo: shapes, same pictures.** `FieldRef` with `derive` (`kind` only on `named`); `model/quantity.ts`
+   and the two tables replacing the functions listed under Types; `QuantityRef`, the layer list, `scales` with
+   today's fields, Effects and Frame; `subject` and `policies`; scenes and presets rewritten;
+   `validateWorkspaceLook` per layer; the Look panel's layer stack with read-only chips; the session packing
+   the new Look into today's passes. Quantity editing, default readings and second evaluations wait for
+   stage 3. Color heatmap on a Flow stays disabled with stage 1's reason. Checks: every scene's opening
+   picture unchanged (browser), Keep current look across a scalar and a Flow scene, gates green.
 3. **fx-zmegu: per-layer quantities.** The multi-quantity renderer; editable chips (view-relative steps,
    absolute refs; Poisson's named vectors get their steps here, as any vector output does); default readings
    (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse (fx-ibb6r); the
@@ -373,10 +361,10 @@ To ask the user before the stage they block.
 ## Unverified and risks
 
 - **Unverified:** every performance figure in the measurement plan.
-- **Behaviour changes:** Flow and complex views stop being cyclic whatever the shading (migration makes the
-  drawing explicit, so pictures stay); the Layers tab merges into Look, which the user should see before stage
-  2 lands; Flow arrows and the phase-density bounds move from the scene-carried binding into the portable
-  Look, so Keep current look carries them across scenes.
+- **Behaviour changes:** Flow and complex views stop being cyclic whatever the shading (the rewritten scenes
+  make the drawing explicit, so pictures stay); the Layers tab merges into Look, which the user should see
+  before stage 2 lands; Flow arrows and the phase-density bounds move from the scene-carried binding into the
+  portable Look, so Keep current look carries them across scenes.
 - **Shared scale:** two layers on one quantity ref share palette and colour range; different palettes for one
   quantity need differently written refs, and no consumer asks for them.
 

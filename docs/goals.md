@@ -88,7 +88,8 @@ Treat the project as greenfield and evergreen: the new `app/main-*` / `runtime/f
 product target. The retired legacy main, scalar/WebGL2 and preview runtimes are deleted (git history keeps
 them); shared math/data the new app uses lives in its proper owners. Useful capabilities remain required on
 the new foundation; legacy feature records are references, not a requirement to keep old code or archived
-builds alive.
+builds alive. Saved recipes and links are evergreen too: only the current shape opens; an older shape fails
+with an error and is never converted.
 
 The approved simplifications are one standard build, one eventual UI/runtime, plain typed modules instead of a
 generic field/plugin framework, and acceptance focused on realistic use. Retain custom-code isolation and

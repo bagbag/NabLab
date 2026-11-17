@@ -3,14 +3,11 @@ import { h } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
 import type { FieldDocument } from '../model/field-document';
-import { decodeExplorerRecipe, type DecodedExplorerRecipe } from '../model/field-recipe';
-import { migrateScalarRecipe } from '../model/field-recipe-migration';
+import { decodeFieldRecipe, type DecodedFieldRecipe } from '../model/field-recipe';
 import type { MainWorkspace } from '../model/field-workspace';
 import { decodeExplorerRecipeFragment } from '../model/recipe-link';
 
-export type RecipeOpenSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
 export type RecipeOpenProps = Readonly<{
-  getSnapshot: () => RecipeOpenSnapshot;
   onReplace: (document: FieldDocument, workspace: MainWorkspace, activateCustomCode: boolean) => void;
   onError: (message: string | null) => void;
   locationHash?: string | null;
@@ -20,7 +17,6 @@ export type RecipeOpenProps = Readonly<{
 }>;
 
 export function RecipeOpen({
-  getSnapshot,
   onReplace,
   onError,
   locationHash,
@@ -29,7 +25,7 @@ export function RecipeOpen({
   disabled = false,
 }: RecipeOpenProps) {
   const input = useRef<HTMLInputElement>(null);
-  const staged = useSignal<DecodedExplorerRecipe | null>(null);
+  const staged = useSignal<DecodedFieldRecipe | null>(null);
   const reviewed = useSignal(false);
   const name = useSignal('');
   const importRevision = useRef(0);
@@ -117,7 +113,7 @@ export function RecipeOpen({
       if (!current()) {
         return;
       }
-      staged.value = decodeExplorerRecipe(text);
+      staged.value = decodeFieldRecipe(text);
       name.value = file.name;
       onError(null);
     } catch (cause) {
@@ -141,16 +137,11 @@ export function RecipeOpen({
       return;
     }
     try {
-      const current = getSnapshot();
-      const decoded =
-        recipe.kind === 'scalar-v1'
-          ? migrateScalarRecipe(recipe, current.document, current.workspace)
-          : recipe;
-      const activate = decoded.customCode.length > 0;
+      const activate = recipe.customCode.length > 0;
       if (activate && !reviewed.value) {
         return;
       }
-      onReplace(decoded.document, decoded.workspace, activate);
+      onReplace(recipe.document, recipe.workspace, activate);
       staged.value = null;
       stagedOrigin.current = null;
       stagedLocationRevision.current = null;
