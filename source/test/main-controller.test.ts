@@ -2294,6 +2294,22 @@ test('a closed property gesture waits for its final accepted value and records o
   expect(sourceGain()).toBe(1.345678912345);
 });
 
+test('a gesture ended while a later edit is still queued keeps that edit in one Undo', async () => {
+  const controller = await setup();
+  const original = sourceGain();
+  controller.beginPropertyGesture('Strength');
+  await controller.edit(gainEdit(1.1), false, 'strength');
+  await idle();
+  const second = controller.edit(gainEdit(1.2), false, 'strength');
+  controller.endPropertyGesture();
+  await second;
+  await idle();
+  controller.undo();
+  await idle();
+  expect(sourceGain()).toBe(original);
+  expect(controller.canUndo).toBe(false);
+});
+
 test('different queued gestures with the same key keep their history boundaries', async () => {
   const controller = await setup();
   const original = sourceGain();
