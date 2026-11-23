@@ -1,7 +1,12 @@
 import { expect, test } from 'vite-plus/test';
 
 import type { SourceMarker } from '../app/source-marker-overlay';
-import { hitSourceMarker, planSourceMarkers, sourceMarkTypes } from '../app/source-marker-plan';
+import {
+  climbSelection,
+  hitSourceMarker,
+  planSourceMarkers,
+  sourceMarkTypes,
+} from '../app/source-marker-plan';
 import { sourceColorHex } from '../colors';
 import type {
   FieldDocument,
@@ -323,4 +328,19 @@ test('the marker key lists the marked types among enabled Living sources only', 
   ]);
   expect(sourceMarkTypes(document, state, 'living')).toEqual([['well', '•']]);
   expect(sourceMarkTypes(document, state, 'painted')).toEqual([]);
+});
+
+test('a click climbs from the piece through its groups and loops back below the living root', () => {
+  const { document } = fixture([
+    scalar('solo'),
+    group('wing', [scalar('nose'), group('body', [scalar('top')])]),
+  ]);
+  const climb = (selection: string[]) => climbSelection(document, 'living', 'top', selection);
+  expect(climb([])).toEqual({ covered: false, next: 'top' });
+  expect(climb(['nose'])).toEqual({ covered: false, next: 'top' });
+  expect(climb(['top'])).toEqual({ covered: true, next: 'body' });
+  expect(climb(['body'])).toEqual({ covered: true, next: 'wing' });
+  expect(climb(['wing'])).toEqual({ covered: true, next: 'top' });
+  expect(climb(['living'])).toEqual({ covered: false, next: 'top' });
+  expect(climbSelection(document, 'living', 'solo', ['solo'])).toEqual({ covered: true, next: 'solo' });
 });

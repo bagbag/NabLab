@@ -131,3 +131,36 @@ export function hitSourceMarker(
   }
   return nearest;
 }
+
+/**
+ * What a canvas press on `leafId` does under the climb rule (docs/architecture.md, canvas editing). The chain runs from
+ * the piece up through its groups, stopping below the living root. `covered`: the selection already holds one of them,
+ * so a press keeps it and a click selects `next`, the next group out, or the piece again past the outermost group.
+ * Otherwise a press selects the piece.
+ */
+export function climbSelection(
+  document: FieldDocument,
+  livingRootId: string,
+  leafId: string,
+  selection: readonly string[],
+): { covered: boolean; next: string } {
+  const living = document.root.children.find(({ id }) => id === livingRootId);
+  const path = (node: FieldObjectDefinition): string[] | undefined => {
+    if (node.id === leafId) {
+      return [node.id];
+    }
+    if (node.kind === 'group') {
+      for (const child of node.children) {
+        const found = path(child);
+        if (found) {
+          return [...found, node.id];
+        }
+      }
+    }
+    return undefined;
+  };
+  const below = (living && path(living)?.slice(0, -1)) ?? [];
+  const chain = below.length ? below : [leafId];
+  const held = chain.findIndex((id) => selection.includes(id));
+  return held < 0 ? { covered: false, next: leafId } : { covered: true, next: chain[held + 1] ?? chain[0] };
+}

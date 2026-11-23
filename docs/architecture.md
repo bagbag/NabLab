@@ -1160,6 +1160,16 @@ travel is a click: it selects, never reaches the release path, and leaves a movi
 selected object is unchanged, and throw on release (fx-oi6xf) applies only once a drag started. A press with a
 modifier key only selects or extends the selection.
 
+Climb on click (fx-dxqml, built in fx-ztigh; `climbSelection` in `app/source-marker-plan.ts`). The canvas hits
+only leaf markers, so a group is picked by climbing. A press on a piece the selection does not cover selects
+the piece. A click (no drag past the threshold above) on a piece the selection covers, whether it holds the
+piece or a group around it, selects the next enclosing group; past the outermost group under Living the next
+click selects the piece again. Living and the document are never taken this way. A press on a covered piece
+keeps the selection, so the drag that follows moves the group; this includes a press on the move grip when it
+sits on that piece's marker. Ctrl, Cmd and Shift extend as before, and Alt does not climb. No saved field,
+layer flag or drill-in state: the selection is the state. A nested body takes two or three clicks; a scene's
+own container groups (the scalar aggregate, a grid scene's obstacles group) are groups like any other.
+
 The main integration extends that one journal with experiment/epoch scopes: Undo/Redo targets the active
 experiment's eligible entries. Living load/reset invalidates only Living history; Painted reset/grid resize
 invalidates only its scope. Mode switches create no entries or barriers, failed commands change no history,

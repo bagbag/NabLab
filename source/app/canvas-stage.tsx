@@ -34,7 +34,7 @@ import {
 } from './release-plan';
 import { SampleValueOverlay } from './sample-value-overlay';
 import { SourceMarkerOverlay } from './source-marker-overlay';
-import { hitSourceMarker, planSourceMarkers } from './source-marker-plan';
+import { climbSelection, hitSourceMarker, planSourceMarkers } from './source-marker-plan';
 import { addTypes } from './sources';
 import { spatialIntent, updateSpatialProgress, type SpatialCanvasGesture } from './spatial-canvas-gesture';
 import { materializeSpatialDrag } from './spatial-drag-plan';
@@ -99,7 +99,7 @@ export function CanvasStage({
     | { kind: 'pan'; pointer: number; x: number; y: number; cameraX: number; cameraY: number }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | SpatialCanvasGesture
-    | { kind: 'press'; pointer: number; startCss: ViewPoint; timeStamp: number }
+    | { kind: 'press'; pointer: number; startCss: ViewPoint; timeStamp: number; climb?: string }
     | {
         kind: 'slingshot';
         pointer: number;
@@ -541,7 +541,16 @@ export function CanvasStage({
           const selected = hitSourceMarker(markers!, view!, logicalPoint(pointer.clientX, pointer.clientY));
           if (selected) {
             const extend = pointer.shiftKey || pointer.ctrlKey || pointer.metaKey;
-            controller.selectObject(selected, { extend });
+            const current = controller.workspace.value,
+              { document } = controller.acceptedView;
+            // A press on a piece the selection covers keeps it, so the drag moves the group; a click climbs on release.
+            const climb =
+              !extend && !pointer.altKey && !spatialGestureOwner.current
+                ? climbSelection(document, current.experiments.living, selected, current.selection)
+                : undefined;
+            if (!climb?.covered) {
+              controller.selectObject(selected, { extend });
+            }
             if (!extend && !pointer.altKey && !spatialGestureOwner.current) {
               // The press stays a click until it moves past dragStartCss, then it drags what it selected.
               gesture.current = {
@@ -549,6 +558,7 @@ export function CanvasStage({
                 pointer: event.pointerId,
                 startCss: logicalPoint(pointer.clientX, pointer.clientY),
                 timeStamp: event.timeStamp,
+                ...(climb?.covered ? { climb: climb.next } : {}),
               };
               if (event.isTrusted) {
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -700,7 +710,18 @@ export function CanvasStage({
         ) {
           const css = logicalPoint(event.clientX, event.clientY),
             hit = hitSpatialEditHandle(spatialPlan, css);
-          if (hit) {
+          // The move grip sits on a selected piece's own marker; a press there is still a click on a covered piece.
+          const picked =
+              hit?.kind === 'move' && markers && view ? hitSourceMarker(markers, view, css) : undefined,
+            climbs =
+              picked !== undefined &&
+              climbSelection(
+                controller.acceptedView.document,
+                controller.workspace.value.experiments.living,
+                picked,
+                controller.workspace.value.selection,
+              ).covered;
+          if (hit && !climbs) {
             beginSpatialDrag(event, spatialPlan, hit, css);
             return;
           }
@@ -831,6 +852,10 @@ export function CanvasStage({
         }
         if (active.kind === 'paint') {
           void controller.endPaint(point(event.clientX, event.clientY));
+        } else if (active.kind === 'press') {
+          if (active.climb) {
+            controller.selectObject(active.climb);
+          }
         } else if (active.kind === 'spatial') {
           const css = logicalPoint(event.clientX, event.clientY, active.view);
           active.samples.push({ time: event.timeStamp, world: viewCssToWorld(active.view, css) });
