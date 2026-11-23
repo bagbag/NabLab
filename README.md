@@ -447,18 +447,25 @@ long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
 The Field tab's Quality section lists every quality setting, and its preset sets them together: Fast, Default
 (each setting's own default) or Accurate. The label shows the preset every value matches, else Custom.
 
-| Setting             | Where it lives               | Fast   | Default | Accurate |
-| ------------------- | ---------------------------- | ------ | ------- | -------- |
-| Analysis cells      | this browser                 | 500000 | 2000000 | 8000000  |
-| Supersampling       | this browser                 | Off    | Off     | 2x2      |
-| Fade unresolved     | the selected views' Looks    | off    | on      | on       |
-| Emitter detail      | every emitter of the scene   | 8      | 16      | 32       |
-| Grid time step      | every wave grid of the scene | 0.9    | 0.57    | 0.4      |
-| Grid band width     | every wave grid of the scene | 1      | 1.5     | 3        |
-| Grid averaging time | every wave grid of the scene | 0.5 s  | 2 s     | 5 s      |
-| Water time step     | each water grid of the scene | 0.99   | 0.8     | 0.99     |
-| Quantum time step   | each quantum grid            | 0.99   | 0.9     | 0.5      |
-| Quantum band width  | each quantum grid            | 1      | 1.5     | 3        |
+| Setting                | Where it lives               | Fast   | Default | Accurate |
+| ---------------------- | ---------------------------- | ------ | ------- | -------- |
+| Analysis cells         | this browser                 | 500000 | 2000000 | 8000000  |
+| Supersampling          | this browser                 | Off    | Off     | 2x2      |
+| Fade unresolved        | the selected views' Looks    | off    | on      | on       |
+| Emitter detail         | every emitter of the scene   | 8      | 16      | 32       |
+| Motion slices a second | the scene                    | 60     | 240     | 960      |
+| Grid time step         | every wave grid of the scene | 0.9    | 0.57    | 0.4      |
+| Grid band width        | every wave grid of the scene | 1      | 1.5     | 3        |
+| Grid averaging time    | every wave grid of the scene | 0.5 s  | 2 s     | 5 s      |
+| Water time step        | each water grid of the scene | 0.99   | 0.8     | 0.99     |
+| Quantum time step      | each quantum grid            | 0.99   | 0.9     | 0.5      |
+| Quantum band width     | each quantum grid            | 1      | 1.5     | 3        |
+
+Motion slices a second is the rate motion steps at, a whole number from 1 to 10000 on a log slider. A slice's
+cost is linear in it and the energy error of a close pass falls with its square: over 60 s an orbit at 0.4 of
+circular speed has |dE/E| 1.2 at 60, 0.09 at 240 and 0.006 at 960, where 960 closes it and 240 still
+precesses. It saves with the scene (absent is 240), and changing it while playing alters paths from then on
+without a jump.
 
 The device's limit caps Analysis cells, Accurate included. Values here edit at the same scope, so a value
 shows the first grid's or emitter's and notes when the others differ; each object's own panel still sets it

@@ -1615,8 +1615,6 @@ export function advanceSourceTargets<T extends MotionActor>(
 /** G in world units: a strength-1 mass holds a circular orbit of radius 0.25 at about 5.5 s per turn. The mass
  * well's formula inlines it, so the drawn potential and the masses' pull are one law (fx-pj263). */
 export const gravityConstant = 0.02;
-/** Gravity and Coulomb step in these fixed slices of scene time (fx-2boih). */
-export const pairSlicesPerSecond = 240;
 
 /** Factor on a formula's value: the mass well's coordinates are in source sizes, its potential per world distance. */
 export function influenceSizeGain(formula: string, size: number): number {

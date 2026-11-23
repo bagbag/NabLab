@@ -1,6 +1,11 @@
 import type { CompositionFrame, CompositionMotion } from '../composition';
 import { copyEmitterProducer, type ComplexProducer, type Vec3 } from './complex-field';
-import type { FieldDocument, FieldObjectDefinition, FieldAggregate } from './field-document';
+import {
+  validateSliceRate,
+  type FieldDocument,
+  type FieldObjectDefinition,
+  type FieldAggregate,
+} from './field-document';
 import type { FieldSelection } from './field-output';
 import { copyMainWorkspace, validateMainWorkspaceBindings, type MainWorkspace } from './field-workspace';
 import { copyFlowDefinition } from './flow-field';
@@ -202,6 +207,9 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
   if (document.symmetry !== undefined) {
     validateFieldSymmetry(document.symmetry);
   }
+  if (document.sliceRate !== undefined) {
+    validateSliceRate(document.sliceRate);
+  }
   const canonical: FieldDocument = {
     format: 'nablab',
     version: 2,
@@ -209,6 +217,7 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
     ...(document.symmetry
       ? { symmetry: { mirrors: document.symmetry.mirrors, twins: document.symmetry.twins } }
       : {}),
+    ...(document.sliceRate === undefined ? {} : { sliceRate: document.sliceRate }),
   };
   const customCode: { id: string; code: string }[] = [];
   const visit = (node: FieldObjectDefinition): void => {
@@ -234,6 +243,7 @@ export function encodeFieldRecipe(document: FieldDocument, workspace: MainWorksp
     scene: {
       root: recipe.document.root,
       ...(recipe.document.symmetry ? { symmetry: recipe.document.symmetry } : {}),
+      ...(recipe.document.sliceRate === undefined ? {} : { sliceRate: recipe.document.sliceRate }),
     },
     workspace: recipe.workspace,
   } satisfies FieldRecipe);
@@ -261,6 +271,7 @@ function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
       version: 2,
       root: recipe.scene.root,
       ...(recipe.scene.symmetry === undefined ? {} : { symmetry: recipe.scene.symmetry }),
+      ...(recipe.scene.sliceRate === undefined ? {} : { sliceRate: recipe.scene.sliceRate }),
     },
     recipe.workspace,
   );

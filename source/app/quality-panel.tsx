@@ -3,7 +3,7 @@ import { layerOf } from '../looks';
 import { MIN_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import type { EmitterProducer } from '../model/complex-field';
 import { maxEmitterDetail } from '../model/complex-field';
-import type { FieldObjectDefinition } from '../model/field-document';
+import { sliceRateOf, sliceRateRange, type FieldObjectDefinition } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
 import { gridSolverRows, type GridDefinition, type GridSetting } from '../model/grid-field';
 import {
@@ -43,6 +43,7 @@ export function QualityPanel({
 }) {
   const display = controller.display.value,
     maxAnalysisCells = controller.maxAnalysisCells.value,
+    sliceRate = sliceRateOf(controller.document.value),
     looks = selectedViews(controller.workspace.value, views).map((view) => view.look);
   const grids = nodes.flatMap((node) => (node.kind === 'grid' ? [node] : []));
   const emitters = nodes.flatMap((node) =>
@@ -54,6 +55,7 @@ export function QualityPanel({
     looks,
     grids: grids.map((node) => node.grid),
     emitters: emitters.map((node) => node.producer),
+    sliceRate,
     display,
     maxAnalysisCells,
   });
@@ -74,8 +76,10 @@ export function QualityPanel({
     grid: (definition: GridDefinition) => GridDefinition,
     emitter: (producer: EmitterProducer) => EmitterProducer,
     name: string,
+    rate = sliceRate,
   ) => {
     const operations: FieldEditOperation[] = [
+      ...(rate === sliceRate ? [] : [{ kind: 'set-slice-rate', rate } as const]),
       ...grids.flatMap((node): FieldEditOperation[] => {
         const next = grid(node.grid);
         return JSON.stringify(next) === JSON.stringify(node.grid)
@@ -89,7 +93,10 @@ export function QualityPanel({
           : [{ kind: 'replace-complex-producer', target: node.id, producer: next }];
       }),
     ];
-    if (operations.length) {
+    if (rate !== sliceRate) {
+      onIntent();
+      controller.editQualityWithRate(operations, name);
+    } else if (operations.length) {
       onIntent();
       controller.beginPropertyGesture('quality', name);
       void controller.edit(operations, false, 'quality');
@@ -102,6 +109,7 @@ export function QualityPanel({
       (grid) => qualityGrid(grid, preset),
       (emitter) => qualityEmitter(emitter, preset),
       `Quality ${qualityPresetNames[preset]}`,
+      qualityTable.sliceRate[preset],
     );
     controller.setDisplay(qualityDisplay(display, preset, maxAnalysisCells));
   };
@@ -171,6 +179,24 @@ export function QualityPanel({
         />,
         looks.length > 0 &&
           check('Fade unresolved', layerOf(looks[0]!, 'field')?.fadeUnresolved !== false, setFade, disabled),
+        <Numeric
+          label='Motion slices per second'
+          value={sliceRate}
+          min={sliceRateRange.min}
+          max={sliceRateRange.max}
+          integer
+          logarithmic
+          commit='change'
+          disabled={disabled}
+          change={(rate) =>
+            editScene(
+              (grid) => grid,
+              (emitter) => emitter,
+              'Motion slice rate',
+              rate,
+            )
+          }
+        />,
         firstEmitter && (
           <Numeric
             label='Emitter detail'

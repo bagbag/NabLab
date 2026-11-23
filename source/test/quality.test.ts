@@ -3,6 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import { displayDefaults } from '../display';
 import type { EmitterProducer } from '../model/complex-field';
 import { defaultEmitterDetail } from '../model/emitter';
+import { defaultSliceRate } from '../model/field-document';
 import { defaultGridDefinition, gridSolverRows } from '../model/grid-field';
 import {
   qualityDisplay,
@@ -29,6 +30,7 @@ const defaults: QualityScope = {
   looks: [{ layers: [] }],
   grids: [grid],
   emitters: [emitterDefaults],
+  sliceRate: defaultSliceRate,
   display: displayDefaults,
   maxAnalysisCells: Infinity,
 };
@@ -46,6 +48,7 @@ const applied = (preset: QualityPreset, scope = defaults): QualityScope => ({
   })),
   grids: scope.grids.map((item) => qualityGrid(item, preset)),
   emitters: scope.emitters.map((item) => qualityEmitter(item, preset)),
+  sliceRate: qualityTable.sliceRate[preset],
   display: qualityDisplay(scope.display, preset, scope.maxAnalysisCells),
 });
 
@@ -98,6 +101,8 @@ test('the label is Custom when any part differs', () => {
   expect(qualityLabel({ ...fast, grids: [...fast.grids, { ...fast.grids[0], timeStep: 0.8 }] })).toBe(
     'custom',
   );
+  expect(qualityLabel({ ...fast, sliceRate: 240 })).toBe('custom');
+  expect(qualityTable.sliceRate).toEqual({ fast: 60, default: defaultSliceRate, accurate: 960 });
   const averaging = { ...fast.grids[0], params: { ...fast.grids[0].params, averaging: 3 } };
   expect(qualityLabel({ ...fast, grids: [averaging] })).toBe('custom');
   const band = { ...fast.grids[0], params: { ...fast.grids[0].params, bandWidth: 2 } };

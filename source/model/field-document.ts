@@ -85,7 +85,28 @@ export type FieldDocument = Readonly<{
   root: FieldGroupDefinition;
   /** Mirror lines through the scene centre; absent is None (model/symmetry.ts). */
   symmetry?: FieldSymmetry;
+  /** Motion slices per scene second, a whole number in `sliceRateRange`; absent is `defaultSliceRate` (Quality). */
+  sliceRate?: number;
 }>;
+
+/** Motion steps in these fixed slices of scene time: a scene part set in Quality (docs/architecture.md#scene-clock). */
+export const defaultSliceRate = 240;
+export const sliceRateRange = Object.freeze({ min: 1, max: 10_000 });
+
+/** The scene's motion slice rate. */
+export function sliceRateOf(document: Pick<FieldDocument, 'sliceRate'>): number {
+  return document.sliceRate ?? defaultSliceRate;
+}
+
+export function validateSliceRate(rate: unknown): asserts rate is number {
+  if (
+    !Number.isInteger(rate) ||
+    (rate as number) < sliceRateRange.min ||
+    (rate as number) > sliceRateRange.max
+  ) {
+    throw Error(`Slice rate must be a whole number from ${sliceRateRange.min} to ${sliceRateRange.max}`);
+  }
+}
 
 /** References into the one tree, not a second membership structure. */
 export type ExperimentReferences = Readonly<{
@@ -334,6 +355,9 @@ export function validateFieldDocument(
   }
   if (document.symmetry !== undefined) {
     validateFieldSymmetry(document.symmetry);
+  }
+  if (document.sliceRate !== undefined) {
+    validateSliceRate(document.sliceRate);
   }
   const root = document.root;
   if (!experiments || !Array.isArray(root.children) || root.children.length !== 2) {

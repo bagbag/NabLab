@@ -200,23 +200,24 @@ path still describes the code until each step lands.
   (`DisplaySettings.supersampling`, the Quality section's Supersampling select; fx-twqg9).
 - <a id="quality"></a>**Quality section** (fx-399pk, built: fx-t4u6s). One section lists every quality
   setting: exact-view Detail, fade, supersampling, analysis budget, grid time step, fluid pressure iterations,
-  edge band width and the wave grid's mean-square averaging time (fx-sbh5s); pressure iterations are built
-  (fx-dom92: Fast 20, Default 40, Accurate 80, with the fluid time step 1, 0.5, 0.25). The section sits in the
-  Field tab, beside analysis and output (fx-t027j). Fast, Default and Accurate set them together; Default is
-  each setting's own default, and the label is derived from the current values, Custom when any differs. A
-  preset is an edit and follows the view selector: per-view parts (fade) go to the selected views, scene parts
-  to every grid and emitter, browser parts are global, and the label reads the selected views, every grid and
-  emitter and the browser (fx-c2mdo). fx-hp0's output settings may join it. Settings that change the numbers
-  or the picture save with the scene; the analysis budget and supersampling only bound this machine's spending
-  and stay in this browser beside the display settings (fx-twqg9, [Output](#output)). Built:
-  `model/quality.ts` holds the one table of Fast, Default and Accurate values (Default reads each owner's
-  default) and derives the label (`qualityLabel`); `app/quality-panel.tsx` shows the preset select and every
-  setting, applying each at its scope: fade through the Look edit, grid and emitter values as one Undo step of
-  `replace-grid` and `replace-complex-producer` edits (objects already at the value are left out), the budget
-  and supersampling through `setDisplay`. A preset's budget is clamped to the device cap before the label
-  compares, so Accurate still reads Accurate on a small device. Undo restores scene values only; Look and
-  browser values are not in history, so the label reads Custom after it. Preset values: README Layers and
-  inspection.
+  edge band width, the wave grid's mean-square averaging time (fx-sbh5s) and the motion slice rate
+  ([One scene clock](#scene-clock), fx-7brc2); pressure iterations are built (fx-dom92: Fast 20, Default 40,
+  Accurate 80, with the fluid time step 1, 0.5, 0.25). The section sits in the Field tab, beside analysis and
+  output (fx-t027j). Fast, Default and Accurate set them together; Default is each setting's own default, and
+  the label is derived from the current values, Custom when any differs. A preset is an edit and follows the
+  view selector: per-view parts (fade) go to the selected views, scene parts to every grid and emitter and the
+  scene's slice rate (which with its grid and emitter values is one Undo step of its own, not a property
+  gesture), browser parts are global, and the label reads the selected views, every grid and emitter and the
+  browser (fx-c2mdo). fx-hp0's output settings may join it. Settings that change the numbers or the picture
+  save with the scene; the analysis budget and supersampling only bound this machine's spending and stay in
+  this browser beside the display settings (fx-twqg9, [Output](#output)). Built: `model/quality.ts` holds the
+  one table of Fast, Default and Accurate values (Default reads each owner's default) and derives the label
+  (`qualityLabel`); `app/quality-panel.tsx` shows the preset select and every setting, applying each at its
+  scope: fade through the Look edit, grid and emitter values as one Undo step of `replace-grid` and
+  `replace-complex-producer` edits (objects already at the value are left out), the budget and supersampling
+  through `setDisplay`. A preset's budget is clamped to the device cap before the label compares, so Accurate
+  still reads Accurate on a small device. Undo restores scene values only; Look and browser values are not in
+  history, so the label reads Custom after it. Preset values: README Layers and inspection.
 - **Offset rings** (fx-is91u, built: fx-3tr8l). A Look option (Look tab, Contours row: Offset rings, with
   spacing in world units, count, width and glow; the Contours layer's `rings`) draws rings and glows at whole
   multiples of a world spacing from the Threshold outline, on both sides, in the threshold line's colour. Jump
@@ -996,52 +997,56 @@ rest.
 caps and the Speed range are built, fx-os8a; wave slices too, fx-0ll). Exact fields stay per frame (fx-1nyb).
 Each grid solver and falling ribbons step in their own fixed slices, sized by their equation and re-sized only
 at edits, so results don't vary frame to frame; all advance the same scene time (fx-yino). Gravity and Coulomb
-masses step by leapfrog in fixed slices, 240 per scene second (fx-2boih, built in fx-r9c). To build: the rate
-is a scene part in Quality, any whole number from 1 to 10000 on a log slider, default 240 (fx-5qsqi); each
-slice splits into time-symmetric adaptive substeps where a pair passes close, the count from sqrt(r³ / k) with
-k the pair's effective constant (Force strength included) and η 0.02, at most 16 a slice or down to 1/3840 s
-at slower rates (fx-p70uk). Built (fx-wfhdx): every other motion steps in the same fixed slices, counted from
-absolute scene time (`pairSliceAt`), so the poses at a scene time do not depend on how frames split it; a step
-under the leftover of a slice moves nothing. Each group steps together per slice, the nodes that share a
-motion as one batch whose force loop reads slice-start states. Every layer, marker, handle and orbit path
-reads `drawnPoses`: one pose per object blended between the last two slices (`lastSlice` of the spatial state)
-by the leftover fraction of the slice, clamped to 0..1, one slice behind. An object whose pose a drag or edit
-replaced, or that a merge moved or removed, shows as it stands; Pause keeps the time, so the picture. The
-session commits `drawnPoses`; motion itself, edits and drags step the unblended poses. Grid emitters and their
-history read the drawn poses too, until fx-obvkc gives them the per-slice poses. The profile before building
-(fx-68syp) is in the item fx-wfhdx: the batched slice step was cheaper than the frame step at 32, 64 and 128
-Cluster objects, Speed 100, in both browsers. The rate stays the constant `pairSlicesPerSecond` until the
-Quality setting (fx-5qsqi) lands. An elastic bounce splits its slice at the contact time (kick-drift-kick
-segments, contacts found on the curved relative path, overlap the split cannot explain left to the push-apart
-fallback), so a single bounce keeps its energy within 1e-3 and resting clusters stop gaining it; the
-close-pass substeps compose with this (fx-c1p92, fx-imupa). Built. The Time slider replays recorded states,
-about 30 a second over the last minute; an edit starts a fresh recording, so it reaches back to the later of
-one minute and the last edit (fx-5qsqi). On a scene with a running grid, a drag previews and release
-recomputes the grid exactly (fx-944fh). Loop is a seconds field with quick picks, off by default; a lap ends
-in a cut that is a Restart time, and the slider spans the current lap (fx-h3tqg, fx-whkvl). Restart time,
-beside Reset, restarts motion and grids and keeps your edits (fx-ntovi); Time and Loop sit in the tool strip
-beside Play and Speed (fx-v5mny). Built (fx-8dj): Restart time is the session command `restartTime()` (poses
-from the current document, every grid restarted, Auto re-fitted, a new recording stream, no history entry);
-`playback.loop` (seconds, absent or 0 = off) makes `advance` run it when a step reaches the lap length,
-dropping the overshoot. Particles restart with it through a restart count the view reads, so Restart at time 0
-restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its field, and a scene definition may
-set `loop` and `breathe`. Still to build: the Time slider and its timeline, after fx-wfhdx. Design: fx-8dj.
-Speed reaches about 100×; the per-part step caps (`maxStepsPerDraw`, `maxFlowSteps`) give way to one cap on
-scene time per frame for responsiveness, and Speed shows the rate actually reached when the cap binds
-(fx-9o26, fixing fx-os8a). Built: the cap is 2 scene seconds a frame, which reaches 100× down to 50 frames per
-second. Frames that arrive while a pass runs add at most 0.1 s of wall time, so a stall slips. Particles drop
-a backlog past their lifetime setting in steps (160 by default), the longest any of them lives. Particles and
-ribbons draw between their last two fixed steps by the leftover step fraction (built, fx-ay9ht), one step
-behind, so they glide at any refresh rate and Speed. Speed is a number field from 0.1 to 100 that reads
-"(reaching N×)" beside its value when the scene time taken per real second over the last 2 s is under 90% of
-it. A stall clears that window, so it reads as nothing, and the readout never shows below 10 frames per
-second. Fast-forward is tap for burst, hold to boost (fx-2k31; built, fx-rr1zr): the B key boosts at press; a
-release before the hold threshold (0.4 s) continues as a 5 s burst, a release after it stops, and a press
-during a burst ends it at release. The boost sets Speed to 100 on the one Speed control, held by the
-controller and never in the workspace, so a saved scene or link never carries it. Threshold and burst duration
-are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look
-tab. Blur ends a press still down and starts no burst, but a running burst runs out its time; dragging Speed
-ends the boost. Its button placement goes to the GUI revision round.
+masses step by leapfrog in fixed slices (fx-2boih, built in fx-r9c). Built (fx-7brc2, ruling fx-5qsqi): the
+rate is a scene part in Quality, any whole number from 1 to 10000 on a log slider, default 240, Fast 60 and
+Accurate 960 (values and evidence: README Layers and inspection). It is `FieldDocument.sliceRate` (absent is
+`defaultSliceRate`, as `symmetry` absent is None), read with `sliceRateOf(document)`, saved in the recipe's
+scene and set by the `set-slice-rate` edit; a scene load replaces it. `advanceSpatialState` takes it as its
+last argument. `lastSlice` records the rate and slice index it was stepped at, so a change mid-play holds the
+drawn pose until the next slice and then glides: no jump and no clearing, as owed slices count from absolute
+scene time. To build: each slice splits into time-symmetric adaptive substeps where a pair passes close, the
+count from sqrt(r³ / k) with k the pair's effective constant (Force strength included) and η 0.02, at most 16
+a slice or down to 1/3840 s at slower rates (fx-p70uk). Built (fx-wfhdx): every other motion steps in the same
+fixed slices, counted from absolute scene time (`sliceAt`), so the poses at a scene time do not depend on how
+frames split it; a step under the leftover of a slice moves nothing. Each group steps together per slice, the
+nodes that share a motion as one batch whose force loop reads slice-start states. Every layer, marker, handle
+and orbit path reads `drawnPoses`: one pose per object blended between the last two slices (`lastSlice` of the
+spatial state) by the leftover fraction of the slice, clamped to 0..1, one slice behind. An object whose pose
+a drag or edit replaced, or that a merge moved or removed, shows as it stands; Pause keeps the time, so the
+picture. The session commits `drawnPoses`; motion itself, edits and drags step the unblended poses. Grid
+emitters and their history read the drawn poses too, until fx-obvkc gives them the per-slice poses. The
+profile before building (fx-68syp) is in the item fx-wfhdx: the batched slice step was cheaper than the frame
+step at 32, 64 and 128 Cluster objects, Speed 100, in both browsers. An elastic bounce splits its slice at the
+contact time (kick-drift-kick segments, contacts found on the curved relative path, overlap the split cannot
+explain left to the push-apart fallback), so a single bounce keeps its energy within 1e-3 and resting clusters
+stop gaining it; the close-pass substeps compose with this (fx-c1p92, fx-imupa). Built. The Time slider
+replays recorded states, about 30 a second over the last minute; an edit starts a fresh recording, so it
+reaches back to the later of one minute and the last edit (fx-5qsqi). On a scene with a running grid, a drag
+previews and release recomputes the grid exactly (fx-944fh). Loop is a seconds field with quick picks, off by
+default; a lap ends in a cut that is a Restart time, and the slider spans the current lap (fx-h3tqg,
+fx-whkvl). Restart time, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi); Time and
+Loop sit in the tool strip beside Play and Speed (fx-v5mny). Built (fx-8dj): Restart time is the session
+command `restartTime()` (poses from the current document, every grid restarted, Auto re-fitted, a new
+recording stream, no history entry); `playback.loop` (seconds, absent or 0 = off) makes `advance` run it when
+a step reaches the lap length, dropping the overshoot. Particles restart with it through a restart count the
+view reads, so Restart at time 0 restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its
+field, and a scene definition may set `loop` and `breathe`. Still to build: the Time slider and its timeline,
+after fx-wfhdx. Design: fx-8dj. Speed reaches about 100×; the per-part step caps (`maxStepsPerDraw`,
+`maxFlowSteps`) give way to one cap on scene time per frame for responsiveness, and Speed shows the rate
+actually reached when the cap binds (fx-9o26, fixing fx-os8a). Built: the cap is 2 scene seconds a frame,
+which reaches 100× down to 50 frames per second. Frames that arrive while a pass runs add at most 0.1 s of
+wall time, so a stall slips. Particles drop a backlog past their lifetime setting in steps (160 by default),
+the longest any of them lives. Particles and ribbons draw between their last two fixed steps by the leftover
+step fraction (built, fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed is a
+number field from 0.1 to 100 that reads "(reaching N×)" beside its value when the scene time taken per real
+second over the last 2 s is under 90% of it. A stall clears that window, so it reads as nothing, and the
+readout never shows below 10 frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31; built,
+fx-rr1zr): the B key boosts at press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a
+release after it stops, and a press during a burst ends it at release. The boost sets Speed to 100 on the one
+Speed control, held by the controller and never in the workspace, so a saved scene or link never carries it.
+Threshold and burst duration are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`),
+shown under Display on the Look tab. Blur ends a press still down and starts no burst, but a running burst
+runs out its time; dragging Speed ends the boost. Its button placement goes to the GUI revision round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
 without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable

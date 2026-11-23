@@ -7,7 +7,7 @@ import { initialMainRecipe, type MainController } from '../../app/main-controlle
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { DisplayStorage } from '../../display';
 import { layerOf } from '../../looks';
-import type { FieldObjectDefinition, GridFieldObject } from '../../model/field-document';
+import { sliceRateOf, type FieldObjectDefinition, type GridFieldObject } from '../../model/field-document';
 import { defaultGridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 
@@ -105,8 +105,10 @@ test('a preset sets every quality setting at its scope, follows the view selecto
   expect(c.display.value).toMatchObject({ supersampling: 1, analysisCells: Math.min(500_000, cap) });
   expect(fades(c)).toEqual([false]);
   await expect.poll(() => preset().value).toBe('fast');
+  expect(sliceRateOf(c.acceptedView.document)).toBe(60);
 
   choose(preset(), 'accurate');
+  await expect.poll(() => sliceRateOf(c.acceptedView.document)).toBe(960);
   await expect.poll(() => details(c)).toEqual([32, 32]);
   await expect.poll(() => pond(c)).toMatchObject({ timeStep: 0.99, params: { bandWidth: 3, averaging: 5 } });
   expect(c.display.value).toMatchObject({ supersampling: 2, analysisCells: Math.min(8_000_000, cap) });
@@ -122,6 +124,16 @@ test('a preset sets every quality setting at its scope, follows the view selecto
   c.selectViews([0, 1]);
   await expect.poll(() => preset().value).toBe('custom');
   c.selectViews([1]);
+  await expect.poll(() => preset().value).toBe('fast');
+
+  // The rate row shows the scene's rate, and an edit there turns the label Custom and saves with the scene.
+  const rate = labelled('Motion slices per second').querySelector<HTMLInputElement>('input[type="number"]')!;
+  rate.value = '500';
+  rate.dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => sliceRateOf(c.acceptedView.document)).toBe(500);
+  await expect.poll(() => preset().value).toBe('custom');
+  expect(JSON.stringify(c.snapshotForRecipe())).toMatch(/"sliceRate":500/);
+  choose(preset(), 'fast');
   await expect.poll(() => preset().value).toBe('fast');
 
   // An edit in the section reaches every grid and the label turns Custom.

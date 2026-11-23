@@ -14,12 +14,12 @@ import {
   createSources,
   defaultMotionSettings,
   orbitalPosition,
-  pairSlicesPerSecond,
   type MotionMode,
   type MotionSettings,
 } from '../field';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import {
+  defaultSliceRate,
   validateFieldDocument,
   type FieldDocument,
   type FieldGroupDefinition,
@@ -638,10 +638,10 @@ function advanceSlices(
   cursor: WorldCursor | undefined,
   time: number,
 ): GroupNode {
-  const first = Math.floor(time * pairSlicesPerSecond + 1e-6),
-    last = Math.floor((time + seconds) * pairSlicesPerSecond + 1e-6);
+  const first = Math.floor(time * defaultSliceRate + 1e-6),
+    last = Math.floor((time + seconds) * defaultSliceRate + 1e-6);
   for (let slice = first; slice < last; slice++) {
-    root = advanceComposition(root, 1 / pairSlicesPerSecond, cursor, slice / pairSlicesPerSecond);
+    root = advanceComposition(root, 1 / defaultSliceRate, cursor, slice / defaultSliceRate);
   }
   return root;
 }

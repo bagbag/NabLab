@@ -105,6 +105,7 @@ function signature(
       case 'remove-object':
       case 'replace-aggregate':
       case 'set-symmetry':
+      case 'set-slice-rate':
         return undefined;
       default: {
         const exhaustive: never = operation;

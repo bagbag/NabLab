@@ -17,6 +17,7 @@ import { passLook } from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import {
   fieldOutputUnits,
+  sliceRateOf,
   type FieldDocument,
   type FieldObjectDefinition,
   type GridFieldObject,
@@ -2774,6 +2775,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           command.cursor,
           workspace.experiments.living,
           command.input,
+          sliceRateOf(document),
         );
       }
       const target: FieldGeneration = {

@@ -4,7 +4,6 @@ import {
   advancePairBodies,
   defaultMotionSettings,
   gravityConstant,
-  pairSlicesPerSecond,
   sampleLivingField,
   sourceFormulas,
   splineForceKernel,
@@ -13,6 +12,7 @@ import {
   type PairLaw,
 } from '../field';
 import {
+  defaultSliceRate,
   validateFieldDocument,
   type FieldDocument,
   type FieldGroupDefinition,
@@ -41,7 +41,7 @@ import {
 } from '../runtime/spatial-state';
 import { createScene } from '../scenes';
 
-const slice = 1 / pairSlicesPerSecond;
+const slice = 1 / defaultSliceRate;
 const settings = (overrides: Partial<MotionSettings> = {}): MotionSettings => ({
   ...defaultMotionSettings,
   ...overrides,
@@ -131,13 +131,13 @@ test('energy of an eccentric binary stays bounded over many orbits', () => {
   // About 60 orbits of 3.7 s; leapfrog's error swings within each orbit but does not grow (RK4's would).
   const errors: number[] = [];
   let closest = Infinity;
-  for (let step = 0; step < 220 * pairSlicesPerSecond; step++) {
+  for (let step = 0; step < 220 * defaultSliceRate; step++) {
     advancePairBodies([a, b], 1, slice, gravityConstant);
     errors.push(Math.abs(energy() / start - 1));
     closest = Math.min(closest, Math.hypot(b.x - a.x, b.y - a.y));
   }
   expect(closest).toBeGreaterThan(0.05);
-  const window = 20 * pairSlicesPerSecond,
+  const window = 20 * defaultSliceRate,
     early = Math.max(...errors.slice(0, window)),
     late = Math.max(...errors.slice(-window));
   expect(early).toBeLessThan(1e-3);
@@ -151,12 +151,12 @@ test('Coulomb pushes like charges apart and pulls opposite charges together, by 
   advancePairBodies(like, 1, slice, gravityConstant);
   const like0 = like[0].vx;
   // One slice from rest: v ≈ a·slice with a = G·q_other/r² away from the other charge.
-  expect(like[0].vx / ((-gravityConstant * 2) / 0.04 / pairSlicesPerSecond)).toBeCloseTo(1, 3);
-  advancePairBodies(like, pairSlicesPerSecond, slice, gravityConstant);
+  expect(like[0].vx / ((-gravityConstant * 2) / 0.04 / defaultSliceRate)).toBeCloseTo(1, 3);
+  advancePairBodies(like, defaultSliceRate, slice, gravityConstant);
   expect(like[1].x - like[0].x).toBeGreaterThan(0.25);
   expect(Math.abs(momentum(like).x)).toBeLessThan(1e-12);
   const opposite = [body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb'), body(0.6, 0.5, 0, 0, -1, 0.01, 'coulomb')];
-  advancePairBodies(opposite, pairSlicesPerSecond / 2, slice, gravityConstant);
+  advancePairBodies(opposite, defaultSliceRate / 2, slice, gravityConstant);
   expect(opposite[1].x - opposite[0].x).toBeLessThan(0.15);
   // Coulomb Strength scales the push; its default 1 is the drawn well's slope above (fx-8wnfv).
   const push = (coulombStrength: number) => {
@@ -249,7 +249,7 @@ test('a damped bounce never gains energy: a pair spinning in contact loses angul
     start = pairEnergy(pair);
   let lowest = start,
     rise = 0;
-  for (let step = 0; step < 3 * pairSlicesPerSecond; step++) {
+  for (let step = 0; step < 3 * defaultSliceRate; step++) {
     advancePairBodies(pair, 1, slice, gravityConstant);
     const energy = pairEnergy(pair);
     rise = Math.max(rise, energy - lowest);
@@ -326,7 +326,7 @@ test('two equal bodies meeting head-on elastically swap velocities and keep thei
     body(0.3, 0.5, 0.2, 0, 1, 0.04, 'gravity', elastic),
     body(0.7, 0.5, -0.2, 0, 1, 0.04, 'gravity', elastic),
   ];
-  advancePairBodies(pair, 2 * pairSlicesPerSecond, slice, 0);
+  advancePairBodies(pair, 2 * defaultSliceRate, slice, 0);
   expect(pair[0].vx).toBeCloseTo(-0.2, 12);
   expect(pair[1].vx).toBeCloseTo(0.2, 12);
 });
@@ -357,7 +357,7 @@ test('a single elastic bounce under gravity keeps its energy within 1e-3 at any 
     ];
     const start = pairEnergy(pair);
     // Fall together, bounce once, and fly apart again to the gap the energy allows.
-    for (let step = 0, bounced = false; step < 20 * pairSlicesPerSecond && !bounced; step++) {
+    for (let step = 0, bounced = false; step < 20 * defaultSliceRate && !bounced; step++) {
       const approaching = pair[1].vx < pair[0].vx;
       advancePairBodies(pair, 1, slice, gravityConstant);
       bounced = approaching && pair[1].vx > pair[0].vx;
@@ -380,7 +380,7 @@ test('resting elastic clusters gain no energy over 30 s (fx-imupa)', () => {
     const bodies = make(),
       start = pairEnergy(bodies);
     let highest = -Infinity;
-    for (let step = 0; step < 30 * pairSlicesPerSecond; step++) {
+    for (let step = 0; step < 30 * defaultSliceRate; step++) {
       advancePairBodies(bodies, 1, slice, gravityConstant);
       highest = Math.max(highest, pairEnergy(bodies) - start);
     }

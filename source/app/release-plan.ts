@@ -1,6 +1,6 @@
 import { compositionTransformVector } from '../composition';
 import type { MotionRelease } from '../field';
-import type { FieldDocument } from '../model/field-document';
+import { sliceRateOf, type FieldDocument } from '../model/field-document';
 import type { ViewPoint } from '../model/view-transform';
 import { advanceSpatialState, spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { SpatialEditTarget } from './spatial-edit-plan';
@@ -100,6 +100,7 @@ export function planAimPaths(
       undefined,
       livingRootId,
       step === 0 ? { launch } : {},
+      sliceRateOf(document),
     );
     record(state);
   }

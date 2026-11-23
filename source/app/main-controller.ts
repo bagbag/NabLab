@@ -1482,6 +1482,15 @@ export class MainController {
   setSymmetry(symmetry: FieldSymmetry | null): Promise<FieldSessionCommit> {
     return this.queueStructuralEdit([{ kind: 'set-symmetry', symmetry }], 'Symmetry');
   }
+  /**
+   * A Quality edit that sets the scene's slice rate: one Undo step named `label`. The rate has no target for a
+   * property gesture to collect, so this is a step of its own, as Symmetry.
+   */
+  editQualityWithRate(operations: readonly FieldEditOperation[], label: string): void {
+    this.queueStructuralEdit(operations, label).catch((error: unknown) => {
+      this.error.value = error instanceof Error ? error.message : String(error);
+    });
+  }
   /** The selected objects inside Living with their parents, or undefined when a selection is outside it or empty. */
   private selectedInLiving(): Map<string, FieldObjectDefinition> | undefined {
     const workspace = this.workspace.value,
@@ -3107,11 +3116,12 @@ export class MainController {
       source.children.flatMap(collectIds),
       new Set([retainedDocument.root.id, previous.experiments.painted, previous.experiments.living]),
     );
-    // The scene's mirror lines replace the retained ones: present sets them, absent removes them.
-    const { symmetry: _retainedSymmetry, ...retainedBase } = retainedDocument;
+    // The scene's mirror lines and slice rate replace the retained ones: present sets them, absent removes them.
+    const { symmetry: _retainedSymmetry, sliceRate: _retainedSliceRate, ...retainedBase } = retainedDocument;
     const document: FieldDocument = {
       ...retainedBase,
       ...(incoming.document.symmetry ? { symmetry: incoming.document.symmetry } : {}),
+      ...(incoming.document.sliceRate === undefined ? {} : { sliceRate: incoming.document.sliceRate }),
       root: {
         ...retainedDocument.root,
         children: retainedDocument.root.children.map((node) =>

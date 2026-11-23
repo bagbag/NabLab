@@ -2,6 +2,7 @@ import { clampDisplay, displayDefaults, type DisplaySettings, type Supersampling
 import { layerOf, type Look } from '../looks';
 import { approximateEmitterDetail, maxEmitterDetail, type EmitterProducer } from './complex-field';
 import { defaultEmitterDetail } from './emitter';
+import { defaultSliceRate } from './field-document';
 import { gridSolverRows, type GridDefinition, type GridSolver } from './grid-field';
 
 // The Quality section's presets (docs/architecture.md#quality). Each setting stays with its owner: the analysis budget
@@ -31,6 +32,7 @@ export const qualityTable: Readonly<{
   supersampling: Values<Supersampling>;
   fadeUnresolved: Values<boolean>;
   detail: Values<number>;
+  sliceRate: Values<number>;
   grids: Readonly<Record<GridSolver, GridValues>>;
 }> = {
   // Where the budget binds, a quarter of the default halves the drawn density and four times doubles it. The device
@@ -43,6 +45,10 @@ export const qualityTable: Readonly<{
   fadeUnresolved: { fast: false, default: true, accurate: true },
   // The coarsest Detail not labelled approximate, the default, the finest.
   detail: { fast: approximateEmitterDetail, default: defaultEmitterDetail, accurate: maxEmitterDetail },
+  // Motion slices per scene second: cost is linear in it and the leapfrog's energy error falls with the square of the
+  // slice. A quarter and four times the default, as the budget. A 0.4-of-circular-speed orbit over 60 s: |dE/E| 1.2 at 60,
+  // 9e-2 at 240, 5.8e-3 at 960, and 960 closes it (precession 357 of 360 degrees; 240 gives 318).
+  sliceRate: { fast: defaultSliceRate / 4, default: defaultSliceRate, accurate: defaultSliceRate * 4 },
   grids: {
     wave: {
       // The 4-4 step's phase error falls as the step grows to its limit: worst over axis and diagonal at 6 cells per
@@ -124,6 +130,8 @@ export type QualityScope = Readonly<{
   looks: readonly Look[];
   grids: readonly GridDefinition[];
   emitters: readonly EmitterProducer[];
+  /** The scene's motion slice rate. */
+  sliceRate: number;
   display: DisplaySettings;
   /** The device's cap on the analysis budget, which also bounds a preset's. */
   maxAnalysisCells: number;
@@ -171,7 +179,8 @@ export function matchesQuality(scope: QualityScope, preset: QualityPreset): bool
     scope.display.supersampling === display.supersampling &&
     scope.looks.every((look) => fadeOf(look) === qualityTable.fadeUnresolved[preset]) &&
     scope.grids.every((grid) => sameGrid(grid, qualityGrid(grid, preset))) &&
-    scope.emitters.every((emitter) => emitter.detail === qualityTable.detail[preset])
+    scope.emitters.every((emitter) => emitter.detail === qualityTable.detail[preset]) &&
+    scope.sliceRate === qualityTable.sliceRate[preset]
   );
 }
 

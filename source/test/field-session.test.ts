@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
-import { pairSlicesPerSecond } from '../field';
 import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import { patchLook, type LookPatch } from '../looks';
 import { DEFAULT_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
+import { defaultSliceRate } from '../model/field-document';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { viewQuantities, withViewLookChanges, withViewSamples } from '../model/field-workspace';
@@ -317,7 +317,7 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
     Math.abs(
       moved.poses[targetId].frame.x - (evolved.poses[targetId].frame.x + (endpoint - authored.frame.x)),
     ),
-  ).toBeLessThanOrEqual(Math.abs(evolved.poses[targetId].velocity.x) / pairSlicesPerSecond + 1e-12);
+  ).toBeLessThanOrEqual(Math.abs(evolved.poses[targetId].velocity.x) / defaultSliceRate + 1e-12);
   expect(moved.poses[targetId].velocity).toEqual(evolved.poses[targetId].velocity);
 
   const replayed = await session.edit(
@@ -372,7 +372,7 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
   const expectedDrawn = drawnPoses(expectedNext);
   expect(Object.keys(advanced.poses)).toEqual(Object.keys(expectedDrawn));
   for (const [id, pose] of Object.entries(expectedDrawn)) {
-    const slice = 1 / pairSlicesPerSecond;
+    const slice = 1 / defaultSliceRate;
     expect(Math.abs(advanced.poses[id].frame.x - pose.frame.x), id).toBeLessThanOrEqual(
       Math.abs(pose.velocity.x) * slice + 1e-12,
     );

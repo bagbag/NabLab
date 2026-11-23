@@ -24,6 +24,7 @@ import type {
   ScalarFieldObject,
 } from './field-document.ts';
 import {
+  defaultSliceRate,
   fieldOutputUnits,
   gridBindingRule,
   nativeSelection,
@@ -32,6 +33,7 @@ import {
   validateGroupAggregate,
   usesBlend,
   validateScalarReduction,
+  validateSliceRate,
 } from './field-document.ts';
 import type { FieldSelection } from './field-output.ts';
 import { validateFlowDefinition } from './flow-field.ts';
@@ -100,7 +102,9 @@ export type FieldEditOperation =
   | Readonly<{ kind: 'replace-grid'; target: string; grid: GridDefinition }>
   | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>
   /** The first operation with no target: it sets the document's mirror lines, null removes them. */
-  | Readonly<{ kind: 'set-symmetry'; symmetry: FieldSymmetry | null }>;
+  | Readonly<{ kind: 'set-symmetry'; symmetry: FieldSymmetry | null }>
+  /** Also targetless: the scene's motion slice rate, a whole number in `sliceRateRange`. */
+  | Readonly<{ kind: 'set-slice-rate'; rate: number }>;
 
 export type AcceptedPaintChange = Readonly<{
   id: string;
@@ -714,7 +718,11 @@ function livingWrapper(root: FieldGroupDefinition): FieldGroupDefinition {
   return living;
 }
 
-function withoutSymmetry({ symmetry: _symmetry, ...rest }: FieldDocument): FieldDocument {
+function withoutSceneParts({
+  symmetry: _symmetry,
+  sliceRate: _sliceRate,
+  ...rest
+}: FieldDocument): FieldDocument {
   return rest;
 }
 
@@ -742,7 +750,8 @@ export function applyFieldEdits(
     revalidateAggregateIds: string[] = [];
   const spatialTargets: string[] = [];
   let motionEdited = false,
-    symmetry = document.symmetry;
+    symmetry = document.symmetry,
+    sliceRate = document.sliceRate;
   const customCodeStagedIds: string[] = [],
     paintChanges: AcceptedPaintChange[] = [];
   const clonedPaintValues = new Map<string, number[]>();
@@ -802,6 +811,16 @@ export function applyFieldEdits(
       if (!sameSymmetry(symmetry, next)) {
         inverse.push({ kind: 'set-symmetry', symmetry: symmetry ? { ...symmetry } : null });
         symmetry = next && { mirrors: next.mirrors, twins: next.twins };
+      }
+      continue;
+    }
+    if (operation.kind === 'set-slice-rate') {
+      validateSliceRate(operation.rate);
+      // The default is stored as absent, one form for one value.
+      const next = operation.rate === defaultSliceRate ? undefined : operation.rate;
+      if (next !== sliceRate) {
+        inverse.push({ kind: 'set-slice-rate', rate: sliceRate ?? defaultSliceRate });
+        sliceRate = next;
       }
       continue;
     }
@@ -1649,9 +1668,14 @@ export function applyFieldEdits(
   }
   return {
     document:
-      root === document.root && symmetry === document.symmetry
+      root === document.root && symmetry === document.symmetry && sliceRate === document.sliceRate
         ? document
-        : { ...withoutSymmetry(document), root, ...(symmetry ? { symmetry } : {}) },
+        : {
+            ...withoutSceneParts(document),
+            root,
+            ...(symmetry ? { symmetry } : {}),
+            ...(sliceRate === undefined ? {} : { sliceRate }),
+          },
     addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),
     removedIds: [...originalIds].filter((id) => !nodes.has(id)),
     recompileIds: recompileIds.filter((id) => nodes.has(id)),

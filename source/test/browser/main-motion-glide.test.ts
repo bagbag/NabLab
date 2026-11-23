@@ -3,7 +3,8 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { defaultMotionSettings, pairSlicesPerSecond } from '../../field';
+import { defaultMotionSettings } from '../../field';
+import { defaultSliceRate } from '../../model/field-document';
 import type {
   FieldGroupDefinition,
   FieldObjectDefinition,
@@ -67,7 +68,7 @@ async function sample(initial: ReturnType<typeof recipe>, id: string) {
     if (
       commit &&
       x !== undefined &&
-      commit.time >= 3 / pairSlicesPerSecond &&
+      commit.time >= 3 / defaultSliceRate &&
       samples.at(-1)?.time !== commit.time
     ) {
       samples.push({ time: commit.time, x });

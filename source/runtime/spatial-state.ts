@@ -18,7 +18,6 @@ import {
   defaultMotionSettings,
   gravityConstant,
   isPairLaw,
-  pairSlicesPerSecond,
   type MotionActor,
   type MotionMode,
   type MotionSettings,
@@ -26,6 +25,7 @@ import {
   type PairBody,
   type WanderRegion,
 } from '../field';
+import { defaultSliceRate } from '../model/field-document';
 import type { SpatialObjectBase } from '../model/spatial-document';
 
 /** Admitted spatial structure. Of the family payloads only a scalar source's strength and softness enter motion:
@@ -62,6 +62,10 @@ export type SpatialRuntimeState = Readonly<{
   poses: Readonly<Record<string, ObjectPose>>;
   /** The last two slices the poses stepped through, for `drawnPoses`: `after` is `poses` as the step left them. */
   lastSlice?: Readonly<{
+    /** The slice rate these were stepped at and the index of the slice `after` is the end of: the blend runs from
+     * there, so a rate change mid-play holds the picture until the next slice instead of jumping. */
+    rate: number;
+    index: number;
     before: Readonly<Record<string, ObjectPose>>;
     after: Readonly<Record<string, ObjectPose>>;
   }>;
@@ -459,8 +463,7 @@ export function drawnPoses(state: SpatialRuntimeState): SpatialRuntimeState['pos
   if (!last) {
     return state.poses;
   }
-  const scaled = state.time * pairSlicesPerSecond,
-    fraction = Math.max(0, Math.min(1, scaled - pairSliceAt(state.time)));
+  const fraction = Math.max(0, Math.min(1, state.time * last.rate - last.index));
   let drawn: Record<string, ObjectPose> | undefined;
   for (const [id, pose] of Object.entries(state.poses)) {
     const earlier = last.before[id];
@@ -487,10 +490,10 @@ export function drawnSpatialState(state: SpatialRuntimeState): SpatialRuntimeSta
   return state.lastSlice ? { update: state.update, time: state.time, poses: drawnPoses(state) } : state;
 }
 
-/** Gravity and Coulomb slices since the scene started. The nudge keeps a boundary that sums of frame times reach
- * within rounding. */
-function pairSliceAt(time: number): number {
-  return Math.floor(time * pairSlicesPerSecond + 1e-6);
+/** Slices at `rate` since the scene started. The nudge keeps a boundary that sums of frame times reach within
+ * rounding. */
+function sliceAt(time: number, rate: number): number {
+  return Math.floor(time * rate + 1e-6);
 }
 
 /** Pointer input to a scene step: running state only, never saved or in Undo (fx-oi6xf). */
@@ -512,6 +515,7 @@ export function advanceSpatialState(
   cursor?: WorldCursor,
   activeRootId = root.id,
   input: SpatialMotionInput = {},
+  sliceRate = defaultSliceRate,
 ): SpatialRuntimeState {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     throw Error('A scene step must advance a positive, finite time');
@@ -548,8 +552,8 @@ export function advanceSpatialState(
   const held = new Set(input.held);
   // Whole slices of the scene clock inside this step: consecutive steps share their boundary time, so frame
   // splits never change a trajectory. The leftover fraction of a slice only advances `time`.
-  const first = pairSliceAt(state.time),
-    slices = pairSliceAt(state.time + seconds) - first;
+  const first = sliceAt(state.time, sliceRate),
+    slices = sliceAt(state.time + seconds, sliceRate) - first;
   let before = state.poses,
     poses = state.poses;
   for (let slice = 0; slice < slices; slice++) {
@@ -557,7 +561,8 @@ export function advanceSpatialState(
     poses = advanceSlice(
       root,
       { ...state, poses },
-      (first + slice) / pairSlicesPerSecond,
+      (first + slice) / sliceRate,
+      sliceRate,
       cursor,
       activeRootId,
       held,
@@ -574,7 +579,7 @@ export function advanceSpatialState(
       delete stepped[id];
     }
   }
-  return { ...next, lastSlice: { before: stepped, after: poses } };
+  return { ...next, lastSlice: { rate: sliceRate, index: first + slices, before: stepped, after: poses } };
 }
 
 /** One slice of motion from `state`'s poses (the slice starts at scene time `time`), every group stepped together
@@ -583,11 +588,12 @@ function advanceSlice(
   root: MotionGroup,
   state: SpatialRuntimeState,
   time: number,
+  sliceRate: number,
   cursor: WorldCursor | undefined,
   activeRootId: string,
   held: ReadonlySet<string>,
 ): Record<string, ObjectPose> {
-  const seconds = 1 / pairSlicesPerSecond;
+  const seconds = 1 / sliceRate;
   let worldFrames = cursor === undefined ? undefined : spatialWorldFrames(root, state);
   const poses: Record<string, ObjectPose> = { ...state.poses };
   const advancePairs = (
