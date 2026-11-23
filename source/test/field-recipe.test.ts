@@ -189,3 +189,15 @@ test('derive refs round-trip through a recipe, and a saved projection ref is ref
   );
   expect(() => decodeFieldRecipe(old)).toThrow();
 });
+
+test('a saved non-named ref that stores its kind is refused, in a view and in a group child output', () => {
+  const { document, workspace } = createFlowVortexScene(17),
+    text = encodeFieldRecipe(document, workspace);
+  const child = '"output":"velocity","derive":[{"op":"magnitude"}]',
+    view = text.match(/"output":\{"object":"[^"]+",("output":"velocity"),"meaning":"velocity"\}/)!;
+  expect(() => decodeFieldRecipe(text)).not.toThrow();
+  expect(() => decodeFieldRecipe(text.replace(child, `"kind":"scalar",${child}`))).toThrow();
+  expect(() =>
+    decodeFieldRecipe(text.replace(view[0], view[0].replace(view[1], `"kind":"vector",${view[1]}`))),
+  ).toThrow();
+});
