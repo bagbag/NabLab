@@ -108,8 +108,8 @@ export type MotionSettings = {
   damping: number;
   /** Gravity and Coulomb: factor on the pair force; at 1 it is the signed mass well's drawn field (fx-8wnfv, fx-kkl65). */
   forceStrength: number;
-  /** Gravity and Coulomb: uniform out-of-plane field Bz (signed, `bzRange`); a body of strength s turns at q·Bz/m =
-   * forceStrength·Bz/s rad/s, clockwise for positive (fx-3k0hq). Absent is 0. */
+  /** Gravity and Coulomb: uniform out-of-plane field Bz (signed, `bzRange`); a body of strength s turns at
+   * sign(s)·forceStrength·Bz rad/s, clockwise for positive (fx-3k0hq). Absent is 0. */
   bz?: number;
   /** Gravity and Coulomb bounce: the share of approach speed kept along the contact normal. */
   restitution: number;
@@ -1700,11 +1700,14 @@ export function advancePairBodies(
       : body.mover.law === 'gravity'
         ? body.mover.settings.forceStrength
         : -Math.sign(body.strength) * body.mover.settings.forceStrength;
-  // The body's cyclotron rate q·Bz/m in rad/s, q = sign(strength)·forceStrength and m = |strength|.
+  // The body's cyclotron rate q·Bz/m in rad/s with q = strength·forceStrength and m = |strength|, the charge the pair
+  // force already uses: sign(strength)·forceStrength·Bz, so |rate| <= 9 rad/s (forceStrength, |Bz| <= 3). The
+  // substep count turns each substep by at most substepTurn, and at the cap (dt >= 1/3840 s at every slice rate) by
+  // under 0.003 rad, so the bound holds for any strength.
   const turnRate = (body: PairBody): number =>
     !body.mover || !live(body) || body.strength === 0
       ? 0
-      : ((body.mover.settings.bz ?? 0) * body.mover.settings.forceStrength) / body.strength;
+      : Math.sign(body.strength) * (body.mover.settings.bz ?? 0) * body.mover.settings.forceStrength;
   // Rotate the velocity by `angle` as dv/dt = rate·(vy, -vx) does (clockwise for positive); skipped at Bz 0.
   const rotate = (body: PairBody, angle: number): void => {
     if (angle !== 0) {

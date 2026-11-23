@@ -551,7 +551,7 @@ test('every preset supplies its complete curated reset profile', () => {
       autoRule: 'zero',
       bounds: { min: -1.5, max: 1.5 },
       motion: 'coulomb',
-      motionSettings: { ...plain(defaultMotionSettings), forceStrength: 0.15, bz: 2 },
+      motionSettings: { ...plain(defaultMotionSettings), forceStrength: 0.5, bz: 3 },
       speed: 1,
       shading: 'heatmap',
       palette: 'berlin',
@@ -698,7 +698,7 @@ test('motion knobs reset completely and never alias another scene or the field d
         cluster: { spacing: 1.5, activity: 0.45 },
         'charge-merging': { collision: 'merge', forceStrength: 0.3, damping: 0.15 },
         'falling-wells': { collision: 'bounce', restitution: 0.5, damping: 0.1 },
-        cyclotron: { forceStrength: 0.15, bz: 2 },
+        cyclotron: { forceStrength: 0.5, bz: 3 },
         'exb-drift': { bz: 3 },
       }[id],
     };

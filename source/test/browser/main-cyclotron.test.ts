@@ -40,7 +40,7 @@ test('Cyclotron charges circle, positive ones clockwise and negative ones counte
     return Math.atan2(y, x);
   };
   const turns = [positive, negative].map((id) => ({ id, last: heading(id), total: 0 }));
-  // One turn takes 5.2 scene s.
+  // One turn takes 4.2 scene s.
   await expect
     .poll(
       () => {

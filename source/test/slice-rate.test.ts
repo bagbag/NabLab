@@ -34,3 +34,28 @@ test('set-slice-rate stores the default as absent and its inverse restores the d
   expect(applyFieldEdits(set.document, [{ kind: 'set-slice-rate', rate: 60 }]).document).toBe(set.document);
   expect(() => applyFieldEdits(document, [{ kind: 'set-slice-rate', rate: 0.5 }])).toThrow();
 });
+
+test('a recipe keeps Bz, reads an absent one as 0 and refuses one out of range (fx-3k0hq)', () => {
+  const { document, workspace } = initialMainRecipe('cyclotron');
+  // The scene sits in a wrapper group beside the workspace's own members.
+  const settingsOf = (json: any): { bz?: number } =>
+    json.scene.root.children[1].children[0].memberMotion.settings;
+  const bzOf = (text: string) => settingsOf(JSON.parse(text)).bz;
+  const text = encodeFieldRecipe(document, workspace);
+  expect(bzOf(text)).toBe(3);
+  expect(bzOf(encodeFieldRecipe(decodeFieldRecipe(text).document, workspace))).toBe(3);
+  const withBz = (bz: number | undefined) => {
+    const json = JSON.parse(text);
+    const settings = settingsOf(json);
+    if (bz === undefined) {
+      delete settings.bz;
+    } else {
+      settings.bz = bz;
+    }
+    return JSON.stringify(json);
+  };
+  expect(bzOf(encodeFieldRecipe(decodeFieldRecipe(withBz(undefined)).document, workspace))).toBeUndefined();
+  for (const bz of [3.5, -4, Number.NaN]) {
+    expect(() => decodeFieldRecipe(withBz(bz))).toThrow();
+  }
+});

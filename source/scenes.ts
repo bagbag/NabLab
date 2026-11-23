@@ -927,10 +927,11 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.autoRule = 'zero';
       scene.bounds = { min: -1.5, max: 1.5 };
       scene.motion = 'coulomb';
-      // A weak pair force (forceStrength) keeps the thrown charges' circles clean; it scales the charge q too.
+      // A weak pair force (forceStrength) keeps the thrown charges' circles clean; it scales the charge q too, so the
+      // turn rate is forceStrength·Bz = 1.5 rad/s.
       scene.motionSettings =
         id === 'cyclotron'
-          ? { ...defaultMotionSettings, forceStrength: 0.15, bz: 2 }
+          ? { ...defaultMotionSettings, forceStrength: 0.5, bz: 3 }
           : { ...defaultMotionSettings, bz: 3 };
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { palette: 'berlin' } });
@@ -940,17 +941,17 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       const charges =
         id === 'cyclotron'
           ? [
-              // Radius m·v/(q·Bz) = 0.25 · 0.15 / (0.15 · 2) = 0.125 for all four; the sign of q turns them either way.
-              [0.3, 0.35, 0.25, 0.15, 0],
-              [0.7, 0.35, -0.25, 0, 0.15],
-              [0.3, 0.65, -0.25, 0, -0.15],
-              [0.7, 0.65, 0.25, -0.15, 0],
+              // Radius v / (forceStrength·Bz) = 0.15 / 1.5 = 0.1 for all four; the sign of q turns them either way.
+              [0.3, 0.35, 0.03, 0.15, 0],
+              [0.7, 0.35, -0.03, 0, 0.15],
+              [0.3, 0.65, -0.03, 0, -0.15],
+              [0.7, 0.65, 0.03, -0.15, 0],
             ]
           : [
-              // The fixed charge's field E, drifted at E/Bz: 1 / 12 world per second.
-              [0.5, 0.5, 2, 0, 0],
-              [0.7, 0.5, 0.25, 0, -0.083],
-              [0.3, 0.5, -0.25, 0, 0.083],
+              // The fixed charge's field E drifts them at E/Bz = G·S/(r²·Bz) = 0.083 world per second at r = 0.2.
+              [0.5, 0.5, 0.5, 0, 0],
+              [0.7, 0.5, 0.1, 0, -0.083],
+              [0.3, 0.5, -0.1, 0, 0.083],
             ];
       for (const [i, [x, y, charge, vx, vy]] of charges.entries()) {
         const source = add(

@@ -1018,27 +1018,31 @@ test('a saved motion setting under the old Coulomb strength key is refused', () 
   ).toThrow(/forceStrength/);
 });
 
-test('a thrown charge circles at m·v/(q·Bz) within 0.5% over 50 turns (fx-3k0hq)', () => {
-  // Strength 2, 0.05: the second turns 0.25 rad per slice at Bz 3, so the substeps must split it.
-  for (const [strength, bz, v, law] of [
-    [2, 1, 0.1, 'gravity'],
-    [0.05, 3, 0.3, 'coulomb'],
-    [-1, 2, 0.1, 'coulomb'],
+test('a thrown charge circles at v/(forceStrength·Bz) within 0.5% over 50 turns, at every slice rate (fx-3k0hq)', () => {
+  // q/m = sign(strength)·forceStrength, so the turn rate is at most 9 rad/s; the extreme case at the slowest and
+  // fastest slice rates pins that the substep count bounds the turn per substep (0.2 rad) there too.
+  for (const [strength, bz, forceStrength, v, law, rate] of [
+    [2, 1, 1, 0.1, 'gravity', defaultSliceRate],
+    [0.01, 3, 1, 0.3, 'coulomb', defaultSliceRate],
+    [-1, 2, 1, 0.1, 'coulomb', defaultSliceRate],
+    [-0.5, -3, 3, 0.5, 'coulomb', 1],
+    [0.5, 3, 3, 0.5, 'coulomb', 10_000],
+    [0.5, -3, 3, 0.5, 'gravity', 240],
   ] as const) {
-    const charge = body(0.5, 0.5, v, 0, strength, 0.01, law, { bz }),
-      rate = Math.abs(bz / strength),
-      radius = v / rate,
-      turns = 50,
-      slices = Math.round((turns * 2 * Math.PI * defaultSliceRate) / rate);
-    // Clockwise for positive Bz/strength: the centre lies below a charge moving along +x.
-    const centre = { x: 0.5, y: 0.5 - Math.sign(bz * strength) * radius };
+    const dt = 1 / rate,
+      charge = body(0.5, 0.5, v, 0, strength, 0.01, law, { bz, forceStrength }),
+      omega = Math.sign(strength) * bz * forceStrength,
+      radius = v / Math.abs(omega),
+      slices = Math.round((50 * 2 * Math.PI * rate) / Math.abs(omega));
+    // Clockwise for positive omega: the centre lies below a charge moving along +x.
+    const centre = { x: 0.5, y: 0.5 - Math.sign(omega) * radius };
     let carry: PairCarry | undefined;
     let worst = 0;
     for (let done = 0; done < slices; done += 100) {
       carry = advancePairBodies(
         [charge],
         Math.min(100, slices - done),
-        slice,
+        dt,
         gravityConstant,
         undefined,
         carry,
@@ -1047,6 +1051,27 @@ test('a thrown charge circles at m·v/(q·Bz) within 0.5% over 50 turns (fx-3k0h
     }
     expect(worst).toBeLessThan(0.005);
     expect(Math.hypot(charge.vx, charge.vy)).toBeCloseTo(v, 8);
+  }
+});
+
+test('a charge beside a fixed charge drifts at E/Bz whatever its mass or sign (fx-3k0hq)', () => {
+  const S = 2,
+    r = 1,
+    bz = 3,
+    forceStrength = 1,
+    // E = G·F·S/r² per unit charge at the mean radius, drift E/Bz over the F·Bz turn rate's whole periods.
+    expected = (gravityConstant * forceStrength * S) / (r * r * bz) / forceStrength;
+  const periods = 5,
+    seconds = (periods * 2 * Math.PI) / (forceStrength * bz);
+  const drifts = [0.25, 0.5, -0.5].map((strength) => {
+    const fixed = body(0, 0.5, 0, 0, S, 0.01),
+      mobile = body(r, 0.5, 0, 0, strength, 0.01, 'coulomb', { bz, forceStrength });
+    // Like charges push, so E points along +x and the drift is along -y; unlike charges draw in, E reverses with q.
+    advancePairBodies([fixed, mobile], Math.round(seconds * defaultSliceRate), slice, gravityConstant);
+    return -(mobile.y - 0.5) / seconds;
+  });
+  for (const drift of drifts) {
+    expect(Math.abs(drift / expected - 1)).toBeLessThan(0.03);
   }
 });
 
