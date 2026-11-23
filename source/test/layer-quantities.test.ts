@@ -5,7 +5,13 @@ import { fitLook, layerOf, layerReason, passLook, scaleOf, type Look } from '../
 import type { FieldRef } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFieldScene } from '../model/field-scenes';
-import { activeViews, validateWorkspaceLook, withSelectedOutput } from '../model/field-workspace';
+import {
+  activeViews,
+  drawnScalars,
+  validateWorkspaceLook,
+  viewScalars,
+  withSelectedOutput,
+} from '../model/field-workspace';
 
 const flow: FieldRef = { object: 'grid', output: 'velocity', meaning: 'velocity' },
   scalar: FieldRef = { object: 'grid', kind: 'scalar', output: 'named', name: 'pressure' },
@@ -61,12 +67,40 @@ test('the wind Look colours the Flow by speed and draws levels of pressure on th
     flow,
   );
   expect(same.look.coloredLevels).toBe(false);
-  // A third distinct scalar on the lattice has no slot: it stays undrawn with a reason.
-  const third: Look = {
+  // Any number of distinct quantities draw: caustics of the curl and analysis of the divergence are evaluated too,
+  // each with its own policy.
+  const more: Look = {
     ...wind,
-    layers: [...wind.layers, { kind: 'caustics', quantity: { from: 'view', derive: [{ op: 'curl' }] } }],
+    layers: [
+      ...wind.layers,
+      { kind: 'caustics', quantity: { from: 'view', derive: [{ op: 'curl' }] } },
+      { kind: 'analysis', quantity: { from: 'view', derive: [{ op: 'divergence' }] }, grid: true },
+    ],
   };
-  expect(layerReason(layerOf(third, 'caustics')!, flow, third)).toBeTruthy();
+  expect(layerReason(layerOf(more, 'caustics')!, flow)).toBeUndefined();
+  const view = { subject: flow, policies: [], look: more };
+  expect(drawnScalars(view)).toEqual({
+    lines: scalar,
+    field: { ...flow, derive: [{ op: 'magnitude' }] },
+    caustics: { ...flow, derive: [{ op: 'curl' }] },
+    analysis: { ...flow, derive: [{ op: 'divergence' }] },
+  });
+  expect(viewScalars(view)).toHaveLength(4);
+});
+
+test('fitting keeps a reading the output takes and every absolute quantity', () => {
+  const curl = { from: 'view', derive: [{ op: 'curl' }] } as const;
+  const picked: Look = {
+    layers: [
+      { kind: 'field', quantity: curl, draw: 'palette' },
+      { kind: 'contours', quantity: scalar, levels: {} },
+    ],
+  };
+  expect(fitLook(picked, flow)).toBe(picked);
+  // On a scalar the curl is refused and becomes the default reading; the absolute pressure stays.
+  const onScalar = fitLook(picked, { object: 'other', output: 'value' });
+  expect(layerOf(onScalar, 'field')!.quantity).toBeUndefined();
+  expect(layerOf(onScalar, 'contours')!.quantity).toEqual(scalar);
 });
 
 test('a scale refuses an unknown mapping and a gamma out of range', () => {
@@ -100,5 +134,7 @@ test('a named vector takes no reading yet, so a heatmap stays undrawn there with
   const field: FieldRef = { object: 'grid', kind: 'vector', output: 'named', name: 'field' };
   const fitted = fitLook({ layers: [{ kind: 'field', draw: 'palette' }] }, field);
   expect(layerOf(fitted, 'field')!.quantity).toBeUndefined();
-  expect(layerReason(layerOf(fitted, 'field')!, field)).toBeTruthy();
+  const why = layerReason(layerOf(fitted, 'field')!, field)!;
+  expect(why).toMatch(/no speed, divergence or curl reading yet/);
+  expect(why).not.toMatch(/quantity chip/);
 });

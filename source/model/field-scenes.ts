@@ -519,11 +519,12 @@ function windLook(speed: ViewQuantity, pressure: FieldRef): Look {
     layers: [
       { kind: 'field', quantity: speed, draw: 'palette' },
       { kind: 'contours', quantity: pressure, levels: { count: 8, spacing: 'log' } },
-      { kind: 'ribbons', coloring: 'single', color: '#ffffff', opacity: 0.3, count: 500 },
+      { kind: 'ribbons', coloring: 'single', color: '#ffffff', opacity: 0.7, count: 500 },
     ],
+    // Plasma keeps every pressure level a bright colour over the gray speed; Berlin's zero is black there.
     scales: [
       { quantity: speed, palette: 'gray' },
-      { quantity: pressure, palette: 'berlin' },
+      { quantity: pressure, palette: 'plasma' },
     ],
     frame: { readout: true, legend: true },
   };

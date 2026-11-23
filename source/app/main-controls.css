@@ -210,6 +210,7 @@
 }
 .main-controls .mc-layer-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -225,7 +226,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  max-width: 60%;
+  /* A long quantity name wraps the chip under the switch rather than cutting it. */
+  max-width: 100%;
 }
 .main-controls select.mc-chip {
   border: none;

@@ -200,6 +200,8 @@ export function reason(
   drawing: Drawing,
   type: QuantityType | undefined,
   subject: QuantityType | undefined,
+  /** Whether the subject's output takes its scalar readings (Poisson's named vectors do not yet, fx-uzmuc). */
+  readable = true,
 ): string | undefined {
   if (accepts(drawing, type)) {
     return undefined;
@@ -211,16 +213,16 @@ export function reason(
     : accepted[drawing].map((each) => typeNames[each]).join(' or ');
   const fix = subject ? fixes[subject] : undefined,
     field = drawing === 'relief' || (fieldDraws as readonly string[]).includes(drawing),
-    reading =
-      fix?.reading && accepted[drawing].includes('scalar') && !subjectOnly.includes(drawing)
-        ? `${fix.reading} on the layer's quantity chip`
-        : undefined,
+    wantsReading =
+      fix?.reading !== undefined && accepted[drawing].includes('scalar') && !subjectOnly.includes(drawing),
+    reading = wantsReading && readable ? `${fix.reading} on the layer's quantity chip` : undefined,
     shading = fix?.shading && field ? `${fix.shading} in Shading` : undefined;
   return [
     type === undefined && !subjectOnly.includes(drawing)
       ? `${name} cannot draw ${shown}.`
       : `${name} needs ${needs}; this output is ${shown}.`,
     (reading || shading) && `Pick ${[reading, shading].filter(Boolean).join(', or ')}.`,
+    wantsReading && !readable && `This output has no ${fix.reading!.replace(/^its /, '')} reading yet.`,
   ]
     .filter(Boolean)
     .join(' ');

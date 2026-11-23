@@ -2,11 +2,11 @@ import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-thre
 import type { CombineMethod } from '../field';
 import { scalarCombineMethods } from '../model/field-document';
 import type { FieldRef, ScalarSelection } from '../model/field-output';
-import { breathePeriodRange, viewSamples, type ScalarPolicy } from '../model/field-workspace';
+import { breathePeriodRange, viewSamples, viewScalars, type ScalarPolicy } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import { maxMirrors, symmetryTwinNames, type FieldSymmetry } from '../model/symmetry';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
-import { panelModel, type FieldLookPanelProps } from './main-controls';
+import { panelModel, quantityLabel, type FieldLookPanelProps } from './main-controls';
 import { combineNames } from './sources';
 
 const mirrorLineNames: Readonly<Record<number, string>> = { 1: 'Mirror', 2: 'Quad', 6: 'Kaleido' };
@@ -112,6 +112,11 @@ export function FieldPanel(props: FieldLookPanelProps) {
         group(
           'Threshold policy',
           'policy',
+          // The policy edited here is the shown output's; other quantities the view draws keep their Auto.
+          <p class='mc-hint' role='note'>
+            {`Edits ${quantityLabel(props.outputs, subject, undefined)}.`}
+            {viewScalars(m.shown).length > 1 && ' Other quantities this view draws keep their Auto range.'}
+          </p>,
           policy ? (
             <div class='mc-threshold'>
               {select(

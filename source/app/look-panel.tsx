@@ -15,6 +15,7 @@ import {
   layerNames,
   layerDrawing,
   layerOf,
+  quantityType,
   layerReason,
   legendScales,
   levelDefaults,
@@ -54,7 +55,6 @@ import {
   drawingNames,
   fieldDraws,
   scalarReadings,
-  typeAfter,
   typeOf,
   type QuantityType,
 } from '../model/quantity';
@@ -123,9 +123,10 @@ export function LookPanel(props: FieldLookPanelProps) {
   // picks only while it draws a value (palette or fill); its cyclic drawings follow the subject.
   const quantityChoices = (layer: Layer) => {
     const drawing = layerDrawing(layer);
+    // Only readings the output takes: a named vector has none yet (fx-uzmuc).
     const relative = scalarReadings(subjectType)
-      .filter((steps) => accepts(drawing, typeAfter(subjectType, steps)))
-      .map((steps): QuantityRef | undefined => (steps.length ? { from: 'view', derive: steps } : undefined));
+      .map((steps): QuantityRef | undefined => (steps.length ? { from: 'view', derive: steps } : undefined))
+      .filter((quantity) => accepts(drawing, quantityType(subject, quantity)));
     const shown = new Set(relative.map((quantity) => fieldRefKey(resolve(subject, quantity)!.ref)));
     const absolute = outputs
       .filter(
@@ -714,7 +715,7 @@ export function LookPanel(props: FieldLookPanelProps) {
         const layer = layerOf(look, kind),
           name = layerNames[kind],
           drawn = layer !== undefined && on(layer),
-          reason = drawn ? layerReason(layer, subject, look) : undefined;
+          reason = drawn ? layerReason(layer, subject) : undefined;
         return (
           <section class='mc-layer' key={kind} aria-label={`${name} layer`}>
             <div class='mc-layer-head'>

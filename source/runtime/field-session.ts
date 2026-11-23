@@ -43,6 +43,7 @@ import {
   copyMainWorkspace,
   subjectContourMode,
   policyOf,
+  drawnScalars,
   viewScalars,
   scalarChannelKey,
   validateAdmittedWorkspaceBindings,
@@ -2235,8 +2236,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (Math.max(raster.width, raster.height) > context!.capabilities.limits.maxTextureDimension2D) {
       throw Error('View exceeds actual device texture limits');
     }
-    // The lines' quantity first, then the Field's where it reads another (`viewScalars`).
-    const [scalar, fieldScalar] = viewScalars(view);
+    // The lines' quantity, and each other layer's where it reads another (`drawnScalars`).
+    const { lines: scalar, field: fieldScalar, ...lattice } = drawnScalars(view);
     const grid = viewGridKey(workspace, view),
       frameOf = (ref: FieldRef) =>
         current.scalarFrames.get(scalarChannelKey(workspace.experiments.active, id, ref));
@@ -2253,8 +2254,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
     const xray = view.xray === true && kindOf(view.subject) === 'scalar';
     const { look, quantities: _quantities, ...pass } = passLook(view.look, view.subject, view.xray === true);
-    const fieldPolicy = fieldScalar && policyOf(view, fieldScalar),
-      fieldFrame = fieldScalar && frameOf(fieldScalar);
+    const quantityOf = (ref: FieldRef<ScalarSelection>) => {
+      const { threshold, bounds } = policyOf(view, ref),
+        frame = frameOf(ref);
+      return {
+        ...sourceOf(ref),
+        ref,
+        threshold,
+        colorBounds: bounds,
+        ...(frame ? { scalarFrame: frame } : {}),
+      };
+    };
     const contourMode = subjectContourMode(view);
     // A carried Look whose appearance can't show here draws the plain field; the Look and its reason stay in the UI.
     const appearance =
@@ -2289,15 +2299,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       look,
       ...(policy && scalar ? { scalarPolicy: { ...policy, output: scalar } } : {}),
       ...(scalar ? { lines: sourceOf(scalar) } : {}),
-      ...(fieldScalar && fieldPolicy
+      ...(fieldScalar ? { field: quantityOf(fieldScalar) } : {}),
+      ...(Object.keys(lattice).length
         ? {
-            field: {
-              ...sourceOf(fieldScalar),
-              ref: fieldScalar,
-              threshold: fieldPolicy.threshold,
-              colorBounds: fieldPolicy.bounds,
-              ...(fieldFrame ? { scalarFrame: fieldFrame } : {}),
-            },
+            lattice: Object.fromEntries(
+              Object.entries(lattice).map(([kind, ref]) => [kind, quantityOf(ref)]),
+            ) as FieldViewRequest['lattice'],
           }
         : {}),
       colorBounds,
@@ -2343,7 +2350,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       };
     // The art slots `planView` passes: the lines' quantity, then the Field's where it reads another.
     const slotsOf = (view: WorkspaceView): ArtSlots => {
-      const [lines, field] = viewScalars(view).map((ref) => displayOf(view, ref));
+      const { lines: linesRef, field: fieldRef } = drawnScalars(view),
+        lines = linesRef && displayOf(view, linesRef),
+        field = fieldRef && displayOf(view, fieldRef);
       const slot = (shown: ReturnType<typeof displayOf>) =>
         shown?.display && { display: shown.display, kind: target.rootKind(shown.nativeRoot) };
       const linesSlot = slot(lines),

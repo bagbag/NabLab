@@ -164,17 +164,20 @@ Where stage 3 (fx-zmegu) differs from the target above.
 - **Default readings (Q4):** `fitLook` (`looks.ts`) rewrites each view-relative chain the subject refuses to
   `defaultReading` (`model/quantity.ts`) and moves its scale with it, so the picked palette stays. It runs on
   every Look apply: a preset, a Look edit, a Show pick (`withOutput`) and a scene load or Keep current look
-  (`app/main-controller.ts`). A Flow ↔ scalar round trip therefore lands where it started. Threshold fill,
-  Caustics and Analysis take the same value readings as the palette (vector `[magnitude]`, complex
-  `[density]`); Ribbons, source colors and wave phase take none.
-- **Two scalar slots per view, not one evaluation per distinct quantity.** `drawnQuantities` (`looks.ts`)
-  gives a view at most two scalar quantities besides its subject: the Field's colour (palette or threshold
-  fill), and one lattice quantity shared by Contours, Caustics, Analysis and gradient Arrows. A lattice layer
-  on a third quantity stays undrawn with its reason (`layerReason`). Flow Arrows, Ribbons on a Flow, cyclic
-  colours, source colors and wave phase follow the subject. The display library emits one `art_value` per slot
-  (`artSlotsWgsl` in `runtime/field-webgpu-view.ts`); a slot reading another root gets its own `fp_art`
-  (`ownArt` in `runtime/field-wgsl.ts`). Two slots cover the wind Look and every preset; more waits for a
-  picture that needs them.
+  (`app/main-controller.ts`). A chain the new subject takes is left alone, as is every absolute quantity, so a
+  Flow ↔ scalar round trip lands where it started only for default readings: a picked curl becomes the
+  scalar's value on the way and speed on the way back. Threshold fill, Caustics and Analysis take the same
+  value readings as the palette (vector `[magnitude]`, complex `[density]`); Ribbons, source colors and wave
+  phase take none.
+- **One evaluation per distinct quantity, as the target.** `drawnQuantities` (`looks.ts`) names each reading
+  layer's scalar quantity: the Field's colour (or phase × density's weight), the Contours', the Analysis', the
+  Caustics' and gradient Arrows'. `drawnScalars` (`model/field-workspace.ts`) keys them for the session, which
+  evaluates each distinct one once with its own policy and Auto. Per pixel, the art reads the Contours' and
+  the Field's quantities (`artSlotsWgsl` in `runtime/field-webgpu-view.ts`; a quantity on another root gets
+  its own `fp_art`, `ownArt` in `runtime/field-wgsl.ts`). A lattice layer on another quantity gets its own
+  copy of the view parameters (that quantity's range and threshold, patched by its own scalar frame) and
+  lattice sampling (`lattice` in `prepareFieldView`), so classes, caustics and gradient arrows read it. Flow
+  Arrows, Ribbons, cyclic colours, source colors and wave phase follow the subject; their chips are read-only.
 - **Scales:** the Field and the lines each pack a `PassScale` (`fieldScale`, `lineScale` in `PassLook`) with
   `mapping` (`log`, `gamma`; absent is linear), `gamma` (0.1 to 5, default 0.5) and `reversed`. Log reads the
   range's ends where both are positive, else four decades below the larger end (`paletteLogDecades`); boost
@@ -183,15 +186,16 @@ Where stage 3 (fx-zmegu) differs from the target above.
   palette (`coloredLevelsApply`).
 - **Policies:** one per scalar quantity the view draws (`viewScalars`, `policyOf`, `withPolicy` in
   `model/field-workspace.ts`); each has its own channel, Auto memory and effective controls. The Field tab's
-  threshold still edits the subject's policy only; a Flow's speed or another output's threshold is not yet
-  editable there.
+  threshold edits the shown output's policy only and says so; the others keep Auto until fx-2v2f8.
 - **Panel:** the chips of Field (palette, threshold fill), Contours, Caustics and Analysis pick the quantity:
   the subject's scalar readings, then other outputs in the branch. Arrows and Ribbons chips stay read-only.
   Fit colors now snaps the scale's own quantity. Every Look toggle, Effects and Frame included, is a switch
   (fx-8mzop).
-- **Not built:** Poisson's named vectors still have no readings (their selection needs field-plan work).
-- **Wind tunnel:** view A draws speed in gray, pressure as log-spaced Berlin levels and white ribbons, with a
-  legend bar for each; view B stays Vorticity.
+- **Not built:** Poisson's named vectors take no steps yet (`typeOf` refuses steps on `named` refs; their
+  selection needs field-plan work, fx-uzmuc). Their chips offer no reading, and a value drawing there says the
+  output has no speed, divergence or curl reading yet.
+- **Wind tunnel:** view A draws speed in gray, pressure as log-spaced Plasma levels (Berlin's black zero
+  vanished on the gray) and white ribbons, with a legend bar for each; view B stays Vorticity.
 
 ## Types and validity
 
@@ -274,10 +278,10 @@ Pass order, bloom, compose, HDR, dither, X-ray and the per-grid view grouping do
   Every layer resolves to the subject's one evaluation; the only non-empty view-relative chains are the ones
   shaders already derive from it (gradient and direction of a scalar, direction of a vector, phase of a
   complex).
-- **Stage 3 target (built as two slots, see [Stage 3 as built](#stage-3-as-built)), one evaluation per
-  distinct quantity:** `planView` collects the visible layers' resolved quantities, deduplicated by
-  `fieldRefKey`, and requests each; publication is already per (grid, output). `FieldViewRequest.output`
-  becomes `quantities: FieldRef[]` with a per-layer index; `scalarPolicy` becomes per quantity.
+- **Stage 3, one evaluation per distinct quantity (built; see [Stage 3 as built](#stage-3-as-built)):**
+  `planView` collects the visible layers' resolved quantities, deduplicated by `fieldRefKey`, and requests
+  each; publication is already per (grid, output). `FieldViewRequest.output` becomes `quantities: FieldRef[]`
+  with a per-layer index; `scalarPolicy` becomes per quantity.
   - Lattice side: contour segments and their draw read the Contours quantity, classify reads the Analysis
     quantity, value labels and Auto read their own: one extra lattice evaluation per extra distinct quantity.
   - Per pixel: the generated display library (`prepareFieldDisplayWgsl`) emits one `art_value` per distinct
@@ -306,9 +310,22 @@ differed by up to 1 ms at 4×4. The `view.render` pass is the art fragment.
 | (b) droplets 4×4, heatmap + levels on another object        | 2.88 ms       | a second analytic evaluation per pixel |
 | (c) four wind views                                         | 0.39–0.52 ms  | per view; field compute 0.07 ms        |
 
-A second analytic quantity costs about a fifth more per pixel at 4×4, not the doubling estimated, and no case
-shows a cliff, so there is no lattice-reconstructed stand-in. Measuring found the GPU profiler's 16 readback
-slots starved by four views of two quantities (every view capture dropped); `STAGING_DEPTH` is now 64
+Re-measured after generalising (fx-w2y0y return, same setup, droplets at 4×4, each row adding a layer on
+another droplet's value; the 1-quantity heatmap read 2.03 ms in the first session and 3.47 ms in this one):
+
+| Distinct quantities                      | `view.render` | Other passes                       |
+| ---------------------------------------- | ------------- | ---------------------------------- |
+| 1: value heatmap                         | 3.47 ms       |                                    |
+| 1: heatmap + levels on the same quantity | 4.26 ms       |                                    |
+| 2: heatmap + levels on `source-1`        | 4.06 ms       |                                    |
+| 3: + Analysis points on `source-2`       | 2.75 ms       | overlays 2.88 ms                   |
+| 4: + Caustics on `source-3`              | 3.80 ms       | caustics 3.93 ms, overlays 3.87 ms |
+
+On this GPU the pass timestamps of one frame overlap (render, compose and overlays read alike), so rows
+compare only within about 1.5 ms. Within that, a second analytic quantity costs about a fifth more per pixel
+at 4×4, not the doubling estimated, and lattice layers on a third and fourth quantity stay in the same band:
+no case shows a cliff, so there is no lattice-reconstructed stand-in. Measuring found the GPU profiler's 16
+readback slots starved by four views of two quantities (every view capture dropped); `STAGING_DEPTH` is now 64
 (`runtime/webgpu-profiler.ts`).
 
 ## Look panel
@@ -375,11 +392,10 @@ Each stage lands working software.
    stays undrawn with its reason (`reason` in `model/quantity.ts`). Checks: every scene's opening picture
    unchanged (browser), Keep current look across a scalar and a Flow scene, gates green.
 3. **Built (fx-zmegu; differences: [Stage 3 as built](#stage-3-as-built)).** The multi-quantity renderer;
-   editable chips (view-relative steps, absolute refs; Poisson's named vectors get their steps here, as any
-   vector output does); default readings (Q4); per-quantity policies and Auto; shared scales with mapping
-   (fx-1a4rl) and reverse (fx-ibb6r); the legend stack; the wind Look. Checks: wind tunnel shows speed
-   colours, pressure levels and ribbons; two legend bars; pressure's Auto independent of speed's; the
-   measurement plan recorded.
+   editable chips (view-relative steps, absolute refs; Poisson's named vectors wait for fx-uzmuc); default
+   readings (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse
+   (fx-ibb6r); the legend stack; the wind Look. Checks: wind tunnel shows speed colours, pressure levels and
+   ribbons; two legend bars; pressure's Auto independent of speed's; the measurement plan recorded.
 4. **fx-o5zq0: probes and readouts per quantity.** The point probe and cursor readout list every scalar
    quantity the view draws, deduplicated, with units; the line probe reads one quantity (Q5);
    `FieldProbeRequest.output` comes from the resolved quantity. Vector and complex quantities stay unprobed

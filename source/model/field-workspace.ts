@@ -255,24 +255,35 @@ export function policyOf(view: ViewQuantities, ref: FieldRef): ScalarPolicy {
   return view.policies.find((entry) => fieldRefKey(entry.quantity) === key)?.policy ?? defaultScalarPolicy();
 }
 /**
- * The scalars a view's layers read (`drawnQuantities`): the lines' first, then the Field's colour, deduplicated. A
- * view drawing no value reads its scalar subject, or a complex subject's density, so threshold and Auto stay live.
+ * The scalar quantities a view evaluates, by the layer reading each (`drawnQuantities`). `lines` is the Contours'
+ * (else the Field's, else a scalar subject, else a complex subject's density) so threshold and Auto stay live; every
+ * other entry is present only where it reads another quantity than `lines`.
  */
-export function viewScalars(view: ViewQuantities & Readonly<{ look: Look }>): FieldRef<ScalarSelection>[] {
-  const quantities = drawnQuantities(view.look, view.subject);
+export function drawnScalars(view: ViewQuantities & Readonly<{ look: Look }>): Readonly<{
+  lines?: FieldRef<ScalarSelection>;
+  field?: FieldRef<ScalarSelection>;
+  analysis?: FieldRef<ScalarSelection>;
+  caustics?: FieldRef<ScalarSelection>;
+  arrows?: FieldRef<ScalarSelection>;
+}> {
+  const { lines: drawnLines, ...others } = drawnQuantities(view.look, view.subject);
   const subject = kindOf(view.subject);
-  const fallback: FieldRef | undefined =
-    subject === 'scalar'
+  const lines =
+    drawnLines ??
+    (subject === 'scalar'
       ? view.subject
       : subject === 'complex'
-        ? { object: view.subject.object, output: 'amplitude', derive: [{ op: 'density' }] }
-        : undefined;
-  const refs = [quantities.lines ?? fallback, quantities.field].filter(
-    (ref): ref is FieldRef => ref !== undefined,
-  );
-  return refs.filter(
-    (ref, i) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i,
-  ) as FieldRef<ScalarSelection>[];
+        ? ({ object: view.subject.object, output: 'amplitude', derive: [{ op: 'density' }] } as FieldRef)
+        : undefined);
+  return Object.fromEntries([
+    ...(lines ? [['lines', lines]] : []),
+    ...Object.entries(others).filter(([, ref]) => !lines || fieldRefKey(ref) !== fieldRefKey(lines)),
+  ]) as ReturnType<typeof drawnScalars>;
+}
+/** The distinct scalar quantities a view evaluates (`drawnScalars`), the lines' first. */
+export function viewScalars(view: ViewQuantities & Readonly<{ look: Look }>): FieldRef<ScalarSelection>[] {
+  const refs = Object.values(drawnScalars(view));
+  return refs.filter((ref, i) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i);
 }
 /** The policy of a scalar subject (a fresh Auto when none is written); undefined for a Flow or complex subject. */
 export function subjectPolicy(view: ViewQuantities): ScalarPolicy | undefined {
@@ -519,7 +530,7 @@ function withOutput(view: WorkspaceView, output: FieldRef): WorkspaceView {
   const look = fitLook(view.look, output),
     drawn = drawnQuantities(look, output),
     subject = fieldRefKey(view.subject),
-    kept = new Set([drawn.field, drawn.lines].flatMap((ref) => (ref ? [fieldRefKey(ref)] : [])));
+    kept = new Set(Object.values(drawn).map((ref) => fieldRefKey(ref)));
   return {
     ...view,
     look,

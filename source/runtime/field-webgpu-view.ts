@@ -74,15 +74,18 @@ export type FieldAnalyticDisplay = Readonly<{
 }>;
 /** Where a quantity is evaluated: its native root's samples and display (whose `ownArt` art evaluates). */
 export type FieldViewSource = Readonly<{ root: FieldViewRoot; display: FieldDisplayWgslPreparation }>;
-/** The Field's colour quantity where it is not the lines' (docs/layered-view.md, Renderer, stage 3 as built). */
-export type FieldViewColor = FieldViewSource &
+/** A scalar quantity a layer reads besides the lines' (docs/layered-view.md, Renderer): where, and its policy. */
+export type FieldViewQuantity = FieldViewSource &
   Readonly<{
     ref: FieldRef;
-    /** Its policy's threshold, which threshold fill reads. */
+    /** Its policy's threshold: threshold fill, point classes. */
     threshold: number;
     colorBounds: Readonly<{ min: number; max: number }>;
     scalarFrame?: FieldGpuScalarFrame;
   }>;
+/** The layers that read a lattice of their own quantity: point classes and labels, caustics, gradient arrows. */
+export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows'] as const;
+export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
 export type FieldViewRequest = Readonly<{
   /** Included in timing labels so paired views remain distinguishable. */
   surface?: FieldSurfaceId;
@@ -90,8 +93,10 @@ export type FieldViewRequest = Readonly<{
   analyticDisplay: FieldAnalyticDisplay;
   /** Where the lines' quantity (`scalarPolicy.output`) is evaluated; absent: the subject's root. */
   lines?: FieldViewSource;
-  /** The Field's colour quantity; absent: the lines'. */
-  field?: FieldViewColor;
+  /** The Field's colour quantity (or phase × density's weight); absent: the lines'. */
+  field?: FieldViewQuantity;
+  /** Each lattice layer's quantity where it is not the lines'. */
+  lattice?: Partial<Record<FieldViewLatticeLayer, FieldViewQuantity>>;
   /** How art draws the threshold line; absent means Field contours. */
   contourMode?: ArtContourMode;
   /** X-ray: draw the real marching squares threshold line too, whatever the contour mode or Look. */
@@ -123,6 +128,14 @@ export type FieldViewRequest = Readonly<{
   raster: ViewRaster;
 }>;
 
+/** A lattice layer's own parameters, sampling and cache key (`prepareFieldView`). */
+type FieldViewLatticeContext = Readonly<{
+  parameters: ArrayBuffer;
+  sampling: ReturnType<typeof prepareFieldGpuSampling>;
+  root: FieldViewRoot;
+  key: string;
+  scalarFrame?: FieldGpuScalarFrame;
+}>;
 export function fieldContourBudget(nx: number, ny = nx) {
   if (!Number.isInteger(nx) || !Number.isInteger(ny) || nx < 2 || ny < 2) {
     throw Error('Field view lattice needs at least 2 nodes per axis');
@@ -264,10 +277,13 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     }
   }
   const field = request.field;
-  if (field) {
-    validateFieldRef(field.ref);
-    if (kindOf(field.ref) !== 'scalar' || !Number.isFinite(field.threshold)) {
-      throw Error('The Field colour quantity is a scalar with a finite threshold');
+  for (const quantity of [field, ...Object.values(request.lattice ?? {})]) {
+    if (quantity) {
+      validateFieldRef(quantity.ref);
+      paletteValidateRange(quantity.colorBounds.min, quantity.colorBounds.max);
+      if (kindOf(quantity.ref) !== 'scalar' || !Number.isFinite(quantity.threshold)) {
+        throw Error('A layer quantity is a scalar with a finite threshold');
+      }
     }
   }
   const numericNeeded =
@@ -425,15 +441,17 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     output: 'amplitude',
     derive: [{ op: 'density' }],
   };
+  // Phase × density weighs by the Field's quantity, the lines' where the request names none.
+  const weightRef = field?.ref ?? policy?.output;
   if (
     mode === 3 &&
-    policy &&
-    JSON.stringify(toSelectionShape(policy.output)) !== JSON.stringify(toSelectionShape(densityRef))
+    weightRef &&
+    JSON.stringify(toSelectionShape(weightRef)) !== JSON.stringify(toSelectionShape(densityRef))
   ) {
     throw Error('Phase-density overlays require the density scalar policy');
   }
   const displayRef = mode === 3 ? phaseRef : output;
-  const numericRef = mode === 3 ? densityRef : (numericOutput ?? output);
+  const numericRef = numericOutput ?? (mode === 3 ? densityRef : output);
   if (request.scalarFrame) {
     if (
       JSON.stringify(request.scalarFrame.input.selection) !==
@@ -449,14 +467,16 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     }
   }
   const numericRoot = request.lines?.root ?? root;
-  if (field?.scalarFrame) {
-    const shape = toSelectionShape(field.ref);
-    if (
-      JSON.stringify(field.scalarFrame.input.selection) !== JSON.stringify(shape.shape) ||
-      field.scalarFrame.input.referencePhase !== shape.referencePhase ||
-      field.scalarFrame.identity.output.object !== field.ref.object
-    ) {
-      throw Error('Scalar frame loan does not match the Field colour quantity');
+  for (const quantity of [field, ...Object.values(request.lattice ?? {})]) {
+    if (quantity?.scalarFrame) {
+      const shape = toSelectionShape(quantity.ref);
+      if (
+        JSON.stringify(quantity.scalarFrame.input.selection) !== JSON.stringify(shape.shape) ||
+        quantity.scalarFrame.input.referencePhase !== shape.referencePhase ||
+        quantity.scalarFrame.identity.output.object !== quantity.ref.object
+      ) {
+        throw Error('Scalar frame loan does not match its layer quantity');
+      }
     }
   }
   const geometryKey = JSON.stringify([
@@ -479,6 +499,37 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       ...(referencePhase === undefined ? {} : { referencePhase }),
     });
   };
+  // A lattice layer on its own quantity reads the view's parameters with that quantity's range and threshold, and
+  // its own lattice sampling; its classes are keyed like the contour geometry.
+  const lattice = Object.fromEntries(
+    Object.entries(request.lattice ?? {}).map(([kind, quantity]) => {
+      const own = parameters.slice(0),
+        words = new Float32Array(own);
+      words.set([float(quantity.colorBounds.min), float(quantity.colorBounds.max), 0, 1], 16);
+      words[20] = float(quantity.threshold);
+      const key = JSON.stringify([
+        quantity.root.sampleOffset,
+        quantity.root.lattice,
+        quantity.root.kind,
+        Array.from(words.subarray(36, 44)),
+        quantity.ref.object,
+        toSelectionShape(quantity.ref),
+        words[20],
+        words[26],
+        quantity.scalarFrame?.revision ?? 0,
+      ]);
+      return [
+        kind,
+        {
+          parameters: own,
+          sampling: sampleConfig(quantity.ref, quantity.root),
+          root: quantity.root,
+          key,
+          ...(quantity.scalarFrame ? { scalarFrame: quantity.scalarFrame } : {}),
+        },
+      ];
+    }),
+  ) as Partial<Record<FieldViewLatticeLayer, FieldViewLatticeContext>>;
   return {
     parameters,
     lut,
@@ -499,9 +550,10 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     flow,
     gradient,
     analytic,
+    lattice,
     fieldBytesRequired:
       Math.max(
-        ...[root, numericRoot, field?.root ?? root].map(
+        ...[root, numericRoot, field?.root ?? root, ...Object.values(lattice).map((each) => each.root)].map(
           (span) => span.sampleOffset + span.lattice.nx * span.lattice.ny,
         ),
       ) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
@@ -585,7 +637,7 @@ function artSlotsWgsl(
  var color=view.background;
  if(v_valid(raw)) {
   if(view.controls.x==3u && any(raw.components!=vec2<f32>(0.0)) && v_valid(value)) {
-   let weight=fg_project(raw,viewNumeric);
+   let weight=fg_project(raw,viewField);
    if(v_valid(weight)) {
     let strength=clamp((weight.components.x-view.density.x)/(view.density.y-view.density.x),0.0,1.0);
     color=mix(color,v_cyclic(value.components.x),strength);
@@ -1028,6 +1080,8 @@ export async function createFieldWebGpuView(
   let classes: { root: FieldViewRoot; key: string; buffer: GPUBuffer } | undefined;
   // The geometry the rings last flooded from: a new contour pass replaces the object.
   let flooded: typeof geometry;
+  // Each lattice layer's own view parameters and sampling, made when it first reads another quantity.
+  const latticeBuffers = new Map<FieldViewLatticeLayer, Readonly<{ view: GPUBuffer; numeric: GPUBuffer }>>();
   let detach = () => {};
   const dropBuffer = (resource: GPUBuffer) => {
     const owned = buffers.get(resource);
@@ -1057,6 +1111,7 @@ export async function createFieldWebGpuView(
     particles = undefined;
     rings?.dispose();
     geometry = flooded = classes = undefined;
+    latticeBuffers.clear();
     analyticVariants.clear();
     analyticColors = undefined;
     detach();
@@ -1245,7 +1300,8 @@ export async function createFieldWebGpuView(
       });
       counters.compileCount = 3;
       viewUniform = buffer(224, ['uniform', 'copy_dst', 'storage']);
-      scalarPatchUniform = buffer(256 + 16, ['uniform', 'copy_dst']);
+      // A patch slot per frame a view may patch: the lines', the Field's and each lattice layer's.
+      scalarPatchUniform = buffer(256 * (1 + fieldViewLatticeLayers.length) + 16, ['uniform', 'copy_dst']);
       sampling = buffer(64, ['uniform', 'copy_dst']);
       numeric = buffer(64, ['uniform', 'copy_dst']);
       fieldSampling = buffer(64, ['uniform', 'copy_dst']);
@@ -1390,6 +1446,38 @@ export async function createFieldWebGpuView(
             { binding: 4, resource: { buffer: numeric } },
           ],
         });
+        // The bind group a lattice layer draws with: the view's, or its own quantity's.
+        const latticeCommon = Object.fromEntries(
+          Object.entries(prepared.lattice).map(([kind, context]) => {
+            let own = latticeBuffers.get(kind as FieldViewLatticeLayer);
+            if (!own) {
+              own = {
+                view: buffer(224, ['uniform', 'copy_dst', 'storage']),
+                numeric: buffer(64, ['uniform', 'copy_dst']),
+              };
+              latticeBuffers.set(kind as FieldViewLatticeLayer, own);
+            }
+            gpu.queue.writeBuffer(own.view, 0, context.parameters);
+            gpu.queue.writeBuffer(own.numeric, 0, context.sampling.uniformWords);
+            return [
+              kind,
+              {
+                view: own.view,
+                group: gpu.createBindGroup({
+                  layout: commonLayout,
+                  entries: [
+                    { binding: 0, resource: { buffer: root.buffer } },
+                    { binding: 1, resource: { buffer: own.view } },
+                    { binding: 2, resource: { buffer: palette } },
+                    { binding: 3, resource: { buffer: sampling } },
+                    { binding: 4, resource: { buffer: own.numeric } },
+                  ],
+                }),
+              },
+            ];
+          }),
+        ) as Partial<Record<FieldViewLatticeLayer, Readonly<{ view: GPUBuffer; group: GPUBindGroup }>>>;
+        const commonOf = (kind: FieldViewLatticeLayer) => latticeCommon[kind]?.group ?? common;
         const analyticCommon = gpu.createBindGroup({
           layout: analyticLayout!,
           entries: [
@@ -1405,26 +1493,32 @@ export async function createFieldWebGpuView(
             { binding: 9, resource: { buffer: fieldSampling } },
           ],
         });
-        // One patch per scalar frame: the lines' (with the Field's where it reads that quantity), then the Field's own.
+        // One patch per scalar frame: the lines' (with the Field's where it reads that quantity), the Field's own
+        // (which carries phase × density's weight where it has one), then each lattice layer's into its parameters.
         const source = (scale: PassScale) =>
           scale.colorRange === 'fixed' ? 2 : scale.colorRange === 'threshold' ? 1 : 0;
-        const patches = (
-          [
-            request.scalarFrame && {
-              frame: request.scalarFrame,
-              words: [
-                source(prepared.look.lineScale),
-                prepared.mode === 3 && request.phaseDensityFit === true ? 1 : 0,
-                request.field ? 3 : source(prepared.look.fieldScale),
-                0,
-              ],
-            },
-            request.field?.scalarFrame && {
-              frame: request.field.scalarFrame,
-              words: [3, 0, source(prepared.look.fieldScale), 0],
-            },
-          ] as const
-        ).flatMap((patch, slot) => {
+        const densityFit = prepared.mode === 3 && request.phaseDensityFit === true ? 1 : 0;
+        const patches = [
+          request.scalarFrame && {
+            frame: request.scalarFrame,
+            target: viewUniform,
+            words: [
+              source(prepared.look.lineScale),
+              request.field ? 0 : densityFit,
+              request.field ? 3 : source(prepared.look.fieldScale),
+              0,
+            ],
+          },
+          request.field?.scalarFrame && {
+            frame: request.field.scalarFrame,
+            target: viewUniform,
+            words: [3, densityFit, source(prepared.look.fieldScale), 0],
+          },
+          ...fieldViewLatticeLayers.map((kind) => {
+            const frame = prepared.lattice[kind]?.scalarFrame;
+            return frame && { frame, target: latticeCommon[kind]!.view, words: [0, 0, 3, 0] };
+          }),
+        ].flatMap((patch, slot) => {
           if (!patch) {
             return [];
           }
@@ -1435,7 +1529,7 @@ export async function createFieldWebGpuView(
               entries: [
                 { binding: 0, resource: { buffer: patch.frame.effective } },
                 { binding: 1, resource: { buffer: patch.frame.statistics } },
-                { binding: 2, resource: { buffer: viewUniform } },
+                { binding: 2, resource: { buffer: patch.target } },
                 { binding: 3, resource: { buffer: scalarPatchUniform, offset: slot * 256, size: 16 } },
               ],
             }),
@@ -1470,8 +1564,10 @@ export async function createFieldWebGpuView(
         const criticalNeeded =
           prepared.look.overlays.criticalPoints === true ||
           prepared.look.overlays.phaseSingularities === true;
+        const classRoot = prepared.lattice.analysis?.root ?? root,
+          classKey = prepared.lattice.analysis?.key ?? prepared.geometryKey;
         const classifyNodes =
-          criticalNeeded && (!classes || classes.root !== root || classes.key !== prepared.geometryKey);
+          criticalNeeded && (!classes || classes.root !== classRoot || classes.key !== classKey);
         let classifyGroup: GPUBindGroup | undefined;
         if (classifyNodes) {
           const nodes = root.lattice.nx * root.lattice.ny;
@@ -1481,7 +1577,7 @@ export async function createFieldWebGpuView(
           if (classes) {
             dropBuffer(classes.buffer);
           }
-          classes = { root, key: prepared.geometryKey, buffer: buffer(nodes * 4, ['storage']) };
+          classes = { root: classRoot, key: classKey, buffer: buffer(nodes * 4, ['storage']) };
           if (!classify) {
             classify = await gpu.createComputePipelineAsync({
               layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, classesWriteLayout] }),
@@ -1553,7 +1649,7 @@ export async function createFieldWebGpuView(
             ),
           });
           pass.setPipeline(classify!);
-          pass.setBindGroup(0, common);
+          pass.setBindGroup(0, commonOf('analysis'));
           pass.setBindGroup(1, classifyGroup!);
           pass.dispatchWorkgroups(Math.ceil((root.lattice.nx * root.lattice.ny) / 64));
           pass.end();
@@ -1614,7 +1710,7 @@ export async function createFieldWebGpuView(
             colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'load', storeOp: 'store' }],
             timestampWrites: shared.profiling.timestampWrites(encoder, `view.caustics.${surface}`),
           });
-          light.setBindGroup(0, common);
+          light.setBindGroup(0, commonOf('caustics'));
           caustics!.draw(light, root.lattice, prepared.look);
           light.end();
         }
@@ -1650,21 +1746,20 @@ export async function createFieldWebGpuView(
           overlayGroups(pass);
           if (lattice) {
             pass.setPipeline(latticeOverlay);
-            pass.setBindGroup(0, common);
+            pass.setBindGroup(0, commonOf('analysis'));
             pass.setBindGroup(1, classesGroup);
             pass.draw(3);
             pass.setBindGroup(1, emptyGroup);
           }
-          if (prepared.gradient || drawFlowArrows) {
+          if (prepared.gradient) {
+            pass.setBindGroup(0, commonOf('arrows'));
+            pass.setPipeline(flowArrows);
+            pass.draw(6, prepared.gradient.grid.columns * prepared.gradient.grid.rows);
+          }
+          if (drawFlowArrows) {
             pass.setBindGroup(0, common);
-            if (prepared.gradient) {
-              pass.setPipeline(flowArrows);
-              pass.draw(6, prepared.gradient.grid.columns * prepared.gradient.grid.rows);
-            }
-            if (drawFlowArrows) {
-              pass.setPipeline(flowArrows);
-              pass.draw(6, flow!.grid.columns * flow!.grid.rows);
-            }
+            pass.setPipeline(flowArrows);
+            pass.draw(6, flow!.grid.columns * flow!.grid.rows);
           }
           pass.end();
         }

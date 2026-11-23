@@ -6,6 +6,7 @@ import {
   kindOf,
   reason,
   scaleKind,
+  scalarReadings,
   typeAfter,
   typeOf,
   type DrawStep,
@@ -435,21 +436,21 @@ export function fitLook(look: Look, subject: FieldRef): Look {
   });
   return changed ? { ...look, layers, ...(scales ? { scales } : {}) } : look;
 }
-/** A view's drawn scalar quantities (docs/layered-view.md, Renderer, stage 3 as built). */
-export type DrawnQuantities = Readonly<{
-  /** What the Field colours, fills and lights; absent where it draws no value. */
-  field?: FieldRef;
-  /** What the lines, the lattice passes (contour segments, rings, analysis, caustics) and gradient arrows read. */
-  lines?: FieldRef;
-  /** Layers that type-check but read another quantity than the one their pass shares here. */
-  conflicts: Readonly<Partial<Record<LayerKind, string>>>;
-}>;
-/** The lattice layers in the order they claim the view's one lattice quantity. */
-const latticeKinds = ['contours', 'caustics', 'analysis', 'arrows'] as const;
 /**
- * The scalar quantities a view's drawn layers read. One per-pixel quantity colours the Field and one feeds the lines
- * and lattice passes; a lattice layer on another quantity than the first one drawn conflicts and stays undrawn.
+ * A view's drawn scalar quantities, one per reading layer (docs/layered-view.md, Renderer). Layers reading one
+ * quantity share its evaluation; each distinct one is evaluated once.
  */
+export type DrawnQuantities = Readonly<{
+  /** What the Field colours, fills and lights, or the density weighing phase × density; absent where it draws none. */
+  field?: FieldRef;
+  /** What the Contours draw (threshold, levels, rings); absent: the Field's. */
+  lines?: FieldRef;
+  /** The lattice layers' own quantities, where they draw. */
+  analysis?: FieldRef;
+  caustics?: FieldRef;
+  arrows?: FieldRef;
+}>;
+/** The scalar quantities a view's drawn layers read. */
 export function drawnQuantities(look: Look, subject: FieldRef): DrawnQuantities {
   const subjectType = typeOf(subject);
   const scalarOf = (layer: Layer | undefined) => {
@@ -466,45 +467,40 @@ export function drawnQuantities(look: Look, subject: FieldRef): DrawnQuantities 
     return type === 'scalar' || (type === 'angle' && subjectType === 'angle') ? resolved.ref : undefined;
   };
   const fieldLayer = layerOf(look, 'field');
+  // Phase × density weighs the phase by the subject's density, which the Field's sampling carries.
   const field =
-    fieldLayer &&
-    ['palette', 'threshold-fill', 'cyclic', 'source-colors', 'wave-phase'].includes(fieldLayer.draw)
-      ? scalarOf(fieldLayer)
-      : undefined;
-  // Phase × density weighs the phase by the density, which the lines' sampling carries.
-  const weight =
     fieldLayer && on(fieldLayer) && fieldLayer.draw === 'cyclic' && subjectType === 'complex'
       ? resolve(subject, { from: 'view', derive: [{ op: 'density' }] })!.ref
-      : undefined;
-  let lines = weight;
-  const conflicts: Partial<Record<LayerKind, string>> = {};
-  for (const kind of latticeKinds) {
-    const layer = layerOf(look, kind),
-      ref = scalarOf(layer);
-    if (!ref) {
-      continue;
-    }
-    if (!lines) {
-      lines = ref;
-    } else if (fieldRefKey(ref) !== fieldRefKey(lines)) {
-      conflicts[kind] =
-        `${layerNames[kind]} draws the quantity the ${lines === weight ? 'phase weight' : 'other line layers'} read in this view; pick the same quantity.`;
-    }
-  }
+      : fieldLayer &&
+          ['palette', 'threshold-fill', 'cyclic', 'source-colors', 'wave-phase'].includes(fieldLayer.draw)
+        ? scalarOf(fieldLayer)
+        : undefined;
+  const lines = scalarOf(layerOf(look, 'contours')) ?? field,
+    analysis = scalarOf(layerOf(look, 'analysis')),
+    caustics = scalarOf(layerOf(look, 'caustics')),
+    arrows = scalarOf(layerOf(look, 'arrows'));
   return {
     ...(field ? { field } : {}),
-    ...((lines ?? field) ? { lines: lines ?? field } : {}),
-    conflicts,
+    ...(lines ? { lines } : {}),
+    ...(analysis ? { analysis } : {}),
+    ...(caustics ? { caustics } : {}),
+    ...(arrows ? { arrows } : {}),
   };
 }
-/** Why a layer of `look` does not draw on `subject`, or undefined when it does (or is off). */
-export function layerReason(layer: Layer, subject: FieldRef, look?: Look): string | undefined {
+/** Whether `subject` takes any scalar reading (a Flow's speed, a complex density); a named vector takes none yet. */
+export function readable(subject: FieldRef): boolean {
+  return scalarReadings(typeOf(subject)).some(
+    (steps) => steps.length > 0 && quantityType(subject, { from: 'view', derive: steps }) !== undefined,
+  );
+}
+/** Why a layer does not draw on `subject`, or undefined when it does (or is off). */
+export function layerReason(layer: Layer, subject: FieldRef): string | undefined {
   const type = quantityType(subject, layer.quantity);
   const drawing = layerDrawing(layer);
   if (layer.kind === 'analysis' && accepts('phase-singularities', type)) {
     return undefined;
   }
-  const typed = reason(drawing, type, typeOf(subject));
+  const typed = reason(drawing, type, typeOf(subject), readable(subject));
   if (typed) {
     return typed;
   }
@@ -515,7 +511,7 @@ export function layerReason(layer: Layer, subject: FieldRef, look?: Look): strin
   ) {
     return `${layerNames[layer.kind]} follow the view's own output; pick it under Show.`;
   }
-  return look ? drawnQuantities(look, subject).conflicts[layer.kind] : undefined;
+  return undefined;
 }
 export const layerNames: Readonly<Record<LayerKind, string>> = {
   field: 'Field',
@@ -530,7 +526,7 @@ export const layerNames: Readonly<Record<LayerKind, string>> = {
 export type PassInputs = Readonly<{
   look: PassLook;
   /** The scalar quantities the drawn layers read (`drawnQuantities`); absent ones read the subject's. */
-  quantities: Omit<DrawnQuantities, 'conflicts'>;
+  quantities: DrawnQuantities;
   flow?: Readonly<{ appearance: FlowAppearance }>;
   phaseDensityBounds?: readonly [number, number];
   phaseDensityFit?: boolean;
@@ -544,7 +540,7 @@ export function passLook(look: Look, subject: FieldRef, xray = false): PassInput
   const subjectType = typeOf(subject);
   const drawn = <K extends LayerKind>(kind: K): LayerOf<K> | undefined => {
     const layer = layerOf(look, kind);
-    return layer && on(layer) && layerReason(layer, subject, look) === undefined ? layer : undefined;
+    return layer && on(layer) && layerReason(layer, subject) === undefined ? layer : undefined;
   };
   const field = drawn('field');
   let shading: FieldView = 'shadingNone';
@@ -598,7 +594,7 @@ export function passLook(look: Look, subject: FieldRef, xray = false): PassInput
   const fieldScale = passScale(look, field?.quantity);
   // Level lines read the Contours' scale; without Contours the lattice follows the Field's.
   const lineScale = contours ? passScale(look, contours.quantity) : fieldScale;
-  const { conflicts: _conflicts, ...quantities } = drawnQuantities(look, subject);
+  const quantities = drawnQuantities(look, subject);
   const pass: PassLook = {
     shading,
     fieldScale: palette
