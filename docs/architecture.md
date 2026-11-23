@@ -1033,9 +1033,9 @@ resample the running state in place ([grid foundation](field-experiments.md#grid
 
 Analyze every new committed field frame for Auto using bounded GPU summaries. Camera-only redraws reuse the
 summary. Auto's math is `fields/field-auto-policy.wgsl`: an envelope on the range that follows a new extreme
-at once, keeps it for Hold seconds, then lets go over Memory seconds, and an age-weighted histogram (Otsu)
-that is re-binned onto the range as it moves; the result eases over Attack seconds (defaults 0.5, 3 and 10 in
-`auto-threshold.ts`, all scene time). Memory 0 still eases over Attack; Memory 0 with Attack 0 is the
+at once, keeps it for Hold (default 3 s), then lets go over Memory (10 s), and an age-weighted histogram
+(Otsu) that is re-binned onto the range as it moves; the result eases over Attack (0.5 s). Defaults are in
+`auto-threshold.ts`; all three are scene time. Memory 0 still eases over Attack; Memory 0 with Attack 0 is the
 moment-by-moment fit (fx-dgrz). The effective record also carries the eased remembered range, which Fit field
 colors read; Follow threshold keeps its padded Auto bounds. The CPU oracle for this lives in
 `test/fixtures/auto-threshold.ts`. No independent analysis-Hz setting. Rendering consumes this policy in GPU
