@@ -6,7 +6,7 @@ export type ComplexStep =
   | Readonly<{ op: 'density' | 'phase' }>
   | Readonly<{ op: 'signed-amplitude'; referencePhase: number }>;
 export type Step = VelocityStep | ComplexStep;
-/** `angle` is a wrapped phase; refs still store it as `scalar` until the stored kind goes (fx-hynys). */
+/** `angle` is a wrapped phase; its native kind is `scalar`. */
 export type QuantityType = 'scalar' | 'angle' | 'vector' | 'complex';
 export type NativeKind = 'scalar' | 'vector' | 'complex';
 
@@ -39,9 +39,9 @@ export function isStep(value: unknown): value is Step {
  * take their native type from the stored `kind`; every other output fixes it.
  */
 export function typeOf(
-  ref: Readonly<{ output: string; kind: NativeKind; derive?: readonly Step[] }>,
+  ref: Readonly<{ output: string; kind?: NativeKind; derive?: readonly Step[] }>,
 ): QuantityType | undefined {
-  let type: QuantityType =
+  let type: QuantityType | undefined =
     ref.output === 'velocity'
       ? 'vector'
       : ref.output === 'amplitude'
@@ -49,6 +49,9 @@ export function typeOf(
         : ref.output === 'named'
           ? ref.kind
           : 'scalar';
+  if (type === undefined) {
+    return undefined;
+  }
   for (const step of ref.derive ?? []) {
     const types = stepTypes[step.op];
     if (types.from !== type) {
@@ -57,4 +60,12 @@ export function typeOf(
     type = types.to;
   }
   return type;
+}
+
+/** The native kind of a ref's result (an angle is a scalar): the one reader of what a ref was once asked to store. */
+export function kindOf(
+  ref: Readonly<{ output: string; kind?: NativeKind; derive?: readonly Step[] }>,
+): NativeKind {
+  const type = typeOf(ref)!;
+  return type === 'angle' ? 'scalar' : type;
 }
