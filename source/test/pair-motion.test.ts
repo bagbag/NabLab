@@ -946,6 +946,19 @@ test('two masses falling through each other at default softness keep their energ
   }
 });
 
+test('a finer slice rate keeps the substep cap: a close pass at 1000 slices a second', () => {
+  const core = 0.006,
+    fine = 1000,
+    pair = [body(0.3, 0.485, 0, 0, 1, core, 'gravity'), body(0.7, 0.515, 0, 0, 1, core, 'gravity')];
+  const e0 = pairEnergy(pair);
+  let worst = 0;
+  for (let step = 0; step < 8 * fine; step++) {
+    advancePairBodies(pair, 1, 1 / fine, gravityConstant);
+    worst = Math.max(worst, Math.abs(pairEnergy(pair) - e0));
+  }
+  expect(worst / wellDepth(core)).toBeLessThan(5e-3);
+});
+
 test('an eccentric binary keeps its energy over 200 orbits', () => {
   const core = 0.012,
     ra = 0.3,

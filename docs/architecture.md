@@ -1008,13 +1008,13 @@ forward by up to one slice of the old rate, and slices count from absolute scene
 adds under one slice of motion. Painted has no motion: the row is not shown there and a preset leaves the
 rate. Built (fx-p70uk): each slice splits into equal substeps where a pair passes close, the count from the
 pair rate sqrt(k / r³), k the pair's effective constant (Force strength included), r floored at the pair's
-core: the mean of the rate at the slice start and at a trial end, η 0.02, no substep shorter than 1/3840 s (16
-a slice at the default rate), so the count depends on the slice's start state alone and frame splits still
-never change a path. Each slice's closing accelerations open the next (`pairCarry` of the spatial state),
-reused only while every body still matches, so an edit, merge or drag recomputes them. Built (fx-wfhdx): every
-other motion steps in the same fixed slices, counted from absolute scene time (`sliceAt`), so the poses at a
-scene time do not depend on how frames split it; a step under the leftover of a slice moves nothing. Each
-group steps together per slice, the nodes that share a motion as one batch whose force loop reads slice-start
+core: the mean of the rate at the slice start and at a trial end, η 0.02, at most 16 a slice, or down to
+1/3840 s at slower rates, so the count depends on the slice's start state alone and frame splits still never
+change a path. Each slice's closing accelerations open the next (`pairCarry` of the spatial state), reused
+only while every body still matches, so an edit, merge or drag recomputes them. Built (fx-wfhdx): every other
+motion steps in the same fixed slices, counted from absolute scene time (`sliceAt`), so the poses at a scene
+time do not depend on how frames split it; a step under the leftover of a slice moves nothing. Each group
+steps together per slice, the nodes that share a motion as one batch whose force loop reads slice-start
 states. Every layer, marker, handle and orbit path reads `drawnPoses`: one pose per object blended between the
 last two slices (`lastSlice` of the spatial state) by the leftover fraction of the slice, clamped to 0..1, one
 slice behind. An object whose pose a drag or edit replaced, or that a merge moved or removed, shows as it

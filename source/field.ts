@@ -1649,7 +1649,7 @@ export type PairBody = {
   removed?: boolean;
 };
 
-/** Substeps stop at 1/3840 s, and aim at a step of this share of the closest pair's time scale sqrt(r^3 / k). */
+/** Substeps go down to 1/3840 s at slower rates, at most 16 a slice otherwise, and aim at a step of this share of the closest pair's time scale sqrt(r^3 / k). */
 const substepsPerSecond = 3840;
 const substepEta = 0.02;
 /** Accelerations a call left at its end, with the inputs they were computed from: the next call reuses them when its
@@ -1754,10 +1754,10 @@ export function advancePairBodies(
   };
   // Substeps for the slice starting now: the mean of the start's and a trial end's pair rate (the trial a plain
   // leapfrog of the start's own first count, with no collisions or walls), so a slice entering a close pass and one
-  // leaving it divide alike and the rule stays time-symmetric. No substep is shorter than 1/3840 s: 16 a slice at
-  // 240 slices a second, more at a coarser rate, fewer at a finer one.
+  // leaving it divide alike and the rule stays time-symmetric. At most 16 a slice, or down to 1/3840 s at
+  // slower rates.
   const substeps = (): number => {
-    const cap = Math.max(1, Math.round(substepsPerSecond * slice)),
+    const cap = Math.max(16, Math.round(substepsPerSecond * slice)),
       start = closestRate(),
       first = Math.min(cap, Math.max(1, Math.ceil((slice * start) / substepEta)));
     if (start === 0) {
