@@ -83,6 +83,11 @@ export function referencePhaseOf(ref: FieldRef): number | undefined {
   const step = ref.derive?.[0];
   return step?.op === 'signed-amplitude' ? step.referencePhase : undefined;
 }
+/** Whether the output reads a complex output's phase: the amplitude itself (drawn as phase × density), its phase or its signed amplitude. */
+export function readsPhase(ref: FieldRef): boolean {
+  const op = ref.derive?.[0].op;
+  return ref.output === 'amplitude' && (op === undefined || op === 'phase' || op === 'signed-amplitude');
+}
 /** Whether the output is signed about zero (signed amplitude, divergence, curl), so a diverging palette marks it. */
 export function pivotsAtZero(ref: FieldRef): boolean {
   const op = ref.derive?.[0].op;

@@ -1998,6 +1998,59 @@ test('a session drives a grid from its bound coherent group and publishes the st
   expect(context?.failure).toBeUndefined();
 }, 60_000);
 
+test('a phase view of a grid with no steady emitter says so and draws no phase, and a steady emitter brings it back', async () => {
+  const router = (id: string, producer: EmitterProducer, enabled: boolean) => ({
+      ...scalarObjectDefaults(id),
+      frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+      motion: { mode: 'still' as const },
+      kind: 'complex-field' as const,
+      enabled,
+      producer,
+    }),
+    wavelength = 12 / 128;
+  const antennas: FieldGroupDefinition = {
+      ...group('antennas', [
+        router('drop', tone(waveSpeed / wavelength, { waveform: { kind: 'pulse' } }), true),
+        router('hum', tone(waveSpeed / wavelength), false),
+      ]),
+      aggregate: { kind: 'coherent-amplitude', units: 'dimensionless' },
+    },
+    pond = grid({ size: 128, edges: 'open', inputs: { emitters: { object: 'antennas', mapping: {} } } }),
+    { source } = scene(pond),
+    living = source.root.children[1] as FieldGroupDefinition,
+    document: FieldDocument = {
+      ...source,
+      root: {
+        ...source.root,
+        children: [source.root.children[0], { ...living, children: [...living.children, antennas] }],
+      },
+    },
+    look = createLook('phase-amplitude'),
+    phase = defaultMainWorkspace(
+      { painted: '$painted', living: '$living', scalarAggregate: null },
+      { painted: look, living: look },
+      viewQuantities({ object: 'pond', output: 'amplitude' }),
+    );
+  const { session, track } = await openSession(document, phase);
+  const phaseless = (commit: FieldSessionCommit) =>
+    commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.phaseless;
+  const pulses = await track(session.advance(0.25));
+  expect(phaseless(pulses)).toBe(true);
+  expect(pulses.outputs.find((item) => item.phaseless)!.note).toContain('No steady emitter to lock onto');
+  expect((await session.draw())?.drawErrors).toEqual([]);
+  // Disabling the steady emitter again keeps the view and its reason.
+  const hum = await track(
+    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: true }], false, phase),
+  );
+  expect(phaseless(hum)).toBeUndefined();
+  expect((await session.draw())?.drawErrors).toEqual([]);
+  const quiet = await track(
+    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: false }], false, phase),
+  );
+  expect(phaseless(quiet)).toBe(true);
+  expect(context?.failure).toBeUndefined();
+}, 60_000);
+
 test('a grid drives 80 emitters, created with them or growing to them, and every one sounds', async () => {
   const size = 128,
     f = waveSpeed / (8 / 64),

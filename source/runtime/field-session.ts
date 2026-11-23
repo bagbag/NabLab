@@ -122,6 +122,7 @@ import {
   compileGridSolver,
   createGridAdapter,
   gridOutputWords,
+  gridPhaseUnavailable,
   type GridAdapter,
   type GridEmitter,
   type GridMedium,
@@ -207,8 +208,10 @@ export type FieldSessionDiagnostics = Readonly<{
   liveBuffers: number;
 }>;
 export type FieldSessionOutput = Readonly<{
-  /** What the exact view cannot draw while an emitter in it moves faster than the waves; absent otherwise. */
+  /** What the view cannot draw right now: a shock wave of an emitter faster than the waves, or a phase with no steady emitter; absent otherwise. */
   note?: string;
+  /** A phase reading of a grid with no steady emitter to lock onto: its views draw no phase. */
+  phaseless?: true;
   /** The analysis grid it is published on (`viewGridKey`); each output publishes once per grid. */
   grid: string;
   descriptor: FieldOutputDescriptor;
@@ -505,6 +508,7 @@ type Scene = {
   /** Where each emitter has been over the last minute; the exact view's Doppler solves on it. */
   emitterHistory: EmitterHistory;
 };
+const noSteadyEmitterNote = 'No steady emitter to lock onto: this grid has no phase to show.';
 const fasterThanWavesNote =
   "An emitter is moving faster than the waves: this view can't show its shock wave. A wave grid can.";
 /** Whether an emitter among these instructions has a stretch of its recorded path at or above the wave speed. */
@@ -2260,6 +2264,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (appearance && output.value.appearanceAvailability[appearance]) {
       look.shading = 'heatmap';
     }
+    // A phase with no steady emitter to lock onto is not drawn; its reason is the output's note (fx-bya7i).
+    if (output.value.phaseless) {
+      look.shading = 'shadingNone';
+    }
     const display = current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!;
     const residentInputs = inputs!.buffer();
     const analyticDisplay: FieldAnalyticDisplay = {
@@ -3096,9 +3104,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             grid: roots.grid,
             descriptor: outputDescriptor,
             appearanceAvailability: appearanceAvailability(ref, outputDescriptor, analyticDisplay),
-            ...(fasterThanWaves(preparedProgram, program.roots[request.nativeRoot].closure)
-              ? { note: fasterThanWavesNote }
-              : {}),
+            ...(sceneGrids.some(
+              ({ node }) => node.id === ref.object && gridPhaseUnavailable(node, emitters.get(node.id)!, ref),
+            )
+              ? { note: noSteadyEmitterNote, phaseless: true as const }
+              : fasterThanWaves(preparedProgram, program.roots[request.nativeRoot].closure)
+                ? { note: fasterThanWavesNote }
+                : {}),
           },
         });
       }

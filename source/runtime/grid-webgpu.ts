@@ -7,7 +7,7 @@ import orbitalWgsl from '../fields/orbital.wgsl?raw';
 import type { EmitterProducer } from '../model/complex-field';
 import { emitterTiming, steadyRampPeriods } from '../model/emitter';
 import type { GridFieldObject } from '../model/field-document';
-import { outputName } from '../model/field-output';
+import { outputName, readsPhase, type FieldRef } from '../model/field-output';
 import {
   gridBandCells,
   gridCellTransform,
@@ -540,6 +540,18 @@ export function gridLockInReference(
       undefined,
     )
   );
+}
+
+/**
+ * Whether `ref` reads a phase this grid does not have (fx-bya7i): a wave grid with no steady emitter has no lock-in
+ * reference and publishes phase 0 with its mean-square amplitude.
+ */
+export function gridPhaseUnavailable(
+  node: GridFieldObject,
+  emitters: readonly GridEmitter[],
+  ref: FieldRef,
+): boolean {
+  return node.grid.solver === 'wave' && readsPhase(ref) && !gridLockInReference(node.grid, emitters);
 }
 
 /**

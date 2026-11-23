@@ -13,6 +13,7 @@ import {
   type ScalarFieldObject,
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
+import type { FieldRef } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { defaultMainWorkspace, viewQuantities } from '../model/field-workspace';
 import {
@@ -42,7 +43,7 @@ import {
   waveSolver,
   waveStabilityLimit,
 } from '../runtime/grid-solvers/wave';
-import { gridLockInReference, type GridEmitter } from '../runtime/grid-webgpu';
+import { gridLockInReference, gridPhaseUnavailable, type GridEmitter } from '../runtime/grid-webgpu';
 import { createSpatialState } from '../runtime/spatial-state';
 import { waveKick, waveOmegaDt } from './fixtures/wave-dispersion';
 
@@ -561,4 +562,26 @@ test('the size an emitter needs gives its shortest wavelength 6 cells', () => {
   expect(gridNeededSize([steady(5)])).toBe(120);
   expect(gridNeededSize([steady(1), steady(5)])).toBe(120);
   expect(gridNeededSize([])).toBe(0);
+});
+
+test('a wave grid with no steady emitter has no phase to read, and a steady emitter brings it back', () => {
+  const at = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    producer = antenna.producer as EmitterProducer;
+  const emitter = (id: string, kind: 'steady' | 'pulse'): GridEmitter => ({
+      id,
+      producer: { ...producer, waveform: { kind } },
+      world: at,
+    }),
+    pond = wave(),
+    ref = (extra: object = {}) => ({ object: pond.id, output: 'amplitude', ...extra }) as FieldRef;
+  const pulses = [emitter('drop', 'pulse')];
+  expect(gridPhaseUnavailable(pond, pulses, ref())).toBe(true);
+  expect(gridPhaseUnavailable(pond, pulses, ref({ derive: [{ op: 'phase' }] }))).toBe(true);
+  expect(
+    gridPhaseUnavailable(pond, pulses, ref({ derive: [{ op: 'signed-amplitude', referencePhase: 0 }] })),
+  ).toBe(true);
+  expect(gridPhaseUnavailable(pond, [], ref())).toBe(true);
+  // The strength and amplitude readings keep their fallback.
+  expect(gridPhaseUnavailable(pond, pulses, ref({ derive: [{ op: 'density' }] }))).toBe(false);
+  expect(gridPhaseUnavailable(pond, [...pulses, emitter('router', 'steady')], ref())).toBe(false);
 });

@@ -1298,10 +1298,12 @@ value. There is no registry, plugin or general framework.
     calibration, for every waveform, and an instant lock-in amplitude from u and v (two-sample phasor, no time
     constant) at a reference setting picked from the steady emitters, default the strongest; with none the
     output holds sqrt(mean-square), so |A|² stays the mean-square strength (fx-i3f9i, fx-84eip), and a phase
-    view shows a 'no steady reference' reason instead of a flat zero phase (fx-bya7i; to build). The reference
-    is stored on the grid object as an emitter reference in the bound `emitters` group, saved with it, so a
-    frequency edit follows the emitter; unset, gone or no longer steady, it falls back to the strongest
-    (lead's choice, fx-zz3lm).
+    view (Phase × amplitude, phase, signed amplitude) draws no phase and says 'no steady emitter to lock onto'
+    through the output's note instead of a flat zero phase (fx-bya7i); a pulse, burst or chirp, repeating or
+    not, is no steady emitter, and the saved view keeps its choice until one is added. The reference is stored
+    on the grid object as an emitter reference in the bound `emitters` group, saved with it, so a frequency
+    edit follows the emitter; unset, gone or no longer steady, it falls back to the strongest (lead's choice,
+    fx-zz3lm).
     - The mean is a running mean (EMA) of 2u², kept in an accumulator buffer and updated every slice in grid
       time, so Speed does not change what it samples. It shimmers 8.1% at a 1-period window and 1.7% at 5
       (research-exact-view.md item 5), so its window is about 5 periods or longer. The window is a grid
