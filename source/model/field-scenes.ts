@@ -453,11 +453,16 @@ function recommendedFieldLook(id: FieldSceneId): Look {
         ? look({ scale: { palette: 'berlin' }, layers: { contours: { threshold: {}, levels: {} } } })
         : base;
 }
-/** A Flow scene's own Look: velocity direction colours with ribbons riding the flow, and arrows when asked. */
+/** A Flow scene's own Look: velocity direction colours (not dimmed by speed) with ribbons riding the flow, and arrows when asked. */
 function flowLook(arrows: boolean): Look {
   return {
     layers: [
-      { kind: 'field', quantity: { from: 'view', derive: [{ op: 'direction' }] }, draw: 'cyclic' },
+      {
+        kind: 'field',
+        quantity: { from: 'view', derive: [{ op: 'direction' }] },
+        draw: 'cyclic',
+        cyclicWeight: 'none',
+      },
       ...(arrows ? [{ kind: 'arrows' as const }] : []),
       { kind: 'ribbons' },
     ],

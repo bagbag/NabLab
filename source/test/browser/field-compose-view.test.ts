@@ -2,7 +2,7 @@ import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { influenceSizeGain, sourceFormulas } from '../../field';
-import { createLook, passLook, type PassLook } from '../../looks';
+import { createLook, passLook, patchLook, type PassLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -486,7 +486,11 @@ test('relief leaves colors that encode an angle alone', async () => {
   const { request, draw } = await setup();
   const input = request(false),
     direction = { ...input, look: { ...input.look, shading: 'direction' as const } };
-  expect(await draw({ ...direction, look: { ...direction.look, relief: true } })).toEqual(
+  // The Look packs relief only where it applies (passLook), so a slope direction with Relief switched on draws as without.
+  const slope = patchLook(createLook('slope'), { layers: { field: { relief: {} } } });
+  const packed = passLook(slope, input.output).look;
+  expect(packed.shading).toBe('direction');
+  expect(await draw({ ...direction, look: { ...direction.look, relief: packed.relief } })).toEqual(
     await draw(direction),
   );
 });

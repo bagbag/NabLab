@@ -120,26 +120,63 @@ const accepted: Readonly<Record<Drawing, readonly QuantityType[]>> = {
   'phase-singularities': ['complex'],
 };
 const typeNames: Readonly<Record<QuantityType, string>> = {
-  scalar: 'a scalar',
+  scalar: 'a value at each point',
   angle: 'an angle',
   vector: 'a Flow',
   complex: 'a complex field',
+};
+const drawingNames: Readonly<Record<Drawing, string>> = {
+  palette: 'Color heatmap',
+  cyclic: 'Cyclic shading',
+  'threshold-fill': 'Threshold fill',
+  'source-colors': 'Source colors',
+  'wave-phase': 'Wave phase',
+  relief: 'Relief',
+  contours: 'Contours',
+  arrows: 'Arrows',
+  ribbons: 'Ribbons',
+  caustics: 'Caustics',
+  analysis: 'Analysis',
+  'phase-singularities': 'Phase singularities',
+};
+/** The picks that make a subject drawable: a reading under Show, or a Field shading that suits it. */
+const fixes: Readonly<Record<QuantityType, Readonly<{ show?: string; shading?: string }>>> = {
+  vector: { show: 'its speed, divergence or curl', shading: 'Flow direction' },
+  complex: { show: 'its density or signed amplitude', shading: 'Phase × density' },
+  angle: { show: 'its density' },
+  scalar: { shading: 'Color heatmap' },
 };
 /** Whether `drawing` can draw a quantity of `type`; an untyped quantity (a refused step) draws nothing. */
 export function accepts(drawing: Drawing, type: QuantityType | undefined): boolean {
   return type !== undefined && accepted[drawing].includes(type);
 }
-/** Why `drawing` does not draw a quantity of `type`, or undefined when it does. */
-export function reason(drawing: Drawing, type: QuantityType | undefined): string | undefined {
+/**
+ * Why `drawing` does not draw a quantity of `type` on a subject of `subject` type, in plain words with the fix, or
+ * undefined when it does. Stage 2 adds no reading on its own (Q4), so the fix is a pick the person makes.
+ */
+export function reason(
+  drawing: Drawing,
+  type: QuantityType | undefined,
+  subject: QuantityType | undefined,
+): string | undefined {
   if (accepts(drawing, type)) {
     return undefined;
   }
-  if (type === undefined) {
-    return 'This quantity does not apply to the shown output.';
-  }
-  return type === 'vector' && drawing === 'palette'
-    ? 'A Flow is drawn by direction. Pick its speed, divergence or curl to shade it.'
-    : `This drawing does not apply to ${typeNames[type]}.`;
+  const name = drawingNames[drawing],
+    shown = subject === undefined ? 'this output' : typeNames[subject];
+  const needs = accepted[drawing].map((each) => typeNames[each]).join(' or ');
+  const fix = subject ? fixes[subject] : undefined,
+    field = ['palette', 'cyclic', 'threshold-fill', 'source-colors', 'wave-phase', 'relief'].includes(
+      drawing,
+    ),
+    show = fix?.show && accepted[drawing].includes('scalar') ? `${fix.show} under Show` : undefined,
+    shading = fix?.shading && field ? `${fix.shading} in Shading` : undefined;
+  return [
+    type === undefined ? `${name} cannot draw ${shown}.` : `${name} needs ${needs}; this output is ${shown}.`,
+    (show || shading) && `Pick ${[show, shading].filter(Boolean).join(', or ')}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**

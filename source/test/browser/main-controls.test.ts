@@ -638,7 +638,8 @@ test('each control has one owner: Threshold only in the dock, layers and their c
       name,
     ).toBe(true);
     expect(
-      labels('Field settings').some((text) => text.startsWith(name)),
+      // Grid density is the Field tab's own, not the Analysis Grid switch.
+      labels('Field settings').some((text) => text.startsWith(name) && !text.startsWith('Grid density')),
       `${name} not in Field settings`,
     ).toBe(false);
   }

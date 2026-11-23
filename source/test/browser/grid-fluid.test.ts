@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import type { GridFieldObject } from '../../model/field-document';
 import { createFluidScene } from '../../model/field-scenes';
 import { defaultGridDefinition, gridOutputBlockWords, type GridDefinition } from '../../model/grid-field';
+import { kindOf } from '../../model/quantity';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
@@ -386,7 +387,8 @@ test('the cylinder scene shows the velocity as a Flow: the channel flows downstr
       [0.9, 0.5],
       [0.1, 0.5],
     ]);
-  expect(ref).toMatchObject({ kind: 'vector', output: 'velocity' });
+  expect(ref.output).toBe('velocity');
+  expect(kindOf(ref)).toBe('vector');
   // The inflow is 2; beside the cylinder the flow runs faster than it, and downstream it follows the channel.
   expect(samples[0][0]).toBeGreaterThan(1.5);
   expect(samples[1][0]).toBeGreaterThan(1.5);
@@ -425,7 +427,8 @@ test('the heater scene lifts dye in a plume above the heater and leaves the side
       [0.5, 0.94],
       [0.1, 0.5],
     ]);
-  expect(ref).toMatchObject({ kind: 'scalar', output: 'value' });
+  expect(ref.output).toBe('value');
+  expect(kindOf(ref)).toBe('scalar');
   expect(samples[1][0]).toBeGreaterThan(0.9);
   expect(samples[0][0]).toBeGreaterThan(0.1);
   expect(samples[2][0]).toBeLessThan(0.02);

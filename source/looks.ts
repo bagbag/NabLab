@@ -1,6 +1,14 @@
 import type { SourceColorMixMode } from './colors.ts';
 import type { FieldRef } from './model/field-output.ts';
-import { accepts, kindOf, typeAfter, typeOf, type QuantityStep, type QuantityType } from './model/quantity';
+import {
+  accepts,
+  kindOf,
+  reason,
+  typeAfter,
+  typeOf,
+  type QuantityStep,
+  type QuantityType,
+} from './model/quantity';
 import { defaultProbeLine, defaultProbePoint } from './model/scalar-probes.ts';
 
 /**
@@ -316,12 +324,10 @@ export function layerReason(layer: Layer, subject: FieldRef): string | undefined
           ? 'phase-singularities'
           : 'analysis'
         : layer.kind;
-  if (accepts(drawing, type) || (layer.kind === 'analysis' && accepts('phase-singularities', type))) {
+  if (layer.kind === 'analysis' && accepts('phase-singularities', type)) {
     return undefined;
   }
-  return layer.kind === 'field' && type === 'vector' && layer.draw === 'palette'
-    ? 'A Flow is drawn by direction. Pick its speed, divergence or curl to shade it.'
-    : `${layerNames[layer.kind]} does not apply to this output${type === undefined ? '' : ` (${typeLabels[type]})`}.`;
+  return reason(drawing, type, typeOf(subject));
 }
 export const layerNames: Readonly<Record<LayerKind, string>> = {
   field: 'Field',
@@ -330,12 +336,6 @@ export const layerNames: Readonly<Record<LayerKind, string>> = {
   ribbons: 'Ribbons',
   caustics: 'Caustics',
   analysis: 'Analysis',
-};
-const typeLabels: Readonly<Record<QuantityType, string>> = {
-  scalar: 'a scalar',
-  angle: 'an angle',
-  vector: 'a Flow',
-  complex: 'a complex field',
 };
 
 /** What the session hands today's renderer for one view (docs/layered-view.md, Renderer, stage 2). */

@@ -85,5 +85,9 @@ test('a Flow accepts only the direction drawing, and a scalar accepts every one'
     draws.filter((draw) => layerReason(field(draw, derive), subject) === undefined);
   expect(drawn(flow, [{ op: 'direction' }])).toEqual(['cyclic']);
   expect(layerReason(field('palette', []), flow)).toMatch(/speed, divergence or curl/);
+  // A complex subject under a scalar Look stays undrawn and names the readings that would draw (fx-kld5j).
+  expect(layerReason(field('palette', []), { object: 'orbital', output: 'amplitude' })).toMatch(
+    /density or signed amplitude under Show/,
+  );
   expect(drawn(velocity('magnitude'), [{ op: 'gradient' }, { op: 'direction' }])).toEqual([...draws]);
 });

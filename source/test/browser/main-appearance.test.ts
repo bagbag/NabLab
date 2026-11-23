@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { layerOf, on, patchLook, type FieldDraw, type LookPatch } from '../../looks';
 import { subjectContourMode, type ModeWorkspace } from '../../model/field-workspace';
+import { kindOf } from '../../model/quantity';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
 import { viewRaster } from '../fixtures/view-raster';
@@ -601,4 +602,34 @@ test('Edit marks the sources even when the Look hides them', async () => {
   const without = overlays();
   controller.handle({ kind: 'tool', tool: 'edit' });
   await expect.poll(overlays).toBe(without + 1);
+});
+
+// fx-vtseo: a kept Look moves between a scalar and a Flow scene unchanged; a layer the subject cannot draw says why
+// and draws again where it can.
+test('Keep current look carries a Look across a scalar and a Flow scene', async () => {
+  const controller = await setup('droplets');
+  const fieldReason = () =>
+    host!.querySelector('[aria-label="Field layer"] [role="status"]')?.textContent ?? null;
+  const open = async (id: string) => {
+    controller.handle({ kind: 'scene', id });
+    await expect
+      .poll(() => controller.presentedScene(0)?.workspace.modes.living.provenance)
+      .toMatchObject({ id });
+    await applied(controller);
+  };
+  controller.handle({ kind: 'keep-look', value: true });
+  const kept = controller.workspace.value.modes.living.views[0].look;
+  expect(fieldReason()).toBeNull();
+
+  await open('field-vortex');
+  const flow = controller.workspace.value.modes.living.views[0];
+  expect(kindOf(flow.subject)).toBe('vector');
+  expect(flow.look).toEqual(kept);
+  await expect.poll(fieldReason).toMatch(/Flow/);
+  expect(controller.error.value).toBe('');
+
+  await open('droplets');
+  expect(controller.workspace.value.modes.living.views[0].look).toEqual(kept);
+  await expect.poll(fieldReason).toBeNull();
+  expect(controller.error.value).toBe('');
 });
