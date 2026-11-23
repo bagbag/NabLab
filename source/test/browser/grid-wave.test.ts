@@ -6,7 +6,7 @@ import { createElement, render } from 'preact';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { GridPanel } from '../../app/grid-panel';
-import { createLook } from '../../looks';
+import { createLook, type Look } from '../../looks';
 import type { EmitterProducer } from '../../model/complex-field';
 import { emitterSignal, emitterSteadyField, emitterTiming, steadyRampPeriods } from '../../model/emitter';
 import {
@@ -2025,29 +2025,50 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
         children: [source.root.children[0], { ...living, children: [...living.children, antennas] }],
       },
     },
-    look = createLook('phase-amplitude'),
+    // The scene's own phase drawing: the cyclic layer on the phase quantity.
+    look: Look = {
+      ...createLook('color-field'),
+      layers: [{ kind: 'field', quantity: { from: 'view', derive: [{ op: 'phase' }] }, draw: 'cyclic' }],
+    },
     phase = defaultMainWorkspace(
       { painted: '$painted', living: '$living', scalarAggregate: null },
       { painted: look, living: look },
       viewQuantities({ object: 'pond', output: 'amplitude' }),
     );
-  const { session, track } = await openSession(document, phase);
+  const { session, canvas, track } = await openSession(document, phase);
   const phaseless = (commit: FieldSessionCommit) =>
     commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.phaseless;
+  // One uniform colour over the whole canvas means no phase is drawn.
+  const blank = async () => {
+    expect((await session.draw())?.drawErrors).toEqual([]);
+    // The frame reaches the page canvas later than the draw resolves: take it once two reads agree.
+    let latest = await canvasPixels(canvas);
+    await expect
+      .poll(async () => {
+        const before = latest;
+        latest = await canvasPixels(canvas);
+        return before.every((value, k) => value === latest[k]);
+      })
+      .toBe(true);
+    return latest.every((value, k) => Math.abs(value - latest[k % 4]) <= 3);
+  };
   const pulses = await track(session.advance(0.25));
   expect(phaseless(pulses)).toBe(true);
   expect(pulses.outputs.find((item) => item.phaseless)!.note).toContain('No steady emitter to lock onto');
-  expect((await session.draw())?.drawErrors).toEqual([]);
-  // Disabling the steady emitter again keeps the view and its reason.
-  const hum = await track(
-    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: true }], false, phase),
-  );
-  expect(phaseless(hum)).toBeUndefined();
-  expect((await session.draw())?.drawErrors).toEqual([]);
+  expect(await blank()).toBe(true);
+  // A steady emitter brings the phase back.
+  await track(session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: true }], false, phase));
+  for (let t = 0; t < 2; t += 0.5) {
+    await track(session.advance(0.5));
+  }
+  expect(phaseless(await track(session.advance(0.25)))).toBeUndefined();
+  expect(await blank()).toBe(false);
+  // Removing it again keeps the view and its reason.
   const quiet = await track(
     session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: false }], false, phase),
   );
   expect(phaseless(quiet)).toBe(true);
+  expect(await blank()).toBe(true);
   expect(context?.failure).toBeUndefined();
 }, 60_000);
 
