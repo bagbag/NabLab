@@ -2690,7 +2690,12 @@ test("the Preview output picker lists a grid object's own solver outputs, so the
   const fluid = await openGrid('grid-fluid-cylinder');
   await expect
     .poll(() => previewLabels().filter((name) => name.startsWith(fluid.name)))
-    .toEqual(gridSolverRows.fluid.outputs.map(({ label }) => `${fluid.name} · ${label}`));
+    .toEqual(
+      // The Velocity flow also offers its speed, divergence and curl readings.
+      ['Velocity', 'Velocity · speed', 'Velocity · divergence', 'Velocity · curl', 'Dye'].map(
+        (label) => `${fluid.name} · ${label}`,
+      ),
+    );
   const preview = labelSelect('Preview output');
   const dye = Array.from(preview.options).find(
     (option) => option.textContent?.trim() === `${fluid.name} · Dye`,
