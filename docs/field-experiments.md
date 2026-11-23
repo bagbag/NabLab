@@ -42,10 +42,10 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Poisson steady solve (fx-tcgex; scenes fx-gr376), built, see [Poisson solver](#poisson-solver):
     conductivity, charge and held conductors give the potential, solved by conjugate gradients preconditioned
     with an aggregation multigrid cycle, warm started each slice (fx-yhjro; plain V-cycles diverge at 100:1
-    conductivity jumps and plain aggregation stalls on thin insulators). Outputs: the potential and two named vector outputs,
-    Field −∇φ and Flux (conductivity times field: current in a plate, water flow in soil), which agree
-    wherever no conductivity is drawn (fx-dcp2y); each is the mean of the node's face differences per world
-    unit, y down.
+    conductivity jumps and plain aggregation stalls on thin insulators). Outputs: the potential and two named
+    vector outputs, Field −∇φ and Flux (conductivity times field: current in a plate, water flow in soil),
+    which agree wherever no conductivity is drawn (fx-dcp2y); each is the mean of the node's face differences
+    per world unit, y down.
   - Elastic waves (fx-ouwcg, ruling fx-84xyk), built, see [Elastic waves](#elastic-waves): P and S waves in a
     solid with a free surface, layered rock and a liquid core.
   - <a id="spin-models"></a>Spin models (fx-yeqkn, ruling fx-adtj8): Ising and XY, Monte Carlo rather than
@@ -243,8 +243,8 @@ value. There is no registry, plugin or general framework.
   quantum), the runaway flag, wall nodes and the open-edge band. Heat, Barkley and Gray–Scott are the one
   exception to one file per solver: their records sit in `runtime/grid-solvers/reaction-diffusion.ts` and
   their kernels in `fields/grid-reaction-diffusion.wgsl`, where the harmonic face mean (heat only) also lives.
-  The proofs' kernels port into this layout.
-  Their reject-before-swap sequence does not port (see Blow-up below).
+  The proofs' kernels port into this layout. Their reject-before-swap sequence does not port (see Blow-up
+  below).
 
 - **FFT module and power-of-two rows (fx-uqp93, ruling fx-3d38l; built).** `runtime/gpu-fft.ts` and
   `fields/fft.wgsl`; the k-space panel, deep water, Cahn-Hilliard and the condensate build on it.
@@ -282,10 +282,9 @@ value. There is no registry, plugin or general framework.
     the 4-4 step (below) misses the phase speed by −0.35% on the axis and −0.03% on the diagonal at the
     default time step, 0.9 of its stability limit 0.707·h/c0; at 8 and 12 cells the worst is 0.11% and 0.02%.
     The kick-drift step it replaced, at 0.35·h/c0, missed by −0.05% and 0.41% at 6 cells, 0.26% at 8 and 0.13%
-    at 12 (the exact dispersion relation;
-    `source/test/fixtures/wave-dispersion.ts` is its test form). Smaller steps do not help the 4-4 step: its
-    spatial error grows toward −0.55% at 6 cells as the slice shrinks. The oracle runs at the default time
-    step.
+    at 12 (the exact dispersion relation; `source/test/fixtures/wave-dispersion.ts` is its test form). Smaller
+    steps do not help the 4-4 step: its spatial error grows toward −0.55% at 6 cells as the slice shrinks. The
+    oracle runs at the default time step.
   - Time step is a setting on every grid (fx-fjnux): the slice as a fraction of the solver's stability limit
     for its clamps, 0.1 up to just under 1. Waves default to 0.9 (0.64·h over the fastest wave speed, 0.9 of
     the 4-4 step's limit; fx-csu7u); other solvers default to their designed slice. It is an authored value,
@@ -321,9 +320,8 @@ value. There is no registry, plugin or general framework.
     below 0, and then no slice is taken until scene time catches up), and rescales the wave's second level,
     u_{n−1} = u_n − (dt'/dt)(u_n − u_{n−1}), so the velocity carries over. The energy carries over only to
     first order: at 6 cells per wavelength a standing mode's moves by about −10…+20% depending on its phase, a
-    travelling packet's stays within 0.5%.
-    A frame's slices go out in submits of about 10⁹ node-slices, so a 2048 grid at Speed 100 stays clear of
-    Windows' 2 s GPU timeout.
+    travelling packet's stays within 0.5%. A frame's slices go out in submits of about 10⁹ node-slices, so a
+    2048 grid at Speed 100 stays clear of Windows' 2 s GPU timeout.
   - Each grid has its own continuous time, which advances only while the grid runs and freezes while it is
     disabled, halted or Painted is shown; Restart sets it to scene time plus one slice (fx-9g3nm). Slice k
     runs at that time t0 + k·slice, and grid sources are driven at it, so they freeze with the grid (lead's
@@ -351,19 +349,18 @@ value. There is no registry, plugin or general framework.
     kill; the slice is capped at one model step by reaction stiffness and by diffusion's bound. Role `seed`:
     where its clamped input is 1 the cells start at U = 0.5, V = 0.25 with 2% noise. A poke seeds a disc.
 - **SmoothLife solver (fx-5zh6j; built).** `runtime/grid-solvers/smoothlife.ts` and
-  `fields/grid-smoothlife.wgsl`. The accepted rule
-  (Rafler 2011): occupancy f in 0..1, a disc (R/3) and annulus (R) filling by a direct weighted sum with
-  one-cell rims, a sigmoid birth/death transition s, and f' = clamp(f + dt (2s − 1), 0, 1). The weights come
-  from the distance in the kernel loop (no tap table); the host sums them for the normalization. Edges wrap
-  only. The slice is `timeStep / rate`: the model step dt is the common time step (0.01 to 0.2), and Rate (0.5
-  to 30 model time units per scene second, default 5, so about 33 steps a second) is the authored mapping to
-  scene seconds, left of the global Speed. The radius is in cells (4 to 8, default 6), as the rule is a
-  lattice one (the accepted proof's), so unlike the other reaction-diffusion rows Refine does not keep the
-  picture's scale: doubling Size halves the creatures' world size. A radius in world units would cost the
-  fourth power of Size per slice (nodes times taps). Birth and death intervals are params and must increase
-  (low < high). Role `seed` (the initial role): the clamped input times uniform noise at Restart, so a blob
-  grows spots; the published output is the occupancy. A poke seeds a noise disc. Scene
-  `grid-smoothlife-blobs`.
+  `fields/grid-smoothlife.wgsl`. The accepted rule (Rafler 2011): occupancy f in 0..1, a disc (R/3) and
+  annulus (R) filling by a direct weighted sum with one-cell rims, a sigmoid birth/death transition s, and
+  f' = clamp(f + dt (2s − 1), 0, 1). The weights come from the distance in the kernel loop (no tap table); the
+  host sums them for the normalization. Edges wrap only. The slice is `timeStep / rate`: the model step dt is
+  the common time step (0.01 to 0.2), and Rate (0.5 to 30 model time units per scene second, default 5, so
+  about 33 steps a second) is the authored mapping to scene seconds, left of the global Speed. The radius is
+  in cells (4 to 8, default 6), as the rule is a lattice one (the accepted proof's), so unlike the other
+  reaction-diffusion rows Refine does not keep the picture's scale: doubling Size halves the creatures' world
+  size. A radius in world units would cost the fourth power of Size per slice (nodes times taps). Birth and
+  death intervals are params and must increase (low < high). Role `seed` (the initial role): the clamped input
+  times uniform noise at Restart, so a blob grows spots; the published output is the occupancy. A poke seeds a
+  noise disc. Scene `grid-smoothlife-blobs`.
 - **Fluid solver (fx-dom92; built).** `runtime/grid-solvers/fluid.ts` and `fields/grid-fluid.wgsl`. Stable
   Fluids on the collocated grid, semi-Lagrangian with bilinear taps (no MacCormack or vorticity confinement:
   plain, it sheds a street, probe `fluid.mjs`), central differences and Jacobi pressure. A node holds (u, v,
@@ -416,8 +413,8 @@ value. There is no registry, plugin or general framework.
   made (the whole state's series at every poke compounded its gain, fx-p159h). A free packet's phase turn
   ψ·e^(+iE·dt) ignores the potential and left a time-reversed (−1)^n copy of the state that lives on in bound
   states instead of decaying (trap: odd-even ripple 4.3 to 4.9e-2, flat; a first-order start with H still 4e-2
-  on a slab; second order 1e-5; reviewer's f64 twin). The browser test holds the ripple of a trap,
-  from the init and from a poke, under 1e-3.
+  on a slab; second order 1e-5; reviewer's f64 twin). The browser test holds the ripple of a trap, from the
+  init and from a poke, under 1e-3.
   - Slice: `timeStep / max(K + V_max, −V_min)` with K = (α/2)(32/3)·size² and the clamp's ends, 0 while the
     potential is unbound; time step default 0.9. Roles: `walls` (pinned ψ = 0, shared mask) and `potential`
     (clamp(scale · input, lowest, highest), the lowest ≤ 0 ≤ highest). A free packet's phase error at 6.4
@@ -612,12 +609,12 @@ value. There is no registry, plugin or general framework.
     only changes the medium, and the next slices close the gap. The state is four f32 per node in each of the
     three levels: only φ outlives a slice, so the CG vectors, the faces and the coarse hierarchy are scratch
     rebuilt every slice (layout in the WGSL header). Grids up to 2048 nodes a side.
-  - Probe at 512²: uninterrupted PCG needs 24 to 26 iterations
-    to 1e-4 cold (13 to 15 at 128²) and 7 to 18 after a 20-cell shift. Restarted every slice in f32, one step
-    per slice stalls on three of four fields, two reach 1e-4 cold in 15 to 43 slices and after a 5-cell drag
-    in 3 to 13; four reach it cold in 6 to 13 slices and after the drag in 1 to 5 (at 60 slices a second: 0.1
-    to 0.2 s cold, under 0.1 s after a drag). Hence the setting's floor of 2 and default of 4. With nothing
-    held, f32 plateaus near 1e-4 to 1e-3 of the source on 100:1 contrasts with point sources.
+  - Probe at 512²: uninterrupted PCG needs 24 to 26 iterations to 1e-4 cold (13 to 15 at 128²) and 7 to 18
+    after a 20-cell shift. Restarted every slice in f32, one step per slice stalls on three of four fields,
+    two reach 1e-4 cold in 15 to 43 slices and after a 5-cell drag in 3 to 13; four reach it cold in 6 to 13
+    slices and after the drag in 1 to 5 (at 60 slices a second: 0.1 to 0.2 s cold, under 0.1 s after a drag).
+    Hence the setting's floor of 2 and default of 4. With nothing held, f32 plateaus near 1e-4 to 1e-3 of the
+    source on 100:1 contrasts with point sources.
   - Row `poisson` (edges reflect or wrap, no open): roles `conductivity` (k = clamp(1 + gain·max(input, 0),
     min, max), stored as k − 1 so an unbound plane is 1), `charge` (ρ = scale·max(input, 0)), `conductor`
     (held at the role's potential where the input exceeds the level) and `ground` (held at 0 where it does). A
@@ -887,22 +884,21 @@ value. There is no registry, plugin or general framework.
     reference; the published output blends to scene time, so users do not see the lag. A second-order rescale
     would take the acceleration from one wave step (u₊ − 2u + u₋, which the step already writes) inside the
     shared resample path of every solver; not built. A fourth-order drive correction is not built. Measured on
-    the real adapter (HEAD's `wave_step` against the current
-    one in one harness, same adapter, medians of 25 alternating batches of 240 slices, µs per slice; Chromium
-    headless and Firefox 157 headed, a GPU shared with other work, so noisy): Chromium 512 85.6 against 63.8
-    and 1024 490.7 against 334.4 (a shorter run of 60-slice batches: 46.7 against 36.9 and 441.4 against
-    319.5), so a slice costs 0.68-0.79x the old one and the grid covers a scene second 1.82x faster again.
-    Firefox is dispatch-bound: 512 and 1024 both sit near 440 µs for either shader (437.5 against 439.0, 442.1
-    against 444.7), so its kernel cost is hidden and only the 1.82x fewer slices shows. An earlier kernel-only
-    probe (`timing.log`, the r34 mirror kernel, not the shipped `wave_step`) is not the speed criterion.
+    the real adapter (HEAD's `wave_step` against the current one in one harness, same adapter, medians of 25
+    alternating batches of 240 slices, µs per slice; Chromium headless and Firefox 157 headed, a GPU shared
+    with other work, so noisy): Chromium 512 85.6 against 63.8 and 1024 490.7 against 334.4 (a shorter run of
+    60-slice batches: 46.7 against 36.9 and 441.4 against 319.5), so a slice costs 0.68-0.79x the old one and
+    the grid covers a scene second 1.82x faster again. Firefox is dispatch-bound: 512 and 1024 both sit near
+    440 µs for either shader (437.5 against 439.0, 442.1 against 444.7), so its kernel cost is hidden and only
+    the 1.82x fewer slices shows. An earlier kernel-only probe (`timing.log`, the r34 mirror kernel, not the
+    shipped `wave_step`) is not the speed criterion.
   - To build (fx-mttmb): built-in wall materials respond to frequency inside the step, so walls react to
     whatever wave reaches them (mixed bands, pulses, chirps) with no frequency read. Each carries one Debye
     pole (strength Δε, relaxation time τ) plus a constant conductivity, fitted offline to its ITU-R P.2040-3
     law over 2.4-7.1 GHz (within 0.3 dB of through-wall loss). The polarization P obeys τ·P_t + P = Δε·u,
     updated semi-implicitly (trapezoidal, since τ is about 2 slices), and adds −P_tt/ε∞ to the step: two more
     buffers per node. Inside the 4-4 step it stays bounded and within 1.2 dB at 12 cells per wavelength.
-    Custom keeps a
-    typed index and loss with no pole.
+    Custom keeps a typed index and loss with no pole.
   - A node is a wall where its mapped input exceeds the role's level. Wall nodes are pinned at 0 and a drop
     skips them. Sub-cell wall edges are a display matter (Per-pixel walls below).
   - In the 4th-order stencil (wave, quantum) a one-cell wall must block the 5-wide stencil, and the operator
@@ -951,7 +947,8 @@ value. There is no registry, plugin or general framework.
   - The open-space speed c0 is a constant of the wave model, so the exact view (k = ω/c0) and the grid cannot
     disagree. Scenes slow waves through the index input, for example with a background index. c0 is 0.25 world
     units per scene second: a wave crosses a unit view in 4 s at Speed 1, and a 512 grid comes close to Speed
-    100 under the 2 s cap (lead's choice from fx-0ll step 2; 0.5 reaches only 50-70× at 512, 0.125 is sluggish).
+    100 under the 2 s cap (lead's choice from fx-0ll step 2; 0.5 reaches only 50-70× at 512, 0.125 is
+    sluggish).
   - Steady exact field: the 2D Green's function, (i/4c0²)·H0⁽¹⁾(kr)·A·e^(−iωt), softened where H0 or the time
     integral diverges: inside the softening radius r_s the radius r is replaced by r_eff = (r² + r_s²)/(2r_s),
     and r_eff = r from r_s outward, so the field stays exact beyond r_s (as the spline well does, fx-9cfd8;
@@ -973,9 +970,8 @@ value. There is no registry, plugin or general framework.
     leaves a slow 2D wake and makes a lossless reflecting or wrapping domain drift.
   - A steady emitter switches on with a 2.5-period half-cosine ramp. An odd number of half-periods nulls the
     2D tail: two periods after the ramp the tail has settled to within 0.12% of the steady field, which is the
-    exact view's hand-over seam (point source against
-    point source). Grid-to-exact agreement is bounded instead by the diagonal phase error, the band's
-    reflection and the footprint gain.
+    exact view's hand-over seam (point source against point source). Grid-to-exact agreement is bounded
+    instead by the diagonal phase error, the band's reflection and the footprint gain.
   - The oracle compares steady emitters outside the footprint, with a tolerance for the open band's small
     reflection. A pulse's band spans several ĝ(k), which one gain at the carrier cannot match.
   - The wave grid's `emitters` role binds a coherent group of emitters, the same group an exact view shows. It
@@ -1067,10 +1063,9 @@ value. There is no registry, plugin or general framework.
     queries, particles and the other passes read the B-spline. The spline passes through the node values, and
     a plane's nodes are `(c[i-1] + 4c[i] + c[i+1])/6` per axis (`test/fixtures/spline-nodes.ts`). Open-water
     slope error 0.6% vs 3.6% at 6 cells per wavelength, both about 10% next to a wall; the B-spline's ringing
-    sits inside the wall, which the mask covers. Other
-    grids keep Catmull-Rom on node values and ignore the setting. The spline's tails reach a few z^distance
-    (z = 0.268) past a wall or source, and a runaway value spreads along its row and column until the halt
-    lands.
+    sits inside the wall, which the mask covers. Other grids keep Catmull-Rom on node values and ignore the
+    setting. The spline's tails reach a few z^distance (z = 0.268) past a wall or source, and a runaway value
+    spreads along its row and column until the halt lands.
   - A solver with a mask role (the row's `mask`, the wave's walls) makes that input an operand, evaluated per
     pixel and mapped by its role's mapping, under the branch and cycle rules of Medium and initial inputs. Its
     margin is the mapped input minus a reference. For walls (wave, fluid, quantum) the reference is the role's
@@ -1106,15 +1101,15 @@ value. There is no registry, plugin or general framework.
     γ = γmax·depth² to the loss, depth 0 at the extent to 1 at the outer nodes, γmax = 25·c0 over the band's
     width; a face-mirror reflect closes it behind. `grid-sample` reads only the extent and mirrors its last
     half cell, as reflect does. New wave grids still default to reflect.
-  - Measured (lead's choices, fx-0ll step 7): a
-    carrier at 12 cells per wavelength sends back 9e-6 of its energy at normal incidence from 1.5 wavelengths
-    of band, 1.6e-4 at 30° and 5e-4 at 45° (about 2% in amplitude), against 2e-3 to 7e-3 at 1 wavelength and
-    6e-2 to 9e-2 at 0.5. So 1.5 holds as the default; 2 cuts the worst case to 3e-5 for a third more band
-    cells. The drop factor 8 is the smallest round one at which a drop's echo (about 2e-6) stays below that
-    normal-incidence carrier's; 2π·σ sends back up to 1.4e-5. At the default drop width the band adds 54% to a
-    grid's nodes; at the largest drop width (0.2) a unit extent's band holds 34× its nodes, which is allowed
-    up to the device's limits (about 3.95 GB at size 2048, about 5.3 GB while changing width; an allocation
-    that fails refuses the change and the old grid keeps running, fx-fttue, fx-095bc).
+  - Measured (lead's choices, fx-0ll step 7): a carrier at 12 cells per wavelength sends back 9e-6 of its
+    energy at normal incidence from 1.5 wavelengths of band, 1.6e-4 at 30° and 5e-4 at 45° (about 2% in
+    amplitude), against 2e-3 to 7e-3 at 1 wavelength and 6e-2 to 9e-2 at 0.5. So 1.5 holds as the default; 2
+    cuts the worst case to 3e-5 for a third more band cells. The drop factor 8 is the smallest round one at
+    which a drop's echo (about 2e-6) stays below that normal-incidence carrier's; 2π·σ sends back up to
+    1.4e-5. At the default drop width the band adds 54% to a grid's nodes; at the largest drop width (0.2) a
+    unit extent's band holds 34× its nodes, which is allowed up to the device's limits (about 3.95 GB at size
+    2048, about 5.3 GB while changing width; an allocation that fails refuses the change and the old grid
+    keeps running, fx-fttue, fx-095bc).
   - A band-width change (an emitter, frequency or drop-width edit, or the setting) resizes the cells outside
     the extent and resamples the running state in place as Expand does, never a restart; the new band starts
     at rest.
@@ -1350,13 +1345,12 @@ value. There is no registry, plugin or general framework.
     - Table nodes sit at whole multiples of the spacing in distance from the emitter.
     - Detail also sets the time integral's samples: Detail midpoint samples per shortest emitted period of the
       signal window the integral covers. That window is at most the signal's length, and for a steady emitter
-      the ramp plus 2 periods before the hand-over. At r = 2, 16 meets the counts measured for 1e-3 error
-      (48 for a 3-cycle burst, 128 for 10 cycles, 32 for a
-      steady emitter before the hand-over). Near the emitter it falls short: at r = 0.5 a 10-cycle burst needs
-      192 against 160, so the time error there is likely a little above 1e-3 (not measured), still invisible.
-      Measured (fx-co0xb, `source/test/emitter.test.ts`, worst over the signal against a converged integral,
-      at 2 and 8 shortest wavelengths): burst 1.1e-3 at Detail 8 and 3.4e-4 at 16, chirp 2e-4 and 5e-5, Ricker
-      pulse 4e-10 and 1e-10.
+      the ramp plus 2 periods before the hand-over. At r = 2, 16 meets the counts measured for 1e-3 error (48
+      for a 3-cycle burst, 128 for 10 cycles, 32 for a steady emitter before the hand-over). Near the emitter
+      it falls short: at r = 0.5 a 10-cycle burst needs 192 against 160, so the time error there is likely a
+      little above 1e-3 (not measured), still invisible. Measured (fx-co0xb, `source/test/emitter.test.ts`,
+      worst over the signal against a converged integral, at 2 and 8 shortest wavelengths): burst 1.1e-3 at
+      Detail 8 and 3.4e-4 at 16, chirp 2e-4 and 5e-5, Ricker pulse 4e-10 and 1e-10.
 
 ## Ratified parallel checkpoint
 

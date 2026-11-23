@@ -1199,11 +1199,11 @@ samples per simulated second up to speed 1), retains at most512 samples, and rep
 same-time edit. Its plot updates while recording (fx-bnm): the session reads unread samples as soon as the
 previous read lands, one read in flight, so samples that pile up behind a slow read come in one batch and the
 tail lands even when the scene pauses. The 512-sample ring stays the limit, and an update waits only while it
-is full. Measured on one Mac playing Droplets (fx-69g): 60 reads per second
-of one sample each, read latency 1.3 ms in Chromium and 3 ms (p95 7 ms) in Firefox, update time within 0.08 ms
-of not recording and frame pacing unchanged in both. View-only redraws do not record. Pending responses must
-match scene, geometry revision and committed generation. Workspace recipes optionally retain point/line
-geometry in world coordinates and recording preference; histories/readings are transient.
+is full. Measured on one Mac playing Droplets (fx-69g): 60 reads per second of one sample each, read latency
+1.3 ms in Chromium and 3 ms (p95 7 ms) in Firefox, update time within 0.08 ms of not recording and frame
+pacing unchanged in both. View-only redraws do not record. Pending responses must match scene, geometry
+revision and committed generation. Workspace recipes optionally retain point/line geometry in world
+coordinates and recording preference; histories/readings are transient.
 
 Probe presentation is scalar-valued. Raw complex-amplitude and raw velocity-vector references remain
 unsupported in the probe panel and must show an explicit unsupported status; do not silently choose a
