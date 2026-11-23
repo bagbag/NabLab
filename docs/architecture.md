@@ -195,13 +195,13 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   samples, costs 4 or 16 times the art and is kept in this browser (`DisplaySettings.supersampling`, the
   Quality section's Supersampling select; fx-twqg9).
 - <a id="quality"></a>**Quality section** (fx-399pk). One section lists every quality setting: exact-view
-  Detail, fade, supersampling, analysis budget, grid time step, fluid pressure iterations, edge band width,
-  the wave grid's mean-square averaging time (fx-sbh5s) and the motion slice rate
-  ([One scene clock](#scene-clock), fx-7brc2); pressure iterations (fx-dom92: Fast 20, Default 40, Accurate
-  80, with the fluid time step 1, 0.5, 0.25). The section sits in the Field tab, beside analysis and output
-  (fx-t027j). Fast, Default and Accurate set them together; Default is each setting's own default, and the
-  label is derived from the current values, Custom when any differs. A preset is an edit and follows the view
-  selector: per-view parts (fade) go to the selected views, scene parts to every grid and emitter and the
+  Detail, fade, supersampling, analysis budget, grid time step, fluid pressure iterations, Poisson CG
+  iterations (fx-tcgex), edge band width, the wave grid's mean-square averaging time (fx-sbh5s) and the motion
+  slice rate ([One scene clock](#scene-clock), fx-7brc2); pressure iterations (fx-dom92: Fast 20, Default 40,
+  Accurate 80, with the fluid time step 1, 0.5, 0.25). The section sits in the Field tab, beside analysis and
+  output (fx-t027j). Fast, Default and Accurate set them together; Default is each setting's own default, and
+  the label is derived from the current values, Custom when any differs. A preset is an edit and follows the
+  view selector: per-view parts (fade) go to the selected views, scene parts to every grid and emitter and the
   scene's slice rate (which with its grid and emitter values is one Undo step of its own, not a property
   gesture), browser parts are global, and the label reads the selected views, every grid and emitter and the
   browser (fx-c2mdo). Output settings may join it (fx-hp0, deferred). Settings that change the numbers or the
@@ -283,40 +283,40 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   encoded frame, so they neither glow nor take the bloom. [Caustics](#caustics) is its own pass in
   `field-webgpu-view.ts` after art, additive into the same linear frame (before bloom). Gradient and velocity
   arrows sit on world positions, absolute multiples of a world stride chosen to keep today's on-screen
-  spacing, so they pan with the field (fx-ppm2, built in fx-xm88: the stride is a whole number of 1/256 world
-  units, `fields/field-webgpu-flow.wgsl`).
+  spacing, so they pan with the field (fx-ppm2, fx-xm88: the stride is a whole number of 1/256 world units,
+  `fields/field-webgpu-flow.wgsl`).
 - <a id="relief-and-bloom"></a>**Relief and bloom** (pending: fx-re4.35). Both are optional Look booleans,
-  absent means off, so saved files stay valid. Bloom's settings are per view in the Look and presets set them:
-  line strength, field strength, threshold, spread, tint and level ring strength (fx-re4.14, fx-urk4). Bloom
-  starts at the user's sheet picks, 2 / 0.05 / 0.3 / 20 (fx-ykwm), and the user judges them under fx-re4.35.
-  Scenes that turn bloom on without values, Charge dance included, show these defaults (fx-zx8j0). A save
-  stores only the Look values that were set, so a later default change shows in old saves (fx-cunq0). Relief
-  multiplies color in `field_art_fragment` by the angle between the surface and a light at the upper left
-  (shade 0.35 to 1.5, not squared, so steep fields change smoothly around a disc), the surface height being
-  the value over the color range times the Look's `reliefStrength` (0 to 2, absent 0.25), so neither zoom nor
-  field scale moves it; `reliefApplies` limits it to Color heatmap and Source colors, where color reads as
-  height. Bloom reads scene alpha as line emission, set by field lines and Marching squares alike, and adds a
-  share of bright color only, since a lift of dark color in linear shows as a veil. Its chain is half
-  resolution with a level count from the Bloom spread setting in CSS px (default 20), so the size holds at any
-  device pixel ratio. Compose screens it over the scene, which cannot pass 1, so there is no tone map and
-  color bloom does not reach stays exact. Source flow stays the only art preset with particles until the full
-  preset pass (fx-sbkz), with bloom line 2, field 0.05, threshold 0.3, spread 20 (fx-b3j2).
+  absent means off, Bloom's settings are per view in the Look and presets set them: line strength, field
+  strength, threshold, spread, tint and level ring strength (fx-re4.14, fx-urk4). Bloom starts at the user's
+  sheet picks, 2 / 0.05 / 0.3 / 20 (fx-ykwm), and the user judges them under fx-re4.35. Scenes that turn bloom
+  on without values, Charge dance included, show these defaults (fx-zx8j0). A save stores only the Look values
+  that were set, so a later default change shows in saved files (fx-cunq0). Relief multiplies color in
+  `field_art_fragment` by the angle between the surface and a light at the upper left (shade 0.35 to 1.5, not
+  squared, so steep fields change smoothly around a disc), the surface height being the value over the color
+  range times the Look's `reliefStrength` (0 to 2, absent 0.25), so neither zoom nor field scale moves it;
+  `reliefApplies` limits it to Color heatmap and Source colors, where color reads as height. Bloom reads scene
+  alpha as line emission, set by field lines and Marching squares alike, and adds a share of bright color
+  only, since a lift of dark color in linear shows as a veil. Its chain is half resolution with a level count
+  from the Bloom spread setting in CSS px (default 20), so the size holds at any device pixel ratio. Compose
+  screens it over the scene, which cannot pass 1, so there is no tone map and color bloom does not reach stays
+  exact. Source flow stays the only art preset with particles until the full preset pass (fx-sbkz), with bloom
+  line 2, field 0.05, threshold 0.3, spread 20 (fx-b3j2).
 - <a id="caustics"></a>**Caustics** (fx-rh944, ruling fx-xiw14; checked in Chromium and Firefox). An optional
-  Look layer on scalar outputs (`causticsApply`; a wrapped phase has no height): `caustics`, `causticDepth`
-  (floor depth below height 0, world units, 0.01 to 1, default 0.1), `causticIndex` (1.05 to 2.5, default
-  1.33) and `causticStrength` (0 to 2, default 0.15). The shown value is a water surface height in world
-  units; a vertical ray at every analysis node refracts once, air to the medium (Snell, n_air/n) through the
-  normal from central differences, and moves the node to where it meets the floor. `runtime/field-caustics.ts`
-  draws the mesh (one vertex per node, two triangles per cell, `fields/field-caustics.wgsl`) in its own pass
-  after art, additively into the linear scene frame (`view.caustics.<surface>` in the GPU timings), so the
-  light bends nothing, takes bloom, and is built on the first frame that asks. A triangle's light is strength
-  times its original over its refracted area, flat over the triangle (area-ratio rasterisation: Wallace 2011;
-  Shah, Konttinen and Pattanaik 2007), capped at 1024 per triangle so overlaps stay inside float16. A triangle
-  refracted below a pixel would cover no pixel centre and lose its light, so it grows to an inscribed radius
-  of 0.8 device pixels (never past its original) and spreads the same light over that area: a point focus
-  stays a bright point and total light is conserved. One surface refracts, so a spherical bump of radius R
-  focuses at n R / (n - 1) under its apex, not the thin lens's R / (n - 1) (measured,
-  `field-caustics.test.ts`).
+  Look layer on scalar outputs (`accepts('caustics', …)` in `looks.ts`; a wrapped phase has no height):
+  `caustics`, `causticDepth` (floor depth below height 0, world units, 0.01 to 1, default 0.1), `causticIndex`
+  (1.05 to 2.5, default 1.33) and `causticStrength` (0 to 2, default 0.15). The shown value is a water surface
+  height in world units; a vertical ray at every analysis node refracts once, air to the medium (Snell,
+  n_air/n) through the normal from central differences, and moves the node to where it meets the floor.
+  `runtime/field-caustics.ts` draws the mesh (one vertex per node, two triangles per cell,
+  `fields/field-caustics.wgsl`) in its own pass after art, additively into the linear scene frame
+  (`view.caustics.<surface>` in the GPU timings), so the light bends nothing, takes bloom, and is built on the
+  first frame that asks. A triangle's light is strength times its original over its refracted area, flat over
+  the triangle (area-ratio rasterisation: Wallace 2011; Shah, Konttinen and Pattanaik 2007), capped at 1024
+  per triangle so overlaps stay inside float16. A triangle refracted below a pixel would cover no pixel centre
+  and lose its light, so it grows to an inscribed radius of 0.8 device pixels (never past its original) and
+  spreads the same light over that area: a point focus stays a bright point and total light is conserved. One
+  surface refracts, so a spherical bump of radius R focuses at n R / (n - 1) under its apex, not the thin
+  lens's R / (n - 1) (measured, `field-caustics.test.ts`).
 - **View scale** (pending: fx-re4.33). One uniform `pixelsPerWorld` from the view model; no consumer computes
   a per-axis scale. Gradient arrow counts fit a budget instead of failing on large windows. Arrows cover the
   analysis grid, so they reach the window edges when the grid follows the view.
@@ -370,71 +370,70 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
 - <a id="ribbons"></a>**Ribbons** (rulings of 2026-11-05). Ribbons replace dot tracers on flows (fx-e1h,
   fx-pcu.1), at true speed across the window. Follow, speed, count, tail, width, opacity, lifetime, colour,
   glow and swirl are optional Look settings (`ribbon*` keys, so each view has its own, fx-3ti), which presets
-  and scenes can set, absent meaning the defaults `ribbonLook` in `looks.ts` fills in, so saved files stay
-  valid and keep today's ribbons (fx-w48, fx-ktv). Follow is even speed (one pace on screen, slowing on flat
-  slopes as before) or true speed (a Flow's velocity over a 1/60 s slice, or on a slope a pace growing with
-  the slope past the even cap); true on flows and even on slopes by default. Every non-fall step on flows and
-  slopes alike is classic RK4 over the same fixed step, taken 60 times a second (a Flow's 1/60 s slice; on a
-  slope a world length) (the fx-pcu.4 stepper). The first read is the one the step already makes, the other
-  three run in one `particle_advance` loop, so the step has two `particle_motion` call sites (cold compile +9
-  to +98 ms in Chromium, ribbon-heavy-spike). A later stage leaving the valid field falls back to the simple
-  step, so a path ends at an edge or wall as before. Vortex cores stay filled and contour-following ribbons
-  stay on their level lines, where the simple step drifted about 30% a second at r = 0.05;
-  `field-particles-drift.test.ts` holds the median under 0.002% a second (measured at most 0.0002%). Births,
-  kills, the ring and the stall and age fades are unchanged, the stall fade reading the step actually taken.
-  Fall keeps its own step. Speed multiplies the step and its stall-fade length, so it changes pace, not
-  brightness. Count (1400) and tail (40 points) size the ring, and a new one starts the ribbons over; a tail
-  fades as far over its length as 0.915 per point does over 40, smoothly along the trail by per-pixel age, not
-  in flat per-step bands (fx-m4ha5). Lifetime (8/3 s) is the longest life, lives spreading from 50/160 of it,
-  and caps the step backlog. Width is in CSS px (1), opacity 0.6. Colour is field sign (warm and cool; flows
-  cool), the prototype's five speed bands of a quarter step each, or one colour. Glow (0 to 1, default 0) is
-  the emission ribbons give bloom, so the control waits for Bloom. Swirl is an angle up to 90°, 38.7° on
-  slopes and 0 on flows by default, and turns velocity too; plain presets (every group but Art) set it to 0,
-  so their ribbons follow the field exactly (fx-ktv), while Art presets and scene-recommended Looks keep the
-  default. Controls sit in the Look tab's Ribbons row. The start setting (`ribbonStart`) offers random
-  (default), sources, point and line (fx-cik). The point and line are Look settings too (`ribbonPoint`,
-  `ribbonLine`, world positions per view, defaulting to the probes' start `[0.5, 0.5]` and `[0, 0.5]` to
-  `[1, 0.5]`), so a preset, scene or recipe can carry them and undo covers placing them; a Look moved to
-  another scene keeps its positions. The Ribbon point (R) and Ribbon line (N) tools sit in the tool strip
-  beside the probes and are available while the view's ribbons draw (Particles on, a scalar or Flow output): a
-  click sets `ribbonStart` and the position through the ordinary `look-settings` intent on the view clicked,
-  the line taking two clicks. Sources are the enabled sources under the living root at their current poses
-  (the markers' set; `enabledSourcePositions`, passed in the view request), however many, and ribbons follow
-  them as they move; a scene without sources, or Painted, resolves Sources to random in `ribbonLook`. Births
-  at a source or the point sit on a ring of 0.5 to 1 times 0.02 world units (divided by zoom), whose hole
-  keeps them off a peak or well where a slope has none to follow; births on a line fall uniformly along it.
-  Only births move: ribbons already alive finish their lives before a new start shows fully. Follow's fall
-  value (fx-raku, built in fx-pj263): ribbons keep a velocity, start at rest and accelerate down the slope by
-  strength (`ribbonStrength`, default 1, 0.01 to 100 on a log slider) times the field's raw world gradient,
-  the field read as a potential, so they gather in its lows: a mass well's −m/r pulls them in, a positive peak
-  pushes them off. Colour range, zoom, the even cap, swirl and vortex leaves leave the force alone, since a
-  turned or added force would not keep an orbit's energy; the swirl control is disabled under fall. Speed is
-  too: `ribbonLook` resolves it to 1, so falling ribbons advance the scene's time as fx-yino requires, and
-  their fade and colour unit stay put. Each fixed 1/60 s step is kick-drift-kick, symplectic, with the
-  velocity synchronised at the step's end, split into n = ceil(step · sqrt(Strength · λ) / 0.05) substeps (at
-  most 16), λ the largest eigenvalue magnitude of the field's Hessian. The count is chosen at the step's start
-  from six reads inside `particle_motion` under fall (the four gradient reads, the centre, and (+p, +p) for a
-  one-sided Hxy), so any field works and the GPU needs no well positions. Hxx and Hyy alone would see half a
-  well's pull on a diagonal approach and fling those ribbons out. Each substep's read goes through the step's
-  first `particle_motion` call site, which sits in the substep loop; the closing read of one step is carried
-  as the next step's first. The step therefore keeps its two call sites, and its cold compile changed by −122
-  to +6 ms in Chromium and +11 to +17 ms in Firefox. Tests: a ribbon falling from rest 0.2 from a unit mass
-  well with a 0.04 core swings through the core within 0.04% of the well depth, along an axis and diagonally,
-  where the fixed step read 8%. Across swings through two Gaussian wells the error is within 0.33%, measured
-  with a 5-point velocity. The velocity rides in the life buffer. Flows offer no fall, having no slope, and a
-  Look carrying fall follows truly on one. Gravity scenes set the strength that matches the masses' pull
-  (fx-dus9t). A fall Look's optional `ribbonBirth` (absent or `none`: at rest, so saved Looks are unchanged)
-  gives births a velocity, set at a ribbon's first step, which reads the birth point itself. `beam` has a
-  direction (radians, counter-clockwise on screen, so 90° points up) and a speed in world units per scene
-  second. `orbit` has a sense (1 turns counter-clockwise on screen, -1 clockwise) and starts at sense ·
-  sqrt(Strength) · |g| / sqrt(Htt) along the tangent t, g the raw world gradient, Htt = tᵀHt: for a central
-  potential Φ'/r, so the circular speed sqrt(r · Strength · Φ') with no well positions; it rests where Htt <=
-  0 or the slope is flat. The orbit birth's first step takes one extra read at (−p, −p) beyond fall's six, so
-  Hxy is central (worst error 0.12% in speed at r = 0.1 on a mass well; the one-sided Hxy of the six reads was
-  3.2% on a diagonal); the substep count still comes from the six-read criterion. Births on a line or point
-  keep their placement. The Birth control sits under Ribbon follow = Fall; a Flow offers none. Rulings of
-  2026-11-07: groups can sum their Flows' velocities as scalar groups sum values, and ribbons follow the sum;
-  point-vortex and doublet kernels join (fx-rfu9).
+  and scenes can set, absent meaning the defaults `ribbonLook` in `looks.ts` fills in (fx-w48, fx-ktv). Follow
+  is even speed (one pace on screen, slowing on flat slopes as before) or true speed (a Flow's velocity over a
+  1/60 s slice, or on a slope a pace growing with the slope past the even cap); true on flows and even on
+  slopes by default. Every non-fall step on flows and slopes alike is classic RK4 over the same fixed step,
+  taken 60 times a second (a Flow's 1/60 s slice; on a slope a world length) (the fx-pcu.4 stepper). The first
+  read is the one the step already makes, the other three run in one `particle_advance` loop, so the step has
+  two `particle_motion` call sites (cold compile +9 to +98 ms in Chromium, ribbon-heavy-spike). A later stage
+  leaving the valid field falls back to the simple step, so a path ends at an edge or wall as before. Vortex
+  cores stay filled and contour-following ribbons stay on their level lines, where the simple step drifted
+  about 30% a second at r = 0.05; `field-particles-drift.test.ts` holds the median under 0.002% a second
+  (measured at most 0.0002%). Births, kills, the ring and the stall and age fades are unchanged, the stall
+  fade reading the step actually taken. Fall keeps its own step. Speed multiplies the step and its stall-fade
+  length, so it changes pace, not brightness. Count (1400) and tail (40 points) size the ring, and a new one
+  starts the ribbons over; a tail fades as far over its length as 0.915 per point does over 40, smoothly along
+  the trail by per-pixel age, not in flat per-step bands (fx-m4ha5). Lifetime (8/3 s) is the longest life,
+  lives spreading from 50/160 of it, and caps the step backlog. Width is in CSS px (1), opacity 0.6. Colour is
+  field sign (warm and cool; flows cool), the prototype's five speed bands of a quarter step each, or one
+  colour. Glow (0 to 1, default 0) is the emission ribbons give bloom, so the control waits for Bloom. Swirl
+  is an angle up to 90°, 38.7° on slopes and 0 on flows by default, and turns velocity too; plain presets
+  (every group but Art) set it to 0, so their ribbons follow the field exactly (fx-ktv), while Art presets and
+  scene-recommended Looks keep the default. Controls sit in the Look tab's Ribbons row. The start setting
+  (`ribbonStart`) offers random (default), sources, point and line (fx-cik). The point and line are Look
+  settings too (`ribbonPoint`, `ribbonLine`, world positions per view, defaulting to the probes' start
+  `[0.5, 0.5]` and `[0, 0.5]` to `[1, 0.5]`), so a preset, scene or recipe can carry them and undo covers
+  placing them; a Look moved to another scene keeps its positions. The Ribbon point (R) and Ribbon line (N)
+  tools sit in the tool strip beside the probes and are available while the view's ribbons draw (Particles on,
+  a scalar or Flow output): a click sets `ribbonStart` and the position through the ordinary `look-settings`
+  intent on the view clicked, the line taking two clicks. Sources are the enabled sources under the living
+  root at their current poses (the markers' set; `enabledSourcePositions`, passed in the view request),
+  however many, and ribbons follow them as they move; a scene without sources, or Painted, resolves Sources to
+  random in `ribbonLook`. Births at a source or the point sit on a ring of 0.5 to 1 times 0.02 world units
+  (divided by zoom), whose hole keeps them off a peak or well where a slope has none to follow; births on a
+  line fall uniformly along it. Only births move: ribbons already alive finish their lives before a new start
+  shows fully. Follow's fall value (fx-raku, fx-pj263): ribbons keep a velocity, start at rest and accelerate
+  down the slope by strength (`ribbonStrength`, default 1, 0.01 to 100 on a log slider) times the field's raw
+  world gradient, the field read as a potential, so they gather in its lows: a mass well's −m/r pulls them in,
+  a positive peak pushes them off. Colour range, zoom, the even cap, swirl and vortex leaves leave the force
+  alone, since a turned or added force would not keep an orbit's energy; the swirl control is disabled under
+  fall. Speed is too: `ribbonLook` resolves it to 1, so falling ribbons advance the scene's time as fx-yino
+  requires, and their fade and colour unit stay put. Each fixed 1/60 s step is kick-drift-kick, symplectic,
+  with the velocity synchronised at the step's end, split into n = ceil(step · sqrt(Strength · λ) / 0.05)
+  substeps (at most 16), λ the largest eigenvalue magnitude of the field's Hessian. The count is chosen at the
+  step's start from six reads inside `particle_motion` under fall (the four gradient reads, the centre, and
+  (+p, +p) for a one-sided Hxy), so any field works and the GPU needs no well positions. Hxx and Hyy alone
+  would see half a well's pull on a diagonal approach and fling those ribbons out. Each substep's read goes
+  through the step's first `particle_motion` call site, which sits in the substep loop; the closing read of
+  one step is carried as the next step's first. The step therefore keeps its two call sites, and its cold
+  compile changed by −122 to +6 ms in Chromium and +11 to +17 ms in Firefox. Tests: a ribbon falling from rest
+  0.2 from a unit mass well with a 0.04 core swings through the core within 0.04% of the well depth, along an
+  axis and diagonally, where the fixed step read 8%. Across swings through two Gaussian wells the error is
+  within 0.33%, measured with a 5-point velocity. The velocity rides in the life buffer. Flows offer no fall,
+  having no slope, and a Look carrying fall follows truly on one. Gravity scenes set the strength that matches
+  the masses' pull (fx-dus9t). A fall Look's optional `ribbonBirth` (absent or `none`: at rest, so a saved
+  Look has no birth velocity) gives births a velocity, set at a ribbon's first step, which reads the birth
+  point itself. `beam` has a direction (radians, counter-clockwise on screen, so 90° points up) and a speed in
+  world units per scene second. `orbit` has a sense (1 turns counter-clockwise on screen, -1 clockwise) and
+  starts at sense · sqrt(Strength) · |g| / sqrt(Htt) along the tangent t, g the raw world gradient, Htt =
+  tᵀHt: for a central potential Φ'/r, so the circular speed sqrt(r · Strength · Φ') with no well positions; it
+  rests where Htt <= 0 or the slope is flat. The orbit birth's first step takes one extra read at (−p, −p)
+  beyond fall's six, so Hxy is central (worst error 0.12% in speed at r = 0.1 on a mass well; the one-sided
+  Hxy of the six reads was 3.2% on a diagonal); the substep count still comes from the six-read criterion.
+  Births on a line or point keep their placement. The Birth control sits under Ribbon follow = Fall; a Flow
+  offers none. Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar groups sum values, and
+  ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
 - <a id="comparison"></a>**Comparison.** Rulings of 2026-11-05 (fx-3ti, fx-701): any number of views, no fixed
   limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels (fx-46o,
   fx-6h9). A selector has one entry per view plus All (A, B, C, D, All, letters continuing past D), and F
@@ -528,7 +527,7 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
     4 by 4. In the grid the views end at the open panel's left edge, so none applies `insetRight`; one
     full-window view keeps the Zoom 1 rule. From 801 to 900 px the same columns sit in flow as squares; up to
     800 px the views stack. A view the full-window layout hides keeps its attachment and sits unseen at
-    full-window size, and the session skips drawing it (`set-view-visible`, checked in `planView`), so a flip
+    full-window size, and the session skips drawing it (`setViewVisible`, checked in `planView`), so a flip
     needs no resize and showing it draws at once, paused or not; its last presented scene stays stale until
     then. A hidden view on a grid no shown view uses still costs that grid's evaluation, its lattice spanning
     the hidden surface. The session starts with the page's first canvas attached as view 0; the first stage of
@@ -737,12 +736,12 @@ the accepted document/workspace/commit pair until publication; desired controls 
 field. Source editors disable during replacement, not ordinary playback activity.
 
 Keep existing capacity semantics: no cap on Living objects (fx-lvsgs); nesting depth 32, excluding the fixed
-wrappers; a 1024² authored-paint-value allowance per experiment. Allocate ids against the whole tree,
-remapping incoming collisions and all affected references atomically. Preserve id-derived fallback colors and
-deterministic motion identity before renaming. The shared spatial metadata carries an optional `motionKey`,
-defaulting to its own id, so topology-only remapping never reseeds Wander. Validate and serialize an override
-through the existing recipe owner; the actual motion adapter passes it to the existing hash owner in
-`field.ts`. No second registry or hash implementation.
+wrappers; an authored-paint-value allowance of 1025² per experiment (`livingLimits.paintedValues`). Allocate
+ids against the whole tree, remapping incoming collisions and all affected references atomically. Preserve
+id-derived fallback colors and deterministic motion identity before renaming. The shared spatial metadata
+carries an optional `motionKey`, defaulting to its own id, so topology-only remapping never reseeds Wander.
+Validate and serialize an override through the existing recipe owner; the actual motion adapter passes it to
+the existing hash owner in `field.ts`. No second registry or hash implementation.
 
 Preserve the complete existing Look (`Look` in `looks.ts`), source colors/mixes, scalar wave phase/coherence,
 camera, overlays and comparison. Each mode retains its views and inspected cell ([view shape](#view-shape)).
@@ -783,13 +782,13 @@ is signed (output bounds -0.3 to 1) and is not a velocity field. Wire and dipole
 are native influences whose value is the flux function softened with ε² = 0.12 (wire `1 - ln(r/ε)`, unbounded
 below; dipole `2ε·y/(r²+ε²)` along the local +x axis, ±1), exact sources rather than grid; their contours are
 field lines. A seven-way type picker beside Add source picks the new source's type (default charge, not saved;
-emitters and Ideal waves join it, fx-xip09, user r44, built in its task); markers show ↓ sink, ↻ vortex, ~
-noise before their number and a dashed line along a wall; walls sway by 0.25·sin(0.2t) rad and noise drifts at
-(0.3, 0.17) cells per second of scene time, all walls in phase; the Whirlpool, Walls and Nebula scenes come
-from the prototype (fx-c7gz). The wobble lives in three copies kept in step: `ni_wall`, the wall formula's
-expression and `wallWobble` in `field.ts` for the marker. Gradient particles swirl around vortex leaves: the
-art program emits `fp_swirl` (`prepareFieldDisplayWgsl`), a tangential velocity of gain times the leaf's
-Gaussian envelope times 1.4 that the particle step adds to its gradient step, as the prototype does (fx-qcke).
+emitters and Ideal waves join it, fx-xip09, user r44); markers show ↓ sink, ↻ vortex, ~ noise before their
+number and a dashed line along a wall; walls sway by 0.25·sin(0.2t) rad and noise drifts at (0.3, 0.17) cells
+per second of scene time, all walls in phase; the Whirlpool, Walls and Nebula scenes come from the prototype
+(fx-c7gz). The wobble lives in three copies kept in step: `ni_wall`, the wall formula's expression and
+`wallWobble` in `field.ts` for the marker. Gradient particles swirl around vortex leaves: the art program
+emits `fp_swirl` (`prepareFieldDisplayWgsl`), a tangential velocity of gain times the leaf's Gaussian envelope
+times 1.4 that the particle step adds to its gradient step, as the prototype does (fx-qcke).
 Pose/time/softness/gain edits retain shader topology. Device-specific resource limits remain graphics-owner
 checks, separate from document/plan integrity. A field program's structure is checked once, at creation
 (`validateOrderedFieldProgram`, fx-1sb); later stages trust it.
@@ -861,8 +860,8 @@ no history. Past that point nothing is staged and a failure has nothing to resto
 recovery. A view that cannot draw reports as a draw error on the published scene, and its setting stays. A
 Flow velocity output forces direction shading and ignores contour, point classes, levels and gradient arrows;
 a phase-density output ignores gradient arrows, so neither draws an error for those flags. The Look panel's
-Shading list disables, with the reason beside it, the drawings an output type does not accept
-(`acceptedShadings` in `looks.ts`, as Wave phase's availability is): a Flow accepts direction only, and its
+Shading list disables, with the reason beside it, the drawings an output type does not accept (`accepts()` and
+`reason()` in `model/quantity.ts`, as Wave phase's availability is): a Flow accepts direction only, and its
 reason points to the speed, divergence or curl picks; the same check greys the look presets. Bound pending
 jobs, buffers, shaders, trails, probes and instrumentation. Pose, gain and ordinary parameter changes update
 numeric inputs without recompiling shaders. Adding or removing a source, enabling or disabling one, or
@@ -966,63 +965,62 @@ callback when the GPU falls behind; a limit, counting frames from 3, goes in onl
 and nothing waits for them (fx-js2f).
 
 <a id="scene-clock"></a>**One scene clock** (rulings of 2026-11-07; the frame cap, the end of the part step
-caps and the Speed range are built, fx-os8a; wave slices too, fx-0ll). Exact fields stay per frame (fx-1nyb).
-Each grid solver and falling ribbons step in their own fixed slices, sized by their equation and re-sized only
-at edits, so results don't vary frame to frame; all advance the same scene time (fx-yino). Gravity and Coulomb
-masses step by leapfrog in fixed slices (fx-2boih, built in fx-r9c). Built (fx-7brc2, ruling fx-5qsqi): the
-rate is a scene part in Quality, any whole number from 1 to 10000 on a log slider, default 240, Fast 60 and
-Accurate 960 (values and evidence: README Layers and inspection). It is `FieldDocument.sliceRate` (absent is
-`defaultSliceRate`, as `symmetry` absent is None), read with `sliceRateOf(document)`, saved in the recipe's
-scene and set by the `set-slice-rate` edit; a scene load replaces it. `advanceSpatialState` takes it as a
-required argument. `lastSlice` records the rate and slice index it was stepped at, so a change mid-play holds
-the drawn pose until the next slice and then glides on. Poses never jump or clear, but the drawn pose can step
-forward by up to one slice of the old rate, and slices count from absolute scene time, so a change drops or
-adds under one slice of motion. Painted has no motion: the row is not shown there and a preset leaves the
-rate. Built (fx-p70uk): each slice splits into equal substeps where a pair passes close, the count from the
-pair rate sqrt(k / r³), k the pair's effective constant (Force strength included), r floored at the pair's
-core: the mean of the rate at the slice start and at a trial end, η 0.02, at most 16 a slice, or down to
-1/3840 s at slower rates, so the count depends on the slice's start state alone and frame splits still never
-change a path. Each slice's closing accelerations open the next (`pairCarry` of the spatial state), reused
-only while every body still matches, so an edit, merge or drag recomputes them. Built (fx-wfhdx): every other
-motion steps in the same fixed slices, counted from absolute scene time (`sliceAt`), so the poses at a scene
-time do not depend on how frames split it; a step under the leftover of a slice moves nothing. Each group
-steps together per slice, the nodes that share a motion as one batch whose force loop reads slice-start
-states. Every layer, marker, handle and orbit path reads `drawnPoses`: one pose per object blended between the
-last two slices (`lastSlice` of the spatial state) by the leftover fraction of the slice, clamped to 0..1, one
-slice behind. An object whose pose a drag or edit replaced, or that a merge moved or removed, shows as it
-stands; Pause keeps the time, so the picture. The session commits `drawnPoses`; motion itself, edits and drags
-step the unblended poses. Grid emitters and their history read the drawn poses too, until fx-obvkc gives them
-the per-slice poses. The profile before building (fx-68syp) is in the item fx-wfhdx: the batched slice step
-was cheaper than the frame step at 32, 64 and 128 Cluster objects, Speed 100, in both browsers. An elastic
-bounce splits its slice at the contact time (kick-drift-kick segments, contacts found on the curved relative
-path, overlap the split cannot explain left to the push-apart fallback), so a single bounce keeps its energy
-within 1e-3 and resting clusters stop gaining it; the close-pass substeps compose with this (fx-c1p92,
-fx-imupa). The Time slider and its readout are pending (fx-htwrn: rewinding what was played, about 30 states a
-second over the last minute, reaching back to the later of one minute and the last edit, fx-5qsqi; fx-uypbg:
-on a grid scene a drag previews and release recomputes exactly, fx-944fh); the slider will span the current
-lap. Loop is a seconds field with quick picks, off by default; a lap ends in a cut that is a Restart time
-(fx-h3tqg, fx-whkvl). Restart time, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi);
-Loop sits in the tool strip beside Play and Speed (fx-v5mny). Built (fx-8dj): Restart time is the session
-command `restartTime()` (poses from the current document, every grid restarted, Auto re-fitted, a new
-recording stream, no history entry); `playback.loop` (seconds, absent or 0 = off) makes `advance` run it when
-a step reaches the lap length, dropping the overshoot. Particles restart with it through a restart count the
-view reads, so Restart at time 0 restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its
-field, and a scene definition may set `loop` and `breathe`. Speed reaches about 100×; one cap on scene time
-per frame, 2 scene seconds, keeps frames responsive and reaches 100× down to 50 frames per second; Speed shows
-the rate actually reached when the cap binds (fx-9o26, fixing fx-os8a). Frames that arrive while a pass runs
-add at most 0.1 s of wall time, so a stall slips. Particles drop a backlog past their lifetime setting in
-steps (160 by default), the longest any of them lives. Particles and ribbons draw between their last two fixed
-steps by the leftover step fraction (built, fx-ay9ht), one step behind, so they glide at any refresh rate and
-Speed. Speed is a number field from 0.1 to 100 that reads "(reaching N×)" beside its value when the scene time
-taken per real second over the last 2 s is under 90% of it. A stall clears that window, so it reads as
-nothing, and the readout never shows below 10 frames per second. Fast-forward is tap for burst, hold to boost
-(fx-2k31; built, fx-rr1zr): the B key boosts at press; a release before the hold threshold (0.4 s) continues
-as a 5 s burst, a release after it stops, and a press during a burst ends it at release. The boost sets Speed
-to 100 on the one Speed control, held by the controller and never in the workspace, so a saved scene or link
-never carries it. Threshold and burst duration are browser-kept app settings (`source/fast-forward.ts`, like
-`display.ts`), shown under Display on the Look tab. Blur ends a press still down and starts no burst, but a
-running burst runs out its time; dragging Speed ends the boost. Its button placement goes to the GUI revision
-round.
+caps and the Speed range, fx-os8a; wave slices too, fx-0ll). Exact fields stay per frame (fx-1nyb). Each grid
+solver and falling ribbons step in their own fixed slices, sized by their equation and re-sized only at edits,
+so results don't vary frame to frame; all advance the same scene time (fx-yino). Gravity and Coulomb masses
+step by leapfrog in fixed slices (fx-2boih, fx-r9c). (fx-7brc2, ruling fx-5qsqi): the rate is a scene part in
+Quality, any whole number from 1 to 10000 on a log slider, default 240, Fast 60 and Accurate 960 (values and
+evidence: README Layers and inspection). It is `FieldDocument.sliceRate` (absent is `defaultSliceRate`, as
+`symmetry` absent is None), read with `sliceRateOf(document)`, saved in the recipe's scene and set by the
+`set-slice-rate` edit; a scene load replaces it. `advanceSpatialState` takes it as a required argument.
+`lastSlice` records the rate and slice index it was stepped at, so a change mid-play holds the drawn pose
+until the next slice and then glides on. Poses never jump or clear, but the drawn pose can step forward by up
+to one slice of the old rate, and slices count from absolute scene time, so a change drops or adds under one
+slice of motion. Painted has no motion: the row is not shown there and a preset leaves the rate. (fx-p70uk)
+Each slice splits into equal substeps where a pair passes close, the count from the pair rate sqrt(k / r³), k
+the pair's effective constant (Force strength included), r floored at the pair's core: the mean of the rate at
+the slice start and at a trial end, η 0.02, at most 16 a slice, or down to 1/3840 s at slower rates, so the
+count depends on the slice's start state alone and frame splits still never change a path. Each slice's
+closing accelerations open the next (`pairCarry` of the spatial state), reused only while every body still
+matches, so an edit, merge or drag recomputes them. (fx-wfhdx) Every other motion steps in the same fixed
+slices, counted from absolute scene time (`sliceAt`), so the poses at a scene time do not depend on how frames
+split it; a step under the leftover of a slice moves nothing. Each group steps together per slice, the nodes
+that share a motion as one batch whose force loop reads slice-start states. Every layer, marker, handle and
+orbit path reads `drawnPoses`: one pose per object blended between the last two slices (`lastSlice` of the
+spatial state) by the leftover fraction of the slice, clamped to 0..1, one slice behind. An object whose pose
+a drag or edit replaced, or that a merge moved or removed, shows as it stands; Pause keeps the time, so the
+picture. The session commits `drawnPoses`; motion itself, edits and drags step the unblended poses. Grid
+emitters and their history read the drawn poses too, until fx-obvkc gives them the per-slice poses. The
+profile before building (fx-68syp) is in the item fx-wfhdx: the batched slice step was cheaper than the frame
+step at 32, 64 and 128 Cluster objects, Speed 100, in both browsers. An elastic bounce splits its slice at the
+contact time (kick-drift-kick segments, contacts found on the curved relative path, overlap the split cannot
+explain left to the push-apart fallback), so a single bounce keeps its energy within 1e-3 and resting clusters
+stop gaining it; the close-pass substeps compose with this (fx-c1p92, fx-imupa). The Time slider and its
+readout are pending (fx-htwrn: rewinding what was played, about 30 states a second over the last minute,
+reaching back to the later of one minute and the last edit, fx-5qsqi; fx-uypbg: on a grid scene a drag
+previews and release recomputes exactly, fx-944fh); the slider will span the current lap. Loop is a seconds
+field with quick picks, off by default; a lap ends in a cut that is a Restart time (fx-h3tqg, fx-whkvl).
+Restart time, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi); Loop sits in the tool
+strip beside Play and Speed (fx-v5mny). (fx-8dj) Restart time is the session command `restartTime()` (poses
+from the current document, every grid restarted, Auto re-fitted, a new recording stream, no history entry);
+`playback.loop` (seconds, absent or 0 = off) makes `advance` run it when a step reaches the lap length,
+dropping the overshoot. Particles restart with it through a restart count the view reads, so Restart at time 0
+restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its field, and a scene definition may
+set `loop` and `breathe`. Speed reaches about 100×; one cap on scene time per frame, 2 scene seconds, keeps
+frames responsive and reaches 100× down to 50 frames per second; Speed shows the rate actually reached when
+the cap binds (fx-9o26, fixing fx-os8a). Frames that arrive while a pass runs add at most 0.1 s of wall time,
+so a stall slips. Particles drop a backlog past their lifetime setting in steps (160 by default), the longest
+any of them lives. Particles and ribbons draw between their last two fixed steps by the leftover step fraction
+(fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed is a number field from 0.1 to
+100 that reads "(reaching N×)" beside its value when the scene time taken per real second over the last 2 s is
+under 90% of it. A stall clears that window, so it reads as nothing, and the readout never shows below 10
+frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31, fx-rr1zr): the B key boosts at
+press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a release after it stops, and a
+press during a burst ends it at release. The boost sets Speed to 100 on the one Speed control, held by the
+controller and never in the workspace, so a saved scene or link never carries it. Threshold and burst duration
+are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look
+tab. Blur ends a press still down and starts no burst, but a running burst runs out its time; dragging Speed
+ends the boost. Its button placement goes to the GUI revision round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
 without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable
@@ -1132,15 +1130,15 @@ travel is a click: it selects, never reaches the release path, and leaves a movi
 selected object is unchanged, and throw on release (fx-oi6xf) applies only once a drag started. A press with a
 modifier key only selects or extends the selection.
 
-Climb on click (fx-dxqml, built in fx-ztigh; `climbSelection` in `app/source-marker-plan.ts`). The canvas hits
-only leaf markers, so a group is picked by climbing. A press on a piece the selection does not cover selects
-the piece. A click (no drag past the threshold above) on a piece the selection covers, whether it holds the
-piece or a group around it, selects the next enclosing group; past the outermost group under Living the next
-click selects the piece again. Living and the document are never taken this way. A press on a covered piece
-keeps the selection, so the drag that follows moves the group; this includes a press on the move grip when it
-sits on that piece's marker. Ctrl, Cmd and Shift extend as before, and Alt does not climb. No saved field,
-layer flag or drill-in state: the selection is the state. A nested body takes two or three clicks; a scene's
-own container groups (the scalar aggregate, a grid scene's obstacles group) are groups like any other.
+Climb on click (fx-dxqml, fx-ztigh; `climbSelection` in `app/source-marker-plan.ts`). The canvas hits only
+leaf markers, so a group is picked by climbing. A press on a piece the selection does not cover selects the
+piece. A click (no drag past the threshold above) on a piece the selection covers, whether it holds the piece
+or a group around it, selects the next enclosing group; past the outermost group under Living the next click
+selects the piece again. Living and the document are never taken this way. A press on a covered piece keeps
+the selection, so the drag that follows moves the group; this includes a press on the move grip when it sits
+on that piece's marker. Ctrl, Cmd and Shift extend as before, and Alt does not climb. No saved field, layer
+flag or drill-in state: the selection is the state. A nested body takes two or three clicks; a scene's own
+container groups (the scalar aggregate, a grid scene's obstacles group) are groups like any other.
 
 The main integration extends that one journal with experiment/epoch scopes: Undo/Redo targets the active
 experiment's eligible entries. Living load/reset invalidates only Living history; Painted reset/grid resize
@@ -1150,7 +1148,7 @@ loads.
 
 Send stable-id semantic property edits and bounded paint-address patches through the existing session. The
 session checks them against its resident definitions. An unrelated Living drag/gain edit must not clone or
-rescan unchanged inactive1024² paint data; bulk import/resize/save may remain bulk operations. Bound/coalesce
+rescan unchanged inactive 1025² paint data; bulk import/resize/save may remain bulk operations. Bound/coalesce
 pending gesture targets, retain final pointer-up, reject stale accepted bases explicitly, and publish history
 only after success. This is a targeted protocol extension, not a generic patch language or second cache
 authority.
@@ -1209,11 +1207,11 @@ or picking Auto range resumes both, dropping a typed range (fx-yihx). Typing a b
 (fx-cecu). The GPU clamps the effective threshold to the effective range, so a typed range limits Auto level.
 Alt-click sets the threshold to the value under the cursor (fx-gz4mr); when that value lies outside a typed or
 dragged (frozen) range, the range widens just enough to include it, so the contour runs through the point
-(fx-m11pm, built in fx-rt6tn; Auto range stays as it is). Like every view setting it has no Undo step
-(fx-drh4); picking Auto range or typing the bounds again is the way back.
+(fx-m11pm, fx-rt6tn; Auto range stays as it is). Like every view setting it has no Undo step (fx-drh4);
+picking Auto range or typing the bounds again is the way back.
 
-Breathe (fx-8dj, built) is an optional `breathe: {amount, period}` on a scalar view's policy (absent = off;
-defaults 0.45 and 7 scene seconds); it is a view setting with no Undo step. Each update the session computes
+Breathe (fx-8dj) is an optional `breathe: {amount, period}` on a scalar view's policy (absent = off; defaults
+0.45 and 7 scene seconds); it is a view setting with no Undo step. Each update the session computes
 `amount·sin(2π·frac(t/period))` from the published scene time and the finalizer writes
 `level = clamp(threshold + offset·(max−min)/2, min, max)` into the effective record, never reading it back, so
 Auto and the stored threshold stay the centre. The view patch, the cell capture and the captured controls all
