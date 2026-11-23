@@ -608,8 +608,7 @@ test('Edit marks the sources even when the Look hides them', async () => {
 // and draws again where it can.
 test('Keep current look carries a Look across a scalar and a Flow scene', async () => {
   const controller = await setup('droplets');
-  const fieldReason = () =>
-    host!.querySelector('[aria-label="Field layer"] [role="status"]')?.textContent ?? null;
+  const fieldReason = () => host!.querySelector('[aria-label="Field layer"] .mc-reason')?.textContent ?? null;
   const open = async (id: string) => {
     controller.handle({ kind: 'scene', id });
     await expect

@@ -266,28 +266,32 @@ export function LookPanel(props: FieldLookPanelProps) {
           />
         </>
       )}
-      {check(
-        'Relief',
-        on(field.relief),
-        (relief) => changeLook({ layers: { field: { relief: { hidden: relief ? undefined : true } } } }),
-        // Relief lights a scalar the Field paints (palette or source colors).
-        busy || subjectType !== 'scalar' || !['palette', 'source-colors'].includes(field.draw),
-        undefined,
-        hintId('Relief'),
-      )}
-      <small class='mc-hint' id={hintId('Relief')}>
-        Light the field as a raised surface.
-      </small>
-      {on(field.relief) && (
-        <Numeric
-          label='Relief strength'
-          value={field.relief?.strength ?? bloomSettings.relief.value}
-          min={bloomSettings.relief.min}
-          max={bloomSettings.relief.max}
-          slider
-          disabled={busy || !pass.relief}
-          change={(strength) => changeLook({ layers: { field: { relief: { strength } } } })}
-        />
+      {/* Relief lights a scalar the Field paints (palette or source colors); other subjects have no surface. */}
+      {subjectType === 'scalar' && (
+        <>
+          {check(
+            'Relief',
+            on(field.relief),
+            (relief) => changeLook({ layers: { field: { relief: { hidden: relief ? undefined : true } } } }),
+            busy || !['palette', 'source-colors'].includes(field.draw),
+            undefined,
+            hintId('Relief'),
+          )}
+          <small class='mc-hint' id={hintId('Relief')}>
+            Light the field as a raised surface.
+          </small>
+          {on(field.relief) && (
+            <Numeric
+              label='Relief strength'
+              value={field.relief?.strength ?? bloomSettings.relief.value}
+              min={bloomSettings.relief.min}
+              max={bloomSettings.relief.max}
+              slider
+              disabled={busy || !pass.relief}
+              change={(strength) => changeLook({ layers: { field: { relief: { strength } } } })}
+            />
+          )}
+        </>
       )}
       {scaleRow === 'field' && scaleControls}
     </>
@@ -625,7 +629,7 @@ export function LookPanel(props: FieldLookPanelProps) {
           <section class='mc-layer' key={kind} aria-label={`${name} layer`}>
             <div class='mc-layer-head'>
               {check(name, drawn, (value) => turn(kind, value), busy, undefined, hintId(name))}
-              <span class='mc-chip' title='The quantity this layer draws'>
+              <span class='mc-chip' title={chip(layer)}>
                 {chip(layer)}
               </span>
             </div>

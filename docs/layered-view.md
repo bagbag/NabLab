@@ -160,14 +160,14 @@ Where stage 2 (fx-vtseo) stops short of the target above; stage 3 lifts each.
   quantity may hold them, a `FieldRef` may not, since only the display shaders derive them.
 - **Types:** `model/quantity.ts` owns `typeAfter`, `accepts` and `reason` over the drawings table. Default
   readings (Q4) are refused, so a palette or contour drawing on a Flow or complex subject stays undrawn with
-  its reason, as does any preset applied there (ruling fx-kld5j: no interim reading until stage 3). The
-  reason names the fix in plain words ("Color heatmap needs a value at each point; this output is a Flow.
-  Pick its speed, divergence or curl under Show, or Flow direction in Shading."); `reason` in
-  `model/quantity.ts` owns the wording. **Behaviour change:** before stage 2 a Flow or complex view drew its
-  cyclic colours whatever the Look, so a preset or Show pick never left it blank; now the scene's own Look
-  (Scene recommended) draws it, and a scalar Look leaves the Field undrawn there. The chain rule is not enforced: the only
-  chains written are the four the shaders derive. An angle subject drawn cyclic with no steps draws the
-  heatmap with the twilight palette.
+  its reason, as does any preset applied there (ruling fx-kld5j: no interim reading until stage 3). The reason
+  names the fix in plain words ("Color heatmap needs a value at each point; this output is a Flow. Pick its
+  speed, divergence or curl under Show, or Flow direction in Shading."); `reason` in `model/quantity.ts` owns
+  the wording. **Behaviour change:** before stage 2 a Flow or complex view drew its cyclic colours whatever
+  the Look, so a preset or Show pick never left it blank; now the scene's own Look (Scene recommended) draws
+  it, and a scalar Look leaves the Field undrawn there. The chain rule is not enforced: the only chains
+  written are the four the shaders derive. An angle subject drawn cyclic with no steps draws the heatmap with
+  the twilight palette.
 - **One palette per view:** the colour scale is the one written for the Field's quantity when the Field paints
   the palette, else the Contours' (`colorQuantity`); a cycle draws its own colours. The phase scale holds only
   `weightBounds`/`weightFit`.

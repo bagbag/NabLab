@@ -85,7 +85,7 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
   await applied(controller);
   expect(view().subject).toMatchObject({ object, derive: [{ op: 'signed-amplitude' }] });
   // The phase colours do not draw a scalar (fx-kld5j): the Field row says to pick Color heatmap, which keeps the palette.
-  const fieldReason = () => host!.querySelector('[aria-label="Field layer"] [role="status"]')?.textContent;
+  const fieldReason = () => host!.querySelector('[aria-label="Field layer"] .mc-reason')?.textContent;
   await expect.poll(fieldReason).toMatch(/Color heatmap in Shading/);
   const shading = labelled<HTMLSelectElement>('Shading', 'select');
   shading.value = 'palette';
