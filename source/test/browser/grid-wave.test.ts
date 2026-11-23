@@ -1353,8 +1353,7 @@ const carrierAt = (cells: number, angle: number) => (wave: GridAdapter, node: Gr
 test('open edges absorb: a drop and an oblique carrier send back a small measured part of their energy', async () => {
   // A drop of σ = 2 cells at the default band, 1.5 × 8σ = 24 cells; a carrier of 12 cells per wavelength at 30°
   // with the band at 1.5 of its wavelength (drop width λ/8). Over 8 s the echo of the band's far end crosses the
-  // drop's extent; the carrier's packet takes 14 s. Measured alike in both browsers: 2.2e-6 and 1.6e-4 of the energy
-  // (.scratch/ui-v2/phase-1/fx-0ll/steps5-7/band-measurements.md).
+  // drop's extent; the carrier's packet takes 14 s. Measured alike in both browsers: 2.2e-6 and 1.6e-4 of the energy.
   const settings = {
     size: 64,
     extent: { width: 1, height: 1 },

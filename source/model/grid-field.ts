@@ -130,8 +130,7 @@ export type GridSolverRow = Readonly<{
 /**
  * A drop's wavelength in drop widths (σ) for the open band (fx-moouu): the smallest round factor at which a drop's echo
  * from a band of 1.5 of it (about 2e-6 of its energy) stays below a carrier's at normal incidence from 1.5 of its
- * wavelength (9e-6). 2π·σ, the energy-peak wavelength, sends back up to 1.4e-5
- * (`.scratch/ui-v2/phase-1/fx-0ll/steps5-7/band-measurements.md`).
+ * wavelength (9e-6). 2π·σ, the energy-peak wavelength, sends back up to 1.4e-5.
  */
 export const waveDropWavelength = 8;
 
@@ -307,7 +306,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     label: 'SmoothLife',
     // The model step dt of f' = f + dt (2s − 1) (fx-03jul); the slice is dt / Rate (runtime/grid-solvers/smoothlife.ts).
     timeStep: { key: 'timeStep', label: 'Time step', min: 0.01, max: 0.2, initial: 0.15 },
-    // The accepted rule of Rafler 2011 (.scratch/explorer/webgpu-kernels/smoothlife/): a disc of R/3 and an annulus of R
+    // The accepted rule of Rafler 2011: a disc of R/3 and an annulus of R
     // cells fill the transition between a birth and a death interval. The radius is in cells, as the rule is a lattice
     // one, so Refine does not keep the picture's scale. An interval must increase (low < high), or nothing is born.
     params: [
@@ -601,7 +600,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     params: [
       // Preconditioned conjugate-gradient steps in each slice, warm-started from the last (fx-yhjro). One step per slice
       // stalls (restarted CG at 512² never reaches 1e-4); 4 reaches it from cold in 6-13 slices and after a 5-cell drag in
-      // 1-5 (.scratch/ui-v2/phase-1/wave-r44/fx-tcgex/pcg-slices-f32-n512.txt).
+      // 1-5.
       { key: 'iterations', label: 'Iterations per slice', min: 2, max: 16, initial: 4, integer: true },
     ],
     // -div(k grad phi) = rho. Conductivity k = clamp(1 + gain · max(input, 0), min, max) between nodes by harmonic mean;

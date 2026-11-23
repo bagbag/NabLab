@@ -1,4 +1,4 @@
-// SmoothLife-like continuous automaton (Rafler 2011; the accepted proof .scratch/explorer/webgpu-kernels/smoothlife/):
+// SmoothLife-like continuous automaton (Rafler 2011):
 // occupancy f in [0, 1], its disc (R/3) and annulus (R) fillings by a direct weighted sum with one-cell antialiased
 // rims, a sigmoid birth/death transition s, and f' = clamp(f + dt (2 s − 1), 0, 1). Saturation is part of the rule, not
 // a limiter. The weights come from the distance in the loop, so there is no tap table; their sums arrive from

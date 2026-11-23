@@ -236,8 +236,7 @@ path still describes the code until each step lands.
   mid-track. The device requests the adapter's `maxStorageBuffersPerShaderStage`, since art's fragment stage
   binds all 8 default storage buffers. Pixels beyond the last ring skip the 3 × 3 search. Firefox withholds
   GPU timestamps, so it has no figure. Shape fields read their true distance once fx-evz lands. Value over
-  slope is not used, being off by 109% one blob width out
-  (`.scratch/ui-v2/phase-1/r27/offset-ring-estimate.mjs`).
+  slope is not used, being off by 109% one blob width out.
 - **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased
   Marching squares, which draws from the analysis grid over every art Look. The mode governs every contour
   (fx-roy6, fx-wz2y): the threshold line's segments come from the contour compute pass, while art draws the
@@ -549,8 +548,7 @@ path still describes the code until each step lands.
     one grid): at 4 views Chromium holds its 120 Hz (rAF p95 9.9 ms, 120 FPS readout) and Firefox its 60 Hz
     (p95 17.0 ms, 60 FPS); at 16 views Chromium reads 104 FPS (rAF p95 16.7 ms, max 42 ms) and Firefox 50 FPS
     (p95 33.3 ms), with every view presenting and 1.4 to 1.7 ms per update. Measured: rAF and the app's
-    presented FPS readout; commit intervals were not captured
-    (`.scratch/ui-v2/phase-1/fx-701/pacing-*.jsonl`).
+    presented FPS readout; commit intervals were not captured.
 
 - <a id="color"></a>**Color.** Field values stay Float32; composition is float16 with continuous palettes,
   mixed in linear: Oklab differs by under half a byte between adjacent entries of every palette, so it adds
@@ -867,8 +865,7 @@ solver/particle state, composition and canvas rendering, and the rendering worke
 gone. One FIFO chain inside it runs every operation that touches the GPU or the scene, since the GPU context
 refuses concurrent calls; events reach the controller through a callback that catches a throwing handler. The
 [frame loop](#frame-loop) is built on it. Measured at 120 Hz, the main thread matched or beat the worker, and
-Firefox's worker canvas lags without bound when the GPU falls behind while its main thread paces itself
-(`.scratch/ui-v2/phase-1/pan-probe/root-causes.md`).
+Firefox's worker canvas lags without bound when the GPU falls behind while its main thread paces itself.
 
 Arbitrary custom JavaScript runs in a lazily started disposable worker, isolated from the sole owner of
 committed GPU state. Raw custom inputs reach the execution instance through a MessagePort, before leaf
@@ -1202,7 +1199,7 @@ samples per simulated second up to speed 1), retains at most512 samples, and rep
 same-time edit. Its plot updates while recording (fx-bnm): the session reads unread samples as soon as the
 previous read lands, one read in flight, so samples that pile up behind a slow read come in one batch and the
 tail lands even when the scene pauses. The 512-sample ring stays the limit, and an update waits only while it
-is full. Measured on one Mac playing Droplets (fx-69g, `.scratch/ui-v2/phase-1/fx-69g/`): 60 reads per second
+is full. Measured on one Mac playing Droplets (fx-69g): 60 reads per second
 of one sample each, read latency 1.3 ms in Chromium and 3 ms (p95 7 ms) in Firefox, update time within 0.08 ms
 of not recording and frame pacing unchanged in both. View-only redraws do not record. Pending responses must
 match scene, geometry revision and committed generation. Workspace recipes optionally retain point/line

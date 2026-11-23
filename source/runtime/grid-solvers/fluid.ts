@@ -7,7 +7,7 @@ export const fluidStirTime = 0.05;
 
 /**
  * The speed the current Buoyancy implies in world units per scene second: about 1.2·sqrt(|β|·H) for a box of height H
- * (`.scratch/ui-v2/phase-1/round-r36/probe/buoyancy.mjs`). The slice reads it as it reads Inflow, so a Buoyancy edit
+ * (measured: β 16 reaches 5.7 cells per step). The slice reads it as it reads Inflow, so a Buoyancy edit
  * moves the slice (fx-fo1kk).
  */
 export const fluidBuoyantSpeed = (definition: GridDefinition) =>

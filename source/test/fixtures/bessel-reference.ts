@@ -1,5 +1,5 @@
 // Independent f64 J0 and Y0: power series below 18, the DLMF 10.17.3 Hankel asymptotic expansion above.
-// Shares nothing with the A&S fit under test (.scratch/ui-v2/phase-1/r25/research/bessel.mjs).
+// Shares nothing with the A&S fit under test.
 const euler = 0.5772156649015329;
 
 function asymptotic(x: number): readonly [number, number] {

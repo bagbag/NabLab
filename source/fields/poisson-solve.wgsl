@@ -1,6 +1,6 @@
 // The steady Poisson solve of a grid, -div(k grad phi) = rho with held nodes: conjugate gradients preconditioned with one
 // aggregation multigrid V-cycle (fx-yhjro; runtime/poisson-solve.ts builds the entry list of a slice and the per-level
-// entries, probes `.scratch/ui-v2/phase-1/wave-r44/fx-tcgex/pcg-*.mjs`). Composed after grid-common.wgsl.
+// entries). Composed after grid-common.wgsl.
 //
 // A slice restarts CG from the last slice's phi (the warm start) and runs the iterations the row sets. The state is
 // 4 f32 per node in each of the runtime's three levels; only `current` comp 0 (the last phi) outlives the slice:
