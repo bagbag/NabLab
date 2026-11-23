@@ -97,9 +97,9 @@ fn particle_launch(motion: ParticleMotion) -> vec2<f32> {
 }
 
 // Classic RK4 over one step from `at`, k1 being the motion already read there: three more reads through one
-// particle_motion call site (Metal inlines the whole field at each one). The simple step k1*h stands in when a later
-// stage leaves the valid field, so a path ends at the edge as a simple one would.
-fn particle_advance(at: vec2<f32>, k1: vec2<f32>) -> vec2<f32> {
+// particle_motion call site (Metal inlines the whole field at each one). When a later stage leaves the valid field
+// the particle stays at `at` and expires (z = 0), so a path ends at the edge instead of one step past it.
+fn particle_advance(at: vec2<f32>, k1: vec2<f32>) -> vec3<f32> {
   let h=particleStep.step;
   var k=k1;
   var sum=k1;
@@ -111,7 +111,7 @@ fn particle_advance(at: vec2<f32>, k1: vec2<f32>) -> vec2<f32> {
     k=stage_motion.motion;
     sum+=select(2.0,1.0,last)*k;
   }
-  return select(at+k1*h,at+sum*(h/6.0),valid);
+  return vec3<f32>(select(at,at+sum*(h/6.0),valid),select(0.0,1.0,valid));
 }
 
 @compute @workgroup_size(64)
@@ -157,9 +157,10 @@ fn field_particles_step(@builtin(global_invocation_id) invocation: vec3<u32>) {
           break;
         }
         if(particleStep.follow!=PARTICLE_FALL) {
-          point=vec4<f32>(particle_advance(point.xy,motion.motion),motion.side,point.w+1.0);
-          // No velocity is kept, so a switch to fall starts from rest.
-          life=vec4<f32>(life.x+1.0,life.y,0.0,0.0);
+          let next=particle_advance(point.xy,motion.motion);
+          point=vec4<f32>(next.xy,motion.side,point.w+1.0);
+          // No velocity is kept, so a switch to fall starts from rest. A step leaving the field expires the particle.
+          life=vec4<f32>(select(life.y,life.x+1.0,next.z!=0.0),life.y,0.0,0.0);
           break;
         }
         // The first step reads the birth point itself, which is where a birth velocity is set.
