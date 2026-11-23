@@ -623,12 +623,17 @@ test('Keep current look carries a Look across a scalar and a Flow scene', async 
   await open('field-vortex');
   const flow = controller.workspace.value.modes.living.views[0];
   expect(kindOf(flow.subject)).toBe('vector');
-  expect(flow.look).toEqual(kept);
-  await expect.poll(fieldReason).toMatch(/Flow/);
+  // The kept heatmap stores the Flow's default reading, its speed, and draws it (docs/layered-view.md, Q4).
+  expect(layerOf(flow.look, 'field')?.quantity).toEqual({ from: 'view', derive: [{ op: 'magnitude' }] });
+  await expect.poll(fieldReason).toBeNull();
   expect(controller.error.value).toBe('');
 
   await open('droplets');
-  expect(controller.workspace.value.modes.living.views[0].look).toEqual(kept);
+  // A scalar refuses the speed reading, so the Field reads the shown value again.
+  expect(layerOf(controller.workspace.value.modes.living.views[0].look, 'field')?.quantity).toBeUndefined();
+  expect(layerOf(controller.workspace.value.modes.living.views[0].look, 'field')?.draw).toBe(
+    layerOf(kept, 'field')?.draw,
+  );
   await expect.poll(fieldReason).toBeNull();
   expect(controller.error.value).toBe('');
 });

@@ -176,8 +176,10 @@ Where stage 3 (fx-zmegu) differs from the target above.
   the Field's quantities (`artSlotsWgsl` in `runtime/field-webgpu-view.ts`; a quantity on another root gets
   its own `fp_art`, `ownArt` in `runtime/field-wgsl.ts`). A lattice layer on another quantity gets its own
   copy of the view parameters (that quantity's range and threshold, patched by its own scalar frame) and
-  lattice sampling (`lattice` in `prepareFieldView`), so classes, caustics and gradient arrows read it. Flow
-  Arrows, Ribbons, cyclic colours, source colors and wave phase follow the subject; their chips are read-only.
+  lattice sampling (`lattice` in `prepareFieldView`), so classes, caustics and gradient arrows read it.
+  Analysis Values labels read the Analysis quantity too, else the lines' (`app/value-label-coordinator.ts`).
+  Flow Arrows, Ribbons, cyclic colours, source colors and wave phase follow the subject; their chips are
+  read-only.
 - **Scales:** the Field and the lines each pack a `PassScale` (`fieldScale`, `lineScale` in `PassLook`) with
   `mapping` (`log`, `gamma`; absent is linear), `gamma` (0.1 to 5, default 0.5) and `reversed`. Log reads the
   range's ends where both are positive, else four decades below the larger end (`paletteLogDecades`); boost
@@ -295,38 +297,17 @@ Pass order, bloom, compose, HDR, dither, X-ray and the per-grid view grouping do
 
 ### Measurement
 
-Measured before acceptance (fx-zmegu, 2026-11-23): GPU pass medians over about 6 s of a running scene,
-Chromium on this Mac at 1280×900, one run per row; timestamps tick in 0.066 ms and repeated runs of one row
-differed by up to 1 ms at 4×4. The `view.render` pass is the art fragment.
-
-| Case                                                        | `view.render` | Note                                   |
-| ----------------------------------------------------------- | ------------- | -------------------------------------- |
-| (a) wind view A, direction cycle (subject only)             | 0.26 ms       |                                        |
-| (a) wind, speed palette (one quantity)                      | 0.26 ms       |                                        |
-| (a) wind, speed + pressure levels (two)                     | 0.46 ms       | pressure is a grid output              |
-| (a) wind, speed + pressure levels + ribbons (the wind Look) | 0.52 ms       | ribbons advance 0.07 ms more           |
-| (b) droplets at 4×4 art samples, value heatmap              | 2.03 ms       |                                        |
-| (b) droplets 4×4, heatmap + levels on the same quantity     | 2.43 ms       |                                        |
-| (b) droplets 4×4, heatmap + levels on another object        | 2.88 ms       | a second analytic evaluation per pixel |
-| (c) four wind views                                         | 0.39–0.52 ms  | per view; field compute 0.07 ms        |
-
-Re-measured after generalising (fx-w2y0y return, same setup, droplets at 4×4, each row adding a layer on
-another droplet's value; the 1-quantity heatmap read 2.03 ms in the first session and 3.47 ms in this one):
-
-| Distinct quantities                      | `view.render` | Other passes                       |
-| ---------------------------------------- | ------------- | ---------------------------------- |
-| 1: value heatmap                         | 3.47 ms       |                                    |
-| 1: heatmap + levels on the same quantity | 4.26 ms       |                                    |
-| 2: heatmap + levels on `source-1`        | 4.06 ms       |                                    |
-| 3: + Analysis points on `source-2`       | 2.75 ms       | overlays 2.88 ms                   |
-| 4: + Caustics on `source-3`              | 3.80 ms       | caustics 3.93 ms, overlays 3.87 ms |
-
-On this GPU the pass timestamps of one frame overlap (render, compose and overlays read alike), so rows
-compare only within about 1.5 ms. Within that, a second analytic quantity costs about a fifth more per pixel
-at 4×4, not the doubling estimated, and lattice layers on a third and fourth quantity stay in the same band:
-no case shows a cliff, so there is no lattice-reconstructed stand-in. Measuring found the GPU profiler's 16
-readback slots starved by four views of two quantities (every view capture dropped); `STAGING_DEPTH` is now 64
-(`runtime/webgpu-profiler.ts`).
+Checked for a cliff only (fx-zmegu, fx-w2y0y, 2026-11-23): GPU pass medians over about 6 s of a running scene,
+Chromium on this Mac at 1280×900. Cases: the wind view with a direction cycle, speed palette, speed plus
+pressure levels and the full wind Look, four wind views; droplets at 4×4 art samples with a value heatmap,
+levels on the same quantity, levels on another droplet, then Analysis points and Caustics on a third and
+fourth droplet (one to four distinct quantities). The art pass (`view.render`) stayed within 0.26 to 0.52 ms
+for wind and 2 to 4.3 ms for droplets at 4×4 in every case, and adding a quantity never moved it out of that
+band. The figures support no ratios: on this GPU the pass timestamps of one frame overlap (render, compose and
+overlays read alike), and the same one-quantity droplets row read 2.03 ms in one session and 3.47 ms in the
+next. No case shows a cliff, so there is no lattice-reconstructed stand-in. Measuring found the GPU profiler's
+16 readback slots starved by four views of two quantities (every view capture dropped); `STAGING_DEPTH` is now
+64 (`runtime/webgpu-profiler.ts`).
 
 ## Look panel
 

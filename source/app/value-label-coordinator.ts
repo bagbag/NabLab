@@ -3,8 +3,7 @@ import { signal } from '@preact/signals';
 import { passLook } from '../looks';
 import { sameFieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
-import { viewGridKey, type MainWorkspace, type WorkspaceView } from '../model/field-workspace';
-import { kindOf } from '../model/quantity';
+import { drawnScalars, viewGridKey, type MainWorkspace, type WorkspaceView } from '../model/field-workspace';
 import type { ViewTransform } from '../model/view-transform';
 import type {
   FieldSessionCapturedObservation,
@@ -21,7 +20,10 @@ export type ValueLabelHost = Readonly<{
   acceptedWorkspace: () => MainWorkspace;
   commit: () => FieldSessionCommit | null;
   presented: (view: number) => Readonly<{ commit: FieldSessionCommit; view: ViewTransform }> | undefined;
-  effectiveStatistics: (view: number) => FieldGpuScalarFrameObservation['statistics'] | undefined;
+  effectiveStatistics: (
+    view: number,
+    output: FieldRef,
+  ) => FieldGpuScalarFrameObservation['statistics'] | undefined;
   policyRevision: (view: number, output: FieldRef) => number;
   /** A replacement is queued or running, so the accepted scene is about to be discarded. */
   replacementOutstanding: () => boolean;
@@ -114,16 +116,20 @@ export class ValueLabelCoordinator {
     const { host } = this,
       commit = host.commit(),
       grid = viewGridKey(workspace, view);
-    const output = commit?.outputs.find(
-      (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(view.subject),
-    );
+    // Labels read what the Analysis layer classifies: its own quantity, else the lines' (as the session draws it).
+    const { analysis, lines } = drawnScalars(view),
+      quantity = analysis ?? lines;
+    const output =
+      quantity &&
+      commit?.outputs.find(
+        (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(quantity),
+      );
     const presented = host.presented(view.id);
     if (
       host.replacementOutstanding() ||
       !commit ||
       !presented ||
       !output ||
-      kindOf(view.subject) !== 'scalar' ||
       !passLook(view.look, view.subject, view.xray === true).look.overlays.values ||
       !this.measure ||
       presented.view.raster.cssWidth <= 0 ||
@@ -136,7 +142,7 @@ export class ValueLabelCoordinator {
       state.refresh = undefined;
       return true;
     }
-    const statistics = host.effectiveStatistics(view.id);
+    const statistics = host.effectiveStatistics(view.id, output.descriptor.ref);
     const numericBounds =
       statistics?.available &&
       statistics.validCount > 0 &&

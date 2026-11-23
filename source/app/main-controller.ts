@@ -351,7 +351,7 @@ export class MainController {
   private readonly labels = new ValueLabelCoordinator({
     ...this.observationHost(),
     presented: (view) => this.presentedScene(view),
-    effectiveStatistics: (view) => this.getDisplayControls(view)?.statistics,
+    effectiveStatistics: (view, output) => this.getQuantityControls(view, output)?.statistics,
     analysisCells: () => clampDisplay(this.display.value, this.maxAnalysisCells.value).analysisCells,
     replacementOutstanding: () => this.commands.replacementQueued || this.replacementPending.value,
     probeReading: () => this.probes.reading,

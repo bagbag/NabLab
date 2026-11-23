@@ -788,8 +788,12 @@ test('Palette-colored levels is disabled with a reason on Color heatmap, and kee
   const levels = () => host!.querySelector<HTMLElement>('[aria-label="Level settings"]')!;
   expect(input('Palette-colored levels').disabled).toBe(true);
   expect(input('Palette-colored levels').checked).toBe(true);
-  expect(label('Palette-colored levels').title).toMatch(/white on Color heatmap/);
-  expect(levels().querySelector('[role="status"]')?.textContent).toMatch(/white on Color heatmap/);
+  expect(label('Palette-colored levels').title).toMatch(
+    /white where the Color heatmap paints their quantity/,
+  );
+  expect(levels().querySelector('[role="status"]')?.textContent).toMatch(
+    /white where the Color heatmap paints their quantity/,
+  );
   update(shaded('threshold-fill'));
   expect(input('Palette-colored levels').disabled).toBe(false);
   expect(levels().querySelector('[role="status"]')).toBeNull();

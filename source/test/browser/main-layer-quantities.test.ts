@@ -7,6 +7,7 @@ import { descendants, outputChoices } from '../../app/output-choices';
 import { fieldRefKey } from '../../model/field-output';
 import { drawnScalars } from '../../model/field-workspace';
 import { kindOf } from '../../model/quantity';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -16,6 +17,19 @@ afterEach(() => {
   mounted = undefined;
   host = undefined;
 });
+
+/** Canvas pixels from a screenshot, since the canvas is offscreen to readback. */
+async function picture() {
+  const image = new Image();
+  image.src = `data:image/png;base64,${await page.screenshot({ element: host!.querySelector('canvas')!, base64: true, save: false })}`;
+  await image.decode();
+  const scratch = document.createElement('canvas');
+  scratch.width = image.width;
+  scratch.height = image.height;
+  const context = scratch.getContext('2d')!;
+  context.drawImage(image, 0, 0);
+  return context.getImageData(0, 0, image.width, image.height).data;
+}
 
 test('each layer on another output is evaluated with its own Auto range, the art reading two roots', async () => {
   await page.viewport(900, 700);
@@ -56,5 +70,24 @@ test('each layer on another output is evaluated with its own Auto range, the art
   const ranges = refs.map((ref) => JSON.stringify(c.getQuantityControls(view.id, ref)!.statistics.max));
   expect(new Set(ranges).size).toBeGreaterThan(1);
   expect(new Set(refs.map(fieldRefKey)).size).toBe(3);
+  expect(c.error.value).toBe('');
+
+  // The point classes draw from their own quantity: classing the shown sum instead moves them.
+  await applied(c);
+  const onPoints = await picture();
+  c.handle({
+    kind: 'look-settings',
+    views: [view.id],
+    changes: { layers: { analysis: { quantity: view.subject } } },
+  });
+  await expect.poll(() => fieldRefKey(drawnScalars(shown()).analysis!)).toBe(fieldRefKey(view.subject));
+  await applied(c);
+  const onSubject = await picture();
+  let changed = 0;
+  for (let i = 0; i < onPoints.length; i += 4) {
+    changed +=
+      Math.abs(onPoints[i] - onSubject[i]) + Math.abs(onPoints[i + 1] - onSubject[i + 1]) > 24 ? 1 : 0;
+  }
+  expect(changed).toBeGreaterThan(50);
   expect(c.error.value).toBe('');
 });
