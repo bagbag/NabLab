@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 type Case = Readonly<{ emitter: EmitterProducer; r: number; t: number; detail: number; signal?: boolean }>;
-const stride = 13;
+const stride = 16;
 
 /** Runs emitter_field (or emitter_signal at t) for each case on the GPU, with clocks as the host reduces them. */
 async function gpuValues(cases: readonly Case[]): Promise<Complex[]> {
@@ -44,6 +44,7 @@ async function gpuValues(cases: readonly Case[]): Promise<Complex[]> {
         wrapWaveTime(t, timing.omega),
         detail,
         emitterRepeat(emitter),
+        ...(timing.wake?.moments ?? [0, 0, 0]),
       ],
       i * stride,
     );
@@ -62,7 +63,7 @@ async function gpuValues(cases: readonly Case[]): Promise<Complex[]> {
 @group(0) @binding(1) var<storage,read_write> values:array<vec2<f32>>;
 @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id:vec3<u32>) {
   let b=id.x*${stride}u; let mode=u32(cases[b]);
-  let e=Emitter(mode%4u,vec2<f32>(cases[b+1u],cases[b+2u]),cases[b+3u],cases[b+4u],cases[b+5u],cases[b+6u],cases[b+7u],cases[b+12u]);
+  let e=Emitter(mode%4u,vec2<f32>(cases[b+1u],cases[b+2u]),cases[b+3u],cases[b+4u],cases[b+5u],cases[b+6u],cases[b+7u],cases[b+12u],vec3<f32>(cases[b+13u],cases[b+14u],cases[b+15u]));
   if(mode>=4u) { values[id.x]=emitter_signal(e,emitter_pulse_time(e,cases[b+9u])); return; }
   values[id.x]=emitter_field(e,cases[b+8u],cases[b+9u],cases[b+10u],cases[b+11u]);
 }`,

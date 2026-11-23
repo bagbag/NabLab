@@ -18,11 +18,26 @@ struct Emitter {
   window: f32, // signal length; steady: ramp plus hand-over periods
   softening: f32, // r_s, 0.17 shortest emitted wavelengths
   repeat: f32, // scene seconds between pulse starts; 0 sends one
+  wake: vec3<f32>, // wake bound moments in units of the f32 error (EmitterWake.moments); read only by a non-steady emitter
 }
 
 // t within its own pulse (pulseTime in model/emitter.ts): the repeat folds it, so the signal is the sum of the shifted pulses.
 fn emitter_pulse_time(e: Emitter, t: f32) -> f32 {
   return select(t, t - e.repeat * floor(t / e.repeat), e.repeat > 0.0 && t > 0.0);
+}
+
+// Whether a pulse's wake at softened radius a·c0 (a in seconds), t since its start, is still above the f32 error of the
+// time integral (emitterWakeLive in model/emitter.ts).
+fn emitter_wake_live(e: Emitter, a: f32, t: f32) -> bool {
+  let centre = t - 0.5 * e.window;
+  let gap = t - e.window;
+  if (e.waveform == 0u || gap <= a) { return true; }
+  let qc = centre * centre - a * a;
+  let qg = gap * gap - a * a;
+  let bound = e.wake.x * centre / (qc * sqrt(qc))
+    + e.wake.y * (2.0 * centre * centre + a * a) / (qc * qc * sqrt(qc))
+    + e.wake.z * 3.0 * gap * (2.0 * gap * gap + 3.0 * a * a) / (qg * qg * qg * sqrt(qg));
+  return bound >= 1.0;
 }
 
 // One pulse's source strength at time t since the emitter started: u_tt − c0²∇²u = Re s(t)·δ. Every waveform has zero mean
@@ -77,12 +92,16 @@ fn emitter_steady(e: Emitter, radius: f32, carrierTime: f32) -> vec2<f32> {
 // (1/2πc0²)∫ s(t − (R/c0)·cosh θ) dθ: the 2D Green's function under τ = (R/c0)·cosh θ. Midpoint in θ with detail
 // samples per shortest emitted period of the signal window the integral covers.
 fn emitter_time_integral(e: Emitter, radius: f32, t: f32, detail: f32) -> vec2<f32> {
-  if (e.repeat <= 0.0) { return emitter_pulse_integral(e, radius, t, detail); }
-  // Each pulse is finite: the ones whose front has reached the point and whose wake has not yet faded.
-  let front = t - radius / EM_C0;
-  let last = ceil(front / e.repeat) - 1.0;
+  let arrival = radius / EM_C0;
+  if (e.repeat <= 0.0) {
+    if (!emitter_wake_live(e, arrival, t)) { return vec2<f32>(0.0); }
+    return emitter_pulse_integral(e, radius, t, detail);
+  }
+  // Each pulse is finite: the newest first, down to the pulses whose front has not reached the point or whose wake is
+  // below the f32 error (older ones are further past it).
   var sum = vec2<f32>(0.0);
-  for (var n = max(0.0, ceil((front - e.window - EM_WAKE_SECONDS) / e.repeat)); n <= last; n += 1.0) {
+  for (var n = ceil((t - arrival) / e.repeat) - 1.0; n >= 0.0; n -= 1.0) {
+    if (!emitter_wake_live(e, arrival, t - n * e.repeat)) { break; }
     sum += emitter_pulse_integral(e, radius, t - n * e.repeat, detail);
   }
   return sum;

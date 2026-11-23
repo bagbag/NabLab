@@ -102,7 +102,7 @@ fn wave_drive(p: vec2i) -> f32 {
     if (r2 >= 25.0 * WAVE_FOOTPRINT * WAVE_FOOTPRINT) {
       continue;
     }
-    let em = Emitter(bitcast<u32>(s.a.x), s.a.yz, s.a.w, s.b.x, s.b.y, s.b.z, 0.0, s.d.y);
+    let em = Emitter(bitcast<u32>(s.a.x), s.a.yz, s.a.w, s.b.x, s.b.y, s.b.z, 0.0, s.d.y, vec3<f32>(0.0));
     let signal = emitter_signal(em, emitter_pulse_time(em, s.c.z + since));
     let fade = wave_fade(s.c.w + since, s.a.w) * (1.0 - wave_fade(s.d.x + since, s.a.w));
     drive += s.b.w * exp(-r2 / (2.0 * WAVE_FOOTPRINT * WAVE_FOOTPRINT)) * fade * signal.x;

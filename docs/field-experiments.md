@@ -979,9 +979,8 @@ value. There is no registry, plugin or general framework.
     signal length, so pulses never overlap. The grid drive and the exact view read that one signal: the host
     folds the clock into the current pulse and the shader folds again where a frame's slices cross the next
     start (`emitter_pulse_time`); the exact view sums each pulse's time integral over the pulses whose front
-    has reached the point and whose wake is under 60 s old (`repeatWakeSeconds`; the wake cutoff, fx-aff7k,
-    replaces that with a per-point bound). An emitter joining mid-pulse (an edit, or an enabled one) waits for
-    the next pulse, so no pulse plays partly.
+    has reached the point and whose wake is still above the f32 error (the wake cutoff, below). An emitter
+    joining mid-pulse (an edit, or an enabled one) waits for the next pulse, so no pulse plays partly.
   - The open-space speed c0 is a constant of the wave model, so the exact view (k = ω/c0) and the grid cannot
     disagree. Scenes slow waves through the index input, for example with a background index. c0 is 0.25 world
     units per scene second: a wave crosses a unit view in 4 s at Speed 1, and a 512 grid comes close to Speed
@@ -1338,10 +1337,18 @@ value. There is no registry, plugin or general framework.
     an emitter's field depends only on distance, it is evaluated on a 1D table over distance whose spacing is
     a tunable Detail of points per shortest emitted wavelength (1 to 32, default 16, independent of Grid size)
     and upscaled by 4-tap Catmull-Rom inside the emitter's own program instruction, with no new reconstruction
-    kind; below 8 it reads as approximate (fx-raoqd). To build: pulse, burst and chirp skip the exact-in-time
-    computation once the wave has passed (wake cutoff, fx-pfj87). Built (fx-p72hv, ruling fx-tp53o): a moving
-    emitter's exact view reads each point's wave from where the emitter was when it sent it, so it shows
-    Doppler (below).
+    kind; below 8 it reads as approximate (fx-raoqd). Exact to f32 resolution, not beyond (wake cutoff, built
+    in fx-aff7k, ruling fx-pfj87): a pulse, burst or chirp skips its exact-in-time wake where a bound on it
+    falls below the f32 error of the time integral (2.6e-6 of ∫|s|/(2πc0²), the pulse scene's 7e-7). The bound
+    is the signal's first moments about its window centre, (|μ1|·|k'| + |μ2|·k''/2 + ν3·|k'''|/6)/(2π·c0²)
+    with k = (τ² − a²)^(-1/2), a the point's softened radius over c0 and τ the time since the pulse start, so
+    it depends on time and distance only (`emitterWakeLive`, mirrored by `emitter_wake_live`; the net μ0 is
+    zero by construction). It cuts about 16, 10 and 18 s after the window on the pulse scene's pulse, burst
+    and chirp. A point past it reads 0, and scrubbing or looping back brings the wake back; a repeating
+    emitter tests each pulse, newest first. The distance table starts where the newest pulse is still live
+    (`emitterTable`) and is dropped once the whole span is past it. Built (fx-p72hv, ruling fx-tp53o): a
+    moving emitter's exact view reads each point's wave from where the emitter was when it sent it, so it
+    shows Doppler (below).
     - Built (fx-7hp9i, ruling fx-l6hqb, replacing fx-co0xb's 2D lattice and its 2 million node cap, per-point
       fallback and device-limit risk): each emitter's table is two words per node in the session's
       `gridOutputs`, after the grids' published values, filled every command before the field evaluation with
@@ -1375,8 +1382,8 @@ value. There is no registry, plugin or general framework.
       within 2e-4 and an orbit to 0.5 c0 within 5e-3 (`emitter-doppler.test.ts`); the ruling's simpler
       emitterField(R, t)/√(1 − n·v/c0) errs 0.5 to 0.9%. A segment at or above c0 uses v = 0, and a root older
       than the poses holds the emitter still there. Cost: a moving pulse reads the time integral per point
-      (17-72 ms per 4K frame until fx-aff7k). The grid's medium pass (an emitter read inside a grid solver)
-      does not take the path and reads the emitter about its current pose.
+      (17-72 ms per 4K frame before the wake cutoff). The grid's medium pass (an emitter read inside a grid
+      solver) does not take the path and reads the emitter about its current pose.
     - Above the wave speed this view cannot show a shock wave: while a stretch of a shown emitter's window
       moves at or above c0 (drift caps at 1.2 c0; orbits and throws pass it), the session's output carries a
       note that the Look row's reason line shows when the Look has no reason of its own. What the view draws

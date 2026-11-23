@@ -8,7 +8,13 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { GridPanel } from '../../app/grid-panel';
 import { createLook, type Look } from '../../looks';
 import type { EmitterProducer } from '../../model/complex-field';
-import { emitterSignal, emitterSteadyField, emitterTiming, steadyRampPeriods } from '../../model/emitter';
+import {
+  emitterField,
+  emitterSignal,
+  emitterSteadyField,
+  emitterTiming,
+  steadyRampPeriods,
+} from '../../model/emitter';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -1855,9 +1861,9 @@ test('the lock-in demodulates each held level at its own slice time and blends t
 });
 
 /** An open 128 grid at the default time step with one steady emitter at 12 cells per wavelength, just off its centre. */
-async function openRoom(sceneTime: number, patch: Partial<EmitterProducer> = {}, averaging = 2) {
+async function openRoom(sceneTime: number, patch: Partial<EmitterProducer> = {}, averaging = 2, cells = 12) {
   const size = 128,
-    wavelength = 12 / size,
+    wavelength = cells / size,
     producer = tone(waveSpeed / wavelength, patch),
     at = [0.5 + 0.3 / size, 0.5 - 0.2 / size] as const,
     wave = await emitting(
@@ -1928,6 +1934,27 @@ test('in open space a steady emitter matches the exact view at the default time 
   expect(Math.abs(dot / norm - 1)).toBeLessThan(0.02);
   expect(context!.failure).toBeUndefined();
 });
+
+test('in open space the third pulse of a repeating emitter matches the exact view, which sums the pulses and skips their wake', async () => {
+  // 24 cells per peak wavelength keeps the pulse's band (to 2.5 f) resolved. 6 s repeat, a 2.25 s pulse.
+  const { wave, producer, size, nodes } = await openRoom(
+    0,
+    { waveform: { kind: 'pulse', repeat: 6 }, amplitude: [1, 0] },
+    2,
+    24,
+  );
+  run(wave, 13.5);
+  const level = await read(wave.inspect().current),
+    exact = nodes([4 / size, 0.45]).map(({ state, r }) => ({
+      state,
+      value: emitterField(producer, r, wave.time - producer.start)[0],
+    })),
+    peak = Math.max(...exact.map(({ value }) => Math.abs(value)));
+  expect(peak).toBeGreaterThan(0);
+  const worst = Math.max(...exact.map(({ state, value }) => Math.abs(level[state] - value)));
+  expect(worst / peak).toBeLessThan(0.06);
+  expect(context!.failure).toBeUndefined();
+}, 120_000);
 
 test('the lock-in amplitude is the exact phasor after a Restart fade-in, and the mean square shimmers under 2% at a 5-period window', async () => {
   // The emitter started at 0.37 s and the grid at 7.3 s, so it fades in mid-run; the lock-in demodulates on the

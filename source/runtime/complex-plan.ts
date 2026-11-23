@@ -15,7 +15,7 @@ export type ComplexPlan = Readonly<{ units: ComplexUnits; records: ArrayBuffer; 
 // (kind 0) packs coefficient * e^(-iEt) in the coefficient lanes, normalization * scale^l in the angularFrequency
 // lane and scale (2/n) in the wavenumber lane, so the shader skips those per-pixel. An emitter
 // (kind 3) packs n = waveform, l = detail, angularFrequency/wavenumber = carrier/end carrier, and the w lanes
-// phase rate, window and softening, and dx.z the repeat (cx_emitter in complex-field.wgsl).
+// phase rate, window and softening, dx.z the repeat, and m, origin.z and dy.z the wake moments (cx_emitter in complex-field.wgsl).
 export const complexTermBytes = 80;
 
 // Orbital term phase is 0.5/n^2*t for n=1..4, so every term is periodic in 4*pi*lcm(1,4,9,16).
@@ -103,7 +103,6 @@ export function packComplexProducer(
     view.setUint32(0, 3, true);
     view.setInt32(4, emitterWaveforms.indexOf(producer.waveform.kind), true);
     view.setInt32(8, producer.detail, true);
-    view.setInt32(12, 0, true);
     for (const [lane, value] of [
       [16, producer.amplitude[0]],
       [20, producer.amplitude[1]],
@@ -118,6 +117,9 @@ export function packComplexProducer(
       [60, timing.window],
       [64, dy[0]],
       [68, dy[1]],
+      [72, timing.wake?.moments[2] ?? 0],
+      [40, timing.wake?.moments[1] ?? 0],
+      [12, timing.wake?.moments[0] ?? 0],
       [76, timing.softening],
     ] as const) {
       // Zero is a real value here (an unrotated axis, no phase rate), so only finiteness is checked.

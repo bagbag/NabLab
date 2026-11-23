@@ -1,6 +1,6 @@
 // CPU twin of fields/emitter.wgsl: the emitter signal, its timing and its exact open-space field. The shader
 // mirrors every formula here; the tests hold both to the closed form (docs/field-experiments.md#grid-foundation).
-import type { Complex, EmitterProducer } from './complex-field';
+import type { Complex, EmitterProducer, EmitterWaveform } from './complex-field';
 
 /** Open-space wave speed c0, world units per scene second; the wave grid's model shares it. */
 export const openSpaceSpeed = 0.25;
@@ -14,12 +14,6 @@ export const softeningWavelengths = 0.17;
 export const pulsePeriods = 3;
 /** Default Detail: exact-view samples per shortest emitted wavelength and period. */
 export const defaultEmitterDetail = 16;
-
-/**
- * How long a finished pulse still adds its wake to the exact view of a repeating emitter, scene seconds: the pulse
- * wake is 1e-8 of its peak by 60 s (fx-pfj87). The wake-cutoff item (fx-aff7k) replaces it with a per-point bound.
- */
-export const repeatWakeSeconds = 60;
 
 const tau = 2 * Math.PI;
 
@@ -41,9 +35,16 @@ export type EmitterTiming = Readonly<{
   /** Highest frequency the signal carries within about 3% of its peak. */
   topFrequency: number;
   softening: number;
+  /** The wake bound of a non-steady waveform (`emitterWakeLive`); a steady emitter has none. */
+  wake?: EmitterWake;
 }>;
 
 export function emitterTiming(e: EmitterProducer): EmitterTiming {
+  const timing = pulseTiming(e);
+  return e.waveform.kind === 'steady' ? timing : { ...timing, wake: wakeOf(e, timing) };
+}
+
+function pulseTiming(e: EmitterProducer): EmitterTiming {
   const w = e.waveform;
   const omega = w.kind === 'pulse' ? tau * e.frequency : tau * e.frequency - e.phaseRate;
   const omegaEnd = w.kind === 'chirp' ? tau * w.endFrequency - e.phaseRate : omega;
@@ -69,6 +70,123 @@ export function emitterTiming(e: EmitterProducer): EmitterTiming {
     topFrequency,
     softening: (softeningWavelengths * openSpaceSpeed) / topFrequency,
   };
+}
+
+/**
+ * A pulse's wake bound (fx-pfj87), in units of the f32 error of the time integral: the first moments of its signal
+ * about the window centre, μ1, μ2/2 and ν3/6 (μj = ∫s·uʲ, ν3 = ∫|s||u|³; the net μ0 is zero by construction),
+ * over `integralF32Error`·∫|s|. `error` is that error for the unit amplitude.
+ */
+export type EmitterWake = Readonly<{ moments: readonly [number, number, number]; error: number }>;
+
+/** The f32 error of the time integral relative to ∫|s|/(2π·c0²): 7e-7 against 0.27 on the pulse scene (fx-pfj87). */
+const integralF32Error = 2.6e-6;
+const wakeByProducer = new WeakMap<EmitterProducer, EmitterWake>();
+const wakeByShape = new Map<string, EmitterWake>();
+
+function wakeOf(e: EmitterProducer, timing: EmitterTiming): EmitterWake {
+  let wake = wakeByProducer.get(e);
+  if (!wake) {
+    // The wake and its error are both linear in the amplitude, and the repeat does not shape a pulse.
+    const { repeat: _, ...shape } = e.waveform as EmitterWaveform & { repeat?: number },
+      key = JSON.stringify([shape, e.frequency, e.phaseRate]);
+    wake = wakeByShape.get(key);
+    if (!wake) {
+      wake = measureWake(e, timing);
+      if (wakeByShape.size >= 32) {
+        wakeByShape.clear();
+      }
+      wakeByShape.set(key, wake);
+    }
+    wakeByProducer.set(e, wake);
+  }
+  return wake;
+}
+
+function measureWake(e: EmitterProducer, timing: EmitterTiming): EmitterWake {
+  const unit: EmitterProducer = { ...e, amplitude: [1, 0] },
+    centre = timing.window / 2,
+    n = Math.min(20000, Math.max(2000, Math.ceil(32 * timing.window * timing.topFrequency))),
+    dt = timing.window / n,
+    mu = [
+      [0, 0],
+      [0, 0],
+    ];
+  let l1 = 0,
+    nu3 = 0;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) * dt,
+      u = t - centre,
+      s = pulseSignal(unit, t, timing),
+      size = Math.hypot(s[0], s[1]) * dt;
+    l1 += size;
+    nu3 += size * Math.abs(u) ** 3;
+    mu[0][0] += s[0] * u * dt;
+    mu[0][1] += s[1] * u * dt;
+    mu[1][0] += s[0] * u * u * dt;
+    mu[1][1] += s[1] * u * u * dt;
+  }
+  const unitError = integralF32Error * l1;
+  return {
+    moments: [
+      Math.hypot(...mu[0]) / unitError,
+      Math.hypot(...mu[1]) / (2 * unitError),
+      nu3 / (6 * unitError),
+    ],
+    error: unitError / (tau * openSpaceSpeed ** 2),
+  };
+}
+
+/** The wake bound at time `t` since a pulse's start, at softened radius `a`·c0, in units of the f32 error. */
+function wakeBound({ moments }: EmitterWake, window: number, a: number, t: number): number {
+  const centre = t - window / 2,
+    gap = t - window,
+    qc = centre * centre - a * a,
+    qg = gap * gap - a * a;
+  return (
+    (moments[0] * centre) / (qc * Math.sqrt(qc)) +
+    (moments[1] * (2 * centre * centre + a * a)) / (qc * qc * Math.sqrt(qc)) +
+    (moments[2] * 3 * gap * (2 * gap * gap + 3 * a * a)) / (qg * qg * qg * Math.sqrt(qg))
+  );
+}
+
+/**
+ * Whether a pulse's wake at softened radius `a`·c0 (`a` in seconds), `t` since its start, is still above the f32
+ * error of the time integral: the exact view skips it otherwise. A bound on the wake from the signal's moments, so
+ * it depends on time and distance only: scrubbing back, Loop and edits bring the wake back where it is above it.
+ * fields/emitter.wgsl's emitter_wake_live mirrors this.
+ */
+export function emitterWakeLive(timing: EmitterTiming, a: number, t: number): boolean {
+  return !timing.wake || t - timing.window <= a || wakeBound(timing.wake, timing.window, a, t) >= 1;
+}
+
+/** The wake bound in the field's units for the emitter's amplitude; tests hold it against the exact wake. */
+export function emitterWakeBound(e: EmitterProducer, radius: number, t: number): number {
+  const timing = emitterTiming(e),
+    wake = timing.wake!;
+  return (
+    wakeBound(wake, timing.window, softenedRadius(radius, timing.softening) / openSpaceSpeed, t) *
+    wake.error *
+    Math.hypot(...e.amplitude)
+  );
+}
+
+/** The smallest `a` (seconds) at which a pulse `t` after its start is live: every nearer point is past its wake. */
+function wakeLiveFrom(timing: EmitterTiming, t: number): number {
+  let lo = 0,
+    hi = Math.max(0, t - timing.window);
+  if (emitterWakeLive(timing, lo, t)) {
+    return 0;
+  }
+  for (let i = 0; i < 60; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (emitterWakeLive(timing, mid, t)) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return hi;
 }
 
 const scale = ([re, im]: Complex, a: number, b: number): Complex => [re * a - im * b, re * b + im * a];
@@ -185,14 +303,17 @@ export function emitterTimeIntegral(
   const radius = softenedRadius(r, timing.softening),
     repeat = emitterRepeat(e);
   if (repeat <= 0) {
-    return pulseIntegral(e, radius, t, detail, timing);
+    return emitterWakeLive(timing, radius / openSpaceSpeed, t)
+      ? pulseIntegral(e, radius, t, detail, timing)
+      : [0, 0];
   }
-  // Each pulse is finite: the ones whose front has reached the point and whose wake has not yet faded.
-  const front = t - radius / openSpaceSpeed,
-    last = Math.ceil(front / repeat) - 1;
+  // Each pulse is finite: the newest first, down to the pulses whose front has not reached the point or whose wake is
+  // below the f32 error (older ones are further past it).
+  const arrival = radius / openSpaceSpeed,
+    last = Math.ceil((t - arrival) / repeat) - 1;
   let re = 0,
     im = 0;
-  for (let n = Math.max(0, Math.ceil((front - timing.window - repeatWakeSeconds) / repeat)); n <= last; n++) {
+  for (let n = last; n >= 0 && emitterWakeLive(timing, arrival, t - n * repeat); n--) {
     const [a, b] = pulseIntegral(e, radius, t - n * repeat, detail, timing);
     re += a;
     im += b;
@@ -276,7 +397,10 @@ export function emitterTable(
     inner = Math.max(
       nearest,
       emitterTableNear * h,
-      e.waveform.kind === 'steady' ? openSpaceSpeed * (sinceStart - timing.window) : 0,
+      e.waveform.kind === 'steady'
+        ? openSpaceSpeed * (sinceStart - timing.window)
+        : // The newest pulse's wake is the last to fall below the f32 error, from the emitter outward.
+          openSpaceSpeed * wakeLiveFrom(timing, pulseTime(emitterRepeat(e), sinceStart)),
     ),
     outer = Math.min(farthest, openSpaceSpeed * sinceStart);
   if (inner > outer) {

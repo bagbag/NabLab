@@ -9,6 +9,8 @@ import {
   emitterTableNear,
   emitterTimeIntegral,
   emitterTiming,
+  emitterWakeBound,
+  emitterWakeLive,
   hankel0,
   openSpaceSpeed,
   softenedRadius,
@@ -346,4 +348,51 @@ test('a repeating emitter is the sum of its shifted single pulses, signal and ex
     );
     expect(abs(minus(emitterField(repeating, r, t, 16, timing), sum))).toBeLessThan(1e-9);
   }
+});
+
+const sceneF = c0 / 0.08;
+const wakeScene: readonly EmitterProducer[] = [
+  emitter({ kind: 'pulse' }, { frequency: sceneF, amplitude: [0.6, 0] }),
+  emitter({ kind: 'burst', cycles: 4 }, { frequency: sceneF, amplitude: [0.4, 0] }),
+  emitter(
+    { kind: 'chirp', endFrequency: 1.5 * sceneF, duration: 3 },
+    { frequency: sceneF / 2, amplitude: [0.4, 0] },
+  ),
+];
+
+test('the wake bound holds at or above the exact wake at 10 to 60 s, and the wake is cut once it falls below the f32 error', () => {
+  for (const e of wakeScene) {
+    const timing = emitterTiming(e);
+    for (const t of [10, 20, 30, 60]) {
+      for (let r = 0.1; r <= 0.6; r += 0.0173) {
+        // The cut field is the exact one only where the bound says live; compare the bound with the uncut wake.
+        const live = emitterWakeLive(timing, r / c0, t),
+          wake = abs(
+            emitterTimeIntegral({ ...e, waveform: { ...e.waveform } }, r, t, 16, {
+              ...timing,
+              wake: undefined,
+            }),
+          );
+        expect(wake, `${e.waveform.kind} t=${t} r=${r}`).toBeLessThanOrEqual(
+          emitterWakeBound(e, r, t) * 1.0001,
+        );
+        if (!live) {
+          expect(abs(emitterTimeIntegral(e, r, t, 16, timing))).toBe(0);
+        }
+      }
+    }
+    // Live while the pulse passes, dead long after it.
+    expect(emitterWakeLive(timing, 0.3 / c0, 0.3 / c0 + timing.window / 2)).toBe(true);
+    expect(emitterWakeLive(timing, 0.3 / c0, 600)).toBe(false);
+    expect(emitterWakeLive({ ...timing, wake: undefined }, 0.3 / c0, 600)).toBe(true);
+  }
+});
+
+test('a pulse past its wake drops the distance table, a repeating one keeps its table for the newest pulse', () => {
+  const extent = { left: -1, top: -1, right: 1, bottom: 1 },
+    once = wakeScene[0],
+    repeating = { ...once, waveform: { kind: 'pulse', repeat: 10 } } as EmitterProducer;
+  expect(emitterTable(once, { x: 0, y: 0 }, 5, extent)).toBeDefined();
+  expect(emitterTable(once, { x: 0, y: 0 }, 600, extent)).toBeUndefined();
+  expect(emitterTable(repeating, { x: 0, y: 0 }, 603, extent)).toBeDefined();
 });
