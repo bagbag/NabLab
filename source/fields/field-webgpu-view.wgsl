@@ -3,9 +3,14 @@ struct FieldViewUniform {
   transform0: vec4<f32>, transform1: vec4<f32>, transform2: vec4<f32>,
   // controls.z: overlay bits0..3, relief bit4, log level spacing bit5, level style bits6..7; source-color mode bits8..10;
   // marching-squares contours bit11; fade unresolved bit12, art samples per axis 1<<bits13..14; critical points bit15, phase singularities bit16, faceted grid upscale bit17.
+  // colors and threshold belong to the lines' quantity (level lines, the lattice passes); fieldColors and
+  // fieldScale.x (its threshold) to the Field's, which differs only where the Look draws two (docs/layered-view.md).
+  // A scale's x is unused on the lines (their threshold is threshold.x), y its mapping (0 linear, 1 log, 2 gamma),
+  // z its gamma, w its flags (1 diverging palette, 2 reversed).
   controls: vec4<u32>, colors: vec4<f32>, threshold: vec4<f32>, density: vec4<f32>,
   background: vec4<f32>, contour: vec4<f32>,
   latticeX: vec4<f32>, latticeY: vec4<f32>,
+  fieldColors: vec4<f32>, fieldScale: vec4<f32>, lineScale: vec4<f32>,
 }
 struct FieldViewIndirect { vertices: u32, instances: atomic<u32>, firstVertex: u32, firstInstance: u32, }
 @group(0) @binding(0) var<storage, read> fp_samples: array<FieldProgramSample>;
@@ -50,21 +55,34 @@ fn v_distance(point: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
   if(size>0.0) { fraction=clamp(dot(point-a,delta)/size,0.0,1.0); }
   return length(point-a-delta*fraction);
 }
-fn v_stretch(value: f32) -> f32 {
-  if(view.colors.z==0.0) { return value; }
-  return asinh(view.colors.z*value)/view.colors.w;
+// Color boost: an asinh lift of weak values, k and asinh(k) in a scale's colors.zw.
+fn v_stretch(value: f32, boost: vec2<f32>) -> f32 {
+  if(boost.x==0.0) { return value; }
+  return asinh(boost.x*value)/boost.y;
 }
-fn v_palette_position(value: f32) -> f32 {
+// A fraction of the span (or of a diverging side) under a scale's mapping. Log reads the fraction of the larger end,
+// V_LOG_DECADES decades deep (paletteLogDecades, prepended); gamma raises it to its power.
+fn v_map(fraction: f32, mapping: u32, gamma: f32) -> f32 {
+  if(mapping==1u) { return clamp(1.0+log(max(fraction,1e-30))/(V_LOG_DECADES*2.302585092994046),0.0,1.0); }
+  if(mapping==2u) { return pow(fraction,gamma); }
+  return fraction;
+}
+// Where `value` falls on a palette of range colors.xy (boost colors.zw) under `scale` (see FieldViewUniform).
+fn v_scale_position(value: f32, colors: vec4<f32>, scale: vec4<f32>) -> f32 {
+  let mapping=u32(scale.y); let flags=u32(scale.w);
   var normalized=0.5;
-  if(view.controls.w==1u) {
-    if(value<0.0 && view.colors.x<0.0) { normalized=0.5*(1.0-v_stretch(max(value,view.colors.x)/view.colors.x)); }
-    if(value>=0.0 && view.colors.y>0.0) { normalized=0.5+0.5*v_stretch(min(value,view.colors.y)/view.colors.y); }
+  if((flags&1u)!=0u) {
+    if(value<0.0 && colors.x<0.0) { normalized=0.5*(1.0-v_stretch(v_map(max(value,colors.x)/colors.x,mapping,scale.z),colors.zw)); }
+    if(value>=0.0 && colors.y>0.0) { normalized=0.5+0.5*v_stretch(v_map(min(value,colors.y)/colors.y,mapping,scale.z),colors.zw); }
   } else {
     // Half scale also covers opposite finite Float32 bounds whose difference overflows.
-    if(value<=view.colors.x) { normalized=0.0; }
-    else if(value>=view.colors.y) { normalized=1.0; }
-    else { normalized=v_stretch((value*0.5-view.colors.x*0.5)/(view.colors.y*0.5-view.colors.x*0.5)); }
+    if(value<=colors.x) { normalized=0.0; }
+    else if(value>=colors.y) { normalized=1.0; }
+    // A positive range takes the logarithm of the value itself, its decades between the ends.
+    else if(mapping==1u && colors.x>0.0) { normalized=v_stretch(log(value/colors.x)/log(colors.y/colors.x),colors.zw); }
+    else { normalized=v_stretch(v_map((value*0.5-colors.x*0.5)/(colors.y*0.5-colors.x*0.5),mapping,scale.z),colors.zw); }
   }
+  if((flags&2u)!=0u) { normalized=1.0-normalized; }
   return normalized;
 }
 fn v_decode(encoded: vec3<f32>) -> vec3<f32> {

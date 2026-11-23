@@ -105,8 +105,8 @@ const look = (shading: 'direction' | 'heatmap' | 'shadingNone', contour = false)
   return {
     ...base,
     shading,
-    palette: 'viridis',
-    colorBoost: 0,
+    fieldScale: { ...base.fieldScale, palette: 'viridis', boost: 0 },
+    lineScale: { ...base.lineScale, palette: 'viridis', boost: 0 },
     cyclicIntensity: 'magnitude' as const,
     overlays: { ...base.overlays, grid: false, points: false, contour },
   };

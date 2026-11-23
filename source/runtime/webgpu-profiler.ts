@@ -1,6 +1,8 @@
 import type { FieldGeneration } from '../model/field-generation';
 
-export const STAGING_DEPTH = 16;
+// Readbacks in flight. Every scalar channel's query encoders and every view's encoder take one per frame, and a map
+// returns a frame or two later: four views drawing two quantities each starved 16, dropping every view capture.
+export const STAGING_DEPTH = 64;
 const MAX_PASSES_PER_ENCODER = 32;
 const BYTES_PER_QUERY = 8;
 const MAP_READ = 0x01;

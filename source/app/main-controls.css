@@ -214,7 +214,7 @@
   justify-content: space-between;
   gap: 0.5rem;
 }
-/* Read-only until per-layer quantities (docs/layered-view.md, stage 3). */
+/* A layer's quantity: a pick where the row reads one, else its name. */
 .main-controls .mc-chip {
   padding: 0.1rem 0.5rem;
   border-radius: 0.75rem;
@@ -224,6 +224,12 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 60%;
+}
+.main-controls select.mc-chip {
+  border: none;
+  width: auto;
 }
 .main-controls .mc-reason {
   padding: 0 0.5rem;
@@ -235,16 +241,17 @@
   gap: 0.5rem;
   padding: 0.25rem 0 0.25rem 0.75rem;
 }
-.main-controls .mc-layer .mc-check {
+/* The Look tab's toggles are switches: layer rows, their settings, Effects and Frame alike. */
+.main-controls.mc-switches .mc-check {
   gap: 0.75rem;
   padding: 0 0.5rem;
   border-radius: 0.5rem;
   min-height: 2.4rem;
 }
-.main-controls .mc-layer .mc-check:hover {
+.main-controls.mc-switches .mc-check:hover {
   background: rgb(148 163 184 / 8%);
 }
-.main-controls .mc-layer input[type='checkbox'] {
+.main-controls.mc-switches input[type='checkbox'] {
   appearance: none;
   position: relative;
   width: 1.75rem;
@@ -253,7 +260,7 @@
   background: rgb(148 163 184 / 28%);
   cursor: pointer;
 }
-.main-controls .mc-layer input[type='checkbox']::after {
+.main-controls.mc-switches input[type='checkbox']::after {
   content: '';
   position: absolute;
   top: 0.125rem;
@@ -264,10 +271,10 @@
   background: #e2e8f0;
   transition: transform 0.12s;
 }
-.main-controls .mc-layer input[type='checkbox']:checked {
+.main-controls.mc-switches input[type='checkbox']:checked {
   background: var(--mc-accent);
 }
-.main-controls .mc-layer input[type='checkbox']:checked::after {
+.main-controls.mc-switches input[type='checkbox']:checked::after {
   transform: translateX(0.75rem);
 }
 .main-controls p,

@@ -176,8 +176,8 @@ async function setup(nodes = 9, vortex = false, welled: Wells = 'none') {
     look: {
       ...look,
       shading: 'heatmap',
-      palette: 'viridis',
-      colorBoost: 0,
+      fieldScale: { ...look.fieldScale, palette: 'viridis', boost: 0 },
+      lineScale: { ...look.lineScale, palette: 'viridis', boost: 0 },
       overlays: { ...look.overlays, grid, points: false, contour: false },
     },
     colorBounds: { min: 0, max: 1 },

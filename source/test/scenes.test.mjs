@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 
 import { test } from 'vite-plus/test';
 
-import { gradientQuantity, passLook, patchLook } from '../looks.ts';
+import { gradientQuantity, layerOf, passLook, patchLook } from '../looks.ts';
 import { readLegacySource } from './legacy-source.mjs';
 
 const model = runInNewContext(
@@ -46,17 +46,20 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 // A scene's Look reaches the renderer as the flat settings of `passLook`; these tests pin what a scene shows there.
 const subject = { object: 'field', output: 'value' };
 const flat = (scene) => passLook(scene.look, subject).look;
+// The Field's colour scale of that flat Look.
+const scale = (scene) => flat(scene).fieldScale;
 const curated = (scene) => {
   const look = flat(scene),
     { contour, grid, points, values, markers, orbitPaths } = look.overlays;
   return {
     shading: look.shading,
-    palette: look.palette,
-    colorRange: look.colorRange,
+    palette: look.fieldScale.palette,
+    colorRange: look.fieldScale.colorRange,
     levelCount: look.levelCount,
     arrowDensity: look.arrowDensity,
-    colorBoost: look.colorBoost,
-    coloredLevels: look.coloredLevels,
+    colorBoost: look.fieldScale.boost,
+    // The scene's setting; the flat Look turns it off where the heatmap paints the levels' own quantity.
+    coloredLevels: layerOf(scene.look, 'contours')?.levels?.colored !== false,
     relief: look.relief,
     bloom: look.bloom,
     particles: look.particles,
@@ -199,14 +202,14 @@ test('scene catalog covers its named presets with explicit baseline settings', (
     assert.ok(Number.isFinite(scene.autoFraction) && scene.autoFraction >= 0 && scene.autoFraction <= 1);
     assert.equal(typeof flat(scene).levels, 'boolean');
     assert.equal(typeof flat(scene).gradient, 'boolean');
-    assert.equal(fieldPalette(flat(scene).palette).id, flat(scene).palette);
-    assert.ok(['field', 'threshold', 'fixed'].includes(flat(scene).colorRange));
+    assert.equal(fieldPalette(scale(scene).palette).id, scale(scene).palette);
+    assert.ok(['field', 'threshold', 'fixed'].includes(scale(scene).colorRange));
     assert.ok(
       Number.isInteger(flat(scene).arrowDensity) &&
         flat(scene).arrowDensity >= 1 &&
         flat(scene).arrowDensity <= 5,
     );
-    assert.ok(flat(scene).colorBoost >= 0 && flat(scene).colorBoost <= 1);
+    assert.ok(scale(scene).boost >= 0 && scale(scene).boost <= 1);
     assert.equal(typeof flat(scene).coloredLevels, 'boolean');
     assert.ok(
       Number.isInteger(flat(scene).levelCount) && flat(scene).levelCount >= 2 && flat(scene).levelCount <= 16,
@@ -732,8 +735,8 @@ test('Nucleus is an 18-source Carbon-12 illustration with two core rings and six
   assert.equal(scene.n, 64);
   assert.equal(scene.sources.length, 18);
   assert.equal(scene.method, 'max');
-  assert.equal(flat(scene).palette, 'inferno');
-  assert.equal(flat(scene).colorRange, 'field');
+  assert.equal(scale(scene).palette, 'inferno');
+  assert.equal(scale(scene).colorRange, 'field');
   assert.equal(flat(scene).shading, 'heatmap');
   assert.match(scene.description, /carbon.?12/i);
   assert.match(scene.description, /not.*physical|illustrat/i);
@@ -824,7 +827,7 @@ test('Carbon-12 cores visibly move at 0, 1, 5 and 10 seconds without changing th
   }
   assert.equal(scene.n, 64);
   assert.equal(scene.method, 'max');
-  assert.equal(flat(scene).palette, 'inferno');
+  assert.equal(scale(scene).palette, 'inferno');
   assert.equal(scene.motion, 'wander');
 });
 
@@ -905,8 +908,8 @@ test('moving signed profiles preserve charge counts, curved dipole geometry and 
     assert.ok(scene.sources.every((s) => s.shape === 'blob'));
     assert.equal(new Set(scene.sources.map((s) => s.name)).size, counts[id]);
     assert.equal(flat(scene).shading, 'heatmap');
-    assert.equal(flat(scene).palette, 'berlin');
-    assert.equal(flat(scene).colorRange, 'field');
+    assert.equal(scale(scene).palette, 'berlin');
+    assert.equal(scale(scene).colorRange, 'field');
     assert.equal(scene.autoRule, 'zero');
     assert.equal(scene.threshold, 0);
     assert.equal(flat(scene).overlays.contour, true);
@@ -955,8 +958,8 @@ test('moving signed profiles preserve charge counts, curved dipole geometry and 
 test('Cluster retains its active source parameters with a fitted scalar heatmap and eight contour levels', () => {
   const scene = createScene('cluster');
   assert.equal(flat(scene).shading, 'heatmap');
-  assert.equal(flat(scene).palette, 'viridis');
-  assert.equal(flat(scene).colorRange, 'field');
+  assert.equal(scale(scene).palette, 'viridis');
+  assert.equal(scale(scene).colorRange, 'field');
   assert.equal(flat(scene).levels, true);
   assert.equal(flat(scene).levelCount, 8);
   assert.equal(scene.motionSettings.spacing, 1.5);
@@ -1098,7 +1101,7 @@ test('the new wave examples have distinct standing, crossed and radial spatial p
   const standing = createScene('standing-waves');
   assert.deepEqual(plain(standing.sources.map((s) => s.shape)), ['wave', 'reverseWave']);
   assert.equal(flat(standing).shading, 'heatmap');
-  assert.equal(flat(standing).colorRange, 'field');
+  assert.equal(scale(standing).colorRange, 'field');
   assert.equal(flat(standing).levels, true);
   assert.ok(
     Math.abs(standing.sources[1].x - standing.sources[0].x - (Math.PI * standing.sources[0].radius) / 12) <
@@ -1218,8 +1221,8 @@ test('holes subtract below the threshold inside the positive blob', () => {
   const min = Math.min(...values),
     max = Math.max(...values);
   assert.ok(min < 0 && max > 0, 'Berlin has both negative cutouts and a positive field');
-  assert.ok(paletteIndex(min, scene.bounds.min, scene.bounds.max, flat(scene).palette) < 128);
-  assert.ok(paletteIndex(max, scene.bounds.min, scene.bounds.max, flat(scene).palette) > 128);
+  assert.ok(paletteIndex(min, scene.bounds.min, scene.bounds.max, scale(scene).palette) < 128);
+  assert.ok(paletteIndex(max, scene.bounds.min, scene.bounds.max, scale(scene).palette) > 128);
 });
 
 test('same seeds reproduce scenes; random seeds change bounded four-to-eight-source snapshots', () => {
@@ -1348,10 +1351,10 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
   for (const preset of scenePresets) {
     assert.ok(Object.hasOwn(groups, preset.group));
     const scene = createScene(preset.id);
-    assert.ok(['field', 'threshold'].includes(flat(scene).colorRange));
-    assert.equal(flat(scene).fixedColorBounds, undefined);
+    assert.ok(['field', 'threshold'].includes(scale(scene).colorRange));
+    assert.equal(scale(scene).fixedBounds, undefined);
   }
-  assert.equal(flat(createScene('droplets')).colorRange, 'threshold');
+  assert.equal(scale(createScene('droplets')).colorRange, 'threshold');
 });
 
 test('new wander and turbulent controls retain Charge Dance canonical orbit behavior', () => {
@@ -1391,8 +1394,8 @@ test('signed noise and terrain use offsets with zero-contour Berlin profiles whi
     assert.equal(scene.motion, unsigned.motion);
     assert.equal(flat(scene).levels, flat(unsigned).levels);
     assert.equal(flat(scene).shading, 'heatmap');
-    assert.equal(flat(scene).palette, 'berlin');
-    assert.equal(flat(scene).colorRange, 'field');
+    assert.equal(scale(scene).palette, 'berlin');
+    assert.equal(scale(scene).colorRange, 'field');
     assert.equal(scene.threshold, 0);
     assert.equal(scene.autoRule, 'zero');
     assert.equal(scene.autoThreshold, true);
@@ -1425,8 +1428,8 @@ test('noisy waves combine a centered radial wave with stronger fine coherent noi
   assert.equal(scene.threshold, 0);
   assert.equal(scene.autoRule, 'zero');
   assert.equal(flat(scene).shading, 'heatmap');
-  assert.equal(flat(scene).palette, 'berlin');
-  assert.equal(flat(scene).colorRange, 'field');
+  assert.equal(scale(scene).palette, 'berlin');
+  assert.equal(scale(scene).colorRange, 'field');
   assert.equal(flat(scene).gradient, false);
   assert.equal(flat(scene).overlays.contour, true);
   assert.equal(scenePresets.find((p) => p.id === 'noisy-waves').group, 'Waves');

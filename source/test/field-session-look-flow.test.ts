@@ -6,7 +6,7 @@ import { FieldSession } from '../runtime/field-session';
 import { presentationCanvas } from './fixtures/session-host';
 
 type ViewRequest = {
-  look: { palette: string; particles?: boolean; overlays: Record<string, boolean | undefined> };
+  look: { brightness?: number; particles?: boolean; overlays: Record<string, boolean | undefined> };
   flow?: { appearance: unknown };
 };
 const view = vi.hoisted(() => ({
@@ -94,7 +94,7 @@ test('a Flow scene draws ribbons, and a Look-only command redraws without a new 
         views: [
           {
             ...workspace.modes.living.views[0],
-            look: patchLook(workspace.modes.living.views[0].look, { scale: { palette: 'magma' } }),
+            look: patchLook(workspace.modes.living.views[0].look, { effects: { brightness: { value: 2 } } }),
           },
         ],
       },
@@ -103,7 +103,7 @@ test('a Flow scene draws ribbons, and a Look-only command redraws without a new 
   const result = await session.setWorkspace(changedLook);
   await session.draw();
   expect(result.generation).toEqual(initial.generation);
-  expect(view.presented.at(-1)?.look.palette).toBe('magma');
+  expect(view.presented.at(-1)?.look.brightness).toBe(2);
 });
 
 test('replace and advance on a Flow scene request no scalar summary', async () => {

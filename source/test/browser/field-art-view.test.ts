@@ -147,8 +147,12 @@ function encode(linear: number) {
 
 test('heatmap art interpolates the palette at the CPU value, also outside the unit square', async () => {
   const s = await setup('sum', [0.5]);
-  const look = { shading: 'heatmap', palette: 'viridis', colorBoost: 0 } as const;
-  const input = { ...s.request(0.5, look), camera: { x: 0.5, y: 0.5, zoom: 0.5 } };
+  const heat = s.request(0.5, { shading: 'heatmap' });
+  const input = {
+    ...heat,
+    look: { ...heat.look, fieldScale: { ...heat.look.fieldScale, palette: 'viridis', boost: 0 } },
+    camera: { x: 0.5, y: 0.5, zoom: 0.5 },
+  };
   await s.renderer.render(s.root, input, () => s.texture.gpu);
   const read = await pixels(s.texture);
   const { rgba } = fieldPalette('viridis');
@@ -251,7 +255,7 @@ test('level lines sit at the shared level positions and take the palette when as
 
   await s.renderer.render(s.root, s.request(0.5, { ...levels, coloredLevels: true }), () => s.texture.gpu);
   const colored = await pixels(s.texture);
-  const { rgba } = fieldPalette(input.look.palette);
+  const { rgba } = fieldPalette(input.look.lineScale.palette);
   const onLevel = lit.find((x) => Math.abs(worldOf(input, x, row).x - crossingOf(0.25)) < 1 / size)!;
   // Boost 0 places level 0.25 between LUT entries 63 and 64. The line is the palette color at the style's
   // opacity over the background, so it is neither the plain white line nor the background.
@@ -415,7 +419,7 @@ test('no level line where a plateau beside a slope stays just under the level', 
   const heat = { ...input, look: { ...input.look, shading: 'heatmap', levels: false } } as FieldViewRequest;
   await s.renderer.render(s.root, heat, () => s.texture.gpu);
   const heated = await pixels(s.texture);
-  const { rgba } = fieldPalette(heat.look.palette);
+  const { rgba } = fieldPalette(heat.look.fieldScale.palette);
   const plateauEntry = Math.round((0.5 / 0.762) * 255);
   // The plateau exists: it reads 0.5, flat across its center, rather than the empty field.
   expect(heated(64, 64)).toEqual(heated(64 + 20, 64));
@@ -613,9 +617,10 @@ test('line styles change opacity and width as specified', async () => {
   expect((await strengthOf('strength')) / even).toBeGreaterThan(4);
 });
 
-test('on Color heatmap level lines stay visible and Palette-colored levels does not apply', async () => {
+test('on Color heatmap level lines stay visible', async () => {
   const s = await setup('sum', [0.5]);
-  const heat = { shading: 'heatmap', levels: true, levelCount: 3, coloredLevels: true } as const;
+  // `passLook` turns palette-coloured levels off on the heatmap's own quantity (layer-quantities.test.ts).
+  const heat = { shading: 'heatmap', levels: true, levelCount: 3, coloredLevels: false } as const;
   const input = s.request(0.5, heat);
   await s.renderer.render(s.root, input, () => s.texture.gpu);
   const read = await pixels(s.texture);
@@ -628,9 +633,6 @@ test('on Color heatmap level lines stay visible and Palette-colored levels does 
       away.every((other) => Math.max(...color.map((channel, i) => Math.abs(channel - other[i]))) > 40),
     ),
   ).toBe(true);
-  await s.renderer.render(s.root, s.request(0.5, { ...heat, coloredLevels: false }), () => s.texture.gpu);
-  const plain = await pixels(s.texture);
-  expect(onLine.map((_, i) => plain(crossing - 1 + i, levelRow))).toEqual(onLine);
 });
 
 async function setupPainted(values: readonly number[]) {

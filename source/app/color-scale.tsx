@@ -1,8 +1,10 @@
 import { sourceLinearToSrgb, sourceSrgbToLinear } from '../colors';
-import { bloomSettings, colorScaleKind, passLook, type Look } from '../looks';
+import { bloomSettings, legendScales, passLook, resolve, type LegendScale, type Look } from '../looks';
 import type { FieldRef } from '../model/field-output';
+import { policyOf } from '../model/field-workspace';
 import { fieldPalette, paletteIndexer } from '../palettes';
-import { panelModel, type FieldLookPanelProps } from './main-controls';
+import type { EffectiveScalarControls } from './main-controller';
+import { panelModel, quantityLabel, type FieldLookPanelProps } from './main-controls';
 
 type Range = Readonly<{ min: number; max: number }>;
 export type ColorScaleModel = Readonly<{ gradient: string; labels: readonly string[] }>;
@@ -25,39 +27,43 @@ const number = (value: number, range: Range) => {
   return String(Number((Math.round(value / step) * step).toFixed(decimals)));
 };
 
-/** The colors the picture uses with the values they stand for; undefined when the Look is off or has none. */
-export function colorScale(
-  view: Look,
-  output: FieldRef,
+/** One bar: the colors a scale uses with the values they stand for, named by its quantity when bars stack. */
+export type ColorScaleBar = ColorScaleModel & Readonly<{ label: string }>;
+
+/**
+ * The bar of `scale`: a cycle, or a range from the quantity's `effective` bounds or `fitted` range as the picture
+ * takes them; undefined where there is no range to show.
+ */
+export function colorScaleBar(
+  scale: LegendScale,
+  brightness: number,
   effective: Range | undefined,
   fitted: Range | undefined,
 ): ColorScaleModel | undefined {
-  const look = passLook(view, output).look;
-  const brightness = look.brightness ?? bloomSettings.brightness.value;
-  const kind = look.colorScale === true ? colorScaleKind(view, output) : undefined;
-  if (kind === 'cyclic') {
+  if (scale.kind === 'cyclic') {
     const { rgba } = fieldPalette('twilight');
     const colors = Array.from({ length: stops + 1 }, (_, i) =>
       rgb(rgba, Math.round((i / stops) * 255), brightness),
     );
     return { gradient: colors.join(), labels: ['0', 'π', '2π'] };
   }
+  const look = scale.scale;
   // The picture takes Fit field from the remembered field range when it has width, else from the effective one.
   const range =
     look.colorRange === 'fixed'
-      ? look.fixedColorBounds
+      ? look.fixedBounds
       : look.colorRange === 'field' && fitted && fitted.min < fitted.max
         ? fitted
         : effective;
-  if (kind !== 'range' || !range || !(range.min < range.max)) {
+  if (!range || !(range.min < range.max)) {
     return undefined;
   }
   const { rgba, kind: paletteKind } = fieldPalette(look.palette);
   // The view rejects a cyclic palette with a boost, so no picture exists to explain.
-  if (paletteKind === 'cyclic' && look.colorBoost !== 0) {
+  if (paletteKind === 'cyclic' && look.boost !== 0) {
     return undefined;
   }
-  const index = paletteIndexer(range.min, range.max, look.palette, look.colorBoost);
+  const index = paletteIndexer(range.min, range.max, look.palette, look.boost, look);
   const colors = Array.from({ length: stops + 1 }, (_, i) =>
     rgb(rgba, index(range.min + (i / stops) * (range.max - range.min)), brightness),
   );
@@ -65,24 +71,70 @@ export function colorScale(
 }
 
 /**
- * Look > Frame > Color scale: a bar under the dock whose ends read as the numbers the colors mean, titled with the slice
- * the picture is when it shows orbitals.
+ * The legend of `view` on `output`: one bar per drawn scale (`legendScales`), or none while Frame > Legend is off.
+ * `ranges` gives a scale's quantity its effective bounds and remembered field range.
  */
-export function ColorScale(props: FieldLookPanelProps & Readonly<{ caption?: string }>) {
+export function colorScales(
+  view: Look,
+  output: FieldRef,
+  ranges: (ref: FieldRef) => Readonly<{ effective?: Range; fitted?: Range }>,
+  label: (quantity: LegendScale['quantity']) => string,
+): readonly ColorScaleBar[] {
+  const look = passLook(view, output).look;
+  if (look.colorScale !== true) {
+    return [];
+  }
+  const brightness = look.brightness ?? bloomSettings.brightness.value;
+  return legendScales(view, output).flatMap((scale) => {
+    const resolved = resolve(output, scale.quantity),
+      { effective, fitted } = resolved ? ranges(resolved.ref) : {};
+    const bar = colorScaleBar(scale, brightness, effective, fitted);
+    return bar ? [{ ...bar, label: label(scale.quantity) }] : [];
+  });
+}
+
+/**
+ * Look > Frame > Legend: a bar per drawn scale under the dock whose ends read as the numbers the colors mean,
+ * titled with the slice the picture is when it shows orbitals, and each named by its quantity when they stack.
+ */
+export function ColorScale(
+  props: FieldLookPanelProps &
+    Readonly<{
+      caption?: string;
+      /** The effective controls of a scalar quantity the view draws (its channel's last capture). */
+      quantityControls?: (ref: FieldRef) => EffectiveScalarControls | undefined;
+    }>,
+) {
   const m = panelModel(props);
-  const scale = colorScale(m.look, m.subject, m.effectivePolicy?.bounds, m.fieldRange);
-  if (!scale) {
+  const bars = colorScales(
+    m.look,
+    m.subject,
+    (ref) => {
+      const controls = props.quantityControls?.(ref);
+      return {
+        effective: controls?.bounds ?? policyOf(m.shown, ref).bounds,
+        ...(controls?.fieldRange ? { fitted: controls.fieldRange } : {}),
+      };
+    },
+    (quantity) => quantityLabel(props.outputs, m.subject, quantity),
+  );
+  if (!bars.length) {
     return null;
   }
   return (
     <section class='main-controls mc-color-scale' aria-label='Color scale'>
       {props.caption && <div class='mc-scale-title'>{props.caption}</div>}
-      <div class='mc-scale-bar' style={{ background: `linear-gradient(to right, ${scale.gradient})` }} />
-      <div class='mc-scale-labels'>
-        {scale.labels.map((label) => (
-          <span key={label}>{label}</span>
-        ))}
-      </div>
+      {bars.map((bar) => (
+        <div class='mc-scale' key={bar.label} aria-label={bars.length > 1 ? bar.label : undefined}>
+          {bars.length > 1 && <div class='mc-scale-name'>{bar.label}</div>}
+          <div class='mc-scale-bar' style={{ background: `linear-gradient(to right, ${bar.gradient})` }} />
+          <div class='mc-scale-labels'>
+            {bar.labels.map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+          </div>
+        </div>
+      ))}
     </section>
   );
 }

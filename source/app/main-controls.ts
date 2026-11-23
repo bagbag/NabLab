@@ -1,6 +1,6 @@
 import type { CompositionMotion } from '../composition';
 import type { CombineMethod } from '../field';
-import { passLook, type LookPatch } from '../looks';
+import { isViewRelative, passLook, type LookPatch, type QuantityRef } from '../looks';
 import {
   atReferencePhase,
   type AmplitudeUnit,
@@ -17,7 +17,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { kindOf } from '../model/quantity';
+import { kindOf, type QuantityStep } from '../model/quantity';
 import type { FieldSymmetry } from '../model/symmetry';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { scenePresets } from '../scenes';
@@ -73,7 +73,7 @@ export type MainControlIntent =
   /** Discards the selected view; does nothing unless exactly one is selected and more than one exists (fx-5ahfn). */
   | { kind: 'remove-view' }
   | ({ kind: 'art-contour-mode'; mode: ArtContourMode } & Views)
-  | ({ kind: 'fit-colors' } & Views);
+  | ({ kind: 'fit-colors'; quantity?: QuantityRef } & Views);
 export type MainControlsCallback = (intent: MainControlIntent) => void;
 export type MainControlsAvailability = (id: string) => string | null;
 export type OutputChoice = Readonly<{
@@ -120,6 +120,28 @@ export type FieldLookPanelProps = Readonly<{
   busy?: boolean;
 }>;
 
+const stepNames: Readonly<Record<QuantityStep['op'], string>> = {
+  magnitude: 'speed',
+  divergence: 'divergence',
+  curl: 'curl',
+  density: 'density',
+  phase: 'phase',
+  'signed-amplitude': 'signed amplitude',
+  gradient: 'gradient',
+  direction: 'direction',
+};
+/** A quantity's name on its chip and legend bar: its output's Show label, then the steps a view-relative one adds. */
+export function quantityLabel(
+  outputs: readonly OutputChoice[],
+  subject: FieldRef,
+  quantity: QuantityRef | undefined,
+): string {
+  const label = (ref: FieldRef) =>
+    outputs.find((choice) => sameOutput(choice.output, atReferencePhase(ref, 0)))?.label ?? 'Shown output';
+  return isViewRelative(quantity)
+    ? [label(subject), ...(quantity?.derive ?? []).map((step) => stepNames[step.op])].join(' · ')
+    : label(quantity);
+}
 export function sameOutput(a: FieldRef, b: FieldRef): boolean {
   if (a.object !== b.object || kindOf(a) !== kindOf(b) || a.output !== b.output) {
     return false;

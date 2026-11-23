@@ -76,6 +76,10 @@ export function typeAfter(
 export function typeOf(
   ref: Readonly<{ output: string; kind?: NativeKind; derive?: readonly Step[] }>,
 ): QuantityType | undefined {
+  // A named output takes no steps yet: Poisson's named vectors have no readings (docs/layered-view.md, Stage 3).
+  if (ref.output === 'named' && ref.derive?.length) {
+    return undefined;
+  }
   return typeAfter(
     ref.output === 'velocity'
       ? 'vector'
@@ -91,10 +95,7 @@ export function typeOf(
 /** What a Field layer paints; the Look panel's Shading choices. */
 export const fieldDraws = ['palette', 'threshold-fill', 'source-colors', 'wave-phase', 'cyclic'] as const;
 export type FieldDraw = (typeof fieldDraws)[number];
-/**
- * What a layer draws, for the drawings-by-type table (docs/layered-view.md, Types and validity). Stage 2 offers no
- * default readings (Q4), so a drawing the table marks "default" is refused here.
- */
+/** What a layer draws, for the drawings-by-type table (docs/layered-view.md, Types and validity). */
 export type Drawing =
   | FieldDraw
   | 'relief'
@@ -139,20 +140,61 @@ export const drawingNames: Readonly<Record<Drawing, string>> = {
   analysis: 'Analysis',
   'phase-singularities': 'Phase singularities',
 };
-/** The picks that make a subject drawable: a reading under Show, or a Field shading that suits it. */
-const fixes: Readonly<Record<QuantityType, Readonly<{ show?: string; shading?: string }>>> = {
-  vector: { show: 'its speed, divergence or curl', shading: 'Flow direction' },
-  complex: { show: 'its density or signed amplitude', shading: 'Phase × density' },
-  angle: { show: 'its density' },
-  scalar: { shading: 'Color heatmap' },
+/** The readings a drawing that needs a value takes of a Flow or a complex field: its speed, its density. */
+const valueReadings: Readonly<Partial<Record<QuantityType, readonly QuantityStep[]>>> = {
+  vector: [{ op: 'magnitude' }],
+  complex: [{ op: 'density' }],
 };
+/** The readings the cyclic drawing colours: a slope's direction, a Flow's direction, a complex phase. */
+const cyclicReadings: Readonly<Partial<Record<QuantityType, readonly QuantityStep[]>>> = {
+  scalar: [{ op: 'gradient' }, { op: 'direction' }],
+  vector: [{ op: 'direction' }],
+  complex: [{ op: 'phase' }],
+  angle: [],
+};
+/** Drawings that read the subject's own sources or wave formulas: no step makes another quantity drawable. */
+const subjectOnly: readonly Drawing[] = ['source-colors', 'wave-phase'];
+/**
+ * The steps that make `drawing` draw a subject of `type` (docs/layered-view.md, Q4: stored on apply), or undefined
+ * where no step bridges, the one case a layer stays undrawn with its reason (fx-kld5j). Empty: the subject itself.
+ */
+export function defaultReading(
+  drawing: Drawing,
+  type: QuantityType | undefined,
+): readonly QuantityStep[] | undefined {
+  if (type === undefined) {
+    return undefined;
+  }
+  if (drawing === 'cyclic') {
+    return cyclicReadings[type];
+  }
+  if (accepts(drawing, type)) {
+    return [];
+  }
+  if (drawing === 'arrows') {
+    return type === 'scalar' ? [{ op: 'gradient' }] : undefined;
+  }
+  return accepted[drawing].includes('scalar') && !subjectOnly.includes(drawing) && drawing !== 'ribbons'
+    ? valueReadings[type]
+    : undefined;
+}
+/** Readings of a quantity of `type` a person can pick on a chip: each scalar reading the renderer evaluates. */
+export function scalarReadings(type: QuantityType | undefined): readonly (readonly Step[])[] {
+  return type === 'scalar'
+    ? [[]]
+    : type === 'vector'
+      ? [[{ op: 'magnitude' }], [{ op: 'divergence' }], [{ op: 'curl' }]]
+      : type === 'complex'
+        ? [[{ op: 'density' }]]
+        : [];
+}
 /** Whether `drawing` can draw a quantity of `type`; an untyped quantity (a refused step) draws nothing. */
 export function accepts(drawing: Drawing, type: QuantityType | undefined): boolean {
   return type !== undefined && accepted[drawing].includes(type);
 }
 /**
- * Why `drawing` does not draw a quantity of `type` on a subject of `subject` type, in plain words with the fix, or
- * undefined when it does. Stage 2 adds no reading on its own (Q4), so the fix is a pick the person makes.
+ * Why `drawing` does not draw a quantity of `type` on a subject of `subject` type, in plain words, or undefined when
+ * it does. Default readings make every other drawing draw, so this names only what no step bridges.
  */
 export function reason(
   drawing: Drawing,
@@ -164,18 +206,32 @@ export function reason(
   }
   const name = drawingNames[drawing],
     shown = subject === undefined ? 'this output' : typeNames[subject];
-  const needs = accepted[drawing].map((each) => typeNames[each]).join(' or ');
+  const needs = subjectOnly.includes(drawing)
+    ? 'the sources of a value field'
+    : accepted[drawing].map((each) => typeNames[each]).join(' or ');
   const fix = subject ? fixes[subject] : undefined,
     field = drawing === 'relief' || (fieldDraws as readonly string[]).includes(drawing),
-    show = fix?.show && accepted[drawing].includes('scalar') ? `${fix.show} under Show` : undefined,
+    reading =
+      fix?.reading && accepted[drawing].includes('scalar') && !subjectOnly.includes(drawing)
+        ? `${fix.reading} on the layer's quantity chip`
+        : undefined,
     shading = fix?.shading && field ? `${fix.shading} in Shading` : undefined;
   return [
-    type === undefined ? `${name} cannot draw ${shown}.` : `${name} needs ${needs}; this output is ${shown}.`,
-    (show || shading) && `Pick ${[show, shading].filter(Boolean).join(', or ')}.`,
+    type === undefined && !subjectOnly.includes(drawing)
+      ? `${name} cannot draw ${shown}.`
+      : `${name} needs ${needs}; this output is ${shown}.`,
+    (reading || shading) && `Pick ${[reading, shading].filter(Boolean).join(', or ')}.`,
   ]
     .filter(Boolean)
     .join(' ');
 }
+/** The picks that make a subject drawable: a scalar reading of it on the chip, or a Field shading that suits it. */
+const fixes: Readonly<Record<QuantityType, Readonly<{ reading?: string; shading?: string }>>> = {
+  vector: { reading: 'its speed, divergence or curl', shading: 'Flow direction' },
+  complex: { reading: 'its density', shading: 'Phase × density' },
+  angle: {},
+  scalar: { shading: 'Color heatmap' },
+};
 
 /** The legend a colour scale over a quantity of `type` draws (the table's last row): a range, or a closed cycle. */
 export function scaleKind(type: QuantityType | undefined): 'range' | 'cyclic' | undefined {

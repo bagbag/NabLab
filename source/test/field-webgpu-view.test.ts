@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 
 import { sourceSrgbToLinear } from '../colors';
-import { createLook, passLook } from '../looks';
+import { createLook, passLook, type PassLook, type PassScale } from '../looks';
 import { sceneLookReference } from '../model/field-scenes';
 import { squareLattice } from '../model/lattice';
 import {
@@ -51,6 +51,12 @@ const display = (spanRoot: FieldViewRoot, output: FieldViewRequest['output']) =>
   }) as unknown as FieldAnalyticDisplay;
 const prepareFieldView = (spanRoot: FieldViewRoot, input: Omit<FieldViewRequest, 'analyticDisplay'>) =>
   prepareView(spanRoot, { ...input, analyticDisplay: display(spanRoot, input.output) });
+/** `look` with both scales (the Field's and the lines') changed alike. */
+const scaled = (look: PassLook, scale: Partial<PassScale>): PassLook => ({
+  ...look,
+  fieldScale: { ...look.fieldScale, ...scale },
+  lineScale: { ...look.lineScale, ...scale },
+});
 const request = (): Omit<FieldViewRequest, 'analyticDisplay'> => ({
   output: { object: 'a', output: 'value' },
   look: passLook(createLook('color-field', sceneLookReference('droplets', 1)), {
@@ -146,7 +152,7 @@ test('whole-buffer odd root offset is packed in sample records, never rounded to
       FIELD_GPU_SAMPLING_PROJECTION.native,
     ]);
     expect(prepared.fieldBytesRequired).toBe((289 + n * n) * 16);
-    expect(prepared.parameters.byteLength).toBe(176);
+    expect(prepared.parameters.byteLength).toBe(224);
   }
   expect(() => prepareFieldView({ ...root, sampleOffset: -1 }, request())).toThrow();
   const shifted = { i0: 2, j0: 3, nx: 3, ny: 3, h: 0.35 };
@@ -189,13 +195,14 @@ test('the cyclic and linear palette LUTs survive preparation without palette sub
   for (const palette of fieldPalettes) {
     const prepared = prepareFieldView(root, {
       ...request(),
-      look: { ...request().look, palette: palette.id },
+      look: scaled(request().look, { palette: palette.id }),
     });
+    // The cycle, then the Field's scale, then the lines'.
     for (let i = 0; i < 1024; i++) {
+      const linear = Math.fround(i % 4 === 3 ? palette.rgba[i] / 255 : sourceSrgbToLinear(palette.rgba[i]));
       expect(prepared.lut[i]).toBe(Math.fround(twilight.rgba[i] / 255));
-      expect(prepared.lut[1024 + i]).toBe(
-        Math.fround(i % 4 === 3 ? palette.rgba[i] / 255 : sourceSrgbToLinear(palette.rgba[i])),
-      );
+      expect(prepared.lut[1024 + i]).toBe(linear);
+      expect(prepared.lut[2048 + i]).toBe(linear);
     }
   }
 });
@@ -203,11 +210,11 @@ test('the cyclic and linear palette LUTs survive preparation without palette sub
 test('packed normalization retains existing Berlin zero pivot, one-sided halves and boost policy', () => {
   // TEST ONLY arithmetic reference for packed policy. It does not execute or certify WGSL.
   const index = (parameters: ArrayBuffer, value: number) => {
-    const f = new Float32Array(parameters),
-      u = new Uint32Array(parameters);
+    const f = new Float32Array(parameters);
     const stretch = (p: number) => (f[18] === 0 ? p : Math.asinh(f[18] * p) / f[19]);
     let p = 0.5;
-    if (u[15] === 1) {
+    // The lines' scale: colours at words 16-19, mapping and flags (1 diverging) at 52-55, as floats.
+    if ((f[55] & 1) === 1) {
       if (value < 0 && f[16] < 0) {
         p = 0.5 * (1 - stretch(Math.min(1, value / f[16])));
       }
@@ -230,7 +237,7 @@ test('packed normalization retains existing Berlin zero pivot, one-sided halves 
         const prepared = prepareFieldView(root, {
           ...input,
           colorBounds: { min, max },
-          look: { ...input.look, palette: palette.id, colorBoost: boost },
+          look: scaled(input.look, { palette: palette.id, boost }),
         });
         for (const value of [-4, -2, -0.2, 0, 0.3, 1, 2, 4]) {
           expect(
@@ -257,7 +264,7 @@ test('camera/look redraw plans reuse classic geometry keys and never request fie
   const colorsOnly = prepareFieldView(root, {
     ...a,
     colorBounds: { min: -7, max: 9 },
-    look: { ...a.look, palette: 'berlin', levels: true, coloredLevels: true },
+    look: { ...scaled(a.look, { palette: 'berlin' }), levels: true, coloredLevels: true },
   });
   expect(colorsOnly.geometryKey).toBe(first.geometryKey);
   expect(
@@ -270,7 +277,7 @@ test('camera/look redraw plans reuse classic geometry keys and never request fie
   expect([...new Float32Array(colorsOnly.parameters).slice(16, 18)]).toEqual([-7, 9]);
   const fixed = prepareFieldView(root, {
     ...a,
-    look: { ...a.look, colorRange: 'fixed', fixedColorBounds: { min: -9, max: 11 } },
+    look: scaled(a.look, { colorRange: 'fixed', fixedBounds: { min: -9, max: 11 } }),
   });
   expect([...new Float32Array(fixed.parameters).slice(16, 18)]).toEqual([-9, 11]);
 });
@@ -403,12 +410,6 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
   }
   expect(() =>
     prepareFieldView(root, { ...a, look: { ...a.look, shading: 'solid' }, scalarPolicy: undefined }),
-  ).toThrow();
-  expect(() =>
-    prepareFieldView(root, {
-      ...a,
-      scalarPolicy: { ...a.scalarPolicy!, output: { object: 'other', output: 'value' } },
-    }),
   ).toThrow();
   expect(() => prepareFieldView(root, { ...a, colorBounds: { min: 0, max: 1e-40 } })).toThrow();
 });

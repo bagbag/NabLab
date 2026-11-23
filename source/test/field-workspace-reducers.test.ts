@@ -279,7 +279,9 @@ test('phase x density fits its density range by default, typed bounds turn fit o
   const amplitude: FieldRef = { object: 'orb', output: 'amplitude' };
   const complex = view(withSelectedOutput(base, [a.id], amplitude), 0);
   expect(kindOf(complex.subject)).toBe('complex');
-  expect(passLook(complex.look, complex.subject).phaseDensityFit).toBe(true);
+  // A heatmap Look moved onto a complex output colours its density (Q4); phase × density is the scene's own Look.
+  expect(layerOf(complex.look, 'field')!.quantity).toEqual({ from: 'view', derive: [{ op: 'density' }] });
+  expect(passLook(scene.look, scene.subject).phaseDensityFit).toBe(true);
   const typed = withViewLookChanges(recipe.workspace, [scene.id], {
     scale: { quantity: phase, weightBounds: [0, 0.5], weightFit: false },
   });

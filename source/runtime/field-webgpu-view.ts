@@ -12,13 +12,14 @@ import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import {
   bloomSettings,
   contourColorDefault,
-  coloredLevelsApply,
   levelDefaults,
   levelStyles,
   offsetRingLook,
   ribbonLook,
+  scaleMappings,
   type FlowAppearance,
   type PassLook,
+  type PassScale,
 } from '../looks';
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
 import type { ArtContourMode, ScalarPolicy } from '../model/field-workspace';
@@ -29,7 +30,7 @@ import {
   type ViewCamera,
   type ViewRaster,
 } from '../model/view-transform';
-import { fieldPalette, paletteIndexer, paletteValidateRange } from '../palettes';
+import { fieldPalette, paletteIndexer, paletteLogDecades, paletteValidateRange } from '../palettes';
 import { createFieldCaustics, type FieldCaustics } from './field-caustics';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import {
@@ -71,11 +72,26 @@ export type FieldAnalyticDisplay = Readonly<{
   sources: readonly Readonly<{ id: string; color?: string }>[];
   wavePhaseDiagnostics?: FieldDisplayWavePhaseDiagnostics;
 }>;
+/** Where a quantity is evaluated: its native root's samples and display (whose `ownArt` art evaluates). */
+export type FieldViewSource = Readonly<{ root: FieldViewRoot; display: FieldDisplayWgslPreparation }>;
+/** The Field's colour quantity where it is not the lines' (docs/layered-view.md, Renderer, stage 3 as built). */
+export type FieldViewColor = FieldViewSource &
+  Readonly<{
+    ref: FieldRef;
+    /** Its policy's threshold, which threshold fill reads. */
+    threshold: number;
+    colorBounds: Readonly<{ min: number; max: number }>;
+    scalarFrame?: FieldGpuScalarFrame;
+  }>;
 export type FieldViewRequest = Readonly<{
   /** Included in timing labels so paired views remain distinguishable. */
   surface?: FieldSurfaceId;
   output: FieldRef;
   analyticDisplay: FieldAnalyticDisplay;
+  /** Where the lines' quantity (`scalarPolicy.output`) is evaluated; absent: the subject's root. */
+  lines?: FieldViewSource;
+  /** The Field's colour quantity; absent: the lines'. */
+  field?: FieldViewColor;
   /** How art draws the threshold line; absent means Field contours. */
   contourMode?: ArtContourMode;
   /** X-ray: draw the real marching squares threshold line too, whatever the contour mode or Look. */
@@ -242,18 +258,16 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   const numericOutput = policy?.output ?? (kindOf(output) === 'scalar' ? output : undefined);
   if (policy) {
     validateFieldRef(policy.output);
-    if (policy.output.object !== output.object) {
-      throw Error('View scalar policy must reference the same root object');
-    }
     paletteValidateRange(policy.bounds.min, policy.bounds.max);
     if (!ambiguityRules.includes(policy.ambiguity) || !Number.isFinite(policy.threshold)) {
       throw Error('Invalid scalar view threshold policy');
     }
-    if (
-      kindOf(output) === 'scalar' &&
-      JSON.stringify(toSelectionShape(policy.output)) !== JSON.stringify(toSelectionShape(output))
-    ) {
-      throw Error('Scalar view policy must match the requested projection');
+  }
+  const field = request.field;
+  if (field) {
+    validateFieldRef(field.ref);
+    if (kindOf(field.ref) !== 'scalar' || !Number.isFinite(field.threshold)) {
+      throw Error('The Field colour quantity is a scalar with a finite threshold');
     }
   }
   const numericNeeded =
@@ -268,38 +282,59 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     throw Error('Numeric overlays/fill require a matching committed scalar policy');
   }
   let mode = { shadingNone: 0, solid: 1, heatmap: 2, direction: 4, mix: 5, phase: 6 }[look.shading];
-  if (kindOf(output) === 'complex') {
-    if (look.shading !== 'shadingNone' && !request.phaseDensityBounds) {
-      throw Error('Native amplitude display requires explicit phase-density bounds');
+  // A Flow or complex subject's value colours (heatmap, fill) read a scalar reading of it: the Field's or the lines'.
+  const colorScalar = kindOf(field?.ref ?? numericOutput ?? output) === 'scalar';
+  if (request.phaseDensityBounds) {
+    // Phase × density: the subject's phase coloured, weighed by its density.
+    if (kindOf(output) !== 'complex') {
+      throw Error('Phase-density bounds require a native amplitude output');
     }
     if (look.shading !== 'heatmap' && look.shading !== 'shadingNone') {
-      throw Error('Amplitude direction/fill requires an explicit scalar projection');
+      throw Error('Phase × density is a heatmap of the phase');
     }
-    if (look.shading !== 'shadingNone') {
+    if (look.shading === 'heatmap') {
       mode = 3;
     }
-  } else if (request.phaseDensityBounds) {
-    throw Error('Phase-density bounds require a native amplitude output');
+  } else if (kindOf(output) === 'complex' && look.shading !== 'shadingNone' && !colorScalar) {
+    throw Error('Native amplitude display requires explicit phase-density bounds');
   }
   if (look.shading === 'direction' && typeOf(output) === 'angle') {
     throw Error('Phase-gradient direction requires wrap-aware differentiation activation');
   }
-  if (kindOf(output) === 'vector' && mode !== 4 && mode !== 0) {
+  if (kindOf(output) === 'vector' && mode !== 4 && mode !== 0 && !colorScalar) {
     throw Error('Native velocity display supports direction; select magnitude for scalar shading');
+  }
+  if (kindOf(output) === 'complex' && (mode === 4 || mode === 5 || mode === 6)) {
+    throw Error('Amplitude direction requires an explicit scalar projection');
   }
   const transform = createViewTransform(request.camera, request.raster),
     packedTransform = packViewTransform(transform);
-  const colorBounds = look.colorRange === 'fixed' ? look.fixedColorBounds! : request.colorBounds;
-  const min = float(colorBounds.min),
-    max = float(colorBounds.max);
-  paletteValidateRange(min, max);
-  const halfSpan = Math.fround(Math.fround(max * 0.5) - Math.fround(min * 0.5));
-  if (!Number.isFinite(halfSpan) || halfSpan < 2 ** -126) {
-    throw Error('Color normalization interval must retain a normal finite Float32 denominator');
-  }
-  // Existing helper owns palette kind/boost policy and validates every selected LUT.
-  const palette = fieldPalette(look.palette);
-  paletteIndexer(min, max, look.palette, look.colorBoost);
+  // Each scale's range, boost and mapping, as `v_scale_position` reads them (field-webgpu-view.wgsl).
+  const scaleWords = (scale: PassScale, bounds: Readonly<{ min: number; max: number }>) => {
+    const range = scale.colorRange === 'fixed' ? scale.fixedBounds! : bounds;
+    const min = float(range.min),
+      max = float(range.max);
+    paletteValidateRange(min, max);
+    const halfSpan = Math.fround(Math.fround(max * 0.5) - Math.fround(min * 0.5));
+    if (!Number.isFinite(halfSpan) || halfSpan < 2 ** -126) {
+      throw Error('Color normalization interval must retain a normal finite Float32 denominator');
+    }
+    // Existing helper owns palette kind/boost policy and validates every selected LUT.
+    const palette = fieldPalette(scale.palette);
+    paletteIndexer(min, max, scale.palette, scale.boost);
+    const k = 10 ** (2 * scale.boost) - 1;
+    return {
+      palette,
+      colors: [min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))],
+      map: [
+        scaleMappings.findIndex((mapping) => mapping.id === scale.mapping),
+        float(scale.gamma),
+        (palette.kind === 'diverging' ? 1 : 0) | (scale.reversed ? 2 : 0),
+      ],
+    };
+  };
+  const lineScale = scaleWords(look.lineScale, request.colorBounds),
+    fieldScale = scaleWords(look.fieldScale, field?.colorBounds ?? request.colorBounds);
   const phaseBounds = request.phaseDensityBounds ?? [0, 1];
   const densityMin = float(phaseBounds[0]),
     densityMax = float(phaseBounds[1]);
@@ -313,7 +348,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   if (request.phaseDensityBounds && densityMin < 0) {
     throw Error('Phase-density bounds must be nonnegative');
   }
-  const parameters = new ArrayBuffer(176),
+  const parameters = new ArrayBuffer(224),
     u = new Uint32Array(parameters),
     f = new Float32Array(parameters);
   f.set(packedTransform);
@@ -329,7 +364,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.overlays.grid ? 1 : 0) |
     (look.overlays.points ? 2 : 0) |
     (fieldLine ? 4 : 0) |
-    (look.coloredLevels && coloredLevelsApply(look.shading) ? 8 : 0) |
+    (look.coloredLevels ? 8 : 0) |
     (look.relief === true ? 16 : 0) |
     ((look.levelSpacing ?? levelDefaults.spacing) === 'log' ? 32 : 0) |
     (levelStyles.findIndex((style) => style.id === (look.levelStyle ?? levelDefaults.style)) << 6) |
@@ -340,9 +375,11 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.overlays.criticalPoints === true ? 32768 : 0) |
     (look.overlays.phaseSingularities === true ? 65536 : 0) |
     (look.gridUpscale === 'catmull-rom' ? 131072 : 0);
-  u.set([mode, look.levels ? look.levelCount : 0, bits, palette.kind === 'diverging' ? 1 : 0], 12);
-  const k = 10 ** (2 * look.colorBoost) - 1;
-  f.set([min, max, float(k), k === 0 ? 1 : float(Math.asinh(k))], 16);
+  u.set([mode, look.levels ? look.levelCount : 0, bits, 0], 12);
+  f.set(lineScale.colors, 16);
+  f.set(fieldScale.colors, 44);
+  f.set([float(field?.threshold ?? policy?.threshold ?? 0), ...fieldScale.map], 48);
+  f.set([0, ...lineScale.map], 52);
   f.set(
     [
       float(policy?.threshold ?? 0),
@@ -367,15 +404,17 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   // Node index to world.
   const { i0, j0, h } = root.lattice;
   f.set([h, 0, i0 * h, 0, 0, h, j0 * h, 0].map(float), 36);
-  // Encoded cyclic palette, then the palette in linear for art to interpolate.
-  const lut = new Float32Array(512 * 4),
+  // Encoded cyclic palette, then the Field's and the lines' palettes in linear for art to interpolate.
+  const lut = new Float32Array(768 * 4),
     cyclic = fieldPalette('twilight').rgba;
   for (let i = 0; i < cyclic.length; i++) {
     lut[i] = cyclic[i] / 255;
   }
-  for (let i = 0; i < palette.rgba.length; i++) {
-    lut[1024 + i] = i % 4 === 3 ? palette.rgba[i] / 255 : sourceSrgbToLinear(palette.rgba[i]);
-  }
+  [fieldScale.palette, lineScale.palette].forEach((palette, slot) => {
+    for (let i = 0; i < palette.rgba.length; i++) {
+      lut[1024 * (slot + 1) + i] = i % 4 === 3 ? palette.rgba[i] / 255 : sourceSrgbToLinear(palette.rgba[i]);
+    }
+  });
   const phaseRef: FieldRef = {
     object: output.object,
     output: 'amplitude',
@@ -409,21 +448,33 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       throw Error('Scalar frame loan does not match the prepared field selection');
     }
   }
+  const numericRoot = request.lines?.root ?? root;
+  if (field?.scalarFrame) {
+    const shape = toSelectionShape(field.ref);
+    if (
+      JSON.stringify(field.scalarFrame.input.selection) !== JSON.stringify(shape.shape) ||
+      field.scalarFrame.input.referencePhase !== shape.referencePhase ||
+      field.scalarFrame.identity.output.object !== field.ref.object
+    ) {
+      throw Error('Scalar frame loan does not match the Field colour quantity');
+    }
+  }
   const geometryKey = JSON.stringify([
-    root.sampleOffset,
-    root.lattice,
-    root.kind,
-    Array.from(f.subarray(36)),
+    numericRoot.sampleOffset,
+    numericRoot.lattice,
+    numericRoot.kind,
+    // The lattice transform (words 36-43); the scale words after it are colours, not geometry.
+    Array.from(f.subarray(36, 44)),
     numericRef.object,
     toSelectionShape(numericRef),
     f[20],
     f[26],
     request.scalarFrame?.revision ?? 0,
   ]);
-  const sampleConfig = (ref: FieldRef) => {
+  const sampleConfig = (ref: FieldRef, at: FieldViewRoot) => {
     const { shape, referencePhase } = toSelectionShape(ref);
     return prepareFieldGpuSampling({
-      root,
+      root: at,
       selection: shape,
       ...(referencePhase === undefined ? {} : { referencePhase }),
     });
@@ -436,8 +487,9 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     transform,
     output,
     numericOutput,
-    sampling: sampleConfig(displayRef),
-    numericSampling: sampleConfig(numericRef),
+    sampling: sampleConfig(displayRef, root),
+    numericSampling: sampleConfig(numericRef, numericRoot),
+    fieldSampling: field ? sampleConfig(field.ref, field.root) : sampleConfig(numericRef, numericRoot),
     // Field contours are drawn by art itself, across the whole window.
     contour: (look.overlays.contour && marchingSquares) || (request.xray === true && policy !== undefined),
     // Rings measure from the contour pass's segments in either contour mode, so they need its threshold.
@@ -448,61 +500,124 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     gradient,
     analytic,
     fieldBytesRequired:
-      (root.sampleOffset + root.lattice.nx * root.lattice.ny) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+      Math.max(
+        ...[root, numericRoot, field?.root ?? root].map(
+          (span) => span.sampleOffset + span.lattice.nx * span.lattice.ny,
+        ),
+      ) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
   };
 }
 
 const fieldViewPassesWgsl = `
 const VIEW_NATIVE_VALID = ${FIELD_GPU_SAMPLE_ABI.nativeValid}u;
 const VIEW_VECTOR_KIND = ${FIELD_GPU_SAMPLE_ABI.vectorKind}u;
+const V_LOG_DECADES = ${paletteLogDecades.toFixed(1)};
 ${marchingSquaresWgsl}\n${viewWgsl}\n${flowWgsl}`;
 export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWgsl}`;
 
-// Source colors and Wave phase read the leaves anyway, so the center value comes from the same evaluation.
-const artValueWgsl = /* wgsl */ `
-fn art_value(pixel:vec2<f32>)->ArtValue {
- let v=fp_art(v_world(pixel)); return ArtValue(v.components,v.valid!=0u,v.margin);
-}`;
-const artScalarWgsl = /* wgsl */ `
-${artValueWgsl}
-fn art_center(pixel:vec2<f32>)->ArtCenter {
- let v=art_value(pixel); var mean=v.components.x;
- if(fp_artFilters && art_filters()) { mean=fp_art_filtered(v_world(pixel)).components.x; }
- return ArtCenter(v,view.background,mean);
-}`;
-// Vector and complex roots: lines and values read the numeric projection, and color comes from the components.
-const artProjectedWgsl = /* wgsl */ `
-fn art_sample(v:FpValue)->FieldProgramSample {
- return FieldProgramSample(v.components,select(0u,VIEW_NATIVE_VALID,v.valid!=0u),viewSampling.nativeKind);
-}
-fn art_value(pixel:vec2<f32>)->ArtValue {
- let v=fp_art(v_world(pixel)); let p=fg_project(art_sample(v),viewNumeric); return ArtValue(p.components,v_valid(p),v.margin);
-}
-fn art_center(pixel:vec2<f32>)->ArtCenter {
- let v=fp_art(v_world(pixel));
- let raw=art_sample(v); let value=fg_project(raw,viewSampling); let numeric=fg_project(raw,viewNumeric);
+/**
+ * The quantities art reads besides the subject's own evaluation (docs/layered-view.md, Renderer): the lines', absent
+ * where it is the subject's root, and the Field's colour, absent where it is the lines' quantity. `kind` is the root's
+ * native kind; a Field on the lines' root under another projection reuses that evaluation.
+ */
+export type ArtSlots = Readonly<{
+  lines?: Readonly<{ display: FieldDisplayWgslPreparation; kind: number }>;
+  field?: Readonly<{ display: FieldDisplayWgslPreparation; kind: number }>;
+}>;
+/**
+ * `art_value` (the lines' quantity) and `art_center` (that value, the subject's colour and the Field's value) for a
+ * subject drawn by `center`: its scalar value, its projected samples (a Flow's direction, a complex phase × density)
+ * or its display result (source colors, wave phase). Slots on the subject's root alias its one evaluation, so a
+ * one-quantity Look compiles to what it did before the slots.
+ */
+function artSlotsWgsl(
+  subject: FieldDisplayWgslPreparation,
+  center: 'scalar' | 'projected' | 'display',
+  slots: ArtSlots,
+): string {
+  const scalarKind = FIELD_GPU_SAMPLE_ABI.scalarKind;
+  const lines = slots.lines && slots.lines.display.rootIndex !== subject.rootIndex ? slots.lines : undefined;
+  const linesRoot = lines?.display.rootIndex ?? subject.rootIndex,
+    linesScalar = lines ? lines.kind === scalarKind : center !== 'projected';
+  const field = slots.field;
+  const fieldRoot = field?.display.rootIndex ?? linesRoot;
+  const fieldOwn = field && fieldRoot !== linesRoot && fieldRoot !== subject.rootIndex ? field : undefined;
+  const fn = (root: number) => (root === subject.rootIndex ? 'fp_art' : `fp_art_r${root}`);
+  const own = [lines, fieldOwn].flatMap((slot) => (slot ? [slot.display.ownArt] : []));
+  const value = (name: string, scalar: boolean, config: string, at = 'world') =>
+    scalar
+      ? `{ let v=${name}(${at}); return ArtValue(v.components,v.valid!=0u,v.margin); }`
+      : `{ let v=${name}(${at}); let p=fg_project(art_slot_sample(v,${config}),${config}); return ArtValue(p.components,v_valid(p),v.margin); }`;
+  // The lines' value at the centre, reusing the subject's evaluation where they read its root.
+  const linesAt =
+    lines === undefined
+      ? center === 'projected'
+        ? 'let numeric=fg_project(raw,viewNumeric); let lineValue=ArtValue(numeric.components,v_valid(numeric),v.margin);'
+        : center === 'display'
+          ? 'let lineValue=ArtValue(v.components,v.valid!=0u,v.margin);'
+          : 'let lineValue=art_value_at(world);'
+      : 'let lineValue=art_value_at(world);';
+  // The Field's value: the lines' where it is their quantity, a projection of an evaluation it shares, or its own.
+  const fieldScalar = field ? field.kind === scalarKind : linesScalar;
+  const fieldName = fn(fieldRoot);
+  const fieldAt = !field
+    ? 'var mean=lineValue.components.x; let fill=mean;'
+    : fieldRoot === linesRoot && lines
+      ? `let fv=fg_project(art_slot_sample(lv,viewNumeric),viewField); var mean=fv.components.x; let fill=mean;`
+      : fieldRoot === subject.rootIndex && center === 'projected'
+        ? 'let fv=fg_project(raw,viewField); var mean=fv.components.x; let fill=mean;'
+        : fieldRoot === subject.rootIndex && center === 'display'
+          ? 'var mean=v.components.x; let fill=mean;'
+          : fieldScalar
+            ? `let fv=${fieldName}(world); var mean=fv.components.x; let fill=mean;`
+            : `let fv=fg_project(art_slot_sample(${fieldName}(world),viewField),viewField); var mean=fv.components.x; let fill=mean;`;
+  // Fade unresolved filters a scalar root's mean, as before slots; a projected one keeps its value.
+  const filters = fieldScalar
+    ? fieldName === 'fp_art'
+      ? 'if(fp_artFilters && art_filters()) { mean=fp_art_filtered(world).components.x; }'
+      : `if(${fieldName}_filters && art_filters()) { mean=${fieldName}_filtered(world).components.x; }`
+    : '';
+  const subjectAt =
+    center === 'display'
+      ? 'let evaluated=fp_display(world); let v=evaluated.value; let color=v_source_colors_of(evaluated,world);'
+      : center === 'projected'
+        ? `let v=fp_art(world); let raw=art_slot_sample(v,viewSampling); let value=fg_project(raw,viewSampling);
  var color=view.background;
  if(v_valid(raw)) {
-  if(view.controls.x==3u && any(raw.components!=vec2<f32>(0.0)) && v_valid(value) && v_valid(numeric)) {
-   let strength=clamp((numeric.components.x-view.density.x)/(view.density.y-view.density.x),0.0,1.0);
-   color=mix(color,v_cyclic(value.components.x),strength);
+  if(view.controls.x==3u && any(raw.components!=vec2<f32>(0.0)) && v_valid(value)) {
+   let weight=fg_project(raw,viewNumeric);
+   if(v_valid(weight)) {
+    let strength=clamp((weight.components.x-view.density.x)/(view.density.y-view.density.x),0.0,1.0);
+    color=mix(color,v_cyclic(value.components.x),strength);
+   }
   }
   if(view.controls.x==4u && viewSampling.projection==0u) { color=art_direction(color,raw.components); }
- }
- return ArtCenter(ArtValue(numeric.components,v_valid(numeric),v.margin),color,numeric.components.x);
-}`;
-const artCenterFromDisplay = /* wgsl */ `
-${artValueWgsl}
+ }`
+        : 'let color=view.background;';
+  const linesFn = lines ? fn(linesRoot) : 'fp_art';
+  return `${own.join('\n')}
+const ART_SHARED=${!field};
+fn art_slot_sample(v:FpValue,config:FieldGpuSamplingConfig)->FieldProgramSample {
+ return FieldProgramSample(v.components,select(0u,VIEW_NATIVE_VALID,v.valid!=0u),config.nativeKind);
+}
+fn art_value_at(world:vec2<f32>)->ArtValue ${value(linesFn, linesScalar, 'viewNumeric')}
+fn art_value(pixel:vec2<f32>)->ArtValue { return art_value_at(v_world(pixel)); }
 fn art_center(pixel:vec2<f32>)->ArtCenter {
- let world=v_world(pixel); let evaluated=fp_display(world); let v=evaluated.value; var mean=v.components.x;
- if(fp_artFilters && art_filters()) { mean=fp_art_filtered(world).components.x; }
- return ArtCenter(ArtValue(v.components,v.valid!=0u,v.margin),v_source_colors_of(evaluated,world),mean);
+ let world=v_world(pixel);
+ ${subjectAt}
+ ${field && fieldRoot === linesRoot && lines ? `let lv=${linesFn}(world);` : ''}
+ ${linesAt}
+ ${fieldAt}
+ ${filters}
+ return ArtCenter(lineValue,color,mean,fill);
 }`;
+}
 // The display library's buffers, at the bindings every art pipeline's layout declares.
 const displayBindingsWgsl = /* wgsl */ `
 @group(0) @binding(5) var<storage,read> fieldParams:FpWords;
 @group(0) @binding(6) var<storage,read> fieldInputs:FpWords;
-@group(0) @binding(8) var<storage,read> gridOutputs:FpWords;`;
+@group(0) @binding(8) var<storage,read> gridOutputs:FpWords;
+@group(0) @binding(9) var<uniform> viewField:FieldGpuSamplingConfig;`;
 const borrowed = (payload: FieldAnalyticDisplay) => ({
   parameters: payload.parameters,
   inputs: payload.inputs,
@@ -522,16 +637,29 @@ function directArtCode(
   display: FieldDisplayWgslPreparation,
   rootKind: number,
   marchingSquares: boolean,
+  slots: ArtSlots,
 ): string {
   return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
-${rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? artScalarWgsl : artProjectedWgsl}`;
+${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots)}`;
+}
+/** The slots a request's lines and Field read (`ArtSlots`). */
+function requestSlots(request: FieldViewRequest): ArtSlots {
+  return {
+    ...(request.lines ? { lines: { display: request.lines.display, kind: request.lines.root.kind } } : {}),
+    ...(request.field ? { field: { display: request.field.display, kind: request.field.root.kind } } : {}),
+  };
 }
 function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {
   assertBorrowedDisplay(root, request, payload, 'Direct art');
   return {
-    code: directArtCode(payload.preparation, root.kind, request.contourMode === 'marching-squares'),
+    code: directArtCode(
+      payload.preparation,
+      root.kind,
+      request.contourMode === 'marching-squares',
+      requestSlots(request),
+    ),
     colors: new Float32Array(4),
     ...borrowed(payload),
   };
@@ -546,22 +674,23 @@ export function analyticDisplayCode(
   rootKind: number,
   display: FieldDisplayWgslPreparation,
   marchingSquares: boolean,
+  slots: ArtSlots = {},
 ): string {
   if (shading === 'mix') {
     const diagnostic = display.scalarDiagnostics;
     if (!diagnostic?.eligible) {
       throw Error('Source colors require an eligible native scalar influence root');
     }
-    return sourceColorsCode(display, diagnostic.members, marchingSquares);
+    return sourceColorsCode(display, diagnostic.members, marchingSquares, slots);
   }
   if (shading === 'phase') {
     const diagnostics = display.wavePhaseDiagnostics;
     if (!diagnostics?.eligible || diagnostics.members.length === 0) {
       throw Error('Wave phase shading needs an enabled wave source in this scalar field');
     }
-    return wavePhaseCode(display, diagnostics, marchingSquares);
+    return wavePhaseCode(display, diagnostics, marchingSquares, slots);
   }
-  return directArtCode(display, rootKind, marchingSquares);
+  return directArtCode(display, rootKind, marchingSquares, slots);
 }
 
 function assertBorrowedDisplay(
@@ -602,6 +731,7 @@ function sourceColorsCode(
   display: FieldDisplayWgslPreparation,
   members: SourceColorMembers,
   marchingSquares: boolean,
+  slots: ArtSlots,
 ): string {
   const lines = members.flatMap((member, index) => {
     const leaf = display.leaves[member.leafIndex],
@@ -641,7 +771,7 @@ function sourceColorsCode(
   const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
 ${displayBindingsWgsl}
 @group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
-${artCenterFromDisplay}
+${artSlotsWgsl(display, 'display', slots)}
 fn v_source_colors_of(evaluated:FpDisplayResult,world:vec2<f32>)->vec4<f32> {
  if(evaluated.value.valid==0u) { return view.background; }
  let mode=(view.controls.z>>8u)&7u;
@@ -681,7 +811,12 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
       i * 4,
     );
   });
-  const code = sourceColorsCode(display, diagnostic.members, request.contourMode === 'marching-squares');
+  const code = sourceColorsCode(
+    display,
+    diagnostic.members,
+    request.contourMode === 'marching-squares',
+    requestSlots(request),
+  );
   return { code, colors, ...borrowed(payload) };
 }
 
@@ -689,6 +824,7 @@ function wavePhaseCode(
   display: FieldDisplayWgslPreparation,
   diagnostics: FieldDisplayWavePhaseDiagnostics,
   marchingSquares: boolean,
+  slots: ArtSlots,
 ): string {
   const seen = new Set<number>(),
     terms = diagnostics.members.map((member, index) => {
@@ -740,7 +876,7 @@ function wavePhaseCode(
     });
   const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}\n${display.artCode}
 ${displayBindingsWgsl}
-${artCenterFromDisplay}
+${artSlotsWgsl(display, 'display', slots)}
 fn v_source_colors_of(evaluated:FpDisplayResult,world:vec2<f32>)->vec4<f32> {
  var phaseScale=-0x1.fffffep+127; var phaseReal=0.0; var phaseImaginary=0.0; var phaseTotal=0.0; var phaseResolved=0.0;
  ${terms.flat().join('\n')}
@@ -763,7 +899,12 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
     throw Error('Wave phase shading needs an enabled wave source in this scalar field');
   }
   assertBorrowedDisplay(root, request, payload, 'Wave phase display');
-  const code = wavePhaseCode(display, diagnostics, request.contourMode === 'marching-squares');
+  const code = wavePhaseCode(
+    display,
+    diagnostics,
+    request.contourMode === 'marching-squares',
+    requestSlots(request),
+  );
   return { code, colors: new Float32Array(4), ...borrowed(payload) };
 }
 
@@ -782,7 +923,9 @@ export type FieldViewStats = Readonly<{
 
 const scalarFramePatchWgsl = /* wgsl */ `
 ${fieldScalarFrameWgsl}
-struct PatchConfig { colorSource: u32, densityFit: u32, _padding1: u32, _padding2: u32, }
+// A source is where a scale's range comes from: 0 the fitted range, 1 the effective (threshold) bounds, 2 its fixed
+// bounds (left as packed), 3 another quantity's frame (this one leaves that scale alone).
+struct PatchConfig { lineSource: u32, densityFit: u32, fieldSource: u32, _padding: u32, }
 @group(0) @binding(0) var<storage, read> effective: FieldScalarEffective;
 @group(0) @binding(1) var<storage, read> statistics: FieldScalarStatistics;
 @group(0) @binding(2) var<storage, read_write> view: array<u32>;
@@ -797,22 +940,28 @@ fn fitted_range() -> vec2<f32> {
   }
   return vec2<f32>(effective.minimum, effective.maximum);
 }
+fn patch_range(word: u32, source: u32, fitted: vec2<f32>) {
+  if (source == 1u) {
+    view[word] = bitcast<u32>(effective.minimum);
+    view[word + 1u] = bitcast<u32>(effective.maximum);
+  } else if (source == 0u) {
+    view[word] = bitcast<u32>(fitted.x);
+    view[word + 1u] = bitcast<u32>(fitted.y);
+  }
+}
 @compute @workgroup_size(1)
 fn field_scalar_frame_patch() {
   let fitted = fitted_range();
-  if (config.colorSource == 1u) {
-    view[16] = bitcast<u32>(effective.minimum);
-    view[17] = bitcast<u32>(effective.maximum);
-  } else if (config.colorSource == 0u) {
-    view[16] = bitcast<u32>(fitted.x);
-    view[17] = bitcast<u32>(fitted.y);
-  }
+  // The lines' range and threshold (colors, threshold.x), then the Field's (fieldColors, fieldScale.x).
+  patch_range(16u, config.lineSource, fitted);
+  patch_range(44u, config.fieldSource, fitted);
   // Phase x density brightness; the typed bounds stay only when the fitted range has no width or goes below 0.
   if (config.densityFit == 1u && fitted.y > fitted.x && fitted.x >= 0.0) {
     view[24] = bitcast<u32>(fitted.x);
     view[25] = bitcast<u32>(fitted.y);
   }
-  view[20] = bitcast<u32>(effective.level);
+  if (config.lineSource != 3u) { view[20] = bitcast<u32>(effective.level); }
+  if (config.fieldSource != 3u) { view[48] = bitcast<u32>(effective.level); }
 }
 `;
 
@@ -924,7 +1073,11 @@ export async function createFieldWebGpuView(
     buffers.set(result.gpu, result);
     return result.gpu;
   }
-  let viewUniform: GPUBuffer, palette: GPUBuffer, sampling: GPUBuffer, numeric: GPUBuffer;
+  let viewUniform: GPUBuffer,
+    palette: GPUBuffer,
+    sampling: GPUBuffer,
+    numeric: GPUBuffer,
+    fieldSampling: GPUBuffer;
   let scalarPatchUniform: GPUBuffer;
   let flowUniform: GPUBuffer, emptyStorage: GPUBuffer;
   let analyticColors: GPUBuffer | undefined;
@@ -935,14 +1088,15 @@ export async function createFieldWebGpuView(
     (analyticLayout ??= createBindGroupLayout(shared.device, {
       entries: [
         bind.readonlyStorage(0, 'vertex|fragment|compute', { minBindingSize: 16 }),
-        bind.uniform(1, 'vertex|fragment|compute', { minBindingSize: 176 }),
-        bind.readonlyStorage(2, 'fragment', { minBindingSize: 8192 }),
+        bind.uniform(1, 'vertex|fragment|compute', { minBindingSize: 224 }),
+        bind.readonlyStorage(2, 'fragment', { minBindingSize: 12288 }),
         bind.uniform(3, 'vertex|fragment|compute', { minBindingSize: 64 }),
         bind.uniform(4, 'vertex|fragment|compute', { minBindingSize: 64 }),
         bind.readonlyStorage(5, 'vertex|fragment|compute', { minBindingSize: 4 }),
         bind.readonlyStorage(6, 'vertex|fragment|compute', { minBindingSize: 4 }),
         bind.readonlyStorage(7, 'fragment', { minBindingSize: 16 }),
         bind.readonlyStorage(8, 'vertex|fragment|compute', { minBindingSize: 4 }),
+        bind.uniform(9, 'vertex|fragment|compute', { minBindingSize: 64 }),
       ],
     }));
   const analyticVariants = createPipelineCache(async (code) => {
@@ -988,8 +1142,8 @@ export async function createFieldWebGpuView(
       commonLayout = createBindGroupLayout(shared.device, {
         entries: [
           bind.readonlyStorage(0, all, { minBindingSize: 16 }),
-          bind.uniform(1, all, { minBindingSize: 176 }),
-          bind.readonlyStorage(2, 'fragment', { minBindingSize: 8192 }),
+          bind.uniform(1, all, { minBindingSize: 224 }),
+          bind.readonlyStorage(2, 'fragment', { minBindingSize: 12288 }),
           bind.uniform(3, all, { minBindingSize: 64 }),
           bind.uniform(4, all, { minBindingSize: 64 }),
         ],
@@ -1006,7 +1160,7 @@ export async function createFieldWebGpuView(
           bind.readonlyStorage(1, 'compute', {
             minBindingSize: FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes,
           }),
-          bind.storage(2, 'compute', { minBindingSize: 176 }),
+          bind.storage(2, 'compute', { minBindingSize: 224 }),
           bind.uniform(3, 'compute', { minBindingSize: 16 }),
         ],
       });
@@ -1090,11 +1244,12 @@ export async function createFieldWebGpuView(
         compute: { module: shader, entryPoint: 'field_view_contours' },
       });
       counters.compileCount = 3;
-      viewUniform = buffer(176, ['uniform', 'copy_dst', 'storage']);
-      scalarPatchUniform = buffer(16, ['uniform', 'copy_dst']);
+      viewUniform = buffer(224, ['uniform', 'copy_dst', 'storage']);
+      scalarPatchUniform = buffer(256 + 16, ['uniform', 'copy_dst']);
       sampling = buffer(64, ['uniform', 'copy_dst']);
       numeric = buffer(64, ['uniform', 'copy_dst']);
-      palette = buffer(8192, ['storage', 'copy_dst']);
+      fieldSampling = buffer(64, ['uniform', 'copy_dst']);
+      palette = buffer(12288, ['storage', 'copy_dst']);
       flowUniform = buffer(64, ['uniform', 'copy_dst']);
       emptyStorage = buffer(16, ['storage', 'copy_dst']);
       flowGroup = gpu.createBindGroup({
@@ -1154,7 +1309,7 @@ export async function createFieldWebGpuView(
       };
       await shared.run(async () => {
         alive();
-        if (request.scalarFrame && !scalarPatch) {
+        if ((request.scalarFrame || request.field?.scalarFrame) && !scalarPatch) {
           const patchModule = shared.device.createShader(scalarFramePatchWgsl).gpu;
           const patchMessages = (await patchModule.getCompilationInfo()).messages.filter(
             (message) => message.type === 'error',
@@ -1207,6 +1362,7 @@ export async function createFieldWebGpuView(
         gpu.queue.writeBuffer(palette, 0, prepared.lut);
         gpu.queue.writeBuffer(sampling, 0, prepared.sampling.uniformWords);
         gpu.queue.writeBuffer(numeric, 0, prepared.numericSampling.uniformWords);
+        gpu.queue.writeBuffer(fieldSampling, 0, prepared.fieldSampling.uniformWords);
         const flow = prepared.flow;
         const flowUniformWords = new ArrayBuffer(64),
           flowU = new Uint32Array(flowUniformWords),
@@ -1246,25 +1402,45 @@ export async function createFieldWebGpuView(
             { binding: 6, resource: { buffer: analytic.inputs ?? emptyStorage } },
             { binding: 7, resource: { buffer: analyticColors! } },
             { binding: 8, resource: { buffer: analytic.gridOutputs ?? emptyStorage } },
+            { binding: 9, resource: { buffer: fieldSampling } },
           ],
         });
-        const patchGroup = request.scalarFrame
-          ? (() => {
-              const colorSource =
-                prepared.look.colorRange === 'fixed' ? 2 : prepared.look.colorRange === 'threshold' ? 1 : 0;
-              const densityFit = prepared.mode === 3 && request.phaseDensityFit === true ? 1 : 0;
-              gpu.queue.writeBuffer(scalarPatchUniform, 0, new Uint32Array([colorSource, densityFit, 0, 0]));
-              return gpu.createBindGroup({
-                layout: scalarPatchLayout,
-                entries: [
-                  { binding: 0, resource: { buffer: request.scalarFrame!.effective } },
-                  { binding: 1, resource: { buffer: request.scalarFrame!.statistics } },
-                  { binding: 2, resource: { buffer: viewUniform } },
-                  { binding: 3, resource: { buffer: scalarPatchUniform } },
-                ],
-              });
-            })()
-          : undefined;
+        // One patch per scalar frame: the lines' (with the Field's where it reads that quantity), then the Field's own.
+        const source = (scale: PassScale) =>
+          scale.colorRange === 'fixed' ? 2 : scale.colorRange === 'threshold' ? 1 : 0;
+        const patches = (
+          [
+            request.scalarFrame && {
+              frame: request.scalarFrame,
+              words: [
+                source(prepared.look.lineScale),
+                prepared.mode === 3 && request.phaseDensityFit === true ? 1 : 0,
+                request.field ? 3 : source(prepared.look.fieldScale),
+                0,
+              ],
+            },
+            request.field?.scalarFrame && {
+              frame: request.field.scalarFrame,
+              words: [3, 0, source(prepared.look.fieldScale), 0],
+            },
+          ] as const
+        ).flatMap((patch, slot) => {
+          if (!patch) {
+            return [];
+          }
+          gpu.queue.writeBuffer(scalarPatchUniform, slot * 256, new Uint32Array(patch.words));
+          return [
+            gpu.createBindGroup({
+              layout: scalarPatchLayout,
+              entries: [
+                { binding: 0, resource: { buffer: patch.frame.effective } },
+                { binding: 1, resource: { buffer: patch.frame.statistics } },
+                { binding: 2, resource: { buffer: viewUniform } },
+                { binding: 3, resource: { buffer: scalarPatchUniform, offset: slot * 256, size: 16 } },
+              ],
+            }),
+          ];
+        });
         const segmentsNeeded = prepared.contour || prepared.rings !== undefined;
         const computeContour =
           segmentsNeeded && (!geometry || geometry.root !== root || geometry.key !== prepared.geometryKey);
@@ -1342,7 +1518,7 @@ export async function createFieldWebGpuView(
           throw Error('Render target must match raster/format and permit render attachment usage');
         }
         const encoder = gpu.createCommandEncoder();
-        if (request.scalarFrame) {
+        if (patches.length) {
           const patchPass = encoder.beginComputePass({
             timestampWrites: shared.profiling.timestampWrites(
               encoder,
@@ -1350,8 +1526,10 @@ export async function createFieldWebGpuView(
             ),
           });
           patchPass.setPipeline(scalarPatch!);
-          patchPass.setBindGroup(0, patchGroup!);
-          patchPass.dispatchWorkgroups(1);
+          for (const group of patches) {
+            patchPass.setBindGroup(0, group);
+            patchPass.dispatchWorkgroups(1);
+          }
           patchPass.end();
         }
         if (computeContour) {

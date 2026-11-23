@@ -264,13 +264,14 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   split between the sides of zero present. No level lies within half its gap of the threshold, which its line
   owns. Look settings `levelSpacing` and `levelStyle` (absent means the default) pick the rule and the look:
   Even contrast (white, opacity from the field colour's luminance), Strength by size or Thicker toward the
-  centre (opacity and width by the level against its side's extreme). On Color heatmap the lines stay white
-  (`coloredLevelsApply`), since a palette colour would match the field beneath (fx-o5ye). Lines fade where
-  level spacing nears line width. Glow for both contour modes comes from bloom of line emission (fx-re4.14):
-  per-line glow brightens with grid density, bloom's does not. Lines also fade as the slope nears the Float32
-  floor, so a field that runs out of range far from its sources ends a line softly. Marching squares ends
-  alike: `ms_cell` emits nothing where every corner is within 1e-30 of the level, so underflowed zeros beside
-  tiny values draw no ring, while a real crossing still does.
+  centre (opacity and width by the level against its side's extreme). Where the heatmap paints the levels' own
+  quantity the lines stay white (`coloredLevelsApply`), since a palette colour would match the field beneath
+  (fx-o5ye); levels on another quantity take their own scale (fx-zmegu). Lines fade where level spacing nears
+  line width. Glow for both contour modes comes from bloom of line emission (fx-re4.14): per-line glow
+  brightens with grid density, bloom's does not. Lines also fade as the slope nears the Float32 floor, so a
+  field that runs out of range far from its sources ends a line softly. Marching squares ends alike: `ms_cell`
+  emits nothing where every corner is within 1e-30 of the level, so underflowed zeros beside tiny values draw
+  no ring, while a real crossing still does.
 - <a id="render-stage-owners"></a>**Render stage owners** (pending: fx-re4.33; the grid fade, fx-re4.34).
   X-ray grid lines and sample points are a separate overlay pipeline; `field_view_overlay_fragment` fades
   lines out between 12 and 4 px per cell; points are 0.12 of the cell (1.2 to 6 CSS px) and fade over the same
@@ -451,11 +452,11 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   <a id="view-shape"></a>Shape (fx-dom.2, accepted fx-5ahfn):
   - _What a view is._ Each mode has `views` an ordered list of at least one view:
     `{ id, subject, policies, contourMode?, look, lookId, samples, fixedGrid?, xray? }` (fx-vtseo;
-    [layered-view.md](layered-view.md#model)). `subject` is the output shown; `policies` holds at most the
-    scalar subject's threshold policy (`subjectPolicy`), so a threshold can only belong to the output it was
-    set on and Flow or complex views have none; `contourMode` applies only to a scalar subject. Flow arrows
-    and the phase-density bounds are in the Look (Arrows layer, phase scale). One policy per view: a newly
-    picked output starts at Auto with fresh Auto memory, and switching back does not restore a typed threshold
+    [layered-view.md](layered-view.md#model)). `subject` is the output shown; `policies` holds one threshold
+    policy per scalar quantity the view draws (`viewScalars`, `policyOf`; fx-zmegu), so a threshold belongs to
+    the output it was set on; `contourMode` applies only to a scalar subject. Flow arrows and the
+    phase-density bounds are in the Look (Arrows layer, phase scale). One policy per view: a newly picked
+    output starts at Auto with fresh Auto memory, and switching back does not restore a typed threshold
     (fx-fztbj). There is no `shadingOverride`: B's shading is B's Look. Art presets, contour colour and every
     later Look key follow the Look into the view. Letters come from position; `id` is a small whole number,
     unique in its mode, saved, and a new view takes the largest plus one, so runtime state (canvas, renderer,

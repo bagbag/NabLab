@@ -1,6 +1,6 @@
 import { defaultMotionSettings, gravityConstant, orbitalPosition, type OrbitPath } from '../field';
 import type { Blend } from '../fields/shape-field';
-import { patchLook, type Look, type LookPatch, type LookReference } from '../looks';
+import { patchLook, type Look, type LookPatch, type LookReference, type ViewQuantity } from '../looks';
 import { createScene } from '../scenes';
 import { identityOrbitalOrientation, xyOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
@@ -508,6 +508,24 @@ function flowLook(arrows: boolean): Look {
       { kind: 'ribbons' },
     ],
     frame: { readout: true },
+  };
+}
+/**
+ * The wind Look on a Flow: its speed in colour, the pressure as palette-coloured level lines on their own scale, and
+ * ribbons riding the flow, with a legend bar for each scale.
+ */
+function windLook(speed: ViewQuantity, pressure: FieldRef): Look {
+  return {
+    layers: [
+      { kind: 'field', quantity: speed, draw: 'palette' },
+      { kind: 'contours', quantity: pressure, levels: { count: 8, spacing: 'log' } },
+      { kind: 'ribbons', coloring: 'single', color: '#ffffff', opacity: 0.3, count: 500 },
+    ],
+    scales: [
+      { quantity: speed, palette: 'gray' },
+      { quantity: pressure, palette: 'berlin' },
+    ],
+    frame: { readout: true, legend: true },
   };
 }
 /** A complex scene's own Look: phase colours dimmed by density, brightness over `weightBounds` unless it fits them. */
@@ -2668,6 +2686,8 @@ function lbmScene(
   options: Readonly<{
     smoke?: readonly [readonly [number, number], readonly [number, number]];
     pressure?: boolean;
+    /** View A draws the wind Look: speed colours, pressure levels and ribbons (docs/layered-view.md, stage 3). */
+    wind?: boolean;
   }> = {},
 ): FieldScene {
   validateSeed(seed);
@@ -2690,10 +2710,12 @@ function lbmScene(
         inputs: { obstacles: { object: solid.id, mapping: { level: 0 } } },
       },
     };
+  const pressure: FieldRef = { object: object.id, kind: 'scalar', output: 'named', name: 'pressure' },
+    speed = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
   const base = recommendedFieldLook(id),
     // Smoke: ribbons born on a line, each carried at the local speed in one colour.
     look = patchLook(
-      flowLook(false),
+      options.wind ? windLook(speed, pressure) : flowLook(false),
       options.smoke
         ? {
             layers: {
@@ -2730,9 +2752,7 @@ function lbmScene(
     scene,
     [],
     [
-      ...(options.pressure
-        ? [scalar({ object: object.id, kind: 'scalar', output: 'named', name: 'pressure' })]
-        : []),
+      ...(options.pressure ? [scalar(pressure as FieldRef<ScalarSelection>)] : []),
       scalar({ object: object.id, output: 'value' }),
     ],
   );
@@ -2742,7 +2762,7 @@ export function createLbmScene(id: LbmSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'grid-lbm-wind-tunnel': {
       // A cambered wing 0.2 long (77 cells of chord) at Re 1000 on its chord, tilted 10 degrees nose up.
-      return lbmScene(id, seed, 0.625, wingLatticeSpeed, 1000, 0.2, [wing()]);
+      return lbmScene(id, seed, 0.625, wingLatticeSpeed, 1000, 0.2, [wing()], { wind: true });
     }
     case 'grid-lbm-karman':
       // A cylinder 0.07 across (27 cells) at Re 100 and a lattice speed of 0.06, which sheds at a Strouhal number near

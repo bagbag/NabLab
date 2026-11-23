@@ -80,10 +80,11 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
     base = {
       output,
       analyticDisplay: field.analyticDisplay,
-      look: {
-        ...passLook(createLook('color-field', createScene('droplets', 1)), output).look,
-        palette: 'inferno',
-      },
+      look: ((look) => ({
+        ...look,
+        fieldScale: { ...look.fieldScale, palette: 'inferno' },
+        lineScale: { ...look.lineScale, palette: 'inferno' },
+      }))(passLook(createLook('color-field', createScene('droplets', 1)), output).look),
       scalarPolicy: { output, threshold: 0, bounds: { min: -1, max: 1 }, ambiguity: 'high' as const },
       colorBounds: { min: -1, max: 1 },
       camera: { x: 0.5, y: 0.5, zoom: 1 },
@@ -124,7 +125,11 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
     root,
     {
       ...base,
-      look: { ...base.look, colorRange: 'threshold' },
+      look: {
+        ...base.look,
+        fieldScale: { ...base.look.fieldScale, colorRange: 'threshold' },
+        lineScale: { ...base.look.lineScale, colorRange: 'threshold' },
+      },
     },
     () => target.gpu,
   );
@@ -171,12 +176,12 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   );
   expect(await center()).not.toEqual(belowPolicyThreshold);
 
-  const fixedLook = {
-    ...base.look,
-    colorRange: 'fixed' as const,
-    fixedColorBounds: { min: -1, max: 1 },
-    colorBoost: 0.43,
-  };
+  const fixedScale = { colorRange: 'fixed' as const, fixedBounds: { min: -1, max: 1 }, boost: 0.43 },
+    fixedLook = {
+      ...base.look,
+      fieldScale: { ...base.look.fieldScale, ...fixedScale },
+      lineScale: { ...base.look.lineScale, ...fixedScale },
+    };
   await renderer.render(root, { ...base, look: fixedLook }, () => target.gpu);
   const boost = 10 ** (2 * 0.43) - 1;
   expectPaletteBlend(await center(), 'inferno', (Math.asinh(boost * 0.65) / Math.asinh(boost)) * 255);

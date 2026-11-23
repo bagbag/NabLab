@@ -267,7 +267,21 @@ export function paletteValidateRange(min: number, max: number): void {
 // Berlin always pivots at zero. One-sided bounds extend the normalization domain to
 // zero, using only that half of the LUT; the legend still spans the supplied bounds.
 // Create once per raster pass to keep lookup and normalization setup outside the pixel loop.
-export function paletteIndexer(min: number, max: number, id: string, boost = 0): (value: number) => number {
+/** A scale's mapping as the view shader applies it (field-webgpu-view.wgsl, v_scale_position). */
+export type PaletteMapping = Readonly<{
+  mapping: 'linear' | 'log' | 'gamma';
+  gamma: number;
+  reversed: boolean;
+}>;
+/** Decades a log scale spans below its larger end where its range reaches zero (the view shader takes it too). */
+export const paletteLogDecades = 4;
+export function paletteIndexer(
+  min: number,
+  max: number,
+  id: string,
+  boost = 0,
+  map: PaletteMapping = { mapping: 'linear', gamma: 1, reversed: false },
+): (value: number) => number {
   const palette = fieldPalette(id);
   paletteValidateRange(min, max);
   if (!Number.isFinite(boost) || boost < 0 || boost > 1) {
@@ -286,23 +300,36 @@ export function paletteIndexer(min: number, max: number, id: string, boost = 0):
     span = max * scale - lower;
   const negative = min < 0,
     positive = max > 0;
+  const mapped = (fraction: number): number =>
+    map.mapping === 'log'
+      ? Math.min(1, Math.max(0, 1 + Math.log10(Math.max(fraction, 1e-30)) / paletteLogDecades))
+      : map.mapping === 'gamma'
+        ? fraction ** map.gamma
+        : fraction;
   const normalize =
     palette.kind === 'diverging'
       ? (value: number): number =>
           value < 0
             ? negative
-              ? 0.5 * (1 - stretch(Math.min(1, value / min)))
+              ? 0.5 * (1 - stretch(mapped(Math.min(1, value / min))))
               : 0.5
             : positive
-              ? 0.5 + 0.5 * stretch(Math.min(1, value / max))
+              ? 0.5 + 0.5 * stretch(mapped(Math.min(1, value / max)))
               : 0.5
       : (value: number): number =>
-          value <= min ? 0 : value >= max ? 1 : stretch((value * scale - lower) / span);
+          value <= min
+            ? 0
+            : value >= max
+              ? 1
+              : map.mapping === 'log' && min > 0
+                ? stretch(Math.log(value / min) / Math.log(max / min))
+                : stretch(mapped((value * scale - lower) / span));
   return (value: number): number => {
     if (!Number.isFinite(value)) {
       throw new Error('Palette value must be finite');
     }
-    return Math.max(0, Math.min(255, Math.round(normalize(value) * 255)));
+    const position = normalize(value);
+    return Math.max(0, Math.min(255, Math.round((map.reversed ? 1 - position : position) * 255)));
   };
 }
 

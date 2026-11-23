@@ -2,9 +2,10 @@
 // display library that defines art_value and art_center over device pixels, with offset-rings-art.wgsl.
 // margin: how far the pixel lies inside a mask (a grid's walls), FpValue's margin; art covers it by its slope.
 struct ArtValue { components: vec2<f32>, valid: bool, margin: f32, }
-// `mean` is what the colours read (heatmap palette, relief, slope direction): the value, or its local mean where
-// Fade unresolved fades waves (art_filters). Lines and fill read the value itself.
-struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, mean: f32, }
+// `value` is the lines' quantity. `mean` is what the colours read (heatmap palette, relief, slope direction): the
+// Field's value, or its local mean where Fade unresolved fades waves (art_filters). `fill` is the Field's value
+// itself, which threshold fill reads; it is the lines' value where both read one quantity (ART_SHARED).
+struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, mean: f32, fill: f32, }
 
 const ART_GATE_MARGIN_DEVICE_PX = 1.5;
 // Above the smallest slopes real fields reach at low zoom; a larger clamp deletes real lines.
@@ -37,12 +38,16 @@ fn art_filters() -> bool {
 
 // Alpha is line emission, which bloom reads.
 fn art_linear(linear: vec3<f32>) -> vec4<f32> { return vec4<f32>(linear,0.0); }
-fn art_palette(value: f32) -> vec3<f32> {
-  let position=v_palette_position(value)*255.0;
+// The palette (linear) from LUT entry `base` at a position in [0,1].
+fn art_palette_at(base: u32, normalized: f32) -> vec3<f32> {
+  let position=normalized*255.0;
   let low=u32(clamp(floor(position),0.0,255.0));
   let high=min(low+1u,255u);
-  return mix(viewPalette[256u+low].rgb,viewPalette[256u+high].rgb,clamp(position-f32(low),0.0,1.0));
+  return mix(viewPalette[base+low].rgb,viewPalette[base+high].rgb,clamp(position-f32(low),0.0,1.0));
 }
+// The Field's palette, and the level lines' (their own scale where they read another quantity).
+fn art_palette(value: f32) -> vec3<f32> { return art_palette_at(256u,v_scale_position(value,view.fieldColors,view.fieldScale)); }
+fn art_line_palette(value: f32) -> vec3<f32> { return art_palette_at(512u,v_scale_position(value,view.colors,view.lineScale)); }
 fn art_line_coverage(distanceDevice: f32, halfWidthDevice: f32) -> f32 {
   return 1.0-smoothstep(halfWidthDevice-0.5,halfWidthDevice+0.5,distanceDevice);
 }
@@ -188,7 +193,7 @@ fn art_marching_squares(pixel: vec2<f32>, under: vec3<f32>, filled: bool) -> vec
   let fade=smoothstep(2.0*(halfWidth+0.5),4.0*(halfWidth+0.5),nearest.y/slope);
   let coverage=art_line_coverage(distance*devicePerCell,halfWidth)*fade;
   var lineColor=v_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
-  if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); }
+  if((view.controls.z&8u)!=0u) { lineColor=art_line_palette(level); }
   return vec4<f32>(mix(color,lineColor,coverage*style.x),coverage*view.threshold.w);
 }
 
@@ -262,12 +267,12 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
   }
   let threshold=view.threshold.x;
   let filled=mode==1u;
-  var fillCoverage=select(0.0,select(0.0,1.0,value>=threshold),filled);
+  var fillCoverage=select(0.0,select(0.0,1.0,center.fill>=view.fieldScale.x),filled);
   if(mode==2u) { color=art_palette(center.mean); }
   if(slopeKnown && (view.controls.z&16u)!=0u) {
     // Shade by the angle between surface and light. The height is the value against the color range, so neither zoom
     // nor field scale moves it; threshold.z (relief strength) is how steep that makes the surface.
-    let span=view.colors.y-view.colors.x;
+    let span=view.fieldColors.y-view.fieldColors.x;
     // Clamped so that squaring it in normalize stays finite.
     let gradient=clamp(meanSlope*view.transform0.x*view.transform1.y/view.transform1.w/span*view.threshold.z,vec2<f32>(-1e18),vec2<f32>(1e18));
     let normal=normalize(vec3<f32>(-gradient,1.0));
@@ -305,7 +310,8 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     if(thresholdCoverage>0.0) { reachDevice=max(reachDevice,halfWidth+ART_GATE_MARGIN_DEVICE_PX); }
   }
   let softFill=clamp((value-threshold)/perDevicePixel+0.5,0.0,1.0);
-  let inFillBand=filled && softFill>0.0 && softFill<1.0;
+  // The soft edge confirms its crossing on the lines' value, so it shows only where the fill reads that quantity.
+  let inFillBand=ART_SHARED && filled && softFill>0.0 && softFill<1.0;
   if(inFillBand) { reachDevice=max(reachDevice,ART_GATE_MARGIN_DEVICE_PX); }
   if(reachDevice==0.0) { return art_linear(art_threshold_fill(color,fillCoverage)); }
 
@@ -322,7 +328,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
   var emission=0.0;
   if((a>=level)!=(b>=level)) {
     var lineColor=v_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
-    if((view.controls.z&8u)!=0u) { lineColor=art_palette(level); }
+    if((view.controls.z&8u)!=0u) { lineColor=art_line_palette(level); }
     color=mix(color,lineColor,levelCoverage*levelStyle.x*resolvable);
     emission=max(emission,levelCoverage*resolvable*view.threshold.w);
   }

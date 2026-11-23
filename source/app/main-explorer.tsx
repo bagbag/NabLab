@@ -801,6 +801,7 @@ function MainExplorer({
           <ColorScale
             {...panelProps}
             caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
+            quantityControls={(ref) => shown && controller.getQuantityControls(shown.id, ref)}
           />
           <MarkerKey
             {...panelProps}

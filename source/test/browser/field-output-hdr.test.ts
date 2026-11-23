@@ -1,7 +1,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook, passLook } from '../../looks';
+import { createLook, passLook, type PassLook } from '../../looks';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import {
   createFieldWebGpuView,
@@ -11,6 +11,13 @@ import {
 import { createWebGpuContext, type OutputConfig, type WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
 import { paintedScalar, uniformVector, type AnalyticField } from '../fixtures/field-analytic-view';
+
+/** `look` with the Field's and the lines' scales on `palette`. */
+const withPalette = (look: PassLook, palette: string): PassLook => ({
+  ...look,
+  fieldScale: { ...look.fieldScale, palette },
+  lineScale: { ...look.lineScale, palette },
+});
 
 let context: WebGpuContext | undefined;
 const renderers: FieldWebGpuView[] = [],
@@ -40,10 +47,10 @@ async function frame(
   const request: FieldViewRequest = {
     output: field.ref,
     analyticDisplay: field.analyticDisplay,
-    look: {
-      ...passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
-      palette: 'inferno',
-    },
+    look: withPalette(
+      passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
+      'inferno',
+    ),
     scalarPolicy: {
       output: field.ref as FieldRef<ScalarSelection>,
       threshold: 0,
@@ -142,7 +149,7 @@ test('in HDR, bloom adds and brightness runs over white, and headroom caps how f
   const bright = (headroom: number) => (base: FieldViewRequest) => ({
     ...base,
     headroom,
-    look: { ...base.look, palette: 'inferno', brightness: 3, bloom: true, bloomField: 2 },
+    look: { ...withPalette(base.look, 'inferno'), brightness: 3, bloom: true, bloomField: 2 },
   });
   const peak = async (headroom: number) =>
     Math.max(...floats(await frame(hdr(), field, bright(headroom)))) / 255;

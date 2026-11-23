@@ -1296,6 +1296,14 @@ export type FieldDisplayWgslPreparation = Readonly<{
    * docs/architecture.md#moire) and `fp_artFilters`, false when no leaf oscillates and fp_art_filtered is fp_art.
    */
   artCode: string;
+  /**
+   * Art pipelines only: this root's value as `fp_art_r<rootIndex>(world)`, its faded twin `…_filtered` and the
+   * `…_filters` flag, for a view whose second quantity this root is (docs/layered-view.md, Renderer). It reads the
+   * same parameter words as every root of the program, after another root's `code` and `artCode`.
+   */
+  ownArt: string;
+  /** `fp_art_r<rootIndex>`, the name `ownArt` defines. */
+  ownArtName: string;
   topologyKey: string;
   functionName: 'fp_display';
   resultType: 'FpDisplayResult';
@@ -1532,6 +1540,16 @@ fn fp_art_filtered(world:vec2<f32>)->FpValue {
 ${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true, true, mirrored([root.instruction])).join('\n') : ''}
   return ${oscillates ? `v${root.instruction}` : 'fp_art(world)'};
 }`;
+  const ownArtName = `fp_art_r${rootIndex}`;
+  const ownArt = `const ${ownArtName}_filters=${oscillates};
+fn ${ownArtName}(world:vec2<f32>)->FpValue {
+${evaluation.join('\n')}
+  return v${root.instruction};
+}
+fn ${ownArtName}_filtered(world:vec2<f32>)->FpValue {
+${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true, true, mirrored([root.instruction])).join('\n') : ''}
+  return ${oscillates ? `v${root.instruction}` : `${ownArtName}(world)`};
+}`;
   const lines = [...slotted];
   leaves.forEach((leaf, slot) => {
     const position = leaf.kind === 'native-scalar' ? `p${leaf.instruction}.components` : 'vec2<f32>(0.0)',
@@ -1566,7 +1584,7 @@ ${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inp
     ];
   });
   const code = `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
-${samplesGrids(program.instructions, needed) ? gridSampleWgsl : ''}
+${samplesGrids(program.instructions, new Set(program.instructions.keys())) ? gridSampleWgsl : ''}
 struct FpDisplayLeaf { value:FpValue, nativePosition:vec2<f32>, nativePositionValid:u32, }
 struct FpDisplayResult { value:FpValue, leaves:array<FpDisplayLeaf,${Math.max(1, leaves.length)}>, }
 fn fp_display(world:vec2<f32>)->FpDisplayResult {
@@ -1585,6 +1603,8 @@ ${swirl.join('\n')}
   return Object.freeze({
     code,
     artCode,
+    ownArt,
+    ownArtName,
     topologyKey: code,
     functionName: 'fp_display' as const,
     resultType: 'FpDisplayResult' as const,

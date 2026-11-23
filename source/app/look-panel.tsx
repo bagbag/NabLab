@@ -6,17 +6,17 @@ import {
   bloomSettings,
   bloomTintDefault,
   causticSettings,
-  colorQuantity,
-  colorScaleKind,
-  colorScaleOf,
+  gammaSettings,
   gradientQuantity,
   coloredLevelsApply,
   contourColorDefault,
   gridUpscales,
   layerKinds,
   layerNames,
+  layerDrawing,
   layerOf,
   layerReason,
+  legendScales,
   levelDefaults,
   levelSpacings,
   levelStyles,
@@ -25,6 +25,8 @@ import {
   offsetRingSettings,
   on,
   paletteDefaultBounds,
+  passScale,
+  resolve,
   ribbonBirths,
   ribbonColorings,
   ribbonFollows,
@@ -32,6 +34,8 @@ import {
   ribbonSettings,
   ribbonStarts,
   reliefApplies,
+  sameQuantity,
+  scaleMappings,
   slopeQuantity,
   scaleOf,
   type FieldDraw,
@@ -39,33 +43,31 @@ import {
   type Layer,
   type LayerKind,
   type LookPatch,
+  type QuantityRef,
   type RibbonBirth,
   type RibbonsLayer,
   type ViewQuantity,
 } from '../looks';
-import { atReferencePhase, pivotsAtZero, referencePhaseOf } from '../model/field-output';
+import { atReferencePhase, fieldRefKey, pivotsAtZero, referencePhaseOf } from '../model/field-output';
 import {
   accepts,
   drawingNames,
   fieldDraws,
+  scalarReadings,
+  typeAfter,
   typeOf,
-  type QuantityStep,
   type QuantityType,
 } from '../model/quantity';
 import { fieldPalettes } from '../palettes';
 import { Bounds, button, check, group, grouped, Numeric, option, select } from './control-fields';
-import { panelModel, sameOutput, selectedViews, type FieldLookPanelProps } from './main-controls';
+import {
+  panelModel,
+  quantityLabel,
+  sameOutput,
+  selectedViews,
+  type FieldLookPanelProps,
+} from './main-controls';
 
-const stepNames: Readonly<Record<QuantityStep['op'], string>> = {
-  magnitude: 'speed',
-  divergence: 'divergence',
-  curl: 'curl',
-  density: 'density',
-  phase: 'phase',
-  'signed-amplitude': 'signed amplitude',
-  gradient: 'gradient',
-  direction: 'direction',
-};
 /** What the cyclic drawing colours on a subject of `type`: a slope's direction, a Flow's, a complex phase. */
 const cyclicQuantity: Readonly<Record<QuantityType, ViewQuantity | undefined>> = {
   scalar: slopeQuantity,
@@ -88,7 +90,9 @@ const hints: Readonly<Record<LayerKind, string>> = {
   analysis: 'The sample lattice, its point classes, critical points, phase singularities and sample values.',
 };
 const coloredLevelsReason =
-  'Level lines are white on Color heatmap, where a palette color would match the field.';
+  'Level lines are white where the Color heatmap paints their quantity, whose palette color would match the field.';
+/** Rows whose chip picks a quantity: each draws a value the view reads per pixel or on its lattice. */
+const pickable: readonly LayerKind[] = ['field', 'contours', 'caustics', 'analysis'];
 
 /**
  * Look tab (docs/layered-view.md, Look panel): the Look preset, Show, then one row per layer in canonical order with
@@ -113,10 +117,56 @@ export function LookPanel(props: FieldLookPanelProps) {
   };
   const choiceOutput = atReferencePhase(subject, 0),
     shownChoice = outputs.findIndex((choice) => sameOutput(choice.output, choiceOutput)),
-    referencePhase = referencePhaseOf(subject),
-    subjectLabel = outputs[shownChoice]?.label ?? 'Shown output';
-  const chip = (layer: Layer | undefined) =>
-    [subjectLabel, ...(layer?.quantity?.derive ?? []).map((step) => stepNames[step.op])].join(' · ');
+    referencePhase = referencePhaseOf(subject);
+  const chip = (layer: Layer | undefined) => quantityLabel(outputs, subject, layer?.quantity);
+  // A chip's picks: the subject's readings, then other outputs, each where the row's drawing takes it. The Field
+  // picks only while it draws a value (palette or fill); its cyclic drawings follow the subject.
+  const quantityChoices = (layer: Layer) => {
+    const drawing = layerDrawing(layer);
+    const relative = scalarReadings(subjectType)
+      .filter((steps) => accepts(drawing, typeAfter(subjectType, steps)))
+      .map((steps): QuantityRef | undefined => (steps.length ? { from: 'view', derive: steps } : undefined));
+    const shown = new Set(relative.map((quantity) => fieldRefKey(resolve(subject, quantity)!.ref)));
+    const absolute = outputs
+      .filter(
+        (choice) =>
+          !choice.unavailableReason &&
+          accepts(drawing, typeOf(choice.output)) &&
+          !shown.has(fieldRefKey(choice.output)) &&
+          referencePhaseOf(choice.output) === undefined,
+      )
+      .map((choice): QuantityRef => choice.output);
+    const choices = [...relative, ...absolute];
+    return choices.some((quantity) => sameQuantity(quantity, layer.quantity))
+      ? choices
+      : [layer.quantity, ...choices];
+  };
+  const quantityPicker = (kind: LayerKind, layer: Layer) => {
+    const choices = quantityChoices(layer),
+      current = choices.findIndex((quantity) => sameQuantity(quantity, layer.quantity));
+    return (
+      <select
+        class='mc-chip'
+        aria-label={`${layerNames[kind]} quantity`}
+        title={chip(layer)}
+        value={String(current)}
+        disabled={busy}
+        onChange={(event) =>
+          changeLook({
+            layers: {
+              [kind]: { quantity: choices[Number((event.currentTarget as HTMLSelectElement).value)] },
+            },
+          })
+        }
+      >
+        {choices.map((quantity, index) => (
+          <option key={index} value={String(index)}>
+            {quantityLabel(outputs, subject, quantity)}
+          </option>
+        ))}
+      </select>
+    );
+  };
   const presetReason = lookAvailability(m.shown.lookId) ?? props.outputNote;
 
   const field = layerOf(look, 'field'),
@@ -125,79 +175,110 @@ export function LookPanel(props: FieldLookPanelProps) {
     ribbons = layerOf(look, 'ribbons'),
     caustics = layerOf(look, 'caustics'),
     analysis = layerOf(look, 'analysis');
-  const scale = colorScaleOf(look),
-    scaleQuantity = colorQuantity(look),
-    changeScale = (patch: Omit<NonNullable<LookPatch['scale']>, 'quantity'>) =>
-      changeLook({ scale: { quantity: scaleQuantity, ...patch } }),
-    // A scale's controls sit in the first row that colours by it.
-    scaleRow: LayerKind | undefined =
-      field && on(field) && field.draw === 'palette'
-        ? 'field'
-        : contours && on(contours) && on(contours.levels) && contours.levels?.colored !== false
-          ? 'contours'
-          : undefined;
-  // Outputs that pivot at zero are marked only by a diverging palette (fx-cykp9). Twilight's ends meet.
-  const zeroUncoloured =
-    pivotsAtZero(subject) &&
-    fieldPalettes.find((palette) => palette.id === scale.palette)?.kind !== 'diverging';
-  const scaleControls = (
-    <div class='mc-family' role='group' aria-label='Color scale settings'>
-      {select(
-        'Scalar palette',
-        scale.palette,
-        (palette) => changeScale({ palette }),
-        grouped(fieldPalettes.map((palette) => ({ ...palette, group: palette.kind }))),
-        busy,
-      )}
-      {zeroUncoloured && (
-        <p role='status'>
-          Zero has no colour of its own on this palette.{' '}
-          {button('Use Berlin', () => changeScale({ palette: 'berlin' }), busy)}
-        </p>
-      )}
-      {select(
-        'Color range',
-        scale.colorRange,
-        (colorRange) =>
-          changeScale({
-            colorRange: colorRange as 'field' | 'threshold' | 'fixed',
-            ...(colorRange === 'fixed' && !scale.fixedBounds
-              ? { fixedBounds: paletteDefaultBounds(scale.palette) }
-              : {}),
-          }),
-        [
-          option('field', 'Fit field'),
-          option('threshold', 'Follow threshold'),
-          option('fixed', 'Fixed bounds'),
-        ],
-        busy,
-      )}
-      {scale.colorRange === 'fixed' && scale.fixedBounds && (
-        <Bounds
-          label='Color bounds'
-          value={scale.fixedBounds}
-          disabled={busy}
-          change={(fixedBounds) => changeScale({ fixedBounds })}
-        />
-      )}
-      <div class='mc-buttons'>
-        {button('Fit colors now', () => emit({ kind: 'fit-colors', views }), busy || !m.scalarShown)}
-        {button(
-          'Palette default',
-          () => changeScale({ colorRange: 'fixed', fixedBounds: paletteDefaultBounds(scale.palette) }),
+  // A scale's controls sit in each row that colours by it: the Field's palette, then palette-coloured levels on
+  // another quantity; levels on the Field's quantity say they share its scale.
+  const fieldScaled = field !== undefined && on(field) && field.draw === 'palette';
+  const levelsScaled =
+    contours !== undefined && on(contours) && on(contours.levels) && pass.coloredLevels && pass.levels;
+  const sharedScale = fieldScaled && levelsScaled && sameQuantity(field.quantity, contours.quantity);
+  const scaleControls = (quantity: QuantityRef | undefined, label: string) => {
+    const scale = passScale(look, quantity),
+      changeScale = (patch: Omit<NonNullable<LookPatch['scale']>, 'quantity'>) =>
+        changeLook({ scale: { quantity: quantity ?? { from: 'view' }, ...patch } }),
+      resolved = resolve(subject, quantity)?.ref;
+    // Outputs that pivot at zero are marked only by a diverging palette (fx-cykp9). Twilight's ends meet.
+    const zeroUncoloured =
+      resolved !== undefined &&
+      pivotsAtZero(resolved) &&
+      fieldPalettes.find((palette) => palette.id === scale.palette)?.kind !== 'diverging';
+    return (
+      <div class='mc-family' role='group' aria-label={label}>
+        {select(
+          'Scalar palette',
+          scale.palette,
+          (palette) => changeScale({ palette }),
+          grouped(fieldPalettes.map((palette) => ({ ...palette, group: palette.kind }))),
           busy,
         )}
+        {check(
+          'Reverse palette',
+          scale.reversed,
+          (reversed) => changeScale({ reversed: reversed || undefined }),
+          busy,
+        )}
+        {zeroUncoloured && (
+          <p role='status'>
+            Zero has no colour of its own on this palette.{' '}
+            {button('Use Berlin', () => changeScale({ palette: 'berlin' }), busy)}
+          </p>
+        )}
+        {select(
+          'Color range',
+          scale.colorRange,
+          (colorRange) =>
+            changeScale({
+              colorRange: colorRange as 'field' | 'threshold' | 'fixed',
+              ...(colorRange === 'fixed' && !scale.fixedBounds
+                ? { fixedBounds: paletteDefaultBounds(scale.palette) }
+                : {}),
+            }),
+          [
+            option('field', 'Fit field'),
+            option('threshold', 'Follow threshold'),
+            option('fixed', 'Fixed bounds'),
+          ],
+          busy,
+        )}
+        {scale.colorRange === 'fixed' && scale.fixedBounds && (
+          <Bounds
+            label='Color bounds'
+            value={scale.fixedBounds}
+            disabled={busy}
+            change={(fixedBounds) => changeScale({ fixedBounds })}
+          />
+        )}
+        <div class='mc-buttons'>
+          {button(
+            'Fit colors now',
+            () => emit({ kind: 'fit-colors', views, ...(quantity ? { quantity } : {}) }),
+            busy || resolved === undefined || typeOf(resolved) !== 'scalar',
+          )}
+          {button(
+            'Palette default',
+            () => changeScale({ colorRange: 'fixed', fixedBounds: paletteDefaultBounds(scale.palette) }),
+            busy,
+          )}
+        </div>
+        {select(
+          'Color mapping',
+          scale.mapping,
+          (mapping) =>
+            changeScale({ mapping: mapping === 'linear' ? undefined : (mapping as 'log' | 'gamma') }),
+          scaleMappings.map((mapping) => option(mapping.id, mapping.name)),
+          busy,
+        )}
+        {scale.mapping === 'gamma' && (
+          <Numeric
+            label='Color gamma'
+            value={scale.gamma}
+            min={gammaSettings.min}
+            max={gammaSettings.max}
+            slider
+            disabled={busy}
+            change={(gamma) => changeScale({ gamma })}
+          />
+        )}
+        <Numeric
+          label='Color boost'
+          value={scale.boost}
+          min={0}
+          max={1}
+          disabled={busy}
+          change={(boost) => changeScale({ boost })}
+        />
       </div>
-      <Numeric
-        label='Color boost'
-        value={scale.boost}
-        min={0}
-        max={1}
-        disabled={busy}
-        change={(boost) => changeScale({ boost })}
-      />
-    </div>
-  );
+    );
+  };
 
   const fieldControls = field && (
     <>
@@ -295,7 +376,7 @@ export function LookPanel(props: FieldLookPanelProps) {
           )}
         </>
       )}
-      {scaleRow === 'field' && scaleControls}
+      {fieldScaled && scaleControls(field.quantity, 'Color scale settings')}
     </>
   );
 
@@ -371,10 +452,11 @@ export function LookPanel(props: FieldLookPanelProps) {
             levels?.colored !== false,
             (colored) =>
               changeLook({ layers: { contours: { levels: { colored: colored ? undefined : false } } } }),
-            busy || !coloredLevelsApply(pass.shading),
-            coloredLevelsApply(pass.shading) ? undefined : coloredLevelsReason,
+            busy || !coloredLevelsApply(look, subject),
+            coloredLevelsApply(look, subject) ? undefined : coloredLevelsReason,
           )}
-          {!coloredLevelsApply(pass.shading) && <small role='status'>{coloredLevelsReason}</small>}
+          {!coloredLevelsApply(look, subject) && <small role='status'>{coloredLevelsReason}</small>}
+          {sharedScale && <small role='status'>Shares the Field’s color scale.</small>}
           <Numeric
             label='Bloom level ring strength'
             value={levels?.glow ?? bloomSettings.rings.value}
@@ -422,7 +504,9 @@ export function LookPanel(props: FieldLookPanelProps) {
           />
         </div>
       )}
-      {scaleRow === 'contours' && scaleControls}
+      {levelsScaled &&
+        !sharedScale &&
+        scaleControls(contours.quantity, fieldScaled ? 'Level color scale settings' : 'Color scale settings')}
     </>
   );
 
@@ -560,7 +644,11 @@ export function LookPanel(props: FieldLookPanelProps) {
     );
 
   return (
-    <section class='main-controls mc-panel' aria-label='Look settings' key={`look:${m.draftContext}`}>
+    <section
+      class='main-controls mc-panel mc-switches'
+      aria-label='Look settings'
+      key={`look:${m.draftContext}`}
+    >
       <div class='mc-family'>
         {select(
           'Look',
@@ -626,14 +714,20 @@ export function LookPanel(props: FieldLookPanelProps) {
         const layer = layerOf(look, kind),
           name = layerNames[kind],
           drawn = layer !== undefined && on(layer),
-          reason = drawn ? layerReason(layer, subject) : undefined;
+          reason = drawn ? layerReason(layer, subject, look) : undefined;
         return (
           <section class='mc-layer' key={kind} aria-label={`${name} layer`}>
             <div class='mc-layer-head'>
               {check(name, drawn, (value) => turn(kind, value), busy, undefined, hintId(name))}
-              <span class='mc-chip' title={chip(layer)}>
-                {chip(layer)}
-              </span>
+              {drawn &&
+              pickable.includes(kind) &&
+              (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') ? (
+                quantityPicker(kind, layer)
+              ) : (
+                <span class='mc-chip' title={chip(layer)}>
+                  {chip(layer)}
+                </span>
+              )}
             </div>
             <small class='mc-hint' id={hintId(name)}>
               {hints[kind]}
@@ -727,7 +821,7 @@ export function LookPanel(props: FieldLookPanelProps) {
         frameSwitch('Sources', 'markers'),
         frameSwitch('Orbit paths', 'orbitPaths'),
         frameSwitch('Cursor readout', 'readout'),
-        frameSwitch('Color scale', 'legend', !colorScaleKind(look, subject)),
+        frameSwitch('Color scale', 'legend', legendScales(look, subject).length === 0),
         check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy),
       )}
     </section>

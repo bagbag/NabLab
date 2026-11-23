@@ -1,7 +1,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook, passLook } from '../../looks';
+import { createLook, passLook, type PassLook } from '../../looks';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import {
   createFieldWebGpuView,
@@ -17,6 +17,13 @@ import {
 } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
 import { paintedScalar, uniformVector, type AnalyticField } from '../fixtures/field-analytic-view';
+
+/** `look` with the Field's and the lines' scales on `palette`. */
+const withPalette = (look: PassLook, palette: string): PassLook => ({
+  ...look,
+  fieldScale: { ...look.fieldScale, palette },
+  lineScale: { ...look.lineScale, palette },
+});
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
@@ -51,10 +58,10 @@ async function draw(
   const base: FieldViewRequest = {
     output: field.ref,
     analyticDisplay: field.analyticDisplay,
-    look: {
-      ...passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
-      palette: 'inferno',
-    },
+    look: withPalette(
+      passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
+      'inferno',
+    ),
     scalarPolicy: {
       output: field.ref as FieldRef<ScalarSelection>,
       threshold: 0,

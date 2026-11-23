@@ -17,7 +17,7 @@ import {
 } from '../fast-forward';
 import { sourceFormulas } from '../field';
 import { shapeKinds, shapeNames } from '../fields/shape-field';
-import { copyLook, createLook, lookPresets } from '../looks';
+import { copyLook, createLook, fitLook, lookPresets, resolve as resolveQuantity } from '../looks';
 import {
   defaultOrbitalModelTimeRate,
   newOrbitalScale,
@@ -81,6 +81,7 @@ import {
   withSpeed,
   withTool,
   withZoom,
+  viewScalars,
   type MainWorkspace,
   type ModeWorkspace,
   type ProbeWorkspace,
@@ -139,7 +140,6 @@ import {
 } from './field-command-queue';
 import { canCollectFieldEdit } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
-import { publishedViewOutput } from './field-probe-plan';
 import type { MainControlIntent } from './main-controls';
 import { withFollowedOutputs } from './output-choices';
 import { PaintController, type PaintedProducer } from './paint-controller';
@@ -928,14 +928,18 @@ export class MainController {
    * the policy (`displayWorkspace`), so a stale read of a frozen value is never shown.
    */
   getDisplayControls(id: number): EffectiveScalarControls | undefined {
+    const view = activeView(this.workspace.value, id);
+    return view && kindOf(view.subject) === 'scalar' ? this.getQuantityControls(id, view.subject) : undefined;
+  }
+  /** `getDisplayControls` for any scalar quantity view `id` draws: its channel's last controls (the legend's ranges). */
+  getQuantityControls(id: number, output: FieldRef): EffectiveScalarControls | undefined {
     const workspace = this.workspace.value,
       view = activeView(workspace, id),
       publication = this.committed.value;
-    if (!view || kindOf(view.subject) !== 'scalar' || !publication) {
+    if (!view || !publication) {
       return undefined;
     }
     const grid = viewGridKey(workspace, view),
-      output = view.subject,
       effective = this.effectiveControls.value.get(this.channel(id, output)),
       descriptor = publication.outputs.find(
         (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
@@ -2562,17 +2566,20 @@ export class MainController {
     document: number,
   ) {
     const active = workspace.experiments.active;
+    // Every scalar a view draws has a channel: its subject, and the Field's or the lines' other quantity.
     for (const view of workspace.modes[active].views) {
-      if (kindOf(view.subject) !== 'scalar') {
-        continue;
-      }
-      const descriptor = publishedViewOutput(workspace, outputs, view.id)?.descriptor;
-      if (descriptor) {
-        this.executedScalarOutputs.set(scalarChannelKey(active, view.id, view.subject), {
-          session,
-          document,
-          latticeId: descriptor.lattice.id,
-        });
+      const grid = viewGridKey(workspace, view);
+      for (const ref of viewScalars(view)) {
+        const descriptor = outputs.find(
+          (item) => item.grid === grid && fieldRefKey(item.descriptor.ref) === fieldRefKey(ref),
+        )?.descriptor;
+        if (descriptor) {
+          this.executedScalarOutputs.set(scalarChannelKey(active, view.id, ref), {
+            session,
+            document,
+            latticeId: descriptor.lattice.id,
+          });
+        }
       }
     }
   }
@@ -3145,16 +3152,20 @@ export class MainController {
     // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
     // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
     const setsViews = incoming.carriesViews === true && !previous.keepCurrentLook;
-    const views = setsViews
-      ? sceneViews.map((view) => ({ ...view, ...remap(view), ...rebuilt(view) }))
-      : previous.modes.living.views.map((view, index) => {
-          const look = previous.keepCurrentLook
-            ? { look: view.look, lookId: view.lookId }
-            : index === 0
-              ? { look: createLook('recommended', reference), lookId: 'recommended' }
-              : rebuilt(view);
-          return { ...view, ...sceneQuantities, ...look };
-        });
+    const views = (
+      setsViews
+        ? sceneViews.map((view) => ({ ...view, ...remap(view), ...rebuilt(view) }))
+        : previous.modes.living.views.map((view, index) => {
+            const look = previous.keepCurrentLook
+              ? { look: view.look, lookId: view.lookId }
+              : index === 0
+                ? { look: createLook('recommended', reference), lookId: 'recommended' }
+                : rebuilt(view);
+            return { ...view, ...sceneQuantities, ...look };
+          })
+    )
+      // Each view's Look is fitted to the output it now shows (Q4), so a kept or rebuilt Look draws there.
+      .map((view) => ({ ...view, look: fitLook(view.look, view.subject) }));
     if (setsViews) {
       this.selectViews([views[0].id]);
       this.carriedViewLoads.value += 1;
@@ -3386,9 +3397,13 @@ export class MainController {
         this.updateView(withReferencePhase(w, intent.views, intent.referencePhase));
         return;
       case 'fit-colors':
+        // Snaps the Auto range of the scale's quantity, the subject where the intent names none.
         for (const view of mode.views) {
-          if (intent.views.includes(view.id) && kindOf(view.subject) === 'scalar') {
-            this.autoSnapChannels.add(this.channel(view.id, view.subject));
+          const ref = intent.views.includes(view.id)
+            ? resolveQuantity(view.subject, intent.quantity)?.ref
+            : undefined;
+          if (ref && kindOf(ref) === 'scalar') {
+            this.autoSnapChannels.add(this.channel(view.id, ref));
           }
         }
         return;

@@ -1,9 +1,19 @@
 import { expect, test } from 'vite-plus/test';
 
-import { colorScale } from '../app/color-scale';
-import { createLook, patchLook, type LookPatch } from '../looks';
-import type { FieldRef } from '../model/field-output';
+import { colorScales } from '../app/color-scale';
+import { createLook, patchLook, type Look, type LookPatch } from '../looks';
+import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { fieldPalette } from '../palettes';
+
+type Range = { min: number; max: number };
+/** The first legend bar, every quantity taking `effective` and `fitted`. */
+const colorScale = (view: Look, output: FieldRef, effective: Range | undefined, fitted: Range | undefined) =>
+  colorScales(
+    view,
+    output,
+    () => ({ ...(effective ? { effective } : {}), ...(fitted ? { fitted } : {}) }),
+    () => 'quantity',
+  )[0];
 
 const scalar: FieldRef = { object: 'field', output: 'value' };
 const look = (id: string, changes: LookPatch = {}) =>
@@ -91,4 +101,61 @@ test('a complex output colored by phase gets the cyclic scale', () => {
     layers: { field: { draw: 'cyclic', quantity: { from: 'view', derive: [{ op: 'phase' }] } } },
   });
   expect(colorScale(phase, complex, undefined, undefined)!.labels).toEqual(['0', 'π', '2π']);
+});
+
+test('a Flow drawing its speed and levels on another output stacks one named bar per scale on its own range', () => {
+  const flow: FieldRef = { object: 'grid', output: 'velocity', meaning: 'velocity' },
+    pressure: FieldRef = { object: 'grid', kind: 'scalar', output: 'named', name: 'pressure' },
+    speed = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
+  const wind: Look = {
+    layers: [
+      { kind: 'field', quantity: speed, draw: 'palette' },
+      { kind: 'contours', quantity: pressure, levels: {} },
+    ],
+    scales: [
+      { quantity: speed, palette: 'magma' },
+      { quantity: pressure, palette: 'berlin' },
+    ],
+    frame: { legend: true },
+  };
+  const ranges = new Map([
+    [fieldRefKey({ ...flow, derive: [{ op: 'magnitude' }] }), { min: 0, max: 2 }],
+    [fieldRefKey(pressure), { min: -1, max: 3 }],
+  ]);
+  const bars = colorScales(
+    wind,
+    flow,
+    (ref) => ({ effective: ranges.get(fieldRefKey(ref))! }),
+    (quantity) => (quantity && 'from' in quantity ? 'speed' : 'pressure'),
+  );
+  expect(bars.map((bar) => [bar.label, bar.labels])).toEqual([
+    ['speed', ['0', '2']],
+    ['pressure', ['-1', '3']],
+  ]);
+  // White levels on the Field's own quantity share its bar.
+  expect(
+    colorScales(
+      { ...wind, layers: [wind.layers[0], { kind: 'contours', levels: {} }] },
+      flow,
+      () => ({ effective: { min: 0, max: 2 } }),
+      () => '',
+    ),
+  ).toHaveLength(1);
+});
+
+test('reverse and log mapping reach the bar as the picture reads them', () => {
+  const { rgba } = fieldPalette('viridis');
+  const bar = (changes: LookPatch['scale']) =>
+    colorScale(look('color-field', { scale: changes }), scalar, { min: 1, max: 1000 }, undefined)!;
+  const reversed = bar({ reversed: true }).gradient;
+  expect(reversed.startsWith(rgb(rgba, 255))).toBe(true);
+  expect(reversed.endsWith(rgb(rgba, 0))).toBe(true);
+  // Log over 1..1000: the middle stop (500.5) sits near the top, not at the middle colour.
+  const stops = (gradient: string) => gradient.split(/,(?=rgb)/);
+  const linear = stops(bar({}).gradient),
+    log = stops(bar({ mapping: 'log' }).gradient);
+  const middle = Math.floor(linear.length / 2);
+  expect(log[middle]).not.toBe(linear[middle]);
+  expect(log[0]).toBe(linear[0]);
+  expect(log[log.length - 1]).toBe(linear[linear.length - 1]);
 });

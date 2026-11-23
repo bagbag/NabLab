@@ -3,11 +3,11 @@
 Durable design for how a view's picture is specified (board fx-di2az). Status: stage 1 built (fx-nclrf); stage
 2a built (fx-y64eb: `FieldRef.projection` is now `derive: [{ op }]`, `typeOf` in `model/quantity.ts`;
 fx-hynys: `kind` is stored only on `named` refs, `kindOf` reads it, and a saved ref with a stored `kind`
-elsewhere is refused); stage 2 built (fx-vtseo, see [Stage 2 as built](#stage-2-as-built)); stages 3 and 4 are
-planned on the board (fx-zmegu, fx-o5zq0). Until a stage lands, the code and
-[architecture.md](architecture.md#view-shape) describe what exists; this document describes the target and its
-rules. It obeys the playground rule in [goals.md](goals.md): parts below exist because a picture, preset,
-saved link or probe needs them.
+elsewhere is refused); stage 2 built (fx-vtseo); stage 3 built (fx-zmegu, see
+[Stage 3 as built](#stage-3-as-built)); stage 4 is planned on the board (fx-o5zq0). Until a stage lands, the
+code and [architecture.md](architecture.md#view-shape) describe what exists; this document describes the
+target and its rules. It obeys the playground rule in [goals.md](goals.md): parts below exist because a
+picture, preset, saved link or probe needs them.
 
 Rulings (2026-11-16, the user):
 
@@ -21,6 +21,9 @@ Rulings (2026-11-16, the user):
   fixes its kind.
 - **fx-zf7nc:** view scale mapping (fx-1a4rl) and reverse palette (fx-ibb6r) land in stage 3 as fields of
   `Look.scales`.
+- **fx-w7c6f (Q4):** a preset or drawing that needs another type than the subject's stores its default reading
+  explicitly on apply.
+- **fx-kld5j:** a layer stays undrawn with its reason only where no step bridges the types.
 
 ## Model
 
@@ -150,41 +153,45 @@ Consumer walks:
 - **Keep current look:** a preset Look holds only view-relative refs and moves to any scene; a custom Look's
   absolute refs show their reason where they do not resolve.
 
-### Stage 2 as built
+### Stage 3 as built
 
-Where stage 2 (fx-vtseo) stops short of the target above; stage 3 lifts each.
+Where stage 3 (fx-zmegu) differs from the target above.
 
-- **View-relative quantities only.** A layer's quantity is `ViewQuantity` (`{ from: 'view', derive? }`,
-  `looks.ts`); there are no absolute refs and no `resolve`, so every layer draws from the subject's one
-  evaluation. `gradient` and `direction` are drawing steps (`DrawStep` in `model/quantity.ts`): a layer's
-  quantity may hold them, a `FieldRef` may not, since only the display shaders derive them.
-- **Types:** `model/quantity.ts` owns `typeAfter`, `accepts` and `reason` over the drawings table. Default
-  readings (Q4) are refused, so a palette or contour drawing on a Flow or complex subject stays undrawn with
-  its reason, as does any preset applied there (ruling fx-kld5j: no interim reading until stage 3). The reason
-  names the fix in plain words ("Color heatmap needs a value at each point; this output is a Flow. Pick its
-  speed, divergence or curl under Show, or Flow direction in Shading."); `reason` in `model/quantity.ts` owns
-  the wording. **Behaviour change:** before stage 2 a Flow or complex view drew its cyclic colours whatever
-  the Look, so a preset or Show pick never left it blank; now the scene's own Look (Scene recommended) draws
-  it, and a scalar Look leaves the Field undrawn there. The chain rule is not enforced: the only chains
-  written are the four the shaders derive. An angle subject drawn cyclic with no steps draws the heatmap with
-  the twilight palette.
-- **One palette per view:** the colour scale is the one written for the Field's quantity when the Field paints
-  the palette, else the Contours' (`colorQuantity`); a cycle draws its own colours. The phase scale holds only
-  `weightBounds`/`weightFit`.
-- **Policies:** at most the subject's own; changing the subject drops it.
-- **Session:** `passLook` (`looks.ts`) packs a view's Look into today's flat renderer input (`PassLook`) and
-  replaces `drawnLook`'s overrides; Flow arrows and the phase-density bounds come from the Look. The renderer
-  keeps its own type throws. Source colors and wave phase still fall back to the heatmap when the session
-  cannot evaluate them (`runtime/field-session.ts`); their reason shows on the Shading option.
-- **Legend:** `colorScaleKind` stays in `looks.ts` because it reads the Field layer and the packed drawing;
-  the kind of a quantity type is `scaleKind` in `model/quantity.ts`. Relief likewise reads `accepts('relief')`
-  through `reliefApplies` in `looks.ts`, which both `passLook` and the panel use.
-- **Panel:** see [Look panel](#look-panel). The chips are read-only, so the pickers that need a reading write
-  it themselves: Arrows on a scalar subject writes `[gradient]` when switched on, and the Shading pick of the
-  cyclic drawing writes the subject's reading (a scalar `[gradient, direction]`, a Flow `[direction]`, a
-  complex field `[phase]`). These are a person's picks, not default readings (Q4).
-- **Scenes:** the one-particle double slit's view B (the hits) carries its own heatmap Look with `lookId`
-  `custom`, since a carried `recommended` would be rebuilt to view A's phase Look on load.
+- **Quantities:** a layer's quantity is `QuantityRef`, view-relative `{ from: 'view', derive? }` or an
+  absolute `FieldRef` (`looks.ts`). `resolve` appends a view-relative chain to the subject and splits off the
+  display steps (`gradient`, `direction`: `DrawStep` in `model/quantity.ts`), which only the display shaders
+  derive.
+- **Default readings (Q4):** `fitLook` (`looks.ts`) rewrites each view-relative chain the subject refuses to
+  `defaultReading` (`model/quantity.ts`) and moves its scale with it, so the picked palette stays. It runs on
+  every Look apply: a preset, a Look edit, a Show pick (`withOutput`) and a scene load or Keep current look
+  (`app/main-controller.ts`). A Flow ↔ scalar round trip therefore lands where it started. Threshold fill,
+  Caustics and Analysis take the same value readings as the palette (vector `[magnitude]`, complex
+  `[density]`); Ribbons, source colors and wave phase take none.
+- **Two scalar slots per view, not one evaluation per distinct quantity.** `drawnQuantities` (`looks.ts`)
+  gives a view at most two scalar quantities besides its subject: the Field's colour (palette or threshold
+  fill), and one lattice quantity shared by Contours, Caustics, Analysis and gradient Arrows. A lattice layer
+  on a third quantity stays undrawn with its reason (`layerReason`). Flow Arrows, Ribbons on a Flow, cyclic
+  colours, source colors and wave phase follow the subject. The display library emits one `art_value` per slot
+  (`artSlotsWgsl` in `runtime/field-webgpu-view.ts`); a slot reading another root gets its own `fp_art`
+  (`ownArt` in `runtime/field-wgsl.ts`). Two slots cover the wind Look and every preset; more waits for a
+  picture that needs them.
+- **Scales:** the Field and the lines each pack a `PassScale` (`fieldScale`, `lineScale` in `PassLook`) with
+  `mapping` (`log`, `gamma`; absent is linear), `gamma` (0.1 to 5, default 0.5) and `reversed`. Log reads the
+  range's ends where both are positive, else four decades below the larger end (`paletteLogDecades`); boost
+  composes after the mapping; diverging palettes map each side. `paletteIndexer` (`palettes.ts`) applies the
+  same mapping for the legend. Levels on the Field's own quantity share its scale and draw white under its
+  palette (`coloredLevelsApply`).
+- **Policies:** one per scalar quantity the view draws (`viewScalars`, `policyOf`, `withPolicy` in
+  `model/field-workspace.ts`); each has its own channel, Auto memory and effective controls. The Field tab's
+  threshold still edits the subject's policy only; a Flow's speed or another output's threshold is not yet
+  editable there.
+- **Panel:** the chips of Field (palette, threshold fill), Contours, Caustics and Analysis pick the quantity:
+  the subject's scalar readings, then other outputs in the branch. Arrows and Ribbons chips stay read-only.
+  Fit colors now snaps the scale's own quantity. Every Look toggle, Effects and Frame included, is a switch
+  (fx-8mzop).
+- **Not built:** Poisson's named vectors still have no readings (their selection needs field-plan work).
+- **Wind tunnel:** view A draws speed in gray, pressure as log-spaced Berlin levels and white ribbons, with a
+  legend bar for each; view B stays Vorticity.
 
 ## Types and validity
 
@@ -206,20 +213,20 @@ Steps by input type (— means refused):
   display code (`prepareWavePhaseDisplay`). No lattice, probe or contour consumer can read it.
 
 Drawings by quantity type. "Default" means the drawing is offered and, when picked, stores that step
-explicitly (Q4):
+explicitly (Q4, `defaultReading` in `model/quantity.ts`):
 
 | Layer / drawing                         | scalar              | angle  | vector             | complex          |
 | --------------------------------------- | ------------------- | ------ | ------------------ | ---------------- |
 | Field palette                           | yes                 | —      | default: magnitude | default: density |
 | Field cyclic (± weight)                 | —                   | yes    | default: direction | default: phase   |
-| Field threshold fill                    | yes                 | —      | —                  | —                |
+| Field threshold fill                    | yes                 | —      | default: magnitude | default: density |
 | Field source colors, wave phase         | if available        | —      | —                  | —                |
 | Field relief (palette or source colors) | yes                 | —      | —                  | —                |
 | Contours (threshold, levels, rings)     | yes                 | —      | default: magnitude | default: density |
 | Arrows                                  | default: gradient   | —      | yes                | —                |
 | Ribbons                                 | yes (climb or fall) | —      | yes (ride)         | —                |
-| Caustics                                | yes                 | —      | —                  | —                |
-| Analysis grid, points, values, critical | yes                 | —      | —                  | —                |
+| Caustics                                | yes                 | —      | default: magnitude | default: density |
+| Analysis grid, points, values, critical | yes                 | —      | default: magnitude | default: density |
 | Analysis phase singularities            | —                   | —      | —                  | yes              |
 | Scale kind (legend)                     | range               | cyclic | —                  | —                |
 
@@ -230,8 +237,7 @@ explicitly (Q4):
   and the renderer's throws for type mismatches (`runtime/field-webgpu-view.ts`).
 - **Two named rules stay beside the table**, because they are not about type: availability (source colors and
   wave phase need analytic sources) and `coloredLevelsApply` (palette-coloured levels draw white where the
-  Field layer paints the palette on the same resolved quantity, since they would match the colour beneath;
-  today: on Color heatmap).
+  Field layer paints the palette on the same resolved quantity, since they would match the colour beneath).
 - A wrapped phase is an angle, so relief, caustics and ribbons refuse it by type, not by special case.
 
 ## Scales, policies and legend
@@ -268,10 +274,10 @@ Pass order, bloom, compose, HDR, dither, X-ray and the per-grid view grouping do
   Every layer resolves to the subject's one evaluation; the only non-empty view-relative chains are the ones
   shaders already derive from it (gradient and direction of a scalar, direction of a vector, phase of a
   complex).
-- **Stage 3, one evaluation per distinct quantity:** `planView` collects the visible layers' resolved
-  quantities, deduplicated by `fieldRefKey`, and requests each; publication is already per (grid, output).
-  `FieldViewRequest.output` becomes `quantities: FieldRef[]` with a per-layer index; `scalarPolicy` becomes
-  per quantity.
+- **Stage 3 target (built as two slots, see [Stage 3 as built](#stage-3-as-built)), one evaluation per
+  distinct quantity:** `planView` collects the visible layers' resolved quantities, deduplicated by
+  `fieldRefKey`, and requests each; publication is already per (grid, output). `FieldViewRequest.output`
+  becomes `quantities: FieldRef[]` with a per-layer index; `scalarPolicy` becomes per quantity.
   - Lattice side: contour segments and their draw read the Contours quantity, classify reads the Analysis
     quantity, value labels and Auto read their own: one extra lattice evaluation per extra distinct quantity.
   - Per pixel: the generated display library (`prepareFieldDisplayWgsl`) emits one `art_value` per distinct
@@ -283,26 +289,37 @@ Pass order, bloom, compose, HDR, dither, X-ray and the per-grid view grouping do
 - **No lattice-reconstructed stand-in** for a second analytic quantity unless measurement shows a cliff: the
   quiet precision loss would make the picture say something the field does not.
 
-### Measurement plan
+### Measurement
 
-All figures here are unverified estimates. Analytic scenes evaluate the program for up to 16 art samples per
-pixel, so a second distinct per-pixel analytic quantity (slope contours over a value heatmap) roughly doubles
-that cost; a grid output adds a few reconstruction fetches; derivative steps cost four reads per evaluation.
-Before stage 3 is accepted, measure GPU time per view through `pnpm test:browser` and the existing timing
-transport, and record the deltas on fx-zmegu: (a) wind tunnel, one quantity against speed plus pressure
-contours plus ribbons; (b) droplets at 4×4 art samples, value heatmap against heatmap plus slope contours; (c)
-four views.
+Measured before acceptance (fx-zmegu, 2026-11-23): GPU pass medians over about 6 s of a running scene,
+Chromium on this Mac at 1280×900, one run per row; timestamps tick in 0.066 ms and repeated runs of one row
+differed by up to 1 ms at 4×4. The `view.render` pass is the art fragment.
+
+| Case                                                        | `view.render` | Note                                   |
+| ----------------------------------------------------------- | ------------- | -------------------------------------- |
+| (a) wind view A, direction cycle (subject only)             | 0.26 ms       |                                        |
+| (a) wind, speed palette (one quantity)                      | 0.26 ms       |                                        |
+| (a) wind, speed + pressure levels (two)                     | 0.46 ms       | pressure is a grid output              |
+| (a) wind, speed + pressure levels + ribbons (the wind Look) | 0.52 ms       | ribbons advance 0.07 ms more           |
+| (b) droplets at 4×4 art samples, value heatmap              | 2.03 ms       |                                        |
+| (b) droplets 4×4, heatmap + levels on the same quantity     | 2.43 ms       |                                        |
+| (b) droplets 4×4, heatmap + levels on another object        | 2.88 ms       | a second analytic evaluation per pixel |
+| (c) four wind views                                         | 0.39–0.52 ms  | per view; field compute 0.07 ms        |
+
+A second analytic quantity costs about a fifth more per pixel at 4×4, not the doubling estimated, and no case
+shows a cliff, so there is no lattice-reconstructed stand-in. Measuring found the GPU profiler's 16 readback
+slots starved by four views of two quantities (every view capture dropped); `STAGING_DEPTH` is now 64
+(`runtime/webgpu-profiler.ts`).
 
 ## Look panel
 
 The Look tab starts with the Look preset and Keep current look (moved from the Scene tab), then **Show** (the
 subject picker, moved from the Field tab, which keeps policy and threshold). Below is the layer stack in
-canonical order: each row has an on/off toggle, a quantity chip ("Velocity · speed ▾": Same as view, the steps
-valid for the subject, then other outputs with their valid steps; read-only until stage 3) and its drawing
-controls. Drawings of the wrong type show disabled with the fix as their reason, and picking the fix applies
-it. A scale's controls sit in the first row using it; a second row with the same quantity ref says it shares
-that scale. Effects and Frame follow as groups. The Layers tab folds into this stack. Multi-view edits keep
-sending only changed settings to each selected view.
+canonical order: each row has an on/off toggle, a quantity chip ("Velocity · speed ▾": the subject's readings
+valid for the row, then other outputs) and its drawing controls. Drawings of the wrong type show disabled with
+the fix as their reason, and picking the fix applies it. A scale's controls sit in the first row using it; a
+second row with the same quantity ref says it shares that scale. Effects and Frame follow as groups. The
+Layers tab folds into this stack. Multi-view edits keep sending only changed settings to each selected view.
 
 ## Where today's settings go
 
@@ -350,19 +367,19 @@ Each stage lands working software.
    at ±h, and its sign agrees with the LBM Vorticity output (browser-tested). The type check is only
    `acceptedShadings` in `looks.ts` (a Flow accepts direction); the six applicability functions and
    `drawnLook` still stand alone. Poisson's named vectors have no readings yet.
-2. **Built (fx-vtseo; what it leaves for stage 3: [Stage 2 as built](#stage-2-as-built)).** `FieldRef` with
-   `derive` (`kind` only on `named`); `model/quantity.ts` and the two tables replacing the functions listed
-   under Types; `QuantityRef`, the layer list, `scales` with today's fields, Effects and Frame; `subject` and
-   `policies`; scenes and presets rewritten; `validateWorkspaceLook` per layer; the Look panel's layer stack
-   with read-only chips; the session packing the new Look into today's passes. Quantity editing, default
-   readings and second evaluations wait for stage 3. Color heatmap on a Flow stays undrawn with its reason
-   (`reason` in `model/quantity.ts`). Checks: every scene's opening picture unchanged (browser), Keep current
-   look across a scalar and a Flow scene, gates green.
-3. **fx-zmegu: per-layer quantities.** The multi-quantity renderer; editable chips (view-relative steps,
-   absolute refs; Poisson's named vectors get their steps here, as any vector output does); default readings
-   (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse (fx-ibb6r); the
-   legend stack; the wind Look. Checks: wind tunnel shows speed colours, pressure levels and ribbons; two
-   legend bars; pressure's Auto independent of speed's; the measurement plan recorded.
+2. **Built (fx-vtseo).** `FieldRef` with `derive` (`kind` only on `named`); `model/quantity.ts` and the two
+   tables replacing the functions listed under Types; `QuantityRef`, the layer list, `scales` with today's
+   fields, Effects and Frame; `subject` and `policies`; scenes and presets rewritten; `validateWorkspaceLook`
+   per layer; the Look panel's layer stack with read-only chips; the session packing the new Look into today's
+   passes. Quantity editing, default readings and second evaluations wait for stage 3. Color heatmap on a Flow
+   stays undrawn with its reason (`reason` in `model/quantity.ts`). Checks: every scene's opening picture
+   unchanged (browser), Keep current look across a scalar and a Flow scene, gates green.
+3. **Built (fx-zmegu; differences: [Stage 3 as built](#stage-3-as-built)).** The multi-quantity renderer;
+   editable chips (view-relative steps, absolute refs; Poisson's named vectors get their steps here, as any
+   vector output does); default readings (Q4); per-quantity policies and Auto; shared scales with mapping
+   (fx-1a4rl) and reverse (fx-ibb6r); the legend stack; the wind Look. Checks: wind tunnel shows speed
+   colours, pressure levels and ribbons; two legend bars; pressure's Auto independent of speed's; the
+   measurement plan recorded.
 4. **fx-o5zq0: probes and readouts per quantity.** The point probe and cursor readout list every scalar
    quantity the view draws, deduplicated, with units; the line probe reads one quantity (Q5);
    `FieldProbeRequest.output` comes from the resolved quantity. Vector and complex quantities stay unprobed
@@ -374,13 +391,11 @@ Each stage lands working software.
 
 To ask the user before the stage they block.
 
-- **Q4 (blocks stage 3): a preset or drawing needs another type than the subject's.** Options: store the
-  default reading explicitly on apply (Color heatmap on a Flow stores `[magnitude]` and shows "Velocity ·
-  speed"; the preset's scale is written under the same stored ref); offer only valid drawings (most presets
-  dead on Flows and quantum views); an implicit reading at render (rejected: hidden semantics, the user's own
-  objection in fx-nclrf). Lean (your call: whether presets should work on every subject or the panel should
-  refuse rather than add a step): stored explicitly, which keeps presets usable on every subject and the
-  quantity visible.
+- **Q4 (ruled fx-w7c6f): a preset or drawing needs another type than the subject's.** It stores the default
+  reading explicitly on apply: Color heatmap on a Flow stores `[magnitude]` and shows "Velocity · speed", and
+  the preset's scale moves to the stored ref (`fitLook`). Rejected: offering only valid drawings (most presets
+  dead on Flows and quantum views) and an implicit reading at render (hidden semantics, the objection in
+  fx-nclrf).
 - **Q5 (blocks stage 4): what the line probe reads.** (a) the first scalar quantity in canonical order with a
   picker; (b) always the subject; (c) every quantity on its own axis. Lean (your call: whether the line probe
   follows what is drawn or always the subject): (a). The point readout lists all in every option.

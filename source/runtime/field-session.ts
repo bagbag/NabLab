@@ -41,9 +41,9 @@ import {
   activeViews,
   breatheOffset,
   copyMainWorkspace,
-  defaultScalarPolicy,
   subjectContourMode,
-  subjectPolicy,
+  policyOf,
+  viewScalars,
   scalarChannelKey,
   validateAdmittedWorkspaceBindings,
   validateMainWorkspaceBindings,
@@ -112,6 +112,7 @@ import {
   analyticDisplayCode,
   createFieldWebGpuView,
   type FieldAnalyticDisplay,
+  type ArtSlots,
   type FieldViewRequest,
   type FieldWebGpuView,
 } from './field-webgpu-view';
@@ -800,36 +801,22 @@ const statisticsLattice = squareLattice(64);
 /** A view root carries its grid and the density that sets its published step (the lattice may coarsen it). */
 type RootRequest = RequestedFieldRef & Readonly<{ statistics?: true; grid?: string; samples?: number }>;
 const publishedKey = (grid: string, ref: FieldRef) => `${grid}|${fieldRefKey(ref)}`;
-/** The scalar a view's colours and contours read: its output, or a phase-density view's density. */
-function viewScalar(view: WorkspaceView): FieldRef<ScalarSelection> | undefined {
-  const kind = kindOf(view.subject);
-  return kind === 'scalar'
-    ? (view.subject as FieldRef<ScalarSelection>)
-    : kind === 'complex'
-      ? { object: view.subject.object, output: 'amplitude', derive: [{ op: 'density' }] }
-      : undefined;
-}
 type ScalarChannel = Readonly<{
   key: string;
   ref: FieldRef<ScalarSelection>;
   policy: ScalarPolicy;
   grid: string;
 }>;
-/** Each view's scalar state, keyed by (mode, view, output); a phase-density view's density keeps the default policy. */
+/** Each view's scalar state, keyed by (mode, view, quantity): one per scalar quantity its layers read. */
 function scalarChannels(workspace: MainWorkspace, mode = workspace.experiments.active): ScalarChannel[] {
-  return workspace.modes[mode].views.flatMap((view) => {
-    const ref = viewScalar(view);
-    return ref
-      ? [
-          {
-            key: scalarChannelKey(mode, view.id, ref),
-            ref,
-            policy: subjectPolicy(view) ?? defaultScalarPolicy(),
-            grid: viewGridKey(workspace, view),
-          },
-        ]
-      : [];
-  });
+  return workspace.modes[mode].views.flatMap((view) =>
+    viewScalars(view).map((ref) => ({
+      key: scalarChannelKey(mode, view.id, ref),
+      ref,
+      policy: policyOf(view, ref),
+      grid: viewGridKey(workspace, view),
+    })),
+  );
 }
 /** Every scalar ref gets one statistics root; each grid gets a root per output its views show. */
 function requestsFor(workspace: MainWorkspace, lattices: ReadonlyMap<string, Lattice>): RootRequest[] {
@@ -844,10 +831,9 @@ function requestsFor(workspace: MainWorkspace, lattices: ReadonlyMap<string, Lat
   };
   for (const view of activeViews(workspace)) {
     const grid = viewGridKey(workspace, view),
-      samples = viewSamples(workspace, view),
-      scalar = viewScalar(view);
+      samples = viewSamples(workspace, view);
     add(grid, samples, view.subject);
-    if (scalar) {
+    for (const scalar of viewScalars(view)) {
       add(grid, samples, scalar);
     }
   }
@@ -2249,14 +2235,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (Math.max(raster.width, raster.height) > context!.capabilities.limits.maxTextureDimension2D) {
       throw Error('View exceeds actual device texture limits');
     }
-    const scalar = viewScalar(view);
-    const channel = scalar && scalarChannelKey(workspace.experiments.active, id, scalar);
-    const policy = scalar ? (subjectPolicy(view) ?? defaultScalarPolicy()) : undefined;
-    const scalarFrame = channel ? current.scalarFrames.get(channel) : undefined;
+    // The lines' quantity first, then the Field's where it reads another (`viewScalars`).
+    const [scalar, fieldScalar] = viewScalars(view);
+    const grid = viewGridKey(workspace, view),
+      frameOf = (ref: FieldRef) =>
+        current.scalarFrames.get(scalarChannelKey(workspace.experiments.active, id, ref));
+    const sourceOf = (ref: FieldRef) => {
+      const key = publishedKey(grid, ref);
+      return {
+        root: current.outputs.get(key)!.query.root,
+        display: current.analyticDisplays.get(current.nativeRoots.get(key)!)!.preparation,
+      };
+    };
+    const policy = scalar ? policyOf(view, scalar) : undefined;
+    const scalarFrame = scalar ? frameOf(scalar) : undefined;
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
     const xray = view.xray === true && kindOf(view.subject) === 'scalar';
-    const { look, ...pass } = passLook(view.look, view.subject, view.xray === true);
+    const { look, quantities: _quantities, ...pass } = passLook(view.look, view.subject, view.xray === true);
+    const fieldPolicy = fieldScalar && policyOf(view, fieldScalar),
+      fieldFrame = fieldScalar && frameOf(fieldScalar);
     const contourMode = subjectContourMode(view);
     // A carried Look whose appearance can't show here draws the plain field; the Look and its reason stay in the UI.
     const appearance =
@@ -2290,6 +2288,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(scalarFrame ? { scalarFrame } : {}),
       look,
       ...(policy && scalar ? { scalarPolicy: { ...policy, output: scalar } } : {}),
+      ...(scalar ? { lines: sourceOf(scalar) } : {}),
+      ...(fieldScalar && fieldPolicy
+        ? {
+            field: {
+              ...sourceOf(fieldScalar),
+              ref: fieldScalar,
+              threshold: fieldPolicy.threshold,
+              colorBounds: fieldPolicy.bounds,
+              ...(fieldFrame ? { scalarFrame: fieldFrame } : {}),
+            },
+          }
+        : {}),
       colorBounds,
       dither: true,
       headroom: appDisplay.headroom,
@@ -2324,13 +2334,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       pending.push(evaluator!.compile(target.evaluatorCode));
     }
     const rootsOf = rootsByRef(target.requested),
-      displayOf = (view: WorkspaceView) => {
-        const roots = rootsOf.get(publishedKey(viewGridKey(workspace, view), view.subject)),
+      displayOf = (view: WorkspaceView, ref = view.subject) => {
+        const roots = rootsOf.get(publishedKey(viewGridKey(workspace, view), ref)),
           nativeRoot = roots && target.program.requests[roots.view].nativeRoot;
         return nativeRoot === undefined
           ? undefined
           : { nativeRoot, display: target.analyticDisplays.get(nativeRoot)?.preparation };
       };
+    // The art slots `planView` passes: the lines' quantity, then the Field's where it reads another.
+    const slotsOf = (view: WorkspaceView): ArtSlots => {
+      const [lines, field] = viewScalars(view).map((ref) => displayOf(view, ref));
+      const slot = (shown: ReturnType<typeof displayOf>) =>
+        shown?.display && { display: shown.display, kind: target.rootKind(shown.nativeRoot) };
+      const linesSlot = slot(lines),
+        fieldSlot = slot(field);
+      return { ...(linesSlot ? { lines: linesSlot } : {}), ...(fieldSlot ? { field: fieldSlot } : {}) };
+    };
     for (const [id, surface] of surfaces) {
       const view = surface.visible ? activeView(workspace, id) : undefined,
         shown = view && displayOf(view);
@@ -2342,10 +2361,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         marching = subjectContourMode(view) === 'marching-squares';
       // A shading the output cannot show draws the plain field, as `planView` does.
       let code: string;
+      const slots = slotsOf(view);
       try {
-        code = analyticDisplayCode(look.shading, rootKind, shown.display, marching);
+        code = analyticDisplayCode(look.shading, rootKind, shown.display, marching, slots);
       } catch {
-        code = analyticDisplayCode('heatmap', rootKind, shown.display, marching);
+        code = analyticDisplayCode('heatmap', rootKind, shown.display, marching, slots);
       }
       const particles =
         look.particles === true ? (kindOf(view.subject) === 'vector' ? 'velocity' : 'gradient') : undefined;

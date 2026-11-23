@@ -154,7 +154,7 @@ test('native field view reads the exact palette entry and physical/CSS DPR witho
   ]) {
     const texture = target(size),
       input = request(field, size, css);
-    const look = { ...input.look, palette: 'inferno', colorBoost: 0 };
+    const look = { ...input.look, fieldScale: { ...input.look.fieldScale, palette: 'inferno', boost: 0 } };
     await renderer.render(span, { ...input, look }, () => texture.gpu);
     expectPaletteBlend(await pixel(texture, Math.floor(size / 2), Math.floor(size / 2)), 'inferno', position);
     expect(renderer.stats.fieldMaterializeCount).toBe(0);
@@ -476,8 +476,8 @@ test('palette-colored levels retain their color without darkening adjacent field
       center = Math.floor(width / 2);
     const look = {
       ...input.look,
-      palette: 'batlow',
-      colorBoost: 0.08,
+      fieldScale: { ...input.look.fieldScale, palette: 'batlow', boost: 0.08 },
+      lineScale: { ...input.look.lineScale, palette: 'batlow', boost: 0.08 },
       gradient: false,
       levels: false,
       coloredLevels: true,

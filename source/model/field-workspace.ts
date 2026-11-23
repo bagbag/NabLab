@@ -4,12 +4,16 @@ import {
   bloomSettings,
   causticSettings,
   copyLook,
+  drawnQuantities,
+  fitLook,
+  gammaSettings,
   layerKinds,
   levelSpacings,
   levelStyles,
   gridUpscales,
   offsetRingSettings,
   patchLook,
+  quantityKey,
   ribbonBirths,
   ribbonColorings,
   ribbonFollows,
@@ -17,6 +21,7 @@ import {
   ribbonSettings,
   type Look,
   type LookPatch,
+  type Scale,
 } from '../looks';
 import { fieldPalette, paletteValidateRange } from '../palettes';
 import type { SceneDefinition } from '../scenes';
@@ -244,13 +249,45 @@ export function viewQuantities(output: FieldRef, policy?: ScalarPolicy): ViewQua
         : [],
   };
 }
+/** The policy of the scalar quantity `ref` on `view`: the one written for it, else a fresh Auto. */
+export function policyOf(view: ViewQuantities, ref: FieldRef): ScalarPolicy {
+  const key = fieldRefKey(ref);
+  return view.policies.find((entry) => fieldRefKey(entry.quantity) === key)?.policy ?? defaultScalarPolicy();
+}
+/**
+ * The scalars a view's layers read (`drawnQuantities`): the lines' first, then the Field's colour, deduplicated. A
+ * view drawing no value reads its scalar subject, or a complex subject's density, so threshold and Auto stay live.
+ */
+export function viewScalars(view: ViewQuantities & Readonly<{ look: Look }>): FieldRef<ScalarSelection>[] {
+  const quantities = drawnQuantities(view.look, view.subject);
+  const subject = kindOf(view.subject);
+  const fallback: FieldRef | undefined =
+    subject === 'scalar'
+      ? view.subject
+      : subject === 'complex'
+        ? { object: view.subject.object, output: 'amplitude', derive: [{ op: 'density' }] }
+        : undefined;
+  const refs = [quantities.lines ?? fallback, quantities.field].filter(
+    (ref): ref is FieldRef => ref !== undefined,
+  );
+  return refs.filter(
+    (ref, i) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i,
+  ) as FieldRef<ScalarSelection>[];
+}
 /** The policy of a scalar subject (a fresh Auto when none is written); undefined for a Flow or complex subject. */
 export function subjectPolicy(view: ViewQuantities): ScalarPolicy | undefined {
-  if (kindOf(view.subject) !== 'scalar') {
-    return undefined;
-  }
-  const key = fieldRefKey(view.subject);
-  return view.policies.find((entry) => fieldRefKey(entry.quantity) === key)?.policy ?? defaultScalarPolicy();
+  return kindOf(view.subject) === 'scalar' ? policyOf(view, view.subject) : undefined;
+}
+/** `view` with `ref`'s policy replaced by `policy` (docs/layered-view.md, Policies: one per scalar quantity). */
+export function withPolicy<V extends ViewQuantities>(view: V, ref: FieldRef, policy: ScalarPolicy): V {
+  const key = fieldRefKey(ref);
+  return {
+    ...view,
+    policies: [
+      ...view.policies.filter((entry) => fieldRefKey(entry.quantity) !== key),
+      { quantity: copyRef(ref), policy: copyScalarPolicy(policy) },
+    ],
+  };
 }
 /** A scalar subject's contour mode; a Flow or complex subject has none. */
 export function subjectContourMode(view: WorkspaceView): ArtContourMode | undefined {
@@ -433,18 +470,22 @@ export function withViewLookChanges(
 ): MainWorkspace {
   return withViews(workspace, targets, (view) => ({
     ...view,
-    look: patchLook(view.look, changes),
+    look: fitLook(patchLook(view.look, changes), view.subject),
     lookId: 'custom',
   }));
 }
-/** A preset pick replaces each targeted view's Look. */
+/** A preset pick replaces each targeted view's Look, fitted to its subject (Q4). */
 export function withViewLook(
   workspace: MainWorkspace,
   targets: readonly number[],
   look: Look,
   lookId: string,
 ): MainWorkspace {
-  return withViews(workspace, targets, (view) => ({ ...view, look: copyLook(look), lookId }));
+  return withViews(workspace, targets, (view) => ({
+    ...view,
+    look: fitLook(copyLook(look), view.subject),
+    lookId,
+  }));
 }
 /** A Flow or complex subject has no contour mode to set. */
 export function withArtContourMode(
@@ -466,17 +507,27 @@ export function withViewPolicy(
 ): MainWorkspace {
   return withViews(workspace, targets, (view) => {
     const policy = subjectPolicy(view);
-    return policy
-      ? { ...view, policies: [{ quantity: copyRef(view.subject), policy: edit(policy, view) }] }
-      : view;
+    return policy ? withPolicy(view, view.subject, edit(policy, view)) : view;
   });
 }
 /**
- * `view` shows `output`: its policies go, so a new output starts at Auto (fx-fztbj). The Look and contour mode stay;
+ * `view` shows `output` with its Look fitted to it (Q4). Policies of quantities the Look no longer draws go, so a new
+ * output starts at Auto (fx-fztbj) while an absolute quantity it still draws keeps its own. The contour mode stays;
  * the Look panel offers Berlin on outputs that pivot at zero (fx-cykp9).
  */
 function withOutput(view: WorkspaceView, output: FieldRef): WorkspaceView {
-  return { ...view, ...viewQuantities(output) };
+  const look = fitLook(view.look, output),
+    drawn = drawnQuantities(look, output),
+    subject = fieldRefKey(view.subject),
+    kept = new Set([drawn.field, drawn.lines].flatMap((ref) => (ref ? [fieldRefKey(ref)] : [])));
+  return {
+    ...view,
+    look,
+    subject: copyRef(output),
+    policies: view.policies.filter(
+      (entry) => fieldRefKey(entry.quantity) !== subject && kept.has(fieldRefKey(entry.quantity)),
+    ),
+  };
 }
 /** An inspected cell on a changed view goes. */
 function withoutInspectedCell(next: MainWorkspace, previous: MainWorkspace, targets: readonly number[]) {
@@ -694,10 +745,16 @@ function color(value: unknown): void {
   }
   sourceColorHex({ id: 'look-color', color: value });
 }
+/** A layer's or scale's quantity: a view-relative chain, or an absolute output reference. */
 function quantity(value: unknown): void {
+  requireRecord(value);
+  if (!('from' in (value as object))) {
+    validateFieldRef(value);
+    return;
+  }
   only(value, ['from', 'derive']);
   if (value.from !== 'view') {
-    throw Error('A layer quantity is relative to the view');
+    throw Error('A view-relative quantity is from the view');
   }
   if (value.derive !== undefined) {
     if (!Array.isArray(value.derive) || value.derive.length === 0 || !value.derive.every(isQuantityStep)) {
@@ -886,9 +943,20 @@ export function validateWorkspaceLook(look: Look): void {
     }
     const written = new Set<string>();
     for (const scale of scales as unknown[]) {
-      only(scale, ['quantity', 'palette', 'colorRange', 'fixedBounds', 'boost', 'weightBounds', 'weightFit']);
+      only(scale, [
+        'quantity',
+        'palette',
+        'colorRange',
+        'fixedBounds',
+        'boost',
+        'mapping',
+        'gamma',
+        'reversed',
+        'weightBounds',
+        'weightFit',
+      ]);
       quantity(scale.quantity);
-      const key = JSON.stringify((scale.quantity as { derive?: unknown }).derive ?? []);
+      const key = quantityKey(scale.quantity as Scale['quantity']);
       if (written.has(key)) {
         throw Error('One scale per quantity');
       }
@@ -900,6 +968,9 @@ export function validateWorkspaceLook(look: Look): void {
         throw Error('Fixed color range requires explicit bounds');
       }
       optional(scale.boost, (value) => between(value, 0, 1));
+      optional(scale.mapping, (value) => oneOf(value, ['log', 'gamma']));
+      optional(scale.gamma, inRange(gammaSettings));
+      optional(scale.reversed, present);
       optional(scale.weightBounds, (value) => {
         if (!Array.isArray(value) || value.length !== 2) {
           throw Error('Density bounds require two values');
@@ -960,21 +1031,24 @@ function validateScalarPolicy(policy: ScalarPolicy): void {
     between(policy.breathe.period, breathePeriodRange.min, breathePeriodRange.max);
   }
 }
-/** The subject and its policies; in stage 2 only a scalar subject has one, its own. */
+/** The subject and its policies: one per scalar quantity, keyed by the resolved ref (docs/layered-view.md). */
 export function validateViewQuantities(view: WorkspaceView): void {
   validateFieldRef(view.subject);
   if (view.contourMode !== undefined && !artContourModes.includes(view.contourMode)) {
     throw Error('Unknown art contour mode');
   }
-  if (!Array.isArray(view.policies) || view.policies.length > 1) {
-    throw Error('A view has at most its subject policy');
+  if (!Array.isArray(view.policies)) {
+    throw Error('A view lists its policies');
   }
+  const keys = new Set<string>();
   for (const entry of view.policies) {
     requireRecord(entry);
     scalarRef(entry.quantity);
-    if (fieldRefKey(entry.quantity) !== fieldRefKey(view.subject) || kindOf(view.subject) !== 'scalar') {
-      throw Error('A policy belongs to the scalar subject');
+    const key = fieldRefKey(entry.quantity);
+    if (keys.has(key)) {
+      throw Error('One policy per quantity');
     }
+    keys.add(key);
     validateScalarPolicy(entry.policy);
   }
 }

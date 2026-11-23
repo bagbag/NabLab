@@ -505,7 +505,6 @@ test('reject malformed port shapes, mismatched presentations and malformed works
     { subject: scalar },
     { subject: flowOutput, policies: [flowEntry] },
     { subject: { object: 'orbital', output: 'amplitude' }, policies: [flowEntry] },
-    { subject: scalar, policies: [{ ...scalarEntry, quantity: { object: 'other', output: 'value' } }] },
     { subject: scalar, policies: [scalarEntry, scalarEntry] },
     {
       subject: scalar,
@@ -516,6 +515,13 @@ test('reject malformed port shapes, mismatched presentations and malformed works
   for (const view of invalidViews) {
     expect(() => validateViewQuantities(view as WorkspaceView)).toThrow();
   }
+  // Each scalar quantity a view draws keeps its own policy, the subject's or another output's (stage 3).
+  expect(() =>
+    validateViewQuantities({
+      subject: scalar,
+      policies: [scalarEntry, { ...scalarEntry, quantity: { object: 'other', output: 'value' } }],
+    } as unknown as WorkspaceView),
+  ).not.toThrow();
   const mutations: ((candidate: any) => void)[] = [
     (c) => {
       c.experiments.active = 'other';

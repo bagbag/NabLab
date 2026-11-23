@@ -1,31 +1,34 @@
 import type { SourceColorMixMode } from './colors.ts';
-import type { FieldRef } from './model/field-output.ts';
+import { fieldRefKey, type FieldRef } from './model/field-output.ts';
 import {
   accepts,
+  defaultReading,
   kindOf,
   reason,
   scaleKind,
   typeAfter,
   typeOf,
+  type DrawStep,
+  type Drawing,
   type FieldDraw,
   type QuantityStep,
   type QuantityType,
+  type Step,
 } from './model/quantity';
 
 export type { FieldDraw } from './model/quantity';
 import { defaultProbeLine, defaultProbePoint } from './model/scalar-probes.ts';
 
-/**
- * A layer's quantity, relative to the view's subject: the subject with `derive` appended (docs/layered-view.md).
- * Stage 2 has no absolute refs, so every layer draws from the subject's one evaluation.
- */
+/** A quantity relative to the view's subject: the subject with `derive` appended (docs/layered-view.md). */
 export type ViewQuantity = Readonly<{ from: 'view'; derive?: readonly QuantityStep[] }>;
+/** A layer's quantity: relative to the subject (portable), or an absolute output (scene-specific). */
+export type QuantityRef = ViewQuantity | FieldRef;
 /** A switch draws when present and not hidden; hidden keeps its tuning (Switches, docs/layered-view.md). */
 type Switch = Readonly<{ hidden?: true }>;
 export type FieldLayer = Switch &
   Readonly<{
     kind: 'field';
-    quantity?: ViewQuantity;
+    quantity?: QuantityRef;
     draw: FieldDraw;
     /** Cyclic and wave phase colours: `weight` (absent) dims them by the magnitude, `none` shows colour only. */
     cyclicWeight?: 'none' | 'weight';
@@ -37,7 +40,7 @@ export type FieldLayer = Switch &
 export type ContoursLayer = Switch &
   Readonly<{
     kind: 'contours';
-    quantity?: ViewQuantity;
+    quantity?: QuantityRef;
     threshold?: Switch & Readonly<{ color?: string }>;
     levels?: Switch &
       Readonly<{
@@ -52,11 +55,11 @@ export type ContoursLayer = Switch &
   }>;
 /** Gradient arrows on a scalar subject (`[gradient]`), velocity arrows on a Flow. `color` paints velocity arrows. */
 export type ArrowsLayer = Switch &
-  Readonly<{ kind: 'arrows'; quantity?: ViewQuantity; density?: number; color?: string }>;
+  Readonly<{ kind: 'arrows'; quantity?: QuantityRef; density?: number; color?: string }>;
 export type RibbonsLayer = Switch &
   Readonly<{
     kind: 'ribbons';
-    quantity?: ViewQuantity;
+    quantity?: QuantityRef;
     follow?: 'even' | 'true' | 'fall';
     speed?: number;
     count?: number;
@@ -77,11 +80,11 @@ export type RibbonsLayer = Switch &
     birth?: RibbonBirth;
   }>;
 export type CausticsLayer = Switch &
-  Readonly<{ kind: 'caustics'; quantity?: ViewQuantity; depth?: number; index?: number; strength?: number }>;
+  Readonly<{ kind: 'caustics'; quantity?: QuantityRef; depth?: number; index?: number; strength?: number }>;
 export type AnalysisLayer = Switch &
   Readonly<{
     kind: 'analysis';
-    quantity?: ViewQuantity;
+    quantity?: QuantityRef;
     grid?: true;
     points?: true;
     values?: true;
@@ -102,11 +105,17 @@ export const layerKinds: readonly LayerKind[] = [
 ];
 /** The colour mapping of the quantity written in `quantity`; layers with that written quantity share it. */
 export type Scale = Readonly<{
-  quantity: ViewQuantity;
+  quantity: QuantityRef;
   palette?: string;
   colorRange?: 'field' | 'threshold' | 'fixed';
   fixedBounds?: Readonly<{ min: number; max: number }>;
   boost?: number;
+  /** How a value maps onto the palette between the range's ends (absent: linear); see `scaleMappings`. */
+  mapping?: 'log' | 'gamma';
+  /** The exponent `gamma` raises the position to; absent means `gammaSettings.value`. */
+  gamma?: number;
+  /** The palette runs from its bright end to its dark end. */
+  reversed?: true;
   /** A phase drawing's brightness bounds over its density, and whether it fits them to the density instead (absent: fits). */
   weightBounds?: readonly [number, number];
   weightFit?: boolean;
@@ -131,19 +140,28 @@ export type Look = Readonly<{
 export type LookReference = Readonly<{ look: Look; bounds: Readonly<{ min: number; max: number }> }>;
 
 export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction';
+/** A scale with its absent settings filled in, as the renderer and the legend read it. */
+export type PassScale = Readonly<{
+  palette: string;
+  colorRange: 'field' | 'threshold' | 'fixed';
+  fixedBounds?: Readonly<{ min: number; max: number }>;
+  boost: number;
+  mapping: 'linear' | 'log' | 'gamma';
+  gamma: number;
+  reversed: boolean;
+}>;
 /**
- * Today's renderer input, which the session packs from a view's Look (`passLook`) until stage 3 draws layers
- * directly. Absent keys mean the renderer's defaults, as their settings tables say.
+ * The renderer input the session packs from a view's Look (`passLook`). Absent keys mean the renderer's defaults, as
+ * their settings tables say. `fieldScale` colours the Field; `lineScale` spaces and colours the level lines.
  */
 export type PassLook = {
   shading: FieldView;
-  palette: string;
-  colorRange: 'field' | 'threshold' | 'fixed';
-  fixedColorBounds?: { min: number; max: number };
+  fieldScale: PassScale;
+  lineScale: PassScale;
   cyclicIntensity?: 'validity' | 'magnitude';
   levelCount: number;
   arrowDensity: number;
-  colorBoost: number;
+  /** Palette-coloured level lines; already false where they would match the Field beneath (`coloredLevelsApply`). */
   coloredLevels: boolean;
   levelSpacing?: 'threshold' | 'log';
   levelStyle?: 'contrast' | 'strength' | 'thicker';
@@ -219,10 +237,14 @@ export const gridUpscales = [
   { id: 'catmull-rom', name: 'Faceted (Catmull-Rom)' },
 ] as const;
 export const levelDefaults = { spacing: 'threshold', style: 'contrast' } as const;
-/** Level lines are white on Color heatmap, where the palette color would match the field beneath. */
-export function coloredLevelsApply(shading: FieldView): boolean {
-  return shading !== 'heatmap';
-}
+/** Scale mappings in the order the shader indexes them; an absent setting means the first. */
+export const scaleMappings = [
+  { id: 'linear', name: 'Linear' },
+  { id: 'log', name: 'Logarithmic' },
+  { id: 'gamma', name: 'Gamma' },
+] as const;
+/** Gamma raises the position in the range to this power: below 1 lifts the low end. */
+export const gammaSettings = { value: 0.5, min: 0.1, max: 5 } as const;
 /** What an absent bloom, brightness or relief strength setting means, and the range each may take. */
 export const bloomSettings = {
   line: { value: 2, min: 0, max: 30 },
@@ -280,16 +302,51 @@ export const slopeQuantity: ViewQuantity = {
   from: 'view',
   derive: [{ op: 'gradient' }, { op: 'direction' }],
 };
-/** Written quantities compare by their chain; an absent `derive` equals an empty one. */
-export function sameQuantity(a: ViewQuantity | undefined, b: ViewQuantity | undefined): boolean {
-  return JSON.stringify(a?.derive ?? []) === JSON.stringify(b?.derive ?? []);
+export function isViewRelative(quantity: QuantityRef | undefined): quantity is ViewQuantity | undefined {
+  return quantity === undefined || 'from' in quantity;
+}
+/** The key a written quantity compares by: its chain when view-relative (absent `derive` is empty), else its ref. */
+export function quantityKey(quantity: QuantityRef | undefined): string {
+  return isViewRelative(quantity)
+    ? `view ${JSON.stringify(quantity?.derive ?? [])}`
+    : `ref ${fieldRefKey(quantity)}`;
+}
+export function sameQuantity(a: QuantityRef | undefined, b: QuantityRef | undefined): boolean {
+  return quantityKey(a) === quantityKey(b);
+}
+/** A quantity on a subject: the output it reads (`ref`, whose steps an evaluation takes) and the drawing steps after. */
+export type ResolvedQuantity = Readonly<{
+  ref: FieldRef;
+  draw: readonly DrawStep[];
+  type: QuantityType | undefined;
+}>;
+const isDrawStep = (step: QuantityStep): step is DrawStep =>
+  step.op === 'gradient' || step.op === 'direction';
+/**
+ * `resolve(view, q)` (docs/layered-view.md, Resolution): a view-relative chain appends its steps to the subject's,
+ * the drawing steps (gradient, direction) last; an absolute ref is itself. Undefined where a step follows a drawing step.
+ */
+export function resolve(subject: FieldRef, quantity: QuantityRef | undefined): ResolvedQuantity | undefined {
+  if (!isViewRelative(quantity)) {
+    return { ref: quantity, draw: [], type: typeOf(quantity) };
+  }
+  const steps = quantity?.derive ?? [],
+    first = steps.findIndex(isDrawStep),
+    split = first < 0 ? steps.length : first,
+    own = steps.slice(0, split) as Step[],
+    draw = steps.slice(split);
+  if (!draw.every(isDrawStep)) {
+    return undefined;
+  }
+  const derive = [...(subject.derive ?? []), ...own];
+  const { derive: _subjectSteps, ...output } = subject;
+  const ref = (derive.length ? { ...output, derive } : output) as FieldRef,
+    valueType = typeOf(ref);
+  return { ref, draw, type: valueType && typeAfter(valueType, draw) };
 }
 /** The type `quantity` has on `subject`; undefined where a step refuses it. */
-export function quantityType(
-  subject: FieldRef,
-  quantity: ViewQuantity | undefined,
-): QuantityType | undefined {
-  return typeAfter(typeOf(subject), quantity?.derive ?? []);
+export function quantityType(subject: FieldRef, quantity: QuantityRef | undefined): QuantityType | undefined {
+  return resolve(subject, quantity)?.type;
 }
 export function layerOf<K extends LayerKind>(look: Look, kind: K): LayerOf<K> | undefined {
   return look.layers.find((layer): layer is LayerOf<K> => layer.kind === kind);
@@ -299,45 +356,166 @@ export function on(value: Switch | undefined): boolean {
   return value !== undefined && value.hidden !== true;
 }
 /** The scale written for `quantity`, if any. */
-export function scaleOf(look: Look, quantity: ViewQuantity | undefined): Scale | undefined {
+export function scaleOf(look: Look, quantity: QuantityRef | undefined): Scale | undefined {
   return look.scales?.find((scale) => sameQuantity(scale.quantity, quantity));
 }
+/** The scale written for `quantity` with absent settings filled in. */
+export function passScale(look: Look, quantity: QuantityRef | undefined): PassScale {
+  const scale = scaleOf(look, quantity);
+  return {
+    palette: scale?.palette ?? 'viridis',
+    colorRange: scale?.colorRange ?? 'field',
+    ...(scale?.fixedBounds ? { fixedBounds: { ...scale.fixedBounds } } : {}),
+    boost: scale?.boost ?? 0,
+    mapping: scale?.mapping ?? 'linear',
+    gamma: scale?.gamma ?? gammaSettings.value,
+    reversed: scale?.reversed === true,
+  };
+}
 /**
- * The quantity whose scale colours the picture: the Field's when it paints a palette, else the levels'. A cycle
- * draws with its own colours. Stage 2 has one palette per view (docs/layered-view.md, Scales).
+ * The quantity of the view's first colour scale: the Field's when it paints a palette, else the levels'. Presets
+ * carry its palette (Art looks keep the scene's).
  */
-export function colorQuantity(look: Look): ViewQuantity {
+export function colorQuantity(look: Look): QuantityRef {
   const field = layerOf(look, 'field');
   return field && field.draw === 'palette'
     ? (field.quantity ?? viewQuantity)
     : (layerOf(look, 'contours')?.quantity ?? viewQuantity);
 }
-/** The scale `colorQuantity` uses, with absent settings filled in. */
-export function colorScaleOf(look: Look) {
-  const scale = scaleOf(look, colorQuantity(look));
-  return {
-    palette: scale?.palette ?? 'viridis',
-    colorRange: scale?.colorRange ?? 'field',
-    fixedBounds: scale?.fixedBounds,
-    boost: scale?.boost ?? 0,
-  } as const;
+export function colorScaleOf(look: Look): PassScale {
+  return passScale(look, colorQuantity(look));
 }
-
+/** What a layer draws, for the drawings table: the Field its drawing, Analysis its singularities alone. */
+export function layerDrawing(layer: Layer): Drawing {
+  return layer.kind === 'field'
+    ? layer.draw
+    : layer.kind === 'analysis'
+      ? layer.phaseSingularities && !(layer.grid || layer.points || layer.values || layer.criticalPoints)
+        ? 'phase-singularities'
+        : 'analysis'
+      : layer.kind;
+}
+/**
+ * `look` with each view-relative layer whose drawing refuses its quantity on `subject` given the drawing's default
+ * reading there (Q4, fx-w7c6f: stored, so the chip shows it), its scale moving with it. Valid chains, absolute refs
+ * and layers no step bridges stay as written. Applied wherever a Look or a subject is picked, so a Look round-trips
+ * between a Flow and a value subject.
+ */
+export function fitLook(look: Look, subject: FieldRef): Look {
+  const subjectType = typeOf(subject);
+  let scales = look.scales;
+  let changed = false;
+  const layers = look.layers.map((layer) => {
+    const drawing = layerDrawing(layer);
+    if (!isViewRelative(layer.quantity) || accepts(drawing, quantityType(subject, layer.quantity))) {
+      return layer;
+    }
+    // Analysis on a complex subject draws its singularities whatever else it shows.
+    if (layer.kind === 'analysis' && accepts('phase-singularities', quantityType(subject, layer.quantity))) {
+      return layer;
+    }
+    const reading = defaultReading(drawing, subjectType);
+    const quantity: ViewQuantity | undefined = reading?.length
+      ? { from: 'view', derive: reading.map((step) => ({ ...step })) }
+      : undefined;
+    // Where the reading does not resolve on this output (a named vector's), the layer keeps its reason.
+    if (reading === undefined || !accepts(drawing, quantityType(subject, quantity))) {
+      return layer;
+    }
+    if (scales && !scaleOf(look, quantity)) {
+      scales = scales.map((scale) =>
+        sameQuantity(scale.quantity, layer.quantity)
+          ? { ...scale, quantity: quantity ?? viewQuantity }
+          : scale,
+      );
+    }
+    changed = true;
+    const { quantity: _old, ...rest } = layer;
+    return (quantity ? { ...rest, quantity } : rest) as Layer;
+  });
+  return changed ? { ...look, layers, ...(scales ? { scales } : {}) } : look;
+}
+/** A view's drawn scalar quantities (docs/layered-view.md, Renderer, stage 3 as built). */
+export type DrawnQuantities = Readonly<{
+  /** What the Field colours, fills and lights; absent where it draws no value. */
+  field?: FieldRef;
+  /** What the lines, the lattice passes (contour segments, rings, analysis, caustics) and gradient arrows read. */
+  lines?: FieldRef;
+  /** Layers that type-check but read another quantity than the one their pass shares here. */
+  conflicts: Readonly<Partial<Record<LayerKind, string>>>;
+}>;
+/** The lattice layers in the order they claim the view's one lattice quantity. */
+const latticeKinds = ['contours', 'caustics', 'analysis', 'arrows'] as const;
+/**
+ * The scalar quantities a view's drawn layers read. One per-pixel quantity colours the Field and one feeds the lines
+ * and lattice passes; a lattice layer on another quantity than the first one drawn conflicts and stays undrawn.
+ */
+export function drawnQuantities(look: Look, subject: FieldRef): DrawnQuantities {
+  const subjectType = typeOf(subject);
+  const scalarOf = (layer: Layer | undefined) => {
+    if (!layer || !on(layer)) {
+      return undefined;
+    }
+    const resolved = resolve(subject, layer.quantity);
+    if (!resolved || !accepts(layerDrawing(layer), resolved.type)) {
+      return undefined;
+    }
+    // Gradient arrows and the slope colours differentiate the scalar under their drawing step; an angle subject is
+    // its own colour. A complex phase is coloured from the subject's samples, not read as a value.
+    const type = typeOf(resolved.ref);
+    return type === 'scalar' || (type === 'angle' && subjectType === 'angle') ? resolved.ref : undefined;
+  };
+  const fieldLayer = layerOf(look, 'field');
+  const field =
+    fieldLayer &&
+    ['palette', 'threshold-fill', 'cyclic', 'source-colors', 'wave-phase'].includes(fieldLayer.draw)
+      ? scalarOf(fieldLayer)
+      : undefined;
+  // Phase × density weighs the phase by the density, which the lines' sampling carries.
+  const weight =
+    fieldLayer && on(fieldLayer) && fieldLayer.draw === 'cyclic' && subjectType === 'complex'
+      ? resolve(subject, { from: 'view', derive: [{ op: 'density' }] })!.ref
+      : undefined;
+  let lines = weight;
+  const conflicts: Partial<Record<LayerKind, string>> = {};
+  for (const kind of latticeKinds) {
+    const layer = layerOf(look, kind),
+      ref = scalarOf(layer);
+    if (!ref) {
+      continue;
+    }
+    if (!lines) {
+      lines = ref;
+    } else if (fieldRefKey(ref) !== fieldRefKey(lines)) {
+      conflicts[kind] =
+        `${layerNames[kind]} draws the quantity the ${lines === weight ? 'phase weight' : 'other line layers'} read in this view; pick the same quantity.`;
+    }
+  }
+  return {
+    ...(field ? { field } : {}),
+    ...((lines ?? field) ? { lines: lines ?? field } : {}),
+    conflicts,
+  };
+}
 /** Why a layer of `look` does not draw on `subject`, or undefined when it does (or is off). */
-export function layerReason(layer: Layer, subject: FieldRef): string | undefined {
+export function layerReason(layer: Layer, subject: FieldRef, look?: Look): string | undefined {
   const type = quantityType(subject, layer.quantity);
-  const drawing =
-    layer.kind === 'field'
-      ? layer.draw
-      : layer.kind === 'analysis'
-        ? layer.phaseSingularities && !(layer.grid || layer.points || layer.values || layer.criticalPoints)
-          ? 'phase-singularities'
-          : 'analysis'
-        : layer.kind;
+  const drawing = layerDrawing(layer);
   if (layer.kind === 'analysis' && accepts('phase-singularities', type)) {
     return undefined;
   }
-  return reason(drawing, type, typeOf(subject));
+  const typed = reason(drawing, type, typeOf(subject));
+  if (typed) {
+    return typed;
+  }
+  // Arrows and ribbons follow the subject itself: its slope or its flow.
+  if (
+    (layer.kind === 'ribbons' || (layer.kind === 'arrows' && type === 'vector')) &&
+    fieldRefKey(resolve(subject, layer.quantity)!.ref) !== fieldRefKey(subject)
+  ) {
+    return `${layerNames[layer.kind]} follow the view's own output; pick it under Show.`;
+  }
+  return look ? drawnQuantities(look, subject).conflicts[layer.kind] : undefined;
 }
 export const layerNames: Readonly<Record<LayerKind, string>> = {
   field: 'Field',
@@ -348,99 +526,94 @@ export const layerNames: Readonly<Record<LayerKind, string>> = {
   analysis: 'Analysis',
 };
 
-/** What the session hands today's renderer for one view (docs/layered-view.md, Renderer, stage 2). */
+/** What the session hands the renderer for one view (docs/layered-view.md, Renderer). */
 export type PassInputs = Readonly<{
   look: PassLook;
+  /** The scalar quantities the drawn layers read (`drawnQuantities`); absent ones read the subject's. */
+  quantities: Omit<DrawnQuantities, 'conflicts'>;
   flow?: Readonly<{ appearance: FlowAppearance }>;
   phaseDensityBounds?: readonly [number, number];
   phaseDensityFit?: boolean;
 }>;
 /**
- * Packs `look` on `subject` into today's pass inputs. Each layer draws only where its quantity type-checks
- * (`accepts`); one that does not stays undrawn, and the panel shows its reason. X-ray adds the analysis grid, point
+ * Packs `look` on `subject` into the renderer's pass inputs. A layer draws only where `layerReason` finds nothing
+ * against it; one that does not stays undrawn, and the panel shows its reason. X-ray adds the analysis grid, point
  * classes and sample values to a scalar view; the renderer adds the real marching squares line itself.
  */
 export function passLook(look: Look, subject: FieldRef, xray = false): PassInputs {
   const subjectType = typeOf(subject);
   const drawn = <K extends LayerKind>(kind: K): LayerOf<K> | undefined => {
     const layer = layerOf(look, kind);
-    return layer && on(layer) ? layer : undefined;
+    return layer && on(layer) && layerReason(layer, subject, look) === undefined ? layer : undefined;
   };
-  const typeOfLayer = (layer: Layer | undefined) => layer && quantityType(subject, layer.quantity);
-  const field = drawn('field'),
-    fieldType = typeOfLayer(field);
+  const field = drawn('field');
   let shading: FieldView = 'shadingNone';
   let palette: string | undefined;
   if (field) {
-    const steps = field.quantity?.derive ?? [];
+    const steps = isViewRelative(field.quantity) ? (field.quantity?.derive ?? []) : [];
     switch (field.draw) {
       case 'palette':
       case 'threshold-fill':
       case 'source-colors':
       case 'wave-phase':
-        if (accepts(field.draw, fieldType)) {
-          shading = (
-            {
-              palette: 'heatmap',
-              'threshold-fill': 'solid',
-              'source-colors': 'mix',
-              'wave-phase': 'phase',
-            } as const
-          )[field.draw];
-        }
+        shading = (
+          {
+            palette: 'heatmap',
+            'threshold-fill': 'solid',
+            'source-colors': 'mix',
+            'wave-phase': 'phase',
+          } as const
+        )[field.draw];
         break;
       case 'cyclic':
-        if (accepts('cyclic', fieldType)) {
-          if (steps.at(-1)?.op === 'direction') {
-            shading = 'direction';
-          } else if (subjectType === 'complex' && steps.length === 1 && steps[0]!.op === 'phase') {
-            // The phase × density drawing of a complex output.
-            shading = 'heatmap';
-          } else if (steps.length === 0) {
-            // An angle output is its own phase: the heatmap with the cyclic palette.
-            shading = 'heatmap';
-            palette = 'twilight';
-          }
+        if (steps.at(-1)?.op === 'direction') {
+          shading = 'direction';
+        } else if (subjectType === 'complex' && steps.length === 1 && steps[0]!.op === 'phase') {
+          // The phase × density drawing of a complex output.
+          shading = 'heatmap';
+        } else if (steps.length === 0) {
+          // An angle output is its own phase: the heatmap with the cyclic palette.
+          shading = 'heatmap';
+          palette = 'twilight';
         }
         break;
     }
   }
-  const scale = colorScaleOf(look);
   const contours = drawn('contours'),
-    contoursOn = contours !== undefined && accepts('contours', typeOfLayer(contours)),
     levels = contours?.levels,
     rings = contours?.rings,
     threshold = contours?.threshold;
-  const arrows = drawn('arrows'),
-    arrowsOn = arrows !== undefined && accepts('arrows', typeOfLayer(arrows));
-  const ribbons = drawn('ribbons'),
-    ribbonsOn = ribbons !== undefined && accepts('ribbons', typeOfLayer(ribbons));
-  const caustics = drawn('caustics'),
-    causticsOn = caustics !== undefined && accepts('caustics', typeOfLayer(caustics));
-  const analysis = drawn('analysis'),
-    analysisType = typeOfLayer(analysis),
-    analysisOn = analysis !== undefined && accepts('analysis', analysisType),
+  const arrows = drawn('arrows');
+  const ribbons = drawn('ribbons');
+  const caustics = drawn('caustics');
+  const analysisLayer = layerOf(look, 'analysis'),
+    analysis = drawn('analysis'),
+    analysisType = analysisLayer && quantityType(subject, analysisLayer.quantity),
     xrayed = xray && kindOf(subject) === 'scalar';
   const reliefOn = field !== undefined && on(field.relief) && reliefApplies(field, subject);
   const bloom = look.effects?.bloom,
     brightness = look.effects?.brightness,
     frame = look.frame;
   const vectorSubject = subjectType === 'vector';
+  const fieldScale = passScale(look, field?.quantity);
+  // Level lines read the Contours' scale; without Contours the lattice follows the Field's.
+  const lineScale = contours ? passScale(look, contours.quantity) : fieldScale;
+  const { conflicts: _conflicts, ...quantities } = drawnQuantities(look, subject);
   const pass: PassLook = {
     shading,
-    palette: palette ?? scale.palette,
-    colorRange: scale.colorRange,
-    ...(scale.fixedBounds ? { fixedColorBounds: { ...scale.fixedBounds } } : {}),
+    fieldScale: palette
+      ? { ...fieldScale, palette, boost: 0, mapping: 'linear', reversed: false }
+      : fieldScale,
+    lineScale,
     cyclicIntensity: field?.cyclicWeight === 'none' ? 'validity' : 'magnitude',
     levelCount: levels?.count ?? 8,
     arrowDensity: arrows?.density ?? 3,
-    colorBoost: scale.boost,
-    coloredLevels: levels?.colored ?? true,
+    coloredLevels: levels?.colored !== false && coloredLevelsApply(look, subject),
     ...(levels?.spacing ? { levelSpacing: levels.spacing } : {}),
     ...(levels?.style ? { levelStyle: levels.style } : {}),
     relief: reliefOn,
     ...(field?.relief?.strength === undefined ? {} : { reliefStrength: field.relief.strength }),
-    caustics: causticsOn,
+    caustics: caustics !== undefined,
     ...(caustics?.depth === undefined ? {} : { causticDepth: caustics.depth }),
     ...(caustics?.index === undefined ? {} : { causticIndex: caustics.index }),
     ...(caustics?.strength === undefined ? {} : { causticStrength: caustics.strength }),
@@ -457,46 +630,50 @@ export function passLook(look: Look, subject: FieldRef, xray = false): PassInput
     ...(levels?.glow === undefined ? {} : { bloomRings: levels.glow }),
     ...(brightness?.value === undefined ? {} : { brightness: brightness.value }),
     ...(brightness?.at === undefined ? {} : { brightnessAt: brightness.at }),
-    particles: ribbonsOn,
+    particles: ribbons !== undefined,
     ...(ribbons ? ribbonKeys(ribbons) : {}),
-    offsetRings: contoursOn && on(rings),
+    offsetRings: contours !== undefined && on(rings),
     ...(rings?.spacing === undefined ? {} : { offsetRingSpacing: rings.spacing }),
     ...(rings?.count === undefined ? {} : { offsetRingCount: rings.count }),
     ...(rings?.width === undefined ? {} : { offsetRingWidth: rings.width }),
     ...(rings?.glow === undefined ? {} : { offsetRingGlow: rings.glow }),
     mixMode: field?.mixMode ?? 'weighted',
     overlays: {
-      contour: contoursOn && on(threshold),
-      grid: xrayed || (analysisOn && analysis.grid === true),
-      points: xrayed || (analysisOn && analysis.points === true),
-      criticalPoints: analysisOn && analysis.criticalPoints === true,
+      contour: contours !== undefined && on(threshold),
+      grid: xrayed || analysis?.grid === true,
+      points: xrayed || analysis?.points === true,
+      criticalPoints: analysis?.criticalPoints === true,
       phaseSingularities:
-        analysis !== undefined &&
+        analysisLayer !== undefined &&
+        on(analysisLayer) &&
         accepts('phase-singularities', analysisType) &&
-        analysis.phaseSingularities === true,
+        analysisLayer.phaseSingularities === true,
       readout: frame?.readout === true,
-      values: xrayed || (analysisOn && analysis.values === true),
+      values: xrayed || analysis?.values === true,
       markers: frame?.markers === true,
       orbitPaths: frame?.orbitPaths === true,
     },
-    levels: contoursOn && on(levels),
-    gradient: arrowsOn && !vectorSubject,
+    levels: contours !== undefined && on(levels),
+    gradient: arrows !== undefined && !vectorSubject,
   };
-  const weight = subjectType === 'complex' ? scaleOf(look, field?.quantity) : undefined;
+  // Only the phase × density drawing weighs by the density; a complex subject's density heatmap is a plain value.
+  const phaseDensity = subjectType === 'complex' && field?.draw === 'cyclic' && shading === 'heatmap';
+  const weight = phaseDensity ? scaleOf(look, field?.quantity) : undefined;
   return {
     look: pass,
+    quantities,
     ...(vectorSubject
       ? {
           flow: {
             appearance: {
-              arrows: arrowsOn,
+              arrows: arrows !== undefined,
               arrowDensity: arrows?.density ?? 3,
               arrowColor: arrows?.color ?? contourColorDefault,
             },
           },
         }
       : {}),
-    ...(subjectType === 'complex'
+    ...(phaseDensity
       ? {
           phaseDensityBounds: weight?.weightBounds ?? [0, 1],
           ...(weight?.weightFit !== false ? { phaseDensityFit: true } : {}),
@@ -539,17 +716,52 @@ export function reliefApplies(field: FieldLayer, subject: FieldRef): boolean {
   );
 }
 /**
- * The legend's kind for `look` on `subject`: the scale kind of the quantity the Field colours (`scaleKind`), or a
- * cycle for wave phase, a drawing of the wave formulas' phase rather than a quantity. None where the Field draws
- * no colour scale (threshold fill, source colors, nothing).
+ * Whether palette-coloured levels take the palette: not where the Field paints the palette on the same resolved
+ * quantity, whose colour they would match (docs/layered-view.md, Types and validity).
  */
-export function colorScaleKind(look: Look, subject: FieldRef): 'range' | 'cyclic' | undefined {
-  const { shading } = passLook(look, subject).look;
-  return shading === 'phase'
-    ? 'cyclic'
-    : shading === 'heatmap' || shading === 'direction'
-      ? scaleKind(quantityType(subject, layerOf(look, 'field')?.quantity))
-      : undefined;
+export function coloredLevelsApply(look: Look, subject: FieldRef): boolean {
+  const field = layerOf(look, 'field'),
+    contours = layerOf(look, 'contours');
+  if (!field || !on(field) || field.draw !== 'palette') {
+    return true;
+  }
+  const painted = resolve(subject, field.quantity),
+    lined = resolve(subject, contours?.quantity);
+  return !painted || !lined || fieldRefKey(painted.ref) !== fieldRefKey(lined.ref);
+}
+/** One legend bar: the written quantity it describes, a range or a closed cycle, and its scale. */
+export type LegendScale = Readonly<{
+  layer: LayerKind;
+  quantity: QuantityRef | undefined;
+  kind: 'range' | 'cyclic';
+  scale: PassScale;
+}>;
+/**
+ * The legend's bars for `look` on `subject`, one per drawn scale in canonical layer order (docs/layered-view.md,
+ * Legend): the Field's range or cycle (wave phase is a cycle of the wave formulas, not a quantity), then the
+ * Contours' when their palette-coloured levels read another quantity. Threshold fill, source colors and white
+ * levels draw no colour scale.
+ */
+export function legendScales(look: Look, subject: FieldRef): readonly LegendScale[] {
+  const { look: pass } = passLook(look, subject);
+  const bars: LegendScale[] = [];
+  const field = layerOf(look, 'field');
+  if (field && (pass.shading === 'heatmap' || pass.shading === 'direction' || pass.shading === 'phase')) {
+    const kind = pass.shading === 'phase' ? 'cyclic' : scaleKind(quantityType(subject, field.quantity));
+    if (kind) {
+      bars.push({ layer: 'field', quantity: field.quantity, kind, scale: pass.fieldScale });
+    }
+  }
+  const contours = layerOf(look, 'contours');
+  if (
+    contours &&
+    pass.levels &&
+    pass.coloredLevels &&
+    !bars.some((bar) => sameQuantity(bar.quantity, contours.quantity))
+  ) {
+    bars.push({ layer: 'contours', quantity: contours.quantity, kind: 'range', scale: pass.lineScale });
+  }
+  return bars;
 }
 /** What an absent ribbon setting means, and the range each may take. Follow and swirl depend on the output. */
 export const ribbonSettings = {
@@ -690,7 +902,7 @@ export function offsetRingLook(look: PassLook): OffsetRingLook | undefined {
  */
 export type LookPatch = Readonly<{
   layers?: Readonly<{ [K in LayerKind]?: Patch<Omit<LayerOf<K>, 'kind'>> | null }>;
-  scale?: Readonly<{ quantity?: ViewQuantity }> & Patch<Omit<Scale, 'quantity'>>;
+  scale?: Readonly<{ quantity?: QuantityRef }> & Patch<Omit<Scale, 'quantity'>>;
   effects?: Readonly<{
     bloom?: Patch<NonNullable<NonNullable<Look['effects']>['bloom']>> | null;
     brightness?: Patch<NonNullable<NonNullable<Look['effects']>['brightness']>> | null;
@@ -755,10 +967,8 @@ export function patchLook(look: Look, patch: LookPatch): Look {
     ...(frame ? { frame } : {}),
   };
 }
-function copyQuantity(quantity: ViewQuantity): ViewQuantity {
-  return quantity.derive?.length
-    ? { from: 'view', derive: quantity.derive.map((step) => ({ ...step })) }
-    : { from: 'view' };
+function copyQuantity(quantity: QuantityRef): QuantityRef {
+  return isViewRelative(quantity) && !quantity?.derive?.length ? { from: 'view' } : structuredClone(quantity);
 }
 /** Looks are plain data once validated; a copy shares nothing with its source. */
 export function copyLook(look: Look): Look {
