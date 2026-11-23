@@ -62,10 +62,16 @@ export function typeOf(
   return type;
 }
 
-/** The native kind of a ref's result (an angle is a scalar): the one reader of what a ref was once asked to store. */
+/**
+ * The native kind of a ref's result (an angle is a scalar): the one reader of what a ref was once asked to store.
+ * Throws for a ref without a type (a refused step, a `named` ref without `kind`), so an unvalidated ref fails closed.
+ */
 export function kindOf(
   ref: Readonly<{ output: string; kind?: NativeKind; derive?: readonly Step[] }>,
 ): NativeKind {
-  const type = typeOf(ref)!;
+  const type = typeOf(ref);
+  if (type === undefined) {
+    throw Error('Field reference has no type');
+  }
   return type === 'angle' ? 'scalar' : type;
 }

@@ -23,6 +23,11 @@ test('kindOf is the native kind of the result: an angle is a scalar', () => {
   expect(kindOf({ output: 'named', kind: 'vector' })).toBe('vector');
 });
 
+test('kindOf refuses an unvalidated ref without a type instead of answering undefined', () => {
+  expect(() => kindOf({ output: 'named' })).toThrow();
+  expect(() => kindOf({ output: 'value', derive: [{ op: 'magnitude' }] })).toThrow();
+});
+
 test('an empty derive chain is refused on every output', () => {
   for (const ref of [
     { output: 'value' },

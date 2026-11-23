@@ -51,7 +51,7 @@ import {
   type FieldParticles,
   type ParticleField,
 } from './field-particles';
-import type { FieldSelectionShape } from './field-plan';
+import { toSelectionShape } from './field-plan';
 import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import {
@@ -127,28 +127,6 @@ function float(value: number): number {
     throw Error('View parameter must be a finite representable Float32');
   }
   return packed;
-}
-
-function selection(ref: FieldRef): { selection: FieldSelectionShape; referencePhase?: number } {
-  if (ref.output === 'amplitude' && ref.derive) {
-    return {
-      selection: { kind: 'scalar', output: 'amplitude', projection: ref.derive[0].op },
-      ...(ref.derive[0].op === 'signed-amplitude' ? { referencePhase: ref.derive[0].referencePhase } : {}),
-    };
-  }
-  if (ref.output === 'velocity' && ref.derive) {
-    return { selection: { kind: 'scalar', output: 'velocity', projection: ref.derive[0].op } };
-  }
-  if (ref.output === 'named') {
-    return { selection: { kind: ref.kind, output: 'named', name: ref.name } };
-  }
-  if (ref.output === 'velocity') {
-    return { selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' } };
-  }
-  if (ref.output === 'amplitude') {
-    return { selection: { kind: 'complex', output: 'amplitude' } };
-  }
-  return { selection: { kind: 'scalar', output: ref.output } };
 }
 
 type ArrowGrid = Readonly<{ columns: number; rows: number; stride: readonly [number, number] }>;
@@ -279,7 +257,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     }
     if (
       kindOf(output) === 'scalar' &&
-      JSON.stringify(selection(policy.output)) !== JSON.stringify(selection(output))
+      JSON.stringify(toSelectionShape(policy.output)) !== JSON.stringify(toSelectionShape(output))
     ) {
       throw Error('Scalar view policy must match the requested projection');
     }
@@ -417,7 +395,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   if (
     mode === 3 &&
     policy &&
-    JSON.stringify(selection(policy.output)) !== JSON.stringify(selection(densityRef))
+    JSON.stringify(toSelectionShape(policy.output)) !== JSON.stringify(toSelectionShape(densityRef))
   ) {
     throw Error('Phase-density overlays require the density scalar policy');
   }
@@ -426,11 +404,11 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   if (request.scalarFrame) {
     if (
       JSON.stringify(request.scalarFrame.input.selection) !==
-        JSON.stringify(selection(numericRef).selection) ||
-      request.scalarFrame.input.referencePhase !== selection(numericRef).referencePhase ||
+        JSON.stringify(toSelectionShape(numericRef).shape) ||
+      request.scalarFrame.input.referencePhase !== toSelectionShape(numericRef).referencePhase ||
       request.scalarFrame.identity.output.object !== numericRef.object ||
-      JSON.stringify(selection(request.scalarFrame.identity.output)) !==
-        JSON.stringify(selection(numericRef)) ||
+      JSON.stringify(toSelectionShape(request.scalarFrame.identity.output)) !==
+        JSON.stringify(toSelectionShape(numericRef)) ||
       request.scalarFrame.statistics.size < FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes ||
       request.scalarFrame.effective.size < FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes
     ) {
@@ -443,12 +421,19 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     root.kind,
     Array.from(f.subarray(36)),
     numericRef.object,
-    selection(numericRef),
+    toSelectionShape(numericRef),
     f[20],
     f[26],
     request.scalarFrame?.revision ?? 0,
   ]);
-  const sampleConfig = (ref: FieldRef) => prepareFieldGpuSampling({ root, ...selection(ref) });
+  const sampleConfig = (ref: FieldRef) => {
+    const { shape, referencePhase } = toSelectionShape(ref);
+    return prepareFieldGpuSampling({
+      root,
+      selection: shape,
+      ...(referencePhase === undefined ? {} : { referencePhase }),
+    });
+  };
   return {
     parameters,
     lut,

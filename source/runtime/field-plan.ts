@@ -1244,7 +1244,9 @@ function admittedRef(selection: FieldSelectionShape, object: string): FieldRef {
   return { object, output: selection.output };
 }
 
-function toSelectionShape(ref: FieldRef): Readonly<{ shape: FieldSelectionShape; referencePhase?: number }> {
+export function toSelectionShape(
+  ref: FieldRef,
+): Readonly<{ shape: FieldSelectionShape; referencePhase?: number }> {
   if (ref.output === 'amplitude' && ref.derive) {
     return {
       shape: { kind: 'scalar', output: 'amplitude', projection: ref.derive[0].op },
