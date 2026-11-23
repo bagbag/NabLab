@@ -906,3 +906,21 @@ test('a plane sum clips its region to the plane and survives a dispose in flight
   expect((await inFlight)[0]).toBe(nx * ny);
   await expect(sum.read(plane, plate.nodes, 2, { x0: 0, y0: 0, x1: nx, y1: ny })).rejects.toThrow('disposed');
 }, 60_000);
+
+test('a cylinder at Re 20 holds a steady wake and a drag coefficient of 2.6-3.2', async () => {
+  // The steady Re 20 cylinder's drag falls steeply with Re, so a wrong ν_lat scale moves it where the Re 100 comparisons
+  // barely do. Unconfined it is Cd ≈ 2.05 (Tritton, Dennis and Chang); the 15% blockage of this 200-high channel lifts it:
+  // measured 2.91 here and 2.75 at 7.5% blockage (H 400), and 2.90 at lattice speed 0.04 against 2.91 at 0.06. A
+  // viscosity 1.5x too high reads 3.55 and 1.5x too low 2.43, both outside the band (±10% of the measurement).
+  const diameter = 30,
+    speed = 0.06,
+    plate = await adapter(lattice(400, 200, speed, (speed * diameter) / 20)),
+    sum = createPlaneSum(context!.device.gpu);
+  owned.push({ destroy: () => sum.dispose() });
+  obstacles(plate, disc(80, 100.5, diameter / 2));
+  run(plate, 30000);
+  const { drag } = await forceOn(plate, sum, 80, 100.5, diameter);
+  expect(plate.halted).toBe(false);
+  expect(drag, `Cd ${drag.toFixed(3)}`).toBeGreaterThan(2.6);
+  expect(drag, `Cd ${drag.toFixed(3)}`).toBeLessThan(3.2);
+}, 180_000);
