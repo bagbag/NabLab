@@ -6,8 +6,14 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { descendants, outputChoices } from '../../app/output-choices';
-import { shapeDistance, smoothMax, type ShapeKind } from '../../fields/shape-field';
-import type { FieldGroupDefinition, GridFieldObject } from '../../model/field-document';
+import { composeCompositionFrames, type CompositionFrame } from '../../composition';
+import { createCombiner } from '../../field';
+import { shapeDistance, type ShapeKind } from '../../fields/shape-field';
+import type {
+  FieldGroupDefinition,
+  FieldObjectDefinition,
+  GridFieldObject,
+} from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
 import { activeViews, withAddedView, withSelectedOutput } from '../../model/field-workspace';
@@ -38,8 +44,8 @@ afterEach(() => {
   context = undefined;
 });
 
-/** Scene seconds the car scene must run clean. */
-const CAR_SECONDS = 10;
+/** Scene seconds the car and wing scenes must run clean. */
+const SCENE_SECONDS = 10;
 const steps = 2000;
 /** Nodes per world unit of the test grids, so a lattice length is a length in hundredths. */
 const size = 100;
@@ -320,30 +326,35 @@ test('the wind tunnel and Kármán scenes carry the inflow upstream of their obs
   }
 });
 
-test('the car scene runs in the app for its scene seconds without the grid blowing up', async () => {
-  // Both hatchbacks at Re 400 halt within 1.5 s at lattice speed 0.12 in Chromium; the scene runs at 75% of that.
-  const host = window.document.createElement('div');
-  window.document.body.append(host);
-  const mounted = mountMainExplorer(host, initialMainRecipe('grid-lbm-car'));
-  try {
-    const controller = mounted.controller;
-    await controller.ready;
-    await expect
-      .poll(() => controller.committed.value !== null && !controller.busy.value, { timeout: 20000 })
-      .toBe(true);
-    for (let now = 0, halted = false; now < CAR_SECONDS * 1000 && !halted; now += 16) {
-      await controller.frame(now);
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      halted = controller.haltedGrids.value.size > 0;
-      expect(halted).toBe(false);
+test.each(['grid-lbm-car', 'grid-lbm-wind-tunnel'] as const)(
+  'the %s scene runs in the app for its scene seconds without the grid blowing up',
+  async (id) => {
+    // Each scene runs at 75% of the first lattice speed at which it halted within 10 s in Chromium and Firefox: the
+    // hatchbacks at 0.12, the wing at 0.12 tilted 30 degrees.
+    const host = window.document.createElement('div');
+    window.document.body.append(host);
+    const mounted = mountMainExplorer(host, initialMainRecipe(id));
+    try {
+      const controller = mounted.controller;
+      await controller.ready;
+      await expect
+        .poll(() => controller.committed.value !== null && !controller.busy.value, { timeout: 20000 })
+        .toBe(true);
+      for (let now = 0, halted = false; now < SCENE_SECONDS * 1000 && !halted; now += 16) {
+        await controller.frame(now);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        halted = controller.haltedGrids.value.size > 0;
+        expect(halted).toBe(false);
+      }
+      // The loop did advance the scene, not idle.
+      expect(controller.committed.value!.time).toBeGreaterThan(SCENE_SECONDS * 0.9);
+    } finally {
+      mounted.dispose();
+      host.remove();
     }
-    // The loop did advance the scene, not idle.
-    expect(controller.committed.value!.time).toBeGreaterThan(CAR_SECONDS * 0.9);
-  } finally {
-    mounted.dispose();
-    host.remove();
-  }
-}, 300_000);
+  },
+  300_000,
+);
 
 test('a grid Flow reads its speed and curl: speed is |u|, and curl is positive counterclockwise as drawn, with Vorticity', async () => {
   const { document, workspace: scene } = createFieldScene('grid-lbm-karman'),
@@ -541,82 +552,112 @@ test('one Re 100 cylinder at two lattice speeds has the same Reynolds number and
 }, 600_000);
 
 /**
- * The car scene's cars in a grid of its own definition: the obstacle plane solid where a car (moved and its spoiler
- * tilted) covers a node; a car is its pieces' smooth union by the scene's blend, the cars a hard union.
+ * A scene's obstacle groups in a grid of its own definition: the obstacle plane solid where a group (frames patched by
+ * `moved`, by node id) covers a node; a group combines its children by its method and blend, nested groups included,
+ * and the groups are a hard union.
  */
-function carObstacles(follower: number, tilt: number) {
-  const { document } = createFieldScene('grid-lbm-car'),
+function sceneObstacles(
+  id: 'grid-lbm-car' | 'grid-lbm-wind-tunnel',
+  groupIds: readonly string[],
+  moved: Readonly<Record<string, Partial<CompositionFrame>>>,
+) {
+  const { document } = createFieldScene(id),
     tunnel = descendants(document.root),
-    grid = (tunnel.find((node) => node.id === 'grid-lbm-car-grid') as GridFieldObject).grid,
-    cars = tunnel.filter(
-      (node): node is FieldGroupDefinition => node.id.endsWith('-car') && node.kind === 'group',
+    grid = (tunnel.find((node) => node.id === `${id}-grid`) as GridFieldObject).grid,
+    // A node's depth at world (x, y) under the frame `parent`, positive inside.
+    depth = (node: FieldObjectDefinition, parent: CompositionFrame): ((x: number, y: number) => number) => {
+      const frame = composeCompositionFrames(parent, { ...node.frame, ...moved[node.id] });
+      if (node.kind === 'group') {
+        const aggregate = node.aggregate?.kind === 'scalar' ? node.aggregate : null,
+          combine = createCombiner(aggregate?.method ?? 'union', { blend: aggregate?.blend }),
+          children = node.children.map((child) => depth(child, frame));
+        return (x, y) => combine(children.map((child) => child(x, y)));
+      }
+      const { shape, aspect = 1 } = (node as { producer: { shape: ShapeKind; aspect?: number } }).producer,
+        c = Math.cos(-frame.rotation),
+        s = Math.sin(-frame.rotation);
+      return (x, y) =>
+        frame.size *
+        shapeDistance(
+          shape,
+          aspect,
+          (c * (x - frame.x) - s * (y - frame.y)) / frame.size,
+          (s * (x - frame.x) + c * (y - frame.y)) / frame.size,
+        );
+    },
+    groups = groupIds.map((groupId) =>
+      depth(
+        tunnel.find((node) => node.id === groupId)!,
+        { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+      ),
     ),
-    placed = cars.map((car) => ({
-      blend:
-        car.aggregate && 'blend' in car.aggregate
-          ? car.aggregate.blend!
-          : { width: 0, profile: 'circular' as const },
-      pieces: car.children.map((piece) => ({
-        // A group's frame shifts its pieces by how far it is from the middle.
-        dx: car.frame.x - 0.5 + (car.id === 'follower-car' ? follower : 0),
-        frame: piece.id === 'leader-spoiler' ? { ...piece.frame, rotation: tilt } : piece.frame,
-        producer: (piece as { producer: { shape: ShapeKind; aspect?: number } }).producer,
-      })),
-    })),
+    // Node centres: columns at (i + ½)/size, rows from the grid's top edge at y = 0.25.
     solid = (x: number, y: number) =>
-      placed.some(({ blend, pieces }) => {
-        // Node centres: columns at (i + ½)/size, rows from the grid's top edge at y = 0.25.
-        const depths = pieces.map(({ dx, frame, producer }) => {
-          const wx = (x + 0.5) / grid.size - frame.x - dx,
-            wy = 0.25 + (y + 0.5) / grid.size - frame.y,
-            c = Math.cos(-frame.rotation),
-            s = Math.sin(-frame.rotation);
-          return (
-            frame.size *
-            shapeDistance(
-              producer.shape,
-              producer.aspect ?? 1,
-              (c * wx - s * wy) / frame.size,
-              (s * wx + c * wy) / frame.size,
-            )
-          );
-        });
-        return depths.reduce((a, b) => smoothMax(a, b, blend)) > 0;
-      });
+      groups.some((group) => group((x + 0.5) / grid.size, 0.25 + (y + 0.5) / grid.size) > 0);
   return { grid, solid };
 }
 
-/** Mean drag and lift coefficients of the leader and the follower of the car scene after 5 s, over the next 5 s. */
-async function carForces(follower: number, tilt: number) {
-  const { grid, solid } = carObstacles(follower, tilt),
-    plate = await adapter(grid),
+/** The car scene's cars, the follower `follower` further back and the spoiler at rotation `tilt`. */
+function carObstacles(follower: number, tilt: number) {
+  const { document } = createFieldScene('grid-lbm-car'),
+    x = descendants(document.root).find((node) => node.id === 'follower-car')!.frame.x;
+  return sceneObstacles('grid-lbm-car', ['leader-car', 'follower-car'], {
+    'follower-car': { x: x + follower },
+    'leader-spoiler': { rotation: tilt },
+  });
+}
+
+/**
+ * Mean drag and lift coefficients on `length` of the obstacles in each column range of `ranges` (world x), after 5 s,
+ * over the next 5 s.
+ */
+async function meanForces(
+  { grid, solid }: ReturnType<typeof sceneObstacles>,
+  length: number,
+  ranges: readonly (readonly [number, number])[],
+) {
+  const plate = await adapter(grid),
     sum = createPlaneSum(context!.device.gpu);
   owned.push({ destroy: () => sum.dispose() });
   obstacles(plate, solid);
-  const perSecond = lbmStepsPerSecond(grid);
   plate.advance(5, output(plate), 0);
-  const read = async (from: number, to: number) => {
+  const force = async ([from, to]: readonly [number, number]) => {
       const [x, y] = await sum.read(plate.inspect().meanSquare, plate.nodes, 2, {
         x0: Math.floor(from * grid.size),
         y0: 0,
         x1: Math.ceil(to * grid.size),
         y1: plate.nodes[1],
       });
-      return lbmCoefficients(grid, 0.24, [x, y]);
+      return lbmCoefficients(grid, length, [x, y]);
     },
-    leader: { drag: number; lift: number }[] = [],
-    behind: { drag: number; lift: number }[] = [];
+    samples: { drag: number; lift: number }[][] = ranges.map(() => []);
   for (let k = 0; k < 100; k++) {
     plate.advance(0.05, output(plate), 0);
-    leader.push(await read(0.09, 0.35));
-    behind.push(await read(0.47 + follower, 0.73 + follower));
+    for (const [at, range] of ranges.entries()) {
+      samples[at].push(await force(range));
+    }
   }
   return {
     halted: plate.halted,
-    perSecond,
-    leader: { drag: mean(leader.map((f) => f.drag)), lift: mean(leader.map((f) => f.lift)) },
-    follower: { drag: mean(behind.map((f) => f.drag)), lift: mean(behind.map((f) => f.lift)) },
+    perSecond: lbmStepsPerSecond(grid),
+    forces: samples.map((series) => ({
+      drag: mean(series.map((f) => f.drag)),
+      lift: mean(series.map((f) => f.lift)),
+    })),
   };
+}
+
+/** The car scene's leader and follower forces on the car length, the follower and spoiler as in `carObstacles`. */
+async function carForces(follower: number, tilt: number) {
+  const {
+    halted,
+    perSecond,
+    forces: [leader, behind],
+  } = await meanForces(carObstacles(follower, tilt), 0.24, [
+    [0.09, 0.35],
+    [0.47 + follower, 0.73 + follower],
+  ]);
+  return { halted, perSecond, leader, follower: behind };
 }
 
 test('the follower drafts in the leader’s wake: its mean drag differs from the leader’s, rises as it drops back to clear air, and the spoiler’s tilt moves the lift', async () => {
@@ -633,6 +674,34 @@ test('the follower drafts in the leader’s wake: its mean drag differs from the
   expect(base.leader.drag - base.follower.drag, reading).toBeGreaterThan(1);
   expect(back.follower.drag - base.follower.drag, reading).toBeGreaterThan(1);
   expect(flat.leader.lift - base.leader.lift, reading).toBeGreaterThan(0.2);
+}, 900_000);
+
+/** The wind tunnel wing's mean forces on its chord, tilted `degrees` nose up. */
+async function wingForces(degrees: number) {
+  const {
+    halted,
+    forces: [wing],
+  } = await meanForces(
+    sceneObstacles('grid-lbm-wind-tunnel', ['wing'], { wing: { rotation: (degrees * Math.PI) / 180 } }),
+    0.2,
+    [[0.18, 0.5]],
+  );
+  return { halted, ...wing };
+}
+
+test('the wing’s tilt moves its lift, a nose-down tilt pushes it down, and a steep tilt stalls it into drag', async () => {
+  // Cd and Cl on the chord, means over 5 s after 5 s at the scene's lattice speed 0.09. Measured: level Cd 0.14 Cl 0.03;
+  // 10 degrees (the scene's tilt) Cd 0.22 Cl 0.69; -10 degrees Cl -0.27; 30 degrees, the flow off the top, Cd 1.49 Cl
+  // 2.23. At Re 1000 the stall shows as drag, not as a lift drop. The tolerances are half those differences or less.
+  const level = await wingForces(0),
+    tilted = await wingForces(10),
+    down = await wingForces(-10),
+    stalled = await wingForces(30),
+    reading = JSON.stringify({ level, tilted, down, stalled });
+  expect(level.halted || tilted.halted || down.halted || stalled.halted).toBe(false);
+  expect(tilted.lift - level.lift, reading).toBeGreaterThan(0.3);
+  expect(down.lift, reading).toBeLessThan(-0.1);
+  expect(stalled.drag - tilted.drag, reading).toBeGreaterThan(0.4);
 }, 900_000);
 
 test('moving the follower and tilting the spoiler as edits move the solid the grid feels', async () => {

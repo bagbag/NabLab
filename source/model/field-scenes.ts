@@ -280,7 +280,7 @@ export const fieldScenePresets = [
     name: 'Wind tunnel',
     group: 'Lattice Boltzmann grid',
     tryThis:
-      "Press E and drag the wing's rotate handle: tilted far enough the flow lets go of its top and the wing stalls.",
+      'Press E, tick Wing in the sources panel and drag its rotate handle: tilted far enough the flow lets go of its top and the wing stalls.',
   },
   {
     id: 'grid-lbm-karman',
@@ -2301,9 +2301,9 @@ export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
 
 /**
  * Lattice Boltzmann scenes: the grid and its obstacles as siblings under an organization-only Living, the view on the
- * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, lattice speed u:
- * the inflow is u · 3000 / 384 so each runs 3000 lattice steps a second (the car 1280), and the viscosity sets the Reynolds number
- * Re = speed · length / viscosity. Obstacles are solid inside at level 0.
+ * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, lattice speed u: each
+ * runs inflow · 384 / u lattice steps a second (the cylinder 3000, the wing 2667, the cars 1280), and the viscosity sets
+ * the Reynolds number Re = speed · length / viscosity. Obstacles are solid inside at level 0.
  */
 function lbmScene(
   id: LbmSceneId,
@@ -2390,15 +2390,8 @@ function lbmScene(
 export function createLbmScene(id: LbmSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'grid-lbm-wind-tunnel': {
-      // A capsule wing 0.2 long and 0.04 thick (77 cells of chord) at Re 1000 on its chord, tilted 10 degrees (nose up on
-      // the screen); the lattice speed is 0.08.
-      const wing = shape(
-        'wing',
-        'Wing',
-        { x: 0.3, y: 0.5, size: 0.02, rotation: -Math.PI / 18 },
-        { kind: 'shape', shape: 'capsule', aspect: 5 },
-      );
-      return lbmScene(id, seed, 0.625, 0.08, 1000, 0.2, [wing]);
+      // A cambered wing 0.2 long (77 cells of chord) at Re 1000 on its chord, tilted 10 degrees nose up.
+      return lbmScene(id, seed, 0.625, wingLatticeSpeed, 1000, 0.2, [wing()]);
     }
     case 'grid-lbm-karman':
       // A cylinder 0.07 across (27 cells) at Re 100 and a lattice speed of 0.06, which sheds at a Strouhal number near
@@ -2426,6 +2419,65 @@ export function createLbmScene(id: LbmSceneId, seed = 17): FieldScene {
       });
     }
   }
+}
+
+/**
+ * The lattice speed of the wing scene: 75% of 0.12, the first value at which it halted in Chromium and Firefox tilted
+ * 30 degrees, the steepest tilt probed (at its own 10 degrees 0.19; fx-gt8cp).
+ */
+const wingLatticeSpeed = 0.09;
+
+/** The wing's tilt in radians; positive lifts the nose on the screen. */
+const wingTilt = Math.PI / 18;
+
+/** A piece of the wing at (x, y) from the group's middle. */
+const wingPiece = (
+  id: string,
+  name: string,
+  x: number,
+  y: number,
+  size: number,
+  rotation: number,
+  producer: ShapeProducer,
+) => shape(`wing-${id}`, name, { x: 0.5 + x, y: 0.5 + y, size, rotation }, producer);
+
+/**
+ * A wing 0.2 long shaped like a NACA 4412 (within a cell on the grid; fx-gt8cp): a round nose and a body, the
+ * intersection of the upper surface, a circle tangent to the nose that meets the flat lower surface at the trailing
+ * edge, and a box whose bottom edge is that lower surface, from the nose's bottom to past the trailing edge. The body's
+ * blend rounds the trailing edge to about a cell; the wing's union blend joins the nose. The pieces sit about the
+ * group's middle with the quarter chord there, so the group's frame is the pivot and its rotation the tilt.
+ */
+function wing() {
+  const body = group(
+    'wing-body',
+    'Body',
+    [
+      wingPiece('upper', 'Upper surface', 0.0339, 0.3715, 0.3901, 0, { kind: 'shape', shape: 'circle' }),
+      wingPiece('lower', 'Lower surface', 0.0601, -0.0126, 0.015, -0.0256, {
+        kind: 'shape',
+        shape: 'box',
+        aspect: 6.83,
+      }),
+    ],
+    {
+      kind: 'scalar',
+      method: 'intersection',
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width: 0.002, profile: 'circular' },
+    },
+  );
+  return {
+    ...mediumGroup(
+      'wing',
+      'Wing',
+      [wingPiece('nose', 'Nose', -0.042, -0.003, 0.008, 0, { kind: 'shape', shape: 'circle' }), body],
+      { width: 0.003, profile: 'circular' },
+    ),
+    frame: { x: 0.3, y: 0.5, size: 1, rotation: wingTilt },
+  };
 }
 
 /** The lattice speed of the car scene: 75% of 0.12, the first value at which it halted in Chromium and Firefox (fx-60sfj). */

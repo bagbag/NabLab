@@ -477,6 +477,27 @@ test('the Lattice Boltzmann scenes open with the velocity ribbons in view A and 
   }
 });
 
+test('the wind tunnel wing is one tilted group: a nose blended into a body that intersects the upper and lower surfaces', () => {
+  const { document, workspace } = createFieldScene('grid-lbm-wind-tunnel'),
+    index = validateMainWorkspaceBindings(document, workspace),
+    obstacles = index.get('obstacles'),
+    wing = index.get('wing'),
+    body = index.get('wing-body');
+  if (obstacles?.kind !== 'group' || wing?.kind !== 'group' || body?.kind !== 'group') {
+    throw Error('expected the obstacle, wing and body groups');
+  }
+  expect(obstacles.children.map((child) => child.id)).toEqual(['wing']);
+  expect(wing.children.map((child) => child.id)).toEqual(['wing-nose', 'wing-body']);
+  expect(body.children.map((child) => child.id)).toEqual(['wing-upper', 'wing-lower']);
+  expect(wing.aggregate).toMatchObject({ method: 'union', units: 'world' });
+  expect(body.aggregate).toMatchObject({ method: 'intersection', units: 'world' });
+  // Both blends round the section; the tilt is the group's rotation, nose up.
+  for (const group of [wing, body]) {
+    expect(group.aggregate?.kind === 'scalar' && group.aggregate.blend!.width).toBeGreaterThan(0);
+  }
+  expect(wing.frame.rotation).toBeGreaterThan(0);
+});
+
 test('the car scene is two hatchbacks, a draggable follower and a spoiler on the leader, with smoke from the nose and a pressure view', () => {
   const { document, workspace } = createFieldScene('grid-lbm-car'),
     index = validateMainWorkspaceBindings(document, workspace),
