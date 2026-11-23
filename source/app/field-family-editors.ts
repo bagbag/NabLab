@@ -568,7 +568,7 @@ function EmitterControls({
       valid: (next) => admitsEmitter(patch(next / scale)),
       change: (next) => emit(patch(next / scale)),
     });
-  const frequency = `(${units.frequency})`;
+  const unit = `(${units.frequency})`;
   const { waveform } = producer;
   return h(
     'fieldset',
@@ -596,7 +596,7 @@ function EmitterControls({
         },
       }),
       field(
-        `Frequency ${frequency}`,
+        `Frequency ${unit}`,
         producer.frequency,
         (frequency) => ({ ...producer, frequency }),
         false,
@@ -611,7 +611,7 @@ function EmitterControls({
         ),
       waveform.kind === 'chirp' &&
         field(
-          `Chirp end frequency ${frequency}`,
+          `Chirp end frequency ${unit}`,
           waveform.endFrequency,
           (endFrequency) => ({ ...producer, waveform: { ...waveform, endFrequency } }),
           false,
