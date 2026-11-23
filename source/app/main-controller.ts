@@ -297,7 +297,6 @@ type AuthoredLivingBaseline = {
   analysisPresetOverride: MainWorkspace['analysisPresetOverride'];
   customCodeGrants: readonly FieldCustomCodeGrant[];
 };
-/** A scene's binding that keeps the contour mode the view shows now. */
 /** A view's subject and policies, copied from `scene` (a view keeps its own contour mode). */
 function quantitiesOf(scene: ViewQuantities): ViewQuantities {
   return viewQuantities(scene.subject, subjectPolicy(scene));
@@ -809,7 +808,7 @@ export class MainController {
   private withoutSolo(w: MainWorkspace, solo: NonNullable<MainController['solo']>): MainWorkspace {
     const active = w.experiments.active,
       mode = w.modes[active];
-    // The whole binding goes back (threshold, bounds, arrows); a view the user pointed elsewhere keeps their choice.
+    // The subject and its policy go back; a view the user pointed elsewhere keeps their choice.
     const views = mode.views.map((view) => {
       const original = solo.originals.get(view.id);
       return original && fieldRefKey(view.subject) === fieldRefKey(solo.output)

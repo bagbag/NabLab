@@ -23,6 +23,7 @@ import type { FieldRef, ScalarSelection } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import {
   breatheOffset,
+  validateWorkspaceLook,
   copyMainWorkspace,
   copyScalarPolicy,
   defaultBreathe,
@@ -1109,4 +1110,22 @@ test('Loop is a lap in seconds, absent or 0 = off, and validates its range', () 
   expect(() => validateMainWorkspace(withLoop(base, 0))).not.toThrow();
   expect(() => validateMainWorkspace(withLoop(base, -1))).toThrow();
   expect(() => validateMainWorkspace(withLoop(base, Number.NaN))).toThrow();
+});
+
+test('a Look holds one layer per kind in canonical order and one scale per quantity', () => {
+  const field = { kind: 'field', draw: 'palette' } as const,
+    contours = { kind: 'contours' } as const;
+  expect(() => validateWorkspaceLook({ layers: [field, contours] })).not.toThrow();
+  expect(() => validateWorkspaceLook({ layers: [contours, field] })).toThrow(/canonical order/);
+  expect(() => validateWorkspaceLook({ layers: [field, field] })).toThrow(/canonical order/);
+  const phase = { from: 'view', derive: [{ op: 'phase' }] } as const;
+  expect(() =>
+    validateWorkspaceLook({ layers: [], scales: [{ quantity: { from: 'view' } }, { quantity: phase }] }),
+  ).not.toThrow();
+  expect(() =>
+    validateWorkspaceLook({
+      layers: [],
+      scales: [{ quantity: phase }, { quantity: phase, palette: 'berlin' }],
+    }),
+  ).toThrow(/One scale per quantity/);
 });

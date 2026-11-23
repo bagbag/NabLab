@@ -9,6 +9,7 @@ import {
   colorQuantity,
   colorScaleKind,
   colorScaleOf,
+  gradientQuantity,
   coloredLevelsApply,
   contourColorDefault,
   gridUpscales,
@@ -30,6 +31,8 @@ import {
   ribbonLook,
   ribbonSettings,
   ribbonStarts,
+  reliefApplies,
+  slopeQuantity,
   scaleOf,
   type FieldDraw,
   type FieldLayer,
@@ -41,7 +44,14 @@ import {
   type ViewQuantity,
 } from '../looks';
 import { atReferencePhase, pivotsAtZero, referencePhaseOf } from '../model/field-output';
-import { accepts, typeOf, type QuantityStep, type QuantityType } from '../model/quantity';
+import {
+  accepts,
+  drawingNames,
+  fieldDraws,
+  typeOf,
+  type QuantityStep,
+  type QuantityType,
+} from '../model/quantity';
 import { fieldPalettes } from '../palettes';
 import { Bounds, button, check, group, grouped, Numeric, option, select } from './control-fields';
 import { panelModel, sameOutput, selectedViews, type FieldLookPanelProps } from './main-controls';
@@ -56,10 +66,9 @@ const stepNames: Readonly<Record<QuantityStep['op'], string>> = {
   gradient: 'gradient',
   direction: 'direction',
 };
-const gradient: ViewQuantity = { from: 'view', derive: [{ op: 'gradient' }] };
 /** What the cyclic drawing colours on a subject of `type`: a slope's direction, a Flow's, a complex phase. */
 const cyclicQuantity: Readonly<Record<QuantityType, ViewQuantity | undefined>> = {
-  scalar: { from: 'view', derive: [{ op: 'gradient' }, { op: 'direction' }] },
+  scalar: slopeQuantity,
   vector: { from: 'view', derive: [{ op: 'direction' }] },
   complex: { from: 'view', derive: [{ op: 'phase' }] },
   angle: undefined,
@@ -70,13 +79,6 @@ const cyclicNames: Readonly<Record<QuantityType, string>> = {
   complex: 'Phase × density',
   angle: 'Angle cycle',
 };
-const fieldDraws: readonly Readonly<{ id: FieldDraw; name: string }>[] = [
-  { id: 'palette', name: 'Color heatmap' },
-  { id: 'threshold-fill', name: 'Threshold fill' },
-  { id: 'source-colors', name: 'Source colors' },
-  { id: 'wave-phase', name: 'Wave phase' },
-  { id: 'cyclic', name: 'Cyclic' },
-];
 const hints: Readonly<Record<LayerKind, string>> = {
   field: 'The field itself, coloured.',
   contours: 'The threshold line, evenly spaced level lines and offset rings.',
@@ -211,7 +213,7 @@ export function LookPanel(props: FieldLookPanelProps) {
               },
             },
           })),
-        fieldDraws.map(({ id, name }) => {
+        fieldDraws.map((id) => {
           const candidate: FieldLayer = {
             ...field,
             draw: id,
@@ -219,7 +221,7 @@ export function LookPanel(props: FieldLookPanelProps) {
           };
           return option(
             id,
-            id === 'cyclic' && subjectType ? cyclicNames[subjectType] : name,
+            id === 'cyclic' && subjectType ? cyclicNames[subjectType] : drawingNames[id],
             layerReason(candidate, subject) ??
               (id === 'source-colors' || id === 'wave-phase' ? appearanceAvailability(id, subject) : null),
           );
@@ -266,14 +268,14 @@ export function LookPanel(props: FieldLookPanelProps) {
           />
         </>
       )}
-      {/* Relief lights a scalar the Field paints (palette or source colors); other subjects have no surface. */}
-      {subjectType === 'scalar' && (
+      {/* Relief needs a surface; `reliefApplies` says whether this Field draws one. */}
+      {accepts('relief', subjectType) && (
         <>
           {check(
             'Relief',
             on(field.relief),
             (relief) => changeLook({ layers: { field: { relief: { hidden: relief ? undefined : true } } } }),
-            busy || !['palette', 'source-colors'].includes(field.draw),
+            busy || !reliefApplies(field, subject),
             undefined,
             hintId('Relief'),
           )}
@@ -535,7 +537,7 @@ export function LookPanel(props: FieldLookPanelProps) {
               hidden: undefined,
               // Arrows draw a vector: a field's gradient, a Flow itself.
               ...(kind === 'arrows' && !layerOf(look, 'arrows')
-                ? { quantity: type === 'scalar' ? gradient : undefined }
+                ? { quantity: type === 'scalar' ? gradientQuantity : undefined }
                 : {}),
             },
           },
@@ -725,7 +727,7 @@ export function LookPanel(props: FieldLookPanelProps) {
         frameSwitch('Sources', 'markers'),
         frameSwitch('Orbit paths', 'orbitPaths'),
         frameSwitch('Cursor readout', 'readout'),
-        frameSwitch('Color scale', 'legend', !colorScaleKind(pass, subject)),
+        frameSwitch('Color scale', 'legend', !colorScaleKind(look, subject)),
         check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy),
       )}
     </section>

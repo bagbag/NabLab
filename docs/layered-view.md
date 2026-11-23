@@ -176,8 +176,15 @@ Where stage 2 (fx-vtseo) stops short of the target above; stage 3 lifts each.
   replaces `drawnLook`'s overrides; Flow arrows and the phase-density bounds come from the Look. The renderer
   keeps its own type throws. Source colors and wave phase still fall back to the heatmap when the session
   cannot evaluate them (`runtime/field-session.ts`); their reason shows on the Shading option.
-- **Panel:** see [Look panel](#look-panel); the chips are read-only and Arrows on a scalar subject writes
-  `[gradient]` when switched on.
+- **Legend:** `colorScaleKind` stays in `looks.ts` because it reads the Field layer and the packed drawing;
+  the kind of a quantity type is `scaleKind` in `model/quantity.ts`. Relief likewise reads `accepts('relief')`
+  through `reliefApplies` in `looks.ts`, which both `passLook` and the panel use.
+- **Panel:** see [Look panel](#look-panel). The chips are read-only, so the pickers that need a reading write
+  it themselves: Arrows on a scalar subject writes `[gradient]` when switched on, and the Shading pick of the
+  cyclic drawing writes the subject's reading (a scalar `[gradient, direction]`, a Flow `[direction]`, a
+  complex field `[phase]`). These are a person's picks, not default readings (Q4).
+- **Scenes:** the one-particle double slit's view B (the hits) carries its own heatmap Look with `lookId`
+  `custom`, since a carried `recommended` would be rebuilt to view A's phase Look on load.
 
 ## Types and validity
 
@@ -348,9 +355,9 @@ Each stage lands working software.
    under Types; `QuantityRef`, the layer list, `scales` with today's fields, Effects and Frame; `subject` and
    `policies`; scenes and presets rewritten; `validateWorkspaceLook` per layer; the Look panel's layer stack
    with read-only chips; the session packing the new Look into today's passes. Quantity editing, default
-   readings and second evaluations wait for stage 3. Color heatmap on a Flow stays disabled with stage 1's
-   reason. Checks: every scene's opening picture unchanged (browser), Keep current look across a scalar and a
-   Flow scene, gates green.
+   readings and second evaluations wait for stage 3. Color heatmap on a Flow stays undrawn with its reason
+   (`reason` in `model/quantity.ts`). Checks: every scene's opening picture unchanged (browser), Keep current
+   look across a scalar and a Flow scene, gates green.
 3. **fx-zmegu: per-layer quantities.** The multi-quantity renderer; editable chips (view-relative steps,
    absolute refs; Poisson's named vectors get their steps here, as any vector output does); default readings
    (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse (fx-ibb6r); the

@@ -88,16 +88,15 @@ export function typeOf(
   );
 }
 
+/** What a Field layer paints; the Look panel's Shading choices. */
+export const fieldDraws = ['palette', 'threshold-fill', 'source-colors', 'wave-phase', 'cyclic'] as const;
+export type FieldDraw = (typeof fieldDraws)[number];
 /**
  * What a layer draws, for the drawings-by-type table (docs/layered-view.md, Types and validity). Stage 2 offers no
  * default readings (Q4), so a drawing the table marks "default" is refused here.
  */
 export type Drawing =
-  | 'palette'
-  | 'cyclic'
-  | 'threshold-fill'
-  | 'source-colors'
-  | 'wave-phase'
+  | FieldDraw
   | 'relief'
   | 'contours'
   | 'arrows'
@@ -125,7 +124,8 @@ const typeNames: Readonly<Record<QuantityType, string>> = {
   vector: 'a Flow',
   complex: 'a complex field',
 };
-const drawingNames: Readonly<Record<Drawing, string>> = {
+/** Each drawing's name in the panel and in reasons. */
+export const drawingNames: Readonly<Record<Drawing, string>> = {
   palette: 'Color heatmap',
   cyclic: 'Cyclic shading',
   'threshold-fill': 'Threshold fill',
@@ -166,9 +166,7 @@ export function reason(
     shown = subject === undefined ? 'this output' : typeNames[subject];
   const needs = accepted[drawing].map((each) => typeNames[each]).join(' or ');
   const fix = subject ? fixes[subject] : undefined,
-    field = ['palette', 'cyclic', 'threshold-fill', 'source-colors', 'wave-phase', 'relief'].includes(
-      drawing,
-    ),
+    field = drawing === 'relief' || (fieldDraws as readonly string[]).includes(drawing),
     show = fix?.show && accepted[drawing].includes('scalar') ? `${fix.show} under Show` : undefined,
     shading = fix?.shading && field ? `${fix.shading} in Shading` : undefined;
   return [
@@ -177,6 +175,11 @@ export function reason(
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+/** The legend a colour scale over a quantity of `type` draws (the table's last row): a range, or a closed cycle. */
+export function scaleKind(type: QuantityType | undefined): 'range' | 'cyclic' | undefined {
+  return type === 'scalar' ? 'range' : type === 'angle' ? 'cyclic' : undefined;
 }
 
 /**

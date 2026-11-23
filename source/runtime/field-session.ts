@@ -1190,10 +1190,6 @@ function gridMediumRolesOf(
     ]),
   );
 }
-/** What a view's Look draws on its subject, packed for today's renderer (`passLook`). */
-function drawnLook(view: WorkspaceView) {
-  return passLook(view.look, view.subject, view.xray === true);
-}
 function viewOutput(current: Scene, id: number) {
   const view = activeView(current.workspace, id);
   const published =
@@ -2255,7 +2251,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
     const xray = view.xray === true && kindOf(view.subject) === 'scalar';
-    const { look, ...pass } = drawnLook(view);
+    const { look, ...pass } = passLook(view.look, view.subject, view.xray === true);
     const contourMode = subjectContourMode(view);
     // A carried Look whose appearance can't show here draws the plain field; the Look and its reason stay in the UI.
     const appearance =
@@ -2332,7 +2328,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (!view || !shown?.display) {
         continue;
       }
-      const { look } = drawnLook(view),
+      const { look } = passLook(view.look, view.subject, view.xray === true),
         rootKind = target.rootKind(shown.nativeRoot),
         marching = subjectContourMode(view) === 'marching-squares';
       // A shading the output cannot show draws the plain field, as `planView` does.

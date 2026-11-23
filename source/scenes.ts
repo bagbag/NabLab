@@ -15,7 +15,7 @@ import {
   sourceFormulas,
 } from './field.ts';
 import type { CombineMethod, FieldSource, MotionMode, MotionSettings, OrbitPath } from './field.ts';
-import { patchLook, type Look, type LookPatch } from './looks.ts';
+import { gradientQuantity, patchLook, type Look, type LookPatch } from './looks.ts';
 import type { AmbiguityRule } from './model/field-output.ts';
 export type SceneDefinition = {
   root: GroupNode;
@@ -399,7 +399,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     look({ scale: { palette: 'berlin' } });
     look({ scale: { colorRange: 'field' } });
     look({ layers: { contours: { levels: {} } } });
-    look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
+    look({ layers: { arrows: { quantity: gradientQuantity } } });
     look({ frame: { markers: undefined } });
   }
   if (['whirlpool', 'walls', 'nebula', 'field-lines'].includes(id)) {
@@ -499,7 +499,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ scale: { colorRange: 'field' } });
       look({ layers: { contours: { levels: {} } } });
       look({ layers: { field: { mixMode: 'weighted' } } });
-      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
+      look({ layers: { arrows: { quantity: gradientQuantity } } });
       scene.motionSettings.activity = 0.45;
       scene.motionSettings.spacing = 1.5;
       add('Cluster center', 'blob', 0.5, 0.5, 0.13, 0.85);
@@ -521,7 +521,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { colorRange: 'field' } });
       look({ layers: { contours: { levels: {} } } });
-      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
+      look({ layers: { arrows: { quantity: gradientQuantity } } });
       scene.running = false;
       scene.autoRule = 'relative';
       add('Ring', 'ring', 0.5, 0.5, 0.28);
@@ -576,7 +576,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.threshold = 1;
       scene.motion = 'still';
       look({ layers: { field: { draw: 'wave-phase' } } });
-      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
+      look({ layers: { arrows: { quantity: gradientQuantity } } });
       scene.autoRule = 'relative';
       add('Plane wave', 'wave', 0.38, 0.45, 0.2);
       add('Radial wave', 'radialWave', 0.65, 0.55, 0.16);
@@ -730,7 +730,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ scale: { colorRange: 'field' } });
       scene.running = false;
       look({ layers: { contours: { levels: {} } } });
-      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
+      look({ layers: { arrows: { quantity: gradientQuantity } } });
       scene.autoRule = 'zero';
       add('Positive pole', 'blob', 0.35, 0.5, 0.22).color = '#ef6655';
       add('Negative pole', 'blob', 0.65, 0.5, 0.22, -1).color = '#63b8ef';
@@ -848,7 +848,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       break;
     }
     case 'crossing-waves':
-      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
+      look({ layers: { arrows: { quantity: gradientQuantity } } });
       add('Horizontal wave', 'wave', 0.5, 0.5, 0.2);
       add('Vertical wave', 'verticalWave', 0.5, 0.5, 0.2);
       break;

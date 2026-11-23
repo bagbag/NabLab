@@ -36,7 +36,7 @@ import {
   type FieldRef,
   type ScalarSelection,
 } from './field-output';
-import { isQuantityStep, kindOf } from './quantity';
+import { fieldDraws, isQuantityStep, kindOf } from './quantity';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
 import { viewCenterLimit, viewZoomRange } from './view-transform';
 
@@ -733,7 +733,7 @@ const layerKeys: Readonly<Record<string, readonly string[]>> = {
 function validateLayer(layer: Record<string, unknown>): void {
   switch (layer.kind) {
     case 'field': {
-      oneOf(layer.draw, ['palette', 'cyclic', 'threshold-fill', 'source-colors', 'wave-phase']);
+      oneOf(layer.draw, fieldDraws);
       optional(layer.cyclicWeight, (value) => oneOf(value, ['none', 'weight']));
       optional(layer.relief, (relief) => {
         only(relief, ['hidden', 'strength']);

@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 
 import { test } from 'vite-plus/test';
 
-import { passLook, patchLook } from '../looks.ts';
+import { gradientQuantity, passLook, patchLook } from '../looks.ts';
 import { readLegacySource } from './legacy-source.mjs';
 
 const model = runInNewContext(
@@ -22,8 +22,8 @@ const model = runInNewContext(
       readLegacySource(new URL('../scenes.ts', import.meta.url), 'utf8') +
       '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSourceActors,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})',
   ),
-  // scenes.ts imports patchLook, which the loader strips; the real one stands in for it.
-  { Function: undefined, eval: undefined, patchLook },
+  // scenes.ts imports these, which the loader strips; the real ones stand in.
+  { Function: undefined, eval: undefined, patchLook, gradientQuantity },
 );
 const {
   createScene,

@@ -1,5 +1,5 @@
 import { sourceLinearToSrgb, sourceSrgbToLinear } from '../colors';
-import { bloomSettings, colorScaleKind, type PassLook } from '../looks';
+import { bloomSettings, colorScaleKind, passLook, type Look } from '../looks';
 import type { FieldRef } from '../model/field-output';
 import { fieldPalette, paletteIndexer } from '../palettes';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
@@ -27,13 +27,14 @@ const number = (value: number, range: Range) => {
 
 /** The colors the picture uses with the values they stand for; undefined when the Look is off or has none. */
 export function colorScale(
-  look: PassLook,
+  view: Look,
   output: FieldRef,
   effective: Range | undefined,
   fitted: Range | undefined,
 ): ColorScaleModel | undefined {
+  const look = passLook(view, output).look;
   const brightness = look.brightness ?? bloomSettings.brightness.value;
-  const kind = look.colorScale === true ? colorScaleKind(look, output) : undefined;
+  const kind = look.colorScale === true ? colorScaleKind(view, output) : undefined;
   if (kind === 'cyclic') {
     const { rgba } = fieldPalette('twilight');
     const colors = Array.from({ length: stops + 1 }, (_, i) =>
@@ -69,7 +70,7 @@ export function colorScale(
  */
 export function ColorScale(props: FieldLookPanelProps & Readonly<{ caption?: string }>) {
   const m = panelModel(props);
-  const scale = colorScale(m.pass.look, m.subject, m.effectivePolicy?.bounds, m.fieldRange);
+  const scale = colorScale(m.look, m.subject, m.effectivePolicy?.bounds, m.fieldRange);
   if (!scale) {
     return null;
   }

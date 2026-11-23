@@ -4,11 +4,15 @@ import {
   accepts,
   kindOf,
   reason,
+  scaleKind,
   typeAfter,
   typeOf,
+  type FieldDraw,
   type QuantityStep,
   type QuantityType,
 } from './model/quantity';
+
+export type { FieldDraw } from './model/quantity';
 import { defaultProbeLine, defaultProbePoint } from './model/scalar-probes.ts';
 
 /**
@@ -18,7 +22,6 @@ import { defaultProbeLine, defaultProbePoint } from './model/scalar-probes.ts';
 export type ViewQuantity = Readonly<{ from: 'view'; derive?: readonly QuantityStep[] }>;
 /** A switch draws when present and not hidden; hidden keeps its tuning (Switches, docs/layered-view.md). */
 type Switch = Readonly<{ hidden?: true }>;
-export type FieldDraw = 'palette' | 'cyclic' | 'threshold-fill' | 'source-colors' | 'wave-phase';
 export type FieldLayer = Switch &
   Readonly<{
     kind: 'field';
@@ -270,6 +273,13 @@ export const lookPresets = [
 
 /** The subject itself: what an absent `quantity` means. */
 export const viewQuantity: ViewQuantity = Object.freeze({ from: 'view' });
+/** A scalar subject's slope, the vector gradient arrows draw. */
+export const gradientQuantity: ViewQuantity = { from: 'view', derive: [{ op: 'gradient' }] };
+/** The direction of a scalar subject's slope, an angle the cyclic Field draws. */
+export const slopeQuantity: ViewQuantity = {
+  from: 'view',
+  derive: [{ op: 'gradient' }, { op: 'direction' }],
+};
 /** Written quantities compare by their chain; an absent `derive` equals an empty one. */
 export function sameQuantity(a: ViewQuantity | undefined, b: ViewQuantity | undefined): boolean {
   return JSON.stringify(a?.derive ?? []) === JSON.stringify(b?.derive ?? []);
@@ -411,11 +421,7 @@ export function passLook(look: Look, subject: FieldRef, xray = false): PassInput
     analysisType = typeOfLayer(analysis),
     analysisOn = analysis !== undefined && accepts('analysis', analysisType),
     xrayed = xray && kindOf(subject) === 'scalar';
-  const reliefOn =
-    field !== undefined &&
-    on(field.relief) &&
-    fieldType === 'scalar' &&
-    (shading === 'heatmap' || shading === 'mix');
+  const reliefOn = field !== undefined && on(field.relief) && reliefApplies(field, subject);
   const bloom = look.effects?.bloom,
     brightness = look.effects?.brightness,
     frame = look.frame;
@@ -525,17 +531,25 @@ function ribbonKeys(ribbons: RibbonsLayer): Partial<PassLook> {
   }
   return keys;
 }
-/** The legend's kind for a packed Look on `subject`: a palette's range, or the cycle of an angle. */
-export function colorScaleKind(pass: PassLook, subject: FieldRef): 'range' | 'cyclic' | undefined {
-  const type = typeOf(subject);
-  return pass.shading === 'direction' ||
-    (pass.shading === 'heatmap' && (type === 'complex' || type === 'angle'))
+/** Whether the Field's Relief lights it: a quantity relief accepts, painted by the palette or source colors. */
+export function reliefApplies(field: FieldLayer, subject: FieldRef): boolean {
+  return (
+    (field.draw === 'palette' || field.draw === 'source-colors') &&
+    accepts('relief', quantityType(subject, field.quantity))
+  );
+}
+/**
+ * The legend's kind for `look` on `subject`: the scale kind of the quantity the Field colours (`scaleKind`), or a
+ * cycle for wave phase, a drawing of the wave formulas' phase rather than a quantity. None where the Field draws
+ * no colour scale (threshold fill, source colors, nothing).
+ */
+export function colorScaleKind(look: Look, subject: FieldRef): 'range' | 'cyclic' | undefined {
+  const { shading } = passLook(look, subject).look;
+  return shading === 'phase'
     ? 'cyclic'
-    : pass.shading === 'heatmap'
-      ? 'range'
-      : pass.shading === 'phase'
-        ? 'cyclic'
-        : undefined;
+    : shading === 'heatmap' || shading === 'direction'
+      ? scaleKind(quantityType(subject, layerOf(look, 'field')?.quantity))
+      : undefined;
 }
 /** What an absent ribbon setting means, and the range each may take. Follow and swirl depend on the output. */
 export const ribbonSettings = {
@@ -762,8 +776,6 @@ function plainLook(palette: string, art: boolean): Look {
     },
   );
 }
-const slope: ViewQuantity = { from: 'view', derive: [{ op: 'gradient' }, { op: 'direction' }] };
-const gradient: ViewQuantity = { from: 'view', derive: [{ op: 'gradient' }] };
 /**
  * A preset's Look. Presets hold view-relative quantities only, so each moves to any scene; a drawing that does not
  * apply to a subject stays undrawn there with its reason. Scene recommended is the scene's own Look.
@@ -802,12 +814,12 @@ export function createLook(id: string, reference?: LookReference): Look {
     'source-colors': { layers: { field: { draw: 'source-colors' } } },
     slope: {
       layers: {
-        field: { draw: 'cyclic', quantity: slope, cyclicWeight: 'none' },
-        arrows: { quantity: gradient },
+        field: { draw: 'cyclic', quantity: slopeQuantity, cyclicWeight: 'none' },
+        arrows: { quantity: gradientQuantity },
       },
     },
     'slope-magnitude': {
-      layers: { field: { draw: 'cyclic', quantity: slope }, arrows: { quantity: gradient } },
+      layers: { field: { draw: 'cyclic', quantity: slopeQuantity }, arrows: { quantity: gradientQuantity } },
     },
     'wave-phase': { layers: { field: { draw: 'wave-phase', cyclicWeight: 'none' } } },
     'phase-amplitude': { layers: { field: { draw: 'wave-phase' } } },
