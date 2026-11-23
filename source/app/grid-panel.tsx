@@ -1,15 +1,22 @@
 import { Fragment } from 'preact';
 import { useState } from 'preact/hooks';
 
+import type { EmitterProducer } from '../model/complex-field';
 import { gridBindingRule, type FieldObjectDefinition, type GridFieldObject } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
 import {
   gridExtentRange,
+  gridNeededSize,
   gridSizeRange,
+  gridTopFrequency,
   gridSolverRows,
+  gridUnitsOf,
+  gridUnitsPresets,
+  gridUnitsRows,
   type GridDefinition,
   type GridEdges,
   type GridRole,
+  type GridUnits,
 } from '../model/grid-field';
 import { lbmReynolds, lbmStepsPerSecond } from '../runtime/grid-solvers/lbm';
 import { button, Numeric, option, select } from './control-fields';
@@ -21,22 +28,16 @@ const edgeLabels: Readonly<Record<GridEdges, string>> = {
 };
 
 /**
- * The steady emitters under the bound emitters group that are enabled with every ancestor, in tree order: the ones
- * the runtime can pick as the lock-in reference (fx-84eip; `gridEmitters` in runtime/field-session.ts).
+ * The emitters under the bound emitters group that are enabled with every ancestor, in tree order: the ones that
+ * drive the grid (`gridEmitters` in runtime/field-session.ts).
  */
-function steadyEmitters(root: FieldObjectDefinition, group: string | undefined) {
-  const found: FieldObjectDefinition[] = [];
+function drivingEmitters(root: FieldObjectDefinition, group: string | undefined) {
+  const found: (FieldObjectDefinition & { kind: 'complex-field'; producer: EmitterProducer })[] = [];
   const visit = (node: FieldObjectDefinition, enabled: boolean, inside: boolean) => {
     const on = enabled && node.enabled,
       within = inside || node.id === group;
-    if (
-      within &&
-      on &&
-      node.kind === 'complex-field' &&
-      node.producer.kind === 'emitter' &&
-      node.producer.waveform.kind === 'steady'
-    ) {
-      found.push(node);
+    if (within && on && node.kind === 'complex-field' && node.producer.kind === 'emitter') {
+      found.push(node as (typeof found)[number]);
     } else if (node.kind === 'group') {
       node.children.forEach((child) => visit(child, on, within));
     }
@@ -92,13 +93,17 @@ export function GridPanel({
     edit({ inputs: object ? { ...rest, [role.key]: { object, mapping } } : rest });
   };
   const emittersRole = row.roles.find((role) => role.kind === 'emitters'),
-    references = steadyEmitters(root, emittersRole && definition.inputs[emittersRole.key]?.object);
+    emitters = drivingEmitters(root, emittersRole && definition.inputs[emittersRole.key]?.object),
+    references = emitters.filter((node) => node.producer.waveform.kind === 'steady'),
+    units = gridUnitsOf(definition),
+    producers = emitters.map((node) => node.producer),
+    needed = gridNeededSize(producers);
   return (
     <section class='main-controls grid-panel' aria-label='Grid settings'>
       <fieldset>
         <legend>{row.label} grid</legend>
         <Numeric
-          label='Size (nodes per unit)'
+          label={`Size (nodes per ${units.length})`}
           value={definition.size}
           min={gridSizeRange.min}
           max={gridSizeRange.max}
@@ -108,7 +113,7 @@ export function GridPanel({
           change={(size) => edit({ size })}
         />
         <Numeric
-          label='Width'
+          label={`Width (${units.length})`}
           value={definition.extent.width}
           min={gridExtentRange.min}
           max={gridExtentRange.max}
@@ -117,7 +122,7 @@ export function GridPanel({
           change={(width) => edit({ extent: { ...definition.extent, width } })}
         />
         <Numeric
-          label='Height'
+          label={`Height (${units.length})`}
           value={definition.extent.height}
           min={gridExtentRange.min}
           max={gridExtentRange.max}
@@ -125,6 +130,28 @@ export function GridPanel({
           disabled={disabled}
           change={(height) => edit({ extent: { ...definition.extent, height } })}
         />
+        {select(
+          'Units',
+          definition.units ?? 'radio',
+          (value) => {
+            const { units: _prior, ...rest } = definition;
+            onEdit({
+              kind: 'replace-grid',
+              target: grid.id,
+              grid: value === 'radio' ? rest : { ...rest, units: value as Exclude<GridUnits, 'radio'> },
+            });
+          },
+          gridUnitsPresets.map((preset) => option(preset, gridUnitsRows[preset].label)),
+          disabled,
+        )}
+        {needed > definition.size && (
+          <p role='status' class='grid-resolution' aria-label='Under-resolved frequency'>
+            {`Emitters reach ${Number((gridTopFrequency(producers) * units.frequencyScale).toPrecision(3))} ${units.frequency}, too fine for ${definition.size} nodes per ${units.length}: `}
+            {needed > gridSizeRange.max
+              ? `${needed} are needed, above the largest Size (${gridSizeRange.max}).`
+              : `raise Size to ${needed}.`}
+          </p>
+        )}
         {select(
           'Edges',
           definition.edges,

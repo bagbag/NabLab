@@ -16,12 +16,17 @@ import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { defaultMainWorkspace, viewQuantities } from '../model/field-workspace';
 import {
+  copyGridDefinition,
   defaultGridDefinition,
+  emitterUnits,
   gridBandCells,
   gridEmitterWavelength,
   gridLattice,
   gridMediumRoles,
+  gridNeededSize,
   gridOutputBlockWords,
+  gridUnitsOf,
+  gridUnitsRows,
   validateGridDefinition,
   waveSpeed,
   type GridDefinition,
@@ -521,4 +526,39 @@ test('the 4-4 wave step keeps the phase speed within the 2nd-order era at 6, 8 a
     );
     expect(worst <= 4 + 1e-9).toBe(stable);
   }
+});
+
+test('a grid reads its emitters in its Units preset, an unbound emitter in Radio, and a 10 x 6 m flat fits', () => {
+  expect(gridUnitsRows.radio).toMatchObject({ length: 'm', frequency: 'GHz', frequencyScale: 1.2 });
+  expect(gridUnitsRows.sound).toMatchObject({ length: 'm', frequency: 'Hz', frequencyScale: 1372 });
+  expect(gridUnitsRows.scaled).toMatchObject({ frequency: 'scene Hz', frequencyScale: 1 });
+  expect(gridUnitsOf()).toBe(gridUnitsRows.radio);
+  expect(gridUnitsOf(wave().grid)).toBe(gridUnitsRows.radio);
+  const sound = wave({ units: 'sound', inputs: { emitters: { object: 'antennas', mapping: {} } } }),
+    other = group('other', [{ ...antenna, id: 'loose' }], {
+      kind: 'coherent-amplitude',
+      units: 'dimensionless',
+    }),
+    source = document(antennas, other, sound);
+  validateFieldDocument(source, references);
+  expect(emitterUnits(source.root, 'antenna')).toBe(gridUnitsRows.sound);
+  expect(emitterUnits(source.root, 'loose')).toBe(gridUnitsRows.radio);
+  // Radio is never saved; a saved preset survives the copy, and anything else is refused.
+  expect(copyGridDefinition(sound.grid).units).toBe('sound');
+  expect('units' in copyGridDefinition(wave().grid)).toBe(false);
+  rejects(wave({ units: 'radio' as 'sound' }), /Grid units/);
+  expect(() => validateGridDefinition(wave({ extent: { width: 10, height: 6 } }).grid)).not.toThrow();
+  rejects(wave({ extent: { width: 10.5, height: 6 } }), /Grid width/);
+});
+
+test('the size an emitter needs gives its shortest wavelength 6 cells', () => {
+  const steady = (frequency: number): EmitterProducer => ({
+    ...(antenna.producer as EmitterProducer),
+    waveform: { kind: 'steady' },
+    frequency,
+  });
+  // 6 GHz is 5 scene Hz, a 0.05 m wavelength: 120 nodes per metre put 6 cells in it.
+  expect(gridNeededSize([steady(5)])).toBe(120);
+  expect(gridNeededSize([steady(1), steady(5)])).toBe(120);
+  expect(gridNeededSize([])).toBe(0);
 });

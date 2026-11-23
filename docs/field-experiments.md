@@ -14,12 +14,25 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   groups; each input binds its own field: wave speed and loss, water ground, heat conductivity, fluid
   obstacles. No separate wall or island tools. Walls act only in the simulation; the exact view stays open
   space.
-- **Units (fx-ixebx).** Wave grids share one convention: 1 world unit is 1 m and c0 (0.25 per second) stands
-  for light speed, so 1 scene Hz is 1.2 GHz. Emitter frequencies read in GHz and lengths in metres, and
-  material laws convert through it (carriers show at 2.0-5.9 Hz for 2.4-7.1 GHz). To build: the grid extent
-  range (0.05-4, `gridExtentRange`) grows to fit a real 10 × 6 m flat; the Wi-Fi floor plans are real size and
-  open sized for the 6 GHz band (about 285 cells per metre at 12 per wavelength, 4.9M nodes); size stays a
-  setting (fx-ah8i), and a frequency the size under-resolves is reported with the size it needs.
+- **Units (fx-ixebx, per grid by fx-j56vu).** A grid's Units preset, saved on the grid (absent is Radio, so
+  Radio is never written), gives its emitters' convention; the model is unchanged and only labels and typed
+  values convert. One lookup (`gridUnitsRows`, `gridUnitsOf` in `model/grid-field.ts`) holds each preset's
+  length and frequency labels and the scene Hz scale:
+  - Radio (the default): 1 world unit is 1 m and c0 (0.25 per second) stands for light speed, so 1 scene Hz is
+    1.2 GHz; carriers show at 2.0-5.9 Hz for 2.4-7.1 GHz.
+  - Sound: 1 m, c0 stands for 343 m/s, frequencies in Hz, 1 scene Hz is 1372 Hz.
+  - Scaled: raw world units and scene Hz, for optics at scale.
+
+  Emitter frequency fields, the under-resolution notice and material laws read the convention of the grid
+  whose emitters input is the emitter's group or an ancestor of it (`emitterUnits`; the first in tree order);
+  an unbound emitter reads Radio. The grid extent range (0.05-10, `gridExtentRange`) fits a real 10 × 6 m
+  flat; the Wi-Fi floor plans are real size and open sized for the 6 GHz band (about 285 cells per metre at 12
+  per wavelength, 4.9M nodes, which allocates and runs on the real GPU; a size past the device's limits is
+  refused by the limit check or the out-of-memory scope, fx-fttue); size stays a setting (fx-ah8i). A grid
+  whose size under-resolves its emitters (the highest emitted frequency, `gridTopFrequency`, spans fewer than
+  6 cells per wavelength, `cellsPerWavelength`, fx-pm6g) shows a notice in its panel naming the size that
+  reaches it (`gridNeededSize`), or that it is above the largest Size; it clears once the size is raised.
+
 - **Resolution (fx-tzqy).** Grid size is a setting. Walls draw per pixel from the medium field with sub-cell
   coverage, and waves are cubic-interpolated for display. No adaptive grid: waves fill the domain and every
   equation would pay; sub-wavelength scenes are reached by scale.

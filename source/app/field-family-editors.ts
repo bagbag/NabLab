@@ -17,6 +17,7 @@ import {
   type Vec3,
 } from '../model/complex-field';
 import type { FieldEditOperation } from '../model/field-edits';
+import type { GridUnitsRow } from '../model/grid-field';
 import { focusedSelectValue, Numeric } from './control-fields';
 
 import './field-family-editors.css';
@@ -37,6 +38,8 @@ export type ComplexFieldEditorProps = Readonly<{
   beginGesture?: () => void;
   endGesture?: () => void;
   disabled?: boolean;
+  /** The convention an emitter's frequencies read in: that of the grid binding its group (`emitterUnits`). */
+  units: GridUnitsRow;
 }>;
 function Select({
   label,
@@ -539,8 +542,10 @@ function EmitterControls({
   target,
   onEdit,
   disabled,
+  units,
 }: {
   producer: EmitterProducer;
+  units: GridUnitsRow;
   target: string;
   onEdit: ComplexFieldEditorProps['onEdit'];
   disabled: boolean;
@@ -548,15 +553,22 @@ function EmitterControls({
   const emit = (next: EmitterProducer) =>
     onEdit({ kind: 'replace-complex-producer', target, producer: next });
   // A field takes a value only when the whole emitter stays admissible (a chirp's length, a reversed carrier).
-  const field = (label: string, value: number, patch: (value: number) => EmitterProducer, integer = false) =>
+  const field = (
+    label: string,
+    value: number,
+    patch: (value: number) => EmitterProducer,
+    integer = false,
+    scale = 1,
+  ) =>
     h(Numeric, {
       label,
-      value,
+      value: value * scale,
       integer,
       disabled,
-      valid: (next) => admitsEmitter(patch(next)),
-      change: (next) => emit(patch(next)),
+      valid: (next) => admitsEmitter(patch(next / scale)),
+      change: (next) => emit(patch(next / scale)),
     });
+  const frequency = `(${units.frequency})`;
   const { waveform } = producer;
   return h(
     'fieldset',
@@ -583,10 +595,13 @@ function EmitterControls({
           emit(admitsEmitter(next) ? next : { ...next, phaseRate: 0 });
         },
       }),
-      field('Frequency cycles per scene second', producer.frequency, (frequency) => ({
-        ...producer,
-        frequency,
-      })),
+      field(
+        `Frequency ${frequency}`,
+        producer.frequency,
+        (frequency) => ({ ...producer, frequency }),
+        false,
+        units.frequencyScale,
+      ),
       waveform.kind === 'burst' &&
         field(
           'Burst cycles',
@@ -595,10 +610,13 @@ function EmitterControls({
           true,
         ),
       waveform.kind === 'chirp' &&
-        field('Chirp end frequency', waveform.endFrequency, (endFrequency) => ({
-          ...producer,
-          waveform: { ...waveform, endFrequency },
-        })),
+        field(
+          `Chirp end frequency ${frequency}`,
+          waveform.endFrequency,
+          (endFrequency) => ({ ...producer, waveform: { ...waveform, endFrequency } }),
+          false,
+          units.frequencyScale,
+        ),
       waveform.kind === 'chirp' &&
         field('Chirp duration scene seconds', waveform.duration, (duration) => ({
           ...producer,
@@ -630,6 +648,7 @@ export function ComplexFieldEditor({
   beginGesture,
   endGesture,
   disabled = false,
+  units,
 }: ComplexFieldEditorProps) {
   const producer = selected.producer;
   return h(
@@ -649,7 +668,7 @@ export function ComplexFieldEditor({
           disabled,
         })
       : producer.kind === 'emitter'
-        ? h(EmitterControls, { producer, target: selected.target, onEdit, disabled })
+        ? h(EmitterControls, { producer, target: selected.target, onEdit, disabled, units })
         : h(WaveControls, { producer, target: selected.target, onEdit, disabled }),
   );
 }

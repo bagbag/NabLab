@@ -6,6 +6,7 @@ import {
 } from '../composition';
 import type { EmitterProducer } from './complex-field';
 import { emitterTiming, openSpaceSpeed } from './emitter';
+import type { FieldObjectDefinition } from './field-document';
 import { outputName, type AmplitudeUnit, type FieldSelection, type ScalarUnit } from './field-output';
 import { kindOf } from './quantity';
 
@@ -56,6 +57,8 @@ export type GridDefinition = Readonly<{
    * the strongest steady emitter stands in, so a dangling id is valid.
    */
   reference?: string;
+  /** The unit convention its emitter frequencies and lengths read in (fx-j56vu); absent is Radio, and Radio is never saved. */
+  units?: Exclude<GridUnits, 'radio'>;
 }>;
 
 /** `integer`: a whole number; a fraction is refused, not rounded. */
@@ -161,8 +164,61 @@ export const quantumBandWavenumber = (definition: GridDefinition) =>
     1 / definition.params.packetWidth,
   );
 
+/**
+ * A grid's unit convention (fx-ixebx, fx-j56vu): the model is unchanged, and only labels and typed values convert.
+ * One scene Hz is `frequencyScale` of the label's unit: Radio's c0 (0.25) stands for light speed, so 1.2 GHz; Sound's
+ * for 343 m/s, so 1372 Hz; Scaled is the raw model.
+ */
+export const gridUnitsPresets = ['radio', 'sound', 'scaled'] as const;
+export type GridUnits = (typeof gridUnitsPresets)[number];
+export type GridUnitsRow = Readonly<{
+  label: string;
+  length: string;
+  frequency: string;
+  frequencyScale: number;
+}>;
+export const gridUnitsRows: Readonly<Record<GridUnits, GridUnitsRow>> = {
+  radio: { label: 'Radio (m, GHz)', length: 'm', frequency: 'GHz', frequencyScale: 1.2 },
+  sound: { label: 'Sound (m, Hz)', length: 'm', frequency: 'Hz', frequencyScale: 1372 },
+  scaled: {
+    label: 'Scaled (world units, scene Hz)',
+    length: 'unit',
+    frequency: 'scene Hz',
+    frequencyScale: 1,
+  },
+};
+/** The convention of `grid`; without one (an unbound emitter) Radio. */
+export const gridUnitsOf = (grid?: Pick<GridDefinition, 'units'>) => gridUnitsRows[grid?.units ?? 'radio'];
+
+/**
+ * The convention an emitter reads: that of the first grid in tree order whose emitters input is the emitter's group
+ * or one of its ancestors; Radio when none binds it.
+ */
+export function emitterUnits(root: FieldObjectDefinition, emitter: string) {
+  const grids: GridDefinition[] = [];
+  let ancestors: string[] | undefined;
+  const visit = (node: FieldObjectDefinition, path: readonly string[]): void => {
+    if (node.kind === 'grid') {
+      grids.push(node.grid);
+    } else if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, [...path, node.id]));
+    } else if (node.id === emitter) {
+      ancestors = [...path];
+    }
+  };
+  visit(root, []);
+  const binding = (grid: GridDefinition) =>
+    gridSolverRows[grid.solver].roles.find((role) => role.kind === 'emitters');
+  return gridUnitsOf(
+    grids.find((grid) => {
+      const object = grid.inputs[binding(grid)?.key ?? '']?.object;
+      return object !== undefined && ancestors?.includes(object);
+    }),
+  );
+}
+
 export const gridSizeRange = { min: 64, max: 2048, initial: 512 } as const;
-export const gridExtentRange = { min: 0.05, max: 4, initial: 1 } as const;
+export const gridExtentRange = { min: 0.05, max: 10, initial: 1 } as const;
 
 export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   wave: {
@@ -942,6 +998,9 @@ export function validateGridDefinition(definition: GridDefinition): void {
       inRange(input.mapping[setting.key], setting, `${role.label} ${setting.label}`);
     }
   }
+  if (definition.units !== undefined && !['sound', 'scaled'].includes(definition.units)) {
+    throw Error("Grid units must be 'sound' or 'scaled' (Radio is unset)");
+  }
   if (
     definition.reference !== undefined &&
     (typeof definition.reference !== 'string' || !definition.reference)
@@ -971,6 +1030,7 @@ export function copyGridDefinition(definition: GridDefinition): GridDefinition {
       }),
     ),
     ...(definition.reference === undefined ? {} : { reference: definition.reference }),
+    ...(definition.units === undefined ? {} : { units: definition.units }),
   };
 }
 
@@ -1028,6 +1088,20 @@ export function gridEmitterWavelength(emitters: readonly EmitterProducer[]): num
     return Math.max(longest, (2 * Math.PI * openSpaceSpeed) / Math.min(omega, omegaEnd));
   }, 0);
 }
+
+/** The accuracy basis of the 4th-order stencil (fx-pm6g): cells per shortest wavelength. */
+export const cellsPerWavelength = 6;
+
+/** The highest frequency the `emitters` carry in scene Hz (`emitterTiming`); 0 without. */
+export const gridTopFrequency = (emitters: readonly EmitterProducer[]) =>
+  emitters.reduce((top, emitter) => Math.max(top, emitterTiming(emitter).topFrequency), 0);
+
+/**
+ * The size (nodes per unit) at which the shortest wavelength among `emitters` spans `cellsPerWavelength` cells, rounded
+ * up; 0 without emitters. A grid whose size is below it under-resolves them.
+ */
+export const gridNeededSize = (emitters: readonly EmitterProducer[]) =>
+  Math.ceil((gridTopFrequency(emitters) * cellsPerWavelength) / openSpaceSpeed);
 
 /**
  * Cells of absorbing band beyond each side of the extent: none unless the edges are open. `emitterWavelength` is

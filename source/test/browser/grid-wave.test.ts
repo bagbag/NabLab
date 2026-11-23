@@ -1067,6 +1067,37 @@ test('a size change the device has no memory for is refused, frees its buffers a
   }
 });
 
+test('a real 10 x 6 m flat at 6 GHz allocates and runs, and where the device has no memory for it the change is refused and the grid keeps running', async () => {
+  // 6 GHz is 5 scene Hz, a 0.05 m wavelength; 285 nodes per metre is 14 cells per wavelength. With the open band the
+  // grid is about 2900 x 1750 nodes.
+  const wifi = tone(5),
+    flatDefinition = { size: 285, edges: 'open', extent: { width: 10, height: 6 } } as const,
+    flat = await emitting(flatDefinition, [placed(wifi, 0.5, 0.5)]);
+  expect(flat.nodes[0] * flat.nodes[1]).toBeGreaterThan(4.9e6);
+  expect(run(flat, flat.slice * 4)).toBeGreaterThan(0);
+  expect((await read(flat.inspect().current)).every(Number.isFinite)).toBe(true);
+  // The same flat reserved from a small grid, with the out-of-memory result injected (as in the size-change test).
+  const small = await emitting({ size: 64 }, []),
+    popErrorScope = GPUDevice.prototype.popErrorScope;
+  try {
+    GPUDevice.prototype.popErrorScope = async function () {
+      GPUDevice.prototype.popErrorScope = popErrorScope;
+      await popErrorScope.call(this);
+      return new GPUOutOfMemoryError('injected');
+    };
+    await expect(small.reserve(grid(flatDefinition), [placed(wifi, 0.5, 0.5)])).rejects.toThrow(
+      /more GPU memory than is free/,
+    );
+  } finally {
+    GPUDevice.prototype.popErrorScope = popErrorScope;
+  }
+  const before = (await read(small.inspect().current)).slice();
+  small.poke([{ x: 0.5, y: 0.5, strength: 1 } as never], { x: 0.5, y: 0.5, size: 1, rotation: 0 });
+  expect(run(small, small.slice * 4)).toBeGreaterThan(0);
+  expect(await read(small.inspect().current)).not.toEqual(before);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
 test('a runaway value halts the grid until Restart, which starts it again at rest one slice ahead', async () => {
   context ??= await createWebGpuContext();
   let halts = 0;

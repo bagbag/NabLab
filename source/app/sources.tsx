@@ -17,6 +17,7 @@ import {
   type ScalarFieldObject,
 } from '../model/field-document';
 import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/field-edits';
+import { emitterUnits } from '../model/grid-field';
 import { Numeric } from './control-fields';
 import { CustomSourceEditor } from './custom-source-editor';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
@@ -794,6 +795,7 @@ export function Sources({
               producer: selectedNode.producer,
               frameRotation: selectedNode.frame.rotation,
             }}
+            units={emitterUnits(controller.acceptedView.document.root, selectedNode.id)}
             onEdit={(operation) => edit([operation].flat(), false, `family:${selectedNode.id}`)}
           />
         )}

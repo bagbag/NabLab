@@ -12,6 +12,7 @@ import {
   type OrbitalProducer,
 } from '../../model/complex-field';
 import type { FieldEditOperation } from '../../model/field-edits';
+import { gridUnitsOf, gridUnitsRows } from '../../model/grid-field';
 
 let host: HTMLDivElement | undefined;
 afterEach(() => {
@@ -136,6 +137,7 @@ test('complex wave controls preserve full precision and orbital Normalize uses c
   const intents: FieldEditOperation[] = [];
   mount(
     h(ComplexFieldEditor, {
+      units: gridUnitsOf(),
       selected: {
         frameRotation: 0,
         target: 'wave',
@@ -159,6 +161,7 @@ test('complex wave controls preserve full precision and orbital Normalize uses c
 
   render(
     h(ComplexFieldEditor, {
+      units: gridUnitsOf(),
       selected: {
         frameRotation: 0,
         target: 'orbital',
@@ -204,6 +207,7 @@ test('orbital term removal cannot transfer an active numeric draft to a survivin
   };
   const show = (terms: typeof producer.terms) =>
     h(ComplexFieldEditor, {
+      units: gridUnitsOf(),
       selected: { target: 'orbital', producer: { ...producer, terms }, frameRotation: 0 },
       onEdit: () => {},
     });
@@ -229,6 +233,7 @@ test('orbital Tilt and Turn write one proper rotation, the plane picks set it, a
   const show = (next: typeof producer) =>
     render(
       h(ComplexFieldEditor, {
+        units: gridUnitsOf(),
         selected: { target: 'orbital', producer: next, frameRotation: 0 },
         onEdit: (i) => intents.push(...[i].flat()),
       }),
@@ -273,6 +278,7 @@ test('editing Tilt on an orbital with an in-plane spin moves the spin into the c
   const spun = orientationFromAngles({ tilt: 0.5, turn: 0.2, spin: 0.7 });
   mount(
     h(ComplexFieldEditor, {
+      units: gridUnitsOf(),
       selected: {
         target: 'orbital',
         frameRotation: 0.25,
@@ -315,6 +321,7 @@ test('emitter controls edit the waveform and its settings, refusing a value that
   const show = (next: EmitterProducer) =>
     render(
       h(ComplexFieldEditor, {
+        units: gridUnitsOf(),
         selected: { target: 'emitter', producer: next, frameRotation: 0 },
         onEdit: (i) => intents.push(...[i].flat()),
       }),
@@ -337,4 +344,38 @@ test('emitter controls edit the waveform and its settings, refusing a value that
   expect(host!.querySelector('[aria-label="Emitter detail note"]')).toBeNull();
   show({ ...producer, detail: 4 });
   expect(host!.querySelector('[aria-label="Emitter detail note"]')?.textContent).toContain('Approximate');
+});
+
+test('emitter frequencies read and type in the grid convention, storing scene Hz', () => {
+  const intents: FieldEditOperation[] = [];
+  const producer: EmitterProducer = {
+    kind: 'emitter',
+    waveform: { kind: 'steady' },
+    frequency: 5,
+    amplitude: [1, 0],
+    phaseRate: 0,
+    start: 0,
+    detail: 16,
+  };
+  const show = (units: ReturnType<typeof gridUnitsOf>) =>
+    render(
+      h(ComplexFieldEditor, {
+        units,
+        selected: { target: 'emitter', producer, frameRotation: 0 },
+        onEdit: (i) => intents.push(...[i].flat()),
+      }),
+      host!,
+    );
+  mount(null);
+  show(gridUnitsRows.radio);
+  expect(Number(input('Frequency (GHz)').value)).toBe(6);
+  type(input('Frequency (GHz)'), '3');
+  expect(intents.at(-1)).toMatchObject({ producer: { frequency: 2.5 } });
+  render(null, host!);
+  show(gridUnitsRows.sound);
+  expect(Number(input('Frequency (Hz)').value)).toBe(6860);
+  type(input('Frequency (Hz)'), '343');
+  expect(intents.at(-1)).toMatchObject({ producer: { frequency: 0.25 } });
+  type(input('Frequency (Hz)'), '100');
+  expect(intents.at(-1)).toMatchObject({ producer: { frequency: 100 / 1372 } });
 });

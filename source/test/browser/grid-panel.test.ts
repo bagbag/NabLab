@@ -138,3 +138,49 @@ test('a Lattice Boltzmann grid reads its Reynolds number for a chosen length', a
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(labelled('Reynolds length')?.textContent).toContain('Re 100');
 });
+
+test('an under-resolved emitter frequency shows the size it needs in the grid Units, and clears once raised', () => {
+  const { root } = createGridScene('grid-double-slit').document,
+    grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!,
+    emitter = flatten(root).find(
+      (node) => node.kind === 'complex-field' && node.producer.kind === 'emitter',
+    )!;
+  const at = (hz: number, size: number, units?: GridDefinition['units']) => {
+    hosts.splice(0).forEach((host) => {
+      render(null, host);
+      host.remove();
+    });
+    const loud = patched(root, emitter.id, (node) =>
+      node.kind === 'complex-field' && node.producer.kind === 'emitter'
+        ? { ...node, producer: { ...node.producer, frequency: hz } }
+        : node,
+    );
+    return mount({ ...grid, grid: { ...grid.grid, size, ...(units && { units }) } }, loud);
+  };
+  const notice = () => document.querySelector('[aria-label="Under-resolved frequency"]')?.textContent;
+  // 6 GHz is 5 scene Hz: 120 nodes per metre.
+  at(5, 64);
+  expect(notice()).toContain('6 GHz');
+  expect(notice()).toContain('raise Size to 120');
+  at(5, 120);
+  expect(notice()).toBeUndefined();
+  // A Sound grid reads the same model in Hz: 8000 Hz is 5.83 scene Hz, which needs 140 nodes per metre.
+  at(8000 / 1372, 64, 'sound');
+  expect(notice()).toContain('8000 Hz');
+  expect(notice()).toContain('raise Size to 140');
+  at(8000 / 1372, 140, 'sound');
+  expect(notice()).toBeUndefined();
+});
+
+test('the Units select saves a preset and drops it for Radio', () => {
+  const { root } = createGridScene('grid-double-slit').document,
+    grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!;
+  const first = mount(grid, root);
+  expect(first.picker('Units')!.value).toBe('radio');
+  first.choose('Units', 'sound');
+  expect(first.last().units).toBe('sound');
+  const second = mount({ ...grid, grid: first.last() }, root);
+  expect(second.labelled('Width (m)')).toBeDefined();
+  second.choose('Units', 'radio');
+  expect('units' in second.last()).toBe(false);
+});
