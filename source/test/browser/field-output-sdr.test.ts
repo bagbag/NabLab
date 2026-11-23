@@ -1,7 +1,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import {
   createFieldWebGpuView,
@@ -51,7 +51,10 @@ async function draw(
   const base: FieldViewRequest = {
     output: field.ref,
     analyticDisplay: field.analyticDisplay,
-    look: { ...createLook('color-field', createScene('droplets', 1)), palette: 'inferno' },
+    look: {
+      ...passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
+      palette: 'inferno',
+    },
     scalarPolicy: {
       output: field.ref as FieldRef<ScalarSelection>,
       threshold: 0,

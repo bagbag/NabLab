@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { layerOf, on } from '../../looks';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -24,7 +25,7 @@ test('Shift+digit pins by event.code, a tap restores the Look, and a hold peeks 
   mounted = mountMainExplorer(host, initialMainRecipe('charge-dance'));
   const controller = mounted.controller;
   await controller.ready;
-  const particles = () => controller.workspace.value.modes.living.views[0].look.particles === true;
+  const particles = () => on(layerOf(controller.workspace.value.modes.living.views[0].look, 'ribbons'));
   // Let a frame draw, so the still is not the blank canvas of a scene that has not rendered yet.
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const pinnedParticles = particles();
@@ -47,7 +48,7 @@ test('Shift+digit pins by event.code, a tap restores the Look, and a hold peeks 
   controller.handle({
     kind: 'look-settings',
     views: controller.viewSelection,
-    changes: { particles: !pinnedParticles },
+    changes: { layers: { ribbons: { hidden: pinnedParticles ? true : undefined } } },
   });
   await expect.poll(particles).toBe(!pinnedParticles);
 

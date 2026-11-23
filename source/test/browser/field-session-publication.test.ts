@@ -6,6 +6,8 @@ import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/fi
 import { fieldRefKey } from '../../model/field-output';
 import {
   scalarChannelKey,
+  subjectPolicy,
+  viewQuantities,
   withAddedView,
   withViewLookChanges,
   withViewPolicy,
@@ -96,7 +98,8 @@ function recipe() {
   const initial = initialMainRecipe(),
     living = initial.workspace.modes.living,
     view = living.views[0];
-  if (view.binding.kind !== 'scalar') {
+  const policy = subjectPolicy(view);
+  if (!policy) {
     throw Error('Scalar fixture required');
   }
   initial.workspace = {
@@ -110,16 +113,13 @@ function recipe() {
             ...view,
             samples: 17,
             look: createLook('source-colors'),
-            binding: {
-              ...view.binding,
-              policy: {
-                ...view.binding.policy,
-                autoRule: 'relative',
-                autoFraction: 0.5,
-                attackSeconds: 0,
-                memorySeconds: 0,
-              },
-            },
+            ...viewQuantities(view.subject, {
+              ...policy,
+              autoRule: 'relative',
+              autoFraction: 0.5,
+              attackSeconds: 0,
+              memorySeconds: 0,
+            }),
           },
         ],
       },
@@ -184,7 +184,7 @@ test('the actual native session advances and renders two GPU views while a real 
   ]) {
     expect(Math.abs(actual - expected)).toBeLessThanOrEqual(3e-6 * Math.max(1, Math.abs(expected)));
   }
-  const output = workspace.modes.living.views[0].binding.output,
+  const output = workspace.modes.living.views[0].subject,
     channel = scalarChannelKey('living', 0, output),
     descriptor = loaded.outputs.find((entry) => entry.descriptor.ref.object === output.object)!.descriptor,
     points = Array.from({ length: 289 }, (_, i) => [i % 17, Math.floor(i / 17)] as const);
@@ -222,8 +222,8 @@ test('the actual native session advances and renders two GPU views while a real 
   if (kindOf(output) !== 'scalar') {
     throw Error('Scalar fixture required');
   }
-  const manual = withViewPolicy(workspace, [0, added.id], (view) => ({
-    ...view.binding.policy,
+  const manual = withViewPolicy(workspace, [0, added.id], (policy) => ({
+    ...policy,
     autoThreshold: false,
   }));
   await session.setWorkspace(manual, [{ channel, revision: 1, threshold: 0.42 }]);
@@ -259,7 +259,7 @@ test('views on one density share a published output and a second density publish
   sessions.push(session);
   await session.ready;
   const initial = recipe(),
-    shown = initial.workspace.modes.living.views[0].binding.output,
+    shown = initial.workspace.modes.living.views[0].subject,
     added = withAddedView(initial.workspace, 0)!;
   const ofView = (outputs: readonly FieldSessionOutput[]) =>
     outputs.filter((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(shown));
@@ -303,9 +303,7 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   initial.document = { ...initial.document, root: visit(initial.document.root) as FieldGroupDefinition };
   expect(sourceFound).toBe(true);
   initial.workspace = withViewLookChanges(initial.workspace, [0], {
-    shading: 'solid',
-    levels: false,
-    overlays: { contour: false, grid: false, points: false },
+    layers: { field: { draw: 'threshold-fill' }, contours: null, analysis: null },
   });
   const target = canvas(),
     events: FieldSessionEvent[] = [];
@@ -329,9 +327,9 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   };
   const background = [16, 23, 37, 255];
   await expect.poll(pixel).not.toEqual(background);
-  const channel = scalarChannelKey('living', 0, initial.workspace.modes.living.views[0].binding.output);
-  const manual = withViewPolicy(initial.workspace, [0], (view) => ({
-    ...view.binding.policy,
+  const channel = scalarChannelKey('living', 0, initial.workspace.modes.living.views[0].subject);
+  const manual = withViewPolicy(initial.workspace, [0], (policy) => ({
+    ...policy,
     autoThreshold: false,
     rangeMode: 'manual',
   }));
@@ -339,7 +337,7 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   expect((await session.draw())?.drawErrors).toEqual([]);
   await expect.poll(pixel).toEqual(background);
   const staleNumbers = {
-    ...withViewPolicy(manual, [0], (view) => ({ ...view.binding.policy, threshold: 0.1 })),
+    ...withViewPolicy(manual, [0], (policy) => ({ ...policy, threshold: 0.1 })),
     camera: { ...manual.camera, x: 0.49 },
   };
   await session.setWorkspace(staleNumbers);

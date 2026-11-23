@@ -11,7 +11,7 @@ import {
   type GridFieldObject,
   type ScalarFieldObject,
 } from '../../model/field-document';
-import { defaultMainWorkspace, defaultViewBinding } from '../../model/field-workspace';
+import { defaultMainWorkspace, viewQuantities } from '../../model/field-workspace';
 import { defaultGridDefinition, waveSpeed, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import type { FieldSymmetry } from '../../model/symmetry';
@@ -116,7 +116,7 @@ async function open(
     workspace = defaultMainWorkspace(
       { painted: '$painted', living: '$living', scalarAggregate: null },
       { painted: look, living: look },
-      defaultViewBinding({ object: 'pond', output: 'value' }),
+      viewQuantities({ object: 'pond', output: 'value' }),
     );
   const canvas = document.createElement('canvas');
   document.body.append(canvas);

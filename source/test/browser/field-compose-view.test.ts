@@ -2,7 +2,7 @@ import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { influenceSizeGain, sourceFormulas } from '../../field';
-import { createLook, type LookSettings } from '../../looks';
+import { createLook, passLook, type PassLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -170,7 +170,7 @@ async function setup(nodes = 9, vortex = false, welled: Wells = 'none') {
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0),
     preparation = prepareFieldDisplayWgsl(prepared, 0);
-  const look = createLook('color-field');
+  const look = passLook(createLook('color-field'), ref).look;
   const request = (dither: boolean, raster = size, grid = false): FieldViewRequest => ({
     output: ref,
     look: {
@@ -232,14 +232,14 @@ test('dither brings a slow ramp close to its true value on average, and repeats 
 });
 
 test('a plain look shows the palette at the field value within its dither, and Bloom on would not', async () => {
-  const { request, draw } = await setup();
+  const { request, draw, ref } = await setup();
   const span = 0.3,
     plain = (bloom?: boolean): FieldViewRequest => {
       const input = request(true);
       return {
         ...input,
         colorBounds: { min: 0, max: span },
-        look: { ...createLook('color-field'), ...(bloom === undefined ? {} : { bloom }) },
+        look: { ...passLook(createLook('color-field'), ref).look, ...(bloom === undefined ? {} : { bloom }) },
       };
     };
   const transform = createViewTransform(plain().camera, plain().raster);
@@ -997,7 +997,7 @@ test('the newest step of a ribbon draws at full opacity whatever the tail, so sh
 test('each ribbon setting changes the ribbons drawn from the same history', async () => {
   const { request, draw } = await setup();
   // A fresh renderer per run replays the same spawns, so only the setting can make a difference.
-  const run = async (settings: Partial<LookSettings>) => {
+  const run = async (settings: Partial<PassLook>) => {
     renderer!.dispose();
     renderer = await createFieldWebGpuView(context!);
     let image = new Uint8Array();
@@ -1016,7 +1016,7 @@ test('each ribbon setting changes the ribbons drawn from the same history', asyn
   expect(await run({})).toEqual(plain);
   const bloomed = await run({ bloom: true }),
     fallen = await run({ ribbonFollow: 'fall' });
-  const rows: readonly (readonly [Partial<LookSettings>, Uint8Array])[] = [
+  const rows: readonly (readonly [Partial<PassLook>, Uint8Array])[] = [
     [{ ribbonFollow: 'true' }, plain],
     [{ ribbonSpeed: 2 }, plain],
     [{ ribbonCount: 500 }, plain],
@@ -1041,7 +1041,7 @@ test('ribbons are born at the chosen start: random, sources, the point, the line
   const { request, draw } = await setup();
   // The first frame births every particle, so the newest point of each is where its ribbon starts.
   const births = async (
-    settings: Partial<LookSettings>,
+    settings: Partial<PassLook>,
     sources?: readonly (readonly [number, number])[],
     zoom = 1,
   ) => {

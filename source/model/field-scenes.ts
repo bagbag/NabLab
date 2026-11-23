@@ -1,7 +1,6 @@
 import { gravityConstant, orbitalPosition, type OrbitPath } from '../field';
 import type { Blend } from '../fields/shape-field';
-import { createLook } from '../looks';
-import type { LookReference, LookSettings } from '../looks';
+import { patchLook, type Look, type LookPatch, type LookReference } from '../looks';
 import { createScene } from '../scenes';
 import { identityOrbitalOrientation, xyOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
@@ -11,8 +10,10 @@ import type { FieldRef, ScalarSelection } from './field-output';
 import {
   defaultMainWorkspace,
   defaultScalarPolicy,
+  subjectPolicy,
+  viewQuantities,
   type MainWorkspace,
-  type ViewBinding,
+  type ViewQuantities,
   type WorkspaceView,
 } from './field-workspace';
 import { defaultGridDefinition, quantumHbarOverMass, type GridDefinition } from './grid-field';
@@ -389,11 +390,11 @@ function recipe(
   id: FieldSceneId,
   seed: number,
   scalarAggregate: FieldGroupDefinition,
-  binding: ViewBinding,
+  quantities: ViewQuantities,
   selection: readonly string[],
-  look: LookSettings,
+  look: Look,
 ): FieldScene {
-  return livingRecipe(id, seed, [scalarAggregate], scalarAggregate.id, binding, selection, look);
+  return livingRecipe(id, seed, [scalarAggregate], scalarAggregate.id, quantities, selection, look);
 }
 
 /** `recipe` over any Living children; a null `scalarAggregate` leaves Living organization-only. */
@@ -402,9 +403,9 @@ function livingRecipe(
   seed: number,
   children: readonly FieldObjectDefinition[],
   scalarAggregate: string | null,
-  binding: ViewBinding,
+  quantities: ViewQuantities,
   selection: readonly string[],
-  look: LookSettings,
+  look: Look,
 ): FieldScene {
   const painted = '$painted';
   const living = group('$living', 'Living', children, null);
@@ -416,7 +417,7 @@ function livingRecipe(
   const workspace = defaultMainWorkspace(
     { painted, living: living.id, scalarAggregate },
     { painted: look, living: look },
-    binding,
+    quantities,
   );
   return {
     document,
@@ -428,38 +429,52 @@ function livingRecipe(
         living: {
           ...workspace.modes.living,
           provenance: { kind: 'preset', id, seed },
-          views: [{ ...workspace.modes.living.views[0], lookId: 'color-field', binding }],
+          views: [{ ...workspace.modes.living.views[0], lookId: 'color-field', ...quantities }],
         },
       },
     },
   };
 }
 
-function recommendedFieldLook(id: FieldSceneId): LookSettings {
-  // A Scene recommended Look, not the plain preset, so it keeps the default swirl.
-  const { ribbonSwirl: _plain, ...base } = createLook('color-field');
-  // The cylinder opens on velocity, which forces direction shading; heatmap is what a picked Dye shows.
-  if (id === 'grid-fluid-cylinder') {
-    return { ...base, shading: 'heatmap', palette: 'berlin', particles: true };
-  }
-  if (id === 'optical-vortices') {
-    return { ...base, shading: 'heatmap', overlays: { ...base.overlays, phaseSingularities: true } };
-  }
-  return id === 'field-vortex'
-    ? { ...base, shading: 'direction', particles: true }
-    : id.startsWith('grid-') || id.startsWith('water-')
-      ? { ...base, shading: 'heatmap', palette: 'berlin' }
-      : id === 'orbital-signed'
-        ? { ...base, shading: 'heatmap', palette: 'berlin', levels: true }
-        : id.startsWith('shape-')
-          ? {
-              ...base,
-              shading: 'heatmap',
-              palette: 'berlin',
-              levels: true,
-              overlays: { ...base.overlays, contour: true },
-            }
-          : { ...base, shading: 'heatmap' };
+/** A scalar scene's own Look: the Color heatmap with the scene's palette and lines. */
+function recommendedFieldLook(id: FieldSceneId): Look {
+  // A Scene recommended Look, not the plain preset, so it keeps the default swirl: no hidden Ribbons tuning.
+  const base: Look = {
+    layers: [{ kind: 'field', draw: 'palette' }],
+    scales: [{ quantity: { from: 'view' }, palette: 'viridis' }],
+    frame: { readout: true },
+  };
+  const look = (patch: LookPatch) => patchLook(base, patch);
+  return id.startsWith('grid-') || id.startsWith('water-')
+    ? look({ scale: { palette: 'berlin' } })
+    : id === 'orbital-signed'
+      ? look({ scale: { palette: 'berlin' }, layers: { contours: { levels: {} } } })
+      : id.startsWith('shape-')
+        ? look({ scale: { palette: 'berlin' }, layers: { contours: { threshold: {}, levels: {} } } })
+        : base;
+}
+/** A Flow scene's own Look: velocity direction colours with ribbons riding the flow, and arrows when asked. */
+function flowLook(arrows: boolean): Look {
+  return {
+    layers: [
+      { kind: 'field', quantity: { from: 'view', derive: [{ op: 'direction' }] }, draw: 'cyclic' },
+      ...(arrows ? [{ kind: 'arrows' as const }] : []),
+      { kind: 'ribbons' },
+    ],
+    frame: { readout: true },
+  };
+}
+/** A complex scene's own Look: phase colours dimmed by density, brightness over `weightBounds` unless it fits them. */
+function phaseLook(weightBounds: readonly [number, number], weightFit: boolean, patch: LookPatch = {}): Look {
+  const phase = { from: 'view', derive: [{ op: 'phase' }] } as const;
+  return patchLook(
+    {
+      layers: [{ kind: 'field', quantity: phase, draw: 'cyclic' }],
+      scales: [{ quantity: phase, weightBounds, ...(weightFit ? {} : { weightFit: false }) }],
+      frame: { readout: true },
+    },
+    patch,
+  );
 }
 
 /**
@@ -470,7 +485,7 @@ function recommendedFieldLook(id: FieldSceneId): LookSettings {
 function withCarriedViews(
   scene: FieldScene,
   living: readonly FieldObjectDefinition[],
-  views: readonly (Pick<WorkspaceView, 'binding' | 'lookId'> & Partial<Pick<WorkspaceView, 'look'>>)[],
+  views: readonly (ViewQuantities & Pick<WorkspaceView, 'lookId'> & Partial<Pick<WorkspaceView, 'look'>>)[],
 ): FieldScene {
   const { root } = scene.document,
     { workspace } = scene,
@@ -526,13 +541,9 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     'field-vortex',
     seed,
     scalarAggregate,
-    {
-      kind: 'velocity',
-      output: { object: flow.id, output: 'velocity', meaning: 'velocity' },
-      appearance: { arrows: true, arrowDensity: 3, arrowColor: '#75f1d1' },
-    },
+    viewQuantities({ object: flow.id, output: 'velocity', meaning: 'velocity' }),
     [flow.id],
-    recommendedFieldLook('field-vortex'),
+    flowLook(true),
   );
 }
 
@@ -580,16 +591,13 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
     'orbital-superposition',
     seed,
     scalarAggregate,
-    {
-      kind: 'phase-density',
-      output: { object: superposition.id, output: 'amplitude' },
-      // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
-      // are a readable intensity reference when fit is off.
-      densityBounds: [0, 0.04 / Math.PI],
-      densityFit: true,
-    },
+    // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
+    // are a readable intensity reference when fit is off.
+    viewQuantities({ object: superposition.id, output: 'amplitude' }),
     ['orbital-wavefunction'],
-    recommendedFieldLook('orbital-superposition'),
+    // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
+    // are a readable intensity reference when fit is off.
+    phaseLook([0, 0.04 / Math.PI], true),
   );
 }
 
@@ -631,14 +639,9 @@ export function createOpticalVorticesScene(seed = 17): FieldScene {
     'optical-vortices',
     seed,
     scalarAggregate,
-    {
-      kind: 'phase-density',
-      output: { object: sources.id, output: 'amplitude' },
-      densityBounds: [0, 0.36],
-      densityFit: false,
-    },
+    viewQuantities({ object: sources.id, output: 'amplitude' }),
     ['wave-1', 'wave-2', 'wave-3'],
-    recommendedFieldLook('optical-vortices'),
+    phaseLook([0, 0.36], false, { layers: { analysis: { phaseSingularities: true } } }),
   );
 }
 /** Radians per world unit of the three waves; same-sign vortices sit 4π/(3k) = 1/12 of the scene apart. */
@@ -685,12 +688,11 @@ export function createSignedOrbitalScene(seed = 17): FieldScene {
     'orbital-signed',
     seed,
     scalarAggregate,
-    {
-      // The view reads the orbital's own amplitude, so the Field tab offers its Reference phase.
-      kind: 'scalar',
-      output: { object: orbital.id, output: 'amplitude', derive: signed },
-      policy: { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.02, max: 0.02 } },
-    },
+    // The view reads the orbital's own amplitude, so the Field tab offers its Reference phase.
+    viewQuantities(
+      { object: orbital.id, output: 'amplitude', derive: signed },
+      { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.02, max: 0.02 } },
+    ),
     ['orbital-3d-wavefunction'],
     recommendedFieldLook('orbital-signed'),
   );
@@ -737,12 +739,11 @@ export function createBondingScene(id: BondingSceneId, seed = 17): FieldScene {
     id,
     seed,
     scalarAggregate,
-    {
-      kind: 'scalar',
-      output: { object: scalarAggregate.id, output: 'value' },
-      // The in-phase peak at a nucleus is (1 + e^-1.5)² / π ≈ 0.48 a0^-3.
-      policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
-    },
+    // The in-phase peak at a nucleus is (1 + e^-1.5)² / π ≈ 0.48 a0^-3.
+    viewQuantities(
+      { object: scalarAggregate.id, output: 'value' },
+      { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
+    ),
     ['bond-a', 'bond-b'],
     recommendedFieldLook(id),
   );
@@ -869,14 +870,13 @@ function waveScene(
     id,
     seed,
     scalarAggregate,
-    {
-      kind: 'scalar',
-      output: { object: scalarAggregate.id, output: 'value' },
-      policy: {
+    viewQuantities(
+      { object: scalarAggregate.id, output: 'value' },
+      {
         ...defaultScalarPolicy(),
         bounds: show === 'signed' ? { min: -0.5, max: 0.5 } : { min: 0, max: 0.25 },
       },
-    },
+    ),
     members.map((member) => member.id),
     look,
   );
@@ -923,18 +923,14 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
           inputs: { emitters: { object: `${id}-sources`, mapping: {} } },
         },
       };
-      const exact = scene.workspace.modes.living.views[0].binding;
+      const exact = scene.workspace.modes.living.views[0];
       return withCarriedViews(
         scene,
         [grid],
         [
           {
             // The same signed range, so both views read one colour scale.
-            binding: {
-              kind: 'scalar',
-              output: { object: grid.id, output: 'value' },
-              policy: exact.kind === 'scalar' ? exact.policy : defaultScalarPolicy(),
-            },
+            ...viewQuantities({ object: grid.id, output: 'value' }, subjectPolicy(exact)),
             lookId: 'recommended',
           },
         ],
@@ -1097,11 +1093,10 @@ function shapeScene(id: FieldSceneId, seed: number, shapes: FieldGroupDefinition
     id,
     seed,
     shapes,
-    {
-      kind: 'scalar',
-      output: { object: shapes.id, output: 'value' },
-      policy: { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.1, max: 0.1 } },
-    },
+    viewQuantities(
+      { object: shapes.id, output: 'value' },
+      { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.1, max: 0.1 } },
+    ),
     [],
     recommendedFieldLook(id),
   );
@@ -1189,7 +1184,7 @@ function gridScene(
   }: Readonly<{
     size?: number;
     colors?: Readonly<{ min: number; max: number }>;
-    look?: Partial<LookSettings>;
+    look?: LookPatch;
   }> = {},
 ): FieldScene {
   validateSeed(seed);
@@ -1216,20 +1211,21 @@ function gridScene(
     seed,
     [grid, ...media.map(({ medium }) => medium), emitters],
     null,
-    {
-      kind: 'scalar',
-      output: { object: grid.id, output },
-      policy: {
+    viewQuantities(
+      { object: grid.id, output },
+      {
         ...defaultScalarPolicy(),
         bounds: output === 'value' ? { min: -0.5, max: 0.5 } : { min: 0, max: 0.25 },
       },
-    },
+    ),
     [],
-    {
-      ...recommendedFieldLook(id),
-      ...(colors ? { colorRange: 'fixed' as const, fixedColorBounds: { ...colors } } : {}),
-      ...look,
-    },
+    patchLook(
+      patchLook(
+        recommendedFieldLook(id),
+        colors ? { scale: { colorRange: 'fixed', fixedBounds: { ...colors } } } : {},
+      ),
+      look ?? {},
+    ),
   );
 }
 
@@ -1428,13 +1424,12 @@ function reactionScene(
     seed,
     [object, ...media.map(({ medium }) => medium)],
     null,
-    {
-      kind: 'scalar',
-      output: { object: object.id, output: 'value' },
-      policy: { ...defaultScalarPolicy(), bounds: { ...bounds } },
-    },
+    viewQuantities(
+      { object: object.id, output: 'value' },
+      { ...defaultScalarPolicy(), bounds: { ...bounds } },
+    ),
     [],
-    { ...recommendedFieldLook(id), palette: 'viridis' },
+    patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } }),
   );
 }
 
@@ -1571,18 +1566,15 @@ function fluidScene(
     [object, ...media.map(({ medium }) => medium)],
     null,
     output === 'velocity'
-      ? {
-          kind: 'velocity',
-          output: { object: object.id, output: 'velocity', meaning: 'velocity' },
-          appearance: { arrows: false, arrowDensity: 3, arrowColor: '#75f1d1' },
-        }
-      : {
-          kind: 'scalar',
-          output: { object: object.id, output },
-          policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
-        },
+      ? viewQuantities({ object: object.id, output: 'velocity', meaning: 'velocity' })
+      : viewQuantities(
+          { object: object.id, output },
+          { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
+        ),
     [],
-    { ...recommendedFieldLook(id), palette: 'viridis' },
+    output === 'velocity'
+      ? flowLook(false)
+      : patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } }),
   );
 }
 
@@ -1688,11 +1680,10 @@ function waterScene(id: WaterSceneId, seed: number, ground: FieldGroupDefinition
     seed,
     [grid, ground],
     null,
-    {
-      kind: 'scalar',
-      output: { object: grid.id, output: 'value' },
-      policy: { ...defaultScalarPolicy(), bounds: { min: -0.03, max: 0.03 } },
-    },
+    viewQuantities(
+      { object: grid.id, output: 'value' },
+      { ...defaultScalarPolicy(), bounds: { min: -0.03, max: 0.03 } },
+    ),
     [],
     recommendedFieldLook(id),
   );
@@ -1771,19 +1762,13 @@ function quantumScene(
     [object, ...media.map(({ object: medium }) => medium)],
     null,
     average
-      ? {
-          kind: 'scalar',
-          output: { object: object.id, output: 'density' },
-          policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: densityMax } },
-        }
-      : {
-          kind: 'phase-density',
-          output: { object: object.id, output: 'amplitude' },
-          densityBounds: [0, densityMax],
-          densityFit: false,
-        },
+      ? viewQuantities(
+          { object: object.id, output: 'density' },
+          { ...defaultScalarPolicy(), bounds: { min: 0, max: densityMax } },
+        )
+      : viewQuantities({ object: object.id, output: 'amplitude' }),
     [],
-    recommendedFieldLook(id),
+    average ? recommendedFieldLook(id) : phaseLook([0, densityMax], false),
   );
 }
 
@@ -1862,12 +1847,13 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
         [],
         [
           {
-            binding: {
-              kind: 'scalar',
-              output: { object: `${id}-grid`, kind: 'scalar', output: 'named', name: 'hits' },
-              policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
-            },
-            lookId: 'recommended',
+            ...viewQuantities(
+              { object: `${id}-grid`, kind: 'scalar', output: 'named', name: 'hits' },
+              { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
+            ),
+            // The dots are a count, so A's phase colours do not apply: a plain heatmap.
+            look: recommendedFieldLook('quantum-hits'),
+            lookId: 'custom',
           },
         ],
       );
@@ -2000,13 +1986,12 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
     seed,
     [object, walls, left],
     null,
-    {
-      kind: 'scalar',
-      output: { object: object.id, output: 'value' },
-      policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 4 } },
-    },
+    viewQuantities(
+      { object: object.id, output: 'value' },
+      { ...defaultScalarPolicy(), bounds: { min: 0, max: 4 } },
+    ),
     [],
-    { ...recommendedFieldLook(id), palette: 'viridis' },
+    patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } }),
   );
 }
 
@@ -2042,13 +2027,12 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
       seed,
       [object, left],
       null,
-      {
-        kind: 'scalar',
-        output: { object: object.id, output: 'value' },
-        policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
-      },
+      viewQuantities(
+        { object: object.id, output: 'value' },
+        { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
+      ),
       [],
-      { ...recommendedFieldLook(id), palette: 'viridis' },
+      patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } }),
     );
   return {
     ...scene,
@@ -2098,19 +2082,13 @@ function spinScene(
     [object, ...media.map(({ object: medium }) => medium)],
     null,
     ising
-      ? {
-          kind: 'scalar',
-          output: { object: object.id, output: 'value' },
-          policy: { ...defaultScalarPolicy(), bounds: { min: -1, max: 1 } },
-        }
-      : {
-          kind: 'phase-density',
-          output: { object: object.id, output: 'amplitude' },
-          densityBounds: [0, 1],
-          densityFit: false,
-        },
+      ? viewQuantities(
+          { object: object.id, output: 'value' },
+          { ...defaultScalarPolicy(), bounds: { min: -1, max: 1 } },
+        )
+      : viewQuantities({ object: object.id, output: 'amplitude' }),
     [],
-    ising ? { ...recommendedFieldLook(id), palette: 'classic' } : recommendedFieldLook(id),
+    ising ? patchLook(recommendedFieldLook(id), { scale: { palette: 'classic' } }) : phaseLook([0, 1], false),
   );
 }
 
@@ -2168,36 +2146,31 @@ export function createRutherfordScene(seed = 17): FieldScene {
     id,
     seed,
     view,
-    {
-      kind: 'scalar',
-      output: { object: view.id, output: 'value' },
-      policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
-    },
+    viewQuantities(
+      { object: view.id, output: 'value' },
+      { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
+    ),
     [nucleus.id],
-    {
-      ...recommendedFieldLook(id),
-      palette: 'inferno',
-      colorRange: 'fixed',
-      fixedColorBounds: { min: 0, max: 0.5 },
-      particles: true,
-      ribbonFollow: 'fall',
-      ribbonStrength: 1,
-      ribbonStart: 'line',
-      ribbonLine: [
-        [0.02, 0.2],
-        [0.02, 0.8],
-      ],
-      ribbonBirth: {
-        kind: 'beam',
-        direction: 0,
-        speed: Math.sqrt((2 * gravityConstant) / rutherfordApproach),
+    patchLook(recommendedFieldLook(id), {
+      scale: { palette: 'inferno', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.5 } },
+      layers: {
+        ribbons: {
+          follow: 'fall',
+          strength: 1,
+          start: 'line',
+          line: [
+            [0.02, 0.2],
+            [0.02, 0.8],
+          ],
+          birth: { kind: 'beam', direction: 0, speed: Math.sqrt((2 * gravityConstant) / rutherfordApproach) },
+          lifetime: 10,
+          tail: 120,
+          width: 0.5,
+          coloring: 'single',
+          color: '#ffb35c',
+        },
       },
-      ribbonLifetime: 10,
-      ribbonTail: 120,
-      ribbonWidth: 0.5,
-      ribbonColoring: 'single',
-      ribbonColor: '#ffb35c',
-    },
+    }),
   );
 }
 
@@ -2263,13 +2236,12 @@ function poissonScene(
     seed,
     [object, ...media.map(({ medium }) => medium)],
     null,
-    {
-      kind: 'scalar',
-      output: { object: object.id, output: 'value' },
-      policy: { ...defaultScalarPolicy(), bounds: { ...bounds } },
-    },
+    viewQuantities(
+      { object: object.id, output: 'value' },
+      { ...defaultScalarPolicy(), bounds: { ...bounds } },
+    ),
     [],
-    { ...look, palette: 'viridis', levels: true, overlays: { ...look.overlays, contour: true } },
+    patchLook(look, { scale: { palette: 'viridis' }, layers: { contours: { threshold: {}, levels: {} } } }),
   );
 }
 
@@ -2340,40 +2312,39 @@ function lbmScene(
     };
   const base = recommendedFieldLook(id),
     // Smoke: ribbons born on a line, each carried at the local speed in one colour.
-    look = {
-      ...base,
-      particles: true,
-      ...(options.smoke
+    look = patchLook(
+      flowLook(false),
+      options.smoke
         ? {
-            ribbonFollow: 'true' as const,
-            ribbonStart: 'line' as const,
-            ribbonLine: options.smoke,
-            ribbonLifetime: 4,
-            ribbonTail: 60,
-            ribbonColoring: 'single' as const,
-            ribbonColor: '#ffffff',
+            layers: {
+              ribbons: {
+                follow: 'true',
+                start: 'line',
+                line: options.smoke,
+                lifetime: 4,
+                tail: 60,
+                coloring: 'single',
+                color: '#ffffff',
+              },
+            },
           }
-        : {}),
-    },
+        : {},
+    ),
     scene = livingRecipe(
       id,
       seed,
       [object, solid],
       null,
-      {
-        kind: 'velocity',
-        output: { object: object.id, output: 'velocity', meaning: 'velocity' },
-        appearance: { arrows: false, arrowDensity: 3, arrowColor: '#75f1d1' },
-      },
+      viewQuantities({ object: object.id, output: 'velocity', meaning: 'velocity' }),
       [],
       look,
     );
   // The scalar views take the same colour map without ribbons. Pressure marks where the flow stops, the stagnation at a
   // nose and the suction over a roof; the vorticity where the flow turns, which the ribbons of view A do not show.
   const scalar = (output: FieldRef<ScalarSelection>) => ({
-    binding: { kind: 'scalar' as const, output, policy: defaultScalarPolicy() },
+    ...viewQuantities(output, defaultScalarPolicy()),
     lookId: 'custom' as const,
-    look: { ...base, particles: false },
+    look: base,
   });
   return withCarriedViews(
     scene,
@@ -2564,7 +2535,7 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
       'value',
       {
         colors: { min: -0.02, max: 0.02 },
-        look: { caustics: true, causticDepth: 0.15, causticStrength: 0.12 },
+        look: { layers: { caustics: { depth: 0.15, strength: 0.12 } } },
       },
     );
   }
@@ -2589,19 +2560,15 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
     id,
     seed,
     surface,
-    {
-      kind: 'scalar',
-      output: { object: surface.id, output: 'value' },
-      policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.06 } },
-    },
+    viewQuantities(
+      { object: surface.id, output: 'value' },
+      { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.06 } },
+    ),
     [],
-    {
-      ...recommendedFieldLook(id),
-      palette: 'viridis',
-      caustics: true,
-      causticDepth: 0.48,
-      causticStrength: 0.15,
-    },
+    patchLook(recommendedFieldLook(id), {
+      scale: { palette: 'viridis' },
+      layers: { caustics: { depth: 0.48, strength: 0.15 } },
+    }),
   );
 }
 
@@ -2647,18 +2614,15 @@ function elasticScene(
       seed,
       [object, medium],
       null,
-      {
-        kind: 'scalar',
-        output: { object: object.id, ...view.output },
-        policy: { ...defaultScalarPolicy(), bounds: { min: -view.bounds, max: view.bounds } },
-      },
+      viewQuantities(
+        { object: object.id, ...view.output },
+        { ...defaultScalarPolicy(), bounds: { min: -view.bounds, max: view.bounds } },
+      ),
       [],
       // Fixed at the authored bounds: a fitted range follows the surface strip and leaves the bulk P wave near-black.
-      {
-        ...recommendedFieldLook(id),
-        colorRange: 'fixed' as const,
-        fixedColorBounds: { min: -view.bounds, max: view.bounds },
-      },
+      patchLook(recommendedFieldLook(id), {
+        scale: { colorRange: 'fixed', fixedBounds: { min: -view.bounds, max: view.bounds } },
+      }),
     );
   return view.point
     ? {
@@ -2821,9 +2785,9 @@ export function sceneLookReference(id: string, seed = 17): LookReference {
   if (fieldPreset) {
     const scene = createFieldScene(fieldPreset.id, seed);
     const view = scene.workspace.modes.living.views[0],
-      bounds = view.binding.kind === 'scalar' ? view.binding.policy.bounds : defaultScalarPolicy().bounds;
-    return { ...view.look, bounds: { ...bounds } };
+      bounds = (subjectPolicy(view) ?? defaultScalarPolicy()).bounds;
+    return { look: view.look, bounds: { ...bounds } };
   }
   const scene = createScene(id, seed);
-  return { ...scene, bounds: { ...scene.bounds } };
+  return { look: scene.look, bounds: { ...scene.bounds } };
 }

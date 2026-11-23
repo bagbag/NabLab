@@ -1,7 +1,7 @@
 // Ribbons started from sources cover every source, not only the first 64 (fx-t7xaf).
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook, type LookSettings } from '../../looks';
+import { createLook, passLook, type PassLook } from '../../looks';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import { scalarObjectDefaults } from '../../model/scalar-document';
@@ -50,11 +50,11 @@ test.each([100, 300])(
       output: field.ref,
       analyticDisplay: field.analyticDisplay,
       look: {
-        ...createLook('color-field', createScene('droplets', 1)),
+        ...passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
         particles: true,
         ribbonStart: 'sources',
         ribbonCount: 10000,
-      } as LookSettings,
+      } as PassLook,
       scalarPolicy: {
         output: field.ref as FieldRef<ScalarSelection>,
         threshold: 0.5,

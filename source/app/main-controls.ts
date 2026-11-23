@@ -1,6 +1,6 @@
 import type { CompositionMotion } from '../composition';
 import type { CombineMethod } from '../field';
-import type { FieldView } from '../looks';
+import { passLook, type LookPatch } from '../looks';
 import {
   atReferencePhase,
   type AmplitudeUnit,
@@ -11,9 +11,8 @@ import {
 import { fieldScenePresets } from '../model/field-scenes';
 import {
   activeViews,
-  type AppearanceChanges,
+  subjectPolicy,
   type ArtContourMode,
-  type LookChanges,
   type MainWorkspace,
   type ScalarPolicy,
   type WorkspaceView,
@@ -68,13 +67,12 @@ export type MainControlIntent =
   | ({ kind: 'scalar-bounds'; bounds: Readonly<{ min: number; max: number }> } & Views)
   | ({ kind: 'fit-threshold' } & Views)
   | ({ kind: 'estimate-range' } & Views)
-  | ({ kind: 'look-settings'; changes: LookChanges } & Views)
+  | ({ kind: 'look-settings'; changes: LookPatch } & Views)
   /** Adds a copy of the first selected view with the other contour mode and selects it (fx-46o, fx-4ovlx). */
   | { kind: 'add-view' }
   /** Discards the selected view; does nothing unless exactly one is selected and more than one exists (fx-5ahfn). */
   | { kind: 'remove-view' }
   | ({ kind: 'art-contour-mode'; mode: ArtContourMode } & Views)
-  | ({ kind: 'view-appearance'; changes: AppearanceChanges } & Views)
   | ({ kind: 'fit-colors' } & Views);
 export type MainControlsCallback = (intent: MainControlIntent) => void;
 export type MainControlsAvailability = (id: string) => string | null;
@@ -103,7 +101,12 @@ export type FieldLookPanelProps = Readonly<{
   /** The density each view's analysis grid is drawn at, which is below its Grid density when the budget coarsened it. */
   drawnSamples?: ReadonlyMap<number, number>;
   outputs: readonly OutputChoice[];
-  shadingAvailability: (shading: FieldView, output: FieldRef) => string | null;
+  /** Why a view cannot show a drawing that needs a session capability (source colors, wave phase), or null. */
+  appearanceAvailability: (draw: 'source-colors' | 'wave-phase', output: FieldRef) => string | null;
+  /** Why a Look preset cannot be picked for the shown view, or null. */
+  lookAvailability: MainControlsAvailability;
+  /** What the shown output's view cannot draw right now, for the reason line when the Look has no reason of its own. */
+  outputNote?: string | null;
   rangeAvailability: (
     rangeMode: ScalarPolicy['rangeMode'],
     output: FieldRef<ScalarSelection>,
@@ -141,9 +144,7 @@ export function selectedViews(workspace: MainWorkspace, views: readonly number[]
 }
 /** The view a scalar control shows: the first selected scalar view. */
 export function shownScalarView(workspace: MainWorkspace, views: readonly number[]) {
-  return selectedViews(workspace, views).find(
-    (view): view is WorkspaceView & { binding: { kind: 'scalar' } } => view.binding.kind === 'scalar',
-  );
+  return selectedViews(workspace, views).find((view) => kindOf(view.subject) === 'scalar');
 }
 
 /**
@@ -155,15 +156,13 @@ export function panelModel(props: FieldLookPanelProps) {
   const mode = w.experiments.active,
     retained = w.modes[mode],
     shown = selectedViews(w, targets)[0] ?? retained.views[0],
-    view = shown.binding,
+    subject = shown.subject,
     scalarShown = shownScalarView(w, targets);
-  const policy = scalarShown?.binding.policy;
+  const policy = scalarShown && subjectPolicy(scalarShown);
   const displayed = scalarShown && shownScalarView(displayWorkspace, [scalarShown.id]);
-  const displayPolicy = displayed?.binding.policy;
+  const displayPolicy = displayed && subjectPolicy(displayed);
   const matchingControls =
-    scalarShown &&
-    capturedControls &&
-    sameOutput(capturedControls.identity.output, scalarShown.binding.output)
+    scalarShown && capturedControls && sameOutput(capturedControls.identity.output, scalarShown.subject)
       ? capturedControls
       : undefined;
   const statistics = matchingControls ? capturedStatistics : undefined;
@@ -183,10 +182,11 @@ export function panelModel(props: FieldLookPanelProps) {
     retained,
     /** The edit targets. */
     targets,
-    /** The view the controls show, and its binding. */
+    /** The view the controls show, its subject and Look, and what the Look draws there. */
     shown,
+    subject,
     look: shown.look,
-    view,
+    pass: passLook(shown.look, subject, shown.xray === true),
     scalarShown,
     policy,
     effectivePolicy: displayPolicy ?? policy,
@@ -200,8 +200,8 @@ export function panelModel(props: FieldLookPanelProps) {
     scalarDisabled: (props.busy ?? false) || !scalarShown,
     // Numeric drafts belong to this mode, view and output, including when accepted values happen to match; the
     // reference phase stays out so its slider survives its own drag.
-    draftContext: `${mode}:${shown.id}:${view.kind}:${JSON.stringify(atReferencePhase(view.output, 0))}`,
-    changeLook: (changes: LookChanges) => props.onIntent({ kind: 'look-settings', views: targets, changes }),
+    draftContext: `${mode}:${shown.id}:${kindOf(subject)}:${JSON.stringify(atReferencePhase(subject, 0))}`,
+    changeLook: (changes: LookPatch) => props.onIntent({ kind: 'look-settings', views: targets, changes }),
     /** Edits what each selected view shows (`editedScalarPolicy`). */
     changePolicy: (changes: Partial<ScalarPolicy>) =>
       props.onIntent({ kind: 'scalar-policy', views: targets, changes }),

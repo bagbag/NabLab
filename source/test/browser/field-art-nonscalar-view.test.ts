@@ -2,7 +2,7 @@ import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
-import { createLook } from '../../looks';
+import { createLook, passLook, type PassLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -100,8 +100,8 @@ async function setup(document: FieldDocument, roles: Roles, output: Ref) {
 }
 type Picture = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>>>;
 
-const look = (shading: 'direction' | 'heatmap' | 'shadingNone', contour = false) => {
-  const base = createLook('color-field');
+const look = (shading: 'direction' | 'heatmap' | 'shadingNone', contour = false): PassLook => {
+  const base = passLook(createLook('color-field'), { object: 'plain', output: 'value' }).look;
   return {
     ...base,
     shading,
@@ -224,7 +224,7 @@ test('curl flow direction takes its hue from the CPU gradient-noise velocity', a
   const draw = await setup(
     document,
     recipe.workspace.experiments,
-    recipe.workspace.modes.living.views[0].binding.output,
+    recipe.workspace.modes.living.views[0].subject,
   );
   const size = 201;
   const colorBounds = { min: 0, max: 1 };
@@ -254,7 +254,7 @@ test('vector direction takes its hue and weight from the CPU velocity, across th
   const draw = await setup(
     recipe.document,
     recipe.workspace.experiments,
-    recipe.workspace.modes.living.views[0].binding.output,
+    recipe.workspace.modes.living.views[0].subject,
   );
   const size = 201;
   const colorBounds = { min: 0, max: 1 };
@@ -317,7 +317,7 @@ const density = (u: number, v: number) => orbital(u, v).re ** 2 + orbital(u, v).
 
 test('complex phase and density color from the CPU amplitude, and the density line follows it', async () => {
   const recipe = initialMainRecipe('orbital-superposition', 17);
-  const output = recipe.workspace.modes.living.views[0].binding.output;
+  const output = recipe.workspace.modes.living.views[0].subject;
   const draw = await setup(recipe.document, recipe.workspace.experiments, output);
   const size = 201;
   const densityTop = 1e-3;

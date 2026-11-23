@@ -1,9 +1,10 @@
 import { signal } from '@preact/signals';
 
-import { xrayLook } from '../looks';
+import { passLook } from '../looks';
 import { sameFieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { viewGridKey, type MainWorkspace, type WorkspaceView } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import type { ViewTransform } from '../model/view-transform';
 import type {
   FieldSessionCapturedObservation,
@@ -114,8 +115,7 @@ export class ValueLabelCoordinator {
       commit = host.commit(),
       grid = viewGridKey(workspace, view);
     const output = commit?.outputs.find(
-      (entry) =>
-        entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(view.binding.output),
+      (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(view.subject),
     );
     const presented = host.presented(view.id);
     if (
@@ -123,8 +123,8 @@ export class ValueLabelCoordinator {
       !commit ||
       !presented ||
       !output ||
-      view.binding.kind !== 'scalar' ||
-      !(view.xray ? xrayLook(view.look) : view.look).overlays.values ||
+      kindOf(view.subject) !== 'scalar' ||
+      !passLook(view.look, view.subject, view.xray === true).look.overlays.values ||
       !this.measure ||
       presented.view.raster.cssWidth <= 0 ||
       presented.view.raster.cssHeight <= 0 ||

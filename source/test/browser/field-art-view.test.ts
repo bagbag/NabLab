@@ -2,7 +2,7 @@ import type { Buffer, Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { sourceFormulas } from '../../field';
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -29,6 +29,9 @@ import {
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+
+/** The renderer's input for the Source colors preset; tests override `shading` and what they draw. */
+const plainLook = passLook(createLook('source-colors'), { object: 'plain', output: 'value' }).look;
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
@@ -115,7 +118,7 @@ async function setup(
   owned.push(texture);
   const request = (threshold: number, overrides: Partial<FieldViewRequest['look']>): FieldViewRequest => ({
     output: ref,
-    look: { ...createLook('source-colors'), shading: 'shadingNone', ...overrides },
+    look: { ...plainLook, shading: 'shadingNone', ...overrides },
     colorBounds: { min: 0, max: 1 },
     scalarPolicy: { output: ref, threshold, bounds: { min: 0, max: 1 }, ambiguity: 'center' },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
@@ -177,7 +180,7 @@ test('the threshold line follows the field across the window, without a compute 
   const s = await setup('sum', [0.5]);
   const threshold = 0.5;
   const input = s.request(threshold, {
-    overlays: { ...createLook('source-colors').overlays, contour: true },
+    overlays: { ...plainLook.overlays, contour: true },
   });
   await s.renderer.render(s.root, input, () => s.texture.gpu);
   const read = await pixels(s.texture);
@@ -211,7 +214,7 @@ test('no line where a min seam comes close to the threshold without crossing it'
   // The ridge along x = 0.5 peaks just below the threshold, so slope alone would read it as near a line.
   const ridge = blobValue(0.3, 0.5, 0.5);
   const input = s.request(Math.min(1, ridge + 0.008), {
-    overlays: { ...createLook('source-colors').overlays, contour: true },
+    overlays: { ...plainLook.overlays, contour: true },
   });
   await s.renderer.render(s.root, input, () => s.texture.gpu);
   const read = await pixels(s.texture);
@@ -265,7 +268,7 @@ test('level lines sit at the shared level positions and take the palette when as
   expect(opacity[1]).toBeGreaterThan(0.2);
 });
 
-const contourOverlay = { overlays: { ...createLook('source-colors').overlays, contour: true } };
+const contourOverlay = { overlays: { ...plainLook.overlays, contour: true } };
 
 test('a flat field draws no line even when the threshold equals its value', async () => {
   const s = await setup('sum', [0.5], { ...blobShape, gain: 0 });
@@ -691,7 +694,7 @@ async function setupPainted(values: readonly number[]) {
   owned.push(texture);
   const request = (threshold: number): FieldViewRequest => ({
     output: ref,
-    look: { ...createLook('source-colors'), shading: 'shadingNone', ...contourOverlay },
+    look: { ...plainLook, shading: 'shadingNone', ...contourOverlay },
     colorBounds: { min: 0, max: 1 },
     scalarPolicy: { output: ref, threshold, bounds: { min: 0, max: 1 }, ambiguity: 'center' },
     camera: { x: 0.5, y: 0.5, zoom: 0.5 },

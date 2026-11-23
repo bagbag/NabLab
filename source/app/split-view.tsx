@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 
 import { removableView, viewLetter, type ArtContourMode, type WorkspaceView } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import type { FieldSurfaceId } from '../runtime/field-session';
 import type { MainController } from './main-controller';
 import type { MainControlIntent } from './main-controls';
@@ -182,14 +183,14 @@ export function SplitViewControls({
   busy: boolean;
   onIntent: (intent: MainControlIntent) => void;
 }) {
-  const shown = views.find((view) => selected.includes(view.id) && view.binding.kind === 'scalar');
+  const shown = views.find((view) => selected.includes(view.id) && kindOf(view.subject) === 'scalar');
   const index = layout === 'grid' ? -1 : views.findIndex((view) => view.id === layout);
   return (
     <>
       <label class='explorer-contour'>
         Contours
         <select
-          value={shown?.binding.kind === 'scalar' ? (shown.binding.contourMode ?? 'field') : 'field'}
+          value={shown?.contourMode ?? 'field'}
           disabled={!shown || busy}
           onChange={(event) =>
             onIntent({

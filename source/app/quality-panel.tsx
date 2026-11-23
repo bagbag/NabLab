@@ -1,4 +1,5 @@
 import type { Supersampling } from '../display';
+import { layerOf } from '../looks';
 import { MIN_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import type { EmitterProducer } from '../model/complex-field';
 import { maxEmitterDetail } from '../model/complex-field';
@@ -58,7 +59,15 @@ export function QualityPanel({
   });
   const setFade = (fadeUnresolved: boolean) => {
     onIntent();
-    controller.handle({ kind: 'look-settings', views, changes: { fadeUnresolved } });
+    // Fade is a Field option: views without a Field layer have nothing to fade, and get no Field from this.
+    const fielded = selectedViews(controller.workspace.value, views)
+      .filter((view) => layerOf(view.look, 'field'))
+      .map((view) => view.id);
+    controller.handle({
+      kind: 'look-settings',
+      views: fielded,
+      changes: { layers: { field: { fadeUnresolved } } },
+    });
   };
   // One Undo step for the scene part; objects already at their value are left out.
   const editScene = (
@@ -160,7 +169,8 @@ export function QualityPanel({
           disabled={disabled}
           change={(analysisCells) => controller.setDisplay({ ...display, analysisCells })}
         />,
-        looks.length > 0 && check('Fade unresolved', looks[0].fadeUnresolved !== false, setFade, disabled),
+        looks.length > 0 &&
+          check('Fade unresolved', layerOf(looks[0]!, 'field')?.fadeUnresolved !== false, setFade, disabled),
         firstEmitter && (
           <Numeric
             label='Emitter detail'

@@ -2,96 +2,121 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vite-plus/test';
 
-import { copyLook, createLook, lookPresets, paletteDefaultBounds, ribbonLook } from '../looks.ts';
+import {
+  colorScaleOf,
+  copyLook,
+  createLook,
+  layerOf,
+  lookPresets,
+  on,
+  paletteDefaultBounds,
+  patchLook,
+  ribbonLook,
+  passLook,
+} from '../looks.ts';
+import { sceneLookReference } from '../model/field-scenes.ts';
 import { createScene } from '../scenes.ts';
 
 test('looks configure appearance without changing scene sources or threshold policy', () => {
   const scene = createScene('dipole'),
-    before = JSON.stringify(scene);
+    before = JSON.stringify(scene),
+    reference = sceneLookReference('dipole');
   for (const recipe of lookPresets) {
-    const look = createLook(recipe.id, scene);
-    assert.ok(!('sources' in look));
-    assert.ok(!('threshold' in look));
-    assert.ok(!('motion' in look));
+    const look = createLook(recipe.id, reference);
+    assert.deepEqual(
+      Object.keys(look).filter((key) => !['layers', 'scales', 'effects', 'frame'].includes(key)),
+      [],
+    );
     assert.equal(JSON.stringify(scene), before);
-    look.overlays.grid = true;
-    assert.equal(scene.overlays.grid, false);
+    patchLook(look, { layers: { analysis: { grid: true } } });
+    assert.equal(layerOf(scene.look, 'analysis')?.grid, undefined);
   }
-  assert.equal(createLook('color-field', scene).palette, 'berlin');
-  assert.equal(createLook('color-field', scene).overlays.contour, false);
+  assert.equal(colorScaleOf(createLook('color-field', reference)).palette, 'berlin');
+  assert.equal(layerOf(createLook('color-field', reference), 'contours'), undefined);
 });
 test('recommended appearance and optional fixed bounds are independent copies', () => {
-  const scene = createScene('ring');
-  scene.colorRange = 'fixed';
-  scene.fixedColorBounds = { min: -1, max: 1 };
-  const look = createLook('recommended', scene);
-  look.fixedColorBounds.min = -2;
-  assert.equal(scene.fixedColorBounds.min, -1);
-  assert.equal(look.cyclicIntensity, 'magnitude');
+  const reference = sceneLookReference('ring');
+  const fixed = patchLook(reference.look, {
+    scale: { colorRange: 'fixed', fixedBounds: { min: -1, max: 1 } },
+  });
+  const look = createLook('recommended', { ...reference, look: fixed });
+  look.scales[0].fixedBounds.min = -2;
+  assert.equal(fixed.scales[0].fixedBounds.min, -1);
+  assert.equal(layerOf(look, 'field')?.cyclicWeight, undefined);
 });
 test('only the recommended Look requires a scene reference; unreferenced Looks use unsigned defaults', () => {
   assert.throws(() => createLook('recommended'), /requires a scene reference/);
   for (const preset of lookPresets.filter((item) => item.id !== 'recommended')) {
     assert.doesNotThrow(() => createLook(preset.id));
   }
-  assert.equal(createLook('color-field').palette, 'viridis');
-  assert.equal(createLook('color-field', createScene('dipole')).palette, 'berlin');
+  assert.equal(colorScaleOf(createLook('color-field')).palette, 'viridis');
+  assert.equal(colorScaleOf(createLook('color-field', sceneLookReference('dipole'))).palette, 'berlin');
 });
 test('cyclic looks distinguish phase/direction from magnitude encodings', () => {
-  const wave = createScene('waves');
-  assert.equal(createLook('wave-phase', wave).cyclicIntensity, 'validity');
-  assert.equal(createLook('phase-amplitude', wave).cyclicIntensity, 'magnitude');
-  assert.equal(createLook('slope-magnitude', wave).shading, 'direction');
+  const wave = sceneLookReference('waves');
+  assert.equal(layerOf(createLook('wave-phase', wave), 'field').cyclicWeight, 'none');
+  assert.equal(layerOf(createLook('phase-amplitude', wave), 'field').cyclicWeight, undefined);
+  assert.equal(layerOf(createLook('slope-magnitude', wave), 'field').draw, 'cyclic');
   assert.deepEqual(paletteDefaultBounds('berlin'), { min: -1, max: 1 });
   assert.deepEqual(paletteDefaultBounds('viridis'), { min: 0, max: 1 });
   assert.throws(() => createLook('missing', wave), /Unknown look/);
 });
 test('absent ribbon settings keep today: true speed and no swirl on flows, even speed and atan(0.8) on slopes', () => {
-  const look = createLook('art-flow'),
-    flow = ribbonLook(look, { object: 'flow', output: 'velocity' }),
-    slope = ribbonLook(look, { object: 'leaf', output: 'value' });
+  const look = (subject) => passLook(createLook('art-flow'), subject).look,
+    flow = ribbonLook(look({ object: 'flow', output: 'velocity' }), { object: 'flow', output: 'velocity' }),
+    slope = ribbonLook(look({ object: 'leaf', output: 'value' }), { object: 'leaf', output: 'value' });
   assert.deepEqual(
     [flow.follow, flow.swirl, slope.follow, slope.swirl],
     ['true', 0, 'even', (Math.atan(0.8) * 180) / Math.PI],
   );
   assert.deepEqual([slope.count, slope.tail, slope.opacity, slope.glow], [1400, 40, 0.6, 0]);
-  // A preset or scene that sets them keeps them through the recommended copy.
-  const scene = createScene('dipole');
-  scene.ribbonSwirl = 90;
-  scene.ribbonColoring = 'speed';
-  const recommended = createLook('recommended', scene);
-  assert.equal(ribbonLook(recommended, { object: 'leaf', output: 'value' }).swirl, 90);
-  assert.equal(recommended.ribbonColoring, 'speed');
+  // A scene that sets them keeps them through the recommended copy.
+  const reference = sceneLookReference('dipole');
+  const set = {
+    ...reference,
+    look: patchLook(reference.look, { layers: { ribbons: { swirl: 90, coloring: 'speed' } } }),
+  };
+  const recommended = createLook('recommended', set);
+  const subject = { object: 'leaf', output: 'value' };
+  assert.equal(ribbonLook(passLook(recommended, subject).look, subject).swirl, 90);
+  assert.equal(layerOf(recommended, 'ribbons').coloring, 'speed');
 });
 test('fall keeps its strength and the scene time on a slope, and a Flow, with no slope, follows truly', () => {
-  const look = { ...createLook('art-flow'), ribbonFollow: 'fall', ribbonSpeed: 2 },
-    slope = ribbonLook(look, { object: 'leaf', output: 'value' }),
-    flow = ribbonLook(look, { object: 'flow', output: 'velocity' });
+  const look = patchLook(createLook('art-flow'), { layers: { ribbons: { follow: 'fall', speed: 2 } } }),
+    pass = (subject) => passLook(look, subject).look,
+    slopeRef = { object: 'leaf', output: 'value' },
+    flowRef = { object: 'flow', output: 'velocity' },
+    slope = ribbonLook(pass(slopeRef), slopeRef),
+    flow = ribbonLook(pass(flowRef), flowRef);
   assert.deepEqual([slope.follow, slope.strength, slope.speed], ['fall', 1, 1]);
   assert.deepEqual([flow.follow, flow.speed], ['true', 2]);
 });
 test('plain looks set no ribbon swirl, so ribbons follow the field; Art looks keep the default turn', () => {
   for (const preset of lookPresets.filter((item) => item.id !== 'recommended')) {
-    assert.equal(createLook(preset.id).ribbonSwirl, preset.group === 'Art' ? undefined : 0, preset.id);
+    assert.equal(
+      layerOf(createLook(preset.id), 'ribbons')?.swirl,
+      preset.group === 'Art' ? undefined : 0,
+      preset.id,
+    );
   }
 });
 test('Art looks add effects, and every other look stays plain', () => {
   const art = lookPresets.filter((item) => item.group === 'Art');
   assert.ok(art.length >= 3);
-  const effects = ['relief', 'bloom', 'particles', 'bloomLine', 'brightness'];
   for (const preset of art) {
-    assert.equal(createLook(preset.id).bloom, true, preset.id);
+    assert.equal(on(createLook(preset.id).effects?.bloom), true, preset.id);
   }
   for (const preset of lookPresets.filter((item) => item.group !== 'Art' && item.id !== 'recommended')) {
     const look = createLook(preset.id);
-    for (const key of effects) {
-      assert.equal(look[key], undefined, `${preset.id} ${key}`);
-    }
+    assert.equal(look.effects, undefined, preset.id);
+    assert.equal(on(layerOf(look, 'ribbons')), false, preset.id);
+    assert.equal(on(layerOf(look, 'field')?.relief), false, preset.id);
   }
 });
-test('Fade unresolved travels with the Look: old Looks leave it out, which means on, and off survives a copy', () => {
+test('Fade unresolved travels with the Look: absent means on, and off survives a copy', () => {
   const look = createLook('color-field');
-  assert.equal('fadeUnresolved' in look, false);
-  assert.equal(copyLook({ ...look, fadeUnresolved: false }).fadeUnresolved, false);
-  assert.equal(copyLook(look).fadeUnresolved, undefined);
+  assert.equal('fadeUnresolved' in layerOf(look, 'field'), false);
+  const off = patchLook(look, { layers: { field: { fadeUnresolved: false } } });
+  assert.equal(layerOf(copyLook(off), 'field').fadeUnresolved, false);
+  assert.equal(layerOf(copyLook(look), 'field').fadeUnresolved, undefined);
 });

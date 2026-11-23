@@ -1,7 +1,7 @@
 import { bind, createBindGroupLayout } from 'vgpu/core';
 
 import causticsWgsl from '../fields/field-caustics.wgsl?raw';
-import { causticSettings, type LookSettings } from '../looks';
+import { causticSettings, type PassLook } from '../looks';
 import { composeSceneFormat } from './field-compose';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -10,7 +10,7 @@ export type FieldCaustics = Readonly<{
    * Adds the light into the open pass over the linear scene frame, where the view's group 0 is already set. The
    * mesh is one vertex per lattice node, two triangles per cell.
    */
-  draw(pass: GPURenderPassEncoder, lattice: Readonly<{ nx: number; ny: number }>, look: LookSettings): void;
+  draw(pass: GPURenderPassEncoder, lattice: Readonly<{ nx: number; ny: number }>, look: PassLook): void;
   dispose(): void;
 }>;
 

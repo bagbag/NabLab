@@ -27,7 +27,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
     {
       grid: viewGridKey(workspace, view),
       descriptor: {
-        ref: view.binding.output,
+        ref: view.subject,
         units: 'dimensionless',
         evaluation: 'analytic',
         lattice: { id: samples, h: 1 / (samples - 1) },

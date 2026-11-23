@@ -3,7 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';
 import type { CompositionFrame } from '../../composition';
-import { createLook, type LookSettings } from '../../looks';
+import { createLook, passLook, type PassLook } from '../../looks';
 import type { AmbiguityRule, FieldRef, ScalarSelection } from '../../model/field-output';
 import { squareLattice, type Lattice } from '../../model/lattice';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
@@ -107,7 +107,7 @@ function request(field: AnalyticField<FieldRef>, width = 129, cssWidth = width):
   return {
     output: field.ref,
     analyticDisplay: field.analyticDisplay,
-    look: createLook('color-field', createScene('droplets', 1)),
+    look: passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
     scalarPolicy: {
       output: field.ref as FieldRef<ScalarSelection>,
       threshold: 0,
@@ -731,7 +731,7 @@ test('Flow ribbons are born at the point, along the line, and around the sources
   const field = await vector(1.6, { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 3 }),
     frame = target(129);
   // The first frame births every particle, so the newest point of each is where its ribbon starts.
-  const births = async (look: Partial<LookSettings>, sources?: readonly (readonly [number, number])[]) => {
+  const births = async (look: Partial<PassLook>, sources?: readonly (readonly [number, number])[]) => {
     // A fresh renderer, since particles only birth on their first step.
     renderer!.dispose();
     renderer = await createFieldWebGpuView(context!);

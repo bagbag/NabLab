@@ -1,21 +1,21 @@
 import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-threshold';
-import { sourceFormulas, type CombineMethod } from '../field';
+import type { CombineMethod } from '../field';
 import { scalarCombineMethods } from '../model/field-document';
-import { atReferencePhase, referencePhaseOf } from '../model/field-output';
+import type { FieldRef, ScalarSelection } from '../model/field-output';
 import { breathePeriodRange, viewSamples, type ScalarPolicy } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import { maxMirrors, symmetryTwinNames, type FieldSymmetry } from '../model/symmetry';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
-import { panelModel, sameOutput, type FieldLookPanelProps } from './main-controls';
+import { panelModel, type FieldLookPanelProps } from './main-controls';
 import { combineNames } from './sources';
 
 const mirrorLineNames: Readonly<Record<number, string>> = { 1: 'Mirror', 2: 'Quad', 6: 'Kaleido' };
 
-/** Field tab: the analysis grid, the combined output and the rest of the threshold policy. */
+/** Field tab: the analysis grid, the combined output and the threshold policy; Show is in the Look tab. */
 export function FieldPanel(props: FieldLookPanelProps) {
   const {
     workspace: w,
     onIntent: emit,
-    outputs,
     rangeAvailability,
     aggregate,
     symmetry,
@@ -23,15 +23,11 @@ export function FieldPanel(props: FieldLookPanelProps) {
     drawnSamples,
   } = props;
   const m = panelModel(props);
-  const { mode, view, policy, effectivePolicy, busy, targets: views } = m;
-  const scalarOutput = m.scalarShown?.binding.output;
+  const { mode, subject, policy, effectivePolicy, busy, targets: views } = m;
+  const scalarOutput = m.scalarShown?.subject as FieldRef<ScalarSelection> | undefined;
   const scalarAggregate = w.experiments.scalarAggregate;
   const asked = viewSamples(w, m.shown),
     drawn = drawnSamples?.get(m.shown.id);
-  // The signed amplitude choice stands for every reference phase, which has its own control.
-  const referencePhase = referencePhaseOf(view.output),
-    choiceOutput = atReferencePhase(view.output, 0);
-  const selectedOutput = outputs.findIndex((choice) => sameOutput(choice.output, choiceOutput));
   return (
     <section class='main-controls mc-panel' aria-label='Field settings' key={`field:${m.draftContext}`}>
       {group(
@@ -94,53 +90,11 @@ export function FieldPanel(props: FieldLookPanelProps) {
               Object.entries(symmetryTwinNames).map(([twins, name]) => option(twins, name)),
               busy,
             )}
-          {select(
-            'Preview output',
-            String(selectedOutput),
-            (index) => {
-              const choice = outputs[Number(index)];
-              if (choice) {
-                emit({ kind: 'select-output', views, output: choice.output });
-              }
-            },
-            [
-              selectedOutput < 0 &&
-                option('-1', 'Current output', 'Current output is not in the supplied choices'),
-              ...outputs.map((choice, index) => (
-                <option
-                  value={String(index)}
-                  key={index}
-                  disabled={!!choice.unavailableReason}
-                  title={
-                    choice.unavailableReason ??
-                    sourceFormulas.find((formula) => formula.id === choice.formulaId)?.name
-                  }
-                >
-                  {choice.label}
-                </option>
-              )),
-            ],
-            busy,
-          )}
         </div>,
-        referencePhase !== undefined && (
-          <Numeric
-            label='Reference phase (rad)'
-            value={referencePhase}
-            min={0}
-            max={2 * Math.PI}
-            slider
-            disabled={busy}
-            change={(referencePhase) => emit({ kind: 'reference-phase', views, referencePhase })}
-          />
-        ),
         w.analysisPresetOverride && (
           <small>
             {`Scene analysis override: ${w.analysisPresetOverride.samples}. Editing Grid density clears it for every view.`}
           </small>
-        ),
-        selectedOutput >= 0 && outputs[selectedOutput].unavailableReason && (
-          <small role='status'>{outputs[selectedOutput].unavailableReason}</small>
         ),
         mode === 'painted' && paintDataSamples !== undefined && (
           <Numeric
@@ -154,7 +108,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
           />
         ),
       )}
-      {view.kind === 'scalar' &&
+      {kindOf(subject) === 'scalar' &&
         group(
           'Threshold policy',
           'policy',

@@ -18,7 +18,7 @@ import {
 } from '../../model/field-document';
 import {
   defaultMainWorkspace,
-  defaultViewBinding,
+  viewQuantities,
   withViewLookChanges,
   type MainWorkspace,
 } from '../../model/field-workspace';
@@ -567,7 +567,7 @@ function scene(pond: GridFieldObject) {
     defaultMainWorkspace(
       references,
       { painted: look, living: look },
-      defaultViewBinding({ object, output: 'value' }),
+      viewQuantities({ object, output: 'value' }),
     );
   return { source, pond: showing(pond.id), droplets: showing(scalar.id) };
 }
@@ -829,7 +829,10 @@ test('the Look picks the grid upscale: absent and b-spline draw the same smooth 
   await track(session.gridInput('pond', { pokes: drop }));
   const withUpscale = (gridUpscale?: 'b-spline' | 'catmull-rom') =>
     // Zoomed in so a node spans 8 pixels and the two reconstructions part by more than a colour step.
-    ({ ...withViewLookChanges(showPond, [0], { gridUpscale }), camera: { x: 0.5, y: 0.5, zoom: 8 } });
+    ({
+      ...withViewLookChanges(showPond, [0], { frame: { gridUpscale } }),
+      camera: { x: 0.5, y: 0.5, zoom: 8 },
+    });
   // The frame reaches the page canvas through the compositor later than the draw resolves: take it once two reads agree.
   const drawn = async (workspace: MainWorkspace) => {
     await session.setWorkspace(workspace);
@@ -1943,7 +1946,7 @@ test('a session drives a grid from its bound coherent group and publishes the st
   const strength = defaultMainWorkspace(
     { painted: '$painted', living: '$living', scalarAggregate: null },
     { painted: look, living: look },
-    defaultViewBinding({ object: 'pond', output: 'density' }),
+    viewQuantities({ object: 'pond', output: 'density' }),
   );
   const { session, samples, track } = await openSession(withAntennas, strength);
   const point = [0.5 + 1.5 * wavelength, 0.5] as const;

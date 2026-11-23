@@ -38,21 +38,22 @@ test('S solos the selected source, S or Esc returns, and the solo is never saved
     (node) => node.id === controller.workspace.value.experiments.living,
   )!;
   const source = nodes(living).find((node) => node.kind === 'field')!;
-  const shownObject = () => controller.workspace.value.modes.living.views[0].binding.output.object;
+  const shownObject = () => controller.workspace.value.modes.living.views[0].subject.object;
   const original = shownObject();
   expect(original).not.toBe(source.id);
   const chip = () => host!.querySelector('.explorer-solo-chip')?.textContent ?? null;
 
   const view = () => controller.workspace.value.modes.living.views[0];
   controller.setWorkspace(
-    withViewPolicy(controller.workspace.value, [view().id], (v) => ({
-      ...v.binding.policy,
+    withViewPolicy(controller.workspace.value, [view().id], (policy) => ({
+      ...policy,
       threshold: 0.123,
       autoThreshold: false,
       rangeMode: 'manual',
     })),
   );
-  const typed = view().binding;
+  const quantities = () => ({ subject: view().subject, policies: view().policies });
+  const typed = quantities();
   controller.selectObject(source.id);
   await expect.poll(() => controller.workspace.value.selection).toEqual([source.id]);
   press('s');
@@ -60,27 +61,27 @@ test('S solos the selected source, S or Esc returns, and the solo is never saved
   expect(chip()).toBe(`Solo: ${source.name}`);
   expect(controller.canUndo).toBe(false);
   // Save and Copy link read this snapshot: the view's own output, not the solo.
-  expect(controller.snapshotForRecipe().workspace.modes.living.views[0].binding.output.object).toBe(original);
+  expect(controller.snapshotForRecipe().workspace.modes.living.views[0].subject.object).toBe(original);
   await applied(controller);
 
   press('s');
   await expect.poll(shownObject).toBe(original);
   expect(chip()).toBeNull();
-  expect(view().binding).toEqual(typed);
+  expect(quantities()).toEqual(typed);
 
   press('s');
   await expect.poll(shownObject).toBe(source.id);
   press('Escape');
   await expect.poll(shownObject).toBe(original);
   expect(chip()).toBeNull();
-  expect(view().binding).toEqual(typed);
+  expect(quantities()).toEqual(typed);
   expect(controller.canUndo).toBe(false);
 
   press('s');
   await expect.poll(shownObject).toBe(source.id);
   controller.handle({ kind: 'add-view' });
   await expect.poll(chip).toBeNull();
-  expect(controller.workspace.value.modes.living.views.map((v) => v.binding.output.object)).toEqual([
+  expect(controller.workspace.value.modes.living.views.map((v) => v.subject.object)).toEqual([
     original,
     original,
   ]);

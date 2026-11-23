@@ -28,7 +28,7 @@ const entries = (legend: readonly Readonly<{ glyph: string; name: string }>[]) =
 export function MarkerKey(
   props: FieldLookPanelProps & Readonly<{ sourceMarks?: readonly (readonly [string, string])[] }>,
 ) {
-  const { overlays } = panelModel(props).look;
+  const { overlays } = panelModel(props).pass.look;
   const sources = overlays.markers === true && props.sourceMarks !== undefined,
     critical = overlays.criticalPoints === true,
     singular = overlays.phaseSingularities === true;

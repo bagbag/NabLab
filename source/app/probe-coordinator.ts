@@ -2,7 +2,13 @@ import { signal } from '@preact/signals';
 
 import { sameFieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
-import { activeView, viewSamples, type MainWorkspace, type ProbeWorkspace } from '../model/field-workspace';
+import {
+  activeView,
+  viewSamples,
+  type MainWorkspace,
+  type ProbeWorkspace,
+  subjectPolicy,
+} from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import { appendScalarObservation, type ProbePoint, type ScalarObservation } from '../model/scalar-probes';
 import type { FieldPointContributions } from '../runtime/field-contributions';
@@ -133,7 +139,7 @@ export class ProbeCoordinator {
   }
   /** Probes read their view's current output (fx-bvtsb); only a scalar one has a value. */
   private shownOutput(view: number): FieldRef | undefined {
-    return activeView(this.host.workspace(), view)?.binding.output;
+    return activeView(this.host.workspace(), view)?.subject;
   }
   private scalarProbe(view: number): boolean {
     const output = this.shownOutput(view);
@@ -571,11 +577,11 @@ export class ProbeCoordinator {
   private inspectionSettings(workspace: MainWorkspace): string {
     const request = workspace.modes[workspace.experiments.active].inspectedCell,
       view = request ? activeView(workspace, request.view) : undefined,
-      policy = view?.binding.kind === 'scalar' ? view.binding.policy : undefined;
+      policy = view && subjectPolicy(view);
     return JSON.stringify([
       workspace.experiments.active,
       request,
-      view && [fieldRefKey(view.binding.output), viewSamples(workspace, view)],
+      view && [fieldRefKey(view.subject), viewSamples(workspace, view)],
       policy?.threshold,
       policy?.ambiguity,
     ]);
@@ -586,7 +592,7 @@ export class ProbeCoordinator {
       commit = host.commit();
     const request = workspace.modes[workspace.experiments.active].inspectedCell;
     const shown = request ? publishedViewOutput(workspace, commit?.outputs, request.view) : undefined;
-    const policy = shown?.view.binding.kind === 'scalar' ? shown.view.binding.policy : undefined;
+    const policy = shown && subjectPolicy(shown.view);
     const requested = shown?.descriptor && { descriptor: shown.descriptor };
     if (!commit || !request || !shown || !requested || !policy) {
       this.cell.value = null;
@@ -725,7 +731,7 @@ export class ProbeCoordinator {
     this.preferRows = !cell;
     try {
       if (cell) {
-        const policy = shown!.view.binding.kind === 'scalar' ? shown!.view.binding.policy : undefined;
+        const policy = subjectPolicy(shown!.view);
         if (!policy) {
           throw Error('No accepted scalar policy for inspection');
         }

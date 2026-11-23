@@ -4,7 +4,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';
 import { gravityConstant } from '../../field';
-import { createLook, type LookSettings } from '../../looks';
+import { createLook, passLook, type PassLook } from '../../looks';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
@@ -51,7 +51,7 @@ test.each([
     disposers.push(field.dispose);
     const view = await createFieldWebGpuView(context);
     disposers.push(() => view.dispose());
-    const look = createLook('color-field', createScene('droplets', 1)),
+    const look = passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
       { ribbonSwirl: _plain, ...defaultLook } = look;
     const texture = context.device.createTexture({
       kind: '2d',
@@ -75,7 +75,7 @@ test.each([
         ribbonTail: 120,
         ribbonLifetime: 10,
         ...extra,
-      } as LookSettings,
+      } as PassLook,
       scalarPolicy:
         kindOf(field.ref) === 'scalar'
           ? {
@@ -154,7 +154,7 @@ test('the Rutherford beam passes mostly and turns a rare few straight back', asy
   const request = (time: number): FieldViewRequest => ({
     output: field.ref,
     analyticDisplay: field.analyticDisplay,
-    look: { ...look, ribbonCount: 3000 } as LookSettings,
+    look: { ...passLook(look, field.ref).look, ribbonCount: 3000 } as PassLook,
     scalarPolicy: {
       output: field.ref as FieldRef<ScalarSelection>,
       threshold: 0.5,

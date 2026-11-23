@@ -4,7 +4,6 @@ import { page, userEvent } from 'vite-plus/test/browser';
 
 import { ExplorerShell, SceneTitle } from '../../app/explorer-shell';
 import { FieldPanel } from '../../app/field-panel';
-import { LayersPanel } from '../../app/layers-panel';
 import { LookPanel } from '../../app/look-panel';
 import { ThresholdDock } from '../../app/threshold-dock';
 import { ToolStrip } from '../../app/tool-strip';
@@ -34,8 +33,9 @@ function mountLayout(initialTab = 'field', toast: string | null = null) {
     views: [0],
     displayWorkspace: workspace,
     onIntent() {},
-    outputs: [{ label: 'Field', output: workspace.modes.living.views[0].binding.output }],
-    shadingAvailability: () => null,
+    outputs: [{ label: 'Field', output: workspace.modes.living.views[0].subject }],
+    appearanceAvailability: () => null,
+    lookAvailability: () => null,
     rangeAvailability: () => null,
   };
   host = document.createElement('div');
@@ -57,7 +57,6 @@ function mountLayout(initialTab = 'field', toast: string | null = null) {
         dock: h(ThresholdDock, panelProps),
         tabs: [
           { id: 'look', label: 'Look', content: h(LookPanel, panelProps) },
-          { id: 'layers', label: 'Layers', content: h(LayersPanel, panelProps) },
           { id: 'field', label: 'Field', content: h(FieldPanel, panelProps) },
         ],
         tab,
@@ -160,30 +159,28 @@ test('tabs show one panel at a time, keep the others mounted, and move with the 
   mountLayout('look');
   const tabs = () => Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'));
   const panels = () => Array.from(host!.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
-  expect(tabs().map((tab) => tab.textContent)).toEqual(['Look', 'Layers', 'Field']);
-  expect(panels().map((panel) => panel.hidden)).toEqual([false, true, true]);
-  const field = panels()[2].querySelector('select')!;
+  expect(tabs().map((tab) => tab.textContent)).toEqual(['Look', 'Field']);
+  expect(panels().map((panel) => panel.hidden)).toEqual([false, true]);
+  const field = panels()[1].querySelector('select')!;
   expect(field.isConnected).toBe(true);
   for (const tab of tabs()) {
     expect(host!.querySelector(`#${CSS.escape(tab.getAttribute('aria-controls')!)}`)).not.toBeNull();
   }
 
   await userEvent.click(tabs()[1]);
-  await expect.poll(() => panels().map((panel) => panel.hidden)).toEqual([true, false, true]);
-  expect(tabs().map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
-  expect(tabs().map((tab) => tab.tabIndex)).toEqual([-1, 0, -1]);
+  await expect.poll(() => panels().map((panel) => panel.hidden)).toEqual([true, false]);
+  expect(tabs().map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'true']);
+  expect(tabs().map((tab) => tab.tabIndex)).toEqual([-1, 0]);
   expect(panels()[1].getBoundingClientRect().height).toBeGreaterThan(0);
   expect(panels()[0].getBoundingClientRect().height).toBe(0);
 
   tabs()[1].focus();
   await userEvent.keyboard('{ArrowRight}');
-  await expect.poll(() => panels().map((panel) => panel.hidden)).toEqual([true, true, false]);
-  expect(document.activeElement).toBe(tabs()[2]);
-  expect(panels()[2].querySelector('select')).toBe(field);
-  await userEvent.keyboard('{ArrowRight}');
   await expect.poll(() => panels()[0].hidden).toBe(false);
+  expect(document.activeElement).toBe(tabs()[0]);
+  expect(panels()[1].querySelector('select')).toBe(field);
   await userEvent.keyboard('{End}');
-  await expect.poll(() => panels()[2].hidden).toBe(false);
+  await expect.poll(() => panels()[1].hidden).toBe(false);
 });
 
 test('collapse hides tabs and body without unmounting them and leaves the stage reachable', async () => {

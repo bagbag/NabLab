@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { descendants, outputChoices } from '../app/output-choices';
-import { shadingTypeReason } from '../looks';
+import { colorScaleOf, layerReason, type FieldDraw, type Layer } from '../looks';
 import { fieldOutputUnits } from '../model/field-document';
 import { pivotsAtZero, type FieldRef } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
@@ -43,13 +43,13 @@ test('a curl view keeps its palette and its recipe round-trips', () => {
   const [view] = activeViews(scene.workspace);
   const workspace = withSelectedOutput(scene.workspace, [view.id], curl);
   const [after] = activeViews(workspace);
-  expect(after.binding.output).toEqual(curl);
-  expect(view.look.palette).not.toBe('berlin');
-  expect(after.look.palette).toBe(view.look.palette);
+  expect(after.subject).toEqual(curl);
+  expect(colorScaleOf(view.look).palette).not.toBe('berlin');
+  expect(colorScaleOf(after.look).palette).toBe(colorScaleOf(view.look).palette);
   expect(after.lookId).toBe(view.lookId);
   const decoded = decodeFieldRecipe(encodeFieldRecipe(scene.document, workspace));
   expect(decoded.workspace).toEqual(workspace);
-  expect(activeViews(decoded.workspace)[0].binding.output).toEqual(curl);
+  expect(activeViews(decoded.workspace)[0].subject).toEqual(curl);
 });
 
 test('a grid lists speed, divergence and curl for its Flow output only, and each has units', () => {
@@ -74,10 +74,16 @@ test('a grid lists speed, divergence and curl for its Flow output only, and each
 
 test('a Flow accepts only the direction drawing, and a scalar accepts every one', () => {
   const flow: FieldRef = { object: 'flow', output: 'velocity', meaning: 'velocity' };
-  const shadings = ['shadingNone', 'solid', 'heatmap', 'mix', 'phase', 'direction'] as const;
-  expect(shadings.filter((shading) => shadingTypeReason(shading, flow) === null)).toEqual(['direction']);
-  expect(shadingTypeReason('heatmap', flow)).toMatch(/speed, divergence or curl/);
-  for (const shading of shadings) {
-    expect(shadingTypeReason(shading, velocity('magnitude'))).toBeNull();
-  }
+  const draws = ['palette', 'threshold-fill', 'source-colors', 'wave-phase', 'cyclic'] as const;
+  // A cycle draws an angle: a Flow's direction, a scalar's slope direction.
+  const field = (draw: FieldDraw, derive: readonly { op: 'gradient' | 'direction' }[]): Layer => ({
+    kind: 'field',
+    draw,
+    ...(draw === 'cyclic' ? { quantity: { from: 'view', derive } } : {}),
+  });
+  const drawn = (subject: FieldRef, derive: readonly { op: 'gradient' | 'direction' }[]) =>
+    draws.filter((draw) => layerReason(field(draw, derive), subject) === undefined);
+  expect(drawn(flow, [{ op: 'direction' }])).toEqual(['cyclic']);
+  expect(layerReason(field('palette', []), flow)).toMatch(/speed, divergence or curl/);
+  expect(drawn(velocity('magnitude'), [{ op: 'gradient' }, { op: 'direction' }])).toEqual([...draws]);
 });

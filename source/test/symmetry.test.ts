@@ -5,6 +5,7 @@ import { validateFieldDocument, type FieldDocument } from '../model/field-docume
 import { applyFieldEdits, fieldEditTargets } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { squareLattice } from '../model/lattice';
+import { kindOf } from '../model/quantity';
 import { mirrorImages, validateFieldSymmetry, type FieldSymmetry } from '../model/symmetry';
 import { mirrorImageCapacity } from '../runtime/field-mirror-wgsl';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
@@ -132,8 +133,8 @@ test('set-symmetry sets, replaces and removes, and its inverse restores the docu
 
 test('the plan carries images for Living only; count and sign edits change words, not code', () => {
   const { document, workspace } = initialMainRecipe('kaleido-droplets');
-  const binding = workspace.modes.living.views[0].binding;
-  if (binding.kind !== 'scalar') {
+  const { subject } = workspace.modes.living.views[0];
+  if (kindOf(subject) !== 'scalar') {
     throw Error('Expected a scalar view');
   }
   const prepare = (source: FieldDocument) => {
@@ -142,7 +143,7 @@ test('the plan carries images for Living only; count and sign edits change words
       validateFieldDocument(source, workspace.experiments),
       workspace.experiments,
       'living',
-      [{ ref: binding.output, lattice: squareLattice(8) }],
+      [{ ref: subject, lattice: squareLattice(8) }],
     );
     return prepareFieldProgram(program, source, createSpatialState(source.root), []);
   };

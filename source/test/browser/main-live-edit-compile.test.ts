@@ -4,11 +4,13 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { defaultMotionSettings } from '../../field';
+import { layerOf, on, patchLook } from '../../looks';
 import type {
   FieldGroupDefinition,
   FieldObjectDefinition,
   ScalarFieldObject,
 } from '../../model/field-document';
+import { subjectContourMode } from '../../model/field-workspace';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { applied } from '../fixtures/frame-pump';
 
@@ -485,10 +487,7 @@ test('a Look that needs a new display pipeline compiles it while the old Look ke
   const renders = compiled.length;
   const changed = await gapUntil(
     () => controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' }),
-    () => {
-      const binding = controller.acceptedView.workspace.modes.living.views[0].binding;
-      return binding.kind === 'scalar' && binding.contourMode === 'marching-squares';
-    },
+    () => subjectContourMode(controller.acceptedView.workspace.modes.living.views[0]) === 'marching-squares',
   );
   expect(compiled.length).toBeGreaterThan(renders);
   expect(changed.advancesWhileCompiling).toBeGreaterThan(0);
@@ -508,10 +507,16 @@ test('ribbons switching on, then an add with ribbons drawing, never stall the dr
         ...workspace,
         modes: {
           ...workspace.modes,
-          living: { ...living, views: [{ ...first, look: { ...first.look, particles: true } }, ...rest] },
+          living: {
+            ...living,
+            views: [
+              { ...first, look: patchLook(first.look, { layers: { ribbons: { hidden: undefined } } }) },
+              ...rest,
+            ],
+          },
         },
       }),
-    () => controller.acceptedView.workspace.modes.living.views[0].look.particles === true,
+    () => on(layerOf(controller.acceptedView.workspace.modes.living.views[0].look, 'ribbons')),
   );
   reportGap('ribbons on', ribbons);
   const added = await gapAcross(() => controller.addSource('blob'));
@@ -572,17 +577,14 @@ test('a scene load the driver refuses keeps the old scene, and the next load wor
 test('a Look whose display the driver refuses keeps the old Look, and the next change works', async () => {
   const controller = await mount(still);
   await sleep(100);
-  const marching = () => {
-    const binding = controller.acceptedView.workspace.modes.living.views[0].binding;
-    return binding.kind === 'scalar' && binding.contourMode === 'marching-squares';
-  };
+  const marching = () =>
+    subjectContourMode(controller.acceptedView.workspace.modes.living.views[0]) === 'marching-squares';
   failRender = true;
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
   await expect.poll(() => controller.error.value, { timeout: 15000 }).toContain('Injected render failure');
   await sleep(200);
   expect(marching()).toBe(false);
-  const shown = controller.workspace.value.modes.living.views[0].binding;
-  expect(shown.kind === 'scalar' && shown.contourMode === 'marching-squares').toBe(false);
+  expect(subjectContourMode(controller.workspace.value.modes.living.views[0])).not.toBe('marching-squares');
   controller.handle({ kind: 'playing', value: true });
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
   await expect.poll(marching, { timeout: 15000 }).toBe(true);

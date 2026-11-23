@@ -5,7 +5,6 @@ import { page, userEvent } from 'vite-plus/test/browser';
 import { Numeric } from '../../app/control-fields';
 import { toolShortcuts } from '../../app/explorer-hotkeys';
 import { FieldPanel } from '../../app/field-panel';
-import { LayersPanel } from '../../app/layers-panel';
 import { LookPanel } from '../../app/look-panel';
 import type { EffectiveScalarControls } from '../../app/main-controller';
 import type { MainControlIntent } from '../../app/main-controls';
@@ -14,16 +13,20 @@ import { MotionPanel } from '../../app/motion-panel';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
 import { ToolStrip } from '../../app/tool-strip';
-import { copyLook, type LookSettings } from '../../looks';
+import { colorScaleOf, copyLook, patchLook, type LookPatch } from '../../looks';
+import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import {
   defaultBreathe,
   defaultMainWorkspace,
   editedScalarPolicy,
   scalarChannelKey,
+  subjectPolicy,
+  viewQuantities,
   type MainWorkspace,
   type ScalarPolicy,
   type WorkspaceView,
 } from '../../model/field-workspace';
+import { kindOf } from '../../model/quantity';
 import type { FieldGpuScalarFrameObservation } from '../../runtime/field-webgpu-queries';
 import { createScene } from '../../scenes';
 
@@ -42,7 +45,7 @@ afterEach(() => {
 function initial(): MainWorkspace {
   const state = defaultMainWorkspace(
     { painted: 'painted', living: 'living', scalarAggregate: 'field' },
-    { painted: copyLook(createScene('ring')), living: copyLook(createScene('waves')) },
+    { painted: copyLook(createScene('ring').look), living: copyLook(createScene('waves').look) },
   );
   return {
     ...state,
@@ -60,28 +63,30 @@ function withView(state: MainWorkspace, edit: (view: WorkspaceView) => Workspace
     modes: { ...state.modes, living: { ...state.modes.living, views: [edit(first), ...rest] } },
   };
 }
-function withLook(state: MainWorkspace, changes: Partial<LookSettings>): MainWorkspace {
-  return withView(state, (view) => ({ ...view, look: { ...view.look, ...changes } }));
+function withLook(state: MainWorkspace, changes: LookPatch): MainWorkspace {
+  return withView(state, (view) => ({ ...view, look: patchLook(view.look, changes) }));
 }
+/** Draws the Field with the palette, as the scale controls and the layer controls under it need. */
+const palette: LookPatch = { layers: { field: { draw: 'palette', hidden: undefined } } };
 /** The scalar policy of view A. */
 function policyOf(state: MainWorkspace): ScalarPolicy {
-  const { binding } = state.modes.living.views[0];
-  if (binding.kind !== 'scalar') {
+  const policy = subjectPolicy(state.modes.living.views[0]);
+  if (!policy) {
     throw Error('Expected a scalar view');
   }
-  return binding.policy;
+  return policy;
 }
 function scalarOutput(state: MainWorkspace) {
-  const { binding } = state.modes.living.views[0];
-  if (binding.kind !== 'scalar') {
+  const { subject } = state.modes.living.views[0];
+  if (kindOf(subject) !== 'scalar') {
     throw Error('Expected a scalar view');
   }
-  return binding.output;
+  return subject as FieldRef<ScalarSelection>;
 }
 function withPolicy(state: MainWorkspace, changes: Partial<ScalarPolicy>): MainWorkspace {
   return withView(state, (view) =>
-    view.binding.kind === 'scalar'
-      ? { ...view, binding: { ...view.binding, policy: { ...view.binding.policy, ...changes } } }
+    kindOf(view.subject) === 'scalar'
+      ? { ...view, ...viewQuantities(view.subject, { ...policyOf(state), ...changes }) }
       : view,
   );
 }
@@ -114,8 +119,10 @@ function mount(
       capturedControls,
       capturedStatistics,
       onIntent,
-      outputs: [{ label: 'Field', output: state.modes.living.views[0].binding.output }],
-      shadingAvailability: (shading: string) => (shading === 'phase' ? 'No compatible phase channel' : null),
+      outputs: [{ label: 'Field', output: state.modes.living.views[0].subject }],
+      appearanceAvailability: (draw: string) =>
+        draw === 'wave-phase' ? 'No compatible phase channel' : null,
+      lookAvailability: (id: string) => (id === 'wave-phase' ? 'No compatible phase channel' : null),
       rangeAvailability: () => null,
       aggregate: { method: 'sum', units: 'dimensionless', memberMotion: { mode: 'still' } } as const,
       beginGesture: () => {},
@@ -129,7 +136,6 @@ function mount(
           workspace: state,
           views: [0],
           onIntent,
-          lookAvailability: (id: string) => (id === 'wave-phase' ? 'No compatible phase channel' : null),
           paintPatterns: [
             { id: 'islands', name: 'Islands' },
             { id: 'saddle', name: 'Saddle' },
@@ -137,7 +143,7 @@ function mount(
         }),
         h(ToolStrip, { workspace: state, onIntent }),
         h(DiagnosticsReadout, { diagnostics: { fps: 59.123456, timings: 'compute 2.34 ms' } }),
-        ...[ThresholdDock, FieldPanel, LookPanel, LayersPanel, MotionPanel].map((Panel) =>
+        ...[ThresholdDock, FieldPanel, LookPanel, MotionPanel].map((Panel) =>
           h(Panel, {
             ...panelProps,
           }),
@@ -401,10 +407,10 @@ test('same-value threshold and bounds edits still emit their intents', () => {
 test('idle bounds are compact while focus restores exact accepted values without emitting an intent', async () => {
   const state = initial();
   const candidate = withLook(state, {
-    colorRange: 'fixed',
-    fixedColorBounds: { min: -0.123456789, max: 0.987654321 },
+    ...palette,
+    scale: { colorRange: 'fixed', fixedBounds: { min: -0.123456789, max: 0.987654321 } },
   });
-  const fixed = candidate.modes.living.views[0].look.fixedColorBounds!;
+  const fixed = colorScaleOf(candidate.modes.living.views[0].look).fixedBounds!;
   const { input, intents } = mount(candidate);
   const minimum = input('Color bounds minimum');
   const maximum = input('Color bounds maximum');
@@ -456,7 +462,10 @@ test('focused threshold slider draft survives accepted external value updates', 
 
 test('fixed bounds publish only complete ordered pairs; edits preserve independent threshold policy', async () => {
   const state = initial();
-  const candidate = withLook(state, { colorRange: 'fixed', fixedColorBounds: { min: -1, max: 1 } });
+  const candidate = withLook(state, {
+    ...palette,
+    scale: { colorRange: 'fixed', fixedBounds: { min: -1, max: 1 } },
+  });
   const { input, enter, intents, update } = mount(candidate);
   enter(input('Color bounds minimum'), '2');
   await expect.poll(() => input('Color bounds minimum').getAttribute('aria-invalid')).toBe('true');
@@ -469,7 +478,7 @@ test('fixed bounds publish only complete ordered pairs; edits preserve independe
   if (intent.kind !== 'look-settings') {
     throw Error('Expected Look intent');
   }
-  expect(intent.changes.fixedColorBounds).toEqual({ min: 2, max: 3.123456789012345 });
+  expect(intent.changes.scale?.fixedBounds).toEqual({ min: 2, max: 3.123456789012345 });
   expect(intent.views).toEqual([0]);
   expect(policyOf(candidate)).toEqual(policyOf(state));
   update({
@@ -510,7 +519,7 @@ test('controls update independently of the external canvas and expose edit tools
     expect(canvas.isConnected).toBe(true);
     expect(host!.querySelector('canvas')).toBeNull();
     expect(host!.querySelector('[aria-label="Diagnostics"]')?.textContent).toBe('59.1 FPS\ncompute 2.34 ms');
-    for (const name of ['Field settings', 'Look settings', 'Layers', 'Motion settings']) {
+    for (const name of ['Field settings', 'Look settings', 'Motion settings']) {
       expect(host!.querySelector(`[aria-label="${name}"]`), name).not.toBeNull();
     }
   } finally {
@@ -586,8 +595,18 @@ test('the strip badges each tool hotkey, emits tool and transport intents, and S
   expect(tool('Pan').getAttribute('aria-pressed')).toBe('false');
 });
 
-test('each control has one owner: Threshold only in the dock, layers only in Layers, Relief not in Look', () => {
-  mount();
+test('each control has one owner: Threshold only in the dock, layers and their controls only in Look', () => {
+  // Every row on, so the controls under each render.
+  mount(
+    withLook(initial(), {
+      layers: {
+        field: { draw: 'palette', hidden: undefined, relief: {} },
+        contours: { hidden: undefined, levels: {} },
+        arrows: { hidden: undefined },
+        analysis: { hidden: undefined, grid: true },
+      },
+    }),
+  );
   const within = (name: string) => host!.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
   const labels = (name: string) =>
     Array.from(within(name).querySelectorAll('label'), (label) => label.textContent ?? '');
@@ -601,63 +620,74 @@ test('each control has one owner: Threshold only in the dock, layers only in Lay
   expect(within('Threshold').querySelector('input[aria-label="Threshold slider"]')).not.toBeNull();
   expect(labels('Field settings').some((text) => text.startsWith('Threshold range'))).toBe(true);
   expect(labels('Field settings').some((text) => text.startsWith('Auto level'))).toBe(false);
-  for (const name of ['Relief', 'Bloom', 'Grid', 'Sample values', 'Cell diagram', 'Gradient arrows']) {
-    expect(
-      labels('Layers').some((text) => text.startsWith(name)),
-      name,
-    ).toBe(true);
-    expect(
-      labels('Look settings').some((text) => text.startsWith(name) && !text.startsWith('Grid upscale')),
-      name,
-    ).toBe(false);
-  }
-  for (const name of ['Shading', 'Scalar palette', 'Color range', 'Contour levels', 'Grid upscale']) {
+  for (const name of [
+    'Relief',
+    'Bloom',
+    'Grid',
+    'Sample values',
+    'Cell diagram',
+    'Arrows',
+    'Shading',
+    'Scalar palette',
+    'Color range',
+    'Contour levels',
+    'Grid upscale',
+  ]) {
     expect(
       labels('Look settings').some((text) => text.startsWith(name)),
       name,
     ).toBe(true);
+    expect(
+      labels('Field settings').some((text) => text.startsWith(name)),
+      `${name} not in Field settings`,
+    ).toBe(false);
   }
 });
 
-test('Layers falls into headed groups with a hint per toggle, and the marker key follows Sources and Critical points', () => {
+test('The Look panel stacks the layer rows with a hint per switch, and the marker key follows Sources and Critical points', () => {
   const state = initial();
   const { update, setSourceMarks } = mount(state);
-  const layers = host!.querySelector<HTMLElement>('[aria-label="Layers"]')!;
-  expect(Array.from(layers.querySelectorAll('h3'), (heading) => heading.textContent)).toEqual([
-    'Lines',
-    'Art',
-    'Analysis',
-    'Objects',
-    'Legend',
+  const look = host!.querySelector<HTMLElement>('[aria-label="Look settings"]')!;
+  expect(Array.from(look.querySelectorAll('h3'), (heading) => heading.textContent)).toEqual(
+    expect.arrayContaining(['Effects', 'Frame']),
+  );
+  const rows = Array.from(look.querySelectorAll('section.mc-layer'));
+  expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+    'Field layer',
+    'Contours layer',
+    'Arrows layer',
+    'Ribbons layer',
+    'Caustics layer',
+    'Analysis layer',
   ]);
-  const toggles = layers.querySelectorAll('.mc-layer-grid .mc-check');
-  expect(toggles.length).toBeGreaterThan(10);
-  for (const toggle of toggles) {
-    expect(toggle.nextElementSibling?.className, toggle.textContent ?? '').toBe('mc-hint');
-    expect(toggle.nextElementSibling?.textContent).not.toBe('');
-  }
-  for (const toggle of toggles) {
-    const hint = toggle.nextElementSibling!;
+  for (const row of rows) {
+    const toggle = row.querySelector('.mc-layer-head .mc-check')!;
+    const hint = row.querySelector('.mc-layer-head')!.nextElementSibling!;
+    expect(hint.className, toggle.textContent ?? '').toBe('mc-hint');
+    expect(hint.textContent).not.toBe('');
     expect(toggle.querySelector('input')?.getAttribute('aria-describedby'), toggle.textContent ?? '').toBe(
       hint.id,
     );
   }
   expect(
     Array.from(
-      layers.querySelectorAll('section.mc-group')[2].querySelectorAll('.mc-check'),
+      look.querySelector('section.mc-group[aria-label="Frame"]')!.querySelectorAll('.mc-check'),
       (c) => c.textContent,
     ),
   ).toContain('Cell diagram');
   const key = () => host!.querySelector<HTMLElement>('[aria-label="Marker key"]');
-  const overlays = (changes: Partial<LookSettings['overlays']>) =>
-    withLook(state, { overlays: { ...state.modes.living.views[0].look.overlays, ...changes } });
-  update(overlays({ markers: false, criticalPoints: false }));
+  const marks = (markers: boolean, criticalPoints: boolean) =>
+    withLook(state, {
+      frame: { markers: markers ? true : undefined },
+      layers: { analysis: { hidden: undefined, criticalPoints: criticalPoints ? true : undefined } },
+    });
+  update(marks(false, false));
   expect(key()).toBeNull();
-  update(overlays({ markers: false, criticalPoints: true }));
+  update(marks(false, true));
   expect(key()?.textContent).toContain('▲ Peak');
   expect(key()?.textContent).not.toContain('Sources');
   // Sources: Living lists the present types as the Add menu names them; Painted (no marks) lists none.
-  update(overlays({ markers: true, criticalPoints: false }));
+  update(marks(true, false));
   expect(key()).toBeNull();
   setSourceMarks([['well', '•']]);
   expect(key()?.textContent).toContain('• Mass well');
@@ -668,23 +698,28 @@ test('Layers falls into headed groups with a hint per toggle, and the marker key
 
 test('bloom settings show under the Bloom checkbox only while it is on, and a change sends only the changed keys', () => {
   const state = initial();
-  const withBloom = (bloom: boolean) => withLook(state, { bloom });
+  const withBloom = (bloom: boolean) =>
+    withLook(state, { effects: { bloom: { hidden: bloom ? undefined : true } } });
   const { intents, update } = mount(withBloom(false));
-  const layers = () => host!.querySelector<HTMLElement>('[aria-label="Layers"]')!;
-  expect(layers().querySelector('[aria-label="Bloom settings"]')).toBeNull();
+  const look = () => host!.querySelector<HTMLElement>('[aria-label="Look settings"]')!;
+  expect(look().querySelector('[aria-label="Bloom settings"]')).toBeNull();
   // Brightness acts with Bloom off, so its control stays.
-  const brightness = layers().querySelector<HTMLInputElement>('input[aria-label="Brightness slider"]')!;
+  const brightness = look().querySelector<HTMLInputElement>('input[aria-label="Brightness slider"]')!;
   brightness.value = '0.5';
   brightness.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { brightness: 0.5 } }]);
+  expect(intents).toEqual([
+    { kind: 'look-settings', views: [0], changes: { effects: { brightness: { value: 0.5 } } } },
+  ]);
   intents.length = 0;
   update(withBloom(true));
-  const settings = layers().querySelector<HTMLElement>('[aria-label="Bloom settings"]')!;
+  const settings = look().querySelector<HTMLElement>('[aria-label="Bloom settings"]')!;
   const line = settings.querySelector<HTMLInputElement>('input[aria-label="Bloom line strength slider"]')!;
   expect(Number(line.value)).toBe(2);
   line.value = '4';
   line.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { bloomLine: 4 } }]);
+  expect(intents).toEqual([
+    { kind: 'look-settings', views: [0], changes: { effects: { bloom: { line: 4 } } } },
+  ]);
   for (const name of ['Bloom tint', 'Brightness applies']) {
     expect(Array.from(settings.querySelectorAll('label'), (l) => l.textContent).join('|')).toContain(name);
   }
@@ -692,27 +727,39 @@ test('bloom settings show under the Bloom checkbox only while it is on, and a ch
 
 test('Relief strength waits for Relief, shows the default when absent, and a change sends only the changed keys', () => {
   const state = initial();
-  const withRelief = (relief: boolean) => withLook(state, { shading: 'heatmap', relief });
+  const withRelief = (relief: boolean) =>
+    withLook(state, {
+      layers: {
+        field: { draw: 'palette', hidden: undefined, relief: { hidden: relief ? undefined : true } },
+      },
+    });
   const { intents, update } = mount(withRelief(false));
   const slider = () =>
     host!.querySelector<HTMLInputElement>(
-      '[aria-label="Layers"] input[aria-label="Relief strength slider"]',
-    )!;
-  expect(slider().disabled).toBe(true);
+      '[aria-label="Look settings"] input[aria-label="Relief strength slider"]',
+    );
+  // The strength control renders only while Relief is on.
+  expect(slider()).toBeNull();
   update(withRelief(true));
-  expect(slider().disabled).toBe(false);
-  expect(Number(slider().value)).toBe(0.25);
-  slider().value = '1.5';
-  slider().dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { reliefStrength: 1.5 } }]);
+  expect(slider()!.disabled).toBe(false);
+  expect(Number(slider()!.value)).toBe(0.25);
+  slider()!.value = '1.5';
+  slider()!.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents).toEqual([
+    { kind: 'look-settings', views: [0], changes: { layers: { field: { relief: { strength: 1.5 } } } } },
+  ]);
 });
 
 test('Caustic settings show with Caustics on, start at their defaults, and a change sends only its key', () => {
   const state = initial();
-  const withCaustics = (caustics: boolean) => withLook(state, { shading: 'heatmap', caustics });
+  const withCaustics = (caustics: boolean) =>
+    withLook(state, {
+      ...palette,
+      layers: { ...palette.layers, caustics: { hidden: caustics ? undefined : true } },
+    });
   const { intents, update } = mount(withCaustics(false));
   const slider = (name: string) =>
-    host!.querySelector<HTMLInputElement>(`[aria-label="Layers"] input[aria-label="${name} slider"]`);
+    host!.querySelector<HTMLInputElement>(`[aria-label="Look settings"] input[aria-label="${name} slider"]`);
   expect(slider('Caustic depth')).toBeNull();
   update(withCaustics(true));
   expect(
@@ -722,25 +769,35 @@ test('Caustic settings show with Caustics on, start at their defaults, and a cha
   ).toEqual([0.1, 1.33, 0.15]);
   slider('Caustic depth')!.value = '0.4';
   slider('Caustic depth')!.dispatchEvent(new Event('input', { bubbles: true }));
-  expect(intents).toEqual([{ kind: 'look-settings', views: [0], changes: { causticDepth: 0.4 } }]);
+  expect(intents).toEqual([
+    { kind: 'look-settings', views: [0], changes: { layers: { caustics: { depth: 0.4 } } } },
+  ]);
 });
 
 test('Palette-colored levels is disabled with a reason on Color heatmap, and keeps its saved value', () => {
   const state = initial();
-  const shaded = (shading: 'heatmap' | 'solid') => withLook(state, { shading, coloredLevels: true });
-  const { update, input, label } = mount(shaded('heatmap'));
-  const layers = () => host!.querySelector<HTMLElement>('[aria-label="Layers"]')!;
+  const shaded = (draw: 'palette' | 'threshold-fill') =>
+    withLook(state, {
+      layers: {
+        field: { draw, hidden: undefined },
+        contours: { hidden: undefined, levels: { hidden: undefined, colored: true } },
+      },
+    });
+  const { update, input, label } = mount(shaded('palette'));
+  const levels = () => host!.querySelector<HTMLElement>('[aria-label="Level settings"]')!;
   expect(input('Palette-colored levels').disabled).toBe(true);
   expect(input('Palette-colored levels').checked).toBe(true);
   expect(label('Palette-colored levels').title).toMatch(/white on Color heatmap/);
-  expect(layers().querySelector('[role="status"]')?.textContent).toMatch(/white on Color heatmap/);
-  update(shaded('solid'));
+  expect(levels().querySelector('[role="status"]')?.textContent).toMatch(/white on Color heatmap/);
+  update(shaded('threshold-fill'));
   expect(input('Palette-colored levels').disabled).toBe(false);
-  expect(layers().querySelector('[role="status"]')).toBeNull();
+  expect(levels().querySelector('[role="status"]')).toBeNull();
 });
 
 test('Level spacing and Level line style send only the changed key, and absent means the defaults', () => {
-  const { intents, select } = mount();
+  const { intents, select } = mount(
+    withLook(initial(), { layers: { contours: { hidden: undefined, levels: { hidden: undefined } } } }),
+  );
   expect(select('Level spacing').value).toBe('threshold');
   expect(select('Level line style').value).toBe('contrast');
   select('Level spacing').value = 'log';
@@ -748,8 +805,12 @@ test('Level spacing and Level line style send only the changed key, and absent m
   select('Level line style').value = 'thicker';
   select('Level line style').dispatchEvent(new Event('change', { bubbles: true }));
   expect(intents).toEqual([
-    { kind: 'look-settings', views: [0], changes: { levelSpacing: 'log' } },
-    { kind: 'look-settings', views: [0], changes: { levelStyle: 'thicker' } },
+    { kind: 'look-settings', views: [0], changes: { layers: { contours: { levels: { spacing: 'log' } } } } },
+    {
+      kind: 'look-settings',
+      views: [0],
+      changes: { layers: { contours: { levels: { style: 'thicker' } } } },
+    },
   ]);
 });
 
@@ -973,7 +1034,8 @@ test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 sampl
         displayWorkspace: state,
         onIntent: (intent: MainControlIntent) => intents.push(intent),
         outputs: [],
-        shadingAvailability: () => null,
+        appearanceAvailability: () => null,
+        lookAvailability: () => null,
         rangeAvailability: () => null,
         paintDataSamples,
       }),

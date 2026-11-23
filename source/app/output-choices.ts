@@ -18,7 +18,7 @@ function velocityReadings(object: string): [FieldRef, string][] {
   ]);
 }
 
-/** The Preview-output picks of `nodes`, the first of each object being its default. */
+/** The Show picks of `nodes`, the first of each object being its default. */
 export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputChoice[] {
   return nodes.flatMap((node) => {
     const add = (output: FieldRef, suffix = ''): OutputChoice => ({ label: `${node.name}${suffix}`, output });
@@ -68,7 +68,7 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
 }
 
 /**
- * Moves each view of the active mode whose output `document` no longer offers to its object's first Preview-output
+ * Moves each view of the active mode whose output `document` no longer offers to its object's first Show
  * pick, so an edit that changes an object's outputs (fx-3r6's Combine and its Undo) passes the session's binding
  * check. A view of a removed object stays: removal has its own cleanup.
  */
@@ -76,7 +76,7 @@ export function withFollowedOutputs(workspace: MainWorkspace, document: FieldDoc
   const nodes = new Map(descendants(document.root).map((node) => [node.id, node]));
   let followed = workspace;
   for (const view of activeViews(workspace)) {
-    const output = view.binding.output,
+    const output = view.subject,
       node = nodes.get(output.object);
     if (!node) {
       continue;

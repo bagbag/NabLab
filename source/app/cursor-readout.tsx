@@ -3,12 +3,13 @@ import type { RefObject } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
 import { outputSliceCaption } from '../model/complex-field';
-import { activeView } from '../model/field-workspace';
+import { activeView, subjectPolicy } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import { viewCssToWorld, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { formatSampleValue } from '../visuals';
-import type { MainController } from './main-controller';
 
 import './cursor-readout.css';
+import type { MainController } from './main-controller';
 
 /** The chip sits this far right of and below the cursor, flipping to the other side near the stage edge. */
 const offset = 14;
@@ -32,12 +33,12 @@ export function CursorReadout({
   const pointer = useSignal<ViewPoint | null>(null);
   const shown = activeView(controller.displayWorkspace, surface);
   const tool = controller.workspace.value.tool;
-  const binding = shown?.binding;
+  const policy = shown && subjectPolicy(shown);
   const enabled =
     !!view &&
     (tool === 'pan' || tool === 'inspect') &&
-    shown?.look.overlays.readout !== false &&
-    binding?.kind === 'scalar' &&
+    shown?.look.frame?.readout === true &&
+    policy !== undefined &&
     !controller.replacementPending.value;
   const sync = useRef<(css: ViewPoint | null) => void>(undefined);
   sync.current = (css) => {
@@ -79,7 +80,7 @@ export function CursorReadout({
     if (pointer.peek()) {
       sync.current!(pointer.peek());
     }
-  }, [camera, enabled, shown?.binding.kind === 'scalar' && JSON.stringify(shown.binding.output)]);
+  }, [camera, enabled, shown && kindOf(shown.subject) === 'scalar' && JSON.stringify(shown.subject)]);
 
   const at = pointer.value,
     reading = controller.cursorValue.value;
@@ -92,12 +93,12 @@ export function CursorReadout({
   ) {
     return null;
   }
-  const unit = controller.outputUnits(binding.output),
+  const unit = controller.outputUnits(shown!.subject),
     caption =
-      outputSliceCaption(controller.document.value.root, binding.output.object) ??
+      outputSliceCaption(controller.document.value.root, shown!.subject.object) ??
       (unit && unit !== 'dimensionless' ? unit : undefined),
     // The level the picture draws at (Breathe, Auto), else the stored threshold before the first capture.
-    threshold = controller.getDisplayControls(shown!.id)?.level ?? binding.policy.threshold,
+    threshold = controller.getDisplayControls(shown!.id)?.level ?? policy!.threshold,
     side = reading.value >= threshold ? 'above' : 'below',
     bounds = host.current!.getBoundingClientRect(),
     flipX = at.x > bounds.width - 190,

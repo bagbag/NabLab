@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
+import { subjectPolicy, viewQuantities } from '../../model/field-workspace';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
@@ -270,8 +271,8 @@ async function sodSamples(name?: string): Promise<number[]> {
     { document } = scene,
     living = scene.workspace.modes.living,
     view = living.views[0],
-    binding = view.binding;
-  if (binding.kind !== 'scalar') {
+    policy = subjectPolicy(view);
+  if (!policy) {
     throw Error('The Sod scene shows a scalar');
   }
   const workspace = {
@@ -283,12 +284,12 @@ async function sodSamples(name?: string): Promise<number[]> {
           views: [
             {
               ...view,
-              binding: {
-                ...binding,
-                output: name
-                  ? { object: binding.output.object, kind: 'scalar' as const, output: 'named' as const, name }
-                  : binding.output,
-              },
+              ...viewQuantities(
+                name
+                  ? { object: view.subject.object, kind: 'scalar' as const, output: 'named' as const, name }
+                  : view.subject,
+                policy,
+              ),
             },
             ...living.views.slice(1),
           ],

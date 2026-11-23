@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { mixSourceColors, sourceColorHex, sourceColorMixModes } from '../../colors';
 import { identityCompositionFrame } from '../../composition';
 import type { FieldSource } from '../../field';
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -145,7 +145,7 @@ async function setup(custom = false) {
   owned.push(texture);
   const request: FieldViewRequest = {
     output: ref,
-    look: createLook('source-colors'),
+    look: passLook(createLook('source-colors'), ref).look,
     colorBounds: { min: -2, max: 2 },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth: 65, cssHeight: 65, width: 65, height: 65 },

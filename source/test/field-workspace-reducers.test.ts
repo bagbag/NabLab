@@ -1,13 +1,16 @@
 import { expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
+import { colorScaleOf, layerOf, passLook, scaleOf } from '../looks';
 import type { FieldRef, ScalarSelection } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import {
   activeViews,
-  copyViewBinding,
+  copyWorkspaceView,
   defaultScalarPolicy,
   editedScalarPolicy,
+  subjectContourMode,
+  subjectPolicy,
   withActiveExperiment,
   withAddedView,
   withArtContourMode,
@@ -19,7 +22,6 @@ import {
   withRetainedViews,
   withSelectedOutput,
   withTool,
-  withViewAppearance,
   withViewLookChanges,
   withViewPolicy,
   withViewSamples,
@@ -28,17 +30,18 @@ import {
   type MainWorkspace,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 
 const base: MainWorkspace = initialMainRecipe().workspace;
 const a = base.modes.living.views[0];
-const output = a.binding.output as FieldRef<ScalarSelection>;
+const output = a.subject as FieldRef<ScalarSelection>;
 const other: FieldRef<ScalarSelection> = { ...output, object: 'other' };
 
 /** A and B, B showing `other` with its own threshold. */
 function twoViews(): MainWorkspace {
   const added = withAddedView(base, a.id)!;
-  return withViewPolicy(withSelectedOutput(added.workspace, [added.id], other), [added.id], (view) => ({
-    ...view.binding.policy,
+  return withViewPolicy(withSelectedOutput(added.workspace, [added.id], other), [added.id], (policy) => ({
+    ...policy,
     threshold: 0.2,
   }));
 }
@@ -75,9 +78,10 @@ test('an added view copies its source with a fresh id, the other contour mode an
   expect(added.id).toBe(a.id + 1);
   const b = view(added.workspace, 1);
   expect(b).toMatchObject({ id: added.id, look: a.look, lookId: a.lookId, samples: a.samples, xray: true });
-  expect(b.binding).toMatchObject({ kind: 'scalar', output, contourMode: 'marching-squares' });
+  expect(b.subject).toEqual(output);
+  expect(subjectContourMode(b)).toBe('marching-squares');
   const lined = withArtContourMode(base, [a.id], 'marching-squares');
-  expect(view(withAddedView(lined, a.id)!.workspace, 1).binding).toMatchObject({ contourMode: 'field' });
+  expect(subjectContourMode(view(withAddedView(lined, a.id)!.workspace, 1))).toBe('field');
   expect(withAddedView(base, 99)).toBeUndefined();
 });
 
@@ -85,23 +89,24 @@ test('the art contour mode applies to the targeted view only and survives a copy
   const two = twoViews(),
     b = view(two, 1);
   const next = withArtContourMode(two, [b.id], 'field');
-  expect(view(next, 0).binding).not.toHaveProperty('contourMode');
-  expect(view(next, 1).binding).toMatchObject({ contourMode: 'field' });
-  expect(copyViewBinding(view(next, 1).binding)).toMatchObject({ contourMode: 'field' });
+  expect(view(next, 0).contourMode).toBeUndefined();
+  expect(view(next, 1).contourMode).toBe('field');
+  expect(copyWorkspaceView(view(next, 1)).contourMode).toBe('field');
 });
 
 test('each view keeps its own policy, and a new output starts at Auto (fx-fztbj)', () => {
-  const pinned = withViewPolicy(base, [a.id], (v) => ({
-    ...v.binding.policy,
+  const pinned = withViewPolicy(base, [a.id], (policy) => ({
+    ...policy,
     threshold: 0.9,
     autoThreshold: false,
   }));
+  expect(view(pinned, 0).policies).toHaveLength(1);
   const switched = withSelectedOutput(pinned, [a.id], other);
-  expect(view(switched, 0).binding).toMatchObject({ output: other, policy: defaultScalarPolicy() });
+  expect(view(switched, 0).subject).toEqual(other);
+  expect(view(switched, 0).policies).toEqual([]);
+  expect(subjectPolicy(view(switched, 0))).toEqual(defaultScalarPolicy());
   // Switching back does not restore the typed threshold.
-  expect(view(withSelectedOutput(switched, [a.id], output), 0).binding).toMatchObject({
-    policy: defaultScalarPolicy(),
-  });
+  expect(subjectPolicy(view(withSelectedOutput(switched, [a.id], output), 0))).toEqual(defaultScalarPolicy());
   expect(withSelectedOutput(pinned, [a.id], output)).toBe(pinned);
 });
 
@@ -112,16 +117,18 @@ test('an output change keeps the contour mode and drops the inspected cell on th
     modes: { ...lined.modes, living: { ...lined.modes.living, inspectedCell: { view: a.id, cell: [1, 2] } } },
   };
   const next = withSelectedOutput(inspected, [a.id], other);
-  expect(view(next, 0).binding).toMatchObject({ contourMode: 'marching-squares' });
+  expect(view(next, 0).contourMode).toBe('marching-squares');
   expect(next.modes.living.inspectedCell).toBeNull();
 });
 
 test('a policy edit under All reaches every scalar view over what each shows (fx-94gme)', () => {
   const two = twoViews(),
     targets = activeViews(two).map((v) => v.id);
-  const next = withViewPolicy(two, targets, (v) => editedScalarPolicy(v.binding.policy, { threshold: 0.7 }));
-  expect(view(next, 0).binding).toMatchObject({ output, policy: { threshold: 0.7 } });
-  expect(view(next, 1).binding).toMatchObject({ output: other, policy: { threshold: 0.7 } });
+  const next = withViewPolicy(two, targets, (policy) => editedScalarPolicy(policy, { threshold: 0.7 }));
+  expect(view(next, 0).subject).toEqual(output);
+  expect(subjectPolicy(view(next, 0))).toMatchObject({ threshold: 0.7 });
+  expect(view(next, 1).subject).toEqual(other);
+  expect(subjectPolicy(view(next, 1))).toMatchObject({ threshold: 0.7 });
 });
 
 test('ticking Auto resumes the range too; unticking freezes an Auto range', () => {
@@ -137,13 +144,14 @@ test('ticking Auto resumes the range too; unticking freezes an Auto range', () =
 });
 
 test('fitting a threshold switches each targeted scalar view to Auto', () => {
-  const pinned = withViewPolicy(base, [a.id], (v) => ({
-    ...v.binding.policy,
+  const pinned = withViewPolicy(base, [a.id], (policy) => ({
+    ...policy,
     rangeMode: 'manual',
     autoThreshold: false,
   }));
-  expect(view(withFittedThreshold(pinned, [a.id]), 0).binding).toMatchObject({
-    policy: { rangeMode: 'auto', autoThreshold: true },
+  expect(subjectPolicy(view(withFittedThreshold(pinned, [a.id]), 0))).toMatchObject({
+    rangeMode: 'auto',
+    autoThreshold: true,
   });
   expect(withFittedThreshold(pinned, [99])).toBe(pinned);
 });
@@ -151,27 +159,34 @@ test('fitting a threshold switches each targeted scalar view to Auto', () => {
 test('a Look edit under All sends only the changed keys, so views keep what they differ in', () => {
   const two = twoViews(),
     b = view(two, 1);
-  const differing = withViewLookChanges(two, [b.id], { palette: 'magma', overlays: { grid: true } });
-  const next = withViewLookChanges(differing, [a.id, b.id], { brightness: 1.5, overlays: { values: true } });
-  expect(view(next, 0)).toMatchObject({
-    lookId: 'custom',
-    look: { brightness: 1.5, palette: a.look.palette },
+  const differing = withViewLookChanges(two, [b.id], {
+    scale: { palette: 'magma' },
+    layers: { analysis: { grid: true } },
   });
-  expect(view(next, 0).look.overlays).toEqual({ ...a.look.overlays, values: true });
-  expect(view(next, 1).look).toMatchObject({ brightness: 1.5, palette: 'magma' });
-  expect(view(next, 1).look.overlays).toEqual({ ...a.look.overlays, grid: true, values: true });
+  const next = withViewLookChanges(differing, [a.id, b.id], {
+    effects: { brightness: { value: 1.5 } },
+    layers: { analysis: { values: true } },
+  });
+  expect(view(next, 0).lookId).toBe('custom');
+  expect(view(next, 0).look.effects?.brightness?.value).toBe(1.5);
+  expect(colorScaleOf(view(next, 0).look).palette).toBe(colorScaleOf(a.look).palette);
+  expect(layerOf(view(next, 0).look, 'analysis')).toEqual({ kind: 'analysis', values: true });
+  expect(view(next, 1).look.effects?.brightness?.value).toBe(1.5);
+  expect(colorScaleOf(view(next, 1).look).palette).toBe('magma');
+  expect(layerOf(view(next, 1).look, 'analysis')).toEqual({ kind: 'analysis', grid: true, values: true });
 });
 
-test('an appearance edit reaches its own family and keeps the other keys per view', () => {
+test('a Look edit on Flow views keeps the other keys per view', () => {
   const flow: FieldRef = { object: 'flow', output: 'velocity', meaning: 'velocity' };
   const two = twoViews(),
     b = view(two, 1);
   const flows = withSelectedOutput(two, [a.id, b.id], flow);
-  const tinted = withViewAppearance(flows, [b.id], { arrowColor: '#ff0000' });
-  const next = withViewAppearance(tinted, [a.id, b.id], { arrows: false });
-  expect(view(next, 0).binding).toMatchObject({ appearance: { arrows: false, arrowColor: '#75f1d1' } });
-  expect(view(next, 1).binding).toMatchObject({ appearance: { arrows: false, arrowColor: '#ff0000' } });
-  expect(withViewAppearance(base, [a.id], { arrows: false })).toBe(base);
+  const tinted = withViewLookChanges(flows, [b.id], { layers: { arrows: { color: '#ff0000' } } });
+  const next = withViewLookChanges(tinted, [a.id, b.id], { layers: { arrows: { hidden: true } } });
+  const arrows = (index: number) => layerOf(view(next, index).look, 'arrows');
+  expect(arrows(0)).toEqual({ kind: 'arrows', hidden: true });
+  expect(arrows(1)).toEqual({ kind: 'arrows', hidden: true, color: '#ff0000' });
+  expect(passLook(view(next, 1).look, flow).flow!.appearance.arrows).toBe(false);
 });
 
 test("a view's density edit clears a scene's density for every view (fx-wlm0i)", () => {
@@ -214,20 +229,22 @@ test("picking signed amplitude keeps that view's palette, and a phase change kee
   expect(view(signed, 1).look).toEqual(b.look);
   expect(view(signed, 1).lookId).toBe(b.lookId);
   expect(view(signed, 0)).toEqual(view(two, 0));
-  const picked = withViewLookChanges(signed, [b.id], { palette: 'viridis' });
+  const picked = withViewLookChanges(signed, [b.id], { scale: { palette: 'viridis' } });
   const turned = withReferencePhase(picked, [b.id], Math.PI);
-  expect(view(turned, 1).look.palette).toBe('viridis');
+  expect(colorScaleOf(view(turned, 1).look).palette).toBe('viridis');
   // Density keeps its palette.
   const density: FieldRef = { ...signedAt('orb', 0), derive: [{ op: 'density' }] } as FieldRef;
-  expect(view(withSelectedOutput(two, [b.id], density), 1).look.palette).toBe(b.look.palette);
+  expect(colorScaleOf(view(withSelectedOutput(two, [b.id], density), 1).look).palette).toBe(
+    colorScaleOf(b.look).palette,
+  );
 });
 
 test('the reference phase rewrites each signed view on its own object and keeps its policy and inspected cell', () => {
   const two = twoViews(),
     b = view(two, 1);
   const signed = withSelectedOutput(two, [b.id], signedAt('orb', 0));
-  const pinned = withViewPolicy(signed, [b.id], (v) => ({
-    ...v.binding.policy,
+  const pinned = withViewPolicy(signed, [b.id], (policy) => ({
+    ...policy,
     threshold: 0.4,
     autoThreshold: false,
     rangeMode: 'manual',
@@ -240,9 +257,12 @@ test('the reference phase rewrites each signed view on its own object and keeps 
     },
   };
   const next = withReferencePhase(inspected, [a.id, b.id], Math.PI);
-  expect(view(next, 1).binding).toMatchObject({
-    output: signedAt('orb', Math.PI),
-    policy: { ...defaultScalarPolicy(), threshold: 0.4, autoThreshold: false, rangeMode: 'manual' },
+  expect(view(next, 1).subject).toEqual(signedAt('orb', Math.PI));
+  expect(subjectPolicy(view(next, 1))).toMatchObject({
+    ...defaultScalarPolicy(),
+    threshold: 0.4,
+    autoThreshold: false,
+    rangeMode: 'manual',
   });
   expect(view(next, 0)).toBe(view(inspected, 0));
   expect(next.modes.living.inspectedCell).toEqual({ view: b.id, cell: [1, 2] });
@@ -252,15 +272,19 @@ test('the reference phase rewrites each signed view on its own object and keeps 
 test('phase x density fits its density range by default, typed bounds turn fit off, and both survive a save', () => {
   const recipe = initialMainRecipe('orbital-superposition', 17),
     scene = recipe.workspace.modes.living.views[0];
-  expect(scene.binding).toMatchObject({ kind: 'phase-density', densityFit: true });
+  const phase = layerOf(scene.look, 'field')!.quantity;
+  const weight = (look: typeof scene.look) => scaleOf(look, phase);
+  expect(kindOf(scene.subject)).toBe('complex');
+  expect(weight(scene.look)?.weightFit).not.toBe(false);
   const amplitude: FieldRef = { object: 'orb', output: 'amplitude' };
-  expect(view(withSelectedOutput(base, [a.id], amplitude), 0).binding).toMatchObject({ densityFit: true });
-  const typed = withViewAppearance(recipe.workspace, [scene.id], {
-    densityBounds: [0, 0.5],
-    densityFit: false,
+  const complex = view(withSelectedOutput(base, [a.id], amplitude), 0);
+  expect(kindOf(complex.subject)).toBe('complex');
+  expect(passLook(complex.look, complex.subject).phaseDensityFit).toBe(true);
+  const typed = withViewLookChanges(recipe.workspace, [scene.id], {
+    scale: { quantity: phase, weightBounds: [0, 0.5], weightFit: false },
   });
-  expect(view(typed, 0).binding).toMatchObject({ densityBounds: [0, 0.5], densityFit: false });
-  expect(copyViewBinding(view(typed, 0).binding)).toEqual(view(typed, 0).binding);
+  expect(weight(view(typed, 0).look)).toMatchObject({ weightBounds: [0, 0.5], weightFit: false });
+  expect(copyWorkspaceView(view(typed, 0))).toEqual(view(typed, 0));
   const decoded = decodeFieldRecipe(encodeFieldRecipe(recipe.document, typed));
-  expect(view(decoded.workspace, 0).binding).toMatchObject({ densityFit: false });
+  expect(weight(view(decoded.workspace, 0).look)).toMatchObject({ weightBounds: [0, 0.5], weightFit: false });
 });

@@ -83,9 +83,10 @@ path still describes the code until each step lands.
 - <a id="shell"></a>**Shell** (`fx-4ck`; prototype lines 29-264). `ExplorerShell` (`app/explorer-shell.tsx`)
   lays out the stage, a tool strip with a title card at the top left, a dock at the bottom left and the tabbed
   drawer. Below 901 px the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode,
-  scene, seed, Look preset, recipes), Look, Layers, Motion (member motion), Field (analysis, output, threshold
-  policy, and the Sources list under the Edit tool, with the selection's Name, Size, Rotation, Motion (and
-  Member motion for one selected group), Shape function, Strength, Offset, Softness and Color) and X-ray (Cell
+  scene, seed, recipes), Look (Look preset, Keep current look, Show, then the layer stack, Effects and Frame:
+  [layered-view.md](layered-view.md#look-panel)), Motion (member motion), Field (analysis, threshold policy,
+  and the Sources list under the Edit tool, with the selection's Name, Size, Rotation, Motion (and Member
+  motion for one selected group), Shape function, Strength, Offset, Softness and Color) and X-ray (Cell
   inspector and probes under the Inspect tool, then the X-ray toggle, Field analytics and Engine). The X-ray
   toggle (`xray?: true` on each view, saved with the recipe, fx-1js28) lays the analysis grid, point classes,
   sample values (`xrayLook` in `looks.ts`) and the real marching squares threshold line (the view request's
@@ -215,28 +216,28 @@ path still describes the code until each step lands.
   compares, so Accurate still reads Accurate on a small device. Undo restores scene values only; Look and
   browser values are not in history, so the label reads Custom after it. Preset values: README Layers and
   inspection.
-- **Offset rings** (fx-is91u, built: fx-3tr8l). A Look option (Layers tab: Offset rings, with spacing in world
-  units, count, width and glow; `offsetRings*` on the Look) draws rings and glows at whole multiples of a
-  world spacing from the Threshold outline, on both sides, in the threshold line's colour. Jump flooding over
-  the analysis grid's cells (`runtime/offset-rings.ts`; halving jumps then one more 1, 12 passes at 2000 ×
-  1000 cells) leaves each cell the index of its nearest segment from the contour pass, not a distance texture,
-  so art measures the exact distance to that segment per pixel, looking at the 3 × 3 cells around it. A
-  saddle's two segments are written together by one contour invocation, so a seed stands for both. While rings
-  are on, the contour pass runs in either contour mode, and the flood reruns only when it does (the outline
-  moved). Rings are exact within a cell of the outline and up to 0.022 cells off farther inside the grid (jump
-  flooding settles on a neighbouring segment), which is sub-pixel and meets "match the drawn line exactly",
-  the line itself being exact (lead ruling); past the grid the edge cells answer, up to 0.32 cells off, and
-  outlines beyond the grid are missed. Under Field contours the drawn line is per pixel, so rings match it
-  within a cell. Cost (Chromium, one Mac): the flood takes 3.4 to 3.8 ms at 2000 × 1000 cells in isolation and
-  0.06 to 0.1 ms on Droplets' 64 × 64 grid in the app, where the contour pass is 0.02 ms; drawing added about
-  0.75 ms to the art at 1400 × 900 on Droplets at 1× (1.06 to 1.8 ms, fx-3tr8l). Rings draw once per pixel
-  after the supersample average (fx-7jlla), so their cost no longer scales with supersampling; on the light
-  test scene the 4 × 4 ring delta measured −0.4 to +0.4 ms (it was +1.8 ms per sample), and rings look
-  slightly crisper than the lines there. The spacing slider is logarithmic, so the 0.03 default sits
-  mid-track. The device requests the adapter's `maxStorageBuffersPerShaderStage`, since art's fragment stage
-  binds all 8 default storage buffers. Pixels beyond the last ring skip the 3 × 3 search. Firefox withholds
-  GPU timestamps, so it has no figure. Shape fields read their true distance once fx-evz lands. Value over
-  slope is not used, being off by 109% one blob width out.
+- **Offset rings** (fx-is91u, built: fx-3tr8l). A Look option (Look tab, Contours row: Offset rings, with
+  spacing in world units, count, width and glow; the Contours layer's `rings`) draws rings and glows at whole
+  multiples of a world spacing from the Threshold outline, on both sides, in the threshold line's colour. Jump
+  flooding over the analysis grid's cells (`runtime/offset-rings.ts`; halving jumps then one more 1, 12 passes
+  at 2000 × 1000 cells) leaves each cell the index of its nearest segment from the contour pass, not a
+  distance texture, so art measures the exact distance to that segment per pixel, looking at the 3 × 3 cells
+  around it. A saddle's two segments are written together by one contour invocation, so a seed stands for
+  both. While rings are on, the contour pass runs in either contour mode, and the flood reruns only when it
+  does (the outline moved). Rings are exact within a cell of the outline and up to 0.022 cells off farther
+  inside the grid (jump flooding settles on a neighbouring segment), which is sub-pixel and meets "match the
+  drawn line exactly", the line itself being exact (lead ruling); past the grid the edge cells answer, up to
+  0.32 cells off, and outlines beyond the grid are missed. Under Field contours the drawn line is per pixel,
+  so rings match it within a cell. Cost (Chromium, one Mac): the flood takes 3.4 to 3.8 ms at 2000 × 1000
+  cells in isolation and 0.06 to 0.1 ms on Droplets' 64 × 64 grid in the app, where the contour pass is 0.02
+  ms; drawing added about 0.75 ms to the art at 1400 × 900 on Droplets at 1× (1.06 to 1.8 ms, fx-3tr8l). Rings
+  draw once per pixel after the supersample average (fx-7jlla), so their cost no longer scales with
+  supersampling; on the light test scene the 4 × 4 ring delta measured −0.4 to +0.4 ms (it was +1.8 ms per
+  sample), and rings look slightly crisper than the lines there. The spacing slider is logarithmic, so the
+  0.03 default sits mid-track. The device requests the adapter's `maxStorageBuffersPerShaderStage`, since
+  art's fragment stage binds all 8 default storage buffers. Pixels beyond the last ring skip the 3 × 3 search.
+  Firefox withholds GPU timestamps, so it has no figure. Shape fields read their true distance once fx-evz
+  lands. Value over slope is not used, being off by 109% one blob width out.
 - **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased
   Marching squares, which draws from the analysis grid over every art Look. The mode governs every contour
   (fx-roy6, fx-wz2y): the threshold line's segments come from the contour compute pass, while art draws the
@@ -453,21 +454,22 @@ path still describes the code until each step lands.
   entry per view plus All (A, B, C, D, All, letters continuing past D), and F cycles the views (fx-7h8,
   fx-46o); Ctrl- or Shift-click selects several views, an edit then reaching those, and All selects every view
   (fx-2i5be). With All or several selected, a control shows the first selected view it applies to. Each view
-  has full control: everything in Look and Layers, contour mode, output shown, ribbon settings, threshold,
-  range mode, density, Fix grid and X-ray (fx-ags, fx-7h8, fx-n6c, fx-1js28). Scene, sources, time and camera
-  stay shared. A new view copies the selected one with the other contour mode, so it differs at once; removing
-  a view discards its settings (fx-46o). Views with the same grid share one computation, and different
-  thresholds need no extra field work; different densities compute once per distinct grid.
+  has full control: everything in Look, contour mode, output shown, ribbon settings, threshold, range mode,
+  density, Fix grid and X-ray (fx-ags, fx-7h8, fx-n6c, fx-1js28). Scene, sources, time and camera stay shared.
+  A new view copies the selected one with the other contour mode, so it differs at once; removing a view
+  discards its settings (fx-46o). Views with the same grid share one computation, and different thresholds
+  need no extra field work; different densities compute once per distinct grid.
 
   <a id="view-shape"></a>Shape (design fx-dom.2, accepted fx-5ahfn, built in fx-3ti and fx-701):
   - _What a view is._ Each mode has `views` (before fx-3ti, `primary` and `comparison`), an ordered list of at
-    least one view: `{ id, binding, look, lookId, samples, fixedGrid?, xray? }`. `binding` is today's
-    `ViewBinding` (output plus that family's appearance); a scalar binding also carries its contour mode and
-    its threshold policy (today's `ScalarOutputPolicy` without `output`, since the binding names it), so a
-    threshold can only belong to the output it was set on and velocity or phase views have none. One policy
-    per view: a newly picked output starts at Auto with fresh Auto memory, and switching back does not restore
-    a typed threshold (fx-fztbj). `shadingOverride` goes: B's shading is B's Look. Art presets, contour colour
-    and every later Look key follow the Look into the view. Letters come from position; `id` is a small whole
+    least one view: `{ id, subject, policies, contourMode?, look, lookId, samples, fixedGrid?, xray? }`
+    (fx-vtseo; [layered-view.md](layered-view.md#model)). `subject` is the output shown; `policies` holds at
+    most the scalar subject's threshold policy (`subjectPolicy`), so a threshold can only belong to the output
+    it was set on and Flow or complex views have none; `contourMode` applies only to a scalar subject. Flow
+    arrows and the phase-density bounds are in the Look (Arrows layer, phase scale). One policy per view: a
+    newly picked output starts at Auto with fresh Auto memory, and switching back does not restore a typed
+    threshold (fx-fztbj). `shadingOverride` goes: B's shading is B's Look. Art presets, contour colour and
+    every later Look key follow the Look into the view. Letters come from position; `id` is a small whole
     number, unique in its mode, saved, and a new view takes the largest plus one, so runtime state (canvas,
     renderer, particles, Auto memory, presented scene) stays with its view when an earlier view is removed.
     Views stay per mode, because their outputs validate inside that mode's branch; the mode keeps the
@@ -491,12 +493,12 @@ path still describes the code until each step lands.
     its own range); a preset pick replaces each view's Look; a control shows the first view it applies to. F
     shows the selected view full window (A under All), then cycles, and the selector follows it; X-ray keeps
     the way back to the grid. Opening a recipe, recalling a slot or loading a scene that brings its own views
-    starts at A in the grid, even when a view was full window (fx-4jjjf). Picking an output gives that view
-    the family's default binding, keeping its contour mode when it stays scalar. Add copies the selected view
-    (A under All) with a fresh id and the other contour mode and selects it; Remove discards the selected view
-    and is unavailable unless exactly one view is selected and more than one exists (fx-4ovlx, fx-5ahfn). With
-    one view the selector is hidden (fx-3j06x). The selection, one view or several, is explorer state; edits
-    carry a set of view ids. Under All or several selected, a typed or dragged threshold, range bound or fixed
+    starts at A in the grid, even when a view was full window (fx-4jjjf). Picking an output drops that view's
+    policy, so it starts at Auto, and keeps its Look and contour mode. Add copies the selected view (A under
+    All) with a fresh id and the other contour mode and selects it; Remove discards the selected view and is
+    unavailable unless exactly one view is selected and more than one exists (fx-4ovlx, fx-5ahfn). With one
+    view the selector is hidden (fx-3j06x). The selection, one view or several, is explorer state; edits carry
+    a set of view ids. Under All or several selected, a typed or dragged threshold, range bound or fixed
     colour bound reaches every selected scalar view whatever its output (fx-94gme). None of this is in Undo,
     as view settings are not today.
   - _Scene load._ Views keep their count, contour mode, density, Fix grid and X-ray, and each shows the
@@ -530,14 +532,14 @@ path still describes the code until each step lands.
   - _Built (fx-3ti, fx-701)_: Add view and Remove view (`ViewActions` in `app/split-view.tsx`) sit at the top
     of the panels beside the selector (`ViewSelector`), and stay with one view, where the selector hides;
     Remove is disabled, with the reason as its tooltip, unless its rule holds. After a Remove the neighbouring
-    view is selected, as closing a browser tab does (fx-506xf). Every Field, Look, Layers and X-ray control
-    edits the selected views. The layout (the grid, or one view full window) and the selection are explorer
-    state (`useViewLayout`, `MainController.viewSelection`), not in history or the recipe; an Add or Remove
-    returns to the grid, and X-ray has the way back to it. The grid has `ceil(sqrt(n))` columns and as many
-    rows as needed (`viewGridShape`): 2 side by side, 3 or 4 as 2 by 2 with a cell empty at 3, 5 or 6 as 3 by
-    2, 16 as 4 by 4. In the grid the views end at the open panel's left edge, so none applies `insetRight`;
-    one full-window view keeps the Zoom 1 rule. From 801 to 900 px the same columns sit in flow as squares; up
-    to 800 px the views stack. A view the full-window layout hides keeps its attachment and sits unseen at
+    view is selected, as closing a browser tab does (fx-506xf). Every Field, Look and X-ray control edits the
+    selected views. The layout (the grid, or one view full window) and the selection are explorer state
+    (`useViewLayout`, `MainController.viewSelection`), not in history or the recipe; an Add or Remove returns
+    to the grid, and X-ray has the way back to it. The grid has `ceil(sqrt(n))` columns and as many rows as
+    needed (`viewGridShape`): 2 side by side, 3 or 4 as 2 by 2 with a cell empty at 3, 5 or 6 as 3 by 2, 16 as
+    4 by 4. In the grid the views end at the open panel's left edge, so none applies `insetRight`; one
+    full-window view keeps the Zoom 1 rule. From 801 to 900 px the same columns sit in flow as squares; up to
+    800 px the views stack. A view the full-window layout hides keeps its attachment and sits unseen at
     full-window size, and the session skips drawing it (`set-view-visible`, checked in `planView`), so a flip
     needs no resize and showing it draws at once, paused or not; its last presented scene stays stale until
     then. A hidden view on a grid no shown view uses still costs that grid's evaluation, its lattice spanning
@@ -706,9 +708,9 @@ slider (`withReferencePhase`). Built (fx-p2s5n, fx-kad1u): a phase change replac
 the view's threshold policy and inspected cell, so a typed threshold such as 0 follows the nodal lines as they
 turn; picking another output still starts at Auto (fx-fztbj). Built (fx-cykp9): arriving at signed amplitude,
 divergence or curl keeps the palette; on a one-sided or cyclic palette the Look tab's palette row shows a hint
-with a one-click Use Berlin. A phase-density binding's `densityFit` makes brightness follow the density
+with a one-click Use Berlin. The phase scale's `weightFit` (absent: on) makes brightness follow the density
 channel's remembered range on the GPU, as Fit field colors do (the scalar frame patch writes the density
-bounds); new bindings and the orbital scene fit, and a save without the key keeps its typed bounds.
+bounds); `weightFit: false` keeps the typed `weightBounds`.
 
 `model/spatial-document.ts` owns the existing `SpatialObjectBase`; scalar definitions retain the
 `ScalarObjectBase` compatibility alias. Further cross-family activation uses that shared base.
@@ -746,7 +748,7 @@ Switching validates the target document before running it, retains both experime
 clears wall-time debt. Painted pauses the shared clock; returning to Living neither resets nor catches up.
 
 Living may be organization-only, without a designated scalar aggregate. Its workspace then supplies an
-explicit primary view binding; defaults add a scalar policy only for a scalar binding. Aggregate controls and
+explicit primary view subject; defaults add a scalar policy only for a scalar subject. Aggregate controls and
 aggregate-specific validation apply only when one is designated. Scene loads and imports share incoming-ID
 allocation and reference remapping, preserving ID-derived motion and scalar colors when a collision requires
 renaming. When a scene choice supersedes an import, compose it against the newest pending/in-flight
@@ -1145,11 +1147,11 @@ output picks.
 Undo covers edits to the scene only. View settings (Threshold and its range, camera and zoom, speed, tool,
 probes) have no Undo step; after a Threshold drag, ticking Auto level is the way back (fx-drh4). The one
 exception is a view whose output a Combine switch removes (Sum densities has no phase): the view follows to
-the object's first Preview-output pick, and Undo or Redo of the Combine moves it back the same way, so it
-returns to phase × density with default bounds, not its earlier choice (fx-3r6). The message after Undo or
-Redo names the step it reverted, e.g. "Undo: Paint stroke" (fx-2c44). A drag's name is its control's panel
-label ("Size", "Strength", "Offset"), and a canvas drag reads "Move". Names sit beside the gesture keys, which
-keep deciding which consecutive drags merge into one step.
+the object's first Show pick, and Undo or Redo of the Combine moves it back the same way, so it returns to
+phase × density with default bounds, not its earlier choice (fx-3r6). The message after Undo or Redo names the
+step it reverted, e.g. "Undo: Paint stroke" (fx-2c44). A drag's name is its control's panel label ("Size",
+"Strength", "Offset"), and a canvas drag reads "Move". Names sit beside the gesture keys, which keep deciding
+which consecutive drags merge into one step.
 
 In Edit, a press on an object that is not selected selects it (fx-5bm8g, ruling fx-o63iy). Pointer travel past
 about 4 CSS px then starts the same drag a selected object gets, from the press point; a release under that

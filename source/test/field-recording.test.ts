@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import type { FieldObjectDefinition } from '../model/field-document';
+import { kindOf } from '../model/quantity';
 import { appendScalarObservation, type ScalarObservation } from '../model/scalar-probes';
 import { FieldSession, type FieldSessionEvent } from '../runtime/field-session';
 import type {
@@ -149,7 +150,7 @@ afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 function recordingWorkspace(recipe = initialMainRecipe()) {
   const living = recipe.workspace.modes.living,
     view = living.views[0];
-  if (view.binding.kind !== 'scalar') {
+  if (kindOf(view.subject) !== 'scalar') {
     throw Error('Recording fixture requires a scalar first view');
   }
   return {

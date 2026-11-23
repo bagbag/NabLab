@@ -4,6 +4,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
+import { subjectPolicy, viewQuantities } from '../../model/field-workspace';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
 
 const sessions: FieldSession[] = [];
@@ -59,10 +60,7 @@ async function settled(id: Parameters<typeof createFieldScene>[0], seconds: numb
         views: [
           {
             ...view,
-            binding: {
-              ...view.binding,
-              output: { object: gridId, output: 'density' },
-            } as typeof view.binding,
+            ...viewQuantities({ object: gridId, output: 'density' }, subjectPolicy(view)),
           },
         ],
       },

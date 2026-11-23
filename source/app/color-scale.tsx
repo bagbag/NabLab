@@ -1,5 +1,5 @@
 import { sourceLinearToSrgb, sourceSrgbToLinear } from '../colors';
-import { bloomSettings, colorScaleKind, type LookSettings } from '../looks';
+import { bloomSettings, colorScaleKind, type PassLook } from '../looks';
 import type { FieldRef } from '../model/field-output';
 import { fieldPalette, paletteIndexer } from '../palettes';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
@@ -27,16 +27,13 @@ const number = (value: number, range: Range) => {
 
 /** The colors the picture uses with the values they stand for; undefined when the Look is off or has none. */
 export function colorScale(
-  look: Pick<
-    LookSettings,
-    'colorScale' | 'shading' | 'brightness' | 'palette' | 'colorBoost' | 'colorRange' | 'fixedColorBounds'
-  >,
+  look: PassLook,
   output: FieldRef,
   effective: Range | undefined,
   fitted: Range | undefined,
 ): ColorScaleModel | undefined {
   const brightness = look.brightness ?? bloomSettings.brightness.value;
-  const kind = look.colorScale === true ? colorScaleKind(look.shading, output) : undefined;
+  const kind = look.colorScale === true ? colorScaleKind(look, output) : undefined;
   if (kind === 'cyclic') {
     const { rgba } = fieldPalette('twilight');
     const colors = Array.from({ length: stops + 1 }, (_, i) =>
@@ -67,12 +64,12 @@ export function colorScale(
 }
 
 /**
- * Layers > Color scale: a bar under the dock whose ends read as the numbers the colors mean, titled with the slice
+ * Look > Frame > Color scale: a bar under the dock whose ends read as the numbers the colors mean, titled with the slice
  * the picture is when it shows orbitals.
  */
 export function ColorScale(props: FieldLookPanelProps & Readonly<{ caption?: string }>) {
   const m = panelModel(props);
-  const scale = colorScale(m.look, m.view.output, m.effectivePolicy?.bounds, m.fieldRange);
+  const scale = colorScale(m.pass.look, m.subject, m.effectivePolicy?.bounds, m.fieldRange);
   if (!scale) {
     return null;
   }

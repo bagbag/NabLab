@@ -6,6 +6,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { DisplayStorage } from '../../display';
+import { layerOf } from '../../looks';
 import type { FieldObjectDefinition, GridFieldObject } from '../../model/field-document';
 import { defaultGridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
@@ -62,7 +63,7 @@ const details = (c: MainController) =>
 const pond = (c: MainController) =>
   objects(c).find((node): node is GridFieldObject => node.kind === 'grid')?.grid;
 const fades = (c: MainController) =>
-  c.workspace.value.modes.living.views.map((view) => view.look.fadeUnresolved !== false);
+  c.workspace.value.modes.living.views.map((view) => layerOf(view.look, 'field')?.fadeUnresolved !== false);
 
 /** Two routers (emitters) and a small wave grid beside them. */
 async function wifiWithGrid(c: MainController) {

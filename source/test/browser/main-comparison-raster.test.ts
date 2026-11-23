@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { patchLook } from '../../looks';
 import type { ViewRaster } from '../../model/view-transform';
 
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -92,7 +93,15 @@ test('a second view present from the start measures its raster without requiring
       ...workspace.modes,
       living: {
         ...mode,
-        views: [a, { ...a, id: 1, look: { ...a.look, shading: 'solid' }, lookId: 'custom' }],
+        views: [
+          a,
+          {
+            ...a,
+            id: 1,
+            look: patchLook(a.look, { layers: { field: { draw: 'threshold-fill' } } }),
+            lookId: 'custom',
+          },
+        ],
       },
     },
   });

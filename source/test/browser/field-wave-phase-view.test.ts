@@ -3,7 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { compositionTransformPoint, inverseCompositionFrame } from '../../composition';
 import { createSources, sourceFormulas, sourcePhaseAt } from '../../field';
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -134,7 +134,7 @@ test('native wave phase uses shared per-leaf phases, signed ancestor gains, and 
     },
     camera = { x: 0.5, y: 0.5, zoom: 1 },
     raster = { cssWidth: 65, cssHeight: 65, width: 65, height: 65 },
-    look = { ...createLook('wave-phase'), cyclicIntensity: 'magnitude' as const },
+    look = { ...passLook(createLook('wave-phase'), output).look, cyclicIntensity: 'magnitude' as const },
     request: FieldViewRequest = {
       output,
       analyticDisplay,

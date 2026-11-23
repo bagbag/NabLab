@@ -1,5 +1,5 @@
 import { clampDisplay, displayDefaults, type DisplaySettings, type Supersampling } from '../display';
-import type { LookSettings } from '../looks';
+import { layerOf, type Look } from '../looks';
 import { approximateEmitterDetail, maxEmitterDetail, type EmitterProducer } from './complex-field';
 import { defaultEmitterDetail } from './emitter';
 import { gridSolverRows, type GridDefinition, type GridSolver } from './grid-field';
@@ -121,7 +121,7 @@ export const qualityTable: Readonly<{
 
 /** What the label reads: the selected views' Looks, every grid and emitter of the scene, and this browser. */
 export type QualityScope = Readonly<{
-  looks: readonly Pick<LookSettings, 'fadeUnresolved'>[];
+  looks: readonly Look[];
   grids: readonly GridDefinition[];
   emitters: readonly EmitterProducer[];
   display: DisplaySettings;
@@ -160,7 +160,7 @@ export function qualityEmitter(emitter: EmitterProducer, preset: QualityPreset):
   return { ...emitter, detail: qualityTable.detail[preset] };
 }
 
-const fadeOf = (look: Pick<LookSettings, 'fadeUnresolved'>) => look.fadeUnresolved !== false;
+const fadeOf = (look: Look) => layerOf(look, 'field')?.fadeUnresolved !== false;
 const sameGrid = (a: GridDefinition, b: GridDefinition) =>
   a.timeStep === b.timeStep && Object.keys(b.params).every((key) => a.params[key] === b.params[key]);
 

@@ -222,7 +222,7 @@ test('tool panels swap by tool and bring their drawer tab forward, with engine i
 test('every drawer tab holds its controls and none is left empty', async () => {
   await mount();
   const tabs = Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'));
-  expect(tabs.map((tab) => tab.textContent)).toEqual(['Scene', 'Look', 'Layers', 'Motion', 'Field', 'X-ray']);
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['Scene', 'Look', 'Motion', 'Field', 'X-ray']);
   for (const tab of tabs) {
     tab.click();
     await expect.poll(() => selectedTab()).toBe(tab.textContent);
@@ -239,11 +239,12 @@ test('every drawer tab holds its controls and none is left empty', async () => {
     );
   for (const [tab, label] of [
     ['Scene', 'Scene'],
-    ['Scene', 'Look'],
+    ['Look', 'Look'],
     ['Look', 'Shading'],
-    ['Layers', 'Relief'],
-    ['Layers', 'Bloom'],
-    ['Layers', 'Sample values'],
+    ['Look', 'Relief'],
+    ['Look', 'Bloom'],
+    ['Look', 'Analysis'],
+    ['Look', 'Cell diagram'],
     ['Field', 'Grid density'],
     ['Field', 'Threshold range'],
   ]) {
@@ -302,9 +303,9 @@ test('hotkeys leave typing, buttons and modified keys alone', async () => {
   await userEvent.keyboard(' ');
   expect(controller.workspace.value.playback.playing).toBe(false);
   // Space on a focused checkbox toggles that box, not playback.
-  const layers = host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-layers"]')!;
-  layers.click();
-  await expect.poll(() => selectedTab()).toBe('Layers');
+  const look = host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-look"]')!;
+  look.click();
+  await expect.poll(() => selectedTab()).toBe('Look');
   const bloom = Array.from(host!.querySelectorAll('label'))
     .find((label) => label.textContent?.startsWith('Bloom'))!
     .querySelector('input')!;
@@ -351,14 +352,14 @@ test('a tool hotkey brings its tab forward after a tab click and leaves focus on
   const { controller } = await mount();
   const tabButton = (name: string) =>
     Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find((tab) => tab.textContent === name)!;
-  tabButton('Layers').click();
-  await expect.poll(() => selectedTab()).toBe('Layers');
-  tabButton('Layers').focus();
+  tabButton('Motion').click();
+  await expect.poll(() => selectedTab()).toBe('Motion');
+  tabButton('Motion').focus();
   await userEvent.keyboard('e');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   await expect.poll(() => selectedTab()).toBe('Field');
   expect(visiblePanel().contains(host!.querySelector('[aria-label="Sources"]'))).toBe(true);
-  expect(document.activeElement).toBe(tabButton('Layers'));
+  expect(document.activeElement).toBe(tabButton('Motion'));
 
   tabButton('Look').click();
   await expect.poll(() => selectedTab()).toBe('Look');
@@ -371,8 +372,8 @@ test('a tool hotkey brings its tab forward after a tab click and leaves focus on
 
 test('a tool hotkey from a control in a tab that it hides moves focus to the new tab button', async () => {
   const { controller } = await mount();
-  host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-layers"]')!.click();
-  await expect.poll(() => selectedTab()).toBe('Layers');
+  host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-look"]')!.click();
+  await expect.poll(() => selectedTab()).toBe('Look');
   visiblePanel().querySelector<HTMLInputElement>('input[type="checkbox"]')!.focus();
   await userEvent.keyboard('i');
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');

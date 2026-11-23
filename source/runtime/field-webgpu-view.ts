@@ -13,20 +13,15 @@ import {
   bloomSettings,
   contourColorDefault,
   coloredLevelsApply,
-  copyFlowAppearance,
-  copyLook,
   levelDefaults,
   levelStyles,
   offsetRingLook,
-  particlesApply,
-  causticsApply,
-  reliefApplies,
   ribbonLook,
   type FlowAppearance,
-  type LookSettings,
+  type PassLook,
 } from '../looks';
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
-import { validateWorkspaceLook, type ArtContourMode, type ScalarPolicy } from '../model/field-workspace';
+import type { ArtContourMode, ScalarPolicy } from '../model/field-workspace';
 import { kindOf, typeOf } from '../model/quantity';
 import {
   createViewTransform,
@@ -85,7 +80,7 @@ export type FieldViewRequest = Readonly<{
   contourMode?: ArtContourMode;
   /** X-ray: draw the real marching squares threshold line too, whatever the contour mode or Look. */
   xray?: true;
-  look: LookSettings;
+  look: PassLook;
   scalarPolicy?: Pick<ScalarPolicy, 'threshold' | 'bounds' | 'ambiguity'> & { output: FieldRef };
   /** Resolved by the existing policy/summary owner, independently of threshold bounds. */
   colorBounds: Readonly<{ min: number; max: number }>;
@@ -169,8 +164,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     throw Error('Unknown native root kind');
   }
   validateFieldRef(request.output);
-  validateWorkspaceLook(request.look);
-  const look = copyLook(request.look),
+  const look = structuredClone(request.look),
     output = structuredClone(request.output);
   let flow:
     | Readonly<{
@@ -185,7 +179,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     if (kindOf(output) !== 'vector' || root.kind !== FIELD_GPU_SAMPLE_ABI.vectorKind) {
       throw Error('Flow arrows require a native velocity output');
     }
-    const appearance = copyFlowAppearance(request.flow.appearance);
+    const appearance = request.flow.appearance;
     if (
       typeof appearance.arrows !== 'boolean' ||
       !Number.isFinite(appearance.arrowDensity) ||
@@ -336,7 +330,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.overlays.points ? 2 : 0) |
     (fieldLine ? 4 : 0) |
     (look.coloredLevels && coloredLevelsApply(look.shading) ? 8 : 0) |
-    (look.relief === true && reliefApplies(look.shading, output) ? 16 : 0) |
+    (look.relief === true ? 16 : 0) |
     ((look.levelSpacing ?? levelDefaults.spacing) === 'log' ? 32 : 0) |
     (levelStyles.findIndex((style) => style.id === (look.levelStyle ?? levelDefaults.style)) << 6) |
     (look.shading === 'mix' ? sourceColorMixModes.indexOf(look.mixMode) << 8 : 0) |
@@ -548,7 +542,7 @@ function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payloa
  * program that is not drawing yet can compile ahead. Throws where `render` would refuse the display.
  */
 export function analyticDisplayCode(
-  shading: LookSettings['shading'],
+  shading: PassLook['shading'],
   rootKind: number,
   display: FieldDisplayWgslPreparation,
   marchingSquares: boolean,
@@ -1187,7 +1181,7 @@ export async function createFieldWebGpuView(
           throw Error('Analytic display storage exceeds the borrowed Device limits');
         }
         const analyticPipeline = await analyticVariants.get(analytic.code);
-        const causticsDrawn = prepared.look.caustics === true && causticsApply(request.output);
+        const causticsDrawn = prepared.look.caustics === true;
         if (causticsDrawn && !caustics) {
           caustics = await createFieldCaustics(shared, commonLayout, fieldWebGpuViewWgsl);
           counters.compileCount++;
@@ -1200,7 +1194,7 @@ export async function createFieldWebGpuView(
           analyticColors = next;
         }
         gpu.queue.writeBuffer(analyticColors, 0, analytic.colors);
-        const particlesDrawn = prepared.look.particles === true && particlesApply(request.output);
+        const particlesDrawn = prepared.look.particles === true;
         if (particlesDrawn) {
           particles ??= newParticles();
           await particles.prepare(

@@ -3,21 +3,20 @@ import { isSourceColorMixMode, sourceColorHex } from '../colors';
 import {
   bloomSettings,
   causticSettings,
-  copyFlowAppearance,
   copyLook,
-  copyPhaseDensityAppearance,
+  layerKinds,
   levelSpacings,
   levelStyles,
   gridUpscales,
   offsetRingSettings,
+  patchLook,
   ribbonBirths,
   ribbonColorings,
   ribbonFollows,
   ribbonStarts,
   ribbonSettings,
-  type FlowAppearance,
-  type LookSettings,
-  type PhaseDensityAppearance,
+  type Look,
+  type LookPatch,
 } from '../looks';
 import { fieldPalette, paletteValidateRange } from '../palettes';
 import type { SceneDefinition } from '../scenes';
@@ -34,20 +33,17 @@ import {
   fieldRefKey,
   referencePhaseOf,
   validateFieldRef,
-  type AmplitudeSelection,
   type FieldRef,
   type ScalarSelection,
-  type NamedVectorSelection,
-  type VelocitySelection,
 } from './field-output';
-import { kindOf } from './quantity';
+import { isQuantityStep, kindOf } from './quantity';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
 import { viewCenterLimit, viewZoomRange } from './view-transform';
 
 /** How art draws a scalar view's threshold line: per-pixel field lines, or real marching squares segments. */
 export type ArtContourMode = 'field' | 'marching-squares';
 export const artContourModes: readonly ArtContourMode[] = ['field', 'marching-squares'];
-/** A scalar view's threshold and range policy. It lives in the view's binding, so it belongs to the output shown. */
+/** A scalar quantity's threshold and range policy on the scene: it stays on the view, outside the portable Look. */
 export type ScalarPolicy = Readonly<
   Pick<
     SceneDefinition,
@@ -74,34 +70,30 @@ export function breatheOffset(policy: ScalarPolicy, time: number): number {
   const cycle = time / policy.breathe.period;
   return policy.breathe.amount * Math.sin(2 * Math.PI * (cycle - Math.floor(cycle)));
 }
-export type ViewBinding =
-  | Readonly<{
-      kind: 'scalar';
-      output: FieldRef<ScalarSelection>;
-      contourMode?: ArtContourMode;
-      policy: ScalarPolicy;
-    }>
-  | Readonly<{
-      kind: 'velocity';
-      output: FieldRef<VelocitySelection | NamedVectorSelection>;
-      appearance: FlowAppearance;
-    }>
-  | (Readonly<{ kind: 'phase-density'; output: FieldRef<AmplitudeSelection> }> & PhaseDensityAppearance);
+/** A view's scalar quantity with its policy; absent means a fresh Auto. */
+export type ViewPolicy = Readonly<{ quantity: FieldRef; policy: ScalarPolicy }>;
+/**
+ * What a view shows: its subject (the Show pick), the base of its Look's view-relative quantities, and the policy
+ * of each scalar quantity it draws. In stage 2 every layer draws the subject, so only the subject has a policy.
+ */
+export type ViewQuantities = Readonly<{ subject: FieldRef; policies: readonly ViewPolicy[] }>;
 /**
  * One view of a mode (docs/architecture.md#view-shape). `id` is unique in its mode and stays with the view, so
  * runtime state follows it when an earlier view goes; letters come from position. `samples` is the view's
  * analysis density, and `fixedGrid` pins its grid to the rectangle that fills the window at zoom 1.
  */
-export type WorkspaceView = Readonly<{
-  id: number;
-  binding: ViewBinding;
-  look: LookSettings;
-  lookId: string;
-  samples: number;
-  fixedGrid?: true;
-  /** X-ray: the real marching squares over this view's Look, when it is scalar (`xrayLook`). */
-  xray?: true;
-}>;
+export type WorkspaceView = ViewQuantities &
+  Readonly<{
+    id: number;
+    /** How art draws a scalar subject's threshold line; kept across scene loads and subject changes. */
+    contourMode?: ArtContourMode;
+    look: Look;
+    lookId: string;
+    samples: number;
+    fixedGrid?: true;
+    /** X-ray: the real marching squares over this view's Look, when it is scalar (`passLook`). */
+    xray?: true;
+  }>;
 export type SceneProvenance =
   | Readonly<{ kind: 'preset'; id: string; seed: number }>
   | Readonly<{ kind: 'authored'; origin: 'authored' | 'imported' }>;
@@ -136,10 +128,8 @@ export type MainWorkspace = Readonly<{
   probes: ProbeWorkspace;
 }>;
 
-function copyRef<S extends ScalarSelection | VelocitySelection | NamedVectorSelection | AmplitudeSelection>(
-  ref: FieldRef<S>,
-): FieldRef<S> {
-  return { ...ref, ...(ref.derive ? { derive: [{ ...ref.derive[0] }] } : {}) };
+function copyRef<R extends FieldRef>(ref: R): R {
+  return { ...ref, ...(ref.derive ? { derive: ref.derive.map((step) => ({ ...step })) } : {}) };
 }
 export function copyScalarPolicy(policy: ScalarPolicy): ScalarPolicy {
   return {
@@ -156,29 +146,15 @@ export function copyScalarPolicy(policy: ScalarPolicy): ScalarPolicy {
     ...(policy.breathe ? { breathe: { ...policy.breathe } } : {}),
   };
 }
-export function copyViewBinding(view: ViewBinding): ViewBinding {
-  switch (view.kind) {
-    case 'scalar':
-      return {
-        kind: view.kind,
-        output: copyRef(view.output),
-        ...(view.contourMode === undefined ? {} : { contourMode: view.contourMode }),
-        policy: copyScalarPolicy(view.policy),
-      };
-    case 'velocity':
-      return {
-        kind: view.kind,
-        output: copyRef(view.output),
-        appearance: copyFlowAppearance(view.appearance),
-      };
-    case 'phase-density':
-      return { kind: view.kind, output: copyRef(view.output), ...copyPhaseDensityAppearance(view) };
-  }
-}
 export function copyWorkspaceView(view: WorkspaceView): WorkspaceView {
   return {
     id: view.id,
-    binding: copyViewBinding(view.binding),
+    subject: copyRef(view.subject),
+    policies: view.policies.map((entry) => ({
+      quantity: copyRef(entry.quantity),
+      policy: copyScalarPolicy(entry.policy),
+    })),
+    ...(view.contourMode === undefined ? {} : { contourMode: view.contourMode }),
     look: copyLook(view.look),
     lookId: view.lookId,
     samples: view.samples,
@@ -258,51 +234,50 @@ export function defaultScalarPolicy(): ScalarPolicy {
     ...defaultAutoTimes,
   };
 }
-/** An output's binding with that family's defaults; a scalar keeps `contourMode` when given. */
-export function defaultViewBinding(output: FieldRef, contourMode?: ArtContourMode): ViewBinding {
-  return kindOf(output) === 'scalar'
-    ? {
-        kind: 'scalar',
-        output: copyRef(output as FieldRef<ScalarSelection>),
-        ...(contourMode === undefined ? {} : { contourMode }),
-        policy: defaultScalarPolicy(),
-      }
-    : kindOf(output) === 'complex'
-      ? {
-          kind: 'phase-density',
-          output: copyRef(output as FieldRef<AmplitudeSelection>),
-          densityBounds: [0, 1],
-          densityFit: true,
-        }
-      : {
-          kind: 'velocity',
-          output: copyRef(output as FieldRef<VelocitySelection | NamedVectorSelection>),
-          appearance: { arrows: true, arrowDensity: 3, arrowColor: '#75f1d1' },
-        };
+/** `output` as a view's subject; a scalar with `policy` keeps it, else it starts at Auto. */
+export function viewQuantities(output: FieldRef, policy?: ScalarPolicy): ViewQuantities {
+  return {
+    subject: copyRef(output),
+    policies:
+      policy && kindOf(output) === 'scalar'
+        ? [{ quantity: copyRef(output), policy: copyScalarPolicy(policy) }]
+        : [],
+  };
+}
+/** The policy of a scalar subject (a fresh Auto when none is written); undefined for a Flow or complex subject. */
+export function subjectPolicy(view: ViewQuantities): ScalarPolicy | undefined {
+  if (kindOf(view.subject) !== 'scalar') {
+    return undefined;
+  }
+  const key = fieldRefKey(view.subject);
+  return view.policies.find((entry) => fieldRefKey(entry.quantity) === key)?.policy ?? defaultScalarPolicy();
+}
+/** A scalar subject's contour mode; a Flow or complex subject has none. */
+export function subjectContourMode(view: WorkspaceView): ArtContourMode | undefined {
+  return kindOf(view.subject) === 'scalar' ? view.contourMode : undefined;
 }
 /** Analysis density a new view starts with. */
 export const defaultViewSamples = 64;
-export function defaultModeWorkspace(
-  output: FieldRef<ScalarSelection> | ViewBinding,
-  look: LookSettings,
-): ModeWorkspace {
-  const binding: ViewBinding = 'object' in output ? defaultViewBinding(output) : copyViewBinding(output);
+export function defaultModeWorkspace(output: FieldRef | ViewQuantities, look: Look): ModeWorkspace {
+  const quantities = 'object' in output ? viewQuantities(output) : output;
   return {
     provenance: { kind: 'authored', origin: 'authored' },
-    views: [{ id: 0, binding, look: copyLook(look), lookId: 'recommended', samples: defaultViewSamples }],
+    views: [
+      { id: 0, ...quantities, look: copyLook(look), lookId: 'recommended', samples: defaultViewSamples },
+    ],
     inspectedCell: null,
   };
 }
 /** Callers supply actual branch ids and full Look profiles; defaults never infer a catalog identity. */
 export function defaultMainWorkspace(
   experiments: ExperimentReferences,
-  looks: Readonly<{ painted: LookSettings; living: LookSettings }>,
-  livingOutput?: ViewBinding,
+  looks: Readonly<{ painted: Look; living: Look }>,
+  livingOutput?: ViewQuantities,
 ): MainWorkspace {
   const painted: FieldRef<ScalarSelection> = { object: experiments.painted, output: 'value' };
-  const living: ViewBinding =
+  const living: ViewQuantities =
     experiments.scalarAggregate !== null
-      ? defaultViewBinding({ object: experiments.scalarAggregate, output: 'value' })
+      ? viewQuantities({ object: experiments.scalarAggregate, output: 'value' })
       : (livingOutput ??
         (() => {
           throw Error('An explicit Living output is required without a scalar aggregate');
@@ -450,21 +425,15 @@ export function withViewXray(
     return xray ? { ...retained, xray: true } : retained;
   });
 }
-/**
- * Look keys an edit changes, applied to each view so views keep what they differ in; overlays carry only the toggled
- * flags. The Look becomes custom.
- */
-export type LookChanges = Partial<Omit<LookSettings, 'overlays'>> & {
-  overlays?: Partial<LookSettings['overlays']>;
-};
+/** A Look edit (`patchLook`) applied to each targeted view, so views keep what they differ in; the Look becomes custom. */
 export function withViewLookChanges(
   workspace: MainWorkspace,
   targets: readonly number[],
-  changes: LookChanges,
+  changes: LookPatch,
 ): MainWorkspace {
   return withViews(workspace, targets, (view) => ({
     ...view,
-    look: { ...copyLook(view.look), ...changes, overlays: { ...view.look.overlays, ...changes.overlays } },
+    look: patchLook(view.look, changes),
     lookId: 'custom',
   }));
 }
@@ -472,72 +441,42 @@ export function withViewLookChanges(
 export function withViewLook(
   workspace: MainWorkspace,
   targets: readonly number[],
-  look: LookSettings,
+  look: Look,
   lookId: string,
 ): MainWorkspace {
   return withViews(workspace, targets, (view) => ({ ...view, look: copyLook(look), lookId }));
 }
-/** A non-scalar view has no contour mode. */
+/** A Flow or complex subject has no contour mode to set. */
 export function withArtContourMode(
   workspace: MainWorkspace,
   targets: readonly number[],
   contourMode: ArtContourMode,
 ): MainWorkspace {
   return withViews(workspace, targets, (view) =>
-    view.binding.kind === 'scalar' && (view.binding.contourMode ?? 'field') !== contourMode
-      ? { ...view, binding: { ...view.binding, contourMode } }
+    kindOf(view.subject) === 'scalar' && (view.contourMode ?? 'field') !== contourMode
+      ? { ...view, contourMode }
       : view,
   );
 }
-/** Each scalar view's policy becomes `edit` of the policy it shows; velocity and phase views have none. */
+/** Each scalar subject's policy becomes `edit` of the policy it shows; Flow and complex subjects have none. */
 export function withViewPolicy(
   workspace: MainWorkspace,
   targets: readonly number[],
-  edit: (view: WorkspaceView & { binding: { kind: 'scalar' } }) => ScalarPolicy,
+  edit: (policy: ScalarPolicy, view: WorkspaceView) => ScalarPolicy,
 ): MainWorkspace {
-  return withViews(workspace, targets, (view) =>
-    view.binding.kind === 'scalar'
-      ? {
-          ...view,
-          binding: { ...view.binding, policy: edit(view as WorkspaceView & { binding: { kind: 'scalar' } }) },
-        }
-      : view,
-  );
-}
-/** Flow-arrow keys reach velocity views and density keys reach phase-density views; other keys stay per view. */
-export type AppearanceChanges = Partial<FlowAppearance> & Partial<PhaseDensityAppearance>;
-export function withViewAppearance(
-  workspace: MainWorkspace,
-  targets: readonly number[],
-  changes: AppearanceChanges,
-): MainWorkspace {
-  const { densityBounds, densityFit, ...flow } = changes;
-  return withViews(workspace, targets, (view) =>
-    view.binding.kind === 'velocity'
-      ? { ...view, binding: { ...view.binding, appearance: { ...view.binding.appearance, ...flow } } }
-      : view.binding.kind === 'phase-density' && (densityBounds || densityFit !== undefined)
-        ? {
-            ...view,
-            binding: {
-              ...view.binding,
-              ...(densityBounds ? { densityBounds: [densityBounds[0], densityBounds[1]] as const } : {}),
-              ...(densityFit === undefined ? {} : { densityFit }),
-            },
-          }
-        : view,
-  );
+  return withViews(workspace, targets, (view) => {
+    const policy = subjectPolicy(view);
+    return policy
+      ? { ...view, policies: [{ quantity: copyRef(view.subject), policy: edit(policy, view) }] }
+      : view;
+  });
 }
 /**
- * `view` shows `output` with that family's default binding, keeping its contour mode while it stays scalar; a new
- * output starts at Auto (fx-fztbj). The palette is kept; the Look panel offers Berlin on outputs that pivot at
- * zero (fx-cykp9).
+ * `view` shows `output`: its policies go, so a new output starts at Auto (fx-fztbj). The Look and contour mode stay;
+ * the Look panel offers Berlin on outputs that pivot at zero (fx-cykp9).
  */
 function withOutput(view: WorkspaceView, output: FieldRef): WorkspaceView {
-  const binding = defaultViewBinding(
-    output,
-    view.binding.kind === 'scalar' ? view.binding.contourMode : undefined,
-  );
-  return { ...view, binding };
+  return { ...view, ...viewQuantities(output) };
 }
 /** An inspected cell on a changed view goes. */
 function withoutInspectedCell(next: MainWorkspace, previous: MainWorkspace, targets: readonly number[]) {
@@ -557,7 +496,7 @@ export function withSelectedOutput(
   output: FieldRef,
 ): MainWorkspace {
   const next = withViews(workspace, targets, (view) =>
-    fieldRefKey(view.binding.output) === fieldRefKey(output) && kindOf(view.binding.output) === kindOf(output)
+    fieldRefKey(view.subject) === fieldRefKey(output) && kindOf(view.subject) === kindOf(output)
       ? view
       : withOutput(view, output),
   );
@@ -573,17 +512,12 @@ export function withReferencePhase(
   referencePhase: number,
 ): MainWorkspace {
   return withViews(workspace, targets, (view) => {
-    const binding = view.binding,
-      shown = referencePhaseOf(binding.output);
-    return binding.kind === 'scalar' && shown !== undefined && shown !== referencePhase
-      ? {
-          ...view,
-          binding: {
-            ...binding,
-            output: atReferencePhase(binding.output, referencePhase) as typeof binding.output,
-          },
-        }
-      : view;
+    const shown = referencePhaseOf(view.subject);
+    if (shown === undefined || shown === referencePhase) {
+      return view;
+    }
+    const subject = atReferencePhase(view.subject, referencePhase) as FieldRef;
+    return { ...view, ...viewQuantities(subject, subjectPolicy(view)) };
   });
 }
 /** A policy edit over what a view shows: Auto level and Auto range resume together; unticking freezes the range. */
@@ -601,8 +535,8 @@ export function editedScalarPolicy(shown: ScalarPolicy, changes: Partial<ScalarP
   return edited;
 }
 export function withFittedThreshold(workspace: MainWorkspace, targets: readonly number[]): MainWorkspace {
-  return withViewPolicy(workspace, targets, (view) => ({
-    ...view.binding.policy,
+  return withViewPolicy(workspace, targets, (policy) => ({
+    ...policy,
     rangeMode: 'auto',
     autoThreshold: true,
   }));
@@ -623,18 +557,15 @@ export function withAddedView(
   }
   const id = Math.max(...mode.views.map((view) => view.id)) + 1,
     view = copyWorkspaceView(copied);
-  const binding: ViewBinding =
-    view.binding.kind === 'scalar'
-      ? {
-          ...view.binding,
-          contourMode: (view.binding.contourMode ?? 'field') === 'field' ? 'marching-squares' : 'field',
-        }
-      : view.binding;
+  const added: WorkspaceView =
+    kindOf(view.subject) === 'scalar'
+      ? { ...view, id, contourMode: (view.contourMode ?? 'field') === 'field' ? 'marching-squares' : 'field' }
+      : { ...view, id };
   return {
     id,
     workspace: {
       ...workspace,
-      modes: { ...workspace.modes, [active]: { ...mode, views: [...mode.views, { ...view, id, binding }] } },
+      modes: { ...workspace.modes, [active]: { ...mode, views: [...mode.views, added] } },
     },
   };
 }
@@ -717,9 +648,6 @@ function sampleCount(value: unknown): void {
     throw Error('Analysis samples must be integral');
   }
 }
-function shading(value: unknown): void {
-  oneOf(value, ['shadingNone', 'solid', 'heatmap', 'mix', 'phase', 'direction']);
-}
 function scalarRef(value: unknown): asserts value is FieldRef<ScalarSelection> {
   validateFieldRef(value);
   if (kindOf(value) !== 'scalar') {
@@ -730,164 +658,289 @@ function bounds(value: { min: number; max: number }): void {
   requireRecord(value);
   paletteValidateRange(value.min, value.max);
 }
-export function validateWorkspaceLook(look: LookSettings): void {
-  requireRecord(look);
-  shading(look.shading);
-  fieldPalette(look.palette);
-  oneOf(look.colorRange, ['field', 'threshold', 'fixed']);
-  if (look.cyclicIntensity !== undefined) {
-    oneOf(look.cyclicIntensity, ['validity', 'magnitude']);
-  }
-  if (look.fixedColorBounds !== undefined) {
-    bounds(look.fixedColorBounds);
-  }
-  if (look.colorRange === 'fixed' && look.fixedColorBounds === undefined) {
-    throw Error('Fixed colors require bounds');
-  }
-  between(look.levelCount, 2, 16);
-  if (!Number.isInteger(look.levelCount)) {
-    throw Error('Level count must be integral');
-  }
-  between(look.arrowDensity, 1, 5);
-  if (!Number.isInteger(look.arrowDensity)) {
-    throw Error('Arrow density must be integral');
-  }
-  between(look.colorBoost, 0, 1);
-  if (!isSourceColorMixMode(look.mixMode)) {
-    throw Error('Invalid color mixing');
-  }
-  boolean(look.coloredLevels);
-  if (look.levelSpacing !== undefined) {
-    oneOf(
-      look.levelSpacing,
-      levelSpacings.map((spacing) => spacing.id),
-    );
-  }
-  if (look.levelStyle !== undefined) {
-    oneOf(
-      look.levelStyle,
-      levelStyles.map((style) => style.id),
-    );
-  }
-  if (look.gridUpscale !== undefined) {
-    oneOf(
-      look.gridUpscale,
-      gridUpscales.map((choice) => choice.id),
-    );
-  }
-  for (const effect of [
-    look.relief,
-    look.caustics,
-    look.bloom,
-    look.colorScale,
-    look.particles,
-    look.fadeUnresolved,
-    look.offsetRings,
-  ]) {
-    if (effect !== undefined) {
-      boolean(effect);
+/** Refuses keys outside `allowed`, so an old Look shape or a stray key fails instead of riding along. */
+function only(value: unknown, allowed: readonly string[]): asserts value is Record<string, unknown> {
+  requireRecord(value);
+  for (const key of Object.keys(value as object)) {
+    if (!allowed.includes(key)) {
+      throw Error(`Unknown Look setting '${key}'`);
     }
   }
-  for (const [key, range] of [
-    ['bloomLine', bloomSettings.line],
-    ['bloomField', bloomSettings.field],
-    ['bloomThreshold', bloomSettings.threshold],
-    ['bloomSpread', bloomSettings.spread],
-    ['bloomRings', bloomSettings.rings],
-    ['brightness', bloomSettings.brightness],
-    ['reliefStrength', bloomSettings.relief],
-    ['causticDepth', causticSettings.depth],
-    ['causticIndex', causticSettings.index],
-    ['causticStrength', causticSettings.strength],
-    ['ribbonSpeed', ribbonSettings.speed],
-    ['ribbonCount', ribbonSettings.count],
-    ['ribbonTail', ribbonSettings.tail],
-    ['ribbonWidth', ribbonSettings.width],
-    ['ribbonOpacity', ribbonSettings.opacity],
-    ['ribbonLifetime', ribbonSettings.lifetime],
-    ['ribbonGlow', ribbonSettings.glow],
-    ['ribbonSwirl', ribbonSettings.swirl],
-    ['ribbonStrength', ribbonSettings.strength],
-    ['offsetRingSpacing', offsetRingSettings.spacing],
-    ['offsetRingCount', offsetRingSettings.count],
-    ['offsetRingWidth', offsetRingSettings.width],
-    ['offsetRingGlow', offsetRingSettings.glow],
-  ] as const) {
-    if (look[key] !== undefined) {
-      between(look[key], range.min, range.max);
+}
+function optional(value: unknown, check: (value: unknown) => void): void {
+  if (value !== undefined) {
+    check(value);
+  }
+}
+const present = (value: unknown) => {
+  if (value !== true) {
+    throw Error('A toggle is true or absent');
+  }
+};
+function hidden(value: unknown): void {
+  optional(value, present);
+}
+function inRange(range: Readonly<{ min: number; max: number }>, integer = false) {
+  return (value: unknown) => {
+    between(value, range.min, range.max);
+    if (integer && !Number.isInteger(value)) {
+      throw Error('Look count must be integral');
+    }
+  };
+}
+function color(value: unknown): void {
+  if (typeof value !== 'string') {
+    throw Error('Look color must be #rrggbb');
+  }
+  sourceColorHex({ id: 'look-color', color: value });
+}
+function quantity(value: unknown): void {
+  only(value, ['from', 'derive']);
+  if (value.from !== 'view') {
+    throw Error('A layer quantity is relative to the view');
+  }
+  if (value.derive !== undefined) {
+    if (!Array.isArray(value.derive) || value.derive.length === 0 || !value.derive.every(isQuantityStep)) {
+      throw Error('Unsupported quantity steps');
     }
   }
-  for (const count of [look.ribbonCount, look.ribbonTail]) {
-    if (count !== undefined && !Number.isInteger(count)) {
-      throw Error('Ribbon count and tail must be integral');
+}
+const layerKeys: Readonly<Record<string, readonly string[]>> = {
+  field: ['draw', 'cyclicWeight', 'relief', 'fadeUnresolved', 'mixMode'],
+  contours: ['threshold', 'levels', 'rings'],
+  arrows: ['density', 'color'],
+  ribbons: [
+    'follow',
+    'speed',
+    'count',
+    'tail',
+    'width',
+    'opacity',
+    'lifetime',
+    'coloring',
+    'color',
+    'glow',
+    'swirl',
+    'strength',
+    'start',
+    'point',
+    'line',
+    'birth',
+  ],
+  caustics: ['depth', 'index', 'strength'],
+  analysis: ['grid', 'points', 'values', 'criticalPoints', 'phaseSingularities'],
+};
+function validateLayer(layer: Record<string, unknown>): void {
+  switch (layer.kind) {
+    case 'field': {
+      oneOf(layer.draw, ['palette', 'cyclic', 'threshold-fill', 'source-colors', 'wave-phase']);
+      optional(layer.cyclicWeight, (value) => oneOf(value, ['none', 'weight']));
+      optional(layer.relief, (relief) => {
+        only(relief, ['hidden', 'strength']);
+        hidden(relief.hidden);
+        optional(relief.strength, inRange(bloomSettings.relief));
+      });
+      optional(layer.fadeUnresolved, boolean);
+      optional(layer.mixMode, (value) => {
+        if (!isSourceColorMixMode(value)) {
+          throw Error('Unsupported source color mixing');
+        }
+      });
+      return;
     }
+    case 'contours':
+      optional(layer.threshold, (threshold) => {
+        only(threshold, ['hidden', 'color']);
+        hidden(threshold.hidden);
+        optional(threshold.color, color);
+      });
+      optional(layer.levels, (levels) => {
+        only(levels, ['hidden', 'count', 'spacing', 'style', 'colored', 'glow']);
+        hidden(levels.hidden);
+        optional(levels.count, inRange({ min: 2, max: 16 }, true));
+        optional(levels.spacing, (value) =>
+          oneOf(
+            value,
+            levelSpacings.map((spacing) => spacing.id),
+          ),
+        );
+        optional(levels.style, (value) =>
+          oneOf(
+            value,
+            levelStyles.map((style) => style.id),
+          ),
+        );
+        optional(levels.colored, boolean);
+        optional(levels.glow, inRange(bloomSettings.rings));
+      });
+      optional(layer.rings, (rings) => {
+        only(rings, ['hidden', 'spacing', 'count', 'width', 'glow']);
+        hidden(rings.hidden);
+        optional(rings.spacing, inRange(offsetRingSettings.spacing));
+        optional(rings.count, inRange(offsetRingSettings.count, true));
+        optional(rings.width, inRange(offsetRingSettings.width));
+        optional(rings.glow, inRange(offsetRingSettings.glow));
+      });
+      return;
+    case 'arrows':
+      // Gradient arrows index five spacings, so every arrow density is a whole 1 to 5.
+      optional(layer.density, inRange({ min: 1, max: 5 }, true));
+      optional(layer.color, color);
+      return;
+    case 'ribbons':
+      optional(layer.follow, (value) =>
+        oneOf(
+          value,
+          ribbonFollows.map((follow) => follow.id),
+        ),
+      );
+      optional(layer.speed, inRange(ribbonSettings.speed));
+      optional(layer.count, inRange(ribbonSettings.count, true));
+      optional(layer.tail, inRange(ribbonSettings.tail, true));
+      optional(layer.width, inRange(ribbonSettings.width));
+      optional(layer.opacity, inRange(ribbonSettings.opacity));
+      optional(layer.lifetime, inRange(ribbonSettings.lifetime));
+      optional(layer.coloring, (value) =>
+        oneOf(
+          value,
+          ribbonColorings.map((coloring) => coloring.id),
+        ),
+      );
+      optional(layer.color, color);
+      optional(layer.glow, inRange(ribbonSettings.glow));
+      optional(layer.swirl, inRange(ribbonSettings.swirl));
+      optional(layer.strength, inRange(ribbonSettings.strength));
+      optional(layer.start, (value) =>
+        oneOf(
+          value,
+          ribbonStarts.map((start) => start.id),
+        ),
+      );
+      optional(layer.point, (point) => validateProbePoint(point as ProbePoint));
+      optional(layer.line, (line) => {
+        if (!Array.isArray(line) || line.length !== 2) {
+          throw Error('A ribbon line has two ends');
+        }
+        line.forEach((point) => validateProbePoint(point as ProbePoint));
+      });
+      optional(layer.birth, (birth) => {
+        requireRecord(birth);
+        const value = birth as Record<string, unknown>;
+        oneOf(
+          value.kind,
+          ribbonBirths.map((each) => each.id),
+        );
+        if (value.kind === 'beam') {
+          only(value, ['kind', 'direction', 'speed']);
+          finite(value.direction);
+          between(value.speed, ribbonSettings.birthSpeed.min, ribbonSettings.birthSpeed.max);
+        } else if (value.kind === 'orbit') {
+          only(value, ['kind', 'sense']);
+          oneOf(String(value.sense), ['1', '-1']);
+        } else {
+          only(value, ['kind']);
+        }
+      });
+      return;
+    case 'caustics':
+      optional(layer.depth, inRange(causticSettings.depth));
+      optional(layer.index, inRange(causticSettings.index));
+      optional(layer.strength, inRange(causticSettings.strength));
+      return;
+    case 'analysis':
+      for (const key of layerKeys.analysis!) {
+        optional(layer[key], present);
+      }
+      return;
   }
-  if (look.offsetRingCount !== undefined && !Number.isInteger(look.offsetRingCount)) {
-    throw Error('Offset ring count must be integral');
+}
+/**
+ * A Look: layers one per kind in canonical order, each with known settings in range; scales one per written
+ * quantity; effects and frame. Anything else, including the old flat shape, is refused (AGENTS.md: evergreen).
+ */
+export function validateWorkspaceLook(look: Look): void {
+  only(look, ['layers', 'scales', 'effects', 'frame']);
+  if (!Array.isArray(look.layers)) {
+    throw Error('A Look lists its layers');
   }
-  if (look.ribbonFollow !== undefined) {
-    oneOf(
-      look.ribbonFollow,
-      ribbonFollows.map((follow) => follow.id),
+  let previous = -1;
+  for (const layer of look.layers as unknown[]) {
+    requireRecord(layer);
+    const kind = (layer as { kind?: unknown }).kind,
+      order = layerKinds.indexOf(kind as Look['layers'][number]['kind']);
+    if (order < 0) {
+      throw Error('Unknown layer kind');
+    }
+    if (order <= previous) {
+      throw Error('Layers come one per kind, in canonical order');
+    }
+    previous = order;
+    only(layer, ['kind', 'quantity', 'hidden', ...layerKeys[kind as string]!]);
+    hidden(layer.hidden);
+    optional(layer.quantity, quantity);
+    validateLayer(layer);
+  }
+  optional(look.scales, (scales) => {
+    if (!Array.isArray(scales)) {
+      throw Error('Look scales are a list');
+    }
+    const written = new Set<string>();
+    for (const scale of scales as unknown[]) {
+      only(scale, ['quantity', 'palette', 'colorRange', 'fixedBounds', 'boost', 'weightBounds', 'weightFit']);
+      quantity(scale.quantity);
+      const key = JSON.stringify((scale.quantity as { derive?: unknown }).derive ?? []);
+      if (written.has(key)) {
+        throw Error('One scale per quantity');
+      }
+      written.add(key);
+      optional(scale.palette, (value) => fieldPalette(value as string));
+      optional(scale.colorRange, (value) => oneOf(value, ['field', 'threshold', 'fixed']));
+      optional(scale.fixedBounds, (value) => bounds(value as { min: number; max: number }));
+      if (scale.colorRange === 'fixed' && scale.fixedBounds === undefined) {
+        throw Error('Fixed color range requires explicit bounds');
+      }
+      optional(scale.boost, (value) => between(value, 0, 1));
+      optional(scale.weightBounds, (value) => {
+        if (!Array.isArray(value) || value.length !== 2) {
+          throw Error('Density bounds require two values');
+        }
+        paletteValidateRange(value[0], value[1]);
+        if (value[0] < 0) {
+          throw Error('Density bounds must be nonnegative');
+        }
+      });
+      optional(scale.weightFit, boolean);
+    }
+  });
+  optional(look.effects, (effects) => {
+    only(effects, ['bloom', 'brightness']);
+    optional(effects.bloom, (bloom) => {
+      only(bloom, ['hidden', 'line', 'field', 'threshold', 'spread', 'tint']);
+      hidden(bloom.hidden);
+      optional(bloom.line, inRange(bloomSettings.line));
+      optional(bloom.field, inRange(bloomSettings.field));
+      optional(bloom.threshold, inRange(bloomSettings.threshold));
+      optional(bloom.spread, inRange(bloomSettings.spread));
+      optional(bloom.tint, color);
+    });
+    optional(effects.brightness, (brightness) => {
+      only(brightness, ['value', 'at']);
+      optional(brightness.value, inRange(bloomSettings.brightness));
+      optional(brightness.at, (value) => oneOf(value, ['before', 'after']));
+    });
+  });
+  optional(look.frame, (frame) => {
+    only(frame, ['gridUpscale', 'markers', 'orbitPaths', 'readout', 'legend']);
+    optional(frame.gridUpscale, (value) =>
+      oneOf(
+        value,
+        gridUpscales.map((choice) => choice.id),
+      ),
     );
-  }
-  if (look.ribbonStart !== undefined) {
-    oneOf(
-      look.ribbonStart,
-      ribbonStarts.map((start) => start.id),
-    );
-  }
-  if (look.ribbonPoint !== undefined) {
-    validateProbePoint(look.ribbonPoint);
-  }
-  if (look.ribbonLine !== undefined) {
-    if (look.ribbonLine.length !== 2) {
-      throw Error('A ribbon line has two points');
+    for (const key of ['markers', 'orbitPaths', 'readout', 'legend']) {
+      optional(frame[key], present);
     }
-    look.ribbonLine.forEach(validateProbePoint);
-  }
-  if (look.ribbonBirth !== undefined) {
-    requireRecord(look.ribbonBirth);
-    oneOf(
-      look.ribbonBirth.kind,
-      ribbonBirths.map((birth) => birth.id),
-    );
-    if (look.ribbonBirth.kind === 'beam') {
-      finite(look.ribbonBirth.direction);
-      between(look.ribbonBirth.speed, ribbonSettings.birthSpeed.min, ribbonSettings.birthSpeed.max);
-    } else if (look.ribbonBirth.kind === 'orbit') {
-      oneOf(String(look.ribbonBirth.sense), ['1', '-1']);
-    }
-  }
-  if (look.ribbonColoring !== undefined) {
-    oneOf(
-      look.ribbonColoring,
-      ribbonColorings.map((coloring) => coloring.id),
-    );
-  }
-  if (look.ribbonColor !== undefined) {
-    sourceColorHex({ id: 'ribbon-color', color: look.ribbonColor });
-  }
-  if (look.bloomTint !== undefined) {
-    sourceColorHex({ id: 'bloom-tint', color: look.bloomTint });
-  }
-  if (look.contourColor !== undefined) {
-    sourceColorHex({ id: 'contour-color', color: look.contourColor });
-  }
-  if (look.brightnessAt !== undefined) {
-    oneOf(look.brightnessAt, ['before', 'after']);
-  }
-  boolean(look.levels);
-  boolean(look.gradient);
-  requireRecord(look.overlays);
-  for (const key of ['contour', 'grid', 'points', 'values', 'markers', 'orbitPaths'] as const) {
-    boolean(look.overlays[key]);
-  }
-  for (const key of ['criticalPoints', 'phaseSingularities', 'readout'] as const) {
-    if (look.overlays[key] !== undefined) {
-      boolean(look.overlays[key]);
-    }
-  }
+  });
 }
 function validateScalarPolicy(policy: ScalarPolicy): void {
   requireRecord(policy);
@@ -907,51 +960,22 @@ function validateScalarPolicy(policy: ScalarPolicy): void {
     between(policy.breathe.period, breathePeriodRange.min, breathePeriodRange.max);
   }
 }
-export function validateViewBinding(view: ViewBinding): void {
-  requireRecord(view);
-  validateFieldRef(view.output);
-  switch (view.kind) {
-    case 'scalar':
-      scalarRef(view.output);
-      if (view.contourMode !== undefined && !artContourModes.includes(view.contourMode)) {
-        throw Error('Unknown art contour mode');
-      }
-      validateScalarPolicy(view.policy);
-      return;
-    case 'velocity': {
-      if (kindOf(view.output) !== 'vector') {
-        throw Error('Velocity view requires velocity output');
-      }
-      const appearance = view.appearance;
-      requireRecord(appearance);
-      boolean(appearance.arrows);
-      finite(appearance.arrowDensity);
-      if (appearance.arrowDensity <= 0) {
-        throw Error('Flow arrow density must be positive');
-      }
-      sourceColorHex({ id: 'flow-arrow', color: appearance.arrowColor });
-      if (typeof appearance.arrowColor !== 'string') {
-        throw Error('Flow arrow color required');
-      }
-      return;
+/** The subject and its policies; in stage 2 only a scalar subject has one, its own. */
+export function validateViewQuantities(view: WorkspaceView): void {
+  validateFieldRef(view.subject);
+  if (view.contourMode !== undefined && !artContourModes.includes(view.contourMode)) {
+    throw Error('Unknown art contour mode');
+  }
+  if (!Array.isArray(view.policies) || view.policies.length > 1) {
+    throw Error('A view has at most its subject policy');
+  }
+  for (const entry of view.policies) {
+    requireRecord(entry);
+    scalarRef(entry.quantity);
+    if (fieldRefKey(entry.quantity) !== fieldRefKey(view.subject) || kindOf(view.subject) !== 'scalar') {
+      throw Error('A policy belongs to the scalar subject');
     }
-    case 'phase-density':
-      if (kindOf(view.output) !== 'complex') {
-        throw Error('Phase-density view requires amplitude output');
-      }
-      if (!Array.isArray(view.densityBounds) || view.densityBounds.length !== 2) {
-        throw Error('Density bounds require two values');
-      }
-      paletteValidateRange(view.densityBounds[0], view.densityBounds[1]);
-      if (view.densityBounds[0] < 0) {
-        throw Error('Density bounds must be nonnegative');
-      }
-      if (view.densityFit !== undefined && typeof view.densityFit !== 'boolean') {
-        throw Error('Density fit must be a boolean');
-      }
-      return;
-    default:
-      throw Error('Unsupported view binding');
+    validateScalarPolicy(entry.policy);
   }
 }
 export function validateSceneProvenance(provenance: SceneProvenance): void {
@@ -981,7 +1005,7 @@ function validateMode(mode: ModeWorkspace): void {
       throw Error('View ids must be distinct whole numbers');
     }
     ids.add(view.id);
-    validateViewBinding(view.binding);
+    validateViewQuantities(view);
     validateWorkspaceLook(view.look);
     id(view.lookId);
     sampleCount(view.samples);
@@ -999,7 +1023,7 @@ function validateMode(mode: ModeWorkspace): void {
       throw Error('Invalid inspected cell');
     }
     const view = mode.views.find((candidate) => candidate.id === mode.inspectedCell!.view);
-    if (view?.binding.kind !== 'scalar') {
+    if (!view || kindOf(view.subject) !== 'scalar') {
       throw Error('The inspected cell needs a scalar view');
     }
   }
@@ -1114,7 +1138,7 @@ export function validateAdmittedWorkspaceBindings(
   ] as const) {
     const retained = workspace.modes[mode];
     for (const view of retained.views) {
-      outputInBranch(view.binding.output, branch);
+      outputInBranch(view.subject, branch);
     }
   }
   const selected = new Set(workspace.selection);

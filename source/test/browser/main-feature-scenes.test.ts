@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { colorScaleOf } from '../../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
 
 let host: HTMLDivElement | undefined;
@@ -78,11 +79,11 @@ test('Turning 3d orbital opens on signed amplitude with its Reference phase cont
   const controller = await explorer();
   await openAndPlay(controller, 'orbital-signed');
   const view = controller.workspace.value.modes.living.views[0];
-  expect(view.binding.output).toMatchObject({
+  expect(view.subject).toMatchObject({
     output: 'amplitude',
     derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
   });
-  expect(view.look.palette).toBe('berlin');
+  expect(colorScaleOf(view.look).palette).toBe('berlin');
   const statistics = controller.getDisplayControls(view.id)!.statistics;
   expect(statistics.min).toBeLessThan(0);
   expect(statistics.max).toBeGreaterThan(0);

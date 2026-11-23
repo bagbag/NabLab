@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { layerOf, on, patchLook, type Look } from '../../looks';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { applied } from '../fixtures/frame-pump';
 
@@ -35,7 +36,10 @@ async function mount(width: number, zoom = 2) {
       living: {
         ...living,
         views: [
-          { ...first, look: { ...first.look, overlays: { ...first.look.overlays, contour: false } } },
+          {
+            ...first,
+            look: patchLook(first.look, { layers: { contours: { threshold: { hidden: true } } } }),
+          },
           ...rest,
         ],
       },
@@ -133,7 +137,7 @@ for (const width of [1600, 800]) {
   test(`at ${width} px the X-ray toggle lays the grid, points and sample values over the art and takes them away`, async () => {
     const controller = await mount(width);
     expect(xrayOf(controller)).toBeUndefined();
-    expect(controller.workspace.value.modes.living.views[0].look.overlays.grid).toBe(false);
+    expect(analysisFlag(controller.workspace.value.modes.living.views[0].look, 'grid')).toBe(false);
     await presented(controller, false);
     const plain = await picture(stage());
     expect(controller.valueLabels.value.get(0) ?? []).toEqual([]);
@@ -147,7 +151,7 @@ for (const width of [1600, 800]) {
     expect(contourPixels(xrayed)).toBeGreaterThan(500);
     await expect.poll(() => controller.valueLabels.value.get(0)?.length ?? 0).toBeGreaterThan(0);
     // X-ray lays itself over the Look; it leaves the Look's own settings alone.
-    expect(controller.workspace.value.modes.living.views[0].look.overlays.grid).toBe(false);
+    expect(analysisFlag(controller.workspace.value.modes.living.views[0].look, 'grid')).toBe(false);
 
     // It saves with the recipe, like the other view toggles.
     const snapshot = controller.snapshotForRecipe();
@@ -163,20 +167,26 @@ for (const width of [1600, 800]) {
   });
 }
 
+const analysisFlag = (look: Look, key: 'grid' | 'points' | 'criticalPoints') => {
+  const analysis = layerOf(look, 'analysis');
+  return on(analysis) && analysis![key] === true;
+};
 const criticalOf = (controller: MainController) =>
-  controller.workspace.value.modes.living.views[0].look.overlays.criticalPoints === true;
+  analysisFlag(controller.workspace.value.modes.living.views[0].look, 'criticalPoints');
 
 for (const width of [1600, 800]) {
-  test(`at ${width} px Critical points show and hide through their own Layers key, X-ray off`, async () => {
+  test(`at ${width} px Critical points show and hide through their own Analysis key, X-ray off`, async () => {
     const controller = await mount(width, 1);
-    const layersTab = Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find(
-      (tab) => tab.textContent === 'Layers',
+    const lookTab = Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find(
+      (tab) => tab.textContent === 'Look',
     )!;
-    layersTab.click();
-    const key = () =>
-      Array.from(host!.querySelectorAll('[aria-label="Layers"] label'))
-        .find((label) => label.textContent?.trim() === 'Critical points')!
-        .querySelector('input')!;
+    lookTab.click();
+    const analysisSwitch = (name: string) =>
+      Array.from(host!.querySelectorAll('[aria-label="Analysis layer"] label'))
+        .find((label) => label.textContent?.trim() === name)
+        ?.querySelector('input') ?? null;
+    // The key only renders while the Analysis row is on: turn it on first, as a user would.
+    const key = () => analysisSwitch('Critical points')!;
     const shown = async (on: boolean) => {
       await expect
         .poll(() => {
@@ -184,7 +194,7 @@ for (const width of [1600, 800]) {
             bounds = stage().getBoundingClientRect();
           return (
             scene !== undefined &&
-            (scene.workspace.modes.living.views[0].look.overlays.criticalPoints === true) === on &&
+            analysisFlag(scene.workspace.modes.living.views[0].look, 'criticalPoints') === on &&
             Math.abs(scene.submitted.raster.cssWidth - bounds.width) < 0.5
           );
         })
@@ -213,6 +223,8 @@ for (const width of [1600, 800]) {
     await shown(false);
     const plain = await picture(stage());
 
+    analysisSwitch('Analysis')!.click();
+    await expect.poll(() => analysisSwitch('Critical points')).not.toBeNull();
     key().click();
     await expect.poll(() => criticalOf(controller)).toBe(true);
     await shown(true);
@@ -222,10 +234,10 @@ for (const width of [1600, 800]) {
     expect(found.count).toBeGreaterThan(20);
     expect(found.count).toBeLessThan(found.area * 0.02);
     expect(found.solid).toBeGreaterThan(0);
-    expect(controller.workspace.value.modes.living.views[0].look.overlays.points).toBe(false);
+    expect(analysisFlag(controller.workspace.value.modes.living.views[0].look, 'points')).toBe(false);
     const snapshot = controller.snapshotForRecipe();
     const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-    expect(decoded.workspace.modes.living.views[0].look.overlays.criticalPoints).toBe(true);
+    expect(analysisFlag(decoded.workspace.modes.living.views[0].look, 'criticalPoints')).toBe(true);
 
     // A new lattice reclassifies the nodes: the peak and the bound hold at another density, then at the first.
     for (const samples of [128, 64]) {

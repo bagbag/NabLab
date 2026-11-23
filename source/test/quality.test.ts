@@ -26,7 +26,7 @@ const emitterDefaults: EmitterProducer = {
   detail: defaultEmitterDetail,
 };
 const defaults: QualityScope = {
-  looks: [{}],
+  looks: [{ layers: [] }],
   grids: [grid],
   emitters: [emitterDefaults],
   display: displayDefaults,
@@ -35,7 +35,15 @@ const defaults: QualityScope = {
 /** Every part of `scope` set to `preset`, as the section applies it. */
 const applied = (preset: QualityPreset, scope = defaults): QualityScope => ({
   ...scope,
-  looks: scope.looks.map(() => ({ fadeUnresolved: qualityTable.fadeUnresolved[preset] })),
+  looks: scope.looks.map(() => ({
+    layers: [
+      {
+        kind: 'field' as const,
+        draw: 'palette' as const,
+        fadeUnresolved: qualityTable.fadeUnresolved[preset],
+      },
+    ],
+  })),
   grids: scope.grids.map((item) => qualityGrid(item, preset)),
   emitters: scope.emitters.map((item) => qualityEmitter(item, preset)),
   display: qualityDisplay(scope.display, preset, scope.maxAnalysisCells),
@@ -85,7 +93,7 @@ test('the label is Custom when any part differs', () => {
   const fast = applied('fast');
   expect(qualityLabel({ ...fast, display: { ...fast.display, supersampling: 4 } })).toBe('custom');
   expect(qualityLabel({ ...fast, display: { ...fast.display, analysisCells: 600_000 } })).toBe('custom');
-  expect(qualityLabel({ ...fast, looks: [...fast.looks, {}] })).toBe('custom');
+  expect(qualityLabel({ ...fast, looks: [...fast.looks, { layers: [] }] })).toBe('custom');
   expect(qualityLabel({ ...fast, emitters: [...fast.emitters, emitterDefaults] })).toBe('custom');
   expect(qualityLabel({ ...fast, grids: [...fast.grids, { ...fast.grids[0], timeStep: 0.8 }] })).toBe(
     'custom',

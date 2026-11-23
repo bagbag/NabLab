@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
+import { layerOf, on, patchLook } from '../../looks';
 import { createFlowVortexScene } from '../../model/field-scenes';
+import { kindOf } from '../../model/quantity';
 import { FieldSession } from '../../runtime/field-session';
 
 const sessions: FieldSession[] = [];
@@ -75,12 +77,11 @@ test('a Flow scene presents ribbons across the window at zoom 0.25, 1 and 32, an
     await session.ready;
     const source = createFlowVortexScene(71),
       living = source.workspace.modes.living,
-      view = living.views[0],
-      primary = view.binding;
-    if (primary.kind !== 'velocity') {
-      throw Error('Flow vortex fixture must use a velocity binding');
+      view = living.views[0];
+    if (kindOf(view.subject) !== 'vector') {
+      throw Error('Flow vortex fixture must show a velocity output');
     }
-    expect(view.look.particles).toBe(true);
+    expect(on(layerOf(view.look, 'ribbons'))).toBe(true);
     const at = (zoom: number, particles: boolean) => ({
       ...source.workspace,
       camera: { ...source.workspace.camera, zoom },
@@ -91,8 +92,10 @@ test('a Flow scene presents ribbons across the window at zoom 0.25, 1 and 32, an
           views: [
             {
               ...view,
-              look: { ...view.look, particles, bloom: false },
-              binding: { ...primary, appearance: { ...primary.appearance, arrows: false } },
+              look: patchLook(view.look, {
+                layers: { ribbons: { hidden: particles ? undefined : true }, arrows: { hidden: true } },
+                effects: { bloom: null },
+              }),
             },
           ],
         },
@@ -167,12 +170,13 @@ test('a Flow velocity output draws under Topographic or Slope flags instead of k
           views: [
             {
               ...view,
-              look: {
-                ...view.look,
-                levels: true,
-                gradient: true,
-                overlays: { ...view.look.overlays, contour: true, points: true },
-              },
+              look: patchLook(view.look, {
+                layers: {
+                  contours: { threshold: {}, levels: {} },
+                  arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } },
+                  analysis: { points: true },
+                },
+              }),
             },
           ],
         },

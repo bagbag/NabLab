@@ -36,7 +36,7 @@ test('Combine switches an orbital group to densities, its view follows, and Undo
       group = parent.children[0] as FieldGroupDefinition;
     return group.aggregate?.kind;
   };
-  const shown = () => fieldRefKey(controller.acceptedView.workspace.modes.living.views[0].binding.output);
+  const shown = () => fieldRefKey(controller.acceptedView.workspace.modes.living.views[0].subject);
   const phaseDensity = shown();
   expect(kind()).toBe('coherent-amplitude');
 

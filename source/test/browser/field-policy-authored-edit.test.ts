@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
+import { subjectPolicy, viewQuantities } from '../../model/field-workspace';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
 
 const sessions: FieldSession[] = [],
@@ -28,12 +29,13 @@ test.each([false, true])(
   async (automatic) => {
     const initial = initialMainRecipe(),
       view = initial.workspace.modes.living.views[0],
-      output = view.binding.output;
+      output = view.subject;
     const key = fieldRefKey(output);
     const leaf = firstField(
       initial.document.root.children.find((node) => node.id === initial.workspace.experiments.living)!,
     );
-    if (!leaf || view.binding.kind !== 'scalar') {
+    const policy = subjectPolicy(view);
+    if (!leaf || !policy) {
       throw Error('Scalar Living fixture required');
     }
     initial.workspace = {
@@ -46,19 +48,16 @@ test.each([false, true])(
             {
               ...view,
               samples: 17,
-              binding: {
-                ...view.binding,
-                policy: {
-                  ...view.binding.policy,
-                  threshold: 0.63,
-                  bounds: { min: -1, max: 2 },
-                  autoThreshold: automatic,
-                  rangeMode: automatic ? 'auto' : 'manual',
-                  autoRule: 'zero',
-                  attackSeconds: 0,
-                  memorySeconds: 0,
-                },
-              },
+              ...viewQuantities(output, {
+                ...policy,
+                threshold: 0.63,
+                bounds: { min: -1, max: 2 },
+                autoThreshold: automatic,
+                rangeMode: automatic ? 'auto' : 'manual',
+                autoRule: 'zero',
+                attackSeconds: 0,
+                memorySeconds: 0,
+              }),
             },
           ],
         },

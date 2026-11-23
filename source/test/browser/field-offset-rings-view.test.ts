@@ -2,7 +2,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import { squareLattice } from '../../model/lattice';
 import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
 import {
@@ -66,7 +66,11 @@ async function setup() {
     format: context.capabilities.canvasFormat,
     usage: ['render_attachment', 'copy_src'],
   });
-  const look = { ...createLook('outline'), shading: 'shadingNone' as const, levels: false };
+  const look = {
+    ...passLook(createLook('outline'), field.ref).look,
+    shading: 'shadingNone' as const,
+    levels: false,
+  };
   return (
     changes: Partial<FieldViewRequest> & { rings?: boolean; contour?: boolean } = {},
   ): FieldViewRequest => {

@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { DisplayStorage } from '../display';
-import { createLook, lookPresets, particlesApply, shadingTypeReason, type FieldView } from '../looks';
+import { createLook, layerOf, layerReason, lookPresets, on } from '../looks';
 import { outputSliceCaption } from '../model/complex-field';
 import type { FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
@@ -28,7 +28,6 @@ import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
 import { publishedViewOutput } from './field-probe-plan';
 import { GridHaltNotice } from './grid-panel';
-import { LayersPanel } from './layers-panel';
 import { LookPanel } from './look-panel';
 import { MainController, initialMainRecipe, type SlotSetup } from './main-controller';
 import { mainSceneCatalog, selectedViews, shownScalarView, type MainControlIntent } from './main-controls';
@@ -154,19 +153,20 @@ function MainExplorer({
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
   const catalogScene = useMemo(() => sceneLookReference(presetId, presetSeed), [presetId, presetSeed]);
-  const shadingAvailability = (shading: FieldView, output: FieldRef) =>
-    shadingTypeReason(shading, output) ??
-    (shading === 'mix'
-      ? appearanceAvailability(commit?.outputs ?? [], output, 'sourceColors')
-      : shading === 'phase'
-        ? appearanceAvailability(commit?.outputs ?? [], output, 'wavePhase')
-        : null);
+  const drawAvailability = (draw: 'source-colors' | 'wave-phase', output: FieldRef) =>
+    appearanceAvailability(
+      commit?.outputs ?? [],
+      output,
+      draw === 'source-colors' ? 'sourceColors' : 'wavePhase',
+    );
   const lookAvailability = (id: string) => {
     // 'custom' and ids of presets since removed (old saves) name no preset: a Custom look with its own settings.
     if (!lookPresets.some((item) => item.id === id)) {
       return null;
     }
-    return shadingAvailability(createLook(id, catalogScene).shading, shown.binding.output);
+    // A layer the subject cannot show stays undrawn with its reason; only a missing session capability refuses.
+    const draw = layerOf(createLook(id, catalogScene), 'field')?.draw;
+    return draw === 'source-colors' || draw === 'wave-phase' ? drawAvailability(draw, shown.subject) : null;
   };
   for (const id of viewCanvases.current.keys()) {
     if (!views.some((view) => view.id === id)) {
@@ -255,10 +255,10 @@ function MainExplorer({
   const toolReason = (tool: MainWorkspace['tool']) => {
     if (tool === 'ribbon-point' || tool === 'ribbon-line') {
       const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
-      if (!selected || !particlesApply(selected.output)) {
+      if (!selected || layerReason({ kind: 'ribbons' }, selected.output)) {
         return 'Ribbons need a scalar or Flow output.';
       }
-      return selected.view.look.particles === true ? null : 'Turn on Particles in Layers first.';
+      return on(layerOf(selected.view.look, 'ribbons')) ? null : 'Turn on Ribbons in Look first.';
     }
     if (tool !== 'point' && tool !== 'line') {
       return null;
@@ -278,11 +278,17 @@ function MainExplorer({
       return null;
     }
     const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
-    return selected && particlesApply(selected.output) && selected.view.look.particles !== true
+    return selected &&
+      !layerReason({ kind: 'ribbons' }, selected.output) &&
+      !on(layerOf(selected.view.look, 'ribbons'))
       ? {
-          label: 'Turn on Particles',
+          label: 'Turn on Ribbons',
           intents: [
-            { kind: 'look-settings', views: controller.viewSelection, changes: { particles: true } },
+            {
+              kind: 'look-settings',
+              views: controller.viewSelection,
+              changes: { layers: { ribbons: { hidden: undefined } } },
+            },
           ] satisfies MainControlIntent[],
         }
       : null;
@@ -442,7 +448,11 @@ function MainExplorer({
     onIntent: handleIntent,
     drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
-    shadingAvailability,
+    appearanceAvailability: drawAvailability,
+    lookAvailability,
+    outputNote: commit?.outputs.find(
+      ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(shown.subject),
+    )?.note,
     rangeAvailability: (range: ScalarPolicy['rangeMode']) =>
       ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null,
     aggregate:
@@ -471,14 +481,7 @@ function MainExplorer({
         <>
           <SceneLookControls
             workspace={workspace}
-            views={selection}
             onIntent={handleIntent}
-            lookAvailability={lookAvailability}
-            outputNote={
-              commit?.outputs.find(
-                ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(shown.binding.output),
-              )?.note
-            }
             paintPatterns={paintedPatterns.map((pattern) => ({ id: pattern.id, name: pattern.label }))}
             canMutate={controller.canMutate}
             mutateStatus={controller.mutateStatus.value}
@@ -527,7 +530,6 @@ function MainExplorer({
         </>
       ),
     },
-    { id: 'layers', label: 'Layers', content: <LayersPanel {...panelProps} /> },
     {
       id: 'motion',
       label: 'Motion',
@@ -612,7 +614,7 @@ function MainExplorer({
               <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
                 <FieldProbePanel
                   probes={workspace.probes}
-                  outputOf={(view) => views.find((candidate) => candidate.id === view)?.binding.output}
+                  outputOf={(view) => views.find((candidate) => candidate.id === view)?.subject}
                   unitsOf={(ref) => controller.outputUnits(ref)}
                   sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
                   pointReading={controller.pointReading.value}
@@ -654,7 +656,7 @@ function MainExplorer({
                   sources={nodes}
                   poses={controller.committed.value?.poses}
                   unit={controller.outputUnits(
-                    views.find((view) => view.id === workspace.probes.point?.view)?.binding.output,
+                    views.find((view) => view.id === workspace.probes.point?.view)?.subject,
                   )}
                 />
               </>
@@ -798,7 +800,7 @@ function MainExplorer({
           <ThresholdDock {...panelProps} />
           <ColorScale
             {...panelProps}
-            caption={shown && outputSliceCaption(controller.document.value.root, shown.binding.output.object)}
+            caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
           />
           <MarkerKey
             {...panelProps}

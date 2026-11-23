@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { subjectPolicy } from '../../model/field-workspace';
 import { viewCssToWorld } from '../../model/view-transform';
 import { formatSampleValue } from '../../visuals';
 
@@ -19,7 +20,7 @@ async function waitForAccepted(controller: MainController, predicate: () => bool
   await expect.poll(() => predicate() && !controller.busy.value, { timeout: 20000 }).toBe(true);
 }
 
-test('the cursor chip shows the value there and its side of the threshold, and the Layers key hides it', async () => {
+test('the cursor chip shows the value there and its side of the threshold, and turning the readout off hides it', async () => {
   await page.viewport(1280, 900);
   const recipe = initialMainRecipe();
   recipe.workspace = { ...recipe.workspace, playback: { playing: false, speed: 1 } };
@@ -44,9 +45,9 @@ test('the cursor chip shows the value there and its side of the threshold, and t
       }),
     );
   const policy = () => {
-    const binding =
-      controller.displayWorkspace.modes[controller.displayWorkspace.experiments.active].views[0].binding;
-    return binding.kind === 'scalar' ? binding.policy : undefined;
+    return subjectPolicy(
+      controller.displayWorkspace.modes[controller.displayWorkspace.experiments.active].views[0],
+    );
   };
 
   expect(controller.workspace.value.tool).toBe('pan');
@@ -79,9 +80,9 @@ test('the cursor chip shows the value there and its side of the threshold, and t
   await expect.poll(() => chip(), { timeout: 20000 }).not.toBeNull();
   expect(JSON.stringify(controller.workspace.value.probes)).toBe(before);
 
-  controller.handle({ kind: 'look-settings', views: [0], changes: { overlays: { readout: false } } });
+  controller.handle({ kind: 'look-settings', views: [0], changes: { frame: { readout: undefined } } });
   await expect.poll(() => chip()).toBeNull();
-  controller.handle({ kind: 'look-settings', views: [0], changes: { overlays: { readout: true } } });
+  controller.handle({ kind: 'look-settings', views: [0], changes: { frame: { readout: true } } });
   hover(0.55, 0.5);
   await expect.poll(() => chip(), { timeout: 20000 }).not.toBeNull();
   stage.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 71 }));

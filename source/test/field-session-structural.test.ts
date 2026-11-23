@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import { viewQuantities } from '../model/field-workspace';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { FieldSession } from '../runtime/field-session';
 import { presentationCanvas } from './fixtures/session-host';
@@ -152,22 +153,14 @@ test('structural edits retain current motion, protect consumers, clean workspace
   const survivorId = initial.workspace.experiments.scalarAggregate!;
   const survivorPose = advanced.poses[survivorId];
 
-  const velocityBinding = {
-    kind: 'velocity' as const,
-    output: {
-      object: flowId,
-      output: 'velocity' as const,
-      meaning: 'velocity' as const,
-    },
-    appearance: { arrows: true, arrowDensity: 3, arrowColor: '#ffffff' },
-  };
+  const velocityView = viewQuantities({ object: flowId, output: 'velocity', meaning: 'velocity' });
   const flowWorkspace = {
     ...initial.workspace,
     modes: {
       ...initial.workspace.modes,
       living: {
         ...initial.workspace.modes.living,
-        views: [{ ...initial.workspace.modes.living.views[0], binding: velocityBinding }],
+        views: [{ ...initial.workspace.modes.living.views[0], ...velocityView }],
       },
     },
   };
@@ -186,7 +179,7 @@ test('structural edits retain current motion, protect consumers, clean workspace
       ...flowWorkspace.modes,
       living: {
         ...flowWorkspace.modes.living,
-        views: [scalarView, { ...scalarView, id: 1, binding: velocityBinding }],
+        views: [scalarView, { ...scalarView, id: 1, ...velocityView }],
       },
     },
   };

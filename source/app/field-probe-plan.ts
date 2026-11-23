@@ -122,7 +122,7 @@ export function publishedViewOutput(
     return undefined;
   }
   const grid = viewGridKey(workspace, view),
-    output = view.binding.output,
+    output = view.subject,
     descriptor = outputs?.find(
       (item) => item.grid === grid && fieldRefKey(item.descriptor.ref) === fieldRefKey(output),
     )?.descriptor;

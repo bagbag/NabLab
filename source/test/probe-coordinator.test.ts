@@ -4,7 +4,7 @@ import { initialMainRecipe } from '../app/main-controller';
 import { ProbeCoordinator, type ProbeHost } from '../app/probe-coordinator';
 import type { FieldGeneration } from '../model/field-generation';
 import type { FieldRef } from '../model/field-output';
-import { defaultViewBinding, viewGridKey, type MainWorkspace } from '../model/field-workspace';
+import { viewGridKey, viewQuantities, type MainWorkspace } from '../model/field-workspace';
 import { FIELD_GPU_SAMPLE_ABI } from '../runtime/field-gpu-layout';
 import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session';
 
@@ -20,7 +20,7 @@ const descriptor = {
   validity: 'finite',
 } as const;
 const base = initialMainRecipe().workspace;
-const shownView = { ...base.modes.living.views[0], binding: defaultViewBinding(ref) };
+const shownView = { ...base.modes.living.views[0], ...viewQuantities(ref) };
 const workspace: MainWorkspace = {
   ...base,
   modes: { ...base.modes, living: { ...base.modes.living, views: [shownView] } },

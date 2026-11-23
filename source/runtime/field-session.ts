@@ -13,7 +13,7 @@ import {
 } from '../composition';
 import { clampDisplay, displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
-import { particlesApply, xrayLook } from '../looks';
+import { passLook } from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import {
   fieldOutputUnits,
@@ -41,6 +41,8 @@ import {
   breatheOffset,
   copyMainWorkspace,
   defaultScalarPolicy,
+  subjectContourMode,
+  subjectPolicy,
   scalarChannelKey,
   validateAdmittedWorkspaceBindings,
   validateMainWorkspaceBindings,
@@ -48,7 +50,6 @@ import {
   viewSamples,
   type MainWorkspace,
   type ScalarPolicy,
-  type ViewBinding,
   type WorkspaceView,
 } from '../model/field-workspace';
 import { gridMediumRoles, gridSolverRows, type GridSolver } from '../model/grid-field';
@@ -677,7 +678,7 @@ function assertRemovedOutputsUnused(workspace: MainWorkspace, removedIds: readon
       throw Error(`Cannot remove '${id}': the designated scalar aggregate is still referenced`);
     }
     for (const mode of ['painted', 'living'] as const) {
-      if (workspace.modes[mode].views.some((view) => view.binding.output.object === id)) {
+      if (workspace.modes[mode].views.some((view) => view.subject.object === id)) {
         throw Error(`Cannot remove '${id}': a ${mode} view consumes its output`);
       }
     }
@@ -795,15 +796,12 @@ const statisticsLattice = squareLattice(64);
 type RootRequest = RequestedFieldRef & Readonly<{ statistics?: true; grid?: string; samples?: number }>;
 const publishedKey = (grid: string, ref: FieldRef) => `${grid}|${fieldRefKey(ref)}`;
 /** The scalar a view's colours and contours read: its output, or a phase-density view's density. */
-function viewScalar(binding: ViewBinding): FieldRef<ScalarSelection> | undefined {
-  return binding.kind === 'scalar'
-    ? binding.output
-    : binding.kind === 'phase-density'
-      ? {
-          object: binding.output.object,
-          output: 'amplitude',
-          derive: [{ op: 'density' }],
-        }
+function viewScalar(view: WorkspaceView): FieldRef<ScalarSelection> | undefined {
+  const kind = kindOf(view.subject);
+  return kind === 'scalar'
+    ? (view.subject as FieldRef<ScalarSelection>)
+    : kind === 'complex'
+      ? { object: view.subject.object, output: 'amplitude', derive: [{ op: 'density' }] }
       : undefined;
 }
 type ScalarChannel = Readonly<{
@@ -815,13 +813,13 @@ type ScalarChannel = Readonly<{
 /** Each view's scalar state, keyed by (mode, view, output); a phase-density view's density keeps the default policy. */
 function scalarChannels(workspace: MainWorkspace, mode = workspace.experiments.active): ScalarChannel[] {
   return workspace.modes[mode].views.flatMap((view) => {
-    const ref = viewScalar(view.binding);
+    const ref = viewScalar(view);
     return ref
       ? [
           {
             key: scalarChannelKey(mode, view.id, ref),
             ref,
-            policy: view.binding.kind === 'scalar' ? view.binding.policy : defaultScalarPolicy(),
+            policy: subjectPolicy(view) ?? defaultScalarPolicy(),
             grid: viewGridKey(workspace, view),
           },
         ]
@@ -842,8 +840,8 @@ function requestsFor(workspace: MainWorkspace, lattices: ReadonlyMap<string, Lat
   for (const view of activeViews(workspace)) {
     const grid = viewGridKey(workspace, view),
       samples = viewSamples(workspace, view),
-      scalar = viewScalar(view.binding);
-    add(grid, samples, view.binding.output);
+      scalar = viewScalar(view);
+    add(grid, samples, view.subject);
     if (scalar) {
       add(grid, samples, scalar);
     }
@@ -1160,12 +1158,7 @@ function mergePolicyUpdate(
 /** What decides the display shaders of the active views: their Look, X-ray and contour mode. */
 function drawnShading(workspace: MainWorkspace): string {
   return JSON.stringify(
-    activeViews(workspace).map((view) => [
-      view.id,
-      view.look,
-      view.xray,
-      view.binding.kind === 'scalar' ? view.binding.contourMode : undefined,
-    ]),
+    activeViews(workspace).map((view) => [view.id, view.look, view.xray, subjectContourMode(view)]),
   );
 }
 /** What a program needs compiled before it can draw (`compileAhead`). */
@@ -1197,38 +1190,15 @@ function gridMediumRolesOf(
     ]),
   );
 }
-/** The Look a view draws (a Flow's forced shading is `acceptedShadings` in looks.ts): the one it carries, adjusted for X-ray and for what Flow and phase-density views show. */
+/** What a view's Look draws on its subject, packed for today's renderer (`passLook`). */
 function drawnLook(view: WorkspaceView) {
-  const binding = view.binding,
-    viewLook = view.look,
-    xray = view.xray === true && binding.kind === 'scalar';
-  return {
-    ...(xray ? xrayLook(viewLook) : viewLook),
-    ...(binding.kind === 'velocity'
-      ? {
-          shading: 'direction' as const,
-          levels: false,
-          gradient: false,
-          overlays: {
-            ...viewLook.overlays,
-            contour: false,
-            points: false,
-            criticalPoints: false,
-            phaseSingularities: false,
-          },
-        }
-      : {}),
-    ...(binding.kind === 'phase-density' && viewLook.shading !== 'shadingNone'
-      ? { shading: 'heatmap' as const }
-      : {}),
-    ...(binding.kind === 'phase-density' ? { gradient: false } : {}),
-  };
+  return passLook(view.look, view.subject, view.xray === true);
 }
 function viewOutput(current: Scene, id: number) {
   const view = activeView(current.workspace, id);
   const published =
-    view && current.outputs.get(publishedKey(viewGridKey(current.workspace, view), view.binding.output));
-  return view && published ? { ref: view.binding.output, published } : undefined;
+    view && current.outputs.get(publishedKey(viewGridKey(current.workspace, view), view.subject));
+  return view && published ? { ref: view.subject, published } : undefined;
 }
 function recordingContextFor(current: Scene, streamId: number): FieldSessionRecordingContext | undefined {
   const point = current.workspace.probes.point;
@@ -2273,20 +2243,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (!view || !target || !surface.visible) {
       return undefined;
     }
-    const binding = view.binding,
-      output = target.published;
+    const output = target.published;
     const raster = surface.raster;
     if (Math.max(raster.width, raster.height) > context!.capabilities.limits.maxTextureDimension2D) {
       throw Error('View exceeds actual device texture limits');
     }
-    const scalar = viewScalar(binding);
+    const scalar = viewScalar(view);
     const channel = scalar && scalarChannelKey(workspace.experiments.active, id, scalar);
-    const policy = scalar ? (binding.kind === 'scalar' ? binding.policy : defaultScalarPolicy()) : undefined;
+    const policy = scalar ? (subjectPolicy(view) ?? defaultScalarPolicy()) : undefined;
     const scalarFrame = channel ? current.scalarFrames.get(channel) : undefined;
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
-    const xray = view.xray === true && binding.kind === 'scalar';
-    const look = drawnLook(view);
+    const xray = view.xray === true && kindOf(view.subject) === 'scalar';
+    const { look, ...pass } = drawnLook(view);
+    const contourMode = subjectContourMode(view);
     // A carried Look whose appearance can't show here draws the plain field; the Look and its reason stay in the UI.
     const appearance =
       look.shading === 'mix' ? 'sourceColors' : look.shading === 'phase' ? 'wavePhase' : undefined;
@@ -2308,9 +2278,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     };
     const request: FieldViewRequest = {
       surface: id,
-      output: binding.output,
+      output: view.subject,
       analyticDisplay,
-      ...(binding.kind === 'scalar' && binding.contourMode ? { contourMode: binding.contourMode } : {}),
+      ...(contourMode ? { contourMode } : {}),
       ...(xray ? { xray: true as const } : {}),
       ...(scalarFrame ? { scalarFrame } : {}),
       look,
@@ -2330,9 +2300,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ),
           }
         : {}),
-      ...(binding.kind === 'phase-density' ? { phaseDensityBounds: binding.densityBounds } : {}),
-      ...(binding.kind === 'phase-density' && binding.densityFit ? { phaseDensityFit: true } : {}),
-      ...(binding.kind === 'velocity' ? { flow: { appearance: binding.appearance } } : {}),
+      ...pass,
       camera: workspace.camera,
       raster,
     };
@@ -2352,7 +2320,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     const rootsOf = rootsByRef(target.requested),
       displayOf = (view: WorkspaceView) => {
-        const roots = rootsOf.get(publishedKey(viewGridKey(workspace, view), view.binding.output)),
+        const roots = rootsOf.get(publishedKey(viewGridKey(workspace, view), view.subject)),
           nativeRoot = roots && target.program.requests[roots.view].nativeRoot;
         return nativeRoot === undefined
           ? undefined
@@ -2364,9 +2332,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (!view || !shown?.display) {
         continue;
       }
-      const look = drawnLook(view),
+      const { look } = drawnLook(view),
         rootKind = target.rootKind(shown.nativeRoot),
-        marching = view.binding.kind === 'scalar' && view.binding.contourMode === 'marching-squares';
+        marching = subjectContourMode(view) === 'marching-squares';
       // A shading the output cannot show draws the plain field, as `planView` does.
       let code: string;
       try {
@@ -2375,11 +2343,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         code = analyticDisplayCode('heatmap', rootKind, shown.display, marching);
       }
       const particles =
-        look.particles === true && particlesApply(view.binding.output)
-          ? kindOf(view.binding.output) === 'vector'
-            ? 'velocity'
-            : 'gradient'
-          : undefined;
+        look.particles === true ? (kindOf(view.subject) === 'vector' ? 'velocity' : 'gradient') : undefined;
       if (!surface.renderer.ready(code, particles)) {
         pending.push(surface.renderer.compile(code, particles));
       }

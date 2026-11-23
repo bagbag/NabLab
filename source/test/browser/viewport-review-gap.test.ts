@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { patchLook } from '../../looks';
 import { viewWorldToCss } from '../../model/view-transform';
 import { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
@@ -35,11 +36,10 @@ async function setup() {
           {
             ...view,
             samples: 17,
-            look: {
-              ...view.look,
-              gradient: false,
-              overlays: { ...view.look.overlays, markers: true, values: false },
-            },
+            look: patchLook(view.look, {
+              layers: { arrows: null, analysis: null },
+              frame: { markers: true },
+            }),
           },
         ],
       },

@@ -3,8 +3,9 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe } from '../app/main-controller';
 import type { FieldObjectDefinition } from '../model/field-document';
 import {
-  defaultViewBinding,
   scalarChannelKey,
+  subjectPolicy,
+  viewQuantities,
   withViewLookChanges,
   withViewPolicy,
   withViewSamples,
@@ -217,7 +218,7 @@ function withFlow(enabled: boolean) {
   return recipe;
 }
 function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessionObserveSpec {
-  const output = initial.workspace.modes.living.views[0].binding.output;
+  const output = initial.workspace.modes.living.views[0].subject;
   const descriptor = initial.loaded.outputs.find(
     (entry) => entry.descriptor.ref.object === output.object,
   )!.descriptor;
@@ -469,12 +470,13 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
   const workspace = { ...initial.workspace, camera: { x: 0.4, y: 0.5, zoom: 1.2 } };
   await initial.session.setWorkspace(workspace);
   expect(render.queryCalls).toEqual([]);
-  const binding = workspace.modes.living.views[0].binding;
-  if (binding.kind !== 'scalar') {
+  const view = workspace.modes.living.views[0],
+    policy = subjectPolicy(view);
+  if (!policy) {
     throw Error('Scalar fixture required');
   }
-  const channel = scalarChannelKey('living', 0, binding.output);
-  const frozen = withViewPolicy(workspace, [0], ({ binding: { policy } }) => ({
+  const channel = scalarChannelKey('living', 0, view.subject);
+  const frozen = withViewPolicy(workspace, [0], (policy) => ({
     ...policy,
     autoThreshold: false,
     rangeMode: 'manual',
@@ -493,7 +495,7 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
     {
       channel,
       revision: 8,
-      threshold: binding.policy.threshold,
+      threshold: policy.threshold,
     },
   ]);
   expect(render.queryCalls.at(-1)!.config.applyManualThreshold).toBe(true);
@@ -514,7 +516,9 @@ test('cached analytic preparation follows the actual packed topology when valida
   if (!hidden) {
     throw Error('Missing hidden complex producer');
   }
-  recipe.workspace = withViewLookChanges(recipe.workspace, [0], { shading: 'mix' });
+  recipe.workspace = withViewLookChanges(recipe.workspace, [0], {
+    layers: { field: { draw: 'source-colors' } },
+  });
   recipe.document = {
     ...recipe.document,
     root: {
@@ -569,7 +573,7 @@ test('an executing immutable Painted input is uploaded on advance', async () => 
         views: [
           {
             ...recipe.workspace.modes.living.views[0],
-            binding: defaultViewBinding({ object: retained.id, output: 'value' }),
+            ...viewQuantities({ object: retained.id, output: 'value' }),
           },
         ],
       },

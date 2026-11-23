@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { layerOf, on, type Look } from '../../looks';
 import { opticalVortexWavenumber } from '../../model/field-scenes';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
@@ -113,17 +114,28 @@ async function mount(samples = 128) {
   return mounted.controller;
 }
 const stage = () => host!.querySelector<HTMLElement>('.explorer-stage')!;
-const layersKey = () => {
-  const tab = Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find(
-    (element) => element.textContent === 'Layers',
-  )!;
-  tab.click();
-  return Array.from(host!.querySelectorAll('[aria-label="Layers"] label'))
-    .find((label) => label.textContent?.trim() === 'Phase singularities')!
-    .querySelector('input')!;
+const switchIn = (row: string, name: string) =>
+  Array.from(host!.querySelectorAll(`[aria-label="${row} layer"] label`))
+    .find((label) => label.textContent?.trim() === name)
+    ?.querySelector('input') ?? null;
+/** The Phase singularities key in the Look tab; the Analysis row is turned on first, as a user would, when asked. */
+const singularitiesKey = async (turnAnalysisOn = false) => {
+  Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
+    .find((element) => element.textContent === 'Look')!
+    .click();
+  if (turnAnalysisOn) {
+    await expect.poll(() => switchIn('Analysis', 'Analysis')).not.toBeNull();
+    switchIn('Analysis', 'Analysis')!.click();
+  }
+  await expect.poll(() => switchIn('Analysis', 'Phase singularities')).not.toBeNull();
+  return switchIn('Analysis', 'Phase singularities')!;
+};
+const singularitiesIn = (look: Look) => {
+  const analysis = layerOf(look, 'analysis');
+  return on(analysis) && analysis!.phaseSingularities === true;
 };
 const singularitiesOn = (controller: MainController) =>
-  controller.workspace.value.modes.living.views[0].look.overlays.phaseSingularities === true;
+  singularitiesIn(controller.workspace.value.modes.living.views[0].look);
 
 async function presented(controller: MainController, on: boolean) {
   await expect
@@ -132,7 +144,7 @@ async function presented(controller: MainController, on: boolean) {
         bounds = stage().getBoundingClientRect();
       return (
         scene !== undefined &&
-        (scene.workspace.modes.living.views[0].look.overlays.phaseSingularities === true) === on &&
+        singularitiesIn(scene.workspace.modes.living.views[0].look) === on &&
         Math.abs(scene.submitted.raster.cssWidth - bounds.width) < 0.5
       );
     })
@@ -157,7 +169,7 @@ test('the Optical vortices scene marks each analytic vortex with the sign of its
   const controller = await mount();
   await presented(controller, true);
   const marked = await picture(stage());
-  const key = layersKey();
+  const key = await singularitiesKey();
   expect(key.disabled).toBe(false);
   expect(key.checked).toBe(true);
   key.click();
@@ -226,7 +238,8 @@ test('Phase singularities are off for a scalar output', async () => {
   mounted = mountMainExplorer(host, initial);
   await mounted.controller.ready;
   await applied(mounted.controller);
-  const key = layersKey();
+  const key = await singularitiesKey(true);
   expect(key.disabled).toBe(true);
   expect(key.checked).toBe(false);
+  expect(singularitiesOn(mounted.controller)).toBe(false);
 });

@@ -1,7 +1,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import {
   createFieldWebGpuView,
   type FieldWebGpuView,
@@ -56,7 +56,7 @@ test('actual native view render publishes its own finite surface-stamped GPU spa
     surface: 0,
     output: field.ref,
     analyticDisplay: field.analyticDisplay,
-    look: createLook('color-field', createScene('droplets', 1)),
+    look: passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
     colorBounds: { min: -1, max: 1 },
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     raster: { cssWidth: 16, cssHeight: 16, width: 16, height: 16 },

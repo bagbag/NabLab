@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
+import { patchLook } from '../looks';
 import type { FieldDocument, FieldGroupDefinition } from '../model/field-document';
 import { viewGridKey, type MainWorkspace, type ModeWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
@@ -31,7 +32,7 @@ const boundary = vi.hoisted(() => ({
 function publication(): FieldSessionCommit {
   const workspace = boundary.workspace!;
   const view = workspace.modes[workspace.experiments.active].views[0];
-  const output = view.binding.output;
+  const output = view.subject;
   return {
     kind: 'commit',
     generation: { session: 1, document: 1, update: boundary.update },
@@ -72,7 +73,7 @@ function frame(): FieldFrame {
             raster: boundary.raster,
             camera: workspace.camera,
             generation: { session: 1, document: 1, update: boundary.update },
-            output: workspace.modes[workspace.experiments.active].views[0].binding.output,
+            output: workspace.modes[workspace.experiments.active].views[0].subject,
           },
         ]
       : [],
@@ -176,10 +177,7 @@ function withValues(mode: ModeWorkspace): ModeWorkspace {
   const [first, ...rest] = mode.views;
   return {
     ...mode,
-    views: [
-      { ...first, look: { ...first.look, overlays: { ...first.look.overlays, values: true } } },
-      ...rest,
-    ],
+    views: [{ ...first, look: patchLook(first.look, { layers: { analysis: { values: true } } }) }, ...rest],
   };
 }
 

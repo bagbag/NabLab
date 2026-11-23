@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
-import { createLook, lookPresets } from '../looks';
+import { createLook, lookPresets, patchLook } from '../looks';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
@@ -78,16 +78,16 @@ test('the grid upscale Look setting round-trips a recipe, an absent one stays ab
   const { document, workspace } = fixture();
   const withUpscale = (gridUpscale: string | undefined): MainWorkspace => {
     const wire = JSON.parse(JSON.stringify(workspace));
-    wire.modes.living.views[0].look.gridUpscale = gridUpscale;
+    wire.modes.living.views[0].look.frame = { gridUpscale };
     return wire;
   };
   const look = (decoded: ReturnType<typeof decodeFieldRecipe>) =>
     decoded.workspace.modes.living.views[0].look;
-  expect(look(decodeFieldRecipe(encodeFieldRecipe(document, withUpscale('catmull-rom')))).gridUpscale).toBe(
-    'catmull-rom',
-  );
   expect(
-    look(decodeFieldRecipe(encodeFieldRecipe(document, withUpscale(undefined)))).gridUpscale,
+    look(decodeFieldRecipe(encodeFieldRecipe(document, withUpscale('catmull-rom')))).frame?.gridUpscale,
+  ).toBe('catmull-rom');
+  expect(
+    look(decodeFieldRecipe(encodeFieldRecipe(document, withUpscale(undefined)))).frame?.gridUpscale,
   ).toBeUndefined();
   expect(() => encodeFieldRecipe(document, withUpscale('lanczos'))).toThrow();
 });
@@ -127,24 +127,35 @@ test('unsupported versions and invalid mixed state are refused', () => {
   for (const version of [0, 3, '2']) {
     expect(() => decodeFieldRecipe(JSON.stringify({ ...wire, version }))).toThrow(/format\/version/);
   }
-  wire.workspace.modes.living.views[0].binding.output.object = '$paint';
+  wire.workspace.modes.living.views[0].subject.object = '$paint';
   expect(() => decodeFieldRecipe(JSON.stringify(wire))).toThrow(/outside/);
   expect(() => decodeFieldRecipe('{')).toThrow();
 });
 
 test('a recipe naming a removed preset loads as a Custom look with its settings intact', () => {
   const { document, workspace } = fixture();
-  const look = {
-    ...createLook('recommended', createScene('ring', 51)),
-    bloom: true,
-    bloomLine: 22,
-    bloomTint: '#ff00aa',
-  };
+  const look = patchLook(createLook('recommended', createScene('ring', 51)), {
+    effects: { bloom: { line: 22, tint: '#ff00aa' } },
+  });
   const saved = encodeFieldRecipe(document, withViewLook(workspace, [0], look, 'art-neon'));
   const loaded = decodeFieldRecipe(saved).workspace.modes.living.views[0];
   expect(lookPresets.some((preset) => preset.id === loaded.lookId)).toBe(false);
   expect(loaded.lookId).toBe('art-neon');
-  expect(loaded.look).toMatchObject({ bloom: true, bloomLine: 22, bloomTint: '#ff00aa' });
+  expect(loaded.look.effects?.bloom).toEqual({ line: 22, tint: '#ff00aa' });
+});
+
+test('a Look in the old flat shape, and a view with the old binding, are refused', () => {
+  const { document, workspace } = fixture();
+  const wire = () => JSON.parse(encodeFieldRecipe(document, workspace));
+  const flat = wire();
+  flat.workspace.modes.living.views[0].look = { shading: 'heatmap', palette: 'viridis', colorRange: 'field' };
+  expect(() => decodeFieldRecipe(JSON.stringify(flat))).toThrow();
+  const bound = wire();
+  const view = bound.workspace.modes.living.views[0];
+  view.binding = { kind: 'scalar', output: view.subject, policy: view.policies[0]?.policy };
+  delete view.subject;
+  delete view.policies;
+  expect(() => decodeFieldRecipe(JSON.stringify(bound))).toThrow();
 });
 
 test('a quantum grid recipe with missing or unknown params is refused', () => {

@@ -11,6 +11,7 @@ import { fieldRefKey } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createCoherentOrbitalScene, createFieldScene, createGridScene } from '../model/field-scenes';
 import { activeViews, type MainWorkspace } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 
 const scene = createCoherentOrbitalScene();
 const living = scene.document.root.children[1] as FieldGroupDefinition;
@@ -118,19 +119,19 @@ const inspecting = (workspace: MainWorkspace, id: number): MainWorkspace => ({
 test('views follow the group between phase x density and density, clearing an inspected cell', () => {
   const switched = applyFieldEdits(scene.document, toDensities);
   const view = activeViews(scene.workspace)[0];
-  expect(view.binding.kind).toBe('phase-density');
+  expect(kindOf(view.subject)).toBe('complex');
 
   const onDensity = withFollowedOutputs(scene.workspace, switched.document);
-  const shown = activeViews(onDensity)[0].binding;
-  expect(shown.kind).toBe('scalar');
-  expect(fieldRefKey(shown.output)).toBe(fieldRefKey({ object: groupId, output: 'density' }));
+  const shown = activeViews(onDensity)[0].subject;
+  expect(kindOf(shown)).toBe('scalar');
+  expect(fieldRefKey(shown)).toBe(fieldRefKey({ object: groupId, output: 'density' }));
 
   // Back: the inspected cell on the density view would be invalid on the phase x density view.
   const back = withFollowedOutputs(
     inspecting(onDensity, view.id),
     applyFieldEdits(switched.document, switched.inverse).document,
   );
-  expect(activeViews(back)[0].binding.kind).toBe('phase-density');
+  expect(kindOf(activeViews(back)[0].subject)).toBe('complex');
   expect(back.modes.living.inspectedCell).toBeNull();
 
   // Nothing to follow: the same workspace comes back.

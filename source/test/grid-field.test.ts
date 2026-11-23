@@ -14,7 +14,7 @@ import {
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
-import { defaultMainWorkspace, defaultViewBinding } from '../model/field-workspace';
+import { defaultMainWorkspace, viewQuantities } from '../model/field-workspace';
 import {
   defaultGridDefinition,
   gridBandCells,
@@ -149,7 +149,7 @@ test('a recipe keeps exactly the authored grid and drops anything else', () => {
     workspace = defaultMainWorkspace(
       references,
       { painted: look, living: look },
-      defaultViewBinding({ object: 'pond', output: 'value' }),
+      viewQuantities({ object: 'pond', output: 'value' }),
     );
   const wire = JSON.parse(encodeFieldRecipe(source, workspace));
   wire.scene.root.children[1].children[1].grid.state = [1, 2, 3];
@@ -349,7 +349,7 @@ test('the emitters role binds a coherent group, a dangling lock-in reference sta
     workspace = defaultMainWorkspace(
       references,
       { painted: look, living: look },
-      defaultViewBinding({ object: 'pond', output: 'value' }),
+      viewQuantities({ object: 'pond', output: 'value' }),
     );
   expect(decodeFieldRecipe(encodeFieldRecipe(source, workspace)).document).toEqual(source);
 });

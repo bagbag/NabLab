@@ -4,9 +4,15 @@ import { page, userEvent } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { planOrbitPaths } from '../../app/orbit-path-plan';
+import { layerOf, on, patchLook } from '../../looks';
 import type { FieldGroupDefinition } from '../../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
-import type { ArtContourMode, WorkspaceView } from '../../model/field-workspace';
+import {
+  subjectContourMode,
+  subjectPolicy,
+  type ArtContourMode,
+  type WorkspaceView,
+} from '../../model/field-workspace';
 import { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
 
@@ -38,7 +44,14 @@ function contoured(scene = 'droplets') {
       ...initial.workspace.modes,
       living: {
         ...living,
-        views: [{ ...a, look: { ...a.look, overlays: { ...a.look.overlays, contour: true } } }],
+        views: [
+          {
+            ...a,
+            look: patchLook(a.look, {
+              layers: { contours: { hidden: undefined, threshold: { hidden: undefined } } },
+            }),
+          },
+        ],
       },
     },
   };
@@ -71,17 +84,13 @@ const pressed = () =>
   Array.from(selector()!.querySelectorAll('button'))
     .filter((button) => button.getAttribute('aria-pressed') === 'true')
     .map((button) => button.textContent);
-const contourSelect = () =>
-  Array.from(host!.querySelectorAll('label'))
-    .find((candidate) => candidate.textContent?.startsWith('Contours'))
-    ?.querySelector('select') ?? null;
+const contourSelect = () => host!.querySelector<HTMLSelectElement>('.explorer-contour select');
 const fade = () =>
   Array.from(host!.querySelectorAll('[aria-label="Quality settings"] label'))
     .find((label) => label.textContent?.trim() === 'Fade unresolved')!
     .querySelector('input')!;
 const toast = () => host!.querySelector('.explorer-toast')!.textContent;
-const contourMode = (view: WorkspaceView | undefined) =>
-  (view?.binding.kind === 'scalar' ? view.binding.contourMode : undefined) ?? 'field';
+const contourMode = (view: WorkspaceView | undefined) => (view && subjectContourMode(view)) ?? 'field';
 
 function change(select: HTMLSelectElement, value: string) {
   select.value = value;
@@ -383,9 +392,9 @@ test('under All a typed threshold reaches every scalar view, whatever output it 
       : find(node.children.find((child) => child.kind === 'group') as FieldGroupDefinition);
   })(controller.acceptedView.document.root as FieldGroupDefinition);
   const scene = branch.children[0] as FieldGroupDefinition;
-  const other = { ...a.binding.output, object: scene.children[0].id } as typeof a.binding.output;
+  const other = { ...a.subject, object: scene.children[0].id } as typeof a.subject;
   controller.handle({ kind: 'select-output', views: [1], output: other });
-  await expect.poll(() => views(controller)[1].binding.output).toEqual(other);
+  await expect.poll(() => views(controller)[1].subject).toEqual(other);
   await applied(controller);
 
   namedButton('All', selector()!).click();
@@ -394,11 +403,9 @@ test('under All a typed threshold reaches every scalar view, whatever output it 
   input.value = '0.37';
   input.dispatchEvent(new Event('input', { bubbles: true }));
   await expect
-    .poll(() =>
-      views(controller).map((view) => view.binding.kind === 'scalar' && view.binding.policy.threshold),
-    )
+    .poll(() => views(controller).map((view) => subjectPolicy(view)?.threshold))
     .toEqual([0.37, 0.37]);
-  expect(views(controller).map((view) => view.binding.output)).toEqual([a.binding.output, other]);
+  expect(views(controller).map((view) => view.subject)).toEqual([a.subject, other]);
 });
 
 test('each view draws its own contour mode and keeps it through a recipe save and reopen', async () => {
@@ -714,15 +721,21 @@ test('B shown alone has its own probes, value labels, source markers and orbit p
   controller.handle({
     kind: 'look-settings',
     views: [0],
-    changes: { overlays: { markers: false, orbitPaths: false, values: false } },
+    changes: {
+      frame: { markers: undefined, orbitPaths: undefined },
+      layers: { analysis: { values: undefined } },
+    },
   });
   controller.handle({
     kind: 'look-settings',
     views: [1],
-    changes: { overlays: { markers: true, orbitPaths: true, values: true, grid: true } },
+    changes: {
+      frame: { markers: true, orbitPaths: true },
+      layers: { analysis: { hidden: undefined, values: true, grid: true } },
+    },
   });
   await expect
-    .poll(() => controller.acceptedView.workspace.modes.living.views[1].look.overlays.values)
+    .poll(() => layerOf(controller.acceptedView.workspace.modes.living.views[1].look, 'analysis')?.values)
     .toBe(true);
   press({ key: 'f' });
   await expect.poll(() => toast()).toBe('Showing B');
@@ -800,8 +813,10 @@ test('Fade unresolved belongs to the selected view, saved with its Look through 
   const controller = await mount();
   await addView(controller);
   const presentedFade = (surface: number) =>
-    controller.presentedScene(surface)?.workspace.modes.living.views.find((v) => v.id === surface)?.look
-      .fadeUnresolved !== false;
+    layerOf(
+      controller.presentedScene(surface)!.workspace.modes.living.views.find((v) => v.id === surface)!.look,
+      'field',
+    )?.fadeUnresolved !== false;
   // On by default; B is selected, so turning it off leaves A alone.
   expect(fade().checked).toBe(true);
   fade().click();
@@ -818,7 +833,10 @@ test('Fade unresolved belongs to the selected view, saved with its Look through 
     document: decoded.document,
     workspace: decoded.workspace,
   } as ReturnType<typeof initialMainRecipe>);
-  expect(views(reopened).map((view) => view.look.fadeUnresolved !== false)).toEqual([true, false]);
+  expect(views(reopened).map((view) => layerOf(view.look, 'field')?.fadeUnresolved !== false)).toEqual([
+    true,
+    false,
+  ]);
 });
 
 test('a scene edit straight after Add view applies, and B gets its scalar controls (fx-463rp)', async () => {
@@ -845,7 +863,7 @@ test('a scene carrying views opens them side by side, and a one-view scene after
   const controller = await mount();
   controller.handle({ kind: 'scene', id: 'wifi-router' });
   await expect
-    .poll(() => views(controller).map((view) => view.binding.output.object))
+    .poll(() => views(controller).map((view) => view.subject.object))
     .toEqual(['wifi-router-view', 'wifi-router-grid']);
   await expect.poll(() => host!.querySelectorAll('.explorer-stage').length).toBe(2);
   await settled(controller);
@@ -859,8 +877,8 @@ test('a scene carrying views opens them side by side, and a one-view scene after
     await expect
       .poll(
         () =>
-          controller.presentedScene(id)?.workspace.modes.living.views.find((view) => view.id === id)?.binding
-            .output.object,
+          controller.presentedScene(id)?.workspace.modes.living.views.find((view) => view.id === id)?.subject
+            .object,
       )
       .toBe(object);
   }
@@ -876,7 +894,7 @@ test('a scene carrying views opens them side by side, and a one-view scene after
 
   controller.handle({ kind: 'scene', id: 'wave-two-slits' });
   await expect
-    .poll(() => views(controller).map((view) => view.binding.output.object))
+    .poll(() => views(controller).map((view) => view.subject.object))
     .toEqual(['wave-two-slits-view', 'wave-two-slits-view']);
   await settled(controller);
   expect(host!.querySelectorAll('.explorer-stage').length).toBe(2);
@@ -901,12 +919,12 @@ test('with nine views, Remove selects the next view, or the previous when the la
   await expect.poll(pressed).toEqual(['G']);
 }, 60_000);
 
-test('with all views selected, the R key turns Particles on in each and a Ribbon click places a ribbon on B', async () => {
+test('with all views selected, the R key turns Ribbons on in each and a Ribbon click places a ribbon on B', async () => {
   const controller = await mount();
   await addView(controller);
   namedButton('All', selector()!).click();
   await expect.poll(() => controller.viewSelection).toEqual([0, 1]);
-  const particles = () => views(controller).map((view) => view.look.particles === true);
+  const particles = () => views(controller).map((view) => on(layerOf(view.look, 'ribbons')));
   expect(particles()).toEqual([false, false]);
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
   await expect.poll(() => controller.workspace.value.tool).toBe('ribbon-point');
@@ -914,14 +932,18 @@ test('with all views selected, the R key turns Particles on in each and a Ribbon
   await settled(controller);
   // The click handler reads the presented Look, which follows the requested one a frame later.
   await expect
-    .poll(
-      () =>
-        controller.presentedScene(views(controller)[1].id)?.workspace.modes.living.views[1].look.particles,
+    .poll(() =>
+      on(
+        layerOf(
+          controller.presentedScene(views(controller)[1].id)!.workspace.modes.living.views[1].look,
+          'ribbons',
+        ),
+      ),
     )
     .toBe(true);
   await frames();
   // The stage centre may sit under a floating panel: click where nothing overlaps.
   const bounds = stage('B').getBoundingClientRect();
   await userEvent.click(stage('B'), { position: { x: bounds.width * 0.5, y: bounds.height * 0.9 } });
-  await expect.poll(() => views(controller)[1].look.ribbonStart).toBe('point');
+  await expect.poll(() => layerOf(views(controller)[1].look, 'ribbons')?.start).toBe('point');
 });

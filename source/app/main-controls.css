@@ -201,22 +201,50 @@
 .main-controls [aria-invalid='true'] {
   border-color: #a42e37 !important;
 }
-.main-controls .mc-layer-grid {
+.main-controls .mc-layer {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.2rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid rgb(148 163 184 / 14%);
 }
-/* Switch rows, as in the prototype's Layers tab. The checkbox stays the control. */
-.main-controls .mc-layer-grid .mc-check {
+.main-controls .mc-layer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+/* Read-only until per-layer quantities (docs/layered-view.md, stage 3). */
+.main-controls .mc-chip {
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.75rem;
+  background: rgb(148 163 184 / 14%);
+  font-size: 0.75rem;
+  color: #b8c3d6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.main-controls .mc-reason {
+  padding: 0 0.5rem;
+  color: #e3b36b;
+}
+.main-controls .mc-layer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+}
+.main-controls .mc-layer .mc-check {
   gap: 0.75rem;
   padding: 0 0.5rem;
   border-radius: 0.5rem;
   min-height: 2.4rem;
 }
-.main-controls .mc-layer-grid .mc-check:hover {
+.main-controls .mc-layer .mc-check:hover {
   background: rgb(148 163 184 / 8%);
 }
-.main-controls .mc-layer-grid input[type='checkbox'] {
+.main-controls .mc-layer input[type='checkbox'] {
   appearance: none;
   position: relative;
   width: 1.75rem;
@@ -225,7 +253,7 @@
   background: rgb(148 163 184 / 28%);
   cursor: pointer;
 }
-.main-controls .mc-layer-grid input[type='checkbox']::after {
+.main-controls .mc-layer input[type='checkbox']::after {
   content: '';
   position: absolute;
   top: 0.125rem;
@@ -236,10 +264,10 @@
   background: #e2e8f0;
   transition: transform 0.12s;
 }
-.main-controls .mc-layer-grid input[type='checkbox']:checked {
+.main-controls .mc-layer input[type='checkbox']:checked {
   background: var(--mc-accent);
 }
-.main-controls .mc-layer-grid input[type='checkbox']:checked::after {
+.main-controls .mc-layer input[type='checkbox']:checked::after {
   transform: translateX(0.75rem);
 }
 .main-controls p,

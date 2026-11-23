@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import { compositionTransformVector } from '../composition';
-import { particlesApply } from '../looks';
+import { passLook } from '../looks';
 import { fieldRefKey } from '../model/field-output';
 import { activeView } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
@@ -119,8 +119,7 @@ export function CanvasStage({
   const activeWorkspace = presented?.workspace ?? controller.acceptedView.workspace;
   const activeMode = activeWorkspace.experiments.active;
   const shownView = activeView(activeWorkspace, surface) ?? activeWorkspace.modes[activeMode].views[0];
-  const selectedOutput = shownView.binding;
-  const selectedOutputKey = fieldRefKey(selectedOutput.output);
+  const selectedOutputKey = fieldRefKey(shownView.subject);
   const replacementPending = controller.replacementPending.value;
   const currentTool = controller.workspace.value.tool;
   const sceneKey = `${activeMode}:${activeWorkspace.experiments[activeMode]}:${JSON.stringify(activeWorkspace.modes[activeMode].provenance)}`;
@@ -136,18 +135,18 @@ export function CanvasStage({
   };
   const markers =
     // In Edit every grabbable object shows, faint when the Look's Sources layer is off.
-    living && spatial && livingLook && (livingLook.overlays.markers || currentTool === 'edit')
+    living && spatial && livingLook && (livingLook.frame?.markers === true || currentTool === 'edit')
       ? planSourceMarkers(
           living.document,
           spatial,
           living.workspace.experiments.living,
           living.workspace.selection,
           living.view,
-          !livingLook.overlays.markers,
+          livingLook.frame?.markers !== true,
         )
       : undefined;
   const orbitPaths =
-    living && spatial && livingLook?.overlays.orbitPaths
+    living && spatial && livingLook?.frame?.orbitPaths
       ? planOrbitPaths({
           document: living.document,
           spatial,
@@ -572,7 +571,7 @@ export function CanvasStage({
           !event.shiftKey
         ) {
           // Alt-click puts the view's contour through the clicked point: the threshold becomes the field's value there.
-          if (shownView.binding.kind !== 'scalar' || replacementPending) {
+          if (kindOf(shownView.subject) !== 'scalar' || replacementPending) {
             return;
           }
           const world = point(event.clientX, event.clientY),
@@ -591,8 +590,7 @@ export function CanvasStage({
             event.metaKey ||
             event.shiftKey ||
             replacementPending ||
-            !particlesApply(selectedOutput.output) ||
-            shownView.look.particles !== true
+            passLook(shownView.look, shownView.subject).look.particles !== true
           ) {
             return;
           }
@@ -604,7 +602,7 @@ export function CanvasStage({
             controller.handle({
               kind: 'look-settings',
               views: [surface],
-              changes: { ribbonStart: 'point', ribbonPoint: placed },
+              changes: { layers: { ribbons: { start: 'point', point: placed } } },
             });
             lineStart.value = null;
           } else if (!lineStart.value) {
@@ -614,7 +612,7 @@ export function CanvasStage({
             controller.handle({
               kind: 'look-settings',
               views: [surface],
-              changes: { ribbonStart: 'line', ribbonLine: [lineStart.value, placed] },
+              changes: { layers: { ribbons: { start: 'line', line: [lineStart.value, placed] } } },
             });
             lineStart.value = null;
           }
@@ -629,7 +627,7 @@ export function CanvasStage({
           ) {
             return;
           }
-          if (kindOf(selectedOutput.output) !== 'scalar') {
+          if (kindOf(shownView.subject) !== 'scalar') {
             return;
           }
           const outputAvailable = !!publishedViewOutput(
@@ -893,7 +891,7 @@ export function CanvasStage({
         <SampleValueOverlay
           {...overlayRaster(surfaceView.raster)}
           labels={controller.valueLabels.value.get(surface) ?? []}
-          unit={controller.outputUnits(presented && activeView(presented.workspace, surface)?.binding.output)}
+          unit={controller.outputUnits(presented && activeView(presented.workspace, surface)?.subject)}
         />
       )}
       {view && (

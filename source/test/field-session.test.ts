@@ -3,10 +3,11 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe } from '../app/main-controller';
 import { pairSlicesPerSecond } from '../field';
 import { nativeWaveInfluenceIds } from '../fields/native-influence';
+import { patchLook, type LookPatch } from '../looks';
 import { DEFAULT_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
-import { defaultViewBinding, withViewLookChanges, withViewSamples } from '../model/field-workspace';
+import { viewQuantities, withViewLookChanges, withViewSamples } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import { FieldSession } from '../runtime/field-session';
 import { advanceSpatialState, drawnPoses, type SpatialRuntimeState } from '../runtime/spatial-state';
@@ -457,7 +458,9 @@ test('HDR in a browser without a float16 canvas keeps the 8-bit views and report
 test('a failed Source colors draw is a draw error on the accepted workspace, not a rejection', async () => {
   const initial = await setup();
   render.failMix = true;
-  const workspace = withViewLookChanges(initial.workspace, [0], { shading: 'mix' });
+  const workspace = withViewLookChanges(initial.workspace, [0], {
+    layers: { field: { draw: 'source-colors' } },
+  });
   const failed = await initial.session.setWorkspace(workspace);
   expect(failed.generation).toEqual(initial.generation);
   expect((await initial.session.draw())?.drawErrors).toEqual([
@@ -496,19 +499,32 @@ test('every scalar Look routes through art with the parameter loan', async () =>
   };
   visit(findObject(initial.document.root, initial.workspace.experiments.living));
   const living = initial.workspace.modes.living;
-  const binding = defaultViewBinding({ object: fields[0].id, output: 'value' });
-  for (const shading of ['heatmap', 'solid', 'shadingNone', 'direction'] as const) {
+  const quantities = viewQuantities({ object: fields[0].id, output: 'value' });
+  const shadings: Record<string, LookPatch> = {
+    heatmap: { layers: { field: { draw: 'palette' } } },
+    solid: { layers: { field: { draw: 'threshold-fill' } } },
+    shadingNone: { layers: { field: null } },
+    direction: {
+      layers: {
+        field: {
+          draw: 'cyclic',
+          quantity: { from: 'view', derive: [{ op: 'gradient' }, { op: 'direction' }] },
+        },
+      },
+    },
+  };
+  for (const [shading, patch] of Object.entries(shadings)) {
     render.stages.length = 0;
     const workspace = withViewLookChanges(
       {
         ...initial.workspace,
         modes: {
           ...initial.workspace.modes,
-          living: { ...living, views: [{ ...living.views[0], binding }] },
+          living: { ...living, views: [{ ...living.views[0], ...quantities }] },
         },
       },
       [0],
-      { shading },
+      patch,
     );
     await initial.session.setWorkspace(workspace);
     await initial.session.draw();
@@ -587,10 +603,10 @@ test('Source colors draws both views with the field parameter and input loans', 
   render.stages.length = 0;
   render.events.length = 0;
 
-  const primary = defaultViewBinding({ object: primarySource.id, output: 'value' }),
-    comparison = defaultViewBinding({ object: comparisonSource.id, output: 'value' }),
+  const primary = viewQuantities({ object: primarySource.id, output: 'value' }),
+    comparison = viewQuantities({ object: comparisonSource.id, output: 'value' }),
     living = initial.workspace.modes.living,
-    mix = { ...living.views[0].look, shading: 'mix' as const },
+    mix = patchLook(living.views[0].look, { layers: { field: { draw: 'source-colors' } } }),
     workspace = {
       ...initial.workspace,
       modes: {
@@ -598,8 +614,8 @@ test('Source colors draws both views with the field parameter and input loans', 
         living: {
           ...living,
           views: [
-            { ...living.views[0], binding: primary, look: mix },
-            { ...living.views[0], id: 1, binding: comparison, look: mix },
+            { ...living.views[0], ...primary, look: mix },
+            { ...living.views[0], id: 1, ...comparison, look: mix },
           ],
         },
       },
@@ -612,8 +628,8 @@ test('Source colors draws both views with the field parameter and input loans', 
     appearanceAvailability,
   ]);
   expect(availability).toEqual([
-    [primary.output.object, { sourceColors: null, wavePhase: expect.any(String) }],
-    [comparison.output.object, { sourceColors: null, wavePhase: expect.any(String) }],
+    [primary.subject.object, { sourceColors: null, wavePhase: expect.any(String) }],
+    [comparison.subject.object, { sourceColors: null, wavePhase: expect.any(String) }],
   ]);
   const views = [...render.stages];
   expect(views.map(({ surface }) => surface)).toEqual([0, 1]);
@@ -633,7 +649,7 @@ test('Source colors draws both views with the field parameter and input loans', 
   render.stages.length = 0;
   render.events.length = 0;
   const accepted = await initial.session.setWorkspace(
-    withViewLookChanges(workspace, [0, 1], { mixMode: 'screen' }),
+    withViewLookChanges(workspace, [0, 1], { layers: { field: { mixMode: 'screen' } } }),
   );
   expect(accepted.generation).toEqual(initial.generation);
   expect(
@@ -653,7 +669,7 @@ test('Source colors draws both views with the field parameter and input loans', 
   render.stages.length = 0;
   render.events.length = 0;
   const phase = await initial.session.setWorkspace(
-    withViewLookChanges(workspace, [0, 1], { shading: 'phase' }),
+    withViewLookChanges(workspace, [0, 1], { layers: { field: { draw: 'wave-phase' } } }),
   );
   expect(phase.generation).toEqual(initial.generation);
   expect((await initial.session.draw())?.drawErrors).toEqual([]);
@@ -670,7 +686,7 @@ test('Source colors draws both views with the field parameter and input loans', 
 
 test('phase analytic payload maps selected native wave leaves and ancestor gain words', async () => {
   const initial = await setup(initialMainRecipe('standing-waves')),
-    workspace = withViewLookChanges(initial.workspace, [0], { shading: 'phase' });
+    workspace = withViewLookChanges(initial.workspace, [0], { layers: { field: { draw: 'wave-phase' } } });
   const response = await initial.session.setWorkspace(workspace);
   await initial.session.draw();
   expect(response.outputs[0].appearanceAvailability).toEqual({ sourceColors: null, wavePhase: null });
@@ -722,7 +738,7 @@ test('appearance availability gives explicit projected complex rejection reasons
         views: [
           {
             ...initial.workspace.modes.living.views[0],
-            binding: defaultViewBinding({ object: aggregate, output: 'value' }),
+            ...viewQuantities({ object: aggregate, output: 'value' }),
           },
         ],
       },

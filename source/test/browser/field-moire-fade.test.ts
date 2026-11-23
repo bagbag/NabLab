@@ -3,7 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
 import type { Supersampling } from '../../display';
-import { createLook, type LookSettings } from '../../looks';
+import { createLook, passLook, type PassLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -121,7 +121,7 @@ async function waves(wavelength: number) {
   const root = evaluator.output(0);
   return {
     root,
-    request: (look: LookSettings, raster: number, supersampling: Supersampling = 1): FieldViewRequest => ({
+    request: (look: PassLook, raster: number, supersampling: Supersampling = 1): FieldViewRequest => ({
       surface: 0,
       output,
       analyticDisplay: {
@@ -177,15 +177,16 @@ function spread(pixels: Uint8ClampedArray) {
   return { mean, spread: total / count };
 }
 
+const pass = (id: string) => passLook(createLook(id), { object: 'aggregate', output: 'value' }).look;
 const looks = {
-  phase: { ...createLook('wave-phase'), cyclicIntensity: 'magnitude' as const },
-  phaseValidity: createLook('wave-phase'),
-  sources: createLook('source-colors'),
+  phase: { ...pass('wave-phase'), cyclicIntensity: 'magnitude' as const },
+  phaseValidity: pass('wave-phase'),
+  sources: pass('source-colors'),
   // Scalar looks colour by the filtered local mean (fx-6jk7g); lines keep the raw value.
-  heatmap: createLook('color-field'),
-  relief: { ...createLook('color-field'), relief: true },
-  sourcesRelief: { ...createLook('source-colors'), relief: true },
-  direction: { ...createLook('slope'), gradient: false },
+  heatmap: pass('color-field'),
+  relief: { ...pass('color-field'), relief: true },
+  sourcesRelief: { ...pass('source-colors'), relief: true },
+  direction: { ...pass('slope'), gradient: false },
 };
 
 test('unresolved waves fade to their local mean with Fade on and beat as today with it off', async () => {
@@ -276,7 +277,7 @@ test('4K art cost for Off, 2x2 and 4x4', async () => {
     expect(context!.profiling.status).toBe('unsupported');
     return;
   }
-  const fourK = (look: LookSettings, supersampling: Supersampling): FieldViewRequest => ({
+  const fourK = (look: PassLook, supersampling: Supersampling): FieldViewRequest => ({
     ...scene.request(look, 3840, supersampling),
     raster: { cssWidth: 1920, cssHeight: 1080, width: 3840, height: 2160 },
   });

@@ -4,7 +4,13 @@ import { initialMainRecipe } from '../../app/main-controller';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import type { FieldEditOperation } from '../../model/field-edits';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
-import { scalarChannelKey, type ScalarPolicy } from '../../model/field-workspace';
+import {
+  scalarChannelKey,
+  subjectPolicy,
+  viewQuantities,
+  type ScalarPolicy,
+} from '../../model/field-workspace';
+import { kindOf } from '../../model/quantity';
 import { FieldSession, type FieldSessionEvent, type FieldSessionCommit } from '../../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../../runtime/field-webgpu-queries';
 
@@ -35,11 +41,11 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
   sessions.push(session);
   await session.ready;
   const initial = initialMainRecipe();
-  const shown = initial.workspace.modes.living.views[0].binding;
-  if (shown.kind !== 'scalar') {
+  const shown = initial.workspace.modes.living.views[0];
+  if (kindOf(shown.subject) !== 'scalar') {
     throw Error('Droplets shows a scalar');
   }
-  const output: FieldRef<ScalarSelection> = shown.output;
+  const output: FieldRef<ScalarSelection> = shown.subject as FieldRef<ScalarSelection>;
   const key = fieldRefKey(output),
     channel = scalarChannelKey('living', 0, output);
   let workspace = initial.workspace;
@@ -47,7 +53,8 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
   const setPolicy = (patch: Partial<ScalarPolicy>) => {
     const living = workspace.modes.living,
       view = living.views[0];
-    if (view.binding.kind !== 'scalar') {
+    const policy = subjectPolicy(view);
+    if (!policy) {
       throw Error('Droplets shows a scalar');
     }
     workspace = {
@@ -56,7 +63,7 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
         ...workspace.modes,
         living: {
           ...living,
-          views: [{ ...view, binding: { ...view.binding, policy: { ...view.binding.policy, ...patch } } }],
+          views: [{ ...view, ...viewQuantities(view.subject, { ...policy, ...patch }) }],
         },
       },
     };

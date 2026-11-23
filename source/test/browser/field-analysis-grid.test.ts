@@ -3,7 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { createLook, type LookSettings } from '../../looks';
+import { createLook, type LookPatch } from '../../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
 import {
@@ -14,7 +14,6 @@ import {
   withViewFixedGrid,
   withViewLookChanges,
   withViewSamples,
-  type LookChanges,
   type MainWorkspace,
 } from '../../model/field-workspace';
 import { scalarObjectDefaults } from '../../model/scalar-document';
@@ -199,7 +198,7 @@ test('views on different densities publish their own grids, each spanning its ow
   await session.attachView(added.id, wide);
   session.resizeView(0, measuredViewRaster(96, 96, 1));
   session.resizeView(added.id, measuredViewRaster(192, 96, 1));
-  const shown = workspace.modes.living.views[0].binding.output;
+  const shown = workspace.modes.living.views[0].subject;
   const grids = (outputs: readonly FieldSessionOutput[]) =>
     new Map(
       outputs
@@ -261,11 +260,8 @@ test('a pan does not run custom code again, upload inputs, or move a custom valu
   }
 });
 
-function lookOf(workspace: MainWorkspace, patch: LookChanges): MainWorkspace {
+function lookOf(workspace: MainWorkspace, patch: LookPatch): MainWorkspace {
   return withViewLookChanges(workspace, [0], patch);
-}
-function overlay(workspace: MainWorkspace, overlays: Partial<LookSettings['overlays']>): MainWorkspace {
-  return lookOf(workspace, { overlays });
 }
 /** The frame as shown. The session's frame reaches the canvas after it acknowledges, so callers poll. */
 async function frame(canvas: HTMLCanvasElement) {
@@ -320,7 +316,7 @@ async function waveSession() {
   const drawn = await setupDrawn([], window160),
     source = fixture('radialWave', 1);
   const base = withArtContourMode(
-    overlay(lookOf(source.workspace, { shading: 'shadingNone' }), { contour: true }),
+    lookOf(source.workspace, { layers: { field: null, contours: { threshold: {} } } }),
     [0],
     'marching-squares',
   );
@@ -356,7 +352,9 @@ test('Marching squares reach all four window edges at zoom 0.25 and stop at the 
 
 test('gradient arrows reach the window corners at zoom 0.25', async () => {
   const { session, canvas, source, base } = await waveSession();
-  const arrows = overlay(lookOf(base, { gradient: true }), { contour: false });
+  const arrows = lookOf(base, {
+    layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } }, contours: null },
+  });
   await session.replace(source.document, { ...arrows, camera: { x: 0.5, y: 0.5, zoom: 0.25 } }, false);
   await session.draw();
   // Arrows sit on world positions, so a corner box must hold a whole stride (32px) of the window beyond the scene square.
@@ -375,7 +373,7 @@ test('gradient arrows reach the window corners at zoom 0.25', async () => {
 test('density 1024 at zoom 0.25 draws and the heatmap stays visible under the grid overlay', async () => {
   const { session, canvas } = await setupDrawn([], window160),
     source = fixture();
-  const heat = lookOf(overlay(source.workspace, { grid: true }), { shading: 'heatmap' });
+  const heat = lookOf(source.workspace, { layers: { analysis: { grid: true }, field: { draw: 'palette' } } });
   await session.replace(source.document, { ...heat, camera: { x: 0.5, y: 0.5, zoom: 1 } }, false);
   expect((await session.draw())?.drawErrors).toEqual([]);
   const gridColor = (52 << 16) | (65 << 8) | 85;

@@ -13,7 +13,7 @@ import {
 } from '../model/field-document';
 import { fieldRefKey, validateFieldRef, type FieldRef } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
-import { defaultMainWorkspace, defaultViewBinding } from '../model/field-workspace';
+import { defaultMainWorkspace, viewQuantities } from '../model/field-workspace';
 import {
   defaultGridDefinition,
   gridLattice,
@@ -229,13 +229,11 @@ test('Preview output lists every declared output and a saved view of one round-t
     const workspace = defaultMainWorkspace(
       references,
       { painted: look, living: look },
-      defaultViewBinding(ref(selection)),
+      viewQuantities(ref(selection)),
     );
     const decoded = decodeFieldRecipe(encodeFieldRecipe(source, workspace));
     expect(decoded.document).toEqual(source);
-    expect(fieldRefKey(decoded.workspace.modes.living.views[0].binding.output)).toBe(
-      fieldRefKey(ref(selection)),
-    );
+    expect(fieldRefKey(decoded.workspace.modes.living.views[0].subject)).toBe(fieldRefKey(ref(selection)));
   }
 });
 
@@ -271,7 +269,7 @@ test('a group that reads a named output through childOutputs keeps it across a r
     workspace = defaultMainWorkspace(
       references,
       { painted: look, living: look },
-      defaultViewBinding(ref(pressure)),
+      viewQuantities(ref(pressure)),
     );
   expect(decodeFieldRecipe(encodeFieldRecipe(grouped, workspace)).document).toEqual(grouped);
 });

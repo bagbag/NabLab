@@ -1,7 +1,7 @@
 import type { Buffer, Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import { FIELD_GPU_SCALAR_FRAME_ABI } from '../../runtime/field-gpu-layout';
 import type { FieldGpuScalarFrame } from '../../runtime/field-webgpu-queries';
 import { createFieldWebGpuView, type FieldWebGpuView } from '../../runtime/field-webgpu-view';
@@ -80,7 +80,10 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
     base = {
       output,
       analyticDisplay: field.analyticDisplay,
-      look: { ...createLook('color-field', createScene('droplets', 1)), palette: 'inferno' },
+      look: {
+        ...passLook(createLook('color-field', createScene('droplets', 1)), output).look,
+        palette: 'inferno',
+      },
       scalarPolicy: { output, threshold: 0, bounds: { min: -1, max: 1 }, ambiguity: 'high' as const },
       colorBounds: { min: -1, max: 1 },
       camera: { x: 0.5, y: 0.5, zoom: 1 },

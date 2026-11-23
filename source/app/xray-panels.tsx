@@ -20,13 +20,7 @@ export function FieldHistogram(props: FieldLookPanelProps & { unit?: ScalarUnit 
   const m = panelModel(props);
   const { statistics, effectivePolicy } = m;
   const histogram = statistics?.histogram;
-  if (
-    m.view.kind !== 'scalar' ||
-    !effectivePolicy ||
-    !histogram ||
-    statistics.min === undefined ||
-    statistics.max === undefined
-  ) {
+  if (!effectivePolicy || !histogram || statistics.min === undefined || statistics.max === undefined) {
     return null;
   }
   const { min, max } = statistics,

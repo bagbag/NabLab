@@ -1,7 +1,8 @@
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 
 import { sourceSrgbToLinear } from '../colors';
-import { createLook } from '../looks';
+import { createLook, passLook } from '../looks';
+import { sceneLookReference } from '../model/field-scenes';
 import { squareLattice } from '../model/lattice';
 import {
   createViewTransform,
@@ -24,7 +25,6 @@ import {
   type FieldViewRequest,
   type FieldViewRoot,
 } from '../runtime/field-webgpu-view';
-import { createScene } from '../scenes';
 
 // Metadata-only stand-in. Pure preparation can inspect size, never read/map GPU values.
 const root = {
@@ -53,7 +53,10 @@ const prepareFieldView = (spanRoot: FieldViewRoot, input: Omit<FieldViewRequest,
   prepareView(spanRoot, { ...input, analyticDisplay: display(spanRoot, input.output) });
 const request = (): Omit<FieldViewRequest, 'analyticDisplay'> => ({
   output: { object: 'a', output: 'value' },
-  look: createLook('color-field', createScene('droplets', 1)),
+  look: passLook(createLook('color-field', sceneLookReference('droplets', 1)), {
+    object: 'a',
+    output: 'value',
+  }).look,
   colorBounds: { min: -2, max: 3 },
   scalarPolicy: {
     output: { object: 'a', output: 'value' },

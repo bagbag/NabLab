@@ -49,8 +49,10 @@ import {
   activeView,
   activeViews,
   defaultMainWorkspace,
+  defaultScalarPolicy,
+  subjectPolicy,
+  viewQuantities,
   copyModeWorkspace,
-  copyViewBinding,
   editedScalarPolicy,
   removableView,
   scalarChannelKey,
@@ -68,7 +70,6 @@ import {
   withReferencePhase,
   withRetainedViews,
   withSelectedOutput,
-  withViewAppearance,
   withViewFixedGrid,
   withViewLook,
   withViewLookChanges,
@@ -84,10 +85,11 @@ import {
   type ModeWorkspace,
   type ProbeWorkspace,
   type ScalarPolicy,
-  type ViewBinding,
+  type ViewQuantities,
   type WorkspaceView,
 } from '../model/field-workspace';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
+import { kindOf } from '../model/quantity';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
@@ -235,23 +237,17 @@ export function initialMainRecipe(
           views: base.modes.living.views.map((view) => ({
             ...view,
             lookId: 'color-field',
-            binding:
-              view.binding.kind === 'scalar'
-                ? {
-                    ...view.binding,
-                    policy: {
-                      ...view.binding.policy,
-                      threshold: scene.threshold,
-                      autoThreshold: scene.autoThreshold,
-                      rangeMode: scene.autoThreshold ? ('auto' as const) : ('manual' as const),
-                      autoRule: scene.autoRule,
-                      autoFraction: scene.autoFraction,
-                      bounds: { ...scene.bounds },
-                      ambiguity: scene.ambiguity,
-                      ...(scene.breathe ? { breathe: { ...scene.breathe } } : {}),
-                    },
-                  }
-                : view.binding,
+            ...viewQuantities(view.subject, {
+              ...(subjectPolicy(view) ?? defaultScalarPolicy()),
+              threshold: scene.threshold,
+              autoThreshold: scene.autoThreshold,
+              rangeMode: scene.autoThreshold ? ('auto' as const) : ('manual' as const),
+              autoRule: scene.autoRule,
+              autoFraction: scene.autoFraction,
+              bounds: { ...scene.bounds },
+              ambiguity: scene.ambiguity,
+              ...(scene.breathe ? { breathe: { ...scene.breathe } } : {}),
+            }),
           })),
           provenance: { kind: 'preset', id: sceneId, seed },
         },
@@ -302,10 +298,9 @@ type AuthoredLivingBaseline = {
   customCodeGrants: readonly FieldCustomCodeGrant[];
 };
 /** A scene's binding that keeps the contour mode the view shows now. */
-function keepingContourMode(scene: ViewBinding, current: ViewBinding): ViewBinding {
-  return scene.kind === 'scalar' && current.kind === 'scalar' && current.contourMode
-    ? { ...scene, contourMode: current.contourMode }
-    : scene;
+/** A view's subject and policies, copied from `scene` (a view keeps its own contour mode). */
+function quantitiesOf(scene: ViewQuantities): ViewQuantities {
+  return viewQuantities(scene.subject, subjectPolicy(scene));
 }
 export type EffectiveScalarControls = Readonly<{
   identity: FieldGpuScalarFrameIdentity;
@@ -451,7 +446,7 @@ export class MainController {
   readonly soloName = signal<string | null>(null);
   private solo: {
     output: FieldRef;
-    originals: ReadonlyMap<number, ViewBinding>;
+    originals: ReadonlyMap<number, ViewQuantities>;
     inspectedCell: ModeWorkspace['inspectedCell'];
   } | null = null;
   readonly mutateStatus = signal('');
@@ -785,11 +780,11 @@ export class MainController {
     this.endSolo();
     const w = this.workspace.value,
       views = this.viewSelection,
-      originals = new Map<number, ViewBinding>();
+      originals = new Map<number, ViewQuantities>();
     for (const id of views) {
       const view = activeView(w, id);
       if (view) {
-        originals.set(id, view.binding);
+        originals.set(id, quantitiesOf(view));
       }
     }
     this.solo = { output, originals, inspectedCell: w.modes[w.experiments.active].inspectedCell };
@@ -817,8 +812,8 @@ export class MainController {
     // The whole binding goes back (threshold, bounds, arrows); a view the user pointed elsewhere keeps their choice.
     const views = mode.views.map((view) => {
       const original = solo.originals.get(view.id);
-      return original && fieldRefKey(view.binding.output) === fieldRefKey(solo.output)
-        ? { ...view, binding: original }
+      return original && fieldRefKey(view.subject) === fieldRefKey(solo.output)
+        ? { ...view, ...original }
         : view;
     });
     const inspectedCell =
@@ -845,9 +840,9 @@ export class MainController {
   /** Each targeted scalar view's policy becomes `edit` of the policy it shows (fx-94gme: whatever its output). */
   private editShownPolicies(views: readonly number[], edit: (shown: ScalarPolicy) => ScalarPolicy) {
     const display = this.displayWorkspace;
-    const next = withViewPolicy(this.workspace.value, views, (view) => {
+    const next = withViewPolicy(this.workspace.value, views, (policy, view) => {
       const shown = activeView(display, view.id);
-      return edit(shown?.binding.kind === 'scalar' ? shown.binding.policy : view.binding.policy);
+      return edit((shown && subjectPolicy(shown)) ?? policy);
     });
     if (next !== this.workspace.value) {
       this.updateWorkspace(next);
@@ -907,25 +902,20 @@ export class MainController {
     const active = workspace.experiments.active,
       mode = workspace.modes[active];
     const views = mode.views.map((view) => {
-      const effective = this.getDisplayControls(view.id);
-      if (!effective || view.binding.kind !== 'scalar') {
+      const effective = this.getDisplayControls(view.id),
+        policy = subjectPolicy(view);
+      if (!effective || !policy) {
         return view;
       }
-      const policy = view.binding.policy;
       // Only what Auto owns comes from the GPU; a typed or dragged value shows as stored. An Auto range also
       // clamps a fixed level, which old recipes can still hold.
       return {
         ...view,
-        binding: {
-          ...view.binding,
-          policy: {
-            ...policy,
-            ...(policy.autoThreshold || policy.rangeMode === 'auto'
-              ? { threshold: effective.threshold }
-              : {}),
-            ...(policy.rangeMode === 'auto' ? { bounds: effective.bounds } : {}),
-          },
-        },
+        ...viewQuantities(view.subject, {
+          ...policy,
+          ...(policy.autoThreshold || policy.rangeMode === 'auto' ? { threshold: effective.threshold } : {}),
+          ...(policy.rangeMode === 'auto' ? { bounds: effective.bounds } : {}),
+        }),
       };
     });
     return views.every((view, index) => view === mode.views[index])
@@ -942,11 +932,11 @@ export class MainController {
     const workspace = this.workspace.value,
       view = activeView(workspace, id),
       publication = this.committed.value;
-    if (!view || view.binding.kind !== 'scalar' || !publication) {
+    if (!view || kindOf(view.subject) !== 'scalar' || !publication) {
       return undefined;
     }
     const grid = viewGridKey(workspace, view),
-      output = view.binding.output,
+      output = view.subject,
       effective = this.effectiveControls.value.get(this.channel(id, output)),
       descriptor = publication.outputs.find(
         (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
@@ -963,8 +953,8 @@ export class MainController {
     const active = workspace.experiments.active;
     return new Map(
       workspace.modes[active].views.flatMap((view) =>
-        view.binding.kind === 'scalar'
-          ? [[scalarChannelKey(active, view.id, view.binding.output), view.binding.policy] as const]
+        kindOf(view.subject) === 'scalar'
+          ? [[scalarChannelKey(active, view.id, view.subject), subjectPolicy(view)!] as const]
           : [],
       ),
     );
@@ -1795,7 +1785,7 @@ export class MainController {
       const scene = file ?? saved[0];
       return {
         ...view,
-        binding: copyViewBinding(keepingContourMode(scene.binding, view.binding)),
+        ...quantitiesOf(scene),
         ...(file && !workspace.keepCurrentLook ? { look: copyLook(file.look), lookId: file.lookId } : {}),
       };
     });
@@ -2299,7 +2289,8 @@ export class MainController {
     const workspace = this.workspace.value;
     const active = workspace.experiments.active;
     const mode = workspace.modes[active];
-    if (activeView(workspace, view)?.binding.kind !== 'scalar') {
+    const inspected = activeView(workspace, view);
+    if (!inspected || kindOf(inspected.subject) !== 'scalar') {
       this.error.value = 'Cell inspection needs an explicit scalar output';
       return;
     }
@@ -2564,12 +2555,12 @@ export class MainController {
   ) {
     const active = workspace.experiments.active;
     for (const view of workspace.modes[active].views) {
-      if (view.binding.kind !== 'scalar') {
+      if (kindOf(view.subject) !== 'scalar') {
         continue;
       }
       const descriptor = publishedViewOutput(workspace, outputs, view.id)?.descriptor;
       if (descriptor) {
-        this.executedScalarOutputs.set(scalarChannelKey(active, view.id, view.binding.output), {
+        this.executedScalarOutputs.set(scalarChannelKey(active, view.id, view.subject), {
           session,
           document,
           latticeId: descriptor.lattice.id,
@@ -3131,20 +3122,11 @@ export class MainController {
         ),
       },
     };
-    const remapBinding = (binding: ViewBinding): ViewBinding => {
-      const copy = copyViewBinding(binding);
-      switch (copy.kind) {
-        case 'scalar':
-          return { ...copy, output: remapFieldRef(copy.output, ids) };
-        case 'velocity':
-          return { ...copy, output: remapFieldRef(copy.output, ids) };
-        case 'phase-density':
-          return { ...copy, output: remapFieldRef(copy.output, ids) };
-      }
-    };
+    const remap = (view: ViewQuantities): ViewQuantities =>
+      viewQuantities(remapFieldRef(view.subject, ids), subjectPolicy(view));
     const { analysisPresetOverride: _override, ...retained } = previous;
     const sceneViews = incoming.workspace.modes.living.views,
-      sceneBinding = remapBinding(sceneViews[0].binding),
+      sceneQuantities = remap(sceneViews[0]),
       reference = sceneLookReference(id, seed);
     const rebuilt = (view: WorkspaceView) =>
       lookPresets.some((preset) => preset.id === view.lookId)
@@ -3155,15 +3137,14 @@ export class MainController {
     // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
     const setsViews = incoming.carriesViews === true && !previous.keepCurrentLook;
     const views = setsViews
-      ? sceneViews.map((view) => ({ ...view, binding: remapBinding(view.binding), ...rebuilt(view) }))
+      ? sceneViews.map((view) => ({ ...view, ...remap(view), ...rebuilt(view) }))
       : previous.modes.living.views.map((view, index) => {
-          const binding = keepingContourMode(sceneBinding, view.binding);
           const look = previous.keepCurrentLook
             ? { look: view.look, lookId: view.lookId }
             : index === 0
               ? { look: createLook('recommended', reference), lookId: 'recommended' }
               : rebuilt(view);
-          return { ...view, binding: copyViewBinding(binding), ...look };
+          return { ...view, ...sceneQuantities, ...look };
         });
     if (setsViews) {
       this.selectViews([views[0].id]);
@@ -3380,9 +3361,6 @@ export class MainController {
       case 'scalar-bounds':
         this.setScalarBounds(intent.views, intent.bounds);
         return;
-      case 'view-appearance':
-        this.updateView(withViewAppearance(w, intent.views, intent.changes));
-        return;
       case 'look': {
         const provenance = mode.provenance,
           reference = sceneLookReference(
@@ -3400,8 +3378,8 @@ export class MainController {
         return;
       case 'fit-colors':
         for (const view of mode.views) {
-          if (intent.views.includes(view.id) && view.binding.kind === 'scalar') {
-            this.autoSnapChannels.add(this.channel(view.id, view.binding.output));
+          if (intent.views.includes(view.id) && kindOf(view.subject) === 'scalar') {
+            this.autoSnapChannels.add(this.channel(view.id, view.subject));
           }
         }
         return;

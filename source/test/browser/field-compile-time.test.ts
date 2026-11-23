@@ -1,7 +1,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -145,7 +145,7 @@ async function scene(count: number) {
   ): FieldViewRequest => ({
     ...(contourMode ? { contourMode } : {}),
     output: ref,
-    look: createLook(look),
+    look: passLook(createLook(look), ref).look,
     colorBounds: { min: 0, max: 1 },
     scalarPolicy: { output: ref, threshold: 0.5, bounds: { min: 0, max: 1 }, ambiguity: 'center' },
     camera: { x: 0.5, y: 0.5, zoom: 1 },

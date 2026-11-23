@@ -3,7 +3,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { influenceSizeGain, sourceFormulas } from '../field';
-import { createLook, copyLook, ribbonLook } from '../looks';
+import { copyLook, createLook, layerOf, passLook, patchLook, ribbonLook } from '../looks';
 import type { FieldRef } from '../model/field-output';
 import { defaultMainWorkspace, validateMainWorkspace } from '../model/field-workspace';
 
@@ -69,24 +69,26 @@ test('ribbons are born at rest unless a Look sets a birth, and only fall uses on
   const flow = { object: 'f', output: 'velocity' } as FieldRef,
     slope = { object: 's', output: 'value' } as FieldRef,
     look = createLook('color-field'),
-    beam = { kind: 'beam', direction: 1, speed: 0.5 } as const;
-  expect(ribbonLook(look, slope).birth).toEqual({ kind: 'none' });
-  expect(ribbonLook({ ...look, ribbonFollow: 'fall', ribbonBirth: beam }, slope).birth).toEqual(beam);
-  expect(ribbonLook({ ...look, ribbonBirth: beam }, slope).birth).toEqual({ kind: 'none' });
-  expect(ribbonLook({ ...look, ribbonFollow: 'fall', ribbonBirth: beam }, flow).birth).toEqual({
-    kind: 'none',
-  });
+    beam = { kind: 'beam', direction: 1, speed: 0.5 } as const,
+    ribbons = (ref: FieldRef, change: object) =>
+      ribbonLook(
+        passLook(patchLook(look, { layers: { ribbons: { hidden: undefined, ...change } } }), ref).look,
+        ref,
+      );
+  expect(ribbons(slope, {}).birth).toEqual({ kind: 'none' });
+  expect(ribbons(slope, { follow: 'fall', birth: beam }).birth).toEqual(beam);
+  expect(ribbons(slope, { birth: beam }).birth).toEqual({ kind: 'none' });
+  expect(ribbons(flow, { follow: 'fall', birth: beam }).birth).toEqual({ kind: 'none' });
   // A copy owns its birth.
-  const chosen = { ...look, ribbonBirth: beam },
-    copy = copyLook(chosen);
-  expect(copy.ribbonBirth).toEqual(beam);
-  expect(copy.ribbonBirth).not.toBe(beam);
+  const copy = copyLook(patchLook(look, { layers: { ribbons: { birth: beam } } }));
+  expect(layerOf(copy, 'ribbons')!.birth).toEqual(beam);
+  expect(layerOf(copy, 'ribbons')!.birth).not.toBe(beam);
 });
 
 test('workspace validation accepts the birth settings and refuses bad ones', () => {
   const roles = { painted: 'p', living: 'l', scalarAggregate: 's' },
-    make = (extra: object) => {
-      const chosen = { ...createLook('color-field'), ...extra };
+    make = (birth: object) => {
+      const chosen = patchLook(createLook('color-field'), { layers: { ribbons: { birth } as never } });
       return defaultMainWorkspace(roles, { painted: chosen, living: chosen });
     };
   for (const ribbonBirth of [
@@ -94,7 +96,7 @@ test('workspace validation accepts the birth settings and refuses bad ones', () 
     { kind: 'beam', direction: -2, speed: 0.5 },
     { kind: 'orbit', sense: -1 },
   ]) {
-    expect(() => validateMainWorkspace(make({ ribbonBirth })), JSON.stringify(ribbonBirth)).not.toThrow();
+    expect(() => validateMainWorkspace(make(ribbonBirth)), JSON.stringify(ribbonBirth)).not.toThrow();
   }
   for (const ribbonBirth of [
     { kind: 'spiral' },
@@ -102,6 +104,6 @@ test('workspace validation accepts the birth settings and refuses bad ones', () 
     { kind: 'beam', direction: 0, speed: 0 },
     { kind: 'orbit', sense: 2 },
   ]) {
-    expect(() => validateMainWorkspace(make({ ribbonBirth })), JSON.stringify(ribbonBirth)).toThrow();
+    expect(() => validateMainWorkspace(make(ribbonBirth)), JSON.stringify(ribbonBirth)).toThrow();
   }
 });

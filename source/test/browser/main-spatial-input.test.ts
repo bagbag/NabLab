@@ -146,7 +146,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   namedButton('Edit').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   const accepted = controller.acceptedView,
-    primaryOutput = accepted.workspace.modes.living.views[0].binding.output,
+    primaryOutput = accepted.workspace.modes.living.views[0].subject,
     acceptedOutput = accepted.commit!.outputs.find(
       ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(primaryOutput),
     );
@@ -154,8 +154,8 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   expect(acceptedOutput!.appearanceAvailability!.sourceColors).toBeNull();
   const shading = labelSelect('Shading');
   for (const [value, appearance] of [
-    ['mix', 'sourceColors'],
-    ['phase', 'wavePhase'],
+    ['source-colors', 'sourceColors'],
+    ['wave-phase', 'wavePhase'],
   ] as const) {
     const option = shading.querySelector<HTMLOptionElement>(`option[value="${value}"]`),
       reason = acceptedOutput!.appearanceAvailability![appearance];

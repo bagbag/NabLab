@@ -3,10 +3,11 @@
 Durable design for how a view's picture is specified (board fx-di2az). Status: stage 1 built (fx-nclrf); stage
 2a built (fx-y64eb: `FieldRef.projection` is now `derive: [{ op }]`, `typeOf` in `model/quantity.ts`;
 fx-hynys: `kind` is stored only on `named` refs, `kindOf` reads it, and a saved ref with a stored `kind`
-elsewhere is refused); stages 2 to 4 are planned on the board (fx-vtseo, fx-zmegu, fx-o5zq0). Until a stage
-lands, the code and [architecture.md](architecture.md#view-shape) describe what exists; this document
-describes the target and its rules. It obeys the playground rule in [goals.md](goals.md): parts below exist
-because a picture, preset, saved link or probe needs them.
+elsewhere is refused); stage 2 built (fx-vtseo, see [Stage 2 as built](#stage-2-as-built)); stages 3 and 4 are
+planned on the board (fx-zmegu, fx-o5zq0). Until a stage lands, the code and
+[architecture.md](architecture.md#view-shape) describe what exists; this document describes the target and its
+rules. It obeys the playground rule in [goals.md](goals.md): parts below exist because a picture, preset,
+saved link or probe needs them.
 
 Rulings (2026-11-16, the user):
 
@@ -64,7 +65,7 @@ type Look = {
   scales?: readonly Scale[];
   effects?: {
     bloom?: { hidden?: true; line?; field?; threshold?; spread?; tint? };
-    brightness?: { value?: number; at?: number };
+    brightness?: { value?: number; at?: 'before' | 'after' };
   };
   frame?: { gridUpscale?; markers?: true; orbitPaths?: true; readout?: true; legend?: true };
 };
@@ -148,6 +149,30 @@ Consumer walks:
   `[gradient]`, which is today's `look.gradient`.
 - **Keep current look:** a preset Look holds only view-relative refs and moves to any scene; a custom Look's
   absolute refs show their reason where they do not resolve.
+
+### Stage 2 as built
+
+Where stage 2 (fx-vtseo) stops short of the target above; stage 3 lifts each.
+
+- **View-relative quantities only.** A layer's quantity is `ViewQuantity` (`{ from: 'view', derive? }`,
+  `looks.ts`); there are no absolute refs and no `resolve`, so every layer draws from the subject's one
+  evaluation. `gradient` and `direction` are drawing steps (`DrawStep` in `model/quantity.ts`): a layer's
+  quantity may hold them, a `FieldRef` may not, since only the display shaders derive them.
+- **Types:** `model/quantity.ts` owns `typeAfter`, `accepts` and `reason` over the drawings table. Default
+  readings (Q4) are refused, so a palette or contour drawing on a Flow or complex subject stays undrawn with
+  its reason, as does any preset applied there (question fx-kld5j). The chain rule is not enforced: the only
+  chains written are the four the shaders derive. An angle subject drawn cyclic with no steps draws the
+  heatmap with the twilight palette.
+- **One palette per view:** the colour scale is the one written for the Field's quantity when the Field paints
+  the palette, else the Contours' (`colorQuantity`); a cycle draws its own colours. The phase scale holds only
+  `weightBounds`/`weightFit`.
+- **Policies:** at most the subject's own; changing the subject drops it.
+- **Session:** `passLook` (`looks.ts`) packs a view's Look into today's flat renderer input (`PassLook`) and
+  replaces `drawnLook`'s overrides; Flow arrows and the phase-density bounds come from the Look. The renderer
+  keeps its own type throws. Source colors and wave phase still fall back to the heatmap when the session
+  cannot evaluate them (`runtime/field-session.ts`); their reason shows on the Shading option.
+- **Panel:** see [Look panel](#look-panel); the chips are read-only and Arrows on a scalar subject writes
+  `[gradient]` when switched on.
 
 ## Types and validity
 
@@ -258,14 +283,14 @@ four views.
 
 ## Look panel
 
-The Look tab starts with the Look preset and Keep current look, then **Show** (the subject picker, moved from
-the Field tab, which keeps policy and threshold). Below is the layer stack in canonical order: each row has an
-on/off toggle, a quantity chip ("Velocity · speed ▾": Same as view, the steps valid for the subject, then
-other outputs with their valid steps; read-only until stage 3) and its drawing controls. Drawings of the wrong
-type show disabled with the fix as their reason, and picking the fix applies it. A scale's controls sit in the
-first row using it; a second row with the same quantity ref says it shares that scale. Effects and Frame
-follow as groups. The Layers tab folds into this stack. Multi-view edits keep sending only changed settings to
-each selected view.
+The Look tab starts with the Look preset and Keep current look (moved from the Scene tab), then **Show** (the
+subject picker, moved from the Field tab, which keeps policy and threshold). Below is the layer stack in
+canonical order: each row has an on/off toggle, a quantity chip ("Velocity · speed ▾": Same as view, the steps
+valid for the subject, then other outputs with their valid steps; read-only until stage 3) and its drawing
+controls. Drawings of the wrong type show disabled with the fix as their reason, and picking the fix applies
+it. A scale's controls sit in the first row using it; a second row with the same quantity ref says it shares
+that scale. Effects and Frame follow as groups. The Layers tab folds into this stack. Multi-view edits keep
+sending only changed settings to each selected view.
 
 ## Where today's settings go
 
@@ -313,13 +338,14 @@ Each stage lands working software.
    at ±h, and its sign agrees with the LBM Vorticity output (browser-tested). The type check is only
    `acceptedShadings` in `looks.ts` (a Flow accepts direction); the six applicability functions and
    `drawnLook` still stand alone. Poisson's named vectors have no readings yet.
-2. **fx-vtseo: shapes, same pictures.** `FieldRef` with `derive` (`kind` only on `named`); `model/quantity.ts`
-   and the two tables replacing the functions listed under Types; `QuantityRef`, the layer list, `scales` with
-   today's fields, Effects and Frame; `subject` and `policies`; scenes and presets rewritten;
-   `validateWorkspaceLook` per layer; the Look panel's layer stack with read-only chips; the session packing
-   the new Look into today's passes. Quantity editing, default readings and second evaluations wait for
-   stage 3. Color heatmap on a Flow stays disabled with stage 1's reason. Checks: every scene's opening
-   picture unchanged (browser), Keep current look across a scalar and a Flow scene, gates green.
+2. **Built (fx-vtseo; what it leaves for stage 3: [Stage 2 as built](#stage-2-as-built)).** `FieldRef` with
+   `derive` (`kind` only on `named`); `model/quantity.ts` and the two tables replacing the functions listed
+   under Types; `QuantityRef`, the layer list, `scales` with today's fields, Effects and Frame; `subject` and
+   `policies`; scenes and presets rewritten; `validateWorkspaceLook` per layer; the Look panel's layer stack
+   with read-only chips; the session packing the new Look into today's passes. Quantity editing, default
+   readings and second evaluations wait for stage 3. Color heatmap on a Flow stays disabled with stage 1's
+   reason. Checks: every scene's opening picture unchanged (browser), Keep current look across a scalar and a
+   Flow scene, gates green.
 3. **fx-zmegu: per-layer quantities.** The multi-quantity renderer; editable chips (view-relative steps,
    absolute refs; Poisson's named vectors get their steps here, as any vector output does); default readings
    (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse (fx-ibb6r); the
@@ -364,7 +390,7 @@ To ask the user before the stage they block.
 - **Unverified:** every performance figure in the measurement plan.
 - **Behaviour changes:** Flow and complex views stop being cyclic whatever the shading (the rewritten scenes
   make the drawing explicit, so pictures stay); the Layers tab merges into Look, which the user should see
-  before stage 2 lands; Flow arrows and the phase-density bounds move from the scene-carried binding into the
+  (done in stage 2); Flow arrows and the phase-density bounds move from the scene-carried binding into the
   portable Look, so Keep current look carries them across scenes.
 - **Shared scale:** two layers on one quantity ref share palette and colour range; different palettes for one
   quantity need differently written refs, and no consumer asks for them.

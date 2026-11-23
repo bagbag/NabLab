@@ -39,7 +39,9 @@ test('native default scene Source colors renders all mixes on two views', async 
   expect((await session.draw())?.drawErrors).toEqual([]);
 
   for (const mixMode of sourceColorMixModes) {
-    const result = await session.setWorkspace(withViewLookChanges(baseWorkspace, [0, added.id], { mixMode }));
+    const result = await session.setWorkspace(
+      withViewLookChanges(baseWorkspace, [0, added.id], { layers: { field: { mixMode } } }),
+    );
     expect(result.generation).toEqual(first.generation);
     expect((await session.draw())?.drawErrors).toEqual([]);
   }

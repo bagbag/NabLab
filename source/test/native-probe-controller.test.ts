@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { MainController, initialMainRecipe } from '../app/main-controller';
+import { patchLook } from '../looks';
 import { fieldRefKey } from '../model/field-output';
 import { viewGridKey, viewSamples, withSelectedOutput, type MainWorkspace } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
@@ -37,7 +38,7 @@ function outputs(): FieldSessionOutput[] {
   const workspace = wire.workspace!,
     shown = workspace.modes[workspace.experiments.active].views.map((view) => ({
       grid: viewGridKey(workspace, view),
-      ref: view.binding.output,
+      ref: view.subject,
       samples: viewSamples(workspace, view),
     }));
   return shown
@@ -86,7 +87,7 @@ function frame(surface = 0): FieldFrame {
         raster: wire.raster,
         camera: wire.workspace!.camera,
         generation: { session: 1, document: wire.document, update: wire.update },
-        output: wire.workspace!.modes[wire.workspace!.experiments.active].views[0].binding.output,
+        output: wire.workspace!.modes[wire.workspace!.experiments.active].views[0].subject,
       },
     ],
     drawErrors: [],
@@ -244,7 +245,7 @@ function recordingContext(
   streamId: number,
   position: readonly [number, number] = [0.25, 0.75],
 ) {
-  const output = c.workspace.value.modes.living.views[0].binding.output,
+  const output = c.workspace.value.modes.living.views[0].subject,
     descriptor = c.committed.value!.outputs.find(
       (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
     )!.descriptor;
@@ -436,7 +437,7 @@ test('labels and measurements alternate one read slot while field updates keep c
       living: {
         ...mode,
         views: [
-          { ...first, look: { ...first.look, overlays: { ...first.look.overlays, values: true } } },
+          { ...first, look: patchLook(first.look, { layers: { analysis: { values: true } } }) },
           ...rest,
         ],
       },

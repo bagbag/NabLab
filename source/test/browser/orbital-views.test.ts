@@ -3,7 +3,10 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { colorScaleOf, layerOf, scaleOf } from '../../looks';
 import type { FieldObjectDefinition } from '../../model/field-document';
+import { subjectPolicy } from '../../model/field-workspace';
+import { kindOf } from '../../model/quantity';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -68,29 +71,29 @@ const meanDifference = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
 test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and inverts at reference phase pi', async () => {
   const controller = await orbitalScene();
   const view = () => controller.workspace.value.modes.living.views[0];
-  const object = view().binding.output.object;
-  const preview = labelled<HTMLSelectElement>('Preview output', 'select');
+  const object = view().subject.object;
+  const preview = labelled<HTMLSelectElement>('Show', 'select');
   const signed = Array.from(preview.options).find(
     (option) =>
       option.textContent ===
       `${nodes(controller.document.value.root).find((node) => node.id === object)!.name} · signed amplitude`,
   )!;
-  const before = view().look.palette;
+  const before = colorScaleOf(view().look).palette;
   expect(before).not.toBe('berlin');
   preview.value = signed.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await applied(controller);
-  expect(view().binding.output).toMatchObject({ object, derive: [{ op: 'signed-amplitude' }] });
-  expect(view().look.palette).toBe(before);
+  expect(view().subject).toMatchObject({ object, derive: [{ op: 'signed-amplitude' }] });
+  expect(colorScaleOf(view().look).palette).toBe(before);
   const useBerlin = () =>
     Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === 'Use Berlin');
   await expect.poll(useBerlin).toBeTruthy();
   useBerlin()!.click();
   await applied(controller);
-  expect(view().look.palette).toBe('berlin');
+  expect(colorScaleOf(view().look).palette).toBe('berlin');
   await expect.poll(useBerlin).toBeUndefined();
 
-  controller.handle({ kind: 'look-settings', views: [view().id], changes: { colorScale: true } });
+  controller.handle({ kind: 'look-settings', views: [view().id], changes: { frame: { legend: true } } });
   await applied(controller);
   await expect
     .poll(() => host!.querySelector('[aria-label="Color scale"] .mc-scale-title')?.textContent)
@@ -113,7 +116,7 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
   phase.dispatchEvent(new Event('input', { bubbles: true }));
   await applied(controller);
   // The select still names signed amplitude, not "Current output" (re-read: the panel may re-render).
-  const shownChoice = labelled<HTMLSelectElement>('Preview output', 'select');
+  const shownChoice = labelled<HTMLSelectElement>('Show', 'select');
   expect(shownChoice.selectedOptions[0]?.textContent).toBe(signed.textContent);
   await expect.poll(() => statistics()?.phase).toBe(Math.PI);
   const atPi = statistics()!;
@@ -121,7 +124,7 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
   expect(Math.abs(atPi.min! + atZero.max!) / scale).toBeLessThan(1e-4);
   expect(Math.abs(atPi.max! + atZero.min!) / scale).toBeLessThan(1e-4);
   // A phase move leaves the palette alone.
-  expect(view().look.palette).toBe('berlin');
+  expect(colorScaleOf(view().look).palette).toBe('berlin');
 
   // A drag is a run of input events on one slider: each phase is a new output, and the panel must not remount.
   const slider = host!.querySelector<HTMLInputElement>('input[aria-label="Reference phase (rad) slider"]')!;
@@ -131,7 +134,7 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
     await applied(controller);
     expect(slider.isConnected).toBe(true);
   }
-  expect(view().binding.output).toMatchObject({ derive: [{ referencePhase: 2 }] });
+  expect(view().subject).toMatchObject({ derive: [{ referencePhase: 2 }] });
   expect(controller.error.value).toBe('');
 }, 60_000);
 
@@ -139,18 +142,18 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
   const controller = await orbitalScene();
   const view = () => controller.workspace.value.modes.living.views[0];
   const choose = async (match: (text: string) => boolean) => {
-    const preview = labelled<HTMLSelectElement>('Preview output', 'select');
+    const preview = labelled<HTMLSelectElement>('Show', 'select');
     const option = Array.from(preview.options).find((o) => match(o.textContent ?? ''))!;
     preview.value = option.value;
     preview.dispatchEvent(new Event('change', { bubbles: true }));
     await applied(controller);
   };
   const policy = () => {
-    const { binding } = view();
-    if (binding.kind !== 'scalar') {
+    const policy = subjectPolicy(view());
+    if (!policy) {
       throw Error('expected a scalar view');
     }
-    return binding.policy;
+    return policy;
   };
   await choose((text) => text.endsWith('· signed amplitude'));
   controller.setScalarThreshold([view().id], 0);
@@ -163,7 +166,7 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
   phase.value = String(Math.PI);
   phase.dispatchEvent(new Event('input', { bubbles: true }));
   await applied(controller);
-  expect(view().binding.output).toMatchObject({ derive: [{ referencePhase: Math.PI }] });
+  expect(view().subject).toMatchObject({ derive: [{ referencePhase: Math.PI }] });
   expect(policy()).toMatchObject({ threshold: 0, autoThreshold: false, rangeMode: 'manual' });
   expect(controller.workspace.value.modes.living.inspectedCell).toEqual({ view: view().id, cell: [32, 32] });
   await expect
@@ -181,14 +184,18 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
 
   await choose((text) => !text.endsWith('· signed amplitude'));
   expect(controller.error.value).toBe('');
-  expect(view().binding.output).not.toMatchObject({ derive: [{ op: 'signed-amplitude' }] });
+  expect(view().subject).not.toMatchObject({ derive: [{ op: 'signed-amplitude' }] });
   expect(policy()).toMatchObject({ autoThreshold: true, rangeMode: 'auto' });
 }, 60_000);
 
 test('phase × density with fit keeps its brightness when the density grows; typed bounds do not', async () => {
   const controller = await orbitalScene();
   const view = () => controller.workspace.value.modes.living.views[0];
-  expect(view().binding).toMatchObject({ kind: 'phase-density', densityFit: true });
+  // Phase × density: the Field draws the complex subject's phase, and its density scale fits.
+  const density = () => scaleOf(view().look, layerOf(view().look, 'field')!.quantity);
+  expect(kindOf(view().subject)).toBe('complex');
+  expect(layerOf(view().look, 'field')).toMatchObject({ draw: 'cyclic' });
+  expect(density()?.weightFit).not.toBe(false);
   const orbital = nodes(controller.document.value.root).find(
     (node) => node.kind === 'complex-field' && node.producer.kind === 'orbital',
   )!;
@@ -230,7 +237,7 @@ test('phase × density with fit keeps its brightness when the density grows; typ
     kind: 'select-output',
     views: [probe],
     output: {
-      object: view().binding.output.object,
+      object: view().subject.object,
       output: 'amplitude',
       derive: [{ op: 'density' }],
     },
@@ -257,7 +264,7 @@ test('phase × density with fit keeps its brightness when the density grows; typ
     input.value = String(value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  await expect.poll(() => view().binding).toMatchObject({ densityFit: false });
+  await expect.poll(() => density()?.weightFit).toBe(false);
   await applied(controller);
   const typedGrown = await picture();
   console.log(

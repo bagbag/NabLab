@@ -122,18 +122,18 @@ test('mounted main presentation captures its full root at desktop and narrow vie
     )
     .not.toBeNull();
 
-  const preview = labelSelect('Preview output');
+  const preview = labelSelect('Show');
   const densityOption = Array.from(preview.options).find((option) =>
     option.textContent?.includes('Orbital probability density'),
   );
   expect(densityOption).toBeDefined();
-  const previousOutput = fieldRefKey(orbitalController.workspace.value.modes.living.views[0].binding.output);
+  const previousOutput = fieldRefKey(orbitalController.workspace.value.modes.living.views[0].subject);
   preview.value = densityOption!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   // Resolves when the session presents the new output; the test timeout bounds a hung pipeline compile.
   await new Promise<void>((resolve) => {
     const stop = effect(() => {
-      const wanted = fieldRefKey(orbitalController.workspace.value.modes.living.views[0].binding.output);
+      const wanted = fieldRefKey(orbitalController.workspace.value.modes.living.views[0].subject);
       const presented = orbitalController.presentedScene(0)?.submitted.output;
       if (wanted !== previousOutput && presented && fieldRefKey(presented) === wanted) {
         queueMicrotask(() => {
@@ -145,7 +145,7 @@ test('mounted main presentation captures its full root at desktop and narrow vie
   });
   // The canvas shows a submitted frame only after the next frame boundary.
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  const densityRef = orbitalController.workspace.value.modes.living.views[0].binding.output;
+  const densityRef = orbitalController.workspace.value.modes.living.views[0].subject;
   expect(kindOf(densityRef)).toBe('scalar');
   const densityStatistics = () => {
     const capture = orbitalController.effectiveControls.value.get(scalarChannelKey('living', 0, densityRef));

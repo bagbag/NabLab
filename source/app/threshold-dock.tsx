@@ -16,7 +16,7 @@ export function ThresholdDock(props: FieldLookPanelProps) {
   const { onIntent: emit } = props;
   const m = panelModel(props);
   const { policy, effectivePolicy, busy } = m;
-  if (m.view.kind !== 'scalar' || !policy) {
+  if (!policy) {
     return null;
   }
   return (

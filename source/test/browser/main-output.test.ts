@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { DisplayStorage } from '../../display';
+import { layerOf } from '../../looks';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -85,9 +86,10 @@ test('the display setting is remembered, and Look presets, scenes and recipes le
   await expect.poll(() => c.display.value).toMatchObject({ hdr: true, headroom: 8 });
   expect(JSON.parse(storage.value!)).toMatchObject({ hdr: true, headroom: 8 });
   // A preset replaces the whole Look: the display setting is not part of it.
-  const before = c.workspace.value.modes.living.views[0].look;
-  c.handle({ kind: 'look', views: [0], id: before.shading === 'solid' ? 'outline' : 'filled' });
-  await expect.poll(() => c.workspace.value.modes.living.views[0].look.shading).not.toBe(before.shading);
+  const fieldDraw = () => layerOf(c.workspace.value.modes.living.views[0].look, 'field')?.draw;
+  const before = fieldDraw();
+  c.handle({ kind: 'look', views: [0], id: before === 'threshold-fill' ? 'outline' : 'filled' });
+  await expect.poll(fieldDraw).not.toBe(before);
   expect(c.display.value).toMatchObject({ hdr: true, headroom: 8 });
   expect(JSON.stringify(c.workspace.value)).not.toMatch(/hdr|headroom/i);
   expect(JSON.stringify(c.snapshotForRecipe())).not.toMatch(/hdr|headroom/i);

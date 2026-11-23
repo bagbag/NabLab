@@ -5,7 +5,7 @@ import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from 
 import { applyFieldEdits, type FieldEditOperation } from '../../model/field-edits';
 import {
   defaultMainWorkspace,
-  defaultViewBinding,
+  viewQuantities,
   withViewSamples,
   type MainWorkspace,
 } from '../../model/field-workspace';
@@ -464,7 +464,7 @@ test('invalid exact history grants reject atomically and do not publish candidat
   const session = await setup(),
     source = fixture();
   const first = await session.replace(source.document, source.workspace, false),
-    outputRef = source.workspace.modes.living.views[0].binding.output,
+    outputRef = source.workspace.modes.living.views[0].subject,
     initial = await observeSamples(session, outputRef, first.outputs[0].descriptor.lattice.id, [[0.5, 0.5]]),
     candidate = [
       {
@@ -500,7 +500,7 @@ test('a probe read between nodes and far outside the unit square is the true fie
       ...source.workspace,
       modes: {
         ...source.workspace.modes,
-        living: { ...living, views: [{ ...living.views[0], binding: defaultViewBinding(phase) }] },
+        living: { ...living, views: [{ ...living.views[0], ...viewQuantities(phase) }] },
       },
       probes: { point: { view: 0, position: [0.5, 0.5] }, line: null, recording: false },
     };
@@ -535,8 +535,8 @@ test('Flow and complex projections share the session publication clock', async (
         living: {
           ...living,
           views: [
-            { ...living.views[0], binding: defaultViewBinding(flow) },
-            { ...living.views[0], id: 1, binding: defaultViewBinding(phase) },
+            { ...living.views[0], ...viewQuantities(flow) },
+            { ...living.views[0], id: 1, ...viewQuantities(phase) },
           ],
         },
       },

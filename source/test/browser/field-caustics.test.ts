@@ -1,7 +1,7 @@
 import type { Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -97,7 +97,7 @@ async function setup(nodes: number, height: (x: number, y: number) => number, si
   await evaluator.evaluate(prepareFieldWgsl(prepared), inputs.buffer());
   const root = evaluator.output(0),
     preparation = prepareFieldDisplayWgsl(prepared, 0);
-  const look = createLook('color-field');
+  const look = passLook(createLook('color-field'), ref).look;
   // No shading: the picture is one background color, so what differs is the light.
   const request = (settings?: Partial<FieldViewRequest['look']>): FieldViewRequest => ({
     output: ref,

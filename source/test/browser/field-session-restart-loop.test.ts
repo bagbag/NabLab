@@ -3,7 +3,14 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
-import { scalarChannelKey, type MainWorkspace } from '../../model/field-workspace';
+import {
+  scalarChannelKey,
+  subjectPolicy,
+  viewQuantities,
+  type MainWorkspace,
+  type ScalarPolicy,
+} from '../../model/field-workspace';
+import { kindOf } from '../../model/quantity';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../../runtime/field-webgpu-queries';
 
@@ -32,11 +39,11 @@ async function start(sceneId?: string) {
   sessions.push(session);
   await session.ready;
   const initial = initialMainRecipe(sceneId);
-  const shown = initial.workspace.modes.living.views[0].binding;
-  if (shown.kind !== 'scalar') {
+  const shown = initial.workspace.modes.living.views[0].subject;
+  if (kindOf(shown) !== 'scalar') {
     throw Error('The scene shows a scalar');
   }
-  const output: FieldRef<ScalarSelection> = shown.output;
+  const output = shown as FieldRef<ScalarSelection>;
   let workspace: MainWorkspace = initial.workspace;
   let revision = 0;
   const channel = scalarChannelKey('living', 0, output);
@@ -45,7 +52,8 @@ async function start(sceneId?: string) {
     edit((current) => {
       const living = current.modes.living,
         first = living.views[0];
-      if (first.binding.kind !== 'scalar') {
+      const policy = subjectPolicy(first);
+      if (!policy) {
         throw Error('scalar view');
       }
       return {
@@ -55,7 +63,7 @@ async function start(sceneId?: string) {
           living: {
             ...living,
             views: [
-              { ...first, binding: { ...first.binding, policy: { ...first.binding.policy, ...patch } } },
+              { ...first, ...viewQuantities(first.subject, { ...policy, ...patch } as ScalarPolicy) },
               ...living.views.slice(1),
             ],
           },

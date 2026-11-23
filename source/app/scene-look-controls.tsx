@@ -1,22 +1,11 @@
-import { lookPresets } from '../looks';
 import type { MainWorkspace } from '../model/field-workspace';
 import { mutateAmountPercent } from '../model/scalar-remix';
-import { button, check, grouped, Numeric, option, select } from './control-fields';
-import {
-  mainSceneCatalog,
-  selectedViews,
-  type MainControlsAvailability,
-  type MainControlsCallback,
-} from './main-controls';
+import { button, grouped, Numeric, option, select } from './control-fields';
+import { mainSceneCatalog, type MainControlsCallback } from './main-controls';
 
 export type SceneLookControlsProps = Readonly<{
   workspace: MainWorkspace;
-  /** The selected views: a Look pick replaces each one's Look, and the picker shows the first. */
-  views: readonly number[];
   onIntent: MainControlsCallback;
-  lookAvailability: MainControlsAvailability;
-  /** What the shown output's view cannot draw right now, for the reason line when the Look has no reason of its own. */
-  outputNote?: string | null;
   paintPatterns: readonly Readonly<{ id: string; name: string }>[];
   busy?: boolean;
   canMutate?: boolean;
@@ -25,13 +14,10 @@ export type SceneLookControlsProps = Readonly<{
   mutateAmount?: number;
 }>;
 
-/** Scene tab: Field mode, scene, seed, Look preset. */
+/** Scene tab: Field mode, scene and seed. */
 export function SceneLookControls({
   workspace: w,
-  views,
   onIntent: emit,
-  lookAvailability,
-  outputNote,
   paintPatterns,
   busy = false,
   canMutate,
@@ -40,10 +26,8 @@ export function SceneLookControls({
 }: SceneLookControlsProps) {
   const mode = w.experiments.active,
     retained = w.modes[mode],
-    provenance = retained.provenance,
-    shown = selectedViews(w, views)[0] ?? retained.views[0];
+    provenance = retained.provenance;
   const sceneId = provenance.kind === 'preset' ? provenance.id : '';
-  const selectedReason = lookAvailability(shown.lookId) ?? outputNote;
   return (
     <div class='main-controls mc-scene-row'>
       {select(
@@ -109,23 +93,6 @@ export function SceneLookControls({
       {mode === 'living' && mutateStatus && (
         <small class='mc-explanation' role='status'>
           {mutateStatus}
-        </small>
-      )}
-      {select(
-        'Look',
-        shown.lookId,
-        (id) => emit({ kind: 'look', views, id }),
-        [
-          ...grouped(lookPresets, lookAvailability),
-          !lookPresets.some((item) => item.id === shown.lookId) &&
-            option(shown.lookId, 'Custom look', 'Current customized appearance'),
-        ],
-        busy,
-      )}
-      {check('Keep current look', w.keepCurrentLook, (value) => emit({ kind: 'keep-look', value }), busy)}
-      {selectedReason && (
-        <small class='mc-explanation' role='status'>
-          {selectedReason}
         </small>
       )}
     </div>

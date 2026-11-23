@@ -10,6 +10,7 @@ import type { FieldDocument, FieldObjectDefinition } from '../../model/field-doc
 import type { ScalarFieldObject } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { subjectPolicy } from '../../model/field-workspace';
 import { gridSolverRows } from '../../model/grid-field';
 import { kindOf } from '../../model/quantity';
 import { createFieldRecipeLink } from '../../model/recipe-link';
@@ -65,6 +66,27 @@ function labelSelect(name: string) {
   }
   return select;
 }
+/** The Look tab's Show picker. */
+function showSelect() {
+  const select = Array.from(host!.querySelectorAll('[aria-label="Look settings"] label'))
+    .find((label) => label.textContent?.startsWith('Show'))
+    ?.querySelector('select');
+  if (!select) {
+    throw Error("Missing select 'Show'");
+  }
+  return select;
+}
+/** Turns a Look layer row on (as a user would) so its controls render. */
+async function turnRowOn(row: string) {
+  const box = () =>
+    Array.from(host!.querySelectorAll(`[aria-label="${row} layer"] label`))
+      .find((label) => label.textContent?.trim() === row)!
+      .querySelector('input')!;
+  if (!box().checked) {
+    box().click();
+    await expect.poll(() => box().checked).toBe(true);
+  }
+}
 /** Open recipe resolves the controller snapshot before it calls `replace`; resolves once that call has queued. */
 function openRecipeAndAwaitReplace(controller: ReturnType<typeof mountMainExplorer>['controller']) {
   const replace = controller.replace.bind(controller);
@@ -105,11 +127,11 @@ async function withFailureContext(label: string, context: () => unknown, run: ()
 
 function firstViewPolicy(controller: ReturnType<typeof mountMainExplorer>['controller']) {
   const workspace = controller.workspace.value,
-    { binding } = workspace.modes[workspace.experiments.active].views[0];
-  if (binding.kind !== 'scalar') {
+    policy = subjectPolicy(workspace.modes[workspace.experiments.active].views[0]);
+  if (!policy) {
     throw Error('The first view must be scalar');
   }
-  return binding.policy;
+  return policy;
 }
 
 function runtimeSnapshot(controller: ReturnType<typeof mountMainExplorer>['controller']) {
@@ -174,7 +196,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
       .map((label) => label.textContent?.trim())
       .filter((name): name is string => !!name);
   const outputNames = () =>
-    Array.from(labelSelect('Preview output').options).map((option) => option.textContent?.trim() ?? '');
+    Array.from(showSelect().options).map((option) => option.textContent?.trim() ?? '');
   expect(livingSourceNames()).not.toContain(paintedName);
   expect(outputNames().some((name) => name.startsWith(paintedName))).toBe(false);
   const leaf = nodes(controller.document.value.root).find(
@@ -210,7 +232,9 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
 
   const sourceMarkersToggle = labelInput('Sources');
   sourceMarkersToggle.click();
-  await expect.poll(() => controller.workspace.value.modes.living.views[0].look.overlays.markers).toBe(true);
+  await expect
+    .poll(() => controller.workspace.value.modes.living.views[0].look.frame?.markers === true)
+    .toBe(true);
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
     .toBe(2);
@@ -325,7 +349,9 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
 
   sourceMarkersToggle.click();
-  await expect.poll(() => controller.workspace.value.modes.living.views[0].look.overlays.markers).toBe(false);
+  await expect
+    .poll(() => controller.workspace.value.modes.living.views[0].look.frame?.markers === true)
+    .toBe(false);
   // Edit keeps a faint marker layer for the grabbable objects; outside Edit the Sources layer decides.
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
@@ -454,6 +480,8 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
     'Gradient',
     'Empty',
   ]);
+  // Sample values render under the Analysis row, which a user turns on first.
+  await turnRowOn('Analysis');
   const sampleValues = labelInput('Sample values');
   if (!sampleValues.checked) {
     sampleValues.click();
@@ -1820,7 +1848,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     .not.toBeNull();
 
   const outputs = () => controller.committed.value!.outputs;
-  const amplitudeRef = controller.workspace.value.modes.living.views[0].binding.output;
+  const amplitudeRef = controller.workspace.value.modes.living.views[0].subject;
   expect(kindOf(amplitudeRef)).toBe('complex');
   expect(namedButton('Point probe').disabled).toBe(true);
   expect(namedButton('Point probe').title).toContain('Choose an explicit scalar projection');
@@ -1832,15 +1860,15 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     fullPage: false,
   });
 
-  const densityChoice = Array.from(labelSelect('Preview output').options).find((option) =>
+  const densityChoice = Array.from(showSelect().options).find((option) =>
     option.textContent?.includes('Orbital probability density'),
   );
   expect(densityChoice).toBeDefined();
-  const preview = labelSelect('Preview output');
+  const preview = showSelect();
   preview.value = densityChoice!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await applied(controller);
-  const densityRef = controller.workspace.value.modes.living.views[0].binding.output;
+  const densityRef = controller.workspace.value.modes.living.views[0].subject;
   const densityOutput = () =>
     outputs().find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(densityRef));
   if (kindOf(densityRef) !== 'scalar') {
@@ -1939,10 +1967,10 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
     },
   );
 
-  // The new view is selected, so Preview output edits B and A keeps the output B was copied from.
+  // The new view is selected, so Show edits B and A keeps the output B was copied from.
   expect(controller.viewSelection).toEqual([secondId]);
-  const firstRef = controller.workspace.value.modes.living.views[0].binding.output;
-  const preview = labelSelect('Preview output');
+  const firstRef = controller.workspace.value.modes.living.views[0].subject;
+  const preview = showSelect();
   const alternativeOutput = Array.from(preview.options).find(
     (option) => option.value !== preview.value && option.value !== '-1' && !option.disabled,
   );
@@ -1950,16 +1978,14 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
   preview.value = alternativeOutput!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await expect
-    .poll(() => fieldRefKey(controller.workspace.value.modes.living.views[1].binding.output))
+    .poll(() => fieldRefKey(controller.workspace.value.modes.living.views[1].subject))
     .not.toBe(fieldRefKey(firstRef));
-  const secondRef = controller.workspace.value.modes.living.views[1].binding.output;
-  expect(fieldRefKey(controller.workspace.value.modes.living.views[0].binding.output)).toBe(
-    fieldRefKey(firstRef),
-  );
+  const secondRef = controller.workspace.value.modes.living.views[1].subject;
+  expect(fieldRefKey(controller.workspace.value.modes.living.views[0].subject)).toBe(fieldRefKey(firstRef));
   await expect
     .poll(
       () =>
-        fieldRefKey(controller.acceptedView.workspace.modes.living.views[1].binding.output) ===
+        fieldRefKey(controller.acceptedView.workspace.modes.living.views[1].subject) ===
           fieldRefKey(secondRef) &&
         [firstRef, secondRef].every((ref) =>
           controller.acceptedView.commit?.outputs.some(
@@ -2063,7 +2089,7 @@ test('Living orbit paths follow the Look toggle and accepted committed poses', a
 
   labelInput('Orbit paths').click();
   await expect
-    .poll(() => controller.acceptedView.workspace.modes.living.views[0].look.overlays.orbitPaths)
+    .poll(() => controller.acceptedView.workspace.modes.living.views[0].look.frame?.orbitPaths === true)
     .toBe(true);
   await applied(controller);
   const accepted = controller.acceptedView;
@@ -2090,7 +2116,7 @@ test('Living orbit paths follow the Look toggle and accepted committed poses', a
 
   labelInput('Orbit paths').click();
   await expect
-    .poll(() => controller.acceptedView.workspace.modes.living.views[0].look.overlays.orbitPaths)
+    .poll(() => controller.acceptedView.workspace.modes.living.views[0].look.frame?.orbitPaths === true)
     .toBe(false);
   await expect.poll(() => host!.querySelectorAll('svg [data-orbit-id]')).toHaveLength(0);
 });
@@ -2108,7 +2134,7 @@ test('point and line tools create workspace probes through view coordinates and 
   await applied(controller);
   const output =
     controller.acceptedView.workspace.modes[controller.acceptedView.workspace.experiments.active].views[0]
-      .binding.output;
+      .subject;
   expect(kindOf(output)).toBe('scalar');
   expect(namedButton('Point probe').disabled).toBe(false);
 
@@ -2160,8 +2186,8 @@ test('point and line tools create workspace probes through view coordinates and 
   // Alt-click sets the threshold to the field's value at the click, unticks Auto level and moves no probe.
   const shownPolicy = () => {
     const workspace = controller.workspace.value,
-      binding = workspace.modes[workspace.experiments.active].views[0].binding;
-    return binding.kind === 'scalar' ? binding.policy : undefined;
+      view = workspace.modes[workspace.experiments.active].views[0];
+    return subjectPolicy(view);
   };
   const altClickWorld = (x: number, y: number) => {
     const css = cssAt(x, y),
@@ -2648,8 +2674,7 @@ test('picking Asymptotic decider in the Field panel sets the view policy and sur
   const controller = mounted.controller;
   await controller.ready;
   const policy = () => {
-    const { binding } = controller.workspace.value.modes.living.views[0];
-    return binding.kind === 'scalar' ? binding.policy : undefined;
+    return subjectPolicy(controller.workspace.value.modes.living.views[0]);
   };
   const select = labelSelect('Ambiguous cells');
   expect(Array.from(select.options, (option) => option.textContent)).toContain('Asymptotic decider');
@@ -2658,15 +2683,14 @@ test('picking Asymptotic decider in the Field panel sets the view policy and sur
   await expect.poll(() => policy()?.ambiguity).toBe('decider');
   const snapshot = controller.snapshotForRecipe();
   const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  const { binding } = decoded.workspace.modes.living.views[0];
-  expect(binding.kind === 'scalar' && binding.policy.ambiguity).toBe('decider');
+  expect(subjectPolicy(decoded.workspace.modes.living.views[0])?.ambiguity).toBe('decider');
 });
 
-test("the Preview output picker lists a grid object's own solver outputs, so the fluid cylinder shows its Dye", async () => {
+test("the Show picker lists a grid object's own solver outputs, so the fluid cylinder shows its Dye", async () => {
   await page.viewport(1280, 900);
   let controller!: ReturnType<typeof mountMainExplorer>['controller'];
   const previewLabels = () =>
-    Array.from(labelSelect('Preview output').options).map((option) => option.textContent?.trim() ?? '');
+    Array.from(showSelect().options).map((option) => option.textContent?.trim() ?? '');
   const openGrid = async (id: string) => {
     mounted?.dispose();
     host?.remove();
@@ -2697,7 +2721,7 @@ test("the Preview output picker lists a grid object's own solver outputs, so the
         (label) => `${fluid.name} · ${label}`,
       ),
     );
-  const preview = labelSelect('Preview output');
+  const preview = showSelect();
   const dye = Array.from(preview.options).find(
     (option) => option.textContent?.trim() === `${fluid.name} · Dye`,
   );
@@ -2705,7 +2729,7 @@ test("the Preview output picker lists a grid object's own solver outputs, so the
   preview.value = dye!.value;
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await expect
-    .poll(() => controller.workspace.value.modes.living.views[0].binding.output)
+    .poll(() => controller.workspace.value.modes.living.views[0].subject)
     .toMatchObject({ object: fluid.id, output: 'value' });
   await expect
     .poll(() => controller.getDisplayControls(0)?.statistics.max ?? 0, { timeout: 15000 })

@@ -15,8 +15,8 @@ afterEach(() => {
   host = undefined;
 });
 
-// fx-0maku: the gas row's named outputs are pickable in Preview output and each one draws.
-test('the Sod scene offers Pressure, Mach and Schlieren in Preview output and draws each', async () => {
+// fx-0maku: the gas row's named outputs are pickable in Show and each one draws.
+test('the Sod scene offers Pressure, Mach and Schlieren in Show and draws each', async () => {
   await page.viewport(1280, 900);
   host = document.createElement('div');
   host.style.width = '1000px';
@@ -26,8 +26,8 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Preview output and dr
   await controller.ready;
   await applied(controller);
   const select = () =>
-    Array.from(host!.querySelectorAll('label'))
-      .find((label) => label.textContent?.startsWith('Preview output'))!
+    Array.from(host!.querySelectorAll('[aria-label="Look settings"] label'))
+      .find((label) => label.textContent?.startsWith('Show'))!
       .querySelector('select')!;
   const image = () => host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!.toDataURL();
   const options = Array.from(select().options);
@@ -45,9 +45,7 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Preview output and dr
     select().value = options.find((option) => option.textContent?.includes(name))!.value;
     select().dispatchEvent(new Event('change', { bubbles: true }));
     await expect
-      .poll(() =>
-        JSON.stringify(controller.presentedScene(0)?.workspace.modes.living.views[0].binding.output),
-      )
+      .poll(() => JSON.stringify(controller.presentedScene(0)?.workspace.modes.living.views[0].subject))
       .toContain(name.toLowerCase());
     // The canvas shows a submitted frame only after the next frame boundary.
     await expect.poll(() => !drawn.has(image())).toBe(true);

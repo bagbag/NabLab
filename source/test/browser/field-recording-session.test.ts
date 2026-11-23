@@ -31,7 +31,7 @@ test('actual session records accepted GPU publications and drains them when stop
 
   const recipe = initialMainRecipe(),
     view = recipe.workspace.modes.living.views[0],
-    output = view.binding.output;
+    output = view.subject;
   if (kindOf(output) !== 'scalar') {
     throw Error('Recording fixture requires a scalar primary output');
   }
@@ -78,7 +78,7 @@ test('samples reach the main side while recording continues, including the last 
 
   const recipe = initialMainRecipe(),
     view = recipe.workspace.modes.living.views[0],
-    output = view.binding.output;
+    output = view.subject;
   if (kindOf(output) !== 'scalar') {
     throw Error('Recording fixture requires a scalar primary output');
   }

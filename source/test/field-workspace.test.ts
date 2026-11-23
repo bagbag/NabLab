@@ -1,13 +1,16 @@
 import { expect, test } from 'vite-plus/test';
 
 import {
-  causticsApply,
   copyLook,
   createLook,
-  lookKeys,
+  layerOf,
+  layerReason,
+  passLook,
+  patchLook,
   ribbonLook,
-  type FlowAppearance,
-  type LookSettings,
+  type CausticsLayer,
+  type Look,
+  type LookPatch,
 } from '../looks';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import type {
@@ -17,6 +20,7 @@ import type {
   ScalarFieldObject,
 } from '../model/field-document';
 import type { FieldRef, ScalarSelection } from '../model/field-output';
+import { sceneLookReference } from '../model/field-scenes';
 import {
   breatheOffset,
   copyMainWorkspace,
@@ -25,14 +29,16 @@ import {
   defaultMainWorkspace,
   defaultScalarPolicy,
   defaultViewSamples,
+  subjectPolicy,
   validateMainWorkspace,
   validateMainWorkspaceBindings,
+  validateViewQuantities,
+  viewQuantities,
   viewSamples,
   withLoop,
-  validateViewBinding,
   type MainWorkspace,
   type ScalarPolicy,
-  type ViewBinding,
+  type ViewQuantities,
   type WorkspaceView,
 } from '../model/field-workspace';
 import { scalarObjectDefaults } from '../model/scalar-document';
@@ -44,33 +50,56 @@ const scalar: FieldRef<ScalarSelection> = {
   output: 'amplitude',
   derive: [{ op: 'signed-amplitude', referencePhase: 0.12345678901234566 }],
 };
-const flow: FlowAppearance = {
-  arrows: true,
-  arrowDensity: 3.123456789012345,
-  arrowColor: '#123aBc',
-};
-function look(): LookSettings {
+const flowOutput: FieldRef = { object: 'flow', output: 'velocity', meaning: 'velocity' };
+const phaseQuantity = { from: 'view', derive: [{ op: 'phase' }] } as const;
+/** A Look with a setting in most layers, effects and the frame, at full precision. */
+function look(): Look {
   return {
-    shading: 'phase',
-    cyclicIntensity: 'validity',
-    palette: 'berlin',
-    colorRange: 'fixed',
-    fixedColorBounds: { min: -2.123456789012345, max: -0.12345678901234566 },
-    levelCount: 13,
-    arrowDensity: 5,
-    colorBoost: 0.12345678901234566,
-    coloredLevels: false,
-    mixMode: 'oklab',
-    levels: true,
-    gradient: true,
-    overlays: { contour: true, grid: true, points: false, values: true, markers: false, orbitPaths: true },
+    layers: [
+      {
+        kind: 'field',
+        draw: 'wave-phase',
+        cyclicWeight: 'none',
+        mixMode: 'oklab',
+        relief: { strength: 0.5 },
+      },
+      { kind: 'contours', threshold: {}, levels: { count: 13, colored: false } },
+      { kind: 'arrows', quantity: { from: 'view', derive: [{ op: 'gradient' }] }, density: 5 },
+      { kind: 'analysis', grid: true, values: true },
+    ],
+    scales: [
+      {
+        quantity: { from: 'view' },
+        palette: 'berlin',
+        colorRange: 'fixed',
+        fixedBounds: { min: -2.123456789012345, max: -0.12345678901234566 },
+        boost: 0.12345678901234566,
+      },
+    ],
+    effects: { brightness: { value: 1.5 } },
+    frame: { orbitPaths: true },
   };
 }
-function scalarBinding(output: FieldRef<ScalarSelection>, policy: Partial<ScalarPolicy> = {}): ViewBinding {
-  return { kind: 'scalar', output, policy: { ...defaultScalarPolicy(), ...policy } };
+/** `look()` with a phase scale, as a complex subject's phase x density view draws. */
+function phaseLook(): Look {
+  return patchLook(look(), { scale: { quantity: phaseQuantity, weightBounds: [0, 1.2345678901234567] } });
 }
-function viewOf(id: number, binding: ViewBinding, extra: Partial<WorkspaceView> = {}): WorkspaceView {
-  return { id, binding, look: look(), lookId: 'recommended', samples: defaultViewSamples, ...extra };
+const withLayer = (state: Look, patch: LookPatch['layers']): Look => patchLook(state, { layers: patch });
+function scalarQuantities(
+  output: FieldRef<ScalarSelection>,
+  policy: Partial<ScalarPolicy> = {},
+): ViewQuantities {
+  return viewQuantities(output, { ...defaultScalarPolicy(), ...policy });
+}
+function viewOf(id: number, quantities: ViewQuantities, extra: Partial<WorkspaceView> = {}): WorkspaceView {
+  return { id, ...quantities, look: look(), lookId: 'recommended', samples: defaultViewSamples, ...extra };
+}
+/** A workspace whose views all show `chosen`. */
+function workspaceWith(chosen: Look): MainWorkspace {
+  return defaultMainWorkspace(
+    { painted: 'p', living: 'l', scalarAggregate: 's' },
+    { painted: chosen, living: chosen },
+  );
 }
 function workspace(): MainWorkspace {
   return defaultMainWorkspace(
@@ -91,7 +120,7 @@ function richWorkspace(): MainWorkspace {
         views: [
           viewOf(
             0,
-            scalarBinding(scalar, {
+            scalarQuantities(scalar, {
               threshold: -0.12345678901234566,
               bounds: { min: -3, max: 2 },
               rangeMode: 'full',
@@ -99,7 +128,7 @@ function richWorkspace(): MainWorkspace {
             }),
             { samples: 1024 },
           ),
-          viewOf(3, scalarBinding(scalar), { lookId: 'custom', fixedGrid: true, xray: true }),
+          viewOf(3, scalarQuantities(scalar), { lookId: 'custom', fixedGrid: true, xray: true }),
         ],
         inspectedCell: { view: 3, cell: [13, 21] },
       },
@@ -107,16 +136,8 @@ function richWorkspace(): MainWorkspace {
         ...base.modes.living,
         provenance: { kind: 'preset', id: 'waves', seed: 0xffffffff },
         views: [
-          viewOf(0, {
-            kind: 'velocity',
-            output: { object: 'flow', output: 'velocity', meaning: 'velocity' },
-            appearance: flow,
-          }),
-          viewOf(1, {
-            kind: 'phase-density',
-            output: { object: 'orbital', output: 'amplitude' },
-            densityBounds: [0, 1.2345678901234567],
-          }),
+          viewOf(0, viewQuantities(flowOutput)),
+          viewOf(1, viewQuantities({ object: 'orbital', output: 'amplitude' }), { look: phaseLook() }),
         ],
       },
     },
@@ -142,15 +163,12 @@ function assertNoSharedObjects(a: unknown, b: unknown): void {
   }
 }
 
-test('defaults preserve every Look property and overlays independently across two modes', () => {
+test('defaults preserve every Look layer and setting independently across two modes', () => {
   const input = look();
   const result = defaultMainWorkspace(
     { painted: 'p', living: 'l', scalarAggregate: 's' },
     { painted: input, living: input },
   );
-  for (const key of lookKeys) {
-    expect(result.modes.painted.views[0].look[key]).toEqual(input[key]);
-  }
   expect(result.modes.painted.views[0].look).toEqual(input);
   expect(result.modes.living.views[0].look).toEqual(input);
   assertNoSharedObjects(input, result.modes.painted.views[0].look);
@@ -158,113 +176,103 @@ test('defaults preserve every Look property and overlays independently across tw
   for (const mode of [result.modes.painted, result.modes.living]) {
     expect(mode.views).toHaveLength(1);
     expect(mode.views[0]).toMatchObject({ id: 0, samples: defaultViewSamples });
-    expect(mode.views[0].binding).toMatchObject({ kind: 'scalar', policy: defaultScalarPolicy() });
+    expect(mode.views[0].policies).toEqual([]);
+    expect(subjectPolicy(mode.views[0])).toEqual(defaultScalarPolicy());
   }
   expect(result.modes.painted.provenance).toEqual({ kind: 'authored', origin: 'authored' });
   expect(result.modes.living.provenance).toEqual({ kind: 'authored', origin: 'authored' });
-  expect(result.modes.painted.views[0].binding.output.object).toBe('p');
-  expect(result.modes.living.views[0].binding.output.object).toBe('s');
+  expect(result.modes.painted.views[0].subject.object).toBe('p');
+  expect(result.modes.living.views[0].subject.object).toBe('s');
   expect(() => validateMainWorkspace(result)).not.toThrow();
 });
 
 test('level spacing and line style are optional, and every choice validates and survives a copy', () => {
-  expect(look().levelSpacing).toBeUndefined();
+  expect(layerOf(look(), 'contours')!.levels!.spacing).toBeUndefined();
   expect(() => validateMainWorkspace(workspace())).not.toThrow();
-  for (const [levelSpacing, levelStyle] of [
+  for (const [spacing, style] of [
     ['threshold', 'contrast'],
     ['log', 'strength'],
     ['log', 'thicker'],
   ] as const) {
-    const chosen = { ...look(), levelSpacing, levelStyle };
-    const state = defaultMainWorkspace(
-      { painted: 'p', living: 'l', scalarAggregate: 's' },
-      { painted: chosen, living: chosen },
-    );
+    const state = workspaceWith(withLayer(look(), { contours: { levels: { spacing, style } } }));
     expect(() => validateMainWorkspace(state)).not.toThrow();
-    expect(copyMainWorkspace(state).modes.living.views[0].look).toMatchObject({ levelSpacing, levelStyle });
+    expect(layerOf(copyMainWorkspace(state).modes.living.views[0].look, 'contours')!.levels).toMatchObject({
+      spacing,
+      style,
+    });
   }
 });
 
 test('relief strength is optional, and its range ends validate and survive a copy', () => {
-  expect(look().reliefStrength).toBeUndefined();
-  for (const reliefStrength of [0, 0.25, 2]) {
-    const chosen = { ...look(), reliefStrength };
-    const state = defaultMainWorkspace(
-      { painted: 'p', living: 'l', scalarAggregate: 's' },
-      { painted: chosen, living: chosen },
-    );
+  expect(layerOf(createLook('color-field'), 'field')!.relief).toBeUndefined();
+  for (const strength of [0, 0.25, 2]) {
+    const state = workspaceWith(withLayer(look(), { field: { relief: { strength } } }));
     expect(() => validateMainWorkspace(state)).not.toThrow();
-    expect(copyMainWorkspace(state).modes.living.views[0].look.reliefStrength).toBe(reliefStrength);
+    expect(layerOf(copyMainWorkspace(state).modes.living.views[0].look, 'field')!.relief?.strength).toBe(
+      strength,
+    );
   }
 });
 
 test('caustics settings are optional, and their range ends validate and survive a copy', () => {
-  expect(look().caustics).toBeUndefined();
+  expect(layerOf(look(), 'caustics')).toBeUndefined();
   for (const caustics of [
-    { caustics: true, causticDepth: 0.01, causticIndex: 1.05, causticStrength: 0 },
-    { caustics: false, causticDepth: 1, causticIndex: 2.5, causticStrength: 2 },
-  ]) {
-    const chosen = { ...look(), ...caustics };
-    const state = defaultMainWorkspace(
-      { painted: 'p', living: 'l', scalarAggregate: 's' },
-      { painted: chosen, living: chosen },
-    );
+    { depth: 0.01, index: 1.05, strength: 0 },
+    { hidden: true, depth: 1, index: 2.5, strength: 2 },
+  ] as const) {
+    const state = workspaceWith(withLayer(look(), { caustics }));
     expect(() => validateMainWorkspace(state)).not.toThrow();
-    expect(copyMainWorkspace(state).modes.living.views[0].look).toMatchObject(caustics);
+    expect(layerOf(copyMainWorkspace(state).modes.living.views[0].look, 'caustics')).toMatchObject(caustics);
   }
 });
 
 test('caustics apply to a scalar height, not a wrapped phase, a flow or a complex field', () => {
-  const object = 'o';
-  expect(causticsApply({ object, output: 'value' })).toBe(true);
-  expect(causticsApply({ object, output: 'amplitude', derive: [{ op: 'density' }] })).toBe(true);
-  expect(causticsApply({ object, output: 'amplitude', derive: [{ op: 'phase' }] })).toBe(false);
-  expect(causticsApply({ object, output: 'velocity', meaning: 'velocity' })).toBe(false);
-  expect(causticsApply({ object, output: 'amplitude' })).toBe(false);
+  const object = 'o',
+    caustics: CausticsLayer = { kind: 'caustics' };
+  const applies = (subject: FieldRef) => layerReason(caustics, subject) === undefined;
+  expect(applies({ object, output: 'value' })).toBe(true);
+  expect(applies({ object, output: 'amplitude', derive: [{ op: 'density' }] })).toBe(true);
+  expect(applies({ object, output: 'amplitude', derive: [{ op: 'phase' }] })).toBe(false);
+  expect(applies({ object, output: 'velocity', meaning: 'velocity' })).toBe(false);
+  expect(applies({ object, output: 'amplitude' })).toBe(false);
 });
 
 test('ribbon settings are optional, and a full set validates and survives a copy', () => {
-  expect(look().ribbonSpeed).toBeUndefined();
+  expect(layerOf(look(), 'ribbons')?.speed).toBeUndefined();
   const ribbons = {
-    ribbonFollow: 'fall',
-    ribbonSpeed: 2,
-    ribbonCount: 500,
-    ribbonTail: 80,
-    ribbonWidth: 3,
-    ribbonOpacity: 0.9,
-    ribbonLifetime: 5,
-    ribbonColoring: 'single',
-    ribbonColor: '#ff8800',
-    ribbonGlow: 0.5,
-    ribbonSwirl: 90,
-    ribbonStrength: 20,
-    ribbonStart: 'line',
-    ribbonPoint: [0.25, 0.75],
-    ribbonLine: [
+    follow: 'fall',
+    speed: 2,
+    count: 500,
+    tail: 80,
+    width: 3,
+    opacity: 0.9,
+    lifetime: 5,
+    coloring: 'single',
+    color: '#ff8800',
+    glow: 0.5,
+    swirl: 90,
+    strength: 20,
+    start: 'line',
+    point: [0.25, 0.75],
+    line: [
       [0.1, 0.2],
       [0.9, 0.8],
     ],
   } as const;
-  const chosen = { ...look(), ...ribbons };
-  const state = defaultMainWorkspace(
-    { painted: 'p', living: 'l', scalarAggregate: 's' },
-    { painted: chosen, living: chosen },
-  );
+  const chosen = withLayer(look(), { ribbons });
+  const state = workspaceWith(chosen);
   expect(() => validateMainWorkspace(state)).not.toThrow();
-  expect(copyMainWorkspace(state).modes.living.views[0].look).toMatchObject(ribbons);
+  expect(layerOf(copyMainWorkspace(state).modes.living.views[0].look, 'ribbons')).toMatchObject(ribbons);
   // A copied Look owns its positions, so placing a point in one view leaves the other's alone.
   assertNoSharedObjects(chosen, copyLook(chosen));
   // Bad values are put in after the workspace is built, so validation alone must refuse them.
-  const good = defaultMainWorkspace(
-    { painted: 'p', living: 'l', scalarAggregate: 's' },
-    { painted: look(), living: look() },
-  );
+  const good = workspaceWith(look());
   for (const bad of [
-    { ribbonStart: 'edge' },
-    { ribbonPoint: [0, Infinity] },
-    { ribbonLine: [[0, 0]] },
+    { start: 'edge' },
+    { point: [0, Infinity] },
+    { line: [[0, 0]] },
     {
-      ribbonLine: [
+      line: [
         [0, 0],
         [1, 1],
         [2, 2],
@@ -276,25 +284,21 @@ test('ribbon settings are optional, and a full set validates and survives a copy
       ...good,
       modes: {
         ...good.modes,
-        living: { ...good.modes.living, views: [{ ...first, look: { ...first.look, ...bad } }] },
+        living: {
+          ...good.modes.living,
+          views: [{ ...first, look: withLayer(first.look, { ribbons: bad as never }) }],
+        },
       },
     } as MainWorkspace;
     expect(() => validateMainWorkspace(broken), JSON.stringify(bad)).toThrow();
   }
   // Fall strength runs on a log scale, so it stays above 0.
-  for (const [ribbonStrength, valid] of [
+  for (const [strength, valid] of [
     [0.01, true],
     [100, true],
     [0, false],
   ] as const) {
-    const strong = { ...look(), ribbonStrength },
-      check = () =>
-        validateMainWorkspace(
-          defaultMainWorkspace(
-            { painted: 'p', living: 'l', scalarAggregate: 's' },
-            { painted: strong, living: strong },
-          ),
-        );
+    const check = () => validateMainWorkspace(workspaceWith(withLayer(look(), { ribbons: { strength } })));
     if (valid) {
       expect(check).not.toThrow();
     } else {
@@ -305,15 +309,17 @@ test('ribbon settings are optional, and a full set validates and survives a copy
 
 test('ribbons start at random unless set, and sources in a scene without any fall back to random', () => {
   const flow = { object: 'f', output: 'velocity' } as FieldRef;
-  expect(ribbonLook(look(), flow).start).toBe('random');
+  const ribbons = (change: object = {}, sources?: number) =>
+    ribbonLook(passLook(withLayer(look(), { ribbons: change }), flow).look, flow, sources);
+  expect(ribbons().start).toBe('random');
   for (const start of ['random', 'point', 'line'] as const) {
-    expect(ribbonLook({ ...look(), ribbonStart: start }, flow, 0).start).toBe(start);
+    expect(ribbons({ start }, 0).start).toBe(start);
   }
-  expect(ribbonLook({ ...look(), ribbonStart: 'sources' }, flow, 2).start).toBe('sources');
-  expect(ribbonLook({ ...look(), ribbonStart: 'sources' }, flow, 0).start).toBe('random');
-  expect(ribbonLook({ ...look(), ribbonStart: 'sources' }, flow).start).toBe('random');
+  expect(ribbons({ start: 'sources' }, 2).start).toBe('sources');
+  expect(ribbons({ start: 'sources' }, 0).start).toBe('random');
+  expect(ribbons({ start: 'sources' }).start).toBe('random');
   // Unplaced, the point and line sit where the probes start.
-  expect(ribbonLook(look(), flow)).toMatchObject({
+  expect(ribbons()).toMatchObject({
     point: [0.5, 0.5],
     line: [
       [0, 0.5],
@@ -323,60 +329,32 @@ test('ribbons start at random unless set, and sources in a scene without any fal
 });
 
 test('offset ring settings validate within their ranges and survive a copy', () => {
-  const rings = {
-    offsetRings: true,
-    offsetRingSpacing: 0.05,
-    offsetRingCount: 6,
-    offsetRingWidth: 2,
-    offsetRingGlow: 0.8,
-  } as const;
-  const workspace = (changes: object) => {
-    const chosen = { ...look(), ...changes };
-    return defaultMainWorkspace(
-      { painted: 'p', living: 'l', scalarAggregate: 's' },
-      { painted: chosen, living: chosen },
-    );
-  };
-  const state = workspace(rings);
+  const rings = { spacing: 0.05, count: 6, width: 2, glow: 0.8 } as const;
+  const withRings = (change: object) => workspaceWith(withLayer(look(), { contours: { rings: change } }));
+  const state = withRings(rings);
   expect(() => validateMainWorkspace(state)).not.toThrow();
-  expect(copyMainWorkspace(state).modes.living.views[0].look).toMatchObject(rings);
-  for (const wrong of [
-    { offsetRings: 'yes' },
-    { offsetRingSpacing: 0 },
-    { offsetRingCount: 2.5 },
-    { offsetRingWidth: 100 },
-    { offsetRingGlow: -1 },
-  ]) {
-    expect(() => validateMainWorkspace(workspace(wrong))).toThrow();
+  expect(layerOf(copyMainWorkspace(state).modes.living.views[0].look, 'contours')!.rings).toMatchObject(
+    rings,
+  );
+  for (const wrong of [{ hidden: 'yes' }, { spacing: 0 }, { count: 2.5 }, { width: 100 }, { glow: -1 }]) {
+    expect(() => validateMainWorkspace(withRings(wrong))).toThrow();
   }
 });
 
-test('nullable scalar aggregate requires an explicit Living binding and only scalar views carry a policy', () => {
+test('nullable scalar aggregate requires an explicit Living subject and only scalar views carry a policy', () => {
   const looks = { painted: look(), living: look() },
     experiments = { painted: 'p', living: 'l', scalarAggregate: null } as const;
   expect(() => defaultMainWorkspace(experiments, looks)).toThrow(/explicit Living output/);
 
   const scalarOutput: FieldRef<ScalarSelection> = { object: 'leaf', output: 'value' },
-    scalarWorkspace = defaultMainWorkspace(experiments, looks, scalarBinding(scalarOutput));
-  expect(scalarWorkspace.modes.living.views[0].binding).toEqual(scalarBinding(scalarOutput));
+    scalarWorkspace = defaultMainWorkspace(experiments, looks, scalarQuantities(scalarOutput));
+  expect(scalarWorkspace.modes.living.views[0]).toMatchObject(scalarQuantities(scalarOutput));
   expect(() => validateMainWorkspace(scalarWorkspace)).not.toThrow();
 
-  const velocityOutput: FieldRef = {
-      object: 'flow',
-      output: 'velocity',
-      meaning: 'velocity',
-    },
-    flowWorkspace = defaultMainWorkspace(experiments, looks, {
-      kind: 'velocity',
-      output: velocityOutput,
-      appearance: flow,
-    });
-  expect(flowWorkspace.modes.living.views[0].binding).toEqual({
-    kind: 'velocity',
-    output: velocityOutput,
-    appearance: flow,
-  });
-  expect(flowWorkspace.modes.living.views[0].binding).not.toHaveProperty('policy');
+  const velocityOutput: FieldRef = { object: 'flow', output: 'velocity', meaning: 'velocity' },
+    flowWorkspace = defaultMainWorkspace(experiments, looks, viewQuantities(velocityOutput));
+  expect(flowWorkspace.modes.living.views[0]).toMatchObject({ subject: velocityOutput, policies: [] });
+  expect(subjectPolicy(flowWorkspace.modes.living.views[0])).toBeUndefined();
   expect(() => validateMainWorkspace(flowWorkspace)).not.toThrow();
 });
 
@@ -389,17 +367,18 @@ test('full Look and full precision workspace roundtrip preserves both modes/view
   const copied = copyMainWorkspace(restored);
   expect(copied).toEqual(original);
   assertNoSharedObjects(restored, copied);
-  expect(copied.modes.painted.views[0].look.fixedColorBounds?.max).toBe(-0.12345678901234566);
+  expect(copied.modes.painted.views[0].look.scales?.[0].fixedBounds?.max).toBe(-0.12345678901234566);
   expect(copied.modes.painted.views.map((view) => view.id)).toEqual([0, 3]);
   expect(copied.modes.painted.views[1]).toMatchObject({ fixedGrid: true, xray: true });
-  expect(copied.modes.painted.views[0].binding).toMatchObject({
-    policy: { threshold: -0.12345678901234566, rangeMode: 'full' },
+  expect(subjectPolicy(copied.modes.painted.views[0])).toMatchObject({
+    threshold: -0.12345678901234566,
+    rangeMode: 'full',
   });
 });
 
-test('all existing Look presets, six mixes and shading choices remain supported', () => {
+test('all existing Look presets, six mixes and draw choices remain supported', () => {
   for (const sceneId of ['waves', 'signed-terrain', 'droplets']) {
-    const scene = createScene(sceneId, 1);
+    const reference = sceneLookReference(sceneId, 1);
     for (const id of [
       'recommended',
       'outline',
@@ -413,19 +392,17 @@ test('all existing Look presets, six mixes and shading choices remain supported'
       'phase-amplitude',
       'samples',
     ]) {
-      const profile = createLook(id, scene);
-      const state = defaultMainWorkspace(
-        { painted: 'p', living: 'l', scalarAggregate: 's' },
-        { painted: profile, living: profile },
-      );
+      const profile = createLook(id, reference);
+      const state = workspaceWith(profile);
       validateMainWorkspace(state);
       expect(state.modes.living.views[0].look).toEqual(copyLook(profile));
     }
   }
   for (const mixMode of ['weighted', 'additive', 'linear', 'oklab', 'screen', 'dominant'] as const) {
-    const state = workspace();
-    state.modes.living.views[0].look.mixMode = mixMode;
-    validateMainWorkspace(state);
+    validateMainWorkspace(workspaceWith(withLayer(look(), { field: { mixMode } })));
+  }
+  for (const draw of ['palette', 'cyclic', 'threshold-fill', 'source-colors', 'wave-phase'] as const) {
+    validateMainWorkspace(workspaceWith(withLayer(look(), { field: { draw } })));
   }
 });
 
@@ -439,7 +416,7 @@ test('Auto level remains independent of every range mode of a view policy', () =
           ...base.modes,
           painted: {
             ...base.modes.painted,
-            views: [viewOf(0, scalarBinding(scalar, { rangeMode, autoThreshold }))],
+            views: [viewOf(0, scalarQuantities(scalar, { rangeMode, autoThreshold }))],
           },
         },
       });
@@ -450,9 +427,11 @@ test('Auto level remains independent of every range mode of a view policy', () =
 test('views keep their own Look, and a copy does not alias them', () => {
   const original = richWorkspace();
   const copied = copyMainWorkspace(original);
-  copied.modes.painted.views[0].look.shading = 'heatmap';
-  expect(original.modes.painted.views[0].look.shading).toBe('phase');
-  expect(copied.modes.painted.views[1].look.shading).toBe('phase');
+  const drawOf = (state: MainWorkspace, view: number) =>
+    layerOf(state.modes.painted.views[view].look, 'field')!.draw;
+  (layerOf(copied.modes.painted.views[0].look, 'field') as { draw: string }).draw = 'palette';
+  expect(drawOf(original, 0)).toBe('wave-phase');
+  expect(drawOf(copied, 1)).toBe('wave-phase');
 });
 
 test('a scene density wins over every view until it is cleared, and a view density validates', () => {
@@ -514,21 +493,27 @@ test('reject malformed port shapes, mismatched presentations and malformed works
     { object: 'a', kind: 'scalar', output: 'amplitude' },
   ]) {
     expectInvalid(state, (candidate) => {
-      candidate.modes.painted.views[0].binding.output = ref;
+      candidate.modes.painted.views[0].subject = ref;
     });
   }
+  const flowEntry = { quantity: flowOutput, policy: defaultScalarPolicy() },
+    scalarEntry = { quantity: scalar, policy: defaultScalarPolicy() };
   const invalidViews: unknown[] = [
     null,
     {},
-    { kind: 'unknown', output: scalar },
-    { kind: 'velocity', output: scalar, appearance: flow },
-    { kind: 'phase-density', output: scalar, densityBounds: [0, 1] },
-    { output: { object: 'a', output: 'amplitude' } },
-    { kind: 'scalar', output: scalar },
-    { ...scalarBinding(scalar), policy: { ...defaultScalarPolicy(), rangeMode: 'typical' } },
+    { subject: scalar },
+    { subject: flowOutput, policies: [flowEntry] },
+    { subject: { object: 'orbital', output: 'amplitude' }, policies: [flowEntry] },
+    { subject: scalar, policies: [{ ...scalarEntry, quantity: { object: 'other', output: 'value' } }] },
+    { subject: scalar, policies: [scalarEntry, scalarEntry] },
+    {
+      subject: scalar,
+      policies: [{ ...scalarEntry, policy: { ...defaultScalarPolicy(), rangeMode: 'typical' } }],
+    },
+    { ...scalarQuantities(scalar), contourMode: 'bogus' },
   ];
   for (const view of invalidViews) {
-    expect(() => validateViewBinding(view as ViewBinding)).toThrow();
+    expect(() => validateViewQuantities(view as WorkspaceView)).toThrow();
   }
   const mutations: ((candidate: any) => void)[] = [
     (c) => {
@@ -574,28 +559,28 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.modes.painted.views[0].samples = 1.5;
     },
     (c) => {
-      c.modes.painted.views[0].binding.policy.autoThreshold = 'true';
+      c.modes.painted.views[0].policies[0].policy.autoThreshold = 'true';
     },
     (c) => {
-      c.modes.painted.views[0].binding.policy.autoFraction = -1;
+      c.modes.painted.views[0].policies[0].policy.autoFraction = -1;
     },
     (c) => {
-      c.modes.painted.views[0].binding.policy.attackSeconds = Infinity;
+      c.modes.painted.views[0].policies[0].policy.attackSeconds = Infinity;
     },
     (c) => {
-      c.modes.painted.views[0].binding.policy.attackSeconds = 4;
+      c.modes.painted.views[0].policies[0].policy.attackSeconds = 4;
     },
     (c) => {
-      c.modes.painted.views[0].binding.policy.holdSeconds = -1;
+      c.modes.painted.views[0].policies[0].policy.holdSeconds = -1;
     },
     (c) => {
-      c.modes.painted.views[0].binding.policy.memorySeconds = 61;
+      c.modes.painted.views[0].policies[0].policy.memorySeconds = 61;
     },
     (c) => {
-      c.modes.painted.views[0].binding.policy.rangeMode = 'typical';
+      c.modes.painted.views[0].policies[0].policy.rangeMode = 'typical';
     },
     (c) => {
-      c.modes.painted.views[0].binding.policy.bounds = { min: 1, max: 1 };
+      c.modes.painted.views[0].policies[0].policy.bounds = { min: 1, max: 1 };
     },
     (c) => {
       c.probes.point.position = [NaN, 0.5];
@@ -607,61 +592,72 @@ test('reject malformed port shapes, mismatched presentations and malformed works
       c.probes.recording = 1;
     },
     (c) => {
-      c.modes.painted.views[0].look.overlays.values = 1;
+      c.modes.painted.views[0].look.layers.find((layer: any) => layer.kind === 'analysis').values = 1;
     },
     (c) => {
-      c.modes.painted.views[0].look.palette = 'missing';
+      c.modes.painted.views[0].look.scales[0].palette = 'missing';
     },
     (c) => {
-      c.modes.painted.views[0].look.mixMode = 'rgb';
+      c.modes.painted.views[0].look.layers.find((layer: any) => layer.kind === 'field').mixMode = 'rgb';
     },
     (c) => {
-      c.modes.painted.views[0].look.levelSpacing = 'across';
+      c.modes.painted.views[0].look.layers.find((layer: any) => layer.kind === 'contours').levels.spacing =
+        'across';
     },
     (c) => {
-      c.modes.painted.views[0].look.levelStyle = 'bold';
+      c.modes.painted.views[0].look.layers.find((layer: any) => layer.kind === 'contours').levels.style =
+        'bold';
     },
     (c) => {
-      c.modes.painted.views[0].look.reliefStrength = 2.5;
+      c.modes.painted.views[0].look.layers.find((layer: any) => layer.kind === 'field').relief.strength = 2.5;
     },
     (c) => {
-      c.modes.painted.views[0].look.fadeUnresolved = 'yes';
+      c.modes.painted.views[0].look.layers.find((layer: any) => layer.kind === 'field').fadeUnresolved =
+        'yes';
     },
     (c) => {
-      c.modes.painted.views[0].look.gridUpscale = 'lanczos';
+      c.modes.painted.views[0].look.frame = { gridUpscale: 'lanczos' };
     },
     (c) => {
-      c.modes.painted.views[0].look.reliefStrength = -0.1;
+      c.modes.painted.views[0].look.layers.find((layer: any) => layer.kind === 'field').relief.strength =
+        -0.1;
     },
     (c) => {
-      c.modes.painted.views[0].look.causticDepth = 0;
+      c.modes.painted.views[0].look.layers.splice(3, 0, { kind: 'caustics', depth: 0 });
     },
     (c) => {
-      c.modes.painted.views[0].look.causticIndex = 1;
+      c.modes.painted.views[0].look.layers.splice(3, 0, { kind: 'caustics', index: 1 });
     },
     (c) => {
-      c.modes.painted.views[0].look.caustics = 1 as unknown as boolean;
+      c.modes.painted.views[0].look.layers.splice(3, 0, { kind: 'caustics', hidden: 1 });
     },
     (c) => {
-      c.modes.painted.views[0].look.fixedColorBounds = { min: 0, max: 0 };
+      c.modes.painted.views[0].look.scales[0].fixedBounds = { min: 0, max: 0 };
     },
     (c) => {
-      c.modes.painted.views[0].look.fixedColorBounds = undefined;
+      c.modes.painted.views[0].look.scales[0].fixedBounds = undefined;
     },
     (c) => {
-      c.modes.painted.views[0].look.colorBoost = NaN;
+      c.modes.painted.views[0].look.scales[0].boost = NaN;
     },
     (c) => {
-      c.modes.living.views[0].binding.appearance.arrowColor = '#xyz';
+      c.modes.living.views[0].look.layers[2].color = '#xyz';
     },
     (c) => {
-      c.modes.living.views[0].binding.appearance.arrowColor = undefined;
+      c.modes.living.views[0].look.layers[2].density = 2.5;
     },
     (c) => {
-      c.modes.living.views[0].binding.appearance.arrowDensity = 0;
+      c.modes.living.views[0].look.layers[2].density = 0;
     },
     (c) => {
-      c.modes.living.views[1].binding.densityBounds = [-1, 1];
+      c.modes.living.views[1].look.scales[1].weightBounds = [-1, 1];
+    },
+    // The old flat Look shape is refused, never converted.
+    (c) => {
+      c.modes.painted.views[0].look = { shading: 'heatmap', palette: 'viridis', colorRange: 'field' };
+    },
+    (c) => {
+      c.modes.painted.views[0].look.overlays = { contour: true };
     },
   ];
   for (const mutation of mutations) {
@@ -680,7 +676,7 @@ test('structural validation does not pretend to resolve document availability', 
       ...state.modes,
       living: {
         ...state.modes.living,
-        views: [viewOf(0, scalarBinding({ object: 'lead-resolves-this-id', output: 'density' }))],
+        views: [viewOf(0, scalarQuantities({ object: 'lead-resolves-this-id', output: 'density' }))],
       },
     },
   });
@@ -708,7 +704,7 @@ test('view lists validate: non-empty, distinct whole ids, scalar inspected view,
       c.modes.painted.views[1].id = '1';
     },
     (c) => {
-      c.modes.painted.views[0].binding = undefined;
+      c.modes.painted.views[0].subject = undefined;
     },
     (c) => {
       c.modes.painted.views[0].lookId = '';
@@ -724,7 +720,7 @@ test('view lists validate: non-empty, distinct whole ids, scalar inspected view,
       c.modes.painted.inspectedCell.view = 9;
     },
     (c) => {
-      c.modes.painted.views[1].binding = c.modes.living.views[0].binding;
+      Object.assign(c.modes.painted.views[1], { subject: c.modes.living.views[0].subject, policies: [] });
     },
     // Probes name a view of the active (Living) mode.
     (c) => {
@@ -825,7 +821,7 @@ test('joint admission accepts all 29 converted scene workspaces without changing
     const doc = jointDocument(converted.root);
     const state = defaultMainWorkspace(
       { painted: 'painted', living: 'living', scalarAggregate: converted.root.id },
-      { painted: look(), living: copyLook(scene) },
+      { painted: look(), living: copyLook(scene.look) },
     );
     const before = JSON.stringify({ doc, state });
     validateMainWorkspaceBindings(doc, state);
@@ -854,8 +850,8 @@ test('joint admission checks every view output against its own retained mode', (
     ];
     for (const output of outputs) {
       for (const views of [
-        [viewOf(0, scalarBinding(output))],
-        [viewOf(0, scalarBinding(own)), viewOf(1, scalarBinding(output))],
+        [viewOf(0, scalarQuantities(output))],
+        [viewOf(0, scalarQuantities(own)), viewOf(1, scalarQuantities(output))],
       ]) {
         const updated: MainWorkspace = {
           ...state,
@@ -877,7 +873,7 @@ test('joint admission checks every view output against its own retained mode', (
         ...state.modes,
         living: {
           ...state.modes.living,
-          views: [viewOf(0, scalarBinding({ object, output: 'value' }))],
+          views: [viewOf(0, scalarQuantities({ object, output: 'value' }))],
         },
       },
     };
@@ -897,26 +893,18 @@ test('joint admission resolves real family ports for views and the inspected cel
       modes: { ...base.modes, living: { ...base.modes.living, views, inspectedCell } },
     }) satisfies MainWorkspace;
   const phase = (object: string): WorkspaceView =>
-    viewOf(1, {
-      kind: 'phase-density',
-      output: { object, output: 'amplitude' },
-      densityBounds: [0, 2],
-    });
+    viewOf(1, viewQuantities({ object, output: 'amplitude' }), { look: phaseLook() });
   const flowView = (object: string): WorkspaceView =>
-    viewOf(0, {
-      kind: 'velocity',
-      output: { object, output: 'velocity', meaning: 'velocity' },
-      appearance: flow,
-    });
+    viewOf(0, viewQuantities({ object, output: 'velocity', meaning: 'velocity' }));
   const state = {
     ...livingWith(
       [
         flowView('flow'),
         phase('orbital'),
-        viewOf(2, scalarBinding(scalar)),
+        viewOf(2, scalarQuantities(scalar)),
         viewOf(
           3,
-          scalarBinding({
+          scalarQuantities({
             object: 'flow',
             output: 'velocity',
             derive: [{ op: 'magnitude' }],
@@ -950,7 +938,7 @@ test('joint admission rejects unavailable scalar ports in any view, inactive mod
     experiments: { ...state.experiments, active },
     modes: {
       ...state.modes,
-      living: { ...state.modes.living, views: [viewOf(0, scalarBinding(output))] },
+      living: { ...state.modes.living, views: [viewOf(0, scalarQuantities(output))] },
     },
   });
   const phaseOutput: FieldRef<ScalarSelection> = {
@@ -1098,20 +1086,17 @@ test('a Breathe policy validates, copies and rejects out-of-range values', () =>
   expect(copyScalarPolicy(policy).breathe).toEqual(defaultBreathe);
   expect(copyScalarPolicy(policy).breathe).not.toBe(policy.breathe);
   expect('breathe' in copyScalarPolicy({ ...policy, breathe: undefined })).toBe(false);
-  const binding = (breathe: ScalarPolicy['breathe']): ViewBinding => ({
-    kind: 'scalar',
-    output: scalar,
-    policy: { ...defaultScalarPolicy(), breathe },
-  });
-  expect(() => validateViewBinding(binding(defaultBreathe))).not.toThrow();
-  expect(() => validateViewBinding(binding(undefined))).not.toThrow();
+  const view = (breathe: ScalarPolicy['breathe']): WorkspaceView =>
+    viewOf(0, scalarQuantities(scalar, { breathe }));
+  expect(() => validateViewQuantities(view(defaultBreathe))).not.toThrow();
+  expect(() => validateViewQuantities(view(undefined))).not.toThrow();
   for (const bad of [
     { amount: 1.5, period: 7 },
     { amount: -0.1, period: 7 },
     { amount: 0.5, period: 0 },
     { amount: 0.5, period: Number.NaN },
   ]) {
-    expect(() => validateViewBinding(binding(bad))).toThrow();
+    expect(() => validateViewQuantities(view(bad))).toThrow();
   }
 });
 

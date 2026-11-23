@@ -3,7 +3,13 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { fieldRefKey } from '../../model/field-output';
-import { scalarChannelKey, type MainWorkspace, type ScalarPolicy } from '../../model/field-workspace';
+import {
+  scalarChannelKey,
+  subjectPolicy,
+  viewQuantities,
+  type MainWorkspace,
+  type ScalarPolicy,
+} from '../../model/field-workspace';
 import { squareLattice } from '../../model/lattice';
 import { kindOf } from '../../model/quantity';
 import { FIELD_GPU_SCALAR_FRAME_ABI } from '../../runtime/field-gpu-layout';
@@ -167,7 +173,8 @@ test('dormant EMA and pending skipped-frame delta survive new roots without a ma
 function withLivingPolicy(workspace: MainWorkspace, patch: Partial<ScalarPolicy>, samples?: number) {
   const living = workspace.modes.living,
     view = living.views[0];
-  if (view.binding.kind !== 'scalar') {
+  const policy = subjectPolicy(view);
+  if (!policy) {
     throw Error('Scalar fixture required');
   }
   return {
@@ -180,7 +187,7 @@ function withLivingPolicy(workspace: MainWorkspace, patch: Partial<ScalarPolicy>
           {
             ...view,
             samples: samples ?? view.samples,
-            binding: { ...view.binding, policy: { ...view.binding.policy, ...patch } },
+            ...viewQuantities(view.subject, { ...policy, ...patch }),
           },
           ...living.views.slice(1),
         ],
@@ -191,7 +198,7 @@ function withLivingPolicy(workspace: MainWorkspace, patch: Partial<ScalarPolicy>
 
 test('actual inactive/reactivated output retains GPU frozen channels instead of authored fallback numbers', async () => {
   const initial = initialMainRecipe(),
-    output = initial.workspace.modes.living.views[0].binding.output;
+    output = initial.workspace.modes.living.views[0].subject;
   if (kindOf(output) !== 'scalar') {
     throw Error('Scalar fixture required');
   }
@@ -275,7 +282,7 @@ test('actual inactive/reactivated output retains GPU frozen channels instead of 
   const away = await session.setWorkspace(inactive);
   expect(away.outputs.some((entry) => fieldRefKey(entry.descriptor.ref) === key)).toBe(false);
   const painted = initial.document.root.children.find(
-    (node) => node.id === inactive.modes.painted.views[0].binding.output.object,
+    (node) => node.id === inactive.modes.painted.views[0].subject.object,
   );
   if (painted?.kind !== 'field') {
     throw Error('Painted scalar fixture required');
@@ -290,8 +297,9 @@ test('actual inactive/reactivated output retains GPU frozen channels instead of 
       value.revision > before.revision,
   );
   expect(after.effective).toEqual(before.effective);
-  expect(frozen.modes.living.views[0].binding).toMatchObject({
-    policy: { threshold: 0.5, bounds: { min: -2, max: 3 } },
+  expect(subjectPolicy(frozen.modes.living.views[0])).toMatchObject({
+    threshold: 0.5,
+    bounds: { min: -2, max: 3 },
   });
   await session.setWorkspace(inactive);
   await session.setWorkspace(inactive, [

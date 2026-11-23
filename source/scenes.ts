@@ -1,4 +1,3 @@
-import type { SourceColorMixMode } from './colors.ts';
 import {
   compositionSources,
   createComposition,
@@ -16,7 +15,7 @@ import {
   sourceFormulas,
 } from './field.ts';
 import type { CombineMethod, FieldSource, MotionMode, MotionSettings, OrbitPath } from './field.ts';
-import type { FieldView, RibbonBirth } from './looks.ts';
+import { patchLook, type Look, type LookPatch } from './looks.ts';
 import type { AmbiguityRule } from './model/field-output.ts';
 export type SceneDefinition = {
   root: GroupNode;
@@ -35,98 +34,11 @@ export type SceneDefinition = {
   loop?: number;
   /** Sweeps the drawn threshold level (docs/architecture.md); absent = off. */
   breathe?: { amount: number; period: number };
-  shading: FieldView;
-  palette: string;
-  colorRange: 'field' | 'threshold' | 'fixed';
-  fixedColorBounds?: { min: number; max: number };
-  cyclicIntensity?: 'validity' | 'magnitude';
-  levelCount: number;
-  arrowDensity: number;
-  colorBoost: number;
-  coloredLevels: boolean;
-  /** Where level lines fall, and how they are drawn. Absent means `levelDefaults`. */
-  levelSpacing?: 'threshold' | 'log';
-  levelStyle?: 'contrast' | 'strength' | 'thicker';
-  /** Hill shading from the field's slope. Absent means off. */
-  relief?: boolean;
-  reliefStrength?: number;
-  /** Light refracted by the shown height draws its net on a floor below (fx-rh944). Absent means off; settings in `causticSettings`. */
-  caustics?: boolean;
-  causticDepth?: number;
-  causticIndex?: number;
-  causticStrength?: number;
-  /** Colours of waves turning faster than about half a pixel fade to their local mean, against moire. Absent means on. */
-  fadeUnresolved?: boolean;
-  /** How wave and quantum grid pictures reconstruct between nodes (fx-84vzq). Absent means `b-spline`; other grids always use Catmull-Rom. */
-  gridUpscale?: 'b-spline' | 'catmull-rom';
-  /** Glow around lines and bright color. Absent means off. */
-  bloom?: boolean;
-  /** A legend of the colors and their values. Absent means off. */
-  colorScale?: boolean;
-  /** Bloom and brightness settings. Absent means the value in `bloomSettings`. */
-  bloomLine?: number;
-  bloomField?: number;
-  bloomThreshold?: number;
-  bloomSpread?: number;
-  /** A #rrggbb color the glow is multiplied by. */
-  bloomTint?: string;
-  /** A #rrggbb color for the threshold contour line. Absent means `contourColorDefault`. */
-  contourColor?: string;
-  bloomRings?: number;
-  /** Scales the whole picture, before or after bloom. Absent means 1, after. */
-  brightness?: number;
-  brightnessAt?: 'before' | 'after';
-  /** Gradient-following particles with trails. Absent means off. */
-  particles?: boolean;
-  /** Ribbon settings. Absent means what `ribbonLook` fills in. */
-  ribbonFollow?: 'even' | 'true' | 'fall';
-  ribbonSpeed?: number;
-  ribbonCount?: number;
-  ribbonTail?: number;
-  ribbonWidth?: number;
-  ribbonOpacity?: number;
-  ribbonLifetime?: number;
-  ribbonColoring?: 'sign' | 'speed' | 'single';
-  /** A #rrggbb color for One color. */
-  ribbonColor?: string;
-  ribbonGlow?: number;
-  /** Degrees. */
-  ribbonSwirl?: number;
-  ribbonStrength?: number;
-  /** Where births start. Absent means random; sources in a scene without any fall back to random. */
-  ribbonStart?: 'random' | 'sources' | 'point' | 'line';
-  /** World positions the Point and Line starts use; absent means the defaults in `ribbonSettings`. */
-  ribbonPoint?: readonly [number, number];
-  ribbonLine?: readonly [readonly [number, number], readonly [number, number]];
-  /** How fall ribbons are born moving. Absent means none: at rest. */
-  ribbonBirth?: RibbonBirth;
-  /** Rings at whole multiples of a world spacing from the Threshold outline. Absent means off. */
-  offsetRings?: boolean;
-  /** Offset ring settings. Absent means the value in `offsetRingSettings`. */
-  offsetRingSpacing?: number;
-  offsetRingCount?: number;
-  offsetRingWidth?: number;
-  offsetRingGlow?: number;
-  mixMode: SourceColorMixMode;
+  /** The scene's own Look: Scene recommended. */
+  look: Look;
   running: boolean;
   inspect: boolean;
   ambiguity: AmbiguityRule;
-  overlays: {
-    contour: boolean;
-    grid: boolean;
-    points: boolean;
-    /** Peaks, pits and saddles of the analysis lattice; absent is off. */
-    criticalPoints?: boolean;
-    /** + and - marks where a complex output's phase winds; absent is off. */
-    phaseSingularities?: boolean;
-    /** The value chip beside the cursor in Pan and Inspect; absent is on. */
-    readout?: boolean;
-    values: boolean;
-    markers: boolean;
-    orbitPaths: boolean;
-  };
-  levels: boolean;
-  gradient: boolean;
   description: string;
 };
 
@@ -428,24 +340,22 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     autoFraction: 0.5,
     bounds: { min: 0, max: 3 },
     speed: 1,
-    shading: 'solid',
-    palette: 'viridis',
-    colorRange: 'threshold',
-    levelCount: 8,
-    arrowDensity: 3,
-    colorBoost: 0,
-    coloredLevels: true,
-    relief: false,
-    bloom: false,
-    particles: false,
-    mixMode: 'weighted',
+    // Threshold fill with the threshold line and source markers; the readout is on.
+    look: {
+      layers: [
+        { kind: 'field', draw: 'threshold-fill' },
+        { kind: 'contours', threshold: {} },
+      ],
+      scales: [{ quantity: { from: 'view' }, palette: 'viridis', colorRange: 'threshold' }],
+      frame: { markers: true, readout: true },
+    },
     running: true,
     inspect: false,
     ambiguity: 'center',
-    overlays: { contour: true, grid: false, points: false, values: false, markers: true, orbitPaths: false },
-    levels: false,
-    gradient: false,
     description: preset.description,
+  };
+  const look = (patch: LookPatch) => {
+    scene.look = patchLook(scene.look, patch);
   };
   const add = (
     name: string,
@@ -485,12 +395,12 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     scene.n = 128;
     scene.threshold = 0;
     scene.autoRule = 'zero';
-    scene.shading = 'heatmap';
-    scene.palette = 'berlin';
-    scene.colorRange = 'field';
-    scene.levels = true;
-    scene.gradient = true;
-    scene.overlays.markers = false;
+    look({ layers: { field: { draw: 'palette' } } });
+    look({ scale: { palette: 'berlin' } });
+    look({ scale: { colorRange: 'field' } });
+    look({ layers: { contours: { levels: {} } } });
+    look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
+    look({ frame: { markers: undefined } });
   }
   if (['whirlpool', 'walls', 'nebula', 'field-lines'].includes(id)) {
     scene.n = 128;
@@ -498,10 +408,10 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     scene.autoRule = 'zero';
     scene.bounds = { min: -1, max: 1.2 };
     scene.motion = 'still';
-    scene.shading = 'heatmap';
-    scene.palette = 'berlin';
-    scene.colorRange = 'field';
-    scene.levels = true;
+    look({ layers: { field: { draw: 'palette' } } });
+    look({ scale: { palette: 'berlin' } });
+    look({ scale: { colorRange: 'field' } });
+    look({ layers: { contours: { levels: {} } } });
   }
   if (['standing-waves', 'crossing-waves', 'ripple-interference'].includes(id)) {
     scene.n = 128;
@@ -509,9 +419,9 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     scene.bounds = { min: 0, max: 2 };
     scene.autoRule = 'relative';
     scene.motion = 'still';
-    scene.shading = 'phase';
-    scene.colorRange = 'field';
-    scene.overlays.markers = false;
+    look({ layers: { field: { draw: 'wave-phase' } } });
+    look({ scale: { colorRange: 'field' } });
+    look({ frame: { markers: undefined } });
   }
   switch (id) {
     case 'droplets':
@@ -536,10 +446,10 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.threshold = 0.25;
       scene.motion = 'wander';
       scene.bounds = { min: 0, max: 1 };
-      scene.shading = 'heatmap';
-      scene.palette = 'inferno';
-      scene.colorRange = 'field';
-      scene.overlays.markers = false;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'inferno' } });
+      look({ scale: { colorRange: 'field' } });
+      look({ frame: { markers: undefined } });
       scene.autoRule = 'relative';
       scene.autoFraction = 0.25;
       let protons = 0,
@@ -585,11 +495,11 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.bounds = { min: 0, max: 4 };
       scene.motion = 'attract';
       scene.speed = 0.5;
-      scene.shading = 'heatmap';
-      scene.colorRange = 'field';
-      scene.levels = true;
-      scene.mixMode = 'weighted';
-      scene.gradient = true;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { colorRange: 'field' } });
+      look({ layers: { contours: { levels: {} } } });
+      look({ layers: { field: { mixMode: 'weighted' } } });
+      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
       scene.motionSettings.activity = 0.45;
       scene.motionSettings.spacing = 1.5;
       add('Cluster center', 'blob', 0.5, 0.5, 0.13, 0.85);
@@ -608,10 +518,10 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     case 'ring':
       scene.bounds = { min: 0, max: 1.5 };
       scene.motion = 'still';
-      scene.shading = 'heatmap';
-      scene.colorRange = 'field';
-      scene.levels = true;
-      scene.gradient = true;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { colorRange: 'field' } });
+      look({ layers: { contours: { levels: {} } } });
+      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
       scene.running = false;
       scene.autoRule = 'relative';
       add('Ring', 'ring', 0.5, 0.5, 0.28);
@@ -620,9 +530,9 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.bounds = { min: 0, max: 1 };
       scene.threshold = 0.5;
       scene.motion = 'still';
-      scene.shading = 'heatmap';
-      scene.colorRange = 'field';
-      scene.overlays.markers = false;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { colorRange: 'field' } });
+      look({ frame: { markers: undefined } });
       add('Evolving noise', 'noise', 0.5, 0.5, 0.18);
       break;
     case 'terrain':
@@ -630,11 +540,11 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.bounds = { min: 0, max: 1 };
       scene.threshold = 0.5;
       scene.motion = 'still';
-      scene.shading = 'heatmap';
-      scene.palette = 'batlow';
-      scene.colorRange = 'field';
-      scene.levels = true;
-      scene.overlays.markers = false;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'batlow' } });
+      look({ scale: { colorRange: 'field' } });
+      look({ layers: { contours: { levels: {} } } });
+      look({ frame: { markers: undefined } });
       add('Fractal terrain', 'fractal', 0.5, 0.5, 0.18);
       break;
     case 'signed-noise':
@@ -645,11 +555,11 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.autoRule = 'zero';
       scene.bounds = { min: -0.5, max: 0.5 };
       scene.motion = 'still';
-      scene.shading = 'heatmap';
-      scene.palette = 'berlin';
-      scene.colorRange = 'field';
-      scene.levels = terrain;
-      scene.overlays.markers = false;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'berlin' } });
+      look({ scale: { colorRange: 'field' } });
+      look({ layers: { contours: { levels: terrain ? {} : undefined } } });
+      look({ frame: { markers: undefined } });
       const source = add(
         terrain ? 'Signed fractal terrain' : 'Signed coherent noise',
         terrain ? 'fractal' : 'noise',
@@ -665,8 +575,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.bounds = { min: 0, max: 2 };
       scene.threshold = 1;
       scene.motion = 'still';
-      scene.shading = 'phase';
-      scene.gradient = true;
+      look({ layers: { field: { draw: 'wave-phase' } } });
+      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
       scene.autoRule = 'relative';
       add('Plane wave', 'wave', 0.38, 0.45, 0.2);
       add('Radial wave', 'radialWave', 0.65, 0.55, 0.16);
@@ -677,11 +587,11 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.autoRule = 'zero';
       scene.bounds = { min: -1.5, max: 1.5 };
       scene.motion = 'still';
-      scene.shading = 'heatmap';
-      scene.palette = 'berlin';
-      scene.colorRange = 'field';
-      scene.levels = true;
-      scene.overlays.markers = false;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'berlin' } });
+      look({ scale: { colorRange: 'field' } });
+      look({ layers: { contours: { levels: {} } } });
+      look({ frame: { markers: undefined } });
       add('Centered radial wave', 'radialWave', 0.5, 0.5, 0.22).offset = -0.5;
       add('Centered coherent noise', 'noise', 0.5, 0.5, 0.07, 2).offset = -0.5;
       break;
@@ -691,9 +601,9 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.method = 'subtract';
       scene.bounds = { min: -1, max: 2 };
       scene.motion = 'still';
-      scene.shading = 'heatmap';
-      scene.palette = 'berlin';
-      scene.colorRange = 'field';
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'berlin' } });
+      look({ scale: { colorRange: 'field' } });
       scene.running = false;
       add('Positive field', 'blob', 0.5, 0.5, 0.34, 1.4);
       for (let i = 0; i < 3; i++) {
@@ -717,7 +627,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       const count = 4 + Math.floor(random() * 5),
         shapes = ['blob', 'ellipse', 'ring', 'cone', 'flower'];
       scene.bounds = { min: 0, max: 6 };
-      scene.shading = 'mix';
+      look({ layers: { field: { draw: 'source-colors' } } });
       for (let i = 0; i < count; i++) {
         const shape = shapes[Math.floor(random() * shapes.length)],
           radius = 0.08 + random() * 0.1,
@@ -741,7 +651,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.bounds = { min: 0, max: 2 };
       scene.motion = 'vortex';
       scene.speed = 0.8;
-      scene.shading = 'mix';
+      look({ layers: { field: { draw: 'source-colors' } } });
       for (let i = 0; i < 8; i++) {
         const angle = (i * Math.PI) / 4;
         add(
@@ -777,7 +687,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       };
       if (id === 'whirlpool') {
         // Particles show the vortex swirl.
-        scene.particles = true;
+        look({ layers: { ribbons: {} } });
         type('vortex', 'Vortex', 0, 0, 0.5, 1);
         type('blob', 'Negative charge', 0.6, -0.45, 0.25, -0.8);
         type('blob', 'Positive charge', -0.55, 0.5, 0.25, 0.8);
@@ -802,7 +712,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.bounds = { min: 0, max: 3 };
       scene.motion = 'flow';
       scene.speed = 0.7;
-      scene.shading = 'mix';
+      look({ layers: { field: { draw: 'source-colors' } } });
       const shapes = ['flower', 'heart', 'star', 'square', 'ellipse', 'diamond', 'cone'];
       for (let i = 0; i < shapes.length; i++) {
         const x = i < 4 ? 0.18 + i * 0.21 : 0.26 + (i - 4) * 0.24,
@@ -815,12 +725,12 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.threshold = 0;
       scene.bounds = { min: -1, max: 1 };
       scene.motion = 'still';
-      scene.shading = 'heatmap';
-      scene.palette = 'berlin';
-      scene.colorRange = 'field';
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'berlin' } });
+      look({ scale: { colorRange: 'field' } });
       scene.running = false;
-      scene.levels = true;
-      scene.gradient = true;
+      look({ layers: { contours: { levels: {} } } });
+      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
       scene.autoRule = 'zero';
       add('Positive pole', 'blob', 0.35, 0.5, 0.22).color = '#ef6655';
       add('Negative pole', 'blob', 0.65, 0.5, 0.22, -1).color = '#63b8ef';
@@ -829,12 +739,15 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.n = 17;
       scene.bounds = { min: 0, max: 2.6 };
       scene.motion = 'still';
-      scene.shading = 'heatmap';
-      scene.colorRange = 'field';
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { colorRange: 'field' } });
       scene.running = false;
       scene.inspect = true;
       scene.autoThreshold = false;
-      scene.overlays = { ...scene.overlays, grid: true, points: true, values: true, markers: false };
+      look({
+        layers: { analysis: { grid: true, points: true, values: true } },
+        frame: { markers: undefined },
+      });
       add('Upper blob', 'blob', 0.37, 0.37, 0.12);
       add('Lower blob', 'blob', 0.63, 0.63, 0.12);
       add('Saddle ring', 'ring', 0.5, 0.5, 0.27, 0.6);
@@ -842,7 +755,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     case 'moving-dipole': {
       scene.bounds = { min: -1, max: 1.2 };
       scene.motion = 'orbit';
-      scene.levelCount = 6;
+      look({ layers: { contours: { levels: { count: 6 } } } });
       const paths: OrbitPath[] = [
         { cx: 0.47, cy: 0.48, rx: 0.24, ry: 0.15, angle: 0.3, phase: Math.PI, speed: 0.65 },
         { cx: 0.53, cy: 0.53, rx: 0.22, ry: 0.12, angle: -0.6, phase: 0.15, speed: -0.9 },
@@ -888,14 +801,14 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     }
     case 'charge-dance': {
       scene.bounds = { min: -3, max: 3 };
-      scene.relief = true;
-      scene.bloom = true;
-      scene.particles = true;
+      look({ layers: { field: { relief: {} } } });
+      look({ effects: { bloom: {} } });
+      look({ layers: { ribbons: {} } });
       // The trails show the same slope, and arrows over them read as clutter.
-      scene.gradient = false;
+      look({ layers: { arrows: null } });
       scene.motion = 'orbit';
       scene.speed = 0.85;
-      scene.levelCount = 10;
+      look({ layers: { contours: { levels: { count: 10 } } } });
       const phases = [0.2, 1, 2.2],
         radii = [0.14, 0.16, 0.15];
       for (let pair = 0; pair < 3; pair++) {
@@ -926,8 +839,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       break;
     }
     case 'standing-waves': {
-      scene.shading = 'heatmap';
-      scene.levels = true;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ layers: { contours: { levels: {} } } });
       const radius = 0.2;
       add('Forward wave', 'wave', 0.5, 0.5, radius);
       // A quarter-cycle phase offset avoids a flat initial sum of opposite waves.
@@ -935,7 +848,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       break;
     }
     case 'crossing-waves':
-      scene.gradient = true;
+      look({ layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } } } });
       add('Horizontal wave', 'wave', 0.5, 0.5, 0.2);
       add('Vertical wave', 'verticalWave', 0.5, 0.5, 0.2);
       break;
@@ -959,13 +872,13 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.bounds = { min: 0, max: 1.2 };
       scene.motion = 'orbit';
       scene.speed = 0.7;
-      scene.shading = 'heatmap';
-      scene.palette = 'inferno';
-      scene.colorRange = 'field';
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'inferno' } });
+      look({ scale: { colorRange: 'field' } });
       scene.autoRule = 'relative';
       scene.autoFraction = 0.2;
-      scene.overlays.markers = false;
-      scene.overlays.orbitPaths = true;
+      look({ frame: { markers: undefined } });
+      look({ frame: { orbitPaths: true } });
       const sun = add('Sun', 'blob', 0.5, 0.5, 0.045, 1.2);
       sun.color = '#ffd54f';
       sun.orbit = { cx: 0.5, cy: 0.5, rx: 0, ry: 0, angle: 0, phase: 0, speed: 0 };
@@ -1091,11 +1004,11 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         coulombStrength: 0.3,
         damping: 0.15,
       };
-      scene.shading = 'heatmap';
-      scene.palette = 'berlin';
-      scene.colorRange = 'field';
-      scene.levels = true;
-      scene.overlays.markers = false;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'berlin' } });
+      look({ scale: { colorRange: 'field' } });
+      look({ layers: { contours: { levels: {} } } });
+      look({ frame: { markers: undefined } });
       // Net charge +1.5: merges leave a few positive charges, which end up pushing each other apart.
       const charges = [
         [0.22, 0.24, 1],
@@ -1138,14 +1051,14 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         restitution: 0.5,
         damping: 0.1,
       };
-      scene.shading = 'heatmap';
-      scene.palette = 'inferno';
-      scene.levels = true;
-      scene.overlays.markers = false;
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'inferno' } });
+      look({ layers: { contours: { levels: {} } } });
+      look({ frame: { markers: undefined } });
       // Fall ribbons at strength 1 feel the masses' own pull (fx-pj263), starting at rest.
-      scene.particles = true;
-      scene.ribbonFollow = 'fall';
-      scene.ribbonStrength = 1;
+      look({ layers: { ribbons: {} } });
+      look({ layers: { ribbons: { follow: 'fall' } } });
+      look({ layers: { ribbons: { strength: 1 } } });
       const wells = [
         [0.5, 0.48, 1.5],
         [0.24, 0.3, 1],

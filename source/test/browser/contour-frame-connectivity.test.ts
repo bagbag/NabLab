@@ -3,11 +3,13 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import marchingSquares from '../../fields/marching-squares.wgsl?raw';
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import { validateFieldDocument } from '../../model/field-document';
+import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import { sceneLookReference } from '../../model/field-scenes';
-import { scalarChannelKey } from '../../model/field-workspace';
+import { scalarChannelKey, subjectPolicy } from '../../model/field-workspace';
 import { squareLattice } from '../../model/lattice';
+import { kindOf } from '../../model/quantity';
 import { fieldProgramSampleWgsl } from '../../runtime/field-gpu-layout';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
 import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
@@ -50,13 +52,16 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     segmentBytes = cells * 2 * 16;
   const recipe = initialMainRecipe('charge-dance', 2288764886),
     workspace = recipe.workspace;
-  const look = createLook('recommended', sceneLookReference('charge-dance', 2288764886));
-  expect(look.overlays.contour).toBe(true);
-  const binding = workspace.modes.living.views[0].binding;
-  if (binding.kind !== 'scalar') {
+  const view = workspace.modes.living.views[0];
+  if (kindOf(view.subject) !== 'scalar') {
     throw Error('Scalar Charge dance output required');
   }
-  const output = binding.output;
+  const output = view.subject as FieldRef<ScalarSelection>;
+  const look = passLook(
+    createLook('recommended', sceneLookReference('charge-dance', 2288764886)),
+    output,
+  ).look;
+  expect(look.overlays.contour).toBe(true);
   const index = validateFieldDocument(recipe.document, workspace.experiments);
   const program = createOrderedFieldProgram(recipe.document, index, workspace.experiments, 'living', [
     { ref: output, lattice: squareLattice(n) },
@@ -91,7 +96,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     format: context.capabilities.canvasFormat,
     usage: ['render_attachment', 'copy_src'],
   });
-  const scalarPolicy = binding.policy;
+  const scalarPolicy = subjectPolicy(view)!;
   const config = {
     rule: 'zero' as const,
     autoRange: true,

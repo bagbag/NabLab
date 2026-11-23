@@ -3,7 +3,7 @@ import { bind, createBindGroupLayout, createSampler, type Texture } from 'vgpu/c
 import { sourceSrgbToLinear } from '../colors';
 import bloomWgsl from '../fields/field-bloom.wgsl?raw';
 import composeWgsl from '../fields/field-compose.wgsl?raw';
-import { bloomSettings, bloomTintDefault, type LookSettings } from '../looks';
+import { bloomSettings, bloomTintDefault, type PassLook } from '../looks';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 export const composeSceneFormat = 'rgba16float' satisfies GPUTextureFormat;
@@ -29,7 +29,7 @@ export type FieldComposeOptions = Readonly<{
 }>;
 
 /** The Look's bloom and brightness settings, with absent ones at their defaults. */
-export function composeGlow(look: LookSettings): FieldComposeOptions['glow'] {
+export function composeGlow(look: PassLook): FieldComposeOptions['glow'] {
   const tint = look.bloomTint ?? bloomTintDefault;
   return {
     line: look.bloomLine ?? bloomSettings.line.value,

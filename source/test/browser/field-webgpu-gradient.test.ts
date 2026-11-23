@@ -2,7 +2,7 @@ import type { Texture } from 'vgpu/core';
 // Focused scalar-gradient renderer GPU acceptance cases.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { createLook } from '../../looks';
+import { createLook, passLook } from '../../looks';
 import type { Lattice } from '../../model/lattice';
 import {
   createFieldWebGpuView,
@@ -60,7 +60,7 @@ function request(field: AnalyticField, width: number, cssWidth = width): FieldVi
     output: field.ref,
     analyticDisplay: field.analyticDisplay,
     look: {
-      ...createLook('color-field', createScene('droplets', 1)),
+      ...passLook(createLook('color-field', createScene('droplets', 1)), field.ref).look,
       shading: 'shadingNone',
       gradient: true,
     },

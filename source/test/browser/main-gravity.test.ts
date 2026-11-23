@@ -4,6 +4,7 @@ import { page, userEvent } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { defaultMotionSettings, gravityConstant } from '../../field';
+import { patchLook } from '../../looks';
 import type {
   FieldGroupDefinition,
   FieldObjectDefinition,
@@ -236,7 +237,7 @@ test('Coulomb shows its Strength, which edits the members and undoes like the ot
   expect(controller.error.value).toBe('');
 });
 
-test('a merge to zero takes both wells away, so the Layers tab counts no sources for ribbons to start from', async () => {
+test('a merge to zero takes both wells away, so the Look tab counts no sources for ribbons to start from', async () => {
   await page.viewport(1280, 900);
   const { initial } = twoWellRecipe(-2, {
     memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings, collision: 'merge' } },
@@ -250,7 +251,7 @@ test('a merge to zero takes both wells away, so the Layers tab counts no sources
         ...living,
         views: living.views.map((view) => ({
           ...view,
-          look: { ...view.look, particles: true, ribbonStart: 'sources' },
+          look: patchLook(view.look, { layers: { ribbons: { hidden: undefined, start: 'sources' } } }),
         })),
       },
     },
@@ -268,7 +269,7 @@ test('a merge to zero takes both wells away, so the Layers tab counts no sources
       label.textContent?.startsWith('Ribbon start'),
     )?.textContent ?? '';
   Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Layers')!
+    .find((tab) => tab.textContent === 'Look')!
     .click();
   await expect.poll(ribbonStart).toContain('Ribbon start');
   expect(ribbonStart()).not.toContain('no sources');

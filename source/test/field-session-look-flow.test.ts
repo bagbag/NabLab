@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
+import { passLook, patchLook } from '../looks';
 import { createFlowVortexScene } from '../model/field-scenes';
 import { FieldSession } from '../runtime/field-session';
 import { presentationCanvas } from './fixtures/session-host';
@@ -81,10 +82,8 @@ test('a Flow scene draws ribbons, and a Look-only command redraws without a new 
   const initial = await session.replace(recipe.document, workspace, false);
   await session.draw();
   expect(view.presented.at(-1)?.look.particles).toBe(true);
-  const primary = workspace.modes.living.views[0].binding;
-  expect(view.presented.at(-1)?.flow).toEqual({
-    appearance: primary.kind === 'velocity' && primary.appearance,
-  });
+  const primary = workspace.modes.living.views[0];
+  expect(view.presented.at(-1)?.flow).toEqual(passLook(primary.look, primary.subject).flow);
 
   const changedLook = {
     ...workspace,
@@ -95,7 +94,7 @@ test('a Flow scene draws ribbons, and a Look-only command redraws without a new 
         views: [
           {
             ...workspace.modes.living.views[0],
-            look: { ...workspace.modes.living.views[0].look, palette: 'magma' },
+            look: patchLook(workspace.modes.living.views[0].look, { scale: { palette: 'magma' } }),
           },
         ],
       },
@@ -119,15 +118,16 @@ test('a Flow view draws no numeric overlays even when its Look carries the point
   const session = await boot();
   const recipe = createFlowVortexScene(71),
     living = recipe.workspace.modes.living,
-    look = living.views[0].look,
-    overlays = { ...look.overlays, criticalPoints: true, phaseSingularities: true };
+    look = patchLook(living.views[0].look, {
+      layers: { analysis: { criticalPoints: true, phaseSingularities: true } },
+    });
   await session.replace(
     recipe.document,
     {
       ...recipe.workspace,
       modes: {
         ...recipe.workspace.modes,
-        living: { ...living, views: [{ ...living.views[0], look: { ...look, overlays } }] },
+        living: { ...living, views: [{ ...living.views[0], look }] },
       },
     },
     false,

@@ -33,7 +33,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
     {
       grid: viewGridKey(workspace, view),
       descriptor: {
-        ref: view.binding.output,
+        ref: view.subject,
         units: 'dimensionless',
         evaluation: 'analytic',
         lattice: { id: samples, h: 1 / (samples - 1) },
@@ -142,7 +142,7 @@ function recordingContext(c: MainController, streamId: number): FieldSessionReco
   if (!point) {
     throw new Error('Expected a configured point probe');
   }
-  const output = c.workspace.value.modes.living.views[point.view].binding.output;
+  const output = c.workspace.value.modes.living.views[point.view].subject;
   const descriptor = c.committed.value!.outputs.find(
     ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
   )!.descriptor;

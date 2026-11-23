@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
-import { createLook } from '../looks';
+import { createLook, layerOf, on, patchLook } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
@@ -10,13 +10,15 @@ import { remixFieldDocument } from '../model/field-remix';
 import { sceneLookReference } from '../model/field-scenes';
 import {
   activeView,
-  defaultViewBinding,
   defaultViewSamples,
   scalarChannelKey,
+  subjectContourMode,
+  subjectPolicy,
   validateMainWorkspaceBindings,
   viewGridKey,
   withAddedView,
   withViewLookChanges,
+  viewQuantities,
   viewSamples,
   type MainWorkspace,
   type ModeWorkspace,
@@ -24,6 +26,7 @@ import {
   type WorkspaceView,
 } from '../model/field-workspace';
 import { squareLattice } from '../model/lattice';
+import { kindOf } from '../model/quantity';
 import type { ViewRaster } from '../model/view-transform';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-layout';
 import { createOrderedFieldProgram } from '../runtime/field-plan';
@@ -100,7 +103,7 @@ const boundary = vi.hoisted(() => ({
 function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
   const shown = workspace.modes[workspace.experiments.active].views.map((view) => ({
     grid: viewGridKey(workspace, view),
-    ref: view.binding.output,
+    ref: view.subject,
     samples: viewSamples(workspace, view),
   }));
   const histogram = new Uint32Array(256);
@@ -155,7 +158,7 @@ function frame(): FieldFrame {
             raster: boundary.raster,
             camera: boundary.workspace!.camera,
             generation: { session: 1, document: 1, update: boundary.update },
-            output: boundary.workspace!.modes[boundary.workspace!.experiments.active].views[0].binding.output,
+            output: boundary.workspace!.modes[boundary.workspace!.experiments.active].views[0].subject,
           },
         ]
       : [],
@@ -263,7 +266,7 @@ vi.mock('../runtime/field-session', () => ({
         workspace.experiments,
         workspace.experiments.active,
         workspace.modes[workspace.experiments.active].views.map((view) => ({
-          ref: view.binding.output,
+          ref: view.subject,
           lattice: squareLattice(viewSamples(workspace, view)),
         })),
       );
@@ -334,13 +337,11 @@ vi.mock('../runtime/field-session', () => ({
         descriptor: output.descriptor,
       };
       if (spec.kind === 'cell') {
-        const shown = activeView(boundary.workspace!, spec.view)!.binding;
+        const shownPolicy = subjectPolicy(activeView(boundary.workspace!, spec.view)!);
         const threshold =
           spec.thresholdPolicy.kind === 'explicit'
             ? spec.thresholdPolicy.threshold
-            : shown.kind === 'scalar'
-              ? shown.policy.threshold
-              : 0;
+            : (shownPolicy?.threshold ?? 0);
         boundary.inspections++;
         await boundary.holdInspection;
         return {
@@ -436,11 +437,10 @@ afterEach(() => controller?.dispose());
 function withPolicies(mode: ModeWorkspace, edit: (policy: ScalarPolicy) => ScalarPolicy): ModeWorkspace {
   return {
     ...mode,
-    views: mode.views.map((view) =>
-      view.binding.kind === 'scalar'
-        ? { ...view, binding: { ...view.binding, policy: edit(view.binding.policy) } }
-        : view,
-    ),
+    views: mode.views.map((view) => {
+      const policy = subjectPolicy(view);
+      return policy ? { ...view, policies: [{ quantity: view.subject, policy: edit(policy) }] } : view;
+    }),
   };
 }
 /** The mode with its first view's Look edited. */
@@ -449,11 +449,13 @@ function withLookOfA(mode: ModeWorkspace, edit: (look: WorkspaceView['look']) =>
   return { ...mode, views: [{ ...first, look: edit(first.look) }, ...rest] };
 }
 const withValuesShown = (mode: ModeWorkspace, values: boolean): ModeWorkspace =>
-  withLookOfA(mode, (look) => ({ ...look, overlays: { ...look.overlays, values } }));
+  withLookOfA(mode, (look) =>
+    patchLook(look, { layers: { analysis: { values: values ? true : undefined } } }),
+  );
 /** The mode with view A showing `output` at the default policy. */
 function withShownOutput<M extends ModeWorkspace>(mode: M, output: FieldRef): M {
   const [first, ...rest] = mode.views;
-  return { ...mode, views: [{ ...first, binding: defaultViewBinding(output) }, ...rest] };
+  return { ...mode, views: [{ ...first, ...viewQuantities(output) }, ...rest] };
 }
 /** View A's labels. */
 const labelsOfA = () => controller!.valueLabels.value.get(0) ?? [];
@@ -485,7 +487,7 @@ async function tick(now: number) {
 /** The active mode's scalar channel of a view. */
 function channelOf(controller: MainController, view: number): string {
   const workspace = controller.workspace.value;
-  return scalarChannelKey(workspace.experiments.active, view, activeView(workspace, view)!.binding.output);
+  return scalarChannelKey(workspace.experiments.active, view, activeView(workspace, view)!.subject);
 }
 /** A GPU scalar-controls observation for a view; its lattice is the one published for the view's grid. */
 function scalarControls(
@@ -497,7 +499,7 @@ function scalarControls(
   capturedLatticeId?: number,
 ) {
   const workspace = controller!.workspace.value,
-    output = activeView(workspace, view)!.binding.output as FieldRef<ScalarSelection>,
+    output = activeView(workspace, view)!.subject as FieldRef<ScalarSelection>,
     grid = viewGridKey(workspace, activeView(workspace, view)!);
   const descriptor = controller!.committed.value!.outputs.find(
       (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
@@ -839,9 +841,10 @@ test('retained inspection queries the output its view shows, with that view poli
   ) as FieldGroupDefinition;
   const aggregate = document.children[0] as FieldGroupDefinition;
   const output = { object: aggregate.children[0].id, output: 'value' } as const;
-  const binding = defaultViewBinding(output);
-  if (binding.kind !== 'scalar') {
-    throw Error('Expected a scalar binding');
+  const quantities = viewQuantities(output),
+    policy = subjectPolicy(quantities);
+  if (!policy) {
+    throw Error('Expected a scalar subject');
   }
   const living = controller.workspace.value.modes.living;
   const workspace: MainWorkspace = {
@@ -853,10 +856,12 @@ test('retained inspection queries the output its view shows, with that view poli
         views: [
           {
             ...living.views[0],
-            binding: {
-              ...binding,
-              policy: { ...binding.policy, rangeMode: 'manual', autoThreshold: false, threshold: 0.731 },
-            },
+            ...viewQuantities(output, {
+              ...policy,
+              rangeMode: 'manual',
+              autoThreshold: false,
+              threshold: 0.731,
+            }),
           },
         ],
         inspectedCell: { view: 0, cell: [0, 0] },
@@ -885,11 +890,11 @@ test('fatal session notification disables further commands while keeping the acc
 
 /** A view's stored scalar policy; `workspace` defaults to the requested one. */
 function policyOf(controller: MainController, view: number, workspace = controller.workspace.value) {
-  const binding = activeView(workspace, view)!.binding;
-  if (binding.kind !== 'scalar') {
+  const policy = subjectPolicy(activeView(workspace, view)!);
+  if (!policy) {
     throw Error('Expected a scalar view');
   }
-  return binding.policy;
+  return policy;
 }
 
 test('dragging Threshold under Auto freezes level and range at what is shown, and sends both', async () => {
@@ -1084,8 +1089,8 @@ test('a Threshold edit made during a scene load is sent once it lands', async ()
 });
 
 test('Contour Lab starts with a fixed range, not Auto range beside a fixed level', () => {
-  const lab = initialMainRecipe('contour-lab', 1).workspace.modes.living.views[0].binding;
-  expect(lab.kind === 'scalar' && lab.policy).toMatchObject({
+  const lab = subjectPolicy(initialMainRecipe('contour-lab', 1).workspace.modes.living.views[0]);
+  expect(lab).toMatchObject({
     autoThreshold: false,
     rangeMode: 'manual',
     bounds: { min: 0, max: 2.6 },
@@ -1229,8 +1234,7 @@ test('scalar-control query revisions are monotonic per channel when captures com
 
 /** The active Living mode's views. */
 const livingViews = () => controller!.workspace.value.modes.living.views;
-const contourOf = (view: WorkspaceView) =>
-  (view.binding.kind === 'scalar' ? view.binding.contourMode : undefined) ?? 'field';
+const contourOf = (view: WorkspaceView) => subjectContourMode(view) ?? 'field';
 
 test('Add copies the first selected view with the other contour mode and selects it, with no fixed limit (fx-46o)', async () => {
   const controller = await setup();
@@ -1241,18 +1245,19 @@ test('Add copies the first selected view with the other contour mode and selects
   const b = livingViews()[1];
   expect(b).toMatchObject({ id: 1, lookId: a.lookId, samples: a.samples });
   expect(b.look).toEqual(a.look);
-  expect(b.binding.output).toEqual(a.binding.output);
+  expect(b.subject).toEqual(a.subject);
   expect(contourOf(b)).not.toBe(contourOf(a));
   expect(controller.viewSelection).toEqual([b.id]);
 
   // Several selected: the copy is of the first in view order; ids keep growing past any count.
   controller.handle({ kind: 'add-view' });
-  controller.handle({ kind: 'look-settings', views: [b.id], changes: { shading: 'shadingNone' } });
+  controller.handle({ kind: 'look-settings', views: [b.id], changes: { layers: { field: null } } });
   controller.selectViews([2, b.id]);
   controller.handle({ kind: 'add-view' });
   await idle();
-  expect(livingViews()[2].look.shading).not.toBe('shadingNone');
-  expect(livingViews()[3]).toMatchObject({ id: 3, look: { shading: 'shadingNone' } });
+  expect(layerOf(livingViews()[2].look, 'field')).toBeDefined();
+  expect(livingViews()[3].id).toBe(3);
+  expect(layerOf(livingViews()[3].look, 'field')).toBeUndefined();
   expect(contourOf(livingViews()[3])).toBe(contourOf(a));
   for (let i = 0; i < 13; i++) {
     controller.handle({ kind: 'add-view' });
@@ -1322,7 +1327,7 @@ test('a threshold typed under several selected views reaches each scalar view wh
   const controller = await setup();
   await addViewOfSource(controller);
   const [a, b] = livingViews();
-  expect(fieldRefKey(b.binding.output)).not.toBe(fieldRefKey(a.binding.output));
+  expect(fieldRefKey(b.subject)).not.toBe(fieldRefKey(a.subject));
   controller.selectViews([a.id, b.id]);
   controller.handle({ kind: 'scalar-threshold', views: controller.viewSelection, threshold: 0.4 });
   await idle();
@@ -1332,7 +1337,7 @@ test('a threshold typed under several selected views reaches each scalar view wh
   for (const view of [a, b]) {
     expect(sent).toContainEqual(
       expect.objectContaining({
-        channel: scalarChannelKey('living', view.id, view.binding.output),
+        channel: scalarChannelKey('living', view.id, view.subject),
         threshold: 0.4,
       }),
     );
@@ -1344,7 +1349,7 @@ test('a threshold typed under several selected views reaches each scalar view wh
   expect(policyOf(controller, b.id).threshold).toBe(0.6);
   const last = boundary.workspacePolicyUpdates.at(-1)!;
   expect(last.map(({ channel }) => channel).sort()).toEqual(
-    [a, b].map((view) => scalarChannelKey('living', view.id, view.binding.output)).sort(),
+    [a, b].map((view) => scalarChannelKey('living', view.id, view.subject)).sort(),
   );
 });
 
@@ -1354,7 +1359,11 @@ async function threeViews(controller: MainController) {
   controller.setWorkspace(added);
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
   controller.handle({ kind: 'look', views: [1], id: 'outline' });
-  controller.handle({ kind: 'look-settings', views: [2], changes: { overlays: { values: true } } });
+  controller.handle({
+    kind: 'look-settings',
+    views: [2],
+    changes: { layers: { analysis: { values: true } } },
+  });
   controller.handle({ kind: 'analysis-samples', views: [1], samples: 128 });
   controller.handle({ kind: 'xray', views: [1], value: true });
   controller.handle({ kind: 'fixed-grid', views: [2], value: true });
@@ -1405,7 +1414,7 @@ test('with Keep current look, scene load keeps every view Look', async () => {
 function expectCarriedRouterViews(views: readonly WorkspaceView[]) {
   const reference = sceneLookReference('wifi-router', 17);
   expect(views.map((view) => view.id)).toEqual([0, 1]);
-  expect(views.map((view) => view.binding.output)).toEqual([
+  expect(views.map((view) => view.subject)).toEqual([
     { object: 'wifi-router-view', output: 'value' },
     { object: 'wifi-router-grid', output: 'value' },
   ]);
@@ -1445,7 +1454,7 @@ test('a scene without views keeps the carried view count, each view showing its 
   controller.handle({ kind: 'scene', id: 'wave-two-slits' });
   await idle();
   expect(controller.carriedViewLoads.value).toBe(loads);
-  expect(livingViews().map((view) => view.binding.output)).toEqual([
+  expect(livingViews().map((view) => view.subject)).toEqual([
     { object: 'wave-two-slits-view', output: 'value' },
     { object: 'wave-two-slits-view', output: 'value' },
   ]);
@@ -1466,7 +1475,7 @@ test('with Keep current look, a scene carrying views keeps your views and their 
       look: before[index].look,
     });
     expect(contourOf(view)).toBe(contourOf(before[index]));
-    expect(view.binding.output).toEqual({ object: 'wifi-router-view', output: 'value' });
+    expect(view.subject).toEqual({ object: 'wifi-router-view', output: 'value' });
   });
 });
 
@@ -1500,7 +1509,7 @@ test('scalar-controls observations are accepted per channel, so B on its own gri
     published.find(
       (entry) =>
         entry.grid === viewGridKey(controller.workspace.value, view) &&
-        fieldRefKey(entry.descriptor.ref) === fieldRefKey(view.binding.output),
+        fieldRefKey(entry.descriptor.ref) === fieldRefKey(view.subject),
     )!.descriptor.lattice.id;
   expect(latticeOf(b)).not.toBe(latticeOf(a));
 
@@ -1784,7 +1793,7 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
   expect(boundary.observations[0]).toMatchObject({
     kind: 'samples',
     view: 0,
-    output: controller.workspace.value.modes.living.views[0].binding.output,
+    output: controller.workspace.value.modes.living.views[0].subject,
     latticeId: controller.committed.value!.outputs[0].descriptor.lattice.id,
     policyRevision: 0,
     points: expect.any(Array),
@@ -1946,10 +1955,9 @@ test('typed orbital scenes load through the main route while retaining Painted d
   );
   controller.handle({ kind: 'scene', id: 'orbital-superposition' });
   await idle();
-  expect(controller.workspace.value.modes.living.views[0].binding).toMatchObject({
-    kind: 'phase-density',
-    output: { object: 'orbital-superposition', output: 'amplitude' },
-  });
+  const shown = controller.workspace.value.modes.living.views[0];
+  expect(shown.subject).toMatchObject({ object: 'orbital-superposition', output: 'amplitude' });
+  expect(kindOf(shown.subject)).toBe('complex');
   expect(
     controller.document.value.root.children.find(
       (node) => node.id === controller.workspace.value.experiments.painted,
@@ -1959,7 +1967,9 @@ test('typed orbital scenes load through the main route while retaining Painted d
   expect(controller.workspace.value.selection).toEqual(['orbital-wavefunction']);
   controller.handle({ kind: 'look', views: [0], id: 'outline' });
   await idle();
-  expect(controller.workspace.value.modes.living.views[0].look.overlays.contour).toBe(true);
+  expect(on(layerOf(controller.workspace.value.modes.living.views[0].look, 'contours')?.threshold)).toBe(
+    true,
+  );
   expect(controller.error.value).toBe('');
 });
 
@@ -1996,9 +2006,7 @@ test('scene load remaps IDs and output references that collide with retained Pai
   await idle();
   expect(main.workspace.value.experiments.painted).toBe(paintedId);
   expect(main.document.value.root.children.find((node) => node.id === paintedId)).toBe(painted);
-  expect(main.workspace.value.modes.living.views[0].binding.output.object).toBe(
-    'orbital-superposition~import-1',
-  );
+  expect(main.workspace.value.modes.living.views[0].subject.object).toBe('orbital-superposition~import-1');
   const index = validateMainWorkspaceBindings(main.document.value, main.workspace.value);
   const aggregate = index.get(main.workspace.value.experiments.scalarAggregate!);
   expect(aggregate?.kind === 'group' && aggregate.aggregate?.childOutputs).toHaveProperty(
@@ -2014,10 +2022,11 @@ test('an added view retains linked sources and clock while it differs in its own
   controller.handle({ kind: 'add-view' });
   await idle();
   const [a, b] = controller.workspace.value.modes.living.views;
-  expect(b.binding).toMatchObject({ kind: 'scalar', output: first.binding.output });
-  controller.handle({ kind: 'look-settings', views: [b.id], changes: { shading: 'shadingNone' } });
+  expect(kindOf(b.subject)).toBe('scalar');
+  expect(b.subject).toEqual(first.subject);
+  controller.handle({ kind: 'look-settings', views: [b.id], changes: { layers: { field: null } } });
   await idle();
-  expect(controller.workspace.value.modes.living.views[1].look.shading).toBe('shadingNone');
+  expect(layerOf(controller.workspace.value.modes.living.views[1].look, 'field')).toBeUndefined();
   expect(controller.workspace.value.modes.living.views[0]).toBe(a);
   expect(controller.document.value).toBe(authored);
   expect(controller.committed.value!.time).toBe(0);
@@ -2519,9 +2528,10 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
   expect(lookup(controller.document.value.root, approvedB.id)).toMatchObject({
     producer: { formula: 'custom', code: codeB },
   });
-  expect(controller.workspace.value.modes.living.views[0].binding).toEqual(
-    importedWorkspace.modes.living.views[0].binding,
-  );
+  const restored = controller.workspace.value.modes.living.views[0],
+    importedView = importedWorkspace.modes.living.views[0];
+  expect(restored.subject).toEqual(importedView.subject);
+  expect(subjectPolicy(restored)).toEqual(subjectPolicy(importedView));
   expect(controller.workspace.value.modes.living.provenance).toEqual({
     kind: 'authored',
     origin: 'imported',
@@ -2556,9 +2566,9 @@ async function openFileScene(controller: MainController, views: 1 | 2) {
   if (views === 2) {
     workspace = withAddedView(workspace, 0)!.workspace;
   }
-  workspace = withViewLookChanges(workspace, [0], { overlays: { values: true } });
+  workspace = withViewLookChanges(workspace, [0], { layers: { analysis: { values: true } } });
   if (views === 2) {
-    workspace = withViewLookChanges(workspace, [1], { overlays: { points: true } });
+    workspace = withViewLookChanges(workspace, [1], { layers: { analysis: { points: true } } });
   }
   controller.replace(
     controller.document.value,
@@ -2598,7 +2608,7 @@ test('Reset of a file scene keeps the view count and each contour mode, and a vi
   controller.handle({ kind: 'add-view' });
   await idle();
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
-  controller.handle({ kind: 'look-settings', views: [1], changes: { overlays: { grid: true } } });
+  controller.handle({ kind: 'look-settings', views: [1], changes: { layers: { analysis: { grid: true } } } });
   const [, b] = livingViews();
 
   controller.handle({ kind: 'reset', mode: 'living' });
@@ -2619,7 +2629,7 @@ test('Reset of a file scene returns each saved Look by view id unless Keep curre
     controller.handle({
       kind: 'look-settings',
       views: [0, 1],
-      changes: { overlays: { values: false, points: false, grid: true } },
+      changes: { layers: { analysis: { values: undefined, points: undefined, grid: true } } },
     });
     return livingViews().map((view) => view.look);
   };
@@ -2739,7 +2749,7 @@ test("Reset of a preset scene keeps a later view's custom Look (fx-ljzav)", asyn
   await idle();
   controller.handle({ kind: 'scene', id: 'droplets' });
   await idle();
-  controller.handle({ kind: 'look-settings', views: [1], changes: { overlays: { grid: true } } });
+  controller.handle({ kind: 'look-settings', views: [1], changes: { layers: { analysis: { grid: true } } } });
   const edited = livingViews()[1];
 
   controller.handle({ kind: 'reset', mode: 'living' });

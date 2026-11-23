@@ -14,7 +14,7 @@ import { createViewTransform, measuredViewRaster } from '../model/view-transform
 test('label captures round-robin across views while frames keep arriving', async () => {
   let workspace: MainWorkspace = initialMainRecipe('droplets').workspace;
   workspace = withAddedView(workspace, 0)!.workspace;
-  workspace = withViewLookChanges(workspace, [0, 1], { overlays: { values: true } });
+  workspace = withViewLookChanges(workspace, [0, 1], { layers: { analysis: { values: true } } });
   let update = 0;
   const commit = () => {
     const views = workspace.modes.living.views;
@@ -26,7 +26,7 @@ test('label captures round-robin across views while frames keep arriving', async
       outputs: views.map((view) => ({
         grid: viewGridKey(workspace, view),
         descriptor: {
-          ref: view.binding.output,
+          ref: view.subject,
           units: 'dimensionless',
           evaluation: 'analytic',
           lattice: { id: 17, h: 1 / 16 },
