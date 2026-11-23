@@ -751,11 +751,11 @@ value. There is no registry, plugin or general framework.
     degrees, 0.16 at 15, 0.14 at 20, 0.12 at 30, 0.18 at -10 and 0.13 at -20, none level; 0.09 is 75% of the
     steepest tilt's 0.12. Mean Cd and Cl on the chord over 5 s after 5 s: level 0.14 and 0.03, 10 degrees 0.22
     and 0.69, -10 degrees Cl -0.27, 30 degrees 1.49 and 2.23. At Re 1000 the stall shows as drag growing from
-    15 degrees (0.46 there at lattice speed 0.08), not as a lift drop. The canvas picks a piece, so tilting
-    the whole wing takes ticking Wing in the sources panel. Each opens with three views (the carried views of
-    fx-4udlg): A the velocity with ribbons (the car scene's ribbons are smoke born on a line just upstream of
-    the nose), B the pressure (the nose's stagnation) in the car scene, and the vorticity as a heatmap without
-    ribbons last.
+    15 degrees (0.46 there at lattice speed 0.08), not as a lift drop. Clicking the wing again climbs from a
+    piece to the whole wing (the climb rule, docs/architecture.md, canvas editing). Each opens with three
+    views (the carried views of fx-4udlg): A the velocity with ribbons (the car scene's ribbons are smoke born
+    on a line just upstream of the nose), B the pressure (the nose's stagnation) in the car scene, and the
+    vorticity as a heatmap without ribbons last.
   - Tests: `source/test/browser/grid-lbm.test.ts`: a channel profile within 1% of the parabola (the relaxation
     time at which bounce-back puts the wall exactly halfway), the Strouhal number of a cylinder at Re 100, a
     cylinder at Re 1000 that stays bounded, a population returning from a wall node and from the slip edge

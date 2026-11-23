@@ -281,7 +281,7 @@ export const fieldScenePresets = [
     name: 'Wind tunnel',
     group: 'Lattice Boltzmann grid',
     tryThis:
-      'Press E, click the wing again to take it whole and drag its rotate handle: tilted far enough the flow lets go of its top and the wing stalls.',
+      'Press E, keep clicking the wing until the whole wing is outlined, then drag its rotate handle: tilted far enough the flow lets go of its top and the wing stalls.',
   },
   {
     id: 'grid-lbm-karman',
@@ -294,7 +294,7 @@ export const fieldScenePresets = [
     name: 'Hatchbacks in a draft',
     group: 'Lattice Boltzmann grid',
     tryThis:
-      "Press E, click a car again to take it whole and drag it closer or farther to change its draft, or tilt the first car's spoiler; view B colours the pressure.",
+      "Press E, keep clicking a car until the whole car is outlined, then drag it closer or farther to change its draft, or tilt the first car's spoiler; view B colours the pressure.",
   },
   {
     id: 'grid-elastic-earthquake',

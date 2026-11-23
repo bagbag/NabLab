@@ -530,24 +530,36 @@ export function CanvasStage({
           ghost.value = null;
           return;
         }
-        const selectMarkerAt = (pointer: {
+        type Pointer = {
           clientX: number;
           clientY: number;
           altKey: boolean;
           shiftKey: boolean;
           ctrlKey: boolean;
           metaKey: boolean;
-        }) => {
+        };
+        // The marker under a press and what a click on it would climb to (the climb rule: docs/architecture.md).
+        const markerPress = (pointer: Pointer) => {
           const selected = hitSourceMarker(markers!, view!, logicalPoint(pointer.clientX, pointer.clientY));
+          const current = controller.workspace.value;
+          return {
+            selected,
+            climb:
+              selected &&
+              !(pointer.shiftKey || pointer.ctrlKey || pointer.metaKey || pointer.altKey) &&
+              !spatialGestureOwner.current
+                ? climbSelection(
+                    controller.acceptedView.document,
+                    current.experiments.living,
+                    selected,
+                    current.selection,
+                  )
+                : undefined,
+          };
+        };
+        const selectMarkerAt = (pointer: Pointer, { selected, climb } = markerPress(pointer)) => {
           if (selected) {
             const extend = pointer.shiftKey || pointer.ctrlKey || pointer.metaKey;
-            const current = controller.workspace.value,
-              { document } = controller.acceptedView;
-            // A press on a piece the selection covers keeps it, so the drag moves the group; a click climbs on release.
-            const climb =
-              !extend && !pointer.altKey && !spatialGestureOwner.current
-                ? climbSelection(document, current.experiments.living, selected, current.selection)
-                : undefined;
             if (!climb?.covered) {
               controller.selectObject(selected, { extend });
             }
@@ -711,23 +723,14 @@ export function CanvasStage({
           const css = logicalPoint(event.clientX, event.clientY),
             hit = hitSpatialEditHandle(spatialPlan, css);
           // The move grip sits on a selected piece's own marker; a press there is still a click on a covered piece.
-          const picked =
-              hit?.kind === 'move' && markers && view ? hitSourceMarker(markers, view, css) : undefined,
-            climbs =
-              picked !== undefined &&
-              climbSelection(
-                controller.acceptedView.document,
-                controller.workspace.value.experiments.living,
-                picked,
-                controller.workspace.value.selection,
-              ).covered;
-          if (hit && !climbs) {
+          const press = hit?.kind === 'move' && markers && view ? markerPress(event) : undefined;
+          if (hit && !press?.climb?.covered) {
             beginSpatialDrag(event, spatialPlan, hit, css);
             return;
           }
           // A selection makes the handle plan exist, so a press that misses every handle still picks a marker.
           if (markers && view) {
-            selectMarkerAt(event);
+            selectMarkerAt(event, press);
           }
         } else if (
           workspace.tool === 'edit' &&
