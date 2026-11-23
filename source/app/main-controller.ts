@@ -1653,8 +1653,10 @@ export class MainController {
     this.historyRevision.value++;
   }
   endPropertyGesture() {
+    const ended = this.propertyGesture;
     this.propertyGesture = undefined;
-    if (!this.draining) {
+    // Edits still queued under the gesture fold into it when the drain accepts them; closing now would split them off.
+    if (!this.draining && !(ended && this.commands.hasEditInGesture(ended))) {
       this.gestures.finish();
     }
     this.historyRevision.value++;
