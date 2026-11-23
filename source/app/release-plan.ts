@@ -97,10 +97,10 @@ export function planAimPaths(
       document.root,
       state,
       aimStep,
+      sliceRateOf(document),
       undefined,
       livingRootId,
       step === 0 ? { launch } : {},
-      sliceRateOf(document),
     );
     record(state);
   }

@@ -130,8 +130,8 @@ export type QualityScope = Readonly<{
   looks: readonly Look[];
   grids: readonly GridDefinition[];
   emitters: readonly EmitterProducer[];
-  /** The scene's motion slice rate. */
-  sliceRate: number;
+  /** The scene's motion slice rate; absent where the shown branch has no motion (Painted), so it takes no part. */
+  sliceRate?: number;
   display: DisplaySettings;
   /** The device's cap on the analysis budget, which also bounds a preset's. */
   maxAnalysisCells: number;
@@ -180,7 +180,7 @@ export function matchesQuality(scope: QualityScope, preset: QualityPreset): bool
     scope.looks.every((look) => fadeOf(look) === qualityTable.fadeUnresolved[preset]) &&
     scope.grids.every((grid) => sameGrid(grid, qualityGrid(grid, preset))) &&
     scope.emitters.every((emitter) => emitter.detail === qualityTable.detail[preset]) &&
-    scope.sliceRate === qualityTable.sliceRate[preset]
+    (scope.sliceRate === undefined || scope.sliceRate === qualityTable.sliceRate[preset])
   );
 }
 

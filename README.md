@@ -464,8 +464,9 @@ The Field tab's Quality section lists every quality setting, and its preset sets
 Motion slices a second is the rate motion steps at, a whole number from 1 to 10000 on a log slider. A slice's
 cost is linear in it and the energy error of a close pass falls with its square: over 60 s an orbit at 0.4 of
 circular speed has |dE/E| 1.2 at 60, 0.09 at 240 and 0.006 at 960, where 960 closes it and 240 still
-precesses. It saves with the scene (absent is 240), and changing it while playing alters paths from then on
-without a jump.
+precesses. It saves with the scene (absent is 240), and changing it while playing alters paths from then on:
+poses never jump, but the picture can step forward by up to one slice of the old rate. Painted has no motion,
+so its Quality section omits the row.
 
 The device's limit caps Analysis cells, Accurate included. Values here edit at the same scope, so a value
 shows the first grid's or emitter's and notes when the others differ; each object's own panel still sets it

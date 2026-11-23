@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 
 import { sourceFormulas } from '../field.ts';
+import { defaultSliceRate } from '../model/field-document.ts';
 import { validateScalarDocument } from '../model/scalar-document.ts';
 import { hasRemixableScalarFields, remixScalarDocument } from '../model/scalar-remix.ts';
 import { createSpatialState, advanceSpatialState } from '../runtime/spatial-state.ts';
@@ -235,8 +236,8 @@ test('frames, domains, initialization, paths and motion trajectories remain unch
   let state = createSpatialState(document.root),
     remixedState = createSpatialState(result.root);
   for (let tick = 0; tick < 3; tick++) {
-    state = advanceSpatialState(document.root, state, 1 / 60);
-    remixedState = advanceSpatialState(result.root, remixedState, 1 / 60);
+    state = advanceSpatialState(document.root, state, 1 / 60, defaultSliceRate);
+    remixedState = advanceSpatialState(result.root, remixedState, 1 / 60, defaultSliceRate);
     assert.deepEqual(remixedState, state);
   }
 });

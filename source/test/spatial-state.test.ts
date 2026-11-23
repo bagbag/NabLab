@@ -51,7 +51,7 @@ const TOLERANCE = 2e-3;
 test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixtures', () => {
   const document = createGaussianDocument();
   let state = createSpatialState(document.root);
-  state = advanceSpatialState(document.root, state, 1 / 60);
+  state = advanceSpatialState(document.root, state, 1 / 60, defaultSliceRate);
   expect(state.poses.moving).toMatchInlineSnapshot(`
     {
       "frame": {
@@ -67,7 +67,7 @@ test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixture
     }
   `);
   for (let tick = 1; tick < 60; tick++) {
-    state = advanceSpatialState(document.root, state, 1 / 60);
+    state = advanceSpatialState(document.root, state, 1 / 60, defaultSliceRate);
   }
   expect(state.update).toBe(60);
   expect(state.poses.moving).toMatchInlineSnapshot(`
@@ -97,7 +97,7 @@ test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixture
   const wander = { ...document, root: { ...document.root, children: [{ ...group, children: [leaf] }] } };
   let wanderState = createSpatialState(wander.root);
   for (let tick = 0; tick < 120; tick++) {
-    wanderState = advanceSpatialState(wander.root, wanderState, 1 / 60);
+    wanderState = advanceSpatialState(wander.root, wanderState, 1 / 60, defaultSliceRate);
   }
   expect(wanderState.update).toBe(120);
   expect(wanderState.poses.blob).toMatchInlineSnapshot(`
@@ -129,7 +129,7 @@ test('fixed ticks advance runtime poses without changing authored definitions or
     original = JSON.stringify(document);
   let state = initial;
   for (let tick = 0; tick < 60; tick++) {
-    state = advanceSpatialState(document.root, state, 1 / 60);
+    state = advanceSpatialState(document.root, state, 1 / 60, defaultSliceRate);
   }
   expect(state.update).toBe(60);
   expect(state.time).toBeCloseTo(1, 9);
@@ -147,7 +147,7 @@ test('disabled subtrees freeze runtime while the shared analytic clock continues
       root: { ...source.root, children: [{ ...source.root.children[0]!, enabled: false }] },
     };
   const before = createSpatialState(document.root),
-    after = advanceSpatialState(document.root, before, 1 / 60);
+    after = advanceSpatialState(document.root, before, 1 / 60, defaultSliceRate);
   expect(after.poses.moving).toBe(before.poses.moving);
   expect(after.poses.blob).toBe(before.poses.blob);
   expect(after.time).toBe(1 / 60);
@@ -198,7 +198,7 @@ test('data-only runtime preserves tangent orbit domains after scaled and rotated
     ]);
     const root = reparentCompositionNode(before, 'a', 'tiny');
     const motionRoot: MotionGroup = definition(root);
-    const state = advanceSpatialState(motionRoot, createSpatialState(motionRoot), 1 / 60);
+    const state = advanceSpatialState(motionRoot, createSpatialState(motionRoot), 1 / 60, defaultSliceRate);
     const expected = compositionWorldEntries(advanceComposition(root, 1 / 60)).find(
       (entry) => entry.node.id === 'a',
     )!.frame;
@@ -236,7 +236,7 @@ test('a forward spatial edit applies authored deltas to the evolved pose and kee
     root = runtimeGroup('root', [leaf, sibling], { memberMotion: { mode: 'still' } });
   let state = createSpatialState(root);
   for (let tick = 0; tick < 90; tick++) {
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
   }
   const pose = state.poses.leaf,
     siblingPose = state.poses.sibling;
@@ -274,7 +274,7 @@ test('a forward spatial edit applies authored deltas to the evolved pose and kee
     cy: pose.wander!.cy + (after.wander!.cy - leaf.wander!.cy),
   });
   expect(result.poses.sibling).toBe(siblingPose);
-  const continued = advanceSpatialState(root, result, 1 / 60);
+  const continued = advanceSpatialState(root, result, 1 / 60, defaultSliceRate);
   expect(continued.poses.leaf.orbit?.phase).not.toBe(result.poses.leaf.orbit?.phase);
   expect(continued.poses.leaf.motionEpochTime).toBeUndefined();
 });
@@ -290,7 +290,7 @@ test('group restart initializes only that group while retaining descendants and 
     root = runtimeGroup('root', [mover, sibling], { memberMotion: { mode: 'still' } });
   let state = createSpatialState(root);
   for (let tick = 0; tick < 90; tick++) {
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
   }
   const childPose = state.poses.child,
     siblingPose = state.poses.sibling,
@@ -311,7 +311,7 @@ test('group restart initializes only that group while retaining descendants and 
   const worldAfter = spatialWorldFrames(root, restarted).get('child')!;
   expect(worldAfter.x).not.toBe(worldBefore.x);
   expect(worldAfter.size).not.toBe(worldBefore.size);
-  const advanced = advanceSpatialState(root, restarted, 1 / 60);
+  const advanced = advanceSpatialState(root, restarted, 1 / 60, defaultSliceRate);
   expect(advanced.poses.mover.motionEpochTime).toBe(restarted.time);
   expect(advanced.poses.mover.frame.x).toBeCloseTo(after.frame.x + after.initialVelocity.x / 60, 12);
 });
@@ -328,7 +328,7 @@ test('history restart restores authored forcing at a late scene time and leaves 
   let late = createSpatialState(root);
   expect(late.poses.wanderer.motionEpochTime).toBeUndefined();
   for (let tick = 0; tick < 120; tick++) {
-    late = advanceSpatialState(root, late, 1 / 60);
+    late = advanceSpatialState(root, late, 1 / 60, defaultSliceRate);
   }
   const siblingPose = late.poses['still-sibling'];
   const restoredTarget: MotionNode = {
@@ -354,8 +354,8 @@ test('history restart restores authored forcing at a late scene time and leaves 
   expect(restarted.poses['still-sibling']).toBe(siblingPose);
 
   const freshRoot = runtimeGroup('root', [restoredTarget, sibling], { memberMotion: { mode: 'still' } });
-  const freshOne = advanceSpatialState(freshRoot, createSpatialState(freshRoot), 1 / 60);
-  const lateOne = advanceSpatialState(root, restarted, 1 / 60);
+  const freshOne = advanceSpatialState(freshRoot, createSpatialState(freshRoot), 1 / 60, defaultSliceRate);
+  const lateOne = advanceSpatialState(root, restarted, 1 / 60, defaultSliceRate);
   expect(lateOne.poses.wanderer.frame).toEqual(freshOne.poses.wanderer.frame);
   expect(lateOne.poses.wanderer.velocity.x).toBeCloseTo(freshOne.poses.wanderer.velocity.x, 12);
   expect(lateOne.poses.wanderer.velocity.y).toBeCloseTo(freshOne.poses.wanderer.velocity.y, 12);
@@ -404,7 +404,7 @@ function motionEdit(
   const root = runtimeGroup('root', members, { memberMotion: { mode: 'still' } });
   let state = createSpatialState(root);
   for (let tick = 0; tick < 300; tick++) {
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
   }
   const edited = members.map((node) => ({ ...node, motion: after })),
     editedRoot = runtimeGroup('root', edited, { memberMotion: { mode: 'still' } });
@@ -439,8 +439,8 @@ test.each([
     });
     // Same clock, same poses, same motion epoch: nothing jumps back to the authored setup.
     expect(edited).toBe(state);
-    const next = advanceSpatialState(editedRoot, edited, 1 / 60),
-      unedited = advanceSpatialState(root, state, 1 / 60);
+    const next = advanceSpatialState(editedRoot, edited, 1 / 60, defaultSliceRate),
+      unedited = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
     for (const id of ['a', 'b']) {
       const to = next.poses[id].frame,
         old = unedited.poses[id].frame;
@@ -475,7 +475,7 @@ test('entering Orbit takes the path over through the current position about its 
     expect(on.x).toBeCloseTo(pose.frame.x, 12);
     expect(on.y).toBeCloseTo(pose.frame.y, 12);
   }
-  const next = advanceSpatialState(editedRoot, edited, 1 / 60);
+  const next = advanceSpatialState(editedRoot, edited, 1 / 60, defaultSliceRate);
   for (const id of ['a', 'b']) {
     const from = edited.poses[id],
       to = next.poses[id];
@@ -509,7 +509,7 @@ test('entering Orbit beyond the largest fitting path moves the centre so the pat
   const on = orbitalPosition(orbit);
   expect(on.x).toBeCloseTo(0.95, 9);
   expect(on.y).toBeCloseTo(0.95, 9);
-  const next = advanceSpatialState(editedRoot, edited, 1 / 60).poses.corner;
+  const next = advanceSpatialState(editedRoot, edited, 1 / 60, defaultSliceRate).poses.corner;
   expect(Math.hypot(next.frame.x - 0.95, next.frame.y - 0.95)).toBeLessThan(orbit.speed * orbit.rx * 0.02);
 });
 
@@ -534,7 +534,7 @@ test('a rotated path shrunk to fit stays inside the box the orbit check enforces
     { before: leaf, after: orbiting },
   ]);
   expect(() => orbitalPosition(edited.poses.tilted.orbit!)).not.toThrow();
-  expect(() => advanceSpatialState(editedRoot, edited, 1 / 60)).not.toThrow();
+  expect(() => advanceSpatialState(editedRoot, edited, 1 / 60, defaultSliceRate)).not.toThrow();
 });
 
 test('an authored path of zero radius takes over through the object', () => {
@@ -549,7 +549,7 @@ test('an authored path of zero radius takes over through the object', () => {
   const on = orbitalPosition(edited.poses.flat.orbit!);
   expect(on.x).toBeCloseTo(0.3, 9);
   expect(on.y).toBeCloseTo(0.7, 9);
-  expect(() => advanceSpatialState(editedRoot, edited, 1 / 60)).not.toThrow();
+  expect(() => advanceSpatialState(editedRoot, edited, 1 / 60, defaultSliceRate)).not.toThrow();
 });
 
 function wanderFrom(frame: { x: number; y: number }, edit: (node: MotionNode) => MotionNode) {
@@ -565,7 +565,7 @@ function wanderFrom(frame: { x: number; y: number }, edit: (node: MotionNode) =>
   let state = reconcileSpatialEdits(editedRoot, createSpatialState(root), [{ before: leaf, after }]);
   const track = [state.poses.w.frame];
   for (let tick = 0; tick < 600; tick++) {
-    state = advanceSpatialState(editedRoot, state, 1 / 60);
+    state = advanceSpatialState(editedRoot, state, 1 / 60, defaultSliceRate);
     track.push(state.poses.w.frame);
   }
   return { track, region };
@@ -618,7 +618,7 @@ test('a merged-away object stays gone across a motion edit and its Undo, and the
     after = merging(1);
   let state = createSpatialState(before);
   for (let tick = 0; tick < 30 && !state.poses.b.removed; tick++) {
-    state = advanceSpatialState(before, state, 1 / 60);
+    state = advanceSpatialState(before, state, 1 / 60, defaultSliceRate);
   }
   expect(state.poses.b.removed).toBe(true);
   expect(state.poses.a.absorbedStrength).toBe(-0.5);
@@ -626,7 +626,11 @@ test('a merged-away object stays gone across a motion edit and its Undo, and the
   const edited = reconcileSpatialEdits(after, state, changes);
   expect(edited.poses.b.removed).toBe(true);
   expect(edited.poses.a.absorbedStrength).toBe(-0.5);
-  const undone = reconcileSpatialEdits(before, advanceSpatialState(after, edited, 1 / 60), changes);
+  const undone = reconcileSpatialEdits(
+    before,
+    advanceSpatialState(after, edited, 1 / 60, defaultSliceRate),
+    changes,
+  );
   expect(undone.poses.b.removed).toBe(true);
   expect(undone.poses.a.absorbedStrength).toBe(-0.5);
 });
@@ -678,7 +682,7 @@ test('all existing scenes agree with the actual composition motion path', () => 
       legacy = scene.root;
     for (let tick = 0; tick < 4; tick++) {
       legacy = advanceSlices(legacy, 1 / 60, undefined, spatial.time);
-      spatial = advanceSpatialState(converted.root, spatial, 1 / 60);
+      spatial = advanceSpatialState(converted.root, spatial, 1 / 60, defaultSliceRate);
       checkComposition(spatial, converted.root, legacy);
     }
   }
@@ -750,7 +754,7 @@ test('mixed-family payloads/kind/evaluators cannot participate in structural pos
   const document = mixedDocument(),
     root = document.root,
     initial = createSpatialState(root);
-  const expected = advanceSpatialState(root, initial, 1 / 60);
+  const expected = advanceSpatialState(root, initial, 1 / 60, defaultSliceRate);
   const living = root.children[1] as FieldGroupDefinition,
     scalarRoot = living.children[0] as FieldGroupDefinition;
   for (const leaf of [scalarRoot.children[0], ...living.children.slice(1)]) {
@@ -763,7 +767,7 @@ test('mixed-family payloads/kind/evaluators cannot participate in structural pos
     }
   }
   expect(createSpatialState(root)).toEqual(initial);
-  expect(advanceSpatialState(root, initial, 1 / 60)).toEqual(expected);
+  expect(advanceSpatialState(root, initial, 1 / 60, defaultSliceRate)).toEqual(expected);
   expect(expected.poses.scalar.frame.x).not.toBe(initial.poses.scalar.frame.x);
   expect(expected.poses.flow.frame.x).not.toBe(initial.poses.flow.frame.x);
   expect(expected.poses.complex.frame.x).not.toBe(initial.poses.complex.frame.x);
@@ -784,7 +788,7 @@ test('Living-only advancement retains Painted/outside poses and ancestor inherit
     poses: { ...initial.poses, painted: cachedPaint },
   };
   const saved = structuredClone(before),
-    after = advanceSpatialState(document.root, before, 1 / 60, undefined, 'living');
+    after = advanceSpatialState(document.root, before, 1 / 60, defaultSliceRate, undefined, 'living');
   expect(after.update).toBe(18);
   expect(after.time).toBe(18 / 60);
   expect(after.poses.painted).toBe(cachedPaint);
@@ -792,12 +796,12 @@ test('Living-only advancement retains Painted/outside poses and ancestor inherit
   expect(after.poses.living).toBe(before.poses.living);
   expect(after.poses.flow.frame.x).toBeCloseTo(0.6 - 0.03 / 60, 15);
   expect(before).toEqual(saved);
-  expect(() => advanceSpatialState(document.root, before, 1 / 60, undefined, 'missing')).toThrow(
-    /Unknown active motion group/,
-  );
-  expect(() => advanceSpatialState(document.root, before, 1 / 60, undefined, 'flow')).toThrow(
-    /Unknown active motion group/,
-  );
+  expect(() =>
+    advanceSpatialState(document.root, before, 1 / 60, defaultSliceRate, undefined, 'missing'),
+  ).toThrow(/Unknown active motion group/);
+  expect(() =>
+    advanceSpatialState(document.root, before, 1 / 60, defaultSliceRate, undefined, 'flow'),
+  ).toThrow(/Unknown active motion group/);
 });
 
 test('disabled ancestors/subtrees freeze all member poses even under branch selection while clock advances once', () => {
@@ -808,7 +812,7 @@ test('disabled ancestors/subtrees freeze all member poses even under branch sele
     { ...document.root, children: [document.root.children[0], { ...living, enabled: false }] },
   ]) {
     const before = createSpatialState(root),
-      after = advanceSpatialState(root, before, 1 / 60, undefined, 'living');
+      after = advanceSpatialState(root, before, 1 / 60, defaultSliceRate, undefined, 'living');
     expect(after.update).toBe(1);
     expect(after.time).toBe(1 / 60);
     for (const id of Object.keys(before.poses)) {
@@ -855,7 +859,7 @@ test('world cursor matches actual advanceComposition through pre-tick moving rot
     const initial = structuredClone(state);
     for (let tick = 0; tick < 20; tick++) {
       oracle = advanceSlices(oracle, 1 / 60, cursor, state.time);
-      state = advanceSpatialState(root, state, 1 / 60, cursor);
+      state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate, cursor);
       checkComposition(state, root, oracle);
     }
     expect(initial.poses.outer.frame.x).toBe(0.4);
@@ -886,8 +890,8 @@ test('every controller sees unadvanced peers and nested group bounds, independen
     oracle = scene.root;
   for (let tick = 0; tick < 30; tick++) {
     oracle = advanceSlices(oracle, 1 / 60, undefined, a.time);
-    a = advanceSpatialState(root, a, 1 / 60);
-    b = advanceSpatialState(reversed, b, 1 / 60);
+    a = advanceSpatialState(root, a, 1 / 60, defaultSliceRate);
+    b = advanceSpatialState(reversed, b, 1 / 60, defaultSliceRate);
     expect(a).toEqual(b);
     checkComposition(a, root, oracle);
   }
@@ -941,7 +945,9 @@ test('invalid cursor rejects atomically before any pose/time publication', () =>
     { x: -0.1, y: 0.5 },
     { x: 0.5, y: 1.1 },
   ]) {
-    expect(() => advanceSpatialState(root, before, 1 / 60, cursor as WorldCursor)).toThrow(/Motion target/);
+    expect(() => advanceSpatialState(root, before, 1 / 60, defaultSliceRate, cursor as WorldCursor)).toThrow(
+      /Motion target/,
+    );
     expect(before).toEqual(saved);
   }
 });
@@ -968,7 +974,7 @@ test('a controller failure after an earlier proposal leaves the committed pose s
   const before = createSpatialState(root),
     saved = structuredClone(before);
   // Both controllers are structurally admitted; b's runtime point is outside its own domain.
-  expect(() => advanceSpatialState(root, before, 1 / 60)).toThrow(
+  expect(() => advanceSpatialState(root, before, 1 / 60, defaultSliceRate)).toThrow(
     /requires finite motion state and coordinates/,
   );
   expect(before).toEqual(saved);
@@ -997,9 +1003,9 @@ test('motionKey preserves actual Wander under topology rename while pose keys re
     b = createSpatialState(renamed),
     c = createSpatialState(different);
   for (let tick = 0; tick < 120; tick++) {
-    a = advanceSpatialState(original, a, 1 / 60);
-    b = advanceSpatialState(renamed, b, 1 / 60);
-    c = advanceSpatialState(different, c, 1 / 60);
+    a = advanceSpatialState(original, a, 1 / 60, defaultSliceRate);
+    b = advanceSpatialState(renamed, b, 1 / 60, defaultSliceRate);
+    c = advanceSpatialState(different, c, 1 / 60, defaultSliceRate);
     expect(a.poses.painted).toEqual(b.poses['painted-1']);
     expect(b.poses).not.toHaveProperty('painted');
     expect(b.update).toBe(a.update);
@@ -1061,7 +1067,7 @@ test('structural topology reconciliation prunes removed poses and restarts resto
     root = group('root', { x: 0.5, y: 0.5, size: 1, rotation: 0 }, [living]);
   let state = createSpatialState(root);
   for (let tick = 0; tick < 8; tick++) {
-    state = advanceSpatialState(root, state, 1 / 60, undefined, living.id);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate, undefined, living.id);
   }
   const residentSurvivor = state.poses.survivor,
     movedLivingPose: ObjectPose = {
@@ -1138,7 +1144,7 @@ function playOneSecond(root: MotionGroup, paces: readonly number[]) {
     if (elapsed >= 1 - 1e-9) {
       break;
     }
-    state = advanceSpatialState(root, state, seconds);
+    state = advanceSpatialState(root, state, seconds, defaultSliceRate);
     elapsed += seconds;
   }
   return state;

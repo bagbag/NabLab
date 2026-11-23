@@ -289,14 +289,14 @@ test('Falling wells clumps and stays clumped under its damped bounce, and keeps 
     );
   let state = createSpatialState(root);
   while (state.time < 15 - 1e-9) {
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
   }
   const clumped = pairEnergy(wells(state));
   expect(spread(state)).toBeLessThan(0.2);
   let widest = 0,
     highest = -Infinity;
   while (state.time < 90 - 1e-9) {
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
     widest = Math.max(widest, spread(state));
     highest = Math.max(highest, pairEnergy(wells(state)));
   }
@@ -313,7 +313,7 @@ test('Falling wells clumps and stays clumped under its damped bounce, and keeps 
   let free = createSpatialState(elastic),
     lowest = Infinity;
   while (free.time < 60 - 1e-9) {
-    free = advanceSpatialState(elastic, free, 1 / 60);
+    free = advanceSpatialState(elastic, free, 1 / 60, defaultSliceRate);
     lowest = Math.min(lowest, pairEnergy(wells(free)));
   }
   expect(lowest).toBeGreaterThan(clumped / 2);
@@ -412,7 +412,7 @@ test('elastic Falling wells stays bound over 300 s (fx-imupa)', () => {
   const start = pairEnergy(wells(state));
   let highest = -Infinity;
   while (state.time < 300 - 1e-9) {
-    state = advanceSpatialState(root, state, 1 / 10);
+    state = advanceSpatialState(root, state, 1 / 10, defaultSliceRate);
     highest = Math.max(highest, pairEnergy(wells(state)) - start);
   }
   // Close passes still wander the energy by a few percent either way (leapfrog; fx-o7pit's substeps); it was
@@ -453,7 +453,7 @@ test('masses step together in fixed slices, so any frame pace gives one trajecto
   const play = (paces: readonly number[]) => {
     let state = createSpatialState(gravity);
     for (let frame = 0; frame < 600; frame++) {
-      state = advanceSpatialState(gravity, state, paces[frame % paces.length]);
+      state = advanceSpatialState(gravity, state, paces[frame % paces.length], defaultSliceRate);
     }
     return state;
   };
@@ -473,6 +473,7 @@ test('masses step together in fixed slices, so any frame pace gives one trajecto
         gravity,
         state,
         Math.min(paces[frame % paces.length], seconds - state.time),
+        defaultSliceRate,
       );
     }
     return state;
@@ -505,7 +506,7 @@ test('a circular orbit inside a scaled group keeps its period in world units', (
   const root = node('root', [group]) as MotionGroup;
   let state = createSpatialState(root);
   while (state.time < period / 4 - 1e-9) {
-    state = advanceSpatialState(root, state, Math.min(1 / 60, period / 4 - state.time));
+    state = advanceSpatialState(root, state, Math.min(1 / 60, period / 4 - state.time), defaultSliceRate);
   }
   const planet = state.poses.planet.frame;
   expect(Math.atan2(planet.y - 0.5, planet.x - 0.5)).toBeCloseTo(Math.PI / 2, 2);
@@ -527,7 +528,7 @@ test('a merge is running state: the drawn strength follows it, a removed source 
   } as MotionGroup;
   let state = createSpatialState(merging);
   for (let frame = 0; frame < 30 && !state.poses.b.removed; frame++) {
-    state = advanceSpatialState(merging, state, 1 / 60);
+    state = advanceSpatialState(merging, state, 1 / 60, defaultSliceRate);
   }
   expect(state.poses.b.removed).toBe(true);
   expect(state.poses.a.absorbedStrength).toBe(-0.5);
@@ -536,7 +537,7 @@ test('a merge is running state: the drawn strength follows it, a removed source 
   expect(spatialStrength(state, 'a', 3)).toBe(2.5);
   expect(removedObjects(state)).toEqual(new Set(['b']));
   expect(enabledSourcePositions(merging, state, 'root')).toHaveLength(1);
-  const next = advanceSpatialState(merging, state, 1);
+  const next = advanceSpatialState(merging, state, 1, defaultSliceRate);
   expect(next.poses.b).toBe(state.poses.b);
   expect(createSpatialState(merging).poses.b.removed).toBeUndefined();
   expect(createSpatialState(merging).poses.a.absorbedStrength).toBeUndefined();
@@ -607,7 +608,7 @@ function expectLivelyClump(root: MotionGroup, ids: readonly string[]): void {
     total = 0;
   const start = spread(frames);
   for (let frame = 1; frame <= 60 * 10; frame++) {
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
     const next = spatialWorldFrames(root, state);
     if (frame > 180) {
       widest = Math.max(widest, spread(next));
@@ -655,7 +656,7 @@ test('a massless body (a group or non-scalar source) passes through a mass under
   }) as MotionGroup;
   let state = createSpatialState(root);
   for (let frame = 0; frame < 10; frame++) {
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
   }
   expect(removedObjects(state).size).toBe(0);
 });
@@ -706,7 +707,7 @@ function disable(document: FieldDocument, ids: ReadonlySet<string>): FieldDocume
 function runToMerge(root: MotionGroup): SpatialRuntimeState {
   let state = createSpatialState(root);
   for (let frame = 0; frame < 300 && !removedObjects(state).size; frame++) {
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
   }
   expect(removedObjects(state).size).toBe(1);
   return state;

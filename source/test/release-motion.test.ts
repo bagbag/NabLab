@@ -2,11 +2,12 @@ import { expect, test } from 'vite-plus/test';
 
 import { planAimPaths, slingshotVelocity, throwVelocity } from '../app/release-plan';
 import { defaultMotionSettings } from '../field';
-import type {
-  FieldDocument,
-  FieldGroupDefinition,
-  FieldObjectDefinition,
-  ScalarFieldObject,
+import {
+  defaultSliceRate,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+  type ScalarFieldObject,
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { scalarObjectDefaults } from '../model/scalar-document';
@@ -38,7 +39,7 @@ const group = (id: string, children: readonly FieldObjectDefinition[], overrides
   }) as FieldGroupDefinition;
 const run = (root: MotionGroup, seconds: number, state = createSpatialState(root)) => {
   while (state.time < seconds - 1e-9) {
-    state = advanceSpatialState(root, state, Math.min(1 / 60, seconds - state.time));
+    state = advanceSpatialState(root, state, Math.min(1 / 60, seconds - state.time), defaultSliceRate);
   }
   return state;
 };
@@ -102,16 +103,40 @@ test('a held mass stays put and still pulls; a launch sets the running velocity 
   ]) as MotionGroup;
   let state = createSpatialState(root);
   for (let frame = 0; frame < 10; frame++) {
-    state = advanceSpatialState(root, state, 1 / 60, undefined, 'root', { held: ['sun'] });
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate, undefined, 'root', { held: ['sun'] });
   }
   expect(state.poses.sun.frame).toEqual(root.children[0].frame);
   expect(state.poses.probe.frame.x).toBeLessThan(0.6);
   // An id the scene no longer has launches nothing.
-  const launched = advanceSpatialState(root, state, 1 / 60, undefined, 'root', {
+  const launched = advanceSpatialState(root, state, 1 / 60, defaultSliceRate, undefined, 'root', {
     launch: { probe: { x: 0, y: 0.3 }, gone: { x: 1, y: 1 } },
   });
   expect(launched.poses.probe.frame.y).toBeCloseTo(0.5 + 0.3 / 60, 3);
   expect(launched.poses.gone).toBeUndefined();
+});
+
+test("the aim line steps at the scene's slice rate", () => {
+  const root = group(
+    'root',
+    [
+      leaf('sun', { gain: 2, motion: { mode: 'still' }, frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 } }),
+      leaf('probe', { gain: 0.01, frame: { x: 0.8, y: 0.5, size: 0.02, rotation: 0 } }),
+    ],
+    { memberMotion: { mode: 'gravity', settings: defaultMotionSettings } },
+  ) as MotionGroup;
+  const start = createSpatialState(root),
+    launch = { probe: { x: 0.1, y: -0.2 } };
+  const at = (sliceRate?: number) =>
+    planAimPaths({ root, sliceRate } as unknown as FieldDocument, start, 'root', launch).get('probe')!;
+  const end = (path: { x: number; y: number }[]) => path[path.length - 1];
+  expect(end(at(60))).not.toEqual(end(at(undefined)));
+  // The same seconds stepped by hand at 60 slices a second land on the same point.
+  let state = advanceSpatialState(root, start, 1 / 30, 60, undefined, 'root', { launch });
+  for (let step = 1; step < at(60).length - 1; step++) {
+    state = advanceSpatialState(root, state, 1 / 30, 60);
+  }
+  const probe = spatialWorldFrames(root, state).get('probe')!;
+  expect(Math.hypot(end(at(60)).x - probe.x, end(at(60)).y - probe.y)).toBeLessThan(1e-9);
 });
 
 test('the slingshot aim line is the path the launched mass then takes', () => {
@@ -126,22 +151,22 @@ test('the slingshot aim line is the path the launched mass then takes', () => {
   const root = group('root', [inner], { memberMotion: { mode: 'still' } }) as MotionGroup;
   const document = { root } as unknown as FieldDocument;
   // Start part-way into a slice, as a release usually does.
-  const start = advanceSpatialState(root, createSpatialState(root), 0.0123);
+  const start = advanceSpatialState(root, createSpatialState(root), 0.0123, defaultSliceRate);
   // Pulled down-left of the probe: launched up-right (in the group's units, as releaseLaunch hands it over).
   const launch = { probe: slingshotVelocity({ x: -0.05, y: 0.1 }) };
   expect(launch.probe).toEqual({ x: 0.1, y: -0.2 });
   const path = planAimPaths(document, start, 'root', launch).get('probe')!;
   expect(path).toHaveLength(91);
 
-  let state = advanceSpatialState(root, start, 1 / 30, undefined, 'root', { launch });
+  let state = advanceSpatialState(root, start, 1 / 30, defaultSliceRate, undefined, 'root', { launch });
   const taken = [
     spatialWorldFrames(root, start).get('probe')!,
     spatialWorldFrames(root, state).get('probe')!,
   ];
   // The real scene runs at its own frame pace; slices on the scene clock make the path the same.
   while (taken.length < path.length) {
-    state = advanceSpatialState(root, state, 1 / 60);
-    state = advanceSpatialState(root, state, 1 / 60);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
     taken.push(spatialWorldFrames(root, state).get('probe')!);
   }
   for (const [index, point] of path.entries()) {

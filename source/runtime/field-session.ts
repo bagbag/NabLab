@@ -2772,10 +2772,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           document.root,
           state,
           command.seconds,
+          sliceRateOf(document),
           command.cursor,
           workspace.experiments.living,
           command.input,
-          sliceRateOf(document),
         );
       }
       const target: FieldGeneration = {

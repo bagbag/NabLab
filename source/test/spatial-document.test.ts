@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { compositionActor, groupNode, identityCompositionFrame } from '../composition';
+import { defaultSliceRate } from '../model/field-document';
 import {
   scalarObjectDefaults,
   type ScalarDocument,
@@ -58,9 +59,9 @@ test('the actual motion adapter preserves Wander after a topology rename across 
     b = createSpatialState(renamed.root),
     c = createSpatialState(different.root);
   for (let tick = 0; tick < 120; tick++) {
-    a = advanceSpatialState(original.root, a, 1 / 60);
-    b = advanceSpatialState(renamed.root, b, 1 / 60);
-    c = advanceSpatialState(different.root, c, 1 / 60);
+    a = advanceSpatialState(original.root, a, 1 / 60, defaultSliceRate);
+    b = advanceSpatialState(renamed.root, b, 1 / 60, defaultSliceRate);
+    c = advanceSpatialState(different.root, c, 1 / 60, defaultSliceRate);
     expect(b.poses['painted-1']).toEqual(a.poses.painted);
     expect(b.update).toBe(a.update);
     expect(b.time).toBe(a.time);

@@ -8,6 +8,7 @@ import {
   type FieldGroupDefinition,
   type FieldObjectDefinition,
 } from '../model/field-document.ts';
+import { defaultSliceRate } from '../model/field-document.ts';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits.ts';
 import { defaultGridDefinition } from '../model/grid-field.ts';
 import type { SpatialObjectBase } from '../model/spatial-document.ts';
@@ -163,7 +164,7 @@ test('a member-motion edit, its Undo and its Redo continue exactly the affected 
   const document = fixture();
   let state = createSpatialState(document.root);
   for (let step = 0; step < 4; step++) {
-    state = advanceSpatialState(document.root, state, 0.25);
+    state = advanceSpatialState(document.root, state, 0.25, defaultSliceRate);
   }
   const reconcile = (from: FieldDocument, operations: readonly FieldEditOperation[]) => {
     const applied = applyFieldEdits(from, operations);
@@ -182,8 +183,13 @@ test('a member-motion edit, its Undo and its Redo continue exactly the affected 
   expect(forward.applied.spatialTargets.toSorted()).toEqual(['grandchild', 'inherits']);
   // Nothing restarts: the clock, every pose and its motion epoch stay as they were.
   expect(forward.state).toBe(state);
-  const vortexStep = advanceSpatialState(forward.applied.document.root, forward.state, 1 / 60),
-    driftStep = advanceSpatialState(document.root, state, 1 / 60);
+  const vortexStep = advanceSpatialState(
+      forward.applied.document.root,
+      forward.state,
+      1 / 60,
+      defaultSliceRate,
+    ),
+    driftStep = advanceSpatialState(document.root, state, 1 / 60, defaultSliceRate);
   for (const id of ['inherits', 'grandchild']) {
     expect(vortexStep.poses[id].frame).not.toEqual(driftStep.poses[id].frame);
     expect(
@@ -207,7 +213,7 @@ test('the restart-affected replay puts exactly the listed targets back at their 
   const document = fixture();
   let state = createSpatialState(document.root);
   for (let step = 0; step < 4; step++) {
-    state = advanceSpatialState(document.root, state, 0.25);
+    state = advanceSpatialState(document.root, state, 0.25, defaultSliceRate);
   }
   const edited = applyFieldEdits(document, [memberMotion({ ...drift, mode: 'wander' })]);
   const index = new Map<string, SpatialObjectBase>();

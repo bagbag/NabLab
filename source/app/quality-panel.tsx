@@ -43,6 +43,8 @@ export function QualityPanel({
 }) {
   const display = controller.display.value,
     maxAnalysisCells = controller.maxAnalysisCells.value,
+    // Painted has no motion, and a structural edit needs Living: the rate is not offered or set there.
+    moving = controller.workspace.value.experiments.active === 'living',
     sliceRate = sliceRateOf(controller.document.value),
     looks = selectedViews(controller.workspace.value, views).map((view) => view.look);
   const grids = nodes.flatMap((node) => (node.kind === 'grid' ? [node] : []));
@@ -55,7 +57,7 @@ export function QualityPanel({
     looks,
     grids: grids.map((node) => node.grid),
     emitters: emitters.map((node) => node.producer),
-    sliceRate,
+    ...(moving ? { sliceRate } : {}),
     display,
     maxAnalysisCells,
   });
@@ -109,7 +111,7 @@ export function QualityPanel({
       (grid) => qualityGrid(grid, preset),
       (emitter) => qualityEmitter(emitter, preset),
       `Quality ${qualityPresetNames[preset]}`,
-      qualityTable.sliceRate[preset],
+      moving ? qualityTable.sliceRate[preset] : sliceRate,
     );
     controller.setDisplay(qualityDisplay(display, preset, maxAnalysisCells));
   };
@@ -179,24 +181,26 @@ export function QualityPanel({
         />,
         looks.length > 0 &&
           check('Fade unresolved', layerOf(looks[0]!, 'field')?.fadeUnresolved !== false, setFade, disabled),
-        <Numeric
-          label='Motion slices per second'
-          value={sliceRate}
-          min={sliceRateRange.min}
-          max={sliceRateRange.max}
-          integer
-          logarithmic
-          commit='change'
-          disabled={disabled}
-          change={(rate) =>
-            editScene(
-              (grid) => grid,
-              (emitter) => emitter,
-              'Motion slice rate',
-              rate,
-            )
-          }
-        />,
+        moving && (
+          <Numeric
+            label='Motion slices per second'
+            value={sliceRate}
+            min={sliceRateRange.min}
+            max={sliceRateRange.max}
+            integer
+            logarithmic
+            commit='change'
+            disabled={disabled}
+            change={(rate) =>
+              editScene(
+                (grid) => grid,
+                (emitter) => emitter,
+                'Motion slice rate',
+                rate,
+              )
+            }
+          />
+        ),
         firstEmitter && (
           <Numeric
             label='Emitter detail'

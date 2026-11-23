@@ -25,7 +25,6 @@ import {
   type PairBody,
   type WanderRegion,
 } from '../field';
-import { defaultSliceRate } from '../model/field-document';
 import type { SpatialObjectBase } from '../model/spatial-document';
 
 /** Admitted spatial structure. Of the family payloads only a scalar source's strength and softness enter motion:
@@ -512,10 +511,10 @@ export function advanceSpatialState(
   root: MotionGroup,
   state: SpatialRuntimeState,
   seconds: number,
+  sliceRate: number,
   cursor?: WorldCursor,
   activeRootId = root.id,
   input: SpatialMotionInput = {},
-  sliceRate = defaultSliceRate,
 ): SpatialRuntimeState {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     throw Error('A scene step must advance a positive, finite time');

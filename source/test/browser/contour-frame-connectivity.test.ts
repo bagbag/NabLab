@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import marchingSquares from '../../fields/marching-squares.wgsl?raw';
 import { createLook, passLook } from '../../looks';
-import { validateFieldDocument } from '../../model/field-document';
+import { defaultSliceRate, validateFieldDocument } from '../../model/field-document';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import { sceneLookReference } from '../../model/field-scenes';
 import { scalarChannelKey, subjectPolicy } from '../../model/field-workspace';
@@ -68,7 +68,14 @@ test('Charge dance native contour draw range contains only final same-frame MS s
   ]);
   let state = createSpatialState(recipe.document.root);
   for (let tick = 0; tick < 231; tick++) {
-    state = advanceSpatialState(recipe.document.root, state, 1 / 60, undefined, workspace.experiments.living);
+    state = advanceSpatialState(
+      recipe.document.root,
+      state,
+      1 / 60,
+      defaultSliceRate,
+      undefined,
+      workspace.experiments.living,
+    );
   }
   context = await createWebGpuContext();
   const gpu = context.device.gpu,
@@ -117,6 +124,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
         recipe.document.root,
         state,
         1 / 60,
+        defaultSliceRate,
         undefined,
         workspace.experiments.living,
       );

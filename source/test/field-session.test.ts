@@ -351,6 +351,7 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
     initial.document.root as never,
     replayState,
     1 / 60,
+    defaultSliceRate,
     undefined,
     initial.workspace.experiments.living,
   );

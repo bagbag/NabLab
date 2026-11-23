@@ -1001,12 +1001,14 @@ masses step by leapfrog in fixed slices (fx-2boih, built in fx-r9c). Built (fx-7
 rate is a scene part in Quality, any whole number from 1 to 10000 on a log slider, default 240, Fast 60 and
 Accurate 960 (values and evidence: README Layers and inspection). It is `FieldDocument.sliceRate` (absent is
 `defaultSliceRate`, as `symmetry` absent is None), read with `sliceRateOf(document)`, saved in the recipe's
-scene and set by the `set-slice-rate` edit; a scene load replaces it. `advanceSpatialState` takes it as its
-last argument. `lastSlice` records the rate and slice index it was stepped at, so a change mid-play holds the
-drawn pose until the next slice and then glides: no jump and no clearing, as owed slices count from absolute
-scene time. To build: each slice splits into time-symmetric adaptive substeps where a pair passes close, the
-count from sqrt(r³ / k) with k the pair's effective constant (Force strength included) and η 0.02, at most 16
-a slice or down to 1/3840 s at slower rates (fx-p70uk). Built (fx-wfhdx): every other motion steps in the same
+scene and set by the `set-slice-rate` edit; a scene load replaces it. `advanceSpatialState` takes it as a
+required argument. `lastSlice` records the rate and slice index it was stepped at, so a change mid-play holds
+the drawn pose until the next slice and then glides on. Poses never jump or clear, but the drawn pose can step
+forward by up to one slice of the old rate, and slices count from absolute scene time, so a change drops or
+adds under one slice of motion. Painted has no motion: the row is not shown there and a preset leaves the
+rate. To build: each slice splits into time-symmetric adaptive substeps where a pair passes close, the count
+from sqrt(r³ / k) with k the pair's effective constant (Force strength included) and η 0.02, at most 16 a
+slice or down to 1/3840 s at slower rates (fx-p70uk). Built (fx-wfhdx): every other motion steps in the same
 fixed slices, counted from absolute scene time (`sliceAt`), so the poses at a scene time do not depend on how
 frames split it; a step under the leftover of a slice moves nothing. Each group steps together per slice, the
 nodes that share a motion as one batch whose force loop reads slice-start states. Every layer, marker, handle

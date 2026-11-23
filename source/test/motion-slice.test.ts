@@ -39,7 +39,7 @@ const scene = (mode: MotionMode): MotionGroup =>
 const run = (root: MotionGroup, frames: readonly number[]): SpatialRuntimeState => {
   let state = createSpatialState(root);
   for (const seconds of frames) {
-    state = advanceSpatialState(root, state, seconds);
+    state = advanceSpatialState(root, state, seconds, defaultSliceRate);
   }
   return state;
 };
@@ -98,10 +98,10 @@ for (const mode of [
 test('a step shorter than the leftover of a slice moves nothing; the slice lands when the clock crosses it', () => {
   const root = scene('drift');
   const start = createSpatialState(root);
-  const half = advanceSpatialState(root, start, 0.5 / defaultSliceRate);
+  const half = advanceSpatialState(root, start, 0.5 / defaultSliceRate, defaultSliceRate);
   expect(half.time).toBeCloseTo(0.5 / defaultSliceRate, 12);
   expect(half.poses.a.frame).toEqual(start.poses.a.frame);
-  const whole = advanceSpatialState(root, half, 0.5 / defaultSliceRate);
+  const whole = advanceSpatialState(root, half, 0.5 / defaultSliceRate, defaultSliceRate);
   expect(whole.poses.a.frame.x).toBeCloseTo(0.3 + 0.03 / defaultSliceRate, 12);
 });
 
@@ -117,15 +117,15 @@ test('the picture blends between the last two slices by the leftover fraction', 
     [0.5, 1.5],
     [0.999, 1.999],
   ] as const) {
-    const state = advanceSpatialState(root, start, (2 + fraction) * slice);
+    const state = advanceSpatialState(root, start, (2 + fraction) * slice, defaultSliceRate);
     expect(state.poses.a.frame.x).toBeCloseTo(at(2), 12);
     expect(drawnPoses(state).a.frame.x).toBeCloseTo(at(slices), 12);
     expect(drawnPoses(state).c.frame).toEqual(state.poses.c.frame);
   }
   // Time stands still on Pause, so the same state draws the same picture; a sub-slice step only moves the fraction.
-  const paused = advanceSpatialState(root, start, 2.25 * slice);
+  const paused = advanceSpatialState(root, start, 2.25 * slice, defaultSliceRate);
   expect(drawnPoses(paused)).toEqual(drawnPoses(paused));
-  const later = advanceSpatialState(root, paused, 0.5 * slice);
+  const later = advanceSpatialState(root, paused, 0.5 * slice, defaultSliceRate);
   expect(later.poses).toBe(paused.poses);
   expect(drawnPoses(later).a.frame.x).toBeCloseTo(at(1.75), 12);
 });
@@ -135,12 +135,12 @@ test('a rate change mid-play moves no pose and holds the picture until the next 
     dt = 0.001,
     speed = 0.03;
   for (const rate of [60, 960]) {
-    let state = advanceSpatialState(root, createSpatialState(root), 0.1015);
+    let state = advanceSpatialState(root, createSpatialState(root), 0.1015, defaultSliceRate);
     const x = (s: typeof state) => drawnPoses(s).a.frame.x;
     let previous = x(state);
     for (let step = 0; step < 100; step++) {
       // The first step runs at the new rate: no slice is owed at once, so the drawn pose stays and then glides.
-      state = advanceSpatialState(root, state, dt, undefined, root.id, {}, rate);
+      state = advanceSpatialState(root, state, dt, rate);
       expect(x(state) - previous).toBeGreaterThanOrEqual(-1e-12);
       // At most the time passed plus the lag the old slice left, never a jump of a whole slice.
       expect(x(state) - previous).toBeLessThanOrEqual(speed * (dt + 1 / 240) + 1e-12);
@@ -154,7 +154,7 @@ test('a rate change mid-play moves no pose and holds the picture until the next 
 
 test('a dragged object snaps while the rest keeps gliding', () => {
   const root = scene('drift');
-  let state = advanceSpatialState(root, createSpatialState(root), 2.5 * slice);
+  let state = advanceSpatialState(root, createSpatialState(root), 2.5 * slice, defaultSliceRate);
   const dragged = { ...state.poses.a, frame: { ...state.poses.a.frame, x: 0.9 } };
   state = { ...state, poses: { ...state.poses, a: dragged } };
   const drawn = drawnPoses(state);
@@ -178,7 +178,7 @@ test('a merge snaps the survivor and the absorbed object is not blended', () => 
   } as MotionGroup;
   let state = createSpatialState(root);
   for (let step = 0; step < 240 && !state.poses.b.removed; step++) {
-    state = advanceSpatialState(root, state, slice);
+    state = advanceSpatialState(root, state, slice, defaultSliceRate);
   }
   expect(state.poses.b.removed).toBe(true);
   const drawn = drawnPoses(state);
@@ -188,8 +188,8 @@ test('a merge snaps the survivor and the absorbed object is not blended', () => 
 
 test('a launch snaps the launched object to its stepped pose; the rest keeps gliding', () => {
   const root = scene('drift');
-  const stepped = advanceSpatialState(root, createSpatialState(root), 2.25 * slice);
-  const launched = advanceSpatialState(root, stepped, 0.25 * slice, undefined, root.id, {
+  const stepped = advanceSpatialState(root, createSpatialState(root), 2.25 * slice, defaultSliceRate);
+  const launched = advanceSpatialState(root, stepped, 0.25 * slice, defaultSliceRate, undefined, root.id, {
     launch: { a: { x: 0.1, y: 0 } },
   });
   expect(launched.poses.a.velocity).toEqual({ x: 0.1, y: 0 });
@@ -199,9 +199,9 @@ test('a launch snaps the launched object to its stepped pose; the rest keeps gli
 
 test('an object whose motion epoch falls inside the slice (added mid-slice) steps from time zero', () => {
   const root = scene('wander');
-  let state = advanceSpatialState(root, createSpatialState(root), 2.5 * slice);
+  let state = advanceSpatialState(root, createSpatialState(root), 2.5 * slice, defaultSliceRate);
   state = { ...state, poses: { ...state.poses, a: { ...state.poses.a, motionEpochTime: state.time } } };
-  expect(() => advanceSpatialState(root, state, 3 * slice)).not.toThrow();
+  expect(() => advanceSpatialState(root, state, 3 * slice, defaultSliceRate)).not.toThrow();
 });
 
 test('nodes with different motion epochs step as they would alone (a batch shares only an equal epoch)', () => {
@@ -215,7 +215,7 @@ test('nodes with different motion epochs step as they would alone (a batch share
       poses: { [id]: { ...state.poses[id], motionEpochTime: epoch }, root: state.poses.root },
     };
     for (let step = 0; step < 90; step++) {
-      state = advanceSpatialState(only, state, slice);
+      state = advanceSpatialState(only, state, slice, defaultSliceRate);
     }
     return state;
   };
@@ -229,7 +229,7 @@ test('nodes with different motion epochs step as they would alone (a batch share
     },
   };
   for (let step = 0; step < 90; step++) {
-    together = advanceSpatialState(root, together, slice);
+    together = advanceSpatialState(root, together, slice, defaultSliceRate);
   }
   for (const [id, epoch] of [
     ['a', 0],
