@@ -326,12 +326,15 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   await expect.poll(() => controller.workspace.value.selection).toEqual([aggregateId]);
   expect(JSON.stringify(controller.acceptedView.commit!.poses)).toBe(posesBeforeMarkerClicks);
 
-  // Press and drag on a piece the selection covers keeps the selection and moves it (the aggregate group) in one gesture.
+  // Past the outermost group under Living, the click loops back to the piece.
+  await selectMarker(leaf.id);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
+
+  // Press and drag on an unselected (uncovered) marker selects it and moves it in one gesture.
   const documentBeforeDrag = JSON.stringify(controller.document.value);
   await pressMarker(unselectedMarker.id, undefined, 40);
-  await expect.poll(() => controller.workspace.value.selection).toEqual([aggregateId]);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([unselectedMarker.id]);
   await expect.poll(() => JSON.stringify(controller.document.value)).not.toBe(documentBeforeDrag);
-  // Past the outermost group under Living, the click loops back to the piece.
   await selectMarker(leaf.id);
   await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
 
