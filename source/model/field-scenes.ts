@@ -1,4 +1,4 @@
-import { gravityConstant, orbitalPosition, type OrbitPath } from '../field';
+import { defaultMotionSettings, gravityConstant, orbitalPosition, type OrbitPath } from '../field';
 import type { Blend } from '../fields/shape-field';
 import { patchLook, type Look, type LookPatch, type LookReference } from '../looks';
 import { createScene } from '../scenes';
@@ -12,6 +12,7 @@ import {
   defaultScalarPolicy,
   subjectPolicy,
   viewQuantities,
+  withLoop,
   type MainWorkspace,
   type ViewQuantities,
   type WorkspaceView,
@@ -323,6 +324,46 @@ export const fieldScenePresets = [
     group: 'Gravity',
     tryThis:
       'Narrow the beam in the Ribbons panel, or press E, raise the nucleus strength and drag it across the beam.',
+  },
+  {
+    id: 'gravity-solar-system',
+    name: 'Solar system',
+    group: 'Gravity',
+    tryThis: 'Press E, drag the Sun slowly aside and let go: the planets come along on stretched orbits.',
+  },
+  {
+    id: 'gravity-binary-stars',
+    name: 'Binary stars',
+    group: 'Gravity',
+    tryThis:
+      'Watch the ribbons fall in, swing round a star and get flung out. Click a star, then click it again to move both.',
+  },
+  {
+    id: 'gravity-figure-eight',
+    name: 'Figure-eight',
+    group: 'Gravity',
+    tryThis:
+      'Three equal masses chase each other round one figure-eight. Press E and nudge one to watch it break apart.',
+  },
+  {
+    id: 'gravity-slingshot',
+    name: 'Slingshot',
+    group: 'Gravity',
+    tryThis:
+      'Watch the probe swing behind the planet and leave faster. Press E, pull the probe back and let go to aim it again.',
+  },
+  {
+    id: 'gravity-lagrange',
+    name: 'Lagrange points',
+    group: 'Gravity',
+    tryThis:
+      'The green Trojans keep 60° ahead of and behind the planet; the two off the points swing slowly round them.',
+  },
+  {
+    id: 'gravity-sandbox',
+    name: 'Gravity sandbox',
+    group: 'Gravity',
+    tryThis: 'Press E, add a source beside the star and throw it sideways: it orbits.',
   },
   {
     id: 'caustics-pool',
@@ -775,6 +816,7 @@ type WaveSceneId = Exclude<
   | ElasticSceneId
   | SpinSceneId
   | RutherfordSceneId
+  | GravitySceneId
   | CausticsSceneId
 >;
 type GridSceneId =
@@ -803,6 +845,13 @@ type PoissonSceneId = 'grid-poisson-capacitor';
 type LbmSceneId = 'grid-lbm-wind-tunnel' | 'grid-lbm-karman' | 'grid-lbm-car';
 type ElasticSceneId = 'grid-elastic-earthquake' | 'grid-elastic-earth' | 'grid-elastic-conversion';
 type RutherfordSceneId = 'gravity-rutherford';
+type GravitySceneId =
+  | 'gravity-solar-system'
+  | 'gravity-binary-stars'
+  | 'gravity-figure-eight'
+  | 'gravity-slingshot'
+  | 'gravity-lagrange'
+  | 'gravity-sandbox';
 type CausticsSceneId = 'caustics-pool' | 'caustics-lens';
 type SpinSceneId = 'spin-curie' | 'spin-hysteresis' | 'spin-kt';
 type Member = Readonly<{
@@ -2187,6 +2236,324 @@ export function createRutherfordScene(seed = 17): FieldScene {
   );
 }
 
+/** A gravity scene's body: a mass well of mass `mass` whose core (softness × size) is `core` world units. */
+type Body = Readonly<{
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  mass: number;
+  core: number;
+  color: string;
+  /** Holds its place and only pulls. */
+  still?: true;
+}>;
+
+/** The bodies with the centre of mass's velocity taken off, so the system stays put instead of drifting into the walls. */
+function atRest(bodies: readonly Body[]): Body[] {
+  const total = bodies.reduce((sum, body) => sum + body.mass, 0),
+    vx = bodies.reduce((sum, body) => sum + body.mass * body.vx, 0) / total,
+    vy = bodies.reduce((sum, body) => sum + body.mass * body.vy, 0) / total;
+  return bodies.map((body) => ({ ...body, vx: body.vx - vx, vy: body.vy - vy }));
+}
+
+/**
+ * A body on a Kepler orbit of semi-major axis `a` and eccentricity `e` about a mass `m` at the centre, starting at
+ * periapsis in direction `angle` (radians, y down on screen) and turning counter-clockwise on screen.
+ */
+function keplerBody(
+  body: Omit<Body, 'x' | 'y' | 'vx' | 'vy'>,
+  m: number,
+  a: number,
+  e: number,
+  angle: number,
+): Body {
+  const r = a * (1 - e),
+    speed = Math.sqrt((gravityConstant * (m + body.mass) * (1 + e)) / r),
+    cos = Math.cos(angle),
+    sin = Math.sin(angle);
+  // Counter-clockwise on screen with y down is the direction (sin, -cos) from the outward (cos, sin).
+  return { ...body, x: 0.5 + r * cos, y: 0.5 + r * sin, vx: speed * sin, vy: -speed * cos };
+}
+
+/**
+ * Bodies under Gravity in one sum group, so every pair pulls (pair forces act only between siblings), drawn as
+ * the potential on Berlin: wells glow blue out of a black zero. Fall ribbons at strength 1 feel the masses' pull.
+ */
+function gravityRecipe(
+  id: GravitySceneId,
+  seed: number,
+  name: string,
+  bodies: readonly Body[],
+  depth: number,
+  ribbons: NonNullable<NonNullable<LookPatch['layers']>['ribbons']>,
+): FieldScene {
+  const system: FieldGroupDefinition = {
+    ...group(
+      `${id}-system`,
+      name,
+      bodies.map((body): FieldObjectDefinition => ({
+        ...scalarObjectDefaults(body.id),
+        name: body.name,
+        // Size is the core: softness 1, so the drawn well and its contact radius are the core.
+        frame: { x: body.x, y: body.y, size: body.core, rotation: 0 },
+        initialVelocity: { x: body.vx, y: body.vy },
+        ...(body.still ? { motion: { mode: 'still' } } : {}),
+        kind: 'field',
+        gain: body.mass,
+        offset: 0,
+        color: body.color,
+        producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
+      })),
+      { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+    ),
+    memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings } },
+  };
+  const bounds = { min: -depth, max: depth };
+  return recipe(
+    id,
+    seed,
+    system,
+    viewQuantities({ object: system.id, output: 'value' }, { ...defaultScalarPolicy(), bounds }),
+    [system.id],
+    patchLook(recommendedFieldLook(id), {
+      scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: bounds },
+      layers: {
+        ribbons: { follow: 'fall', strength: 1, coloring: 'single', color: '#ffb35c', ...ribbons },
+      },
+      frame: { markers: true },
+    }),
+  );
+}
+
+/**
+ * Distances and masses chosen to read well, not to scale: eight planets on gently eccentric orbits round a Sun of 1,
+ * light enough (Jupiter 1e-4) that orbits this close together stay apart, as the real ones' wider spacing lets them.
+ */
+const solarPlanets = [
+  { name: 'Mercury', a: 0.075, e: 0.2, mass: 0.00001, core: 0.006, color: '#b8afa5' },
+  { name: 'Venus', a: 0.11, e: 0.01, mass: 0.00003, core: 0.008, color: '#e6c080' },
+  { name: 'Earth', a: 0.145, e: 0.02, mass: 0.00003, core: 0.008, color: '#64b5f6' },
+  { name: 'Mars', a: 0.185, e: 0.06, mass: 0.00001, core: 0.007, color: '#ef7960' },
+  { name: 'Jupiter', a: 0.25, e: 0.04, mass: 0.0001, core: 0.014, color: '#e4ad7c' },
+  { name: 'Saturn', a: 0.315, e: 0.05, mass: 0.00006, core: 0.012, color: '#d9c68a' },
+  { name: 'Uranus', a: 0.375, e: 0.03, mass: 0.00002, core: 0.01, color: '#80deea' },
+  { name: 'Neptune', a: 0.43, e: 0.01, mass: 0.00002, core: 0.01, color: '#798fe8' },
+] as const;
+
+/**
+ * The Chenciner–Montgomery figure-eight (G = m = 1, period 6.3259): body 1 at r, body 2 at -r, body 3 at the
+ * centre, with v1 = v2 = -v3 / 2.
+ */
+const figureEight = {
+  r: [0.97000436, -0.24308753],
+  v3: [-0.93240737, -0.86473146],
+} as const;
+/** World units per figure-eight unit and the bodies' mass: the figure spans about 0.65 world, a lap in about 5 s. */
+export const figureEightScale = { length: 0.3, mass: 2 } as const;
+/** The figure-eight's core, 0.5% of its size (2 units): any softer and the figure comes apart (fx-7cwoq's probe). */
+const figureEightCore = 0.005 * 2 * figureEightScale.length;
+
+export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
+  validateSeed(seed);
+  const star = '#ffd54f';
+  switch (id) {
+    case 'gravity-solar-system': {
+      const sun = 1;
+      const planets = solarPlanets.map((planet, index) =>
+        keplerBody(
+          { id: planet.name.toLowerCase(), ...planet },
+          sun,
+          planet.a,
+          planet.e,
+          // Spread round the Sun so the planets do not start in a line.
+          index * 2.4,
+        ),
+      );
+      return gravityRecipe(
+        id,
+        seed,
+        'Solar system',
+        atRest([
+          { id: 'sun', name: 'Sun', x: 0.5, y: 0.5, vx: 0, vy: 0, mass: sun, core: 0.03, color: star },
+          ...planets,
+        ]),
+        0.5,
+        { birth: { kind: 'orbit', sense: 1 }, count: 600, lifetime: 10, tail: 60, opacity: 0.35 },
+      );
+    }
+    case 'gravity-binary-stars': {
+      // Masses 1 and 0.6 on an orbit of semi-major axis 0.26 and eccentricity 0.4 about their centre of mass: a lap
+      // in about 4.4 s.
+      const [m1, m2, a, e] = [1, 0.6, 0.26, 0.4],
+        total = m1 + m2,
+        r = a * (1 + e),
+        speed = Math.sqrt(gravityConstant * total * ((1 - e) / r));
+      // Starting at apoapsis along x, so both stars start in view and swing in.
+      return gravityRecipe(
+        id,
+        seed,
+        'Binary stars',
+        atRest([
+          {
+            id: 'primary',
+            name: 'Primary',
+            x: 0.5 - (r * m2) / total,
+            y: 0.5,
+            vx: 0,
+            vy: (speed * m2) / total,
+            mass: m1,
+            core: 0.03,
+            color: star,
+          },
+          {
+            id: 'companion',
+            name: 'Companion',
+            x: 0.5 + (r * m1) / total,
+            y: 0.5,
+            vx: 0,
+            vy: (-speed * m1) / total,
+            mass: m2,
+            core: 0.025,
+            color: '#ff8a65',
+          },
+        ]),
+        0.6,
+        { count: 500, lifetime: 10, tail: 80, opacity: 0.35 },
+      );
+    }
+    case 'gravity-figure-eight': {
+      const { length, mass } = figureEightScale,
+        velocity = Math.sqrt((gravityConstant * mass) / length),
+        [rx, ry] = figureEight.r,
+        [vx, vy] = figureEight.v3;
+      const body = (name: string, x: number, y: number, bvx: number, bvy: number, color: string): Body => ({
+        id: name.toLowerCase(),
+        name,
+        x: 0.5 + x * length,
+        y: 0.5 + y * length,
+        vx: bvx * velocity,
+        vy: bvy * velocity,
+        mass,
+        core: figureEightCore,
+        color,
+      });
+      return gravityRecipe(
+        id,
+        seed,
+        'Figure-eight',
+        [
+          body('First', rx, ry, -vx / 2, -vy / 2, '#ffd54f'),
+          body('Second', -rx, -ry, -vx / 2, -vy / 2, '#64b5f6'),
+          body('Third', 0, 0, vx, vy, '#ef7960'),
+        ],
+        // Masses of 2 fill the picture at the others' depth.
+        3,
+        { count: 300, lifetime: 6, tail: 60, opacity: 0.35 },
+      );
+    }
+    case 'gravity-slingshot': {
+      // A planet coasting right and a massless probe climbing past just behind it: the planet's pull swings the probe
+      // round and drags it along, so it leaves at three times its speed. A lap of 5 s replays the pass before the
+      // probe reaches the wall; slower and lighter would take the same paths, slower still.
+      const scene = gravityRecipe(
+        id,
+        seed,
+        'Slingshot',
+        [
+          {
+            id: 'planet',
+            name: 'Planet',
+            x: 0.2,
+            y: 0.5,
+            vx: 0.075,
+            vy: 0,
+            mass: 0.25,
+            core: 0.03,
+            color: '#e4ad7c',
+          },
+          {
+            id: 'probe',
+            name: 'Probe',
+            x: 0.45,
+            y: 0.95,
+            vx: -0.025,
+            vy: -0.075,
+            mass: 0,
+            core: 0.008,
+            color: '#83dce8',
+          },
+        ],
+        0.6,
+        { count: 300, lifetime: 10, tail: 80, opacity: 0.3 },
+      );
+      return { ...scene, workspace: withLoop(scene.workspace, 5) };
+    }
+    case 'gravity-lagrange': {
+      // A planet of 1/50 of the Sun, above the 25 a Trojan needs to stay, with Trojans 60° ahead of it and behind on
+      // its orbit and two more a little off those points that swing round them. Every body turns with the planet
+      // about the centre of mass, so the points start in equilibrium.
+      const sun = 1,
+        planet = 0.02,
+        a = 0.3,
+        turn = Math.sqrt((gravityConstant * (sun + planet)) / a ** 3),
+        cx = 0.5 + (a * planet) / (sun + planet);
+      const corotating = (body: Omit<Body, 'x' | 'y' | 'vx' | 'vy'>, angle: number, radius = a): Body => {
+        const x = 0.5 + radius * Math.cos(angle),
+          y = 0.5 + radius * Math.sin(angle);
+        // Counter-clockwise on screen (y down): velocity turn · (y - cy, -(x - cx)).
+        return { ...body, x, y, vx: turn * (y - 0.5), vy: -turn * (x - cx) };
+      };
+      const trojan = (body: string, name: string, angle: number) =>
+        corotating({ id: body, name, mass: 0, core: 0.006, color: '#83d990' }, angle);
+      return gravityRecipe(
+        id,
+        seed,
+        'Sun, planet and Trojans',
+        [
+          corotating({ id: 'sun', name: 'Sun', mass: sun, core: 0.03, color: star }, 0, 0),
+          corotating({ id: 'planet', name: 'Planet', mass: planet, core: 0.012, color: '#64b5f6' }, 0),
+          // Ahead is toward negative angles: the orbit turns counter-clockwise on screen with y down.
+          trojan('leading', 'Leading Trojan', -Math.PI / 3),
+          trojan('trailing', 'Trailing Trojan', Math.PI / 3),
+          trojan('leading-swing', 'Swinging leading Trojan', -Math.PI / 3 - 0.3),
+          trojan('trailing-swing', 'Swinging trailing Trojan', Math.PI / 3 + 0.3),
+        ],
+        0.5,
+        { birth: { kind: 'orbit', sense: 1 }, count: 600, lifetime: 10, tail: 60, opacity: 0.3 },
+      );
+    }
+    case 'gravity-sandbox':
+      // One heavy star, so a mass you add and throw orbits at once (fx-44mu6): a new source weighs 1. The star holds
+      // its place, so a throw's momentum does not carry the pair into a wall.
+      return gravityRecipe(
+        id,
+        seed,
+        'Sandbox',
+        [
+          {
+            id: 'star',
+            name: 'Star',
+            x: 0.5,
+            y: 0.5,
+            vx: 0,
+            vy: 0,
+            mass: sandboxStarMass,
+            core: 0.03,
+            color: star,
+            still: true,
+          },
+        ],
+        1,
+        { birth: { kind: 'orbit', sense: 1 }, count: 800, lifetime: 10, tail: 60, opacity: 0.35 },
+      );
+  }
+}
+/** The Sandbox star's mass: five new sources' worth, so a throw of a few tenths of a world unit a second orbits. */
+const sandboxStarMass = 5;
+
 export function createSpinScene(id: SpinSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'spin-curie': {
@@ -2736,6 +3103,13 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createSpinScene(id, seed);
     case 'gravity-rutherford':
       return createRutherfordScene(seed);
+    case 'gravity-solar-system':
+    case 'gravity-binary-stars':
+    case 'gravity-figure-eight':
+    case 'gravity-slingshot':
+    case 'gravity-lagrange':
+    case 'gravity-sandbox':
+      return createGravityScene(id, seed);
     case 'grid-gas-box':
       return createGasScene(id, seed);
     case 'grid-gas-dynamics-sod':

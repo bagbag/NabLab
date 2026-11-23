@@ -96,7 +96,6 @@ const ids = [
   'standing-waves',
   'crossing-waves',
   'ripple-interference',
-  'solar-system',
   'charge-merging',
   'falling-wells',
 ];
@@ -521,19 +520,6 @@ test('every preset supplies its complete curated reset profile', () => {
       shading: 'phase',
       colorRange: 'field',
     },
-    'solar-system': {
-      n: 128,
-      method: 'max',
-      threshold: 0.24,
-      autoRule: 'relative',
-      autoFraction: 0.2,
-      bounds: { min: 0, max: 1.2 },
-      motion: 'orbit',
-      speed: 0.7,
-      shading: 'heatmap',
-      palette: 'inferno',
-      colorRange: 'field',
-    },
     'charge-merging': {
       n: 128,
       threshold: 0,
@@ -589,7 +575,6 @@ test('every preset supplies its complete curated reset profile', () => {
         'terrain',
         'nucleus',
         'contour-lab',
-        'solar-system',
         ...movingCharges,
         ...waveScenes,
         'signed-noise',
@@ -597,7 +582,7 @@ test('every preset supplies its complete curated reset profile', () => {
         'noisy-waves',
         ...pairLawScenes,
       ].includes(id),
-      orbitPaths: id === 'solar-system',
+      orbitPaths: false,
     };
     if (id === 'contour-lab') {
       overlays.grid = overlays.points = overlays.values = true;
@@ -609,7 +594,7 @@ test('every preset supplies its complete curated reset profile', () => {
 test('automatic level defaults preserve curated rules and leave Contour Lab manual', () => {
   for (const id of ids) {
     const scene = createScene(id);
-    const relative = ['nucleus', 'ring', 'waves', 'solar-system', ...waveScenes].includes(id);
+    const relative = ['nucleus', 'ring', 'waves', ...waveScenes].includes(id);
     assert.equal(scene.autoThreshold, !['contour-lab', 'falling-wells', 'kaleido-droplets'].includes(id), id);
     assert.equal(
       scene.autoRule,
@@ -631,11 +616,10 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
           : 'otsu',
       id,
     );
-    assert.equal(scene.autoFraction, id === 'nucleus' ? 0.25 : id === 'solar-system' ? 0.2 : 0.5, id);
+    assert.equal(scene.autoFraction, id === 'nucleus' ? 0.25 : 0.5, id);
   }
   for (const [id, threshold] of [
     ['nucleus', 0.25],
-    ['solar-system', 0.24],
     ['ring', 0.5],
     ['waves', 1],
     ['dipole', 0],
@@ -842,63 +826,6 @@ test('Carbon-12 cores visibly move at 0, 1, 5 and 10 seconds without changing th
   assert.equal(scene.method, 'max');
   assert.equal(flat(scene).palette, 'inferno');
   assert.equal(scene.motion, 'wander');
-});
-
-test('Solar system has the Sun and eight named planets on safe compressed canonical orbits', () => {
-  const scene = createScene('solar-system');
-  assert.deepEqual(plain(scene.sources.map((s) => s.name)), [
-    'Sun',
-    'Mercury',
-    'Venus',
-    'Earth',
-    'Mars',
-    'Jupiter',
-    'Saturn',
-    'Uranus',
-    'Neptune',
-  ]);
-  assert.match(scene.description, /not to scale/);
-  assert.match(scene.description, /not a physical simulation/);
-  assert.equal(scene.motion, 'orbit');
-  assert.equal(flat(scene).overlays.orbitPaths, true);
-  assert.equal(flat(scene).overlays.markers, false);
-  assert.equal(flat(scene).shading, 'heatmap');
-  const sun = scene.sources[0],
-    planets = scene.sources.slice(1),
-    before = plain(scene.sources.map((s) => ({ x: s.x, y: s.y })));
-  assert.equal(sun.orbit.rx, 0);
-  assert.equal(sun.orbit.ry, 0);
-  assert.equal(sun.orbit.speed, 0);
-  for (const [i, s] of planets.entries()) {
-    assert.equal(s.wander, undefined);
-    assert.ok(s.orbit.rx > 0 && s.orbit.ry > 0 && s.orbit.speed > 0);
-    if (i > 0) {
-      assert.ok(s.orbit.rx > planets[i - 1].orbit.rx);
-      assert.ok(s.orbit.speed < planets[i - 1].orbit.speed);
-    }
-    const p = s.orbit,
-      c = Math.cos(p.angle),
-      v = Math.sin(p.angle),
-      ex = Math.hypot(p.rx * c, p.ry * v),
-      ey = Math.hypot(p.rx * v, p.ry * c);
-    assert.ok(
-      p.cx - ex >= s.radius &&
-        p.cx + ex <= 1 - s.radius &&
-        p.cy - ey >= s.radius &&
-        p.cy + ey <= 1 - s.radius,
-    );
-    assert.deepEqual(plain(orbitalPosition(p)), { x: s.x, y: s.y });
-  }
-  advanceSourceActors(scene.sources, 1, scene.motion, undefined, 0, scene.motionSettings);
-  assert.ok(planets.every((s, i) => Math.hypot(s.x - before[i + 1].x, s.y - before[i + 1].y) > 0.01));
-  advanceSourceActors(scene.sources, 9, scene.motion, undefined, 1, scene.motionSettings);
-  assert.deepEqual({ x: sun.x, y: sun.y }, before[0]);
-  for (const s of planets) {
-    assert.deepEqual(plain(orbitalPosition(s.orbit)), { x: s.x, y: s.y });
-  }
-  const values = sampleLivingField(scene.sources, scene.n, scene.method, 10).flat();
-  assert.ok(values.every(Number.isFinite));
-  assert.ok(values.some((v) => v > scene.threshold) && values.some((v) => v < scene.threshold));
 });
 
 test('Vortex and Flow garden preserve their arrangements, native shapes and actual motion', () => {
@@ -1409,7 +1336,7 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
     Gravity: ['falling-wells'],
     Waves: ['waves', 'noisy-waves', 'standing-waves', 'crossing-waves', 'ripple-interference'],
     Landscapes: ['noise', 'signed-noise', 'terrain', 'signed-terrain'],
-    Illustrations: ['nucleus', 'solar-system'],
+    Illustrations: ['nucleus'],
     'Cell study': ['ring', 'contour-lab'],
   };
   for (const [group, members] of Object.entries(groups)) {

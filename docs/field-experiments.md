@@ -137,6 +137,25 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Falling ribbons stay general and are the test particles (fx-dus9t); Follow's fall is built (fx-pj263,
     [ribbons](architecture.md#ribbons)), ribbons starting at rest. The physical Solar system replaces the
     drawing (fx-0vxf2); six scenes and a sandbox ship (fx-7cwoq).
+  - Gravity scenes (fx-ism2l; `createGravityScene` in model/field-scenes.ts): each scene is one sum group of
+    mass wells (softness 1, so size is the core) under Gravity, since pair forces act only between siblings,
+    drawn as the potential on Berlin with fixed symmetric bounds (wells glow blue out of a black zero),
+    markers on and fall ribbons at strength 1. Moving systems start with zero total momentum so they stay in
+    view; Trojans and the probe are massless test particles. Distances and masses read well, not to scale.
+    Built: Solar system (Sun 1, planets of 1e-5 to 1e-4 at 0.075 to 0.43; planets 4 to 10 times heavier
+    crossed orbits within two minutes, as these spacings are tighter than the real ones), Binary stars (1 and
+    0.6, a = 0.26, e = 0.4), Figure-eight (Chenciner–Montgomery at 0.3 world per unit, masses 2, core 0.5% of
+    the figure, a lap in 5.2 s), Slingshot (a massless probe passing behind a planet of 0.25 coasting at
+    0.075, on a 5 s lap that ends before the probe reaches a wall), Lagrange points (planet 1/50 of the Sun at
+    0.3, every body co-rotating about the centre of mass, two Trojans on L4 and L5 and two 0.3 rad off them)
+    and the Gravity sandbox (one Still star of 5, fx-44mu6). Tests (`source/test/gravity-scenes.test.ts`, each
+    over a 120 s visit on the real step): the figure-eight returns within 0.0074 world of its start after
+    every lap (bound 0.02, also at 60 slices a second); the binary keeps its energy within 1e-4 and its
+    separation within 0.156 to 0.364; the slingshot probe leaves 3.0 times as fast (bound 2); Trojans hold 60°
+    and the swinging ones stay within 38° to 85° of the planet; planets keep within 2% below and 55% above
+    their starting distance; a mass of 1 thrown at 0.4 or 0.7 a second beside the sandbox star orbits without
+    reaching a wall. Two galaxies wait on fx-bfkm0: today's ribbon births cannot start rings that ride a
+    moving core.
   - Rutherford scattering (fx-zyjcb, ruling fx-u8m08; `gravity-rutherford`, `createRutherfordScene`): one
     repelling nucleus at the centre (a Still mass well of strength 1 and size 0.01 under a group of gain -1,
     so the peak is G/r with a 0.01 core), viewed on its value, and a fall Look with a line birth along the

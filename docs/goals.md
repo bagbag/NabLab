@@ -305,9 +305,9 @@ cyclic scale distinct from scalar range controls.
 Motion includes active Cluster with cohesion, separation, damping and configurable activity; activity zero
 allows settling. Gravity replaces Collapse (fx-hco7y), with Coulomb beside it. Vortex and coherent noise Flow
 have contextual controls. Retain drift, repulsion, orbit, cursor attraction and stationary sources. Add
-bounded heterogeneous wandering for moving atom particles; move the fixed-orbit illustration to a separate
-compressed Solar system scene. Gravity and Coulomb follow real force laws, and motion is heading towards
-physical simulation; the other motions stay visual dynamics (fx-w1q82).
+bounded heterogeneous wandering for moving atom particles; the physical Solar system scene in the Gravity
+group replaces the fixed-orbit illustration (fx-0vxf2). Gravity and Coulomb follow real force laws, and motion
+is heading towards physical simulation; the other motions stay visual dynamics (fx-w1q82).
 
 Range policy is now ratified: Auto chooses both a useful actual threshold and useful observed range, rather
 than making rare total source overlap define the default slider. Use histogram analysis for ordinary fields,

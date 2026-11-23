@@ -1,0 +1,195 @@
+import { expect, test } from 'vite-plus/test';
+
+import { gravityConstant } from '../field';
+import type { FieldGroupDefinition, ScalarFieldObject } from '../model/field-document';
+import { sliceRateOf } from '../model/field-document';
+import { createFieldScene, figureEightScale, type FieldSceneId } from '../model/field-scenes';
+import { advanceSpatialState, createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
+
+/** One scene visit, in scene seconds: what every claim below must hold for. */
+const visit = 120;
+
+type Pose = { x: number; y: number; vx: number; vy: number; mass: number };
+
+/** The scene's gravity system and a stepper over its real path, at the scene's own slice rate unless given one. */
+function open(id: FieldSceneId, rate?: number) {
+  const { document } = createFieldScene(id),
+    living = document.root.children.find((node) => node.id === '$living') as FieldGroupDefinition,
+    system = living.children[0] as FieldGroupDefinition,
+    slices = rate ?? sliceRateOf(document);
+  let state: SpatialRuntimeState = createSpatialState(document.root);
+  const poses = (): Record<string, Pose> =>
+    Object.fromEntries(
+      system.children.map((child) => {
+        const pose = state.poses[child.id];
+        return [
+          child.id,
+          {
+            x: pose.frame.x,
+            y: pose.frame.y,
+            vx: pose.velocity.x,
+            vy: pose.velocity.y,
+            mass: (child as ScalarFieldObject).gain,
+          },
+        ];
+      }),
+    );
+  /** Runs to scene time `until`, calling `each` after every 1/60 s frame. */
+  const run = (until: number, each?: (bodies: Record<string, Pose>, time: number) => void) => {
+    while (state.time < until - 1e-9) {
+      state = advanceSpatialState(document.root, state, 1 / 60, slices);
+      each?.(poses(), state.time);
+    }
+    return poses();
+  };
+  return { poses, run };
+}
+
+const energy = (bodies: readonly Pose[]) => {
+  let total = 0;
+  for (const [i, a] of bodies.entries()) {
+    total += (a.mass * (a.vx * a.vx + a.vy * a.vy)) / 2;
+    for (const b of bodies.slice(i + 1)) {
+      total -= (gravityConstant * a.mass * b.mass) / Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  }
+  return total;
+};
+
+/** Angle of `body` ahead of (negative) or behind the planet as seen from the Sun, in degrees. */
+const fromPlanet = (bodies: Record<string, Pose>, body: string) => {
+  const { sun, planet } = bodies,
+    turn =
+      Math.atan2(bodies[body].y - sun.y, bodies[body].x - sun.x) -
+      Math.atan2(planet.y - sun.y, planet.x - sun.x);
+  return (Math.atan2(Math.sin(turn), Math.cos(turn)) * 180) / Math.PI;
+};
+
+test('the figure-eight closes on itself after every lap of a visit, at the default and a coarse slice rate', () => {
+  const { length, mass } = figureEightScale,
+    lap = (6.32591398 * length) / Math.sqrt((gravityConstant * mass) / length);
+  for (const rate of [undefined, 60]) {
+    const scene = open('gravity-figure-eight', rate),
+      start = scene.poses();
+    let next = lap,
+      worst = 0;
+    scene.run(visit, (bodies, time) => {
+      if (time >= next) {
+        next += lap;
+        for (const id of Object.keys(start)) {
+          worst = Math.max(worst, Math.hypot(bodies[id].x - start[id].x, bodies[id].y - start[id].y));
+        }
+      }
+    });
+    // Measured 0.0074 world after 23 laps of a 0.65-wide figure; a figure coming apart drifts by its width.
+    expect(worst, `rate ${rate}`).toBeLessThan(0.02);
+  }
+});
+
+test('Binary stars stay bound on their ellipse for a visit', () => {
+  const scene = open('gravity-binary-stars'),
+    start = energy(Object.values(scene.poses()));
+  let near = Infinity,
+    far = 0;
+  const end = scene.run(visit, ({ primary, companion }) => {
+    const apart = Math.hypot(primary.x - companion.x, primary.y - companion.y);
+    near = Math.min(near, apart);
+    far = Math.max(far, apart);
+  });
+  expect(start).toBeLessThan(0);
+  expect(Math.abs(energy(Object.values(end)) / start - 1)).toBeLessThan(1e-4);
+  // Semi-major axis 0.26, eccentricity 0.4: periapsis 0.156, apoapsis 0.364.
+  expect(near).toBeGreaterThan(0.15);
+  expect(far).toBeLessThan(0.37);
+});
+
+const probeSpeed = ({ probe }: Record<string, Pose>) => Math.hypot(probe.vx, probe.vy);
+
+test('the Slingshot probe leaves the planet more than twice as fast as it came', () => {
+  const scene = open('gravity-slingshot'),
+    before = probeSpeed(scene.poses());
+  let edge = 1;
+  const end = scene.run(4.8, ({ probe }) => {
+    edge = Math.min(edge, probe.x, probe.y, 1 - probe.x, 1 - probe.y);
+  });
+  // Late in the 5 s lap, before the probe has reached a wall (at 0.02): measured 3.0 times.
+  expect(edge).toBeGreaterThan(0.02);
+  expect(probeSpeed(end) / before).toBeGreaterThan(2);
+});
+
+test('Trojans keep to their Lagrange points 60° from the planet, and the swinging ones circle them, for a visit', () => {
+  const scene = open('gravity-lagrange'),
+    range: Record<string, [number, number]> = {};
+  scene.run(visit, (bodies) => {
+    for (const id of ['leading', 'trailing', 'leading-swing', 'trailing-swing']) {
+      const angle = fromPlanet(bodies, id);
+      range[id] = [Math.min(range[id]?.[0] ?? angle, angle), Math.max(range[id]?.[1] ?? angle, angle)];
+    }
+  });
+  for (const [id, sign] of [
+    ['leading', -1],
+    ['trailing', 1],
+  ] as const) {
+    expect(range[id][0] * sign).toBeGreaterThan(50);
+    expect(range[id][1] * sign).toBeLessThan(70);
+    expect(Math.min(...range[`${id}-swing`].map((angle) => angle * sign))).toBeGreaterThan(20);
+    expect(Math.max(...range[`${id}-swing`].map((angle) => angle * sign))).toBeLessThan(120);
+  }
+});
+
+test('Solar system planets keep their ellipses round the Sun for a visit', () => {
+  const scene = open('gravity-solar-system'),
+    start = scene.poses(),
+    range: Record<string, [number, number]> = {};
+  const end = scene.run(visit, (bodies) => {
+    for (const id of Object.keys(bodies).filter((key) => key !== 'sun')) {
+      const r = Math.hypot(bodies[id].x - bodies.sun.x, bodies[id].y - bodies.sun.y);
+      range[id] = [Math.min(range[id]?.[0] ?? r, r), Math.max(range[id]?.[1] ?? r, r)];
+    }
+  });
+  for (const [id, [near, far]] of Object.entries(range)) {
+    const r = Math.hypot(start[id].x - start.sun.x, start[id].y - start.sun.y);
+    // Each starts at periapsis; Mercury's apoapsis is 1.5 times it, the rest stay near round. Planets 4 times heavier
+    // pulled Neptune into the Sun within a visit.
+    expect(near / r, id).toBeGreaterThan(0.98);
+    expect(far / r, id).toBeLessThan(1.55);
+  }
+  expect(Math.hypot(end.sun.x - 0.5, end.sun.y - 0.5)).toBeLessThan(0.02);
+});
+
+test('a mass added beside the Sandbox star and thrown sideways orbits it for a visit', () => {
+  for (const speed of [0.4, 0.7]) {
+    const scene = createFieldScene('gravity-sandbox'),
+      living = scene.document.root.children.find((node) => node.id === '$living') as FieldGroupDefinition,
+      system = living.children[0] as FieldGroupDefinition,
+      [star] = system.children;
+    // What Add gives (a well of strength 1), 0.2 right of the star, thrown up the screen.
+    const thrown: ScalarFieldObject = {
+      ...(star as ScalarFieldObject),
+      id: 'thrown',
+      name: 'Mass well',
+      frame: { x: 0.7, y: 0.5, size: 0.18, rotation: 0 },
+      initialVelocity: { x: 0, y: -speed },
+      gain: 1,
+      producer: { kind: 'influence', formula: 'well', code: '', softness: 0.12 },
+    };
+    const root = {
+      ...scene.document.root,
+      children: scene.document.root.children.map((node) =>
+        node === living ? { ...living, children: [{ ...system, children: [star, thrown] }] } : node,
+      ),
+    };
+    let state = createSpatialState(root),
+      widest = 0;
+    while (state.time < visit - 1e-9) {
+      state = advanceSpatialState(root, state, 1 / 60, sliceRateOf(scene.document));
+      const [a, b] = [state.poses[star.id].frame, state.poses.thrown.frame];
+      widest = Math.max(widest, Math.hypot(a.x - b.x, a.y - b.y));
+      for (const frame of [a, b]) {
+        // Never reaching the walls at 0.02 and 0.98: the orbit is the star's, not the box's.
+        expect(Math.min(frame.x, frame.y, 1 - frame.x, 1 - frame.y), `speed ${speed}`).toBeGreaterThan(0.03);
+      }
+    }
+    expect(widest, `speed ${speed}`).toBeLessThan(0.45);
+  }
+});

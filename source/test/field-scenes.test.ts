@@ -224,6 +224,12 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'grid-elastic-earth', name: 'Earth cross-section', group: 'Elastic grid' },
     { id: 'grid-elastic-conversion', name: 'Mode conversion at a layer', group: 'Elastic grid' },
     { id: 'gravity-rutherford', name: 'Rutherford scattering', group: 'Gravity' },
+    { id: 'gravity-solar-system', name: 'Solar system', group: 'Gravity' },
+    { id: 'gravity-binary-stars', name: 'Binary stars', group: 'Gravity' },
+    { id: 'gravity-figure-eight', name: 'Figure-eight', group: 'Gravity' },
+    { id: 'gravity-slingshot', name: 'Slingshot', group: 'Gravity' },
+    { id: 'gravity-lagrange', name: 'Lagrange points', group: 'Gravity' },
+    { id: 'gravity-sandbox', name: 'Gravity sandbox', group: 'Gravity' },
     { id: 'caustics-pool', name: 'Sunny pool', group: 'Caustics' },
     { id: 'caustics-lens', name: 'Focusing bump', group: 'Caustics' },
   ]);
@@ -238,7 +244,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
 });
 
 test('legacy scene Look references remain sourced from createScene', () => {
-  expect(scenePresets).toHaveLength(30);
+  expect(scenePresets).toHaveLength(29);
   const legacy = createScene('ring', 51),
     reference = sceneLookReference('ring', 51);
   expect(reference.bounds).toEqual(legacy.bounds);

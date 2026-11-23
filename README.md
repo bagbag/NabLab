@@ -297,10 +297,9 @@ scene and pauses playback. Correct the code, then resume.
 
 Twenty-nine curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
 experiments, holes, seeded random shapes, vortex, Whirlpool, Walls, Nebula, Field lines, flow garden, four
-signed-charge experiments, Contour Lab, a compressed solar system, Charge merging and Falling wells.
-Whirlpool, Walls and Nebula show the sink, vortex, wall and noise blob source types; Field lines shows two
-opposite wires and a dipole. Only the Soft shapes scene was removed; all its native shape functions remain
-available.
+signed-charge experiments, Contour Lab, Charge merging and Falling wells. Whirlpool, Walls and Nebula show the
+sink, vortex, wall and noise blob source types; Field lines shows two opposite wires and a dipole. Only the
+Soft shapes scene was removed; all its native shape functions remain available.
 
 Loading/resetting a scene restores its sources, time, combination, threshold policy, motion settings, palette,
 shading, layers, playback, selection and camera together. Most scenes preserve the user's sample preference.
@@ -312,7 +311,7 @@ side by side, the exact field beside a wave grid the router drives, so the grid'
 catching up; a scene that opens its own views replaces yours and shows them in the grid, even from a
 full-window view, unless Keep current look is on, and other scenes keep your view count. Nucleus now
 illustrates Carbon-12 with six protons, six neutrons and six bounded wandering electrons; its core particles
-also move. Solar system has the Sun and eight planets with compressed distances and speeds.
+also move.
 
 Scenes for the newer families, each opening with its recommended Look:
 
@@ -321,6 +320,13 @@ Scenes for the newer families, each opening with its recommended Look:
   push apart.
 - **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a
   jostling cluster, with Fall ribbons tracing the pull.
+- **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, drawn as the potential
+  on Berlin with markers, distances and masses chosen to read well rather than to scale. Solar system: a Sun
+  and eight light planets on gently eccentric orbits, with orbit-born ribbons. Binary stars: masses 1 and 0.6
+  on an eccentric orbit. Figure-eight: three equal masses on the Chenciner–Montgomery orbit. Slingshot: a
+  massless probe swings behind a coasting planet and leaves three times as fast, replayed on a 5 s lap.
+  Lagrange points: Trojans at 60° from a planet of 1/50 of the Sun, two more swinging round the points.
+  Gravity sandbox: one heavy Still star, so a mass you add and throw orbits at once.
 - **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate
   sign and turn as the phase advances, and Reference phase turns them by hand. Moving orbital superposition
   shows phase × density with fit.
