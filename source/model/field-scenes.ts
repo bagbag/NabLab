@@ -2442,7 +2442,7 @@ const wingPiece = (
 ) => shape(`wing-${id}`, name, { x: 0.5 + x, y: 0.5 + y, size, rotation }, producer);
 
 /**
- * A wing 0.2 long shaped like a NACA 4412 (within a cell on the grid; fx-gt8cp): a round nose and a body, the
+ * A wing 0.2 long shaped like a NACA 4412 (about half a cell off from 20% of the chord on; fx-gt8cp): a round nose and a body, the
  * intersection of the upper surface, a circle tangent to the nose that meets the flat lower surface at the trailing
  * edge, and a box whose bottom edge is that lower surface, from the nose's bottom to past the trailing edge. The body's
  * blend rounds the trailing edge to about a cell; the wing's union blend joins the nose. The pieces sit about the

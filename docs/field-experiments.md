@@ -740,21 +740,22 @@ value. There is no registry, plugin or general framework.
     leader's `leader-spoiler` capsule on its strut tilts by its rotation (-0.3 opens, trailing end up; ±0.6
     and +0.7 ran clean at 0.09). Mean Cd and Cl on the car length over 5 s after 5 s: leader 2.74, follower
     -0.25 (the wake pushes it), 1.83 with the follower 0.2 further back; leader lift 1.79 against 2.22
-    untilted. The wing (group `wing`, pivot at the quarter chord, tilt its rotation) follows a NACA 4412
-    within a cell on the grid, from shape pieces with no airfoil shape of its own: a round `wing-nose` circle
-    and a `wing-body` intersection (blend 0.002, which rounds the trailing edge to about a cell) of the upper
-    surface, a circle 0.39 across tangent to the nose, and a box whose bottom edge is the flat lower surface,
-    joined by a circular smooth union of width 0.003. A union of pieces alone cannot make it: a smooth union
-    only adds concave fillets, so a convex surface tapering to a thin trailing edge needs the intersection.
-    Its first halt depends on the tilt (Chromium and Firefox alike, probed 0.08-0.19 in steps of 0.01): 0.19
-    at 10 degrees, 0.16 at 15, 0.14 at 20, 0.12 at 30, 0.18 at -10 and 0.13 at -20, none level; 0.09 is 75% of
-    the steepest tilt's 0.12. Mean Cd and Cl on the chord over 5 s after 5 s: level 0.14 and 0.03, 10 degrees
-    0.22 and 0.69, -10 degrees Cl -0.27, 30 degrees 1.49 and 2.23. At Re 1000 the stall shows as drag growing
-    from 15 degrees (0.46 there at lattice speed 0.08), not as a lift drop. The canvas picks a piece, so
-    tilting the whole wing takes ticking Wing in the sources panel. Each opens with three views (the carried
-    views of fx-4udlg): A the velocity with ribbons (the car scene's ribbons are smoke born on a line just
-    upstream of the nose), B the pressure (the nose's stagnation) in the car scene, and the vorticity as a
-    heatmap without ribbons last.
+    untilted. The wing (group `wing`, pivot at the quarter chord, tilt its rotation) follows a NACA 4412 to
+    about half a cell from 20% to 90% of the chord (its rounder nose sits 1 cell off at 5% and 1.7 at 2%),
+    from shape pieces with no airfoil shape of its own: a round `wing-nose` circle and a `wing-body`
+    intersection (blend 0.002, which rounds the trailing edge to about a cell) of the upper surface, a circle
+    of radius 0.39 tangent to the nose, and a box whose bottom edge is the flat lower surface, joined by a
+    circular smooth union of width 0.003. A union of pieces alone cannot make it: a smooth union only adds
+    concave fillets, so a convex surface tapering to a thin trailing edge needs the intersection. Its first
+    halt depends on the tilt (Chromium and Firefox alike, probed 0.08-0.19 in steps of 0.01): 0.19 at 10
+    degrees, 0.16 at 15, 0.14 at 20, 0.12 at 30, 0.18 at -10 and 0.13 at -20, none level; 0.09 is 75% of the
+    steepest tilt's 0.12. Mean Cd and Cl on the chord over 5 s after 5 s: level 0.14 and 0.03, 10 degrees 0.22
+    and 0.69, -10 degrees Cl -0.27, 30 degrees 1.49 and 2.23. At Re 1000 the stall shows as drag growing from
+    15 degrees (0.46 there at lattice speed 0.08), not as a lift drop. The canvas picks a piece, so tilting
+    the whole wing takes ticking Wing in the sources panel. Each opens with three views (the carried views of
+    fx-4udlg): A the velocity with ribbons (the car scene's ribbons are smoke born on a line just upstream of
+    the nose), B the pressure (the nose's stagnation) in the car scene, and the vorticity as a heatmap without
+    ribbons last.
   - Tests: `source/test/browser/grid-lbm.test.ts`: a channel profile within 1% of the parabola (the relaxation
     time at which bounce-back puts the wall exactly halfway), the Strouhal number of a cylinder at Re 100, a
     cylinder at Re 1000 that stays bounded, a population returning from a wall node and from the slip edge
