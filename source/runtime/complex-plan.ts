@@ -8,14 +8,14 @@ import {
   type EmitterProducer,
   type Vec3,
 } from '../model/complex-field';
-import { emitterTiming } from '../model/emitter';
+import { emitterRepeat, emitterTiming } from '../model/emitter';
 
 export type ComplexPlan = Readonly<{ units: ComplexUnits; records: ArrayBuffer; count: number }>;
 // Matches ComplexTerm in complex-field.wgsl: header, coefficient/frequencies, origin, dx, dy. An orbital term
 // (kind 0) packs coefficient * e^(-iEt) in the coefficient lanes, normalization * scale^l in the angularFrequency
 // lane and scale (2/n) in the wavenumber lane, so the shader skips those per-pixel. An emitter
 // (kind 3) packs n = waveform, l = detail, angularFrequency/wavenumber = carrier/end carrier, and the w lanes
-// phase rate, window and softening (cx_emitter in complex-field.wgsl).
+// phase rate, window and softening, and dx.z the repeat (cx_emitter in complex-field.wgsl).
 export const complexTermBytes = 80;
 
 // Orbital term phase is 0.5/n^2*t for n=1..4, so every term is periodic in 4*pi*lcm(1,4,9,16).
@@ -114,6 +114,7 @@ export function packComplexProducer(
       [44, producer.phaseRate],
       [48, dx[0]],
       [52, dx[1]],
+      [56, emitterRepeat(producer)],
       [60, timing.window],
       [64, dy[0]],
       [68, dy[1]],

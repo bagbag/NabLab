@@ -1607,6 +1607,37 @@ test("an emitter's net drive is its signal at each slice's grid time over the fo
   expect(context!.failure).toBeUndefined();
 }, 60_000);
 
+test('a repeating pulse drives the grid with the same signal as the exact view at every repeat, and its net impulse stays zero', async () => {
+  const size = 64,
+    f = waveSpeed / (8 / size),
+    window = 3 / f,
+    producer = tone(f, {
+      waveform: { kind: 'pulse', repeat: 2 * window },
+      amplitude: [0.6, 0.8],
+      start: 0.1,
+    }),
+    wave = await emitting({ size, extent: { width: 1, height: 1 } }, [
+      placed(producer, 0.5 + 0.3 / size, 0.5 + 0.45 / size),
+    ]),
+    gain = waveFootprintGain(wave.definition, 2 * Math.PI * f);
+  let [before, now] = [0, await integral(wave.inspect().current, size)],
+    worst = 0,
+    largest = 0,
+    pulses = 0;
+  for (let t = wave.time; t < producer.start + 5.2 * window; t = wave.time) {
+    const expected = (wave.slice ** 2 * emitterSignal(producer, t - producer.start)[0]) / gain;
+    pulses += Number(Math.abs(expected) > 0 && t > producer.start + 2 * window);
+    expect(run(wave, wave.slice)).toBe(1);
+    const next = await integral(wave.inspect().current, size);
+    worst = Math.max(worst, Math.abs(next - 2 * now + before - expected));
+    largest = Math.max(largest, Math.abs(expected));
+    [before, now] = [now, next];
+  }
+  expect(pulses).toBeGreaterThan(10);
+  expect(worst / largest).toBeLessThan(5e-3);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
 test('every transient waveform drives with zero mean, so a closed lossless grid does not drift after it plays', async () => {
   const size = 64,
     f = waveSpeed / (8 / size);

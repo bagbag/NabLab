@@ -5,7 +5,7 @@ import emitterWgsl from '../fields/emitter.wgsl?raw';
 import gridCommonWgsl from '../fields/grid-common.wgsl?raw';
 import orbitalWgsl from '../fields/orbital.wgsl?raw';
 import type { EmitterProducer } from '../model/complex-field';
-import { emitterTiming, steadyRampPeriods } from '../model/emitter';
+import { emitterRepeat, emitterTiming, pulseTime, steadyRampPeriods } from '../model/emitter';
 import type { GridFieldObject } from '../model/field-document';
 import { outputName, readsPhase, type FieldRef } from '../model/field-output';
 import {
@@ -560,12 +560,16 @@ export function gridPhaseUnavailable(
  * (whole periods of the f32 carrier the GPU sees, so its phase is exact), and a transient one stops at its end, where
  * the signal is zero. `floor` keeps a far-future start small without letting it turn positive within the frame.
  */
-function signalClock(producer: EmitterProducer, t: number, floor: number): number {
+function signalClock({ producer, start }: EmitterVersion, t: number, floor: number): number {
   const timing = emitterTiming(producer),
     period = (2 * Math.PI) / Math.fround(timing.omega),
-    ramp = steadyRampPeriods * period;
-  let since = t - producer.start;
-  if (producer.waveform.kind !== 'steady') {
+    ramp = steadyRampPeriods * period,
+    repeat = emitterRepeat(producer);
+  let since = t - start;
+  if (repeat > 0) {
+    // Folded to its own pulse; the shader folds again where the frame's slices cross the next start.
+    since = pulseTime(repeat, since);
+  } else if (producer.waveform.kind !== 'steady') {
     since = Math.min(since, timing.window);
   } else if (since > ramp + 2 * period) {
     since -= period * (Math.floor((since - ramp) / period) - 1);
@@ -584,6 +588,8 @@ function signalClock(producer: EmitterProducer, t: number, floor: number): numbe
 type EmitterVersion = {
   producer: EmitterProducer;
   world: CompositionFrame;
+  /** The grid time of its first pulse (a repeating transient joined mid-pulse waits for the next one). */
+  start: number;
   fadeFrom?: number;
   fadeOutFrom?: number;
   silent: boolean;
@@ -614,16 +620,20 @@ function signalKey(producer: EmitterProducer): string {
 function joinVersion(item: GridEmitter, at: number, aligned: boolean): EmitterVersion {
   const { producer, world } = item,
     period = carrierPeriod(producer);
-  if (producer.start >= at) {
-    return { producer, world, silent: false };
+  const { start } = producer,
+    repeat = emitterRepeat(producer);
+  if (start >= at) {
+    return { producer, world, start, silent: false };
   }
   if (producer.waveform.kind !== 'steady') {
-    return { producer, world, silent: true };
+    return repeat > 0
+      ? { producer, world, start: start + repeat * Math.ceil((at - start) / repeat), silent: false }
+      : { producer, world, start, silent: true };
   }
   // Never inside the emitter's own switch-on: two ramps multiplied would leave a net impulse.
   const from = Math.max(at, producer.start + steadyRampPeriods * period),
     fadeFrom = aligned ? producer.start + period * Math.ceil((from - producer.start) / period) : from;
-  return { producer, world, fadeFrom, silent: false };
+  return { producer, world, start, fadeFrom, silent: false };
 }
 
 /**
@@ -647,11 +657,12 @@ function rampingUp(version: EmitterVersion | undefined, t: number): boolean {
 function versionLevel(version: EmitterVersion, t: number): number {
   const { producer, fadeFrom, fadeOutFrom } = version,
     period = carrierPeriod(producer),
-    since = t - producer.start,
+    since = t - version.start,
+    pulse = pulseTime(emitterRepeat(producer), since),
     own =
       producer.waveform.kind === 'steady'
         ? switchOn(since, period)
-        : Number(since > 0 && since < emitterTiming(producer).window);
+        : Number(pulse > 0 && pulse < emitterTiming(producer).window);
   return (
     Number(!version.silent) *
     own *
@@ -1268,7 +1279,8 @@ export async function createGridAdapter(
       uints = new Uint32Array(words),
       floats = new Float32Array(words);
     uints[0] = records.length;
-    records.forEach(({ producer, world: pose, fadeFrom, fadeOutFrom }, i) => {
+    records.forEach((version, i) => {
+      const { producer, world: pose, fadeFrom, fadeOutFrom } = version;
       const timing = emitterTiming(producer),
         ramp = steadyRampPeriods * carrierPeriod(producer),
         // Fade clocks past the ramp hold at twice it, so f32 rounding of the ramp never shows.
@@ -1287,9 +1299,10 @@ export async function createGridAdapter(
           solver.drive?.(current.grid, timing.omega) ?? 0,
           a * pose.x + b * pose.y + c + band,
           d * pose.x + e * pose.y + f + band,
-          signalClock(producer, t0, floor),
+          signalClock(version, t0, floor),
           clock(fadeFrom, 2 * ramp),
           clock(fadeOutFrom, floor),
+          emitterRepeat(producer),
         ],
         at + 1,
       );

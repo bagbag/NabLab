@@ -4,6 +4,7 @@ const EM_C0 = 0.25; // open-space wave speed, world units per scene second
 const EM_RAMP_PERIODS = 2.5;
 const EM_SOFTENING_WAVELENGTHS = 0.17;
 const EM_TABLE_NEAR = 8.0; // spacings around the emitter that skip the distance table (emitterTableNear)
+const EM_WAKE_SECONDS = 60.0; // repeatWakeSeconds: how long a finished pulse still adds its wake
 const EM_PI = 3.141592653589793;
 const EM_TAU = 6.283185307179586;
 
@@ -16,9 +17,15 @@ struct Emitter {
   phaseRate: f32, // read only by the pulse, whose phase it turns
   window: f32, // signal length; steady: ramp plus hand-over periods
   softening: f32, // r_s, 0.17 shortest emitted wavelengths
+  repeat: f32, // scene seconds between pulse starts; 0 sends one
 }
 
-// Source strength at time t since the emitter started: u_tt − c0²∇²u = Re s(t)·δ. Every waveform has zero mean
+// t within its own pulse (pulseTime in model/emitter.ts): the repeat folds it, so the signal is the sum of the shifted pulses.
+fn emitter_pulse_time(e: Emitter, t: f32) -> f32 {
+  return select(t, t - e.repeat * floor(t / e.repeat), e.repeat > 0.0 && t > 0.0);
+}
+
+// One pulse's source strength at time t since the emitter started: u_tt − c0²∇²u = Re s(t)·δ. Every waveform has zero mean
 // over time (a derivative of a compact smooth function, or an odd number of half-periods of switch-on).
 fn emitter_signal(e: Emitter, t: f32) -> vec2<f32> {
   if (t <= 0.0 || (e.waveform != 0u && t >= e.window)) { return vec2<f32>(0.0); }
@@ -70,6 +77,18 @@ fn emitter_steady(e: Emitter, radius: f32, carrierTime: f32) -> vec2<f32> {
 // (1/2πc0²)∫ s(t − (R/c0)·cosh θ) dθ: the 2D Green's function under τ = (R/c0)·cosh θ. Midpoint in θ with detail
 // samples per shortest emitted period of the signal window the integral covers.
 fn emitter_time_integral(e: Emitter, radius: f32, t: f32, detail: f32) -> vec2<f32> {
+  if (e.repeat <= 0.0) { return emitter_pulse_integral(e, radius, t, detail); }
+  // Each pulse is finite: the ones whose front has reached the point and whose wake has not yet faded.
+  let front = t - radius / EM_C0;
+  let last = ceil(front / e.repeat) - 1.0;
+  var sum = vec2<f32>(0.0);
+  for (var n = max(0.0, ceil((front - e.window - EM_WAKE_SECONDS) / e.repeat)); n <= last; n += 1.0) {
+    sum += emitter_pulse_integral(e, radius, t - n * e.repeat, detail);
+  }
+  return sum;
+}
+
+fn emitter_pulse_integral(e: Emitter, radius: f32, t: f32, detail: f32) -> vec2<f32> {
   let front = t - radius / EM_C0;
   let covered = min(front, e.window);
   if (covered <= 0.0) { return vec2<f32>(0.0); }

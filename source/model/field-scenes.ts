@@ -961,14 +961,22 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
             name: 'Smooth pulse',
             x: 0.3,
             y: 0.35,
-            producer: emitter(f, { waveform: { kind: 'pulse' }, start: 0.5, amplitude: [0.6, 0] }),
+            producer: emitter(f, {
+              waveform: { kind: 'pulse', repeat: 10 },
+              start: 0.5,
+              amplitude: [0.6, 0],
+            }),
           },
           {
             id: 'burst',
             name: 'Burst',
             x: 0.7,
             y: 0.4,
-            producer: emitter(f, { waveform: { kind: 'burst', cycles: 4 }, start: 1.5, amplitude: [0.4, 0] }),
+            producer: emitter(f, {
+              waveform: { kind: 'burst', cycles: 4, repeat: 10 },
+              start: 1.5,
+              amplitude: [0.4, 0],
+            }),
           },
           {
             id: 'chirp',
@@ -976,7 +984,7 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
             x: 0.5,
             y: 0.7,
             producer: emitter(f / 2, {
-              waveform: { kind: 'chirp', endFrequency: 1.5 * f, duration: 3 },
+              waveform: { kind: 'chirp', endFrequency: 1.5 * f, duration: 3, repeat: 10 },
               start: 3,
               amplitude: [0.4, 0],
             }),

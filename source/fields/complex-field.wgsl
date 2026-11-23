@@ -8,7 +8,7 @@ struct ComplexTerm {
 
 // An emitter record (kind 3, packed by complex-plan.ts) as emitter.wgsl's Emitter.
 fn cx_emitter(term: ComplexTerm) -> Emitter {
-  return Emitter(u32(term.n), term.coefficient, term.angularFrequency, term.wavenumber, term.origin.w, term.dx.w, term.dy.w);
+  return Emitter(u32(term.n), term.coefficient, term.angularFrequency, term.wavenumber, term.origin.w, term.dx.w, term.dy.w, term.dx.z);
 }
 
 // ho_amplitude with the host's normalization*scale^l (prefactor) and 2/n (scale), for a host-validated (n,l,m);

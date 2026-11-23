@@ -15,7 +15,21 @@ export const pulsePeriods = 3;
 /** Default Detail: exact-view samples per shortest emitted wavelength and period. */
 export const defaultEmitterDetail = 16;
 
+/**
+ * How long a finished pulse still adds its wake to the exact view of a repeating emitter, scene seconds: the pulse
+ * wake is 1e-8 of its peak by 60 s (fx-pfj87). The wake-cutoff item (fx-aff7k) replaces it with a per-point bound.
+ */
+export const repeatWakeSeconds = 60;
+
 const tau = 2 * Math.PI;
+
+/** Scene seconds between pulse starts; 0 sends one (steady has none). */
+export const emitterRepeat = (e: EmitterProducer): number =>
+  e.waveform.kind === 'steady' ? 0 : (e.waveform.repeat ?? 0);
+
+/** `t` within its own pulse: the repeat folds it, so the signal is the sum of the shifted pulses (they do not overlap). */
+export const pulseTime = (repeat: number, t: number): number =>
+  repeat > 0 && t > 0 ? t - repeat * Math.floor(t / repeat) : t;
 
 export type EmitterTiming = Readonly<{
   /** Carrier angular frequency, phase rate included (chirp: its start); a pulse's is its peak 2π·frequency. */
@@ -65,6 +79,11 @@ const scale = ([re, im]: Complex, a: number, b: number): Complex => [re * a - im
  * half-periods), so its mean over time is zero: a net impulse would leave a slow 2D wake.
  */
 export function emitterSignal(e: EmitterProducer, t: number, timing = emitterTiming(e)): Complex {
+  return pulseSignal(e, pulseTime(emitterRepeat(e), t), timing);
+}
+
+/** One pulse of the signal, `t` since its start. */
+function pulseSignal(e: EmitterProducer, t: number, timing: EmitterTiming): Complex {
   const w = e.waveform,
     { omega, omegaEnd, window } = timing;
   if (t <= 0 || (w.kind !== 'steady' && t >= window)) {
@@ -164,7 +183,32 @@ export function emitterTimeIntegral(
   timing = emitterTiming(e),
 ): Complex {
   const radius = softenedRadius(r, timing.softening),
-    front = t - radius / openSpaceSpeed,
+    repeat = emitterRepeat(e);
+  if (repeat <= 0) {
+    return pulseIntegral(e, radius, t, detail, timing);
+  }
+  // Each pulse is finite: the ones whose front has reached the point and whose wake has not yet faded.
+  const front = t - radius / openSpaceSpeed,
+    last = Math.ceil(front / repeat) - 1;
+  let re = 0,
+    im = 0;
+  for (let n = Math.max(0, Math.ceil((front - timing.window - repeatWakeSeconds) / repeat)); n <= last; n++) {
+    const [a, b] = pulseIntegral(e, radius, t - n * repeat, detail, timing);
+    re += a;
+    im += b;
+  }
+  return [re, im];
+}
+
+/** The time integral of one pulse starting at time 0, at softened radius `radius`. */
+function pulseIntegral(
+  e: EmitterProducer,
+  radius: number,
+  t: number,
+  detail: number,
+  timing: EmitterTiming,
+): Complex {
+  const front = t - radius / openSpaceSpeed,
     covered = Math.min(front, timing.window);
   if (covered <= 0) {
     return [0, 0];
@@ -176,7 +220,7 @@ export function emitterTimeIntegral(
   let re = 0,
     im = 0;
   for (let i = 0; i < n; i++) {
-    const [a, b] = emitterSignal(e, t - (radius / openSpaceSpeed) * Math.cosh(lo + (i + 0.5) * step), timing);
+    const [a, b] = pulseSignal(e, t - (radius / openSpaceSpeed) * Math.cosh(lo + (i + 0.5) * step), timing);
     re += a;
     im += b;
   }

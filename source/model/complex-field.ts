@@ -1,3 +1,4 @@
+import { emitterTiming } from './emitter';
 import type { FieldObjectDefinition } from './field-document';
 import type { AmplitudeUnit, ComplexProjection } from './field-output';
 
@@ -29,13 +30,15 @@ export type WaveProducer = Readonly<{
   wavenumber: number;
   angularFrequency: number;
 }>;
+/** Scene seconds between the starts of a non-steady waveform's pulses; absent or 0 sends it once, else at least its length. */
+type Repeats = Readonly<{ repeat?: number }>;
 export type EmitterWaveform =
   | Readonly<{ kind: 'steady' }>
   /** Ricker wavelet peaking at the emitter's frequency. */
-  | Readonly<{ kind: 'pulse' }>
-  | Readonly<{ kind: 'burst'; cycles: number }>
+  | Readonly<{ kind: 'pulse' } & Repeats>
+  | Readonly<{ kind: 'burst'; cycles: number } & Repeats>
   /** Linear sweep from the emitter's frequency to endFrequency over duration scene seconds. */
-  | Readonly<{ kind: 'chirp'; endFrequency: number; duration: number }>;
+  | Readonly<{ kind: 'chirp'; endFrequency: number; duration: number } & Repeats>;
 /** A point source in open space; its signal and exact field live in model/emitter.ts and fields/emitter.wgsl. */
 export type EmitterProducer = Readonly<{
   kind: 'emitter';
@@ -153,6 +156,12 @@ export function validateEmitterProducer(producer: EmitterProducer): void {
   } else {
     throw new Error('Unknown emitter waveform');
   }
+  if (waveform.kind !== 'steady' && waveform.repeat !== undefined) {
+    finite(waveform.repeat, 'Emitter repeat');
+    if (waveform.repeat < 0 || (waveform.repeat > 0 && waveform.repeat < emitterTiming(producer).window)) {
+      throw new Error('Emitter repeat must be 0 (once) or at least the signal length');
+    }
+  }
   // A carrier at or below zero would turn the outgoing wave around; the steady formula has no such branch.
   if (waveform.kind !== 'pulse' && carrier(producer.frequency) <= 0) {
     throw new Error('Emitter phase rate must stay below 2π·frequency');
@@ -161,15 +170,16 @@ export function validateEmitterProducer(producer: EmitterProducer): void {
 
 /** A fresh emitter with its keys in one order, so copies compare by their JSON. */
 export function copyEmitterProducer(producer: EmitterProducer): EmitterProducer {
-  const w = producer.waveform;
+  const w = producer.waveform,
+    repeat = w.kind !== 'steady' && w.repeat ? { repeat: w.repeat } : {};
   return {
     kind: 'emitter',
     waveform:
       w.kind === 'burst'
-        ? { kind: 'burst', cycles: w.cycles }
+        ? { kind: 'burst', cycles: w.cycles, ...repeat }
         : w.kind === 'chirp'
-          ? { kind: 'chirp', endFrequency: w.endFrequency, duration: w.duration }
-          : { kind: w.kind },
+          ? { kind: 'chirp', endFrequency: w.endFrequency, duration: w.duration, ...repeat }
+          : { kind: w.kind, ...repeat },
     frequency: producer.frequency,
     amplitude: [producer.amplitude[0], producer.amplitude[1]],
     phaseRate: producer.phaseRate,

@@ -973,6 +973,15 @@ value. There is no registry, plugin or general framework.
     periods, which bounds the time integral's samples. The shortest emitted wavelength (r_s, Detail) uses the
     top frequency: the carrier for steady, the top carrier plus 2/length for a Hann envelope, 2.5 × the peak
     plus |ρ|/2π for a pulse (spectra within about 3% of their peak).
+  - **Repeat (fx-0m7hp, ruling fx-lvbqy).** A pulse, burst or chirp has a Repeat in scene seconds (saved only
+    when above 0; absent or 0 sends it once, as before): the signal is the sum of its pulses at start +
+    n·Repeat, so Pulse, burst and chirp keeps sending after the first passes. Repeat must be at least the
+    signal length, so pulses never overlap. The grid drive and the exact view read that one signal: the host
+    folds the clock into the current pulse and the shader folds again where a frame's slices cross the next
+    start (`emitter_pulse_time`); the exact view sums each pulse's time integral over the pulses whose front
+    has reached the point and whose wake is under 60 s old (`repeatWakeSeconds`; the wake cutoff, fx-aff7k,
+    replaces that with a per-point bound). An emitter joining mid-pulse (an edit, or an enabled one) waits for
+    the next pulse, so no pulse plays partly.
   - The open-space speed c0 is a constant of the wave model, so the exact view (k = ω/c0) and the grid cannot
     disagree. Scenes slow waves through the index input, for example with a background index. c0 is 0.25 world
     units per scene second: a wave crosses a unit view in 4 s at Speed 1, and a 512 grid comes close to Speed

@@ -313,3 +313,37 @@ test('at Detail 32 every emitter of the pulse scene keeps a table over a large w
     `Detail 32, 40-unit window: ${emitters.map((d) => `${d.id} ${d.table!.count}`).join(', ')} nodes`,
   );
 });
+
+test('a repeating emitter is the sum of its shifted single pulses, signal and exact view', () => {
+  const once = emitter({ kind: 'pulse' }, { amplitude: [0.8, -0.35] }),
+    repeating = emitter({ kind: 'pulse', repeat: 4 }),
+    timing = emitterTiming(once);
+  expect(() => validateEmitterProducer(repeating)).not.toThrow();
+  expect(() => validateEmitterProducer(emitter({ kind: 'pulse', repeat: 1 }))).toThrow(/repeat/);
+  expect(() => validateEmitterProducer(emitter({ kind: 'steady' }))).not.toThrow();
+  for (const t of [0.4, 1.1, 4.3, 8.9, 13.2]) {
+    const sum = [0, 1, 2, 3].reduce<Complex>(
+      (acc, n) => {
+        const [a, b] = emitterSignal(once, t - 4 * n, timing);
+        return [acc[0] + a, acc[1] + b];
+      },
+      [0, 0],
+    );
+    expect(abs(minus(emitterSignal(repeating, t, timing), sum))).toBeLessThan(1e-12);
+  }
+  // The exact view sums the pulses whose front has arrived: 3 by t = 9.5 at r = 0.25 (front 1 s).
+  for (const [r, t] of [
+    [0.25, 9.5],
+    [1.1, 12.7],
+    [0.6, 30],
+  ]) {
+    const sum = [0, 1, 2, 3, 4, 5, 6, 7].reduce<Complex>(
+      (acc, n) => {
+        const [a, b] = emitterField(once, r, t - 4 * n, 16, timing);
+        return [acc[0] + a, acc[1] + b];
+      },
+      [0, 0],
+    );
+    expect(abs(minus(emitterField(repeating, r, t, 16, timing), sum))).toBeLessThan(1e-9);
+  }
+});

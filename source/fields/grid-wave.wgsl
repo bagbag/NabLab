@@ -29,7 +29,7 @@ struct GridPokes {
 }
 // One version of an emitter, packed by the host each frame (runtime/grid-webgpu.ts): a = waveform (bits), amplitude,
 // carrier ω; b = end carrier, phase rate, window, drive (dt² over the footprint's area and gain); c = centre in cells,
-// then its signal clock (time since its start) and fade-in clock; d.x = its fade-out clock. Clocks are at the frame's
+// then its signal clock (time since its start) and fade-in clock; d.x = its fade-out clock, d.y its repeat (0: once). Clocks are at the frame's
 // first slice, reduced in f64 on the host so f32 never holds raw scene seconds.
 struct GridSource {
   a: vec4f,
@@ -102,7 +102,8 @@ fn wave_drive(p: vec2i) -> f32 {
     if (r2 >= 25.0 * WAVE_FOOTPRINT * WAVE_FOOTPRINT) {
       continue;
     }
-    let signal = emitter_signal(Emitter(bitcast<u32>(s.a.x), s.a.yz, s.a.w, s.b.x, s.b.y, s.b.z, 0.0), s.c.z + since);
+    let em = Emitter(bitcast<u32>(s.a.x), s.a.yz, s.a.w, s.b.x, s.b.y, s.b.z, 0.0, s.d.y);
+    let signal = emitter_signal(em, emitter_pulse_time(em, s.c.z + since));
     let fade = wave_fade(s.c.w + since, s.a.w) * (1.0 - wave_fade(s.d.x + since, s.a.w));
     drive += s.b.w * exp(-r2 / (2.0 * WAVE_FOOTPRINT * WAVE_FOOTPRINT)) * fade * signal.x;
   }

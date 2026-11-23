@@ -635,6 +635,11 @@ function EmitterControls({
         phaseRate,
       })),
       field('Start scene second', producer.start, (start) => ({ ...producer, start })),
+      waveform.kind !== 'steady' &&
+        field('Repeat scene seconds (0 once)', waveform.repeat ?? 0, (repeat) => ({
+          ...producer,
+          waveform: { ...waveform, repeat },
+        })),
       field('Detail', producer.detail, (detail) => ({ ...producer, detail }), true),
       producer.detail < approximateEmitterDetail &&
         h('p', { class: 'ffe-status', 'aria-label': 'Emitter detail note' }, 'Approximate below Detail 8'),

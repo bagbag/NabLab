@@ -342,6 +342,12 @@ test('emitter controls edit the waveform and its settings, refusing a value that
   type(input('Start'), '2.5');
   expect(intents.at(-1)).toMatchObject({ producer: { start: 2.5 } });
   expect(host!.querySelector('[aria-label="Emitter detail note"]')).toBeNull();
+  // A repeat shorter than the burst's 3 s overlaps its pulses: refused; a longer one is stored on the waveform.
+  show({ ...producer, waveform: { kind: 'burst', cycles: 3 } });
+  type(input('Repeat'), '2');
+  await expect.poll(() => input('Repeat').getAttribute('aria-invalid')).toBe('true');
+  type(input('Repeat'), '8');
+  expect(intents.at(-1)).toMatchObject({ producer: { waveform: { kind: 'burst', repeat: 8 } } });
   show({ ...producer, detail: 4 });
   expect(host!.querySelector('[aria-label="Emitter detail note"]')?.textContent).toContain('Approximate');
 });

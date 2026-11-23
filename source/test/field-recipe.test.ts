@@ -4,7 +4,12 @@ import { createLook, lookPresets, patchLook } from '../looks';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
-import { createFlowVortexScene, createQuantumScene, createSignedOrbitalScene } from '../model/field-scenes';
+import {
+  createFieldScene,
+  createFlowVortexScene,
+  createQuantumScene,
+  createSignedOrbitalScene,
+} from '../model/field-scenes';
 import { defaultMainWorkspace, withViewLook, type MainWorkspace } from '../model/field-workspace';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
@@ -211,4 +216,15 @@ test('a saved non-named ref that stores its kind is refused, in a view and in a 
   expect(() =>
     decodeFieldRecipe(text.replace(view[0], view[0].replace(view[1], `"kind":"vector",${view[1]}`))),
   ).toThrow();
+});
+
+test('an emitter repeat round-trips a recipe and a once emitter keeps no repeat key', () => {
+  const { document, workspace } = createFieldScene('wave-pulses', 17),
+    decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace)),
+    json = JSON.stringify(decoded.document);
+  expect(json.match(/"repeat":10/g)).toHaveLength(3);
+  const steady = createFieldScene('wifi-router', 17);
+  expect(
+    JSON.stringify(decodeFieldRecipe(encodeFieldRecipe(steady.document, steady.workspace)).document),
+  ).not.toContain('repeat');
 });

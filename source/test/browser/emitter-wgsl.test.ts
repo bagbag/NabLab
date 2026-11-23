@@ -3,7 +3,13 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import emitterWgsl from '../../fields/emitter.wgsl?raw';
 import orbitalWgsl from '../../fields/orbital.wgsl?raw';
 import type { Complex, EmitterProducer } from '../../model/complex-field';
-import { emitterField, emitterSignal, emitterTiming, openSpaceSpeed } from '../../model/emitter';
+import {
+  emitterField,
+  emitterRepeat,
+  emitterSignal,
+  emitterTiming,
+  openSpaceSpeed,
+} from '../../model/emitter';
 import { wrapWaveTime } from '../../runtime/complex-plan';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -14,7 +20,7 @@ afterEach(() => {
 });
 
 type Case = Readonly<{ emitter: EmitterProducer; r: number; t: number; detail: number; signal?: boolean }>;
-const stride = 12;
+const stride = 13;
 
 /** Runs emitter_field (or emitter_signal at t) for each case on the GPU, with clocks as the host reduces them. */
 async function gpuValues(cases: readonly Case[]): Promise<Complex[]> {
@@ -37,6 +43,7 @@ async function gpuValues(cases: readonly Case[]): Promise<Complex[]> {
         t,
         wrapWaveTime(t, timing.omega),
         detail,
+        emitterRepeat(emitter),
       ],
       i * stride,
     );
@@ -55,8 +62,8 @@ async function gpuValues(cases: readonly Case[]): Promise<Complex[]> {
 @group(0) @binding(1) var<storage,read_write> values:array<vec2<f32>>;
 @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id:vec3<u32>) {
   let b=id.x*${stride}u; let mode=u32(cases[b]);
-  let e=Emitter(mode%4u,vec2<f32>(cases[b+1u],cases[b+2u]),cases[b+3u],cases[b+4u],cases[b+5u],cases[b+6u],cases[b+7u]);
-  if(mode>=4u) { values[id.x]=emitter_signal(e,cases[b+9u]); return; }
+  let e=Emitter(mode%4u,vec2<f32>(cases[b+1u],cases[b+2u]),cases[b+3u],cases[b+4u],cases[b+5u],cases[b+6u],cases[b+7u],cases[b+12u]);
+  if(mode>=4u) { values[id.x]=emitter_signal(e,emitter_pulse_time(e,cases[b+9u])); return; }
   values[id.x]=emitter_field(e,cases[b+8u],cases[b+9u],cases[b+10u],cases[b+11u]);
 }`,
       }),
@@ -102,6 +109,11 @@ const emitters = [
   emitter({ kind: 'pulse' }, { phaseRate: -2.4 }),
   emitter({ kind: 'burst', cycles: 3 }),
   emitter({ kind: 'chirp', endFrequency: 3.1, duration: 4 }, { phaseRate: 0.5 }),
+];
+const repeating = [
+  emitter({ kind: 'pulse', repeat: 4 }, { phaseRate: -2.4 }),
+  emitter({ kind: 'burst', cycles: 3, repeat: 5 }),
+  emitter({ kind: 'chirp', endFrequency: 3.1, duration: 4, repeat: 6 }),
 ];
 const distance = (a: Complex, b: Complex) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -149,4 +161,31 @@ test('a steady emitter keeps its phase at large scene times', async () => {
     const cpu = emitterField(e, r, t, 16, asGpu);
     expect(distance(gpu[i], cpu) / Math.hypot(...cpu), `t=${t}`).toBeLessThan(1e-4);
   });
+});
+
+test('a repeating emitter matches its CPU twin in signal and exact view across its pulses', async () => {
+  const cases: Case[] = [];
+  for (const e of repeating) {
+    const timing = emitterTiming(e),
+      wavelength = openSpaceSpeed / timing.topFrequency;
+    for (const r of [0, 0.7 * wavelength, 3.2 * wavelength]) {
+      for (const t of [0.4, 1.7, 5.3, 9.1, 17.6, 31.2]) {
+        cases.push({ emitter: e, r, t: r / openSpaceSpeed + t, detail: 16 });
+        cases.push({ emitter: e, r: 0, t, detail: 16, signal: true });
+      }
+    }
+  }
+  const gpu = await gpuValues(cases);
+  let scale = 0;
+  const cpu = cases.map(({ emitter: e, r, t, detail, signal }) => {
+    const value = signal ? emitterSignal(e, t) : emitterField(e, r, t, detail);
+    scale = Math.max(scale, Math.hypot(...value));
+    return value;
+  });
+  cases.forEach((item, i) =>
+    expect(
+      distance(gpu[i], cpu[i]) / scale,
+      `${item.emitter.waveform.kind} r=${item.r} t=${item.t}`,
+    ).toBeLessThan(2e-4),
+  );
 });

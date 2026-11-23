@@ -404,7 +404,7 @@ test('composed production WGSL preserves both accepted byte pins and exposes bin
       (byte) => byte.toString(16).padStart(2, '0'),
     ).join('');
   expect(await hash(orbitalWgsl)).toBe('a1fce0cce8cc6405f0e02c92f9d54ef5224ee9130b8920627af09ada9ad150ab');
-  expect(await hash(adapterWgsl)).toBe('00803206a7669496d37850f2bb79494532c79f7bf9c4d0ba721b32ac5f8c86d8');
+  expect(await hash(adapterWgsl)).toBe('6c52ecd439983c217e3bed372df23a843cceed8322ffec7478f50c5fa05c9eaf');
   expect(complexComputeWgsl).toBe(`${orbitalWgsl}\n${emitterWgsl}\n${adapterWgsl}`);
   expect(complexComputeWgsl).not.toMatch(/@group|@binding|@compute|fn ni_/);
   expect(adapterWgsl).toContain(
