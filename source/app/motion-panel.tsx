@@ -40,7 +40,7 @@ export function MotionControls({
             : isPairLaw(motion.mode)
               ? [
                   'damping',
-                  ...(motion.mode === 'coulomb' ? ['coulombStrength'] : []),
+                  'forceStrength',
                   ...(motion.settings?.collision === 'bounce' ? ['restitution'] : []),
                 ]
               : [];
@@ -97,7 +97,9 @@ export function MotionControls({
             .map(([key, min, max]) => (
               <Numeric
                 key={key}
-                label={key.replace(/([A-Z])/g, ' $1')}
+                label={key
+                  .replace(/([A-Z])/g, (letter) => ` ${letter.toLowerCase()}`)
+                  .replace(/^./, (first) => first.toUpperCase())}
                 value={motion.settings![key]}
                 min={min}
                 max={max}

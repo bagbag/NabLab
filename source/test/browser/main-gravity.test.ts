@@ -202,7 +202,7 @@ test('a merge changes only parameter words: it creates no shader module or pipel
   expect(controller.error.value).toBe('');
 });
 
-test('Coulomb shows its Strength, which edits the members and undoes like the other motion settings', async () => {
+test('Gravity and Coulomb show one Force strength, which edits the members and undoes like the other motion settings', async () => {
   await page.viewport(1280, 900);
   const { initial, aggregate } = twoWellRecipe();
   host = document.createElement('div');
@@ -222,17 +222,16 @@ test('Coulomb shows its Strength, which edits the members and undoes like the ot
     .toBeGreaterThan(0);
   await userEvent.selectOptions(motionControl('Field member motion')!, 'gravity');
   await expect.poll(() => members().mode).toBe('gravity');
-  // Gravity has no Strength of its own: the drawn well is its law (fx-pj263).
-  expect(motionNumber('coulomb Strength')).toBeUndefined();
+  await expect.poll(() => motionNumber('Force strength')).toBeTruthy();
   await userEvent.selectOptions(motionControl('Field member motion')!, 'coulomb');
   await expect.poll(() => members().mode).toBe('coulomb');
-  await expect.poll(() => motionNumber('coulomb Strength')).toBeTruthy();
-  expect(members().settings?.coulombStrength).toBe(1);
-  await userEvent.fill(motionNumber('coulomb Strength')!, '2');
-  await expect.poll(() => members().settings?.coulombStrength).toBe(2);
-  motionNumber('coulomb Strength')!.blur();
+  await expect.poll(() => motionNumber('Force strength')).toBeTruthy();
+  expect(members().settings?.forceStrength).toBe(1);
+  await userEvent.fill(motionNumber('Force strength')!, '2');
+  await expect.poll(() => members().settings?.forceStrength).toBe(2);
+  motionNumber('Force strength')!.blur();
   controller.undo();
-  await expect.poll(() => members().settings?.coulombStrength).toBe(1);
+  await expect.poll(() => members().settings?.forceStrength).toBe(1);
   expect(members().mode).toBe('coulomb');
   expect(controller.error.value).toBe('');
 });

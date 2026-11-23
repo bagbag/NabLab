@@ -543,7 +543,7 @@ test('every preset supplies its complete curated reset profile', () => {
       motionSettings: {
         ...plain(defaultMotionSettings),
         collision: 'merge',
-        coulombStrength: 0.3,
+        forceStrength: 0.3,
         damping: 0.15,
       },
       speed: 0.5,
@@ -664,7 +664,7 @@ test('motion knobs reset completely and never alias another scene or the field d
       'flowStrength',
       'flowInertia',
       'damping',
-      'coulombStrength',
+      'forceStrength',
       'restitution',
       'collision',
       'release',
@@ -677,7 +677,7 @@ test('motion knobs reset completely and never alias another scene or the field d
       ...baseline,
       ...{
         cluster: { spacing: 1.5, activity: 0.45 },
-        'charge-merging': { collision: 'merge', coulombStrength: 0.3, damping: 0.15 },
+        'charge-merging': { collision: 'merge', forceStrength: 0.3, damping: 0.15 },
         'falling-wells': { collision: 'bounce', restitution: 0.5, damping: 0.1 },
       }[id],
     };

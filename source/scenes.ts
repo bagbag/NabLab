@@ -1001,7 +1001,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.motionSettings = {
         ...defaultMotionSettings,
         collision: 'merge',
-        coulombStrength: 0.3,
+        forceStrength: 0.3,
         damping: 0.15,
       };
       look({ layers: { field: { draw: 'palette' } } });

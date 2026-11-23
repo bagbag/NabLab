@@ -9,6 +9,7 @@ import {
   splineForceKernel,
   type MotionSettings,
   type PairBody,
+  type PairCarry,
   type PairLaw,
 } from '../field';
 import {
@@ -23,6 +24,7 @@ import { createShapeUnionScene } from '../model/field-scenes';
 import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
+import { validateCompositionMotion } from '../model/spatial-document';
 import {
   createOrderedFieldProgram,
   prepareFieldProgram,
@@ -158,11 +160,11 @@ test('Coulomb pushes like charges apart and pulls opposite charges together, by 
   const opposite = [body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb'), body(0.6, 0.5, 0, 0, -1, 0.01, 'coulomb')];
   advancePairBodies(opposite, defaultSliceRate / 2, slice, gravityConstant);
   expect(opposite[1].x - opposite[0].x).toBeLessThan(0.15);
-  // Coulomb Strength scales the push; its default 1 is the drawn well's slope above (fx-8wnfv).
-  const push = (coulombStrength: number) => {
+  // Force strength scales the push; its default 1 is the drawn well's slope above (fx-8wnfv).
+  const push = (forceStrength: number) => {
     const pair = [
-      body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb', { coulombStrength }),
-      body(0.6, 0.5, 0, 0, 2, 0.01, 'coulomb', { coulombStrength }),
+      body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb', { forceStrength }),
+      body(0.6, 0.5, 0, 0, 2, 0.01, 'coulomb', { forceStrength }),
     ];
     advancePairBodies(pair, 1, slice, gravityConstant);
     return pair[0].vx;
@@ -910,4 +912,95 @@ test('the CPU sampler draws the mass well as the GPU does: -G·m/d in world unit
       expect(row[column]).toBeCloseTo((-gravityConstant * 1.5) / d + 1.5 * 0.25, 10);
     }
   }
+});
+
+// Two unit masses in the softened well: the physics conserves their energy, so any change is the integrator's.
+const wellDepth = (core: number) =>
+  Math.abs(sourceFormulas.find((item) => item.id === 'well')!.evaluate(0, 0, 0, core));
+const unitPair =
+  (gravityOverrides: Partial<MotionSettings> = {}) =>
+  (core: number, ra: number, speed: number) => [
+    body(0.5 - ra / 2, 0.5, 0, -speed / 2, 1, core, 'gravity', gravityOverrides),
+    body(0.5 + ra / 2, 0.5, 0, speed / 2, 1, core, 'gravity', gravityOverrides),
+  ];
+
+test('two masses falling through each other at default softness keep their energy to a share of the well depth', () => {
+  for (const [core, impact] of [
+    [0.012, 0],
+    [0.012, 0.03],
+    [0.006, 0.03],
+  ]) {
+    const pair = [
+      body(0.3, 0.5 - impact / 2, 0, 0, 1, core, 'gravity'),
+      body(0.7, 0.5 + impact / 2, 0, 0, 1, core, 'gravity'),
+    ];
+    const e0 = pairEnergy(pair),
+      depth = wellDepth(core);
+    let worst = 0;
+    for (let step = 0; step < 8 * defaultSliceRate; step++) {
+      advancePairBodies(pair, 1, slice, gravityConstant);
+      worst = Math.max(worst, Math.abs(pairEnergy(pair) - e0));
+    }
+    // Fixed slices lose 1.2 of the depth here.
+    expect(worst / depth).toBeLessThan(5e-3);
+  }
+});
+
+test('an eccentric binary keeps its energy over 200 orbits', () => {
+  const core = 0.012,
+    ra = 0.3,
+    rp = 0.02,
+    a = (ra + rp) / 2,
+    mu = 2 * gravityConstant;
+  const pair = unitPair()(core, ra, Math.sqrt(mu * (2 / ra - 1 / a)));
+  const e0 = pairEnergy(pair),
+    steps = Math.round(200 * 2 * Math.PI * Math.sqrt((a * a * a) / mu) * defaultSliceRate);
+  let carry: PairCarry | undefined;
+  for (let step = 0; step < steps; step++) {
+    carry = advancePairBodies(pair, 1, slice, gravityConstant, undefined, carry);
+  }
+  expect(Math.abs((pairEnergy(pair) - e0) / e0)).toBeLessThan(4e-4);
+});
+
+test('carried accelerations step like recomputed ones and are dropped when a body is edited', () => {
+  const make = () => unitPair()(0.012, 0.3, 0.1);
+  const carried = make(),
+    fresh = make();
+  let carry: PairCarry | undefined;
+  for (let step = 0; step < 50; step++) {
+    carry = advancePairBodies(carried, 1, slice, gravityConstant, undefined, carry);
+    advancePairBodies(fresh, 1, slice, gravityConstant);
+  }
+  expect(carried).toEqual(fresh);
+  // An edit between calls (here a strength) makes the carry stale: the step uses the new force.
+  carried[1].strength = 3;
+  fresh[1].strength = 3;
+  advancePairBodies(carried, 1, slice, gravityConstant, undefined, carry);
+  advancePairBodies(fresh, 1, slice, gravityConstant);
+  expect(carried).toEqual(fresh);
+});
+
+test('Force strength 0 gives straight lines and 2 a tighter orbit, for Gravity and Coulomb', () => {
+  for (const law of ['gravity', 'coulomb'] as const) {
+    const flight = (forceStrength: number) => {
+      const pair = [
+        body(0.4, 0.5, 0.01, 0, 1, 0.01, law, { forceStrength }),
+        body(0.6, 0.5, 0, 0.02, 1, 0.01, law, { forceStrength }),
+      ];
+      advancePairBodies(pair, defaultSliceRate, slice, gravityConstant);
+      return pair;
+    };
+    const off = flight(0);
+    expect([off[0].x, off[0].y, off[1].x, off[1].y]).toEqual(
+      [0.41, 0.5, 0.6, 0.52].map((v) => expect.closeTo(v, 12)),
+    );
+    expect(Math.abs(flight(2)[0].vx - 0.01)).toBeGreaterThan(Math.abs(flight(1)[0].vx - 0.01));
+  }
+});
+
+test('a saved motion setting under the old Coulomb strength key is refused', () => {
+  const { forceStrength: _, ...old } = defaultMotionSettings;
+  expect(() =>
+    validateCompositionMotion({ mode: 'coulomb', settings: { ...old, coulombStrength: 1 } as never }),
+  ).toThrow(/forceStrength/);
 });

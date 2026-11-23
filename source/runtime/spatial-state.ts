@@ -22,6 +22,7 @@ import {
   type MotionMode,
   type MotionSettings,
   type OrbitPath,
+  type PairCarry,
   type PairBody,
   type WanderRegion,
 } from '../field';
@@ -59,6 +60,9 @@ export type SpatialRuntimeState = Readonly<{
   update: number;
   time: number;
   poses: Readonly<Record<string, ObjectPose>>;
+  /** Each pair-law group's closing accelerations from the last slice, by group id, reused while its bodies are
+   * unchanged. Absent after a load or reset; an edit, merge or drag changes a body, so it recomputes. */
+  pairCarry?: ReadonlyMap<string, PairCarry>;
   /** The last two slices the poses stepped through, for `drawnPoses`: `after` is `poses` as the step left them. */
   lastSlice?: Readonly<{
     /** The slice rate these were stepped at and the index of the slice `after` is the end of: the blend runs from
@@ -554,20 +558,26 @@ export function advanceSpatialState(
   const first = sliceAt(state.time, sliceRate),
     slices = sliceAt(state.time + seconds, sliceRate) - first;
   let before = state.poses,
-    poses = state.poses;
+    poses = state.poses,
+    pairCarry = state.pairCarry;
   for (let slice = 0; slice < slices; slice++) {
     before = poses;
-    poses = advanceSlice(
+    ({ poses, pairCarry } = advanceSlice(
       root,
-      { ...state, poses },
+      { ...state, poses, pairCarry },
       (first + slice) / sliceRate,
       sliceRate,
       cursor,
       activeRootId,
       held,
-    );
+    ));
   }
-  const next = { update: state.update + 1, time: state.time + seconds, poses };
+  const next = {
+    update: state.update + 1,
+    time: state.time + seconds,
+    poses,
+    ...(pairCarry ? { pairCarry } : {}),
+  };
   if (slices === 0) {
     return state.lastSlice ? { ...next, lastSlice: state.lastSlice } : next;
   }
@@ -591,8 +601,9 @@ function advanceSlice(
   cursor: WorldCursor | undefined,
   activeRootId: string,
   held: ReadonlySet<string>,
-): Record<string, ObjectPose> {
+): { poses: Record<string, ObjectPose>; pairCarry: ReadonlyMap<string, PairCarry> } {
   const seconds = 1 / sliceRate;
+  const pairCarry = new Map<string, PairCarry>();
   let worldFrames = cursor === undefined ? undefined : spatialWorldFrames(root, state);
   const poses: Record<string, ObjectPose> = { ...state.poses };
   const advancePairs = (
@@ -648,7 +659,17 @@ function advanceSlice(
     // Sibling poses are in the group's units; G scales by the cube of its world size so the pull matches the
     // drawn well in world units.
     const size = worldFrames.get(group.id)!.size;
-    advancePairBodies(bodies, 1, seconds, gravityConstant / size ** 3, confine);
+    pairCarry.set(
+      group.id,
+      advancePairBodies(
+        bodies,
+        1,
+        seconds,
+        gravityConstant / size ** 3,
+        confine,
+        state.pairCarry?.get(group.id),
+      ),
+    );
     bodies.forEach((body, index) => {
       const node = siblings[index],
         pose = state.poses[node.id];
@@ -784,5 +805,5 @@ function advanceSlice(
     }
   };
   visit(root, { mode: 'still', settings: defaultMotionSettings }, activeRootId === root.id);
-  return poses;
+  return { poses, pairCarry };
 }

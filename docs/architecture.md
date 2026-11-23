@@ -1006,49 +1006,53 @@ required argument. `lastSlice` records the rate and slice index it was stepped a
 the drawn pose until the next slice and then glides on. Poses never jump or clear, but the drawn pose can step
 forward by up to one slice of the old rate, and slices count from absolute scene time, so a change drops or
 adds under one slice of motion. Painted has no motion: the row is not shown there and a preset leaves the
-rate. To build: each slice splits into time-symmetric adaptive substeps where a pair passes close, the count
-from sqrt(r³ / k) with k the pair's effective constant (Force strength included) and η 0.02, at most 16 a
-slice or down to 1/3840 s at slower rates (fx-p70uk). Built (fx-wfhdx): every other motion steps in the same
-fixed slices, counted from absolute scene time (`sliceAt`), so the poses at a scene time do not depend on how
-frames split it; a step under the leftover of a slice moves nothing. Each group steps together per slice, the
-nodes that share a motion as one batch whose force loop reads slice-start states. Every layer, marker, handle
-and orbit path reads `drawnPoses`: one pose per object blended between the last two slices (`lastSlice` of the
-spatial state) by the leftover fraction of the slice, clamped to 0..1, one slice behind. An object whose pose
-a drag or edit replaced, or that a merge moved or removed, shows as it stands; Pause keeps the time, so the
-picture. The session commits `drawnPoses`; motion itself, edits and drags step the unblended poses. Grid
-emitters and their history read the drawn poses too, until fx-obvkc gives them the per-slice poses. The
-profile before building (fx-68syp) is in the item fx-wfhdx: the batched slice step was cheaper than the frame
-step at 32, 64 and 128 Cluster objects, Speed 100, in both browsers. An elastic bounce splits its slice at the
-contact time (kick-drift-kick segments, contacts found on the curved relative path, overlap the split cannot
-explain left to the push-apart fallback), so a single bounce keeps its energy within 1e-3 and resting clusters
-stop gaining it; the close-pass substeps compose with this (fx-c1p92, fx-imupa). Built. The Time slider
-replays recorded states, about 30 a second over the last minute; an edit starts a fresh recording, so it
-reaches back to the later of one minute and the last edit (fx-5qsqi). On a scene with a running grid, a drag
-previews and release recomputes the grid exactly (fx-944fh). Loop is a seconds field with quick picks, off by
-default; a lap ends in a cut that is a Restart time, and the slider spans the current lap (fx-h3tqg,
-fx-whkvl). Restart time, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi); Time and
-Loop sit in the tool strip beside Play and Speed (fx-v5mny). Built (fx-8dj): Restart time is the session
-command `restartTime()` (poses from the current document, every grid restarted, Auto re-fitted, a new
-recording stream, no history entry); `playback.loop` (seconds, absent or 0 = off) makes `advance` run it when
-a step reaches the lap length, dropping the overshoot. Particles restart with it through a restart count the
-view reads, so Restart at time 0 restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its
-field, and a scene definition may set `loop` and `breathe`. Still to build: the Time slider and its timeline,
-after fx-wfhdx. Design: fx-8dj. Speed reaches about 100×; the per-part step caps (`maxStepsPerDraw`,
-`maxFlowSteps`) give way to one cap on scene time per frame for responsiveness, and Speed shows the rate
-actually reached when the cap binds (fx-9o26, fixing fx-os8a). Built: the cap is 2 scene seconds a frame,
-which reaches 100× down to 50 frames per second. Frames that arrive while a pass runs add at most 0.1 s of
-wall time, so a stall slips. Particles drop a backlog past their lifetime setting in steps (160 by default),
-the longest any of them lives. Particles and ribbons draw between their last two fixed steps by the leftover
-step fraction (built, fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed is a
-number field from 0.1 to 100 that reads "(reaching N×)" beside its value when the scene time taken per real
-second over the last 2 s is under 90% of it. A stall clears that window, so it reads as nothing, and the
-readout never shows below 10 frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31; built,
-fx-rr1zr): the B key boosts at press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a
-release after it stops, and a press during a burst ends it at release. The boost sets Speed to 100 on the one
-Speed control, held by the controller and never in the workspace, so a saved scene or link never carries it.
-Threshold and burst duration are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`),
-shown under Display on the Look tab. Blur ends a press still down and starts no burst, but a running burst
-runs out its time; dragging Speed ends the boost. Its button placement goes to the GUI revision round.
+rate. Built (fx-p70uk): each slice splits into equal substeps where a pair passes close, the count from the
+pair rate sqrt(k / r³), k the pair's effective constant (Force strength included), r floored at the pair's
+core: the mean of the rate at the slice start and at a trial end, η 0.02, no substep shorter than 1/3840 s (16
+a slice at the default rate), so the count depends on the slice's start state alone and frame splits still
+never change a path. Each slice's closing accelerations open the next (`pairCarry` of the spatial state),
+reused only while every body still matches, so an edit, merge or drag recomputes them. Built (fx-wfhdx): every
+other motion steps in the same fixed slices, counted from absolute scene time (`sliceAt`), so the poses at a
+scene time do not depend on how frames split it; a step under the leftover of a slice moves nothing. Each
+group steps together per slice, the nodes that share a motion as one batch whose force loop reads slice-start
+states. Every layer, marker, handle and orbit path reads `drawnPoses`: one pose per object blended between the
+last two slices (`lastSlice` of the spatial state) by the leftover fraction of the slice, clamped to 0..1, one
+slice behind. An object whose pose a drag or edit replaced, or that a merge moved or removed, shows as it
+stands; Pause keeps the time, so the picture. The session commits `drawnPoses`; motion itself, edits and drags
+step the unblended poses. Grid emitters and their history read the drawn poses too, until fx-obvkc gives them
+the per-slice poses. The profile before building (fx-68syp) is in the item fx-wfhdx: the batched slice step
+was cheaper than the frame step at 32, 64 and 128 Cluster objects, Speed 100, in both browsers. An elastic
+bounce splits its slice at the contact time (kick-drift-kick segments, contacts found on the curved relative
+path, overlap the split cannot explain left to the push-apart fallback), so a single bounce keeps its energy
+within 1e-3 and resting clusters stop gaining it; the close-pass substeps compose with this (fx-c1p92,
+fx-imupa). Built. The Time slider replays recorded states, about 30 a second over the last minute; an edit
+starts a fresh recording, so it reaches back to the later of one minute and the last edit (fx-5qsqi). On a
+scene with a running grid, a drag previews and release recomputes the grid exactly (fx-944fh). Loop is a
+seconds field with quick picks, off by default; a lap ends in a cut that is a Restart time, and the slider
+spans the current lap (fx-h3tqg, fx-whkvl). Restart time, beside Reset, restarts motion and grids and keeps
+your edits (fx-ntovi); Time and Loop sit in the tool strip beside Play and Speed (fx-v5mny). Built (fx-8dj):
+Restart time is the session command `restartTime()` (poses from the current document, every grid restarted,
+Auto re-fitted, a new recording stream, no history entry); `playback.loop` (seconds, absent or 0 = off) makes
+`advance` run it when a step reaches the lap length, dropping the overshoot. Particles restart with it through
+a restart count the view reads, so Restart at time 0 restarts them too. Loop has quick picks (off, 5, 10, 30,
+60 s) beside its field, and a scene definition may set `loop` and `breathe`. Still to build: the Time slider
+and its timeline, after fx-wfhdx. Design: fx-8dj. Speed reaches about 100×; the per-part step caps
+(`maxStepsPerDraw`, `maxFlowSteps`) give way to one cap on scene time per frame for responsiveness, and Speed
+shows the rate actually reached when the cap binds (fx-9o26, fixing fx-os8a). Built: the cap is 2 scene
+seconds a frame, which reaches 100× down to 50 frames per second. Frames that arrive while a pass runs add at
+most 0.1 s of wall time, so a stall slips. Particles drop a backlog past their lifetime setting in steps (160
+by default), the longest any of them lives. Particles and ribbons draw between their last two fixed steps by
+the leftover step fraction (built, fx-ay9ht), one step behind, so they glide at any refresh rate and Speed.
+Speed is a number field from 0.1 to 100 that reads "(reaching N×)" beside its value when the scene time taken
+per real second over the last 2 s is under 90% of it. A stall clears that window, so it reads as nothing, and
+the readout never shows below 10 frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31;
+built, fx-rr1zr): the B key boosts at press; a release before the hold threshold (0.4 s) continues as a 5 s
+burst, a release after it stops, and a press during a burst ends it at release. The boost sets Speed to 100 on
+the one Speed control, held by the controller and never in the workspace, so a saved scene or link never
+carries it. Threshold and burst duration are browser-kept app settings (`source/fast-forward.ts`, like
+`display.ts`), shown under Display on the Look tab. Blur ends a press still down and starts no burst, but a
+running burst runs out its time; dragging Speed ends the boost. Its button placement goes to the GUI revision
+round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
 without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable

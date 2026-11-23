@@ -106,8 +106,8 @@ export type MotionSettings = {
   flowInertia: number;
   /** Gravity and Coulomb: velocity decay per second. */
   damping: number;
-  /** Coulomb: factor on the push; at 1 it is the signed mass well's drawn field (fx-8wnfv). */
-  coulombStrength: number;
+  /** Gravity and Coulomb: factor on the pair force; at 1 it is the signed mass well's drawn field (fx-8wnfv, fx-kkl65). */
+  forceStrength: number;
   /** Gravity and Coulomb bounce: the share of approach speed kept along the contact normal. */
   restitution: number;
   /** Gravity and Coulomb: what touching cores do (fx-80s96). */
@@ -128,7 +128,7 @@ export const defaultMotionSettings: MotionSettings = {
   flowStrength: 1,
   flowInertia: 1,
   damping: 0,
-  coulombStrength: 1,
+  forceStrength: 1,
   restitution: 1,
   collision: 'off',
   release: 'throw',
@@ -156,7 +156,7 @@ export const motionSettingBounds = [
   ['flowStrength', 0, 3],
   ['flowInertia', 0, 3],
   ['damping', 0, 2],
-  ['coulombStrength', 0, 3],
+  ['forceStrength', 0, 3],
   ['restitution', 0, 1],
 ] as const;
 export function isMotionCollision(value: unknown): value is MotionCollision {
@@ -1649,18 +1649,41 @@ export type PairBody = {
   removed?: boolean;
 };
 
-/** Leapfrog (kick-drift-kick) over `slices` fixed slices; `constant` is G in the bodies' units. `confine` keeps a
- * mover in its box after each drift. Merges and bounces act between movers whose collision settings agree. */
+/** Substeps stop at 1/3840 s, and aim at a step of this share of the closest pair's time scale sqrt(r^3 / k). */
+const substepsPerSecond = 3840;
+const substepEta = 0.02;
+/** Accelerations a call left at its end, with the inputs they were computed from: the next call reuses them when its
+ * bodies still match (an edit, merge or drag changes one, so they are recomputed). */
+export type PairCarry = Readonly<{
+  constant: number;
+  key: readonly number[];
+  ax: readonly number[];
+  ay: readonly number[];
+}>;
+
+/** Leapfrog (kick-drift-kick) over `slices` fixed slices of `slice` seconds; `constant` is G in the bodies' units.
+ * Each slice splits into equal substeps where a pair passes close (fx-p70uk), its count read from the slice's start
+ * state alone. `confine` keeps a mover in its box after each drift. Merges and bounces act between movers whose
+ * collision settings agree. `carry` is the previous call's result for the same bodies. */
 export function advancePairBodies(
   bodies: PairBody[],
   slices: number,
   slice: number,
   constant: number,
   confine?: (body: PairBody) => void,
-): void {
+  carry?: PairCarry,
+): PairCarry {
   const ax = bodies.map(() => 0),
     ay = bodies.map(() => 0);
   const live = (body: PairBody): boolean => !body.removed;
+  // The body's factor on the pair force: Coulomb like charges push (dividing the charge force by the mass |q|
+  // leaves its sign).
+  const factor = (body: PairBody): number =>
+    !body.mover
+      ? 0
+      : body.mover.law === 'gravity'
+        ? body.mover.settings.forceStrength
+        : -Math.sign(body.strength) * body.mover.settings.forceStrength;
   const accelerate = (): void => {
     for (let i = 0; i < bodies.length; i++) {
       ax[i] = 0;
@@ -1669,9 +1692,7 @@ export function advancePairBodies(
       if (!body.mover || !live(body)) {
         continue;
       }
-      // Coulomb: like charges push. Dividing the charge force by the mass |q| leaves its sign.
-      const own =
-        body.mover.law === 'gravity' ? 1 : -Math.sign(body.strength) * body.mover.settings.coulombStrength;
+      const own = factor(body);
       for (let j = 0; j < bodies.length; j++) {
         const other = bodies[j];
         if (j === i || !live(other) || other.strength === 0 || own === 0) {
@@ -1693,6 +1714,84 @@ export function advancePairBodies(
         ay[i] += g * dy;
       }
     }
+  };
+  // Everything the accelerations read, flat: a body's pose, strength, core, removal and law with its factor.
+  const keyOf = (): number[] =>
+    bodies.flatMap((body) => [
+      body.x,
+      body.y,
+      body.strength,
+      body.core,
+      body.removed ? 1 : 0,
+      body.mover ? (body.mover.law === 'gravity' ? 1 : 2) : 0,
+      factor(body),
+    ]);
+  // The fastest pair rate sqrt(k / r^3) over the movers now: k = constant * |factor| * (|m_i| + |m_j|) is the
+  // pair's effective constant, r the distance floored at the pair's core.
+  const closestRate = (): number => {
+    let fastest = 0;
+    for (let i = 0; i < bodies.length; i++) {
+      const body = bodies[i],
+        own = Math.abs(factor(body));
+      if (!live(body) || own === 0) {
+        continue;
+      }
+      for (let j = 0; j < bodies.length; j++) {
+        const other = bodies[j];
+        if (j === i || !live(other) || other.strength === 0) {
+          continue;
+        }
+        const dx = other.x - body.x,
+          dy = other.y - body.y,
+          r = Math.max(Math.sqrt(dx * dx + dy * dy), body.core, other.core);
+        fastest = Math.max(
+          fastest,
+          (constant * own * (Math.abs(body.strength) + Math.abs(other.strength))) / (r * r * r),
+        );
+      }
+    }
+    return Math.sqrt(fastest);
+  };
+  // Substeps for the slice starting now: the mean of the start's and a trial end's pair rate (the trial a plain
+  // leapfrog of the start's own first count, with no collisions or walls), so a slice entering a close pass and one
+  // leaving it divide alike and the rule stays time-symmetric. No substep is shorter than 1/3840 s: 16 a slice at
+  // 240 slices a second, more at a coarser rate, fewer at a finer one.
+  const substeps = (): number => {
+    const cap = Math.max(1, Math.round(substepsPerSecond * slice)),
+      start = closestRate(),
+      first = Math.min(cap, Math.max(1, Math.ceil((slice * start) / substepEta)));
+    if (start === 0) {
+      return 1;
+    }
+    const saved = bodies.map((body) => [body.x, body.y, body.vx, body.vy]),
+      openingX = [...ax],
+      openingY = [...ay],
+      dt = slice / first;
+    for (let k = 0; k < first; k++) {
+      for (let i = 0; i < bodies.length; i++) {
+        const body = bodies[i];
+        if (body.mover && live(body)) {
+          body.vx += (ax[i] * dt) / 2;
+          body.vy += (ay[i] * dt) / 2;
+          body.x += body.vx * dt;
+          body.y += body.vy * dt;
+        }
+      }
+      accelerate();
+      for (let i = 0; i < bodies.length; i++) {
+        if (bodies[i].mover && live(bodies[i])) {
+          bodies[i].vx += (ax[i] * dt) / 2;
+          bodies[i].vy += (ay[i] * dt) / 2;
+        }
+      }
+    }
+    const end = closestRate();
+    bodies.forEach((body, i) => {
+      [body.x, body.y, body.vx, body.vy] = saved[i];
+      ax[i] = openingX[i];
+      ay[i] = openingY[i];
+    });
+    return Math.min(cap, Math.max(1, Math.ceil((slice * (start + end)) / 2 / substepEta)));
   };
   // The collision rule a pair acts under, or undefined while it does not collide. Massless bodies (groups,
   // non-scalar sources) are test particles: they pass through rather than merge away.
@@ -1849,50 +1948,62 @@ export function advancePairBodies(
       }
     }
   };
-  if (slices === 0) {
-    return;
+  const key = keyOf();
+  if (
+    carry?.constant === constant &&
+    carry.key.length === key.length &&
+    carry.key.every((v, i) => v === key[i])
+  ) {
+    carry.ax.forEach((value, i) => (ax[i] = value));
+    carry.ay.forEach((value, i) => (ay[i] = value));
+  } else {
+    accelerate();
   }
-  accelerate();
   for (let step = 0; step < slices; step++) {
-    // Kick-drift-kick, split at each bounce contact: the segment closes with the acceleration at the contact, the
-    // impulse flips the approach, and the next segment opens with that same acceleration. The slice's merges and
-    // overlap fallback run at its end.
-    let rest = slice;
-    for (let events = 0; ; events++) {
-      const hit = events < 4 * bodies.length ? firstContact(rest) : undefined,
-        span = hit ? hit.time : rest,
-        half = span / 2;
-      for (let i = 0; i < bodies.length; i++) {
-        const body = bodies[i];
-        if (body.mover && live(body)) {
-          body.vx += ax[i] * half;
-          body.vy += ay[i] * half;
-          body.x += body.vx * span;
-          body.y += body.vy * span;
-          confine?.(body);
+    // Kick-drift-kick per substep, split at each bounce contact: the segment closes with the acceleration at the
+    // contact, the impulse flips the approach, and the next segment opens with that same acceleration. The slice's
+    // merges and overlap fallback run at the end of each substep.
+    const count = substeps(),
+      dt = slice / count;
+    for (let sub = 0; sub < count; sub++) {
+      let rest = dt;
+      for (let events = 0; ; events++) {
+        const hit = events < 4 * bodies.length ? firstContact(rest) : undefined,
+          span = hit ? hit.time : rest,
+          half = span / 2;
+        for (let i = 0; i < bodies.length; i++) {
+          const body = bodies[i];
+          if (body.mover && live(body)) {
+            body.vx += ax[i] * half;
+            body.vy += ay[i] * half;
+            body.x += body.vx * span;
+            body.y += body.vy * span;
+            confine?.(body);
+          }
         }
-      }
-      if (!hit) {
-        collide();
-      }
-      accelerate();
-      for (let i = 0; i < bodies.length; i++) {
-        const body = bodies[i];
-        if (body.mover && live(body)) {
-          const decay =
-            hit || body.mover.settings.damping === 0 ? 1 : Math.exp(-body.mover.settings.damping * slice);
-          body.vx = (body.vx + ax[i] * half) * decay;
-          body.vy = (body.vy + ay[i] * half) * decay;
+        if (!hit) {
+          collide();
         }
+        accelerate();
+        for (let i = 0; i < bodies.length; i++) {
+          const body = bodies[i];
+          if (body.mover && live(body)) {
+            const decay =
+              hit || body.mover.settings.damping === 0 ? 1 : Math.exp(-body.mover.settings.damping * dt);
+            body.vx = (body.vx + ax[i] * half) * decay;
+            body.vy = (body.vy + ay[i] * half) * decay;
+          }
+        }
+        if (!hit) {
+          break;
+        }
+        const dx = hit.b.x - hit.a.x,
+          dy = hit.b.y - hit.a.y,
+          d = Math.sqrt(dx * dx + dy * dy);
+        bounce(hit.a, hit.b, dx / d, dy / d);
+        rest -= span;
       }
-      if (!hit) {
-        break;
-      }
-      const dx = hit.b.x - hit.a.x,
-        dy = hit.b.y - hit.a.y,
-        d = Math.sqrt(dx * dx + dy * dy);
-      bounce(hit.a, hit.b, dx / d, dy / d);
-      rest -= span;
     }
   }
+  return { constant, key: keyOf(), ax, ay };
 }

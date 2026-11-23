@@ -1219,7 +1219,7 @@ test('motion settings: full defaults and inclusive limits, invalid configuration
     flowStrength: 1,
     flowInertia: 1,
     damping: 0,
-    coulombStrength: 1,
+    forceStrength: 1,
     restitution: 1,
     collision: 'off',
     release: 'throw',
@@ -1238,7 +1238,7 @@ test('motion settings: full defaults and inclusive limits, invalid configuration
     flowStrength: [0, 3],
     flowInertia: [0, 3],
     damping: [0, 2],
-    coulombStrength: [0, 3],
+    forceStrength: [0, 3],
     restitution: [0, 1],
   };
   for (const [key, [low, high]] of Object.entries(limits)) {

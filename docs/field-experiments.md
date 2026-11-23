@@ -71,12 +71,12 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     exactly Newtonian outside it (fx-9cfd8, replacing Plummer); Gravity works on any source, mass the size of
     its strength, replacing Collapse (fx-hco7y); Coulomb is the same pair-force motion, pushing and pulling by
     the sign of strength (fx-8wnfv).
-  - Masses step in fixed slices on the scene clock with leapfrog (to build: time-symmetric substeps on close
-    passes, fx-p70uk; the rate a Quality setting, fx-5qsqi; see architecture.md#scene-clock), without the
-    speed cap, damping a setting defaulting to none. Merges keep momentum at the centre of mass, the larger
-    source surviving; they are running state that Reset and scene load undo, never saved or in Undo
-    (fx-2boih). Every merge, under any law, adds strength by sign, and a zero result is removed until Reset
-    (fx-ab4g8, fx-79zny).
+  - Masses step in fixed slices on the scene clock with leapfrog (time-symmetric substeps on close passes,
+    fx-p70uk; the rate a Quality setting, fx-5qsqi; see architecture.md#scene-clock), without the speed cap,
+    damping a setting defaulting to none. Merges keep momentum at the centre of mass, the larger source
+    surviving; they are running state that Reset and scene load undo, never saved or in Undo (fx-2boih). Every
+    merge, under any law, adds strength by sign, and a zero result is removed until Reset (fx-ab4g8,
+    fx-79zny).
   - Motion settings: collision off, bounce or merge (fx-80s96); release Stop, Throw (default) or Slingshot
     (fx-oi6xf); a velocity arrow sets the starting velocity, saved with the scene (fx-b4e7k). Both built in
     fx-8p79r, below.
@@ -92,19 +92,20 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     the cores touched within the slice and the rest of the slice drifted at the new velocities, as walls
     reflect; an overlap that drift does not explain is pushed apart keeping the pair's angular momentum, since
     pushing apart in place spun damped clusters up (fx-xctf5). Damping is a setting from 0 to 2 per second.
-    Coulomb Strength (0 to 3, default 1; to build: one Force strength shared by Gravity and Coulomb, fx-kkl65)
-    scales the push; at 1 the push is the signed mass well's drawn slope, as fx-8wnfv's point-charge premise
-    needs. Merges live in the running poses (absorbed strength, removed); the program builder drops a removed
-    object out like a disabled one (so product, min, mean, max and shape groups stay right, at one recompile
-    per merge), and markers and ribbon seeds skip it with its subtree; editing Strength mid-run still adds on
-    top. Holes' cutouts use Gravity with clump damping (`clumpDamping`, 0.15) and collision off (lead's
-    choice, fx-r9c) and take the clump softness (`clumpSoftness`) for blob members (the object, or a group's
-    children): softness 1, so the core is the blob's size. A blob draws without softness, so the picture is
-    unchanged; at the default 0.12 the pinpoint cores slingshot the symmetric infall apart (spread 0.4-0.7
-    world for 30 s) instead of clumping. That fling is the coarse slices' energy gain on close passes, which
-    substeps fix (fx-p70uk); the clump softness is retuned after them, with the four scenes that go still
-    (fx-lvbqy). Other kinds keep their softness, since it shapes what they draw; blobs in nested sub-groups
-    keep theirs too and may scatter until Softness is raised. The gravity scenes are fx-ism2l.
+    Force strength (`forceStrength`, 0 to 3, default 1, shared by Gravity and Coulomb, fx-kkl65) scales the
+    pair force; at 1 it is the signed mass well's drawn slope, as fx-8wnfv's point-charge premise needs, and
+    the wells draw the same at any value. A save with the old `coulombStrength` key is refused. Merges live in
+    the running poses (absorbed strength, removed); the program builder drops a removed object out like a
+    disabled one (so product, min, mean, max and shape groups stay right, at one recompile per merge), and
+    markers and ribbon seeds skip it with its subtree; editing Strength mid-run still adds on top. Holes'
+    cutouts use Gravity with clump damping (`clumpDamping`, 0.15) and collision off (lead's choice, fx-r9c)
+    and take the clump softness (`clumpSoftness`) for blob members (the object, or a group's children):
+    softness 1, so the core is the blob's size. A blob draws without softness, so the picture is unchanged; at
+    the default 0.12 the pinpoint cores slingshot the symmetric infall apart (spread 0.4-0.7 world for 30 s)
+    instead of clumping. That fling is the coarse slices' energy gain on close passes, which substeps fix
+    (fx-p70uk); the clump softness is retuned after them, with the four scenes that go still (fx-lvbqy). Other
+    kinds keep their softness, since it shapes what they draw; blobs in nested sub-groups keep theirs too and
+    may scatter until Softness is raised. The gravity scenes are fx-ism2l.
   - Built (fx-8p79r): Release is a motion setting for every motion but Orbit and Still, which keep their own
     motion. A drag holds its targets (a held mass only pulls, a held controller skips its step) and the
     release sets running velocities at the next step, never saved or in Undo: Throw takes the pointer's mean
