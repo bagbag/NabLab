@@ -79,7 +79,6 @@ test('Turning 3d orbital opens on signed amplitude with its Reference phase cont
   await openAndPlay(controller, 'orbital-signed');
   const view = controller.workspace.value.modes.living.views[0];
   expect(view.binding.output).toMatchObject({
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
   });

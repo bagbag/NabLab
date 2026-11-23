@@ -62,7 +62,7 @@ function shapeGroup(id: string, method: 'union' | 'intersection' | 'cut', childr
 function program(document: FieldDocument, object = 'shapes') {
   const admitted = validateFieldDocument(document, refs);
   return createOrderedFieldProgram(document, admitted, refs, 'living', [
-    { ref: { object, kind: 'scalar', output: 'value' }, lattice: squareLattice(9) },
+    { ref: { object, output: 'value' }, lattice: squareLattice(9) },
   ]);
 }
 

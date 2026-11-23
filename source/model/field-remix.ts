@@ -118,7 +118,7 @@ function projectBranch(
       format: 'nablab',
       version: 1,
       root,
-      selectedField: { object: selected.id, kind: 'scalar', output: 'value' },
+      selectedField: { object: selected.id, output: 'value' },
       samples: 2,
     },
   };

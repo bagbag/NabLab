@@ -126,7 +126,7 @@ function plan(
 ) {
   return createOrderedFieldProgram(doc, admit(doc, refs), refs, active, requested);
 }
-const scalarRef = (object: string): FieldRef => ({ object, kind: 'scalar', output: 'value' });
+const scalarRef = (object: string): FieldRef => ({ object, output: 'value' });
 function leafCount(node: FieldObjectDefinition): number {
   return node.kind === 'group' ? node.children.reduce((n, child) => n + leafCount(child), 0) : 1;
 }
@@ -186,19 +186,19 @@ describe('production mixed field plan', () => {
     const program = plan(doc, [
       { ref: scalarRef('$scalar'), lattice: squareLattice(23) },
       {
-        ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        ref: { object: 'wind', output: 'velocity', meaning: 'velocity' },
         lattice: squareLattice(17),
       },
-      { ref: { object: '$coherent', kind: 'complex', output: 'amplitude' }, lattice: squareLattice(19) },
+      { ref: { object: '$coherent', output: 'amplitude' }, lattice: squareLattice(19) },
       {
-        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
+        ref: { object: '$coherent', output: 'amplitude', derive: [{ op: 'density' }] },
         lattice: squareLattice(19),
       },
       {
-        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] },
+        ref: { object: '$coherent', output: 'amplitude', derive: [{ op: 'phase' }] },
         lattice: squareLattice(19),
       },
-      { ref: { object: '$incoherent', kind: 'scalar', output: 'density' }, lattice: squareLattice(21) },
+      { ref: { object: '$incoherent', output: 'density' }, lattice: squareLattice(21) },
     ]);
     expect(program.roots.map((root) => [root.object, root.lattice.nx, root.nativeOutput])).toEqual([
       ['$scalar', 23, { nativeKind: 'scalar', units: 'dimensionless' }],
@@ -251,7 +251,7 @@ describe('production mixed field plan', () => {
       childOutputs: Object.fromEntries(
         ['orbital-a', 'orbital-b'].map((id) => [
           id,
-          { kind: 'scalar' as const, output: 'amplitude' as const, derive: [{ op: 'density' as const }] },
+          { output: 'amplitude' as const, derive: [{ op: 'density' as const }] },
         ]),
       ),
     });
@@ -273,7 +273,7 @@ describe('production mixed field plan', () => {
       units: 'radian',
       gain: 1,
       offset: 0,
-      childOutputs: { 'phase-wave': { kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] } },
+      childOutputs: { 'phase-wave': { output: 'amplitude', derive: [{ op: 'phase' }] } },
     });
     const phaseProgram = plan(document([phaseGroup]), [
       { ref: scalarRef('$scalar'), lattice: squareLattice(8) },
@@ -321,15 +321,15 @@ describe('production mixed field plan', () => {
       scalarAggregate([scalar('native')]),
       group('$coherent', [orbital('orbital')], { kind: 'coherent-amplitude', units: 'a0^-3/2' }),
     ]);
-    const request = { object: '$coherent', kind: 'complex', output: 'amplitude' } as const;
+    const request = { object: '$coherent', output: 'amplitude' } as const;
     const program = plan(doc, [
       { ref: request, lattice: squareLattice(16) },
       {
-        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
+        ref: { object: '$coherent', output: 'amplitude', derive: [{ op: 'density' }] },
         lattice: squareLattice(16),
       },
       {
-        ref: { object: '$coherent', kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] },
+        ref: { object: '$coherent', output: 'amplitude', derive: [{ op: 'phase' }] },
         lattice: squareLattice(16),
       },
       { ref: request, lattice: { ...squareLattice(16), i0: 1 } },
@@ -364,7 +364,7 @@ describe('production mixed field plan', () => {
     const doc = document([scalarAggregate([scalar('density')]), vector('wind')]);
     const program = plan(doc, [
       {
-        ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        ref: { object: 'wind', output: 'velocity', meaning: 'velocity' },
         lattice: squareLattice(16),
       },
       { ref: scalarRef('$scalar'), lattice: squareLattice(23) },
@@ -412,12 +412,12 @@ describe('production mixed field plan', () => {
     ]);
     const program = plan(doc, [
       { ref: scalarRef('$scalar'), lattice: squareLattice(32) },
-      { ref: { object: 'wave', kind: 'complex', output: 'amplitude' }, lattice: squareLattice(32) },
+      { ref: { object: 'wave', output: 'amplitude' }, lattice: squareLattice(32) },
       {
-        ref: { object: 'wind', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        ref: { object: 'wind', output: 'velocity', meaning: 'velocity' },
         lattice: squareLattice(32),
       },
-      { ref: { object: 'orbital', kind: 'complex', output: 'amplitude' }, lattice: squareLattice(32) },
+      { ref: { object: 'orbital', output: 'amplitude' }, lattice: squareLattice(32) },
     ]);
     const initial = createSpatialState(doc.root);
     const moved: SpatialRuntimeState = {

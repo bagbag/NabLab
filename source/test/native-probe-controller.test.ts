@@ -650,7 +650,7 @@ test('a skipped recording sequence closes the stream without appending later obs
 
 test('non-scalar recording boundary errors retain the actual selected output identity', async () => {
   const c = await setup(false),
-    output = { object: '$motion', kind: 'vector', output: 'velocity', meaning: 'velocity' } as const;
+    output = { object: '$motion', output: 'velocity', meaning: 'velocity' } as const;
   c.setWorkspace(withSelectedOutput(c.workspace.value, [0], output));
   c.setProbes({ point: { view: 0, position: [0.4, 0.6] }, line: null, recording: true });
   await idle();

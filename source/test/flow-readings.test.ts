@@ -10,7 +10,6 @@ import { activeViews, withSelectedOutput } from '../model/field-workspace';
 
 const velocity = (kind: 'magnitude' | 'divergence' | 'curl'): FieldRef => ({
   object: 'flow',
-  kind: 'scalar',
   output: 'velocity',
   derive: [{ op: kind }],
 });
@@ -28,13 +27,12 @@ test('outputs signed about zero pivot at zero; speed and density do not', () => 
   expect(
     pivotsAtZero({
       object: 'wave',
-      kind: 'scalar',
       output: 'amplitude',
       derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
     }),
   ).toBe(true);
   expect(pivotsAtZero(velocity('magnitude'))).toBe(false);
-  expect(pivotsAtZero({ object: 'wave', kind: 'scalar', output: 'density' })).toBe(false);
+  expect(pivotsAtZero({ object: 'wave', output: 'density' })).toBe(false);
 });
 
 test('a curl view keeps its palette and its recipe round-trips', () => {
@@ -75,7 +73,7 @@ test('a grid lists speed, divergence and curl for its Flow output only, and each
 });
 
 test('a Flow accepts only the direction drawing, and a scalar accepts every one', () => {
-  const flow: FieldRef = { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' };
+  const flow: FieldRef = { object: 'flow', output: 'velocity', meaning: 'velocity' };
   const shadings = ['shadingNone', 'solid', 'heatmap', 'mix', 'phase', 'direction'] as const;
   expect(shadings.filter((shading) => shadingTypeReason(shading, flow) === null)).toEqual(['direction']);
   expect(shadingTypeReason('heatmap', flow)).toMatch(/speed, divergence or curl/);

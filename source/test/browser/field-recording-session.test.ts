@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
+import { kindOf } from '../../model/quantity';
 import { type FieldSessionEvent, FieldSession } from '../../runtime/field-session';
 
 const sessions: FieldSession[] = [],
@@ -31,7 +32,7 @@ test('actual session records accepted GPU publications and drains them when stop
   const recipe = initialMainRecipe(),
     view = recipe.workspace.modes.living.views[0],
     output = view.binding.output;
-  if (output.kind !== 'scalar') {
+  if (kindOf(output) !== 'scalar') {
     throw Error('Recording fixture requires a scalar primary output');
   }
   recipe.workspace = {
@@ -78,7 +79,7 @@ test('samples reach the main side while recording continues, including the last 
   const recipe = initialMainRecipe(),
     view = recipe.workspace.modes.living.views[0],
     output = view.binding.output;
-  if (output.kind !== 'scalar') {
+  if (kindOf(output) !== 'scalar') {
     throw Error('Recording fixture requires a scalar primary output');
   }
   recipe.workspace = {

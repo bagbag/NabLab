@@ -1042,7 +1042,7 @@ test('remove captures subtree ids, authored ordinal, and explicit parent child o
     aggregate: {
       ...scalar.aggregate,
       method: 'subtract',
-      childOutputs: { 'scalar-a': { kind: 'scalar', output: 'value' } },
+      childOutputs: { 'scalar-a': { output: 'value' } },
     },
   };
   const living = document.root.children[1];
@@ -1071,7 +1071,7 @@ test('remove captures subtree ids, authored ordinal, and explicit parent child o
       parent: 'scalar',
       index: 0,
       object: find(withSelection.root, 'scalar-a'),
-      childOutput: { kind: 'scalar', output: 'value' },
+      childOutput: { output: 'value' },
     },
   ]);
   expect(applyFieldEdits(removed.document, removed.inverse).document).toStrictEqual(withSelection);
@@ -1198,7 +1198,7 @@ test('duplicating a group renames its descendants and child outputs; a selected 
 
 const allocateUnused = () => 'unused';
 
-const density = { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } as const;
+const density = { output: 'amplitude', derive: [{ op: 'density' }] } as const;
 const newOrbital = (id: string): FieldObjectDefinition => ({
   ...base(id),
   kind: 'complex-field',

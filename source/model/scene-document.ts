@@ -81,6 +81,6 @@ export function convertSceneDefinition(scene: SceneDefinition): SceneDocumentCon
   }
   return {
     root,
-    scalarOutput: { object: root.id, kind: 'scalar', output: 'value' },
+    scalarOutput: { object: root.id, output: 'value' },
   };
 }

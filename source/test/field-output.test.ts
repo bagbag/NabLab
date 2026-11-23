@@ -5,14 +5,12 @@ import { fieldRefKey, validateFieldRef, type FieldRef, type FieldSelection } fro
 test('output identity ignores property order and distinguishes projections and reference phase', () => {
   const a: FieldRef = {
     object: 'wave',
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'signed-amplitude', referencePhase: 0.123456789012345 }],
   };
   const b: FieldRef = {
     derive: [{ referencePhase: 0.123456789012345, op: 'signed-amplitude' }],
     output: 'amplitude',
-    kind: 'scalar',
     object: 'wave',
   };
   expect(fieldRefKey(a)).toBe(fieldRefKey(b));
@@ -24,18 +22,17 @@ test('output identity ignores property order and distinguishes projections and r
 
 test('finite output selections retain native quantities and explicit scalar projections', () => {
   const selections: FieldSelection[] = [
-    { kind: 'scalar', output: 'value' },
-    { kind: 'scalar', output: 'density' },
-    { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
-    { kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] },
+    { output: 'value' },
+    { output: 'density' },
+    { output: 'amplitude', derive: [{ op: 'density' }] },
+    { output: 'amplitude', derive: [{ op: 'phase' }] },
     {
-      kind: 'scalar',
       output: 'amplitude',
       derive: [{ op: 'signed-amplitude', referencePhase: 0.123456789012345 }],
     },
-    { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
-    { kind: 'vector', output: 'velocity', meaning: 'velocity' },
-    { kind: 'complex', output: 'amplitude' },
+    { output: 'velocity', derive: [{ op: 'magnitude' }] },
+    { output: 'velocity', meaning: 'velocity' },
+    { output: 'amplitude' },
   ];
   for (const selection of selections) {
     const ref: FieldRef = { ...selection, object: 'producer' };
@@ -47,23 +44,39 @@ test('finite output selections retain native quantities and explicit scalar proj
 
 test('invalid ports and implicit or mismatched projections are rejected', () => {
   for (const selection of [
-    { kind: 'vector', output: 'velocity', meaning: 'gradient' },
-    { kind: 'vector', output: 'amplitude' },
-    { kind: 'complex', output: 'value' },
-    { kind: 'complex', output: 'amplitude', derive: [{ op: 'density' }] },
-    { kind: 'scalar', output: 'amplitude' },
-    { kind: 'scalar', output: 'amplitude', derive: [{ op: 'magnitude' }] },
-    { kind: 'scalar', output: 'velocity', derive: [{ op: 'phase' }] },
-    { kind: 'scalar', output: 'value', derive: [{ op: 'phase' }] },
-    { kind: 'scalar', output: 'density', projection: null },
+    { output: 'velocity', meaning: 'gradient' },
+    { output: 'velocity' },
+    { output: 'amplitude', derive: [] },
+    { output: 'amplitude', derive: [{ op: 'magnitude' }] },
+    { output: 'velocity', derive: [{ op: 'phase' }] },
+    { output: 'value', derive: [{ op: 'phase' }] },
+    { output: 'density', projection: null },
   ]) {
     expect(() => validateFieldRef({ ...selection, object: 'producer' })).toThrow();
   }
 });
 
+test('a stored kind is refused on every output but a named one', () => {
+  for (const selection of [
+    { kind: 'scalar', output: 'value' },
+    { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+    { kind: 'complex', output: 'amplitude' },
+    { kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] },
+    { kind: 'scalar', output: 'velocity', derive: [{ op: 'curl' }] },
+  ]) {
+    const { kind, ...bare } = selection;
+    expect(() => validateFieldRef({ ...bare, object: 'producer' })).not.toThrow();
+    expect(() => validateFieldRef({ ...selection, object: 'producer' })).toThrow();
+    expect(kind).toBeDefined();
+  }
+  expect(() =>
+    validateFieldRef({ object: 'g', kind: 'vector', output: 'named', name: 'flux' }),
+  ).not.toThrow();
+  expect(() => validateFieldRef({ object: 'g', output: 'named', name: 'flux' })).toThrow();
+});
+
 test('reference identity and signed phase reject malformed data without coercion', () => {
   const good = {
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'signed-amplitude', referencePhase: -0.0123456789012345 }],
   };

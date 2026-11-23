@@ -519,7 +519,7 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     gain: 1,
     offset: 0,
     childOutputs: {
-      [flow.id]: { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
+      [flow.id]: { output: 'velocity', derive: [{ op: 'magnitude' }] },
     },
   });
   return recipe(
@@ -528,7 +528,7 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     scalarAggregate,
     {
       kind: 'velocity',
-      output: { object: flow.id, kind: 'vector', output: 'velocity', meaning: 'velocity' },
+      output: { object: flow.id, output: 'velocity', meaning: 'velocity' },
       appearance: { arrows: true, arrowDensity: 3, arrowColor: '#75f1d1' },
     },
     [flow.id],
@@ -571,7 +571,6 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
     offset: 0,
     childOutputs: {
       [superposition.id]: {
-        kind: 'scalar',
         output: 'amplitude',
         derive: [{ op: 'density' }],
       },
@@ -583,7 +582,7 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
     scalarAggregate,
     {
       kind: 'phase-density',
-      output: { object: superposition.id, kind: 'complex', output: 'amplitude' },
+      output: { object: superposition.id, output: 'amplitude' },
       // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
       // are a readable intensity reference when fit is off.
       densityBounds: [0, 0.04 / Math.PI],
@@ -625,7 +624,7 @@ export function createOpticalVorticesScene(seed = 17): FieldScene {
     gain: 1,
     offset: 0,
     childOutputs: {
-      [sources.id]: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
+      [sources.id]: { output: 'amplitude', derive: [{ op: 'density' }] },
     },
   });
   return recipe(
@@ -634,7 +633,7 @@ export function createOpticalVorticesScene(seed = 17): FieldScene {
     scalarAggregate,
     {
       kind: 'phase-density',
-      output: { object: sources.id, kind: 'complex', output: 'amplitude' },
+      output: { object: sources.id, output: 'amplitude' },
       densityBounds: [0, 0.36],
       densityFit: false,
     },
@@ -680,7 +679,7 @@ export function createSignedOrbitalScene(seed = 17): FieldScene {
     units: 'a0^-3/2',
     gain: 1,
     offset: 0,
-    childOutputs: { [orbital.id]: { kind: 'scalar', output: 'amplitude', derive: signed } },
+    childOutputs: { [orbital.id]: { output: 'amplitude', derive: signed } },
   });
   return recipe(
     'orbital-signed',
@@ -689,7 +688,7 @@ export function createSignedOrbitalScene(seed = 17): FieldScene {
     {
       // The view reads the orbital's own amplitude, so the Field tab offers its Reference phase.
       kind: 'scalar',
-      output: { object: orbital.id, kind: 'scalar', output: 'amplitude', derive: signed },
+      output: { object: orbital.id, output: 'amplitude', derive: signed },
       policy: { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.02, max: 0.02 } },
     },
     ['orbital-3d-wavefunction'],
@@ -732,7 +731,7 @@ export function createBondingScene(id: BondingSceneId, seed = 17): FieldScene {
     units: 'a0^-3',
     gain: 1,
     offset: 0,
-    childOutputs: { [orbitals.id]: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } },
+    childOutputs: { [orbitals.id]: { output: 'amplitude', derive: [{ op: 'density' }] } },
   });
   return recipe(
     id,
@@ -740,7 +739,7 @@ export function createBondingScene(id: BondingSceneId, seed = 17): FieldScene {
     scalarAggregate,
     {
       kind: 'scalar',
-      output: { object: scalarAggregate.id, kind: 'scalar', output: 'value' },
+      output: { object: scalarAggregate.id, output: 'value' },
       // The in-phase peak at a nucleus is (1 + e^-1.5)² / π ≈ 0.48 a0^-3.
       policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
     },
@@ -860,7 +859,6 @@ function waveScene(
     offset: 0,
     childOutputs: {
       [sources.id]: {
-        kind: 'scalar',
         output: 'amplitude',
         derive: show === 'signed' ? [{ op: 'signed-amplitude', referencePhase: 0 }] : [{ op: 'density' }],
       },
@@ -873,7 +871,7 @@ function waveScene(
     scalarAggregate,
     {
       kind: 'scalar',
-      output: { object: scalarAggregate.id, kind: 'scalar', output: 'value' },
+      output: { object: scalarAggregate.id, output: 'value' },
       policy: {
         ...defaultScalarPolicy(),
         bounds: show === 'signed' ? { min: -0.5, max: 0.5 } : { min: 0, max: 0.25 },
@@ -934,7 +932,7 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
             // The same signed range, so both views read one colour scale.
             binding: {
               kind: 'scalar',
-              output: { object: grid.id, kind: 'scalar', output: 'value' },
+              output: { object: grid.id, output: 'value' },
               policy: exact.kind === 'scalar' ? exact.policy : defaultScalarPolicy(),
             },
             lookId: 'recommended',
@@ -1101,7 +1099,7 @@ function shapeScene(id: FieldSceneId, seed: number, shapes: FieldGroupDefinition
     shapes,
     {
       kind: 'scalar',
-      output: { object: shapes.id, kind: 'scalar', output: 'value' },
+      output: { object: shapes.id, output: 'value' },
       policy: { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.1, max: 0.1 } },
     },
     [],
@@ -1220,7 +1218,7 @@ function gridScene(
     null,
     {
       kind: 'scalar',
-      output: { object: grid.id, kind: 'scalar', output },
+      output: { object: grid.id, output },
       policy: {
         ...defaultScalarPolicy(),
         bounds: output === 'value' ? { min: -0.5, max: 0.5 } : { min: 0, max: 0.25 },
@@ -1432,7 +1430,7 @@ function reactionScene(
     null,
     {
       kind: 'scalar',
-      output: { object: object.id, kind: 'scalar', output: 'value' },
+      output: { object: object.id, output: 'value' },
       policy: { ...defaultScalarPolicy(), bounds: { ...bounds } },
     },
     [],
@@ -1575,12 +1573,12 @@ function fluidScene(
     output === 'velocity'
       ? {
           kind: 'velocity',
-          output: { object: object.id, kind: 'vector', output: 'velocity', meaning: 'velocity' },
+          output: { object: object.id, output: 'velocity', meaning: 'velocity' },
           appearance: { arrows: false, arrowDensity: 3, arrowColor: '#75f1d1' },
         }
       : {
           kind: 'scalar',
-          output: { object: object.id, kind: 'scalar', output },
+          output: { object: object.id, output },
           policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
         },
     [],
@@ -1692,7 +1690,7 @@ function waterScene(id: WaterSceneId, seed: number, ground: FieldGroupDefinition
     null,
     {
       kind: 'scalar',
-      output: { object: grid.id, kind: 'scalar', output: 'value' },
+      output: { object: grid.id, output: 'value' },
       policy: { ...defaultScalarPolicy(), bounds: { min: -0.03, max: 0.03 } },
     },
     [],
@@ -1775,12 +1773,12 @@ function quantumScene(
     average
       ? {
           kind: 'scalar',
-          output: { object: object.id, kind: 'scalar', output: 'density' },
+          output: { object: object.id, output: 'density' },
           policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: densityMax } },
         }
       : {
           kind: 'phase-density',
-          output: { object: object.id, kind: 'complex', output: 'amplitude' },
+          output: { object: object.id, output: 'amplitude' },
           densityBounds: [0, densityMax],
           densityFit: false,
         },
@@ -2004,7 +2002,7 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
     null,
     {
       kind: 'scalar',
-      output: { object: object.id, kind: 'scalar', output: 'value' },
+      output: { object: object.id, output: 'value' },
       policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 4 } },
     },
     [],
@@ -2046,7 +2044,7 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
       null,
       {
         kind: 'scalar',
-        output: { object: object.id, kind: 'scalar', output: 'value' },
+        output: { object: object.id, output: 'value' },
         policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
       },
       [],
@@ -2102,12 +2100,12 @@ function spinScene(
     ising
       ? {
           kind: 'scalar',
-          output: { object: object.id, kind: 'scalar', output: 'value' },
+          output: { object: object.id, output: 'value' },
           policy: { ...defaultScalarPolicy(), bounds: { min: -1, max: 1 } },
         }
       : {
           kind: 'phase-density',
-          output: { object: object.id, kind: 'complex', output: 'amplitude' },
+          output: { object: object.id, output: 'amplitude' },
           densityBounds: [0, 1],
           densityFit: false,
         },
@@ -2172,7 +2170,7 @@ export function createRutherfordScene(seed = 17): FieldScene {
     view,
     {
       kind: 'scalar',
-      output: { object: view.id, kind: 'scalar', output: 'value' },
+      output: { object: view.id, output: 'value' },
       policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
     },
     [nucleus.id],
@@ -2267,7 +2265,7 @@ function poissonScene(
     null,
     {
       kind: 'scalar',
-      output: { object: object.id, kind: 'scalar', output: 'value' },
+      output: { object: object.id, output: 'value' },
       policy: { ...defaultScalarPolicy(), bounds: { ...bounds } },
     },
     [],
@@ -2364,7 +2362,7 @@ function lbmScene(
       null,
       {
         kind: 'velocity',
-        output: { object: object.id, kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        output: { object: object.id, output: 'velocity', meaning: 'velocity' },
         appearance: { arrows: false, arrowDensity: 3, arrowColor: '#75f1d1' },
       },
       [],
@@ -2384,7 +2382,7 @@ function lbmScene(
       ...(options.pressure
         ? [scalar({ object: object.id, kind: 'scalar', output: 'named', name: 'pressure' })]
         : []),
-      scalar({ object: object.id, kind: 'scalar', output: 'value' }),
+      scalar({ object: object.id, output: 'value' }),
     ],
   );
 }
@@ -2541,7 +2539,7 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
     surface,
     {
       kind: 'scalar',
-      output: { object: surface.id, kind: 'scalar', output: 'value' },
+      output: { object: surface.id, output: 'value' },
       policy: { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.06 } },
     },
     [],
@@ -2643,7 +2641,7 @@ export function createElasticScene(id: ElasticSceneId, seed = 17): FieldScene {
           density: 0.7,
         },
         {
-          output: { kind: 'scalar', output: 'value' },
+          output: { output: 'value' },
           bounds: 1,
           point: [0.85, 0.2016],
         },

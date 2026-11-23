@@ -7,6 +7,7 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
 import { scalarChannelKey } from '../../model/field-workspace';
+import { kindOf } from '../../model/quantity';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -145,7 +146,7 @@ test('mounted main presentation captures its full root at desktop and narrow vie
   // The canvas shows a submitted frame only after the next frame boundary.
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const densityRef = orbitalController.workspace.value.modes.living.views[0].binding.output;
-  expect(densityRef.kind).toBe('scalar');
+  expect(kindOf(densityRef)).toBe('scalar');
   const densityStatistics = () => {
     const capture = orbitalController.effectiveControls.value.get(scalarChannelKey('living', 0, densityRef));
     const current = orbitalController.committed.value!;

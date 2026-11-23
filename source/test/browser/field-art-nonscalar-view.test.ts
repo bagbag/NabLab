@@ -274,7 +274,6 @@ test('vector direction takes its hue and weight from the CPU velocity, across th
 
 const magnitude = {
   object: 'vortex-flow',
-  kind: 'scalar',
   output: 'velocity',
   derive: [{ op: 'magnitude' }],
 } as const;
@@ -341,7 +340,6 @@ test('complex phase and density color from the CPU amplitude, and the density li
   );
   const policyOutput = {
     object: output.object,
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'density' }],
   } as const;
@@ -392,7 +390,7 @@ function blobDocument(): FieldDocument {
 }
 
 test('scalar direction takes its hue and weight from the CPU gradient, across the window', async () => {
-  const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
+  const ref = { object: 'aggregate', output: 'value' } as const;
   const draw = await setup(
     blobDocument(),
     { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },

@@ -116,7 +116,7 @@ async function open(
     workspace = defaultMainWorkspace(
       { painted: '$painted', living: '$living', scalarAggregate: null },
       { painted: look, living: look },
-      defaultViewBinding({ object: 'pond', kind: 'scalar', output: 'value' }),
+      defaultViewBinding({ object: 'pond', output: 'value' }),
     );
   const canvas = document.createElement('canvas');
   document.body.append(canvas);

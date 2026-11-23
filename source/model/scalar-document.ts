@@ -2,6 +2,7 @@ import type { CompositionMotion } from '../composition';
 import { shapeCombineMethods, sourceFormulas, type CombineMethod } from '../field';
 import { shapeKinds } from '../fields/shape-field';
 import type { FieldRef, ScalarSelection } from './field-output';
+import { kindOf } from './quantity';
 import {
   validateSpatialObjectBase,
   validateCompositionMotion,
@@ -194,7 +195,7 @@ export function validateScalarDocument(document: ScalarDocument): void {
     throw new Error('Scene root requires the identity frame and Still own motion');
   }
   const selection = document.selectedField;
-  if (!selection || selection.kind !== 'scalar' || selection.output !== 'value') {
+  if (!selection || kindOf(selection) !== 'scalar' || selection.output !== 'value') {
     throw new Error('Invalid selected field output');
   }
   const selected = ids.get(selection.object);

@@ -20,12 +20,11 @@ const generation = { session: 2, document: 3, update: 8 } as const;
 const outputs: Record<number, FieldRef> = {
   0: {
     object: 'wave',
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'signed-amplitude', referencePhase: 1.25 }],
   },
-  1: { object: 'velocity', kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
-  2: { object: 'field', kind: 'scalar', output: 'density' },
+  1: { object: 'velocity', output: 'velocity', derive: [{ op: 'magnitude' }] },
+  2: { object: 'field', output: 'density' },
 };
 const probes: ProbeWorkspace = {
   point: { view: 0, position: [0.25, 0.75] },
@@ -104,8 +103,8 @@ test('marks raw vector and complex probes unsupported without advertising scalar
   };
   // View 0 shows a vector and view 1 a complex amplitude, until the update gives view 0 its scalar back.
   const unsupportedOutputs: Record<number, FieldRef> = {
-    0: { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' },
-    1: { object: 'wave', kind: 'complex', output: 'amplitude' },
+    0: { object: 'flow', output: 'velocity', meaning: 'velocity' },
+    1: { object: 'wave', output: 'amplitude' },
   };
   const outputOf = (view: number) => unsupportedOutputs[view];
   const ui = mount(

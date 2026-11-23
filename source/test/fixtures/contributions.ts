@@ -218,7 +218,7 @@ export function contributionsProgram(root: Group) {
   };
   const admitted = validateFieldDocument(document, refs),
     program = createOrderedFieldProgram(document, admitted, refs, 'living', [
-      { ref: { object: '$scalar', kind: 'scalar', output: 'value' }, lattice: squareLattice(9) },
+      { ref: { object: '$scalar', output: 'value' }, lattice: squareLattice(9) },
     ]);
   return prepareFieldProgram(program, document, { ...createSpatialState(document.root), time: 0 }, []);
 }

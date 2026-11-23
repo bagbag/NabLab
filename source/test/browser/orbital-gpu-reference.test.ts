@@ -6,6 +6,7 @@ import type { OrbitalProducer, OrbitalTerm } from '../../model/complex-field';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import { applyFieldEdits, combineAmplitudeGroupOperations } from '../../model/field-edits';
 import { fieldRefKey } from '../../model/field-output';
+import { kindOf } from '../../model/quantity';
 import type { FieldSession } from '../../runtime/field-session';
 import { TrackedSession, observeSamples } from '../fixtures/observe';
 import { orbitalReference, orbitalStates, type OrbitalPoint } from '../fixtures/orbital-reference';
@@ -15,7 +16,7 @@ afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 const recipe = initialMainRecipe('orbital-superposition', 17);
 const output = recipe.workspace.modes.living.views[0].binding.output;
-if (output.kind !== 'complex') {
+if (kindOf(output) !== 'complex') {
   throw Error('The orbital scene must publish a complex amplitude');
 }
 
@@ -243,7 +244,7 @@ test('Combine: summing amplitudes minus summing densities is the interference te
       'incoherent-density',
     ),
     switched = applyFieldEdits(document2, operations);
-  const densityOutput = { object: 'orbital-superposition', kind: 'scalar', output: 'density' } as const;
+  const densityOutput = { object: 'orbital-superposition', output: 'density' } as const;
   const workspace = withFollowedOutputs(start, switched.document);
   const edited = await session.edit(operations, false, workspace);
   const densityLattice = edited.outputs.find(

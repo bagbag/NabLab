@@ -41,7 +41,6 @@ import { createScene, scenePresets } from '../scenes';
 
 const scalar: FieldRef<ScalarSelection> = {
   object: 'orbital',
-  kind: 'scalar',
   output: 'amplitude',
   derive: [{ op: 'signed-amplitude', referencePhase: 0.12345678901234566 }],
 };
@@ -110,12 +109,12 @@ function richWorkspace(): MainWorkspace {
         views: [
           viewOf(0, {
             kind: 'velocity',
-            output: { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+            output: { object: 'flow', output: 'velocity', meaning: 'velocity' },
             appearance: flow,
           }),
           viewOf(1, {
             kind: 'phase-density',
-            output: { object: 'orbital', kind: 'complex', output: 'amplitude' },
+            output: { object: 'orbital', output: 'amplitude' },
             densityBounds: [0, 1.2345678901234567],
           }),
         ],
@@ -217,15 +216,11 @@ test('caustics settings are optional, and their range ends validate and survive 
 
 test('caustics apply to a scalar height, not a wrapped phase, a flow or a complex field', () => {
   const object = 'o';
-  expect(causticsApply({ object, kind: 'scalar', output: 'value' })).toBe(true);
-  expect(causticsApply({ object, kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] })).toBe(
-    true,
-  );
-  expect(causticsApply({ object, kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] })).toBe(
-    false,
-  );
-  expect(causticsApply({ object, kind: 'vector', output: 'velocity', meaning: 'velocity' })).toBe(false);
-  expect(causticsApply({ object, kind: 'complex', output: 'amplitude' })).toBe(false);
+  expect(causticsApply({ object, output: 'value' })).toBe(true);
+  expect(causticsApply({ object, output: 'amplitude', derive: [{ op: 'density' }] })).toBe(true);
+  expect(causticsApply({ object, output: 'amplitude', derive: [{ op: 'phase' }] })).toBe(false);
+  expect(causticsApply({ object, output: 'velocity', meaning: 'velocity' })).toBe(false);
+  expect(causticsApply({ object, output: 'amplitude' })).toBe(false);
 });
 
 test('ribbon settings are optional, and a full set validates and survives a copy', () => {
@@ -309,7 +304,7 @@ test('ribbon settings are optional, and a full set validates and survives a copy
 });
 
 test('ribbons start at random unless set, and sources in a scene without any fall back to random', () => {
-  const flow = { object: 'f', kind: 'vector', output: 'velocity' } as FieldRef;
+  const flow = { object: 'f', output: 'velocity' } as FieldRef;
   expect(ribbonLook(look(), flow).start).toBe('random');
   for (const start of ['random', 'point', 'line'] as const) {
     expect(ribbonLook({ ...look(), ribbonStart: start }, flow, 0).start).toBe(start);
@@ -361,14 +356,13 @@ test('nullable scalar aggregate requires an explicit Living binding and only sca
     experiments = { painted: 'p', living: 'l', scalarAggregate: null } as const;
   expect(() => defaultMainWorkspace(experiments, looks)).toThrow(/explicit Living output/);
 
-  const scalarOutput: FieldRef<ScalarSelection> = { object: 'leaf', kind: 'scalar', output: 'value' },
+  const scalarOutput: FieldRef<ScalarSelection> = { object: 'leaf', output: 'value' },
     scalarWorkspace = defaultMainWorkspace(experiments, looks, scalarBinding(scalarOutput));
   expect(scalarWorkspace.modes.living.views[0].binding).toEqual(scalarBinding(scalarOutput));
   expect(() => validateMainWorkspace(scalarWorkspace)).not.toThrow();
 
   const velocityOutput: FieldRef = {
       object: 'flow',
-      kind: 'vector',
       output: 'velocity',
       meaning: 'velocity',
     },
@@ -510,11 +504,10 @@ test('reject malformed port shapes, mismatched presentations and malformed works
   for (const ref of [
     null,
     {},
-    { object: '', kind: 'scalar', output: 'value' },
+    { object: '', output: 'value' },
     { object: 'a', kind: 'vector', output: 'value' },
     {
       object: 'a',
-      kind: 'scalar',
       output: 'amplitude',
       derive: [{ op: 'signed-amplitude', referencePhase: Infinity }],
     },
@@ -530,7 +523,7 @@ test('reject malformed port shapes, mismatched presentations and malformed works
     { kind: 'unknown', output: scalar },
     { kind: 'velocity', output: scalar, appearance: flow },
     { kind: 'phase-density', output: scalar, densityBounds: [0, 1] },
-    { kind: 'scalar', output: { object: 'a', kind: 'complex', output: 'amplitude' } },
+    { output: { object: 'a', output: 'amplitude' } },
     { kind: 'scalar', output: scalar },
     { ...scalarBinding(scalar), policy: { ...defaultScalarPolicy(), rangeMode: 'typical' } },
   ];
@@ -687,9 +680,7 @@ test('structural validation does not pretend to resolve document availability', 
       ...state.modes,
       living: {
         ...state.modes.living,
-        views: [
-          viewOf(0, scalarBinding({ object: 'lead-resolves-this-id', kind: 'scalar', output: 'density' })),
-        ],
+        views: [viewOf(0, scalarBinding({ object: 'lead-resolves-this-id', output: 'density' }))],
       },
     },
   });
@@ -852,7 +843,6 @@ test('joint admission checks every view output against its own retained mode', (
   for (const mode of ['painted', 'living'] as const) {
     const own: FieldRef<ScalarSelection> = {
       object: mode === 'painted' ? 'painted' : 'a',
-      kind: 'scalar',
       output: 'value',
     };
     const foreign: FieldRef<ScalarSelection> = { ...own, object: mode === 'painted' ? 'a' : 'painted' };
@@ -887,7 +877,7 @@ test('joint admission checks every view output against its own retained mode', (
         ...state.modes,
         living: {
           ...state.modes.living,
-          views: [viewOf(0, scalarBinding({ object, kind: 'scalar', output: 'value' }))],
+          views: [viewOf(0, scalarBinding({ object, output: 'value' }))],
         },
       },
     };
@@ -909,13 +899,13 @@ test('joint admission resolves real family ports for views and the inspected cel
   const phase = (object: string): WorkspaceView =>
     viewOf(1, {
       kind: 'phase-density',
-      output: { object, kind: 'complex', output: 'amplitude' },
+      output: { object, output: 'amplitude' },
       densityBounds: [0, 2],
     });
   const flowView = (object: string): WorkspaceView =>
     viewOf(0, {
       kind: 'velocity',
-      output: { object, kind: 'vector', output: 'velocity', meaning: 'velocity' },
+      output: { object, output: 'velocity', meaning: 'velocity' },
       appearance: flow,
     });
   const state = {
@@ -928,7 +918,6 @@ test('joint admission resolves real family ports for views and the inspected cel
           3,
           scalarBinding({
             object: 'flow',
-            kind: 'scalar',
             output: 'velocity',
             derive: [{ op: 'magnitude' }],
           }),
@@ -966,7 +955,6 @@ test('joint admission rejects unavailable scalar ports in any view, inactive mod
   });
   const phaseOutput: FieldRef<ScalarSelection> = {
     object: 'orbital',
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'phase' }],
   };
@@ -975,10 +963,10 @@ test('joint admission rejects unavailable scalar ports in any view, inactive mod
       validateMainWorkspaceBindings(doc, withLiving(output, active));
     }
     for (const output of [
-      { object: 'missing', kind: 'scalar', output: 'value' },
-      { object: 'orbital', kind: 'scalar', output: 'density' },
-      { object: 'a', kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] },
-      { object: 'living', kind: 'scalar', output: 'value' },
+      { object: 'missing', output: 'value' },
+      { object: 'orbital', output: 'density' },
+      { object: 'a', output: 'amplitude', derive: [{ op: 'phase' }] },
+      { object: 'living', output: 'value' },
     ] as const) {
       expect(() => validateMainWorkspaceBindings(doc, withLiving(output, active))).toThrow();
     }
@@ -1029,7 +1017,7 @@ test('joint admission delegates dimensional compatibility and definition validit
     units: 'a0^-3',
     gain: 1,
     offset: 0,
-    childOutputs: { orbital: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } },
+    childOutputs: { orbital: { output: 'amplitude', derive: [{ op: 'density' }] } },
   });
   validateMainWorkspaceBindings(jointDocument(undefined, [dimensional]), state);
   const relabelled = {

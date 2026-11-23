@@ -101,7 +101,7 @@ export async function scalarLeaves(
   };
   const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(document, roles),
-    ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
+    ref = { object: 'aggregate', output: 'value' } as const,
     program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, lattice }]),
     layout = describeFieldInputs(program, index, 2),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
@@ -192,7 +192,7 @@ export async function uniformVector(
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const committed = evaluator.output(0);
   return {
-    ref: { object: 'producer', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+    ref: { object: 'producer', output: 'velocity', meaning: 'velocity' },
     root: committed,
     analyticDisplay: {
       root: committed,

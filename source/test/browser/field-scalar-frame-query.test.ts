@@ -62,7 +62,7 @@ function identity(tick = 0, policyRevision = 0) {
     channel: 'living/0/scalar',
     generation: { session: 1, document: 1, update: tick },
     time: tick / 60,
-    output: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },
+    output: { object: 'scalar', output: 'value' as const },
     latticeId: 1,
     policyRevision,
   };

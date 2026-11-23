@@ -24,6 +24,7 @@ import {
   velocityReadings,
   type AmplitudeUnit,
   type FieldRef,
+  type FieldSelection,
   type ScalarUnit,
   type VelocityReading,
 } from '../model/field-output';
@@ -622,7 +623,7 @@ export function createOrderedFieldProgram(
     throw Error('Active Living branch has no designated scalar aggregate');
   }
   if (scalarAggregate) {
-    fieldOutputUnits(admittedFieldDocument, { object: scalarAggregate.id, kind: 'scalar', output: 'value' });
+    fieldOutputUnits(admittedFieldDocument, { object: scalarAggregate.id, output: 'value' });
   }
 
   const requested = requestedFieldRefs.map((item) => {
@@ -712,7 +713,7 @@ export function createOrderedFieldProgram(
     if (!published) {
       throw Error(`Grid '${node.id}' publishes no ${outputName(selection)} output`);
     }
-    const native = published.selection as unknown as FieldSelectionShape;
+    const native = toSelectionShape({ ...published.selection, object: node.id } as FieldRef).shape;
     const existing = instructionById.get(gridInstructionKey(node.id, outputName(selection)));
     if (existing !== undefined) {
       return existing;
@@ -832,7 +833,7 @@ export function createOrderedFieldProgram(
         firstDropped = true;
       }
       if (aggregate && childInstruction !== undefined) {
-        const selection = aggregate.childOutputs?.[child.id] ?? nativeSelectionForNode(child);
+        const selection = aggregate.childOutputs?.[child.id] ?? nativeSelectionOf(child);
         if (!selection) {
           throw Error(`Organization group '${child.id}' cannot be an arithmetic operand`);
         }
@@ -1218,56 +1219,58 @@ function validateIndexList(
   return closure;
 }
 function admittedRef(selection: FieldSelectionShape, object: string): FieldRef {
-  if (
-    selection.kind === 'scalar' &&
-    selection.output === 'amplitude' &&
-    selection.projection === 'signed-amplitude'
-  ) {
+  if (selection.output === 'named') {
+    return { ...selection, object };
+  }
+  if (selection.output === 'velocity') {
+    return selection.kind === 'scalar'
+      ? { object, output: 'velocity', derive: [{ op: selection.projection }] }
+      : { object, output: 'velocity', meaning: 'velocity' };
+  }
+  if (selection.output === 'amplitude') {
+    if (selection.kind === 'complex') {
+      return { object, output: 'amplitude' };
+    }
     return {
       object,
-      kind: 'scalar',
       output: 'amplitude',
-      derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
+      derive: [
+        selection.projection === 'signed-amplitude'
+          ? { op: 'signed-amplitude', referencePhase: 0 }
+          : { op: selection.projection },
+      ],
     };
   }
-  if (selection.kind === 'scalar' && selection.output === 'amplitude' && selection.projection === 'density') {
-    return { object, kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] };
-  }
-  if (selection.kind === 'scalar' && selection.output === 'amplitude' && selection.projection === 'phase') {
-    return { object, kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] };
-  }
-  if (selection.kind === 'scalar' && selection.output === 'velocity') {
-    return { object, kind: 'scalar', output: 'velocity', derive: [{ op: selection.projection }] };
-  }
-  return { ...selection, object } as FieldRef;
+  return { object, output: selection.output };
 }
 
 function toSelectionShape(ref: FieldRef): Readonly<{ shape: FieldSelectionShape; referencePhase?: number }> {
-  if (ref.kind === 'scalar' && ref.output === 'amplitude') {
+  if (ref.output === 'amplitude' && ref.derive) {
     return {
       shape: { kind: 'scalar', output: 'amplitude', projection: ref.derive[0].op },
       ...(ref.derive[0].op === 'signed-amplitude' ? { referencePhase: ref.derive[0].referencePhase } : {}),
     };
   }
-  if (ref.kind === 'scalar' && ref.output === 'velocity') {
+  if (ref.output === 'velocity' && ref.derive) {
     return { shape: { kind: 'scalar', output: 'velocity', projection: ref.derive[0].op } };
   }
   if (ref.output === 'named') {
     return { shape: { kind: ref.kind, output: 'named', name: ref.name } };
   }
-  if (ref.kind === 'scalar') {
-    return { shape: { kind: 'scalar', output: ref.output } };
-  }
-  if (ref.kind === 'vector') {
+  if (ref.output === 'velocity') {
     return { shape: { kind: 'vector', output: 'velocity', meaning: 'velocity' } };
   }
-  return { shape: { kind: 'complex', output: 'amplitude' } };
+  if (ref.output === 'amplitude') {
+    return { shape: { kind: 'complex', output: 'amplitude' } };
+  }
+  return { shape: { kind: 'scalar', output: ref.output } };
+}
+function nativeSelectionOf(node: FieldObjectDefinition): FieldSelection | undefined {
+  return node.kind === 'group' && node.aggregate === null ? undefined : nodeNativeSelection(node);
 }
 function nativeSelectionForNode(node: FieldObjectDefinition): FieldSelectionShape | undefined {
-  if (node.kind === 'group' && node.aggregate === null) {
-    return undefined;
-  }
-  return toSelectionShape({ ...nodeNativeSelection(node), object: node.id } as FieldRef).shape;
+  const selection = nativeSelectionOf(node);
+  return selection && toSelectionShape({ ...selection, object: node.id } as FieldRef).shape;
 }
 function selectionKind(selection: FieldSelectionShape): FieldNativeKind {
   return selection.kind === 'vector' ? 'vector' : selection.kind === 'complex' ? 'complex' : 'scalar';

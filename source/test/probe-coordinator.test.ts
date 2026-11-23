@@ -9,7 +9,7 @@ import { FIELD_GPU_SAMPLE_ABI } from '../runtime/field-gpu-layout';
 import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session';
 
 const generation: FieldGeneration = { session: 1, document: 1, update: 1 };
-const ref: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };
+const ref: FieldRef = { object: 'field', output: 'value' };
 const descriptor = {
   ref,
   units: 'dimensionless',

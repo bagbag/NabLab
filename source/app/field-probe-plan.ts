@@ -1,6 +1,7 @@
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
 import { activeView, viewGridKey, type MainWorkspace } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import {
   appendScalarObservation,
   scalarLinePoints,
@@ -75,7 +76,7 @@ type RoleIntent = Readonly<{
 }>;
 
 function scalarRef(ref: FieldRef): ref is FieldRef<ScalarSelection> {
-  return ref.kind === 'scalar';
+  return kindOf(ref) === 'scalar';
 }
 
 function generationKey(generation: FieldGeneration): readonly [number, number, number] {

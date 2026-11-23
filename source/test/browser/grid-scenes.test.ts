@@ -61,7 +61,7 @@ async function settled(id: Parameters<typeof createFieldScene>[0], seconds: numb
             ...view,
             binding: {
               ...view.binding,
-              output: { object: gridId, kind: 'scalar', output: 'density' },
+              output: { object: gridId, output: 'density' },
             } as typeof view.binding,
           },
         ],

@@ -18,7 +18,7 @@ function cell(overrides: Partial<FieldSessionCell> = {}): FieldSessionCell {
   return {
     kind: 'cell',
     generation: { session: 1, document: 1, update: 1 },
-    output: { object: 'field', kind: 'scalar', output: 'value' },
+    output: { object: 'field', output: 'value' },
     latticeId: 1,
     cell: [3, 4],
     threshold: 0.004,

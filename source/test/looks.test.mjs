@@ -48,8 +48,8 @@ test('cyclic looks distinguish phase/direction from magnitude encodings', () => 
 });
 test('absent ribbon settings keep today: true speed and no swirl on flows, even speed and atan(0.8) on slopes', () => {
   const look = createLook('art-flow'),
-    flow = ribbonLook(look, { object: 'flow', kind: 'vector', output: 'velocity' }),
-    slope = ribbonLook(look, { object: 'leaf', kind: 'scalar', output: 'value' });
+    flow = ribbonLook(look, { object: 'flow', output: 'velocity' }),
+    slope = ribbonLook(look, { object: 'leaf', output: 'value' });
   assert.deepEqual(
     [flow.follow, flow.swirl, slope.follow, slope.swirl],
     ['true', 0, 'even', (Math.atan(0.8) * 180) / Math.PI],
@@ -60,13 +60,13 @@ test('absent ribbon settings keep today: true speed and no swirl on flows, even 
   scene.ribbonSwirl = 90;
   scene.ribbonColoring = 'speed';
   const recommended = createLook('recommended', scene);
-  assert.equal(ribbonLook(recommended, { object: 'leaf', kind: 'scalar', output: 'value' }).swirl, 90);
+  assert.equal(ribbonLook(recommended, { object: 'leaf', output: 'value' }).swirl, 90);
   assert.equal(recommended.ribbonColoring, 'speed');
 });
 test('fall keeps its strength and the scene time on a slope, and a Flow, with no slope, follows truly', () => {
   const look = { ...createLook('art-flow'), ribbonFollow: 'fall', ribbonSpeed: 2 },
-    slope = ribbonLook(look, { object: 'leaf', kind: 'scalar', output: 'value' }),
-    flow = ribbonLook(look, { object: 'flow', kind: 'vector', output: 'velocity' });
+    slope = ribbonLook(look, { object: 'leaf', output: 'value' }),
+    flow = ribbonLook(look, { object: 'flow', output: 'velocity' });
   assert.deepEqual([slope.follow, slope.strength, slope.speed], ['fall', 1, 1]);
   assert.deepEqual([flow.follow, flow.speed], ['true', 2]);
 });

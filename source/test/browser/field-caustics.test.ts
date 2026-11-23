@@ -86,7 +86,7 @@ async function setup(nodes: number, height: (x: number, y: number) => number, si
   const fields = heightDocument(nodes, height),
     roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(fields, roles),
-    ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
+    ref = { object: 'aggregate', output: 'value' } as const,
     program = createOrderedFieldProgram(fields, index, roles, 'living', [
       { ref, lattice: squareLattice(nodes) },
     ]),

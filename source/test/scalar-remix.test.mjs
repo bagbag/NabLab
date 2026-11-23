@@ -245,7 +245,7 @@ test('all reducers, group modifiers, offsets, selections and organization groups
   for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract', null]) {
     const document = createGaussianDocument();
     document.root.aggregate = method ? { kind: 'scalar', method, gain: -3, offset: 0.2 } : null;
-    document.selectedField = { object: 'blob', output: 'value', kind: 'scalar' };
+    document.selectedField = { object: 'blob', output: 'value' };
     leaf(document).offset = -0.75;
     const result = remixScalarDocument(freeze(document), 1000, legacy);
     assert.deepEqual(unchangedFields(result), unchangedFields(document));

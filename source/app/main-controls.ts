@@ -18,6 +18,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import type { FieldSymmetry } from '../model/symmetry';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { scenePresets } from '../scenes';
@@ -117,16 +118,16 @@ export type FieldLookPanelProps = Readonly<{
 }>;
 
 export function sameOutput(a: FieldRef, b: FieldRef): boolean {
-  if (a.object !== b.object || a.kind !== b.kind || a.output !== b.output) {
+  if (a.object !== b.object || kindOf(a) !== kindOf(b) || a.output !== b.output) {
     return false;
   }
   if (a.output === 'named' && b.output === 'named' && a.name !== b.name) {
     return false;
   }
-  if (!('derive' in a)) {
-    return !('derive' in b);
+  if (!a.derive) {
+    return !b.derive;
   }
-  if (!('derive' in b) || a.derive[0].op !== b.derive[0].op) {
+  if (!b.derive || a.derive[0].op !== b.derive[0].op) {
     return false;
   }
   return (

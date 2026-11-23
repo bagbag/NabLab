@@ -157,7 +157,7 @@ test('four native wave phases are shared and retain their scalar outputs', async
     phaseBytes = await readWavePhases(context, localPoints, preparedPhase),
     document = nativeDocument(nativeWaveInfluenceIds),
     requested = nativeWaveInfluenceIds.map((formula) => ({
-      ref: { object: `native-${formula}`, kind: 'scalar', output: 'value' } as const,
+      ref: { object: `native-${formula}`, output: 'value' } as const,
       lattice: squareLattice(sampleCount),
     })),
     admitted = validateFieldDocument(document, refs),
@@ -224,7 +224,7 @@ test('all native formulas match their scalar oracles through the active field We
   const document = nativeDocument();
   const admitted = validateFieldDocument(document, refs);
   const requested = nativeInfluenceIds.map((formula) => ({
-    ref: { object: `native-${formula}`, kind: 'scalar', output: 'value' } as const,
+    ref: { object: `native-${formula}`, output: 'value' } as const,
     lattice: squareLattice(sampleCount),
   }));
   const program = createOrderedFieldProgram(document, admitted, refs, 'living', requested);

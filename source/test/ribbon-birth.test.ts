@@ -66,8 +66,8 @@ test('orbit births rest on a peak', () => {
 });
 
 test('ribbons are born at rest unless a Look sets a birth, and only fall uses one', () => {
-  const flow = { object: 'f', kind: 'vector', output: 'velocity' } as FieldRef,
-    slope = { object: 's', kind: 'scalar', output: 'value' } as FieldRef,
+  const flow = { object: 'f', output: 'velocity' } as FieldRef,
+    slope = { object: 's', output: 'value' } as FieldRef,
     look = createLook('color-field'),
     beam = { kind: 'beam', direction: 1, speed: 0.5 } as const;
   expect(ribbonLook(look, slope).birth).toEqual({ kind: 'none' });

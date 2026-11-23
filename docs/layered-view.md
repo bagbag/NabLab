@@ -1,11 +1,12 @@
 # Layered view
 
 Durable design for how a view's picture is specified (board fx-di2az). Status: stage 1 built (fx-nclrf); stage
-2a built (fx-y64eb: `FieldRef.projection` is now `derive: [{ op }]`, `typeOf` in `model/quantity.ts`; the
-stored `kind` stays until fx-hynys); stages 2 to 4 are planned on the board (fx-vtseo, fx-zmegu, fx-o5zq0).
-Until a stage lands, the code and [architecture.md](architecture.md#view-shape) describe what exists; this
-document describes the target and its rules. It obeys the playground rule in [goals.md](goals.md): parts below
-exist because a picture, preset, saved link or probe needs them.
+2a built (fx-y64eb: `FieldRef.projection` is now `derive: [{ op }]`, `typeOf` in `model/quantity.ts`;
+fx-hynys: `kind` is stored only on `named` refs, `kindOf` reads it, and a saved ref with a stored `kind`
+elsewhere is refused); stages 2 to 4 are planned on the board (fx-vtseo, fx-zmegu, fx-o5zq0). Until a stage
+lands, the code and [architecture.md](architecture.md#view-shape) describe what exists; this document
+describes the target and its rules. It obeys the playground rule in [goals.md](goals.md): parts below exist
+because a picture, preset, saved link or probe needs them.
 
 Rulings (2026-11-16, the user):
 

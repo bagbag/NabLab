@@ -122,7 +122,7 @@ async function scene(count: number) {
   };
   const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
   const index = validateFieldDocument(document, roles);
-  const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
+  const ref = { object: 'aggregate', output: 'value' } as const;
   const program = createOrderedFieldProgram(document, index, roles, 'living', [
     { ref, lattice: squareLattice(2) },
   ]);

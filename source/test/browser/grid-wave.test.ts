@@ -567,7 +567,7 @@ function scene(pond: GridFieldObject) {
     defaultMainWorkspace(
       references,
       { painted: look, living: look },
-      defaultViewBinding({ object, kind: 'scalar', output: 'value' }),
+      defaultViewBinding({ object, output: 'value' }),
     );
   return { source, pond: showing(pond.id), droplets: showing(scalar.id) };
 }
@@ -1943,7 +1943,7 @@ test('a session drives a grid from its bound coherent group and publishes the st
   const strength = defaultMainWorkspace(
     { painted: '$painted', living: '$living', scalarAggregate: null },
     { painted: look, living: look },
-    defaultViewBinding({ object: 'pond', kind: 'scalar', output: 'density' }),
+    defaultViewBinding({ object: 'pond', output: 'density' }),
   );
   const { session, samples, track } = await openSession(withAntennas, strength);
   const point = [0.5 + 1.5 * wavelength, 0.5] as const;

@@ -40,6 +40,7 @@ import {
   type NamedVectorSelection,
   type VelocitySelection,
 } from './field-output';
+import { kindOf } from './quantity';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
 import { viewCenterLimit, viewZoomRange } from './view-transform';
 
@@ -138,7 +139,7 @@ export type MainWorkspace = Readonly<{
 function copyRef<S extends ScalarSelection | VelocitySelection | NamedVectorSelection | AmplitudeSelection>(
   ref: FieldRef<S>,
 ): FieldRef<S> {
-  return { ...ref, ...('derive' in ref ? { derive: [{ ...ref.derive[0] }] } : {}) };
+  return { ...ref, ...(ref.derive ? { derive: [{ ...ref.derive[0] }] } : {}) };
 }
 export function copyScalarPolicy(policy: ScalarPolicy): ScalarPolicy {
   return {
@@ -259,18 +260,23 @@ export function defaultScalarPolicy(): ScalarPolicy {
 }
 /** An output's binding with that family's defaults; a scalar keeps `contourMode` when given. */
 export function defaultViewBinding(output: FieldRef, contourMode?: ArtContourMode): ViewBinding {
-  return output.kind === 'scalar'
+  return kindOf(output) === 'scalar'
     ? {
         kind: 'scalar',
-        output: copyRef(output),
+        output: copyRef(output as FieldRef<ScalarSelection>),
         ...(contourMode === undefined ? {} : { contourMode }),
         policy: defaultScalarPolicy(),
       }
-    : output.kind === 'complex'
-      ? { kind: 'phase-density', output: copyRef(output), densityBounds: [0, 1], densityFit: true }
+    : kindOf(output) === 'complex'
+      ? {
+          kind: 'phase-density',
+          output: copyRef(output as FieldRef<AmplitudeSelection>),
+          densityBounds: [0, 1],
+          densityFit: true,
+        }
       : {
           kind: 'velocity',
-          output: copyRef(output),
+          output: copyRef(output as FieldRef<VelocitySelection | NamedVectorSelection>),
           appearance: { arrows: true, arrowDensity: 3, arrowColor: '#75f1d1' },
         };
 }
@@ -293,10 +299,10 @@ export function defaultMainWorkspace(
   looks: Readonly<{ painted: LookSettings; living: LookSettings }>,
   livingOutput?: ViewBinding,
 ): MainWorkspace {
-  const painted: FieldRef<ScalarSelection> = { object: experiments.painted, kind: 'scalar', output: 'value' };
+  const painted: FieldRef<ScalarSelection> = { object: experiments.painted, output: 'value' };
   const living: ViewBinding =
     experiments.scalarAggregate !== null
-      ? defaultViewBinding({ object: experiments.scalarAggregate, kind: 'scalar', output: 'value' })
+      ? defaultViewBinding({ object: experiments.scalarAggregate, output: 'value' })
       : (livingOutput ??
         (() => {
           throw Error('An explicit Living output is required without a scalar aggregate');
@@ -551,7 +557,7 @@ export function withSelectedOutput(
   output: FieldRef,
 ): MainWorkspace {
   const next = withViews(workspace, targets, (view) =>
-    fieldRefKey(view.binding.output) === fieldRefKey(output) && view.binding.output.kind === output.kind
+    fieldRefKey(view.binding.output) === fieldRefKey(output) && kindOf(view.binding.output) === kindOf(output)
       ? view
       : withOutput(view, output),
   );
@@ -568,15 +574,14 @@ export function withReferencePhase(
 ): MainWorkspace {
   return withViews(workspace, targets, (view) => {
     const binding = view.binding,
-      output = binding.output,
-      shown = referencePhaseOf(output);
-    return binding.kind === 'scalar' &&
-      output.kind === 'scalar' &&
-      shown !== undefined &&
-      shown !== referencePhase
+      shown = referencePhaseOf(binding.output);
+    return binding.kind === 'scalar' && shown !== undefined && shown !== referencePhase
       ? {
           ...view,
-          binding: { ...binding, output: atReferencePhase(output, referencePhase) as typeof output },
+          binding: {
+            ...binding,
+            output: atReferencePhase(binding.output, referencePhase) as typeof binding.output,
+          },
         }
       : view;
   });
@@ -717,7 +722,7 @@ function shading(value: unknown): void {
 }
 function scalarRef(value: unknown): asserts value is FieldRef<ScalarSelection> {
   validateFieldRef(value);
-  if (value.kind !== 'scalar') {
+  if (kindOf(value) !== 'scalar') {
     throw Error('Scalar output required');
   }
 }
@@ -914,7 +919,7 @@ export function validateViewBinding(view: ViewBinding): void {
       validateScalarPolicy(view.policy);
       return;
     case 'velocity': {
-      if (view.output.kind !== 'vector') {
+      if (kindOf(view.output) !== 'vector') {
         throw Error('Velocity view requires velocity output');
       }
       const appearance = view.appearance;
@@ -931,7 +936,7 @@ export function validateViewBinding(view: ViewBinding): void {
       return;
     }
     case 'phase-density':
-      if (view.output.kind !== 'complex') {
+      if (kindOf(view.output) !== 'complex') {
         throw Error('Phase-density view requires amplitude output');
       }
       if (!Array.isArray(view.densityBounds) || view.densityBounds.length !== 2) {

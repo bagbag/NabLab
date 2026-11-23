@@ -18,6 +18,7 @@ import {
   type FieldRef,
   type ScalarSelection,
 } from '../model/field-output';
+import { kindOf } from '../model/quantity';
 import {
   readFieldGpuSample,
   FIELD_GPU_SAMPLE_ABI,
@@ -944,12 +945,11 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     validateFieldRef(identity.output);
     if (
       !prepared.scalar ||
-      identity.output.kind !== 'scalar' ||
+      kindOf(identity.output) !== 'scalar' ||
       outputName(identity.output) !== outputName(input.selection) ||
-      ('derive' in identity.output ? identity.output.derive[0].op : undefined) !==
+      identity.output.derive?.[0].op !==
         ('projection' in input.selection ? input.selection.projection : undefined) ||
-      ('derive' in identity.output &&
-        identity.output.derive[0].op === 'signed-amplitude' &&
+      (identity.output.derive?.[0].op === 'signed-amplitude' &&
         identity.output.derive[0].referencePhase !== (input.referencePhase ?? 0))
     ) {
       throw Error('Scalar frame identity must match its selected scalar query');
@@ -973,7 +973,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       generation: Object.freeze({ ...identity.generation }),
       output: Object.freeze({
         ...identity.output,
-        ...('derive' in identity.output ? { derive: Object.freeze([{ ...identity.output.derive[0] }]) } : {}),
+        ...(identity.output.derive ? { derive: Object.freeze([{ ...identity.output.derive[0] }]) } : {}),
       }) as FieldRef<ScalarSelection>,
     });
     return {

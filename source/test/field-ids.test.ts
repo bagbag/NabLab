@@ -46,8 +46,8 @@ function subtree(): FieldGroupDefinition {
       gain: 1,
       offset: 0,
       childOutputs: {
-        painted: { kind: 'scalar', output: 'value' },
-        explicit: { kind: 'scalar', output: 'value' },
+        painted: { output: 'value' },
+        explicit: { output: 'value' },
       },
     },
   };
@@ -91,8 +91,8 @@ test('remaps subtree IDs, child-output keys, references, fallback color and impl
   expect(remapped.frame).toBe(root.frame);
   expect(remapped.children.map((child) => child.id)).toEqual(['painted~import-1', 'explicit~import-1']);
   expect(remapped.aggregate?.childOutputs).toEqual({
-    'painted~import-1': { kind: 'scalar', output: 'value' },
-    'explicit~import-1': { kind: 'scalar', output: 'value' },
+    'painted~import-1': { output: 'value' },
+    'explicit~import-1': { output: 'value' },
   });
   const [painted, explicit] = remapped.children;
   expect(painted.kind).toBe('field');
@@ -110,7 +110,6 @@ test('remaps subtree IDs, child-output keys, references, fallback color and impl
 
   const ref: FieldRef = {
       object: 'painted',
-      kind: 'scalar',
       output: 'amplitude',
       derive: [{ op: 'phase' }],
     },
@@ -122,7 +121,7 @@ test('remaps subtree IDs, child-output keys, references, fallback color and impl
 
 test('identity mappings preserve subtree and reference objects', () => {
   const root = subtree(),
-    ref: FieldRef = { object: 'painted', kind: 'scalar', output: 'value' };
+    ref: FieldRef = { object: 'painted', output: 'value' };
   expect(
     remapFieldSubtree(
       root,
@@ -142,8 +141,8 @@ test('remaps only child-output keys whose IDs are mapped', () => {
     remapped = remapFieldSubtree(root, new Map([['painted', 'new-painted']]));
   expect(remapped.id).toBe(root.id);
   expect(remapped.aggregate?.childOutputs).toEqual({
-    'new-painted': { kind: 'scalar', output: 'value' },
-    explicit: { kind: 'scalar', output: 'value' },
+    'new-painted': { output: 'value' },
+    explicit: { output: 'value' },
   });
   expect(remapped.aggregate?.childOutputs).not.toBe(root.aggregate?.childOutputs);
 });

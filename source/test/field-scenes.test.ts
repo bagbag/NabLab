@@ -71,7 +71,7 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
   expect(aggregate.aggregate).toMatchObject({
     kind: 'scalar',
     units: 'world/scene-second',
-    childOutputs: { [flow.id]: { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] } },
+    childOutputs: { [flow.id]: { output: 'velocity', derive: [{ op: 'magnitude' }] } },
   });
   expect(fieldOutputUnits(index, workspace.modes.living.views[0].binding.output)).toBe('world/scene-second');
   expect(workspace.playback.playing).toBe(true);
@@ -124,12 +124,12 @@ test('coherent orbital scene links a normalized moving superposition and its den
     kind: 'scalar',
     units: 'a0^-3',
     childOutputs: {
-      [superposition.id]: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
+      [superposition.id]: { output: 'amplitude', derive: [{ op: 'density' }] },
     },
   });
   expect(workspace.modes.living.views[0].binding).toMatchObject({
     kind: 'phase-density',
-    output: { object: superposition.id, kind: 'complex', output: 'amplitude' },
+    output: { object: superposition.id, output: 'amplitude' },
     densityBounds: [0, 0.04 / Math.PI],
   });
   expect(workspace.modes.living.views[0].samples).toBe(64);
@@ -158,7 +158,7 @@ test('coherent orbital scene links a normalized moving superposition and its den
   expect(atStart.descriptors.find((item) => item.kind === 'complex-orbital')).toMatchObject({ modelTime: 0 });
   expect(later.descriptors.find((item) => item.kind === 'complex-orbital')).toMatchObject({ modelTime: 2 });
   expect(fieldOutputUnits(index, workspace.modes.living.views[0].binding.output)).toBe('a0^-3/2');
-  expect(fieldOutputUnits(index, { object: aggregate.id, kind: 'scalar', output: 'value' })).toBe('a0^-3');
+  expect(fieldOutputUnits(index, { object: aggregate.id, output: 'value' })).toBe('a0^-3');
 });
 
 test('typed scenes survive the versioned recipe codec with all bindings intact', () => {
@@ -444,7 +444,7 @@ test('the stadium scars scene launches the packet down the bouncing-ball orbit a
   expect(grid.grid.params).toMatchObject({ packetX: 0.5, momentumX: 0, momentumY: 100 });
   // An orbit takes 4 s: a time constant of the same order would show the packet, not its paths (the browser test cannot tell).
   expect(grid.grid.params.averaging).toBeGreaterThanOrEqual(10);
-  expect(workspace.modes.living.views[0].binding.output).toMatchObject({ kind: 'scalar', output: 'density' });
+  expect(workspace.modes.living.views[0].binding.output).toMatchObject({ output: 'density' });
 });
 
 test('the one-particle double slit fires repeatedly at a screen near the right edge and shows the hits in view B', () => {
@@ -469,9 +469,9 @@ test('the Lattice Boltzmann scenes open with the velocity ribbons in view A and 
     // The car scene opens a pressure view before the vorticity, so the vorticity is the last view.
     const vorticity = workspace.modes.living.views.at(-1)!;
     expect(workspace.modes.living.views).toHaveLength(id === 'grid-lbm-car' ? 3 : 2);
-    expect(a.binding.output).toMatchObject({ kind: 'vector', output: 'velocity' });
+    expect(a.binding.output).toMatchObject({ output: 'velocity', meaning: 'velocity' });
     expect(a.look.particles).toBe(true);
-    expect(vorticity.binding.output).toMatchObject({ object: `${id}-grid`, kind: 'scalar', output: 'value' });
+    expect(vorticity.binding.output).toMatchObject({ object: `${id}-grid`, output: 'value' });
     expect(vorticity.look.particles).toBe(false);
     expect(b.look.particles).toBe(false);
   }
@@ -552,7 +552,6 @@ test('wave-grid scenes put an open-edged grid, its medium and a plane front side
     expect(ys[24]).toBeCloseTo(0.98);
     expect(workspace.modes.living.views[0].binding.output).toEqual({
       object: grid.id,
-      kind: 'scalar',
       output: 'value',
     });
     // The medium is a bound entry of the program, evaluated through its group's reducer (gain included).
@@ -607,7 +606,7 @@ test('the Optical vortices scene is three plane waves at 120 degrees in one cohe
   ]);
   expect(view.binding).toMatchObject({
     kind: 'phase-density',
-    output: { object: group.id, kind: 'complex' },
+    output: { object: group.id },
   });
   // The vortex of a wave sum is also a density pit, so Critical points would mark every one a second time.
   expect(view.look.overlays.phaseSingularities).toBe(true);

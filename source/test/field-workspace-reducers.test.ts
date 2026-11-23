@@ -163,7 +163,7 @@ test('a Look edit under All sends only the changed keys, so views keep what they
 });
 
 test('an appearance edit reaches its own family and keeps the other keys per view', () => {
-  const flow: FieldRef = { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' };
+  const flow: FieldRef = { object: 'flow', output: 'velocity', meaning: 'velocity' };
   const two = twoViews(),
     b = view(two, 1);
   const flows = withSelectedOutput(two, [a.id, b.id], flow);
@@ -203,7 +203,6 @@ test('removing a view drops its probes and inspected cell, and keeps the others 
 
 const signedAt = (object: string, referencePhase: number): FieldRef => ({
   object,
-  kind: 'scalar',
   output: 'amplitude',
   derive: [{ op: 'signed-amplitude', referencePhase }],
 });
@@ -254,7 +253,7 @@ test('phase x density fits its density range by default, typed bounds turn fit o
   const recipe = initialMainRecipe('orbital-superposition', 17),
     scene = recipe.workspace.modes.living.views[0];
   expect(scene.binding).toMatchObject({ kind: 'phase-density', densityFit: true });
-  const amplitude: FieldRef = { object: 'orb', kind: 'complex', output: 'amplitude' };
+  const amplitude: FieldRef = { object: 'orb', output: 'amplitude' };
   expect(view(withSelectedOutput(base, [a.id], amplitude), 0).binding).toMatchObject({ densityFit: true });
   const typed = withViewAppearance(recipe.workspace, [scene.id], {
     densityBounds: [0, 0.5],

@@ -5,7 +5,7 @@ import { createLook } from '../looks';
 import type { FieldRef } from '../model/field-output';
 import { fieldPalette } from '../palettes';
 
-const scalar: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };
+const scalar: FieldRef = { object: 'field', output: 'value' };
 const look = (id: string, changes = {}) => ({ ...createLook(id), colorScale: true, ...changes });
 const rgb = (rgba: Uint8ClampedArray, i: number) =>
   `rgb(${rgba[i * 4]} ${rgba[i * 4 + 1]} ${rgba[i * 4 + 2]})`;
@@ -85,6 +85,6 @@ test('a narrow range far from zero keeps its digits and float noise near zero st
 });
 
 test('a complex output colored by phase gets the cyclic scale', () => {
-  const complex: FieldRef = { object: 'field', kind: 'complex', output: 'amplitude' };
+  const complex: FieldRef = { object: 'field', output: 'amplitude' };
   expect(colorScale(look('wave-phase'), complex, undefined, undefined)!.labels).toEqual(['0', 'π', '2π']);
 });

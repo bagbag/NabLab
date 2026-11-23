@@ -558,7 +558,7 @@ test('the mass well draws -G·m/d in world units outside its core, and its slope
   };
   const refs = { painted: '$painted', living: '$living', scalarAggregate: '$scalar' };
   const program = createOrderedFieldProgram(document, validateFieldDocument(document, refs), refs, 'living', [
-    { ref: { object: '$scalar', kind: 'scalar', output: 'value' }, lattice: squareLattice(8) },
+    { ref: { object: '$scalar', output: 'value' }, lattice: squareLattice(8) },
   ]);
   const descriptor = (state: SpatialRuntimeState) =>
     prepareFieldProgram(program, document, state, []).descriptors.find((item) => item.id === 'well') as {
@@ -687,7 +687,7 @@ function reducerOperands(
     validateFieldDocument(document, refs),
     refs,
     'living',
-    [{ ref: { object, kind: 'scalar', output: 'value' }, lattice: squareLattice(8) }],
+    [{ ref: { object, output: 'value' }, lattice: squareLattice(8) }],
     removed,
   );
   const reducer = program.instructions.find((instruction) => instruction.id === object)!;
@@ -785,7 +785,7 @@ test('a merged-away source drops out of a combine that a zero would change, like
         admitted,
         refs,
         'living',
-        [{ ref: { object: '$scalar', kind: 'scalar', output: 'value' }, lattice: squareLattice(8) }],
+        [{ ref: { object: '$scalar', output: 'value' }, lattice: squareLattice(8) }],
         removed,
       ),
       membership = prepareFieldScalarDiagnostics(document, admitted, program, 0);
@@ -814,7 +814,7 @@ test('a merged-away source drops out of a combine that a zero would change, like
       admitted,
       refs,
       'living',
-      [{ ref: { object: '$scalar', kind: 'scalar', output: 'value' }, lattice: squareLattice(8) }],
+      [{ ref: { object: '$scalar', output: 'value' }, lattice: squareLattice(8) }],
       removed,
     );
   expect(removed).toEqual(new Set(['b']));

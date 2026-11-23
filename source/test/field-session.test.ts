@@ -7,6 +7,7 @@ import { DEFAULT_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { defaultViewBinding, withViewLookChanges, withViewSamples } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import { FieldSession } from '../runtime/field-session';
 import { advanceSpatialState, drawnPoses, type SpatialRuntimeState } from '../runtime/spatial-state';
 import { customSupervisors, presentationCanvas } from './fixtures/session-host';
@@ -495,7 +496,7 @@ test('every scalar Look routes through art with the parameter loan', async () =>
   };
   visit(findObject(initial.document.root, initial.workspace.experiments.living));
   const living = initial.workspace.modes.living;
-  const binding = defaultViewBinding({ object: fields[0].id, kind: 'scalar', output: 'value' });
+  const binding = defaultViewBinding({ object: fields[0].id, output: 'value' });
   for (const shading of ['heatmap', 'solid', 'shadingNone', 'direction'] as const) {
     render.stages.length = 0;
     const workspace = withViewLookChanges(
@@ -586,8 +587,8 @@ test('Source colors draws both views with the field parameter and input loans', 
   render.stages.length = 0;
   render.events.length = 0;
 
-  const primary = defaultViewBinding({ object: primarySource.id, kind: 'scalar', output: 'value' }),
-    comparison = defaultViewBinding({ object: comparisonSource.id, kind: 'scalar', output: 'value' }),
+  const primary = defaultViewBinding({ object: primarySource.id, output: 'value' }),
+    comparison = defaultViewBinding({ object: comparisonSource.id, output: 'value' }),
     living = initial.workspace.modes.living,
     mix = { ...living.views[0].look, shading: 'mix' as const },
     workspace = {
@@ -694,10 +695,10 @@ test('phase analytic payload maps selected native wave leaves and ancestor gain 
 test('appearance availability gives explicit projected complex rejection reasons', async () => {
   const initial = await setup(initialMainRecipe('orbital-superposition'));
   const outputs = initial.loaded.outputs,
-    complex = outputs.find(({ descriptor }) => descriptor.ref.kind === 'complex'),
+    complex = outputs.find(({ descriptor }) => kindOf(descriptor.ref) === 'complex'),
     projected = outputs.find(
       ({ descriptor }) =>
-        descriptor.ref.kind === 'scalar' && descriptor.reconstruction.kind === 'after-reconstruction',
+        kindOf(descriptor.ref) === 'scalar' && descriptor.reconstruction.kind === 'after-reconstruction',
     );
   expect(complex?.appearanceAvailability).toEqual({
     sourceColors: 'Source colors require an eligible native scalar influence root.',
@@ -721,7 +722,7 @@ test('appearance availability gives explicit projected complex rejection reasons
         views: [
           {
             ...initial.workspace.modes.living.views[0],
-            binding: defaultViewBinding({ object: aggregate, kind: 'scalar', output: 'value' }),
+            binding: defaultViewBinding({ object: aggregate, output: 'value' }),
           },
         ],
       },
@@ -738,7 +739,7 @@ test('appearance availability gives explicit projected complex rejection reasons
 
 test('appearance availability gives explicit vector rejection reasons', async () => {
   const initial = await setup(initialMainRecipe('field-vortex'));
-  const vector = initial.loaded.outputs.find(({ descriptor }) => descriptor.ref.kind === 'vector');
+  const vector = initial.loaded.outputs.find(({ descriptor }) => kindOf(descriptor.ref) === 'vector');
   expect(vector?.appearanceAvailability).toEqual({
     sourceColors: 'Source colors require an eligible native scalar influence root.',
     wavePhase: 'Wave phase shading requires a native scalar influence field.',

@@ -3,6 +3,7 @@ import { fieldOutputUnits } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { activeViews, withSelectedOutput, type MainWorkspace } from '../model/field-workspace';
 import { gridSolverRows } from '../model/grid-field';
+import { kindOf } from '../model/quantity';
 import type { OutputChoice } from './main-controls';
 
 export function descendants(node: FieldObjectDefinition): FieldObjectDefinition[] {
@@ -12,7 +13,7 @@ export function descendants(node: FieldObjectDefinition): FieldObjectDefinition[
 /** Speed, divergence and curl of the object's `velocity` output, with the label each ends in. */
 function velocityReadings(object: string): [FieldRef, string][] {
   return (['magnitude', 'divergence', 'curl'] as const).map((kind) => [
-    { object, kind: 'scalar', output: 'velocity', derive: [{ op: kind }] },
+    { object, output: 'velocity', derive: [{ op: kind }] },
     { magnitude: ' · speed', divergence: ' · divergence', curl: ' · curl' }[kind],
   ]);
 }
@@ -22,11 +23,11 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
   return nodes.flatMap((node) => {
     const add = (output: FieldRef, suffix = ''): OutputChoice => ({ label: `${node.name}${suffix}`, output });
     if (node.kind === 'field') {
-      return [add({ object: node.id, kind: 'scalar', output: 'value' })];
+      return [add({ object: node.id, output: 'value' })];
     }
     if (node.kind === 'vector-field') {
       return [
-        add({ object: node.id, kind: 'vector', output: 'velocity', meaning: 'velocity' }, ' · velocity'),
+        add({ object: node.id, output: 'velocity', meaning: 'velocity' }, ' · velocity'),
         ...velocityReadings(node.id).map(([ref, suffix]) => add(ref, suffix)),
       ];
     }
@@ -34,7 +35,7 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
       // A row's Flow also offers its readings (the named vectors of Poisson do not).
       return gridSolverRows[node.grid.solver].outputs.flatMap(({ selection, label }) => [
         add({ ...selection, object: node.id }, ` · ${label}`),
-        ...(selection.kind === 'vector' && selection.output === 'velocity'
+        ...(kindOf(selection) === 'vector' && selection.output === 'velocity'
           ? velocityReadings(node.id).map(([ref, suffix]) => add(ref, ` · ${label}${suffix}`))
           : []),
       ]);
@@ -46,22 +47,17 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
       return [
         add({
           object: node.id,
-          kind: 'scalar',
           output: node.aggregate?.kind === 'incoherent-density' ? 'density' : 'value',
         }),
       ];
     }
     return [
-      add({ object: node.id, kind: 'complex', output: 'amplitude' }, ' · phase × density'),
-      add(
-        { object: node.id, kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
-        ' · density',
-      ),
-      add({ object: node.id, kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] }, ' · phase'),
+      add({ object: node.id, output: 'amplitude' }, ' · phase × density'),
+      add({ object: node.id, output: 'amplitude', derive: [{ op: 'density' }] }, ' · density'),
+      add({ object: node.id, output: 'amplitude', derive: [{ op: 'phase' }] }, ' · phase'),
       add(
         {
           object: node.id,
-          kind: 'scalar',
           output: 'amplitude',
           derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
         },

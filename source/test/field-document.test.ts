@@ -90,9 +90,7 @@ test('organization-only Living admits without a designated scalar aggregate', ()
       living: '$living',
       scalarAggregate: null,
     });
-  expect(fieldOutputUnits(index, { object: 'selected-leaf', kind: 'scalar', output: 'value' })).toBe(
-    'dimensionless',
-  );
+  expect(fieldOutputUnits(index, { object: 'selected-leaf', output: 'value' })).toBe('dimensionless');
   expect(index.get('organization')?.kind).toBe('group');
   expect(index.get('$painted')?.kind).toBe('field');
 });
@@ -104,18 +102,17 @@ test('native velocity and complex projections retain their units and reject unav
     producer: { kind: 'velocity', kernel: 'vortex', strength: 1, scale: 1, seed: 7 },
   };
   const index = validateFieldDocument(document(undefined, [flow, orbital('cloud')]), references);
-  expect(
-    fieldOutputUnits(index, { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' }),
-  ).toBe('world/scene-second');
+  expect(fieldOutputUnits(index, { object: 'flow', output: 'velocity', meaning: 'velocity' })).toBe(
+    'world/scene-second',
+  );
   expect(
     fieldOutputUnits(index, {
       object: 'flow',
-      kind: 'scalar',
       output: 'velocity',
       derive: [{ op: 'magnitude' }],
     }),
   ).toBe('world/scene-second');
-  expect(fieldOutputUnits(index, { object: 'cloud', kind: 'complex', output: 'amplitude' })).toBe('a0^-3/2');
+  expect(fieldOutputUnits(index, { object: 'cloud', output: 'amplitude' })).toBe('a0^-3/2');
   for (const [kind, unit] of [
     ['density', 'a0^-3'],
     ['phase', 'radian'],
@@ -123,19 +120,14 @@ test('native velocity and complex projections retain their units and reject unav
     expect(
       fieldOutputUnits(index, {
         object: 'cloud',
-        kind: 'scalar',
         output: 'amplitude',
         derive: [{ op: kind }],
       }),
     ).toBe(unit);
   }
-  expect(() => fieldOutputUnits(index, { object: 'cloud', kind: 'scalar', output: 'value' })).toThrow();
-  expect(() => fieldOutputUnits(index, { object: '$living', kind: 'scalar', output: 'value' })).toThrow(
-    /Organization/,
-  );
-  expect(() => fieldOutputUnits(index, { object: 'missing', kind: 'scalar', output: 'value' })).toThrow(
-    /Unknown/,
-  );
+  expect(() => fieldOutputUnits(index, { object: 'cloud', output: 'value' })).toThrow();
+  expect(() => fieldOutputUnits(index, { object: '$living', output: 'value' })).toThrow(/Organization/);
+  expect(() => fieldOutputUnits(index, { object: 'missing', output: 'value' })).toThrow(/Unknown/);
 });
 
 test('coherent amplitudes and incoherent densities expose different ports and enforce operand kinds', () => {
@@ -143,15 +135,12 @@ test('coherent amplitudes and incoherent densities expose different ports and en
     const combined = group('clouds', [orbital('a'), orbital('b')], { kind, units: 'a0^-3/2' });
     const index = validateFieldDocument(document(undefined, [combined]), references);
     if (kind === 'coherent-amplitude') {
-      expect(fieldOutputUnits(index, { object: 'clouds', kind: 'complex', output: 'amplitude' })).toBe(
-        'a0^-3/2',
-      );
+      expect(fieldOutputUnits(index, { object: 'clouds', output: 'amplitude' })).toBe('a0^-3/2');
     } else {
-      expect(fieldOutputUnits(index, { object: 'clouds', kind: 'scalar', output: 'density' })).toBe('a0^-3');
+      expect(fieldOutputUnits(index, { object: 'clouds', output: 'density' })).toBe('a0^-3');
       expect(() =>
         fieldOutputUnits(index, {
           object: 'clouds',
-          kind: 'scalar',
           output: 'amplitude',
           derive: [{ op: 'phase' }],
         }),
@@ -170,21 +159,20 @@ test('scalar composition uses only direct selected child outputs and cannot rela
     gain: 0.7,
     offset: -0.2,
     childOutputs: {
-      a: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
-      b: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
+      a: { output: 'amplitude', derive: [{ op: 'density' }] },
+      b: { output: 'amplitude', derive: [{ op: 'density' }] },
     },
   });
   expect(
     fieldOutputUnits(validateFieldDocument(document(undefined, [density]), references), {
       object: 'density',
-      kind: 'scalar',
       output: 'value',
     }),
   ).toBe('a0^-3');
   for (const aggregate of [
     { ...density.aggregate!, units: 'radian' },
     { ...density.aggregate!, method: 'product' },
-    { ...density.aggregate!, childOutputs: { elsewhere: { kind: 'scalar', output: 'value' } } },
+    { ...density.aggregate!, childOutputs: { elsewhere: { output: 'value' } } },
   ]) {
     expect(() =>
       validateFieldDocument(

@@ -8,6 +8,7 @@ import { createLook, type LookSettings } from '../../looks';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import type { FieldRef, ScalarSelection } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
+import { kindOf } from '../../model/quantity';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createFieldWebGpuView, type FieldViewRequest } from '../../runtime/field-webgpu-view';
 import { createWebGpuContext } from '../../runtime/webgpu-context';
@@ -76,7 +77,7 @@ test.each([
         ...extra,
       } as LookSettings,
       scalarPolicy:
-        field.ref.kind === 'scalar'
+        kindOf(field.ref) === 'scalar'
           ? {
               output: field.ref as FieldRef<ScalarSelection>,
               threshold: 0.5,

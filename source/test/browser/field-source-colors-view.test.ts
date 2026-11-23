@@ -106,7 +106,7 @@ async function setup(custom = false) {
     living: 'living',
     scalarAggregate: 'aggregate',
   });
-  const ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const;
+  const ref = { object: 'aggregate', output: 'value' } as const;
   const program = createOrderedFieldProgram(
     document,
     index,
@@ -326,7 +326,7 @@ async function marchingSquaresSetup() {
       channel: 'living/0/scalar',
       generation: { session: 1, document: 1, update: 0 },
       time: 0,
-      output: { object: 'scalar', kind: 'scalar', output: 'value' },
+      output: { object: 'scalar', output: 'value' },
       latticeId: 1,
       policyRevision: 0,
     },

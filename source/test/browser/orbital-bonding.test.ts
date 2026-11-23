@@ -9,7 +9,7 @@ import { orbitalReference } from '../fixtures/orbital-reference';
 const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
-const density = { object: 'bond-density', kind: 'scalar', output: 'value' } as const;
+const density = { object: 'bond-density', output: 'value' } as const;
 const middle: readonly [number, number] = [0.5, 0.5],
   nucleus: readonly [number, number] = [0.35, 0.5];
 

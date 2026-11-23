@@ -22,6 +22,7 @@ import {
   type LookSettings,
   type RibbonBirth,
 } from '../looks';
+import { kindOf } from '../model/quantity';
 import { check, group, Numeric, option, select } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
@@ -277,7 +278,7 @@ export function LayersPanel(props: FieldLookPanelProps) {
             (ribbonFollow) => changeLook({ ribbonFollow: ribbonFollow as LookSettings['ribbonFollow'] }),
             // A Flow has no slope to fall down.
             ribbonFollows
-              .filter((follow) => follow.id !== 'fall' || view.output.kind === 'scalar')
+              .filter((follow) => follow.id !== 'fall' || kindOf(view.output) === 'scalar')
               .map((follow) => option(follow.id, follow.name)),
             ribbonsDisabled,
           )}

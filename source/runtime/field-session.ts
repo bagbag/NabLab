@@ -53,6 +53,7 @@ import {
 } from '../model/field-workspace';
 import { gridMediumRoles, gridSolverRows, type GridSolver } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
+import { kindOf, typeOf } from '../model/quantity';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, symmetryCenter } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -800,7 +801,6 @@ function viewScalar(binding: ViewBinding): FieldRef<ScalarSelection> | undefined
     : binding.kind === 'phase-density'
       ? {
           object: binding.output.object,
-          kind: 'scalar',
           output: 'amplitude',
           derive: [{ op: 'density' }],
         }
@@ -835,7 +835,7 @@ function requestsFor(workspace: MainWorkspace, lattices: ReadonlyMap<string, Lat
   const add = (grid: string, samples: number, ref: FieldRef) => {
     const lattice = lattices.get(grid)!;
     viewed.set(publishedKey(grid, ref), { ref, lattice, grid, samples });
-    if (ref.kind === 'scalar') {
+    if (kindOf(ref) === 'scalar') {
       statistics.set(fieldRefKey(ref), ref);
     }
   };
@@ -1005,7 +1005,9 @@ function appearanceAvailability(
   display: NativeAnalyticDisplayPreparation | undefined,
 ): NonNullable<FieldSessionOutput['appearanceAvailability']> {
   const nativeScalar =
-      ref.kind === 'scalar' && output.reconstruction.kind !== 'after-reconstruction' && display !== undefined,
+      kindOf(ref) === 'scalar' &&
+      output.reconstruction.kind !== 'after-reconstruction' &&
+      display !== undefined,
     scalarDiagnostics = display?.preparation.scalarDiagnostics,
     waveDiagnostics = display?.preparation.wavePhaseDiagnostics;
   return {
@@ -1237,7 +1239,7 @@ function recordingContextFor(current: Scene, streamId: number): FieldSessionReco
   if (!target) {
     throw new FieldSessionError('stale-basis', 'Point recording output is not part of the field');
   }
-  if (target.ref.kind !== 'scalar') {
+  if (kindOf(target.ref) !== 'scalar') {
     throw new FieldSessionError('capability', 'Point recording requires a scalar output');
   }
   const output = target.published;
@@ -1810,32 +1812,27 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const prior = previous?.outputs.get(key)?.value.descriptor;
     const instruction = program.instructions[root.instruction];
     // Speed and the amplitude's projections come after reconstruction; a Flow's divergence or curl is a native root.
-    const derived =
-      ref.kind === 'scalar' &&
-      (ref.output === 'amplitude' || (ref.output === 'velocity' && ref.derive[0].op === 'magnitude'));
     return {
       ref,
       units: request.outputUnits,
       evaluation:
         instruction.kind === 'resident-input' || instruction.kind === 'grid-sample' ? 'sampled' : 'analytic',
       lattice: { id: prior?.lattice.h === h ? prior.lattice.id : ++latticeSequence, h },
-      reconstruction: derived
-        ? ref.output === 'amplitude'
+      reconstruction:
+        ref.output === 'amplitude' && ref.derive
           ? {
               kind: 'after-reconstruction',
-              source: { object: ref.object, kind: 'complex', output: 'amplitude' },
+              source: { object: ref.object, output: 'amplitude' },
               derive: [{ ...ref.derive[0] }],
             }
-          : {
-              kind: 'after-reconstruction',
-              source: { object: ref.object, kind: 'vector', output: 'velocity', meaning: 'velocity' },
-              derive: [{ op: 'magnitude' }],
-            }
-        : { kind: 'component-bilinear', components: root.nativeOutput.nativeKind === 'scalar' ? 1 : 2 },
-      validity:
-        ref.kind === 'scalar' && ref.output === 'amplitude' && ref.derive[0].op === 'phase'
-          ? 'phase-nonzero'
-          : 'operand-validity',
+          : ref.output === 'velocity' && ref.derive?.[0].op === 'magnitude'
+            ? {
+                kind: 'after-reconstruction',
+                source: { object: ref.object, output: 'velocity', meaning: 'velocity' },
+                derive: [{ op: 'magnitude' }],
+              }
+            : { kind: 'component-bilinear', components: root.nativeOutput.nativeKind === 'scalar' ? 1 : 2 },
+      validity: typeOf(ref) === 'angle' ? 'phase-nonzero' : 'operand-validity',
       outside: 'unavailable',
     };
   }
@@ -2035,7 +2032,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const point = current.workspace.probes.point,
       target = point && viewOutput(current, point.view),
       output = target?.published;
-    if (!point || !target || !output || target.ref.kind !== 'scalar') {
+    if (!point || !target || !output || kindOf(target.ref) !== 'scalar') {
       reportRecordingFailure(
         stream,
         Error('Accepted recording point no longer resolves to its scalar output'),
@@ -2379,7 +2376,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       const particles =
         look.particles === true && particlesApply(view.binding.output)
-          ? view.binding.output.kind === 'vector'
+          ? kindOf(view.binding.output) === 'vector'
             ? 'velocity'
             : 'gradient'
           : undefined;

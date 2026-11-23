@@ -11,6 +11,7 @@ import {
   withViewPolicy,
   withViewSamples,
 } from '../../model/field-workspace';
+import { kindOf } from '../../model/quantity';
 import { FIELD_GPU_SCALAR_FRAME_ABI } from '../../runtime/field-gpu-layout';
 import { FieldSession, type FieldSessionEvent, type FieldSessionOutput } from '../../runtime/field-session';
 import { instantAutoTimes, stepAuto } from '../fixtures/auto-threshold';
@@ -218,7 +219,7 @@ test('the actual native session advances and renders two GPU views while a real 
   expect(captured.time).toBe(next.time);
   expect(captured.geometryRevision).toBe(4);
   expect(captured.samples).toEqual(pausedSamples.samples);
-  if (output.kind !== 'scalar') {
+  if (kindOf(output) !== 'scalar') {
     throw Error('Scalar fixture required');
   }
   const manual = withViewPolicy(workspace, [0, added.id], (view) => ({

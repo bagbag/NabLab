@@ -65,7 +65,7 @@ test('all 23 seeded scene trees convert property by property without changing th
     const scene = createScene(preset.id, 1);
     const converted = convertSceneDefinition(scene);
     assertMappedTree(scene.root, converted.root);
-    expect(converted.scalarOutput).toEqual({ object: scene.root.id, kind: 'scalar', output: 'value' });
+    expect(converted.scalarOutput).toEqual({ object: scene.root.id, output: 'value' });
   }
 });
 

@@ -42,6 +42,7 @@ import {
   validateGridDefinition,
   type GridDefinition,
 } from './grid-field.ts';
+import { kindOf } from './quantity';
 import {
   livingLimits,
   validateScalarAggregate,
@@ -148,7 +149,7 @@ export function combineAmplitudeGroupOperations(
       kind === 'coherent-amplitude'
         ? {
             ...others,
-            [groupId]: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } as const,
+            [groupId]: { output: 'amplitude', derive: [{ op: 'density' }] } as const,
           }
         : others;
     const { childOutputs: _before, ...rest } = parent.aggregate;
@@ -273,7 +274,7 @@ export function combineAmplitudeGroupRefusal(
 
 export type AddPlacement = Readonly<{ parent: string; childOutput?: FieldSelection }>;
 /** The one read that lets a complex object join a scalar group: its density. */
-const densityRead: FieldSelection = { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] };
+const densityRead: FieldSelection = { output: 'amplitude', derive: [{ op: 'density' }] };
 
 /**
  * The one placement rule for an Add: the group of `designated`'s subtree that takes `object`, with the read it needs.
@@ -297,7 +298,7 @@ export function addPlacement(
   const alone = new Map<string, FieldNode>([[object.id, object]]);
   const takes = (group: FieldGroupDefinition, read: FieldSelection): boolean => {
     const aggregate = group.aggregate;
-    if (aggregate === null || read.kind !== (aggregate.kind === 'scalar' ? 'scalar' : 'complex')) {
+    if (aggregate === null || kindOf(read) !== (aggregate.kind === 'scalar' ? 'scalar' : 'complex')) {
       return false;
     }
     try {
@@ -605,7 +606,7 @@ function validateAggregateChildren(group: FieldGroupDefinition, index: ReadonlyM
   const expectedKind = aggregate.kind === 'scalar' ? 'scalar' : 'complex';
   for (const child of group.children) {
     const selection = aggregate.childOutputs?.[child.id] ?? nativeSelection(child);
-    if (selection.kind !== expectedKind) {
+    if (kindOf(selection) !== expectedKind) {
       throw Error(`Group '${group.id}' has an incompatible operand '${child.id}'`);
     }
     const units = fieldOutputUnits(index, { ...selection, object: child.id });

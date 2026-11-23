@@ -52,11 +52,11 @@ const display = (spanRoot: FieldViewRoot, output: FieldViewRequest['output']) =>
 const prepareFieldView = (spanRoot: FieldViewRoot, input: Omit<FieldViewRequest, 'analyticDisplay'>) =>
   prepareView(spanRoot, { ...input, analyticDisplay: display(spanRoot, input.output) });
 const request = (): Omit<FieldViewRequest, 'analyticDisplay'> => ({
-  output: { object: 'a', kind: 'scalar', output: 'value' },
+  output: { object: 'a', output: 'value' },
   look: createLook('color-field', createScene('droplets', 1)),
   colorBounds: { min: -2, max: 3 },
   scalarPolicy: {
-    output: { object: 'a', kind: 'scalar', output: 'value' },
+    output: { object: 'a', output: 'value' },
     threshold: 0.2,
     bounds: { min: -1, max: 1 },
     ambiguity: 'center',
@@ -162,7 +162,7 @@ test('whole-buffer odd root offset is packed in sample records, never rounded to
 test('complex phase-density uses the common phase/density projection codes after component reconstruction', () => {
   const input: Omit<FieldViewRequest, 'analyticDisplay'> = {
     ...request(),
-    output: { object: 'psi', kind: 'complex', output: 'amplitude' },
+    output: { object: 'psi', output: 'amplitude' },
     scalarPolicy: undefined,
     phaseDensityBounds: [0, 2],
   };
@@ -173,7 +173,7 @@ test('complex phase-density uses the common phase/density projection codes after
   expect(() => prepareFieldView({ ...root, kind: FIELD_GPU_SAMPLE_ABI.scalarKind }, input)).toThrow();
   const magnitude: Omit<FieldViewRequest, 'analyticDisplay'> = {
     ...request(),
-    output: { object: 'v', kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
+    output: { object: 'v', output: 'velocity', derive: [{ op: 'magnitude' }] },
     scalarPolicy: undefined,
   };
   expect(
@@ -273,7 +273,7 @@ test('camera/look redraw plans reuse classic geometry keys and never request fie
 });
 
 test('resident scalar frame admits classic geometry without CPU extrema and keys it by loan revision', () => {
-  const output = { object: 'a', kind: 'scalar', output: 'value' } as const,
+  const output = { object: 'a', output: 'value' } as const,
     input = { ...request(), output },
     scalarFrame: FieldGpuScalarFrame = {
       input: {
@@ -373,7 +373,7 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
       { ...root, kind: FIELD_GPU_SAMPLE_ABI.vectorKind },
       {
         ...a,
-        output: { object: 'v', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        output: { object: 'v', output: 'velocity', meaning: 'velocity' },
         scalarPolicy: undefined,
         look: { ...a.look, gradient: true },
       },
@@ -404,7 +404,7 @@ test('phase requires a selected wave source while scalar gradient glyphs prepare
   expect(() =>
     prepareFieldView(root, {
       ...a,
-      scalarPolicy: { ...a.scalarPolicy!, output: { object: 'other', kind: 'scalar', output: 'value' } },
+      scalarPolicy: { ...a.scalarPolicy!, output: { object: 'other', output: 'value' } },
     }),
   ).toThrow();
   expect(() => prepareFieldView(root, { ...a, colorBounds: { min: 0, max: 1e-40 } })).toThrow();
@@ -417,7 +417,7 @@ test('flow view preparation retains appearance and scales the established 18×12
     { ...root, kind: FIELD_GPU_SAMPLE_ABI.vectorKind },
     {
       ...input,
-      output: { object: 'v', kind: 'vector', output: 'velocity', meaning: 'velocity' },
+      output: { object: 'v', output: 'velocity', meaning: 'velocity' },
       scalarPolicy: undefined,
       look: { ...input.look, shading: 'shadingNone' },
       flow: { appearance },
@@ -444,7 +444,6 @@ test('flow view validates arrow density and color', () => {
       ...input,
       output: {
         object: 'v',
-        kind: 'vector' as const,
         output: 'velocity' as const,
         meaning: 'velocity' as const,
       },

@@ -5,7 +5,7 @@ import type { FieldOutputDescriptor } from '../model/field-output';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
 
 const descriptor: FieldOutputDescriptor = {
-  ref: { object: 'field', kind: 'scalar', output: 'value' },
+  ref: { object: 'field', output: 'value' },
   units: 'dimensionless',
   evaluation: 'analytic',
   lattice: { id: 7, h: 1 / 16 },
@@ -205,7 +205,7 @@ test('geometry identity covers output/projection, lattice, camera, CSS size and 
     key = planSampleValues(base)!.geometryKey;
   expect(planSampleValues(request())!.geometryKey).toBe(key);
   const variants: SampleValuePlanRequest[] = [
-    { ...base, descriptor: { ...descriptor, ref: { object: 'other', kind: 'scalar', output: 'value' } } },
+    { ...base, descriptor: { ...descriptor, ref: { object: 'other', output: 'value' } } },
     { ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, id: 8 } } },
     { ...base, descriptor: { ...descriptor, lattice: { ...descriptor.lattice, h: 1 / 32 } } },
     { ...base, fixed: true },
@@ -225,7 +225,6 @@ test('geometry identity covers output/projection, lattice, camera, CSS size and 
     ...descriptor,
     ref: {
       object: 'wave',
-      kind: 'scalar' as const,
       output: 'amplitude' as const,
       derive: [{ op: 'signed-amplitude' as const, referencePhase: 0.3 }] as const,
     },
@@ -245,8 +244,8 @@ test('raw vector and complex descriptors do not invent a scalar projection', () 
   const base = request(),
     measureText = vi.fn(() => 30);
   for (const ref of [
-    { object: 'flow', kind: 'vector' as const, output: 'velocity' as const, meaning: 'velocity' as const },
-    { object: 'wave', kind: 'complex' as const, output: 'amplitude' as const },
+    { object: 'flow', output: 'velocity' as const, meaning: 'velocity' as const },
+    { object: 'wave', output: 'amplitude' as const },
   ]) {
     expect(planSampleValues({ ...base, descriptor: { ...descriptor, ref }, measureText })).toBeUndefined();
   }

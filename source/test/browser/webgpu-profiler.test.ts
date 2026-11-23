@@ -258,7 +258,7 @@ test('scalar frame statistics expose separate finite reduction and histogram spa
         channel: 'living/0/scalar',
         generation,
         time: 0.875,
-        output: { object: 'scalar', kind: 'scalar', output: 'value' },
+        output: { object: 'scalar', output: 'value' },
         latticeId: 1,
         policyRevision: 0,
       },

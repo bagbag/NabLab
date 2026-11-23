@@ -42,7 +42,7 @@ test('Combine switches an orbital group to densities, its view follows, and Undo
 
   await controller.combineAmplitudeGroup(groupId, 'incoherent-density');
   expect(kind()).toBe('incoherent-density');
-  expect(shown()).toBe(fieldRefKey({ object: groupId, kind: 'scalar', output: 'density' }));
+  expect(shown()).toBe(fieldRefKey({ object: groupId, output: 'density' }));
   expect(controller.undoLabel).toBe('Combine');
 
   controller.undo();

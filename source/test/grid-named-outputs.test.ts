@@ -36,11 +36,11 @@ const flux = { kind: 'vector', output: 'named', name: 'flux' } as const;
 const mach = { kind: 'scalar', output: 'named', name: 'mach' } as const;
 const named: readonly GridOutput[] = [
   {
-    selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+    selection: { output: 'velocity', meaning: 'velocity' },
     label: 'Velocity',
     units: 'world/scene-second',
   },
-  { selection: { kind: 'scalar', output: 'value' }, label: 'Dye', units: 'dimensionless' },
+  { selection: { output: 'value' }, label: 'Dye', units: 'dimensionless' },
   { selection: pressure, label: 'Pressure', units: 'a0^-3' },
   { selection: flux, label: 'Flux', units: '1/scene-second' },
   { selection: mach, label: 'Mach', units: 'dimensionless' },
@@ -86,13 +86,10 @@ const source: FieldDocument = {
 };
 const ref = (selection: object): FieldRef => ({ object: 'pond', ...selection }) as FieldRef;
 
-test('existing output keys are byte-identical and a name is part of a named output identity', () => {
-  expect(fieldRefKey(ref({ kind: 'scalar', output: 'value' }))).toBe('["pond","scalar","value",null,null]');
-  expect(fieldRefKey(ref({ kind: 'vector', output: 'velocity', meaning: 'velocity' }))).toBe(
-    '["pond","vector","velocity",null,null]',
-  );
+test('an output key holds no kind and a name is part of a named output identity', () => {
+  expect(fieldRefKey(ref({ output: 'value' }))).toBe('["pond","value",null,null]');
+  expect(fieldRefKey(ref({ output: 'velocity', meaning: 'velocity' }))).toBe('["pond","velocity",null,null]');
   expect(fieldRefKey(ref(pressure))).not.toBe(fieldRefKey(ref(mach)));
-  expect(fieldRefKey(ref(pressure))).not.toBe(fieldRefKey(ref({ ...pressure, kind: 'vector' })));
   expect(sameOutput(ref(pressure), ref(pressure))).toBe(true);
   expect(sameOutput(ref(pressure), ref(mach))).toBe(false);
   expect(sameOutput(ref(flux), ref(pressure))).toBe(false);
@@ -214,11 +211,11 @@ test('Preview output lists every declared output and a saved view of one round-t
   ]);
   expect(choices.map((choice) => fieldRefKey(choice.output))).toEqual(
     [
-      { kind: 'vector', output: 'velocity', meaning: 'velocity' },
-      { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] },
-      { kind: 'scalar', output: 'velocity', derive: [{ op: 'divergence' }] },
-      { kind: 'scalar', output: 'velocity', derive: [{ op: 'curl' }] },
-      { kind: 'scalar', output: 'value' },
+      { output: 'velocity', meaning: 'velocity' },
+      { output: 'velocity', derive: [{ op: 'magnitude' }] },
+      { output: 'velocity', derive: [{ op: 'divergence' }] },
+      { output: 'velocity', derive: [{ op: 'curl' }] },
+      { output: 'value' },
       pressure,
       flux,
       mach,

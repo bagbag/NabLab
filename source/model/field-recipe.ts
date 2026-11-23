@@ -133,24 +133,20 @@ function copyAggregate(aggregate: FieldAggregate | null): FieldAggregate | null 
 }
 
 function copySelection(selection: FieldSelection): FieldSelection {
-  if (selection.kind === 'vector') {
-    return selection.output === 'named'
-      ? { kind: 'vector', output: 'named', name: selection.name }
-      : { kind: 'vector', output: 'velocity', meaning: 'velocity' };
-  }
-  if (selection.kind === 'complex') {
-    return { kind: 'complex', output: 'amplitude' };
-  }
-  if (selection.output === 'amplitude') {
-    return { kind: 'scalar', output: 'amplitude', derive: [{ ...selection.derive[0] }] };
+  if (selection.output === 'named') {
+    return { kind: selection.kind, output: 'named', name: selection.name };
   }
   if (selection.output === 'velocity') {
-    return { kind: 'scalar', output: 'velocity', derive: [{ op: selection.derive[0].op }] };
+    return selection.derive
+      ? { output: 'velocity', derive: [{ op: selection.derive[0].op }] }
+      : { output: 'velocity', meaning: 'velocity' };
   }
-  if (selection.output === 'named') {
-    return { kind: 'scalar', output: 'named', name: selection.name };
+  if (selection.output === 'amplitude') {
+    return selection.derive
+      ? { output: 'amplitude', derive: [{ ...selection.derive[0] }] }
+      : { output: 'amplitude' };
   }
-  return { kind: 'scalar', output: selection.output };
+  return { output: selection.output };
 }
 
 /** Enumerate authored fields so runtime handles, caches and drafts never become recipe data. */

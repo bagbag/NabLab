@@ -19,6 +19,7 @@ import {
   validateGridDefinition,
   type GridDefinition,
 } from './grid-field';
+import { kindOf } from './quantity';
 import {
   livingLimits,
   validateScalarAggregate,
@@ -113,34 +114,34 @@ const identity = (node: SpatialObjectBase) =>
 /** The output groups read from a child without `childOutputs`; organization groups have none. */
 export function nativeSelection(node: FieldObjectDefinition): FieldSelection {
   if (node.kind === 'field') {
-    return { kind: 'scalar', output: 'value' };
+    return { output: 'value' };
   }
   if (node.kind === 'vector-field') {
-    return { kind: 'vector', output: 'velocity', meaning: 'velocity' };
+    return { output: 'velocity', meaning: 'velocity' };
   }
   if (node.kind === 'complex-field') {
-    return { kind: 'complex', output: 'amplitude' };
+    return { output: 'amplitude' };
   }
   if (node.kind === 'grid') {
     return gridNativeSelection(node.grid);
   }
   if (node.aggregate?.kind === 'scalar') {
-    return { kind: 'scalar', output: 'value' };
+    return { output: 'value' };
   }
   if (node.aggregate?.kind === 'coherent-amplitude') {
-    return { kind: 'complex', output: 'amplitude' };
+    return { output: 'amplitude' };
   }
   if (node.aggregate?.kind === 'incoherent-density') {
-    return { kind: 'scalar', output: 'density' };
+    return { output: 'density' };
   }
   throw Error(`Organization group '${node.id}' has no arithmetic output`);
 }
 
 function projectionUnit(ref: FieldRef, amplitude: AmplitudeUnit): ScalarUnit | AmplitudeUnit {
-  if (ref.kind === 'complex' && ref.output === 'amplitude') {
+  if (kindOf(ref) === 'complex' && ref.output === 'amplitude') {
     return amplitude;
   }
-  if (ref.kind === 'scalar' && ref.output === 'amplitude') {
+  if (ref.output === 'amplitude' && ref.derive) {
     if (ref.derive[0].op === 'density') {
       return amplitude === 'a0^-3/2' ? 'a0^-3' : 'dimensionless';
     }
@@ -166,16 +167,16 @@ function outputUnits(
     return projectionUnit(ref, complexUnits(node.producer));
   }
   if (node.kind === 'vector-field') {
-    if (ref.kind === 'scalar' && ref.output === 'velocity') {
+    if (ref.output === 'velocity' && ref.derive) {
       return ref.derive[0].op === 'magnitude' ? 'world/scene-second' : '1/scene-second';
     }
-    if (ref.kind === 'vector' && ref.output === 'velocity') {
+    if (ref.output === 'velocity') {
       return 'world/scene-second';
     }
     throw Error(`Object '${node.id}' exposes velocity, not '${ref.output}'`);
   }
   if (node.kind === 'field') {
-    if (ref.kind === 'scalar' && ref.output === 'value') {
+    if (kindOf(ref) === 'scalar' && ref.output === 'value') {
       return node.producer.kind === 'shape' ? 'world' : 'dimensionless';
     }
     throw Error(`Object '${node.id}' exposes scalar value, not '${ref.output}'`);
@@ -185,18 +186,18 @@ function outputUnits(
     const outputs = gridSolverRows[node.grid.solver].outputs;
     const direct = outputs.find(
       ({ selection }) =>
-        selection.kind === ref.kind && outputName(selection) === outputName(ref) && !('derive' in ref),
+        kindOf(selection) === kindOf(ref) && outputName(selection) === outputName(ref) && !ref.derive,
     );
     if (direct) {
       return direct.units;
     }
     const flow = outputs.find(
-      ({ selection }) => selection.kind === 'vector' && selection.output === 'velocity',
+      ({ selection }) => kindOf(selection) === 'vector' && selection.output === 'velocity',
     );
-    if (flow && ref.kind === 'scalar' && ref.output === 'velocity') {
+    if (flow && ref.output === 'velocity' && ref.derive) {
       return ref.derive[0].op === 'magnitude' ? flow.units : '1/scene-second';
     }
-    const complex = outputs.find(({ selection }) => selection.kind === 'complex');
+    const complex = outputs.find(({ selection }) => kindOf(selection) === 'complex');
     if (complex && ref.output === 'amplitude') {
       return projectionUnit(ref, complex.units as AmplitudeUnit);
     }
@@ -212,7 +213,7 @@ function outputUnits(
       const selected: FieldRef = { ...selection, object: child.id };
       const unit = outputUnits(index, selected, verified);
       const kind = aggregate.kind === 'scalar' ? 'scalar' : 'complex';
-      if (selection.kind !== kind || unit !== aggregate.units) {
+      if (kindOf(selection) !== kind || unit !== aggregate.units) {
         throw Error(`Group '${node.id}' has an incompatible operand '${child.id}'`);
       }
     }
@@ -222,7 +223,7 @@ function outputUnits(
     return projectionUnit(ref, aggregate.units);
   }
   const output = aggregate.kind === 'scalar' ? 'value' : 'density';
-  if (ref.kind !== 'scalar' || ref.output !== output) {
+  if (kindOf(ref) !== 'scalar' || ref.output !== output) {
     throw Error(`Group '${node.id}' exposes '${output}', not '${ref.output}'`);
   }
   return aggregate.kind === 'scalar'
@@ -499,7 +500,7 @@ export function gridBindingRule(
         ? `Grid '${grid.id}' ${role} input requires a coherent group, not '${target.id}'`
         : undefined;
     }
-    return nativeSelection(target).kind !== 'scalar'
+    return kindOf(nativeSelection(target)) !== 'scalar'
       ? `Grid '${grid.id}' ${role} input requires a scalar field, not '${target.id}'`
       : undefined;
   };

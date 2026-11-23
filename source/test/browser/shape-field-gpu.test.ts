@@ -92,7 +92,7 @@ async function evaluate(context: WebGpuContext, document: FieldDocument, object 
   evaluators.push(evaluator);
   const admitted = validateFieldDocument(document, refs),
     program = createOrderedFieldProgram(document, admitted, refs, 'living', [
-      { ref: { object, kind: 'scalar', output: 'value' }, lattice: squareLattice(n) },
+      { ref: { object, output: 'value' }, lattice: squareLattice(n) },
     ]),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));

@@ -80,7 +80,7 @@ function fixture(
     membership: prepareFieldScalarDiagnostics(document, index, program, 0),
   };
 }
-const scalarRef = (object: string): FieldRef => ({ object, kind: 'scalar', output: 'value' });
+const scalarRef = (object: string): FieldRef => ({ object, output: 'value' });
 
 test('authored order and selected-subtree group paths ignore numeric reduction semantics', () => {
   for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss'] as const) {
@@ -160,7 +160,7 @@ test('empty offset-only roots and disabled unsupported branches have no contribu
       gain: 0,
       offset: 0.4,
       method: 'sum',
-      childOutputs: { velocity: { kind: 'scalar', output: 'velocity', derive: [{ op: 'magnitude' }] } },
+      childOutputs: { velocity: { output: 'velocity', derive: [{ op: 'magnitude' }] } },
     },
   };
   const value = fixture([container], scalarRef('root'), 'root');
@@ -189,7 +189,6 @@ test('enabled incompatible families reject attribution without dropping the vali
       unsupported.kind === 'vector-field'
         ? {
             [unsupported.id]: {
-              kind: 'scalar',
               output: 'velocity',
               derive: [{ op: 'magnitude' }],
             } as const,
@@ -197,7 +196,6 @@ test('enabled incompatible families reject attribution without dropping the vali
         : unsupported.kind === 'complex-field'
           ? {
               [unsupported.id]: {
-                kind: 'scalar',
                 output: 'amplitude',
                 derive: [{ op: 'density' }],
               } as const,
@@ -239,7 +237,7 @@ test('enabled incompatible families reject attribution without dropping the vali
     ...group('coherent', []),
     aggregate: { kind: 'incoherent-density', units: 'dimensionless' },
   };
-  const value = fixture([coherent], { kind: 'scalar', object: coherent.id, output: 'density' });
+  const value = fixture([coherent], { object: coherent.id, output: 'density' });
   expect(value.membership).toMatchObject({ eligible: false, reason: expect.stringContaining('coherent') });
 });
 
@@ -256,7 +254,7 @@ test('enabled coherent groups reject as a whole, and numeric gain edits only cha
       gain: 1,
       offset: 0,
       method: 'sum',
-      childOutputs: { coherent: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] } },
+      childOutputs: { coherent: { output: 'amplitude', derive: [{ op: 'density' }] } },
     },
   };
   const unsupported = fixture([selected], scalarRef('root'), 'root');

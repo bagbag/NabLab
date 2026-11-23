@@ -1,4 +1,5 @@
 import type { FieldRef } from './model/field-output.ts';
+import { kindOf, typeOf, type NativeKind } from './model/quantity';
 import { defaultProbeLine, defaultProbePoint } from './model/scalar-probes.ts';
 import type { SceneDefinition } from './scenes.ts';
 export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction';
@@ -152,29 +153,25 @@ export const lookPresets = [
  * The drawings each output type accepts; a type not listed accepts all. A Flow is drawn by direction whatever its
  * Look says (`drawnLook`, runtime/field-session.ts: keep the two in step), so the others would do nothing.
  */
-const acceptedShadings: Partial<Record<FieldRef['kind'], readonly FieldView[]>> = { vector: ['direction'] };
+const acceptedShadings: Partial<Record<NativeKind, readonly FieldView[]>> = { vector: ['direction'] };
 /** Why `shading` does nothing for `output`, or null when it applies. */
 export function shadingTypeReason(shading: FieldView, output: FieldRef): string | null {
-  return acceptedShadings[output.kind]?.includes(shading) === false
+  return acceptedShadings[kindOf(output)]?.includes(shading) === false
     ? 'A Flow is drawn by direction. Pick its speed, divergence or curl to shade it.'
     : null;
 }
 /** Relief lights a height. Colors that encode an angle would lose it, and a wrapped phase has no slope to light. */
 export function reliefApplies(shading: FieldView, output: FieldRef): boolean {
-  return (
-    output.kind === 'scalar' &&
-    (shading === 'heatmap' || shading === 'mix') &&
-    !(output.output === 'amplitude' && output.derive[0].op === 'phase')
-  );
+  return typeOf(output) === 'scalar' && (shading === 'heatmap' || shading === 'mix');
 }
 /** Caustics bend light through a height. A wrapped phase is no height, and other outputs have none. */
 export function causticsApply(output: FieldRef): boolean {
-  return output.kind === 'scalar' && !(output.output === 'amplitude' && output.derive[0].op === 'phase');
+  return typeOf(output) === 'scalar';
 }
 /** The scale shows a palette's range, or the cycle of an angle. Solid and Source colors have none. */
 export function colorScaleKind(shading: FieldView, output: FieldRef): 'range' | 'cyclic' | undefined {
   // Vectors are drawn by direction and complex outputs by phase, whatever the shading.
-  if (output.kind === 'vector' || output.kind === 'complex') {
+  if (kindOf(output) === 'vector' || kindOf(output) === 'complex') {
     return 'cyclic';
   }
   return shading === 'heatmap'
@@ -271,7 +268,7 @@ export type RibbonLook = Readonly<{
  * 0.8 swirl, a turn of atan(0.8). Fall on a Flow follows truly. Fall runs at speed 1, so falling ribbons advance
  * the scene's time (fx-yino); this also keeps their fade and colour unit. */
 export function ribbonLook(look: LookSettings, output: FieldRef, sourceCount = 0): RibbonLook {
-  const flow = output.kind === 'vector',
+  const flow = kindOf(output) === 'vector',
     stored = look.ribbonFollow ?? (flow ? 'true' : 'even'),
     follow = flow && stored === 'fall' ? 'true' : stored;
   return {
@@ -317,14 +314,11 @@ export function offsetRingLook(look: LookSettings): OffsetRingLook | undefined {
 }
 /** Particles climb a scalar's slope or ride a Flow's velocity; a wrapped phase has no slope at its seam. */
 export function particlesApply(output: FieldRef): boolean {
-  return (
-    output.kind === 'vector' ||
-    (output.kind === 'scalar' && !(output.output === 'amplitude' && output.derive[0].op === 'phase'))
-  );
+  return kindOf(output) === 'vector' || typeOf(output) === 'scalar';
 }
 /** Phase singularities are marked on complex outputs. */
 export function singularitiesApply(output: FieldRef): boolean {
-  return output.kind === 'complex';
+  return kindOf(output) === 'complex';
 }
 /**
  * What X-ray adds to a scalar view's Look: the analysis grid, point classes and sample values. The renderer adds

@@ -1,5 +1,6 @@
 import { DEFAULT_ANALYSIS_CELL_BUDGET, analysisLattice } from '../model/analysis-lattice';
 import { fieldRefKey, validateFieldRef, type FieldOutputDescriptor } from '../model/field-output';
+import { kindOf } from '../model/quantity';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { formatSampleValue } from '../visuals';
 
@@ -34,7 +35,7 @@ export function planSampleValues({
   measureText,
 }: SampleValuePlanRequest): SampleValuePlan | undefined {
   validateFieldRef(descriptor.ref);
-  if (descriptor.ref.kind !== 'scalar') {
+  if (kindOf(descriptor.ref) !== 'scalar') {
     return undefined;
   }
   const { id, h } = descriptor.lattice;

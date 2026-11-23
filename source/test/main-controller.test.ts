@@ -838,7 +838,7 @@ test('retained inspection queries the output its view shows, with that view poli
     (node) => node.id === '$living',
   ) as FieldGroupDefinition;
   const aggregate = document.children[0] as FieldGroupDefinition;
-  const output = { object: aggregate.children[0].id, kind: 'scalar', output: 'value' } as const;
+  const output = { object: aggregate.children[0].id, output: 'value' } as const;
   const binding = defaultViewBinding(output);
   if (binding.kind !== 'scalar') {
     throw Error('Expected a scalar binding');
@@ -1406,8 +1406,8 @@ function expectCarriedRouterViews(views: readonly WorkspaceView[]) {
   const reference = sceneLookReference('wifi-router', 17);
   expect(views.map((view) => view.id)).toEqual([0, 1]);
   expect(views.map((view) => view.binding.output)).toEqual([
-    { object: 'wifi-router-view', kind: 'scalar', output: 'value' },
-    { object: 'wifi-router-grid', kind: 'scalar', output: 'value' },
+    { object: 'wifi-router-view', output: 'value' },
+    { object: 'wifi-router-grid', output: 'value' },
   ]);
   for (const view of views) {
     expect(view).toMatchObject({ lookId: 'recommended', look: createLook('recommended', reference) });
@@ -1446,8 +1446,8 @@ test('a scene without views keeps the carried view count, each view showing its 
   await idle();
   expect(controller.carriedViewLoads.value).toBe(loads);
   expect(livingViews().map((view) => view.binding.output)).toEqual([
-    { object: 'wave-two-slits-view', kind: 'scalar', output: 'value' },
-    { object: 'wave-two-slits-view', kind: 'scalar', output: 'value' },
+    { object: 'wave-two-slits-view', output: 'value' },
+    { object: 'wave-two-slits-view', output: 'value' },
   ]);
 });
 
@@ -1466,7 +1466,7 @@ test('with Keep current look, a scene carrying views keeps your views and their 
       look: before[index].look,
     });
     expect(contourOf(view)).toBe(contourOf(before[index]));
-    expect(view.binding.output).toEqual({ object: 'wifi-router-view', kind: 'scalar', output: 'value' });
+    expect(view.binding.output).toEqual({ object: 'wifi-router-view', output: 'value' });
   });
 });
 
@@ -1948,7 +1948,7 @@ test('typed orbital scenes load through the main route while retaining Painted d
   await idle();
   expect(controller.workspace.value.modes.living.views[0].binding).toMatchObject({
     kind: 'phase-density',
-    output: { object: 'orbital-superposition', kind: 'complex', output: 'amplitude' },
+    output: { object: 'orbital-superposition', output: 'amplitude' },
   });
   expect(
     controller.document.value.root.children.find(
@@ -1984,7 +1984,6 @@ test('scene load remaps IDs and output references that collide with retained Pai
       ...initial.workspace.modes,
       painted: withShownOutput(initial.workspace.modes.painted, {
         object: paintedId,
-        kind: 'scalar',
         output: 'value',
       }),
     },
@@ -2086,7 +2085,6 @@ test.each(['queued', 'in-flight'] as const)(
         ...main.workspace.value.modes,
         painted: withShownOutput(main.workspace.value.modes.painted, {
           object: 'import-painted',
-          kind: 'scalar',
           output: 'value',
         }),
       },
@@ -2434,7 +2432,6 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
         ...controller.workspace.value.modes.living,
         ...withShownOutput(controller.workspace.value.modes.living, {
           object: approvedA.id,
-          kind: 'scalar',
           output: 'value',
         }),
         provenance: { kind: 'authored', origin: 'imported' },
@@ -2457,7 +2454,6 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
   await idle();
   const shownB = withShownOutput(controller.workspace.value.modes.living, {
     object: approvedB.id,
-    kind: 'scalar',
     output: 'value',
   });
   controller.setWorkspace({
@@ -3097,7 +3093,7 @@ async function addViewOfSource(controller: MainController) {
   controller.handle({
     kind: 'select-output',
     views: [1],
-    output: { object: firstLivingSource().id, kind: 'scalar', output: 'value' },
+    output: { object: firstLivingSource().id, output: 'value' },
   });
   await idle();
 }
@@ -3639,7 +3635,7 @@ test('a new orbital lands in the amplitude group at the neighbour scale and Undo
     },
   });
   expect(group(main, 'orbital-density').aggregate?.childOutputs).toEqual({
-    'orbital-superposition': { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
+    'orbital-superposition': { output: 'amplitude', derive: [{ op: 'density' }] },
   });
   main.undo();
   await idle();
@@ -3654,7 +3650,6 @@ test('an orbital added with the density sum selected goes there read as density'
   const sum = group(main, 'orbital-density');
   expect(sum.children.map((child) => child.id)).toEqual(['orbital-superposition', 'source-1']);
   expect(sum.aggregate?.childOutputs?.['source-1']).toEqual({
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'density' }],
   });

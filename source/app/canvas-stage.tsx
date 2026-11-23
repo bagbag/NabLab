@@ -6,6 +6,7 @@ import { compositionTransformVector } from '../composition';
 import { particlesApply } from '../looks';
 import { fieldRefKey } from '../model/field-output';
 import { activeView } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import {
   clampViewCenter,
@@ -628,7 +629,7 @@ export function CanvasStage({
           ) {
             return;
           }
-          if (selectedOutput.output.kind !== 'scalar') {
+          if (kindOf(selectedOutput.output) !== 'scalar') {
             return;
           }
           const outputAvailable = !!publishedViewOutput(
@@ -680,7 +681,7 @@ export function CanvasStage({
             controller.committed.value?.outputs,
             surface,
           );
-          if (shown?.output.kind !== 'scalar' || !shown.descriptor) {
+          if (!shown || kindOf(shown.output) !== 'scalar' || !shown.descriptor) {
             return;
           }
           const world = point(event.clientX, event.clientY),

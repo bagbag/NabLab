@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals';
 
 import type { AmplitudeUnit, FieldRef, ScalarUnit } from '../model/field-output';
 import type { ProbeWorkspace } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import type { ScalarObservation } from '../model/scalar-probes';
 import { formatSampleValue } from '../visuals';
 import { typedStep } from './number-step';
@@ -46,10 +47,10 @@ function projectionInfo(ref: FieldRef, sliceOf?: (ref: FieldRef) => string | und
   return slice ? { ...info, label: `${info.label} · ${slice}` } : info;
 }
 function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
-  if (ref.kind === 'complex') {
+  if (kindOf(ref) === 'complex') {
     return { supported: false, label: 'Unsupported numeric probe projection: complex amplitude' };
   }
-  if (ref.kind === 'vector') {
+  if (kindOf(ref) === 'vector') {
     return { supported: false, label: 'Unsupported numeric probe projection: velocity vector' };
   }
   if (ref.output === 'value') {
@@ -61,13 +62,13 @@ function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
   if (ref.output === 'named') {
     return { supported: true, label: ref.name };
   }
-  if (ref.output === 'velocity') {
+  if (ref.output === 'velocity' && ref.derive) {
     return {
       supported: true,
       label: ref.derive[0].op === 'magnitude' ? 'velocity magnitude' : `velocity ${ref.derive[0].op}`,
     };
   }
-  if (!('derive' in ref)) {
+  if (!ref.derive) {
     return { supported: false, label: 'Unsupported numeric probe projection: unprojected scalar output' };
   }
   switch (ref.derive[0].op) {

@@ -71,7 +71,7 @@ test('active field preparation packs all native formulas and wraps only wave pha
     refs,
     'living',
     nativeInfluenceIds.map((formula) => ({
-      ref: { object: `native-${formula}`, kind: 'scalar', output: 'value' },
+      ref: { object: `native-${formula}`, output: 'value' },
       lattice: squareLattice(17),
     })),
   );
@@ -97,9 +97,7 @@ test('active field preparation packs all native formulas and wraps only wave pha
 test('native formula preparation remains valid through realistic scene-hour clocks', () => {
   const document = nativeDocument();
   const admitted = validateFieldDocument(document, refs);
-  const request = [
-    { ref: { object: 'native-noise', kind: 'scalar', output: 'value' } as const, lattice: squareLattice(3) },
-  ];
+  const request = [{ ref: { object: 'native-noise', output: 'value' } as const, lattice: squareLattice(3) }];
   const program = createOrderedFieldProgram(document, admitted, refs, 'living', request);
   for (const time of [0, 0.37, 1000.37, 3600.37, 28800.37]) {
     const prepared = prepareFieldProgram(

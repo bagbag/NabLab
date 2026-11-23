@@ -97,13 +97,10 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
     .toBe('xy slice, z = 0 a0');
 
   const statistics = () => {
-    const controls = controller.getDisplayControls(view().id);
-    return controls &&
-      controls.identity.output.kind === 'scalar' &&
-      'derive' in controls.identity.output &&
-      controls.identity.output.derive[0].op === 'signed-amplitude' &&
-      controls.statistics.available
-      ? { phase: controls.identity.output.derive[0].referencePhase, ...controls.statistics }
+    const controls = controller.getDisplayControls(view().id),
+      step = controls?.identity.output.derive?.[0];
+    return controls && step?.op === 'signed-amplitude' && controls.statistics.available
+      ? { phase: step.referencePhase, ...controls.statistics }
       : undefined;
   };
   await expect.poll(() => statistics()?.phase).toBe(0);
@@ -171,11 +168,9 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
   expect(controller.workspace.value.modes.living.inspectedCell).toEqual({ view: view().id, cell: [32, 32] });
   await expect
     .poll(() => {
-      const cell = controller.cell.value;
-      return cell?.output.kind === 'scalar' &&
-        'derive' in cell.output &&
-        cell.output.derive[0].op === 'signed-amplitude' &&
-        cell.output.derive[0].referencePhase === Math.PI
+      const cell = controller.cell.value,
+        step = cell?.output.derive?.[0];
+      return cell && step?.op === 'signed-amplitude' && step.referencePhase === Math.PI
         ? cell.observation.corners
         : undefined;
     })
@@ -236,7 +231,6 @@ test('phase × density with fit keeps its brightness when the density grows; typ
     views: [probe],
     output: {
       object: view().binding.output.object,
-      kind: 'scalar',
       output: 'amplitude',
       derive: [{ op: 'density' }],
     },

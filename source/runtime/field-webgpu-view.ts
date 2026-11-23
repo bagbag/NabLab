@@ -27,6 +27,7 @@ import {
 } from '../looks';
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
 import { validateWorkspaceLook, type ArtContourMode, type ScalarPolicy } from '../model/field-workspace';
+import { kindOf, typeOf } from '../model/quantity';
 import {
   createViewTransform,
   packViewTransform,
@@ -129,25 +130,25 @@ function float(value: number): number {
 }
 
 function selection(ref: FieldRef): { selection: FieldSelectionShape; referencePhase?: number } {
-  if (ref.kind === 'scalar' && ref.output === 'amplitude') {
+  if (ref.output === 'amplitude' && ref.derive) {
     return {
       selection: { kind: 'scalar', output: 'amplitude', projection: ref.derive[0].op },
       ...(ref.derive[0].op === 'signed-amplitude' ? { referencePhase: ref.derive[0].referencePhase } : {}),
     };
   }
-  if (ref.kind === 'scalar' && ref.output === 'velocity') {
+  if (ref.output === 'velocity' && ref.derive) {
     return { selection: { kind: 'scalar', output: 'velocity', projection: ref.derive[0].op } };
   }
   if (ref.output === 'named') {
     return { selection: { kind: ref.kind, output: 'named', name: ref.name } };
   }
-  if (ref.kind === 'scalar') {
-    return { selection: { kind: 'scalar', output: ref.output } };
-  }
-  if (ref.kind === 'vector') {
+  if (ref.output === 'velocity') {
     return { selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' } };
   }
-  return { selection: { kind: 'complex', output: 'amplitude' } };
+  if (ref.output === 'amplitude') {
+    return { selection: { kind: 'complex', output: 'amplitude' } };
+  }
+  return { selection: { kind: 'scalar', output: ref.output } };
 }
 
 type ArrowGrid = Readonly<{ columns: number; rows: number; stride: readonly [number, number] }>;
@@ -203,7 +204,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   let gradient: Readonly<{ grid: ArrowGrid }> | undefined;
   const pixelsPerWorld = createViewTransform(request.camera, request.raster).pixelsPerWorld;
   if (request.flow) {
-    if (output.kind !== 'vector' || root.kind !== FIELD_GPU_SAMPLE_ABI.vectorKind) {
+    if (kindOf(output) !== 'vector' || root.kind !== FIELD_GPU_SAMPLE_ABI.vectorKind) {
       throw Error('Flow arrows require a native velocity output');
     }
     const appearance = copyFlowAppearance(request.flow.appearance);
@@ -241,7 +242,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   }
   if (
     look.shading === 'phase' &&
-    (output.kind !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind)
+    (kindOf(output) !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind)
   ) {
     throw Error('Wave phase shading requires a native scalar influence field');
   }
@@ -252,10 +253,10 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
         ? prepareWavePhaseDisplay(root, request)
         : prepareDirectArt(root, request, request.analyticDisplay);
   if (look.gradient) {
-    if (output.kind !== 'scalar') {
+    if (kindOf(output) !== 'scalar') {
       throw Error('Gradient arrows require a native scalar output');
     }
-    if (output.output === 'amplitude' && output.derive[0].op === 'phase') {
+    if (typeOf(output) === 'angle') {
       throw Error('Phase-gradient arrows require wrap-aware differentiation activation');
     }
     const spacing = [80, 54, 36, 26, 18][look.arrowDensity - 1];
@@ -266,7 +267,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     gradient = { grid: arrowGrid([pitch(cssWidth), pitch(cssHeight)], request.raster, pixelsPerWorld) };
   }
   const policy = request.scalarPolicy;
-  const numericOutput = policy?.output ?? (output.kind === 'scalar' ? output : undefined);
+  const numericOutput = policy?.output ?? (kindOf(output) === 'scalar' ? output : undefined);
   if (policy) {
     validateFieldRef(policy.output);
     if (policy.output.object !== output.object) {
@@ -277,7 +278,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
       throw Error('Invalid scalar view threshold policy');
     }
     if (
-      output.kind === 'scalar' &&
+      kindOf(output) === 'scalar' &&
       JSON.stringify(selection(policy.output)) !== JSON.stringify(selection(output))
     ) {
       throw Error('Scalar view policy must match the requested projection');
@@ -295,7 +296,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     throw Error('Numeric overlays/fill require a matching committed scalar policy');
   }
   let mode = { shadingNone: 0, solid: 1, heatmap: 2, direction: 4, mix: 5, phase: 6 }[look.shading];
-  if (output.kind === 'complex') {
+  if (kindOf(output) === 'complex') {
     if (look.shading !== 'shadingNone' && !request.phaseDensityBounds) {
       throw Error('Native amplitude display requires explicit phase-density bounds');
     }
@@ -308,15 +309,10 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   } else if (request.phaseDensityBounds) {
     throw Error('Phase-density bounds require a native amplitude output');
   }
-  if (
-    look.shading === 'direction' &&
-    output.kind === 'scalar' &&
-    output.output === 'amplitude' &&
-    output.derive[0].op === 'phase'
-  ) {
+  if (look.shading === 'direction' && typeOf(output) === 'angle') {
     throw Error('Phase-gradient direction requires wrap-aware differentiation activation');
   }
-  if (output.kind === 'vector' && mode !== 4 && mode !== 0) {
+  if (kindOf(output) === 'vector' && mode !== 4 && mode !== 0) {
     throw Error('Native velocity display supports direction; select magnitude for scalar shading');
   }
   const transform = createViewTransform(request.camera, request.raster),
@@ -410,13 +406,11 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   }
   const phaseRef: FieldRef = {
     object: output.object,
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'phase' }],
   };
   const densityRef: FieldRef = {
     object: output.object,
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'density' }],
   };
@@ -683,7 +677,7 @@ function prepareAnalyticDisplay(root: FieldViewRoot, request: FieldViewRequest) 
   const payload = request.analyticDisplay;
   const display = payload.preparation,
     diagnostic = display.scalarDiagnostics;
-  if (request.output.kind !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind) {
+  if (kindOf(request.output) !== 'scalar' || root.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind) {
     throw Error('Source colors require an eligible native scalar influence root');
   }
   if (!diagnostic) {
@@ -1227,7 +1221,7 @@ export async function createFieldWebGpuView(
           await particles.prepare(
             analytic.code,
             analyticLayoutOf(),
-            request.output.kind === 'vector' ? 'velocity' : 'gradient',
+            kindOf(request.output) === 'vector' ? 'velocity' : 'gradient',
           );
         }
         gpu.queue.writeBuffer(viewUniform, 0, prepared.parameters);

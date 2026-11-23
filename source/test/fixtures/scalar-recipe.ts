@@ -29,7 +29,7 @@ export function createGaussianDocument(): ScalarDocument {
     format: 'nablab',
     version: 1,
     samples: 64,
-    selectedField: { object: 'root', output: 'value', kind: 'scalar' },
+    selectedField: { object: 'root', output: 'value' },
     root: {
       ...scalarObjectDefaults('root'),
       kind: 'group',

@@ -162,7 +162,7 @@ async function setup(nodes = 9, vortex = false, welled: Wells = 'none') {
   const fields = document(vortex, welled),
     roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     index = validateFieldDocument(fields, roles),
-    ref = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
+    ref = { object: 'aggregate', output: 'value' } as const,
     program = createOrderedFieldProgram(fields, index, roles, 'living', [
       { ref, lattice: squareLattice(nodes) },
     ]),

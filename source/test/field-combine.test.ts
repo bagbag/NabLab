@@ -81,7 +81,7 @@ test('a density group inside an amplitude group is refused at the edit, naming t
               aggregate: {
                 ...scalarParent.aggregate!,
                 childOutputs: {
-                  outer: { kind: 'scalar', output: 'amplitude', derive: [{ op: 'density' }] },
+                  outer: { output: 'amplitude', derive: [{ op: 'density' }] },
                 },
               } as FieldGroupDefinition['aggregate'],
             },
@@ -123,7 +123,7 @@ test('views follow the group between phase x density and density, clearing an in
   const onDensity = withFollowedOutputs(scene.workspace, switched.document);
   const shown = activeViews(onDensity)[0].binding;
   expect(shown.kind).toBe('scalar');
-  expect(fieldRefKey(shown.output)).toBe(fieldRefKey({ object: groupId, kind: 'scalar', output: 'density' }));
+  expect(fieldRefKey(shown.output)).toBe(fieldRefKey({ object: groupId, output: 'density' }));
 
   // Back: the inspected cell on the density view would be invalid on the phase x density view.
   const back = withFollowedOutputs(

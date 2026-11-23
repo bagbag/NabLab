@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { fieldRefKey } from '../../model/field-output';
 import { scalarChannelKey, type MainWorkspace, type ScalarPolicy } from '../../model/field-workspace';
 import { squareLattice } from '../../model/lattice';
+import { kindOf } from '../../model/quantity';
 import { FIELD_GPU_SCALAR_FRAME_ABI } from '../../runtime/field-gpu-layout';
 import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
 import {
@@ -61,7 +62,7 @@ function identity(tick = 0, latticeId = 1) {
     channel: 'living/0/scalar',
     generation: { session: 1, document: 1, update: tick },
     time: tick / 60,
-    output: { object: 'scalar', kind: 'scalar' as const, output: 'value' as const },
+    output: { object: 'scalar', output: 'value' as const },
     latticeId,
     policyRevision: 0,
   };
@@ -191,7 +192,7 @@ function withLivingPolicy(workspace: MainWorkspace, patch: Partial<ScalarPolicy>
 test('actual inactive/reactivated output retains GPU frozen channels instead of authored fallback numbers', async () => {
   const initial = initialMainRecipe(),
     output = initial.workspace.modes.living.views[0].binding.output;
-  if (output.kind !== 'scalar') {
+  if (kindOf(output) !== 'scalar') {
     throw Error('Scalar fixture required');
   }
   const key = fieldRefKey(output),

@@ -156,7 +156,6 @@ test('structural edits retain current motion, protect consumers, clean workspace
     kind: 'velocity' as const,
     output: {
       object: flowId,
-      kind: 'vector' as const,
       output: 'velocity' as const,
       meaning: 'velocity' as const,
     },

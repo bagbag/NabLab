@@ -32,7 +32,6 @@ const N = 129,
   step = 1 / (N - 1);
 const reading = (object: string, kind: 'divergence' | 'curl'): FieldRef => ({
   object,
-  kind: 'scalar',
   output: 'velocity',
   derive: [{ op: kind }],
 });

@@ -10,6 +10,7 @@ import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import { viewLetter, type MainWorkspace, type ScalarPolicy } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
+import { kindOf } from '../model/quantity';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import type { FieldCustomCodeGrant, FieldSessionOutput } from '../runtime/field-session';
 import { enabledSourceLeaves } from '../runtime/spatial-state';
@@ -266,7 +267,7 @@ function MainExplorer({
       return 'Probe placement is unavailable while a replacement is pending.';
     }
     const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
-    if (selected?.output.kind !== 'scalar') {
+    if (!selected || kindOf(selected.output) !== 'scalar') {
       return 'Choose an explicit scalar projection before placing probes.';
     }
     return selected.descriptor ? null : 'The selected scalar output is not available in the accepted field.';

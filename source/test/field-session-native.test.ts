@@ -569,7 +569,7 @@ test('an executing immutable Painted input is uploaded on advance', async () => 
         views: [
           {
             ...recipe.workspace.modes.living.views[0],
-            binding: defaultViewBinding({ object: retained.id, kind: 'scalar', output: 'value' }),
+            binding: defaultViewBinding({ object: retained.id, output: 'value' }),
           },
         ],
       },

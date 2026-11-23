@@ -89,24 +89,19 @@ function document(...living: FieldObjectDefinition[]): FieldDocument {
 
 test('a wave grid with a bound wall field admits and publishes its row outputs, value first', () => {
   const index = validateFieldDocument(document(walls, bound()), references);
-  expect(fieldOutputUnits(index, { object: 'pond', kind: 'scalar', output: 'value' })).toBe('dimensionless');
-  expect(fieldOutputUnits(index, { object: 'pond', kind: 'scalar', output: 'density' })).toBe(
-    'dimensionless',
-  );
-  expect(fieldOutputUnits(index, { object: 'pond', kind: 'complex', output: 'amplitude' })).toBe(
-    'dimensionless',
-  );
+  expect(fieldOutputUnits(index, { object: 'pond', output: 'value' })).toBe('dimensionless');
+  expect(fieldOutputUnits(index, { object: 'pond', output: 'density' })).toBe('dimensionless');
+  expect(fieldOutputUnits(index, { object: 'pond', output: 'amplitude' })).toBe('dimensionless');
   expect(
     fieldOutputUnits(index, {
       object: 'pond',
-      kind: 'scalar',
       output: 'amplitude',
       derive: [{ op: 'phase' }],
     }),
   ).toBe('radian');
-  expect(() =>
-    fieldOutputUnits(index, { object: 'pond', kind: 'vector', output: 'velocity', meaning: 'velocity' }),
-  ).toThrow(/no 'velocity' output/);
+  expect(() => fieldOutputUnits(index, { object: 'pond', output: 'velocity', meaning: 'velocity' })).toThrow(
+    /no 'velocity' output/,
+  );
   // The native output is the first: a scalar sum takes the grid's value.
   const sum = group('sum', [wave()], {
     kind: 'scalar',
@@ -154,7 +149,7 @@ test('a recipe keeps exactly the authored grid and drops anything else', () => {
     workspace = defaultMainWorkspace(
       references,
       { painted: look, living: look },
-      defaultViewBinding({ object: 'pond', kind: 'scalar', output: 'value' }),
+      defaultViewBinding({ object: 'pond', output: 'value' }),
     );
   const wire = JSON.parse(encodeFieldRecipe(source, workspace));
   wire.scene.root.children[1].children[1].grid.state = [1, 2, 3];
@@ -261,7 +256,7 @@ test('a grid compiles as a grid-sample of the output it is asked for, and only w
   const source = document(walls, bound()),
     index = validateFieldDocument(source, references);
   const wall = {
-    ref: { object: 'wall', kind: 'scalar', output: 'value' } as const,
+    ref: { object: 'wall', output: 'value' } as const,
     lattice: squareLattice(17),
   };
   const program = createOrderedFieldProgram(source, index, references, 'living', [wall]);
@@ -279,13 +274,13 @@ test('a grid compiles as a grid-sample of the output it is asked for, and only w
   });
   // Each output is its own instruction of the object, reading its own plane of the grid's block.
   const all = createOrderedFieldProgram(source, index, references, 'living', [
-    { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'value' } },
-    { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'density' } },
-    { ...wall, ref: { object: 'pond', kind: 'complex', output: 'amplitude' } },
+    { ...wall, ref: { object: 'pond', output: 'value' } },
+    { ...wall, ref: { object: 'pond', output: 'density' } },
+    { ...wall, ref: { object: 'pond', output: 'amplitude' } },
   ]);
   // A projected view (the lock-in phase) reads the native amplitude.
   const phase = createOrderedFieldProgram(source, index, references, 'living', [
-    { ...wall, ref: { object: 'pond', kind: 'scalar', output: 'amplitude', derive: [{ op: 'phase' }] } },
+    { ...wall, ref: { object: 'pond', output: 'amplitude', derive: [{ op: 'phase' }] } },
   ]);
   expect(phase.instructions[phase.roots[0].instruction]).toMatchObject({
     kind: 'grid-sample',
@@ -354,13 +349,13 @@ test('the emitters role binds a coherent group, a dangling lock-in reference sta
     workspace = defaultMainWorkspace(
       references,
       { painted: look, living: look },
-      defaultViewBinding({ object: 'pond', kind: 'scalar', output: 'value' }),
+      defaultViewBinding({ object: 'pond', output: 'value' }),
     );
   expect(decodeFieldRecipe(encodeFieldRecipe(source, workspace)).document).toEqual(source);
 });
 
 test('every input role binds only its own branch, refused at edit and load, and no enabled grid output, refused at compile whether or not the grid is shown', () => {
-  const pondRef = { object: 'pond', kind: 'scalar', output: 'value' } as const,
+  const pondRef = { object: 'pond', output: 'value' } as const,
     compile = (source: FieldDocument, shown = true) =>
       createOrderedFieldProgram(
         source,

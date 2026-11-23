@@ -3,6 +3,7 @@ import { signal } from '@preact/signals';
 import { sameFieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { activeView, viewSamples, type MainWorkspace, type ProbeWorkspace } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 import { appendScalarObservation, type ProbePoint, type ScalarObservation } from '../model/scalar-probes';
 import type { FieldPointContributions } from '../runtime/field-contributions';
 import type {
@@ -120,7 +121,7 @@ export class ProbeCoordinator {
       host.acceptedWorkspace().experiments.active === workspace.experiments.active &&
       [workspace.probes.point, workspace.probes.line].some((probe) => {
         const shown = probe && publishedViewOutput(workspace, host.commit()?.outputs, probe.view);
-        return shown?.output.kind === 'scalar' && shown.descriptor !== undefined;
+        return shown ? kindOf(shown.output) === 'scalar' && shown.descriptor !== undefined : false;
       })
     );
   }
@@ -135,7 +136,8 @@ export class ProbeCoordinator {
     return activeView(this.host.workspace(), view)?.binding.output;
   }
   private scalarProbe(view: number): boolean {
-    return this.shownOutput(view)?.kind === 'scalar';
+    const output = this.shownOutput(view);
+    return output !== undefined && kindOf(output) === 'scalar';
   }
   requestCapture() {
     const { probes } = this.host.workspace();
@@ -377,7 +379,7 @@ export class ProbeCoordinator {
       return;
     }
     if (
-      stream.output.kind !== 'scalar' ||
+      kindOf(stream.output) !== 'scalar' ||
       fieldRefKey(stream.descriptor.ref) !== fieldRefKey(stream.output) ||
       stream.latticeId !== stream.descriptor.lattice.id
     ) {
@@ -465,7 +467,7 @@ export class ProbeCoordinator {
       if (key !== this.probeKeys[role]) {
         this.probeKeys[role] = key ?? undefined;
         this.probeRevision[role]++;
-        this.pendingProbes[role] = shown?.output.kind === 'scalar';
+        this.pendingProbes[role] = shown !== undefined && kindOf(shown.output) === 'scalar';
         // A source edit re-reads and keeps the last reading; a moved probe or another output or scene drops it.
         const held = JSON.stringify([
           workspace.experiments.active,
@@ -794,7 +796,7 @@ export class ProbeCoordinator {
     this.pendingValue = undefined;
     const shown = publishedViewOutput(accepted, commit.outputs, request.view);
     const gather =
-      host.replacementPending() || shown?.output.kind !== 'scalar' || !shown.descriptor
+      host.replacementPending() || !shown || kindOf(shown.output) !== 'scalar' || !shown.descriptor
         ? undefined
         : planFieldProbes({
             probes,
@@ -877,7 +879,7 @@ export class ProbeCoordinator {
       accepted = host.acceptedWorkspace(),
       point = accepted.probes.point,
       shown = point && publishedViewOutput(accepted, commit.outputs, point.view);
-    if (!point || !shown?.descriptor || shown.output.kind !== 'scalar') {
+    if (!point || !shown?.descriptor || kindOf(shown.output) !== 'scalar') {
       this.pointContributions.value = null;
       void this.capture();
       return;

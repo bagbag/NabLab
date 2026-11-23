@@ -285,7 +285,9 @@ async function sodSamples(name?: string): Promise<number[]> {
               ...view,
               binding: {
                 ...binding,
-                output: name ? { ...binding.output, output: 'named' as const, name } : binding.output,
+                output: name
+                  ? { object: binding.output.object, kind: 'scalar' as const, output: 'named' as const, name }
+                  : binding.output,
               },
             },
             ...living.views.slice(1),

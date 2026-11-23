@@ -7,6 +7,7 @@ import {
 import type { EmitterProducer } from './complex-field';
 import { emitterTiming, openSpaceSpeed } from './emitter';
 import { outputName, type AmplitudeUnit, type FieldSelection, type ScalarUnit } from './field-output';
+import { kindOf } from './quantity';
 
 /**
  * Open-space wave speed c0 in world units per scene second, a constant of the wave model so the exact view
@@ -197,15 +198,15 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     mask: 'walls',
     spline: true,
     outputs: [
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Wave', units: 'dimensionless' },
+      { selection: { output: 'value' }, label: 'Wave', units: 'dimensionless' },
       // 2·mean(u²), |A|² under the shared calibration, as an incoherent density is.
       {
-        selection: { kind: 'scalar', output: 'density' },
+        selection: { output: 'density' },
         label: 'Mean-square strength',
         units: 'dimensionless',
       },
       {
-        selection: { kind: 'complex', output: 'amplitude' },
+        selection: { output: 'amplitude' },
         label: 'Lock-in amplitude',
         units: 'dimensionless',
       },
@@ -242,9 +243,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         mapping: [{ key: 'scale', label: 'Scale', min: -1e3, max: 1e3, initial: 1 }],
       },
     ],
-    outputs: [
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Temperature', units: 'dimensionless' },
-    ],
+    outputs: [{ selection: { output: 'value' }, label: 'Temperature', units: 'dimensionless' }],
     edges: ['reflect', 'wrap'],
   },
   barkley: {
@@ -274,9 +273,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
       },
     ],
-    outputs: [
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Excitation', units: 'dimensionless' },
-    ],
+    outputs: [{ selection: { output: 'value' }, label: 'Excitation', units: 'dimensionless' }],
     edges: ['reflect', 'wrap'],
   },
   'gray-scott': {
@@ -299,7 +296,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
       },
     ],
-    outputs: [{ selection: { kind: 'scalar', output: 'value' }, label: 'V', units: 'dimensionless' }],
+    outputs: [{ selection: { output: 'value' }, label: 'V', units: 'dimensionless' }],
     edges: ['reflect', 'wrap'],
   },
   smoothlife: {
@@ -328,7 +325,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
       },
     ],
-    outputs: [{ selection: { kind: 'scalar', output: 'value' }, label: 'Occupancy', units: 'dimensionless' }],
+    outputs: [{ selection: { output: 'value' }, label: 'Occupancy', units: 'dimensionless' }],
     edges: ['wrap'],
   },
   fluid: {
@@ -375,11 +372,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     mask: 'obstacles',
     outputs: [
       {
-        selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        selection: { output: 'velocity', meaning: 'velocity' },
         label: 'Velocity',
         units: 'world/scene-second',
       },
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Dye', units: 'dimensionless' },
+      { selection: { output: 'value' }, label: 'Dye', units: 'dimensionless' },
     ],
     // Reflect is a closed box, open a channel with inflow at the left and outflow at the right, wrap periodic.
     edges: ['reflect', 'open', 'wrap'],
@@ -411,7 +408,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The surface (ground plus depth) in the ground's datum, and the depth itself: below the wet threshold a point is dry,
     // no value, so the shore antialiases and moves with the swash.
     outputs: [
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Surface', units: 'dimensionless' },
+      { selection: { output: 'value' }, label: 'Surface', units: 'dimensionless' },
       {
         selection: { kind: 'scalar', output: 'named', name: 'depth' },
         label: 'Depth',
@@ -470,11 +467,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     mask: 'walls',
     spline: true,
     outputs: [
-      { selection: { kind: 'complex', output: 'amplitude' }, label: 'Wave function', units: 'dimensionless' },
+      { selection: { output: 'amplitude' }, label: 'Wave function', units: 'dimensionless' },
       // The detector screen's dots: one Gaussian of σ one cell per packet that arrived, kept until Restart.
       { selection: { kind: 'scalar', output: 'named', name: 'hits' }, label: 'Hits', units: 'dimensionless' },
       // The EMA of the conserved density Re(ψ_n* ψ_n+1) in grid time: a packet's long-time paths, scars in a stadium.
-      { selection: { kind: 'scalar', output: 'density' }, label: 'Average density', units: 'dimensionless' },
+      { selection: { output: 'density' }, label: 'Average density', units: 'dimensionless' },
     ],
     edges: ['open', 'reflect', 'wrap'],
     // The packet's de Broglie wavelength 2π/k, floored by its width's own spread (1/σ) so a packet at rest has a band.
@@ -516,9 +513,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     mask: 'walls',
     // The deposited particle count per node, and their mean velocity.
     outputs: [
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Density', units: 'dimensionless' },
+      { selection: { output: 'value' }, label: 'Density', units: 'dimensionless' },
       {
-        selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        selection: { output: 'velocity', meaning: 'velocity' },
         label: 'Velocity',
         units: 'world/scene-second',
       },
@@ -572,9 +569,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // Pressure, the Mach number |u|/c and the schlieren exp(-8·|∇ρ|h/ρ), 1 in uniform gas and dark at a density jump
     // (fields/grid-gas-dynamics.wgsl). The planes are in this order.
     outputs: [
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Density', units: 'dimensionless' },
+      { selection: { output: 'value' }, label: 'Density', units: 'dimensionless' },
       {
-        selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        selection: { output: 'velocity', meaning: 'velocity' },
         label: 'Velocity',
         units: 'world/scene-second',
       },
@@ -639,7 +636,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // phi in the units of the conductor potentials and charge; Field −∇phi and Flux k·Field (current in a plate, water
     // flow in soil) per world unit (fx-dcp2y). The native output stays first.
     outputs: [
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Potential', units: 'dimensionless' },
+      { selection: { output: 'value' }, label: 'Potential', units: 'dimensionless' },
       {
         selection: { kind: 'vector', output: 'named', name: 'field' },
         label: 'Field',
@@ -677,13 +674,13 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     mask: 'obstacles',
     outputs: [
       {
-        selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        selection: { output: 'velocity', meaning: 'velocity' },
         label: 'Velocity',
         units: 'world/scene-second',
       },
       // Positive counterclockwise as drawn, like the Flow's curl reading.
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Vorticity', units: '1/scene-second' },
-      { selection: { kind: 'scalar', output: 'density' }, label: 'Density', units: 'dimensionless' },
+      { selection: { output: 'value' }, label: 'Vorticity', units: '1/scene-second' },
+      { selection: { output: 'density' }, label: 'Density', units: 'dimensionless' },
       // p = c_s² (ρ − 1) in lattice units, the gauge pressure of the rest density 1: the physical name for Density.
       {
         selection: { kind: 'scalar', output: 'named', name: 'pressure' },
@@ -748,14 +745,14 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The divergence of the velocity (P waves) first, then the curl (S waves, positive counterclockwise as drawn) and the
     // velocity (fields/grid-elastic.wgsl).
     outputs: [
-      { selection: { kind: 'scalar', output: 'value' }, label: 'Divergence (P)', units: '1/scene-second' },
+      { selection: { output: 'value' }, label: 'Divergence (P)', units: '1/scene-second' },
       {
         selection: { kind: 'scalar', output: 'named', name: 'curl' },
         label: 'Curl (S)',
         units: '1/scene-second',
       },
       {
-        selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+        selection: { output: 'velocity', meaning: 'velocity' },
         label: 'Velocity',
         units: 'world/scene-second',
       },
@@ -824,11 +821,11 @@ function spinRow(
       },
     ],
     outputs: ising
-      ? [{ selection: { kind: 'scalar', output: 'value' }, label: outputLabel, units: 'dimensionless' }]
+      ? [{ selection: { output: 'value' }, label: outputLabel, units: 'dimensionless' }]
       : [
-          { selection: { kind: 'complex', output: 'amplitude' }, label: outputLabel, units: 'dimensionless' },
+          { selection: { output: 'amplitude' }, label: outputLabel, units: 'dimensionless' },
           {
-            selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+            selection: { output: 'velocity', meaning: 'velocity' },
             label: 'Direction',
             units: 'world/scene-second',
           },
@@ -1060,7 +1057,7 @@ export function gridOutputPlane(
     throw Error('A named output is found by its name (outputName)');
   }
   for (const item of row.outputs) {
-    const components = item.selection.kind === 'scalar' ? 1 : 2;
+    const components = kindOf(item.selection) === 'scalar' ? 1 : 2;
     if (outputName(item.selection) === output) {
       return row.spline
         ? { word, components, coefficientWord: nodeWords(definition, nodes) + word }
@@ -1073,7 +1070,7 @@ export function gridOutputPlane(
 
 const nodeWords = (definition: GridDefinition, nodes: number) =>
   gridSolverRows[definition.solver].outputs.reduce(
-    (words, item) => words + (item.selection.kind === 'scalar' ? 1 : 2) * nodes,
+    (words, item) => words + (kindOf(item.selection) === 'scalar' ? 1 : 2) * nodes,
     0,
   );
 

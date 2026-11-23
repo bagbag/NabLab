@@ -7,8 +7,8 @@ import { FIELD_GPU_SAMPLE_ABI, type FieldGpuSample } from '../runtime/field-gpu-
 import type { FieldSessionOutput } from '../runtime/field-session';
 
 const generation: FieldGeneration = { session: 4, document: 2, update: 7 };
-const scalar: FieldRef = { object: 'field', kind: 'scalar', output: 'value' };
-const otherScalar: FieldRef = { object: 'other', kind: 'scalar', output: 'value' };
+const scalar: FieldRef = { object: 'field', output: 'value' };
+const otherScalar: FieldRef = { object: 'other', output: 'value' };
 
 /** View `n` shows `refs[n]` on grid `grids[n]` (default one shared grid). */
 function shows(refs: readonly FieldRef[], grids: readonly string[] = []): FieldProbePlanInput['viewOutput'] {
@@ -132,7 +132,6 @@ test('uses scalarLinePoints for a 64-world-point profile and deduplicates a shar
 test('separates distinct scalar projections and explicitly rejects non-scalar workspace refs', () => {
   const projected: FieldRef = {
     object: 'field',
-    kind: 'scalar',
     output: 'amplitude',
     derive: [{ op: 'phase' }],
   };
@@ -150,7 +149,7 @@ test('separates distinct scalar projections and explicitly rejects non-scalar wo
   expect(distinct.requests).toHaveLength(2);
   expect(distinct.requests.map(({ latticeId }) => latticeId)).toEqual([11, 12]);
 
-  const vector: FieldRef = { object: 'flow', kind: 'vector', output: 'velocity', meaning: 'velocity' };
+  const vector: FieldRef = { object: 'flow', output: 'velocity', meaning: 'velocity' };
   const unsupported = planFieldProbes(
     input({ probes: pointProbe(), viewOutput: shows([vector]), outputs: [output(vector)] }),
   );

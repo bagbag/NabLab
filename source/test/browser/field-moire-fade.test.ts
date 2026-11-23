@@ -101,7 +101,7 @@ async function waves(wavelength: number) {
     },
     experiments = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
     admitted = validateFieldDocument(document, experiments),
-    output = { object: 'aggregate', kind: 'scalar', output: 'value' } as const,
+    output = { object: 'aggregate', output: 'value' } as const,
     program = createOrderedFieldProgram(document, admitted, experiments, 'living', [
       { ref: output, lattice: squareLattice(2) },
     ]),

@@ -11,6 +11,7 @@ import type { ScalarFieldObject } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { gridSolverRows } from '../../model/grid-field';
+import { kindOf } from '../../model/quantity';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
@@ -1820,7 +1821,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
 
   const outputs = () => controller.committed.value!.outputs;
   const amplitudeRef = controller.workspace.value.modes.living.views[0].binding.output;
-  expect(amplitudeRef.kind).toBe('complex');
+  expect(kindOf(amplitudeRef)).toBe('complex');
   expect(namedButton('Point probe').disabled).toBe(true);
   expect(namedButton('Point probe').title).toContain('Choose an explicit scalar projection');
   const amplitudeOutput = () =>
@@ -1842,7 +1843,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   const densityRef = controller.workspace.value.modes.living.views[0].binding.output;
   const densityOutput = () =>
     outputs().find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(densityRef));
-  if (densityRef.kind !== 'scalar') {
+  if (kindOf(densityRef) !== 'scalar') {
     throw Error('Orbital density output must remain a scalar projection');
   }
   const densityControlsAtCurrentFrame = () => {
@@ -2108,7 +2109,7 @@ test('point and line tools create workspace probes through view coordinates and 
   const output =
     controller.acceptedView.workspace.modes[controller.acceptedView.workspace.experiments.active].views[0]
       .binding.output;
-  expect(output.kind).toBe('scalar');
+  expect(kindOf(output)).toBe('scalar');
   expect(namedButton('Point probe').disabled).toBe(false);
 
   namedButton('Point probe').click();
@@ -2705,7 +2706,7 @@ test("the Preview output picker lists a grid object's own solver outputs, so the
   preview.dispatchEvent(new Event('change', { bubbles: true }));
   await expect
     .poll(() => controller.workspace.value.modes.living.views[0].binding.output)
-    .toMatchObject({ object: fluid.id, kind: 'scalar', output: 'value' });
+    .toMatchObject({ object: fluid.id, output: 'value' });
   await expect
     .poll(() => controller.getDisplayControls(0)?.statistics.max ?? 0, { timeout: 15000 })
     .toBeGreaterThan(0);
