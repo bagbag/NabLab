@@ -54,7 +54,7 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Preview output and dr
     expect(controller.error.value).toBe('');
     drawn.add(image());
     await page.screenshot({
-      path: `../../../.scratch/ui-v2/phase-1/wave-r44/fx-0maku/outputs-${name.toLowerCase()}.png`,
+      path: `../../../test-results/screenshots/outputs-${name.toLowerCase()}.png`,
       element: host!.querySelector<HTMLElement>('.explorer-stage') ?? host!,
     });
   }

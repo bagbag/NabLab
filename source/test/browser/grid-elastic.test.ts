@@ -407,7 +407,7 @@ test('each scene runs in the app without halting and draws', async () => {
         await applied(controller);
         expect(controller.haltedGrids.value.size).toBe(0);
         await page.screenshot({
-          path: `../../../.scratch/ui-v2/phase-1/wave-r44/fx-ouwcg/${id}-${seconds}s.png`,
+          path: `../../../test-results/screenshots/${id}-${seconds}s.png`,
           element: host.querySelector<HTMLElement>('.explorer-stage') ?? host,
         });
         button('Play').click();

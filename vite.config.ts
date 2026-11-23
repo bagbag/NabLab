@@ -25,7 +25,6 @@ export default defineConfig({
     ignorePatterns: [
       'dist/**',
       'versions/**',
-      '.scratch/**',
       'node_modules/**',
       '.claude/worktrees/**',
       'pnpm-lock.yaml',
@@ -45,7 +44,7 @@ export default defineConfig({
     sortPackageJson: false,
   },
   lint: {
-    ignorePatterns: ['dist/**', 'versions/**', '.scratch/**', 'node_modules/**', '.claude/worktrees/**'],
+    ignorePatterns: ['dist/**', 'versions/**', 'node_modules/**', '.claude/worktrees/**'],
     rules: { curly: ['error', 'all'] },
     categories: {
       correctness: 'error',
@@ -59,7 +58,7 @@ export default defineConfig({
   },
   test: {
     maxWorkers: 4,
-    attachmentsDir: '.scratch/explorer/test-results/attachments',
+    attachmentsDir: 'test-results/attachments',
     projects: [
       {
         test: {

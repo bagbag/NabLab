@@ -66,7 +66,7 @@ async function captureMountedRoot(name: string) {
   expect(window.innerWidth).toBe(width);
   expect(root.getBoundingClientRect().width).toBeLessThanOrEqual(width);
   await page.screenshot({
-    path: `../../../.scratch/explorer/main-integration/${name}.png`,
+    path: `../../../test-results/screenshots/${name}.png`,
     element: root,
   });
 }

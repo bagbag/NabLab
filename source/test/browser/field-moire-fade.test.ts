@@ -252,7 +252,7 @@ test('moire before and after images', async () => {
     texture = target(size),
     canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   document.body.append(canvas);
-  const folder = '../../../.scratch/ui-v2/phase-1/moire';
+  const folder = '../../../test-results/screenshots/moire';
   const browser = /Firefox\//.test(navigator.userAgent) ? 'firefox' : 'chromium';
   for (const [name, look] of Object.entries(looks)) {
     for (const [label, request] of [
