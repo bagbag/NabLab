@@ -101,10 +101,12 @@ const ids = [
   'ripple-interference',
   'charge-merging',
   'falling-wells',
+  'cyclotron',
+  'exb-drift',
 ];
 const movingCharges = ['moving-dipole', 'quadrupole', 'charge-dance'];
 const waveScenes = ['standing-waves', 'crossing-waves', 'ripple-interference'];
-const pairLawScenes = ['charge-merging', 'falling-wells'];
+const pairLawScenes = ['charge-merging', 'falling-wells', 'cyclotron', 'exb-drift'];
 
 function signedRegions(field, high) {
   const n = field.length,
@@ -186,7 +188,9 @@ test('scene catalog covers its named presets with explicit baseline settings', (
       ].includes(scene.motion),
     );
     assert.deepEqual(
-      Object.keys(scene.motionSettings).toSorted(),
+      Object.keys(scene.motionSettings)
+        .filter((key) => key !== 'bz')
+        .toSorted(),
       Object.keys(defaultMotionSettings).toSorted(),
     );
     const { collision, release, ...numeric } = scene.motionSettings;
@@ -541,6 +545,32 @@ test('every preset supplies its complete curated reset profile', () => {
       colorRange: 'field',
       levels: true,
     },
+    cyclotron: {
+      n: 128,
+      threshold: 0,
+      autoRule: 'zero',
+      bounds: { min: -1.5, max: 1.5 },
+      motion: 'coulomb',
+      motionSettings: { ...plain(defaultMotionSettings), forceStrength: 0.15, bz: 2 },
+      speed: 1,
+      shading: 'heatmap',
+      palette: 'berlin',
+      colorRange: 'field',
+      levels: true,
+    },
+    'exb-drift': {
+      n: 128,
+      threshold: 0,
+      autoRule: 'zero',
+      bounds: { min: -1.5, max: 1.5 },
+      motion: 'coulomb',
+      motionSettings: { ...plain(defaultMotionSettings), bz: 3 },
+      speed: 1,
+      shading: 'heatmap',
+      palette: 'berlin',
+      colorRange: 'field',
+      levels: true,
+    },
     'falling-wells': {
       n: 128,
       threshold: -0.5,
@@ -614,6 +644,8 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
               'nebula',
               'field-lines',
               'charge-merging',
+              'cyclotron',
+              'exb-drift',
             ].includes(id)
           ? 'zero'
           : 'otsu',
@@ -666,6 +698,8 @@ test('motion knobs reset completely and never alias another scene or the field d
         cluster: { spacing: 1.5, activity: 0.45 },
         'charge-merging': { collision: 'merge', forceStrength: 0.3, damping: 0.15 },
         'falling-wells': { collision: 'bounce', restitution: 0.5, damping: 0.1 },
+        cyclotron: { forceStrength: 0.15, bz: 2 },
+        'exb-drift': { bz: 3 },
       }[id],
     };
     assert.deepEqual(plain(settings[i]), expected, id);
@@ -1335,6 +1369,8 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
       'quadrupole',
       'charge-dance',
       'charge-merging',
+      'cyclotron',
+      'exb-drift',
     ],
     Gravity: ['falling-wells'],
     Waves: ['waves', 'noisy-waves', 'standing-waves', 'crossing-waves', 'ripple-interference'],

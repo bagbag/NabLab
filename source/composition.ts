@@ -3,6 +3,8 @@ import {
   createCombiner,
   defaultMotionSettings,
   isSourceEnabled,
+  bzRange,
+  isBz,
   isMotionCollision,
   isMotionRelease,
   motionSettingBounds,
@@ -185,6 +187,9 @@ export function validateCompositionMotion(binding: CompositionMotion | undefined
       ) {
         throw new Error(`Motion setting '${key}' must be finite in [${min}, ${max}]`);
       }
+    }
+    if (!isBz(binding.settings.bz)) {
+      throw new Error(`Motion setting 'bz' must be finite in [${bzRange.min}, ${bzRange.max}]`);
     }
     if (!isMotionCollision(binding.settings.collision)) {
       throw new Error('Motion setting collision must be off, bounce or merge');

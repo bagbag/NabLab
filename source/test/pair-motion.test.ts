@@ -1017,3 +1017,47 @@ test('a saved motion setting under the old Coulomb strength key is refused', () 
     validateCompositionMotion({ mode: 'coulomb', settings: { ...old, coulombStrength: 1 } as never }),
   ).toThrow(/forceStrength/);
 });
+
+test('a thrown charge circles at m·v/(q·Bz) within 0.5% over 50 turns (fx-3k0hq)', () => {
+  // Strength 2, 0.05: the second turns 0.25 rad per slice at Bz 3, so the substeps must split it.
+  for (const [strength, bz, v, law] of [
+    [2, 1, 0.1, 'gravity'],
+    [0.05, 3, 0.3, 'coulomb'],
+    [-1, 2, 0.1, 'coulomb'],
+  ] as const) {
+    const charge = body(0.5, 0.5, v, 0, strength, 0.01, law, { bz }),
+      rate = Math.abs(bz / strength),
+      radius = v / rate,
+      turns = 50,
+      slices = Math.round((turns * 2 * Math.PI * defaultSliceRate) / rate);
+    // Clockwise for positive Bz/strength: the centre lies below a charge moving along +x.
+    const centre = { x: 0.5, y: 0.5 - Math.sign(bz * strength) * radius };
+    let carry: PairCarry | undefined;
+    let worst = 0;
+    for (let done = 0; done < slices; done += 100) {
+      carry = advancePairBodies(
+        [charge],
+        Math.min(100, slices - done),
+        slice,
+        gravityConstant,
+        undefined,
+        carry,
+      );
+      worst = Math.max(worst, Math.abs(Math.hypot(charge.x - centre.x, charge.y - centre.y) / radius - 1));
+    }
+    expect(worst).toBeLessThan(0.005);
+    expect(Math.hypot(charge.vx, charge.vy)).toBeCloseTo(v, 8);
+  }
+});
+
+test('an absent Bz and Bz 0 move a pair identically (fx-3k0hq)', () => {
+  const run = (overrides: Partial<MotionSettings>) => {
+    const pair = [
+      body(0.4, 0.5, 0, 0.3, 1, 0.02, 'coulomb', overrides),
+      body(0.6, 0.5, 0, -0.3, -1, 0.02, 'coulomb', overrides),
+    ];
+    advancePairBodies(pair, 480, slice, gravityConstant);
+    return pair.map(({ x, y, vx, vy }) => [x, y, vx, vy]);
+  };
+  expect(run({ bz: 0 })).toEqual(run({}));
+});

@@ -2,6 +2,7 @@ import { useEffect } from 'preact/hooks';
 
 import { compositionMotionModes, type CompositionMotion } from '../composition';
 import {
+  bzRange,
   isPairLaw,
   motionCollisions,
   motionReleases,
@@ -107,6 +108,16 @@ export function MotionControls({
                 change={(value) => onChange({ ...motion, settings: { ...motion.settings!, [key]: value } })}
               />
             ))}
+          {isPairLaw(motion.mode) && (
+            <Numeric
+              label='Bz'
+              value={motion.settings.bz ?? 0}
+              min={bzRange.min}
+              max={bzRange.max}
+              disabled={disabled}
+              change={(value) => onChange({ ...motion, settings: { ...motion.settings!, bz: value } })}
+            />
+          )}
         </div>
       )}
     </div>

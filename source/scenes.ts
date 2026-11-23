@@ -272,6 +272,23 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       description:
         'Five mass wells released at rest fall together under Gravity and bounce off each other into a jostling cluster; falling ribbons trace the pull.',
     },
+    {
+      id: 'cyclotron',
+      group: 'Signed fields',
+      name: 'Cyclotron',
+      tryThis:
+        'Drag a charge with the velocity arrow to throw it, or change Bz in Motion to tighten the circles.',
+      description:
+        'Charges thrown under Coulomb in a uniform magnetic field Bz circle at radius m·v/(q·Bz): positive ones clockwise, negative ones counterclockwise, drifting slowly as they push on each other.',
+    },
+    {
+      id: 'exb-drift',
+      group: 'Signed fields',
+      name: 'E × B drift',
+      tryThis: 'Set Bz to 0 in Motion and watch the charges fly apart instead of circling.',
+      description:
+        'A fixed charge repels two moving ones, one of each sign. In Bz they do not recede: both drift sideways at E/Bz, around the fixed charge in the same direction whatever their sign.',
+    },
   ].map((preset) => Object.freeze(preset)),
 );
 
@@ -900,6 +917,57 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         source.color = charge > 0 ? '#ef6655' : '#63b8ef';
         // The core is the blob's size, so charges merge when their drawn blobs touch.
         source.softness = clumpSoftness('blob', source.softness ?? 0.12);
+      }
+      break;
+    }
+    case 'cyclotron':
+    case 'exb-drift': {
+      scene.n = 128;
+      scene.threshold = 0;
+      scene.autoRule = 'zero';
+      scene.bounds = { min: -1.5, max: 1.5 };
+      scene.motion = 'coulomb';
+      // A weak pair force (forceStrength) keeps the thrown charges' circles clean; it scales the charge q too.
+      scene.motionSettings =
+        id === 'cyclotron'
+          ? { ...defaultMotionSettings, forceStrength: 0.15, bz: 2 }
+          : { ...defaultMotionSettings, bz: 3 };
+      look({ layers: { field: { draw: 'palette' } } });
+      look({ scale: { palette: 'berlin' } });
+      look({ scale: { colorRange: 'field' } });
+      look({ layers: { contours: { levels: {} } } });
+      look({ frame: { markers: undefined } });
+      const charges =
+        id === 'cyclotron'
+          ? [
+              // Radius m·v/(q·Bz) = 0.25 · 0.15 / (0.15 · 2) = 0.125 for all four; the sign of q turns them either way.
+              [0.3, 0.35, 0.25, 0.15, 0],
+              [0.7, 0.35, -0.25, 0, 0.15],
+              [0.3, 0.65, -0.25, 0, -0.15],
+              [0.7, 0.65, 0.25, -0.15, 0],
+            ]
+          : [
+              // The fixed charge's field E, drifted at E/Bz: 1 / 12 world per second.
+              [0.5, 0.5, 2, 0, 0],
+              [0.7, 0.5, 0.25, 0, -0.083],
+              [0.3, 0.5, -0.25, 0, 0.083],
+            ];
+      for (const [i, [x, y, charge, vx, vy]] of charges.entries()) {
+        const source = add(
+          `${charge > 0 ? 'Positive' : 'Negative'} charge ${i + 1}`,
+          'blob',
+          x,
+          y,
+          0.05 + 0.025 * Math.abs(charge),
+          charge,
+          vx,
+          vy,
+        );
+        source.color = charge > 0 ? '#ef6655' : '#63b8ef';
+        source.softness = clumpSoftness('blob', source.softness ?? 0.12);
+        if (id === 'exb-drift' && i === 0) {
+          (source as unknown as SourceNode).motion = { mode: 'still' };
+        }
       }
       break;
     }

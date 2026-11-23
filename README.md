@@ -297,9 +297,10 @@ scene and pauses playback. Correct the code, then resume.
 
 Twenty-nine curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
 experiments, holes, seeded random shapes, vortex, Whirlpool, Walls, Nebula, Field lines, flow garden, four
-signed-charge experiments, Contour Lab, Charge merging and Falling wells. Whirlpool, Walls and Nebula show the
-sink, vortex, wall and noise blob source types; Field lines shows two opposite wires and a dipole. Only the
-Soft shapes scene was removed; all its native shape functions remain available.
+signed-charge experiments, Contour Lab, a compressed solar system, Charge merging, Falling wells, Cyclotron
+and E × B drift. Whirlpool, Walls and Nebula show the sink, vortex, wall and noise blob source types; Field
+lines shows two opposite wires and a dipole. Only the Soft shapes scene was removed; all its native shape
+functions remain available.
 
 Loading/resetting a scene restores its sources, time, combination, threshold policy, motion settings, palette,
 shading, layers, playback, selection and camera together. Most scenes preserve the user's sample preference.
@@ -318,6 +319,11 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Charge merging** (Signed fields): charges released at rest under Coulomb; like charges push apart,
   opposite ones pull together and merge, their charges adding by sign, until the leftover positive charges
   push apart.
+- **Cyclotron** (Signed fields): four charges thrown with the velocity arrow under Coulomb circle in a uniform
+  magnetic field, set by Bz in Motion, at radius m·v/(q·Bz); positive ones turn clockwise, negative ones the
+  other way.
+- **E × B drift** (Signed fields): two moving charges of opposite sign beside a fixed one do not recede from
+  it; Bz makes both drift sideways around it at E/Bz.
 - **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a
   jostling cluster, with Fall ribbons tracing the pull.
 - **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, drawn as the potential

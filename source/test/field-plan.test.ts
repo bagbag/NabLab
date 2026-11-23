@@ -146,7 +146,7 @@ describe('production mixed field plan', () => {
     ).toThrow(/outside.*living/);
   });
   it('lowers all 29 existing converted scenes into one validated scalar program shape', () => {
-    expect(scenePresets).toHaveLength(29);
+    expect(scenePresets).toHaveLength(32);
     for (const scene of scenePresets) {
       const converted = convertSceneDefinition(createScene(scene.id, 123));
       const refs = refsFor(converted.root.id),

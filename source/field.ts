@@ -108,6 +108,9 @@ export type MotionSettings = {
   damping: number;
   /** Gravity and Coulomb: factor on the pair force; at 1 it is the signed mass well's drawn field (fx-8wnfv, fx-kkl65). */
   forceStrength: number;
+  /** Gravity and Coulomb: uniform out-of-plane field Bz (signed, `bzRange`); a body of strength s turns at q·Bz/m =
+   * forceStrength·Bz/s rad/s, clockwise for positive (fx-3k0hq). Absent is 0. */
+  bz?: number;
   /** Gravity and Coulomb bounce: the share of approach speed kept along the contact normal. */
   restitution: number;
   /** Gravity and Coulomb: what touching cores do (fx-80s96). */
@@ -159,6 +162,14 @@ export const motionSettingBounds = [
   ['forceStrength', 0, 3],
   ['restitution', 0, 1],
 ] as const;
+export const bzRange = { min: -3, max: 3 } as const;
+/** An absent Bz is 0, so only a present value is checked. */
+export function isBz(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (Number.isFinite(value) && (value as number) >= bzRange.min && (value as number) <= bzRange.max)
+  );
+}
 export function isMotionCollision(value: unknown): value is MotionCollision {
   return motionCollisions.includes(value as MotionCollision);
 }
@@ -1093,6 +1104,9 @@ export function advanceSourceActors<T extends MotionActor>(
       throw new Error(`Motion setting '${key}' must be finite in [${min}, ${max}]`);
     }
   }
+  if (!isBz(settings.bz)) {
+    throw new Error(`Motion setting 'bz' must be finite in [${bzRange.min}, ${bzRange.max}]`);
+  }
   if (
     target !== undefined &&
     (!target ||
@@ -1652,6 +1666,8 @@ export type PairBody = {
 /** Substeps go down to 1/3840 s at slower rates, at most 16 a slice otherwise, and aim at a step of this share of the closest pair's time scale sqrt(r^3 / k). */
 const substepsPerSecond = 3840;
 const substepEta = 0.02;
+/** Largest turn of a body's velocity by Bz in one substep, in radians (the Boris rotation is exact at any angle; this keeps the orbit's polygon within 0.2% of the circle). */
+const substepTurn = 0.2;
 /** Accelerations a call left at its end, with the inputs they were computed from: the next call reuses them when its
  * bodies still match (an edit, merge or drag changes one, so they are recomputed). */
 export type PairCarry = Readonly<{
@@ -1684,6 +1700,19 @@ export function advancePairBodies(
       : body.mover.law === 'gravity'
         ? body.mover.settings.forceStrength
         : -Math.sign(body.strength) * body.mover.settings.forceStrength;
+  // The body's cyclotron rate q·Bz/m in rad/s, q = sign(strength)·forceStrength and m = |strength|.
+  const turnRate = (body: PairBody): number =>
+    !body.mover || !live(body) || body.strength === 0
+      ? 0
+      : ((body.mover.settings.bz ?? 0) * body.mover.settings.forceStrength) / body.strength;
+  // Rotate the velocity by `angle` as dv/dt = rate·(vy, -vx) does (clockwise for positive); skipped at Bz 0.
+  const rotate = (body: PairBody, angle: number): void => {
+    if (angle !== 0) {
+      const c = Math.cos(angle),
+        s = Math.sin(angle);
+      [body.vx, body.vy] = [body.vx * c + body.vy * s, body.vy * c - body.vx * s];
+    }
+  };
   const accelerate = (): void => {
     for (let i = 0; i < bodies.length; i++) {
       ax[i] = 0;
@@ -1759,9 +1788,12 @@ export function advancePairBodies(
   const substeps = (): number => {
     const cap = Math.max(16, Math.round(substepsPerSecond * slice)),
       start = closestRate(),
-      first = Math.min(cap, Math.max(1, Math.ceil((slice * start) / substepEta)));
+      first = Math.min(cap, Math.max(1, Math.ceil((slice * start) / substepEta))),
+      turns = Math.ceil(
+        (slice * Math.max(0, ...bodies.map((body) => Math.abs(turnRate(body))))) / substepTurn,
+      );
     if (start === 0) {
-      return 1;
+      return Math.min(cap, Math.max(1, turns));
     }
     const saved = bodies.map((body) => [body.x, body.y, body.vx, body.vy]),
       openingX = [...ax],
@@ -1791,7 +1823,7 @@ export function advancePairBodies(
       ax[i] = openingX[i];
       ay[i] = openingY[i];
     });
-    return Math.min(cap, Math.max(1, Math.ceil((slice * (start + end)) / 2 / substepEta)));
+    return Math.min(cap, Math.max(1, turns, Math.ceil((slice * (start + end)) / 2 / substepEta)));
   };
   // The collision rule a pair acts under, or undefined while it does not collide. Massless bodies (groups,
   // non-scalar sources) are test particles: they pass through rather than merge away.
@@ -1976,6 +2008,7 @@ export function advancePairBodies(
           if (body.mover && live(body)) {
             body.vx += ax[i] * half;
             body.vy += ay[i] * half;
+            rotate(body, (turnRate(body) * span) / 2);
             body.x += body.vx * span;
             body.y += body.vy * span;
             confine?.(body);
@@ -1990,6 +2023,7 @@ export function advancePairBodies(
           if (body.mover && live(body)) {
             const decay =
               hit || body.mover.settings.damping === 0 ? 1 : Math.exp(-body.mover.settings.damping * dt);
+            rotate(body, (turnRate(body) * span) / 2);
             body.vx = (body.vx + ax[i] * half) * decay;
             body.vy = (body.vy + ay[i] * half) * decay;
           }

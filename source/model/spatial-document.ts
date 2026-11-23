@@ -1,5 +1,6 @@
 import { validateCompositionFrame, type CompositionFrame, type CompositionMotion } from '../composition';
 import {
+  isBz,
   isMotionCollision,
   isMotionRelease,
   motionSettingBounds,
@@ -55,6 +56,9 @@ export function validateCompositionMotion(binding: CompositionMotion): void {
       if (!Number.isFinite(value) || value < min || value > max) {
         throw new Error(`Invalid motion setting '${key}'`);
       }
+    }
+    if (!isBz(binding.settings.bz)) {
+      throw new Error(`Invalid motion setting 'bz'`);
     }
     if (!isMotionCollision(binding.settings.collision)) {
       throw new Error(`Invalid motion setting 'collision'`);
