@@ -432,7 +432,11 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   beyond fall's six, so Hxy is central (worst error 0.12% in speed at r = 0.1 on a mass well; the one-sided
   Hxy of the six reads was 3.2% on a diagonal); the substep count still comes from the six-read criterion.
   Births on a line or point keep their placement. The Birth control sits under Ribbon follow = Fall; a Flow
-  offers none. Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar groups sum values, and
+  offers none. Design target (fx-bfkm0, 2026-11-24): births at Sources can start on a ring band (inner and outer
+  radius around each source) in the source's frame, taking the source's velocity on top of the orbit speed,
+  with lives long enough to span an encounter, so ribbon stars ride a moving core (Two galaxies, fx-qab94).
+  <a id="object-trails"></a>Object trails (design target, fx-q3fkz, 2026-11-24): a Look layer draws each
+  moving object's recent path, fading, so cyclotron circles, arcs by mass and orbits read in a still frame. Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar groups sum values, and
   ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
 - <a id="comparison"></a>**Comparison.** Rulings of 2026-11-05 (fx-3ti, fx-701): any number of views, no fixed
   limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels (fx-46o,

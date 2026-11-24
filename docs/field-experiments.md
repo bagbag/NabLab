@@ -40,6 +40,11 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   16 with the 2nd-order one.
 - **Families.** All on the shared stepped grid:
   - Wave equation with speed and loss (2D Maxwell, one polarization, for wifi rooms).
+    Design target (fx-gi0xk, confirmed fx-8sein 2026-11-24): one divergence-form step a·u_tt = ∇·(b∇u) with
+    three mappings, TM (today: a = n², b = 1, metal pinned), TE (a = 1, b = 1/n², metal as zero-b faces) and
+    Sound (rigid walls as zero-b faces, absorbers through loss), so sound walls are not pressure-release; a
+    particle-velocity output (−b∇u) and the home-cinema scenes (room modes, sub placement, bass trap, floor
+    bounce) follow (fx-pn0c2, fx-a1mrh).
   - Quantum wave packet (fx-8nj3): tunnelling, double slit, trap; launched packets, absorbing edges.
   - Shallow water (fx-evrb), the medium as ground: staggered signed-flux scheme, giving the true wave speed
     sqrt(g·h); the pipe model was rejected for its wrong wave speed (probes `pipe-speed.mjs`, `sw-face2.mjs`).
@@ -97,7 +102,14 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     the wells draw the same at any value. A save with the old `coulombStrength` key is refused. Merges live in
     the running poses (absorbed strength, removed); the program builder drops a removed object out like a
     disabled one (so product, min, mean, max and shape groups stay right, at one recompile per merge), and
-    markers and ribbon seeds skip it with its subtree; editing Strength mid-run still adds on top. Holes'
+    markers and ribbon seeds skip it with its subtree; editing Strength mid-run still adds on top.
+    <a id="magnetic-field"></a>Magnetic field (design target, fx-wyedk and fx-lwyxy, 2026-11-24, superseding
+    fx-x3ap6's object clauses): a uniform Bz is a Coulomb motion setting only; Gravity bodies are neutral and
+    get none. A Coulomb body's charge is strength × Force strength and its mass an optional setting (absent:
+    |strength|, so scenes without one move as before); electric and magnetic accelerations divide by that mass
+    (Boris push), so heavier charges arc wider at radius m·v/(q·Bz) while E × B drift stays E/Bz for every
+    body. Merges add masses and charges and keep momentum. Gravity bodies keep mass = strength (fx-hb74d).
+    Holes'
     cutouts use Gravity with clump damping (`clumpDamping`, 0.15) and collision off (lead's choice, fx-r9c)
     and take the clump softness (`clumpSoftness`) for blob members (the object, or a group's children):
     softness 1, so the core is the blob's size. A blob draws without softness, so the picture is unchanged; at
