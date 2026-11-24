@@ -60,10 +60,9 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   boundary. Every command writes the GPU in place and draws straight to the canvas: nothing is staged, so a
   failed GPU job has nothing to restore, and Undo or Reset is the recovery. Paused inspection and probes may
   wait, since a person asked.
-- **Statistics.** Auto and the histogram measure a fixed scene area on their own small grid, so threshold and
-  contours stay put under pan, zoom and resize. The grid stays 64 by 64 (fx-6j4): on 23 scenes, 21 read within
-  1.5% of a 512 grid, Nucleus 2.8%, Solar system 5.4%. A tiny peak can read low (1.35 against 4.88), which
-  keeps the picture readable.
+- **Statistics.** Auto and the histogram measure a fixed scene area on their own 64 by 64 grid (fx-6j4), so
+  threshold and contours stay put under pan, zoom and resize. The coarse grid can read tiny peaks low, keeping
+  the picture readable.
 - **Wheel zoom.** The stage (`app/canvas-stage.tsx`) zooms about the cursor on wheel and trackpad pinch (ctrl
   plus wheel), factor `exp(-deltaY * 0.0015)` clamped to `viewZoomRange`. Panels sit beside the stage, so a
   wheel over them does nothing. Like the Zoom input it edits the camera only: no Undo step.

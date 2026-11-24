@@ -136,7 +136,7 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     validated geometry, and a dragged mass kept flying).
   - Falling ribbons stay general and are the test particles (fx-dus9t); Follow's fall is built (fx-pj263,
     [ribbons](architecture.md#ribbons)), ribbons starting at rest. The physical Solar system replaces the
-    drawing (fx-0vxf2); six scenes and a sandbox ship (fx-7cwoq).
+    drawing (fx-0vxf2). The gravity scene set includes six presets and a sandbox (fx-7cwoq).
   - Gravity scenes (fx-ism2l; `createGravityScene` in model/field-scenes.ts): each scene is one sum group of
     mass wells (softness 1, so size is the core) under Gravity, since pair forces act only between siblings,
     drawn as the potential on Berlin with fixed symmetric bounds (wells glow blue out of a black zero),
@@ -154,8 +154,8 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     separation within 0.156 to 0.364; the slingshot probe leaves 3.0 times as fast (bound 2); Trojans hold 60°
     and the swinging ones stay within 38° to 85° of the planet; planets keep within 2% below and 55% above
     their starting distance; a mass of 1 thrown at 0.4 or 0.7 a second beside the sandbox star orbits without
-    reaching a wall. Two galaxies wait on fx-bfkm0: today's ribbon births cannot start rings that ride a
-    moving core.
+    reaching a wall. Two galaxies (fx-qab94) follow once ribbons can be born in rings that move with each core
+    (fx-a0u4b, fx-bfkm0).
   - Rutherford scattering (fx-zyjcb, ruling fx-u8m08; `gravity-rutherford`, `createRutherfordScene`): one
     repelling nucleus at the centre (a Still mass well of strength 1 and size 0.01 under a group of gain -1,
     so the peak is G/r with a 0.01 core), viewed on its value, and a fall Look with a line birth along the
