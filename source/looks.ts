@@ -404,7 +404,7 @@ export function layerDrawing(layer: Layer): Drawing {
  */
 export function fitLook(look: Look, subject: FieldRef): Look {
   const subjectType = typeOf(subject);
-  const adaptations = new Map<string, { quantity: ViewQuantity; from: Layer[] }>();
+  const adaptations = new Map<string, ViewQuantity>();
   const layers = look.layers.map((layer) => {
     const drawing = layerDrawing(layer);
     if (!isViewRelative(layer.quantity) || accepts(drawing, quantityType(subject, layer.quantity))) {
@@ -422,13 +422,7 @@ export function fitLook(look: Look, subject: FieldRef): Look {
     if (reading === undefined || !accepts(drawing, quantityType(subject, quantity))) {
       return layer;
     }
-    const key = quantityKey(quantity);
-    const adaptation = adaptations.get(key);
-    if (adaptation) {
-      adaptation.from.push(layer);
-    } else {
-      adaptations.set(key, { quantity: quantity ?? viewQuantity, from: [layer] });
-    }
+    adaptations.set(quantityKey(quantity), quantity ?? viewQuantity);
     const { quantity: _old, ...rest } = layer;
     return (quantity ? { ...rest, quantity } : rest) as Layer;
   });
@@ -442,31 +436,35 @@ export function fitLook(look: Look, subject: FieldRef): Look {
   const keep = new Set(layers.map((layer) => quantityKey(layer.quantity)));
   const moved = new Set<Scale>();
   const added: Scale[] = [];
-  for (const { quantity, from } of adaptations.values()) {
+  for (const [destination, quantity] of adaptations) {
+    const coloring = look.layers.filter((layer, index) => {
+      if (quantityKey(layers[index]!.quantity) !== destination) {
+        return false;
+      }
+      return layer.kind === 'field'
+        ? layer.draw === 'palette' || layer.draw === 'cyclic'
+        : layer.kind === 'contours' && layer.levels !== undefined && layer.levels.colored !== false;
+    });
+    // Each written color source participates, including a heatmap using the built-in palette.
+    const sources = new Set(coloring.map((layer) => quantityKey(layer.quantity)));
     if (scaleOf(look, quantity)) {
-      from.forEach((layer) => keep.add(quantityKey(layer.quantity)));
+      sources.forEach((source) => keep.add(source));
       continue;
     }
-    const coloring = from.filter((layer) =>
-      layer.kind === 'field'
-        ? layer.draw === 'palette' || layer.draw === 'cyclic'
-        : layer.kind === 'contours' && layer.levels !== undefined && layer.levels.colored !== false,
-    );
-    const sources = new Set(
-      coloring.map((layer) => scaleOf(look, layer.quantity)).filter((scale) => scale !== undefined),
-    );
     if (!sources.size) {
       continue;
     }
     if (sources.size === 1) {
-      const scale = sources.values().next().value!;
-      moved.add(scale);
-      added.push({ ...scale, quantity });
+      const scale = scaleOf(look, coloring[0]!.quantity);
+      if (scale) {
+        moved.add(scale);
+        added.push({ ...scale, quantity });
+      }
       continue;
     }
 
     // Competing scales share the visible palette on convergence. Their tuning still belongs to the originals.
-    coloring.forEach((layer) => keep.add(quantityKey(layer.quantity)));
+    sources.forEach((source) => keep.add(source));
     const field = coloring.find((layer) => layer.kind === 'field' && layer.draw === 'palette' && on(layer));
     const contours = coloring.find((layer) => layer.kind === 'contours' && on(layer) && on(layer.levels));
     const visible = field ?? contours;

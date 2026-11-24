@@ -13,6 +13,7 @@ import {
   validateWorkspaceLook,
   viewScalars,
   withSelectedOutput,
+  withViewLook,
   withViewLookChanges,
   withViewPolicy,
 } from '../model/field-workspace';
@@ -201,6 +202,44 @@ test('a non-coloring reading adapting with the heatmap preserves the only color 
   const [shown] = activeViews(reopened.workspace);
   expect(passLook(shown.look, shown.subject).look.fieldScale).toMatchObject(scale);
 });
+
+test.each(['grid-lbm-wind-tunnel', 'grid-poisson-capacitor'] as const)(
+  '%s keeps the implicit heatmap palette when tuned levels join its reading',
+  (id) => {
+    const scene = createFieldScene(id);
+    const [view] = activeViews(scene.workspace);
+    const outputs = outputChoices(descendants(scene.document.root));
+    const poisson = id === 'grid-poisson-capacitor';
+    const initial = poisson
+      ? withSelectedOutput(
+          scene.workspace,
+          [view.id],
+          outputs.find(({ output }) => output.output === 'named' && output.name === 'field')!.output,
+        )
+      : scene.workspace;
+    const divergence = { from: 'view', derive: [{ op: 'divergence' }] } as const;
+    const tuned = withViewLook(
+      initial,
+      [view.id],
+      {
+        layers: [
+          { kind: 'field', draw: 'palette', quantity: poisson ? viewQuantity : speed },
+          { kind: 'contours', quantity: divergence, levels: {} },
+        ],
+        scales: [{ quantity: divergence, palette: 'berlin' }],
+      },
+      'custom',
+    );
+    const reading = poisson
+      ? view.subject
+      : outputs.find(({ output }) => output.output === 'named' && output.name === 'pressure')!.output;
+    const switched = withSelectedOutput(tuned, [view.id], reading);
+    const reopened = decodeFieldRecipe(encodeFieldRecipe(scene.document, switched));
+    const [shown] = activeViews(reopened.workspace);
+    expect(passLook(shown.look, shown.subject).look.fieldScale.palette).toBe('viridis');
+    expect(scaleOf(shown.look, divergence)?.palette).toBe('berlin');
+  },
+);
 
 test('switching Show keeps the policy for pressure contours that still draw', () => {
   const scene = createFieldScene('grid-lbm-wind-tunnel');
