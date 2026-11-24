@@ -14,7 +14,10 @@ test('no ribbon band past the cylinder scene grid edge', async () => {
   const mounted = mountMainExplorer(host, initialMainRecipe('grid-fluid-cylinder'));
   try {
     await mounted.controller.ready;
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    // Give ribbons time to reach the outflow even when the browser renders slowly.
+    await expect
+      .poll(() => mounted.controller.committed.value?.time ?? 0, { timeout: 30_000 })
+      .toBeGreaterThan(5);
     expect(mounted.controller.error.value).toBe('');
     const { base64 } = await page.screenshot({
       base64: true,
