@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { descendants, outputChoices } from '../app/output-choices';
-import { fitLook, layerOf, layerReason, passLook, scaleOf, type Look } from '../looks';
+import { fitLook, layerOf, layerReason, passLook, scaleOf, viewQuantity, type Look } from '../looks';
 import type { FieldRef } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFieldScene } from '../model/field-scenes';
@@ -133,6 +133,50 @@ test('the wind tunnel opens on the wind Look and its recipe round-trips', () => 
   expect(layerOf(shown.look, 'field')!.quantity).toBeUndefined();
   expect(passLook(shown.look, shown.subject).quantities.lines).toEqual(pressure);
 });
+
+test.each([
+  { hidden: false, existing: undefined, expected: 'magma' },
+  { hidden: false, existing: 'plasma', expected: 'plasma' },
+  { hidden: true, existing: undefined, expected: 'berlin' },
+])(
+  'converging readings save $expected (heatmap hidden: $hidden, saved scale: $existing)',
+  ({ hidden, existing, expected }) => {
+    const scene = createFieldScene('grid-lbm-wind-tunnel');
+    const [view] = activeViews(scene.workspace);
+    const pressure = outputChoices(descendants(scene.document.root)).find(
+      ({ output }) => output.output === 'named' && output.name === 'pressure',
+    )!.output;
+    const divergence = { from: 'view', derive: [{ op: 'divergence' }] } as const;
+    let workspace = withViewLookChanges(scene.workspace, [view.id], {
+      layers: {
+        field: { hidden: hidden ? true : undefined },
+        contours: { quantity: divergence, levels: {} },
+      },
+      scale: { quantity: speed, palette: 'magma', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.1 } },
+    });
+    workspace = withViewLookChanges(workspace, [view.id], {
+      scale: { quantity: divergence, palette: 'berlin' },
+    });
+    if (existing) {
+      workspace = withViewLookChanges(workspace, [view.id], {
+        scale: { quantity: viewQuantity, palette: existing },
+      });
+    }
+    const switched = withSelectedOutput(workspace, [view.id], pressure);
+    const reopened = decodeFieldRecipe(encodeFieldRecipe(scene.document, switched));
+    const [shown] = activeViews(reopened.workspace);
+    const pass = passLook(shown.look, shown.subject);
+    expect(pass.quantities.lines).toEqual(pressure);
+    expect(pass.quantities.field).toEqual(hidden ? undefined : pressure);
+    expect(pass.look.lineScale).toMatchObject({ palette: expected, colorRange: 'field' });
+    expect(pass.look.coloredLevels).toBe(hidden);
+    expect(scaleOf(shown.look, speed)).toMatchObject({
+      palette: 'magma',
+      fixedBounds: { min: 0, max: 0.1 },
+    });
+    expect(scaleOf(shown.look, divergence)?.palette).toBe('berlin');
+  },
+);
 
 test('switching Show keeps the policy for pressure contours that still draw', () => {
   const scene = createFieldScene('grid-lbm-wind-tunnel');

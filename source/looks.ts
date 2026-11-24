@@ -404,8 +404,7 @@ export function layerDrawing(layer: Layer): Drawing {
  */
 export function fitLook(look: Look, subject: FieldRef): Look {
   const subjectType = typeOf(subject);
-  let scales = look.scales;
-  let changed = false;
+  const adaptations = new Map<string, { quantity: ViewQuantity; from: Layer[] }>();
   const layers = look.layers.map((layer) => {
     const drawing = layerDrawing(layer);
     if (!isViewRelative(layer.quantity) || accepts(drawing, quantityType(subject, layer.quantity))) {
@@ -423,18 +422,56 @@ export function fitLook(look: Look, subject: FieldRef): Look {
     if (reading === undefined || !accepts(drawing, quantityType(subject, quantity))) {
       return layer;
     }
-    if (scales && !scaleOf(look, quantity)) {
-      scales = scales.map((scale) =>
-        sameQuantity(scale.quantity, layer.quantity)
-          ? { ...scale, quantity: quantity ?? viewQuantity }
-          : scale,
-      );
+    const key = quantityKey(quantity);
+    const adaptation = adaptations.get(key);
+    if (adaptation) {
+      adaptation.from.push(layer);
+    } else {
+      adaptations.set(key, { quantity: quantity ?? viewQuantity, from: [layer] });
     }
-    changed = true;
     const { quantity: _old, ...rest } = layer;
     return (quantity ? { ...rest, quantity } : rest) as Layer;
   });
-  return changed ? { ...look, layers, ...(scales ? { scales } : {}) } : look;
+  if (!adaptations.size) {
+    return look;
+  }
+  if (!look.scales?.length) {
+    return { ...look, layers };
+  }
+
+  const keep = new Set(layers.map((layer) => quantityKey(layer.quantity)));
+  const moved = new Set<Scale>();
+  const added: Scale[] = [];
+  for (const { quantity, from } of adaptations.values()) {
+    const keys = new Set(from.map((layer) => quantityKey(layer.quantity)));
+    if (scaleOf(look, quantity)) {
+      keys.forEach((key) => keep.add(key));
+      continue;
+    }
+    if (keys.size === 1) {
+      const scale = scaleOf(look, from[0]!.quantity);
+      if (scale) {
+        moved.add(scale);
+        added.push({ ...scale, quantity });
+      }
+      continue;
+    }
+
+    // Different readings share the visible color choice on convergence. Their tuning still belongs to the originals.
+    keys.forEach((key) => keep.add(key));
+    const field = from.find((layer) => layer.kind === 'field' && layer.draw === 'palette' && on(layer));
+    const contours = from.find(
+      (layer) =>
+        layer.kind === 'contours' && on(layer) && on(layer.levels) && layer.levels?.colored !== false,
+    );
+    const visible = field ?? contours;
+    const palette = visible && scaleOf(look, visible.quantity)?.palette;
+    if (palette) {
+      added.push({ quantity, palette });
+    }
+  }
+  const scales = look.scales.filter((scale) => !moved.has(scale) || keep.has(quantityKey(scale.quantity)));
+  return { ...look, layers, scales: [...scales, ...added] };
 }
 /**
  * A view's drawn scalar quantities, one per reading layer (docs/layered-view.md, Renderer). Layers reading one
