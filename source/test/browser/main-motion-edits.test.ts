@@ -103,13 +103,13 @@ for (const [name, width, height] of widths) {
       Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
         .find((candidate) => candidate.textContent?.includes(label))
         ?.querySelector(tag);
-    await expect.poll(() => control('swirl', 'input')?.getBoundingClientRect().width).toBeGreaterThan(0);
-    expectInside(control('swirl', 'input')!, width);
+    await expect.poll(() => control('Swirl', 'input')?.getBoundingClientRect().width).toBeGreaterThan(0);
+    expectInside(control('Swirl', 'input')!, width);
     const swirl = members().memberMotion.settings!.swirl;
     await continues(
       async () => {
-        await userEvent.fill(control('swirl', 'input')!, String(swirl + 2));
-        control('swirl', 'input')!.blur();
+        await userEvent.fill(control('Swirl', 'input')!, String(swirl + 2));
+        control('Swirl', 'input')!.blur();
       },
       () => members().memberMotion.settings?.swirl === swirl + 2,
     );
@@ -146,11 +146,11 @@ for (const [name, width, height] of widths) {
       () => members().memberMotion.mode === 'wander',
     );
     select.blur();
-    await expect.poll(() => control('Radius', 'input')).toBeTruthy();
+    await expect.poll(() => control('Wander radius', 'input')).toBeTruthy();
     await continues(
       async () => {
-        await userEvent.fill(control('Radius', 'input')!, '0.25');
-        control('Radius', 'input')!.blur();
+        await userEvent.fill(control('Wander radius', 'input')!, '0.25');
+        control('Wander radius', 'input')!.blur();
       },
       () => members().memberMotion.settings?.wanderRadius === 0.25,
     );
@@ -190,8 +190,8 @@ for (const [name, width, height] of widths) {
       () => members().memberMotion.mode === 'vortex',
     );
     for (const [label, value] of [
-      ['swirl', '3'],
-      ['Radius', '0.45'],
+      ['Swirl', '3'],
+      ['Vortex radius', '0.45'],
     ] as const) {
       await userEvent.fill(control(label, 'input')!, value);
       control(label, 'input')!.blur();
@@ -310,14 +310,14 @@ test('a value typed into a motion setting is one Undo step', async () => {
   await expect.poll(() => members().memberMotion.mode).toBe('wander');
   const speed = members().memberMotion.settings!.wanderSpeed;
 
-  await expect.poll(() => control('Speed', 'input')).toBeTruthy();
-  await userEvent.click(control('Speed', 'input')!);
+  await expect.poll(() => control('Wander speed', 'input')).toBeTruthy();
+  await userEvent.click(control('Wander speed', 'input')!);
   const selectAll = navigator.platform.startsWith('Mac') ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}';
   await userEvent.keyboard(`${selectAll}2`);
   await expect.poll(() => members().memberMotion.settings?.wanderSpeed).toBe(2);
   await userEvent.keyboard('{Backspace}3');
   await expect.poll(() => members().memberMotion.settings?.wanderSpeed).toBe(3);
-  control('Speed', 'input')!.blur();
+  control('Wander speed', 'input')!.blur();
   await expect.poll(() => namedButton('Undo').disabled).toBe(false);
 
   namedButton('Undo').click();
