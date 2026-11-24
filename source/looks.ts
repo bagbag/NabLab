@@ -443,27 +443,32 @@ export function fitLook(look: Look, subject: FieldRef): Look {
   const moved = new Set<Scale>();
   const added: Scale[] = [];
   for (const { quantity, from } of adaptations.values()) {
-    const keys = new Set(from.map((layer) => quantityKey(layer.quantity)));
     if (scaleOf(look, quantity)) {
-      keys.forEach((key) => keep.add(key));
+      from.forEach((layer) => keep.add(quantityKey(layer.quantity)));
       continue;
     }
-    if (keys.size === 1) {
-      const scale = scaleOf(look, from[0]!.quantity);
-      if (scale) {
-        moved.add(scale);
-        added.push({ ...scale, quantity });
-      }
+    const coloring = from.filter((layer) =>
+      layer.kind === 'field'
+        ? layer.draw === 'palette' || layer.draw === 'cyclic'
+        : layer.kind === 'contours' && layer.levels !== undefined && layer.levels.colored !== false,
+    );
+    const sources = new Set(
+      coloring.map((layer) => scaleOf(look, layer.quantity)).filter((scale) => scale !== undefined),
+    );
+    if (!sources.size) {
+      continue;
+    }
+    if (sources.size === 1) {
+      const scale = sources.values().next().value!;
+      moved.add(scale);
+      added.push({ ...scale, quantity });
       continue;
     }
 
-    // Different readings share the visible color choice on convergence. Their tuning still belongs to the originals.
-    keys.forEach((key) => keep.add(key));
-    const field = from.find((layer) => layer.kind === 'field' && layer.draw === 'palette' && on(layer));
-    const contours = from.find(
-      (layer) =>
-        layer.kind === 'contours' && on(layer) && on(layer.levels) && layer.levels?.colored !== false,
-    );
+    // Competing scales share the visible palette on convergence. Their tuning still belongs to the originals.
+    coloring.forEach((layer) => keep.add(quantityKey(layer.quantity)));
+    const field = coloring.find((layer) => layer.kind === 'field' && layer.draw === 'palette' && on(layer));
+    const contours = coloring.find((layer) => layer.kind === 'contours' && on(layer) && on(layer.levels));
     const visible = field ?? contours;
     const palette = visible && scaleOf(look, visible.quantity)?.palette;
     if (palette) {

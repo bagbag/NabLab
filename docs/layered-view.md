@@ -260,9 +260,10 @@ explicitly (Q4, `defaultReading` in `model/quantity.ts`):
   scale no layer uses stays, like hidden tuning, and applies again when a layer uses that quantity. Mapping
   (log, gamma) and reverse are scale fields from stage 3 (fx-zf7nc).
 - **When readings converge:** if changing Show adapts different written readings to the same one, its saved
-  scale takes precedence. With no scale there yet, the shared reading takes the palette from the visible Field
-  heatmap, or from coloured levels when they supply the colours. Each original scale stays with its reading.
-  The new scale uses its own range and mapping defaults.
+  scale takes precedence. A sole scale follows its reading with all its settings. When several color scales
+  compete for a reading with no scale there yet, use the palette from the visible Field heatmap, or from
+  coloured levels when they supply the colours. Each competing scale stays with its original reading. The new
+  scale uses its own range and mapping defaults.
 - **Ranges, one owner each:** the policy owns the quantity's value range on the scene (threshold bounds, range
   mode, Auto memory). The scale owns how values map to colours and only reads that range: `colorRange` `field`
   spans the policy's remembered Auto range, `threshold` its threshold bounds, `fixed` the scale's own

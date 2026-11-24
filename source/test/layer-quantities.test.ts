@@ -178,6 +178,30 @@ test.each([
   },
 );
 
+test('a non-coloring reading adapting with the heatmap preserves the only color scale', () => {
+  const scene = createFieldScene('grid-lbm-wind-tunnel');
+  const [view] = activeViews(scene.workspace);
+  const pressure = outputChoices(descendants(scene.document.root)).find(
+    ({ output }) => output.output === 'named' && output.name === 'pressure',
+  )!.output;
+  const scale = {
+    palette: 'magma',
+    colorRange: 'fixed',
+    fixedBounds: { min: 0, max: 0.1 },
+    mapping: 'gamma',
+    gamma: 2,
+    reversed: true,
+  } as const;
+  const tuned = withViewLookChanges(scene.workspace, [view.id], {
+    layers: { analysis: { grid: true, quantity: { from: 'view', derive: [{ op: 'divergence' }] } } },
+    scale: { quantity: speed, ...scale },
+  });
+  const switched = withSelectedOutput(tuned, [view.id], pressure);
+  const reopened = decodeFieldRecipe(encodeFieldRecipe(scene.document, switched));
+  const [shown] = activeViews(reopened.workspace);
+  expect(passLook(shown.look, shown.subject).look.fieldScale).toMatchObject(scale);
+});
+
 test('switching Show keeps the policy for pressure contours that still draw', () => {
   const scene = createFieldScene('grid-lbm-wind-tunnel');
   const [view] = activeViews(scene.workspace);
