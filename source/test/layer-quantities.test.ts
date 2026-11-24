@@ -8,9 +8,13 @@ import { createFieldScene } from '../model/field-scenes';
 import {
   activeViews,
   drawnScalars,
+  policyOf,
+  subjectPolicy,
   validateWorkspaceLook,
   viewScalars,
   withSelectedOutput,
+  withViewLookChanges,
+  withViewPolicy,
 } from '../model/field-workspace';
 
 const flow: FieldRef = { object: 'grid', output: 'velocity', meaning: 'velocity' },
@@ -128,6 +132,42 @@ test('the wind tunnel opens on the wind Look and its recipe round-trips', () => 
   const shown = activeViews(withSelectedOutput(scene.workspace, [a.id], pressure))[0];
   expect(layerOf(shown.look, 'field')!.quantity).toBeUndefined();
   expect(passLook(shown.look, shown.subject).quantities.lines).toEqual(pressure);
+});
+
+test('switching Show keeps the policy for pressure contours that still draw', () => {
+  const scene = createFieldScene('grid-lbm-wind-tunnel');
+  const [view] = activeViews(scene.workspace);
+  const living = scene.document.root.children.find((node) => node.id === scene.workspace.experiments.living)!;
+  const outputs = outputChoices(descendants(living));
+  const pressure = outputs.find(
+    ({ output }) => output.output === 'named' && output.name === 'pressure',
+  )!.output;
+  const obstacles = outputs.find(
+    ({ output }) => output.object !== pressure.object && output.output === 'value',
+  )!.output;
+  const showingPressure = withSelectedOutput(scene.workspace, [view.id], pressure);
+  const pinned = withViewLookChanges(showingPressure, [view.id], {
+    layers: { contours: { quantity: pressure, levels: {} } },
+  });
+  const tuned = withViewPolicy(pinned, [view.id], (policy) => ({
+    ...policy,
+    threshold: 0.37,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: -1, max: 1 },
+  }));
+  const switched = withSelectedOutput(tuned, [view.id], obstacles);
+  const reopened = decodeFieldRecipe(encodeFieldRecipe(scene.document, switched));
+  const [shown] = activeViews(reopened.workspace);
+  expect(shown.subject).toEqual(obstacles);
+  expect(drawnScalars(shown).lines).toEqual(pressure);
+  expect(policyOf(shown, pressure)).toMatchObject({
+    threshold: 0.37,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: -1, max: 1 },
+  });
+  expect(subjectPolicy(shown)?.autoThreshold).toBe(true);
 });
 
 test('a named vector takes no reading yet, so a heatmap stays undrawn there with its reason', () => {

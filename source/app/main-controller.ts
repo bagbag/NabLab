@@ -50,6 +50,7 @@ import {
   activeViews,
   defaultMainWorkspace,
   defaultScalarPolicy,
+  policyOf,
   subjectPolicy,
   viewQuantities,
   copyModeWorkspace,
@@ -951,14 +952,14 @@ export class MainController {
       ? effective
       : undefined;
   }
-  /** Each scalar view's policy by its channel. */
+  /** The policies of the scalar quantities the session evaluates, keyed by channel. */
   private policyChannels(workspace: MainWorkspace): ReadonlyMap<string, ScalarPolicy> {
     const active = workspace.experiments.active;
     return new Map(
       workspace.modes[active].views.flatMap((view) =>
-        kindOf(view.subject) === 'scalar'
-          ? [[scalarChannelKey(active, view.id, view.subject), subjectPolicy(view)!] as const]
-          : [],
+        viewScalars(view).map(
+          (ref) => [scalarChannelKey(active, view.id, ref), policyOf(view, ref)] as const,
+        ),
       ),
     );
   }
@@ -971,8 +972,7 @@ export class MainController {
         this.sentScalarPolicies.delete(key);
       }
     }
-    // A channel that leaves its mode (a removed view, or one showing another output) drops its shown controls, so a
-    // later view on the same id and output never shows them. A mode switch keeps them for the return.
+    // Drop controls for quantities the view stops evaluating. A mode switch keeps them for the return.
     if (previous.experiments.active === next.experiments.active) {
       const gone = [...prior.keys()].filter((key) => !current.has(key));
       if (gone.some((key) => this.effectiveControls.value.has(key))) {

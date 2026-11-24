@@ -91,3 +91,34 @@ test('each layer on another output is evaluated with its own Auto range, the art
   expect(changed).toBeGreaterThan(50);
   expect(c.error.value).toBe('');
 });
+
+test('a threshold change reaches an absolute contour when Show changes in the same frame', async () => {
+  await page.viewport(900, 700);
+  const initial = initialMainRecipe('droplets', 17);
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  const view = controller.workspace.value.modes.living.views[0];
+  const branch = controller.document.value.root.children.find(
+    (node) => node.id === controller.workspace.value.experiments.living,
+  )!;
+  const next = outputChoices(descendants(branch)).find(
+    ({ output }) => kindOf(output) === 'scalar' && output.object !== view.subject.object,
+  )!.output;
+  controller.handle({
+    kind: 'look-settings',
+    views: [view.id],
+    changes: { layers: { contours: { quantity: view.subject, levels: { count: 6 } } } },
+  });
+  await applied(controller);
+  await expect.poll(() => controller.getQuantityControls(view.id, view.subject)).toBeDefined();
+
+  controller.setScalarThreshold([view.id], 0.37);
+  controller.handle({ kind: 'select-output', views: [view.id], output: next });
+  await expect.poll(() => controller.getDisplayControls(view.id)?.identity.output).toEqual(next);
+  await expect.poll(() => controller.getQuantityControls(view.id, view.subject)?.threshold).toBeCloseTo(0.37);
+  expect(controller.error.value).toBe('');
+});

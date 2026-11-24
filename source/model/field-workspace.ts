@@ -529,15 +529,12 @@ export function withViewPolicy(
 function withOutput(view: WorkspaceView, output: FieldRef): WorkspaceView {
   const look = fitLook(view.look, output),
     drawn = drawnQuantities(look, output),
-    subject = fieldRefKey(view.subject),
     kept = new Set(Object.values(drawn).map((ref) => fieldRefKey(ref)));
   return {
     ...view,
     look,
     subject: copyRef(output),
-    policies: view.policies.filter(
-      (entry) => fieldRefKey(entry.quantity) !== subject && kept.has(fieldRefKey(entry.quantity)),
-    ),
+    policies: view.policies.filter((entry) => kept.has(fieldRefKey(entry.quantity))),
   };
 }
 /** An inspected cell on a changed view goes. */
