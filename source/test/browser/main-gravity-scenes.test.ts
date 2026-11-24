@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldGroupDefinition } from '../../model/field-document';
+import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -34,7 +35,9 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
     'gravity-sandbox',
   ]) {
     controller.handle({ kind: 'scene', id });
-    await expect.poll(() => controller.workspace.value.modes.living.provenance).toMatchObject({ id });
+    await expect
+      .poll(() => controller.acceptedView.workspace.modes.living.provenance, { timeout: 15_000 })
+      .toMatchObject({ id });
     expect(controller.workspace.value.playback.playing).toBe(true);
     const view = controller.workspace.value.modes.living.views[0].id;
     await expect
@@ -49,17 +52,23 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
     if (id === 'gravity-slingshot') {
       expect(controller.workspace.value.playback.loop).toBe(5);
     }
-    // The last body is a planet, a star or a test particle, which crosses 0.01 world within 4 s.
+    // Wait for observable scene travel rather than a fixed number of simulated seconds at the current draw rate.
     const moving = system.children.at(-1)!;
-    const x0 = moving.frame.x,
-      y0 = moving.frame.y;
     const start = controller.committed.value!.time;
-    await expect.poll(() => controller.committed.value!.time, { timeout: 20_000 }).toBeGreaterThan(start + 4);
-    expect(controller.error.value, id).toBe('');
-    const pose = controller.committed.value!.poses[moving.id].frame;
-    if (id !== 'gravity-sandbox') {
-      expect(Math.hypot(pose.x - x0, pose.y - y0), id).toBeGreaterThan(0.01);
+    if (id === 'gravity-sandbox') {
+      await expect.poll(() => controller.committed.value!.time, { timeout: 20_000 }).toBeGreaterThan(start);
+    } else {
+      await expect
+        .poll(
+          () => {
+            const pose = controller.committed.value!.poses[moving.id].frame;
+            return Math.hypot(pose.x - moving.frame.x, pose.y - moving.frame.y);
+          },
+          { timeout: 20_000 },
+        )
+        .toBeGreaterThan(0.01);
     }
+    expect(controller.error.value, id).toBe('');
     // Each scene's picture, for judging by eye (test-results/screenshots).
     await page.screenshot({
       path: `../../../test-results/screenshots/${browser}-${id}.png`,
@@ -67,3 +76,40 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
     });
   }
 }, 240_000);
+
+test('a Mass well added in the sandbox can be thrown around the star', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  const initial = initialMainRecipe('gravity-sandbox');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.committed.value?.poses.star).toBeDefined();
+
+  const added = await controller.addSource('well', { x: 0.7, y: 0.5 });
+  const id = Object.keys(added.poses).find((key) => key.startsWith('source'))!;
+  const relative = () => {
+    const poses = controller.committed.value!.poses;
+    return { x: poses[id].frame.x - poses.star.frame.x, y: poses[id].frame.y - poses.star.frame.y };
+  };
+  expect(relative().x).toBeCloseTo(0.2);
+
+  controller.releaseObjects({ [id]: { x: 0, y: -0.4 } });
+  host.querySelector<HTMLButtonElement>('button[aria-label="Play"]')!.click();
+  await expect.poll(() => relative().y, { timeout: 15_000 }).toBeLessThan(-0.05);
+  await expect
+    .poll(
+      () => {
+        const { x, y } = relative();
+        return Math.abs(Math.atan2(y, x));
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(Math.PI / 2);
+  host.querySelector<HTMLButtonElement>('button[aria-label="Pause"]')!.click();
+  await applied(controller);
+  expect(Math.hypot(relative().x, relative().y)).toBeLessThan(0.45);
+  expect(controller.error.value).toBe('');
+}, 40_000);

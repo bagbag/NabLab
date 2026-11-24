@@ -4,6 +4,7 @@ import { gravityConstant } from '../field';
 import type { FieldGroupDefinition, ScalarFieldObject } from '../model/field-document';
 import { sliceRateOf } from '../model/field-document';
 import { createFieldScene, figureEightScale, type FieldSceneId } from '../model/field-scenes';
+import { scalarObjectDefaults } from '../model/scalar-document';
 import { advanceSpatialState, createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
 
 /** One scene visit, in scene seconds: what every claim below must hold for. */
@@ -165,12 +166,13 @@ test('a mass added beside the Sandbox star and thrown sideways orbits it for a v
       [star] = system.children;
     // What Add gives (a well of strength 1), 0.2 right of the star, thrown up the screen.
     const thrown: ScalarFieldObject = {
-      ...(star as ScalarFieldObject),
-      id: 'thrown',
+      ...scalarObjectDefaults('thrown'),
+      kind: 'field',
       name: 'Mass well',
       frame: { x: 0.7, y: 0.5, size: 0.18, rotation: 0 },
       initialVelocity: { x: 0, y: -speed },
       gain: 1,
+      offset: 0,
       producer: { kind: 'influence', formula: 'well', code: '', softness: 0.12 },
     };
     const root = {
@@ -180,16 +182,23 @@ test('a mass added beside the Sandbox star and thrown sideways orbits it for a v
       ),
     };
     let state = createSpatialState(root),
-      widest = 0;
+      widest = 0,
+      previousAngle = 0,
+      turn = 0;
     while (state.time < visit - 1e-9) {
       state = advanceSpatialState(root, state, 1 / 60, sliceRateOf(scene.document));
       const [a, b] = [state.poses[star.id].frame, state.poses.thrown.frame];
       widest = Math.max(widest, Math.hypot(a.x - b.x, a.y - b.y));
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      const delta = angle - previousAngle;
+      turn += Math.atan2(Math.sin(delta), Math.cos(delta));
+      previousAngle = angle;
       for (const frame of [a, b]) {
         // Never reaching the walls at 0.02 and 0.98: the orbit is the star's, not the box's.
         expect(Math.min(frame.x, frame.y, 1 - frame.x, 1 - frame.y), `speed ${speed}`).toBeGreaterThan(0.03);
       }
     }
     expect(widest, `speed ${speed}`).toBeLessThan(0.45);
+    expect(Math.abs(turn), `speed ${speed}`).toBeGreaterThan(2 * Math.PI);
   }
 });
