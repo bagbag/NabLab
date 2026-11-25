@@ -458,6 +458,58 @@ export function enabledSourcePositions(
   });
 }
 
+/** World positions and live world velocities of enabled source leaves. Velocities include each moving parent; the
+ * active root itself and still poses contribute no motion. Before the first slice, authored running velocities are
+ * the only available value. */
+export function enabledSourceStates(
+  root: MotionGroup,
+  state: SpatialRuntimeState,
+  rootId: string,
+): [number, number, number, number][] {
+  const drawn = drawnPoses(state),
+    frames = spatialWorldFrames(root, { update: state.update, time: state.time, poses: drawn }),
+    motions = resolvedMotions(root),
+    leaves = enabledSourceLeaves(root, rootId, state),
+    active = new Set<string>();
+  const markActive = (node: MotionNode, inside: boolean): void => {
+    inside ||= node.id === rootId;
+    if (inside && node.id !== rootId) {
+      active.add(node.id);
+    }
+    if (isGroup(node)) {
+      node.children.forEach((child) => markActive(child, inside));
+    }
+  };
+  markActive(root, false);
+  const worldVelocity = new Map<string, Readonly<{ x: number; y: number }>>();
+  const visit = (
+    node: MotionNode,
+    parent: CompositionFrame | undefined,
+    inherited: Readonly<{ x: number; y: number }>,
+  ): void => {
+    // `velocity` is in the parent's units; the world frame's linear transform carries it there. Parent translation
+    // adds to the child's world motion, while authored parent scale and rotation are fixed during a run.
+    const pose = drawn[node.id],
+      moving = active.has(node.id) && motions.get(node.id)?.mode !== 'still',
+      staleAfterEdit =
+        state.lastSlice !== undefined && state.poses[node.id] !== state.lastSlice.after[node.id],
+      local = moving && !staleAfterEdit ? pose.velocity : { x: 0, y: 0 },
+      transformed = parent ? compositionTransformVector(parent, local.x, local.y) : local,
+      velocity = { x: inherited.x + transformed.x, y: inherited.y + transformed.y };
+    worldVelocity.set(node.id, velocity);
+    if (isGroup(node)) {
+      const frame = frames.get(node.id)!;
+      node.children.forEach((child) => visit(child, frame, velocity));
+    }
+  };
+  visit(root, undefined, { x: 0, y: 0 });
+  return leaves.map((node) => {
+    const frame = frames.get(node.id)!,
+      velocity = worldVelocity.get(node.id)!;
+    return [frame.x, frame.y, velocity.x, velocity.y];
+  });
+}
+
 /** Poses the picture shows: each object blended between the last two slices by the leftover fraction of the slice the
  * scene time is in, one pose for every layer, marker, handle and orbit path. An object a drag, edit or merge replaced
  * or removed, or one not in both slices, shows as it stands. Pause keeps the time, so it keeps the picture. */

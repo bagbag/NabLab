@@ -1118,6 +1118,64 @@ test('ribbons are born at the chosen start: random, sources, the point, the line
   expect(await births({ ribbonStart: 'sources' })).toEqual(random);
 }, 90_000);
 
+test('source-frame ring births use the source velocity in the first fall step', async () => {
+  const { request, draw } = await setup(9, false, 'mass'),
+    center = [0.5, 0.5] as const,
+    sourceVelocity = [0.14, -0.06] as const;
+  const paths = async (velocity: readonly [number, number], sourceFrame = true, zoom = 1) => {
+    renderer!.dispose();
+    renderer = await createFieldWebGpuView(context!);
+    for (const time of [0, 1 / 60]) {
+      const input = zoomed(particled(request(false, 32), time), zoom);
+      await draw({
+        ...input,
+        look: {
+          ...input.look,
+          ribbonFollow: 'fall',
+          ribbonBirth: { kind: 'orbit', sense: 1 },
+          ribbonStart: 'sources',
+          ...(sourceFrame ? { ribbonSourceRing: { inner: 0.08, outer: 0.15 } } : {}),
+          ribbonTail: 8,
+          ribbonLifetime: 10,
+        },
+        sources: [[...center, ...velocity]],
+      });
+    }
+    return newestPaths().then((runs) => runs.filter(({ born, path }) => born && path.length > 1));
+  };
+  const still = await paths([0, 0]),
+    moving = await paths(sourceVelocity);
+  expect(await paths([0, 0], false)).toEqual(await paths(sourceVelocity, false));
+  const zoomedRing = await paths([0, 0], true, 2);
+  expect(zoomedRing.length).toBeGreaterThan(20);
+  expect(
+    zoomedRing.every(({ path }) => {
+      const [x, y] = path[0];
+      const radius = Math.hypot(x - center[0], y - center[1]);
+      return radius >= 0.08 - 1e-5 && radius <= 0.15 + 1e-5;
+    }),
+  ).toBe(true);
+  expect(still.length).toBeGreaterThan(20);
+  expect(moving).toHaveLength(still.length);
+  for (const [index, { path: withMotion }] of moving.entries()) {
+    const withoutMotion = still[index].path,
+      birth = withMotion[0],
+      start = withoutMotion[0],
+      radius = Math.hypot(birth[0] - center[0], birth[1] - center[1]);
+    expect(birth).toEqual(start);
+    expect(radius).toBeGreaterThanOrEqual(0.08 - 1e-5);
+    expect(radius).toBeLessThanOrEqual(0.15 + 1e-5);
+    expect(withMotion[1][0] - birth[0] - (withoutMotion[1][0] - start[0])).toBeCloseTo(
+      sourceVelocity[0] / 60,
+      4,
+    );
+    expect(withMotion[1][1] - birth[1] - (withoutMotion[1][1] - start[1])).toBeCloseTo(
+      sourceVelocity[1] / 60,
+      4,
+    );
+  }
+}, 90_000);
+
 test('a falling ribbon orbiting two wells keeps its energy', async () => {
   const { request, draw } = await setup(9, false, 'gaussian');
   const strength = 3,

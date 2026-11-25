@@ -384,61 +384,65 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   fade reading the step actually taken. Fall keeps its own step. Speed multiplies the step and its stall-fade
   length, so it changes pace, not brightness. Count (1400) and tail (40 points) size the ring, and a new one
   starts the ribbons over; a tail fades as far over its length as 0.915 per point does over 40, smoothly along
-  the trail by per-pixel age, not in flat per-step bands (fx-m4ha5). Lifetime (8/3 s) is the longest life,
-  lives spreading from 50/160 of it, and caps the step backlog. Width is in CSS px (1), opacity 0.6. Colour is
-  field sign (warm and cool; flows cool), the prototype's five speed bands of a quarter step each, or one
-  colour. Glow (0 to 1, default 0) is the emission ribbons give bloom, so the control waits for Bloom. Swirl
-  is an angle up to 90°, 38.7° on slopes and 0 on flows by default, and turns velocity too; plain presets
-  (every group but Art) set it to 0, so their ribbons follow the field exactly (fx-ktv), while Art presets and
-  scene-recommended Looks keep the default. Controls sit in the Look tab's Ribbons row. The start setting
-  (`ribbonStart`) offers random (default), sources, point and line (fx-cik). The point and line are Look
-  settings too (`ribbonPoint`, `ribbonLine`, world positions per view, defaulting to the probes' start
+  the trail by per-pixel age, not in flat per-step bands (fx-m4ha5). Lifetime (0.2–30 s, default 8/3 s) is the
+  longest life, lives spreading from 50/160 of it, and caps the step backlog. Width is in CSS px (1), opacity
+  0.6. Colour is field sign (warm and cool; flows cool), the prototype's five speed bands of a quarter step
+  each, or one colour. Glow (0 to 1, default 0) is the emission ribbons give bloom, so the control waits for
+  Bloom. Swirl is an angle up to 90°, 38.7° on slopes and 0 on flows by default, and turns velocity too; plain
+  presets (every group but Art) set it to 0, so their ribbons follow the field exactly (fx-ktv), while Art
+  presets and scene-recommended Looks keep the default. Controls sit in the Look tab's Ribbons row. The start
+  setting (`ribbonStart`) offers random (default), sources, point and line (fx-cik). The point and line are
+  Look settings too (`ribbonPoint`, `ribbonLine`, world positions per view, defaulting to the probes' start
   `[0.5, 0.5]` and `[0, 0.5]` to `[1, 0.5]`), so a preset, scene or recipe can carry them and undo covers
   placing them; a Look moved to another scene keeps its positions. The Ribbon point (R) and Ribbon line (N)
   tools sit in the tool strip beside the probes and are available while the view's ribbons draw (Particles on,
   a scalar or Flow output): a click sets `ribbonStart` and the position through the ordinary `look-settings`
   intent on the view clicked, the line taking two clicks. Sources are the enabled sources under the living
-  root at their current poses (the markers' set; `enabledSourcePositions`, passed in the view request),
-  however many, and ribbons follow them as they move; a scene without sources, or Painted, resolves Sources to
-  random in `ribbonLook`. Births at a source or the point sit on a ring of 0.5 to 1 times 0.02 world units
-  (divided by zoom), whose hole keeps them off a peak or well where a slope has none to follow; births on a
-  line fall uniformly along it. Only births move: ribbons already alive finish their lives before a new start
-  shows fully. Follow's fall value (fx-raku, fx-pj263): ribbons keep a velocity, start at rest and accelerate
-  down the slope by strength (`ribbonStrength`, default 1, 0.01 to 100 on a log slider) times the field's raw
-  world gradient, the field read as a potential, so they gather in its lows: a mass well's −m/r pulls them in,
-  a positive peak pushes them off. Colour range, zoom, the even cap, swirl and vortex leaves leave the force
-  alone, since a turned or added force would not keep an orbit's energy; the swirl control is disabled under
-  fall. Speed is too: `ribbonLook` resolves it to 1, so falling ribbons advance the scene's time as fx-yino
-  requires, and their fade and colour unit stay put. Each fixed 1/60 s step is kick-drift-kick, symplectic,
-  with the velocity synchronised at the step's end, split into n = ceil(step · sqrt(Strength · λ) / 0.05)
-  substeps (at most 16), λ the largest eigenvalue magnitude of the field's Hessian. The count is chosen at the
-  step's start from six reads inside `particle_motion` under fall (the four gradient reads, the centre, and
-  (+p, +p) for a one-sided Hxy), so any field works and the GPU needs no well positions. Hxx and Hyy alone
-  would see half a well's pull on a diagonal approach and fling those ribbons out. Each substep's read goes
-  through the step's first `particle_motion` call site, which sits in the substep loop; the closing read of
-  one step is carried as the next step's first. The step therefore keeps its two call sites, and its cold
-  compile changed by −122 to +6 ms in Chromium and +11 to +17 ms in Firefox. Tests: a ribbon falling from rest
-  0.2 from a unit mass well with a 0.04 core swings through the core within 0.04% of the well depth, along an
-  axis and diagonally, where the fixed step read 8%. Across swings through two Gaussian wells the error is
-  within 0.33%, measured with a 5-point velocity. The velocity rides in the life buffer. Flows offer no fall,
-  having no slope, and a Look carrying fall follows truly on one. Gravity scenes set the strength that matches
-  the masses' pull (fx-dus9t). A fall Look's optional `ribbonBirth` (absent or `none`: at rest, so a saved
-  Look has no birth velocity) gives births a velocity, set at a ribbon's first step, which reads the birth
-  point itself. `beam` has a direction (radians, counter-clockwise on screen, so 90° points up) and a speed in
-  world units per scene second. `orbit` has a sense (1 turns counter-clockwise on screen, -1 clockwise) and
-  starts at sense · sqrt(Strength) · |g| / sqrt(Htt) along the tangent t, g the raw world gradient, Htt =
-  tᵀHt: for a central potential Φ'/r, so the circular speed sqrt(r · Strength · Φ') with no well positions; it
-  rests where Htt <= 0 or the slope is flat. The orbit birth's first step takes one extra read at (−p, −p)
-  beyond fall's six, so Hxy is central (worst error 0.12% in speed at r = 0.1 on a mass well; the one-sided
-  Hxy of the six reads was 3.2% on a diagonal); the substep count still comes from the six-read criterion.
-  Births on a line or point keep their placement. The Birth control sits under Ribbon follow = Fall; a Flow
-  offers none. Design target (fx-bfkm0, 2026-11-24): births at Sources can start on a ring band (inner and
-  outer radius around each source) in the source's frame, taking the source's velocity on top of the orbit
-  speed, with lives long enough to span an encounter, so ribbon stars ride a moving core (Two galaxies,
-  fx-qab94). <a id="object-trails"></a>Object trails (design target, fx-q3fkz, 2026-11-24): a Look layer draws
-  each moving object's recent path, fading, so cyclotron circles, arcs by mass and orbits read in a still
-  frame. Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar groups sum values, and
-  ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
+  root at their current poses (the markers' set; `enabledSourceStates`, passed in the view request), however
+  many, and ribbons follow them as they move; a scene without sources, or Painted, resolves Sources to random
+  in `ribbonLook`. Births at a source or the point sit on a ring of 0.5 to 1 times 0.02 world units (divided
+  by zoom), whose hole keeps them off a peak or well where a slope has none to follow; births on a line fall
+  uniformly along it. Fall Looks can opt into source-frame ring births with `sourceRing: { inner, outer }`
+  world radii. This keeps sources on the legacy small ring unless opted in, then adds the selected source's
+  live world velocity (including moving parent groups) to its beam or orbit birth; that makes a ring ride its
+  core. Source-frame births spread uniformly between the two radii and inherit the source velocity even with
+  no beam or orbit birth. Saved Looks without `sourceRing` retain their prior birth positions and velocities.
+  Only births move: ribbons already alive finish their lives before a new start shows fully. Follow's fall
+  value (fx-raku, fx-pj263): ribbons keep a velocity, start at rest and accelerate down the slope by strength
+  (`ribbonStrength`, default 1, 0.01 to 100 on a log slider) times the field's raw world gradient, the field
+  read as a potential, so they gather in its lows: a mass well's −m/r pulls them in, a positive peak pushes
+  them off. Colour range, zoom, the even cap, swirl and vortex leaves leave the force alone, since a turned or
+  added force would not keep an orbit's energy; the swirl control is disabled under fall. Speed is too:
+  `ribbonLook` resolves it to 1, so falling ribbons advance the scene's time as fx-yino requires, and their
+  fade and colour unit stay put. Each fixed 1/60 s step is kick-drift-kick, symplectic, with the velocity
+  synchronised at the step's end, split into n = ceil(step · sqrt(Strength · λ) / 0.05) substeps (at most 16),
+  λ the largest eigenvalue magnitude of the field's Hessian. The count is chosen at the step's start from six
+  reads inside `particle_motion` under fall (the four gradient reads, the centre, and (+p, +p) for a one-sided
+  Hxy), so any field works and the GPU needs no well positions. Hxx and Hyy alone would see half a well's pull
+  on a diagonal approach and fling those ribbons out. Each substep's read goes through the step's first
+  `particle_motion` call site, which sits in the substep loop; the closing read of one step is carried as the
+  next step's first. The step therefore keeps its two call sites, and its cold compile changed by −122 to +6
+  ms in Chromium and +11 to +17 ms in Firefox. Tests: a ribbon falling from rest 0.2 from a unit mass well
+  with a 0.04 core swings through the core within 0.04% of the well depth, along an axis and diagonally, where
+  the fixed step read 8%. Across swings through two Gaussian wells the error is within 0.33%, measured with a
+  5-point velocity. The velocity rides in the life buffer. Flows offer no fall, having no slope, and a Look
+  carrying fall follows truly on one. Gravity scenes set the strength that matches the masses' pull
+  (fx-dus9t). A fall Look's optional `ribbonBirth` (absent or `none`: at rest, so a saved Look has no birth
+  velocity) gives births a velocity, set at a ribbon's first step, which reads the birth point itself. `beam`
+  has a direction (radians, counter-clockwise on screen, so 90° points up) and a speed in world units per
+  scene second. `orbit` has a sense (1 turns counter-clockwise on screen, -1 clockwise) and starts at sense ·
+  sqrt(Strength) · |g| / sqrt(Htt) along the tangent t, g the raw world gradient, Htt = tᵀHt: for a central
+  potential Φ'/r, so the circular speed sqrt(r · Strength · Φ') with no well positions; it rests where Htt <=
+  0 or the slope is flat. The orbit birth's first step takes one extra read at (−p, −p) beyond fall's six, so
+  Hxy is central (worst error 0.12% in speed at r = 0.1 on a mass well; the one-sided Hxy of the six reads was
+  3.2% on a diagonal); the substep count still comes from the six-read criterion. Births on a line or point
+  keep their placement. The Birth control sits under Ribbon follow = Fall; a Flow offers none. The
+  near-circular moving-core CPU twin stays below 0.1 eccentricity for one orbit at 0.14 world/s source speed;
+  Two galaxies uses these births for its encounter rings (fx-a0u4b, fx-qab94).
+  <a id="object-trails"></a>Object trails (design target, fx-q3fkz, 2026-11-24): a Look layer draws each
+  moving object's recent path, fading, so cyclotron circles, arcs by mass and orbits read in a still frame.
+  Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar groups sum values, and ribbons
+  follow the sum; point-vortex and doublet kernels join (fx-rfu9).
 - <a id="comparison"></a>**Comparison.** Rulings of 2026-11-05 (fx-3ti, fx-701): any number of views, no fixed
   limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels (fx-46o,
   fx-6h9). A selector has one entry per view plus All (A, B, C, D, All, letters continuing past D), and F

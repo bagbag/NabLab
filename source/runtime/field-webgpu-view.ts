@@ -120,8 +120,8 @@ export type FieldViewRequest = Readonly<{
   simulationTime?: number;
   /** Changes when the scene restarts, which starts the particles over even if time did not run back. */
   simulationEpoch?: number;
-  /** World positions of the scene's enabled sources, which the Sources ribbon start uses. Absent means none. */
-  sources?: readonly (readonly [number, number])[];
+  /** World positions and optional velocities of the scene's enabled sources, which the Sources ribbon start uses. */
+  sources?: readonly (readonly [number, number, number?, number?])[];
   /** Optional flow presentation. */
   flow?: Readonly<{ appearance: FlowAppearance }>;
   camera: ViewCamera;

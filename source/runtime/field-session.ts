@@ -136,7 +136,7 @@ import {
   createSpatialState,
   drawnPoses,
   drawnSpatialState,
-  enabledSourcePositions,
+  enabledSourceStates,
   reconcileSpatialEdits,
   reconcileSpatialTopology,
   removedObjects,
@@ -2315,11 +2315,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       simulationEpoch: current.restarts,
       ...(workspace.experiments.active === 'living'
         ? {
-            sources: enabledSourcePositions(
-              current.document.root,
-              current.state,
-              workspace.experiments.living,
-            ),
+            sources: enabledSourceStates(current.document.root, current.state, workspace.experiments.living),
           }
         : {}),
       ...pass,

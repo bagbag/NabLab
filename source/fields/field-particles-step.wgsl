@@ -10,7 +10,7 @@
 struct ParticleStep {
   count: u32, points: u32, head: u32, steps: u32, serial: u32, step: f32, probe: f32, life: f32,
   turn: f32, follow: u32, strength: f32, start: u32, seeds: u32, spread: f32, birth: u32, pad0: f32,
-  launch: vec2<f32>, pad1: f32, pad2: f32,
+  launch: vec2<f32>, sourceRing: vec2<f32>,
 }
 // Indices of `ribbonFollows`, `ribbonStarts` and `ribbonBirths` in looks.ts, which owns the order.
 const PARTICLE_EVEN = 0u;
@@ -55,6 +55,10 @@ fn particle_random(seed: u32) -> f32 {
 
 // Where a birth starts: anywhere in the spawn rectangle, along the Line, or in a ring around a source or the Point,
 // whose hole keeps births off a peak or well where a slope has none to follow.
+fn particle_source(seed: u32) -> u32 {
+  return min(u32(particle_random(seed)*f32(particleStep.seeds)),particleStep.seeds-1u);
+}
+
 fn particle_birth(seed: u32, low: vec2<f32>, high: vec2<f32>) -> vec2<f32> {
   let at=vec2<f32>(particle_random(seed),particle_random(seed+1u));
   let start=particleStep.start;
@@ -66,12 +70,17 @@ fn particle_birth(seed: u32, low: vec2<f32>, high: vec2<f32>) -> vec2<f32> {
   if(start==PARTICLE_START_POINT) {
     origin=particleSeeds[0].xy;
   } else if(start==PARTICLE_START_SOURCES) {
-    origin=particleSeeds[min(u32(at.x*f32(particleStep.seeds)),particleStep.seeds-1u)].xy;
+    origin=particleSeeds[particle_source(seed)].xy;
   } else {
     return origin;
   }
   let angle=6.2831853*particle_random(seed^0x5bd1e995u);
-  let radius=particleStep.spread*(0.5+0.5*particle_random(seed^0x1b873593u));
+  var radius=particleStep.spread*(0.5+0.5*particle_random(seed^0x1b873593u));
+  if(start==PARTICLE_START_SOURCES&&particleStep.sourceRing.y>0.0) {
+    let inner=min(particleStep.sourceRing.x,particleStep.sourceRing.y);
+    let outer=max(particleStep.sourceRing.x,particleStep.sourceRing.y);
+    radius=mix(inner,outer,particle_random(seed^0x1b873593u));
+  }
   return origin+radius*vec2<f32>(cos(angle),sin(angle));
 }
 
@@ -152,7 +161,11 @@ fn field_particles_step(@builtin(global_invocation_id) invocation: vec3<u32>) {
           let limit=(50.0+110.0*particle_random(seed+2u))*(particleStep.life/160.0);
           // Unset particles start part way through a life, so they do not all respawn together.
           // Falling particles start at rest, or take a birth velocity at their first step.
-          life=vec4<f32>(select(0.0,limit*particle_random(seed+3u),point.w==0.0),limit,0.0,0.0);
+          var birth_velocity=vec2<f32>(0.0);
+          if(particleStep.start==PARTICLE_START_SOURCES&&particleStep.sourceRing.y>0.0) {
+            birth_velocity=particleSeeds[particle_source(seed)].zw;
+          }
+          life=vec4<f32>(select(0.0,limit*particle_random(seed+3u),point.w==0.0),limit,birth_velocity);
           point=vec4<f32>(particle_birth(seed,low,high),1.0,1.0);
           break;
         }
@@ -165,7 +178,7 @@ fn field_particles_step(@builtin(global_invocation_id) invocation: vec3<u32>) {
         }
         // The first step reads the birth point itself, which is where a birth velocity is set.
         if(point.w==1.0) {
-          velocity=particle_launch(motion);
+          velocity=life.zw+particle_launch(motion);
         }
         // Count chosen at the step's start from the field's own curvature, so any field works and a close pass
         // through a well's core no longer gains energy and flings the ribbon out. A NaN stiffness takes 1, an infinite one the cap.

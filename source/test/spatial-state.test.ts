@@ -30,7 +30,9 @@ import { convertSceneDefinition } from '../model/scene-document';
 import {
   advanceSpatialState,
   createSpatialState,
+  drawnSpatialState,
   enabledSourcePositions,
+  enabledSourceStates,
   reconcileSpatialEdits,
   reconcileSpatialTopology,
   spatialWorldFrames,
@@ -1039,6 +1041,56 @@ test('ribbon sources are the enabled leaves under the living root, at their curr
   // The painted branch and everything disabled, or under a disabled group, leave out.
   expect(enabledSourcePositions(root, state, 'living')).toEqual([[0.2, 0.5]]);
   expect(enabledSourcePositions(root, state, 'nothing')).toEqual([]);
+});
+
+test('ribbon source states include running velocity transformed through moving parent frames', () => {
+  const leaf = (id: string, velocity: readonly [number, number], mode: MotionMode = 'drift'): MotionNode => ({
+      ...scalarObjectDefaults(id),
+      frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 },
+      initialVelocity: { x: velocity[0], y: velocity[1] },
+      motion: { mode },
+    }),
+    group = (
+      id: string,
+      frame: CompositionFrame,
+      velocity: readonly [number, number],
+      children: readonly MotionNode[],
+      mode: MotionMode = 'drift',
+    ): MotionGroup => ({
+      ...scalarObjectDefaults(id),
+      frame,
+      initialVelocity: { x: velocity[0], y: velocity[1] },
+      motion: { mode },
+      children,
+      memberMotion: { mode: 'still' },
+    });
+  const source = leaf('star', [0.02, 0.01]),
+    moving = group('moving', { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 2 }, [0.1, 0], [source]),
+    living = group('living', { x: 0.5, y: 0.5, size: 1, rotation: 0 }, [0, 0], [moving], 'still'),
+    root = group('root', { x: 0.5, y: 0.5, size: 1, rotation: 0 }, [0, 0], [living], 'still');
+  let state = createSpatialState(root);
+  expect(enabledSourceStates(root, state, 'living')).toEqual([[0.5, 0.5, 0.095, 0.01]]);
+  state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate, undefined, 'living');
+  const [x, y, vx, vy] = enabledSourceStates(root, state, 'living')[0];
+  const world = spatialWorldFrames(root, drawnSpatialState(state)).get('star')!;
+  expect([x, y]).toEqual([world.x, world.y]);
+  expect(vx).toBeCloseTo(0.095, 12);
+  expect(vy).toBeCloseTo(0.01, 12);
+});
+
+test('still ribbon source poses do not expose unused authored setup velocity', () => {
+  const source: MotionNode = {
+    ...scalarObjectDefaults('still'),
+    initialVelocity: { x: 0.4, y: -0.2 },
+    motion: { mode: 'still' },
+  };
+  const living: MotionGroup = {
+    ...scalarObjectDefaults('living'),
+    motion: { mode: 'still' },
+    children: [source],
+    memberMotion: { mode: 'still' },
+  };
+  expect(enabledSourceStates(living, createSpatialState(living), 'living')[0].slice(2)).toEqual([0, 0]);
 });
 
 test('structural topology reconciliation prunes removed poses and restarts restored descendants at the live tick', () => {

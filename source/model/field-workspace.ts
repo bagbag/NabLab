@@ -788,6 +788,7 @@ const layerKeys: Readonly<Record<string, readonly string[]>> = {
     'swirl',
     'strength',
     'start',
+    'sourceRing',
     'point',
     'line',
     'birth',
@@ -881,6 +882,11 @@ function validateLayer(layer: Record<string, unknown>): void {
           ribbonStarts.map((start) => start.id),
         ),
       );
+      optional(layer.sourceRing, (ring) => {
+        only(ring, ['inner', 'outer']);
+        between(ring.inner, ribbonSettings.sourceRing.min, ribbonSettings.sourceRing.max);
+        between(ring.outer, ribbonSettings.sourceRing.min, ribbonSettings.sourceRing.max);
+      });
       optional(layer.point, (point) => validateProbePoint(point as ProbePoint));
       optional(layer.line, (line) => {
         if (!Array.isArray(line) || line.length !== 2) {

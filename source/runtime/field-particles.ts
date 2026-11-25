@@ -51,8 +51,8 @@ export type FieldParticles = Readonly<{
   /**
    * Steps a fixed rate of simulation time, so trail length follows neither frame rate nor load.
    * `zoom` is the camera zoom, which scales a gradient or even step and the probe distance; true velocity and
-   * fall steps ignore it. A new count or tail starts the particles over. `sources` are the world positions the
-   * Sources start uses; `ribbons.start` is already random when there are none.
+   * fall steps ignore it. A new count or tail starts the particles over. `sources` are world positions with optional
+   * world velocities for the Sources start; `ribbons.start` is already random when there are none.
    */
   advance(
     encoder: GPUCommandEncoder,
@@ -61,7 +61,7 @@ export type FieldParticles = Readonly<{
     epoch: number,
     zoom: number,
     ribbons: RibbonLook,
-    sources: readonly (readonly [number, number])[],
+    sources: readonly (readonly [number, number, number?, number?])[],
     timestamps: () => GPUComputePassTimestampWrites | undefined,
   ): void;
   draw(pass: GPURenderPassEncoder): void;
@@ -70,13 +70,16 @@ export type FieldParticles = Readonly<{
   dispose(): void;
 }>;
 
-/** The start's positions as vec4s: a position each for sources and the point, both line ends in one. */
-function seedWords(ribbons: RibbonLook, sources: readonly (readonly [number, number])[]): Float32Array {
+/** Sources carry position and velocity; the point and line use zw for the second endpoint. */
+function seedWords(
+  ribbons: RibbonLook,
+  sources: readonly (readonly [number, number, number?, number?])[],
+): Float32Array {
   if (ribbons.start === 'line') {
     return Float32Array.from([...ribbons.line[0], ...ribbons.line[1]]);
   }
   const positions = ribbons.start === 'point' ? [ribbons.point] : ribbons.start === 'sources' ? sources : [];
-  return Float32Array.from(positions.flatMap(([x, y]) => [x, y, 0, 0]));
+  return Float32Array.from(positions.flatMap(([x, y, vx = 0, vy = 0]) => [x, y, vx, vy]));
 }
 
 export function createFieldParticles(
@@ -266,6 +269,14 @@ export function createFieldParticles(
         stepWords[11] = ribbonStarts.findIndex((start) => start.id === ribbons.start);
         stepWords[12] = seeds.length / 4;
         stepFloats[13] = ribbonSettings.spread / zoom;
+        stepFloats[18] =
+          ribbons.start === 'sources' && ribbons.follow === 'fall' && ribbons.sourceRing
+            ? ribbons.sourceRing.inner
+            : 0;
+        stepFloats[19] =
+          ribbons.start === 'sources' && ribbons.follow === 'fall' && ribbons.sourceRing
+            ? ribbons.sourceRing.outer
+            : 0;
         // Beam: the velocity itself; orbit: the sense in x. Only fall is born moving.
         const birth = ribbons.birth;
         stepWords[14] = ribbonBirths.findIndex((entry) => entry.id === birth.kind);

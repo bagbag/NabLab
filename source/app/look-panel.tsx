@@ -932,6 +932,42 @@ function RibbonControls({
         busy,
         noSources ? '(no sources: random)' : undefined,
       )}
+      {layer.start === 'sources' && ribbons.follow === 'fall' && (
+        <>
+          {check(
+            'Ring births in source frame',
+            layer.sourceRing !== undefined,
+            (enabled) =>
+              change({
+                sourceRing: enabled
+                  ? {
+                      inner: ribbonSettings.sourceRing.inner,
+                      outer: ribbonSettings.sourceRing.outer,
+                    }
+                  : undefined,
+              }),
+            busy,
+          )}
+          {layer.sourceRing &&
+            (
+              [
+                ['Ribbon source ring inner radius', 'inner'],
+                ['Ribbon source ring outer radius', 'outer'],
+              ] as const
+            ).map(([label, radius]) => (
+              <Numeric
+                key={radius}
+                label={label}
+                value={layer.sourceRing![radius]}
+                min={ribbonSettings.sourceRing.min}
+                max={ribbonSettings.sourceRing.max}
+                slider
+                disabled={busy}
+                change={(value) => change({ sourceRing: { ...layer.sourceRing!, [radius]: value } })}
+              />
+            ))}
+        </>
+      )}
       {(
         [
           ['Ribbon speed', 'speed', false],

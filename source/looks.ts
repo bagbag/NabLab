@@ -76,6 +76,8 @@ export type RibbonsLayer = Switch &
     swirl?: number;
     strength?: number;
     start?: 'random' | 'sources' | 'point' | 'line';
+    /** Source-frame ring births also inherit the selected source's live velocity. Absent keeps legacy starts. */
+    sourceRing?: Readonly<{ inner: number; outer: number }>;
     point?: readonly [number, number];
     line?: readonly [readonly [number, number], readonly [number, number]];
     birth?: RibbonBirth;
@@ -199,6 +201,7 @@ export type PassLook = {
   ribbonSwirl?: number;
   ribbonStrength?: number;
   ribbonStart?: 'random' | 'sources' | 'point' | 'line';
+  ribbonSourceRing?: Readonly<{ inner: number; outer: number }>;
   ribbonPoint?: readonly [number, number];
   ribbonLine?: readonly [readonly [number, number], readonly [number, number]];
   ribbonBirth?: RibbonBirth;
@@ -733,6 +736,7 @@ function ribbonKeys(ribbons: RibbonsLayer): Partial<PassLook> {
     ['ribbonSwirl', ribbons.swirl],
     ['ribbonStrength', ribbons.strength],
     ['ribbonStart', ribbons.start],
+    ['ribbonSourceRing', ribbons.sourceRing],
     ['ribbonPoint', ribbons.point],
     ['ribbonLine', ribbons.line],
     ['ribbonBirth', ribbons.birth],
@@ -811,7 +815,7 @@ export const ribbonSettings = {
   width: { value: 1, min: 0.5, max: 8 },
   opacity: { value: 0.6, min: 0, max: 1 },
   /** Seconds of the longest life; lives spread from 50/160 of it up to it. */
-  lifetime: { value: 160 / 60, min: 0.2, max: 10 },
+  lifetime: { value: 160 / 60, min: 0.2, max: 30 },
   /** Emission the ribbons give bloom; 0 covers what they cross instead. */
   glow: { value: 0, min: 0, max: 1 },
   /** Degrees the motion turns from the slope or velocity; 90 follows contours. Fall ignores it. */
@@ -825,6 +829,8 @@ export const ribbonSettings = {
   birthSpeed: { value: 0.5, min: 0.01, max: 5 },
   /** World radius around a source or the point that births start in, at zoom 1; divides by zoom like a step. */
   spread: 0.02,
+  /** Source-frame ring bounds in world units, before zoom. These opt in with `sourceRing`. */
+  sourceRing: { inner: 0.08, outer: 0.15, min: 0.01, max: 0.45 },
 } as const;
 /**
  * Even caps the pace at one step on screen (slopes slow toward flat ground below it); true moves by the field's
@@ -879,6 +885,7 @@ export type RibbonLook = Readonly<{
   strength: number;
   /** Never sources without any: `ribbonLook` falls back to random. */
   start: 'random' | 'sources' | 'point' | 'line';
+  sourceRing?: Readonly<{ inner: number; outer: number }>;
   point: readonly [number, number];
   line: readonly [readonly [number, number], readonly [number, number]];
   birth: RibbonBirth;
@@ -904,6 +911,7 @@ export function ribbonLook(look: PassLook, output: FieldRef, sourceCount = 0): R
     swirl: look.ribbonSwirl ?? (flow ? 0 : (Math.atan(0.8) * 180) / Math.PI),
     strength: look.ribbonStrength ?? ribbonSettings.strength.value,
     start: look.ribbonStart === 'sources' && sourceCount === 0 ? 'random' : (look.ribbonStart ?? 'random'),
+    ...(look.ribbonSourceRing ? { sourceRing: look.ribbonSourceRing } : {}),
     point: look.ribbonPoint ?? ribbonSettings.point,
     line: look.ribbonLine ?? ribbonSettings.line,
     birth: follow === 'fall' ? (look.ribbonBirth ?? { kind: 'none' }) : { kind: 'none' },
