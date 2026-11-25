@@ -1076,6 +1076,23 @@ test('ribbon source states include running velocity transformed through moving p
   expect([x, y]).toEqual([world.x, world.y]);
   expect(vx).toBeCloseTo(0.095, 12);
   expect(vy).toBeCloseTo(0.01, 12);
+
+  const heldLeaf = advanceSpatialState(root, state, 1 / 60, defaultSliceRate, undefined, 'living', {
+      held: ['star'],
+    }),
+    heldParent = advanceSpatialState(root, state, 1 / 60, defaultSliceRate, undefined, 'living', {
+      held: ['moving'],
+    });
+  expect(heldLeaf.poses.star.velocity).toEqual({ x: 0.02, y: 0.01 });
+  expect(enabledSourceStates(root, heldLeaf, 'living')[0].slice(2)).toEqual([0.1, 0]);
+  // Holding the parent removes its translation, while the unheld child still moves in the parent's frame.
+  const [, , heldParentVx, heldParentVy] = enabledSourceStates(root, heldParent, 'living')[0];
+  expect(heldParentVx).toBeCloseTo(-0.005, 12);
+  expect(heldParentVy).toBeCloseTo(0.01, 12);
+
+  const released = advanceSpatialState(root, heldLeaf, 1 / 60, defaultSliceRate, undefined, 'living');
+  expect(released.poses.star.velocity).toEqual({ x: 0.02, y: 0.01 });
+  expect(enabledSourceStates(root, released, 'living')[0].slice(2)).toEqual([0.095, 0.01]);
 });
 
 test('still ribbon source poses do not expose unused authored setup velocity', () => {

@@ -493,7 +493,11 @@ export function enabledSourceStates(
       moving = active.has(node.id) && motions.get(node.id)?.mode !== 'still',
       staleAfterEdit =
         state.lastSlice !== undefined && state.poses[node.id] !== state.lastSlice.after[node.id],
-      local = moving && !staleAfterEdit ? pose.velocity : { x: 0, y: 0 },
+      heldOnLastSlice =
+        state.lastSlice !== undefined &&
+        state.lastSlice.before[node.id] !== undefined &&
+        state.lastSlice.before[node.id] === state.lastSlice.after[node.id],
+      local = moving && !staleAfterEdit && !heldOnLastSlice ? pose.velocity : { x: 0, y: 0 },
       transformed = parent ? compositionTransformVector(parent, local.x, local.y) : local,
       velocity = { x: inherited.x + transformed.x, y: inherited.y + transformed.y };
     worldVelocity.set(node.id, velocity);
