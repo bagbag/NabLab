@@ -7,6 +7,7 @@ import {
   motionCollisions,
   motionReleases,
   motionSettingBounds,
+  minimumCoulombMass,
   type MotionCollision,
   type MotionMode,
   type MotionRelease,
@@ -21,6 +22,7 @@ export function MotionControls({
   mixed = false,
   onChange,
   disabled,
+  massStrengths = [],
 }: {
   label: string;
   motion: CompositionMotion;
@@ -28,6 +30,8 @@ export function MotionControls({
   mixed?: boolean;
   onChange: (motion: CompositionMotion) => void;
   disabled: boolean;
+  /** Signed scalar strengths whose Coulomb motion this binding controls. */
+  massStrengths?: readonly number[];
 }) {
   const relevant: readonly string[] =
     motion.mode === 'attract'
@@ -104,18 +108,58 @@ export function MotionControls({
                 value={motion.settings![key]}
                 min={min}
                 max={max}
+                valid={
+                  motion.mode === 'coulomb' && key === 'forceStrength' && motion.settings?.mass !== undefined
+                    ? (value) =>
+                        massStrengths.every(
+                          (strength) =>
+                            motion.settings!.mass! >=
+                            minimumCoulombMass(strength, {
+                              ...motion.settings!,
+                              forceStrength: value,
+                            }),
+                        )
+                    : undefined
+                }
                 disabled={disabled}
                 change={(value) => onChange({ ...motion, settings: { ...motion.settings!, [key]: value } })}
               />
             ))}
-          {isPairLaw(motion.mode) && (
+          {motion.mode === 'coulomb' && (
             <Numeric
               label='Bz'
               value={motion.settings.bz ?? 0}
               min={bzRange.min}
               max={bzRange.max}
+              valid={
+                motion.settings.mass === undefined
+                  ? undefined
+                  : (value) =>
+                      massStrengths.every(
+                        (strength) =>
+                          motion.settings!.mass! >=
+                          minimumCoulombMass(strength, { ...motion.settings!, bz: value }),
+                      )
+              }
               disabled={disabled}
               change={(value) => onChange({ ...motion, settings: { ...motion.settings!, bz: value } })}
+            />
+          )}
+          {motion.mode === 'coulomb' && (
+            <Numeric
+              label='Mass'
+              value={motion.settings.mass ?? Math.abs(massStrengths[0] ?? 1)}
+              min={Math.max(
+                Number.MIN_VALUE,
+                ...massStrengths.map((strength) => minimumCoulombMass(strength, motion.settings!)),
+              )}
+              mixed={
+                motion.settings.mass === undefined &&
+                massStrengths.some((strength) => Math.abs(strength) !== Math.abs(massStrengths[0] ?? 0))
+              }
+              note={motion.settings.mass === undefined ? 'Default is |strength|' : undefined}
+              disabled={disabled}
+              change={(value) => onChange({ ...motion, settings: { ...motion.settings!, mass: value } })}
             />
           )}
         </div>
@@ -130,6 +174,7 @@ export function MotionPanel(
     /** Bracket a visit to one control: everything typed or picked there is one Undo step. */
     beginGesture: () => void;
     endGesture: () => void;
+    memberStrengths?: readonly number[];
   },
 ) {
   const { workspace: w, onIntent: emit, aggregate, beginGesture, endGesture } = props;
@@ -152,6 +197,7 @@ export function MotionPanel(
           <MotionControls
             label='Field member motion'
             motion={aggregate.memberMotion}
+            massStrengths={props.memberStrengths}
             onChange={(motion) => emit({ kind: 'member-motion', object: scalarAggregate, motion })}
             disabled={m.busy}
           />,

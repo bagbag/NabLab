@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
+import { defaultMotionSettings } from '../field';
 import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
 import {
   fieldOutputUnits,
@@ -68,6 +69,45 @@ const orbital = (id: string): FieldObjectDefinition => ({
   },
 });
 
+test('saved Coulomb mass is bounded by actual q·Bz and Gravity refuses inherited Bz', () => {
+  const charged = () =>
+    group('root', [scalar('charge')], {
+      kind: 'scalar',
+      method: 'sum',
+      units: 'dimensionless',
+      gain: 1,
+      offset: 0,
+    });
+  const underweight: FieldGroupDefinition = {
+    ...charged(),
+    memberMotion: {
+      mode: 'coulomb',
+      settings: { ...defaultMotionSettings, forceStrength: 3, bz: 3, mass: 0.01 },
+    },
+  };
+  expect(() => validateFieldDocument(document(underweight), references)).toThrow(/turn-rate limit/);
+  const valid: FieldGroupDefinition = {
+    ...charged(),
+    memberMotion: {
+      mode: 'coulomb',
+      settings: { ...defaultMotionSettings, forceStrength: 3, bz: 3, mass: 0.02 },
+    },
+  };
+  expect(() => validateFieldDocument(document(valid), references)).not.toThrow();
+
+  const gravityChild = { ...scalar('gravity-child'), motion: { mode: 'gravity' as const } };
+  const inheritedBz: FieldGroupDefinition = {
+    ...group('root', [gravityChild], {
+      kind: 'scalar',
+      method: 'sum',
+      units: 'dimensionless',
+      gain: 1,
+      offset: 0,
+    }),
+    memberMotion: { mode: 'coulomb', settings: { ...defaultMotionSettings, bz: 1 } },
+  };
+  expect(() => validateFieldDocument(document(inheritedBz), references)).toThrow(/Gravity.*Bz/);
+});
 test('organization-only Living admits without a designated scalar aggregate', () => {
   const candidate = document(group('organization', [scalar('selected-leaf')])),
     index = validateFieldDocument(candidate, {

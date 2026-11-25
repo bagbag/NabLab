@@ -1,6 +1,15 @@
 import { sourceColorHex } from '../colors';
-import type { CompositionMotion } from '../composition';
-import { shapeCombineMethods, type CombineMethod } from '../field';
+import {
+  resolveCompositionMotion,
+  type CompositionMotion,
+  type ResolvedCompositionMotion,
+} from '../composition';
+import {
+  defaultMotionSettings,
+  shapeCombineMethods,
+  validateResolvedPairMotion,
+  type CombineMethod,
+} from '../field';
 import { blendProfiles, type Blend } from '../fields/shape-field';
 import type { VectorVelocityDefinition } from '../fields/vector-field';
 import { complexUnits, validateComplexProducer, type ComplexProducer } from './complex-field';
@@ -413,6 +422,7 @@ export function validateFieldDocument(
     scope: 'painted' | 'living',
     depth: number,
     counted: boolean,
+    inherited: ResolvedCompositionMotion,
   ): void => {
     if (!node || typeof node !== 'object' || seen.has(node)) {
       throw Error('Field objects require a single-parent acyclic tree');
@@ -422,6 +432,14 @@ export function validateFieldDocument(
       throw Error('Living exceeds its depth budget');
     }
     validateSpatialObjectBase(node);
+    const strength =
+      node.kind === 'field'
+        ? node.gain
+        : node.kind === 'group' && node.aggregate?.kind === 'scalar'
+          ? node.aggregate.gain
+          : 0;
+    const motion = resolveCompositionMotion(node.motion, inherited);
+    validateResolvedPairMotion(motion.mode, motion.settings, strength);
     if (index.has(node.id)) {
       throw Error(`Duplicate object id '${node.id}'`);
     }
@@ -432,7 +450,8 @@ export function validateFieldDocument(
         throw Error('Group requires ordered children');
       }
       validateGroupAggregate(node);
-      node.children.forEach((child) => visit(child, scope, counted ? depth + 1 : 0, true));
+      const members = resolveCompositionMotion(node.memberMotion, inherited);
+      node.children.forEach((child) => visit(child, scope, counted ? depth + 1 : 0, true, members));
     } else {
       if (node.kind === 'field') {
         if (!Number.isFinite(node.gain) || !Number.isFinite(node.offset)) {
@@ -462,10 +481,14 @@ export function validateFieldDocument(
   };
   validateSpatialObjectBase(root);
   validateCompositionMotion(root.memberMotion);
+  const initialMotion: ResolvedCompositionMotion = { mode: 'still', settings: defaultMotionSettings };
+  const rootMotion = resolveCompositionMotion(root.motion, initialMotion);
+  validateResolvedPairMotion(rootMotion.mode, rootMotion.settings, 0);
+  const rootMembers = resolveCompositionMotion(root.memberMotion, initialMotion);
   seen.add(root);
   index.set(root.id, root);
-  visit(painted, 'painted', 0, false);
-  visit(living, 'living', 0, false);
+  visit(painted, 'painted', 0, false, rootMembers);
+  visit(living, 'living', 0, false, rootMembers);
   validateGridBindings(index);
   const verified = new Set<string>();
   for (const node of index.values()) {

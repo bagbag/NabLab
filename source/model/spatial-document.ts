@@ -1,6 +1,7 @@
 import { validateCompositionFrame, type CompositionFrame, type CompositionMotion } from '../composition';
 import {
   isBz,
+  isMass,
   isMotionCollision,
   isMotionRelease,
   motionSettingBounds,
@@ -59,6 +60,16 @@ export function validateCompositionMotion(binding: CompositionMotion): void {
     }
     if (!isBz(binding.settings.bz)) {
       throw new Error(`Invalid motion setting 'bz'`);
+    }
+    if (!isMass(binding.settings.mass)) {
+      throw new Error(`Invalid motion setting 'mass'`);
+    }
+    if (
+      binding.mode !== 'inherit' &&
+      binding.mode !== 'coulomb' &&
+      (binding.settings.mass !== undefined || binding.settings.bz !== undefined)
+    ) {
+      throw new Error('Mass and Bz settings belong to Coulomb motion');
     }
     if (!isMotionCollision(binding.settings.collision)) {
       throw new Error(`Invalid motion setting 'collision'`);

@@ -5,9 +5,11 @@ import {
   isSourceEnabled,
   bzRange,
   isBz,
+  isMass,
   isMotionCollision,
   isMotionRelease,
   motionSettingBounds,
+  validateResolvedPairMotion,
   validateLeafSource,
 } from './field.ts';
 import type {
@@ -191,6 +193,16 @@ export function validateCompositionMotion(binding: CompositionMotion | undefined
     if (!isBz(binding.settings.bz)) {
       throw new Error(`Motion setting 'bz' must be finite in [${bzRange.min}, ${bzRange.max}]`);
     }
+    if (!isMass(binding.settings.mass)) {
+      throw new Error("Motion setting 'mass' must be finite and positive");
+    }
+    if (
+      binding.mode !== 'inherit' &&
+      binding.mode !== 'coulomb' &&
+      (binding.settings.mass !== undefined || binding.settings.bz !== undefined)
+    ) {
+      throw new Error('Mass and Bz settings belong to Coulomb motion');
+    }
     if (!isMotionCollision(binding.settings.collision)) {
       throw new Error('Motion setting collision must be off, bounce or merge');
     }
@@ -205,7 +217,12 @@ export function validateComposition(root: GroupNode): void {
   }
   const ids = new Set<string>(),
     objects = new Set<CompositionNode>();
-  const visit = (node: CompositionNode, active: boolean, parent: CompositionFrame): void => {
+  const visit = (
+    node: CompositionNode,
+    active: boolean,
+    parent: CompositionFrame,
+    inherited: ResolvedCompositionMotion,
+  ): void => {
     if (!node || typeof node !== 'object' || objects.has(node)) {
       throw new Error('Composition must be a single-parent tree without cycles or shared nodes');
     }
@@ -220,6 +237,8 @@ export function validateComposition(root: GroupNode): void {
     if (node.enabled !== undefined && typeof node.enabled !== 'boolean') {
       throw new Error(`Invalid enabled flag for '${node.id}'`);
     }
+    const motion = resolveCompositionMotion(node.motion, inherited);
+    validateResolvedPairMotion(motion.mode, motion.settings, node.strength);
     active = active && isSourceEnabled(node);
     let next = parent;
     if (active) {
@@ -250,12 +269,13 @@ export function validateComposition(root: GroupNode): void {
       if (!Array.isArray(node.children)) {
         throw new Error(`Group '${node.id}' requires ordered children`);
       }
+      const members = resolveCompositionMotion(node.memberMotion, inherited);
       for (const child of node.children) {
-        visit(child, active, next);
+        visit(child, active, next, members);
       }
     }
   };
-  visit(root, true, identityCompositionFrame);
+  visit(root, true, identityCompositionFrame, { mode: 'still', settings: defaultMotionSettings });
   if (
     root.x !== 0.5 ||
     root.y !== 0.5 ||

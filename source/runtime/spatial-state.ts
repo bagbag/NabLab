@@ -52,6 +52,10 @@ export type ObjectPose = Readonly<{
   motionEpochTime?: number;
   /** Strength merges added to the authored strength: running state that Reset and scene load drop (fx-2boih). */
   absorbedStrength?: number;
+  /** Coulomb mass added by merges beyond the survivor's current setting/default; also drops on Reset. */
+  absorbedMass?: number;
+  /** Charge adjustment from merging bodies with different Force strengths; drops on Reset. */
+  absorbedCharge?: number;
   /** Absorbed by a merge or merged to zero strength: gone until Reset or a restart of this object. */
   removed?: boolean;
 }>;
@@ -673,6 +677,14 @@ function advanceSlice(
         vx: pose.velocity.x,
         vy: pose.velocity.y,
         strength: node.gain === undefined ? 0 : node.gain + (pose.absorbedStrength ?? 0),
+        mass:
+          motions[index].mode === 'coulomb'
+            ? (motions[index].settings.mass ?? Math.abs(node.gain ?? 0)) + (pose.absorbedMass ?? 0)
+            : Math.abs(node.gain ?? 0),
+        charge:
+          motions[index].mode === 'coulomb'
+            ? (node.gain ?? 0) * motions[index].settings.forceStrength + (pose.absorbedCharge ?? 0)
+            : 0,
         core: (node.producer?.kind === 'influence' ? node.producer.softness! : 0.12) * pose.frame.size,
         ...(isPairLaw(mode) && !held.has(node.id)
           ? { mover: { law: mode, settings: motions[index].settings } }
@@ -728,12 +740,22 @@ function advanceSlice(
         poses[node.id] = { ...pose, removed: true };
       } else if (body.mover) {
         const absorbed = node.gain === undefined ? 0 : body.strength - node.gain;
-        const { absorbedStrength: _, ...rest } = pose;
+        const baseMass =
+          motions[index].mode === 'coulomb'
+            ? (motions[index].settings.mass ?? Math.abs(node.gain ?? 0))
+            : Math.abs(body.strength);
+        const absorbedMass = motions[index].mode === 'coulomb' ? body.mass! - baseMass : 0;
+        const baseCharge =
+          motions[index].mode === 'coulomb' ? (node.gain ?? 0) * motions[index].settings.forceStrength : 0;
+        const absorbedCharge = motions[index].mode === 'coulomb' ? body.charge! - baseCharge : 0;
+        const { absorbedStrength: _, absorbedMass: __, absorbedCharge: ___, ...rest } = pose;
         poses[node.id] = {
           ...rest,
           frame: { ...pose.frame, x: body.x, y: body.y },
           velocity: { x: body.vx, y: body.vy },
           ...(absorbed === 0 ? {} : { absorbedStrength: absorbed }),
+          ...(absorbedMass === 0 ? {} : { absorbedMass }),
+          ...(absorbedCharge === 0 ? {} : { absorbedCharge }),
         };
       }
     });

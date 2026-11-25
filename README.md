@@ -295,7 +295,7 @@ scene and pauses playback. Correct the code, then resume.
 
 ## Scenes, motion and field composition
 
-Twenty-nine curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
+Thirty-one curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
 experiments, holes, seeded random shapes, vortex, Whirlpool, Walls, Nebula, Field lines, flow garden, four
 signed-charge experiments, Contour Lab, a compressed solar system, Charge merging, Falling wells, Cyclotron
 and E × B drift. Whirlpool, Walls and Nebula show the sink, vortex, wall and noise blob source types; Field
@@ -320,8 +320,8 @@ Scenes for the newer families, each opening with its recommended Look:
   opposite ones pull together and merge, their charges adding by sign, until the leftover positive charges
   push apart.
 - **Cyclotron** (Signed fields): four charges thrown with the velocity arrow under Coulomb circle in a uniform
-  magnetic field, set by Bz in Motion, at radius m·v/(q·Bz); positive ones turn clockwise, negative ones the
-  other way.
+  magnetic field, set by Bz in Motion. With Mass left at its default, each speed has radius v/(Force
+  strength·|Bz|), independent of charge strength; positive ones turn clockwise, negative ones the other way.
 - **E × B drift** (Signed fields): two moving charges of opposite sign beside a fixed one do not recede from
   it; Bz makes both drift sideways around it at E/Bz.
 - **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a

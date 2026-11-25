@@ -1018,16 +1018,13 @@ test('a saved motion setting under the old Coulomb strength key is refused', () 
   ).toThrow(/forceStrength/);
 });
 
-test('a thrown charge circles at v/(forceStrength·Bz) within 0.5% over 50 turns, at every slice rate (fx-3k0hq)', () => {
-  // q/m = sign(strength)·forceStrength, so the turn rate is at most 9 rad/s; the extreme case at the slowest and
-  // fastest slice rates pins that the substep count bounds the turn per substep (0.2 rad) there too.
+test('a Coulomb charge with default mass circles at v/(forceStrength·|Bz|) within 0.5% over 50 turns', () => {
+  // With mass absent, q/m = sign(strength)·forceStrength, as in the built motion.
   for (const [strength, bz, forceStrength, v, law, rate] of [
-    [2, 1, 1, 0.1, 'gravity', defaultSliceRate],
     [0.01, 3, 1, 0.3, 'coulomb', defaultSliceRate],
     [-1, 2, 1, 0.1, 'coulomb', defaultSliceRate],
     [-0.5, -3, 3, 0.5, 'coulomb', 1],
     [0.5, 3, 3, 0.5, 'coulomb', 10_000],
-    [0.5, -3, 3, 0.5, 'gravity', 240],
   ] as const) {
     const dt = 1 / rate,
       charge = body(0.5, 0.5, v, 0, strength, 0.01, law, { bz, forceStrength }),
@@ -1052,6 +1049,72 @@ test('a thrown charge circles at v/(forceStrength·Bz) within 0.5% over 50 turns
     expect(worst).toBeLessThan(0.005);
     expect(Math.hypot(charge.vx, charge.vy)).toBeCloseTo(v, 8);
   }
+});
+
+test('a heavier Coulomb body has the mass-dependent cyclotron radius and turns stay within the cap', () => {
+  const strength = 0.1,
+    mass = 0.2,
+    forceStrength = 0.5,
+    bz = 3,
+    speed = 0.15,
+    charge = body(0.5, 0.5, speed, 0, strength, 0.01, 'coulomb', { mass, forceStrength, bz }),
+    omega = (strength * forceStrength * bz) / mass,
+    radius = speed / omega,
+    centre = { x: 0.5, y: 0.5 - radius };
+  let worst = 0;
+  for (let step = 0; step < Math.round((50 * 2 * Math.PI * defaultSliceRate) / omega); step++) {
+    advancePairBodies([charge], 1, slice, gravityConstant);
+    worst = Math.max(worst, Math.abs(Math.hypot(charge.x - centre.x, charge.y - centre.y) / radius - 1));
+  }
+  expect(worst).toBeLessThan(0.005);
+});
+
+test('Coulomb merges add explicit masses and charge while preserving momentum', () => {
+  const forceStrength = 0.5,
+    a = body(0.45, 0.5, 0.2, 0, 0.1, 0.03, 'coulomb', { mass: 0.1, forceStrength, collision: 'merge' }),
+    b = body(0.5, 0.5, 0, 0, 0.1, 0.03, 'coulomb', { mass: 0.3, forceStrength, collision: 'merge' });
+  advancePairBodies([a, b], 1, slice, 0);
+  expect(a.removed).toBe(true);
+  expect(b.strength).toBeCloseTo(0.2, 12);
+  expect(b.mass).toBeCloseTo(0.4, 12);
+  expect(b.strength * forceStrength).toBeCloseTo(0.1, 12);
+  expect(b.vx * b.mass!).toBeCloseTo(0.02, 12);
+});
+
+test('a merge keeps the sum of charges when inherited Force strengths differ', () => {
+  const a = body(0.45, 0.5, 0.1, 0, 0.1, 0.03, 'coulomb', {
+      mass: 0.3,
+      forceStrength: 1,
+      bz: 0.5,
+      collision: 'merge',
+    }),
+    b = body(0.5, 0.5, 0, 0, 0.2, 0.03, 'coulomb', {
+      mass: 0.1,
+      forceStrength: 2,
+      bz: 3,
+      collision: 'merge',
+    });
+  advancePairBodies([a, b], 1, slice, 0);
+  expect(b.removed).toBe(true);
+  expect(a.strength).toBeCloseTo(0.3, 12);
+  expect(a.charge).toBeCloseTo(0.5, 12);
+  expect(a.mass).toBeCloseTo(0.4, 12);
+  expect(a.vx * a.mass!).toBeCloseTo(0.03, 6);
+});
+
+test('Gravity never turns under a saved Bz setting and rejects Bz at validation', () => {
+  const gravity = body(0.5, 0.5, 0.2, 0, 1, 0.01, 'gravity', { bz: 3 });
+  advancePairBodies([gravity], 240, slice, 0);
+  expect(gravity.x).toBeCloseTo(0.5 + 0.2, 8);
+  expect(gravity.y).toBe(0.5);
+  expect(() => validateCompositionMotion({ mode: 'gravity', settings: settings({ bz: 0 }) })).toThrow(
+    /Coulomb/,
+  );
+});
+
+test('a Coulomb mass below the actual q·Bz turn limit fails closed', () => {
+  const invalid = body(0.5, 0.5, 0.1, 0, 1000, 0.01, 'coulomb', { mass: 1, forceStrength: 3, bz: 3 });
+  expect(() => advancePairBodies([invalid], 1, slice, gravityConstant)).toThrow(/turn-rate limit/);
 });
 
 test('a charge beside a fixed charge drifts at E/Bz whatever its mass or sign (fx-3k0hq)', () => {

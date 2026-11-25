@@ -83,6 +83,13 @@ function inheritedMotions(root: FieldObjectDefinition) {
   visit(root, { mode: 'still', settings: defaultMotionSettings });
   return inherited;
 }
+function motionStrength(node: FieldObjectDefinition): number {
+  return node.kind === 'field'
+    ? node.gain
+    : node.kind === 'group' && node.aggregate?.kind === 'scalar'
+      ? node.aggregate.gain
+      : 0;
+}
 
 /**
  * A row of motion controls for objects' own motion or a group's member motion. A binding that names a mode without
@@ -93,6 +100,7 @@ function MotionRow({
   label,
   bindings,
   inherited,
+  massStrengths,
   begin,
   end,
   change,
@@ -100,6 +108,7 @@ function MotionRow({
   label: string;
   bindings: readonly CompositionMotion[];
   inherited: readonly ResolvedCompositionMotion[];
+  massStrengths: readonly number[];
   begin: () => void;
   end: () => void;
   /** One binding per target, in `bindings` order. */
@@ -131,6 +140,7 @@ function MotionRow({
       <MotionControls
         label={label}
         motion={settingsAgree && !modeMixed ? shown[0] : { mode: shown[0].mode }}
+        massStrengths={massStrengths}
         mixed={modeMixed}
         disabled={false}
         onChange={(motion) => {
@@ -668,6 +678,7 @@ export function Sources({
             label='Member motion'
             bindings={[selectedNode.memberMotion]}
             inherited={[inherited.get(selectedNode.id)!]}
+            massStrengths={selectedNode.children.map(motionStrength)}
             begin={() => controller.beginPropertyGesture('selection-member-motion', 'Member motion')}
             end={() => controller.endPropertyGesture()}
             change={([motion]) =>
@@ -763,6 +774,7 @@ export function Sources({
             label='Motion'
             bindings={spatialTargets.map(({ motion }) => motion)}
             inherited={spatialTargets.map(({ id }) => inherited.get(id)!)}
+            massStrengths={spatialTargets.map(motionStrength)}
             begin={() => controller.beginPropertyGesture('source-motion', 'Motion')}
             end={() => controller.endPropertyGesture()}
             change={(motions) =>

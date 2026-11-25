@@ -17,6 +17,52 @@ afterEach(() => {
 const groups = (node: FieldObjectDefinition): FieldGroupDefinition[] =>
   node.kind === 'group' ? [node, ...node.children.flatMap(groups)] : [];
 
+test('Coulomb exposes and saves Mass; Gravity exposes neither Mass nor Bz', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe());
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.available.value).toBe(true);
+  controller.handle({ kind: 'scene', id: 'cyclotron' });
+  await expect
+    .poll(() => controller.workspace.value.modes.living.provenance)
+    .toMatchObject({ id: 'cyclotron' });
+  await page.getByRole('tab', { name: 'Motion' }).click();
+  const motionPanel = () => host!.querySelector<HTMLElement>('[aria-label="Motion settings"]');
+  const numeric = (name: string) =>
+    [...(motionPanel()?.querySelectorAll<HTMLInputElement>('.mc-number input[type="number"]') ?? [])].find(
+      (input) =>
+        input.offsetParent !== null &&
+        input
+          .closest('.mc-number')
+          ?.querySelector('.mc-number-label > span')
+          ?.textContent?.trim()
+          .startsWith(`${name} `),
+    );
+  const mass = numeric('Mass');
+  expect(mass).toBeTruthy();
+  expect(numeric('Bz')).toBeTruthy();
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  setValue.call(mass!, '0.2');
+  mass!.dispatchEvent(new Event('input', { bubbles: true }));
+  await expect
+    .poll(
+      () =>
+        groups(controller.acceptedView.document.root).find((group) => group.memberMotion.mode === 'coulomb')
+          ?.memberMotion.settings?.mass,
+    )
+    .toBe(0.2);
+
+  controller.handle({ kind: 'scene', id: 'gravity-solar-system' });
+  await expect
+    .poll(() => controller.workspace.value.modes.living.provenance)
+    .toMatchObject({ id: 'gravity-solar-system' });
+  await expect.poll(() => numeric('Mass')).toBeUndefined();
+  expect(numeric('Bz')).toBeUndefined();
+}, 60_000);
+
 test('Cyclotron charges circle, positive ones clockwise and negative ones counterclockwise (fx-3k0hq)', async () => {
   await page.viewport(1280, 900);
   host = document.createElement('div');

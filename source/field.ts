@@ -108,9 +108,10 @@ export type MotionSettings = {
   damping: number;
   /** Gravity and Coulomb: factor on the pair force; at 1 it is the signed mass well's drawn field (fx-8wnfv, fx-kkl65). */
   forceStrength: number;
-  /** Gravity and Coulomb: uniform out-of-plane field Bz (signed, `bzRange`); a body of strength s turns at
-   * sign(s)·forceStrength·Bz rad/s, clockwise for positive (fx-3k0hq). Absent is 0. */
+  /** Coulomb: uniform out-of-plane field Bz (signed, `bzRange`); turn rate is q·Bz/m, clockwise for positive. */
   bz?: number;
+  /** Coulomb inertial mass; absent means |strength|. */
+  mass?: number;
   /** Gravity and Coulomb bounce: the share of approach speed kept along the contact normal. */
   restitution: number;
   /** Gravity and Coulomb: what touching cores do (fx-80s96). */
@@ -163,6 +164,31 @@ export const motionSettingBounds = [
   ['restitution', 0, 1],
 ] as const;
 export const bzRange = { min: -3, max: 3 } as const;
+/** Maximum rate that fits the 0.2 rad substep limit at the 1/3840 s cap. */
+export const pairTurnRateLimit = 3840 * 0.2;
+export function isMass(value: unknown): value is number | undefined {
+  return value === undefined || (typeof value === 'number' && Number.isFinite(value) && value > 0);
+}
+export function minimumCoulombMass(strength: number, settings: MotionSettings): number {
+  // Use the full supported Bz range so a later setting edit or a merge onto a differently configured survivor
+  // cannot exceed the solver's turn-rate cap.
+  return (Math.abs(strength) * settings.forceStrength * bzRange.max) / pairTurnRateLimit;
+}
+export function validateResolvedPairMotion(
+  mode: MotionMode,
+  settings: MotionSettings,
+  strength: number,
+): void {
+  if (mode === 'gravity' && (settings.bz !== undefined || settings.mass !== undefined)) {
+    throw new Error('Gravity motion cannot have Bz or an explicit mass');
+  }
+  if (mode === 'coulomb') {
+    const mass = settings.mass ?? Math.abs(strength);
+    if (mass < minimumCoulombMass(strength, settings)) {
+      throw new Error('Coulomb mass is below the Bz turn-rate limit');
+    }
+  }
+}
 /** An absent Bz is 0, so only a present value is checked. */
 export function isBz(value: unknown): boolean {
   return (
@@ -1655,6 +1681,10 @@ export type PairBody = {
   vy: number;
   /** Signed: the mass is its size (fx-hco7y) and the Coulomb charge its value (fx-8wnfv). */
   strength: number;
+  /** Effective inertial mass, including any mass retained by a running merge. */
+  mass?: number;
+  /** Effective Coulomb charge, including the charge accumulated by a running merge. */
+  charge?: number;
   /** Spline softening radius (the source's softness in world units), also the contact radius. */
   core: number;
   /** The law moving this body with its settings; absent for a body that only pulls (Still or another motion). */
@@ -1692,22 +1722,32 @@ export function advancePairBodies(
   const ax = bodies.map(() => 0),
     ay = bodies.map(() => 0);
   const live = (body: PairBody): boolean => !body.removed;
-  // The body's factor on the pair force: Coulomb like charges push (dividing the charge force by the mass |q|
-  // leaves its sign).
+  const massOf = (body: PairBody): number =>
+    body.mass ??
+    (body.mover?.law === 'coulomb'
+      ? (body.mover.settings.mass ?? Math.abs(body.strength))
+      : Math.abs(body.strength));
+  const chargeOf = (body: PairBody): number =>
+    body.mover?.law !== 'coulomb' ? 0 : (body.charge ?? body.strength * body.mover.settings.forceStrength);
+  // Coulomb acceleration is qE/m, retaining the current pair-field convention when mass is absent.
   const factor = (body: PairBody): number =>
     !body.mover
       ? 0
       : body.mover.law === 'gravity'
         ? body.mover.settings.forceStrength
-        : -Math.sign(body.strength) * body.mover.settings.forceStrength;
-  // The body's cyclotron rate q·Bz/m in rad/s with q = strength·forceStrength and m = |strength|, the charge the pair
-  // force already uses: sign(strength)·forceStrength·Bz, so |rate| <= 9 rad/s (forceStrength, |Bz| <= 3). The
-  // substep count turns each substep by at most substepTurn, and at the cap (dt >= 1/3840 s at every slice rate) by
-  // under 0.003 rad, so the bound holds for any strength.
+        : massOf(body) > 0
+          ? -chargeOf(body) / massOf(body)
+          : 0;
+  // Coulomb turns by q·Bz/m; Gravity bodies are neutral. The model validates explicit mass against actual q/m.
   const turnRate = (body: PairBody): number =>
-    !body.mover || !live(body) || body.strength === 0
+    !body.mover || body.mover.law !== 'coulomb' || !live(body) || body.strength === 0 || massOf(body) <= 0
       ? 0
-      : Math.sign(body.strength) * (body.mover.settings.bz ?? 0) * body.mover.settings.forceStrength;
+      : (chargeOf(body) * (body.mover.settings.bz ?? 0)) / massOf(body);
+  for (const body of bodies) {
+    if (Math.abs(turnRate(body)) > pairTurnRateLimit) {
+      throw new Error('Coulomb mass is below the Bz turn-rate limit');
+    }
+  }
   // Rotate the velocity by `angle` as dv/dt = rate·(vy, -vx) does (clockwise for positive); skipped at Bz 0.
   const rotate = (body: PairBody, angle: number): void => {
     if (angle !== 0) {
@@ -1757,6 +1797,8 @@ export function advancePairBodies(
       body.removed ? 1 : 0,
       body.mover ? (body.mover.law === 'gravity' ? 1 : 2) : 0,
       factor(body),
+      chargeOf(body),
+      massOf(body),
     ]);
   // The fastest pair rate sqrt(k / r^3) over the movers now: k = constant * |factor| * (|m_i| + |m_j|) is the
   // pair's effective constant, r the distance floored at the pair's core.
@@ -1837,8 +1879,8 @@ export function advancePairBodies(
       rule !== b.mover?.settings.collision ||
       !live(a) ||
       !live(b) ||
-      a.strength === 0 ||
-      b.strength === 0
+      massOf(a) <= 0 ||
+      massOf(b) <= 0
       ? undefined
       : rule;
   };
@@ -1848,8 +1890,8 @@ export function advancePairBodies(
     if (approach >= 0) {
       return false;
     }
-    const ma = Math.abs(a.strength),
-      mb = Math.abs(b.strength),
+    const ma = massOf(a),
+      mb = massOf(b),
       mass = ma + mb,
       kick = (1 + (a.mover!.settings.restitution + b.mover!.settings.restitution) / 2) * approach;
     a.vx += ((kick * mb) / mass) * nx;
@@ -1938,8 +1980,8 @@ export function advancePairBodies(
         const dx = b.x - a.x,
           dy = b.y - a.y,
           d = Math.sqrt(dx * dx + dy * dy),
-          ma = Math.abs(a.strength),
-          mb = Math.abs(b.strength),
+          ma = massOf(a),
+          mb = massOf(b),
           mass = ma + mb;
         const contact = a.core + b.core;
         if (d >= contact) {
@@ -1953,10 +1995,20 @@ export function advancePairBodies(
           survivor.y = (ma * a.y + mb * b.y) / mass;
           survivor.vx = (ma * a.vx + mb * b.vx) / mass;
           survivor.vy = (ma * a.vy + mb * b.vy) / mass;
+          survivor.mass = mass;
+          const coulomb = a.mover?.law === 'coulomb' || b.mover?.law === 'coulomb';
+          const charge = coulomb ? chargeOf(a) + chargeOf(b) : 0;
           const strength = a.strength + b.strength;
           survivor.strength = Math.abs(strength) <= 1e-12 * Math.max(ma, mb) ? 0 : strength;
+          if (coulomb) {
+            survivor.charge = charge;
+          }
           absorbed.removed = true;
-          if (survivor.strength === 0) {
+          if (
+            coulomb
+              ? Math.abs(charge) <= 1e-12 * Math.max(Math.abs(chargeOf(a)), Math.abs(chargeOf(b)))
+              : survivor.strength === 0
+          ) {
             survivor.removed = true;
           }
           continue;

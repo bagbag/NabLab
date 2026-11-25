@@ -637,6 +637,36 @@ test('a merged-away object stays gone across a motion edit and its Undo, and the
   expect(undone.poses.a.absorbedStrength).toBe(-0.5);
 });
 
+test('a Coulomb merge retains its added mass and signed charge across later slices', () => {
+  const root = runtimeGroup(
+    'root',
+    [
+      runtimeLeaf('a', {
+        gain: 0.2,
+        frame: { x: 0.45, y: 0.5, size: 0.2, rotation: 0 },
+        initialVelocity: { x: 0.2, y: 0 },
+      }),
+      runtimeLeaf('b', { gain: -0.1, frame: { x: 0.55, y: 0.5, size: 0.2, rotation: 0 } }),
+    ],
+    {
+      memberMotion: {
+        mode: 'coulomb',
+        settings: { ...defaultMotionSettings, forceStrength: 0.5, collision: 'merge' },
+      },
+    },
+  );
+  let state = createSpatialState(root);
+  for (let frame = 0; frame < 30 && !state.poses.b.removed; frame++) {
+    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
+  }
+  expect(state.poses.b.removed).toBe(true);
+  expect(state.poses.a.absorbedMass).toBeCloseTo(0.1, 12);
+  expect(state.poses.a.absorbedCharge).toBeCloseTo(-0.05, 12);
+  const next = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
+  expect(next.poses.a.absorbedMass).toBeCloseTo(0.1, 12);
+  expect(next.poses.a.absorbedCharge).toBeCloseTo(-0.05, 12);
+});
+
 /** The legacy one-object path stepped in the scene clock's slices, as `advanceSpatialState` takes a frame. */
 function advanceSlices(
   root: GroupNode,

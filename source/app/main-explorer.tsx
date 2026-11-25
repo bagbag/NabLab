@@ -473,6 +473,16 @@ function MainExplorer({
             memberMotion: aggregate.memberMotion,
           }
         : undefined,
+    memberStrengths:
+      aggregate?.kind === 'group'
+        ? aggregate.children.map((node) =>
+            node.kind === 'field'
+              ? node.gain
+              : node.kind === 'group' && node.aggregate?.kind === 'scalar'
+                ? node.aggregate.gain
+                : 0,
+          )
+        : [],
     symmetry: document.symmetry,
     paintDataSamples:
       branch?.kind === 'field' && branch.producer.kind === 'painted' ? branch.producer.samples : undefined,

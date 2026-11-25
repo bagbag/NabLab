@@ -279,7 +279,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       tryThis:
         'Drag a charge with the velocity arrow to throw it, or change Bz in Motion to tighten the circles.',
       description:
-        'Charges thrown under Coulomb in a uniform magnetic field Bz circle at radius m·v/(q·Bz): positive ones clockwise, negative ones counterclockwise, drifting slowly as they push on each other.',
+        'With Mass left at its default, charges thrown under Coulomb circle at the same radius v/(Force strength·|Bz|) at a given speed, independent of charge strength; heavier charges arc wider. Positive ones turn clockwise, negative ones counterclockwise, drifting as they push on each other.',
     },
     {
       id: 'exb-drift',
