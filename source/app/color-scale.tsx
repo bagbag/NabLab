@@ -79,7 +79,7 @@ export function colorScales(
   output: FieldRef,
   ranges: (ref: FieldRef) => Readonly<{ effective?: Range; fitted?: Range }>,
   label: (quantity: LegendScale['quantity']) => string,
-  unavailableReasonOf?: (ref: FieldRef) => string | null,
+  phaseUnavailableNoteOf?: (ref: FieldRef) => string | null,
 ): readonly ColorScaleBar[] {
   const look = passLook(view, output).look;
   if (look.colorScale !== true) {
@@ -89,7 +89,7 @@ export function colorScales(
   return legendScales(view, output).flatMap((scale) => {
     const resolved = resolve(output, scale.quantity),
       { effective, fitted } = resolved ? ranges(resolved.ref) : {};
-    if (resolved && readsPhase(resolved.ref) && unavailableReasonOf?.(resolved.ref)) {
+    if (resolved && readsPhase(resolved.ref) && phaseUnavailableNoteOf?.(resolved.ref)) {
       return [];
     }
     const bar = colorScaleBar(scale, brightness, effective, fitted);
@@ -108,7 +108,7 @@ export function ColorScale(
       /** The effective controls of a scalar quantity the view draws (its channel's last capture). */
       quantityControls?: (ref: FieldRef) => EffectiveScalarControls | undefined;
       /** Why a particular output cannot supply phase to a scale, or null when it can. */
-      unavailableReasonOf?: (ref: FieldRef) => string | null;
+      phaseUnavailableNoteOf?: (ref: FieldRef) => string | null;
     }>,
 ) {
   const m = panelModel(props);
@@ -123,11 +123,11 @@ export function ColorScale(
       };
     },
     (quantity) => quantityLabel(props.outputs, m.subject, quantity),
-    props.unavailableReasonOf,
+    props.phaseUnavailableNoteOf,
   );
   const phaseNote = legendScales(m.look, m.subject).flatMap((scale) => {
     const ref = resolve(m.subject, scale.quantity)?.ref,
-      reason = ref && readsPhase(ref) ? props.unavailableReasonOf?.(ref) : null;
+      reason = ref && readsPhase(ref) ? props.phaseUnavailableNoteOf?.(ref) : null;
     return reason ? [reason] : [];
   })[0];
   if (!bars.length && !phaseNote) {

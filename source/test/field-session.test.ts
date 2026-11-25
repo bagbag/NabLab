@@ -9,7 +9,11 @@ import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from 
 import { applyFieldEdits } from '../model/field-edits';
 import { viewQuantities, withViewLookChanges, withViewSamples } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
-import { FieldSession } from '../runtime/field-session';
+import {
+  FieldSession,
+  phaselessFieldSessionOutputFor,
+  type FieldSessionOutput,
+} from '../runtime/field-session';
 import { advanceSpatialState, drawnPoses, type SpatialRuntimeState } from '../runtime/spatial-state';
 import { customSupervisors, presentationCanvas } from './fixtures/session-host';
 
@@ -825,4 +829,22 @@ test('context loss rejects pending work and retires the custom supervisor', asyn
   await expect(session.advance(1 / 60)).rejects.toMatchObject({ code: 'context-lost' });
   expect(events.slice(-2)).toEqual(['context-lost', 'error']);
   expect(supervisor.disposed).toBe(true);
+});
+
+test('only an explicitly phaseless published output gates phase consumers', () => {
+  const ref = { object: 'wave', output: 'amplitude' } as const,
+    output = (note: string, phaseless?: true) =>
+      ({
+        grid: 'wave',
+        descriptor: { ref },
+        appearanceAvailability: { sourceColors: null, wavePhase: null },
+        note,
+        ...(phaseless ? { phaseless } : {}),
+      }) as FieldSessionOutput;
+  expect(
+    phaselessFieldSessionOutputFor([output('The emitter is faster than the waves.')], ref),
+  ).toBeUndefined();
+  expect(
+    phaselessFieldSessionOutputFor([output('No steady emitter to lock onto.', true)], ref)?.phaseless,
+  ).toBe(true);
 });

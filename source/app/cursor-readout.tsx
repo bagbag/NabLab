@@ -3,9 +3,11 @@ import type { RefObject } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
 import { outputSliceCaption } from '../model/complex-field';
+import { readsPhase } from '../model/field-output';
 import { activeView, subjectPolicy } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import { viewCssToWorld, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
 import { formatSampleValue } from '../visuals';
 
 import './cursor-readout.css';
@@ -34,11 +36,16 @@ export function CursorReadout({
   const shown = activeView(controller.displayWorkspace, surface);
   const tool = controller.workspace.value.tool;
   const policy = shown && subjectPolicy(shown);
+  const phaseUnavailable =
+    shown !== undefined &&
+    readsPhase(shown.subject) &&
+    phaselessFieldSessionOutputFor(controller.committed.value?.outputs, shown.subject) !== undefined;
   const enabled =
     !!view &&
     (tool === 'pan' || tool === 'inspect') &&
     shown?.look.frame?.readout === true &&
     policy !== undefined &&
+    !phaseUnavailable &&
     !controller.replacementPending.value;
   const sync = useRef<(css: ViewPoint | null) => void>(undefined);
   sync.current = (css) => {

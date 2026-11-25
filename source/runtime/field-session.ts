@@ -224,6 +224,22 @@ export type FieldSessionOutput = Readonly<{
     wavePhase: string | null;
   }>;
 }>;
+/** The latest published output for this exact reference; its `phaseless` flag is the phase availability contract. */
+export function fieldSessionOutputFor(
+  outputs: readonly FieldSessionOutput[] | undefined,
+  ref: FieldRef,
+): FieldSessionOutput | undefined {
+  const key = fieldRefKey(ref);
+  return outputs?.find(({ descriptor }) => fieldRefKey(descriptor.ref) === key);
+}
+/** A generic output note can describe a missing shock wave; only `phaseless` makes phase unavailable. */
+export function phaselessFieldSessionOutputFor(
+  outputs: readonly FieldSessionOutput[] | undefined,
+  ref: FieldRef,
+): FieldSessionOutput | undefined {
+  const output = fieldSessionOutputFor(outputs, ref);
+  return output?.phaseless === true ? output : undefined;
+}
 export type FieldSessionCommit = Readonly<{
   kind: 'commit';
   generation: FieldGeneration;
@@ -2288,14 +2304,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       analysisUnavailable = quantities.analysis !== undefined && phaseUnavailable(quantities.analysis),
       causticsUnavailable = quantities.caustics !== undefined && phaseUnavailable(quantities.caustics),
       arrowsUnavailable = quantities.arrows !== undefined && phaseUnavailable(quantities.arrows),
-      phaseSubjectUnavailable = phaseUnavailable(view.subject);
+      phaseSubjectUnavailable = phaseUnavailable(view.subject),
+      singularitiesUnavailable = look.overlays.phaseSingularities === true && phaseSubjectUnavailable;
     if (
       fieldPhaseUnavailable ||
       linesUnavailable ||
       analysisUnavailable ||
       causticsUnavailable ||
       arrowsUnavailable ||
-      (look.overlays.phaseSingularities === true && phaseSubjectUnavailable)
+      singularitiesUnavailable
     ) {
       look = {
         ...look,
@@ -2309,6 +2326,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ...(analysisUnavailable
             ? { grid: false, points: false, values: false, criticalPoints: false, phaseSingularities: false }
             : {}),
+          ...(singularitiesUnavailable ? { phaseSingularities: false } : {}),
           ...(phaseSubjectUnavailable ? { readout: false } : {}),
         },
       };

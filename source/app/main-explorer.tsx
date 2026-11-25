@@ -12,7 +12,12 @@ import { viewLetter, type MainWorkspace, type ScalarPolicy } from '../model/fiel
 import { paintedPatterns } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
-import type { FieldCustomCodeGrant, FieldSessionOutput } from '../runtime/field-session';
+import {
+  fieldSessionOutputFor,
+  phaselessFieldSessionOutputFor,
+  type FieldCustomCodeGrant,
+  type FieldSessionOutput,
+} from '../runtime/field-session';
 import { enabledSourceLeaves } from '../runtime/spatial-state';
 import { formatSampleValue } from '../visuals';
 import { captureCanvas } from './canvas-capture';
@@ -160,9 +165,10 @@ function MainExplorer({
       output,
       draw === 'source-colors' ? 'sourceColors' : 'wavePhase',
     );
-  const unavailableNoteOf = (output: FieldRef) =>
-    commit?.outputs.find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output))?.note ??
-    null;
+  const outputOf = (output: FieldRef) => fieldSessionOutputFor(commit?.outputs, output),
+    unavailableNoteOf = (output: FieldRef) => outputOf(output)?.note ?? null,
+    phaseUnavailableNoteOf = (output: FieldRef) =>
+      phaselessFieldSessionOutputFor(commit?.outputs, output)?.note ?? null;
   const lookAvailability = (id: string) => {
     // 'custom' and ids of presets since removed (old saves) name no preset: a Custom look with its own settings.
     if (!lookPresets.some((item) => item.id === id)) {
@@ -621,7 +627,7 @@ function MainExplorer({
                   outputOf={(view) => views.find((candidate) => candidate.id === view)?.subject}
                   unitsOf={(ref) => controller.outputUnits(ref)}
                   sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
-                  unavailableNoteOf={unavailableNoteOf}
+                  phaseUnavailableNoteOf={phaseUnavailableNoteOf}
                   pointReading={controller.pointReading.value}
                   lineReading={controller.lineReading.value}
                   pointHistory={controller.pointHistory.value}
@@ -806,7 +812,7 @@ function MainExplorer({
           <ColorScale
             {...panelProps}
             caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
-            unavailableReasonOf={unavailableNoteOf}
+            phaseUnavailableNoteOf={phaseUnavailableNoteOf}
             quantityControls={(ref) => shown && controller.getQuantityControls(shown.id, ref)}
           />
           <MarkerKey

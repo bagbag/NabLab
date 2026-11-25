@@ -1,9 +1,10 @@
-import { afterEach, expect, test } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { subjectPolicy } from '../../model/field-workspace';
+import { fieldRefKey, type FieldRef } from '../../model/field-output';
+import { subjectPolicy, withSelectedOutput, withViewLookChanges } from '../../model/field-workspace';
 import { viewCssToWorld } from '../../model/view-transform';
 import { formatSampleValue } from '../../visuals';
 
@@ -14,6 +15,7 @@ afterEach(() => {
   host?.remove();
   mounted = undefined;
   host = undefined;
+  vi.restoreAllMocks();
 });
 
 async function waitForAccepted(controller: MainController, predicate: () => boolean) {
@@ -137,4 +139,80 @@ test('the cursor chip decides its side against the swept level under Breathe', a
       { timeout: 20000 },
     )
     .toBe(true);
+});
+
+async function mountSignedAmplitude() {
+  await page.viewport(1280, 900);
+  const recipe = initialMainRecipe('orbital-superposition'),
+    view = recipe.workspace.modes.living.views[0]!,
+    signedAmplitude: FieldRef = {
+      object: view.subject.object,
+      output: 'amplitude',
+      derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
+    };
+  recipe.workspace = withViewLookChanges(
+    withSelectedOutput(recipe.workspace, [view.id], signedAmplitude),
+    [view.id],
+    { frame: { legend: true, readout: true } },
+  );
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, recipe);
+  const controller = mounted.controller;
+  await controller.ready;
+  await waitForAccepted(controller, () => controller.committed.value !== null);
+  return { controller, signedAmplitude, stage: host.querySelector<HTMLElement>('.explorer-stage')! };
+}
+const hover = (stage: HTMLElement, pointerId: number) => {
+  const bounds = stage.getBoundingClientRect();
+  stage.dispatchEvent(
+    new PointerEvent('pointermove', {
+      bubbles: true,
+      pointerId,
+      clientX: bounds.left + bounds.width / 2,
+      clientY: bounds.top + bounds.height / 2,
+    }),
+  );
+};
+function withOutputNote(controller: MainController, ref: FieldRef, note: string, phaseless: boolean) {
+  const commit = controller.committed.value!;
+  controller.committed.value = {
+    ...commit,
+    outputs: commit.outputs.map((output) =>
+      fieldRefKey(output.descriptor.ref) === fieldRefKey(ref)
+        ? { ...output, note, ...(phaseless ? { phaseless: true as const } : { phaseless: undefined }) }
+        : output,
+    ),
+  };
+}
+
+test('a phaseless signed-amplitude output stops the cursor read and hides stale values', async () => {
+  const { controller, signedAmplitude, stage } = await mountSignedAmplitude(),
+    watch = vi.spyOn(controller, 'watchCursor');
+  withOutputNote(controller, signedAmplitude, 'No steady emitter to lock onto.', true);
+  controller.cursorValue.value = { view: 0, position: [0.5, 0.5], value: 0.75 };
+  hover(stage, 73);
+  await expect.poll(() => host!.querySelector('.cursor-readout')).toBeNull();
+  expect(watch).toHaveBeenCalledWith(null);
+  expect(watch.mock.calls.every(([target]) => target === null)).toBe(true);
+});
+
+test('an informational fast-wave note does not disable a valid phase cursor read', async () => {
+  const { controller, signedAmplitude, stage } = await mountSignedAmplitude(),
+    watch = vi.spyOn(controller, 'watchCursor');
+  withOutputNote(controller, signedAmplitude, 'An emitter is temporarily faster than the waves.', false);
+  hover(stage, 74);
+  await expect.poll(() => host!.querySelector('.cursor-readout'), { timeout: 20000 }).not.toBeNull();
+  expect(watch.mock.calls.some(([target]) => target !== null)).toBe(true);
+  expect(host!.querySelector('.mc-color-scale')).not.toBeNull();
+  controller.handle({ kind: 'tool', tool: 'inspect' });
+  controller.setProbes({
+    point: { view: 0, position: [0.5, 0.5] },
+    line: null,
+    recording: false,
+  });
+  await expect.poll(() => host!.querySelector('.field-probe-panel')).not.toBeNull();
+  expect(host!.querySelector('#field-probe-point-reading')?.textContent).not.toContain('No steady emitter');
+  expect(host!.querySelector<HTMLInputElement>('#field-probe-record')?.disabled).toBe(false);
 });

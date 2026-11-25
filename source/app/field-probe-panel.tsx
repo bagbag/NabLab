@@ -22,7 +22,7 @@ export type FieldProbePanelProps = Readonly<{
   /** What a probe's view shows now: probes read their view's output. */
   outputOf: (view: number) => FieldRef | undefined;
   /** Why a phase-reading probe has no value on its current output, or null when available. */
-  unavailableNoteOf?: (ref: FieldRef) => string | null;
+  phaseUnavailableNoteOf?: (ref: FieldRef) => string | null;
   /** Units of an output's values; omitted reads as unit-blind. */
   unitsOf?: (ref: FieldRef | undefined) => ScalarUnit | AmplitudeUnit | undefined;
   /** Which slice an output's orbitals are, appended to its label; omitted or undefined adds nothing. */
@@ -260,8 +260,8 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
     line = probes.line,
     pointOutput = point && props.outputOf(point.view),
     lineOutput = line && props.outputOf(line.view),
-    pointNote = pointOutput && readsPhase(pointOutput) ? props.unavailableNoteOf?.(pointOutput) : null,
-    lineNote = lineOutput && readsPhase(lineOutput) ? props.unavailableNoteOf?.(lineOutput) : null,
+    pointNote = pointOutput && readsPhase(pointOutput) ? props.phaseUnavailableNoteOf?.(pointOutput) : null,
+    lineNote = lineOutput && readsPhase(lineOutput) ? props.phaseUnavailableNoteOf?.(lineOutput) : null,
     pointUnit = props.unitsOf?.(pointOutput || undefined),
     lineUnit = props.unitsOf?.(lineOutput || undefined),
     pointProjection = pointOutput ? projectionInfo(pointOutput, props.sliceOf) : null,

@@ -99,7 +99,7 @@ test('phaseless phase probes show the output reason and hide the phase value and
   const reason = 'No steady emitter to lock onto: this grid has no phase to show.',
     ui = mount(
       baseProps({
-        unavailableNoteOf: (ref) => (ref.object === 'wave' ? reason : null),
+        phaseUnavailableNoteOf: (ref) => (ref.object === 'wave' ? reason : null),
       }),
     );
   expect(ui.element('#field-probe-point-reading').textContent).toBe(reason);
@@ -107,6 +107,13 @@ test('phaseless phase probes show the output reason and hide the phase value and
   expect(host!.querySelector('#field-probe-point-history')).toBeNull();
   expect(ui.element<HTMLInputElement>('#field-probe-record').disabled).toBe(true);
   expect(ui.element<HTMLButtonElement>('#field-probe-capture').disabled).toBe(false);
+});
+
+test('an informational output note keeps valid phase probe data visible', () => {
+  const ui = mount(baseProps({ phaseUnavailableNoteOf: () => null }));
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value 0.00');
+  expect(host!.querySelector('#field-probe-point-history')).not.toBeNull();
+  expect(ui.element<HTMLInputElement>('#field-probe-record').disabled).toBe(false);
 });
 
 test('marks raw vector and complex probes unsupported without advertising scalar results', () => {

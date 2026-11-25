@@ -2086,7 +2086,10 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
     // The scene's own phase drawing: the cyclic layer on the phase quantity.
     look: Look = {
       ...createLook('color-field'),
-      layers: [{ kind: 'field', quantity: { from: 'view', derive: [{ op: 'phase' }] }, draw: 'cyclic' }],
+      layers: [
+        { kind: 'field', quantity: { from: 'view', derive: [{ op: 'phase' }] }, draw: 'cyclic' },
+        { kind: 'analysis', phaseSingularities: true },
+      ],
     },
     phase = defaultMainWorkspace(
       { painted: '$painted', living: '$living', scalarAggregate: null },

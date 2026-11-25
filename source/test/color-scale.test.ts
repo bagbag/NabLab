@@ -112,6 +112,22 @@ test('a complex output colored by phase gets the cyclic scale', () => {
   ).toEqual([]);
 });
 
+test('an informational output note leaves a valid phase legend visible', () => {
+  const complex: FieldRef = { object: 'field', output: 'amplitude' },
+    phase = look('color-field', {
+      layers: { field: { draw: 'cyclic', quantity: { from: 'view', derive: [{ op: 'phase' }] } } },
+    });
+  expect(
+    colorScales(
+      phase,
+      complex,
+      () => ({}),
+      () => 'phase',
+      () => null,
+    ).map(({ label }) => label),
+  ).toEqual(['phase']);
+});
+
 test('a Flow drawing its speed and levels on another output stacks one named bar per scale on its own range', () => {
   const flow: FieldRef = { object: 'grid', output: 'velocity', meaning: 'velocity' },
     pressure: FieldRef = { object: 'grid', kind: 'scalar', output: 'named', name: 'pressure' },
