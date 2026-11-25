@@ -30,6 +30,7 @@ import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-w
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import type { WebGpuProfilerSample } from '../../runtime/webgpu-profiler';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
@@ -253,8 +254,6 @@ test('moire before and after images', async () => {
     texture = target(size),
     canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   document.body.append(canvas);
-  const folder = '../../../test-results/screenshots/moire';
-  const browser = /Firefox\//.test(navigator.userAgent) ? 'firefox' : 'chromium';
   for (const [name, look] of Object.entries(looks)) {
     for (const [label, request] of [
       ['before', scene.request({ ...look, fadeUnresolved: false }, size)],
@@ -264,7 +263,7 @@ test('moire before and after images', async () => {
       canvas
         .getContext('2d')!
         .putImageData(new ImageData(await draw(scene.root, request, texture), size), 0, 0);
-      await page.screenshot({ element: canvas, path: `${folder}/${name}-${label}-${browser}.png` });
+      await page.screenshot({ element: canvas, path: browserScreenshotPath(`moire/${name}-${label}.png`) });
     }
   }
   canvas.remove();

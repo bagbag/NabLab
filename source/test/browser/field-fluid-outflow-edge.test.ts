@@ -5,6 +5,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 test('no ribbon band past the cylinder scene grid edge', async () => {
   await page.viewport(1400, 900);
@@ -21,7 +22,7 @@ test('no ribbon band past the cylinder scene grid edge', async () => {
     expect(mounted.controller.error.value).toBe('');
     const { base64 } = await page.screenshot({
       base64: true,
-      path: `../../../test-results/screenshots/fx-cfmat-outflow.png`,
+      path: browserScreenshotPath('fx-cfmat-outflow.png'),
     });
     const image = new Image();
     image.src = `data:image/png;base64,${base64}`;

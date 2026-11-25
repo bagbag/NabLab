@@ -1,7 +1,17 @@
 import { defineConfig } from '@playwright/test';
 
+const artifactsRoot = (
+  globalThis as typeof globalThis & {
+    process?: { env?: Record<string, string | undefined> };
+  }
+).process?.env?.FX_BROWSER_ARTIFACTS_DIR;
+if (!artifactsRoot) {
+  throw new Error('Run Playwright through pnpm test:e2e to route artifacts to scratch.');
+}
+
 export default defineConfig({
   testDir: './source/test/e2e',
+  outputDir: `${artifactsRoot}/playwright`,
   // The same GPU lock the vitest browser runs take; its teardown is the function it returns.
   globalSetup: './source/test/browser/gpu-lock.setup.mjs',
   workers: 2,

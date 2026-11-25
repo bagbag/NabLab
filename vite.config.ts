@@ -1,5 +1,12 @@
-import { defineConfig } from 'vite-plus';
+import { defineConfig, searchForWorkspaceRoot } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
+
+const runtime = (
+  globalThis as typeof globalThis & {
+    process?: { cwd?: () => string; env?: Record<string, string | undefined> };
+  }
+).process;
+const artifactsRoot = runtime?.env?.FX_BROWSER_ARTIFACTS_DIR;
 
 const preactJsx = { runtime: 'automatic', importSource: 'preact' } as const;
 // Cross-origin isolation sharpens performance.now(): Firefox 1 ms to 0.02 ms, Chromium 0.1 ms to 0.005 ms.
@@ -13,7 +20,13 @@ export default defineConfig({
   oxc: { jsx: preactJsx },
   root: 'source',
   base: './',
-  server: { host: '127.0.0.1', headers: isolation },
+  server: {
+    host: '127.0.0.1',
+    headers: isolation,
+    ...(artifactsRoot
+      ? { fs: { allow: [searchForWorkspaceRoot(runtime?.cwd?.() ?? '.'), artifactsRoot] } }
+      : {}),
+  },
   preview: { headers: isolation },
   optimizeDeps: { rolldownOptions: { transform: { jsx: preactJsx } } },
   build: {
@@ -58,7 +71,7 @@ export default defineConfig({
   },
   test: {
     maxWorkers: 4,
-    attachmentsDir: 'test-results/attachments',
+    attachmentsDir: artifactsRoot ? `${artifactsRoot}/attachments` : '../.vitest/attachments',
     projects: [
       {
         test: {
@@ -81,9 +94,29 @@ export default defineConfig({
             provider: playwright(),
             instances: [
               // The shell uses SwiftShader on this host; full Chromium exercises the real GPU.
-              { browser: 'chromium', provider: playwright({ launchOptions: { channel: 'chromium' } }) },
+              {
+                browser: 'chromium',
+                provider: playwright({ launchOptions: { channel: 'chromium' } }),
+                ...(artifactsRoot
+                  ? {
+                      screenshotDirectory: `${artifactsRoot}/chromium/screenshots`,
+                      attachmentsDir: `${artifactsRoot}/chromium/attachments`,
+                      provide: { browserArtifactScreenshots: `${artifactsRoot}/chromium/screenshots` },
+                    }
+                  : {}),
+              },
               // Headless Firefox's WebGPU blocklist hides the native adapter; test its desktop GPU profile.
-              { browser: 'firefox', headless: false },
+              {
+                browser: 'firefox',
+                headless: false,
+                ...(artifactsRoot
+                  ? {
+                      screenshotDirectory: `${artifactsRoot}/firefox/screenshots`,
+                      attachmentsDir: `${artifactsRoot}/firefox/attachments`,
+                      provide: { browserArtifactScreenshots: `${artifactsRoot}/firefox/screenshots` },
+                    }
+                  : {}),
+              },
             ],
           },
         },

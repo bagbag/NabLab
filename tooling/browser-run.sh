@@ -33,6 +33,39 @@ while :; do
   esac
 done
 repo=$(cd "$(dirname "$0")/.." && pwd); cd "$repo" || exit 2
+
+agents=$(command -v agents || true)
+if [ -z "$agents" ] && [ -x "$HOME/.agents/commands/agents" ]; then
+  agents="$HOME/.agents/commands/agents"
+fi
+if [ -z "$agents" ]; then
+  echo "agents is required to place browser artifacts in scratch. Add it to PATH or install it at ~/.agents/commands/agents." >&2
+  exit 2
+fi
+
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+if [[ "$branch" == cr/* ]]; then
+  scratch_root=$("$agents" scratch dir --for "${branch#cr/}") || {
+    echo "Could not resolve scratch for $branch with agents. Browser run was not started." >&2
+    exit 2
+  }
+else
+  scratch_root=$("$agents" scratch dir --shared test-results) || {
+    echo "Could not resolve shared test-results scratch with agents. Browser run was not started." >&2
+    exit 2
+  }
+fi
+if [ -z "$scratch_root" ] || [ ! -d "$scratch_root" ]; then
+  echo "agents returned an invalid browser artifact directory: $scratch_root" >&2
+  exit 2
+fi
+artifacts_dir=$(mktemp -d "$scratch_root/browser-run.XXXXXX") || {
+  echo "Could not create a unique browser artifact directory under $scratch_root." >&2
+  exit 2
+}
+export FX_BROWSER_ARTIFACTS_DIR="$artifacts_dir"
+echo "browser artifacts: $FX_BROWSER_ARTIFACTS_DIR"
+
 run="${e2e:+e2e }${out:-terminal} $*"
 
 mkdir -p "$queue"

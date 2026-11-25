@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { applied } from '../fixtures/frame-pump';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -52,7 +53,7 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Show and draws each',
     expect(controller.error.value).toBe('');
     drawn.add(image());
     await page.screenshot({
-      path: `../../../test-results/screenshots/outputs-${name.toLowerCase()}.png`,
+      path: browserScreenshotPath(`outputs-${name.toLowerCase()}.png`),
       element: host!.querySelector<HTMLElement>('.explorer-stage') ?? host!,
     });
   }

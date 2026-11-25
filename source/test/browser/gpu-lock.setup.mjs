@@ -16,6 +16,11 @@ function holderIsDead() {
 }
 
 export default async function setup() {
+  if (!process.env.FX_BROWSER_ARTIFACTS_DIR) {
+    throw new Error(
+      'Run browser tests through pnpm test:browser or pnpm test:e2e to route artifacts to scratch.',
+    );
+  }
   const start = Date.now();
   for (;;) {
     try {

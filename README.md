@@ -103,8 +103,10 @@ Vitest runs model, simulated UI/canvas and Node tests. Its Playwright browser pr
 numerical/runtime modules and loads the built page for GUI integration in Chromium and Firefox; browser/all
 scripts build first. `test:e2e` checks the published page under a project subpath, blocking requests outside
 that subpath. Release acceptance also covers desktop and emulated touch layouts. Installations and browser
-launch require elevated sandbox permissions in this development environment. Browser-test screenshots and
-attachments go to ignored `test-results/`.
+launch require elevated sandbox permissions in this development environment. Browser test runs route named
+screenshots, failure screenshots, attachments and Playwright output to a unique directory under the current
+change request's scratch area, or shared `test-results` scratch outside a change request. The `agents` command
+must be available on `PATH` or at `~/.agents/commands/agents`.
 
 Chromium tests select Playwright's `chromium` channel (full Chromium in new headless mode). The default
 headless shell used SwiftShader on this host and stalled unrelated checks behind dense contour draws; the full

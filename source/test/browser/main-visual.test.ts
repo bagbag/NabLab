@@ -9,6 +9,7 @@ import { fieldRefKey } from '../../model/field-output';
 import { scalarChannelKey } from '../../model/field-workspace';
 import { kindOf } from '../../model/quantity';
 import { applied } from '../fixtures/frame-pump';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -67,7 +68,7 @@ async function captureMountedRoot(name: string) {
   expect(window.innerWidth).toBe(width);
   expect(root.getBoundingClientRect().width).toBeLessThanOrEqual(width);
   await page.screenshot({
-    path: `../../../test-results/screenshots/${name}.png`,
+    path: browserScreenshotPath(`${name}.png`),
     element: root,
   });
 }

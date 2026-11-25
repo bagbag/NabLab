@@ -14,6 +14,7 @@ import { FieldSession } from '../../runtime/field-session';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { applied } from '../fixtures/frame-pump';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 let context: WebGpuContext | undefined;
 const created: GridAdapter[] = [],
@@ -407,7 +408,7 @@ test('each scene runs in the app without halting and draws', async () => {
         await applied(controller);
         expect(controller.haltedGrids.value.size).toBe(0);
         await page.screenshot({
-          path: `../../../test-results/screenshots/${id}-${seconds}s.png`,
+          path: browserScreenshotPath(`${id}-${seconds}s.png`),
           element: host.querySelector<HTMLElement>('.explorer-stage') ?? host,
         });
         button('Play').click();

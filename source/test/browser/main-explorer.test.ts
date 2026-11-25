@@ -17,6 +17,7 @@ import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
 import { viewRaster } from '../fixtures/view-raster';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -710,13 +711,13 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(controller.error.value).toBe('');
   await page.viewport(1280, Math.ceil(host.getBoundingClientRect().height));
   await page.screenshot({
-    path: '../../../test-results/screenshots/main-connected-desktop.png',
+    path: browserScreenshotPath('main-connected-desktop.png'),
   });
   await page.viewport(390, 844);
   await expect.poll(() => host!.getBoundingClientRect().width).toBeLessThan(500);
   await page.viewport(390, Math.ceil(host.getBoundingClientRect().height));
   await page.screenshot({
-    path: '../../../test-results/screenshots/main-connected-narrow.png',
+    path: browserScreenshotPath('main-connected-narrow.png'),
   });
 });
 
@@ -1864,7 +1865,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     outputs().find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(amplitudeRef));
   await expect.poll(() => amplitudeOutput()).toBeDefined();
   await page.screenshot({
-    path: '../../../test-results/screenshots/main-orbital-paused-start.png',
+    path: browserScreenshotPath('main-orbital-paused-start.png'),
     fullPage: false,
   });
 
@@ -1924,7 +1925,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     host.querySelector('.field-family-editors [aria-label="Computed orbital normalization status"]'),
   ).not.toBeNull();
   await page.screenshot({
-    path: '../../../test-results/screenshots/main-orbital-t2.png',
+    path: browserScreenshotPath('main-orbital-t2.png'),
     fullPage: false,
   });
 }, 60_000);
@@ -2046,7 +2047,7 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
   expect(host.querySelector('[aria-label="Cell inspector"]')?.textContent).toContain('View B');
 
   await page.screenshot({
-    path: '../../../test-results/screenshots/main-comparison-desktop.png',
+    path: browserScreenshotPath('main-comparison-desktop.png'),
     fullPage: false,
   });
   const t0 = controller.committed.value!.time;
@@ -2076,7 +2077,7 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
   const narrowSecond = restoredStage.getBoundingClientRect();
   expect(narrowSecond.top).toBeGreaterThanOrEqual(narrowPrimary.bottom);
   await page.screenshot({
-    path: '../../../test-results/screenshots/main-comparison-narrow.png',
+    path: browserScreenshotPath('main-comparison-narrow.png'),
     fullPage: false,
   });
 });

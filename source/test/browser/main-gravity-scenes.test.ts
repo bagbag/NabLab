@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldGroupDefinition } from '../../model/field-document';
 import { applied } from '../fixtures/frame-pump';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -14,8 +15,6 @@ afterEach(() => {
   mounted = undefined;
   host = undefined;
 });
-
-const browser = navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium';
 
 test('every gravity scene opens from the Scene menu, plays and moves its bodies', async () => {
   await page.viewport(1280, 900);
@@ -74,9 +73,9 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
       // Let ring stars leave their births so the recorded preset image shows two moving disks approaching.
       await expect.poll(() => controller.committed.value!.time, { timeout: 20_000 }).toBeGreaterThan(0.8);
     }
-    // Each scene's picture, for judging by eye (test-results/screenshots).
+    // Each scene's picture, for judging by eye.
     await page.screenshot({
-      path: `../../../test-results/screenshots/${browser}-${id}.png`,
+      path: browserScreenshotPath(`${id}.png`),
       element: host.querySelector('canvas')!,
     });
   }
