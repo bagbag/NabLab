@@ -100,8 +100,8 @@ The board records the plan and remaining acceptance. Timing and capture investig
 sustained-FPS or release acceptance claim is made.
 
 Vitest runs model, simulated UI/canvas and Node tests. Its Playwright browser project imports
-numerical/runtime modules and loads the built pages for GUI integration in Chromium and Firefox; browser/all
-scripts build first. `test:e2e` checks both static pages under a project subpath, blocking requests outside
+numerical/runtime modules and loads the built page for GUI integration in Chromium and Firefox; browser/all
+scripts build first. `test:e2e` checks the published page under a project subpath, blocking requests outside
 that subpath. Release acceptance also covers desktop and emulated touch layouts. Installations and browser
 launch require elevated sandbox permissions in this development environment. Browser-test screenshots and
 attachments go to ignored `test-results/`.

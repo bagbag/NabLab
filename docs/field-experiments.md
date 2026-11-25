@@ -39,12 +39,12 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
 - **Stencil (fx-pm6g).** Wave and quantum grids use a 4th-order Laplacian: about 6 cells per wavelength match
   16 with the 2nd-order one.
 - **Families.** All on the shared stepped grid:
-  - Wave equation with speed and loss (2D Maxwell, one polarization, for wifi rooms).
-    Design target (fx-gi0xk, confirmed fx-8sein 2026-11-24): one divergence-form step a·u_tt = ∇·(b∇u) with
-    three mappings, TM (today: a = n², b = 1, metal pinned), TE (a = 1, b = 1/n², metal as zero-b faces) and
-    Sound (rigid walls as zero-b faces, absorbers through loss), so sound walls are not pressure-release; a
-    particle-velocity output (−b∇u) and the home-cinema scenes (room modes, sub placement, bass trap, floor
-    bounce) follow (fx-pn0c2, fx-a1mrh).
+  - Wave equation with speed and loss (2D Maxwell, one polarization, for wifi rooms). Design target (fx-gi0xk,
+    confirmed fx-8sein 2026-11-24): one divergence-form step a·u_tt = ∇·(b∇u) with three mappings, TM (today:
+    a = n², b = 1, metal pinned), TE (a = 1, b = 1/n², metal as zero-b faces) and Sound (rigid walls as zero-b
+    faces, absorbers through loss), so sound walls are not pressure-release; a particle-velocity output (−b∇u)
+    and the home-cinema scenes (room modes, sub placement, bass trap, floor bounce) follow (fx-pn0c2,
+    fx-a1mrh).
   - Quantum wave packet (fx-8nj3): tunnelling, double slit, trap; launched packets, absorbing edges.
   - Shallow water (fx-evrb), the medium as ground: staggered signed-flux scheme, giving the true wave speed
     sqrt(g·h); the pipe model was rejected for its wrong wave speed (probes `pipe-speed.mjs`, `sw-face2.mjs`).
@@ -105,19 +105,18 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     markers and ribbon seeds skip it with its subtree; editing Strength mid-run still adds on top.
     <a id="magnetic-field"></a>Magnetic field (design target, fx-wyedk and fx-lwyxy, 2026-11-24, superseding
     fx-x3ap6's object clauses): a uniform Bz is a Coulomb motion setting only; Gravity bodies are neutral and
-    get none. A Coulomb body's charge is strength × Force strength and its mass an optional setting (absent:
-    |strength|, so scenes without one move as before); electric and magnetic accelerations divide by that mass
-    (Boris push), so heavier charges arc wider at radius m·v/(q·Bz) while E × B drift stays E/Bz for every
-    body. Merges add masses and charges and keep momentum. Gravity bodies keep mass = strength (fx-hb74d).
-    Holes'
-    cutouts use Gravity with clump damping (`clumpDamping`, 0.15) and collision off (lead's choice, fx-r9c)
-    and take the clump softness (`clumpSoftness`) for blob members (the object, or a group's children):
-    softness 1, so the core is the blob's size. A blob draws without softness, so the picture is unchanged; at
-    the default 0.12 the pinpoint cores slingshot the symmetric infall apart (spread 0.4-0.7 world for 30 s)
-    instead of clumping. That fling is the coarse slices' energy gain on close passes, which substeps fix
-    (fx-p70uk); the clump softness is retuned after them, with the four scenes that go still (fx-lvbqy). Other
-    kinds keep their softness, since it shapes what they draw; blobs in nested sub-groups keep theirs too and
-    may scatter until Softness is raised. The gravity scenes are fx-ism2l.
+    get none. A Coulomb body's charge is strength × Force strength and its mass an optional setting
+    (absent: |strength|, so scenes without one move as before); electric and magnetic accelerations divide by
+    that mass (Boris push), so heavier charges arc wider at radius m·v/(q·Bz) while E × B drift stays E/Bz for
+    every body. Merges add masses and charges and keep momentum. Gravity bodies keep mass = strength
+    (fx-hb74d). Holes' cutouts use Gravity with clump damping (`clumpDamping`, 0.15) and collision off (lead's
+    choice, fx-r9c) and take the clump softness (`clumpSoftness`) for blob members (the object, or a group's
+    children): softness 1, so the core is the blob's size. A blob draws without softness, so the picture is
+    unchanged; at the default 0.12 the pinpoint cores slingshot the symmetric infall apart (spread 0.4-0.7
+    world for 30 s) instead of clumping. That fling is the coarse slices' energy gain on close passes, which
+    substeps fix (fx-p70uk); the clump softness is retuned after them, with the four scenes that go still
+    (fx-lvbqy). Other kinds keep their softness, since it shapes what they draw; blobs in nested sub-groups
+    keep theirs too and may scatter until Softness is raised. The gravity scenes are fx-ism2l.
   - Built (fx-8p79r): Release is a motion setting for every motion but Orbit and Still, which keep their own
     motion. A drag holds its targets (a held mass only pulls, a held controller skips its step) and the
     release sets running velocities at the next step, never saved or in Undo: Throw takes the pointer's mean
