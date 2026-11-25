@@ -2357,6 +2357,7 @@ function gravityRecipe(
     patchLook(recommendedFieldLook(id), {
       scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: bounds },
       layers: {
+        trails: { seconds: id === 'gravity-solar-system' ? 16 : 8 },
         ribbons: { follow: 'fall', strength: 1, coloring: 'single', color: '#ffb35c', ...ribbons },
       },
       frame: { markers: true },

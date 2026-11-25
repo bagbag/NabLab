@@ -33,6 +33,7 @@ import {
   ribbonFollows,
   ribbonLook,
   ribbonSettings,
+  trailSettings,
   ribbonStarts,
   reliefApplies,
   sameQuantity,
@@ -43,6 +44,7 @@ import {
   type FieldLayer,
   type Layer,
   type LayerKind,
+  type TrailsLayer,
   type LookPatch,
   type QuantityRef,
   type RibbonBirth,
@@ -86,6 +88,7 @@ const hints: Readonly<Record<LayerKind, string>> = {
   contours: 'The threshold line, evenly spaced level lines and offset rings.',
   arrows: 'Arrows pointing uphill on a field, along the flow on a Flow.',
   ribbons: 'Ribbons that drift along the field.',
+  trails: 'Recent paths of moving objects, fading with age.',
   caustics: 'Light bent by the field as a water surface draws its bright net on a floor below.',
   analysis: 'The sample lattice, its point classes, critical points, phase singularities and sample values.',
 };
@@ -121,7 +124,7 @@ export function LookPanel(props: FieldLookPanelProps) {
   const chip = (layer: Layer | undefined) => quantityLabel(outputs, subject, layer?.quantity);
   // A chip's picks: the subject's readings, then other outputs, each where the row's drawing takes it. The Field
   // picks only while it draws a value (palette or fill); its cyclic drawings follow the subject.
-  const quantityChoices = (layer: Layer) => {
+  const quantityChoices = (layer: Exclude<Layer, TrailsLayer>) => {
     const drawing = layerDrawing(layer);
     // Only readings the output takes.
     const relative = scalarReadings(subjectType)
@@ -142,7 +145,7 @@ export function LookPanel(props: FieldLookPanelProps) {
       ? choices
       : [layer.quantity, ...choices];
   };
-  const quantityPicker = (kind: LayerKind, layer: Layer) => {
+  const quantityPicker = (kind: LayerKind, layer: Exclude<Layer, TrailsLayer>) => {
     const choices = quantityChoices(layer),
       current = choices.findIndex((quantity) => sameQuantity(quantity, layer.quantity));
     return (
@@ -174,6 +177,7 @@ export function LookPanel(props: FieldLookPanelProps) {
     contours = layerOf(look, 'contours'),
     arrows = layerOf(look, 'arrows'),
     ribbons = layerOf(look, 'ribbons'),
+    trails = layerOf(look, 'trails'),
     caustics = layerOf(look, 'caustics'),
     analysis = layerOf(look, 'analysis');
   // A scale's controls sit in each row that colours by it: the Field's palette, then palette-coloured levels on
@@ -550,6 +554,48 @@ export function LookPanel(props: FieldLookPanelProps) {
     />
   );
 
+  const trailsControls = trails && (
+    <>
+      {(
+        [
+          ['Trail length seconds', 'seconds'],
+          ['Trail width CSS pixels', 'width'],
+          ['Trail opacity', 'opacity'],
+        ] as const
+      ).map(([label, key]) => (
+        <Numeric
+          key={key}
+          label={label}
+          value={trails[key] ?? trailSettings[key].value}
+          min={trailSettings[key].min}
+          max={trailSettings[key].max}
+          slider
+          disabled={busy}
+          change={(value) => changeLook({ layers: { trails: { [key]: value } } })}
+        />
+      ))}
+      {check(
+        'Use object color',
+        trails.color === undefined,
+        (value) => changeLook({ layers: { trails: { color: value ? undefined : '#ffffff' } } }),
+        busy,
+      )}
+      {trails.color && (
+        <label class='mc-control'>
+          Trail color
+          <input
+            type='color'
+            value={trails.color}
+            disabled={busy}
+            onInput={(event) =>
+              changeLook({ layers: { trails: { color: (event.currentTarget as HTMLInputElement).value } } })
+            }
+          />
+        </label>
+      )}
+    </>
+  );
+
   const causticsControls = caustics && (
     <div class='mc-family' role='group' aria-label='Caustics settings'>
       {(
@@ -611,6 +657,7 @@ export function LookPanel(props: FieldLookPanelProps) {
     contours: contoursControls,
     arrows: arrowsControls,
     ribbons: ribbonsControls,
+    trails: trailsControls,
     caustics: causticsControls,
     analysis: analysisControls,
   };
@@ -720,9 +767,10 @@ export function LookPanel(props: FieldLookPanelProps) {
           <section class='mc-layer' key={kind} aria-label={`${name} layer`}>
             <div class='mc-layer-head'>
               {check(name, drawn, (value) => turn(kind, value), busy, undefined, hintId(name))}
-              {drawn &&
-              pickable.includes(kind) &&
-              (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') ? (
+              {kind === 'trails' ? null : drawn &&
+                layer.kind !== 'trails' &&
+                pickable.includes(kind) &&
+                (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') ? (
                 quantityPicker(kind, layer)
               ) : (
                 <span class='mc-chip' title={chip(layer)}>

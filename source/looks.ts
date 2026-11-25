@@ -82,6 +82,15 @@ export type RibbonsLayer = Switch &
     line?: readonly [readonly [number, number], readonly [number, number]];
     birth?: RibbonBirth;
   }>;
+export type TrailsLayer = Switch &
+  Readonly<{
+    kind: 'trails';
+    quantity?: never;
+    seconds?: number;
+    width?: number;
+    opacity?: number;
+    color?: string;
+  }>;
 export type CausticsLayer = Switch &
   Readonly<{ kind: 'caustics'; quantity?: QuantityRef; depth?: number; index?: number; strength?: number }>;
 export type AnalysisLayer = Switch &
@@ -94,7 +103,14 @@ export type AnalysisLayer = Switch &
     criticalPoints?: true;
     phaseSingularities?: true;
   }>;
-export type Layer = FieldLayer | ContoursLayer | ArrowsLayer | RibbonsLayer | CausticsLayer | AnalysisLayer;
+export type Layer =
+  | FieldLayer
+  | ContoursLayer
+  | ArrowsLayer
+  | RibbonsLayer
+  | TrailsLayer
+  | CausticsLayer
+  | AnalysisLayer;
 export type LayerKind = Layer['kind'];
 export type LayerOf<K extends LayerKind> = Extract<Layer, { kind: K }>;
 /** Storage and panel order; one layer per kind (validation rules, not shape: fx-cir1x). */
@@ -103,6 +119,7 @@ export const layerKinds: readonly LayerKind[] = [
   'contours',
   'arrows',
   'ribbons',
+  'trails',
   'caustics',
   'analysis',
 ];
@@ -263,6 +280,12 @@ export const bloomSettings = {
   relief: { value: 0.25, min: 0, max: 2 },
 } as const;
 /** What an absent caustics setting means, and the range each may take. */
+export const trailSettings = {
+  seconds: { value: 6, min: 0.25, max: 30 },
+  width: { value: 2, min: 0.5, max: 8 },
+  opacity: { value: 0.8, min: 0, max: 1 },
+} as const;
+
 export const causticSettings = {
   /** How far under the zero height the floor lies, in world units. */
   depth: { value: 0.1, min: 0.01, max: 1 },
@@ -390,7 +413,7 @@ export function colorScaleOf(look: Look): PassScale {
   return passScale(look, colorQuantity(look));
 }
 /** What a layer draws, for the drawings table: the Field its drawing, Analysis its singularities alone. */
-export function layerDrawing(layer: Layer): Drawing {
+export function layerDrawing(layer: Exclude<Layer, TrailsLayer>): Drawing {
   return layer.kind === 'field'
     ? layer.draw
     : layer.kind === 'analysis'
@@ -409,6 +432,9 @@ export function fitLook(look: Look, subject: FieldRef): Look {
   const subjectType = typeOf(subject);
   const adaptations = new Map<string, ViewQuantity>();
   const layers = look.layers.map((layer) => {
+    if (layer.kind === 'trails') {
+      return layer;
+    }
     const drawing = layerDrawing(layer);
     if (!isViewRelative(layer.quantity) || accepts(drawing, quantityType(subject, layer.quantity))) {
       return layer;
@@ -436,7 +462,9 @@ export function fitLook(look: Look, subject: FieldRef): Look {
     return { ...look, layers };
   }
 
-  const keep = new Set(layers.map((layer) => quantityKey(layer.quantity)));
+  const keep = new Set(
+    layers.filter((layer) => layer.kind !== 'trails').map((layer) => quantityKey(layer.quantity)),
+  );
   const moved = new Set<Scale>();
   const added: Scale[] = [];
   for (const [destination, quantity] of adaptations) {
@@ -497,7 +525,7 @@ export type DrawnQuantities = Readonly<{
 export function drawnQuantities(look: Look, subject: FieldRef): DrawnQuantities {
   const subjectType = typeOf(subject);
   const scalarOf = (layer: Layer | undefined) => {
-    if (!layer || !on(layer)) {
+    if (!layer || !on(layer) || layer.kind === 'trails') {
       return undefined;
     }
     const resolved = resolve(subject, layer.quantity);
@@ -538,6 +566,9 @@ export function readable(subject: FieldRef): boolean {
 }
 /** Why a layer does not draw on `subject`, or undefined when it does (or is off). */
 export function layerReason(layer: Layer, subject: FieldRef): string | undefined {
+  if (layer.kind === 'trails') {
+    return undefined;
+  }
   const type = quantityType(subject, layer.quantity);
   const drawing = layerDrawing(layer);
   if (layer.kind === 'analysis' && accepts('phase-singularities', type)) {
@@ -561,6 +592,7 @@ export const layerNames: Readonly<Record<LayerKind, string>> = {
   contours: 'Contours',
   arrows: 'Arrows',
   ribbons: 'Ribbons',
+  trails: 'Trails',
   caustics: 'Caustics',
   analysis: 'Analysis',
 };

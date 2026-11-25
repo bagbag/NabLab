@@ -63,7 +63,7 @@ test('Coulomb exposes and saves Mass; Gravity exposes neither Mass nor Bz', asyn
   expect(numeric('Bz')).toBeUndefined();
 }, 60_000);
 
-test('Cyclotron charges circle, positive ones clockwise and negative ones counterclockwise (fx-3k0hq)', async () => {
+test('Cyclotron charges leave four fading circles when paused, with the right turn directions', async () => {
   await page.viewport(1280, 900);
   host = document.createElement('div');
   document.body.append(host);
@@ -100,5 +100,37 @@ test('Cyclotron charges circle, positive ones clockwise and negative ones counte
       { timeout: 30_000, interval: 50 },
     )
     .toSatisfy(([a, b]: number[]) => a < -2 * Math.PI && b > 2 * Math.PI);
+  controller.handle({ kind: 'playing', value: false });
+  const paths = () => [...host!.querySelectorAll('[data-trail-id]')];
+  await expect.poll(() => paths().length).toBe(4);
+  for (const path of paths()) {
+    const lines = [...path.querySelectorAll('polyline')];
+    const points = lines.flatMap((line) =>
+      [...Array(line.points.numberOfItems)].map((_, i) => line.points.getItem(i)),
+    );
+    const xs = points.map(({ x }) => x),
+      ys = points.map(({ y }) => y);
+    const width = Math.max(...xs) - Math.min(...xs),
+      height = Math.max(...ys) - Math.min(...ys);
+    expect(width).toBeGreaterThan(30);
+    expect(height / width).toBeGreaterThan(0.75);
+    expect(height / width).toBeLessThan(1.25);
+    expect(Number(lines[0].getAttribute('stroke-opacity'))).toBeLessThan(
+      Number(lines.at(-1)!.getAttribute('stroke-opacity')),
+    );
+  }
+
+  // The disabled layer leaves the view free of trail geometry; pausing keeps the path for re-enabling.
+  controller.handle({ kind: 'look-settings', views: [0], changes: { layers: { trails: { hidden: true } } } });
+  await expect.poll(() => paths().length).toBe(0);
+  controller.handle({
+    kind: 'look-settings',
+    views: [0],
+    changes: { layers: { trails: { hidden: undefined } } },
+  });
+  await expect.poll(() => paths().length).toBe(4);
+  controller.handle({ kind: 'restart-time' });
+  await expect.poll(() => controller.committed.value?.time).toBe(0);
+  await expect.poll(() => paths().length).toBe(0);
   expect(controller.error.value).toBe('');
 }, 60_000);

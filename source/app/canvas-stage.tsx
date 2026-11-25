@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import { compositionTransformVector } from '../composition';
-import { passLook } from '../looks';
+import { layerOf, on, passLook } from '../looks';
 import { fieldRefKey } from '../model/field-output';
 import { activeView } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
@@ -20,8 +20,8 @@ import { CursorReadout } from './cursor-readout';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import type { MainController } from './main-controller';
+import { ObjectPathOverlay } from './object-path-overlay';
 import { observeViewRaster } from './observe-view-raster';
-import { OrbitPathOverlay } from './orbit-path-overlay';
 import { planOrbitPaths } from './orbit-path-plan';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
 import {
@@ -145,6 +145,8 @@ export function CanvasStage({
           livingLook.frame?.markers !== true,
         )
       : undefined;
+  const trailLayer = livingLook && layerOf(livingLook, 'trails');
+  const trails = on(trailLayer) ? living?.commit.trails : undefined;
   const orbitPaths =
     living && spatial && livingLook?.frame?.orbitPaths
       ? planOrbitPaths({
@@ -930,7 +932,15 @@ export function CanvasStage({
         />
       )}
       <CursorReadout controller={controller} surface={surface} host={host} view={view} />
-      {orbitPaths && view && <OrbitPathOverlay paths={orbitPaths} view={view} />}
+      {(orbitPaths || trails?.length) && view && (
+        <ObjectPathOverlay
+          paths={orbitPaths}
+          trails={trails}
+          view={view}
+          look={trailLayer}
+          time={spatial && spatial.time}
+        />
+      )}
       {markers && view && <SourceMarkerOverlay {...overlayRaster(view.raster)} markers={markers} />}
       {currentTool === 'edit' &&
         activeMode === 'living' &&

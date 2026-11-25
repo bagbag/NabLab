@@ -573,6 +573,7 @@ export function advanceSpatialState(
   cursor?: WorldCursor,
   activeRootId = root.id,
   input: SpatialMotionInput = {},
+  onSlice?: (time: number, poses: SpatialRuntimeState['poses']) => void,
 ): SpatialRuntimeState {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     throw Error('A scene step must advance a positive, finite time');
@@ -625,6 +626,7 @@ export function advanceSpatialState(
       activeRootId,
       held,
     ));
+    onSlice?.((first + slice + 1) / sliceRate, poses);
   }
   const next = {
     update: state.update + 1,

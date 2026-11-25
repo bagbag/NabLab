@@ -19,6 +19,7 @@ import {
   ribbonFollows,
   ribbonStarts,
   ribbonSettings,
+  trailSettings,
   type Look,
   type LookPatch,
   type Scale,
@@ -793,6 +794,7 @@ const layerKeys: Readonly<Record<string, readonly string[]>> = {
     'line',
     'birth',
   ],
+  trails: ['seconds', 'width', 'opacity', 'color'],
   caustics: ['depth', 'index', 'strength'],
   analysis: ['grid', 'points', 'values', 'criticalPoints', 'phaseSingularities'],
 };
@@ -913,6 +915,12 @@ function validateLayer(layer: Record<string, unknown>): void {
         }
       });
       return;
+    case 'trails':
+      optional(layer.seconds, inRange(trailSettings.seconds));
+      optional(layer.width, inRange(trailSettings.width));
+      optional(layer.opacity, inRange(trailSettings.opacity));
+      optional(layer.color, color);
+      return;
     case 'caustics':
       optional(layer.depth, inRange(causticSettings.depth));
       optional(layer.index, inRange(causticSettings.index));
@@ -946,7 +954,12 @@ export function validateWorkspaceLook(look: Look): void {
       throw Error('Layers come one per kind, in canonical order');
     }
     previous = order;
-    only(layer, ['kind', 'quantity', 'hidden', ...layerKeys[kind as string]!]);
+    only(layer, [
+      'kind',
+      'hidden',
+      ...(kind === 'trails' ? [] : ['quantity']),
+      ...layerKeys[kind as string]!,
+    ]);
     hidden(layer.hidden);
     optional(layer.quantity, quantity);
     validateLayer(layer);

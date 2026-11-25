@@ -491,9 +491,13 @@ look retains appearance across scene changes. Looks configure shading, palette, 
 effects without changing sources or threshold policy. The Art group of Looks (Glow lines, Warm relief, Cool
 glass, Source flow; they keep the scene's palette) shows off the effects; the plain Looks keep effects that
 depart from the field's values off. Below the Look preset, Keep current look and Show, the Look tab stacks one
-row per layer in a fixed order (Field, Contours, Arrows, Ribbons, Caustics, Analysis), each with its switch, a
-one-line hint, a chip naming the quantity it draws ("Velocity · direction"; read-only for now) and, while on,
-its settings; a layer that cannot draw on the output shown says why and stays undrawn (docs/layered-view.md).
+row per layer in a fixed order (Field, Contours, Arrows, Ribbons, Trails, Caustics, Analysis), each with its
+switch, hint and settings. Quantity layers show the quantity they draw. A layer that cannot draw on the output
+shown gives a reason (docs/layered-view.md).
+
+Trails show recent paths of moving sources. They keep their paths on pause and clear on Restart time, Loop or
+scene replacement. Each view has its own trail length, width, opacity and colour settings.
+
 Effects (Bloom, Brightness) and Frame (Grid upscale, Sources, Orbit paths, Cursor readout, Color scale, Cell
 diagram) follow. The Field row holds Shading, Relief and, while Relief is on, Relief strength (0 to 2, default
 0.25). Caustics on a scalar field treats the shown value as the height of a water surface, in world units,

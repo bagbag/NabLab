@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { OrbitPathOverlay, type OrbitPathOverlayProps } from '../../app/orbit-path-overlay';
+import { ObjectPathOverlay, type ObjectPathOverlayProps } from '../../app/object-path-overlay';
 import { planOrbitPaths, type PlannedOrbitPath } from '../../app/orbit-path-plan';
 import type {
   FieldDocument,
@@ -22,11 +22,11 @@ afterEach(() => {
   }
 });
 
-function mount(props: OrbitPathOverlayProps) {
+function mount(props: ObjectPathOverlayProps) {
   host = document.createElement('div');
   host.style.cssText = `position:relative;width:${props.view.raster.cssWidth}px;height:${props.view.raster.cssHeight}px`;
   document.body.append(host);
-  render(h(OrbitPathOverlay, props), host);
+  render(h(ObjectPathOverlay, props), host);
   const svg = host.querySelector('svg')!;
   const stage = document.createElement('canvas');
   stage.width = 73;
@@ -36,10 +36,10 @@ function mount(props: OrbitPathOverlayProps) {
   return {
     svg,
     stage,
-    update(next: OrbitPathOverlayProps) {
+    update(next: ObjectPathOverlayProps) {
       host!.style.width = `${next.view.raster.cssWidth}px`;
       host!.style.height = `${next.view.raster.cssHeight}px`;
-      render(h(OrbitPathOverlay, next), host!);
+      render(h(ObjectPathOverlay, next), host!);
     },
   };
 }
@@ -272,7 +272,7 @@ test('separate overlay roots have no shared fragment identities', () => {
       height: 120,
     });
     other.style.cssText = 'position:relative;width:120px;height:60px';
-    render(h(OrbitPathOverlay, { paths: [path], view: otherView }), other);
+    render(h(ObjectPathOverlay, { paths: [path], view: otherView }), other);
     expect(getComputedStyle(other.querySelector('svg')!).clipPath).toBe('none');
     expect(getComputedStyle(svg).clipPath).toBe('none');
     expect(host!.querySelectorAll('[id], [clip-path]')).toHaveLength(0);

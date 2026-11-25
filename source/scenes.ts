@@ -933,7 +933,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         id === 'cyclotron'
           ? { ...defaultMotionSettings, forceStrength: 0.7071067811865476, bz: 2.1213203435596424 }
           : { ...defaultMotionSettings, bz: 3 };
-      look({ layers: { field: { draw: 'palette' } } });
+      look({ layers: { field: { draw: 'palette' }, trails: {} } });
       look({ scale: { palette: 'berlin' } });
       look({ scale: { colorRange: 'field' } });
       look({ layers: { contours: { levels: {} } } });

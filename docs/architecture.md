@@ -443,10 +443,15 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   keep their placement. The Birth control sits under Ribbon follow = Fall; a Flow offers none. The
   near-circular moving-core CPU twin stays below 0.1 eccentricity for one orbit at 0.14 world/s source speed;
   Two galaxies uses these births for its encounter rings (fx-a0u4b, fx-qab94).
-  <a id="object-trails"></a>Object trails (design target, fx-q3fkz, 2026-11-24): a Look layer draws each
-  moving object's recent path, fading, so cyclotron circles, arcs by mass and orbits read in a still frame.
-  Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar groups sum values, and ribbons
-  follow the sum; point-vortex and doublet kernels join (fx-rfu9).
+  <a id="object-trails"></a>**Object trails** (fx-q3fkz). The Trails layer uses the accepted world positions
+  of moving sources, including motion inherited through groups. It shares the world-space path overlay with
+  orbit guides. Each view owns trail length in scene seconds, width in CSS pixels, opacity and an optional
+  uniform colour. Trails default to the source colour. Pausing keeps the paths, and restarting, looping or
+  loading a scene clears them. A body absorbed in a merge stops adding samples and its retained path fades. At
+  high slice rates, history samples real slice poses at a stride to retain at most 8,192 points per source.
+  Rendering uses at most 1,024 points per source. Scene thumbnails capture the WebGPU canvas, while trails and
+  orbit guides appear in the live view. Rulings of 2026-11-07: groups can sum their Flows' velocities as
+  scalar groups sum values, and ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
 
 - <a id="comparison"></a>**Comparison.** Rulings of 2026-11-05 (fx-3ti, fx-701): any number of views, no fixed
   limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels (fx-46o,

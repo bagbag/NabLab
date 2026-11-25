@@ -13,7 +13,7 @@ import {
 } from '../composition';
 import { clampDisplay, displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
-import { passLook } from '../looks';
+import { layerOf, on, passLook, trailSettings } from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import {
   fieldOutputUnits,
@@ -132,6 +132,7 @@ import {
   type GridPoke,
   gridSolverReady,
 } from './grid-webgpu';
+import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -245,6 +246,7 @@ export type FieldSessionCommit = Readonly<{
   generation: FieldGeneration;
   time: number;
   poses: SpatialRuntimeState['poses'];
+  trails?: readonly ObjectTrail[];
   outputs: readonly FieldSessionOutput[];
   diagnostics: FieldSessionDiagnostics;
 }>;
@@ -1465,6 +1467,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     queries: FieldWebGpuQueries | undefined,
     emitterTables: EmitterTableFill | undefined;
   let inputs: ReturnType<typeof createFieldWebGpuInputs> | undefined, scene: Scene | undefined;
+  const trailHistory = new ObjectTrailHistory();
   let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>();
   /** One adapter per grid in Living, holding its running state; Painted keeps them frozen. */
@@ -2848,6 +2851,27 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         (command.kind === 'advance' &&
           !!workspace.playback.loop &&
           state.time + command.seconds >= workspace.playback.loop);
+      const trailSeconds =
+        workspace.experiments.active === 'living'
+          ? activeViews(workspace).reduce((longest, view) => {
+              const layer = layerOf(view.look, 'trails');
+              return layer && on(layer)
+                ? Math.max(longest, layer.seconds ?? trailSettings.seconds.value)
+                : longest;
+            }, 0)
+          : 0;
+      const sliceRate = sliceRateOf(document);
+      const trailSamples =
+        command.kind === 'advance' && !restarting && trailSeconds
+          ? trailSliceSamples(
+              document.root,
+              workspace.experiments.living,
+              index,
+              state,
+              sliceRate,
+              trailSeconds,
+            )
+          : undefined;
       if (restarting) {
         // A fresh update number keeps matching observations to frames; the old time is gone with the old poses.
         const held = command.kind === 'advance' ? new Set(command.input?.held) : state.held;
@@ -2865,10 +2889,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           document.root,
           state,
           command.seconds,
-          sliceRateOf(document),
+          sliceRate,
           command.cursor,
           workspace.experiments.living,
           command.input,
+          trailSamples?.sample,
         );
       }
       const target: FieldGeneration = {
@@ -3287,6 +3312,33 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       };
       alive();
       settleScalarPolicies(scene, nextScene, usedFrames, usedDormant, command.kind === 'replace', updates);
+      // A position edit jumps in world space; start a fresh path instead of drawing a line through the edit.
+      if (
+        command.kind === 'replace' ||
+        restarting ||
+        state.time < (scene?.state.time ?? 0) ||
+        spatialChanges.some(
+          ({ before, after }) =>
+            before.frame.x !== after.frame.x ||
+            before.frame.y !== after.frame.y ||
+            before.frame.size !== after.frame.size ||
+            before.frame.rotation !== after.frame.rotation,
+        )
+      ) {
+        trailHistory.clear();
+      }
+      trailHistory.discard(topology.removedIds);
+      const trails = trailSeconds
+        ? trailHistory.advance(
+            trailSamples?.paths.values() ?? [],
+            state.time,
+            trailSeconds,
+            state.lastSlice && { sliceTime: state.lastSlice.index / state.lastSlice.rate, frames },
+          )
+        : undefined;
+      if (!trailSeconds && workspace.experiments.active === 'living') {
+        trailHistory.clear();
+      }
       scene = nextScene;
       if (!lagging) {
         // A refusal belongs to the lag it came from.
@@ -3329,6 +3381,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             generation,
             time: state.time,
             poses: drawnPoses(state),
+            ...(trails?.length ? { trails } : {}),
             outputs: [...outputs.values()].map((output) => output.value),
             diagnostics: diagnostics(started, timings),
           };
