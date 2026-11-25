@@ -14,20 +14,15 @@ const samePosition = (a: TrailPoint, b: TrailPoint) => a.x === b.x && a.y === b.
 export function trailSliceSamples(
   root: FieldDocument['root'],
   branch: string,
-  index: ReadonlyMap<string, FieldObjectDefinition>,
   state: SpatialRuntimeState,
   rate: number,
   seconds: number,
 ) {
   const sources = enabledSourceLeaves(root, branch, state);
-  const colored = sources.map(({ id }) => ({
-    id,
-    color: sourceColorHex({ id, color: fieldColor(index.get(id)) }),
-  }));
   const stride = Math.max(1, Math.ceil((rate * seconds) / (retainedPoints - 2)));
   let previousTime = state.time;
   let previous = spatialWorldFrames(root, state);
-  const paths = new Map<string, { id: string; color: string; points: TrailPoint[] }>();
+  const paths = new Map<string, TrailPoint[]>();
   return {
     paths,
     sample(time: number, poses: SpatialRuntimeState['poses']) {
@@ -35,7 +30,7 @@ export function trailSliceSamples(
         return;
       }
       const current = spatialWorldFrames(root, { ...state, poses });
-      for (const { id, color } of colored) {
+      for (const { id } of sources) {
         if (poses[id].removed) {
           continue;
         }
@@ -48,9 +43,9 @@ export function trailSliceSamples(
         }
         const path = paths.get(id);
         if (path) {
-          path.points.push(to);
+          path.push(to);
         } else {
-          paths.set(id, { id, color, points: [from, to] });
+          paths.set(id, [from, to]);
         }
       }
       previous = current;
@@ -63,7 +58,7 @@ function fieldColor(node: FieldObjectDefinition | undefined): string | undefined
   return node && 'color' in node ? node.color : undefined;
 }
 
-type Ring = { color: string; points: (TrailPoint | undefined)[]; head: number; size: number };
+type Ring = { points: (TrailPoint | undefined)[]; head: number; size: number };
 const pointAt = (ring: Ring, i: number) => ring.points[(ring.head + i) % ring.points.length]!;
 
 function append(ring: Ring, point: TrailPoint): void {
@@ -97,18 +92,18 @@ export class ObjectTrailHistory {
   }
 
   advance(
-    paths: Iterable<ObjectTrail>,
+    paths: Iterable<readonly [string, readonly TrailPoint[]]>,
+    index: ReadonlyMap<string, FieldObjectDefinition>,
     time: number,
     seconds: number,
     drawn?: Readonly<{ sliceTime: number; frames: ReturnType<typeof spatialWorldFrames> }>,
   ): readonly ObjectTrail[] {
-    for (const { id, color, points } of paths) {
+    for (const [id, points] of paths) {
       let ring = this.rings.get(id);
       if (!ring) {
-        ring = { color, points: Array<TrailPoint | undefined>(16), head: 0, size: 0 };
+        ring = { points: Array<TrailPoint | undefined>(16), head: 0, size: 0 };
         this.rings.set(id, ring);
       }
-      ring.color = color;
       for (const point of ring.size ? points.slice(1) : points) {
         append(ring, point);
       }
@@ -133,7 +128,7 @@ export class ObjectTrailHistory {
         // The newest point ends at the displayed pose, which interpolates the last motion slice.
         const frame = last.time === drawn?.sliceTime ? drawn.frames.get(id) : undefined;
         points.push(frame ? { time: last.time, x: frame.x, y: frame.y } : last);
-        result.push({ id, color: ring.color, points });
+        result.push({ id, color: sourceColorHex({ id, color: fieldColor(index.get(id)) }), points });
       }
     }
     return result;

@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { layerOf } from '../../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
 
 let host: HTMLDivElement | undefined;
@@ -120,15 +121,50 @@ test('Cyclotron charges leave four fading circles when paused, with the right tu
     );
   }
 
-  // The disabled layer leaves the view free of trail geometry; pausing keeps the path for re-enabling.
+  const acceptedTrails = () =>
+    layerOf(controller.acceptedView.workspace.modes.living.views[0].look, 'trails');
+  // Wait for the hidden Look to commit. The optimistic UI can hide the overlay before the history updates.
   controller.handle({ kind: 'look-settings', views: [0], changes: { layers: { trails: { hidden: true } } } });
+  await expect.poll(() => acceptedTrails()?.hidden).toBe(true);
   await expect.poll(() => paths().length).toBe(0);
+  const pausedAt = controller.committed.value?.time;
   controller.handle({
     kind: 'look-settings',
     views: [0],
     changes: { layers: { trails: { hidden: undefined } } },
   });
   await expect.poll(() => paths().length).toBe(4);
+  expect(controller.committed.value?.time).toBe(pausedAt);
+
+  const strokes = () => [
+    ...new Set(
+      [...host!.querySelectorAll(`[data-trail-id="${positive}"] polyline`)].map((line) =>
+        line.getAttribute('stroke'),
+      ),
+    ),
+  ];
+  await controller.edit([{ kind: 'patch-scalar-values', targets: [positive], patch: { color: '#00ff00' } }]);
+  await expect.poll(strokes).toEqual(['#00ff00']);
+  controller.handle({
+    kind: 'look-settings',
+    views: [0],
+    changes: { layers: { trails: { color: '#ffffff' } } },
+  });
+  await expect.poll(() => acceptedTrails()?.color).toBe('#ffffff');
+  await controller.edit([{ kind: 'patch-scalar-values', targets: [positive], patch: { color: '#00ffff' } }]);
+  await expect.poll(strokes).toEqual(['#ffffff']);
+  controller.handle({ kind: 'look-settings', views: [0], changes: { layers: { trails: { hidden: true } } } });
+  await expect.poll(() => acceptedTrails()?.hidden).toBe(true);
+  await controller.edit([{ kind: 'patch-scalar-values', targets: [positive], patch: { color: '#ff00ff' } }]);
+  expect(paths()).toHaveLength(0);
+  controller.handle({
+    kind: 'look-settings',
+    views: [0],
+    changes: { layers: { trails: { hidden: undefined, color: undefined } } },
+  });
+  await expect.poll(strokes).toEqual(['#ff00ff']);
+  expect(controller.committed.value?.time).toBe(pausedAt);
+
   controller.handle({ kind: 'restart-time' });
   await expect.poll(() => controller.committed.value?.time).toBe(0);
   await expect.poll(() => paths().length).toBe(0);

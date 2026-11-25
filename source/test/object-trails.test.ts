@@ -31,40 +31,38 @@ test('moving sources record fixed-slice positions, with bounded retention at hig
   const index = new Map([[source.id, source]]);
   const initial = createSpatialState(root);
   for (const rate of [1, 240, 10_000]) {
-    const recording = trailSliceSamples(root, root.id, index, initial, rate, 30);
+    const recording = trailSliceSamples(root, root.id, initial, rate, 30);
     const state = advanceSpatialState(root, initial, 1, rate, undefined, root.id, {}, recording.sample);
-    const trail = recording.paths.get(source.id)!;
-    expect(trail.color).toBe(source.color);
-    expect(trail.points[0].time).toBe(0);
-    const latest = trail.points.at(-1)!;
+    const points = recording.paths.get(source.id)!;
+    expect(points[0].time).toBe(0);
+    const latest = points.at(-1)!;
     expect(latest.time).toBeCloseTo(1, 2);
     expect(latest.x).toBeCloseTo(state.poses[source.id].frame.x, 2);
     if (rate <= 240) {
-      expect(trail.points).toHaveLength(rate + 1);
+      expect(points).toHaveLength(rate + 1);
       const frames = spatialWorldFrames(root, drawnSpatialState(state));
-      const [presented] = new ObjectTrailHistory().advance(recording.paths.values(), 1, 30, {
+      const [presented] = new ObjectTrailHistory().advance(recording.paths, index, 1, 30, {
         sliceTime: 1,
         frames,
       });
+      expect(presented.color).toBe(source.color);
       expect(presented.points.at(-1)!.x).toBe(frames.get(source.id)!.x);
     } else {
-      expect(trail.points.length).toBeLessThan(300);
-      expect(trail.points.length).toBeGreaterThan(200);
+      expect(points.length).toBeLessThan(300);
+      expect(points.length).toBeGreaterThan(200);
     }
   }
 });
 
 test('a source that stops adding samples keeps a fading path until the history expires', () => {
   const paths = new ObjectTrailHistory();
-  const old = {
-    id: 'absorbed',
-    color: '#ff0000',
-    points: [
+  const index = new Map(),
+    points = [
       { x: 0.3, y: 0.2, time: 0.8 },
       { x: 0.4, y: 0.2, time: 1 },
-    ],
-  };
-  expect(paths.advance([old], 1, 1)).toEqual([old]);
-  expect(paths.advance([], 1.25, 1)).toEqual([old]);
-  expect(paths.advance([], 2.01, 1)).toEqual([]);
+    ];
+  const before = paths.advance([['absorbed', points]], index, 1, 1);
+  expect(before).toMatchObject([{ id: 'absorbed', points }]);
+  expect(paths.advance([], index, 1.25, 1)).toEqual(before);
+  expect(paths.advance([], index, 2.01, 1)).toEqual([]);
 });

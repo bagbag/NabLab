@@ -446,12 +446,13 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   <a id="object-trails"></a>**Object trails** (fx-q3fkz). The Trails layer uses the accepted world positions
   of moving sources, including motion inherited through groups. It shares the world-space path overlay with
   orbit guides. Each view owns trail length in scene seconds, width in CSS pixels, opacity and an optional
-  uniform colour. Trails default to the source colour. Pausing keeps the paths, and restarting, looping or
-  loading a scene clears them. A body absorbed in a merge stops adding samples and its retained path fades. At
-  high slice rates, history samples real slice poses at a stride to retain at most 8,192 points per source.
-  Rendering uses at most 1,024 points per source. Scene thumbnails capture the WebGPU canvas, while trails and
-  orbit guides appear in the live view. Rulings of 2026-11-07: groups can sum their Flows' velocities as
-  scalar groups sum values, and ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
+  uniform colour. Trails default to the accepted source colour, including edits made while paused. Hiding the
+  layer while paused keeps its paths. Advancing with no visible Trails, restarting, looping or loading a scene
+  clears them. A body absorbed in a merge stops adding samples and its retained path fades. At high slice
+  rates, history samples real slice poses at a stride to retain at most 8,192 points per source. Rendering
+  uses at most 1,024 points per source. Scene thumbnails capture the WebGPU canvas, while trails and orbit
+  guides appear in the live view. Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar
+  groups sum values, and ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
 
 - <a id="comparison"></a>**Comparison.** Rulings of 2026-11-05 (fx-3ti, fx-701): any number of views, no fixed
   limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels (fx-46o,

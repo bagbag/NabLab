@@ -2855,7 +2855,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         workspace.experiments.active === 'living'
           ? activeViews(workspace).reduce((longest, view) => {
               const layer = layerOf(view.look, 'trails');
-              return layer && on(layer)
+              // Edits at the same scene time can still update a hidden trail's source color.
+              return layer && (command.kind !== 'advance' || on(layer))
                 ? Math.max(longest, layer.seconds ?? trailSettings.seconds.value)
                 : longest;
             }, 0)
@@ -2863,14 +2864,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const sliceRate = sliceRateOf(document);
       const trailSamples =
         command.kind === 'advance' && !restarting && trailSeconds
-          ? trailSliceSamples(
-              document.root,
-              workspace.experiments.living,
-              index,
-              state,
-              sliceRate,
-              trailSeconds,
-            )
+          ? trailSliceSamples(document.root, workspace.experiments.living, state, sliceRate, trailSeconds)
           : undefined;
       if (restarting) {
         // A fresh update number keeps matching observations to frames; the old time is gone with the old poses.
@@ -3330,13 +3324,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       trailHistory.discard(topology.removedIds);
       const trails = trailSeconds
         ? trailHistory.advance(
-            trailSamples?.paths.values() ?? [],
+            trailSamples?.paths ?? [],
+            index,
             state.time,
             trailSeconds,
             state.lastSlice && { sliceTime: state.lastSlice.index / state.lastSlice.rate, frames },
           )
         : undefined;
-      if (!trailSeconds && workspace.experiments.active === 'living') {
+      if (!trailSeconds && command.kind === 'advance' && state.time > scene!.state.time) {
         trailHistory.clear();
       }
       scene = nextScene;

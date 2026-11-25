@@ -495,8 +495,9 @@ row per layer in a fixed order (Field, Contours, Arrows, Ribbons, Trails, Causti
 switch, hint and settings. Quantity layers show the quantity they draw. A layer that cannot draw on the output
 shown gives a reason (docs/layered-view.md).
 
-Trails show recent paths of moving sources. They keep their paths on pause and clear on Restart time, Loop or
-scene replacement. Each view has its own trail length, width, opacity and colour settings.
+Trails show recent paths of moving sources. While paused, you can hide and show the same paths or change their
+colour. Restart time, Loop and scene replacement clear them. Each view has its own trail length, width,
+opacity and colour settings.
 
 Effects (Bloom, Brightness) and Frame (Grid upscale, Sources, Orbit paths, Cursor readout, Color scale, Cell
 diagram) follow. The Field row holds Shading, Relief and, while Relief is on, Relief strength (0 to 2, default
