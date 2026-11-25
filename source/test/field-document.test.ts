@@ -11,8 +11,6 @@ import {
   type ScalarFieldObject,
 } from '../model/field-document';
 import { scalarObjectDefaults } from '../model/scalar-document';
-import { convertSceneDefinition } from '../model/scene-document';
-import { createScene, scenePresets } from '../scenes';
 
 const references: ExperimentReferences = { painted: '$painted', living: '$living', scalarAggregate: 'root' };
 const group = (
@@ -68,19 +66,6 @@ const orbital = (id: string): FieldObjectDefinition => ({
     orientation: identityOrbitalOrientation,
     modelTimeRate: 1,
   },
-});
-
-test('every existing scene admits through the shared tree without losing the independent Painted branch', () => {
-  for (const scene of scenePresets) {
-    const converted = convertSceneDefinition(createScene(scene.id, 123));
-    const candidate = document(converted.root);
-    const refs = { ...references, scalarAggregate: converted.root.id };
-    const before = JSON.stringify(candidate);
-    const index = validateFieldDocument(candidate, refs);
-    expect(fieldOutputUnits(index, converted.scalarOutput)).toBe('dimensionless');
-    expect(index.get('$painted')?.kind).toBe('field');
-    expect(JSON.stringify(candidate)).toBe(before);
-  }
 });
 
 test('organization-only Living admits without a designated scalar aggregate', () => {

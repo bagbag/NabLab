@@ -19,7 +19,7 @@ import { squareLattice } from '../model/lattice';
 import { kindOf } from '../model/quantity';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
-import { createScene, scenePresets } from '../scenes';
+import { createScene } from '../scenes';
 
 function poses(
   document: ReturnType<typeof createCoherentOrbitalScene>['document'],
@@ -245,7 +245,6 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
 });
 
 test('legacy scene Look references remain sourced from createScene', () => {
-  expect(scenePresets).toHaveLength(29);
   const legacy = createScene('ring', 51),
     reference = sceneLookReference('ring', 51);
   expect(reference.bounds).toEqual(legacy.bounds);

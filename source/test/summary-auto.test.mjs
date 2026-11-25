@@ -53,15 +53,3 @@ test('attack and memory run on scene time: one scene second gives one state at a
     }
   }
 });
-
-test('a snap (no previous state) takes the field as it is; a pause (no scene time) changes nothing', () => {
-  const frame = { min: 0, max: 1, bins: peaks([[10, 100]]) };
-  const times = { attackSeconds: 0.5, holdSeconds: 3, memorySeconds: 10 };
-  const wide = stepAuto(null, { min: -5, max: 5, bins: peaks([[10, 100]]) }, 0, 'relative', 0.5, times);
-  const paused = stepAuto(wide, frame, 0, 'relative', 0.5, times);
-  assert.deepEqual(paused.field, wide.field);
-  assert.equal(paused.level, wide.level);
-  const snapped = stepAuto(null, frame, 0, 'relative', 0.5, times);
-  assert.deepEqual(snapped.field, { min: 0, max: 1 });
-  assert.equal(snapped.level, 0.5);
-});

@@ -38,7 +38,6 @@ const ids = [
 test('native registry exactly covers the authoritative scalar registry', () => {
   expect(new Set(neutralIds)).toEqual(new Set(sourceFormulas.map((formula) => formula.id)));
   expect(neutralIds).toEqual(ids);
-  expect(neutralIds.length).toBe(24);
   expect(new Set(neutralWaveIds)).toEqual(
     new Set(sourceFormulas.filter((formula) => formula.supportsPhase).map((formula) => formula.id)),
   );

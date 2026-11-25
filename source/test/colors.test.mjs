@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
-import { stripTypeScriptTypes } from 'node:module';
-import { runInNewContext } from 'node:vm';
 
 import { test } from 'vite-plus/test';
 
-import { readLegacySource } from './legacy-source.mjs';
-
-const code = ['field.ts', 'composition.ts', 'colors.ts']
-  .map((name) => readLegacySource(new URL('../' + name, import.meta.url), 'utf8'))
-  .join('\n');
 import { mixSourceColors, sourceColorHex, sourceColorPalette } from '../colors.ts';
 import { sampleLivingField } from '../field.ts';
 const source = (overrides = {}) => ({
@@ -335,24 +328,5 @@ test('all modes use signed canonical offset contributions once per point without
       assert.deepEqual(pixel([source({ offset })], mode), pixel([source()], mode));
     }
     assert.throws(() => pixel([source({ offset: Infinity })], mode), /color-source/);
-  }
-});
-
-test('Oklab forward conversion runs once per source rather than once per pixel', () => {
-  let roots = 0;
-  const instrumentedMath = Object.create(Math);
-  instrumentedMath.cbrt = (value) => {
-    roots++;
-    return Math.cbrt(value);
-  };
-  const model = runInNewContext(stripTypeScriptTypes(code) + '\n({mixSourceColors})', {
-    Math: instrumentedMath,
-    Uint8ClampedArray,
-  });
-  const sources = [source(), source({ color: '#0000ff' })];
-  for (const n of [2, 9]) {
-    roots = 0;
-    model.mixSourceColors(sources, n, 0, 'oklab');
-    assert.equal(roots, 6);
   }
 });

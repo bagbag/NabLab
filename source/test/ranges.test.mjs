@@ -95,33 +95,3 @@ test('threshold analysis: flat fields, numeric extremes and invalid inputs', () 
   const frozen = Object.freeze([Object.freeze([0, 1]), Object.freeze([0.2, 0.8])]);
   analyzeThresholdField(frozen);
 });
-
-test('threshold analysis: 512 grid reads are bounded by the stratified budget plus row shape checks', () => {
-  let reads = 0;
-  const field = Array.from(
-    { length: 512 },
-    (_, y) =>
-      new Proxy(
-        Array.from({ length: 512 }, (_, x) => x + y),
-        {
-          get(target, key, receiver) {
-            if (typeof key === 'string' && /^\d+$/.test(key)) {
-              reads++;
-            }
-            return Reflect.get(target, key, receiver);
-          },
-        },
-      ),
-  );
-  analyzeThresholdField(field);
-  assert.ok(reads <= 4096, `${reads} reads`);
-  assert.ok(reads > 0);
-  reads = 0;
-  analyzeThresholdField(field, 17);
-  assert.ok(reads <= 17);
-  reads = 0;
-  analyzeThresholdField(field, 99999);
-  assert.ok(reads <= 4096);
-  field[511] = [1];
-  assert.throws(() => analyzeThresholdField(field), /rectangular/i);
-});

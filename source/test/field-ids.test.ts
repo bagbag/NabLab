@@ -66,9 +66,6 @@ test('allocates deterministic suffixes around reserved, incoming and duplicate i
     ['living~import-1', 'living~import-1'],
     ['stable', 'stable'],
   ]);
-  expect(allocateFieldIds(['paint', 'paint~import-1'], new Set(['paint']))).toEqual(
-    allocateFieldIds(['paint', 'paint~import-1'], new Set(['paint'])),
-  );
 });
 
 test('keeps generated IDs within the model limit when truncating a colliding ID', () => {

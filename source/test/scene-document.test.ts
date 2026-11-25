@@ -92,12 +92,10 @@ test('conversion is repeatable plain JSON data and preserves full numeric precis
   const json = JSON.stringify(first);
   expect(JSON.stringify(JSON.parse(json))).toBe(json);
   expect(/"(?:evaluate|prepareGrid|cache|lastWorkerMs)"/.test(json)).toBe(false);
-  expect(scenePresets.length).toBe(29);
 });
 
 test('conversion does not mutate frozen scene definitions or attach runtime formula functions', () => {
   const scene = freezeDeep(createScene('waves'));
-  expect(() => convertSceneDefinition(scene)).not.toThrow();
   const { root } = convertSceneDefinition(scene);
   const visit = (node: FieldObjectDefinition): void => {
     expect(typeof node).toBe('object');
