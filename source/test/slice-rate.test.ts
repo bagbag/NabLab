@@ -42,8 +42,8 @@ test('a recipe keeps Bz and Mass, defaults absent values and refuses invalid Cou
     json.scene.root.children[1].children[0].memberMotion.settings;
   const bzOf = (text: string) => settingsOf(JSON.parse(text)).bz;
   const text = encodeFieldRecipe(document, workspace);
-  expect(bzOf(text)).toBe(3);
-  expect(bzOf(encodeFieldRecipe(decodeFieldRecipe(text).document, workspace))).toBe(3);
+  expect(bzOf(text)).toBe(2.1213203435596424);
+  expect(bzOf(encodeFieldRecipe(decodeFieldRecipe(text).document, workspace))).toBe(2.1213203435596424);
   const withMass = JSON.parse(text);
   settingsOf(withMass).mass = 0.2;
   const massText = JSON.stringify(withMass);

@@ -357,26 +357,28 @@ Wander, cursor attraction and stationary sources. Gravity pulls every source by 
 an inverse-square law softened inside each source's core (softness × size); Coulomb pushes like signs apart
 and pulls opposite ones together, scaled by its Strength. Both step in fixed slices without a speed cap and
 expose Damping (default none) and Collision: off, bounce (with Restitution) or merge, where the larger source
-survives at the centre of mass with the strengths added by sign and a zero result vanishes. A merged-away
-source drops out like a disabled one. Merges are running state: Reset and scene load undo them, and they are
-never saved or in Undo. Saved Collapse opens as damped Gravity. Every motion but Orbit and Still has Release,
-what letting go of a dragged source does: Throw (default) keeps the pointer's speed over its last 100 ms,
-divided by Speed so a throw looks the same at any Speed; Stop leaves it at rest; Slingshot pulls back from the
-source instead of moving it and launches it the other way (2 per second per unit of pull) along a dotted aim
-line that steps a copy of the scene ahead 3 s. A dragged or pulled source is held still meanwhile; a held mass
-still pulls. Throws and launches are running state, like merges. Drift, Cluster, Repel, Vortex, Cursor,
-Gravity and Coulomb keep a starting velocity: a selected source in Edit shows it as an arrow from a rim around
-its grip, reaching where it goes in a second; dragging the tip sets it (inside the rim is zero), on the
-running source too, with Undo, saved with the scene and restored by Reset. Cluster exposes cohesion, spacing
-and activity; Vortex exposes circulation and radius; Flow exposes frequency and change rate. Activity zero
-permits a cluster to settle. Wander exposes speed, turning and confinement size. Turbulent flow uses a curling
-noise field; Flow and Turbulent flow expose strength and inertia as well as scale and evolution. Stationary
-source positions do not freeze time-dependent functions. Pause freezes time; Step advances 1/60 second
-independently of playback speed. Playing steps each display frame by its elapsed time, so motion follows the
-refresh rate. Hidden tabs and Painted mode do not advance the living simulation. Restart time, beside Reset
-scene, runs the current setup from time 0 with your edits kept and every grid restarted; Loop (s) beside Speed
-(off by default, quick picks 5, 10, 30 and 60 s) does the same each time scene time reaches its length.
-Neither is an Undo step; Loop is saved with the recipe.
+survives at the centre of mass with the strengths added by sign. Moving Coulomb bodies exchange using both
+effective charges; Still sources keep authored Strength as a fixed charge. An equal-and-opposite merge keeps a
+neutral Coulomb body with its mass and momentum. Merge requires matching motion laws; mixed Gravity/Coulomb
+pairs can Bounce when both choose Bounce. A merged-away source drops out like a disabled one. Merges are
+running state: Reset and scene load undo them, and they are never saved or in Undo. Saved Collapse opens as
+damped Gravity. Every motion but Orbit and Still has Release, what letting go of a dragged source does: Throw
+(default) keeps the pointer's speed over its last 100 ms, divided by Speed so a throw looks the same at any
+Speed; Stop leaves it at rest; Slingshot pulls back from the source instead of moving it and launches it the
+other way (2 per second per unit of pull) along a dotted aim line that steps a copy of the scene ahead 3 s. A
+dragged or pulled source is held still meanwhile; a held mass still pulls. Throws and launches are running
+state, like merges. Drift, Cluster, Repel, Vortex, Cursor, Gravity and Coulomb keep a starting velocity: a
+selected source in Edit shows it as an arrow from a rim around its grip, reaching where it goes in a second;
+dragging the tip sets it (inside the rim is zero), on the running source too, with Undo, saved with the scene
+and restored by Reset. Cluster exposes cohesion, spacing and activity; Vortex exposes circulation and radius;
+Flow exposes frequency and change rate. Activity zero permits a cluster to settle. Wander exposes speed,
+turning and confinement size. Turbulent flow uses a curling noise field; Flow and Turbulent flow expose
+strength and inertia as well as scale and evolution. Stationary source positions do not freeze time-dependent
+functions. Pause freezes time; Step advances 1/60 second independently of playback speed. Playing steps each
+display frame by its elapsed time, so motion follows the refresh rate. Hidden tabs and Painted mode do not
+advance the living simulation. Restart time, beside Reset scene, runs the current setup from time 0 with your
+edits kept and every grid restarted; Loop (s) beside Speed (off by default, quick picks 5, 10, 30 and 60 s)
+does the same each time scene time reaches its length. Neither is an Undo step; Loop is saved with the recipe.
 
 Shape fields (Circle, Box, Capsule) output signed depth in world units, positive inside, and live in shape
 groups (Add shape group) that combine by Union, Intersection or Cut with a Blend width (the reach, 0 hard) and

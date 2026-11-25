@@ -681,10 +681,9 @@ function advanceSlice(
           motions[index].mode === 'coulomb'
             ? (motions[index].settings.mass ?? Math.abs(node.gain ?? 0)) + (pose.absorbedMass ?? 0)
             : Math.abs(node.gain ?? 0),
-        charge:
-          motions[index].mode === 'coulomb'
-            ? (node.gain ?? 0) * motions[index].settings.forceStrength + (pose.absorbedCharge ?? 0)
-            : 0,
+        ...(motions[index].mode === 'coulomb'
+          ? { charge: (node.gain ?? 0) * motions[index].settings.forceStrength + (pose.absorbedCharge ?? 0) }
+          : {}),
         core: (node.producer?.kind === 'influence' ? node.producer.softness! : 0.12) * pose.frame.size,
         ...(isPairLaw(mode) && !held.has(node.id)
           ? { mover: { law: mode, settings: motions[index].settings } }

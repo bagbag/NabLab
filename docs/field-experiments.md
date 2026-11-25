@@ -120,6 +120,14 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     retuned after them, with the four scenes that go still (fx-lvbqy). Other kinds keep their softness, since
     it shapes what they draw; blobs in nested sub-groups keep theirs too and may scatter until Softness is
     raised. The gravity scenes are fx-ism2l.
+  - Built (fx-7626u): Moving Coulomb bodies exchange using each body's effective charge,
+    `q = strength × Force strength`, so each pair's force is equal and opposite and scales with both charges.
+    A Still source continues to contribute its authored Strength as a fixed charge; a held Coulomb body still
+    contributes its effective charge. Neutral merged Coulomb survivors keep their mass, centre-of-mass
+    velocity and contact behavior; Reset restores the original bodies. Merge requires matching motion laws,
+    while mixed Gravity/Coulomb pairs can Bounce when both select Bounce. Cyclotron uses Force strength
+    0.7071067812 and Bz 2.1213203436 to keep its previous `Force strength² = 0.5` pair-force scale and
+    `Force strength × Bz = 1.5` turn rate. E × B keeps Force strength 1 and Bz 3.
   - Built (fx-8p79r): Release is a motion setting for every motion but Orbit and Still, which keep their own
     motion. A drag holds its targets (a held mass only pulls, a held controller skips its step) and the
     release sets running velocities at the next step, never saved or in Undo: Throw takes the pointer's mean

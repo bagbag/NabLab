@@ -1729,6 +1729,8 @@ export function advancePairBodies(
       : Math.abs(body.strength));
   const chargeOf = (body: PairBody): number =>
     body.mover?.law !== 'coulomb' ? 0 : (body.charge ?? body.strength * body.mover.settings.forceStrength);
+  const sourceCharge = (body: PairBody): number =>
+    body.mover?.law === 'coulomb' ? chargeOf(body) : body.charge !== undefined ? body.charge : body.strength;
   // Coulomb acceleration is qE/m, retaining the current pair-field convention when mass is absent.
   const factor = (body: PairBody): number =>
     !body.mover
@@ -1740,7 +1742,7 @@ export function advancePairBodies(
           : 0;
   // Coulomb turns by q·Bz/m; Gravity bodies are neutral. The model validates explicit mass against actual q/m.
   const turnRate = (body: PairBody): number =>
-    !body.mover || body.mover.law !== 'coulomb' || !live(body) || body.strength === 0 || massOf(body) <= 0
+    !body.mover || body.mover.law !== 'coulomb' || !live(body) || chargeOf(body) === 0 || massOf(body) <= 0
       ? 0
       : (chargeOf(body) * (body.mover.settings.bz ?? 0)) / massOf(body);
   for (const body of bodies) {
@@ -1767,7 +1769,8 @@ export function advancePairBodies(
       const own = factor(body);
       for (let j = 0; j < bodies.length; j++) {
         const other = bodies[j];
-        if (j === i || !live(other) || other.strength === 0 || own === 0) {
+        const source = body.mover.law === 'gravity' ? other.strength : sourceCharge(other);
+        if (j === i || !live(other) || source === 0 || own === 0) {
           continue;
         }
         const dx = other.x - body.x,
@@ -1779,7 +1782,7 @@ export function advancePairBodies(
         // The larger core keeps the pair force symmetric; a massless ribbon sees the drawn well's own core.
         const g =
           constant *
-          (body.mover.law === 'gravity' ? Math.abs(other.strength) : other.strength) *
+          (body.mover.law === 'gravity' ? Math.abs(source) : source) *
           own *
           splineForceKernel(r, Math.max(body.core, other.core));
         ax[i] += g * dx;
@@ -1798,6 +1801,7 @@ export function advancePairBodies(
       body.mover ? (body.mover.law === 'gravity' ? 1 : 2) : 0,
       factor(body),
       chargeOf(body),
+      sourceCharge(body),
       massOf(body),
     ]);
   // The fastest pair rate sqrt(k / r^3) over the movers now: k = constant * |factor| * (|m_i| + |m_j|) is the
@@ -1812,16 +1816,18 @@ export function advancePairBodies(
       }
       for (let j = 0; j < bodies.length; j++) {
         const other = bodies[j];
-        if (j === i || !live(other) || other.strength === 0) {
+        const source = body.mover?.law === 'coulomb' ? sourceCharge(other) : other.strength;
+        if (j === i || !live(other) || source === 0) {
           continue;
         }
         const dx = other.x - body.x,
           dy = other.y - body.y,
           r = Math.max(Math.sqrt(dx * dx + dy * dy), body.core, other.core);
-        fastest = Math.max(
-          fastest,
-          (constant * own * (Math.abs(body.strength) + Math.abs(other.strength))) / (r * r * r),
-        );
+        const fieldScale =
+          body.mover?.law === 'coulomb'
+            ? Math.abs(sourceCharge(body)) + Math.abs(source)
+            : Math.abs(body.strength) + Math.abs(source);
+        fastest = Math.max(fastest, (constant * own * fieldScale) / (r * r * r));
       }
     }
     return Math.sqrt(fastest);
@@ -1877,6 +1883,7 @@ export function advancePairBodies(
     return !rule ||
       rule === 'off' ||
       rule !== b.mover?.settings.collision ||
+      (rule === 'merge' && a.mover?.law !== b.mover?.law) ||
       !live(a) ||
       !live(b) ||
       massOf(a) <= 0 ||
@@ -1988,8 +1995,8 @@ export function advancePairBodies(
           continue;
         }
         if (rule === 'merge') {
-          // The larger survives at the centre of mass with the centre-of-mass velocity, strength added by sign
-          // (fx-2boih, fx-ab4g8, fx-79zny); a zero result vanishes too.
+          // The larger survives at the centre of mass with the centre-of-mass velocity, strength and charge added
+          // by sign (fx-2boih, fx-ab4g8, fx-79zny).
           const [survivor, absorbed] = mb > ma ? [b, a] : [a, b];
           survivor.x = (ma * a.x + mb * b.x) / mass;
           survivor.y = (ma * a.y + mb * b.y) / mass;
@@ -2004,11 +2011,7 @@ export function advancePairBodies(
             survivor.charge = charge;
           }
           absorbed.removed = true;
-          if (
-            coulomb
-              ? Math.abs(charge) <= 1e-12 * Math.max(Math.abs(chargeOf(a)), Math.abs(chargeOf(b)))
-              : survivor.strength === 0
-          ) {
+          if (!coulomb && survivor.strength === 0) {
             survivor.removed = true;
           }
           continue;

@@ -160,7 +160,7 @@ test('Coulomb pushes like charges apart and pulls opposite charges together, by 
   const opposite = [body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb'), body(0.6, 0.5, 0, 0, -1, 0.01, 'coulomb')];
   advancePairBodies(opposite, defaultSliceRate / 2, slice, gravityConstant);
   expect(opposite[1].x - opposite[0].x).toBeLessThan(0.15);
-  // Force strength scales the push; its default 1 is the drawn well's slope above (fx-8wnfv).
+  // Both moving Coulomb charges scale by Force strength, so their pair exchange scales quadratically.
   const push = (forceStrength: number) => {
     const pair = [
       body(0.4, 0.5, 0, 0, 1, 0.01, 'coulomb', { forceStrength }),
@@ -171,7 +171,7 @@ test('Coulomb pushes like charges apart and pulls opposite charges together, by 
   };
   expect(push(1)).toBe(like0);
   // One leapfrog step: the second half kick sees the moved pair, hence not exact.
-  expect(push(2.5) / push(1)).toBeCloseTo(2.5, 3);
+  expect(push(2.5) / push(1)).toBeCloseTo(6.25, 2);
   expect(push(0)).toBe(0);
 });
 
@@ -1100,6 +1100,93 @@ test('a merge keeps the sum of charges when inherited Force strengths differ', (
   expect(a.charge).toBeCloseTo(0.5, 12);
   expect(a.mass).toBeCloseTo(0.4, 12);
   expect(a.vx * a.mass!).toBeCloseTo(0.03, 6);
+});
+
+test('Coulomb pair exchange uses each moving source charge symmetrically', () => {
+  const a = body(0.4, 0.5, 0, 0, 0.1, 0.01, 'coulomb', { mass: 0.1, forceStrength: 2 }),
+    b = body(0.6, 0.5, 0, 0, -0.2, 0.01, 'coulomb', { mass: 0.1, forceStrength: 1 });
+  advancePairBodies([a, b], 1, slice, gravityConstant);
+  expect(a.vx).toBeGreaterThan(0);
+  expect(b.vx).toBeLessThan(0);
+  expect(a.vx).toBeCloseTo(-b.vx, 11);
+});
+
+test('equal effective opposite charges merge to a neutral mechanical survivor', () => {
+  const a = body(0.45, 0.5, 0.2, 0, 0.1, 0.03, 'coulomb', {
+      mass: 0.1,
+      forceStrength: 2,
+      collision: 'merge',
+    }),
+    b = body(0.5, 0.5, 0, 0, -0.2, 0.03, 'coulomb', {
+      mass: 0.3,
+      forceStrength: 1,
+      collision: 'merge',
+    });
+  advancePairBodies([a, b], 1, slice, 0);
+  expect(a.removed).toBe(true);
+  expect(b.removed).toBeFalsy();
+  expect(b.charge).toBe(0);
+  expect(b.mass).toBeCloseTo(0.4, 12);
+  expect(b.vx * b.mass!).toBeCloseTo(0.02, 12);
+
+  const third = body(0.8, 0.5, 0, 0, 1, 0.01, 'coulomb');
+  advancePairBodies([b, third], 1, slice, gravityConstant);
+  expect(third.vx).toBe(0);
+  expect(b.vx).toBeCloseTo(0.05, 12);
+});
+
+test('mixed Gravity and Coulomb laws Bounce together but do not Merge', () => {
+  const bouncing = [
+    body(0.45, 0.5, 0.1, 0, 1, 0.03, 'gravity', { collision: 'bounce' }),
+    body(0.5, 0.5, -0.1, 0, 1, 0.03, 'coulomb', { collision: 'bounce' }),
+  ];
+  advancePairBodies(bouncing, 1, slice, 0);
+  expect(bouncing.every((item) => !item.removed)).toBe(true);
+  expect(Math.hypot(bouncing[1].x - bouncing[0].x, bouncing[1].y - bouncing[0].y)).toBeCloseTo(0.06, 12);
+
+  const merging = [
+    body(0.45, 0.5, 0, 0, 1, 0.03, 'gravity', { collision: 'merge' }),
+    body(0.5, 0.5, 0, 0, 1, 0.03, 'coulomb', { collision: 'merge' }),
+  ];
+  advancePairBodies(merging, 1, slice, 0);
+  expect(merging.every((item) => !item.removed)).toBe(true);
+  expect(merging.map((item) => item.strength)).toEqual([1, 1]);
+});
+
+test('spatial Coulomb merge preserves neutral mechanics through third-body steps and Reset', () => {
+  const root = node(
+    'root',
+    [
+      leaf('positive', {
+        gain: 0.1,
+        frame: { x: 0.45, y: 0.5, size: 0.3, rotation: 0 },
+        initialVelocity: { x: 0.2, y: 0 },
+        motion: { mode: 'coulomb', settings: settings({ mass: 0.1, forceStrength: 2, collision: 'merge' }) },
+      }),
+      leaf('negative', {
+        gain: -0.2,
+        frame: { x: 0.5, y: 0.5, size: 0.3, rotation: 0 },
+        motion: { mode: 'coulomb', settings: settings({ mass: 0.3, forceStrength: 1, collision: 'merge' }) },
+      }),
+      leaf('third', {
+        gain: 0.1,
+        frame: { x: 0.85, y: 0.5, size: 0.1, rotation: 0 },
+        motion: { mode: 'coulomb', settings: settings({ mass: 0.1, forceStrength: 2, collision: 'merge' }) },
+      }),
+    ],
+    { memberMotion: { mode: 'coulomb', settings: settings({ collision: 'merge' }) } },
+  ) as MotionGroup;
+  const initial = createSpatialState(root);
+  let state = advanceSpatialState(root, initial, slice, defaultSliceRate);
+  expect(removedObjects(state)).toEqual(new Set(['positive']));
+  expect(state.poses.negative.removed).toBeFalsy();
+  expect(state.poses.negative.velocity.x).toBeCloseTo(0.05, 2);
+  const thirdVelocity = state.poses.third.velocity;
+  state = advanceSpatialState(root, state, slice, defaultSliceRate);
+  expect(state.poses.third.velocity).toEqual(thirdVelocity);
+  const reset = createSpatialState(root);
+  expect(reset.poses.positive.removed).toBeFalsy();
+  expect(reset.poses.negative).toEqual(initial.poses.negative);
 });
 
 test('Gravity never turns under a saved Bz setting and rejects Bz at validation', () => {

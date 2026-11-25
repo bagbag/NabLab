@@ -927,11 +927,11 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.autoRule = 'zero';
       scene.bounds = { min: -1.5, max: 1.5 };
       scene.motion = 'coulomb';
-      // A weak pair force (forceStrength) keeps the thrown charges' circles clean; it scales the charge q too, so the
-      // turn rate is forceStrength·Bz = 1.5 rad/s.
+      // Equal-and-opposite Coulomb exchange uses charge on both sides. Keep the Cyclotron's historical orbit by
+      // preserving forceStrength² = 0.5 and forceStrength·Bz = 1.5; E × B keeps the original unit Force strength.
       scene.motionSettings =
         id === 'cyclotron'
-          ? { ...defaultMotionSettings, forceStrength: 0.5, bz: 3 }
+          ? { ...defaultMotionSettings, forceStrength: 0.7071067811865476, bz: 2.1213203435596424 }
           : { ...defaultMotionSettings, bz: 3 };
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { palette: 'berlin' } });
