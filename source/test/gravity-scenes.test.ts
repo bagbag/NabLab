@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { gravityConstant } from '../field';
+import { layerOf } from '../looks';
 import type { FieldGroupDefinition, ScalarFieldObject } from '../model/field-document';
 import { sliceRateOf } from '../model/field-document';
 import { createFieldScene, figureEightScale, type FieldSceneId } from '../model/field-scenes';
@@ -102,6 +103,36 @@ test('Binary stars stay bound on their ellipse for a visit', () => {
   // Semi-major axis 0.26, eccentricity 0.4: periapsis 0.156, apoapsis 0.364.
   expect(near).toBeGreaterThan(0.15);
   expect(far).toBeLessThan(0.37);
+});
+
+test('Two galaxies loads moving cores, source-frame rings, and a real pass', () => {
+  const scene = open('gravity-two-galaxies'),
+    definition = createFieldScene('gravity-two-galaxies'),
+    ribbons = layerOf(definition.workspace.modes.living.views[0].look, 'ribbons')!;
+  expect(ribbons).toMatchObject({
+    follow: 'fall',
+    start: 'sources',
+    sourceRing: { inner: 0.08, outer: 0.15 },
+    lifetime: 25,
+  });
+  const start = scene.poses();
+  expect(Object.keys(start)).toEqual(['galaxy-a', 'galaxy-b']);
+  expect(start['galaxy-a'].vx).toBeCloseTo(-start['galaxy-b'].vx, 12);
+  expect(start['galaxy-a'].mass).toBe(1);
+  expect(start['galaxy-b'].mass).toBe(1);
+  let closest = Infinity;
+  const end = scene.run(5, (bodies) => {
+    closest = Math.min(
+      closest,
+      Math.hypot(bodies['galaxy-a'].x - bodies['galaxy-b'].x, bodies['galaxy-a'].y - bodies['galaxy-b'].y),
+    );
+  });
+  const finalDistance = Math.hypot(
+    end['galaxy-a'].x - end['galaxy-b'].x,
+    end['galaxy-a'].y - end['galaxy-b'].y,
+  );
+  expect(closest).toBeLessThan(0.1);
+  expect(finalDistance).toBeGreaterThan(closest * 2);
 });
 
 const probeSpeed = ({ probe }: Record<string, Pose>) => Math.hypot(probe.vx, probe.vy);

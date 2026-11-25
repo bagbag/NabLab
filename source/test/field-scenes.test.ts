@@ -226,6 +226,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'gravity-rutherford', name: 'Rutherford scattering', group: 'Gravity' },
     { id: 'gravity-solar-system', name: 'Solar system', group: 'Gravity' },
     { id: 'gravity-binary-stars', name: 'Binary stars', group: 'Gravity' },
+    { id: 'gravity-two-galaxies', name: 'Two galaxies', group: 'Gravity' },
     { id: 'gravity-figure-eight', name: 'Figure-eight', group: 'Gravity' },
     { id: 'gravity-slingshot', name: 'Slingshot', group: 'Gravity' },
     { id: 'gravity-lagrange', name: 'Lagrange points', group: 'Gravity' },

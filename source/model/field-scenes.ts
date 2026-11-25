@@ -339,6 +339,13 @@ export const fieldScenePresets = [
       'Watch the ribbons fall in, swing round a star and get flung out. Click a star, then click it again to move both.',
   },
   {
+    id: 'gravity-two-galaxies',
+    name: 'Two galaxies',
+    group: 'Gravity',
+    tryThis:
+      'Watch the ring stars draw a bridge and tidal tails as the cores pass. Press E and move a core to change the encounter.',
+  },
+  {
     id: 'gravity-figure-eight',
     name: 'Figure-eight',
     group: 'Gravity',
@@ -867,6 +874,7 @@ type RutherfordSceneId = 'gravity-rutherford';
 type GravitySceneId =
   | 'gravity-solar-system'
   | 'gravity-binary-stars'
+  | 'gravity-two-galaxies'
   | 'gravity-figure-eight'
   | 'gravity-slingshot'
   | 'gravity-lagrange'
@@ -2443,6 +2451,49 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
         { count: 500, lifetime: 10, tail: 80, opacity: 0.35 },
       );
     }
+    case 'gravity-two-galaxies':
+      // A slightly hyperbolic, offset pass: two mass-one cores draw their own ring stars in, then pull a bridge and
+      // tails through one another. Each core starts at about the parabolic speed for the initial separation.
+      return gravityRecipe(
+        id,
+        seed,
+        'Two galaxies',
+        [
+          {
+            id: 'galaxy-a',
+            name: 'Galaxy A core',
+            x: 0.22,
+            y: 0.42,
+            vx: 0.19,
+            vy: 0,
+            mass: 1,
+            core: 0.02,
+            color: star,
+          },
+          {
+            id: 'galaxy-b',
+            name: 'Galaxy B core',
+            x: 0.78,
+            y: 0.58,
+            vx: -0.19,
+            vy: 0,
+            mass: 1,
+            core: 0.02,
+            color: '#64b5f6',
+          },
+        ],
+        2.5,
+        {
+          follow: 'fall',
+          birth: { kind: 'orbit', sense: 1 },
+          start: 'sources',
+          sourceRing: { inner: 0.08, outer: 0.15 },
+          count: 500,
+          lifetime: 25,
+          tail: 120,
+          opacity: 0.35,
+        },
+      );
     case 'gravity-figure-eight': {
       const { length, mass } = figureEightScale,
         velocity = Math.sqrt((gravityConstant * mass) / length),
@@ -3126,6 +3177,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createRutherfordScene(seed);
     case 'gravity-solar-system':
     case 'gravity-binary-stars':
+    case 'gravity-two-galaxies':
     case 'gravity-figure-eight':
     case 'gravity-slingshot':
     case 'gravity-lagrange':

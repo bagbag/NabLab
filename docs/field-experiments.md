@@ -135,7 +135,7 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     validated geometry, and a dragged mass kept flying).
   - Falling ribbons stay general and are the test particles (fx-dus9t); Follow's fall is built (fx-pj263,
     [ribbons](architecture.md#ribbons)), ribbons starting at rest. The physical Solar system replaces the
-    drawing (fx-0vxf2). The gravity scene set includes six presets and a sandbox (fx-7cwoq).
+    drawing (fx-0vxf2). The gravity scene set includes seven presets, including the sandbox (fx-7cwoq).
   - Gravity scenes (fx-ism2l; `createGravityScene` in model/field-scenes.ts): each scene is one sum group of
     mass wells (softness 1, so size is the core) under Gravity, since pair forces act only between siblings,
     drawn as the potential on Berlin with fixed symmetric bounds (wells glow blue out of a black zero),
@@ -147,7 +147,9 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     the figure, a lap in 5.2 s), Slingshot (a massless probe passing behind a planet of 0.25 coasting at
     0.075, on a 5 s lap that ends before the probe reaches a wall), Lagrange points (planet 1/50 of the Sun at
     0.3, every body co-rotating about the centre of mass, two Trojans on L4 and L5 and two 0.3 rad off them)
-    and the Gravity sandbox (one Still star of 5, fx-44mu6). Tests (`source/test/gravity-scenes.test.ts`, each
+    and the Gravity sandbox (one Still star of 5, fx-44mu6). Two galaxies adds equal-mass cores on an offset,
+    slightly hyperbolic pass; the two source rings span 0.08–0.15 world units, inherit each core's velocity,
+    and live 25 s so their 2 s trails cross the encounter. Tests (`source/test/gravity-scenes.test.ts`, each
     over a 120 s visit on the real step): the figure-eight returns within 0.0074 world of its start after
     every lap (bound 0.02, also at 60 slices a second); the binary keeps its energy within 1e-4 and its
     separation within 0.156 to 0.364; the slingshot probe leaves 3.0 times as fast (bound 2); Trojans hold 60°

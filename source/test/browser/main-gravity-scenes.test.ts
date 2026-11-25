@@ -29,6 +29,7 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
   for (const id of [
     'gravity-solar-system',
     'gravity-binary-stars',
+    'gravity-two-galaxies',
     'gravity-figure-eight',
     'gravity-slingshot',
     'gravity-lagrange',
@@ -69,6 +70,10 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
         .toBeGreaterThan(0.01);
     }
     expect(controller.error.value, id).toBe('');
+    if (id === 'gravity-two-galaxies') {
+      // Let ring stars leave their births so the recorded preset image shows two moving disks approaching.
+      await expect.poll(() => controller.committed.value!.time, { timeout: 20_000 }).toBeGreaterThan(0.8);
+    }
     // Each scene's picture, for judging by eye (test-results/screenshots).
     await page.screenshot({
       path: `../../../test-results/screenshots/${browser}-${id}.png`,
